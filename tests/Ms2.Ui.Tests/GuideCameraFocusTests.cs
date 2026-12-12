@@ -53,4 +53,64 @@ public class GuideCameraFocusTests
         Assert.That(f.Tick(b, false, 2, out _), Is.EqualTo(GuideCameraFocus.Step.Focus));
         Assert.That(f.Focused, Is.SameAs(b));
     }
+
+    sealed class OpenView : Ms2.Formats.World.ITargetCameraView
+    {
+        public bool Show(System.Numerics.Vector3 eye, System.Numerics.Vector3 look, System.Numerics.Vector3 offset, float dt) => false;
+    }
+
+    static void Apply(Ms2.Formats.World.TargetCameraZoom z, (float Farthest, float Velocity) step)
+    {
+        z.SetMaxZoom(step.Farthest);
+        z.Push(step.Velocity);
+    }
+
+    // FocusConstructionGuideCamera in the follow mode: the farthest zoom goes to ConstructionGuideCamDistance and the zoom
+    // velocity -ConstructionGuideCamZoomVelocity coasts the camera out until it crosses it; FUN_14152a700 coasts it back in
+    // to the field's distance. The angle follows the new farthest zoom, so at 1500 it is the field's vangle.
+    [Test]
+    public void TheGuideCameraCoastsOutToTheGuideDistanceAndBackToTheFields()
+    {
+        var f = new GuideCameraFocus();
+        var cam = new Ms2.Formats.World.FieldCamera();
+        var z = new Ms2.Formats.World.TargetCameraZoom { Setting = cam };
+        z.Reset();
+        var view = new OpenView();
+        var at = new System.Numerics.Vector3(-6750f, 2251f, 4050f);
+        float yaw = (cam.HAngleDeg + 180f) * MathF.PI / 180f;
+        z.Update(at, yaw, 1f / 60f, 0, view);
+        Assert.That(z.Distance, Is.EqualTo(1100f));
+
+        Apply(z, f.Zoom(GuideCameraFocus.Step.Focus, cam.Distance));
+        Assert.That(z.MaxZoom, Is.EqualTo(1500f));
+        for (int i = 0; i < 120; i++) z.Update(at, yaw, 1f / 60f, 0, view);
+        Assert.That(z.Distance, Is.EqualTo(1500f).Within(0.01f));
+        Assert.That(z.Velocity, Is.EqualTo(0f));
+        Assert.That(z.PlacedPitch * 180f / MathF.PI, Is.EqualTo(cam.VAngleDeg).Within(0.01f));
+        Assert.That(cam.Distance, Is.EqualTo(1100f), "the field's camera itself is not changed");
+
+        Apply(z, f.Zoom(GuideCameraFocus.Step.Return, cam.Distance));
+        for (int i = 0; i < 120; i++) z.Update(at, yaw, 1f / 60f, 0, view);
+        Assert.That(z.MaxZoom, Is.EqualTo(1100f));
+        Assert.That(z.Distance, Is.EqualTo(1100f).Within(0.01f));
+    }
+
+    // Any other mode (the home camera) is snapped to the guide: its re-target puts the distance at the new farthest zoom
+    // (vfunc_24, m_50 = m_54), and back at the field's on the return.
+    [Test]
+    public void TheHomeCameraSnapsToTheGuideDistance()
+    {
+        var f = new GuideCameraFocus();
+        var cam = new Ms2.Formats.World.FieldCamera();
+        var h = new Ms2.Formats.World.HomeCameraMode { Setting = cam };
+        var at = new System.Numerics.Vector3(0f, 600f, 0f);
+        h.Enter(new System.Numerics.Vector3(0.6f, 0.6f, 0.5f), new System.Numerics.Vector3(0, 0, 1), at);
+        Assert.That(h.Distance, Is.EqualTo(1100f));
+        h.SetMaxZoom(f.Zoom(GuideCameraFocus.Step.Focus, cam.Distance).Farthest);
+        h.Retarget(at);
+        Assert.That(h.Distance, Is.EqualTo(1500f));
+        h.SetMaxZoom(f.Zoom(GuideCameraFocus.Step.Return, cam.Distance).Farthest);
+        h.Retarget(at);
+        Assert.That(h.Distance, Is.EqualTo(1100f));
+    }
 }

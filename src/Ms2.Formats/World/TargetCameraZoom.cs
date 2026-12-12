@@ -33,8 +33,11 @@ public sealed class TargetCameraZoom
     /// <summary>The client's frame rate, on which the coast counts its frames.</summary>
     public const float FrameRate = 60f;
 
-    /// <summary>The field's camera (m_54 = Distance, the farthest zoom).</summary>
+    /// <summary>The field's camera (its Distance is the farthest zoom the mode starts with).</summary>
     public FieldCamera Setting = new();
+    /// <summary>m_54: the farthest zoom, the field camera's distance until <see cref="SetMaxZoom"/> moves it. The angle and the
+    /// height run from the nearest zoom to it, a coast that crosses it stops on it, and the clamp allows it + ExtraDistance.</summary>
+    public float MaxZoom;
     /// <summary>m_50: the eye's distance from the target in the ground plane, Nearest .. farthest + ExtraDistance.</summary>
     public float Distance;
     /// <summary>m_84: the zoom velocity, + toward the target.</summary>
@@ -57,7 +60,7 @@ public sealed class TargetCameraZoom
     float coastLeft;
     float coastDist, coastPhase;   // the coast's distance at its last 1/60 s grid step, and the frames since it
 
-    float Farthest => Setting.Distance + ExtraDistance;
+    float Farthest => MaxZoom + ExtraDistance;
 
     /// <summary>WorldService::GetPlayerHeight (@0x141bd4120, worldservice_1.cpp:7258-7267): the constants' CameraExtraDistance, plus
     /// the field's &lt;ui cameraExtraDistance&gt; only while the own pc is in cube mode (PC::IsInCubeMode, m_nCubeModeFFC != 0).
@@ -68,7 +71,7 @@ public sealed class TargetCameraZoom
     /// <summary>Puts the zoom at the field's farthest distance with no motion (the field load).</summary>
     public void Reset()
     {
-        Distance = coastDist = Setting.Distance;
+        MaxZoom = Distance = coastDist = Setting.Distance;
         Velocity = 0;
         coastLeft = 0;
         coastPhase = 0;
@@ -85,10 +88,28 @@ public sealed class TargetCameraZoom
         Pitch = pitch is float p ? Math.Clamp(p, 0.15f, 1.57f) : null;
     }
 
+    /// <summary>
+    /// CTargetCameraMode::vfunc_16 (@0x14183bb70, targetcameramode.cpp:420-424), as CameraMgr::FUN_140af9b40 runs it: the farthest
+    /// zoom (m_54) becomes <paramref name="farthest"/> (m_b0 instead only in the scene FUN_140af01d0 names, which ours does not
+    /// enter). The distance stays; a zoom velocity set with it (<see cref="Push"/>) coasts the camera there.
+    /// STILL-OPEN: m_98, clamped here while m_5c is set, is not read by ours.
+    /// </summary>
+    public void SetMaxZoom(float farthest) => MaxZoom = farthest;
+
+    /// <summary>CTargetCameraMode::SetZoomVelocity (@0x14183c3b0, :549-552): m_84 = <paramref name="velocity"/> (+ toward the
+    /// target); the coast runs from the current distance.</summary>
+    public void Push(float velocity)
+    {
+        Velocity = velocity;
+        coastLeft = CoastFrames(Velocity);
+        coastDist = Distance;
+        coastPhase = 0;
+    }
+
     /// <summary>The angle from the up axis in radians the distance gives (FUN_14183ce10 @0x14183ce10, with 90 at the nearest).</summary>
     public float PitchOf(float dist)
     {
-        float range = Setting.Distance - Nearest;
+        float range = MaxZoom - Nearest;
         float t = range > 0 ? MathF.Min((dist - Nearest) / range, 1f) : 1f;
         return (90f + (Setting.VAngleDeg - 90f) * t) * (MathF.PI / 180f);
     }
@@ -96,7 +117,7 @@ public sealed class TargetCameraZoom
     /// <summary>The eye and look point for distance <paramref name="dist"/> about <paramref name="target"/> (the player's position).</summary>
     public void Place(Vector3 target, float dist, float yaw, out Vector3 eye, out Vector3 look, out Vector3 offset)
     {
-        float range = Setting.Distance - Nearest;
+        float range = MaxZoom - Nearest;
         float pitch = Pitch ?? PitchOf(dist);
         PlacedPitch = pitch;
         // vfunc_27: the height follows the distance past the farthest zoom too (only the angle is capped)
@@ -207,7 +228,7 @@ public sealed class TargetCameraZoom
         float maxDist = Farthest, nd = Planar(look, pos);
         bool outside = d < Nearest || d > maxDist;
         if (!(outside && ((v > 0 && d > maxDist) || (v < 0 && d < Nearest)))) nd = Math.Clamp(nd, Nearest, maxDist);
-        if ((v < 0 && nd > Setting.Distance && d < Setting.Distance) || (v > 0 && d > Setting.Distance && nd < Setting.Distance)) { nd = Setting.Distance; v = 0; }
+        if ((v < 0 && nd > MaxZoom && d < MaxZoom) || (v > 0 && d > MaxZoom && nd < MaxZoom)) { nd = MaxZoom; v = 0; }
         return nd;
     }
 
@@ -221,9 +242,9 @@ public sealed class TargetCameraZoom
         float prev = Distance;
         Distance = Planar(look, pos);
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
-        if ((Velocity < 0 && Distance > Setting.Distance && prev < Setting.Distance) || (Velocity > 0 && prev > Setting.Distance && Distance < Setting.Distance))
+        if ((Velocity < 0 && Distance > MaxZoom && prev < MaxZoom) || (Velocity > 0 && prev > MaxZoom && Distance < MaxZoom))
         {
-            Distance = Setting.Distance;
+            Distance = MaxZoom;
             Velocity = 0;
         }
         Pitch = null;

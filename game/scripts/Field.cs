@@ -144,6 +144,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly TargetCameraZoom zoom = new();   // CTargetCameraMode's distance, angle and passes
     readonly HomeCameraMode homeCamera = new();   // CHomeCameraMode (mode 17), which replaces the follow mode on a home after ApplyHomeCamera
     float extraDistanceConst = Ms2.Formats.World.TargetCameraZoom.DefaultExtraDistance;   // the constants' CameraExtraDistance
+    float guideCamDistance = 1500f, guideCamZoomVelocity = 70f;   // the constants' ConstructionGuideCamDistance / ZoomVelocity
     /// <summary>The own pc's cube mode (PC::IsInCubeMode), for GetPlayerHeight; set by the live session.</summary>
     public Func<bool> InCubeMode;
     /// <summary>An object's place in MS2 axes, or null when it is not in the field (WorldService::FindObjectById).</summary>
@@ -510,6 +511,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Player.CancelSwingKeyIsDown = k.Int("CancelSwing_KeyIsDown", 0);   // StateSkill::FUN_1417ed7f0 (stateskill.cpp:1523)
             shimmerRadius = k.Float("FastShimmerRadius", shimmerRadius);
             extraDistanceConst = k.Float("CameraExtraDistance", extraDistanceConst);
+            guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
+            guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
             zoom.ExtraDistance = ExtraDistance();   // the follow mode made at the field entry (targetcameramode.cpp:128)
             shimmerHeight = k.Float("FastShimmerHeight", shimmerHeight);
             bossShimmerDistance = k.Float("BossShimmerScaleUpActiveDistance", bossShimmerDistance);
@@ -1694,8 +1697,28 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public void Wheel(int notch) => zoomInput = notch;
     /// <summary>The zoom distance (m_50), for scripted runs (MoveProof cam).</summary>
     public float CameraDistance => zoom.Distance;
-    /// <summary>CCameraMode::vfunc_17 (m_54): the field camera's farthest zoom, for the popup menu's height offset.</summary>
-    public float CameraFarthest => zoom.Setting.Distance;
+    /// <summary>CCameraMode::vfunc_17 (m_54): the follow camera's farthest zoom, for the popup menu's height offset.</summary>
+    public float CameraFarthest => zoom.MaxZoom;
+
+    /// <summary>
+    /// CameraMgr::FUN_140af9b40 then CTargetCameraMode::SetZoomVelocity, as the construction guide camera runs them
+    /// (MyPC::FocusConstructionGuideCamera @0x14152a360, mypc.cpp:3808-3815, and FUN_14152a700 with WorldService::FUN_141bbbda0,
+    /// :3836-3841): the mode's farthest zoom (vfunc_16, m_54) becomes <paramref name="farthest"/>, and in the follow mode the zoom
+    /// velocity becomes <paramref name="velocity"/> (+ toward the target), so the camera coasts out to the new farthest zoom or
+    /// back in to the field's. The home mode takes only the farthest zoom; its snapped re-target moves the distance there.
+    /// </summary>
+    public void GuideCameraZoom(Ms2.Ui.GuideCameraFocus focus, Ms2.Ui.GuideCameraFocus.Step step)
+    {
+        focus.GuideDistance = guideCamDistance;
+        focus.GuideZoomVelocity = guideCamZoomVelocity;
+        var (farthest, velocity) = focus.Zoom(step, zoom.Setting.Distance);   // the field data's m_23c
+        if (freeCameraOn) return;
+        if (homeCameraOn) { homeCamera.SetMaxZoom(farthest); return; }
+        if (CameraModeType != World.TriggerCamera.Target) return;
+        zoom.SetMaxZoom(farthest);
+        zoom.Push(velocity);
+    }
+
     /// <summary>
     /// Scripted runs (MoveProof view): the zoom distance (m_50, clamped to MinCameraDistance .. farthest + player height),
     /// the angle from the up axis in degrees as Ctrl + up/down sets it (null: the distance's own), and the Ctrl + left/right
@@ -1852,7 +1875,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 Placed = new Ms2.Ui.CameraPose(zoom.PlacedEye is { } e ? new System.Numerics.Vector3(e.X, -e.Z, e.Y) : shown.Position,
                                                new System.Numerics.Vector3(euler.X, euler.Y, euler.Z)),
                 LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
-                Nearest = TargetCameraZoom.Nearest, Farthest = zoom.Setting.Distance,
+                Nearest = TargetCameraZoom.Nearest, Farthest = zoom.MaxZoom,
                 ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset, ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
             };
         }
@@ -1872,7 +1895,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         camBlending = false;
         camYaw = 0;                 // m_68 = m_48, the field's yaw
         zoom.ExtraDistance = ExtraDistance();   // vfunc_24 (targetcameramode.cpp:373)
-        zoom.SetView(distance ?? zoom.Setting.Distance, null);
+        zoom.SetView(distance ?? zoom.MaxZoom, null);   // vfunc_24: m_50 = m_54
     }
 
     /// <summary>
