@@ -1175,7 +1175,7 @@ public class GuideEventTests
 
     sealed class OpenHomeMenu : HomeMenuDialogController { public OpenHomeMenu() : base(null) { MarkOpen(); } }
 
-    [Test]
+    [Test, GameData]
     public void TheHomeMenuNameReachesThePhotoStudioMenuNotTheHomeMenu()
     {
         // uiservice.cpp:2655/:2670 + :1769: both classes register under "HomeMenuDialog", the later (photo studio) wins,
@@ -1185,6 +1185,20 @@ public class GuideEventTests
         Assert.That(DialogGates.Answers(home, "HomeMenuDialog"), Is.False, "an open home menu is not the one the arrows find");
         Assert.That(DialogGates.Answers(home, "homemenudialog"), Is.False);
         Assert.That(DialogGates.Answers(new PhotoStudioMenuDialogController(), "HomeMenuDialog"), Is.False, "the photo studio's menu answers only while it is open (closed here)");
+
+        // loaded and open, the photo studio's menu is the one the arrows find
+        var studio = new PhotoStudioMenuDialogController
+        {
+            IsFreeCameraMode = () => false, FreeCameraChanged = _ => { }, CallMovie = (_, _) => { },
+            ChildButton = _ => null, SetMember = (_, _, _) => { },
+        };
+        var m = Model();
+        var (rt, p) = src.Open(studio.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1920; p.StageH = 1080;
+        Assert.That(new UiHost(p, studio, m).Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        Assert.That(studio.IsClosed, Is.False);
+        Assert.That(DialogGates.Answers(studio, "HomeMenuDialog"), Is.True, "the open photo studio menu is the one the arrows find");
+        Assert.That(DialogGates.FindOpen(new UiController[] { home, studio }, "HomeMenuDialog"), Is.SameAs(studio));
     }
 
     [Test]
