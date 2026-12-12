@@ -1035,10 +1035,13 @@ public partial class FieldContents : Node3D
     public Player LivePlayer => player;
 
     /// <summary>A scripted live run: puts the player in the registered portal <paramref name="id"/>'s box (as a walk into it
-    /// ends); false when the server listed no such portal with a box here.</summary>
+    /// ends); false when the server listed no such portal with a box here. The put skips the walk from outside every
+    /// box, so the last-used latch (DAT_143ab288c, cleared by PortalAction::vfunc_1 when no portal holds the player) is
+    /// cleared as that walk would: after arriving inside another portal's box the latch would still name the last map's portal.</summary>
     public bool StandInPortal(int id)
     {
-        if (player == null || Ms2Godot.Net.LiveSession.Instance?.Portals?.ById(id) is not { HasBox: true } p) return false;
+        if (player == null || Ms2Godot.Net.LiveSession.Instance is not { Portals: { } portals } ls || portals.ById(id) is not { HasBox: true } p) return false;
+        ls.PortalAction.LastUsed = 0;
         player.GlobalPosition = FieldBuilder.ToGodotPoint(p.Center) + new Vector3(0, 5, 0);
         player.Velocity = Vector3.Zero;
         return true;
