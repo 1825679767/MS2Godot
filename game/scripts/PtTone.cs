@@ -113,7 +113,10 @@ vec3 add_bloom(vec3 s, vec3 b) {
 
     /// <summary>The curve's parameters at <see cref="Contrast"/> and <see cref="White"/>: (contrast, toe_a, slope, w), the
     /// engine's tonemapper_params.</summary>
-    public static (float Contrast, float ToeA, float Slope, float W) Curve() => Curve(Contrast, White);
+    public static (float Contrast, float ToeA, float Slope, float W) Curve() => Params;
+
+    // Curve() worked out once: Grey and Uncurve run per texel (GlowTexels.Emitted's scene, NightLamps.Lamp.Glow)
+    static readonly (float Contrast, float ToeA, float Slope, float W) Params = Curve(Contrast, White);
 
     /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:
     /// toe_a puts the toe through the crossover, slope is the toe's derivative there, w sets where the shoulder reaches
@@ -130,12 +133,14 @@ vec3 add_bloom(vec3 s, vec3 b) {
 
     /// <summary>The curve on a grey value: AgX's inset and outset matrices keep grey grey (their rows sum to 1), so a grey
     /// input goes through the curve alone.</summary>
-    public static float Grey(float x) => Grey(x, Contrast, White);
+    public static float Grey(float x) => Grey(x, Params);
 
     /// <summary>The curve on a grey value at any contrast and white (allenwp_curve with the output clamp).</summary>
-    public static float Grey(float x, float contrast, float white)
+    public static float Grey(float x, float contrast, float white) => Grey(x, Curve(contrast, white));
+
+    static float Grey(float x, (float Contrast, float ToeA, float Slope, float W) curve)
     {
-        var (c, toeA, slope, w) = Curve(contrast, white);
+        var (c, toeA, slope, w) = curve;
         x = MathF.Max(x, 0f);
         if (x < Crossover)
         {
@@ -151,7 +156,7 @@ vec3 add_bloom(vec3 s, vec3 b) {
     /// (its root written without the cancelling difference). Outputs at or past white clamp to just under it.</summary>
     public static float Uncurve(float y)
     {
-        var (c, toeA, slope, w) = Curve();
+        var (c, toeA, slope, w) = Params;
         y = Math.Clamp(y, 0f, 0.999999f);
         if (y < Crossover) return MathF.Pow(toeA * y / (1f - y), 1f / c);
         float u = y - Crossover, q = slope * (1f - u / (OutputMax - Crossover));
