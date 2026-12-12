@@ -551,6 +551,42 @@ public class FieldObjectStatesTests
         return new FieldEntity { Raw = raw, Flat = flat };
     }
 
+    [Test]
+    public void AMovingBreakableWithANegativeSizeGetsNoBox()
+    {
+        // MakeNxBoxController (breakableobject.cpp:656-705): a moving marker's kinematic actor fails createActor when a box
+        // dimension is negative (NxBoxShapeDesc::checkValid), so m_pActor stays unset
+        BreakableObjects.Marker Box(string size)
+        {
+            var e = Platform("p");
+            e.Raw.Props["NxCollision"] = "True";
+            e.Raw.Props["ShapeDimensions"] = size;
+            return OnePlatform(e).Item2;
+        }
+        var neg = Box("600, 600, -200");
+        Assert.That((neg.Moves, neg.HasBox), Is.EqualTo((true, false)));
+        var pos = Box("600, 600, 200");
+        Assert.That((pos.Moves, pos.HasBox), Is.EqualTo((true, true)));
+    }
+
+    [Test]
+    [GameData]
+    public void EveryFieldsNegativeSizedMovingBreakableHasNoBoxAndTheOthersKeepTheirs()
+    {
+        // the two fields whose breakables hold a negative ShapeDimensions (one moving wood box each, of 6008 sized breakables)
+        foreach (var xblock in new[] { "52100302_qd", "02020310_bf" })
+        {
+            var b = new BreakableObjects();
+            b.AttachField(Field(xblock).Entities);
+            var all = b.Sorted.ToList();
+            var neg = all.Where(m => m.Size.X < 0 || m.Size.Y < 0 || m.Size.Z < 0).ToList();
+            Assert.That(neg.Select(m => (m.Entity.Raw.Name, m.Moves, m.Physics)), Is.EqualTo(new[] { ("el_move_woodbox_B04_37", true, true) }), xblock);
+            foreach (var m in all)
+                Assert.That(m.HasBox, Is.EqualTo(m.Physics && !neg.Contains(m)), xblock + " " + m.Name);
+            Assert.That(all.Count(m => m.HasBox), Is.GreaterThan(0), xblock);
+        }
+    }
+
     static (BreakableObjects, BreakableObjects.Marker) OnePlatform(FieldEntity e)
     {
         var b = new BreakableObjects();
