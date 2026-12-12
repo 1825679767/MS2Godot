@@ -220,6 +220,7 @@ void sky() {
                 var from = Inputs();
                 if (from != litFrom || f.sunLight.LightEnergy != sunEnergy) Fit(from);
             }
+            if (glowOn && traced) GlowFrame();   // effect glow lights (Field.PtGlow; off: never on)
             var env = f.environment;
             if (env.FogEnabled) env.FogEnabled = false;   // a fog change turns the environment's back on
             encode.Set(f.fogParams, f.fogColorShown, f.hfogShown, f.hfogColorShown, env.BackgroundColor.SrgbToLinear(),
@@ -324,6 +325,7 @@ void sky() {
             env.AmbientLightSkyContribution = 1f;
             if (field.sunLight != null) Fit(Inputs());
             Mirror();
+            GlowStart();
         }
 
         /// <summary>The field leaves (a field change, the scene's end) with tracing on: the encode pass's GPU resources and
@@ -361,6 +363,7 @@ void sky() {
                 f.sunLight.LightAngularDistance = oldSunAngle;
                 f.sunLight.LightCullMask = oldSunMask;
             }
+            GlowStop();
             lights?.QueueFree();
             lights = null;
             own = null;

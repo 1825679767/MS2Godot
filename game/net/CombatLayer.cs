@@ -30,6 +30,7 @@ public sealed class CombatLayer
     public NifCache.Lease Lease;
     /// <summary>The cache class of the play in progress (<see cref="ClassOf"/>), for the scenes it loads.</summary>
     NifCache.CacheClass playClass = NifCache.CacheClass.DependTime;
+    bool playOwnLight;   // the effect file being played has its own light part (no glow light: EffectInstance.Glow)
     public bool Particles = true;
     public int SceneEffects, ParticleSystemsRun, SceneFallbacks;
     public readonly HashSet<string> Unsupported = new();
@@ -157,6 +158,7 @@ void fragment() {
         playClass = ClassOf(casterKind);
         var parts = effects.Get(xmlPath);
         if (parts == null) { EffectsNoXml++; MissingEffects.Add(xmlPath); return; }
+        playOwnLight = EffectInstance.Glowing.On && EffectInstance.LightPartIn(parts);
         var owner = EffectOwners.Of(casterKind, actor);
         // the camera's actor for the nif and vibrate parts' view tests; kind 0 is never out of view (IsOutOfView, effectskipmgr.cpp:136)
         var eye = casterKind != 0 && Skip != null ? (ViewerOf != null ? ViewerOf() : EffectView.Viewer) : null;
@@ -427,6 +429,7 @@ void fragment() {
         inst.FileSpace = own ? new Transform3D(new Basis(q).Scaled(new Godot.Vector3(s, s, s)), new Godot.Vector3(part.Translate[0], part.Translate[1], part.Translate[2])) : Transform3D.Identity;
         if (part.OnGround) inst.SetOnGround(true, basePlace);
         inst.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
+        inst.GlowLights = true; inst.GlowOwnLight = playOwnLight;   // a skill or attack effect: its glow lights under the tracer
         host.AddChild(inst);
         SceneEffects++; EffectsSpawned++;
         if (sc.Systems.Count > 0) { ParticleSystemsRun += sc.Systems.Count; EffectsWithParticles++; ParticleEffects.Add(part.FilePath); }

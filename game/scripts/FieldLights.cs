@@ -502,7 +502,7 @@ public static class FieldLights
     /// <summary>Metres per field unit as the path tracer takes them (rendering/pathtracing/world_unit_scale, project.godot):
     /// its lights' energy is their brightness at one metre. An engine without that setting (no pt_world_unit_scale feature
     /// tag) takes the field unit as the metre, so 1 here keeps its lights as bright as they were.</summary>
-    static double WorldUnit => worldUnit ??= OS.HasFeature(WorldUnitFeature) && ProjectSettings.HasSetting(WorldUnitSetting)
+    internal static double WorldUnit => worldUnit ??= OS.HasFeature(WorldUnitFeature) && ProjectSettings.HasSetting(WorldUnitSetting)
         ? Math.Max(ProjectSettings.GetSetting(WorldUnitSetting).AsDouble(), 1e-6) : 1;
     static double? worldUnit;
     const string WorldUnitSetting = "rendering/pathtracing/world_unit_scale";

@@ -247,7 +247,7 @@ public sealed partial class GpuCensus : Node
             for (int k = 0; k < nfx; k++)
             {
                 var sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, nifs[k % nifs.Length])));
-                var f = new EffectInstance(sc, fxb, (float)sc.Duration, k + 1) { Position = at + fwd * (150 + k % 3 * 120) + right * ((k % 4 - 1.5f) * 150), Delay = k * 0.1f, Release = release };
+                var f = new EffectInstance(sc, fxb, (float)sc.Duration, k + 1) { Position = at + fwd * (150 + k % 3 * 120) + right * ((k % 4 - 1.5f) * 150), Delay = k * 0.1f, Release = release, GlowLights = true };
                 f.FileSpace = Transform3D.Identity;
                 field.AddChild(f);
             }

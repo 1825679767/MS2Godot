@@ -424,6 +424,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         var owner = EffectOwners.Of(casterKind, actor);
         if (ownerHidden) owner = owner with { OptimalHidden = true };
         var parts = Ms2.Formats.World.EffectRandom.PlayList(all, randomIndex, Ms2.Formats.World.EffectRandom.Tick, playParts, owner);
+        bool ownLight = EffectInstance.Glowing.On && EffectInstance.LightPartIn(all);   // no glow light beside its own light part
         var skipTable = casterKind != 0 ? Skip : null;   // kind 0 is never out of view (IsOutOfView, effectskipmgr.cpp:136)
         System.Numerics.Vector3? eye = skipTable != null ? Viewer : null;
         // an effect on an actor: the nif parts but attach type 0 ones are its children (they follow it), at in the actor's
@@ -619,6 +620,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             var fx = new EffectInstance(sc, builder, duration, seed++, part.UseLighting, true, part.Duration <= 0) { Delay = part.StartDelay };
             using (var fxName = new StringName("RegionSkill_" + seed)) fx.Name = fxName;
             fx.Bird = Ms2.Formats.World.BirdMovement.For(part);   // the part's lerp (nifeffectparam.cpp:693-702)
+            fx.GlowLights = true; fx.GlowOwnLight = ownLight;   // a skill effect: its glow lights under the tracer
             if (actor != null && part.AttachKind == 0)
             {
                 // AttachToOwnerNode (nifeffectparam.cpp:1044): in the world at the actor's node, not following it

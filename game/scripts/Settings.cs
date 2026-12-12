@@ -187,6 +187,18 @@ public static class Settings
     static bool? ptRrUpscale;
 
     /// <summary>
+    /// Effect glow lights: under the path tracer, glowing skill and attack effects light what stands around them
+    /// (<see cref="Ms2.Formats.World.EffectGlow"/>). Off by default; MS2_PT_EFFECT_GLOW=1, or [render] pt_effect_glow=true
+    /// in res://local.cfg or user://settings.cfg, turns it on. Each field reads it as it turns the tracer on.
+    /// </summary>
+    public static bool PtEffectGlow
+    {
+        get => ptEffectGlow ??= RenderFlag("pt_effect_glow", false);
+        set => ptEffectGlow = value;
+    }
+    static bool? ptEffectGlow;
+
+    /// <summary>
     /// The anisotropic filtering of the world's textures (the root viewport's level; the field shaders sample with the
     /// anisotropic filter): [render] anisotropic = 0 (off), 2, 4, 8 or 16 in res://local.cfg or user://settings.cfg, or
     /// MS2_ANISOTROPIC (a trailing x and any case are accepted: 16x, Off); 4 (the engine's own level) otherwise, and an
@@ -321,6 +333,7 @@ public static class Settings
         "fsr" => "MS2_FSR",
         "pt_ray_reconstruction" => "MS2_PT_RAY_RECONSTRUCTION",
         "pt_rr_upscale" => "MS2_PT_RR_UPSCALE",
+        "pt_effect_glow" => "MS2_PT_EFFECT_GLOW",
         "baked_npc_animation" => "MS2_ANIM_BAKE",
         _ => null,
     };
