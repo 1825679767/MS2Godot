@@ -574,7 +574,7 @@ public sealed partial class FieldBuilder
                 float surface = 0;
                 // the lit parts' emission and surface: the path tracer's light, and the raster's lamp light (LampGrid)
                 Func<ModelMesh, bool> lit = m => m.NightGlow != NightGlowForm.None || NightGlow.SelfLit(m);
-                var emit = PartsEmit(me, lit, (float)e.Scale, out surface, out _, litParts: traced ? lampLit : null, mark: traced);
+                var emit = PartsEmit(me, lit, (float)e.Scale, out surface, out _, litParts: traced ? lampLit : null, mark: traced, wantGlow: false);
                 // the raster's lamp light is shut in where the lamp's own model stands around its head, as the tracer's is
                 var sight = traced ? null : LampGrid.Sight(at, Occluders(me, xf, lit));
                 var headLamp = new NightLamps.Lamp(at, NightLamps.RangeFor((float)(at.Z - e.Position.Z)), Size: size * (float)e.Scale, Emit: emit,
@@ -739,30 +739,34 @@ public sealed partial class FieldBuilder
     // (field units squared, 0 when not known). parts, when given, takes each lit part's (NightLamps.GlowCycle.Part);
     // litParts each lit part's meshes (LampPartKeys: a posed skinned copy and the model's own mesh); mark: the parts go into
     // LampParts (the path tracer's lamps; the raster's lamp grid reads the emission only); partMeshes each part's index in
-    // me.Meshes. glow: with mark, the path tracer's light the same way (NightLamps.Lamp.Glow), each texel at the brightness
-    // the camera's curve says it stood for (GlowTexels.Emitted's scene: PtTone.Uncurve as a share of its white), each part's
-    // too (NightLamps.GlowCycle.Part.Glow); else null
+    // me.Meshes. glow: with mark and wantGlow, the path tracer's light the same way (NightLamps.Lamp.Glow), each texel at the
+    // brightness the camera's curve says it stood for (GlowTexels.Emitted's scene: PtTone.Uncurve as a share of its white),
+    // each part's too (NightLamps.GlowCycle.Part.Glow); else null (a night lamp's head lights the tracer by its Emit). It
+    // inverts the grey curve on the brightest channel, the hue kept (not the shader's per-channel inverse), at exposure 1:
+    // the field's exposure is not known per texel and the tracer's scale (NightLamps.DayLitScale) stands for it
     float[] PartsEmit(ModelEntry me, Func<ModelMesh, bool> part, float scale, out float surface, out float[] glow,
-        List<NightLamps.GlowCycle.Part> parts = null, List<ModelMesh> litParts = null, bool mark = true, List<int> partMeshes = null)
+        List<NightLamps.GlowCycle.Part> parts = null, List<ModelMesh> litParts = null, bool mark = true, List<int> partMeshes = null,
+        bool wantGlow = true)
     {
         double r = 0, g = 0, b = 0, wsum = 0, area = 0, gr = 0, gg = 0, gb = 0;
+        bool scene = mark && wantGlow;
         for (int mi = 0; mi < me.Meshes.Count; mi++)
         {
             var (m, local) = me.Meshes[mi];
             if (m.Bound == null || !part(m)) continue;
             float[] sum = null, seen = null;
-            if (NightGlow.LightTexture(m) is var (tex, alpha) && Emitted(tex, alpha, 1f, -1f, 0f) is { } lit)
+            if (NightGlow.LightTexture(m) is var (tex, alpha) && Emitted(tex, alpha, 1f, -1f, 0f, scene, out var litSeen) is { } lit)
             {
                 sum = Add(sum, lit);
-                if (mark) seen = Add(seen, Emitted(tex, alpha, 1f, -1f, 0f, true));
+                if (scene) seen = Add(seen, litSeen);
             }
             if (m.NightGlow != NightGlowForm.None && m.Textures.TryGetValue("base", out var bt) && !string.IsNullOrEmpty(bt))
             {
                 var (k, lo, hi) = NightGlow.Param(m.NightGlow);
-                if (Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi) is { } night)
+                if (Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi, scene, out var nightSeen) is { } night)
                 {
                     sum = Add(sum, night);
-                    if (mark) seen = Add(seen, Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi, true));
+                    if (scene) seen = Add(seen, nightSeen);
                 }
             }
             if (sum == null) continue;
@@ -779,7 +783,7 @@ public sealed partial class FieldBuilder
             partMeshes?.Add(mi);
         }
         surface = (float)area;
-        glow = mark && wsum > 0 ? new[] { (float)(gr / wsum), (float)(gg / wsum), (float)(gb / wsum) } : null;
+        glow = scene && wsum > 0 ? new[] { (float)(gr / wsum), (float)(gg / wsum), (float)(gb / wsum) } : null;
         return wsum > 0 ? new[] { (float)(r / wsum), (float)(g / wsum), (float)(b / wsum) } : null;
 
         static float[] Add(float[] a, float[] c) => a == null ? c : c == null ? a : new[] { a[0] + c[0], a[1] + c[1], a[2] + c[2] };
@@ -841,15 +845,21 @@ public sealed partial class FieldBuilder
     // a texture's emitted radiance (GlowTexels.Emitted), read once per pack set and held by it
     static readonly PackCache<System.Collections.Concurrent.ConcurrentDictionary<string, float[]>> emitted = new();
 
-    // scene: each texel at the brightness the camera's curve says it stood for, as a share of its white (NightLamps.Lamp.Glow)
-    float[] Emitted(string fileName, bool alpha, float strength, float low, float high, bool scene = false)
+    // scene: each texel at the brightness the camera's curve says it stood for, as a share of its white (NightLamps.Lamp.Glow).
+    // It inverts the grey curve on the brightest channel, the hue kept (not the shader's per-channel inverse), at exposure 1:
+    // the field's exposure is not known per texel and the tracer's scale (NightLamps.DayLitScale) stands for it
+    // seen: with scene, the same texture's scene emission (else null); both come from one read and are held under their keys
+    float[] Emitted(string fileName, bool alpha, float strength, float low, float high, bool scene, out float[] seen)
     {
         var cache = emitted.GetOrCreateValue(packs);
-        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(alpha ? 'a' : 'g')}{(scene ? "s" : "")}:{strength}:{low}:{high}:{fileName.ToLowerInvariant()}");
-        if (cache.TryGetValue(key, out var hit)) return hit;
+        string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(alpha ? 'a' : 'g')}:{strength}:{low}:{high}:{fileName.ToLowerInvariant()}");
+        string sceneKey = "s" + key;
+        seen = null;
+        if (cache.TryGetValue(key, out var hit) && (!scene || cache.TryGetValue(sceneKey, out seen))) return hit;
         var (archive, entry) = builder.FindTexture(fileName);
-        var res = archive == null ? null : GlowTexels.Emitted(packs.Read(archive, entry), alpha, strength, low, high, scene ? SceneShare : null);
+        var res = archive == null ? null : GlowTexels.Emitted(packs.Read(archive, entry), alpha, strength, low, high, scene ? SceneShare : null, out seen);
         cache[key] = res;
+        if (scene) cache[sceneKey] = seen;
         return res;
     }
 

@@ -244,8 +244,14 @@ public class NightLampsTests
         var lamp = new NightLamps.Lamp(new Vec3(0, 0, 300), 400, Colour: new[] { 1f, 1f, 1f }, Size: 20, Emit: new[] { 0.5f, 0.5f, 0.5f }, Surface: 400,
             Cycle: new NightLamps.GlowCycle(new[] { part, part with { Weight = 2f } }, false), Glow: new[] { 0.02f, 0.01f, 0f });
         var t = NightLamps.ForTracer(lamp);
-        Assert.That(t.Emit, Is.EqualTo(new[] { 0.02f, 0.01f, 0f }));
-        Assert.That(t.Cycle?.Parts.Select(p => p.Emit[0]), Is.EqualTo(new[] { 0.02f, 0.02f }));
+        // the glow on the lamps' footing: times DayLitScale / TracedScale
+        float k = NightLamps.DayLitScale / NightLamps.TracedScale;
+        Assert.That(t.Emit, Is.EqualTo(new[] { 0.02f * k, 0.01f * k, 0f }).Within(1e-6f));
+        Assert.That(t.Cycle?.Parts.Select(p => p.Emit[0]), Is.EqualTo(new[] { 0.02f * k, 0.02f * k }).Within(1e-6f));
+        Assert.That(NightLamps.TracerEmit(lamp), Is.EqualTo(t.Emit), "the pick's light is the tracer's");
+        // a glow over the drawn emission's brightest channel stops there, its hue kept
+        Assert.That(NightLamps.TracerEmit(lamp with { Glow = new[] { 0.4f, 0.2f, 0f } }), Is.EqualTo(new[] { 0.5f, 0.25f, 0f }).Within(1e-6f));
+        Assert.That(NightLamps.TracerEmit(lamp with { Colour = null }), Is.SameAs(lamp.Emit), "a night lamp's is its drawn head");
         Assert.That(t.Cycle?.Parts[1].Weight, Is.EqualTo(2f));
         Assert.That(lamp.Emit[0], Is.EqualTo(0.5f), "the drawn lamp is untouched");
         Assert.That(NightLamps.ForTracer(lamp with { Glow = null }), Is.EqualTo(lamp with { Glow = null }));
@@ -261,10 +267,11 @@ public class NightLampsTests
 
     /// <summary>Three glowing objects of the ice boss room (02200001_dg) as the field reads them: their lit parts' surface,
     /// what those parts show (Emit) and the light behind it (Glow). The drawn emission lit the tracer before; the aurora
-    /// ribbons' faint grey, drawn as 0.009, stood for a scene 13 times darker, and its light was the room's brightest.</summary>
-    [TestCase(86165.66f, 0.016f, 0.128f, 0.510f, 0.0155f, 0.1168f, 0.5004f, 174.8496, 171.5583, TestName = "Door: its white-blue art keeps its light")]
-    [TestCase(18026680f, 0.009f, 0.009f, 0.009f, 0.0007f, 0.0007f, 0.0007f, 645.5329, 50.2081, TestName = "Aurora: faint grey art gives a faint light")]
-    [TestCase(167202.9f, 0.130f, 0.131f, 0.146f, 0.0678f, 0.0683f, 0.0707f, 97.1308, 47.0352, TestName = "Trigger glow: mid tones give half")]
+    /// ribbons' faint grey, drawn as 0.009, stood for a scene 13 times darker, and its light was the room's brightest. Art
+    /// near white keeps its drawn light (<see cref="NightLamps.TracerEmit"/>'s cap).</summary>
+    [TestCase(86165.66f, 0.016f, 0.128f, 0.510f, 0.0155f, 0.1168f, 0.5004f, 174.8496, 174.8496, TestName = "Door: its white-blue art keeps its light")]
+    [TestCase(18026680f, 0.009f, 0.009f, 0.009f, 0.0007f, 0.0007f, 0.0007f, 645.5329, 281.1652, TestName = "Aurora: faint grey art gives a faint light")]
+    [TestCase(167202.9f, 0.130f, 0.131f, 0.146f, 0.0678f, 0.0683f, 0.0707f, 97.1308, 97.1308, TestName = "Trigger glow: its light-grey art keeps its light")]
     public void RealGlowsLightTheTracerByTheirGlow(float surface, float er, float eg, float eb, float gr, float gg, float gb,
         double drawn, double traced)
     {

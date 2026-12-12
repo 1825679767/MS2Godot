@@ -138,5 +138,11 @@ public class GlowTexelsTests
         var orangeSeen = GlowTexels.Emitted(Dds(4, 4, "DXT1", ColourBlock(Orange, Black, 0)), alpha: false, strength: 1f, scene: Share);
         Assert.That(orangeSeen[0], Is.EqualTo(1f).Within(1e-4));
         Assert.That(orangeSeen[1] / orangeSeen[0], Is.EqualTo(orange[1] / orange[0]).Within(1e-5));
+        // one read gives both, the same as the two reads; without a scene there is no scene emission
+        var both = GlowTexels.Emitted(grey, false, 1f, -1f, 0f, Share, out var bothSeen);
+        Assert.That(both, Is.EqualTo(GlowTexels.Emitted(grey, alpha: false, strength: 1f)));
+        Assert.That(bothSeen, Is.EqualTo(seen));
+        Assert.That(GlowTexels.Emitted(grey, false, 1f, -1f, 0f, null, out var none), Is.EqualTo(both));
+        Assert.That(none, Is.Null);
     }
 }

@@ -34,11 +34,23 @@ public static class GlowTexels
     /// <paramref name="scene"/>, when given, takes each texel's brightest linear channel (0 to 1, as drawn) to the share of
     /// the camera's white the scene behind it holds (0 to 1); the texel's colour is scaled by that over its brightest channel,
     /// so its hue stays. The path tracer's light source gives it the camera's inverse curve: a texel drawn white is a light
-    /// at least the camera's white, a mid one far less (Lamp.Glow).</summary>
+    /// at least the camera's white, a mid one far less (Lamp.Glow). It inverts the grey curve on the brightest channel, the
+    /// hue kept (not the shader's per-channel inverse), at exposure 1: the field's exposure is not known per texel and the
+    /// tracer's scale (NightLamps.DayLitScale) stands for it.</summary>
     public static float[] Emitted(byte[] dds, bool alpha, float strength, float low = -1f, float high = 0f, Func<float, float> scene = null)
     {
+        var drawn = Emitted(dds, alpha, strength, low, high, scene, out var seen);
+        return scene == null ? drawn : seen;
+    }
+
+    /// <summary>Emitted as drawn (the return) and, with <paramref name="scene"/>, as the scene (<paramref name="seen"/>; else
+    /// null), from one read of the texture.</summary>
+    public static float[] Emitted(byte[] dds, bool alpha, float strength, float low, float high, Func<float, float> scene, out float[] seen)
+    {
         var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high, Scene = scene };
+        seen = null;
         if (!Scan(dds, ref acc) || acc.All == 0) return null;
+        if (scene != null) seen = new[] { (float)(acc.Sr / acc.All), (float)(acc.Sg / acc.All), (float)(acc.Sb / acc.All) };
         return new[] { (float)(acc.Er / acc.All), (float)(acc.Eg / acc.All), (float)(acc.Eb / acc.All) };
     }
 
@@ -86,10 +98,10 @@ public static class GlowTexels
         long lit;
         public long All;
         public bool Alpha;
-        // the night glow's emission (Emitted): strength, mask and the linear sums
+        // the night glow's emission (Emitted): strength, mask and the linear sums, as drawn (E) and as the scene (S)
         public float Strength, Low, High;
         public Func<float, float> Scene;
-        public double Er, Eg, Eb;
+        public double Er, Eg, Eb, Sr, Sg, Sb;
         public void Add(float R, float G, float B, float A)
         {
             All++;
@@ -101,12 +113,13 @@ public static class GlowTexels
                 if (k > 0 && cover > 0)
                 {
                     double lr = Lin(R * k), lg = Lin(G * k), lb = Lin(B * k);
+                    Er += cover * lr; Eg += cover * lg; Eb += cover * lb;
                     if (Scene != null)
                     {
                         double top = Math.Max(lr, Math.Max(lg, lb));
-                        cover *= top > 0 ? (float)(Scene((float)top) / top) : 0f;
+                        double share = top > 0 ? cover * (float)(Scene((float)top) / top) : 0;
+                        Sr += share * lr; Sg += share * lg; Sb += share * lb;
                     }
-                    Er += cover * lr; Eg += cover * lg; Eb += cover * lb;
                 }
             }
             if (Alpha && A < MinAlpha || max < MinBright) return;
