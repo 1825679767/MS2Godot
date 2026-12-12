@@ -4757,7 +4757,7 @@ public partial class LiveSession
                 Shot("demolished.png");
                 continue;
             }
-            if (step == "buildmode" || step.StartsWith("buildmode:"))      // buildmode[:item id]: the home menu's build mode (RequestSetCraftMode 1 + first stored cube, or that item), the guide the server creates, a moved guide's cell, the build mode off and the guide removed
+            if (step == "buildmode" || step.StartsWith("buildmode:"))      // buildmode[:item id]: the home menu's build mode (RequestSetCraftMode 1 + the holder's first cube the space allows, or that item), the guide the server creates, a moved guide's cell, the build mode off and the guide removed
             {
                 bool sent;
                 if (step.Length > 10) sent = live.SendCraftModeStart(int.Parse(step[10..]));
