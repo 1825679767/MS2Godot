@@ -1907,6 +1907,8 @@ public partial class LiveSession
                     if (!n.Root.Visible) break;    // hidden (its quest mask): no spot helps
                 }
                 if (Gone()) continue;
+                // the put is no move: an idle rider makes no record by itself, so the server would range the talk from the old point
+                if (found) { live.player.ForceSyncStep(); await frames(10); }
                 // a page with a screen effect (screenEffectMovie): its name logged, shots a third into the fade and a second after it
                 async System.Threading.Tasks.Task FxShots(Ms2.Formats.World.NpcScriptTable.Content fx, string fxName)
                 {
@@ -2411,13 +2413,16 @@ public partial class LiveSession
                 Check($"{step}: the tooltip is back after the gathering", tip.ShownAction == 4 || live.ActionKeyCode(tfc.CurrentAction) != 4);
                 continue;
             }
-            if (step.StartsWith("at:"))      // at:x y z: the own pc put at that map point (no walk; the position goes out with the next sync), then 1 s
+            if (step.StartsWith("at:"))      // at:x y z: the own pc put at that map point (no walk), a sync record forced for it, then 1 s
             {
                 var ap = step[3..].Split(' ').Select(float.Parse).ToArray();
                 if (GodotObject.IsInstanceValid(live.player))
                 {
                     live.player.GlobalPosition = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(ap[0], ap[1], ap[2]));
                     live.player.Velocity = Vector3.Zero;
+                    // a put is no move: an idle rider makes no record by itself (no one-second term on the mount), so the
+                    // server would keep the old point and its trigger boxes would never see the new one
+                    live.player.ForceSyncStep();
                 }
                 await frames(60);
                 continue;
@@ -3338,6 +3343,7 @@ public partial class LiveSession
                 {
                     live.player.GlobalPosition = FieldBuilder.ToGodotPoint(c) + new Vector3(0, 5, 0);
                     live.player.Velocity = Vector3.Zero;
+                    live.player.ForceSyncStep();    // a put is no move: an idle rider makes no record by itself
                 }
                 Check($"{step}: the own pc in the box ({at})", at != null);
                 await frames(120);
@@ -3356,6 +3362,8 @@ public partial class LiveSession
                 if (p != null && pfc.StandInPortal(p.Id))
                 {
                     await frames(60);
+                    // the server checks the pc against the portal box: an idle rider put there made no record by itself
+                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); await frames(10); }
                     if (pfc.LivePortalPoll()) pfc.LivePortalUse();
                     await frames(10);
                 }
