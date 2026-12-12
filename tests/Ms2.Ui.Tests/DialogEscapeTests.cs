@@ -159,12 +159,6 @@ public class DialogEscapeTests
         Assert.That(DialogGates.AnyClosable(registry), Is.False);
     }
 
-    /// <summary>
-    /// The HUD's key path (HudScene.DialogKeys) leaves these dialogs to the walk: no hand Esc line closes the fame point board,
-    /// the level-up guide or the learning guide before it, and none closes the item enchant, treasure map or merge dialogs,
-    /// whose client vfunc_13 does not close (uiitemenchantdialog.cpp:550, uiitemtreasuremapdialog.cpp:167,
-    /// uiitemmergeoptiondialog.cpp:430). The walk is the key path's last Esc line.
-    /// </summary>
     /// <summary>The field's Esc runs only under the field's sub scene (CUIService FUN_141adda20, uiservice.cpp:2799; UISceneGamePlay
     /// hidden under the others), and the HUD's Escape asks that before the tooltips, the closable dialogs and the game menu.</summary>
     [Test]
@@ -186,6 +180,12 @@ public class DialogEscapeTests
         Assert.That((gate < run, gate < menu), Is.EqualTo((true, true)), "the gate comes before the field's Esc steps");
     }
 
+    /// <summary>
+    /// The HUD's key path (HudScene.DialogKeys) leaves these dialogs to the walk: no hand Esc line closes the fame point board,
+    /// the level-up guide or the learning guide before it, and none closes the item enchant, treasure map or merge dialogs,
+    /// whose client vfunc_13 does not close (uiitemenchantdialog.cpp:550, uiitemtreasuremapdialog.cpp:167,
+    /// uiitemmergeoptiondialog.cpp:430). The walk is the key path's last Esc line.
+    /// </summary>
     [Test]
     public void TheKeyPathHasNoHandEscLineForTheWalkDialogs()
     {
