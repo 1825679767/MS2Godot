@@ -1269,6 +1269,7 @@ public partial class HudScene : Node, IUiStageHost
             DialogOfId = FindGuideDialogOf,
             ArrowBlocked = GuidePopupOrBoxOpen,
             DialogArrowBlocked = GuideCinematicOrBox,
+            TopDialogName = () => Ms2.Ui.Hud.DialogGates.TopEntity(MovieDialog.Live, 4)?.TypeName,
             ProjectWorld = ProjectGuideWorld,
             GameMenuChildPos = GameMenuChildPos,
             // CKeyTable::FindQuickSlotBySkillAndItemUid over the session's key table (the kind 1 arrows)

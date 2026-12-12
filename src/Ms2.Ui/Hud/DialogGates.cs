@@ -23,8 +23,14 @@ public static class DialogGates
 
     /// <summary>
     /// The open-dialog lookup the guide's arrows use (GuideUIById / GuideUIByName, uiguideeventarrow.cpp:629-657; an
-    /// arrow gives up on a null GetScript, :874-878, :719-723, :679-683): the registry's loaded, not closed controller
-    /// whose type name matches (case blind), else null. The client's FindObjectByName also answers closed and
+    /// arrow gives up on a null GetScript, :874-878, :719-723, :679-683): the registry's loaded controller whose type name
+    /// matches (case blind), else null. A dialog must not be closed; the head-up strips (<see cref="UiController.IsDialogEntity"/>
+    /// false: the upper HUD the keyboard-controls and fishing-book arrows point into) are UIObjects the client finds by name
+    /// all the time, closed state or none. Two registered classes answer "HomeMenuDialog" (UIHomeMenuDialog, uihomemenudialog.cpp:237,
+    /// and UIPhotoStudioMenuDialog, uiphotostudiomenudialog.cpp:56); CreateAllDialogs registers the photo studio's after the
+    /// home menu's (uiservice.cpp:2655, :2670) and RegisterObject's m_mapC.SetAt (:1769) keeps the later, so the name reaches
+    /// the home menu's movie never: the furnish arrow at HomeMenuDialog.m_craftMode finds the photo studio's menu, which has
+    /// no script while that studio is not open, and stays hidden. The client's FindObjectByName also answers closed and
     /// never-opened dialogs; <see cref="Ms2.Ui.Guide.GuideDialogLookup.Resolve"/> adds those for the dialog conditions.
     /// A list read with no allocation: the conditions ask it on every guide tick for each event left queued by a dialog
     /// open, and the arrows every frame one shows; the HUD's former walk of its whole node tree with GetChildren there
@@ -36,11 +42,16 @@ public static class DialogGates
         for (int i = 0; i < dialogs.Count; i++)
         {
             var d = dialogs[i];
-            if (d.Host?.Entity != null && !d.IsClosed && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase))
-                return d;
+            if (d.Host?.Entity != null && Answers(d, typeName)) return d;
         }
         return null;
     }
+
+    /// <summary>Whether a loaded controller is the one the client's FindObjectByName(<paramref name="typeName"/>) reaches
+    /// (<see cref="FindOpen"/>'s rules, apart from the movie being loaded).</summary>
+    internal static bool Answers(UiController d, string typeName) =>
+        (!d.IsDialogEntity || !d.IsClosed) && d is not HomeMenuDialogController
+        && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The dialogs' part of UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:296-330) for a key: layers 0..4 in
@@ -72,6 +83,21 @@ public static class DialogGates
                 if (next.IsDialogEntity && next.EntityShown && next.EscapeKey()) return true;
             }
         }
+        return false;
+    }
+
+    /// <summary>
+    /// UIGuideEventArrowDialog::FUN_141960510 (@0x141960510, uiguideeventarrow.cpp:947-959): an arrow with no focusDialogName
+    /// passes; otherwise the top dialog of layer 4 must exist and its name (vfunc_1) must be one of the arrow's.
+    /// <paramref name="topName"/> is read only for an arrow that has a list. No allocation.
+    /// </summary>
+    public static bool FocusSceneAllows(IReadOnlyList<string> scenes, Func<string> topName)
+    {
+        if (scenes == null || scenes.Count == 0) return true;
+        var top = topName?.Invoke();
+        if (top == null) return false;
+        for (int i = 0; i < scenes.Count; i++)
+            if (string.Equals(scenes[i], top, StringComparison.Ordinal)) return true;
         return false;
     }
 
