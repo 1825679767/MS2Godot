@@ -1711,12 +1711,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         focus.GuideDistance = guideCamDistance;
         focus.GuideZoomVelocity = guideCamZoomVelocity;
-        var (farthest, velocity) = focus.Zoom(step, zoom.Setting.Distance);   // the field data's m_23c
-        if (freeCameraOn) return;
-        if (homeCameraOn) { homeCamera.SetMaxZoom(farthest); return; }
-        if (CameraModeType != World.TriggerCamera.Target) return;
-        zoom.SetMaxZoom(farthest);
-        zoom.Push(velocity);
+        bool follow = !freeCameraOn && !homeCameraOn && CameraModeType == World.TriggerCamera.Target;
+        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow);   // the field data's m_23c
     }
 
     /// <summary>

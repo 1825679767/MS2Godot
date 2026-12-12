@@ -95,6 +95,32 @@ public class GuideCameraFocusTests
         Assert.That(z.Distance, Is.EqualTo(1100f).Within(0.01f));
     }
 
+    // A return while the free camera (or a trigger camera) is up still puts the follow camera's farthest zoom back at the
+    // field's: every mode sets m_54 (base vfunc_16) and the follow mode inherits it when it comes back.
+    [Test]
+    public void AReturnUnderTheFreeCameraPutsTheFollowCamerasFarthestZoomBack()
+    {
+        var f = new GuideCameraFocus();
+        var cam = new Ms2.Formats.World.FieldCamera();
+        var z = new Ms2.Formats.World.TargetCameraZoom { Setting = cam };
+        z.Reset();
+        var view = new OpenView();
+        var at = new System.Numerics.Vector3(-6750f, 2251f, 4050f);
+        float yaw = (cam.HAngleDeg + 180f) * MathF.PI / 180f;
+        z.Update(at, yaw, 1f / 60f, 0, view);
+
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, null, followActive: true);
+        for (int i = 0; i < 120; i++) z.Update(at, yaw, 1f / 60f, 0, view);
+        Assert.That(z.Distance, Is.EqualTo(1500f).Within(0.01f));
+
+        // the free camera is up: the follow camera does not update and takes no velocity
+        f.ApplyZoom(GuideCameraFocus.Step.Return, cam.Distance, z, null, followActive: false);
+        Assert.That(z.Velocity, Is.EqualTo(0f), "no zoom velocity outside the follow mode");
+
+        // the free camera ends: the follow camera is back with the field's farthest zoom
+        Assert.That(z.MaxZoom, Is.EqualTo(cam.Distance));
+    }
+
     // Any other mode (the home camera) is snapped to the guide: its re-target puts the distance at the new farthest zoom
     // (vfunc_24, m_50 = m_54), and back at the field's on the return.
     [Test]

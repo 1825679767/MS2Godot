@@ -35,6 +35,22 @@ public sealed class GuideCameraFocus
     public (float Farthest, float Velocity) Zoom(Step step, float fieldDistance) =>
         step == Step.Focus ? (GuideDistance, -GuideZoomVelocity) : (fieldDistance, GuideZoomVelocity);
 
+    /// <summary>
+    /// Applies the step's zoom whatever camera mode is up. The farthest zoom (m_54) is set by the base
+    /// CCameraMode::vfunc_16 @0x140afd8c0 (cameramode.cpp:194-197) in every mode, and the next mode copies it from the
+    /// previous one (cameramode.cpp:285). So the follow camera's farthest zoom is set even under the free camera or a
+    /// trigger camera, and the home camera's too while it is up (vfunc_16 @0x140b66120). Only the follow mode takes the
+    /// velocity (SetZoomVelocity @0x14183c3b0 is CTargetCameraMode's).
+    /// </summary>
+    public void ApplyZoom(Step step, float fieldDistance, Ms2.Formats.World.TargetCameraZoom follow,
+        Ms2.Formats.World.HomeCameraMode home, bool followActive)
+    {
+        var (farthest, velocity) = Zoom(step, fieldDistance);
+        follow.SetMaxZoom(farthest);
+        home?.SetMaxZoom(farthest);
+        if (followActive) follow.Push(velocity);
+    }
+
     object focused;
 
     /// <summary>The guide the camera was turned to, null for none.</summary>
