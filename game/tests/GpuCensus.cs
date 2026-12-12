@@ -4,6 +4,7 @@
 //   MS2_CENSUS_NPCS=id:count,...  npcs in a grid in front of the PC (away from the camera), cycling their Attack/Skill sequences
 //   MS2_CENSUS_WALK=1             the PC walks a fixed square
 //   MS2_CENSUS_FX=n               n skill effects near the PC on a loop
+//   MS2_CENSUS_GLOW_AB=1          effect glow lights (path tracing, option on) shown and hidden in turns per window
 //   MS2_CENSUS_REMOTES=n          n other players (the PC's offline look) through a RemoteLayer, each walking a circle round
 //                                 the PC (a walk record every 6 frames) with a normal attack cast every 120 (the perf gate's
 //                                 remotes traffic), on the ground below each point (a downward ray per walk step, cast at
@@ -81,6 +82,8 @@ public sealed partial class GpuCensus : Node
     ShimmerPass shimmer;
     double shimmerGpu;
     int shimmerFrames;
+    // MS2_CENSUS_GLOW_AB=1: the path tracer's effect glow lights shown and hidden in turns, one window each
+    readonly bool glowAb = Env("MS2_CENSUS_GLOW_AB") == "1";
     readonly List<int> ids = new();
     readonly Dictionary<int, int[]> skillSeqs = new();
     readonly Dictionary<int, (Vector3S pos, short rot)> placed = new();
@@ -477,6 +480,12 @@ public sealed partial class GpuCensus : Node
         double wallMs = System.Diagnostics.Stopwatch.GetElapsedTime(wall).TotalMilliseconds / Win; wall = System.Diagnostics.Stopwatch.GetTimestamp();
         GD.Print($"census {name} w{n / Win} wall ms {wallMs:F2} frame ms {ms / Win:F2} max {maxMs:F1} process ms {procMs / Win:F2} physics ms {physMs / Win:F2} (per-second max) span ms {spanMs / Win:F2} physics span ms {pspanMs / Win:F2} ticks {pticks} | {probe.Line()}");
         GD.Print($"census-glue {name} w{n / Win} {glue.Line(Win)}");
+        if (glowAb)
+        {
+            // A/B under the same load: this window's glow lights shown or hidden (sampling runs in both), the next one the other
+            GD.Print($"census-glow-ab {name} w{n / Win} lights {(EffectInstance.GlowLightsHidden ? "hidden" : "shown")} gpu {probe.GpuAvg:F2} frame {ms / Win:F2}");
+            EffectInstance.GlowLightsHidden = !EffectInstance.GlowLightsHidden;
+        }
         ms = 0; maxMs = 0; procMs = 0; physMs = 0; spanMs = 0; pspanMs = 0; pticks = 0;
         if (n < frames) return;
         var t1 = ThreadTimes.Read();
@@ -493,7 +502,8 @@ public sealed partial class GpuCensus : Node
                  $"drawn {Avg(13, "F0")} draws {Avg(5, "F0")} draws_max {Max(6, "F0")} prims {Avg(7, "F0")} prims_max {Max(8, "F0")} drawn_max {Max(9, "F0")} vmem {Max(10, "F1")} shimmer_gpu {shimmerGpu / Math.Max(1, n):F2} shimmer_frames {shimmerFrames} sample_us {sampleUs / Math.Max(1, sampled):F1}" +
                  (hits > 0 ? $" hits {hitCount} hit_us {hitTicks * 1e6 / System.Diagnostics.Stopwatch.Frequency / Math.Max(1, hitCount):F2} hit_bytes {(double)hitBytes / Math.Max(1, hitCount):F1} damage_numbers {damage?.Count ?? -1}" : ""));
         var glow = EffectInstance.Glowing;
-        GD.Print($"census-glow {name} on {glow.On} effects {glow.Count} shown {glow.Shown} made {glow.Made} frames {glow.Frames} samples {glow.Samples}");
+        double stepMs = glow.Frames > 0 ? EffectInstance.GlowTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / glow.Frames : 0;
+        GD.Print($"census-glow {name} on {glow.On} effects {glow.Count} shown {glow.Shown} made {glow.Made} frames {glow.Frames} samples {glow.Samples} step_ms {stepMs:F4}");
         GD.Print($"census-glue-calls {name} {GlueProbe.Hist(n, 60)}");
         static string Pct(List<double> l, double q) { if (l.Count == 0) return "-"; var c = l.OrderBy(x => x).ToList(); return c[Math.Min(c.Count - 1, (int)(q * c.Count))].ToString("F2", System.Globalization.CultureInfo.InvariantCulture); }
         static string Mean(List<double> l) => l.Count == 0 ? "-" : l.Average().ToString("F3", System.Globalization.CultureInfo.InvariantCulture);

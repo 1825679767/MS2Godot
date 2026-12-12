@@ -25,6 +25,10 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
     internal static readonly EffectGlow.Registry<EffectInstance> Glowing = new();
     /// <summary>The field's pack set while <see cref="Glowing"/> is on: the textures' emission is read from it.</summary>
     internal static PackSet GlowPacks;
+    /// <summary>The field driver's time stepping the glow lights, summed (Stopwatch ticks; the GPU census reads it).</summary>
+    internal static long GlowTicks;
+    /// <summary>A measure's switch (the GPU census's A/B windows): every step still samples, the lights stay hidden.</summary>
+    internal static bool GlowLightsHidden;
 
     /// <summary>A skill or attack effect: it may light its surroundings under the path tracer (set before it enters the tree).</summary>
     public bool GlowLights;

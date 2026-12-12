@@ -33,12 +33,15 @@ public partial class Field
 
         void GlowFrame()
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             int others = 1;   // the sun
             foreach (var n in lightCopies.Nodes) if (n != null && n.Visible) others++;
             if (lampNodes != null) foreach (var n in lampNodes) if (n != null && n.Visible) others++;
             if (own != null && own.Visible) others++;
             var cam = field.camera.GlobalPosition;
-            EffectInstance.Glowing.Frame(this, new Vec3(cam.X, cam.Y, cam.Z), EffectGlow.Budget(others), FieldLights.WorldUnit);
+            int budget = EffectInstance.GlowLightsHidden ? 0 : EffectGlow.Budget(others);
+            EffectInstance.Glowing.Frame(this, new Vec3(cam.X, cam.Y, cam.Z), budget, FieldLights.WorldUnit);
+            EffectInstance.GlowTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         }
 
         void GlowStop()
