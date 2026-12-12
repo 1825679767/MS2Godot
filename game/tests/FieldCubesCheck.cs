@@ -346,6 +346,34 @@ public partial class FieldCubesCheck : Node3D
             Expect(fx.Inserted.Count == releasedKeys.Length && hits == releasedKeys.Length,
                 $"remove effects {fx.Inserted.Count}, at the released cubes {hits}: {(fx.Inserted.Count > 0 ? fx.Inserted[0].Effect : "none")}");
         }));
+        // FUN_1410cc160's frames stand at MS2 points: drawn, each frame (a 150 square) is centred on its point in the field's
+        // world (the field's World turns MS2 axes into Godot's), not at the raw MS2 numbers, and the instance transform is
+        // the mesh's whole placement (the model's 76 up node offset is not added: NiInstancingUtilities::ComputeWorldBound)
+        PlotBuildGuideDraws guides = null;
+        Node3D guideSet = null;
+        var guideAt = new System.Numerics.Vector3(-750f, 750f, 150f);
+        steps.Add(("build guides", () =>
+        {
+            AddChild(guides = new PlotBuildGuideDraws(fb));
+            guideSet = guides.Guides.Draw([new PlotBuildGuides.Guide(guideAt, 90f, 0f)]) as Node3D;
+        }, () =>
+        {
+            Expect(guideSet is { Visible: true } && guideSet.IsInsideTree(), "build guide frames drawn in the tree");
+            var want = world.GlobalTransform * new Vector3(guideAt.X, guideAt.Y, guideAt.Z);
+            int copies = 0, near = 0;
+            if (guideSet != null)
+                foreach (var child in guideSet.GetChildren())
+                    if (child is MultiMeshInstance3D { Multimesh: { InstanceCount: > 0 } mm } mmi)
+                    {
+                        copies++;
+                        var box = mmi.GlobalTransform * InstanceRows.Transform(mm, 0) * mm.Mesh.GetAabb();
+                        var at = box.GetCenter();
+                        if (at.DistanceTo(want) < 5f) near++;
+                        else GD.Print($"field cubes:   build guide copy centred at {at}, want {want}");
+                    }
+            Expect(copies > 0 && near == copies, $"build guide copies {copies}, centred on the frame's world point {near}");
+        }));
+
         if (perf > 0) PerfSteps();
     }
 
