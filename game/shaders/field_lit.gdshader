@@ -221,6 +221,14 @@ instance uniform float ms2_receive = 1.0;
 // the per-vertex form: the lit colour and the same in the sun's full shadow, from the vertex shader
 varying vec3 vert_lit;
 varying vec3 vert_lit0;
+#if !defined(ADD) && !defined(RT)
+// the lamp shadows (game/scripts/LampShadows.cs, light() below): the colour without the sun before the lamps (linear), the
+// lamps' light added to it, the albedo they light (linear, times their dimmer) and the share of the colour the fog leaves
+// (lamp_c0.a: one varying, as Godot counts each varying as one of its 32 slots whatever its size)
+varying vec4 lamp_c0;
+varying vec3 lamp_add;
+varying vec3 lamp_alb;
+#endif
 
 // The lights are evaluated per vertex (PERVERTEXFORLIGHTS 1, see the top).
 bool per_vertex() {
@@ -497,12 +505,22 @@ void fragment() {
 #if defined(LIT) && !defined(ADD)
 	// the lamps (ms2_lamps.gdshaderinc, at night only): their light on the albedo the traced form takes (above), added in
 	// linear light to the client's colour as the tracer adds its lamps, the same in and out of the sun's shadow
+#ifndef RT
+	lamp_add = vec3(0.0);
+	lamp_c0 = vec4(0.0, 0.0, 0.0, 1.0);
+#endif
 	if (ms2_lamp_dim > 0.0) {
 		vec3 lamp = ms2_lamps(world_pos, normalize(world_normal));
 		if (any(greaterThan(lamp, vec3(0.0)))) {
 			vec3 lw = ms2_ambient + ms2_sun_color;
 			vec3 lm = mix(dif, (ms2_ambient * amb + ms2_sun_color * dif) / max(lw, vec3(1e-4)), step(vec3(1e-4), lw));
-			vec3 lamp_lit = clamp(ms2_lamp_lin(lm * t.rgb), 0.0, 1.0) * lamp;
+			vec3 lamp_a = clamp(ms2_lamp_lin(lm * t.rgb), 0.0, 1.0);
+			vec3 lamp_lit = lamp_a * lamp;
+#ifndef RT
+			lamp_c0.rgb = ms2_lamp_lin(c0);
+			lamp_add = lamp_lit;
+			lamp_alb = lamp_a * ms2_lamp_dim;
+#endif
 			c = ms2_lamp_gamma(ms2_lamp_lin(c) + lamp_lit);
 			c0 = ms2_lamp_gamma(ms2_lamp_lin(c0) + lamp_lit);
 		}
@@ -541,6 +559,9 @@ void fragment() {
 #ifndef ADD
 	c = mix(c, ms2_hfog_color, hf);
 	c0 = mix(c0, ms2_hfog_color, hf);
+#if defined(LIT) && !defined(RT)
+	lamp_c0.a = 1.0 - hf;
+#endif
 #endif
 	vec4 fog_out = vec4(ms2_fog_color, fog_share);
 #ifndef FADE
@@ -553,6 +574,9 @@ void fragment() {
 		float k = a > 1.0 ? a : 1.0;
 		c = clamp(mix(c, ms2_fog_color, fog_share) * k, 0.0, 1.0);
 		c0 = clamp(mix(c0, ms2_fog_color, fog_share) * k, 0.0, 1.0);
+#if defined(LIT) && !defined(ADD) && !defined(RT)
+		lamp_c0.a *= (1.0 - fog_share) * k;
+#endif
 		a = min(a, 1.0);
 		fog_out = vec4(0.0);
 	}
@@ -607,5 +631,32 @@ void light() {
 #endif
 		DIFFUSE_LIGHT += sun_share * mix(1.0, att, ms2_receive);
 	}
+#if !defined(ADD) && !defined(RT)
+	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
+	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
+	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added
+	// (ms2_lamp_at), by the fade; the lamp's own-model share stays (the map leaves the lamp's own model out, whose shut-in
+	// the share already holds). The engine's own light from it is not used.
+	else if (any(greaterThan(lamp_add, vec3(0.0)))) {
+		vec3 lc = LIGHT_COLOR;
+		float rg = lc.r + lc.g;
+		int id = rg > 0.0 ? int(lc.r / rg * 256.0) : -1;
+		if (id >= 0 && ms2_lamp_listed(world_pos, id)) {
+			vec4 la = texelFetch(ms2_lamp_table, ivec2(id, 0), 0), lb = texelFetch(ms2_lamp_table, ivec2(id, 1), 0),
+				lv = texelFetch(ms2_lamp_table, ivec2(id, 2), 0);
+			vec3 to = la.xyz - world_pos;
+			float d2 = dot(to, to), r2 = la.w * la.w;
+			if (d2 < r2) {
+				float x = d2 / r2, w = 1.0 - x * x;
+				float d = max(sqrt(d2), 1e-6);
+				float ndl = max(dot(to, normalize(world_normal)), 0.0) / d;
+				float seen = clamp(lv.x - dot(lv.yzw, to) / d, 0.0, 1.0);
+				vec3 lost = lamp_alb * lb.rgb * (ndl / max(d2, lb.w * lb.w) * seen * max(w * w - ATTENUATION, 0.0) * (lc.b / rg));
+				vec3 had = lamp_c0.rgb + lamp_add;
+				DIFFUSE_LIGHT += (ms2_lamp_gamma(lamp_c0.rgb + max(lamp_add - lost, vec3(0.0))) - ms2_lamp_gamma(had)) * lamp_c0.a;
+			}
+		}
+	}
+#endif
 }
 #endif

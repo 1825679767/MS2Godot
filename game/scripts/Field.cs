@@ -441,6 +441,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         await Budget();
         GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
         FieldLights.SetLamps(lampGrid);
+        // the lamps nearest the camera's target cast real shadows (LampShadows): only over the raster's own shadow casters,
+        // with which a shadow map sees the walls and housings (none built: no map, as it would see nothing)
+        if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)
+            AddChild(new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
         StartDayNight();
         await Budget();
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step

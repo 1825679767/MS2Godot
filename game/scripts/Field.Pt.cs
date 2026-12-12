@@ -25,6 +25,9 @@ public partial class Field
 
     PtDriver pt;
 
+    /// <summary>Whether the path tracer draws the field now (its driver runs).</summary>
+    public bool PathTraced => pt != null;
+
     /// <summary>The lamps and glowing objects the path tracer lights (NightLamps.Traced), gathered as the field loads with it
     /// on; null with it off.</summary>
     System.Collections.Generic.List<Ms2.Formats.World.NightLamps.Lamp> ptLamps;

@@ -54,6 +54,25 @@ vec3 ms2_lamps(vec3 p, vec3 n) {
 	return (sum + rest * clamp(n.y, 0.0, 1.0)) * ms2_lamp_dim;
 }
 
+// Whether lamp id lights p from p's grid cell (one of its twelve), as ms2_lamps takes it: the lamp shadows
+// (game/scripts/LampShadows.cs, field_lit.gdshader light()) take their shadow off only a lamp the pixel took.
+bool ms2_lamp_listed(vec3 p, int id) {
+	vec2 g = (p.xz - ms2_lamp_cells.xy) * ms2_lamp_cells.z;
+	ivec2 c = ivec2(floor(g));
+	ivec2 size = textureSize(ms2_lamp_grid, 0);
+	if (any(lessThan(c, ivec2(0))) || c.x * 3 >= size.x || c.y >= size.y) { return false; }
+	ivec2 t = ivec2(c.x * 3, c.y);
+	for (int k = 0; k < 3; k++) {
+		vec4 ids = texelFetch(ms2_lamp_grid, t + ivec2(k, 0), 0) * 255.0;
+		for (int j = 0; j < 4; j++) {
+			int at = int(ids[j] + 0.5) - 1;
+			if (at == id) { return true; }
+			if (at < 0) { return false; }
+		}
+	}
+	return false;
+}
+
 // The sRGB decode and encode the tracer's forms and PtEncode use: the lamps add in linear light to the client's gamma colour.
 vec3 ms2_lamp_lin(vec3 c) {
 	c = max(c, vec3(0.0));

@@ -131,6 +131,8 @@ public static class FieldLights
     /// <summary>The raster's lamp lights (LampGrid, ms2_lamps.gdshaderinc) as last set: on while a field's grid has any.</summary>
     static bool lampsOn;
     static float lampDimShown;
+    /// <summary>The lamps' strength as last set (ms2_lamp_dim, <see cref="PublishLampDim"/>): 0 by day or without lamps.</summary>
+    public static float LampDim => lampDimShown;
     static readonly StringName lampTableName = "ms2_lamp_table", lampGridName = "ms2_lamp_grid", lampCellsName = "ms2_lamp_cells",
         lampRestName = "ms2_lamp_rest",
         lampDimName = "ms2_lamp_dim";
