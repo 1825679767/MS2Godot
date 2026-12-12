@@ -19,7 +19,7 @@ namespace Ms2Godot.Net;
 ///              logs the own state, the trigger editor and the label heads.
 /// removeat:item  the build mode, the guide on the item's cell, the remove (E, the confirm box's first button), the build mode
 ///              off; checks: the cell is empty.
-/// ownplot      the pc GM-placed (/coord) on its own plot's first cell on this field; logs the point; checks: an own plot.
+/// ownplot      the pc GM-placed (/coord) on its own plot's middle cell on this field; logs the point; checks: an own plot.
 /// keptcells:on|gone  each cell placefree kept: on checks its cube is there with a drawn node; gone checks the cell is
 ///              empty and has no node (a plot release with the flag byte 0 clears the plot's placed cubes), then forgets them;
 ///              checks: at least one cell is kept.

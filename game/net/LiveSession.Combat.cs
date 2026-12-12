@@ -4782,7 +4782,7 @@ public partial class LiveSession
                 Check($"{step}: the build mode ended (guide {(live.CubeCraft.Guide == null ? "removed" : "still there")})", !live.CubeCraft.InCubeMode);
                 continue;
             }
-            if (step.StartsWith("guidehold:"))      // guidehold:<item>[:<seconds>]: the pc GM-placed on its own plot's first cube, the build mode with that item held for the seconds (30) while another client watches the guide, then off
+            if (step.StartsWith("guidehold:"))      // guidehold:<item>[:<seconds>]: the pc GM-placed on its own plot's middle cell, the build mode with that item held for the seconds (30) while another client watches the guide, then off
             {
                 var a = step[10..].Split(':');
                 int itemId = int.Parse(a[0]), secs = a.Length > 1 ? int.Parse(a[1]) : 30;
