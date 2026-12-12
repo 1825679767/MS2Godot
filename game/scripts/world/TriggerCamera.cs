@@ -71,6 +71,10 @@ public interface ILocalCameraFollow
     /// 364-397): m_f0 = 0, so the follow camera is placed at once, at <paramref name="distance"/> (null: the farthest, m_54)
     /// and the field's turn (m_68 = m_48).</summary>
     void Retarget(float? distance);
+    /// <summary>The follow mode's vfunc_6(1), which CameraMgr::SetMode runs on each entry into it (camera.cpp:2186,
+    /// targetcameramode.cpp:136-171): the zoom snaps to the farthest unless the local mode handed it over
+    /// (<see cref="TakeShown"/>), see <see cref="Ms2.Formats.World.TargetCameraZoom.Enter"/>.</summary>
+    void EnterFollow();
 }
 
 /// <summary>
@@ -438,6 +442,7 @@ public sealed class TriggerCamera
             lookCenter = null;
             // m_1b8: the depth of field is handed back only to the follow mode (m_spMode == m_spTargetMode, :2176-2183)
             Effects.FollowModeSet(setting.DofNear, setting.DofFar);
+            follow?.EnterFollow();   // m_spMode->vfunc_6(1) (:2186): trigger, fly-by, action and reset ends snap the zoom
             return;
         }
         if (nMode == LocalTarget)

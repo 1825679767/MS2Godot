@@ -127,4 +127,55 @@ public class TargetCameraZoomTests
             for (int f = 0; f < 30; f++) z.Update(Vector3.Zero, Yaw, Dt, f == 0 ? -1 : 0, view);
         Assert.That(z.Distance, Is.EqualTo(1100f + want).Within(0.01f));
     }
+
+    /// <summary>The player wheels in from the farthest; the last notch's coast still runs when another mode takes over.</summary>
+    static TargetCameraZoom WheeledIn(View view)
+    {
+        var z = new TargetCameraZoom { Setting = new FieldCamera() };
+        z.Reset();
+        for (int i = 0; i < 3; i++)
+            for (int f = 0; f < 30; f++) z.Update(Vector3.Zero, Yaw, Dt, f == 0 ? 1 : 0, view);
+        z.Update(Vector3.Zero, Yaw, Dt, 1, view);
+        Assert.That(z.Distance, Is.LessThan(z.MaxZoom - 100f));
+        Assert.That(z.Velocity, Is.Not.EqualTo(0f));
+        return z;
+    }
+
+    /// <summary>CTargetCameraMode::vfunc_6(1) (@0x14183a260, targetcameramode.cpp:136-171), run by every SetMode(2): a trigger
+    /// camera's end (triggeractioncli.cpp:975-993), a fly-by's end (flybycameramode.cpp:173) and the camera reset
+    /// (triggerservice.cpp:840/880) put the zoom at the farthest (m_50 = m_54) with no motion, and it stays there.</summary>
+    [Test]
+    public void TheFollowEntryPutsTheZoomAtTheFarthestWithNoMotion()
+    {
+        var view = new View();
+        var z = WheeledIn(view);
+        Assert.That(z.Enter(), Is.True);
+        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom));
+        Assert.That(z.Velocity, Is.EqualTo(0f));
+        for (int f = 0; f < 60; f++) z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom).Within(0.01f));
+    }
+
+    /// <summary>The local camera mode entered from the follow mode hands its cameras over on its leave (FUN_14183dfe0,
+    /// m_f8 = 1, localtargetcameramode.cpp:147-155): that entry keeps the zoom; m_f8 is cleared, so the next entry snaps,
+    /// and the map leave (FUN_14183e040, camera.cpp:956-960) clears it as well.</summary>
+    [Test]
+    public void TheLocalModesHandOverKeepsTheZoomOnce()
+    {
+        var view = new View();
+        var z = WheeledIn(view);
+        float d = z.Distance, v = z.Velocity;
+        z.HandOver();
+        Assert.That(z.Enter(), Is.False);
+        Assert.That(z.Distance, Is.EqualTo(d));
+        Assert.That(z.Velocity, Is.EqualTo(v));
+        Assert.That(z.HandedOver, Is.False);
+        Assert.That(z.Enter(), Is.True);
+        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom));
+
+        z = WheeledIn(view);
+        z.HandOver();
+        z.Reset();
+        Assert.That(z.HandedOver, Is.False);
+    }
 }

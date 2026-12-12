@@ -68,13 +68,40 @@ public sealed class TargetCameraZoom
     public static float ExtraDistanceOf(float constant, FieldData field, bool inCubeMode) =>
         inCubeMode && field != null ? field.CameraExtraDistance + constant : constant;
 
-    /// <summary>Puts the zoom at the field's farthest distance with no motion (the field load).</summary>
+    /// <summary>m_f8: the local camera mode handed the follow mode its cameras (<see cref="HandOver"/>), so the next
+    /// <see cref="Enter"/> keeps the zoom.</summary>
+    public bool HandedOver { get; private set; }
+
+    /// <summary>Puts the zoom at the field's farthest distance with no motion (the field load). The map leave clears the
+    /// hand-over (CameraMgr::FUN_140aeb600 into FUN_14183e040, camera.cpp:956-960, targetcameramode.cpp:887-891).</summary>
     public void Reset()
     {
         MaxZoom = Distance = coastDist = Setting.Distance;
         Velocity = 0;
         coastLeft = 0;
         coastPhase = 0;
+        HandedOver = false;
+    }
+
+    /// <summary>FUN_14183dfe0 (@0x14183dfe0, targetcameramode.cpp:878-884), from the local camera mode's vfunc_7 when it was
+    /// entered from the follow mode (localtargetcameramode.cpp:147-155): m_f8 = 1, the next entry keeps the zoom.</summary>
+    public void HandOver() => HandedOver = true;
+
+    /// <summary>
+    /// CTargetCameraMode::vfunc_6 (@0x14183a260, targetcameramode.cpp:136-171), which CameraMgr::SetMode runs on every entry
+    /// into the follow mode (camera.cpp:2186): without the local mode's hand-over (m_f8 == 0) the distance snaps to the
+    /// farthest (m_50 = FUN_140b67d10(), the running mode's m_54, here the follow mode's own) with no zoom motion; with it the
+    /// zoom stays as it was. m_f8 is cleared either way. True when it snapped: the caller then drops the near-settle blend
+    /// (m_fc = 0, m_100 = 0), places the shown camera at once (m_f0 = 0) and restarts the loose.
+    /// Deviation: the client leaves m_84 (the zoom velocity) as it was, so a coast another mode cut off would go on after
+    /// the snap; ours stops it, the snap is with no motion.
+    /// </summary>
+    public bool Enter()
+    {
+        bool snap = !HandedOver;
+        HandedOver = false;
+        if (snap) SetView(MaxZoom, null);
+        return snap;
     }
 
     /// <summary>Scripted runs: the zoom distance (clamped to Nearest .. farthest + ExtraDistance) and the angle in radians
