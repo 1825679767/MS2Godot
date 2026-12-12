@@ -141,24 +141,77 @@ public class TargetCameraZoomTests
         return z;
     }
 
+    /// <summary>The look point's height above the target the zoom places for its distance <paramref name="d"/>.</summary>
+    static float HeightAt(TargetCameraZoom z, float d)
+    {
+        z.Place(Vector3.Zero, d, Yaw, out _, out var look, out _);
+        return look.Y;
+    }
+
     /// <summary>CTargetCameraMode::vfunc_6(1) (@0x14183a260, targetcameramode.cpp:136-171), run by every SetMode(2): a trigger
-    /// camera's end (triggeractioncli.cpp:975-993), a fly-by's end (flybycameramode.cpp:173) and the camera reset
-    /// (triggerservice.cpp:840/880) put the zoom at the farthest (m_50 = m_54) with no motion, and it stays there.</summary>
+    /// camera's end, a fly-by's end and the camera reset set m_50 to the farthest (m_54) but keep the eye's offset m_8c (no
+    /// vfunc_37), so the shown distance and angle stay and only the target height (vfunc_27) moves to the farthest's, until
+    /// the next zoom coast measures m_50 from the eye again. The running retail client showed m_50 400 -> 1300 at a
+    /// CameraReset with the view still zoomed in.</summary>
     [Test]
-    public void TheFollowEntryPutsTheZoomAtTheFarthestWithNoMotion()
+    public void TheFollowEntryKeepsTheShownZoomAndMovesOnlyTheHeight()
     {
         var view = new View();
         var z = WheeledIn(view);
+        for (int f = 0; f < 120; f++) z.Update(Vector3.Zero, Yaw, Dt, 0, view);   // the coast settles
+        float d = z.Distance;
+        var offset = z.PlacedEye.Value - z.Look.Value;
+        Assert.That(z.Look.Value.Y, Is.EqualTo(HeightAt(z, d)).Within(0.01f));
+        Assert.That(HeightAt(z, d) - HeightAt(z, z.MaxZoom), Is.GreaterThan(10f));
+
         Assert.That(z.Enter(), Is.True);
-        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom));
-        Assert.That(z.Velocity, Is.EqualTo(0f));
-        for (int f = 0; f < 60; f++) z.Update(Vector3.Zero, Yaw, Dt, 0, view);
-        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom).Within(0.01f));
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
+        for (int f = 0; f < 60; f++)
+        {
+            z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+            Assert.That(z.Distance, Is.EqualTo(d));
+            Assert.That(Vector3.Distance(z.PlacedEye.Value - z.Look.Value, offset), Is.LessThan(0.01f));
+            Assert.That(z.Look.Value.Y, Is.EqualTo(HeightAt(z, z.MaxZoom)).Within(0.01f));
+        }
+
+        // a wheel notch: the coast measures the distance from the eye, and the height follows it again
+        for (int f = 0; f < 60; f++) z.Update(Vector3.Zero, Yaw, Dt, f == 0 ? -1 : 0, view);
+        Assert.That(z.HeightDistance, Is.Null);
+        Assert.That(z.Look.Value.Y, Is.EqualTo(HeightAt(z, z.Distance)).Within(0.01f));
+    }
+
+    /// <summary>vfunc_6 leaves m_84: a coast the other mode cut off goes on after the entry and drops the farthest's height;
+    /// a rotation (targetcameramode.cpp:262-292) and an angle change measure m_50 again as well.</summary>
+    [Test]
+    public void TheFollowEntryKeepsTheCoastAndARotationEndsTheHeight()
+    {
+        var view = new View();
+        var z = WheeledIn(view);
+        float d = z.Distance, v = z.Velocity;
+        Assert.That(z.Enter(), Is.True);
+        Assert.That((z.Distance, z.Velocity), Is.EqualTo((d, v)));
+        z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.Null);
+        Assert.That(z.Distance, Is.LessThan(d));
+
+        for (int f = 0; f < 120; f++) z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+        z.Enter();
+        z.Update(Vector3.Zero, Yaw, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
+        z.Update(Vector3.Zero, Yaw + 0.1f, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.Null);
+
+        z.Enter();
+        z.Update(Vector3.Zero, Yaw + 0.1f, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
+        z.Pitch = 1f;
+        z.Update(Vector3.Zero, Yaw + 0.1f, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.Null);
     }
 
     /// <summary>The local camera mode entered from the follow mode hands its cameras over on its leave (FUN_14183dfe0,
-    /// m_f8 = 1, localtargetcameramode.cpp:147-155): that entry keeps the zoom; m_f8 is cleared, so the next entry snaps,
-    /// and the map leave (FUN_14183e040, camera.cpp:956-960) clears it as well.</summary>
+    /// m_f8 = 1, localtargetcameramode.cpp:147-155): that entry leaves m_50 as it is; m_f8 is cleared, so the next entry
+    /// sets m_50 to the farthest, and the map leave (FUN_14183e040, camera.cpp:956-960) clears it as well.</summary>
     [Test]
     public void TheLocalModesHandOverKeepsTheZoomOnce()
     {
@@ -169,13 +222,16 @@ public class TargetCameraZoomTests
         Assert.That(z.Enter(), Is.False);
         Assert.That(z.Distance, Is.EqualTo(d));
         Assert.That(z.Velocity, Is.EqualTo(v));
+        Assert.That(z.HeightDistance, Is.Null);
         Assert.That(z.HandedOver, Is.False);
         Assert.That(z.Enter(), Is.True);
-        Assert.That(z.Distance, Is.EqualTo(z.MaxZoom));
+        Assert.That(z.Distance, Is.EqualTo(d));
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
 
         z = WheeledIn(view);
         z.HandOver();
         z.Reset();
         Assert.That(z.HandedOver, Is.False);
+        Assert.That(z.HeightDistance, Is.Null);
     }
 }

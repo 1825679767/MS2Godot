@@ -40,6 +40,10 @@ public sealed class TargetCameraZoom
     public float MaxZoom;
     /// <summary>m_50: the eye's distance from the target in the ground plane, Nearest .. farthest + ExtraDistance.</summary>
     public float Distance;
+    /// <summary>m_50 while it differs from the shown distance: a follow entry without the hand-over (<see cref="Enter"/>) sets
+    /// it to the farthest but keeps the eye's offset (m_8c), so only the target height (vfunc_27) reads it. The next zoom
+    /// coast, blocked push, rotation or angle change measures the distance from the eye again and drops it; null otherwise.</summary>
+    public float? HeightDistance;
     /// <summary>m_84: the zoom velocity, + toward the target.</summary>
     public float Velocity;
     /// <summary>m_88: the eye moves by the velocity (and keeps its place between frames) instead of following the target.</summary>
@@ -59,6 +63,7 @@ public sealed class TargetCameraZoom
     // floor(ln(5 / |v|) / ln 0.9) + 1 frames
     float coastLeft;
     float coastDist, coastPhase;   // the coast's distance at its last 1/60 s grid step, and the frames since it
+    float? lastYaw, enterPitch;    // the last pass's yaw and the angle at the entry: a change measures m_50 again
 
     float Farthest => MaxZoom + ExtraDistance;
 
@@ -81,6 +86,7 @@ public sealed class TargetCameraZoom
         coastLeft = 0;
         coastPhase = 0;
         HandedOver = false;
+        HeightDistance = null;
     }
 
     /// <summary>FUN_14183dfe0 (@0x14183dfe0, targetcameramode.cpp:878-884), from the local camera mode's vfunc_7 when it was
@@ -89,18 +95,25 @@ public sealed class TargetCameraZoom
 
     /// <summary>
     /// CTargetCameraMode::vfunc_6 (@0x14183a260, targetcameramode.cpp:136-171), which CameraMgr::SetMode runs on every entry
-    /// into the follow mode (camera.cpp:2186): without the local mode's hand-over (m_f8 == 0) the distance snaps to the
-    /// farthest (m_50 = FUN_140b67d10(), the running mode's m_54, here the follow mode's own) with no zoom motion; with it the
-    /// zoom stays as it was. m_f8 is cleared either way. True when it snapped: the caller then drops the near-settle blend
-    /// (m_fc = 0, m_100 = 0), places the shown camera at once (m_f0 = 0) and restarts the loose.
-    /// Deviation: the client leaves m_84 (the zoom velocity) as it was, so a coast another mode cut off would go on after
-    /// the snap; ours stops it, the snap is with no motion.
+    /// into the follow mode (camera.cpp:2186). Without the local mode's hand-over (m_f8 == 0) m_50 becomes the farthest
+    /// (FUN_140b67d10(), the running mode's m_54, here the follow mode's own), but vfunc_6 does not run vfunc_37, so the eye's
+    /// offset from the look point (m_8c, FUN_14183c370) stays: the shown distance and angle are kept and only the target
+    /// height (vfunc_27, read by vfunc_8 each pass) moves to the farthest's, see <see cref="HeightDistance"/>. With the
+    /// hand-over nothing changes. m_f8 is cleared either way; m_84 (the zoom velocity) is left as it was. True when m_f8
+    /// was 0: the caller then drops the near-settle blend (m_fc = 0, m_100 = 0), places the shown camera at once (m_f0 = 0)
+    /// and restarts the loose.
+    /// Checked on the running retail client (vfunc_6 @0x141120040 in its exe) at a trigger camera's CameraReset: m_f8 0,
+    /// m_50 400 -> 1300 (m_54), and no later write of m_50 while the view stayed zoomed in.
     /// </summary>
     public bool Enter()
     {
         bool snap = !HandedOver;
         HandedOver = false;
-        if (snap) SetView(MaxZoom, null);
+        if (snap)
+        {
+            HeightDistance = MaxZoom;
+            enterPitch = Pitch;
+        }
         return snap;
     }
 
@@ -113,6 +126,7 @@ public sealed class TargetCameraZoom
         coastPhase = 0;
         Distance = coastDist = Math.Clamp(dist, Nearest, Farthest);
         Pitch = pitch is float p ? Math.Clamp(p, 0.15f, 1.57f) : null;
+        HeightDistance = null;
     }
 
     /// <summary>
@@ -147,8 +161,8 @@ public sealed class TargetCameraZoom
         float range = MaxZoom - Nearest;
         float pitch = Pitch ?? PitchOf(dist);
         PlacedPitch = pitch;
-        // vfunc_27: the height follows the distance past the farthest zoom too (only the angle is capped)
-        float th = range > 0 ? (dist - Nearest) / range : 1f;
+        // vfunc_27: the height follows m_50 past the farthest zoom too (only the angle is capped)
+        float th = range > 0 ? ((HeightDistance ?? dist) - Nearest) / range : 1f;
         float height = Setting.ZoomInHeightOffset + (Setting.ZoomOutHeightOffset - Setting.ZoomInHeightOffset) * th;
         // MS2 (d sin yaw, d cos yaw, d cos pitch) in Godot axes (x, z, -y)
         offset = new Vector3((float)(dist * Math.Sin(yaw)), (float)(dist * Math.Cos(pitch)), (float)-(dist * Math.Cos(yaw)));
@@ -164,6 +178,9 @@ public sealed class TargetCameraZoom
     public int Update(Vector3 target, float yaw, float dt, int zoom, ITargetCameraView view)
     {
         Vector3? prevLook = Look, prevEye = PlacedEye;
+        // rotating (targetcameramode.cpp:262-292) puts m_50 at the eye's distance again
+        if (HeightDistance != null && ((lastYaw is float ly && ly != yaw) || Pitch != enterPitch)) HeightDistance = null;
+        lastYaw = yaw;
         int passes = 1;
         for (int i = 0; i < passes && i < MaxPasses; i++)
         {
@@ -172,6 +189,8 @@ public sealed class TargetCameraZoom
             if (MathF.Abs(Velocity) >= 5f)
             {
                 VelocityActive = true;
+                // FUN_14183bfd0 measures m_50 from the moved eye: the height follows the shown distance again
+                HeightDistance = null;
                 // the client's pass (targetcameramode.cpp:219-228) decays m_84 by 0.9 and then moves the eye by m_84 along
                 // the eye-to-target line, once a frame at its 60 fps, until |m_84| < 5. The pitch follows the distance, so
                 // the path depends on the step size: the coast runs on its own 1/60 s grid with the client's step

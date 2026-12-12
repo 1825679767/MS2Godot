@@ -21,8 +21,8 @@ namespace Ms2Godot.Tests;
 /// - Each field whose trigger uses EnableLocalCamera: field property 10 off, handed to the camera as the live session does,
 ///   keeps the auto check out of the field's first auto setup; on, the auto check enters it; off again, it moves back.
 /// - The follow mode's entry (vfunc_6(1) on each SetMode(2)): a trigger end, a reset fly-by's end, a reset in the follow
-///   mode and the photo studio's free camera off put the zoom at the farthest with no motion; the leave of a local mode
-///   entered from the follow mode keeps it, once.
+///   mode and the photo studio's free camera off keep the shown zoom and its coast and move the target height to the
+///   farthest zoom's (m_50 = m_54); the leave of a local mode entered from the follow mode leaves m_50, once.
 /// Needs MS2_DATA. Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class LocalCameraCheck : Node
@@ -55,7 +55,7 @@ public partial class LocalCameraCheck : Node
             }
         }
         public float FollowDistance => 800f;
-        /// <summary>The follow mode's zoom as Field keeps it: the hand-over and the entry snap.</summary>
+        /// <summary>The follow mode's zoom as Field keeps it: the hand-over and the entry.</summary>
         public readonly TargetCameraZoom Zoom = new() { Setting = new FieldCamera() };
         public int Entries, Snaps;
         public Follow() => Zoom.Reset();
@@ -364,16 +364,17 @@ public partial class LocalCameraCheck : Node
     }
 
     /// <summary>CTargetCameraMode::vfunc_6(1) on each SetMode(2) (camera.cpp:2186, targetcameramode.cpp:136-171): a trigger
-    /// camera's end, a fly-by's end and the camera reset put the zoom at the farthest with no motion; the leave of a local
-    /// mode entered from the follow mode (m_f8, localtargetcameramode.cpp:147-155) keeps it.</summary>
+    /// camera's end, a fly-by's end and the camera reset set m_50 to the farthest but keep the eye's offset (m_8c), so the
+    /// shown zoom and its coast stay and only the target height moves; the leave of a local mode entered from the follow
+    /// mode (m_f8, localtargetcameramode.cpp:147-155) leaves m_50 as it is.</summary>
     void FollowEntry()
     {
         var (c, f, p) = Field(52000066, new System.Numerics.Vector3(0, 0, 1500));
         void Snapped(string what)
         {
             if (f.Entries != 1 || f.Snaps != 1) fails.Add($"{what}: {f.Entries} follow entries, {f.Snaps} snaps (want 1, 1)");
-            if (f.Zoom.Distance != f.Zoom.MaxZoom || f.Zoom.Velocity != 0)
-                fails.Add($"{what}: distance {f.Zoom.Distance}, velocity {f.Zoom.Velocity} (want the farthest {f.Zoom.MaxZoom}, 0)");
+            if (f.Zoom.Distance != Follow.ZoomedIn || f.Zoom.Velocity != 40f || f.Zoom.HeightDistance != f.Zoom.MaxZoom)
+                fails.Add($"{what}: distance {f.Zoom.Distance}, velocity {f.Zoom.Velocity}, height distance {f.Zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, 40, the farthest {f.Zoom.MaxZoom})");
         }
 
         // a trigger camera (the lock mode) whose end goes back at once (SetMode(2, 0), triggeractioncli.cpp:993)
@@ -390,12 +391,12 @@ public partial class LocalCameraCheck : Node
         c.SetMode(TriggerCamera.Lock, false);
         p.Triggers.ResetCamera(0.3f);
         Mode("reset fly-by", c, TriggerCamera.FlyBy);
-        if (f.Entries != 0 || f.Zoom.Distance != Follow.ZoomedIn) fails.Add($"reset fly-by: the zoom snapped before the fly-by ended ({f.Zoom.Distance})");
+        if (f.Entries != 0 || f.Zoom.HeightDistance != null) fails.Add($"reset fly-by: the follow mode was entered before the fly-by ended ({f.Zoom.HeightDistance})");
         Frames(c, 0.5f);
         Mode("reset fly-by end", c, TriggerCamera.Target);
         Snapped("reset fly-by end");
 
-        // the camera reset while the follow mode already runs snaps too (SetMode(2) runs vfunc_6 again)
+        // the camera reset while the follow mode already runs enters it again (SetMode(2) runs vfunc_6 again)
         f.ZoomIn();
         p.Triggers.ResetCamera(0f);
         Snapped("reset in the follow mode");
@@ -410,11 +411,11 @@ public partial class LocalCameraCheck : Node
         c.EnterLocal(700, 0, false);
         Mode("local leave", c, TriggerCamera.Target);
         if (f.Entries != 1 || f.Snaps != 0) fails.Add($"local leave: {f.Entries} follow entries, {f.Snaps} snaps (want 1, 0)");
-        if (f.Zoom.Distance != Follow.ZoomedIn) fails.Add($"local leave: distance {f.Zoom.Distance} (want the kept {Follow.ZoomedIn})");
+        if (f.Zoom.Distance != Follow.ZoomedIn || f.Zoom.HeightDistance != null) fails.Add($"local leave: distance {f.Zoom.Distance}, height distance {f.Zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, none)");
         if (f.Zoom.HandedOver) fails.Add("local leave: the hand-over was not cleared by the entry");
 
-        // the hand-over is used once: the next trigger end snaps
-        f.Entries = f.Snaps = 0;
+        // the hand-over is used once: the next trigger end sets m_50 again
+        f.ZoomIn();
         c.SetMode(TriggerCamera.Lock, false);
         c.SetMode(TriggerCamera.Target, false);
         Snapped("trigger end after a local leave");
@@ -449,13 +450,13 @@ public partial class LocalCameraCheck : Node
             zoom.Push(40f);
             session.SetPhotoStudioFreeCamera(true);
             session.SetPhotoStudioFreeCamera(false);
-            if (zoom.Distance != zoom.MaxZoom || zoom.Velocity != 0)
-                fails.Add($"photo studio free cam off: distance {zoom.Distance}, velocity {zoom.Velocity} (want the farthest {zoom.MaxZoom}, 0)");
+            if (zoom.Distance != Follow.ZoomedIn || zoom.Velocity != 40f || zoom.HeightDistance != zoom.MaxZoom)
+                fails.Add($"photo studio free cam off: distance {zoom.Distance}, velocity {zoom.Velocity}, height distance {zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, 40, the farthest {zoom.MaxZoom})");
             // the local mode's hand-over keeps the field's zoom on its entry
             zoom.SetView(Follow.ZoomedIn, null);
             ((ILocalCameraFollow)field).TakeShown(new Ms2.Ui.CameraPose(default, default));
             ((ILocalCameraFollow)field).EnterFollow();
-            if (zoom.Distance != Follow.ZoomedIn) fails.Add($"field hand-over: distance {zoom.Distance} (want the kept {Follow.ZoomedIn})");
+            if (zoom.Distance != Follow.ZoomedIn || zoom.HeightDistance != null) fails.Add($"field hand-over: distance {zoom.Distance}, height distance {zoom.HeightDistance} (want the kept {Follow.ZoomedIn}, none)");
         }
         finally { session.Free(); field.Free(); }
     }

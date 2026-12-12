@@ -1893,7 +1893,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     void World.ILocalCameraFollow.EnterFollow()
     {
-        if (!zoom.Enter()) return;  // m_f8: the local mode's hand-over keeps the zoom and the shown camera
+        if (!zoom.Enter()) return;  // m_f8: the local mode's hand-over keeps m_50 and the shown camera
         shownCam = null;            // m_f0 = 0: the next pass takes the placed camera
         camBlending = false;        // m_fc = 0: no near-settle blend
         camBlendTime = 0;           // m_100 = 0: its timer
