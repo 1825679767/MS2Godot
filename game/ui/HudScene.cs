@@ -1768,6 +1768,9 @@ public partial class HudScene : Node, IUiStageHost
             Relation = MinimapRelation,
             OtherPlayerVisibility = MinimapOtherPlayerVisibility,
             SystemSound = key => FieldAudio.Instance?.PlayUi(key),
+            HomePosition = MinimapHomePosition,
+            HomeAddress = () => Ms2Godot.Net.LiveSession.Instance is { } hl
+                ? AddressTable.HomeAddress(hl.Home, hl.UgcMaps(), id => hudModel.Tables.MapName(id)) : "",
         };
         WireMinimapDungeons(c);
         c.DepthLayerSwapped += MinimapDepthLayer;
@@ -1787,6 +1790,11 @@ public partial class HudScene : Node, IUiStageHost
         minimapSlot.AddChild(minimap);
         EventFieldMinimapLoaded();          // uiminimapentity.cpp:1120: LayoutAndClear on 0x4f00
     }
+
+    /// <summary>MyPC::GetHomePosition for the minimap's own home mark: the own plot's sale post on the loaded field (none offline).</summary>
+    Vec3? MinimapHomePosition() =>
+        Ms2Godot.Net.LiveSession.Instance is { } live && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Map: { } map }
+            ? Ms2.Ui.Hud.MinimapController.HomePositionOf(live.Home, live.FieldId, map.Entities) : null;
 
     Action unwatchMinimapPing;
 

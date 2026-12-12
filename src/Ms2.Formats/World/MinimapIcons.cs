@@ -117,11 +117,16 @@ public sealed class MinimapIcons
     /// UIMinimapEntityTaxi::Initialize (@0x141a34890, uiminimapentity.cpp:961-980) with its house branch: in a house-privilege
     /// taxi field (CTaxiManager::FUN_14085f730) the entity is enabled with the house-taxi privilege (FUN_14050da30) and without
     /// it Initialize returns before the icon and m_visible are set: null, nothing is drawn.
-    /// STILL-OPEN: the re-check on a plot bought or given up (UIMinimapDialog::FUN_141a39e60 from vfunc_ugc_5/6, :1596-1612) is
-    /// not wired; the minimap's next build reads it again.
+    /// The re-check on a plot bought or given up (UIMinimapDialog::FUN_141a39e60 from vfunc_ugc_5/6, :1596-1612) returns unless
+    /// the current field is a house-taxi field (FUN_14085f730), a field no play reaches: not player facing; the
+    /// minimap's next build reads it again. The same events' UpdateReturn (the own home's mark) is MinimapController's.
     /// </summary>
     public static Entity Taxi(bool found, bool best, bool homeTaxiField, bool homePrivilege) =>
         !homeTaxiField ? Taxi(found, best) : homePrivilege ? Taxi(true, best) : null;
+
+    /// <summary>BuildReturn's entity (uiminimapentity.cpp:2730-2745): UIMinimapEntity(4), icon s_strMyHome "my_home", layer
+    /// s_strLayerMyHome "myhome", no frame, shown, no text.</summary>
+    public static readonly Entity MyHome = new("my_home", "", "myhome", null, true, false);
 
     static readonly PackCache<Dictionary<int, (string icon, int type)>> interactRows = new();
 
