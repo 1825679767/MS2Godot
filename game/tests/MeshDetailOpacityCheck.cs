@@ -23,8 +23,11 @@ namespace Ms2Godot.Tests;
 /// and on systems, and boosted meshes and systems, the drawn nodes are counted per technique, per detail alpha and per
 /// boost against the scene's blocks, each effect has at least one block of its kind, and each kind is on some effect in
 /// the data (the dissolve effects are not in every region's). An _HO block's maps are counted too: each map its technique
-/// reads is set from the block's own texture or, when it lacks one, from the texture the effect lends it (EffectMesh.Lent). Needs MS2_DATA and MS2_NIFXML (or
-/// local.cfg). Quits with 0 when all hold, else 1.
+/// reads is set from the block's own texture or, when it lacks one, from the texture the effect lends it (EffectMesh.Lent).
+/// The field form (ModelBuilder's field_lit material) of the own plot boundary mark, whose walls carry a detail map and no
+/// base map: each mesh with a detail map draws it, its alpha in the opacity exactly under an MS2StandardMaterial name (the
+/// same meshes with no material name: colour only), and a detail map's texture transform goes to field_uv's map 4. Needs
+/// MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class MeshDetailOpacityCheck : Node3D
 {
@@ -61,6 +64,8 @@ public partial class MeshDetailOpacityCheck : Node3D
             catch (Exception e) { fails.Add($"{nif}: {e.GetType().Name} {e.Message}"); }
         }
         foreach (var k in Enum.GetValues<Kind>()) if (!seen.Contains(k)) fails.Add($"no {k} block on any effect");
+        try { CheckField(); }
+        catch (Exception e) { fails.Add($"{FieldNif}: {e.GetType().Name} {e.Message}"); }
         foreach (var f in fails) GD.PrintErr("mesh detail opacity: FAIL " + f);
         GD.Print(fails.Count == 0 ? "mesh detail opacity: ok" : $"mesh detail opacity: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -133,6 +138,44 @@ public partial class MeshDetailOpacityCheck : Node3D
             fx.QueueFree();
         }
     }
+
+    const string FieldNif = "ugc_test/eff_own_ground_mark_01.nif";
+
+    void CheckField()
+    {
+        var packs = PackSet.Shared(Settings.DataDir);
+        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs) { TextureArchives = new[] { ModelBuilder.TextureArchive, Archive } };
+        var md = ModelData.Load(NifFile.Load(ModelBuilder.SharedSpec(Settings.NifXml), packs.Read(Archive, FieldNif)));
+        int walls = 0, moved = 0;
+        foreach (var m in md.Meshes)
+        {
+            if (!m.Textures.TryGetValue("detail", out var dn) || builder.Texture(dn) == null) continue;
+            foreach (var named in new[] { true, false })
+            {
+                var mm = named ? m : m.Clone();
+                if (!named) mm.Material = null;
+                var mat = builder.BuildMesh(mm, skin: false, instanceColor: true).SurfaceGetMaterial(0) as ShaderMaterial
+                    ?? throw new Exception($"{m.Name}: no field material");
+                bool standard = ModelData.IsStandardMaterial(mm.ActiveMaterial);
+                if (!On(mat, HasDetail) || mat.GetShaderParameter(DetailTex).AsGodotObject() is not Texture2D)
+                    throw new Exception($"{m.Name}: the field material draws no detail map");
+                if (On(mat, DetailOpacity) != standard)
+                    throw new Exception($"{m.Name} ({mm.ActiveMaterial ?? "no material"}): detail alpha {On(mat, DetailOpacity)}, want {standard}");
+                if (named && !m.Textures.ContainsKey("base")) walls++;
+                if (named && m.Maps["detail"].Transform != null)
+                {
+                    var method = mat.GetShaderParameter(UvTtMethod).AsInt32Array();
+                    if (method.Length < 5 || method[4] != m.Maps["detail"].Transform.Method + 1)
+                        throw new Exception($"{m.Name}: detail transform method {(method.Length < 5 ? "none" : method[4])}");
+                    moved++;
+                }
+            }
+        }
+        if (walls == 0 || moved == 0) throw new Exception($"{walls} detail-only meshes, {moved} moved detail maps; want both");
+        GD.Print($"mesh detail opacity: field {FieldNif}: {walls} detail-only meshes, {moved} moved detail maps");
+    }
+
+    static readonly StringName DetailTex = "detail_tex", UvTtMethod = "uv_tt_method";
 
     static bool On(ShaderMaterial mat, StringName p)
     {

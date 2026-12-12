@@ -101,6 +101,12 @@ uniform bool has_tex = false;
 uniform bool has_dark = false;
 uniform sampler2D decal_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool has_decal = false;      // decal slot 0: laid over the base by its alpha (banner emblems)
+// the detail map: its colour twice over multiplies the base colour, and under an MS2StandardMaterial its alpha the
+// opacity (detail_opacity; see fragment())
+uniform sampler2D detail_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_detail = false;
+uniform bool detail_opacity = false;
+uniform bool detail_uv2 = false;
 uniform bool dark_uv2 = false;
 uniform bool has_vcolor = false;     // CUSTOM0 holds rgba vertex colours
 uniform bool vcolor_amb_diff = false;
@@ -185,6 +191,7 @@ varying vec2 base_uv;    // each drawn map's uv through its texture transform (f
 varying vec2 dark_uv;
 varying vec2 glow_uv;
 varying vec2 decal_uv;
+varying vec2 detail_uv;
 varying vec3 world_pos;
 varying vec4 vcolor;
 varying vec3 env_u_world;
@@ -267,6 +274,7 @@ void vertex() {
 	dark_uv = map_uv(1, dark_uv2 ? UV2 : UV);
 	glow_uv = map_uv(2, UV);
 	decal_uv = map_uv(3, UV);
+	detail_uv = map_uv(4, detail_uv2 ? UV2 : UV);
 	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vcolor = has_vcolor ? CUSTOM0 : vec4(1.0);
@@ -310,6 +318,17 @@ vec4 sample_slot(sampler2D tex, int slot, vec2 uv) {
 
 void fragment() {
 	vec4 t = has_tex ? sample_slot(base_tex, 0, base_uv) : vec4(1.0);
+	// NiStandardMaterial::HandlePreLightTextureApplication (NiStandardMaterial.cpp:5469-5560) applies the detail map after
+	// the base map and before the decal maps: the colour times twice the detail colour (HandleDetailMap, :4765-4774); an
+	// MS2StandardMaterial also multiplies the opacity by the detail alpha (MS2StandardMaterial::HandleDetailMap,
+	// ms2standardmaterial.cpp:681-694, the opacity at :342-343). A detail map without a base map works on white.
+	if (has_detail) {
+		vec4 dt = texture(detail_tex, detail_uv);
+		t.rgb *= dt.rgb * 2.0;
+		if (detail_opacity) {
+			t.a *= dt.a;
+		}
+	}
 	if (has_decal) {
 		vec4 d = texture(decal_tex, decal_uv);
 		t.rgb = mix(t.rgb, d.rgb, d.a);

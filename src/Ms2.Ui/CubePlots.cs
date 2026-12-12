@@ -18,10 +18,10 @@ namespace Ms2.Ui;
 /// </list>
 /// fd8's cube set per plot lives with the cubes (<see cref="CubeCellMap"/>'s group keys, which the build cells and the own
 /// plot boundary marks walk).
-/// STILL-OPEN: the sale sign each mode refreshes (FUN_1410bbcd0, :3160-3183): the sale post entity of the group (ff8) gets its model
-/// (0x770e5fc6) from one of three asset properties by the sale state (FUN_1410c7c20, 2 by default: 2 0x2472f50d,
-/// 1 0x811e9044, 4 0x46fed193); the three property names are not resolved from their hashes and field entities have no
-/// run-time model swap here, so the sign keeps its map model.
+/// The sale sign each mode refreshes (FUN_1410bbcd0, :3160-3183) sets the group's sale post (ff8) NifAsset (0x770e5fc6) to
+/// its ForSaleAsset (0x2472f50d, state 2 and the default), SoldOutAsset (0x811e9044, state 1) or WaitingAsset (0x46fed193,
+/// state 4) by the sale state (FUN_1410c7c20). Every post of every field has all three and its NifAsset empty
+/// (Ms2.Formats.Tests SalePostModelTests), so no state draws a post model and none is swapped here.
 /// </summary>
 public sealed class CubePlots
 {
@@ -91,8 +91,7 @@ public sealed class CubePlots
     /// <summary>
     /// The owner half of CubeMapInformationService::FUN_1410c4240 (@0x1410c4240, cubemapinformationservice_3.cpp:2535-2551),
     /// ResponseCube 2: a pair that has an owner keeps it (false); else SetCubeOwner makes it and AddOwner keeps the first owner
-    /// of the id. STILL-OPEN: the plot's sale effect (m_strSaleEffect on the sale post entity), part of the sale sign visual
-    /// (see the class doc).
+    /// of the id. Its tail, the sale effect at the plot's post, is <see cref="SalePosts.EffectAt"/>.
     /// </summary>
     public bool SetOwner(int plot, int block, string name, long ownerId)
     {
@@ -128,9 +127,8 @@ public sealed class CubePlots
 
     /// <summary>
     /// CubeMapInformationService::SetSaleState (@0x1410c7a50, :2255-2266), ResponseCube 0x16: the pair's record is made when
-    /// missing, then its state and value are set. STILL-OPEN: its tail FUN_1410bbcd0, the sale post entity's model by the
-    /// state (properties 0x2472f50d / 0x811e9044 / 0x46fed193 into 0x770e5fc6, :3160-3183), the sale sign of the class doc;
-    /// every housing MS2SalePost has an empty NifAsset (<see cref="SalePosts"/>), so no post model shows the swap there.
+    /// missing, then its state and value are set. Its tail FUN_1410bbcd0 (:3160-3183) swaps the post's model by the state,
+    /// which draws nothing on any field (the class doc).
     /// </summary>
     public void SetSaleState(int plot, int block, byte state, long value) => sales[(plot, block)] = (state, value);
 
