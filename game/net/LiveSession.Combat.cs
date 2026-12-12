@@ -416,8 +416,15 @@ public partial class LiveSession
         if (stepsOverride == null) await frames(240);     // the settle after the field entry; the moves' own combat steps come after a move that waited
         int camShots = 0, partySteps = 0;
         var walkAnchor = default(Ms2.Formats.Model.Vec3);
-        foreach (var step in steps.Split(','))
+        foreach (var stepListed in steps.Split(','))
         {
+            // @<map id> <step>: the step only while the pc is in that map (a dungeon chain whose next room the server picks at random)
+            var step = stepListed;
+            if (stepListed.StartsWith('@') && stepListed.IndexOf(' ') is > 1 and var mapEnd)
+            {
+                if (live.CurrentEntry?.MapId.ToString() != stepListed[1..mapEnd]) { GD.Print($"live: combat step {stepListed}: skipped in map {live.CurrentEntry?.MapId}"); continue; }
+                step = stepListed[(mapEnd + 1)..];
+            }
             GD.Print($"live: combat step {step}");
             StallRecorder.Step = step;     // labels the stall recorder's rows (StallRecorder.cs), when it runs
             if (await live.PartyWatchStep(step, hud, frames, until, shots, ++partySteps)) continue;     // party up and watch another player (LiveSession.PartyWatch.cs)
@@ -1855,7 +1862,7 @@ public partial class LiveSession
                 GD.Print($"live: combat pickup: bag {bag} -> {BagSum(live)}");
                 continue;
             }
-            if (step.StartsWith("talk:"))      // talk:<npc id | kind<k>>[:<pages>[:list]]: with list, the first page waits for the window's choice list (the movie loads first) and the choices are logged; the own pc put in front of the field's npc of that id (no walk), the action key, then Next through the pages, the quest pages too (their accept and complete go out); the quest changes print as they come
+            if (step.StartsWith("talk:"))      // talk:<npc id | kind<k>>[:<pages>[:list]]: with list, the first page waits for the window's choice list (the movie loads first) and the choices are logged; the own pc put in front of the field's npc of that id (no walk), the action key, then Next through the pages, the quest pages too (their accept and complete go out); the quest changes print as they come; talk:<id>:<pages>:<list|->:<n>:<page>=<downs>[,...]: before the next on that logged page the focus moves down that many choices (a quest script's later distractor page)
             {
                 var a = step.Split(':');
                 // kind<k> in place of the id: the field's first shown npc of that npc kind (the id it found is used from here on)
@@ -1863,6 +1870,13 @@ public partial class LiveSession
                 int id = kindWanted >= 0 ? 0 : int.Parse(a[1]), pages = a.Length > 2 ? int.Parse(a[2]) : 16;
                 bool waitList = a.Length > 3 && a[3] == "list";
                 int focusDown = a.Length > 4 ? int.Parse(a[4]) : 0;     // talk:<id>:<pages>:list:<n>: the focus moved down n choices before the pages
+                var pageDowns = new Dictionary<int, int>();             // logged page -> downs before its next
+                if (a.Length > 5)
+                    foreach (var pd in a[5].Split(','))
+                    {
+                        var kv = pd.Split('=');
+                        pageDowns[int.Parse(kv[0])] = int.Parse(kv[1]);
+                    }
                 FieldNpcs.Placed n = null;
                 await until(() => (n = live.TalkNpcs.FirstOrDefault(x => (kindWanted >= 0 ? x.Row.Kind == kindWanted && x.Root.Visible : x.Row.Id == id) && Alive(x))) != null, 60 * 30);
                 // the field's contents after the npc wait: a field move during it (a story map's move back) frees the old ones
@@ -1900,6 +1914,8 @@ public partial class LiveSession
                     if (!n.Root.Visible) break;    // hidden (its quest mask): no spot helps
                 }
                 if (Gone()) continue;
+                // the put is no move: an idle rider makes no record by itself, so the server would range the talk from the old point
+                if (found) { live.player.ForceSyncStep(); live.player.FlushStateSync(); await frames(10); }
                 // a page with a screen effect (screenEffectMovie): its name logged, shots a third into the fade and a second after it
                 async System.Threading.Tasks.Task FxShots(Ms2.Formats.World.NpcScriptTable.Content fx, string fxName)
                 {
@@ -1926,6 +1942,11 @@ public partial class LiveSession
                 {
                     GD.Print($"live: combat {step} page {k + 1}: script {tfc.Talk.ScriptId} page {tfc.Talk.Page + 1}, quest page {tfc.Talk.OnQuestPage}, choices [{string.Join(" | ", tfc.Talk.ShownChoices)}], shop window {hud.ShopWindowOpen}");
                     // a next page with a screen effect: a shot before it, then the fade's
+                    if (pageDowns.TryGetValue(k + 1, out int downs))
+                    {
+                        for (int d = 0; d < downs && tfc.Talk.Open; d++) { tfc.Talk.FocusDown(); await frames(10); }
+                        GD.Print($"live: combat {step} page {k + 1}: focus down {downs}");
+                    }
                     var fx = tfc.Talk.ContentAt(1) is { ScreenEffectMovie: { Length: > 0 } } next ? next : null;
                     string fxName = fx == null ? null : FxName(fx, tfc.Talk.Page + 2);
                     if (fx != null) Shot(fxName + "_before.png");
@@ -2399,13 +2420,16 @@ public partial class LiveSession
                 Check($"{step}: the tooltip is back after the gathering", tip.ShownAction == 4 || live.ActionKeyCode(tfc.CurrentAction) != 4);
                 continue;
             }
-            if (step.StartsWith("at:"))      // at:x y z: the own pc put at that map point (no walk; the position goes out with the next sync), then 1 s
+            if (step.StartsWith("at:"))      // at:x y z: the own pc put at that map point (no walk), a sync record forced for it, then 1 s
             {
                 var ap = step[3..].Split(' ').Select(float.Parse).ToArray();
                 if (GodotObject.IsInstanceValid(live.player))
                 {
                     live.player.GlobalPosition = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(ap[0], ap[1], ap[2]));
                     live.player.Velocity = Vector3.Zero;
+                    // a put is no move: an idle rider makes no record by itself (no one-second term on the mount), so the
+                    // server would keep the old point and its trigger boxes would never see the new one
+                    live.player.ForceSyncStep();
                 }
                 await frames(60);
                 continue;
@@ -3326,6 +3350,7 @@ public partial class LiveSession
                 {
                     live.player.GlobalPosition = FieldBuilder.ToGodotPoint(c) + new Vector3(0, 5, 0);
                     live.player.Velocity = Vector3.Zero;
+                    live.player.ForceSyncStep();    // a put is no move: an idle rider makes no record by itself
                 }
                 Check($"{step}: the own pc in the box ({at})", at != null);
                 await frames(120);
@@ -3340,18 +3365,28 @@ public partial class LiveSession
                     : list.FirstOrDefault(x => x.Id.ToString() == pid);
                 int entered = 0; void Entered(int map, long ms) => entered++;
                 live.FieldEntered += Entered;
-                int sends = live.PortalSends;
+                int sends = live.PortalSends, moves = live.ServerMoves;
+                // a portal into the field the pc stands in arrives by UserMoveByPortal of the own object, not a field entry
+                bool sameMap = p != null && p.TargetMap == (live.CurrentEntry?.MapId ?? -1);
                 if (p != null && pfc.StandInPortal(p.Id))
                 {
+                    // the put's record goes out before any frame passes: the put clears the last-used latch, so the field's own portal
+                    // poll can send the request on the next frame, and the server checks the box against the last record it has
+                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); live.player.FlushStateSync(); }
                     await frames(60);
+                    // the server checks the pc against the portal box: an idle rider put there made no record by itself
+                    // the record is sent now, not left to the traffic window: a run had the portal request out before the record, so the
+                    // server checked the box against the old point
+                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); live.player.FlushStateSync(); await frames(10); }
                     if (pfc.LivePortalPoll()) pfc.LivePortalUse();
                     await frames(10);
                 }
                 bool sent = live.PortalSends > sends;
                 GD.Print($"live: combat {step}: {(p == null ? "not listed here" : $"{p.Id} type {p.Type} shown {p.Shown} glow {p.Glow} -> field {p.TargetMap}")}, {(sent ? "sent" : "not sent")}");
-                if (sent) { await until(() => entered > 0, 60 * 90); await frames(240); }
+                if (sent) { await until(() => entered > 0 || sameMap && live.ServerMoves > moves, 60 * 90); await frames(240); }
                 live.FieldEntered -= Entered;
-                Check($"the field entry through {step} (map {live.CurrentEntry?.MapId})", entered > 0);
+                if (sameMap) Check($"the move through {step} in map {live.CurrentEntry?.MapId} (server moves {live.ServerMoves - moves})", live.ServerMoves > moves);
+                else Check($"the field entry through {step} (map {live.CurrentEntry?.MapId})", entered > 0);
                 continue;
             }
             if (step == "watchmovie")      // a cut scene movie, not skipped: until it ends (the usm's end stops the pane) or the server stops it

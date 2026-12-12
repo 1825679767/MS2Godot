@@ -72,10 +72,16 @@ public sealed class BreakableObjects
         /// <summary>The box's centre: the position, z + half of the size's z.</summary>
         public Vec3 BoxCenter => new(Position.X, Position.Y, Position.Z + Size.Z * 0.5);
 
-        /// <summary>MakeNxBoxController: nothing without m_bPhysics or while the box is up (:658-661). Returns whether it made one.</summary>
+        /// <summary>MakeNxBoxController: nothing without m_bPhysics or while the box is up (:658-661). Returns whether it made one.
+        /// A moving marker's actor has a kinematic body (:671-676), so createActor (:692) checks its box shape
+        /// (NxActorDesc::checkValid, PhysX 2.8.4 NxActorDesc.h:503-510) and a negative dimension fails it
+        /// (NxBoxShapeDesc::checkValid, NxBoxShapeDesc.h:80-82); an invalid desc makes createActor return 0 (NxScene.h:401,
+        /// NxActorDesc.h:515-516), m_pActor stays unset (:693) and that marker has no box. A static actor's shapes are not
+        /// checked (NxActorDesc.h:503-505); no static breakable in the data has a negative size.</summary>
         internal bool MakeBox()
         {
             if (!Physics || HasBox) return false;
+            if (Moves && (Size.X < 0 || Size.Y < 0 || Size.Z < 0)) return false;
             return HasBox = true;
         }
 

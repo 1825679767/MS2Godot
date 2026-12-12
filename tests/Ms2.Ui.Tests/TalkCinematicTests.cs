@@ -100,6 +100,22 @@ public class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>The shown choice list follows the page: a distractor page lists its distractor texts, the next page without a
+    /// list clears them (a stale list made a live walk pick from the previous page).</summary>
+    [Test]
+    [GameData]
+    public void TheShownChoicesFollowTheDistractorPageAndClearOnAPlainPage()
+    {
+        var (_, c, _, rt) = Load(Choices(), 9);
+        Assert.That(c.ShownChoices, Is.EqualTo(Choices().Distractors.Select(d => d.Text)));
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(c.OnServerPage(new() { Script = "Page two." }, 3), Is.True);
+        Assert.That(c.ShownChoices, Is.Empty, "a page without a choice list shows none");
+        Assert.That(c.OnServerPage(new() { Script = "Page three.", Distractors = { ("Back.", true) } }, 9), Is.True);
+        Assert.That(c.ShownChoices, Is.EqualTo(new[] { "Back." }), "a later distractor page lists its own texts");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     /// <summary>Every page of every npc and quest script reaches the talk window with its speaker fields (GetCinematicContent, :890):
     /// the left / right / speaker illusts, speakerNpc, myTalk, otherNpcTalk and the image plate are as the data wrote them.</summary>
     [Test]
