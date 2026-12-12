@@ -3370,6 +3370,9 @@ public partial class LiveSession
                 bool sameMap = p != null && p.TargetMap == (live.CurrentEntry?.MapId ?? -1);
                 if (p != null && pfc.StandInPortal(p.Id))
                 {
+                    // the put's record goes out before any frame passes: the put clears the last-used latch, so the field's own portal
+                    // poll can send the request on the next frame, and the server checks the box against the last record it has
+                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); live.player.FlushStateSync(); }
                     await frames(60);
                     // the server checks the pc against the portal box: an idle rider put there made no record by itself
                     // the record is sent now, not left to the traffic window: a run had the portal request out before the record, so the
