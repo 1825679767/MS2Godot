@@ -1855,7 +1855,7 @@ public partial class LiveSession
                 GD.Print($"live: combat pickup: bag {bag} -> {BagSum(live)}");
                 continue;
             }
-            if (step.StartsWith("talk:"))      // talk:<npc id | kind<k>>[:<pages>[:list]]: with list, the first page waits for the window's choice list (the movie loads first) and the choices are logged; the own pc put in front of the field's npc of that id (no walk), the action key, then Next through the pages, the quest pages too (their accept and complete go out); the quest changes print as they come
+            if (step.StartsWith("talk:"))      // talk:<npc id | kind<k>>[:<pages>[:list]]: with list, the first page waits for the window's choice list (the movie loads first) and the choices are logged; the own pc put in front of the field's npc of that id (no walk), the action key, then Next through the pages, the quest pages too (their accept and complete go out); the quest changes print as they come; talk:<id>:<pages>:<list|->:<n>:<page>=<downs>[,...]: before the next on that logged page the focus moves down that many choices (a quest script's later distractor page)
             {
                 var a = step.Split(':');
                 // kind<k> in place of the id: the field's first shown npc of that npc kind (the id it found is used from here on)
@@ -1863,6 +1863,13 @@ public partial class LiveSession
                 int id = kindWanted >= 0 ? 0 : int.Parse(a[1]), pages = a.Length > 2 ? int.Parse(a[2]) : 16;
                 bool waitList = a.Length > 3 && a[3] == "list";
                 int focusDown = a.Length > 4 ? int.Parse(a[4]) : 0;     // talk:<id>:<pages>:list:<n>: the focus moved down n choices before the pages
+                var pageDowns = new Dictionary<int, int>();             // logged page -> downs before its next
+                if (a.Length > 5)
+                    foreach (var pd in a[5].Split(','))
+                    {
+                        var kv = pd.Split('=');
+                        pageDowns[int.Parse(kv[0])] = int.Parse(kv[1]);
+                    }
                 FieldNpcs.Placed n = null;
                 await until(() => (n = live.TalkNpcs.FirstOrDefault(x => (kindWanted >= 0 ? x.Row.Kind == kindWanted && x.Root.Visible : x.Row.Id == id) && Alive(x))) != null, 60 * 30);
                 // the field's contents after the npc wait: a field move during it (a story map's move back) frees the old ones
@@ -1926,6 +1933,11 @@ public partial class LiveSession
                 {
                     GD.Print($"live: combat {step} page {k + 1}: script {tfc.Talk.ScriptId} page {tfc.Talk.Page + 1}, quest page {tfc.Talk.OnQuestPage}, choices [{string.Join(" | ", tfc.Talk.ShownChoices)}], shop window {hud.ShopWindowOpen}");
                     // a next page with a screen effect: a shot before it, then the fade's
+                    if (pageDowns.TryGetValue(k + 1, out int downs))
+                    {
+                        for (int d = 0; d < downs && tfc.Talk.Open; d++) { tfc.Talk.FocusDown(); await frames(10); }
+                        GD.Print($"live: combat {step} page {k + 1}: focus down {downs}");
+                    }
                     var fx = tfc.Talk.ContentAt(1) is { ScreenEffectMovie: { Length: > 0 } } next ? next : null;
                     string fxName = fx == null ? null : FxName(fx, tfc.Talk.Page + 2);
                     if (fx != null) Shot(fxName + "_before.png");

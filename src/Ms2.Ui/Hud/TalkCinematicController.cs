@@ -877,7 +877,7 @@ public sealed class TalkCinematicController : UiController
         h.Set(page, "button", Button("s_quest_talk_complete"));
     }
 
-    /// <summary>The texts of the choice list the window was last given (a live run logs them); empty before any.</summary>
+    /// <summary>The texts of the shown page's choice list (a live run logs them): the select list or a page's distractors; empty on a page without one.</summary>
     public IReadOnlyList<string> ShownChoices { get; private set; } = Array.Empty<string>();
 
     /// <summary>
@@ -1002,6 +1002,7 @@ public sealed class TalkCinematicController : UiController
             h.Set(page, "movie", c.MovieFile);
             if (!string.IsNullOrEmpty(c.ScreenEffectMovie))
                 h.Set(page, "screenEffect", h.Obj(("movie", c.ScreenEffectMovie), ("action", c.ScreenEffectAction ?? ""), ("value", (uint)c.ScreenEffectValue)));
+            owner.ShownChoices = Array.Empty<string>();
             switch (kind)
             {
                 case Kind.Next:                 // :453
@@ -1049,12 +1050,15 @@ public sealed class TalkCinematicController : UiController
                 case Kind.CustomSelectable:     // inherits CSelectableDistractor::vfunc_5 (:725)
                 {
                     var list = new List<object>();
+                    var texts = new List<string>();
                     bool anyGoto = false;
                     foreach (var (text, hasGoto) in c.Distractors)
                     {
                         list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", text)));
+                        texts.Add(text);
                         anyGoto |= hasGoto;
                     }
+                    owner.ShownChoices = texts;
                     h.Set(page, "distractor", new AsArray(h.RT, list));
                     h.Set(page, "button", owner.Button(anyGoto ? "s_quest_talk_progress" : "s_quest_talk_end"));
                     break;
