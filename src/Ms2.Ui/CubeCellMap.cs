@@ -913,19 +913,41 @@ public sealed class CubeCellMap : ICubeCells
     public bool RemoveCube(int key, bool keep = true)
     {
         if (!traits.TryGetValue(key, out var gone)) return false;
+        // FUN_1410c2610 (:1731-1735) reads the group and floor through GetCubeAtCell, which is GetCubeByKey (:607-610,
+        // :617-624): an away cube (f1f8) is not found, so its rebuilt map cube takes group 0 and floor 0
+        bool wasAway = away.ContainsKey(key);
         Remove(key);
         if (!keep && mapCells.TryGetValue(key, out var c) && !cubes.ContainsKey(key))
         {
             cubes[key] = MapCubeItem;
             var t = mapTraits[key];
-            t.Group = gone.Group;
-            t.Floor = gone.Floor;
+            t.Group = wasAway ? 0 : gone.Group;
+            t.Floor = wasAway ? 0 : gone.Floor;
             traits[key] = t;
             mapEntities[c.Cell] = c.Position;
             entityCells[key] = (c.Cell, true);
             Changed?.Invoke(new CubeChange(CubeChangeKind.MapRestored, key, MapCubeItem, 0));
         }
         return true;
+    }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410c2a90 (@0x1410c2a90, cubemapinformationservice_3.cpp:1755-1777), run by a plot
+    /// release (FUN_1410c44b0 :2568-2569, ResponseCube 5 with its flag byte 0): no sale post for the group (ff8) logs
+    /// "SalePost entity doesn't exist" and clears nothing (<paramref name="hasPost"/>; the release checked the same post first,
+    /// :2566); else every f98 cube a player placed (field48) in the group is taken, in f98's key order, and each goes through
+    /// FUN_1410c2610 (:1724-1747): the cube leaves with its entity (FUN_1410c1910) and an f2b8 key gets its map cube back
+    /// (FUN_1410be0c0, <see cref="RemoveCube"/> without keep). An away cube is in f98 too and goes the same way. The map cubes
+    /// of the group (field48 0) stay. The number of cubes cleared.
+    /// </summary>
+    public int ClearPlotCubes(int group, Func<int, bool> hasPost)
+    {
+        if (hasPost?.Invoke(group) != true) return 0;
+        var keys = new List<int>();
+        foreach (var kv in traits) if (kv.Value.Placed && kv.Value.Group == group) keys.Add(kv.Key);
+        keys.Sort();
+        foreach (int key in keys) RemoveCube(key, keep: false);
+        return keys.Count;
     }
 
     /// <summary>

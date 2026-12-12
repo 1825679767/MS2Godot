@@ -539,16 +539,19 @@ public partial class LiveSession
             {
                 var released = ResponseCubePlotRelease.Read(r);
                 if (released.Error != 0) { ShowBuildNotice(released.Error); return; }
-                // FUN_1410c44b0 (:2553-2580): the plot's cubes, its owner and its sale post (ff8) first, then the own marks hide
-                // before the owner goes, the build cells rebuilt (FUN_1410cd440) and the sale effect
+                // FUN_1410c44b0 (:2553-2580): the plot, its owner and its sale post (ff8) first; with the flag byte 0 the plot's
+                // placed cubes clear (FUN_1410c2a90, scenestategame.cpp:9953); then the own marks hide before the owner goes,
+                // the build cells rebuilt (FUN_1410cd440) and the sale effect
                 var plotCells = FieldCubeCells();
                 var field = triggerFieldOf(this);
-                bool removed = plotCells != null && plotCells.Plots.RemoveOwner(released.Plot, released.Block,
-                    plot => field?.SaleEffects?.Posts.Of(plot) != null,
-                    o => field?.PlotMarks?.Released(o, released.Plot, accountId));
+                Func<int, bool> hasPost = plot => field?.SaleEffects?.Posts.Of(plot) != null;
+                int cleared = 0;
+                bool removed = plotCells != null && plotCells.Plots.RemoveOwner(released.Plot, released.Block, hasPost,
+                    o => field?.PlotMarks?.Released(o, released.Plot, accountId),
+                    released.Flag ? null : plot => cleared = plotCells.ClearPlotCubes(plot, hasPost));
                 if (removed) RebuildBuildCells(plotCells);
                 field?.SaleEffects?.OwnerChanged(released.Plot, removed);
-                if (LiveCheck) GD.Print($"live: ResponseCube 5 plot {released.Plot} block {released.Block}{(removed ? ", owner removed" : "")}");
+                if (LiveCheck) GD.Print($"live: ResponseCube 5 plot {released.Plot} block {released.Block} flag {(released.Flag ? 1 : 0)}{(removed ? $", owner removed, {cleared} cubes cleared" : "")}");
                 return;
             }
             case ResponseCubeBlueprintUpload.Mode:
