@@ -3358,7 +3358,9 @@ public partial class LiveSession
                     : list.FirstOrDefault(x => x.Id.ToString() == pid);
                 int entered = 0; void Entered(int map, long ms) => entered++;
                 live.FieldEntered += Entered;
-                int sends = live.PortalSends;
+                int sends = live.PortalSends, moves = live.ServerMoves;
+                // a portal into the field the pc stands in arrives by UserMoveByPortal of the own object, not a field entry
+                bool sameMap = p != null && p.TargetMap == (live.CurrentEntry?.MapId ?? -1);
                 if (p != null && pfc.StandInPortal(p.Id))
                 {
                     await frames(60);
@@ -3369,9 +3371,10 @@ public partial class LiveSession
                 }
                 bool sent = live.PortalSends > sends;
                 GD.Print($"live: combat {step}: {(p == null ? "not listed here" : $"{p.Id} type {p.Type} shown {p.Shown} glow {p.Glow} -> field {p.TargetMap}")}, {(sent ? "sent" : "not sent")}");
-                if (sent) { await until(() => entered > 0, 60 * 90); await frames(240); }
+                if (sent) { await until(() => entered > 0 || sameMap && live.ServerMoves > moves, 60 * 90); await frames(240); }
                 live.FieldEntered -= Entered;
-                Check($"the field entry through {step} (map {live.CurrentEntry?.MapId})", entered > 0);
+                if (sameMap) Check($"the move through {step} in map {live.CurrentEntry?.MapId} (server moves {live.ServerMoves - moves})", live.ServerMoves > moves);
+                else Check($"the field entry through {step} (map {live.CurrentEntry?.MapId})", entered > 0);
                 continue;
             }
             if (step == "watchmovie")      // a cut scene movie, not skipped: until it ends (the usm's end stops the pane) or the server stops it
