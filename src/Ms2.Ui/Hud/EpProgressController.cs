@@ -24,6 +24,7 @@ public sealed class EpProgressController : UiController
     protected override bool IsDialog => false;
     /// <summary>UIPopupEntity's ctor: m_58 = 0.</summary>
     public override bool VisibleOnLoad => false;
+    public override int LoadLayer => CommonDepth.HpBar;         // LoadSwf(3) (uiepprogress.cpp:47)
 
     /// <summary>m_90 (the ctor): the ms vfunc_54 starts the timer for.</summary>
     public const int TimerMs = 9999999;

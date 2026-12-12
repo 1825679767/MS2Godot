@@ -50,6 +50,7 @@ public class LoadLayerTests
         (typeof(MicroGameCoupleDanceController), CommonDepth.ActionGuide),  // uimicrogamecoupledance.cpp:880 m_2c = 9
         (typeof(MicroGameRpsController), CommonDepth.ActionGuide),          // uimicrogamerps.cpp:870 m_2c = 9
         (typeof(MicroGameCoupleDanceMessageController), CommonDepth.MassiveEvent), // uimicrogamecoupledancemessage.cpp:31 m_2c = 0x1e
+        (typeof(EpProgressController), CommonDepth.HpBar),                  // LoadSwf(3), uiepprogress.cpp:47
         (typeof(MouseCursorController), -1),                                // its own movie (gfxmanager.cpp:1151)
         (typeof(TooltipController), -1),                                    // its own movie (gfxmanager.cpp:1133)
         (typeof(InventoryController), CommonDepth.Dialog),                  // a UIDialog (uidialog.cpp:202)
