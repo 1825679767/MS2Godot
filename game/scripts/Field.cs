@@ -1635,7 +1635,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             homeCameraPending = null;
             homeCamera.Setting = cam;
             homeCamera.ExtraDistance = ExtraDistance();   // the mode's ctor and vfunc_24 (homecameramode.cpp:128, :383)
-            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);   // the mode left's m_54
+            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285). STILL-OPEN: from the free or a trigger camera with
+            // no home camera under it, the client copies that mode's m_54 (the guide distance after a Focus under it); ours has none
+            // and passes the follow camera's.
+            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);
             homeCameraOn = true;
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
