@@ -391,20 +391,39 @@ public sealed class CubeCellMap : ICubeCells
     public bool OwnsGroupWithCubes(int group, int field, long accountId)
         => Plots.FindOwner(group, field) is { } o && o.OwnerId == accountId && groupKeys.TryGetValue(group, out var set) && set.Count != 0;
 
-    /// <summary>The lowest map cube cell of the lowest group whose plot (group, <paramref name="mapId"/>) the account owns; false
-    /// without one. The live harness stands the pc on its plot with it.</summary>
+    /// <summary>The map cube cell nearest the middle of the lowest group whose plot (group, <paramref name="mapId"/>) the account
+    /// owns (the lower key on a tie); false without one. The live harness stands the pc on its plot with it, so cells a few
+    /// steps away are still on the plot.</summary>
     public bool OwnedPlotCell(long accountId, int mapId, out (int X, int Y, int Z) cell)
     {
         cell = default;
-        int best = int.MaxValue;
-        foreach (var g in groupKeys.Keys)
-            if (g != 0 && g < best && groupKeys[g].Count != 0 && Plots.FindOwner(g, mapId) is { } o && o.OwnerId == accountId) best = g;
-        if (best == int.MaxValue) return false;
-        int bestKey = int.MaxValue;
-        foreach (int key in groupKeys[best]) if (key < bestKey) bestKey = key;
+        if (OwnedPlotKeys(accountId, mapId) is not { } keys) return false;
+        int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+        foreach (int key in keys)
+        {
+            var k = CubeCell.Unpack(key);
+            x0 = System.Math.Min(x0, k.X); y0 = System.Math.Min(y0, k.Y); x1 = System.Math.Max(x1, k.X); y1 = System.Math.Max(y1, k.Y);
+        }
+        int bestKey = int.MaxValue, bestD = int.MaxValue;
+        foreach (int key in keys)
+        {
+            var k = CubeCell.Unpack(key);
+            int d = System.Math.Abs(2 * k.X - x0 - x1) + System.Math.Abs(2 * k.Y - y0 - y1);
+            if (d < bestD || (d == bestD && key < bestKey)) { bestD = d; bestKey = key; }
+        }
         var c = CubeCell.Unpack(bestKey);
         cell = (c.X, c.Y, c.Z);
         return true;
+    }
+
+    /// <summary>The map cube keys of the lowest group whose plot (group, <paramref name="mapId"/>) the account owns, or null
+    /// without one (the live harness keeps its cubes on them).</summary>
+    public IReadOnlyCollection<int> OwnedPlotKeys(long accountId, int mapId)
+    {
+        int best = int.MaxValue;
+        foreach (var g in groupKeys.Keys)
+            if (g != 0 && g < best && groupKeys[g].Count != 0 && Plots.FindOwner(g, mapId) is { } o && o.OwnerId == accountId) best = g;
+        return best == int.MaxValue ? null : groupKeys[best];
     }
 
     // f298: the cells the pc may ask the build mode from (FUN_1410cd440); refilled on each ask, kept to reuse its buckets

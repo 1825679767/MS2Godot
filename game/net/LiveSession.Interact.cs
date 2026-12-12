@@ -1087,7 +1087,7 @@ public partial class LiveSession
     System.Func<long, bool> craftOwnerPassFn;
     System.Func<long, bool> craftOwnerPass => craftOwnerPassFn ??= id => Housing.IsHousingOwner(id) || Housing.IsSecondOwner(id);
 
-    /// <summary>The point on top of the first cube of the own plot on this field (<see cref="Ms2.Ui.CubeCellMap.OwnedPlotCell"/>),
+    /// <summary>The point on top of the middle cube of the own plot on this field (<see cref="Ms2.Ui.CubeCellMap.OwnedPlotCell"/>),
     /// for the live harness's GM placement; null without one.</summary>
     public System.Numerics.Vector3? OwnPlotStandPoint()
     {

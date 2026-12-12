@@ -31,12 +31,36 @@ public partial class HudScene
 
     /// <summary>Scripted runs: the open palette's row of the item is picked as a click on it would (FUN_140eef560). The palette
     /// opens on its remembered focus row, which asks for that row's cube, so a scripted build mode with another item picks its
-    /// row afterwards. Returns whether the shown list has the item.</summary>
+    /// row afterwards. A row of the item with an uploaded look (a design from the furnishing storage) is taken first; when the
+    /// shown list has no row of the item, each type tab is clicked in turn (OnCubeTypeChange with its box, the list rebuilt at
+    /// once) until one has it. Returns whether a row of the item was picked.</summary>
     public bool CubePaletteSelectItemScripted(int itemId)
     {
-        if (!CubePaletteOpen || cubePalette.Holder?.FindByItemId(itemId) is not { } cube) return false;
+        if (!CubePaletteOpen) return false;
+        var cube = ScriptedRowOf(itemId);
+        if (cube == null && cubePalette.Ctx?.Tables?.CubeCategories?.Menus is { } menus)
+            foreach (var m in menus)
+            {
+                cubePalette.OnCallback("oncubetypechange", new object[] { (uint)m.Category, (uint)m.Filter });
+                cubePalette.RefreshCubeList(false);
+                if ((cube = ScriptedRowOf(itemId)) != null) break;
+            }
+        if (cube == null) return false;
         cubePalette.SelectRow(cube.Index);
         return true;
+    }
+
+    Ms2.Ui.Hud.UgcCube ScriptedRowOf(int itemId)
+    {
+        Ms2.Ui.Hud.UgcCube plain = null;
+        if (cubePalette.Holder?.Cubes is not { } cubes) return null;
+        foreach (var c in cubes)
+            if (c.ItemId == itemId)
+            {
+                if (c.Info?.HasUploadedLook == true) return c;
+                plain ??= c;
+            }
+        return plain;
     }
 
     /// <summary>Per frame: FUN_140ef4330's test, then the open palette's vfunc_15.</summary>
