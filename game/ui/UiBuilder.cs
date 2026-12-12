@@ -433,9 +433,24 @@ public partial class TextNode : Node2D
         if (Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment != HorizontalAlignment.Center)
         {
             Label.Position += new Vector2(2, 0);
-            Label.Size = new Vector2(Math.Max(1, Bounds.Size.X - 4 - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale;
+            PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - 4 - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale);
         }
-        else Label.Size = new Vector2(Math.Max(1, Bounds.Size.X - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale;
+        else PlaceSize(new Vector2(Math.Max(1, Bounds.Size.X - lm - rm) * asx, Bounds.Size.Y * asy) / RasterScale);
+    }
+
+    /// <summary>
+    /// The label's size as placed (<see cref="Place"/>, <see cref="RecenterScaled"/>). Godot keeps a control at least its minimum
+    /// size, and an unwrapped label that does not clip has its text's width as its minimum: a label placed in a narrower box while
+    /// it still held a longer text (a kept node another field let go, a script that sets the width before the shorter text)
+    /// stays as wide as that text, and a centred or right-aligned line is placed in that width. The label takes this size again
+    /// whenever its text changes (<see cref="SetEngineText"/>).
+    /// </summary>
+    Vector2 placedSize;
+
+    void PlaceSize(Vector2 size)
+    {
+        placedSize = size;
+        Label.Size = size;
     }
 
     /// <summary>The format's left and right margins in field units (DefineEditText's or a script's setTextFormat), 0 when unset.</summary>
@@ -1072,16 +1087,16 @@ public partial class TextNode : Node2D
     /// </summary>
     public void RecenterScaled(float scale)
     {
-        if (scaledFrom is { } w0) Label.Size = new Vector2(w0, Label.Size.Y);
+        if (scaledFrom is { } w0) PlaceSize(new Vector2(w0, placedSize.Y));
         scaledFrom = null;
         if (scale == 1 || Label.AutowrapMode != TextServer.AutowrapMode.Off || Label.HorizontalAlignment == HorizontalAlignment.Left) return;
-        scaledFrom = Label.Size.X;
+        scaledFrom = placedSize.X;
         // a centred unwrapped label spans the whole field (no gutters) and the scale pivots on the gutter: its width puts
         // the centre back at the view's; a right-aligned one starts on the gutter
         bool centre = Label.HorizontalAlignment == HorizontalAlignment.Center;
         float margins = MarginLeft + MarginRight;
         float field = Math.Max(1, Bounds.Size.X - margins - (centre ? 0 : 4)), w = (Bounds.Size.X - 4 - margins) / scale + (centre ? 4 : 0);
-        Label.Size = new Vector2(Label.Size.X * w / field, Label.Size.Y);       // label units per field unit as built
+        PlaceSize(new Vector2(placedSize.X * w / field, placedSize.Y));       // label units per field unit as built
     }
     float? scaledFrom;
 
