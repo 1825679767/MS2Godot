@@ -631,12 +631,13 @@ void light() {
 #endif
 		DIFFUSE_LIGHT += sun_share * mix(1.0, att, ms2_receive);
 	}
-#if !defined(ADD) && !defined(RT)
+#if !defined(ADD) && !defined(RT) && defined(LAMP_SHADOW)
 	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
 	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
 	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added
 	// (ms2_lamp_at), by the fade; the lamp's own-model share stays (the map leaves the lamp's own model out, whose shut-in
-	// the share already holds). The engine's own light from it is not used.
+	// the share already holds). The engine's own light from it is not used. Only in the LAMP_SHADOW forms, which
+	// ModelBuilder.LampShadowForm picks while the lamps light: the term costs by day just by being here, with no omni shown.
 	else if (any(greaterThan(lamp_add, vec3(0.0)))) {
 		vec3 lc = LIGHT_COLOR;
 		float rg = lc.r + lc.g;

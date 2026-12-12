@@ -97,6 +97,8 @@ public sealed partial class LampShadows : Node3D
 
     public override void _ExitTree()
     {
+        ModelBuilder.LampShadowForm = false;
+        ModelBuilder.StepLampShadowForm(int.MaxValue);
         if (atlasOf == null) return;
         if (GodotObject.IsInstanceValid(atlasOf))
             for (int q = 0; q < 4; q++) atlasOf.SetPositionalShadowAtlasQuadrantSubdiv(q, atlasBefore[q]);
@@ -111,10 +113,22 @@ public sealed partial class LampShadows : Node3D
         return new Color(r, g, b).LinearToSrgb();
     }
 
+    /// <summary>The field materials moved to the other form per frame while the lamps are faint or out
+    /// (<see cref="ModelBuilder.StepLampShadowForm"/>; all ~300 of Kerning in one frame held it ~25 ms), and the lamp
+    /// strength (ms2_lamp_dim) above which the rest move at once.</summary>
+    const int FormStep = 8;
+    const float FaintLamps = 0.02f;
+
     public override void _Process(double delta)
     {
         // the focus: the camera's target, else the camera (a scripted shot with no own character)
         Vector3? focus = field.CameraTarget ?? GetViewport().GetCamera3D()?.GlobalPosition;
+        // the field materials take the forms with the lamp-shadow term from the first frame the lamps light to the last (not
+        // per slot shown: each change moves every field material), a few a frame while the lamps are faint or out (a dusk
+        // rises from 0 over minutes); all in one frame once they are lit, the field entered at night or the time set
+        bool lampForm = FieldLights.LampDim > 0f && !field.PathTraced;
+        ModelBuilder.LampShadowForm = lampForm;
+        ModelBuilder.StepLampShadowForm(lampForm && FieldLights.LampDim > FaintLamps ? int.MaxValue : FormStep);
         if (FieldLights.LampDim <= 0f || field.PathTraced || focus is not Vector3 g)
         {
             slots.Clear();

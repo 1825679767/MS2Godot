@@ -36,6 +36,8 @@ public static class MaterialCopy
                 using var v = src.GetShaderParameter(name);
                 if (v.VariantType != Variant.Type.Nil) c.SetShaderParameter(name, v);
             }
+        // a copy of a field material moves between the field forms with the rest (ModelBuilder.LampShadowForm)
+        ModelBuilder.TrackFieldMaterial(c);
         return c;
     }
 
