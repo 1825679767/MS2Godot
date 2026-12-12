@@ -17,7 +17,7 @@ public sealed class MicroGameCoupleDanceMessageController : UiController
     public override string TypeName => Name;
     protected override string EntityMethod => "showMessage";
     protected override bool IsDialog => false;
-    public override int LoadLayer => CommonDepth.HeadUpDisplay;
+    public override int LoadLayer => CommonDepth.MassiveEvent;  // m_2c = 0x1e (uimicrogamecoupledancemessage.cpp:31)
 
     /// <summary>The last ShowMessage / ShowStageMessage (text, time) for the owner's checks.</summary>
     public (int Type, string Text, float Time)? Last { get; private set; }
