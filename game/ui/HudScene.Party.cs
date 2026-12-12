@@ -161,6 +161,7 @@ public partial class HudScene
         if (live != null) live.DungeonClosingPhotoReceived += OnDungeonClosingPhoto;          // UIDungeonClosingPhotoDialog::OnClosingPhotoPacket (uidungeonclosingphotodialog.cpp:377)
         Ms2.Ui.Hud.SceneChange.SceneLeft += CloseHomeMenuOnLeave;
         Ms2.Ui.Hud.SceneChange.SceneLeft += OnSceneLeft;                                    // UISceneGame::vfunc_49 -> CloseClosableDialogs (uiservice.cpp:1496)
+        Ms2.Ui.Hud.SceneChange.SceneLeft += ClearArcadeScoresOnSceneLeft;                    // UISceneGame::vfunc_49 -> UIArcadeMainDialog::ClearScores (uiscenegame.cpp:226)
         Ms2.Ui.Hud.SceneChange.SceneLeft += UnloadFieldHudOverlays;                         // UISceneGame::vfunc_49 -> FUN_141adad20(0x620001d) (uiscenegame.cpp:218-219)
         // UIMessenger::HandlePartyLink (:2302): the chat lines' party links
         ChatLog.PartyLinks = new PartyLinks
@@ -205,6 +206,7 @@ public partial class HudScene
         book.VoteStarted += voteStarted; book.VoteEnded += voteEnded; book.Noted += noted; book.ChaosMeterAsked += ChaosDpsOnPartyOpen;
         unwatchParty = () =>
         {
+            Ms2.Ui.Hud.SceneChange.SceneLeft -= ClearArcadeScoresOnSceneLeft;
             Ms2.Ui.Hud.SceneChange.SceneLeft -= UnloadFieldHudOverlays;
             Ms2.Ui.Hud.SceneChange.SceneLeft -= OnSceneLeft;
             Ms2.Ui.Hud.SceneChange.SceneLeft -= CloseHomeMenuOnLeave;
