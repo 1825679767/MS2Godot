@@ -232,7 +232,7 @@ public abstract class UiController
     /// The root movie the client loads this entity's movie into (UISwfEntity m_28, FUN_1422db730; 2 by default,
     /// uiswfentity.cpp:39): 0 CommonHeadUpDisplay (UIPortalEmoticon, uiportalemoticon.cpp:62), 1 CommonDamageText
     /// (UIDamageText, uidamagetext.cpp:209), 2 main.gfx, 3 CommonPostDisplay (the entities whose ctor takes
-    /// FUN_141277f50's 3: UISystemText, UICameraEditDialog, UILoadingProgress, UIStanceBar). Only main.gfx makes a
+    /// FUN_141277f50's 3: UISystemText, UICastingBar, UILoadingProgress, UIStanceBar). Only main.gfx makes a
     /// DelegateMouseCursor (<see cref="CursorDelegate"/>), so only main's movies get one.
     /// </summary>
     public virtual int MovieGroup => MainGroup;

@@ -35,7 +35,6 @@ public sealed class CameraEditDialogController : UiController
     public override string TypeName => "CameraEditDialog";
     /// <summary>The ctor's m_2c 0xc.</summary>
     public override int LoadLayer => CommonDepth.Scene;
-    public override int MovieGroup => PostDisplayGroup;          // m_28 = 3 (uicameraeditdialog.cpp:909)
     /// <summary>The ctor's SetFlag(0, 1).</summary>
     public override bool AlwaysOn => true;
     /// <summary>No SetTweenEnabled in the ctor: CloseDialog unloads at once.</summary>

@@ -190,6 +190,22 @@ public class DialogDepthLayerTests
     }
 
     /// <summary>
+    /// The whole list: the entities whose ctor sets m_28 = FUN_141277f50() (3, CommonPostDisplay) are the client's four, the
+    /// casting bar (uicameraeditdialog.cpp:909, the UICastingBar ctor), the loading progress (uiloadingprogress.cpp:64), the
+    /// stance bar (unit_140ba2180_uistancesbar.cpp:25) and the system text (uisystemtext.cpp:139); every other one stays in
+    /// main.gfx, the camera edit dialog too (its ctor sets only m_2c, uicameraeditdialog.cpp:222), so it gets main's layer and
+    /// mouse cursor delegate.
+    /// </summary>
+    [Test]
+    public void OnlyTheClientsFourEntitiesAreInCommonPostDisplay()
+    {
+        var post = Controllers().Where(t => Make(t).MovieGroup == UiController.PostDisplayGroup).Select(t => t.Name).ToList();
+        Assert.That(post, Is.EquivalentTo(new[] { nameof(CastingBarController), nameof(LoadingProgressController),
+            nameof(StanceBarController), nameof(SystemTextController) }));
+        Assert.That(Make(typeof(CameraEditDialogController)).MovieGroup, Is.EqualTo(UiController.MainGroup), "the camera edit dialog");
+    }
+
+    /// <summary>
     /// The whole list: every dialog controller whose movie has a Window is loaded into its layer, and a mouse down on the
     /// window sends OnTopMostLayer (none for the one whose movie turns it off, until it is turned back on, and none for the one whose movie never adds the listener).
     /// STILL-OPEN: the non-dialog entities' movies with a Window (the character list and creation, the login dialog, the
