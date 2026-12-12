@@ -127,13 +127,15 @@ public partial class LiveSession
                     () => g.Direction.Z,
                     z => g.Direction = g.Direction with { Z = z },
                     _ => { });
+                f.GuideCameraZoom(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Focus);
                 f.SetCameraTarget(guideCameraTarget, snap);
-                if (LiveCheck) GD.Print($"live: camera on construction guide {g.Id} (snap {snap})");
+                if (LiveCheck) GD.Print($"live: camera on construction guide {g.Id} (snap {snap}, farthest zoom {f.CameraFarthest})");
                 break;
             case Ms2.Ui.GuideCameraFocus.Step.Return:
                 guideCameraTarget = null;
+                f.GuideCameraZoom(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Return);
                 f.SetCameraTarget(null, snap);
-                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap})");
+                if (LiveCheck) GD.Print($"live: camera back on the own pc (snap {snap}, farthest zoom {f.CameraFarthest})");
                 break;
         }
     }

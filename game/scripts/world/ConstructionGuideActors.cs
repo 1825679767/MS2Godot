@@ -26,11 +26,11 @@ namespace Ms2Godot.World;
 /// The local guide's centerMark (<see cref="CubeCraftState.ConstructionGuide.CenterMarkKey"/>, loaded by the ctor, :507-508)
 /// hangs on its lift node once the guide is in (:618-623) and each frame drops to the ground a down ray finds from 200 below
 /// the guide (:625-635); another player's guide has none.
+/// A designed item's UGC look (FUN_1410a2a60 :697-705) is asked for when its file is missing (DownloadCubeLook with entity 0)
+/// and, while CNifCubeGuide's pendingTexture holds (vfunc_15, the update at cubecraft_3.cpp:142), looked for each frame until
+/// FUN_1410b0680 (:247-266) puts it on the cubeTextureName mesh (<see cref="CubeLookDraw"/>).
 /// STILL-OPEN: the guide doll is the client's one shared type-1 fitting doll pc (GetOrCreateDoll object id 0xf,
-/// fittingdollslot_1.cpp:160-196); here each guide builds its own. The UGC look (FUN_1410a2a60 :697-705: a designed item's
-/// look file, DownloadCubeLook when missing, then vfunc_15; CNifCubeGuide's FUN_1410b0680, cubecraft_3.cpp:247-266, swaps
-/// the cubeTextureName mesh's texture for the downloaded one): the cube look download (GetDownloadFilePath kind 2) is not
-/// ported for any cube, placed ones included. The guide's god mode info.
+/// fittingdollslot_1.cpp:160-196); here each guide builds its own. The guide's god mode info.
 /// </summary>
 public sealed class ConstructionGuideActors
 {
@@ -42,6 +42,9 @@ public sealed class ConstructionGuideActors
         public Node3D Lift, Item, Mark;
         public float MarkZ = float.NaN;
         public int ItemId;
+        // the item's UGC look (CubeLooks.KeyOf), its file name and the install model's look mesh while pendingTexture holds
+        public string LookKey, LookName;
+        public MeshInstance3D LookMesh;
         public float LiftYaw = float.NaN;
         public System.Numerics.Vector3 At = new(float.NaN);
         public float Yaw = float.NaN;
@@ -131,7 +134,9 @@ public sealed class ConstructionGuideActors
         }
         int item = g.ShowsItemModel ? g.Item.ItemId : 0;
         var data = item != 0 || g.Item.ItemId != 0 ? ItemData?.Invoke(g.Item.ItemId) : null;
-        if (item != e.ItemId) SetItem(e, item, data, cube.Current?.Mode ?? -1);
+        string look = item != 0 ? CubeLooks.KeyOf(g.Item) : null;
+        if (item != e.ItemId || look != e.LookKey) SetItem(e, item, look, data, cube.Current?.Mode ?? -1);
+        if (e.LookMesh != null) PollLook(e);
         float lift = cube.GuideLiftYaw(data, Cubes?.Invoke());
         if (lift != e.LiftYaw)
         {
@@ -234,19 +239,27 @@ public sealed class ConstructionGuideActors
     /// one (none for 0) hangs on the lift node at half scale (<see cref="CubeCraftState.ConstructionGuide.ModelOf"/>): a fitting
     /// doll item's doll while the owner's craft is in mode 0 or 2 (CFittingDollCubeGuide), the preset's (CKfmCubeGuide) for an
     /// item with one, else the install asset's (CNifCubeGuide).</summary>
-    void SetItem(Entry e, int itemId, ItemData data, int craftMode)
+    void SetItem(Entry e, int itemId, string look, ItemData data, int craftMode)
     {
         if (e.Item != null && GodotObject.IsInstanceValid(e.Item)) e.Item.QueueFree();
         e.Item = null;
         e.ItemId = itemId;
+        e.LookKey = look;
+        e.LookName = look != null ? CubeLooks.FileName(look) : null;
+        e.LookMesh = null;
         if (itemId == 0) return;
+        // :697-705: the look's file is asked for before the model takes the item (DownloadCubeLook, entity 0)
+        if (look != null && ProfileImageService.LookTexture(e.LookName) == null) ProfileImageService.Looks.Download(look, 0);
+        ModelData md = null;
         var kind = CubeCraftState.ConstructionGuide.ModelOf(craftMode, itemId, data, ObjectData);
         var model = kind switch
         {
             CubeCraftState.ConstructionGuide.ModelKind.FittingDoll => FittingDollModel?.Invoke(itemId),
             CubeCraftState.ConstructionGuide.ModelKind.Preset => PresetModel?.Invoke(itemId),
-            _ => Look.CarriedModel.BuildInstall(data, itemId, Builder?.Invoke(), Packs?.Invoke(), "GuideItem", "construction guide"),
+            _ => Look.CarriedModel.BuildInstall(data, itemId, Builder?.Invoke(), Packs?.Invoke(), "GuideItem", "construction guide", out md),
         };
+        // CNifCubeGuide::vfunc_15: pendingTexture until FUN_1410b0680 finds the look mesh's texture
+        if (look != null && md != null && model != null) e.LookMesh = CubeLookDraw.TargetIn(model, md, data.UccMesh);
         if (model != null)
         {
             float s = CubeCraftState.ConstructionGuide.ItemScale;
@@ -254,6 +267,20 @@ public sealed class ConstructionGuideActors
             e.Lift.AddChild(model);
             e.Item = model;
         }
-        if (LiveSession.LiveCheck) GD.Print($"live: construction guide {e.Guide.Id} item {itemId} model {(model != null ? "on the lift node" : "not built")} ({kind})");
+        if (LiveSession.LiveCheck) GD.Print($"live: construction guide {e.Guide.Id} item {itemId} model {(model != null ? "on the lift node" : "not built")} ({kind})"
+            + (look != null ? $" look {(e.LookMesh != null ? "pending" : "has no look mesh")}" : ""));
+        if (e.LookMesh != null) PollLook(e);
+    }
+
+    /// <summary>CNifCubeGuide's update while pendingTexture (cubecraft_3.cpp:142) calls FUN_1410b0680 (:247-266): the look's
+    /// texture on the mesh once it is in (a cache lookup, nothing made until then), which ends the wait.</summary>
+    static void PollLook(Entry e)
+    {
+        if (!GodotObject.IsInstanceValid(e.LookMesh)) { e.LookMesh = null; return; }
+        var tex = ProfileImageService.LookTexture(e.LookName);
+        if (tex == null) return;
+        CubeLookDraw.Apply(e.LookMesh, tex);
+        e.LookMesh = null;
+        if (LiveSession.LiveCheck) GD.Print($"live: construction guide {e.Guide.Id} look on");
     }
 }

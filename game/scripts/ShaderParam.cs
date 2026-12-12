@@ -39,7 +39,7 @@ static class ShaderParam
         DarkTex = "dark_tex",
         DarkUv2 = "dark_uv2",
         DecalTex = "decal_tex", DecalTransform = "decal_transform", DecalTint = "decal_tint",
-        DetailTex = "detail_tex", DetailUv2 = "detail_uv2",
+        DetailTex = "detail_tex", DetailUv2 = "detail_uv2", DetailOpacity = "detail_opacity",
         Emissive = "emissive",
         NightGlow = "night_glow",
         RtLampPart = "rt_lamp_part",

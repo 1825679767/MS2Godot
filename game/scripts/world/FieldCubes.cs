@@ -80,9 +80,9 @@ public sealed partial class FieldCubes : Node
     readonly HashSet<int> ownOff = new();
     FieldBody walls;
     bool attached;
-    // the field's effect service and the common resource's regenerate_Cube effect (Bind)
+    // the field's effect service and the common resource's regenerate_Cube and remove_Cube effects (Bind)
     IRegionSkillEffects effects;
-    string regenerateEffect;
+    string regenerateEffect, removeEffect;
 
     sealed class Placed
     {
@@ -105,6 +105,9 @@ public sealed partial class FieldCubes : Node
         public float Rotation;
         public Transform3D Xf;
         public bool YUp;
+        // the UGC look (CubeLooks.KeyOf) and the copy of its cubeTextureName mesh (CUgcManager::FUN_1418873c0)
+        public string LookKey;
+        public MultiMeshInstance3D LookTarget;
     }
 
     // CCubeMotionManager's rotate map (CubeTurns), advanced in _Process; applyTurn is TurnAt, made once
@@ -128,12 +131,14 @@ public sealed partial class FieldCubes : Node
         fb.World.AddChild(parent);
     }
 
-    /// <summary>The field's effect service and the common resource's regenerate_Cube effect path
-    /// (<see cref="CubeCellMap.RegenerateEffectKey"/>), for a ground cube's return; without them none plays.</summary>
-    public void Bind(IRegionSkillEffects service, string regenerate)
+    /// <summary>The field's effect service and the common resource's effect paths: regenerate_Cube
+    /// (<see cref="CubeCellMap.RegenerateEffectKey"/>) for a ground cube's return, remove_Cube
+    /// (<see cref="CubeCellMap.RemoveEffectKey"/>) for a placed cube's removal; without them none plays.</summary>
+    public void Bind(IRegionSkillEffects service, string regenerate, string remove)
     {
         effects = service;
         regenerateEffect = regenerate;
+        removeEffect = remove;
     }
 
     public override void _EnterTree()
@@ -142,6 +147,7 @@ public sealed partial class FieldCubes : Node
         attached = true;
         cells.Changed += OnChanged;
         cells.AreaApplied += OnArea;
+        Net.ProfileImageService.Looks.Ready += OnLookReady;
         // what the map holds already (a LoadCubes or a LoadUgcMap before the field was ready)
         foreach (int key in fb.MapCubes.Keys)
             if (!cells.IsMapCubeAt(key)) SetMapCube(key, taken: true);
@@ -158,6 +164,7 @@ public sealed partial class FieldCubes : Node
         attached = false;
         cells.Changed -= OnChanged;
         cells.AreaApplied -= OnArea;
+        Net.ProfileImageService.Looks.Ready -= OnLookReady;
         DetachAnimatedTracker();
     }
 
@@ -174,7 +181,7 @@ public sealed partial class FieldCubes : Node
         switch (c.Kind)
         {
             case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); break;
-            case CubeChangeKind.Removed: Remove(c.Key); break;
+            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); break;
             case CubeChangeKind.Rotated:
                 // the same entity turns (FUN_1410c2840): an out-of-area cube stays hidden and out of collision. The draw
                 // turns from its z rotation now to the new one in 200 ms (AddRotate, CubeTurns); the collision takes the
@@ -311,7 +318,18 @@ public sealed partial class FieldCubes : Node
             keptActor.Transform = keptXf;
         }
         else if (isKfmFunc) p.Node = TrySpawnAnimatedFunctionCube(key, e, d, item);
-        if (p.Node == null && me != null) { p.Node = Draw(e, me, xf); p.Model = me.Data; }
+        if (p.Node == null && me != null)
+        {
+            string look = CubeLooks.KeyOf(item);
+            var target = look != null ? CubeLooks.MeshOf(me.Data, d.UccMesh) : null;
+            p.Node = Draw(e, me, xf, target, out p.LookTarget);
+            p.Model = me.Data;
+            if (p.LookTarget != null)
+            {
+                p.LookKey = look;
+                ApplyLook(key, p, download: true);
+            }
+        }
         if (p.Node == null && !generate) { NoModel++; return; }
         p.Rotation = rotation;
         if (p.Node != null)
@@ -383,9 +401,9 @@ public sealed partial class FieldCubes : Node
     // FieldBuilder's group bodies: group 0 on the StaticBody3D default layer 1, group n on bit n
     static uint GroupLayer(int group) => group == 0 ? 1u : 1u << group;
 
-    Node3D Draw(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf)
+    Node3D Draw(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget)
     {
-        var node = Build(e, me, xf);
+        var node = Build(e, me, xf, lookMesh, out lookTarget);
         if (node != null) parent.AddChild(node);
         return node;
     }
@@ -408,7 +426,7 @@ public sealed partial class FieldCubes : Node
         var e = new FieldEntity { Raw = raw, Flat = flat };
         if (flat.Mixins.Contains("Actor")) return PresetGuideActor(e, d);
         var me = fb.PlacedModel(e, d.InstallAsset);
-        return me == null ? null : Build(e, me, Transform3D.Identity);
+        return me == null ? null : Build(e, me, Transform3D.Identity, null, out _);
     }
 
     /// <summary>CKfmCubeGuide::LoadAsset's MS2Actor (cubecraft_3.cpp:333-336): the preset's actor, out of its holder for the
@@ -429,9 +447,11 @@ public sealed partial class FieldCubes : Node
         return root;
     }
 
-    /// <summary>A placed cube's meshes, one MultiMesh copy each, under a new node at <paramref name="xf"/>; null when none draws.</summary>
-    Node3D Build(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf)
+    /// <summary>A placed cube's meshes, one MultiMesh copy each, under a new node at <paramref name="xf"/>; null when none draws.
+    /// <paramref name="lookTarget"/>: the colour copy of <paramref name="lookMesh"/> (a UGC look's mesh), null without one.</summary>
+    Node3D Build(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget)
     {
+        lookTarget = null;
         var node = new Node3D { Transform = xf };
         var color = FieldBuilder.ColorOf(e);
         bool shadows = fb.CastsShadows && e.CastsShadow;
@@ -460,13 +480,47 @@ public sealed partial class FieldCubes : Node
             // one copy: its box is the cube's own, so the colour draw casts the sun shadow itself (the static batches use
             // per-cell twins only because a MultiMesh is culled as a whole)
             bool casts = shadows && !mesh.AlphaBlendOn && !mesh.NoShadow;
-            node.AddChild(new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
+            var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+            node.AddChild(colour);
+            // a skinned mesh is drawn as its posed copy (FieldBuilder's model asset): the same name under the same node
+            if (lookTarget == null && lookMesh != null && (ReferenceEquals(mesh, lookMesh) || (mesh.Name == lookMesh.Name && mesh.ParentBone == lookMesh.ParentBone)))
+                lookTarget = colour;
             if (built.Glow != null)
                 node.AddChild(new MultiMeshInstance3D { Multimesh = mm, Layers = GlowPass.Bit, MaterialOverride = built.Glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             drawn++;
         }
         if (drawn == 0) { node.Free(); return null; }
         return node;
+    }
+
+    /// <summary>
+    /// CUgcManager::FUN_1418873c0 (ugcmanager_4.cpp:2209-2240): the look's texture as the decal of the cube's cubeTextureName
+    /// mesh (<see cref="CubeLookDraw"/>); without it, <paramref name="download"/> starts DownloadCubeLook for the cube's entity
+    /// (its cell key here), whose <see cref="CubeLooks.Ready"/> applies it (<see cref="OnLookReady"/>).
+    /// </summary>
+    void ApplyLook(int key, Placed p, bool download)
+    {
+        var tex = Net.ProfileImageService.LookTexture(CubeLooks.FileName(p.LookKey));
+        if (tex != null) CubeLookDraw.Apply(p.LookTarget, tex);
+        else if (download) Net.ProfileImageService.Looks.Download(p.LookKey, key);
+    }
+
+    // CUgcDownloadCube::ProcessResult: each cube that asked (FUN_1410b8c90(entity id)->FUN_1408b51d0) gets its look again;
+    // a cube replaced since by another look keeps that one
+    void OnLookReady(string look, IReadOnlyList<long> ids)
+    {
+        for (int i = 0; i < ids.Count; i++)
+            if (ids[i] is >= int.MinValue and <= int.MaxValue && placed.TryGetValue((int)ids[i], out var p)
+                && p.LookTarget != null && GodotObject.IsInstanceValid(p.LookTarget) && p.LookKey == look)
+                ApplyLook((int)ids[i], p, download: false);
+    }
+
+    // FUN_1410c1910 (cubemapinformationservice_3.cpp:5226-5230): a placed cube leaving f98 plays m_strRemoveEffect at its
+    // entity (object kind 7), before the entity goes
+    void PlayRemove(int key)
+    {
+        if (effects == null || string.IsNullOrEmpty(removeEffect) || !placed.TryGetValue(key, out var p) || p.Entity == null) return;
+        effects.Insert(removeEffect, p.Entity.Transform, false, 0, Ms2.Audio.SoundMusicEffectState.CasterBackground);
     }
 
     // keepActor: a rotate keeps the KFM actor node and its animated entry (OnChanged)

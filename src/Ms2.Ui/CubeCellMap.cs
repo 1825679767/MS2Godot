@@ -194,6 +194,9 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>fd8's set of the group: the keys of its map cubes, null for a group with none (PlotBoundaryMarks walks it).</summary>
     internal HashSet<int> GroupKeySet(int group) => groupKeys.TryGetValue(group, out var set) ? set : null;
 
+    /// <summary>fd8's groups, unordered (the walks that need std::map's order sort them).</summary>
+    internal Dictionary<int, HashSet<int>>.KeyCollection Groups => groupKeys.Keys;
+
     /// <summary>FUN_1410d2da0 (@0x1410d2da0, :2082-2098): a map cube of the group (fd8) lies right under the cell.</summary>
     public bool GroupCellBelow(int group, (int X, int Y, int Z) cell)
     {
@@ -388,20 +391,39 @@ public sealed class CubeCellMap : ICubeCells
     public bool OwnsGroupWithCubes(int group, int field, long accountId)
         => Plots.FindOwner(group, field) is { } o && o.OwnerId == accountId && groupKeys.TryGetValue(group, out var set) && set.Count != 0;
 
-    /// <summary>The lowest map cube cell of the lowest group whose plot (group, <paramref name="mapId"/>) the account owns; false
-    /// without one. The live harness stands the pc on its plot with it.</summary>
+    /// <summary>The map cube cell nearest the middle of the lowest group whose plot (group, <paramref name="mapId"/>) the account
+    /// owns (the lower key on a tie); false without one. The live harness stands the pc on its plot with it, so cells a few
+    /// steps away are still on the plot.</summary>
     public bool OwnedPlotCell(long accountId, int mapId, out (int X, int Y, int Z) cell)
     {
         cell = default;
-        int best = int.MaxValue;
-        foreach (var g in groupKeys.Keys)
-            if (g != 0 && g < best && groupKeys[g].Count != 0 && Plots.FindOwner(g, mapId) is { } o && o.OwnerId == accountId) best = g;
-        if (best == int.MaxValue) return false;
-        int bestKey = int.MaxValue;
-        foreach (int key in groupKeys[best]) if (key < bestKey) bestKey = key;
+        if (OwnedPlotKeys(accountId, mapId) is not { } keys) return false;
+        int x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+        foreach (int key in keys)
+        {
+            var k = CubeCell.Unpack(key);
+            x0 = System.Math.Min(x0, k.X); y0 = System.Math.Min(y0, k.Y); x1 = System.Math.Max(x1, k.X); y1 = System.Math.Max(y1, k.Y);
+        }
+        int bestKey = int.MaxValue, bestD = int.MaxValue;
+        foreach (int key in keys)
+        {
+            var k = CubeCell.Unpack(key);
+            int d = System.Math.Abs(2 * k.X - x0 - x1) + System.Math.Abs(2 * k.Y - y0 - y1);
+            if (d < bestD || (d == bestD && key < bestKey)) { bestD = d; bestKey = key; }
+        }
         var c = CubeCell.Unpack(bestKey);
         cell = (c.X, c.Y, c.Z);
         return true;
+    }
+
+    /// <summary>The map cube keys of the lowest group whose plot (group, <paramref name="mapId"/>) the account owns, or null
+    /// without one (the live harness keeps its cubes on them).</summary>
+    public IReadOnlyCollection<int> OwnedPlotKeys(long accountId, int mapId)
+    {
+        int best = int.MaxValue;
+        foreach (var g in groupKeys.Keys)
+            if (g != 0 && g < best && groupKeys[g].Count != 0 && Plots.FindOwner(g, mapId) is { } o && o.OwnerId == accountId) best = g;
+        return best == int.MaxValue ? null : groupKeys[best];
     }
 
     // f298: the cells the pc may ask the build mode from (FUN_1410cd440); refilled on each ask, kept to reuse its buckets
@@ -625,9 +647,7 @@ public sealed class CubeCellMap : ICubeCells
     /// in cube mode with an active craft (<paramref name="activeCraftMode"/>, MyPC::GetActiveCubeCraft's GetMode) that is not
     /// the lift's mode 2, the rule rebuilds the build cells (FUN_1410cd440, <see cref="RebuildBuildCells"/>). The client reads
     /// the craft's mode without a null test; no active craft here runs nothing.
-    /// STILL-OPEN: FUN_1410cc160(0) and (1) after that (:5559-5600): for each group the pc may build on it hides the group's
-    /// own boundary marks (FUN_1410ccc00(group, 0, 0), <see cref="PlotBoundaryMarks.Hide"/>) and collects FUN_1410cbb40 mode 0
-    /// transforms on the open sides of its cubes; that pass and what draws its transforms are not ported.
+    /// FUN_1410cc160(0) and (1) run after that: the build guide lines go down and up again (<see cref="PlotBuildGuides"/>).
     /// </summary>
     public bool AreaRuleRebuildsBuildCells(long accountId, Func<long, bool> housingOrSecondOwner, bool inCubeMode, int? activeCraftMode)
         => (Owner == accountId || housingOrSecondOwner?.Invoke(Owner) == true) && inCubeMode && activeCraftMode is int mode && mode != 2;
@@ -792,6 +812,11 @@ public sealed class CubeCellMap : ICubeCells
     /// cube plays when it comes back.</summary>
     public const string RegenerateEffectKey = "regenerate_Cube";
 
+    /// <summary>The commonResource key of m_strRemoveEffect (CommonResource +0x2a0, commonresource.cpp:162): FUN_1410c1910
+    /// (cubemapinformationservice_3.cpp:5226-5230) inserts it at each placed cube's entity as the cube leaves (object kind 7),
+    /// a plot release's clear included.</summary>
+    public const string RemoveEffectKey = "remove_Cube";
+
     /// <summary>OnResponseCube 0x11 with error 0 (scenestategame.cpp:10153-10158): the answer's cube, when GetCubeByKey finds it
     /// and it has a weapon, goes away until the answer's value (the respawn tick), whichever pc lifted it. Run after the pc's
     /// hold, which looks the same cube up. True when it went away.</summary>
@@ -913,19 +938,41 @@ public sealed class CubeCellMap : ICubeCells
     public bool RemoveCube(int key, bool keep = true)
     {
         if (!traits.TryGetValue(key, out var gone)) return false;
+        // FUN_1410c2610 (:1731-1735) reads the group and floor through GetCubeAtCell, which is GetCubeByKey (:607-610,
+        // :617-624): an away cube (f1f8) is not found, so its rebuilt map cube takes group 0 and floor 0
+        bool wasAway = away.ContainsKey(key);
         Remove(key);
         if (!keep && mapCells.TryGetValue(key, out var c) && !cubes.ContainsKey(key))
         {
             cubes[key] = MapCubeItem;
             var t = mapTraits[key];
-            t.Group = gone.Group;
-            t.Floor = gone.Floor;
+            t.Group = wasAway ? 0 : gone.Group;
+            t.Floor = wasAway ? 0 : gone.Floor;
             traits[key] = t;
             mapEntities[c.Cell] = c.Position;
             entityCells[key] = (c.Cell, true);
             Changed?.Invoke(new CubeChange(CubeChangeKind.MapRestored, key, MapCubeItem, 0));
         }
         return true;
+    }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410c2a90 (@0x1410c2a90, cubemapinformationservice_3.cpp:1755-1777), run by a plot
+    /// release (FUN_1410c44b0 :2568-2569, ResponseCube 5 with its flag byte 0): no sale post for the group (ff8) logs
+    /// "SalePost entity doesn't exist" and clears nothing (<paramref name="hasPost"/>; the release checked the same post first,
+    /// :2566); else every f98 cube a player placed (field48) in the group is taken, in f98's key order, and each goes through
+    /// FUN_1410c2610 (:1724-1747): the cube leaves with its entity (FUN_1410c1910) and an f2b8 key gets its map cube back
+    /// (FUN_1410be0c0, <see cref="RemoveCube"/> without keep). An away cube is in f98 too and goes the same way. The map cubes
+    /// of the group (field48 0) stay. The number of cubes cleared.
+    /// </summary>
+    public int ClearPlotCubes(int group, Func<int, bool> hasPost)
+    {
+        if (hasPost?.Invoke(group) != true) return 0;
+        var keys = new List<int>();
+        foreach (var kv in traits) if (kv.Value.Placed && kv.Value.Group == group) keys.Add(kv.Key);
+        keys.Sort();
+        foreach (int key in keys) RemoveCube(key, keep: false);
+        return keys.Count;
     }
 
     /// <summary>

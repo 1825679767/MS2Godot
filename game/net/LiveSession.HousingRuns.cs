@@ -19,6 +19,10 @@ namespace Ms2Godot.Net;
 ///              logs the own state, the trigger editor and the label heads.
 /// removeat:item  the build mode, the guide on the item's cell, the remove (E, the confirm box's first button), the build mode
 ///              off; checks: the cell is empty.
+/// ownplot      the pc GM-placed (/coord) on its own plot's middle cell on this field; logs the point; checks: an own plot.
+/// keptcells:on|gone  each cell placefree kept: on checks its cube is there with a drawn node; gone checks the cell is
+///              empty and has no node (a plot release with the flag byte 0 clears the plot's placed cubes), then forgets them;
+///              checks: at least one cell is kept.
 /// housestate[:tag]  logs the own state, the trigger editor, each label head (cell, colour, shown, visible), each animated
 ///              function cube actor (cell, sequence, upright), the balls and the object counts.
 /// editorclose  the trigger editor's close (the dialog's vfunc_67: FunctionCube mode 7), then the housestate line.
@@ -48,6 +52,8 @@ public partial class LiveSession
         if (step.StartsWith("placefree:", StringComparison.Ordinal)) { await PlaceFreeStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("useat:", StringComparison.Ordinal)) { await UseAtStep(step, hud, frames, until, shot); return true; }
         if (step.StartsWith("removeat:", StringComparison.Ordinal)) { await RemoveAtStep(step, frames, until, shot, check); return true; }
+        if (step == "ownplot") { await OwnPlotStep(step, hud, frames, check); return true; }
+        if (step == "keptcells:on" || step == "keptcells:gone") { KeptCellsStep(step, shot, check); return true; }
         if (step == "housestate" || step.StartsWith("housestate:", StringComparison.Ordinal)) { LogHouseState(step); return true; }
         if (step.StartsWith("ballwatch:", StringComparison.Ordinal)) { await BallWatchStep(step, frames, check); return true; }
         if (step == "editorclose") { TriggerEditor.Close(); await frames(60); LogHouseState(step); shot("editorclose.png"); return true; }
@@ -168,7 +174,10 @@ public partial class LiveSession
         // the asked cell when it is free and on the plot, else the nearest free plot cell at the same floor level: a column
         // climb meets the home's height limit (error 43) and a cell off the plot the area limit (error 44)
         var (px, py, _) = NearCell(new System.Numerics.Vector3(g.X, -g.Z, g.Y));
-        bool Free(int x, int y) => cells.IsCellInBounds(x, y) && !(x == px && y == py) && !cells.HasCubeAtKey(Ms2.Ui.CubeCell.Key(x, y, cz));
+        // outdoors (no home area) the cell is also over a map cube of the own plot (the server looks for its sellable tile)
+        var plotKeys = cells.Bounds == null ? cells.OwnedPlotKeys(accountId, CubeMap?.MapId ?? 0) : null;
+        bool Free(int x, int y) => cells.IsCellInBounds(x, y) && !(x == px && y == py) && !cells.HasCubeAtKey(Ms2.Ui.CubeCell.Key(x, y, cz))
+            && (plotKeys == null || plotKeys.Contains(Ms2.Ui.CubeCell.Key(x, y, cz - 1)));
         (int X, int Y)? pick = null;
         for (int r = 0; r <= 6 && pick == null; r++)
             for (int dx = -r; dx <= r && pick == null; dx++)
@@ -189,6 +198,40 @@ public partial class LiveSession
         shot($"placefree_{itemId}.png");
         SendCraftModeOff();
         await until(() => !CubeCraft.InCubeMode, 60 * 5); await frames(30);
+    }
+
+    async Task OwnPlotStep(string step, Ui.HudScene hud, Func<int, Task> frames, Action<string, bool> check)
+    {
+        var stand = OwnPlotStandPoint();
+        check($"{step}: an own plot on this field ({stand})", stand != null);
+        if (stand is not { } at) return;
+        hud.SubmitChatLine($"/coord {at.X:0} {at.Y:0} {at.Z:0} -f");
+        await frames(180);
+        int n = 0, x0 = int.MaxValue, y0 = int.MaxValue, x1 = int.MinValue, y1 = int.MinValue;
+        if (FieldCubeCells()?.OwnedPlotKeys(accountId, CubeMap?.MapId ?? 0) is { } keys)
+            foreach (int key in keys)
+            {
+                var k = Ms2.Ui.CubeCell.Unpack(key);
+                n++; x0 = Math.Min(x0, k.X); y0 = Math.Min(y0, k.Y); x1 = Math.Max(x1, k.X); y1 = Math.Max(y1, k.Y);
+            }
+        GD.Print($"live: housing {step}: stand {at.X:0} {at.Y:0} {at.Z:0}, pc {OwnPoint}, plot cubes {n} x {x0}..{x1} y {y0}..{y1}");
+    }
+
+    void KeptCellsStep(string step, Action<string> shot, Action<string, bool> check)
+    {
+        bool gone = step == "keptcells:gone";
+        var cubes = triggerField != null && IsInstanceValid(triggerField) ? triggerField.PlacedCubes : null;
+        check($"{step}: cells kept ({housingCells.Count})", housingCells.Count > 0 && cubes != null);
+        foreach (var (item, c) in housingCells)
+        {
+            int key = Ms2.Ui.CubeCell.Key(c.X, c.Y, c.Z);
+            int at = HousingItemAt(key);
+            bool drawn = cubes?.NodeAt(key) != null;
+            GD.Print($"live: housing {step}: item {item} cell ({c.X},{c.Y},{c.Z}) cube {at} drawn {drawn}");
+            check($"{step}: item {item} cell ({c.X},{c.Y},{c.Z})", gone ? at == 0 && !drawn : at == item && drawn);
+        }
+        shot($"keptcells_{(gone ? "gone" : "on")}.png");
+        if (gone) housingCells.Clear();
     }
 
     async Task LiftWheelStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)

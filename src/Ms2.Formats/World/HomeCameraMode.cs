@@ -33,9 +33,12 @@ public sealed class HomeCameraMode
     /// <summary>The client's frame rate, on which the coast counts its frames.</summary>
     public const float FrameRate = 60f;
 
-    /// <summary>The field's camera: Distance is the farthest zoom (m_54), the height offsets are m_60 (zoomed out) and m_64 (zoomed in);
-    /// the mode takes them from the previous mode (cameramode.cpp:285-291).</summary>
+    /// <summary>The field's camera: Distance is the farthest zoom the mode starts with, the height offsets are m_60 (zoomed out) and
+    /// m_64 (zoomed in); the mode takes them from the previous mode (cameramode.cpp:285-291).</summary>
     public FieldCamera Setting = new();
+    /// <summary>m_54: the farthest zoom, the field camera's distance until <see cref="SetMaxZoom"/> moves it. The angle and the
+    /// height run from the nearest zoom to it, a coast that crosses it stops on it, and the clamp allows it + ExtraDistance.</summary>
+    public float MaxZoom;
     /// <summary>m_50: the eye's distance from the look point (in the ground plane for a Z up axis), Nearest .. farthest + ExtraDistance.</summary>
     public float Distance;
     /// <summary>m_94: the zoom velocity, + toward the look point.</summary>
@@ -58,14 +61,16 @@ public sealed class HomeCameraMode
     bool upIsMs2Y, upIsMs2Z;   // m_10c against efd::Point3::UNIT_Y / UNIT_Z
     float frameAcc;        // 60 fps client frames not yet run
 
-    float Farthest => Setting.Distance + ExtraDistance;
+    float Farthest => MaxZoom + ExtraDistance;
 
     /// <summary>
     /// CHomeCameraMode::vfunc_6 (@0x140b64ea0, :138-177) and vfunc_24 (@0x140b661e0, :374-400) as ApplyCamera's SetMode(0x11, 1) and
     /// vfunc_10 (@0x140b652c0, re-target) run them: the offset and the up axis are the option row's (MS2 axes), the zoom is at the farthest
     /// distance, and the eye is placed at once. The caller's shown camera takes the placed one (m_c0 is 0, :166, :379; :551-555).
+    /// The mode is made from the current one (camera.cpp:2157), so <paramref name="farthest"/> is that mode's farthest zoom
+    /// (the guide distance while the camera is on the own construction guide); null = the field camera's.
     /// </summary>
-    public void Enter(Vector3 ms2Offset, Vector3 ms2Up, Vector3 target)
+    public void Enter(Vector3 ms2Offset, Vector3 ms2Up, Vector3 target, float? farthest = null)
     {
         dir = new Vector3(ms2Offset.X, 0, -ms2Offset.Y);
         farAngle = MathF.Acos(Math.Clamp(ms2Offset.Z, -1f, 1f));          // CCapRotationController::SafeAcos
@@ -76,6 +81,7 @@ public sealed class HomeCameraMode
         Coasting = false;
         Blocked = false;
         frameAcc = 0;
+        MaxZoom = farthest ?? Setting.Distance;                          // the ctor copies m_54 from the mode left (cameramode.cpp:84-88, :285)
         Retarget(target);
     }
 
@@ -87,17 +93,23 @@ public sealed class HomeCameraMode
     /// </summary>
     public void Retarget(Vector3 target)
     {
-        Distance = Setting.Distance;                                       // :380-382 m_50 = m_54 (m_ac is 0)
+        Distance = MaxZoom;                                                // :380-382 m_50 = m_54 (m_ac is 0)
         dir.Y = MathF.Cos(AngleAt(Distance));                              // :386-387
         Look = target + new Vector3(0, HeightAt(Distance), 0);
         eyeOffset = dir * Distance;
         PlacedEye = Look + eyeOffset;
     }
 
+    /// <summary>CHomeCameraMode::vfunc_16 (@0x140b66120, homecameramode.cpp:365-370), as CameraMgr::FUN_140af9b40 runs it: the
+    /// farthest zoom (m_54) becomes <paramref name="farthest"/> (m_a8 instead only in the scene FUN_140af01d0 names). The distance
+    /// stays until a re-target (<see cref="Retarget"/>) puts it there. STILL-OPEN: m_98, clamped here while m_5c is set, is not
+    /// read by ours.</summary>
+    public void SetMaxZoom(float farthest) => MaxZoom = farthest;
+
     /// <summary>vfunc_27 (@0x140b66690, :420-428): the look point's height above the player at distance <paramref name="dist"/>.</summary>
     public float HeightAt(float dist)
     {
-        float range = Setting.Distance - Nearest;
+        float range = MaxZoom - Nearest;
         return range > 0
             ? Setting.ZoomInHeightOffset + (Setting.ZoomOutHeightOffset - Setting.ZoomInHeightOffset) * ((dist - Nearest) / range)
             : Setting.ZoomInHeightOffset;
@@ -107,7 +119,7 @@ public sealed class HomeCameraMode
     /// axis in radians, 90 degrees at the nearest zoom.</summary>
     public float AngleAt(float dist)
     {
-        float range = Setting.Distance - Nearest;
+        float range = MaxZoom - Nearest;
         float t = range > 0 ? MathF.Min((dist - Nearest) / range, 1f) : 1f;
         float deg = 90f + (farAngle * (180f / MathF.PI) - 90f) * t;
         return deg * (MathF.PI / 180f);
@@ -195,10 +207,10 @@ public sealed class HomeCameraMode
         float prev = Distance;
         Distance = (Look - pos).Length();
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
-        if (Velocity < 0 && Distance > Setting.Distance && prev < Setting.Distance
-            || Velocity > 0 && prev > Setting.Distance && Distance < Setting.Distance)
+        if (Velocity < 0 && Distance > MaxZoom && prev < MaxZoom
+            || Velocity > 0 && prev > MaxZoom && Distance < MaxZoom)
         {
-            Distance = Setting.Distance;
+            Distance = MaxZoom;
             Velocity = 0;
         }
         PlacedEye = Look + dir * Distance;

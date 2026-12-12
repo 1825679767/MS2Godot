@@ -820,7 +820,7 @@ public sealed class ModelBuilder
     }
 
     // the maps field_uv transforms, in its map order
-    static readonly string[] UvMaps = { "base", "dark", "glow", "decal0" };
+    static readonly string[] UvMaps = { "base", "dark", "glow", "decal0", "detail" };
     // field_uv's UV_CTL_MAX: the uv controllers one material takes
     const int UvCtlMax = 12;
 
@@ -846,8 +846,8 @@ public sealed class ModelBuilder
     /// </summary>
     static void SetUvTransforms(ShaderMaterial sm, ModelMesh m)
     {
-        var tt = new Vector4[8];
-        var method = Vector4I.Zero;
+        var tt = new Vector4[2 * UvMaps.Length];
+        var method = new int[UvMaps.Length];
         int[] target = new int[UvCtlMax], keys = new int[UvCtlMax];
         Vector4[] time = new Vector4[UvCtlMax], kt = new Vector4[UvCtlMax], kv = new Vector4[UvCtlMax],
             kin = new Vector4[UvCtlMax], kout = new Vector4[UvCtlMax];
@@ -1164,6 +1164,16 @@ public sealed class ModelBuilder
             var decal = m.Textures.TryGetValue("decal0", out var decalName) ? Texture(decalName) : null;
             sm.SetShaderParameter(ShaderParam.HasDecal, decal != null);
             if (decal != null) sm.SetShaderParameter(ShaderParam.DecalTex, decal);
+            // the detail map (field_lit has_detail), whose alpha is the opacity's under an MS2StandardMaterial
+            // (ModelData.IsStandardMaterial, as an effect mesh's EffectMesh.DetailOpacity)
+            var detail = m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
+            sm.SetShaderParameter(ShaderParam.HasDetail, detail != null);
+            if (detail != null)
+            {
+                sm.SetShaderParameter(ShaderParam.DetailTex, detail);
+                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
+                sm.SetShaderParameter(ShaderParam.DetailUv2, m.Uvs1 != null && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1);
+            }
             sm.SetShaderParameter(ShaderParam.HasVcolor, m.Colors != null);
             sm.SetShaderParameter(ShaderParam.VcolorAmbDiff, m.VertexColorsAmbDiff);
             sm.SetShaderParameter(ShaderParam.MatAlpha, m.MaterialAlpha);

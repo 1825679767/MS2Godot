@@ -270,6 +270,7 @@ public partial class LiveSession
             EndTaxiCall();
         }
         if (CubeCraft.Set(m.CubeMode, m.CraftMode, m.Item, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);   // MyPC::vfunc_135
+        BuildGuidesAfterMode(m.CubeMode, m.CraftMode);
         GD.Print($"live: SetCraftMode mode {m.CubeMode} craft {m.CraftMode} item {m.Item?.ItemId ?? 0}");
     }
 
@@ -539,16 +540,19 @@ public partial class LiveSession
             {
                 var released = ResponseCubePlotRelease.Read(r);
                 if (released.Error != 0) { ShowBuildNotice(released.Error); return; }
-                // FUN_1410c44b0 (:2553-2580): the plot's cubes, its owner and its sale post (ff8) first, then the own marks hide
-                // before the owner goes, the build cells rebuilt (FUN_1410cd440) and the sale effect
+                // FUN_1410c44b0 (:2553-2580): the plot, its owner and its sale post (ff8) first; with the flag byte 0 the plot's
+                // placed cubes clear (FUN_1410c2a90, scenestategame.cpp:9953); then the own marks hide before the owner goes,
+                // the build cells rebuilt (FUN_1410cd440) and the sale effect
                 var plotCells = FieldCubeCells();
                 var field = triggerFieldOf(this);
-                bool removed = plotCells != null && plotCells.Plots.RemoveOwner(released.Plot, released.Block,
-                    plot => field?.SaleEffects?.Posts.Of(plot) != null,
-                    o => field?.PlotMarks?.Released(o, released.Plot, accountId));
+                Func<int, bool> hasPost = plot => field?.SaleEffects?.Posts.Of(plot) != null;
+                int cleared = 0;
+                bool removed = plotCells != null && plotCells.Plots.RemoveOwner(released.Plot, released.Block, hasPost,
+                    o => field?.PlotMarks?.Released(o, released.Plot, accountId),
+                    released.Flag ? null : plot => cleared = plotCells.ClearPlotCubes(plot, hasPost));
                 if (removed) RebuildBuildCells(plotCells);
                 field?.SaleEffects?.OwnerChanged(released.Plot, removed);
-                if (LiveCheck) GD.Print($"live: ResponseCube 5 plot {released.Plot} block {released.Block}{(removed ? ", owner removed" : "")}");
+                if (LiveCheck) GD.Print($"live: ResponseCube 5 plot {released.Plot} block {released.Block} flag {(released.Flag ? 1 : 0)}{(removed ? $", owner removed, {cleared} cubes cleared" : "")}");
                 return;
             }
             case ResponseCubeBlueprintUpload.Mode:
@@ -982,24 +986,49 @@ public partial class LiveSession
     }
 
     /// <summary>MyPC::FUN_14152feb0 (@0x14152feb0, mypc.cpp:4151-4191) with mode 1 and no palette ask (the home menu's build mode,
-    /// <see cref="HomeMenuHost.EnterCraftMode"/>): nothing for a dead pc (:4153-4154 returns 0 for modes 1 and 2); RequestSetCraftMode 1 with the palette's first cube
-    /// (the first furnishing storage stack here: the palette's holder lives with its dialog, which opens only in the cube mode), or without a cube (u8 0) when there is none.
+    /// <see cref="HomeMenuHost.EnterCraftMode"/>): nothing for a dead pc (:4153-4154 returns 0 for modes 1 and 2); RequestSetCraftMode 1 with the holder's first cube
+    /// the space allows (<see cref="CraftHolder"/>, CubeHolderManager::FUN_1410b50d0), or without a cube (u8 0) when there is none.
     /// Returns whether a request went out.
     /// The checks run in the client's order (<see cref="Ms2.Ui.CraftModeEnter"/>): the build cells are rebuilt and checked
     /// (<see cref="CraftModeCellsAllow"/>), a mounted pc sends SendRequestRideMode1(0) first (refused: nothing more), and a pc held
     /// on to a riding pc (<see cref="OwnHoldsRidee"/>) sends nothing.
-    /// STILL-OPEN: the palette's first cube allowed in the current space (CubeHolderManager::FUN_1410b50d0's
-    /// IsItemAllowedInCurrentSpace, cubemapinformationservice_2.cpp): the palette's holder and its space filter are not ported.</summary>
+    /// </summary>
     public bool SendCraftModeEnter()
     {
         if (game == null) return false;
         if (Ms2.Ui.CraftModeEnter.Check(1, Me.Dead, CraftModeCellsAllow, player?.Mount != null, SendRideOffNoAction, OwnHoldsRidee)
             != Ms2.Ui.CraftModeEnter.Outcome.Send) return false;
-        CubeItemInfo item = null;
-        foreach (var (uid, id) in StoredFurnishing) { item = new CubeItemInfo { ItemId = id, InstanceId = uid, Count = 1 }; break; }
-        Send(new CraftModeStartRequest(1, item));
+        var holder = CraftHolder;
+        holder.LoadCubes(new Ms2.Ui.Hud.CubePaletteFilter());
+        Send(new CraftModeStartRequest(1, holder.SelectFirstAllowed()));
         return true;
     }
+
+    Ms2.Ui.Hud.CubeHolder craftHolder;
+
+    /// <summary>
+    /// CubeHolderManager's holder for the build mode entry: the default palette list of the current field (the storage stacks,
+    /// the stock, then the table's install items, sorted), whose first cube IsItemAllowedInCurrentSpace allows FUN_1410b50d0
+    /// takes (none while holding a lift; else the item's install space covers the field's indoor mask). The palette dialog
+    /// keeps its own holder and filter; this one loads the default list for each entry, the list the client's holder has
+    /// before the palette first opens. Made once per session.
+    /// </summary>
+    Ms2.Ui.Hud.CubeHolder CraftHolder => craftHolder ??= new Ms2.Ui.Hud.CubeHolder(new Ms2.Ui.Hud.CubePaletteContext
+    {
+        Tables = Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage),
+        Stock = Furnishing,
+        HasPc = () => player != null,
+        PcVip = () => 0,   // PC::FUN_141663080 reads m_n119c, set only on the Tencent build
+        PlotMode = () => CubeMap?.PlotMode ?? 0,
+        PlacedById = id => player?.Cubes?.Cells?.CountCubesByItemId(id) ?? 0,
+        PlacedByIdAndOwner = (id, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(id, look) ?? 0,
+        PlacedByUid = uid => player?.Cubes?.Cells?.HasInstance(uid) ?? 0,
+        Field = CurrentFieldData,
+        GradeCleared = (id, grade) => Achieves.IsGradeCleared(id, grade),
+        AchieveLocks = id => Achieves.Find(id) is { Data.Locking: not 0 },
+        CraftMode = () => CubeCraft.Current?.Mode ?? 0,
+        InOwnersHouse = () => Housing.InOwnersHouse,
+    });
 
     /// <summary>FUN_1410cd440 for the field's cube map (<see cref="Ms2.Ui.CubeCellMap.RebuildBuildCells"/>).</summary>
     void RebuildBuildCells(Ms2.Ui.CubeCellMap cells) => cells?.RebuildBuildCells(accountId, craftOwnerPass, CubeMap?.MapId ?? 0,
@@ -1011,7 +1040,44 @@ public partial class LiveSession
     {
         var cells = FieldCubeCells();
         if (cells != null && cells.AreaRuleRebuildsBuildCells(accountId, craftOwnerPass, CubeCraft.InCubeMode, CubeCraft.Active(Me.Dead)?.Mode))
+        {
             RebuildBuildCells(cells);
+            BuildGuides(false);
+            BuildGuides(true);
+        }
+    }
+
+    /// <summary>PC::vfunc_135's housing step for the own pc (pc.cpp:3083-3089), after the mode is set: nothing on a dead pc
+    /// (the call returns first, :3070), the build guide lines off for cube mode 0, on for a craft mode other than 2.</summary>
+    void BuildGuidesAfterMode(int cubeMode, int craftMode)
+    {
+        if (Me.Dead) return;
+        if (cubeMode == 0) BuildGuides(false);
+        else if (craftMode != 2) BuildGuides(true);
+    }
+
+    /// <summary>FUN_1410cc160 for the field's cube map (<see cref="Ms2.Ui.PlotBuildGuides"/>): the account, the owner pass,
+    /// the cube map's map id, the field's UGC map (sellType, heightLimit) and indoor flag, and the field's boundary marks.</summary>
+    void BuildGuides(bool on)
+    {
+        var field = triggerFieldOf(this);
+        if (field?.BuildGuides?.Guides is not { } guides) return;
+        if (!on) { guides.Off(); return; }
+        var cells = FieldCubeCells();
+        var ugc = UgcMaps();
+        int fieldId = fieldEntry.Current?.MapId ?? 0;
+        bool indoor = CurrentFieldData()?.IsIndoor == true;
+        guides.On(cells, new Ms2.Ui.PlotBuildGuides.Context
+        {
+            AccountId = accountId,
+            OwnerPass = craftOwnerPass,
+            Block = CubeMap?.MapId ?? 0,
+            SellTypeOf = g => ugc?.SellTypeOf(fieldId, g),
+            Indoor = indoor,
+            HeightOf = g => indoor ? cells?.Height ?? 0 : ugc?.HeightLimitOf(fieldId, g) ?? 0,
+            HideMarks = g => field.PlotMarks?.Marks.Hide(g),
+        });
+        if (LiveCheck) GD.Print($"live: build guides {guides.Guides.Count}");
     }
 
     /// <summary>MyPC::FUN_14152feb0's notice for a pc off its plots (mypc.cpp:4165, ShowBuildNotice(0x3c)).</summary>
@@ -1021,7 +1087,7 @@ public partial class LiveSession
     System.Func<long, bool> craftOwnerPassFn;
     System.Func<long, bool> craftOwnerPass => craftOwnerPassFn ??= id => Housing.IsHousingOwner(id) || Housing.IsSecondOwner(id);
 
-    /// <summary>The point on top of the first cube of the own plot on this field (<see cref="Ms2.Ui.CubeCellMap.OwnedPlotCell"/>),
+    /// <summary>The point on top of the middle cube of the own plot on this field (<see cref="Ms2.Ui.CubeCellMap.OwnedPlotCell"/>),
     /// for the live harness's GM placement; null without one.</summary>
     public System.Numerics.Vector3? OwnPlotStandPoint()
     {

@@ -92,6 +92,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public World.FieldInteractDraws Interacts { get; private set; }
     /// <summary>The own plot boundary marks (the cube map service's f288), live only.</summary>
     public World.PlotBoundaryMarkDraws PlotMarks { get; private set; }
+    /// <summary>The build guide lines (the cube map service's f2d8 instancing), live only.</summary>
+    public World.PlotBuildGuideDraws BuildGuides { get; private set; }
     /// <summary>The field's sale posts and their owner change effect.</summary>
     public World.SalePostEffects SaleEffects { get; private set; }
     /// <summary>The field lifts' fades and removals (live only).</summary>
@@ -142,6 +144,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     readonly TargetCameraZoom zoom = new();   // CTargetCameraMode's distance, angle and passes
     readonly HomeCameraMode homeCamera = new();   // CHomeCameraMode (mode 17), which replaces the follow mode on a home after ApplyHomeCamera
     float extraDistanceConst = Ms2.Formats.World.TargetCameraZoom.DefaultExtraDistance;   // the constants' CameraExtraDistance
+    float guideCamDistance = 1500f, guideCamZoomVelocity = 70f;   // the constants' ConstructionGuideCamDistance / ZoomVelocity
     /// <summary>The own pc's cube mode (PC::IsInCubeMode), for GetPlayerHeight; set by the live session.</summary>
     public Func<bool> InCubeMode;
     /// <summary>An object's place in MS2 axes, or null when it is not in the field (WorldService::FindObjectById).</summary>
@@ -440,7 +443,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
         if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf));
-        PlacedCubes?.Bind(regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey));   // a ground cube's return effect
+        var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
+            commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
         SaleEffects = new World.SalePostEffects(map, regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(Ms2.Ui.SalePosts.EffectKey));   // a plot owner change's effect at its sale post
         if (player != null) { Triggers.Bind(player.Climbs); player.ForceRegions = regionSkills.Objects; player.Platforms = Net.LiveSession.Instance?.Breakables ?? devBreakables; }   // FUN_141bc8420's zones
         if (player?.Platforms != null) AddChild(new World.MarkerStep { Markers = player.Platforms, Live = Net.LiveSession.Instance != null });   // the markers move before the player steps
@@ -480,6 +485,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
             PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
+            AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
             Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
             BindInteracts(lsInteract, Interacts);
         }
@@ -505,6 +511,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Player.CancelSwingKeyIsDown = k.Int("CancelSwing_KeyIsDown", 0);   // StateSkill::FUN_1417ed7f0 (stateskill.cpp:1523)
             shimmerRadius = k.Float("FastShimmerRadius", shimmerRadius);
             extraDistanceConst = k.Float("CameraExtraDistance", extraDistanceConst);
+            guideCamDistance = k.Float("ConstructionGuideCamDistance", guideCamDistance);
+            guideCamZoomVelocity = k.Float("ConstructionGuideCamZoomVelocity", guideCamZoomVelocity);
             zoom.ExtraDistance = ExtraDistance();   // the follow mode made at the field entry (targetcameramode.cpp:128)
             shimmerHeight = k.Float("FastShimmerHeight", shimmerHeight);
             bossShimmerDistance = k.Float("BossShimmerScaleUpActiveDistance", bossShimmerDistance);
@@ -1627,7 +1635,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             homeCameraPending = null;
             homeCamera.Setting = cam;
             homeCamera.ExtraDistance = ExtraDistance();   // the mode's ctor and vfunc_24 (homecameramode.cpp:128, :383)
-            homeCamera.Enter(pend.Offset, pend.Up, target);
+            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285). STILL-OPEN: from the free or a trigger camera with
+            // no home camera under it, the client copies that mode's m_54 (the guide distance after a Focus under it); ours has none
+            // and passes the follow camera's.
+            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);
             homeCameraOn = true;
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
@@ -1689,8 +1700,24 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public void Wheel(int notch) => zoomInput = notch;
     /// <summary>The zoom distance (m_50), for scripted runs (MoveProof cam).</summary>
     public float CameraDistance => zoom.Distance;
-    /// <summary>CCameraMode::vfunc_17 (m_54): the field camera's farthest zoom, for the popup menu's height offset.</summary>
-    public float CameraFarthest => zoom.Setting.Distance;
+    /// <summary>CCameraMode::vfunc_17 (m_54): the follow camera's farthest zoom, for the popup menu's height offset.</summary>
+    public float CameraFarthest => zoom.MaxZoom;
+
+    /// <summary>
+    /// CameraMgr::FUN_140af9b40 then CTargetCameraMode::SetZoomVelocity, as the construction guide camera runs them
+    /// (MyPC::FocusConstructionGuideCamera @0x14152a360, mypc.cpp:3808-3815, and FUN_14152a700 with WorldService::FUN_141bbbda0,
+    /// :3836-3841): the mode's farthest zoom (vfunc_16, m_54) becomes <paramref name="farthest"/>, and in the follow mode the zoom
+    /// velocity becomes <paramref name="velocity"/> (+ toward the target), so the camera coasts out to the new farthest zoom or
+    /// back in to the field's. The home mode takes only the farthest zoom; its snapped re-target moves the distance there.
+    /// </summary>
+    public void GuideCameraZoom(Ms2.Ui.GuideCameraFocus focus, Ms2.Ui.GuideCameraFocus.Step step)
+    {
+        focus.GuideDistance = guideCamDistance;
+        focus.GuideZoomVelocity = guideCamZoomVelocity;
+        bool follow = !freeCameraOn && !homeCameraOn && CameraModeType == World.TriggerCamera.Target;
+        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow);   // the field data's m_23c
+    }
+
     /// <summary>
     /// Scripted runs (MoveProof view): the zoom distance (m_50, clamped to MinCameraDistance .. farthest + player height),
     /// the angle from the up axis in degrees as Ctrl + up/down sets it (null: the distance's own), and the Ctrl + left/right
@@ -1847,7 +1874,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 Placed = new Ms2.Ui.CameraPose(zoom.PlacedEye is { } e ? new System.Numerics.Vector3(e.X, -e.Z, e.Y) : shown.Position,
                                                new System.Numerics.Vector3(euler.X, euler.Y, euler.Z)),
                 LooseFinal = looseFinal, LooseNow = looseNow, LooseUpdate = looseUpdate,
-                Nearest = TargetCameraZoom.Nearest, Farthest = zoom.Setting.Distance,
+                Nearest = TargetCameraZoom.Nearest, Farthest = zoom.MaxZoom,
                 ZoomOutHeight = zoom.Setting.ZoomOutHeightOffset, ZoomInHeight = zoom.Setting.ZoomInHeightOffset,
             };
         }
@@ -1867,7 +1894,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         camBlending = false;
         camYaw = 0;                 // m_68 = m_48, the field's yaw
         zoom.ExtraDistance = ExtraDistance();   // vfunc_24 (targetcameramode.cpp:373)
-        zoom.SetView(distance ?? zoom.Setting.Distance, null);
+        zoom.SetView(distance ?? zoom.MaxZoom, null);   // vfunc_24: m_50 = m_54
     }
 
     /// <summary>

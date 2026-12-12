@@ -35,11 +35,11 @@ float key_segment(int type, float u, float p, float q, float dp, float dq) {
 	return mix(p, q, u);
 }
 
-// Per drawn map (0 base, 1 dark, 2 glow, 3 decal0) its NiTextureTransform (NifModel TexTransform): uv_tt[2 m] =
+// Per drawn map (0 base, 1 dark, 2 glow, 3 decal0, 4 detail) its NiTextureTransform (NifModel TexTransform): uv_tt[2 m] =
 // translate u, v, scale u, v; uv_tt[2 m + 1] = rotate, centre u, v, 0; uv_tt_method[m] = TransformMethod + 1, 0 for a
-// map without one. The arrays are vec4: a std140 array element takes 16 bytes whatever its type.
-uniform vec4 uv_tt[8];
-uniform ivec4 uv_tt_method;
+// map without one. uv_tt is vec4: a std140 array element takes 16 bytes whatever its type.
+uniform vec4 uv_tt[10];
+uniform int uv_tt_method[5];
 // Up to 12 NiTextureTransformControllers (NifModel UvAnim): uv_ctl_target[c] = map * 8 + operation (0 translate U,
 // 1 translate V, 2 rotate, 3 scale U, 4 scale V); uv_ctl_keys[c] = key count (1-4) * 4 + key type; uv_ctl_time[c] =
 // start, stop, frequency, phase; uv_ctl_t / _v / _in / _out[c][k] = key k's time, value and tangents.

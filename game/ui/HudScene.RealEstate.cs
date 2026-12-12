@@ -35,8 +35,9 @@ public partial class HudScene
     {
         UnbindRealEstate();
         Action<bool> onInfo = changed => { if (RealEstateOpen) realEstate.OnHomeInfo(changed); };
-        Action onContract = () => { if (RealEstateOpen) realEstate.OnContracted(); gameMenu?.UpdateHomeMenu(); };
-        Action onForfeit = () => gameMenu?.UpdateHomeMenu();
+        // the minimap's vfunc_ugc_5 / vfunc_ugc_6 (uiminimapentity.cpp:1596-1612): UpdateReturn(false) / UpdateReturn(true)
+        Action onContract = () => { if (RealEstateOpen) realEstate.OnContracted(); gameMenu?.UpdateHomeMenu(); minimapSide?.UpdateReturn(false); };
+        Action onForfeit = () => { gameMenu?.UpdateHomeMenu(); minimapSide?.UpdateReturn(true); };
         Action onResize = () => { if (HomeResizeOpen) homeResize.Refresh(); };
         Action onSell = ToggleRealEstateSell;
         // the open list (uiservice.cpp:759-767) runs at the scene movie's load, after LoadUgcMap gave the owner and plot mode;

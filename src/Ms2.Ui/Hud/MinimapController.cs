@@ -843,6 +843,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         // RemoveAllEntities: removeEntity for each entity the dialog made
         if (playerClip != null) Host.Invoke("removeEntity", playerClip);
         foreach (var m in Marks) if (m.Clip != null) { Host.Invoke("removeEntity", m.Clip); m.Clip = null; }
+        RemoveReturn();
         // RemoveProxyEntities: FUN_141a3f730 with the proxy, so a pc's clip goes with its character id
         foreach (var o in others) if (o.Clip != null) { Host.Invoke("removeEntity", o.Clip, CharId(o.CharacterId)); o.Clip = null; }
         // RemovePingEntities @0x141a47190 (FUN_141a3f730: removeEntity(clip, "")), then ClearEntityContainers' m_pings.RemoveAll
@@ -863,6 +864,7 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
         foreach (var o in others) CreateOther(o);
         foreach (var n in npcs) CreateNpc(n);
         foreach (var m in Marks) CreateMark(m);
+        BuildReturn();      // after the taxi (BuildTaxi, BuildTelescope, BuildReturn); its own layer, so the order is not drawn
         BuildNamed();
         Host.Invoke("buildPlayers");
     }
@@ -873,6 +875,8 @@ public sealed partial class MinimapController : UiController, Ms2.Ui.Skills.ISto
     {
         if (m.IsTaxi)
             return Model.Tables.Common(m.IsBestTaxi ? "s_word_besttaxistation" : "s_word_taxistation") ?? "";
+        if (m == home)      // type 4: FormatStringId(0x70f, GetHomeAddress())
+            return Ms2.Quest.ClientFormat.Format(Model.Tables.Common("s_worldmap_tooltip_myhome") ?? "", HomeAddress() ?? "");
         if (!string.IsNullOrEmpty(m.TooltipText))
             return m.TooltipText;
         if (m.HasPortal)

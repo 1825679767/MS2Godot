@@ -39,7 +39,10 @@ public class SalePostModelTests
             posts += here.Count;
             foreach (var e in here)
                 foreach (var key in new[] { "ForSaleAsset", "SoldOutAsset", "WaitingAsset", "NifAsset" })
-                    Assert.That(e.Get(key) ?? "", Is.Empty, $"{name} {e.Name} {key}");
+                {
+                    Assert.That(e.Has(key), $"{name} {e.Name}: the post's flat has {key}");
+                    Assert.That(e.Get(key), Is.Empty, $"{name} {e.Name} {key}");
+                }
         }
         TestContext.Out.WriteLine($"{env}: {fields} fields, {maps} with sale posts, {posts} posts, none with a model");
         Assert.That(posts, Is.GreaterThan(0), "the walk found the housing posts");

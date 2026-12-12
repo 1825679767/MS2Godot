@@ -26,11 +26,11 @@ public enum CubeGuideAsset : byte
 /// <para>The mode is set by PC::vfunc_135 (@0x141659450, pc.cpp:3068), from SetCraftMode (CSceneStateGame::OnSetCraftMode
 /// @0x141723410, scenestategame.cpp:7827) and from the pc's AddUser (scenestategame.cpp:11189-11192). A nonzero mode puts
 /// the action key on its cube-mode actions (Unk_ActionKeyManager::GetActiveActionMap @0x140953770,
-/// actionkeyobject.cpp:707-717).</para>
+/// actionkeyobject.cpp:707-717). The housing service's step for the own pc (FUN_1410cc160, pc.cpp:3083-3089) is the host's
+/// (<see cref="PlotBuildGuides"/>).</para>
 /// STILL-OPEN: what the mode change does besides the craft: the stance change (vfunc_59 5 or 1, pc.cpp:3072-3077), the
-/// weapon effects (FUN_141659000, pc.cpp:2491), the housing service's state (FUN_1410cc160, pc.cpp:3083-3089), MyPC's
-/// build HUD dialog 0x4e85 with its sounds and FUN_140ef4330 (mypc.cpp:1364-1397), and the target refresh after
-/// SetCraftMode (scenestategame.cpp:7846-7851). The craft's start (<see cref="Start"/>) keeps its cell and its guide's
+/// weapon effects (FUN_141659000, pc.cpp:2491), MyPC's build HUD dialog 0x4e85 with its sounds and FUN_140ef4330
+/// (mypc.cpp:1364-1397), and the target refresh after SetCraftMode (scenestategame.cpp:7846-7851). The craft's start (<see cref="Start"/>) keeps its cell and its guide's
 /// yaw, not the scale pulse, the effect items or the god mode info. Other pcs' cube modes are not kept.
 /// </summary>
 public sealed class CubeCraftState
@@ -339,7 +339,7 @@ public sealed class CubeCraftState
         /// <summary>The CommonResource key of m_strLiftEffect (+0x2a0, commonresource.cpp:162 "remove_Cube"): the effect vfunc_11
         /// inserts on the guide when its model is in (cubecraft_1.cpp:801-805) and vfunc_128 on the owner pc (object kind 7)
         /// when the guide goes (:774-783).</summary>
-        public const string LiftEffectKey = "remove_Cube";
+        public const string LiftEffectKey = CubeCellMap.RemoveEffectKey;
         /// <summary>The CommonResource key of m_strCenterMark (+0x1e0, commonresource.cpp "centerMark"): the nif the guide's
         /// ctor loads (CNifLoadingService::Load, cubecraft_1.cpp:507-508), m_spModel. Only the local guide hangs it on the
         /// lift node, each time the item model is rebuilt (FUN_1410a2440, :618-623), and it is never taken off.</summary>
