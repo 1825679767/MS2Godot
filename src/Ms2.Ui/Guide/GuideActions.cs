@@ -399,8 +399,8 @@ public sealed class EquipWeaponTutorialAction : GuideAction
 {
     public int IsUse;
     public override void Load(XElement e) { IsUse = 0; GuideXml.Int(e, "isUse", ref IsUse); }
-    public override void Start(GuideManager g) => g.World.SetInventoryTutorial(IsUse);   // vfunc_3 @0x141385460
-    public override void Stop(GuideManager g) => g.World.SetInventoryTutorial(0);         // vfunc_4 @0x141385490
+    public override void Start(GuideManager g) { g.World.SetInventoryTutorial(IsUse); g.World.SetUseOpenAnim(IsUse); }   // vfunc_3 @0x141385460
+    public override void Stop(GuideManager g) { g.World.SetInventoryTutorial(0); g.World.SetUseOpenAnim(0); }            // vfunc_4 @0x141385490
 }
 
 /// <summary>ForceClear: finishes another event (CGuideManager::FinishById).</summary>

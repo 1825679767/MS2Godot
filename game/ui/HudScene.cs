@@ -4678,6 +4678,7 @@ public partial class HudScene : Node, IUiStageHost
             InBattle = () => live?.SelfInBattle ?? false,
             FieldKnown = () => live?.FieldDataKnown ?? false,
             FieldLimitsStatPoints = () => live?.FieldHasLimitContent(0x10) ?? false,    // uimyinfodialog.cpp:896
+            UseOpenAnim = () => live?.MyInfoUseOpenAnim ?? 0,
         };
         if (live != null) c.Send = live.SendAttributePoint;   // the stat points, the motto and the title (MyInfo)
         c.OwnMotto = () => me.User?.Motto ?? "";

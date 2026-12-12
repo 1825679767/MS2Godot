@@ -208,6 +208,9 @@ public class GuideWorld
     /// <summary>EquipWeaponTutorial (guideaction.cpp:1078-1090): UIInventoryDialog::SetAlignMode(isUse) and the my-info
     /// dialog's SetUseOpenAnim(isUse) on start, both 0 on stop. The base keeps no inventory.</summary>
     public virtual void SetInventoryTutorial(int mode) { }
+    /// <summary>SetUseOpenAnim (@0x141a5d0a0, uimyinfodialog.cpp:154-157): the my-info dialog's s_nUseOpenAnim, set by the same
+    /// EquipWeaponTutorial start / stop as <see cref="SetInventoryTutorial"/>.</summary>
+    public virtual void SetUseOpenAnim(int n) { }
     /// <summary>The camera mode (SequenceCamera skips the interpolation in mode 2).</summary>
     public virtual int CameraMode => 0;
     public virtual void CameraInterpolation(float time) { }
