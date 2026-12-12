@@ -558,6 +558,37 @@ public class ItemTooltipExtrasTests
         Assert.That(m.Tables.MaidInfo(0), Is.Null);
     }
 
+    /// <summary>Six maid contracts (50800031..36) name a maid with no MaidProperty row, no MaidPropertyString desc and no
+    /// salary in either data set; SetMaidInfo returns before its row (astooltip.cpp:822-840), so the tooltip keeps the item's
+    /// own text: these contracts never offer a maid.</summary>
+    [Test]
+    [GameData]
+    public void MaidContractWithoutAMaidRowShowsNoMaidLine()
+    {
+        var m = NewModel();
+        var contracts = new (int Item, int Maid)[]
+        {
+            (50800031, 11000760), (50800032, 11000761), (50800033, 11000798),
+            (50800034, 11000799), (50800035, 11000796), (50800036, 11000797),
+        };
+        int seen = 0;
+        foreach (var (item, maid) in contracts)
+        {
+            var d = m.Tables.Items.Get(item);
+            if (d == null) continue;
+            seen++;
+            Assert.That(d.MaidId, Is.EqualTo(maid), $"{item}");
+            Assert.That(m.Tables.MaidInfo(maid), Is.Null, $"{maid}: no MaidProperty row");
+            Assert.That(m.Tables.MaidNpcId(maid), Is.Null);
+            Assert.That(m.Tables.MaidSpecialty(maid), Is.Null, $"{maid}: no desc row");
+            Assert.That(m.Tables.MaidDesc(maid), Is.Null);
+            var tip = Tip(m, new EquipItem { Id = item, Uid = 70 + seen, Rarity = 1, Amount = 1 });
+            string text = tip.Data.TryGetValue("statDescription", out var v) && v is Dictionary<string, object> row ? row["text"] as string : v as string;
+            Assert.That(text ?? "", Does.Not.Contain("export_common_icon_meso").And.Not.Contain("export_common_icon_merat"), $"{item}: no maid salary line");
+        }
+        Assert.That(seen, Is.EqualTo(contracts.Length), "every contract is in the item data");
+    }
+
     [Test]
     [GameData]
     public void GemstoneTooltipShowsItsLevel()
