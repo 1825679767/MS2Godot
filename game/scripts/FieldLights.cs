@@ -134,7 +134,7 @@ public static class FieldLights
     /// <summary>The lamps' strength as last set (ms2_lamp_dim, <see cref="PublishLampDim"/>): 0 by day or without lamps.</summary>
     public static float LampDim => lampDimShown;
     static readonly StringName lampTableName = "ms2_lamp_table", lampGridName = "ms2_lamp_grid", lampCellsName = "ms2_lamp_cells",
-        lampRestName = "ms2_lamp_rest",
+        lampRestName = "ms2_lamp_rest", lampRiseName = "ms2_lamp_rise", lampEndsName = "ms2_lamp_ends",
         lampDimName = "ms2_lamp_dim";
 
     /// <summary>The raster lamp grid of the field's lamps and glowing objects the field's own lights leave
@@ -146,7 +146,7 @@ public static class FieldLights
 
     /// <summary>Sets the raster's lamp lights to <paramref name="grid"/> (null or none: off), once per field after
     /// <see cref="Add"/>: the lamp table (a column a lamp, three rows), the grid and its cells' left-out light
-    /// (<see cref="LampGrid.Rest"/>, half floats) as textures, the grid's place. Their
+    /// (<see cref="LampGrid.Packed"/>, a 3D texture) as textures, the grid's and the lattice's place. Their
     /// strength follows the night share (<see cref="SetDayNight"/>); per frame only a cycling lamp's texel, when it
     /// changed (<see cref="CycleLamps"/>).</summary>
     public static void SetLamps(LampGrid grid)
@@ -173,32 +173,64 @@ public static class FieldLights
             lampTableTexture = ImageTexture.CreateFromImage(lampTable);
             RenderingServer.GlobalShaderParameterSet(lampTableName, lampTableTexture);
             RenderingServer.GlobalShaderParameterSet(lampGridName,
-                ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * LampGrid.Slots / 4, grid.Nz, false, Image.Format.Rgba8, grid.Cells)));
-            if (grid.Rest.Length > 0)
+                ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * LampGrid.Slots / 2, grid.Nz, false, Image.Format.Rgba8, grid.Texels())));
+            if (grid.Packed.Length > 0)
             {
-                // a texel a point, rgb (the sampler filters between them)
-                var rest = new Half[grid.Rest.Length / 3 * 4];
-                for (int i = 0, o = 0; i < grid.Rest.Length; i += 3, o += 4)
-                {
-                    rest[o] = (Half)grid.Rest[i]; rest[o + 1] = (Half)grid.Rest[i + 1]; rest[o + 2] = (Half)grid.Rest[i + 2];
-                }
-                var restBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(rest.AsSpan()).ToArray();
-                RenderingServer.GlobalShaderParameterSet(lampRestName, ImageTexture.CreateFromImage(
-                    Image.CreateFromData(grid.Nx * LampGrid.RestNodes, grid.Nz * LampGrid.RestNodes, false, Image.Format.Rgbah, restBytes)));
+                RenderingServer.GlobalShaderParameterSet(lampRestName, Lattice(grid, grid.Packed, Image.Format.Rgbe9995));
+                for (int a = 0; a < lampFaceNames.Length; a++)
+                    RenderingServer.GlobalShaderParameterSet(lampFaceNames[a], Lattice(grid, grid.Faces[a], Image.Format.Rgbe9995));
+                for (int a = 0; a < lampTiltNames.Length; a++)
+                    RenderingServer.GlobalShaderParameterSet(lampTiltNames[a], Lattice(grid, grid.Tilts[a], Image.Format.Rgba8));
+                RenderingServer.GlobalShaderParameterSet(lampEndsName, Lattice(grid, grid.Ends, Image.Format.Rg8));
+                RenderingServer.GlobalShaderParameterSet(lampRiseName, new Vector2(grid.Y0, 1f / grid.Rise));
             }
             else
             {
-                // no cell full: the shaders never read it
-                noRest ??= ImageTexture.CreateFromImage(Image.CreateEmpty(1, 1, false, Image.Format.Rgbah));
+                // no cell full: every lamp reaching a cell lit exactly there, nothing left out
+                noRest ??= Empty3D(Image.Format.Rgbe9995);
                 RenderingServer.GlobalShaderParameterSet(lampRestName, noRest);
+                foreach (var name in lampFaceNames) RenderingServer.GlobalShaderParameterSet(name, noRest);
+                noTilt ??= Empty3D(Image.Format.Rgba8);
+                foreach (var name in lampTiltNames) RenderingServer.GlobalShaderParameterSet(name, noTilt);
+                noEnds ??= Empty3D(Image.Format.Rg8);
+                RenderingServer.GlobalShaderParameterSet(lampEndsName, noEnds);
             }
             RenderingServer.GlobalShaderParameterSet(lampCellsName, new Vector3(grid.X0, grid.Z0, 1f / grid.Cell));
         }
         PublishLampDim();
     }
 
+    // one of the lamp lattice's arrays (LampGrid.Packed, Faces, Tilts, Ends) as a 3D texture: a texel a point, a slice a
+    // layer (the sampler filters between them)
+    static ImageTexture3D Lattice<T>(LampGrid grid, T[] points, Image.Format format) where T : unmanaged
+    {
+        int layer = grid.Wx * grid.Wz;
+        var slices = new Godot.Collections.Array<Image>();
+        for (int k = 0; k < grid.Ny; k++)
+        {
+            var texels = System.Runtime.InteropServices.MemoryMarshal.AsBytes(points.AsSpan(k * layer, layer)).ToArray();
+            slices.Add(Image.CreateFromData(grid.Wx, grid.Wz, false, format, texels));
+        }
+        var lattice = new ImageTexture3D();
+        lattice.Create(format, grid.Wx, grid.Wz, grid.Ny, false, slices);
+        foreach (var slice in slices) slice.Dispose();
+        return lattice;
+    }
+
+    static ImageTexture3D Empty3D(Image.Format format)
+    {
+        using var empty = Image.CreateEmpty(1, 1, false, format);
+        var texture = new ImageTexture3D();
+        texture.Create(format, 1, 1, 1, false, new Godot.Collections.Array<Image> { empty });
+        return texture;
+    }
+
     static LampGrid lampsShown;
-    static ImageTexture noRest;
+    static ImageTexture3D noRest, noTilt, noEnds;
+    // LampGrid.Faces' arrays' globals, in its order
+    static readonly StringName[] lampFaceNames = { "ms2_lamp_pos_x", "ms2_lamp_neg_x", "ms2_lamp_pos_z", "ms2_lamp_neg_z", "ms2_lamp_down" };
+    // LampGrid.Tilts' arrays' globals, in its order
+    static readonly StringName[] lampTiltNames = { "ms2_lamp_tilt_under", "ms2_lamp_tilt_over" };
     static Image lampTable;
     static ImageTexture lampTableTexture;
 

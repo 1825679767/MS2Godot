@@ -635,14 +635,16 @@ void light() {
 	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
 	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
 	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added
-	// (ms2_lamp_at), by the fade; the lamp's own-model share stays (the map leaves the lamp's own model out, whose shut-in
-	// the share already holds). The engine's own light from it is not used. Only in the LAMP_SHADOW forms, which
+	// (ms2_lamp_at), by the fade and by the share of the lamp's exact light the pixel's cell takes (ms2_lamp_taken: toward an
+	// edge the next cell leaves the lamp out at, the light fades to the cells' shared left-out light, unshadowed both sides);
+	// the lamp's own-model share stays (the map leaves the lamp's own model out, whose shut-in the share already holds). The engine's own light from it is not used. Only in the LAMP_SHADOW forms, which
 	// ModelBuilder.LampShadowForm picks while the lamps light: the term costs by day just by being here, with no omni shown.
 	else if (any(greaterThan(lamp_add, vec3(0.0)))) {
 		vec3 lc = LIGHT_COLOR;
 		float rg = lc.r + lc.g;
 		int id = rg > 0.0 ? int(lc.r / rg * 256.0) : -1;
-		if (id >= 0 && ms2_lamp_listed(world_pos, id)) {
+		float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;
+		if (taken > 0.0) {
 			vec4 la = texelFetch(ms2_lamp_table, ivec2(id, 0), 0), lb = texelFetch(ms2_lamp_table, ivec2(id, 1), 0),
 				lv = texelFetch(ms2_lamp_table, ivec2(id, 2), 0);
 			vec3 to = la.xyz - world_pos;
@@ -652,7 +654,7 @@ void light() {
 				float d = max(sqrt(d2), 1e-6);
 				float ndl = max(dot(to, normalize(world_normal)), 0.0) / d;
 				float seen = clamp(lv.x - dot(lv.yzw, to) / d, 0.0, 1.0);
-				vec3 lost = lamp_alb * lb.rgb * (ndl / max(d2, lb.w * lb.w) * seen * max(w * w - ATTENUATION, 0.0) * (lc.b / rg));
+				vec3 lost = lamp_alb * lb.rgb * (ndl / max(d2, lb.w * lb.w) * seen * max(w * w - ATTENUATION, 0.0) * (lc.b / rg) * taken);
 				vec3 had = lamp_c0.rgb + lamp_add;
 				DIFFUSE_LIGHT += (ms2_lamp_gamma(lamp_c0.rgb + max(lamp_add - lost, vec3(0.0))) - ms2_lamp_gamma(had)) * lamp_c0.a;
 			}

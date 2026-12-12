@@ -131,7 +131,7 @@ public class LampShadowSlotsTests
 
         // light() decodes it as Decode does
         string shader = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("shaders", "field_lit.gdshader"));
-        foreach (var line in new[] { "float rg = lc.r + lc.g;", "int id = rg > 0.0 ? int(lc.r / rg * 256.0) : -1;", "* (lc.b / rg));" })
+        foreach (var line in new[] { "float rg = lc.r + lc.g;", "int id = rg > 0.0 ? int(lc.r / rg * 256.0) : -1;", "* (lc.b / rg) * taken);" })
             Assert.That(shader, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
     }
 
