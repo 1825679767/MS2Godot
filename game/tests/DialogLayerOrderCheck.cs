@@ -21,7 +21,9 @@ namespace Ms2Godot.Tests;
 /// <item>opening the mail send dialog again while it is up (vfunc_65, uimaillistdialog.cpp:841: the movie's setTopMostLayer)
 /// moves it after the inventory, still before the enchant dialog;</item>
 /// <item>every dialog of the HUD's root, the game menu (0xe, added later in place of its slot) among them, runs in layer order;</item>
-/// <item>the system lines' and the top layer announce's slots come after every dialog of a lower layer, their movies loaded or not.</item>
+/// <item>the system lines' and the top layer announce's slots come after every dialog of a lower layer, their movies loaded or not;</item>
+/// <item>the three dialogs, the chat, the event widget and the whisper notify come after every HUD movie of a lower layer (the exp
+/// bar, the upper HUD, the upper HP bar, the smart push among them).</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -122,6 +124,54 @@ public partial class DialogLayerOrderDriver : Node
         }
     }
 
+    /// <summary>A child's movie: the child itself, or the first movie in it (a slot or pane that holds one).</summary>
+    static MovieDialog MovieIn(Node n)
+    {
+        if (n is MovieDialog d) return d;
+        foreach (var c in n.GetChildren())
+            if (c is MovieDialog inner) return inner;
+        return null;
+    }
+
+    /// <summary>Each HUD movie is loaded into its own CommonDepth layer (scenestategame.cpp:6972 LoadSwfPath(GetSwfFileName(),
+    /// GetLayer()), its controller's LoadLayer), so a dialog is drawn and hit over every HUD movie of a lower layer, whenever
+    /// either was loaded: the smart push 0xd (uismartpush.cpp:78), the upper HUD 0xb (uiupperhuddialog.cpp:228), the exp bar 0xf
+    /// (uiexpbar.cpp:102), the upper HP bar 0x12 (uiupperhpbar.cpp:249). Under the same parent the dialog must come after each of
+    /// them; <paramref name="needed"/> must be there for the check to hold anything.</summary>
+    void OverLowerHudMovies(string step, Node parent, IEnumerable<MovieDialog> dialogs, params string[] needed)
+    {
+        var at = new Dictionary<string, (int Index, int Layer)>();
+        for (int i = 0; i < parent.GetChildCount(); i++)
+            if (MovieIn(parent.GetChild(i)) is { Host: { } h }) at.TryAdd(h.Id, (i, h.Controller.LoadLayer));
+        foreach (var id in needed)
+            if (!at.ContainsKey(id)) Fail($"{step}: no {id} under the dialogs' parent");
+        foreach (var d in dialogs)
+        {
+            if (d?.Host == null) continue;
+            int index = d.GetIndex(), layer = d.Host.Controller.LoadLayer, under = 0;
+            foreach (var (id, (i, l)) in at)
+            {
+                if (l >= layer) continue;
+                under++;
+                if (i > index) Fail($"{step}: {d.Host.Id} (layer {layer}, index {index}) is under {id} (layer {l}, index {i})");
+            }
+            GD.Print($"dialog layer order: {step}: {d.Host.Id} (layer {layer}, index {index}) checked over {under} lower movies");
+        }
+    }
+
+    /// <summary>The HUD's dialogs by movie id under <paramref name="parent"/>: the chat, the event widget, the whisper notify.</summary>
+    static IEnumerable<MovieDialog> ById(Node parent, params string[] ids)
+    {
+        foreach (var id in ids)
+        {
+            MovieDialog hit = null;
+            for (int i = 0; i < parent.GetChildCount() && hit == null; i++)
+                if (MovieIn(parent.GetChild(i)) is { Host: { } h } m && h.Id == id) hit = m;
+            if (hit == null) GD.Print($"dialog layer order: {id} not loaded");
+            else yield return hit;
+        }
+    }
+
     string Name(MovieDialog m) => m == inv ? "inventory" : m == enchant ? "enchant" : m == mail ? "mail send" : m.Name;
 
     public override void _Process(double delta)
@@ -150,6 +200,8 @@ public partial class DialogLayerOrderDriver : Node
                 if (Get(hud, "gameMenuMovie") is not MovieDialog) Fail("the game menu did not open");
                 Sorted("opened", inv.GetParent());
                 SlotsAfterLowerDialogs("opened", inv.GetParent());
+                OverLowerHudMovies("opened", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
+                OverLowerHudMovies("opened", inv.GetParent(), ById(inv.GetParent(), "uimessengerdialog", "uieventwidgetdialog", "uiwhispernotifydialog"), "uimessengerdialog");
                 var w = FindWindow(inv.Player);
                 if (w == null) { Fail("the inventory has no window"); Finish("no window"); return; }
                 inv.Player.Call(w, "dispatchEvent", new object[] { inv.Player.RT.GetClass("flash.events.MouseEvent").Construct("mouseDown", true, false) });
@@ -160,6 +212,7 @@ public partial class DialogLayerOrderDriver : Node
                 Order("after the mail send dialog was opened again", inv, mail, enchant);
                 Sorted("at the end", inv.GetParent());
                 SlotsAfterLowerDialogs("at the end", inv.GetParent());
+                OverLowerHudMovies("at the end", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
                 Finish("inventory, mail send and enchant kept in their layers");
                 return;
             }
