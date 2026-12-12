@@ -189,6 +189,29 @@ public class LampShadowSlotsTests
     }
 
     [Test]
+    public void TheShadowAtlasHoldsEverySlotInOneSize()
+    {
+        // With the engine's default quadrants (4, 4, 16, 64 slots) only four omnis get the size their coverage asks for and
+        // a fifth takes another's slots every 500 ms (LightStorage::shadow_atlas_update_light), redrawing both cube maps:
+        // Ellinia's five slots drew 523 shadow draws a frame against 289 with the maps off, with no light moving.
+        string Flat(string s) => FieldLightShaderMirrorTests.Flat(s);
+        string shadows = Flat(FieldLightShaderMirrorTests.GameFile("scripts", "LampShadows.cs"));
+        string settings = FieldLightShaderMirrorTests.GameFile("scripts", "Settings.cs");
+        foreach (string line in new[]
+        {
+            "const Viewport.PositionalShadowAtlasQuadrantSubdiv AtlasQuadrant = Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv4;",
+            "public const int OmnisPerQuadrant = 2;",
+            "for (int q = 0; q < 4; q++) vp.SetPositionalShadowAtlasQuadrantSubdiv(q, AtlasQuadrant);",
+            "for (int q = 0; q < 4; q++) atlasOf.SetPositionalShadowAtlasQuadrantSubdiv(q, atlasBefore[q]);",
+        })
+            Assert.That(shadows, Does.Contain(Flat(line)), line);
+        // four slots a quadrant: two omnis (two neighbouring slots each), four quadrants
+        var max = System.Text.RegularExpressions.Regex.Match(settings, @"MaxLampShadows = (\d+)");
+        Assert.That(max.Success, Is.True, "Settings.MaxLampShadows");
+        Assert.That(4 * (4 / 2), Is.GreaterThanOrEqualTo(int.Parse(max.Groups[1].Value)));
+    }
+
+    [Test]
     public void TheGameLeavesTheLampsOwnModelsOutAndPaysNothingByDay()
     {
         string Flat(string s) => FieldLightShaderMirrorTests.Flat(s);

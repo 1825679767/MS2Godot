@@ -32,6 +32,20 @@ public sealed partial class LampShadows : Node3D
     /// engine's own lighting (none in the field) would gain next to nothing.</summary>
     const float Energy = 0.05f;
 
+    /// <summary>The shadow atlas quadrants' subdivision while the lamp shadows live: four slots in each, so each quadrant
+    /// holds <see cref="OmnisPerQuadrant"/> omnis (an omni takes two neighbouring slots) and the four hold
+    /// <see cref="Settings.MaxLampShadows"/>, all in slots of one size. With the engine's default quadrants (4, 4, 16 and 64
+    /// slots) only four omnis fit the largest size their screen coverage asks for (LightStorage::shadow_atlas_update_light),
+    /// and a fifth takes the slots of one not yet drawn this pass whenever the 500 ms realloc tolerance has passed, that one
+    /// then another's: every move redraws both cube maps. With one size every light keeps the slot it got.</summary>
+    const Viewport.PositionalShadowAtlasQuadrantSubdiv AtlasQuadrant = Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv4;
+
+    /// <summary>The omnis one <see cref="AtlasQuadrant"/> quadrant holds.</summary>
+    public const int OmnisPerQuadrant = 2;
+
+    readonly Viewport.PositionalShadowAtlasQuadrantSubdiv[] atlasBefore = new Viewport.PositionalShadowAtlasQuadrantSubdiv[4];
+    Viewport atlasOf;
+
     readonly Field field;
     readonly LampGrid grid;
     readonly LampShadowSlots slots;
@@ -71,6 +85,22 @@ public sealed partial class LampShadows : Node3D
             shownLamp[k] = -1;
             AddChild(lights[k]);
         }
+    }
+
+    public override void _EnterTree()
+    {
+        // the viewport the field renders in: its quadrants in one size while the maps live, as they were once they go
+        var vp = atlasOf = GetViewport();
+        for (int q = 0; q < 4; q++) atlasBefore[q] = vp.GetPositionalShadowAtlasQuadrantSubdiv(q);
+        for (int q = 0; q < 4; q++) vp.SetPositionalShadowAtlasQuadrantSubdiv(q, AtlasQuadrant);
+    }
+
+    public override void _ExitTree()
+    {
+        if (atlasOf == null) return;
+        if (GodotObject.IsInstanceValid(atlasOf))
+            for (int q = 0; q < 4; q++) atlasOf.SetPositionalShadowAtlasQuadrantSubdiv(q, atlasBefore[q]);
+        atlasOf = null;
     }
 
     /// <summary>The colour that codes lamp <paramref name="id"/> at fade <paramref name="fade"/> for light()
