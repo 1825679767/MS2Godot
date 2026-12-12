@@ -16,6 +16,14 @@ public static class FieldEsc
     /// is on while a usm plays) therefore asks the movie's exit box; the cinematic's skip is for when the movie does not take it.</summary>
     public static bool CutScenePanesKey(Func<bool> movieKey, Func<bool> cinematicKey) => movieKey() || cinematicKey();
 
+    /// <summary>Whether the field's Esc (FUN_1418fcb70) runs at all under the sub scene <paramref name="subScene"/>: CUIService
+    /// FUN_141adda20 (uiservice.cpp:2799) calls it only when the sub scene is 0x620001d, and UISceneGamePlay's own callers
+    /// (vfunc_14, uiscenegame.cpp:1105; vfunc_58, :1496) are skipped by the entity manager's key walk (uiswfentitymanager.cpp:332)
+    /// while SetSubScene's vfunc_49 hides the scene. Under the mini game sub scene (0x6200022, Mapleopoly and card reverse, both
+    /// always-on dialogs), the beauty shop, the UI hide (UISceneGameScreenShot::vfunc_13 takes only Ctrl+F12) and the talk,
+    /// Esc therefore opens no game menu and closes no dialog through it; the dialogs' own key handlers still run.</summary>
+    public static bool Runs(int subScene) => subScene == SubSceneId.Field;
+
     /// <summary>Whether one of the UI's parts took Esc: the option dialog's key handler, the tooltips' close, the
     /// guide tip's skip, in the client's order.</summary>
     public static bool Run(Func<bool> optionDialogTakesKey, Func<bool> closeTooltips, Func<bool> skipGuideTextTip, Func<bool> cutSceneMoviePlays = null)

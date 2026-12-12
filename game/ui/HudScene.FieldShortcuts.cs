@@ -78,29 +78,22 @@ public partial class HudScene
         if (what == NotificationApplicationFocusOut) minimapSide?.TabKeyPoll(false, false, false, false);
     }
 
-    int minimapSlotIndex = -1;          // where the minimap's slot sat among the HUD movies before the held map went to the front
-
     /// <summary>
     /// OnTabKeyDown / OnTabKeyUp's SwapDepthLayer (uiminimapentity.cpp:2063, FUN_1422dc260): while the large map is held its
-    /// window is drawn in layer 26, over the other HUD movies; let go it is back in its own layer. Here the slot goes to the end
-    /// of the HUD movies and back to where it was (the draw order of the siblings is the layer order).
-    /// STILL-OPEN: the dialogs of the system menu layer stay over it.
+    /// window is drawn in layer 26, over the other HUD movies; let go it is back in its own layer. The client moves the movie
+    /// into the other layer sprite (addChild, the top of that layer); here the slot takes the layer and goes to the end of
+    /// that layer's run among the HUD movies (the draw order of the siblings is the layer order).
     /// </summary>
     void MinimapDepthLayer(int layer)
     {
         // the layer whose visible the window follows: the held map's, or its own (m_2c, the layer the controller passes back)
         if (minimap != null) minimap.DepthLayer = layer;
         if (minimapSlot?.GetParent() is not { } hud) return;
-        if (layer == Ms2.Ui.CommonDepth.PopupDialog)
-        {
-            if (minimapSlotIndex < 0) minimapSlotIndex = minimapSlot.GetIndex();
-            hud.MoveChild(minimapSlot, hud.GetChildCount() - 1);
-        }
-        else if (minimapSlotIndex >= 0)
-        {
-            hud.MoveChild(minimapSlot, Math.Min(minimapSlotIndex, hud.GetChildCount() - 1));
-            minimapSlotIndex = -1;
-        }
+        int to = layer > 0 ? layer : Ms2.Ui.CommonDepth.Dialog;
+        if (minimapSlot.Layer == to) return;
+        minimapSlot.Layer = to;
+        hud.MoveChild(minimapSlot, hud.GetChildCount() - 1);
+        DialogLayerOrder.Added(hud, minimapSlot, MovieDialog.LayerOf);
     }
 
     /// <summary>The guide action MinimapMaximize (CGuideActionMinimapMaximize::vfunc_3).</summary>

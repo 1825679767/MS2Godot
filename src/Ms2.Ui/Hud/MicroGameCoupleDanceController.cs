@@ -27,7 +27,7 @@ public sealed class MicroGameCoupleDanceController : UiController
     public override string TypeName => Name;
     protected override string EntityMethod => "popUp";
     protected override bool IsDialog => false;
-    public override int LoadLayer => CommonDepth.HeadUpDisplay;
+    public override int LoadLayer => CommonDepth.ActionGuide;   // m_2c = 9 (uimicrogamecoupledance.cpp:880)
 
     /// <summary>The micro game send (SendOp 0xA8).</summary>
     public Action<MicrogameSend> Send = _ => { };

@@ -155,10 +155,62 @@ public class DialogDepthLayerTests
     }
 
     /// <summary>
+    /// The whole list: every entity the game loads into main.gfx, the HUD's as well as the dialogs, has its movie's loader put
+    /// into its CommonDepth layer (scenestategame.cpp:6972 LoadSwfPath(GetSwfFileName(), GetLayer()): the exp bar in 0xf,
+    /// uiexpbar.cpp:102, the upper HUD in 0xb, uiupperhuddialog.cpp:228), so a dialog of a higher layer is drawn and hit over
+    /// them; the movies of the other root movies (CommonPostDisplay: the stance bar, uistancesbar.cpp:25) keep none of main's.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryMainMovieIsHostedInItsLoadLayer()
+    {
+        var m = Model();
+        int hud = 0, other = 0;
+        var failures = new List<string>();
+        foreach (var t in Controllers())
+        {
+            UiController c;
+            string movie;
+            try { c = Make(t); movie = c.Movie; }
+            catch (Exception) { continue; }
+            if (string.IsNullOrEmpty(movie) || c.IsDialogEntity || c.LoadLayer < 0) continue;
+            Player p;
+            try { (_, p) = src.Open(movie, r => r.Budget = 20_000_000); }
+            catch (System.IO.FileNotFoundException) { continue; }
+            try { _ = new UiHost(p, c, m); }
+            catch (Exception) { continue; }
+            int want = c.MovieGroup == UiController.MainGroup ? c.LoadLayer : -1;
+            if (p.HostLayer != want) failures.Add($"{t.Name}: {movie} host layer {p.HostLayer}, want {want}");
+            if (want >= 0) hud++; else other++;
+        }
+        Assert.That(failures, Is.Empty);
+        Assert.That((hud >= 20, other >= 1), Is.EqualTo((true, true)), $"{hud} main movies, {other} of another root checked");
+        var exp = Load(new ExpBarController());
+        Assert.That(exp.Player.HostLoader.Parent, Is.SameAs(LayerSprite(exp.Player, CommonDepth.ExpBar)), "the exp bar's loader is in its layer");
+    }
+
+    /// <summary>
+    /// The whole list: the entities whose ctor sets m_28 = FUN_141277f50() (3, CommonPostDisplay) are the client's four, the
+    /// casting bar (uicameraeditdialog.cpp:909, the UICastingBar ctor), the loading progress (uiloadingprogress.cpp:64), the
+    /// stance bar (unit_140ba2180_uistancesbar.cpp:25) and the system text (uisystemtext.cpp:139); every other one stays in
+    /// main.gfx, the camera edit dialog too (its ctor sets only m_2c, uicameraeditdialog.cpp:222), so it gets main's layer and
+    /// mouse cursor delegate.
+    /// </summary>
+    [Test]
+    public void OnlyTheClientsFourEntitiesAreInCommonPostDisplay()
+    {
+        var post = Controllers().Where(t => Make(t).MovieGroup == UiController.PostDisplayGroup).Select(t => t.Name).ToList();
+        Assert.That(post, Is.EquivalentTo(new[] { nameof(CastingBarController), nameof(LoadingProgressController),
+            nameof(StanceBarController), nameof(SystemTextController) }));
+        Assert.That(Make(typeof(CameraEditDialogController)).MovieGroup, Is.EqualTo(UiController.MainGroup), "the camera edit dialog");
+    }
+
+    /// <summary>
     /// The whole list: every dialog controller whose movie has a Window is loaded into its layer, and a mouse down on the
     /// window sends OnTopMostLayer (none for the one whose movie turns it off, until it is turned back on, and none for the one whose movie never adds the listener).
     /// STILL-OPEN: the non-dialog entities' movies with a Window (the character list and creation, the login dialog, the
-    /// upper HUD and HP bar) are not put into a layer and send nothing on a click.
+    /// upper HUD and HP bar) are not checked here: the HUD's are put into their layer (<see cref="EveryMainMovieIsHostedInItsLoadLayer"/>),
+    /// what they send on a click is not read.
     /// </summary>
     [Test]
     [GameData]

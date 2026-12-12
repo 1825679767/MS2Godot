@@ -47,7 +47,7 @@ public partial class HudScene
     const string QuestBeamArchive = "Resource/Model/Effect", QuestBeamEntry = "etc/eff_quest_navigation.nif";
 
     void QuestNavigationSlot(Control ui) =>
-        ui.AddChild(questNavigationSlot = new Control { Name = "uiquestnavigation", MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = Ms2.Ui.CommonDepth.HeadUpDisplay, MouseFilter = Control.MouseFilterEnum.Ignore });
 
     /// <summary>The field is up: the navigator and the movie are made and every object of the field gets its marker.</summary>
     void OpenQuestNavigation(World.FieldContents fc)

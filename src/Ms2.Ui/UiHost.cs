@@ -63,7 +63,9 @@ public sealed class UiHost
         ClientStageW = player.StageW; ClientStageH = player.StageH;
         Id = id ?? (string)player.Layout["movie"];
         Player.HostId = Id;
-        if (controller.IsDialogEntity) Player.HostLayer = controller.LoadLayer;
+        // every movie the game loads into main.gfx goes into its CommonDepth layer (scenestategame.cpp:6972 LoadSwfPath(GetSwfFileName(),
+        // GetLayer())), the HUD's as well as the dialogs': so a dialog of a higher layer opened later is drawn and hit over them
+        if (controller.IsDialogEntity || controller.MovieGroup == UiController.MainGroup) Player.HostLayer = controller.LoadLayer;
         Player.External = External;
         controller.Host = this;
         DragSlots = new BindingRegistry();

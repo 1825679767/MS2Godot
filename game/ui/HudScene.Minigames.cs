@@ -186,12 +186,15 @@ public partial class HudScene
         EnsureArcadeMain().OpenRequested();
     }
 
-    /// <summary>UISceneGame::vfunc_49 (uiscenegame.cpp:225): the scene leave clears the arcade window's scores.</summary>
+    /// <summary>CloseClosableDialogs (uiservice.cpp:1496), at the scene leave and at every field unload: the arcade window is a closable dialog.</summary>
     void CloseArcadeOnSceneLeft()
     {
-        if (ArcadeMainOpen) arcadeMain.Close();      // a closable dialog (CloseClosableDialogs)
-        arcadeMain?.ClearScores();
+        if (ArcadeMainOpen) arcadeMain.Close();
     }
+
+    /// <summary>UISceneGame::vfunc_49 (uiscenegame.cpp:225-226), the scene leave only: the arcade window's scores are cleared. The field
+    /// unload (UISceneGamePlay::vfunc_56, uiscenegame.cpp:1150) keeps them, so the season bests sent before a result outlive the move out.</summary>
+    void ClearArcadeScoresOnSceneLeft() => arcadeMain?.ClearScores();
 
     // ---- the UGC PvP control, the game maker ----------------------------------------------------------------------------------
 

@@ -908,6 +908,8 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2.Ui.Hud.FieldEsc.CutScenePanesKey(                                       // the movie pane's layer (2) is asked before the cinematic's (4)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
                 () => CinematicEscape(Input.IsKeyPressed(Key.Shift)))) return;          // UICutSceneCinematic's key handler
+        // the option dialog's own key handler (a dialog's vfunc_13) runs under any sub scene; the field's Esc only under 0x620001d
+        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)) { optionDialog?.OnKey(true); return; }
         if (Ms2.Ui.Hud.FieldEsc.Run(
                 () => optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
                 () => TooltipLayer.Instance?.Controller?.DestroyTooltips() == true,  // CloseTooltips, the first step
@@ -1465,8 +1467,10 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void SystemTextLines(Control ui)
     {
-        ui.AddChild(systemTextSlot = new Control { Name = "uisystemtext", MouseFilter = Control.MouseFilterEnum.Ignore });
-        ui.AddChild(topLayerSlot = new Control { Name = "uitoplayernotify", MouseFilter = Control.MouseFilterEnum.Ignore });
+        // in their movies' layers (m_2c = 0x24, uisystemtext.cpp:140; 0x26, uitoplayernotify.cpp:39): a dialog opened later
+        // (a Scene layer game board, a window) is drawn under the lines, as in the client's one stage
+        ui.AddChild(systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore });
         TopLayer ??= new Ms2.Ui.Hud.TopLayerNotifyController { LoadMovie = LoadTopLayer, UnloadMovie = UnloadTopLayer };
         CommunityPopupSlot(ui);
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
@@ -1700,12 +1704,12 @@ public partial class HudScene : Node, IUiStageHost
 
     // ---- minimap: uiminimapdialog run by its own ActionScript, UIMinimapDialog's C++ side as MinimapController ----------
 
-    Control minimapSlot;                    // the minimap's place among the HUD movies
+    DepthSlot minimapSlot;                  // the minimap's place among the HUD movies
     MovieDialog minimap;
     Ms2.Ui.Hud.MinimapController minimapSide;
     bool minimapOpened;                     // tried once per field; a home field suppresses the minimap without retrying each frame
 
-    void Minimap(Control ui) => ui.AddChild(minimapSlot = new Control { Name = "uiminimapdialog", MouseFilter = Control.MouseFilterEnum.Ignore });
+    void Minimap(Control ui) => ui.AddChild(minimapSlot = new DepthSlot { Name = "uiminimapdialog", Layer = Ms2.Ui.CommonDepth.Dialog, MouseFilter = Control.MouseFilterEnum.Ignore });
 
     /// <summary>
     /// The minimap opens once the field's contents exist (the client opens it on field entry, after the load): the field's

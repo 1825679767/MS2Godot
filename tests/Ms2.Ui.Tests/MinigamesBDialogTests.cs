@@ -487,6 +487,27 @@ public class MinigamesBDialogTests
         Assert.That(scene, Is.EqualTo(new[] { true, false }));
     }
 
+    /// <summary>Esc with Mapleopoly open: the sub scene is 0x6200022, so the field's Esc (the game menu toggle, the closable
+    /// dialogs' close) does not run (FUN_141adda20 asks for 0x620001d), and the always-on dialog stays open; after its close the
+    /// field's Esc runs again.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void EscInTheMapleopolyDialogRunsNoFieldEsc(string set)
+    {
+        var layers = new MovieLayers();
+        var marble = new BlueMarbleGameDialogController
+        {
+            MiniGameScene = on => { if (on) layers.EnterSubScene(SubSceneId.MiniGame); else layers.LeaveSubScene(SubSceneId.MiniGame); },
+        };
+        Load(marble, out _);
+        Assert.That(FieldEsc.Runs(layers.CurrentSubScene), Is.True, "the field before the board message");
+        marble.OnMessage(new MapleopolyMessage(MapleopolyMessage.Load, 0, 0, 0, 0, Array.Empty<MapleopolyCell>(), 0, 0, 0, 0, 0, 0));
+        Assert.That((layers.CurrentSubScene, FieldEsc.Runs(layers.CurrentSubScene)), Is.EqualTo((SubSceneId.MiniGame, false)));
+        Assert.That((marble.AlwaysOn, marble.IsClosed), Is.EqualTo((true, false)), "UIDialog::vfunc_13 passes an always-on dialog");
+        marble.Close();
+        Assert.That(FieldEsc.Runs(layers.CurrentSubScene), Is.True, "vfunc_67's SetSubScene(0x620001d)");
+    }
+
     /// <summary>With the HUD's MovieLayers: the field's layers hide for the game and come back after it.</summary>
     [TestCaseSource(nameof(Sets))]
     [GameData]

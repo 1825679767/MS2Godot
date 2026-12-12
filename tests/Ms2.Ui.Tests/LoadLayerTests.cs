@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -46,6 +47,10 @@ public class LoadLayerTests
         (typeof(MessageBoxController), CommonDepth.Dialog),                 // uimessagebox.cpp:374
         (typeof(CastingBarController), CommonDepth.HeadUpDisplay),          // the UICastingBar ctor sets 0x1f (uicameraeditdialog.cpp:908)
         (typeof(LoadingProgressController), CommonDepth.ClearScreen),       // uiloadingprogress.cpp:63
+        (typeof(MicroGameCoupleDanceController), CommonDepth.ActionGuide),  // uimicrogamecoupledance.cpp:880 m_2c = 9
+        (typeof(MicroGameRpsController), CommonDepth.ActionGuide),          // uimicrogamerps.cpp:870 m_2c = 9
+        (typeof(MicroGameCoupleDanceMessageController), CommonDepth.MassiveEvent), // uimicrogamecoupledancemessage.cpp:31 m_2c = 0x1e
+        (typeof(EpProgressController), CommonDepth.HpBar),                  // LoadSwf(3), uiepprogress.cpp:47
         (typeof(MouseCursorController), -1),                                // its own movie (gfxmanager.cpp:1151)
         (typeof(TooltipController), -1),                                    // its own movie (gfxmanager.cpp:1133)
         (typeof(InventoryController), CommonDepth.Dialog),                  // a UIDialog (uidialog.cpp:202)
@@ -62,11 +67,13 @@ public class LoadLayerTests
     [Test]
     public void EachEntityLoadsIntoItsClientLayer()
     {
+        var wrong = new List<string>();
         foreach (var (type, layer) in Table)
         {
             var c = (UiController)RuntimeHelpers.GetUninitializedObject(type);
-            Assert.That(c.LoadLayer, Is.EqualTo(layer), type.Name);
+            if (c.LoadLayer != layer) wrong.Add($"{type.Name}: {c.LoadLayer}, want {layer}");
         }
+        Assert.That(wrong, Is.Empty);
     }
 
     [Test]

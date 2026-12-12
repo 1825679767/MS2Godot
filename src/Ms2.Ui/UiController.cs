@@ -221,9 +221,10 @@ public abstract class UiController
     /// (uisceneentity.cpp:31). Here a dialog gets the Dialog layer and any other controller the Default one, so a head up display,
     /// a scene, a UIDialog the port runs without the dialog frame (IsDialog false) or an entity whose own ctor or load sets
     /// another overrides this. -1: a movie of its own, in no layer of main.gfx (the tooltip and mouse cursor movies).
-    /// The movie is drawn only while its layer is visible (<see cref="MovieLayers"/>; the host binds it). Only a dialog's
-    /// movie is put into its layer's sprite here (<see cref="UiHost"/>); STILL-OPEN: the other entities' movies stay on
-    /// their own stage, so their draw order among the layers is not the layer's.
+    /// The movie is drawn only while its layer is visible (<see cref="MovieLayers"/>; the host binds it). A dialog's movie and
+    /// every other main.gfx movie (<see cref="MovieGroup"/>) is put into its layer's sprite (<see cref="UiHost"/>), so the
+    /// HUD's movies and the dialogs share one layer order; STILL-OPEN: the other root movies' entities (CommonPostDisplay)
+    /// stay on their own stage, so their draw order among main.gfx's layers is not the client's.
     /// </summary>
     public virtual int LoadLayer => IsDialog ? CommonDepth.Dialog : CommonDepth.Default;
 
@@ -231,7 +232,7 @@ public abstract class UiController
     /// The root movie the client loads this entity's movie into (UISwfEntity m_28, FUN_1422db730; 2 by default,
     /// uiswfentity.cpp:39): 0 CommonHeadUpDisplay (UIPortalEmoticon, uiportalemoticon.cpp:62), 1 CommonDamageText
     /// (UIDamageText, uidamagetext.cpp:209), 2 main.gfx, 3 CommonPostDisplay (the entities whose ctor takes
-    /// FUN_141277f50's 3: UISystemText, UICameraEditDialog, UILoadingProgress, UIStanceBar). Only main.gfx makes a
+    /// FUN_141277f50's 3: UISystemText, UICastingBar, UILoadingProgress, UIStanceBar). Only main.gfx makes a
     /// DelegateMouseCursor (<see cref="CursorDelegate"/>), so only main's movies get one.
     /// </summary>
     public virtual int MovieGroup => MainGroup;

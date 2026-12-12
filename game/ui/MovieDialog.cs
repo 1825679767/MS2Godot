@@ -226,8 +226,9 @@ public partial class MovieDialog : Node2D
         if (GetParent() is { } parent) DialogLayerOrder.ToLayerEnd(parent, this, LayerOf);
     }
 
-    /// <summary>A dialog's CommonDepth layer (its movie's host layer); -1 for every other node and the HUD movies.</summary>
-    internal static int LayerOf(Node n) => n is MovieDialog d ? d.Player?.HostLayer ?? -1 : -1;
+    /// <summary>A movie's CommonDepth layer (its movie's host layer: the dialogs' and the other main.gfx movies'), a
+    /// <see cref="DepthSlot"/>'s layer; -1 for every other node and the movies of the other root movies.</summary>
+    internal static int LayerOf(Node n) => n is MovieDialog d ? d.Player?.HostLayer ?? -1 : n is DepthSlot s ? s.Layer : -1;
 
     public override void _Notification(int what)
     {

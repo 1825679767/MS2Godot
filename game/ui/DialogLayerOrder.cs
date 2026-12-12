@@ -9,7 +9,8 @@ namespace Ms2Godot.Ui;
 /// over every movie of a lower one, and a click only reorders inside its own layer (CommonDepth.topmostLayer's setChildIndex,
 /// CommonDepth.as:446). Godot draws a parent's children in tree order, so the dialogs of one parent are kept in runs by layer:
 /// a new dialog goes after the others of its layer and before the first one of a higher layer, and a raise moves it to the end
-/// of its own run. Children that are not dialogs (layer below 0: the HUD slots, the field) keep their places.
+/// of its own run. A <see cref="DepthSlot"/> counts with its movie's layer; other children that are not dialogs (layer below 0:
+/// the other HUD slots, the field) keep their places.
 /// </summary>
 public static class DialogLayerOrder
 {
