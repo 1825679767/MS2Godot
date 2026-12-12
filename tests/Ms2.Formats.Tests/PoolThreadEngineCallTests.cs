@@ -159,6 +159,12 @@ public class PoolThreadEngineCallTests
             "engine) outside the gate, then the Image built, loaded and handed over under EngineCalls.Gate while the quit has not " +
             "closed it and the service has not left (its _ExitTree disposes the images not yet taken under the same gate); " +
             "_Process hands it to the main thread, which renames the file and makes the texture"),
+        new("net/ProfileImageService.cs", "Task.Run(() => DecodeLookOffThread(g, into))", null,
+            "a cube look (a downloaded one or one already in the folder, both through DecodeLook): the capped file read (System.IO) " +
+            "and the look's DDS cut out of it (CubeLooks.LookDds, no engine) outside the gate, then the Image loaded through the " +
+            "header fix (DdsPixels.ForGodotReader) and handed over under EngineCalls.Gate while the quit has not closed it and the " +
+            "service has not left (its _ExitTree disposes the images not yet taken under the same gate); _Process hands it to the " +
+            "main thread, which makes the texture"),
         new("net/ProfileImageService.cs", "Task.Run(() => ReadUploadFile(g))", null,
             "an off-thread UGC upload file read: the path is resolved and checked on the main thread (UgcFileService.Global) before " +
             "the task starts; ReadUploadFile (ProfileImages.ReadUploadFile) only calls System.IO.FileInfo and File.ReadAllBytes (no engine calls), " +

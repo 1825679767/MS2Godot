@@ -164,6 +164,8 @@ public class EffectCasterKindSiteTests
             "7: a vibrate object's effect, the request's kind set to 7 (CEntityVibrator, entityvibrator.cpp:190, :213)"),
         new("scripts/world/FieldCubes.cs", "effects.Insert(regenerateEffect, e.Transform,", "CasterBackground",
             "7: a ground cube's return effect, m_nObject 7 (FUN_1410c9db0, cubemapinformationservice_3.cpp:3654-3656)"),
+        new("scripts/world/FieldCubes.cs", "effects.Insert(removeEffect, p.Entity.Transform,", "CasterBackground",
+            "7: a placed cube's remove effect at its entity, m_nObject 7 (FUN_1410c1910, cubemapinformationservice_3.cpp:5226-5230)"),
         new("scripts/world/SalePostEffects.cs", "effects.Insert(effect, post.Transform,", "CasterBackground",
             "7: a plot's sale effect at its sale post after an owner change, m_nObject 7 (FUN_1410c4240 :2544-2550, FUN_1410c44b0 :2578-2584, cubemapinformationservice_3.cpp)"),
         // interact objects

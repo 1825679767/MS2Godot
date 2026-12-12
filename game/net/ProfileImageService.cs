@@ -293,7 +293,7 @@ public sealed partial class ProfileImageService : Node
         string g = Ms2.Ui.UgcPaths.SafeFileName(name) ? UnderUgc(ItemDir + name) : null;
         if (g == null) { Looks.Downloaded(key, false); return; }
         var into = new Decoded();
-        decoding.Add((System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into, look: true)), into, img =>
+        decoding.Add((DecodeLook(g, into), into, img =>
         {
             bool ok = img != null;
             if (ok) lookTextures.Set(name, ImageTexture.CreateFromImage(img));
@@ -346,30 +346,39 @@ public sealed partial class ProfileImageService : Node
     /// <summary>A downloaded file's image on a worker into <paramref name="into"/>: the capped read and the header check make no
     /// engine call and run outside the gate; the image is built and handed over under <see cref="EngineCalls.Gate"/> while
     /// the quit has not closed it and the service has not left (none after).</summary>
-    void DecodeOffThread(string path, Decoded into, bool look = false)
+    void DecodeOffThread(string path, Decoded into)
     {
         var bytes = ReadCapped(path);
         if (bytes == null) return;
-        if (look)
-        {
-            var dds = CubeLooks.LookDds(bytes);
-            if (dds == null) return;
-            Ms2.Formats.Pixels.DdsPixels.FixForGodotReader(dds);
-            lock (EngineCalls.Gate)
-            {
-                if (dropped || EngineCalls.Closed) return;
-                var img = new Image();
-                if (img.LoadDdsFromBuffer(dds) == Error.Ok && !img.IsEmpty()) into.Image = img;
-                else img.Dispose();
-            }
-            return;
-        }
         var kind = PictureKind(bytes);
         if (kind == UgcImageInfo.Kind.None) return;
         lock (EngineCalls.Gate)
         {
             if (dropped || EngineCalls.Closed) return;
             into.Image = Decode(bytes, kind);
+        }
+    }
+
+    /// <summary>A cube look's decode on a worker (CUgcDownloadLoad's own thread), the one entry for a downloaded look and for one
+    /// already in the folder.</summary>
+    System.Threading.Tasks.Task DecodeLook(string g, Decoded into) => System.Threading.Tasks.Task.Run(() => DecodeLookOffThread(g, into));
+
+    /// <summary>A cube look's texture on a worker into <paramref name="into"/>: the capped read and the look's DDS cut out of
+    /// it (<see cref="CubeLooks.LookDds"/>) make no engine call and run outside the gate; the image is loaded through the
+    /// header fix and handed over under <see cref="EngineCalls.Gate"/> while the quit has not closed it and the service has
+    /// not left (none after).</summary>
+    void DecodeLookOffThread(string path, Decoded into)
+    {
+        var bytes = ReadCapped(path);
+        if (bytes == null) return;
+        var dds = CubeLooks.LookDds(bytes);
+        if (dds == null) return;
+        lock (EngineCalls.Gate)
+        {
+            if (dropped || EngineCalls.Closed) return;
+            var img = new Image();
+            if (img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(dds)) == Error.Ok && !img.IsEmpty()) into.Image = img;
+            else img.Dispose();
         }
     }
 
@@ -432,7 +441,8 @@ public sealed partial class ProfileImageService : Node
             }
             string g = ProjectSettings.GlobalizePath(part);
             var into = new Decoded();
-            decoding.Add((System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into, look)), into, img => Finish(img, look ? "not a look" : "not a picture")));
+            var task = look ? DecodeLook(g, into) : System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into));
+            decoding.Add((task, into, img => Finish(img, look ? "not a look" : "not a picture")));
             SetProcess(true);
         };
         if (http.Request(url) != Error.Ok)

@@ -45,6 +45,23 @@ public class PictureDownloadSiteTests
         Assert.That(svc, Does.Contain("f.Length <= ProfileImages.MaxDownloadSize"));
     }
 
+    /// <summary>A cube look (downloaded, or already in the folder) is decoded on one worker entry: the read and the look's DDS
+    /// cut outside the gate, the load through the DDS header fix and the handover under it.</summary>
+    [Test]
+    public void ALookIsDecodedOffTheMainThreadThroughTheHeaderFix()
+    {
+        var svc = Read("ProfileImageService.cs");
+        Assert.That(Regex.Matches(svc, @"Task\.Run\(\(\) => DecodeLookOffThread\(g, into\)\)").Count, Is.EqualTo(1),
+            "one worker entry for a downloaded look and one in the folder");
+        Assert.That(Regex.Matches(svc, @"DecodeLook\(g, into\)").Count, Is.EqualTo(2), "the download and the folder load both go through it");
+        var worker = Block(svc, "void DecodeLookOffThread(string path, Decoded into)");
+        var gated = Block(worker, "lock (EngineCalls.Gate)");
+        Assert.That(gated, Does.Contain("if (dropped || EngineCalls.Closed) return;"));
+        Assert.That(gated, Does.Contain("LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(dds))"));
+        Assert.That(gated, Does.Contain("into.Image = img;"), "the image is handed over under the gate");
+        Assert.That(gated, Does.Not.Contain("ReadCapped").And.Not.Contain("LookDds"), "the file read and the look's cut stay outside the gate");
+    }
+
     [Test]
     public void TheTextureCachesAreBounded()
     {
