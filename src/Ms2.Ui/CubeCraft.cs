@@ -339,7 +339,7 @@ public sealed class CubeCraftState
         /// <summary>The CommonResource key of m_strLiftEffect (+0x2a0, commonresource.cpp:162 "remove_Cube"): the effect vfunc_11
         /// inserts on the guide when its model is in (cubecraft_1.cpp:801-805) and vfunc_128 on the owner pc (object kind 7)
         /// when the guide goes (:774-783).</summary>
-        public const string LiftEffectKey = "remove_Cube";
+        public const string LiftEffectKey = CubeCellMap.RemoveEffectKey;
         /// <summary>The CommonResource key of m_strCenterMark (+0x1e0, commonresource.cpp "centerMark"): the nif the guide's
         /// ctor loads (CNifLoadingService::Load, cubecraft_1.cpp:507-508), m_spModel. Only the local guide hangs it on the
         /// lift node, each time the item model is rebuilt (FUN_1410a2440, :618-623), and it is never taken off.</summary>

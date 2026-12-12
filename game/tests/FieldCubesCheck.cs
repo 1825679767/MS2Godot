@@ -43,7 +43,7 @@ public partial class FieldCubesCheck : Node3D
     readonly List<(string Name, Action Act, Action Verify)> steps = new();
     PackSet packs;
     readonly Recorder fx = new();
-    string regenerate;
+    string regenerate, remove;
 
     /// <summary>The field's effect service as FieldCubes calls it: the one-shot effects it inserts.</summary>
     sealed class Recorder : IRegionSkillEffects
@@ -92,7 +92,8 @@ public partial class FieldCubesCheck : Node3D
         cells.InstallObjectOf = Net.LiveSession.InstallObjectOf;
         if (!off) AddChild(cubes = new FieldCubes(fb, cells, flats, Net.LiveSession.ItemDataOf));
         regenerate = GameTables.Shared(packs, "en").CommonResource(CubeCellMap.RegenerateEffectKey);
-        cubes?.Bind(fx, regenerate);
+        remove = GameTables.Shared(packs, "en").CommonResource(CubeCellMap.RemoveEffectKey);
+        cubes?.Bind(fx, regenerate, remove);
         GD.Print($"field cubes: {MapName} build {buildMs:F0} ms, map cubes indexed {fb.MapCubes.Count}, f2b8 keys {cells.MapCellKeys.Count}{(off ? ", layer OFF" : "")}");
         Steps();
     }
@@ -212,7 +213,7 @@ public partial class FieldCubesCheck : Node3D
         // that is not ground leaves collision; at its tick both come back
         int awayKey = Key(-2, -2, 0);
         bool awayCollides = false;
-        steps.Add(("away", () => { awayCollides = cells.AwayCollides(awayKey); Movement.SceneChange.Read(); cells.SendAway(awayKey, 100, 0); }, () =>
+        steps.Add(("away", () => { fx.Inserted.Clear(); awayCollides = cells.AwayCollides(awayKey); Movement.SceneChange.Read(); cells.SendAway(awayKey, 100, 0); }, () =>
         {
             Expect(Movement.SceneChange.Read(), "the away reports the collider change (SetEntityCollisionGroup's refresh)");
             Expect(cubes == null || cubes.MapAway(awayKey), "away cube marked");
@@ -316,6 +317,34 @@ public partial class FieldCubesCheck : Node3D
             Expect(MapDrawn(outer) == true, "outer tile drawn again");
             ExpectTop(-20, -20, 0, cubes?.BodyAt(late), "placed cube back in collision");
             Expect(cubes?.NodeAt(late) is { Visible: true }, "placed cube drawn again");
+        }));
+        // FUN_1410c2a90 (a plot release, ResponseCube 5 flag 0) takes each placed cube of the group through FUN_1410c1910,
+        // which plays remove_Cube at the cube's entity (:5226-5230); a cube of another plot stays and plays none
+        const int ReleasedPlot = 7, OtherPlot = 8;
+        int[] releasedKeys = { Key(-7, -7, 1), Key(-7, -8, 1) };
+        int otherKey = Key(-8, -7, 1);
+        var releasedAt = new List<Vector3>();
+        steps.Add(("plot cubes", () =>
+        {
+            foreach (int k in releasedKeys) cells.Place(k, Item(Preset), Exists, 0, ReleasedPlot, 1);
+            cells.Place(otherKey, Item(Preset), Exists, 0, OtherPlot, 1);
+        }, () =>
+        {
+            foreach (int k in releasedKeys) { Expect(cubes?.NodeAt(k) != null, $"plot cube {k:x} placed"); if (cubes?.NodeAt(k) is { } n) releasedAt.Add(n.Transform.Origin); }
+            Expect(cubes?.NodeAt(otherKey) != null, "other plot's cube placed");
+        }));
+        int cleared = 0;
+        steps.Add(("plot release", () => { fx.Inserted.Clear(); cleared = cells.ClearPlotCubes(ReleasedPlot, _ => true); }, () =>
+        {
+            Expect(!string.IsNullOrEmpty(remove), $"remove_Cube effect {remove}");
+            Expect(cleared == releasedKeys.Length, $"plot release cleared {cleared}");
+            foreach (int k in releasedKeys) Expect(cubes?.NodeAt(k) == null, $"released cube {k:x} gone");
+            Expect(cubes?.NodeAt(otherKey) != null, "other plot's cube stays");
+            int hits = 0;
+            foreach (var (effect, at) in fx.Inserted)
+                if (effect == remove && releasedAt.Exists(o => o.DistanceTo(ModelBuilder.ToGodot(at).Origin) < 0.01f)) hits++;
+            Expect(fx.Inserted.Count == releasedKeys.Length && hits == releasedKeys.Length,
+                $"remove effects {fx.Inserted.Count}, at the released cubes {hits}: {(fx.Inserted.Count > 0 ? fx.Inserted[0].Effect : "none")}");
         }));
         if (perf > 0) PerfSteps();
     }

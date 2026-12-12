@@ -387,6 +387,20 @@ public class PullObjectWeaponTests
         TestContext.Out.WriteLine($"{variable} {CubeCellMap.RegenerateEffectKey}: {path}");
     }
 
+    /// <summary>The effect m_strRemoveEffect names (commonResource remove_Cube), which a placed cube plays as it leaves
+    /// (FUN_1410c1910), is an effect the data has, on both sets.</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void TheRemoveEffectIsInTheData(string variable)
+    {
+        var packs = TestData.Packs(RcGap.Data(variable));
+        string path = GameTables.Shared(packs, "en").CommonResource(CubeCellMap.RemoveEffectKey);
+        Assert.That(path, Is.Not.Null.And.Not.Empty);
+        Assert.That(new Ms2.Formats.World.EffectTable(packs).Get(path), Is.Not.Null, path);
+        TestContext.Out.WriteLine($"{variable} {CubeCellMap.RemoveEffectKey}: {path}");
+    }
+
     [Test]
     public void TheReturnPutsBackTheIsStaticAndTransparencyTheHideRead()
     {

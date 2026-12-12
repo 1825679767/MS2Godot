@@ -812,6 +812,11 @@ public sealed class CubeCellMap : ICubeCells
     /// cube plays when it comes back.</summary>
     public const string RegenerateEffectKey = "regenerate_Cube";
 
+    /// <summary>The commonResource key of m_strRemoveEffect (CommonResource +0x2a0, commonresource.cpp:162): FUN_1410c1910
+    /// (cubemapinformationservice_3.cpp:5226-5230) inserts it at each placed cube's entity as the cube leaves (object kind 7),
+    /// a plot release's clear included.</summary>
+    public const string RemoveEffectKey = "remove_Cube";
+
     /// <summary>OnResponseCube 0x11 with error 0 (scenestategame.cpp:10153-10158): the answer's cube, when GetCubeByKey finds it
     /// and it has a weapon, goes away until the answer's value (the respawn tick), whichever pc lifted it. Run after the pc's
     /// hold, which looks the same cube up. True when it went away.</summary>

@@ -80,9 +80,9 @@ public sealed partial class FieldCubes : Node
     readonly HashSet<int> ownOff = new();
     FieldBody walls;
     bool attached;
-    // the field's effect service and the common resource's regenerate_Cube effect (Bind)
+    // the field's effect service and the common resource's regenerate_Cube and remove_Cube effects (Bind)
     IRegionSkillEffects effects;
-    string regenerateEffect;
+    string regenerateEffect, removeEffect;
 
     sealed class Placed
     {
@@ -131,12 +131,14 @@ public sealed partial class FieldCubes : Node
         fb.World.AddChild(parent);
     }
 
-    /// <summary>The field's effect service and the common resource's regenerate_Cube effect path
-    /// (<see cref="CubeCellMap.RegenerateEffectKey"/>), for a ground cube's return; without them none plays.</summary>
-    public void Bind(IRegionSkillEffects service, string regenerate)
+    /// <summary>The field's effect service and the common resource's effect paths: regenerate_Cube
+    /// (<see cref="CubeCellMap.RegenerateEffectKey"/>) for a ground cube's return, remove_Cube
+    /// (<see cref="CubeCellMap.RemoveEffectKey"/>) for a placed cube's removal; without them none plays.</summary>
+    public void Bind(IRegionSkillEffects service, string regenerate, string remove)
     {
         effects = service;
         regenerateEffect = regenerate;
+        removeEffect = remove;
     }
 
     public override void _EnterTree()
@@ -179,7 +181,7 @@ public sealed partial class FieldCubes : Node
         switch (c.Kind)
         {
             case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); break;
-            case CubeChangeKind.Removed: Remove(c.Key); break;
+            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); break;
             case CubeChangeKind.Rotated:
                 // the same entity turns (FUN_1410c2840): an out-of-area cube stays hidden and out of collision. The draw
                 // turns from its z rotation now to the new one in 200 ms (AddRotate, CubeTurns); the collision takes the
@@ -511,6 +513,14 @@ public sealed partial class FieldCubes : Node
             if (ids[i] is >= int.MinValue and <= int.MaxValue && placed.TryGetValue((int)ids[i], out var p)
                 && p.LookTarget != null && GodotObject.IsInstanceValid(p.LookTarget) && p.LookKey == look)
                 ApplyLook((int)ids[i], p, download: false);
+    }
+
+    // FUN_1410c1910 (cubemapinformationservice_3.cpp:5226-5230): a placed cube leaving f98 plays m_strRemoveEffect at its
+    // entity (object kind 7), before the entity goes
+    void PlayRemove(int key)
+    {
+        if (effects == null || string.IsNullOrEmpty(removeEffect) || !placed.TryGetValue(key, out var p) || p.Entity == null) return;
+        effects.Insert(removeEffect, p.Entity.Transform, false, 0, Ms2.Audio.SoundMusicEffectState.CasterBackground);
     }
 
     // keepActor: a rotate keeps the KFM actor node and its animated entry (OnChanged)
