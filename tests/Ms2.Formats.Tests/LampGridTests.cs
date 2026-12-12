@@ -200,27 +200,33 @@ public class LampGridTests
         Assert.That(d.Overflow, Is.GreaterThan(0));
         Assert.That(d.WorstMissing, Is.GreaterThan(LampGrid.OverflowShare));
         Assert.That(d.Visible, Is.InRange(0, d.Overflow));
-        // what a full cell leaves out comes back on the ground at its corners: kept plus rest is every lamp's light there,
-        // the same from either side of a corner, and a cell with a free slot holds none
-        Assert.That(d.Rest, Has.Length.EqualTo(d.Nx * d.Nz * 12));
+        // what a full cell leaves out comes back on the ground at its points: kept plus rest is every lamp's light there,
+        // the same from either side of an edge, and a cell with a free slot holds none
+        const int nodes = LampGrid.RestNodes;
+        Assert.That(d.Rest, Has.Length.EqualTo(d.Nx * d.Nz * nodes * nodes * 3));
         int full = 0;
         for (int cz = 0; cz < d.Nz; cz++)
         for (int cx = 0; cx < d.Nx; cx++)
         {
-            int o = (cz * d.Nx + cx) * 12;
             var kept = d.CellAt(d.X0 + (cx + 0.5) * d.Cell, d.Z0 + (cz + 0.5) * d.Cell);
-            if (kept.Count < LampGrid.Slots)
+            if (kept.Count == LampGrid.Slots) full++;
+            for (int j = 0; j < nodes; j++)
+            for (int k = 0; k < nodes; k++)
             {
-                Assert.That(d.Rest.Skip(o).Take(12), Is.All.Zero, $"cell {cx},{cz}");
-                continue;
-            }
-            full++;
-            for (int c = 0; c < 4; c++)
-            {
-                double x = d.X0 + (cx + (c & 1)) * d.Cell, z = d.Z0 + (cz + (c >> 1)) * d.Cell;
+                float rest = d.Rest[((cz * nodes + j) * d.Nx * nodes + cx * nodes + k) * 3];
+                if (kept.Count < LampGrid.Slots)
+                {
+                    Assert.That(rest, Is.Zero, $"cell {cx},{cz}");
+                    continue;
+                }
+                double x = d.X0 + (cx + k / (nodes - 1.0)) * d.Cell, z = d.Z0 + (cz + j / (nodes - 1.0)) * d.Cell;
                 double all = d.Lights.Sum(l => LampGrid.Ground(l, x, z).R);
-                double sum = kept.Sum(i => LampGrid.Ground(d.Lights[i], x, z).R) + d.Rest[o + c * 3];
-                Assert.That(sum, Is.EqualTo(all).Within(1e-3).Percent, $"cell {cx},{cz} corner {c}");
+                double sum = kept.Sum(i => LampGrid.Ground(d.Lights[i], x, z).R) + rest;
+                Assert.That(sum, Is.EqualTo(all).Within(1e-3).Percent, $"cell {cx},{cz} point {k},{j}");
+                // RestAt takes the point itself there (a hair inside the cell)
+                double ix = Math.Clamp(x, d.X0 + cx * d.Cell + 1e-3, d.X0 + (cx + 1) * d.Cell - 1e-3);
+                double iz = Math.Clamp(z, d.Z0 + cz * d.Cell + 1e-3, d.Z0 + (cz + 1) * d.Cell - 1e-3);
+                Assert.That(d.RestAt(ix, iz).R, Is.EqualTo(rest).Within(0.5).Percent.Or.EqualTo(rest).Within(1e-6));
             }
         }
         Assert.That(full, Is.GreaterThan(0));
@@ -228,6 +234,47 @@ public class LampGridTests
         Assert.That(LampGrid.Steps(100f, 80f), Is.Zero);
         Assert.That(LampGrid.Steps(0.0004f, 0.0003f), Is.GreaterThanOrEqualTo(0.3f).And.LessThan(1f));
         Assert.That(LampGrid.Steps(0.01f, 0.009f), Is.GreaterThan(1f));
+    }
+
+    /// <summary>Past its slots a crowded cell gives the lamps it leaves out back from <see cref="LampGrid.Rest"/>, and the next
+    /// cell may hold the same lamp exactly: on the ground the light must not step at the line between them. Low lamps close
+    /// together peak sharply under their heads, the worst case for points taken between.</summary>
+    [Test]
+    public void LeftOutLightHasNoStepAtCellEdges()
+    {
+        // twenty-five lamps 70 apart, heads 50 over the ground, lit parts 8 round: every cell near the middle is full
+        var low = Enumerable.Range(0, 25).Select(i => new NightLamps.Lamp(new Vec3(i % 5 * 70, i / 5 * 70, 50), 400, Size: 8,
+            Emit: new[] { 0.02f, 0.02f, 0.02f }) with { Drop = 50 }).ToList();
+        var g = LampGrid.Build(low);
+        Assert.That(g.Overflow, Is.GreaterThan(4), "the case needs cells that leave lamps out");
+        // what the ground shows at (x, z): the cell's lamps plus its left-out light, and the light of every lamp
+        (double Shown, double All) At(double x, double z)
+        {
+            double shown = g.CellAt(x, z).Sum(i => LampGrid.Ground(g.Lights[i], x, z).R) + g.RestAt(x, z).R;
+            return (shown, g.Lights.Sum(l => LampGrid.Ground(l, x, z).R));
+        }
+        static double Apart(double a, double b) => Math.Max(LampGrid.Steps((float)a, (float)b), LampGrid.Steps((float)b, (float)a));
+        // a half unit either side of every cell line crossing the lamps, every 2 units along it: the step the shown light
+        // takes there past the step of the full light, in display steps at the albedo where it is most
+        double worst = 0, wx = 0, wz = 0;
+        int lines = 0;
+        for (int axis = 0; axis < 2; axis++)
+        for (int e = 1; e < (axis == 0 ? g.Nx : g.Nz); e++)
+        {
+            double at = (axis == 0 ? g.X0 : g.Z0) + e * g.Cell;
+            if (axis == 0 ? at < -50 || at > 330 : at < -330 || at > 50) continue;
+            lines++;
+            for (double t = -50; t <= 330; t += 2)
+            {
+                var (sa, fa) = axis == 0 ? At(at - 0.5, -t) : At(t, at - 0.5);
+                var (sb, fb) = axis == 0 ? At(at + 0.5, -t) : At(t, at + 0.5);
+                double step = Apart(sa, sb) - Apart(fa, fb);
+                if (step > worst) (worst, wx, wz) = (step, axis == 0 ? at : t, axis == 0 ? -t : at);
+            }
+        }
+        TestContext.Out.WriteLine($"cell {g.Cell} {g.Nx}x{g.Nz} overflow {g.Overflow} lines {lines} worst {worst:0.00} steps at {wx:0},{wz:0} light {At(wx, wz)}");
+        Assert.That(lines, Is.GreaterThan(4));
+        Assert.That(worst, Is.LessThan(1.0), $"a seam of {worst:0.00} display steps at {wx:0},{wz:0}");
     }
 
     [Test]
@@ -419,8 +466,10 @@ public class LampGridTests
             "int id = int(ids[k & 3] + 0.5) - 1;",
             "texelFetch(ms2_lamp_table, ivec2(id, 2), 0), p, n);",
             "if (id < 0) { return sum * ms2_lamp_dim; }",
-            "vec2 f = g - vec2(c);",
-            "vec3 rest = mix(mix(r0.rgb, vec3(r0.a, r1.rg), f.x), mix(vec3(r1.ba, r2.r), r2.gba, f.x), f.y);",
+            // LampGrid.RestAt: the cell's block of RestNodes x RestNodes texels, filtered between them
+            "global uniform sampler2D ms2_lamp_rest : filter_linear;",
+            $"vec2 rest_size = vec2(float(size.x / 3 * {LampGrid.RestNodes}), float(size.y * {LampGrid.RestNodes}));",
+            $"vec3 rest = textureLod(ms2_lamp_rest, (vec2(c) * {LampGrid.RestNodes}.0 + 0.5 + (g - vec2(c)) * {LampGrid.RestNodes - 1}.0) / rest_size, 0.0).rgb;",
             "return (sum + rest * clamp(n.y, 0.0, 1.0)) * ms2_lamp_dim;",
         })
             Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat(line)));
@@ -435,7 +484,7 @@ public class LampGridTests
         string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
         Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * LampGrid.Slots / 4, grid.Nz, false, Image.Format.Rgba8, grid.Cells)"));
         Assert.That(lights, Does.Contain("Image.CreateFromData(n, 3, false, Image.Format.Rgbaf, bytes)"));
-        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * 3, grid.Nz, false, Image.Format.Rgbah,"));
+        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * LampGrid.RestNodes, grid.Nz * LampGrid.RestNodes, false, Image.Format.Rgbah, restBytes)"));
         string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("shaders", "field_lit.gdshader"));
         Assert.That(field, Does.Contain("#include \"res://shaders/ms2_lamps.gdshaderinc\""));
         Assert.That(field, Does.Contain("vec3 lamp = ms2_lamps(world_pos, normalize(world_normal));"));

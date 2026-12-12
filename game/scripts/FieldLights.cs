@@ -176,10 +176,15 @@ public static class FieldLights
                 ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * LampGrid.Slots / 4, grid.Nz, false, Image.Format.Rgba8, grid.Cells)));
             if (grid.Rest.Length > 0)
             {
-                var rest = new Half[grid.Rest.Length];
-                for (int i = 0; i < rest.Length; i++) rest[i] = (Half)grid.Rest[i];
-                RenderingServer.GlobalShaderParameterSet(lampRestName, ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * 3, grid.Nz,
-                    false, Image.Format.Rgbah, System.Runtime.InteropServices.MemoryMarshal.AsBytes(rest.AsSpan()).ToArray())));
+                // a texel a point, rgb (the sampler filters between them)
+                var rest = new Half[grid.Rest.Length / 3 * 4];
+                for (int i = 0, o = 0; i < grid.Rest.Length; i += 3, o += 4)
+                {
+                    rest[o] = (Half)grid.Rest[i]; rest[o + 1] = (Half)grid.Rest[i + 1]; rest[o + 2] = (Half)grid.Rest[i + 2];
+                }
+                var restBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(rest.AsSpan()).ToArray();
+                RenderingServer.GlobalShaderParameterSet(lampRestName, ImageTexture.CreateFromImage(
+                    Image.CreateFromData(grid.Nx * LampGrid.RestNodes, grid.Nz * LampGrid.RestNodes, false, Image.Format.Rgbah, restBytes)));
             }
             else
             {

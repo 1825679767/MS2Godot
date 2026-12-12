@@ -70,10 +70,18 @@ public sealed class LampGrid
     public int Nx, Nz;
     public byte[] Cells = Array.Empty<byte>();
     /// <summary>A cell's lamps left out, the ones reaching it past its last slot: their light (as <see cref="Light"/>'s
-    /// brightness, linear rgb) on level ground at each lamp's base height facing up (<see cref="Ground"/>), at the cell's
-    /// four corners, twelve floats a cell (corner (0, 0), (1, 0), (0, 1), (1, 1) of x and z, rgb each), row by row (z);
-    /// 0 in a cell with a free slot, and empty when every cell has one. A traffic signal's cycling light (<see cref="Cycling"/>) takes no part.</summary>
+    /// brightness, linear rgb) on level ground at each lamp's base height facing up (<see cref="Ground"/>), at
+    /// <see cref="RestNodes"/> by <see cref="RestNodes"/> points evenly over the cell, its edges included, three floats (rgb)
+    /// a point. Laid out as an image <see cref="Nx"/> x <see cref="RestNodes"/> points wide, row by row (z): cell (cx, cz)'s
+    /// point (i, j) at row cz * RestNodes + j, column cx * RestNodes + i. 0 in a cell with a free slot, and empty when every
+    /// cell has one. A traffic signal's cycling light (<see cref="Cycling"/>) takes no part. <see cref="RestAt"/> takes it
+    /// between the points as the shaders do.</summary>
     public float[] Rest = Array.Empty<float>();
+    /// <summary>The points a side of a cell holds its left-out light at (<see cref="Rest"/>): a lamp left out close to the cell
+    /// peaks between the corners alone, so taken between them its light steps where the next cell holds it exactly (or holds
+    /// the peak at other corners); a quarter cell apart the step stays under a display step or two at the worst corner of a
+    /// crowded town (Ludari: from 14).</summary>
+    public const int RestNodes = 5;
     /// <summary>Lamps left out: no lit parts' size or emission known (no tracer light either), or past <see cref="MaxLamps"/>.</summary>
     public int Dropped;
     /// <summary>The cells where the lamps reaching them past the last slot give more than <see cref="OverflowShare"/> of the
@@ -364,41 +372,55 @@ public sealed class LampGrid
         Census();
     }
 
-    // each full cell's lamps left out: their ground light at its corners (Rest)
+    // each full cell's lamps left out: their ground light at its points (Rest)
     void Remainder()
     {
         if (Lights.Count == 0) return;
         bool any = false;
         for (int at = Slots - 1; at < Cells.Length && !any; at += Slots) any = Cells[at] != 0;
         if (!any) return;
-        Rest = new float[Nx * Nz * 12];
+        int wide = Nx * RestNodes;
+        Rest = new float[wide * Nz * RestNodes * 3];
         var cycling = new HashSet<int>(Cycling);
+        double span = (double)Cell / (RestNodes - 1);
         for (int i = 0; i < Lights.Count; i++)
         {
             if (cycling.Contains(i)) continue;
             var l = Lights[i];
             byte id = (byte)(i + 1);
-            int ax = Math.Max(0, (int)Math.Ceiling((l.At.X - l.Range - X0) / Cell)), bx = Math.Min(Nx, (int)Math.Floor((l.At.X + l.Range - X0) / Cell));
-            int az = Math.Max(0, (int)Math.Ceiling((l.At.Z - l.Range - Z0) / Cell)), bz = Math.Min(Nz, (int)Math.Floor((l.At.Z + l.Range - Z0) / Cell));
-            for (int pz = az; pz <= bz; pz++)
-            for (int px = ax; px <= bx; px++)
+            int ax = Math.Max(0, (int)Math.Floor((l.At.X - l.Range - X0) / Cell)), bx = Math.Min(Nx - 1, (int)Math.Floor((l.At.X + l.Range - X0) / Cell));
+            int az = Math.Max(0, (int)Math.Floor((l.At.Z - l.Range - Z0) / Cell)), bz = Math.Min(Nz - 1, (int)Math.Floor((l.At.Z + l.Range - Z0) / Cell));
+            for (int cz = az; cz <= bz; cz++)
+            for (int cx = ax; cx <= bx; cx++)
             {
-                (float r, float g, float b) = (0, 0, 0);
-                bool lit = false;
-                // the up to four cells this corner is a corner of
-                for (int c = 0; c < 4; c++)
+                int at = (cz * Nx + cx) * Slots;
+                if (Cells[at + Slots - 1] == 0 || Array.IndexOf(Cells, id, at, Slots) >= 0) continue;
+                for (int j = 0; j < RestNodes; j++)
+                for (int k = 0; k < RestNodes; k++)
                 {
-                    int cx = px - (c & 1), cz = pz - (c >> 1);
-                    if (cx < 0 || cz < 0 || cx >= Nx || cz >= Nz) continue;
-                    int at = (cz * Nx + cx) * Slots;
-                    if (Cells[at + Slots - 1] == 0 || Array.IndexOf(Cells, id, at, Slots) >= 0) continue;
-                    if (!lit) { (r, g, b) = Ground(l, X0 + px * Cell, Z0 + pz * Cell); lit = true; }
-                    if (r + g + b <= 0) break;
-                    int o = (cz * Nx + cx) * 12 + c * 3;
+                    var (r, g, b) = Ground(l, X0 + cx * Cell + k * span, Z0 + cz * Cell + j * span);
+                    if (r + g + b <= 0) continue;
+                    int o = ((cz * RestNodes + j) * wide + cx * RestNodes + k) * 3;
                     Rest[o] += r; Rest[o + 1] += g; Rest[o + 2] += b;
                 }
             }
         }
+    }
+
+    /// <summary>The left-out light (<see cref="Rest"/>) at (<paramref name="x"/>, <paramref name="z"/>) (y-up), linear rgb,
+    /// between its cell's four nearest points as ms2_lamps.gdshaderinc samples it; 0 outside the grid or with no Rest.</summary>
+    public (float R, float G, float B) RestAt(double x, double z)
+    {
+        if (Rest.Length == 0) return (0, 0, 0);
+        double gx = (x - X0) / Cell, gz = (z - Z0) / Cell;
+        int cx = (int)Math.Floor(gx), cz = (int)Math.Floor(gz);
+        if (cx < 0 || cz < 0 || cx >= Nx || cz >= Nz) return (0, 0, 0);
+        double px = (gx - cx) * (RestNodes - 1), pz = (gz - cz) * (RestNodes - 1);
+        int i = Math.Min((int)px, RestNodes - 2), j = Math.Min((int)pz, RestNodes - 2);
+        float fx = (float)(px - i), fz = (float)(pz - j);
+        int wide = Nx * RestNodes, o = ((cz * RestNodes + j) * wide + cx * RestNodes + i) * 3, up = wide * 3;
+        float Ch(int c) => (Rest[o + c] * (1 - fx) + Rest[o + 3 + c] * fx) * (1 - fz) + (Rest[o + up + c] * (1 - fx) + Rest[o + up + 3 + c] * fx) * fz;
+        return (Ch(0), Ch(1), Ch(2));
     }
 
     // every lamp's light at the grid's corners against the light of the lamps each cell keeps there

@@ -3,18 +3,18 @@
 // it, to the engine's omni range window (1 - (d / range)^4)^2, shut in where the lamp's own model stands around its head
 // (LampGrid.Sight). A cell of the grid over the field's ground names the twelve lamps that light it most, so each pixel takes
 // the lamps nearest to it, at most twelve, however many the field has; a cell whose twelve slots are all taken also holds
-// the ground light of the lamps it leaves out at its corners (LampGrid.Rest), which the pixel takes between them on what
-// faces up.
+// the ground light of the lamps it leaves out at five by five points over it (LampGrid.Rest), which the pixel takes between
+// the nearest four on what faces up.
 // ms2_lamp_table: one texel column a lamp, row 0 its place (y-up) and reach, row 1 the brightness it gives a white surface
 // facing it one field unit away (linear rgb, at full night) and its lit parts' radius, row 2 the share of it leaving its own
 // model toward a direction d as x + yzw.d. ms2_lamp_grid: three texels a cell side by side, their bytes lamp indices plus one
-// (0: none), brightest first. ms2_lamp_rest: three texels a cell side by side, the rgb of its corners (0, 0), (1, 0), (0, 1)
-// and (1, 1) one after another. ms2_lamp_cells: the grid's corner (x, z) and 1 / cell size.
+// (0: none), brightest first. ms2_lamp_rest: a block of five by five texels a cell, the rgb of its points evenly from
+// corner to corner, edges included, which the sampler's own filter takes between (one sample). ms2_lamp_cells: the grid's corner (x, z) and 1 / cell size.
 // ms2_lamp_dim: the night share (times the HDR light scale) to the power 2.2, as the tracer's lamps take it; 0 by day and
 // without lamps, which skips every lamp.
 global uniform sampler2D ms2_lamp_table : filter_nearest;
 global uniform sampler2D ms2_lamp_grid : filter_nearest;
-global uniform sampler2D ms2_lamp_rest : filter_nearest;
+global uniform sampler2D ms2_lamp_rest : filter_linear;
 global uniform vec3 ms2_lamp_cells;
 global uniform float ms2_lamp_dim;
 
@@ -47,10 +47,10 @@ vec3 ms2_lamps(vec3 p, vec3 n) {
 		sum += ms2_lamp_at(texelFetch(ms2_lamp_table, ivec2(id, 0), 0), texelFetch(ms2_lamp_table, ivec2(id, 1), 0),
 			texelFetch(ms2_lamp_table, ivec2(id, 2), 0), p, n);
 	}
-	vec4 r0 = texelFetch(ms2_lamp_rest, t, 0), r1 = texelFetch(ms2_lamp_rest, t + ivec2(1, 0), 0),
-		r2 = texelFetch(ms2_lamp_rest, t + ivec2(2, 0), 0);
-	vec2 f = g - vec2(c);
-	vec3 rest = mix(mix(r0.rgb, vec3(r0.a, r1.rg), f.x), mix(vec3(r1.ba, r2.r), r2.gba, f.x), f.y);
+	// the cell's block (LampGrid.RestNodes a side, the grid texture's three texels a cell wide): from its first texel's
+	// centre to its last's across the cell
+	vec2 rest_size = vec2(float(size.x / 3 * 5), float(size.y * 5));
+	vec3 rest = textureLod(ms2_lamp_rest, (vec2(c) * 5.0 + 0.5 + (g - vec2(c)) * 4.0) / rest_size, 0.0).rgb;
 	return (sum + rest * clamp(n.y, 0.0, 1.0)) * ms2_lamp_dim;
 }
 
