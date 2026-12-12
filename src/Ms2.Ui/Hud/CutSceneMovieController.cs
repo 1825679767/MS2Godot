@@ -79,14 +79,17 @@ public sealed class CutSceneMovieController : UiController
         if (State.ExitButtonVisible == (Func<bool>)ExitButtonVisible) State.ExitButtonVisible = null;
     }
 
-    /// <summary>OnLoadInit (:430-437): the video player's size goes to setStageSize; OnLoadComplete (:229-238): m_exit is found
+    /// <summary>OnLoadInit (:232-238): the stage's size goes to setStageSize; OnLoadComplete (:229-238): m_exit is found
     /// and the skip button shows (ShowSkipButton, not for the intro story). A swf that was waiting for the load plays now
     /// (vfunc_11 :400-411: Play once the movie is loaded and the local player is there).</summary>
     public override void OnLoadComplete()
     {
         if (Host.Entity == null) return;
-        if (Host.Child("m_videoPlayer") is { } player)
-            Host.Invoke("setStageSize", (object)Rt.ToInt32(Host.Get(player, "width")), Rt.ToInt32(Host.Get(player, "height")));
+        // OnLoadInit (@0x14190f400, :232-238): setStageSize gets m_videoPlayer's FUN_1422c1500/FUN_1422c1530, which are the stage's size
+        // (ASDisplayObject @0x1422c1500 / @0x1422c1530: vfunc_5()->GetStageWidth/GetStageHeight), not the player clip's own size; the
+        // movie's setStageSize sizes the subtitle field to that width and puts it at 80% of that height.
+        if (Host.Child("m_videoPlayer") is not null && Host.Player is { } stage)
+            Host.Invoke("setStageSize", (object)(int)stage.StageW, (int)stage.StageH);
         if (!CutSceneMovie.IsIntroStory(State.Path)) ShowSkipButton();      // OnLoadComplete (:118-139): not for the intro story, whose button waits for vfunc_15
         if (pending != null) { var p = pending; pending = null; Play(p); }
     }
@@ -137,8 +140,9 @@ public sealed class CutSceneMovieController : UiController
         return true;
     }
 
-    /// <summary>The cue text is a key of the loaded string tables (an empty text, a cue's end, passes as it is).</summary>
-    bool Translates(string key) => key.Length == 0 || Host.Player.Translate?.Invoke(key) != null;
+    /// <summary>The cue text is a key of the loaded string tables (an empty text, a cue's end, passes as it is). The game's translator
+    /// (UiAssets.Str) answers a missing key with the key itself, so a key that comes back unchanged is missing too.</summary>
+    bool Translates(string key) => key.Length == 0 || Host.Player.Translate?.Invoke(key) is { } t && t != key;
 
     /// <summary>vfunc_53 (:112-114): hide on the movie, when it has loaded.</summary>
     public void Stop()

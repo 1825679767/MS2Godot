@@ -91,16 +91,39 @@ public class CutSceneMovieUsmPaneTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
-    /// <summary>A cue whose key the loaded string tables lack shows nothing, not the key (a deviation from the client, which shows the key:
-    /// the GMS2 tables have no KiliansTruth_caption keys, so its trigger movie showed raw keys over the picture). A translated cue still shows.</summary>
+    /// <summary>The subtitle spans the stage: UICutSceneMovie::OnLoadInit (@0x14190f400, uicutscenemovie.cpp:232-238) hands setStageSize the
+    /// stage's size (FUN_1422c1500 / FUN_1422c1530 are GetStageWidth / GetStageHeight of the movie's stage, asdisplayobject.cpp:566-578),
+    /// and the movie's setStageSize makes its subtitle clip's field that wide, at 0.8 of the stage's height. The video player's own
+    /// size (its authored box) made the field a narrow column at the left, the caption broken over two lines.</summary>
     [Test]
     [GameData]
-    public void ASubtitleCueWithoutATranslationShowsNothing()
+    public void TheSubtitleFieldSpansTheStage()
+    {
+        var (packs, src) = CutSceneMovieSwfTests.Open();
+        var (c, state, rt, p, sent) = CutSceneMovieSwfTests.Pane(src, packs, s => s.Start("common/KiliansTruth.usm", 5));
+        c.Play(state.Path);
+        for (int i = 0; i < 10; i++) p.Tick();
+        var field = c.Host.Get(c.Host.Child("m_videoPlayer"), "m_subtitle") as AsTextField;
+        Assert.That(field, Is.Not.Null);
+        var clip = c.Host.Get(c.Host.Entity, "m_subtitle");
+        TestContext.Out.WriteLine($"stage {p.StageW}x{p.StageH}: field width {Rt.ToNumber(c.Host.Get(field, "width"))}, clip at {Rt.ToNumber(c.Host.Get(clip, "x"))},{Rt.ToNumber(c.Host.Get(clip, "y"))}");
+        Assert.That(Rt.ToNumber(c.Host.Get(field, "width")), Is.EqualTo(p.StageW).Within(1), "the field is as wide as the stage");
+        Assert.That(Rt.ToNumber(c.Host.Get(clip, "x")), Is.EqualTo(0).Within(0.5));
+        Assert.That(Rt.ToNumber(c.Host.Get(clip, "y")), Is.EqualTo(p.StageH * 0.8).Within(1));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>A cue whose key the loaded string tables lack shows nothing, not the key (a deviation from the client, which shows the key:
+    /// the GMS2 tables have no KiliansTruth_caption keys, so its trigger movie showed raw keys over the picture). A translated cue still shows.
+    /// Both translator shapes: one that answers a missing key with null, and the game's (UiAssets.Str), which answers it with the key itself.</summary>
+    [Test]
+    [GameData]
+    public void ASubtitleCueWithoutATranslationShowsNothing([Values(false, true)] bool missingIsKey)
     {
         var (packs, src) = CutSceneMovieSwfTests.Open();
         var (c, state, rt, p, sent) = CutSceneMovieSwfTests.Pane(src, packs, s => s.Start("common/KiliansTruth.usm", 5));
         var table = new Dictionary<string, string> { ["KiliansTruth_caption1"] = "first line" };
-        p.Translate = k => table.TryGetValue(k, out var t) ? t : null;
+        p.Translate = k => table.TryGetValue(k, out var t) ? t : missingIsKey ? k : null;
         c.Play(state.Path);
         for (int i = 0; i < 10; i++) p.Tick();
         var field = c.Host.Get(c.Host.Child("m_videoPlayer"), "m_subtitle") as AsTextField;
@@ -109,6 +132,52 @@ public class CutSceneMovieUsmPaneTests
         Assert.That(field.text, Does.Contain("first line"), "a key the table has shows its caption");
         Assert.That(c.Subtitle("KiliansTruth_caption2"), Is.True);
         Assert.That(field.text, Is.Empty, "a key the table lacks clears the field instead of showing the key");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Whole list: every usm cue key of the data (the kr string folder's usmSubtitleText.xml, else the en one's) on each language folder the data has, put
+    /// through the game's translator (UiAssets.Str: a key the table lacks comes back as the key, as the client's FontTranslator::Translate
+    /// @0x1422f9d10 leaves it). Each cue shows its caption or nothing, never the key: a translator that answers a missing key with the
+    /// key itself still counts as a missing caption.</summary>
+    [Test]
+    [GameData]
+    public void EveryUsmCueShowsItsCaptionOrNothingOnEachLanguage()
+    {
+        var (packs, src) = CutSceneMovieSwfTests.Open();
+        string locale = LobbyFeatures.LocaleOf(packs);
+        var files = packs.List("Xml").Where(n => n.StartsWith("string/", StringComparison.OrdinalIgnoreCase) && n.EndsWith("/usmsubtitletext.xml", StringComparison.OrdinalIgnoreCase)).ToList();
+        // the cue keys of the movies: the kr folder's list (the client's folder), else the en one; another folder's list names its own
+        // movie variants (KiliansTruth_cn_caption*), which no movie of this data cues
+        var cueFile = files.FirstOrDefault(f => f.StartsWith("string/kr/", StringComparison.OrdinalIgnoreCase)) ?? files.FirstOrDefault(f => f.StartsWith("string/en/", StringComparison.OrdinalIgnoreCase));
+        Assert.That(cueFile, Is.Not.Null, "a usmSubtitleText.xml in the kr or en string folder");
+        var cues = new SortedSet<string>(Ms2.Formats.World.GameStrings.FlashKeys(packs.Read("Xml", cueFile), locale, "name").Keys.Where(k => k.Length > 0), StringComparer.Ordinal);
+        var languages = files.Select(f => f.Split('/')[1].ToLowerInvariant()).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
+        Assert.That(cues, Is.Not.Empty);
+        var (c, state, rt, p, sent) = CutSceneMovieSwfTests.Pane(src, packs, s => s.Start("common/KiliansTruth.usm", 5));
+        c.Play(state.Path);
+        for (int i = 0; i < 10; i++) p.Tick();
+        var field = c.Host.Get(c.Host.Child("m_videoPlayer"), "m_subtitle") as AsTextField;
+        Assert.That(field, Is.Not.Null);
+        var bad = new List<string>();
+        foreach (var language in languages)
+        {
+            var table = Ms2.Formats.World.GameStrings.FlashTable(packs, language, locale);
+            p.Translate = k => table.TryGetValue(k, out var t) ? t : k;
+            int shown = 0, blank = 0;
+            foreach (var key in cues)
+            {
+                Assert.That(c.Subtitle(key), Is.True);
+                string text = field.text;
+                if (table.TryGetValue(key, out var want) && want.Trim().Length > 0 && want != key)
+                { if (text.Contains(want.Trim())) shown++; else bad.Add($"{language} {key}: [{text}] want [{want}]"); }
+                else if (text.Length == 0) blank++;
+                else bad.Add($"{language} {key}: [{text}] for a cue the table lacks");
+                c.Subtitle("");
+            }
+            TestContext.Out.WriteLine($"{language}: {cues.Count} cue keys, {shown} captions, {blank} without one");
+        }
+        TestContext.Out.WriteLine(string.Join("\n", bad.Take(20)));
+        Assert.That(bad, Is.Empty);
         Assert.That(rt.Errors, Is.Empty);
     }
 
