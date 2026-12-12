@@ -403,7 +403,7 @@ public class SkyVisibilityTests
             "SkySight(RtCasterSet casters, Func<string, Image> decode) { this.casters = casters; this.decode = decode; }",
             "if (casters != null && Bakes(share)) Begin();",
             "if (casters != null) return false;",
-            "public void Release() { casters = null; decode = null; cancel.Cancel(); if (texture != null) Publish(0f);",
+            "public void Release() { casters = null; decode = null; cancel.Cancel(); if (texture != null) {",
         })
             Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
         // the one Task.Run is Begin's
@@ -421,6 +421,43 @@ public class SkyVisibilityTests
             Assert.That(DayNight.At(t).Night, Is.Zero, $"time {t:0.00}");
         foreach (double t in new[] { 0.72, 0.75, 0.0, 0.25, 0.28 })
             Assert.That(DayNight.At(t).Night, Is.GreaterThan(0f), $"time {t:0.00}");
+    }
+
+    /// <summary>The texture's frame and the field's exit: the half float slices are built on the worker with the bake (the
+    /// frame that makes the texture only wraps them), the slices' images are disposed once the texture holds its copy, and
+    /// Release points the global at a 1x1x1 texture before it frees the field's, then lets the cancel source go once no
+    /// bake can read its token. The bake takes half the cores.</summary>
+    [Test]
+    public void TheTextureFrameAndTheExitFreeWhatTheyHold()
+    {
+        string sight = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "SkySight.cs"));
+        foreach (var line in new[]
+        {
+            "byte[][] halfSlices = sky == null ? null : HalfSlices(sky);",
+            "return (sky, halfSlices);",
+            "foreach (var bytes in halfSlices) slices.Add(Image.CreateFromData(sky.Nx, sky.Nz, false, Image.Format.Rgbah, bytes));",
+            "texture.Create(Image.Format.Rgbah, sky.Nx, sky.Nz, sky.Ny, false, slices);",
+            "foreach (var slice in slices) slice.Dispose();",
+            "if (texture != null) { Publish(0f); RenderingServer.GlobalShaderParameterSet(VisName, Empty3D); texture.Dispose(); } texture = null;",
+            "if (bake == null || bake.IsCompleted) cancel.Dispose(); else bake.ContinueWith(_ => cancel.Dispose());",
+            "empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, new Godot.Collections.Array<Image> { empty });",
+        })
+            Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
+        // Poll converts nothing itself: the one Half conversion is HalfSlices', on the worker
+        int poll = sight.IndexOf("public bool Poll()", StringComparison.Ordinal);
+        Assert.That(poll, Is.GreaterThan(0));
+        Assert.That(sight.IndexOf("(Half)", poll, StringComparison.Ordinal), Is.LessThan(0));
+        Assert.That(sight.IndexOf("(Half)", StringComparison.Ordinal), Is.GreaterThan(sight.IndexOf("static byte[][] HalfSlices(", StringComparison.Ordinal)));
+        string bake = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("..", "src", "Ms2.Formats", "World", "SkyVisibility.cs"));
+        Assert.That(bake, Does.Contain("MaxDegreeOfParallelism = threads > 0 ? threads : Math.Max(1, Environment.ProcessorCount / 2),"));
+        // half floats hold the probes (0..1 shares and albedo) to 1e-3, so the slices lose nothing the shader shows
+        var t = new List<float>();
+        Square(t, -1000, -1000, 1000, 1000, 0);
+        var sky = SkyVisibility.Bake(t.ToArray(), threads: 2);
+        var probes = sky.Probes;
+        for (int j = 0; j < sky.Ny; j++)
+            for (int q = 0; q < sky.Nx * sky.Nz * 4; q += 7)
+                Assert.That((float)(Half)probes[j * sky.Nx * sky.Nz * 4 + q], Is.EqualTo(probes[j * sky.Nx * sky.Nz * 4 + q]).Within(1e-3f));
     }
 
     [Test]

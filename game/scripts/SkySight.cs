@@ -22,7 +22,7 @@ public sealed class SkySight
     readonly CancellationTokenSource cancel = new();
     RtCasterSet casters;        // held until the dusk starts the bake (dropped then)
     Func<string, Image> decode;
-    Task<SkyVisibility> bake;   // dropped once settled: the texture holds the probes from then on
+    Task<(SkyVisibility Sky, byte[][] Slices)> bake;   // dropped once settled: the texture holds the probes from then on
     ImageTexture3D texture;
     float night;
 
@@ -56,13 +56,30 @@ public sealed class SkySight
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var (tris, cuts, albedo) = Triangles(casters, decode, token);
             var sky = SkyVisibility.Bake(tris, cuts, token, albedo: albedo);
+            byte[][] halfSlices = sky == null ? null : HalfSlices(sky);
             BakeMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             Cutouts = cuts.Cutouts;
             // the soup, the hierarchy's copy of it with its boxes (two nodes a triangle at most), the maps, the probes
             long n = tris.Length / 9;
             BakeBytes = tris.Length * 4L * 2 + n * 2 * 32 + n * 4 + cuts.Bytes + n * 28 + n * 4 + (sky?.Probes.Length ?? 0) * 8L;
-            return sky;
+            return (sky, halfSlices);
         }, token);
+    }
+
+    // the probes as the texture's half float slices (a slice a height), on the worker so the frame that makes the texture
+    // only copies them
+    static byte[][] HalfSlices(SkyVisibility sky)
+    {
+        int texels = sky.Nx * sky.Nz * 4;
+        var slices = new byte[sky.Ny][];
+        for (int j = 0; j < sky.Ny; j++)
+        {
+            var bytes = slices[j] = new byte[texels * 2];
+            int baseIx = j * texels;
+            for (int q = 0; q < texels; q++)
+                BitConverter.TryWriteBytes(bytes.AsSpan(q * 2, 2), BitConverter.HalfToInt16Bits((Half)sky.Probes[baseIx + q]));
+        }
+        return slices;
     }
 
     /// <summary>Holds <paramref name="casters"/> for the bake the dusk starts (<see cref="SetNight"/>), with
@@ -195,23 +212,19 @@ public sealed class SkySight
         if (!bake.IsCompleted) return false;
         var done = bake;
         bake = null;
-        if (done.IsCanceled || done.IsFaulted || done.Result == null)
+        if (done.IsCanceled || done.IsFaulted || done.Result.Sky == null)
         {
             if (done.IsFaulted) GD.PushWarning("sky sight: " + done.Exception?.GetBaseException().Message);
             return true;
         }
-        var sky = done.Result;
+        var (sky, halfSlices) = done.Result;
         var slices = new Godot.Collections.Array<Image>();
-        var bytes = new byte[sky.Nx * sky.Nz * 8];
-        for (int j = 0; j < sky.Ny; j++)
-        {
-            int baseIx = j * sky.Nz * sky.Nx * 4;
-            for (int q = 0; q < sky.Nx * sky.Nz * 4; q++)
-                BitConverter.TryWriteBytes(bytes.AsSpan(q * 2, 2), BitConverter.HalfToInt16Bits((Half)sky.Probes[baseIx + q]));
+        foreach (var bytes in halfSlices)
             slices.Add(Image.CreateFromData(sky.Nx, sky.Nz, false, Image.Format.Rgbah, bytes));
-        }
         texture = new ImageTexture3D();
         texture.Create(Image.Format.Rgbah, sky.Nx, sky.Nz, sky.Ny, false, slices);
+        // the texture holds its copy: the slices' images go now, not at a later collection
+        foreach (var slice in slices) slice.Dispose();
         RenderingServer.GlobalShaderParameterSet(VisName, texture);
         RenderingServer.GlobalShaderParameterSet(OriginName, new Vector4(sky.X0, sky.Y0, sky.Z0, sky.Step));
         RenderingServer.GlobalShaderParameterSet(ScaleName, new Vector3(1f / (sky.Nx * sky.Step), 1f / (sky.Ny * sky.Step), 1f / (sky.Nz * sky.Step)));
@@ -237,14 +250,36 @@ public sealed class SkySight
         RenderingServer.GlobalShaderParameterSet(NightName, share);
     }
 
-    /// <summary>As the field leaves: stops a running bake (or drops the casters of one not started) and turns the shader's
-    /// term off.</summary>
+    /// <summary>As the field leaves: stops a running bake (or drops the casters of one not started), turns the shader's
+    /// term off and frees the texture, the global pointing at a 1x1x1 one first so no material reads a freed one; the
+    /// cancel source goes once no bake can read its token.</summary>
     public void Release()
     {
         casters = null;
         decode = null;
         cancel.Cancel();
-        if (texture != null) Publish(0f);
+        if (texture != null)
+        {
+            Publish(0f);
+            RenderingServer.GlobalShaderParameterSet(VisName, Empty3D);
+            texture.Dispose();
+        }
         texture = null;
+        if (bake == null || bake.IsCompleted) cancel.Dispose();
+        else bake.ContinueWith(_ => cancel.Dispose());
+    }
+
+    static ImageTexture3D empty3D;
+    // the global's stand-in once a field's texture is freed (the field_lit shaders read it only at a night share over 0)
+    static ImageTexture3D Empty3D
+    {
+        get
+        {
+            if (empty3D != null) return empty3D;
+            using var empty = Image.CreateEmpty(1, 1, false, Image.Format.Rgbah);
+            empty3D = new ImageTexture3D();
+            empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, new Godot.Collections.Array<Image> { empty });
+            return empty3D;
+        }
     }
 }
