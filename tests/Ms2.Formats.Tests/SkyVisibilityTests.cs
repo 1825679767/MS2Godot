@@ -390,6 +390,39 @@ public class SkyVisibilityTests
             Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
     }
 
+    /// <summary>The bake waits for the dusk: the field holds its casters (gathered only with the night option on and the
+    /// cycle running there) and starts the bake at the first night share over 0, the dusk beginning or an entry at night;
+    /// by day the share is 0 all the way, so a day visit bakes nothing.</summary>
+    [Test]
+    public void TheBakeWaitsForTheDusk()
+    {
+        string sight = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "SkySight.cs"));
+        foreach (var line in new[]
+        {
+            "internal static bool Bakes(float night) => night > 0f;",
+            "SkySight(RtCasterSet casters, Func<string, Image> decode) { this.casters = casters; this.decode = decode; }",
+            "if (casters != null && Bakes(share)) Begin();",
+            "if (casters != null) return false;",
+            "public void Release() { casters = null; decode = null; cancel.Cancel(); if (texture != null) Publish(0f);",
+        })
+            Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
+        // the one Task.Run is Begin's
+        int begin = sight.IndexOf("void Begin()", StringComparison.Ordinal);
+        Assert.That(begin, Is.GreaterThan(0));
+        Assert.That(sight.IndexOf("Task.Run(", StringComparison.Ordinal), Is.GreaterThan(begin));
+        Assert.That(sight.IndexOf("Task.Run(", StringComparison.Ordinal), Is.EqualTo(sight.LastIndexOf("Task.Run(", StringComparison.Ordinal)));
+        string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.cs"));
+        Assert.That(field, Does.Contain("bool dayNightHere = Settings.DayNight && DayNightFields.Applies(fd, BgDay(dayNightXBlock));"));
+        Assert.That(field, Does.Contain("fb.SkyCasters = skyCasters = dayNightHere ? new RtCasterSet() : null;"));
+        string dn = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.DayNight.cs"));
+        Assert.That(dn, Does.Contain("skySight?.SetNight(pt == null ? s.Night : 0f);"));
+        // the day: no night share from the morning to the evening; the dusk and the night: some
+        for (double t = 0.31; t <= 0.69; t += 0.01)
+            Assert.That(DayNight.At(t).Night, Is.Zero, $"time {t:0.00}");
+        foreach (double t in new[] { 0.72, 0.75, 0.0, 0.25, 0.28 })
+            Assert.That(DayNight.At(t).Night, Is.GreaterThan(0f), $"time {t:0.00}");
+    }
+
     [Test]
     public void ARayAllocatesNothing()
     {

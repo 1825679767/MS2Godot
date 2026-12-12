@@ -8,7 +8,8 @@ namespace Ms2Godot;
 
 /// <summary>
 /// The raster's night sky visibility (<see cref="SkyVisibility"/>) for a field with the day and night cycle: baked on the
-/// thread pool from the field's static casters (FieldBuilder.SkyCasters) once the build ends, then a 3D texture
+/// thread pool from the field's static casters (FieldBuilder.SkyCasters) once the night share first rises over 0 (the dusk
+/// begins, or the field is entered at night: <see cref="SetNight"/>), never on a day visit, then a 3D texture
 /// (ms2_sky_vis) field_lit.gdshader reads at the night share (<see cref="SetNight"/>) to take the night ambient a surface's
 /// sky does not give. Not the client's (it has no night). Until the bake is in, and by day, the share is 0: the shader takes
 /// nothing and the field looks as without it.
@@ -19,6 +20,8 @@ public sealed class SkySight
     static float nightShown;
 
     readonly CancellationTokenSource cancel = new();
+    RtCasterSet casters;        // held until the dusk starts the bake (dropped then)
+    Func<string, Image> decode;
     Task<SkyVisibility> bake;   // dropped once settled: the texture holds the probes from then on
     ImageTexture3D texture;
     float night;
@@ -32,6 +35,21 @@ public sealed class SkySight
 
     SkySight(RtCasterSet casters, Func<string, Image> decode)
     {
+        this.casters = casters;
+        this.decode = decode;
+    }
+
+    /// <summary>Whether the night share <paramref name="night"/> starts the bake: any night at all, so it is in before the
+    /// night is deep (the bake takes seconds on the workers), and never by day.</summary>
+    internal static bool Bakes(float night) => night > 0f;
+
+    // the bake over the held casters, on the thread pool
+    void Begin()
+    {
+        var casters = this.casters;
+        var decode = this.decode;
+        this.casters = null;
+        this.decode = null;
         var token = cancel.Token;
         bake = Task.Run(() =>
         {
@@ -47,8 +65,9 @@ public sealed class SkySight
         }, token);
     }
 
-    /// <summary>Starts the bake over <paramref name="casters"/>, with <paramref name="decode"/> giving a texture name's
-    /// pixels on a worker (null when it has none; the bake disposes them); null without any caster.</summary>
+    /// <summary>Holds <paramref name="casters"/> for the bake the dusk starts (<see cref="SetNight"/>), with
+    /// <paramref name="decode"/> giving a texture name's pixels on a worker (null when it has none; the bake disposes them);
+    /// null without any caster (the night option off: the field gathers none).</summary>
     public static SkySight Start(RtCasterSet casters, Func<string, Image> decode) =>
         casters == null || casters.Instances.Count == 0 ? null : new SkySight(casters, decode);
 
@@ -171,6 +190,7 @@ public sealed class SkySight
     /// settled (in, or failed: logged once and off), so the field stops asking.</summary>
     public bool Poll()
     {
+        if (casters != null) return false;   // not started: waits for the dusk
         if (bake == null) return true;
         if (!bake.IsCompleted) return false;
         var done = bake;
@@ -202,10 +222,11 @@ public sealed class SkySight
     }
 
     /// <summary>The night share the shader takes the sky visibility at (DayNight.State.Night; 0 by day and under the path
-    /// tracer): set as soon as the texture is in.</summary>
+    /// tracer): set as soon as the texture is in. The first share over 0 starts the bake (<see cref="Bakes"/>).</summary>
     public void SetNight(float share)
     {
         night = share;
+        if (casters != null && Bakes(share)) Begin();
         if (texture != null) Publish(share);
     }
 
@@ -216,9 +237,12 @@ public sealed class SkySight
         RenderingServer.GlobalShaderParameterSet(NightName, share);
     }
 
-    /// <summary>As the field leaves: stops a running bake and turns the shader's term off.</summary>
+    /// <summary>As the field leaves: stops a running bake (or drops the casters of one not started) and turns the shader's
+    /// term off.</summary>
     public void Release()
     {
+        casters = null;
+        decode = null;
         cancel.Cancel();
         if (texture != null) Publish(0f);
         texture = null;
