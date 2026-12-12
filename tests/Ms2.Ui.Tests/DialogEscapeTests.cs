@@ -165,6 +165,27 @@ public class DialogEscapeTests
     /// whose client vfunc_13 does not close (uiitemenchantdialog.cpp:550, uiitemtreasuremapdialog.cpp:167,
     /// uiitemmergeoptiondialog.cpp:430). The walk is the key path's last Esc line.
     /// </summary>
+    /// <summary>The field's Esc runs only under the field's sub scene (CUIService FUN_141adda20, uiservice.cpp:2799; UISceneGamePlay
+    /// hidden under the others), and the HUD's Escape asks that before the tooltips, the closable dialogs and the game menu.</summary>
+    [Test]
+    public void TheFieldEscRunsOnlyUnderTheFieldSubScene()
+    {
+        Assert.That(FieldEsc.Runs(SubSceneId.Field), Is.True);
+        foreach (int sub in new[] { SubSceneId.MiniGame, SubSceneId.BeautyShop, SubSceneId.UiHidden, SubSceneId.Talk, SubSceneId.CutScene })
+            Assert.That(FieldEsc.Runs(sub), Is.False, $"0x{sub:x}");
+        var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "the repo root");
+        string hud = File.ReadAllText(Path.Combine(dir.FullName, "game", "ui", "HudScene.cs"));
+        int start = hud.IndexOf("public void Escape()", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThan(0), "Escape");
+        int gate = hud.IndexOf("FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)", start, StringComparison.Ordinal);
+        int run = hud.IndexOf("FieldEsc.Run(", start, StringComparison.Ordinal);
+        int menu = hud.IndexOf("OpenSystemMenu();", start, StringComparison.Ordinal);
+        Assert.That(gate, Is.GreaterThan(start), "the sub scene gate");
+        Assert.That((gate < run, gate < menu), Is.EqualTo((true, true)), "the gate comes before the field's Esc steps");
+    }
+
     [Test]
     public void TheKeyPathHasNoHandEscLineForTheWalkDialogs()
     {

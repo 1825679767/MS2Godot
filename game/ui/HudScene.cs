@@ -908,6 +908,8 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2.Ui.Hud.FieldEsc.CutScenePanesKey(                                       // the movie pane's layer (2) is asked before the cinematic's (4)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
                 () => CinematicEscape(Input.IsKeyPressed(Key.Shift)))) return;          // UICutSceneCinematic's key handler
+        // the option dialog's own key handler (a dialog's vfunc_13) runs under any sub scene; the field's Esc only under 0x620001d
+        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)) { optionDialog?.OnKey(true); return; }
         if (Ms2.Ui.Hud.FieldEsc.Run(
                 () => optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
                 () => TooltipLayer.Instance?.Controller?.DestroyTooltips() == true,  // CloseTooltips, the first step
