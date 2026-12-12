@@ -555,10 +555,11 @@ public class FieldObjectStatesTests
     public void AMovingBreakableWithANegativeSizeGetsNoBox()
     {
         // MakeNxBoxController (breakableobject.cpp:656-705): a moving marker's kinematic actor fails createActor when a box
-        // dimension is negative (NxBoxShapeDesc::checkValid), so m_pActor stays unset
-        BreakableObjects.Marker Box(string size)
+        // dimension is negative (NxBoxShapeDesc::checkValid), so m_pActor stays unset; a static marker's actor is not
+        // kinematic, its shapes are not checked, and it keeps its box
+        BreakableObjects.Marker Box(string size, string dur = "1")
         {
-            var e = Platform("p");
+            var e = Platform("p", dur: dur);
             e.Raw.Props["NxCollision"] = "True";
             e.Raw.Props["ShapeDimensions"] = size;
             return OnePlatform(e).Item2;
@@ -567,6 +568,8 @@ public class FieldObjectStatesTests
         Assert.That((neg.Moves, neg.HasBox), Is.EqualTo((true, false)));
         var pos = Box("600, 600, 200");
         Assert.That((pos.Moves, pos.HasBox), Is.EqualTo((true, true)));
+        var still = Box("600, 600, -200", dur: "0");
+        Assert.That((still.Moves, still.HasBox), Is.EqualTo((false, true)));
     }
 
     [Test]
