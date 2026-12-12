@@ -1635,7 +1635,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             homeCameraPending = null;
             homeCamera.Setting = cam;
             homeCamera.ExtraDistance = ExtraDistance();   // the mode's ctor and vfunc_24 (homecameramode.cpp:128, :383)
-            homeCamera.Enter(pend.Offset, pend.Up, target);
+            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);   // the mode left's m_54
             homeCameraOn = true;
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;

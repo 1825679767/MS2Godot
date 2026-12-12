@@ -67,8 +67,10 @@ public sealed class HomeCameraMode
     /// CHomeCameraMode::vfunc_6 (@0x140b64ea0, :138-177) and vfunc_24 (@0x140b661e0, :374-400) as ApplyCamera's SetMode(0x11, 1) and
     /// vfunc_10 (@0x140b652c0, re-target) run them: the offset and the up axis are the option row's (MS2 axes), the zoom is at the farthest
     /// distance, and the eye is placed at once. The caller's shown camera takes the placed one (m_c0 is 0, :166, :379; :551-555).
+    /// The mode is made from the current one (camera.cpp:2157), so <paramref name="farthest"/> is that mode's farthest zoom
+    /// (the guide distance while the camera is on the own construction guide); null = the field camera's.
     /// </summary>
-    public void Enter(Vector3 ms2Offset, Vector3 ms2Up, Vector3 target)
+    public void Enter(Vector3 ms2Offset, Vector3 ms2Up, Vector3 target, float? farthest = null)
     {
         dir = new Vector3(ms2Offset.X, 0, -ms2Offset.Y);
         farAngle = MathF.Acos(Math.Clamp(ms2Offset.Z, -1f, 1f));          // CCapRotationController::SafeAcos
@@ -79,7 +81,7 @@ public sealed class HomeCameraMode
         Coasting = false;
         Blocked = false;
         frameAcc = 0;
-        MaxZoom = Setting.Distance;
+        MaxZoom = farthest ?? Setting.Distance;                          // the ctor copies m_54 from the mode left (cameramode.cpp:84-88, :285)
         Retarget(target);
     }
 

@@ -36,19 +36,32 @@ public sealed class GuideCameraFocus
         step == Step.Focus ? (GuideDistance, -GuideZoomVelocity) : (fieldDistance, GuideZoomVelocity);
 
     /// <summary>
-    /// Applies the step's zoom whatever camera mode is up. The farthest zoom (m_54) is set by the base
-    /// CCameraMode::vfunc_16 @0x140afd8c0 (cameramode.cpp:194-197) in every mode, and the next mode copies it from the
-    /// previous one (cameramode.cpp:285). So the follow camera's farthest zoom is set even under the free camera or a
-    /// trigger camera, and the home camera's too while it is up (vfunc_16 @0x140b66120). Only the follow mode takes the
-    /// velocity (SetZoomVelocity @0x14183c3b0 is CTargetCameraMode's).
+    /// Applies the step's zoom. CameraMgr::FUN_140af9b40 is m_spMode->vfunc_16 (camera.h:254): only the current mode's farthest
+    /// zoom (m_54) moves; the home camera's while it is up (vfunc_16 @0x140b66120), and in the follow mode with the zoom
+    /// velocity (vfunc_16 @0x14183bb70, SetZoomVelocity @0x14183c3b0). The follow mode is one object made once (camera.cpp:779-784)
+    /// and gone back to with no copy (m_spMode = m_spTargetMode, camera.cpp:2021, :2107); the copy from the previous mode
+    /// (FUN_140afdaa0, cameramode.cpp:84-88 -> :276-291) only seeds new modes, and the field's farthest is re-read only on a map
+    /// entry (FUN_140aec8a0). So a Focus under another mode leaves the follow camera alone, as the client does.
+    /// Deviation (fixes the stuck zoom): after a Focus in the follow mode, a Return under another mode (the free camera, a
+    /// trigger camera, the home camera) leaves the client's follow mode at the guide distance until the next map entry, and
+    /// its entry snap (m_50 = m_54, targetcameramode.cpp:136-142) keeps the view there. Ours puts the field's farthest back
+    /// on the follow camera and snaps its view to it.
     /// </summary>
     public void ApplyZoom(Step step, float fieldDistance, Ms2.Formats.World.TargetCameraZoom follow,
         Ms2.Formats.World.HomeCameraMode home, bool followActive)
     {
         var (farthest, velocity) = Zoom(step, fieldDistance);
-        follow.SetMaxZoom(farthest);
         home?.SetMaxZoom(farthest);
-        if (followActive) follow.Push(velocity);
+        if (followActive)
+        {
+            follow.SetMaxZoom(farthest);
+            follow.Push(velocity);
+        }
+        else if (step == Step.Return)
+        {
+            follow.SetMaxZoom(farthest);
+            follow.SetView(farthest, null);
+        }
     }
 
     object focused;
