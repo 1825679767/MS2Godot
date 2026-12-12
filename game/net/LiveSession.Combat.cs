@@ -416,8 +416,15 @@ public partial class LiveSession
         if (stepsOverride == null) await frames(240);     // the settle after the field entry; the moves' own combat steps come after a move that waited
         int camShots = 0, partySteps = 0;
         var walkAnchor = default(Ms2.Formats.Model.Vec3);
-        foreach (var step in steps.Split(','))
+        foreach (var stepListed in steps.Split(','))
         {
+            // @<map id> <step>: the step only while the pc is in that map (a dungeon chain whose next room the server picks at random)
+            var step = stepListed;
+            if (stepListed.StartsWith('@') && stepListed.IndexOf(' ') is > 1 and var mapEnd)
+            {
+                if (live.CurrentEntry?.MapId.ToString() != stepListed[1..mapEnd]) { GD.Print($"live: combat step {stepListed}: skipped in map {live.CurrentEntry?.MapId}"); continue; }
+                step = stepListed[(mapEnd + 1)..];
+            }
             GD.Print($"live: combat step {step}");
             StallRecorder.Step = step;     // labels the stall recorder's rows (StallRecorder.cs), when it runs
             if (await live.PartyWatchStep(step, hud, frames, until, shots, ++partySteps)) continue;     // party up and watch another player (LiveSession.PartyWatch.cs)
@@ -1908,7 +1915,7 @@ public partial class LiveSession
                 }
                 if (Gone()) continue;
                 // the put is no move: an idle rider makes no record by itself, so the server would range the talk from the old point
-                if (found) { live.player.ForceSyncStep(); await frames(10); }
+                if (found) { live.player.ForceSyncStep(); live.player.FlushStateSync(); await frames(10); }
                 // a page with a screen effect (screenEffectMovie): its name logged, shots a third into the fade and a second after it
                 async System.Threading.Tasks.Task FxShots(Ms2.Formats.World.NpcScriptTable.Content fx, string fxName)
                 {
@@ -3365,7 +3372,9 @@ public partial class LiveSession
                 {
                     await frames(60);
                     // the server checks the pc against the portal box: an idle rider put there made no record by itself
-                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); await frames(10); }
+                    // the record is sent now, not left to the traffic window: a run had the portal request out before the record, so the
+                    // server checked the box against the old point
+                    if (GodotObject.IsInstanceValid(live.player)) { live.player.ForceSyncStep(); live.player.FlushStateSync(); await frames(10); }
                     if (pfc.LivePortalPoll()) pfc.LivePortalUse();
                     await frames(10);
                 }
