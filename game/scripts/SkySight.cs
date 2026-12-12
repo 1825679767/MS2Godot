@@ -19,7 +19,7 @@ public sealed class SkySight
     static float nightShown;
 
     readonly CancellationTokenSource cancel = new();
-    readonly Task<SkyVisibility> bake;
+    Task<SkyVisibility> bake;   // dropped once settled: the texture holds the probes from then on
     ImageTexture3D texture;
     float night;
 
@@ -167,18 +167,20 @@ public sealed class SkySight
         return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
     }
 
-    /// <summary>From the field's _Process: once the bake is in, makes the texture and sets the shader's globals (then
-    /// true); a failed bake logs and stays off.</summary>
+    /// <summary>From the field's _Process: once the bake is in, makes the texture and sets the shader's globals; true once
+    /// settled (in, or failed: logged once and off), so the field stops asking.</summary>
     public bool Poll()
     {
-        if (texture != null) return true;
+        if (bake == null) return true;
         if (!bake.IsCompleted) return false;
-        if (bake.IsCanceled || bake.IsFaulted || bake.Result == null)
+        var done = bake;
+        bake = null;
+        if (done.IsCanceled || done.IsFaulted || done.Result == null)
         {
-            if (bake.IsFaulted) GD.PushWarning("sky sight: " + bake.Exception?.GetBaseException().Message);
-            return false;
+            if (done.IsFaulted) GD.PushWarning("sky sight: " + done.Exception?.GetBaseException().Message);
+            return true;
         }
-        var sky = bake.Result;
+        var sky = done.Result;
         var slices = new Godot.Collections.Array<Image>();
         var bytes = new byte[sky.Nx * sky.Nz * 8];
         for (int j = 0; j < sky.Ny; j++)
