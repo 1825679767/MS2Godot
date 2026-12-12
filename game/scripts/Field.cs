@@ -92,6 +92,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public World.FieldInteractDraws Interacts { get; private set; }
     /// <summary>The own plot boundary marks (the cube map service's f288), live only.</summary>
     public World.PlotBoundaryMarkDraws PlotMarks { get; private set; }
+    /// <summary>The build guide lines (the cube map service's f2d8 instancing), live only.</summary>
+    public World.PlotBuildGuideDraws BuildGuides { get; private set; }
     /// <summary>The field's sale posts and their owner change effect.</summary>
     public World.SalePostEffects SaleEffects { get; private set; }
     /// <summary>The field lifts' fades and removals (live only).</summary>
@@ -480,6 +482,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         {
             Interacts.SpawnWith(contents.Actors, contents.ActorParent, fb);   // mode 9 chests & billboard balloons
             PlotMarks = new World.PlotBoundaryMarkDraws(fb, contents.Props, packs);   // the own plot boundary marks
+            AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
             Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
             BindInteracts(lsInteract, Interacts);
         }

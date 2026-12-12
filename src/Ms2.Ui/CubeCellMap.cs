@@ -194,6 +194,9 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>fd8's set of the group: the keys of its map cubes, null for a group with none (PlotBoundaryMarks walks it).</summary>
     internal HashSet<int> GroupKeySet(int group) => groupKeys.TryGetValue(group, out var set) ? set : null;
 
+    /// <summary>fd8's groups, unordered (the walks that need std::map's order sort them).</summary>
+    internal Dictionary<int, HashSet<int>>.KeyCollection Groups => groupKeys.Keys;
+
     /// <summary>FUN_1410d2da0 (@0x1410d2da0, :2082-2098): a map cube of the group (fd8) lies right under the cell.</summary>
     public bool GroupCellBelow(int group, (int X, int Y, int Z) cell)
     {
@@ -625,9 +628,7 @@ public sealed class CubeCellMap : ICubeCells
     /// in cube mode with an active craft (<paramref name="activeCraftMode"/>, MyPC::GetActiveCubeCraft's GetMode) that is not
     /// the lift's mode 2, the rule rebuilds the build cells (FUN_1410cd440, <see cref="RebuildBuildCells"/>). The client reads
     /// the craft's mode without a null test; no active craft here runs nothing.
-    /// STILL-OPEN: FUN_1410cc160(0) and (1) after that (:5559-5600): for each group the pc may build on it hides the group's
-    /// own boundary marks (FUN_1410ccc00(group, 0, 0), <see cref="PlotBoundaryMarks.Hide"/>) and collects FUN_1410cbb40 mode 0
-    /// transforms on the open sides of its cubes; that pass and what draws its transforms are not ported.
+    /// FUN_1410cc160(0) and (1) run after that: the build guide lines go down and up again (<see cref="PlotBuildGuides"/>).
     /// </summary>
     public bool AreaRuleRebuildsBuildCells(long accountId, Func<long, bool> housingOrSecondOwner, bool inCubeMode, int? activeCraftMode)
         => (Owner == accountId || housingOrSecondOwner?.Invoke(Owner) == true) && inCubeMode && activeCraftMode is int mode && mode != 2;

@@ -3471,6 +3471,7 @@ public partial class LiveSession : Node
                     CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
                     CubeCraft.CraftChanged ??= SyncCarriedModel;
                     CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
+                    BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
                     selfAddAt = (u.Position, u.Rotation.Z);
                     bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
                     // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,

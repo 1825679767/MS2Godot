@@ -270,6 +270,7 @@ public partial class LiveSession
             EndTaxiCall();
         }
         if (CubeCraft.Set(m.CubeMode, m.CraftMode, m.Item, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);   // MyPC::vfunc_135
+        BuildGuidesAfterMode(m.CubeMode, m.CraftMode);
         GD.Print($"live: SetCraftMode mode {m.CubeMode} craft {m.CraftMode} item {m.Item?.ItemId ?? 0}");
     }
 
@@ -1014,7 +1015,44 @@ public partial class LiveSession
     {
         var cells = FieldCubeCells();
         if (cells != null && cells.AreaRuleRebuildsBuildCells(accountId, craftOwnerPass, CubeCraft.InCubeMode, CubeCraft.Active(Me.Dead)?.Mode))
+        {
             RebuildBuildCells(cells);
+            BuildGuides(false);
+            BuildGuides(true);
+        }
+    }
+
+    /// <summary>PC::vfunc_135's housing step for the own pc (pc.cpp:3083-3089), after the mode is set: nothing on a dead pc
+    /// (the call returns first, :3070), the build guide lines off for cube mode 0, on for a craft mode other than 2.</summary>
+    void BuildGuidesAfterMode(int cubeMode, int craftMode)
+    {
+        if (Me.Dead) return;
+        if (cubeMode == 0) BuildGuides(false);
+        else if (craftMode != 2) BuildGuides(true);
+    }
+
+    /// <summary>FUN_1410cc160 for the field's cube map (<see cref="Ms2.Ui.PlotBuildGuides"/>): the account, the owner pass,
+    /// the cube map's map id, the field's UGC map (sellType, heightLimit) and indoor flag, and the field's boundary marks.</summary>
+    void BuildGuides(bool on)
+    {
+        var field = triggerFieldOf(this);
+        if (field?.BuildGuides?.Guides is not { } guides) return;
+        if (!on) { guides.Off(); return; }
+        var cells = FieldCubeCells();
+        var ugc = UgcMaps();
+        int fieldId = fieldEntry.Current?.MapId ?? 0;
+        bool indoor = CurrentFieldData()?.IsIndoor == true;
+        guides.On(cells, new Ms2.Ui.PlotBuildGuides.Context
+        {
+            AccountId = accountId,
+            OwnerPass = craftOwnerPass,
+            Block = CubeMap?.MapId ?? 0,
+            SellTypeOf = g => ugc?.SellTypeOf(fieldId, g),
+            Indoor = indoor,
+            HeightOf = g => indoor ? cells?.Height ?? 0 : ugc?.HeightLimitOf(fieldId, g) ?? 0,
+            HideMarks = g => field.PlotMarks?.Marks.Hide(g),
+        });
+        if (LiveCheck) GD.Print($"live: build guides {guides.Guides.Count}");
     }
 
     /// <summary>MyPC::FUN_14152feb0's notice for a pc off its plots (mypc.cpp:4165, ShowBuildNotice(0x3c)).</summary>
