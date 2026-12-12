@@ -20,7 +20,8 @@ namespace Ms2Godot.Tests;
 /// dialog and keeps it before the enchant dialog, and its hit order stays under the enchant dialog's;</item>
 /// <item>opening the mail send dialog again while it is up (vfunc_65, uimaillistdialog.cpp:841: the movie's setTopMostLayer)
 /// moves it after the inventory, still before the enchant dialog;</item>
-/// <item>every dialog of the HUD's root, the game menu (0xe, added later in place of its slot) among them, runs in layer order.</item>
+/// <item>every dialog of the HUD's root, the game menu (0xe, added later in place of its slot) among them, runs in layer order;</item>
+/// <item>the system lines' and the top layer announce's slots come after every dialog of a lower layer, their movies loaded or not.</item>
 /// </list>
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -85,19 +86,40 @@ public partial class DialogLayerOrderDriver : Node
         GD.Print($"dialog layer order: {step}: " + string.Join(", ", got));
     }
 
-    /// <summary>Every dialog under the HUD's root, in tree order, must have a layer no lower than the one before it (nodes that are
-    /// not dialogs, and movies without a layer, are skipped), as the depth root's layer sprites are drawn.</summary>
+    /// <summary>Every dialog under the HUD's root, in tree order, must have a layer no lower than the one before it, as the depth
+    /// root's layer sprites are drawn. A slot that holds a loaded dialog (the system lines in their layer 0x24) is drawn where
+    /// the slot is, so it counts with that dialog's layer; other nodes, and movies without a layer, are skipped.</summary>
     void Sorted(string step, Node parent)
     {
         int last = -1; string lastName = null, list = "";
         for (int i = 0; i < parent.GetChildCount(); i++)
         {
-            if (parent.GetChild(i) is not MovieDialog d || MovieDialog.LayerOf(d) is var layer && layer < 0) continue;
+            var d = parent.GetChild(i) as MovieDialog;
+            if (d == null)
+                foreach (var c in parent.GetChild(i).GetChildren())
+                    if (c is MovieDialog inner) { d = inner; break; }
+            if (d == null || MovieDialog.LayerOf(d) is var layer && layer < 0) continue;
             list += $" {d.Host?.Id ?? d.Name}:{layer}";
             if (layer < last) Fail($"{step}: {d.Host?.Id ?? d.Name} (layer {layer}, index {i}) is after {lastName} (layer {last})");
             last = layer; lastName = d.Host?.Id ?? d.Name;
         }
         GD.Print($"dialog layer order: {step}: layers" + list);
+    }
+
+    /// <summary>The system lines' slot (their movie's layer 0x24, uisystemtext.cpp:140) and the top layer announce's (0x26,
+    /// uitoplayernotify.cpp:39) must come after every dialog of a lower layer under the same parent, loaded or not: the client
+    /// draws a line in its layer over a game board or window opened after the lines' movie was loaded.</summary>
+    void SlotsAfterLowerDialogs(string step, Node parent)
+    {
+        foreach (var (name, layer) in new[] { ("uisystemtext", Ms2.Ui.CommonDepth.SystemText), ("uitoplayernotify", Ms2.Ui.CommonDepth.TopLayerNotify) })
+        {
+            var slot = parent.GetNodeOrNull(name);
+            if (slot == null) { Fail($"{step}: no {name} slot under the dialogs' parent"); continue; }
+            for (int i = slot.GetIndex() + 1; i < parent.GetChildCount(); i++)
+                if (parent.GetChild(i) is MovieDialog d && MovieDialog.LayerOf(d) is var l && l >= 0 && l < layer)
+                    Fail($"{step}: {d.Host?.Id ?? d.Name} (layer {l}, index {i}) is after the {name} slot (layer {layer}, index {slot.GetIndex()})");
+            GD.Print($"dialog layer order: {step}: {name} slot at index {slot.GetIndex()} of {parent.GetChildCount()}");
+        }
     }
 
     string Name(MovieDialog m) => m == inv ? "inventory" : m == enchant ? "enchant" : m == mail ? "mail send" : m.Name;
@@ -127,6 +149,7 @@ public partial class DialogLayerOrderDriver : Node
                 Order("opened", inv, mail, enchant);
                 if (Get(hud, "gameMenuMovie") is not MovieDialog) Fail("the game menu did not open");
                 Sorted("opened", inv.GetParent());
+                SlotsAfterLowerDialogs("opened", inv.GetParent());
                 var w = FindWindow(inv.Player);
                 if (w == null) { Fail("the inventory has no window"); Finish("no window"); return; }
                 inv.Player.Call(w, "dispatchEvent", new object[] { inv.Player.RT.GetClass("flash.events.MouseEvent").Construct("mouseDown", true, false) });
@@ -136,6 +159,7 @@ public partial class DialogLayerOrderDriver : Node
                 Call(hud, "OpenMailSend", new object[] { null });
                 Order("after the mail send dialog was opened again", inv, mail, enchant);
                 Sorted("at the end", inv.GetParent());
+                SlotsAfterLowerDialogs("at the end", inv.GetParent());
                 Finish("inventory, mail send and enchant kept in their layers");
                 return;
             }

@@ -1466,8 +1466,10 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     void SystemTextLines(Control ui)
     {
-        ui.AddChild(systemTextSlot = new Control { Name = "uisystemtext", MouseFilter = Control.MouseFilterEnum.Ignore });
-        ui.AddChild(topLayerSlot = new Control { Name = "uitoplayernotify", MouseFilter = Control.MouseFilterEnum.Ignore });
+        // in their movies' layers (m_2c = 0x24, uisystemtext.cpp:140; 0x26, uitoplayernotify.cpp:39): a dialog opened later
+        // (a Scene layer game board, a window) is drawn under the lines, as in the client's one stage
+        ui.AddChild(systemTextSlot = new DepthSlot { Name = "uisystemtext", Layer = Ms2.Ui.CommonDepth.SystemText, MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(topLayerSlot = new DepthSlot { Name = "uitoplayernotify", Layer = Ms2.Ui.CommonDepth.TopLayerNotify, MouseFilter = Control.MouseFilterEnum.Ignore });
         TopLayer ??= new Ms2.Ui.Hud.TopLayerNotifyController { LoadMovie = LoadTopLayer, UnloadMovie = UnloadTopLayer };
         CommunityPopupSlot(ui);
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
@@ -1701,12 +1703,12 @@ public partial class HudScene : Node, IUiStageHost
 
     // ---- minimap: uiminimapdialog run by its own ActionScript, UIMinimapDialog's C++ side as MinimapController ----------
 
-    Control minimapSlot;                    // the minimap's place among the HUD movies
+    DepthSlot minimapSlot;                  // the minimap's place among the HUD movies
     MovieDialog minimap;
     Ms2.Ui.Hud.MinimapController minimapSide;
     bool minimapOpened;                     // tried once per field; a home field suppresses the minimap without retrying each frame
 
-    void Minimap(Control ui) => ui.AddChild(minimapSlot = new Control { Name = "uiminimapdialog", MouseFilter = Control.MouseFilterEnum.Ignore });
+    void Minimap(Control ui) => ui.AddChild(minimapSlot = new DepthSlot { Name = "uiminimapdialog", Layer = Ms2.Ui.CommonDepth.Dialog, MouseFilter = Control.MouseFilterEnum.Ignore });
 
     /// <summary>
     /// The minimap opens once the field's contents exist (the client opens it on field entry, after the load): the field's

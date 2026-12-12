@@ -21,7 +21,7 @@ public partial class HudScene
     /// <summary>The ticker's slot, made with the other HUD movie slots; a line up when the HUD is rebuilt loads again.</summary>
     void CommunityPopupSlot(Control ui)
     {
-        ui.AddChild(communityPopupSlot = new Control { Name = "uicommunitypopup", MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(communityPopupSlot = new DepthSlot { Name = "uicommunitypopup", Layer = Ms2.Ui.CommonDepth.Damage, MouseFilter = Control.MouseFilterEnum.Ignore });
         CommunityPopup ??= new Ms2.Ui.Hud.CommunityPopupController
         {
             LoadMovie = LoadCommunityPopup,

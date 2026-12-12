@@ -106,7 +106,7 @@ public partial class HudScene
     /// </summary>
     void FameContentsNotify(Control ui)
     {
-        ui.AddChild(fameNotifySlot = new Control { Name = "uifamecontentsnotify", MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(fameNotifySlot = new DepthSlot { Name = "uifamecontentsnotify", Layer = Ms2.Ui.CommonDepth.HeadUpDisplay, MouseFilter = Control.MouseFilterEnum.Ignore });
         FameNotify ??= new FameContentsNotifyController
         {
             LoadMovie = LoadFameNotify,
