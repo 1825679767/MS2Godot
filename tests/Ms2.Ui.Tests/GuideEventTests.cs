@@ -379,6 +379,13 @@ public class GuideEventTests
         // the expired one is skipped, the weapon's slot 6 is col 1, row 1 of page 0's window
         c.AddArrow(new GuideDialogArrow(214, new(110, 50, 0), 0, 1, 3191, 0x4e2d, "InventoryDialog", -1,
             Array.Empty<string>(), new[] { "InventoryDialog", "MyInfoDialog" }, "inventoryItemID", 15000224));
+        // its focusDialogName list (FUN_141960510): the top dialog of layer 4 must be one of them
+        c.TopDialogName = () => "QuestDialog";
+        c.Process();
+        Assert.That(c.ArrowPosition(214), Is.Null, "another dialog on top: hidden");
+        c.TopDialogName = () => null;
+        Assert.That(c.ArrowPosition(214), Is.Null, "no dialog on top: hidden");
+        c.TopDialogName = () => "MyInfoDialog";
         c.Process();
         Place(c, 214, 300 + 0x3f + 17 + 110, 400 + 0x3e + 99 + 50, "col 1 of the page, plus the row's offset");
         Assert.That(Rt.ToBoolean(h.Get(Panel().Children.Single(), "visible")), Is.True, "the movie draws it");
@@ -569,14 +576,14 @@ public class GuideEventTests
     }
 
     /// <summary>
-    /// DEVIATION from the client (no clamp, no queue: uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440): the
+    /// DEVIATION from the client (no screen clamp: uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440): the
     /// menu buttons' "mouse over" balloons (events 10553, 10740, 70000: text 5, arrow down, centered) all open for a
-    /// character with an empty guide record. The screen's right edge cut the rightmost one and the three lay over each
-    /// other; now each one is kept on the screen and one of the overlapping ones shows, the lowest event id first.
+    /// character with an empty guide record. The screen's right edge cut the rightmost one; now each one is kept on the
+    /// screen. They lay over each other in the client and still do: every one of them shows.
     /// </summary>
     [Test]
     [GameData]
-    public void TextBalloonsStayOnTheScreenAndOverlappingOnesShowOneAtATime()
+    public void TextBalloonsStayOnTheScreenAndOverlappingOnesAllShow()
     {
         Model();
         var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
@@ -599,9 +606,8 @@ public class GuideEventTests
             TestContext.WriteLine($"{id}: visible {Shown(id)} x {b.X:0.#} y {b.Y:0.#} w {b.W:0.#} h {b.H:0.#} (screen {sw}x{sh})");
         }
         Assert.That(Box(10553).W, Is.GreaterThan(100), "the balloon is wide enough to overlap its neighbours");
-        Assert.That(Shown(10553), Is.True, "the lowest event id shows");
-        Assert.That(Shown(10740), Is.False, "an overlapping balloon waits");
-        Assert.That(Shown(70000), Is.False, "an overlapping balloon waits");
+        Assert.That(Shown(10553) && Shown(10740) && Shown(70000), Is.True, "overlapping balloons all show, as the client draws them");
+        Assert.That(Box(10553).X, Is.LessThan(Box(10740).X + Box(10740).W).And.GreaterThan(Box(10740).X), "and they do overlap");
         var first = Box(10553);
         Assert.That(first.X, Is.GreaterThanOrEqualTo(0));
         var firstArrow = (AsDisplayObject)h.Get(Clip(10553), "m_arrow");
@@ -612,13 +618,10 @@ public class GuideEventTests
         // the arrow still points at the button: its place in the balloon moved back by the shift
         double tipOff = TipPoint(h, (AsDisplayObject)Clip(10553), 2).X - (sw - 30);
 
-        // the shown one closes (its event's condition): the next id shows, and it is kept on the screen too
+        // one closes (its event's condition): the others stay
         c.ReleaseArrow(10553);
         c.Process();
-        Assert.That(Shown(10740), Is.True, "the next id shows when the shown one closes");
-        Assert.That(Shown(70000), Is.False, "it overlaps the one now shown");
-        c.Process();
-        Assert.That(Shown(10740), Is.True, "a showing balloon keeps showing");
+        Assert.That(Shown(10740) && Shown(70000), Is.True);
 
         // a balloon that fits and overlaps nothing is left where the movie put it
         c.ReleaseArrow(10740);
@@ -638,7 +641,7 @@ public class GuideEventTests
 
     [Test]
     [GameData]
-    public void AHiddenBalloonClosingLeavesTheShownOneAndTheWaitingOnesAlone()
+    public void AnOverlappingBalloonClosingLeavesTheOthersAlone()
     {
         Model();
         var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en") };
@@ -652,13 +655,13 @@ public class GuideEventTests
         double x = shown.x, ax = Rt.ToNumber(h.Get(h.Get(shown, "m_arrow"), "x"));
         Assert.That(shown.visible, Is.True);
 
-        c.ReleaseArrow(10740);      // a hidden balloon's event closes on its own condition
+        c.ReleaseArrow(10740);      // an event closes on its own condition
         c.Process();
         Assert.That(BalloonClip(h, 10740), Is.Null, "the movie removed it");
         Assert.That(shown.visible, Is.True, "the shown balloon keeps showing");
         Assert.That(shown.x, Is.EqualTo(x), "and keeps its place");
         Assert.That(Rt.ToNumber(h.Get(h.Get(shown, "m_arrow"), "x")), Is.EqualTo(ax), "and its arrow's place");
-        Assert.That(BalloonClip(h, 70000).visible, Is.False, "the other one still waits");
+        Assert.That(BalloonClip(h, 70000).visible, Is.True, "the other one still shows");
     }
 
     [Test]
@@ -1168,6 +1171,48 @@ public class GuideEventTests
         Assert.That(Bytes("InventoryDialog"), Is.EqualTo(0), "closed: no allocation, as an arrow left up asks every frame");
         ih.Unload();
         Assert.That(DialogGates.FindOpen(registry, "InventoryDialog"), Is.Null, "unloaded");
+    }
+
+    sealed class OpenHomeMenu : HomeMenuDialogController { public OpenHomeMenu() : base(null) { MarkOpen(); } }
+
+    [Test]
+    public void TheHomeMenuNameReachesThePhotoStudioMenuNotTheHomeMenu()
+    {
+        // uiservice.cpp:2655/:2670 + :1769: both classes register under "HomeMenuDialog", the later (photo studio) wins,
+        // so the furnish arrow at HomeMenuDialog.m_craftMode never finds the home menu's movie
+        var home = new OpenHomeMenu();
+        Assert.That(home.IsClosed, Is.False);
+        Assert.That(DialogGates.Answers(home, "HomeMenuDialog"), Is.False, "an open home menu is not the one the arrows find");
+        Assert.That(DialogGates.Answers(home, "homemenudialog"), Is.False);
+        Assert.That(DialogGates.Answers(new PhotoStudioMenuDialogController(), "HomeMenuDialog"), Is.False, "the photo studio's menu answers only while it is open (closed here)");
+    }
+
+    [Test]
+    public void AHeadUpStripAnswersByNameWhateverItsClosedFlag()
+    {
+        // UIUpperHudDialog is a UIObject: RegisterObject only, found by FindObjectByName with no dialog closed state
+        var upper = new UpperHudController();
+        Assert.That(upper.IsClosed, Is.True, "the closed flag a UIObject never opens");
+        Assert.That(DialogGates.Answers(upper, "UpperHudDialog"), Is.True, "found although never opened as a dialog");
+        Assert.That(DialogGates.Answers(upper, "upperhuddialog"), Is.True);
+        Assert.That(DialogGates.Answers(upper, "InventoryDialog"), Is.False);
+        Assert.That(Ms2.Ui.Guide.GuideControllerDialog.Of(upper).Hidden, Is.False, "its children are visible to the arrow's path walk");
+    }
+
+    [Test]
+    public void TheFocusSceneGateFollowsTheTopDialogOfLayerFour()
+    {
+        // FUN_141960510 (uiguideeventarrow.cpp:947-959)
+        var scenes = new[] { "InventoryDialog", "MyInfoDialog" };
+        Assert.That(DialogGates.FocusSceneAllows(null, () => null), Is.True, "no list passes");
+        Assert.That(DialogGates.FocusSceneAllows(Array.Empty<string>(), () => null), Is.True);
+        Assert.That(DialogGates.FocusSceneAllows(scenes, () => null), Is.False, "an empty layer fails");
+        Assert.That(DialogGates.FocusSceneAllows(scenes, null), Is.False);
+        Assert.That(DialogGates.FocusSceneAllows(scenes, () => "MyInfoDialog"), Is.True);
+        Assert.That(DialogGates.FocusSceneAllows(scenes, () => "QuestDialog"), Is.False);
+        int asked = 0;
+        DialogGates.FocusSceneAllows(Array.Empty<string>(), () => { asked++; return null; });
+        Assert.That(asked, Is.EqualTo(0), "an arrow without a list never reads the layer");
     }
 
     sealed class FakeNode : GuideNode

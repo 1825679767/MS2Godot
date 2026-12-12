@@ -265,10 +265,13 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     public Func<bool> ArrowBlocked;
     /// <summary>
     /// The dialog arrows' own gates (UIGuideEventArrowDialog::vfunc_2, uiguideeventarrow.cpp:569-575): the cinematic
-    /// sub scene 0x6200041 or a shown message box hides them (the scene list of focusDialogName — FUN_141960510 — is
-    /// always empty in the tables, so that gate passes; STILL-OPEN should one fill it).
+    /// sub scene 0x6200041 or a shown message box hides them, and so does the arrow's scene list (focusDialogName,
+    /// FUN_141960510) while the top dialog of layer 4 is not one of its names (<see cref="TopDialogName"/>).
     /// </summary>
     public Func<bool> DialogArrowBlocked;
+    /// <summary>GetUISwfEntityManager()->GetTopEntity(4)->vfunc_1() (FUN_141960510, uiguideeventarrow.cpp:947-959): the type name
+    /// of the dialog on top of layer 4, null when that layer is empty. The host wires it; null = no dialog on top.</summary>
+    public Func<string> TopDialogName;
     /// <summary>CameraMgr::FUN_140af0700, the world point's place on the screen times the UI scale, its y shifted by
     /// FUN_1412762d0 (UIGuideEventArrow::vfunc_2, uiguideeventarrow.cpp:535); null when the point is behind the camera.
     /// The host's camera wires it; null = every world arrow hides.</summary>
@@ -368,26 +371,20 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         return any;
     }
 
-    readonly HashSet<int> balloonsShown = new();   // the text balloons showing now (GuideBalloonLayout.ChooseShown keeps them first)
-    readonly HashSet<int> balloonsChosen = new();  // this frame's choice (scratch, reused)
-    readonly List<(int Id, BalloonBox Box)> balloonBoxes = new();   // this frame's balloons (scratch, reused)
-
     /// <summary>
-    /// DEVIATION from the client (it has no clamp and no queue: uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440;
+    /// DEVIATION from the client (it has no screen clamp: uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440;
     /// see <see cref="GuideBalloonLayout"/>): after the movie's update placed the text balloons of this frame, each one is
     /// kept on the screen with its arrow's tip on the target. Along the arrow's edge the balloon slides and the arrow moves
     /// back inside the body by the same amount (as far as the arrow reaches); across it, a balloon whose own side has no
     /// room goes to the target's other side (the movie builds it again with the mirrored direction, so the movie's own
-    /// direction and align rules place it), and back once its own side has room. Of the balloons that would overlap only
-    /// one shows (the lowest event id; one already showing keeps its place). A balloon whose target is off the screen is
-    /// left where the movie put it and out of the choice. A hidden balloon stays an arrow of its event, so the event closes
-    /// on its own condition. Per frame it reads and writes the display objects' own properties, found once per arrow, and
+    /// direction and align rules place it), and back once its own side has room. Balloons that overlap all show, as in the
+    /// client (the three menu events of an empty guide record draw over each other there too). A balloon whose target is
+    /// off the screen is left where the movie put it. Per frame it reads and writes the display objects' own properties, found once per arrow, and
     /// allocates nothing (a flip builds the balloon again, once).
     /// </summary>
     internal void ArrangeBalloons()
     {
         double sw = Host.ClientStageW, sh = Host.ClientStageH;
-        balloonBoxes.Clear();
         foreach (var a in arrows.Values)
         {
             if (a.Arrow.TextId <= 0) continue;
@@ -418,19 +415,10 @@ public sealed class GuideEventController : UiController, IGuideEventPane
                 edgeX ? a.TipX0 : a.TipY0, edgeX ? a.BodyW : a.BodyH, edgeX ? a.TipW : a.TipH);
             if (shift != 0)
             {
-                if (edgeX) { clip.x += shift; box = box with { X = box.X + shift }; }
-                else { clip.y += shift; box = box with { Y = box.Y + shift }; }
+                if (edgeX) clip.x += shift;
+                else clip.y += shift;
             }
             SetTip(a, edgeX, shift);
-            balloonBoxes.Add((a.Id, box));
-        }
-        GuideBalloonLayout.ChooseShown(balloonBoxes, balloonsShown, balloonsChosen);
-        balloonsShown.Clear();
-        for (int i = 0; i < balloonBoxes.Count; i++)
-        {
-            int id = balloonBoxes[i].Id;
-            if (balloonsChosen.Contains(id)) balloonsShown.Add(id);
-            else arrows[id].Clip.visible = false;
         }
     }
 
@@ -504,7 +492,6 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (--a.UseCount != 0) return;
         if (Loaded) Host.Invoke("removeArrow", (uint)id);
         arrows.Remove(id);
-        balloonsShown.Remove(id);
     }
 
     /// <summary>The place a live arrow resolves to (vfunc_2's answer before the movie draws its own offsets); null
@@ -708,7 +695,6 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>
     /// UIGuideEventArrowDialog (@0x14195e040): an arrow at a dialog's control. The kind is customPosType's
     /// (<see cref="ArrowKindOf"/>); a kind's own lookups fail while their dialog is not there, as the client's do.
-    /// STILL-OPEN: the focus dialog gate (FUN_141960510, the m_scenes list — no table fills it, so it always passes).
     /// </summary>
     sealed class PaneDialogArrow : PaneArrow
     {
@@ -719,6 +705,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         public override (double X, double Y)? Position()
         {
             if (Pane.DialogArrowBlocked?.Invoke() == true) return null;
+            if (!DialogGates.FocusSceneAllows(dialog.FocusDialogs, Pane.TopDialogName)) return null;
             var kind = ArrowKindOf(dialog.PosKind);
             var p = kind switch
             {

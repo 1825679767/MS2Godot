@@ -3,7 +3,7 @@ using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
-/// <summary>The guide balloons' screen fit and one-at-a-time rule (a deviation from the client, which has neither:
+/// <summary>The guide balloons' screen fit (a deviation from the client, which has none:
 /// uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440). Godot-free and data-free.</summary>
 public class GuideBalloonLayoutTests
 {
@@ -50,42 +50,5 @@ public class GuideBalloonLayoutTests
         Assert.That(GuideBalloonLayout.ShouldFlip(true, 20, 136, 150, -136, 136, 1080), Is.True);    // own side [14, 150]
         // a stage not known yet: never flips
         Assert.That(GuideBalloonLayout.ShouldFlip(false, -116, 136, 20, 0, 0, 0), Is.False);
-    }
-
-    [Test]
-    public void BoxesThatOnlyTouchDoNotOverlap()
-    {
-        var a = new BalloonBox(0, 0, 100, 50);
-        Assert.That(a.Overlaps(new BalloonBox(100, 0, 100, 50)), Is.False);
-        Assert.That(a.Overlaps(new BalloonBox(99, 49, 100, 50)), Is.True);
-        Assert.That(a.Overlaps(new BalloonBox(0, 50, 100, 50)), Is.False);
-    }
-
-    [Test]
-    public void OfOverlappingBalloonsTheLowestIdShowsAndTheOthersWait()
-    {
-        var c = new List<(int, BalloonBox)>
-        {
-            (70000, new BalloonBox(1500, 800, 355, 136)),
-            (10553, new BalloonBox(1560, 800, 355, 136)),
-            (10740, new BalloonBox(1530, 800, 355, 136)),
-            (10650, new BalloonBox(20, 30, 300, 100)),     // far away: shows too
-        };
-        var shown = GuideBalloonLayout.ChooseShown(c, new HashSet<int>());
-        Assert.That(shown, Is.EquivalentTo(new[] { 10553, 10650 }));
-    }
-
-    [Test]
-    public void ABalloonAlreadyShowingKeepsItsPlaceOverALowerId()
-    {
-        var c = new List<(int, BalloonBox)>
-        {
-            (10553, new BalloonBox(1560, 800, 355, 136)),
-            (10740, new BalloonBox(1530, 800, 355, 136)),
-        };
-        Assert.That(GuideBalloonLayout.ChooseShown(c, new HashSet<int> { 10740 }), Is.EquivalentTo(new[] { 10740 }));
-        // the shown one closes: the waiting one shows
-        Assert.That(GuideBalloonLayout.ChooseShown(c.Skip(1).ToList(), new HashSet<int> { 10740 }), Is.EquivalentTo(new[] { 10740 }));
-        Assert.That(GuideBalloonLayout.ChooseShown(c.Take(1).ToList(), new HashSet<int>()), Is.EquivalentTo(new[] { 10553 }));
     }
 }
