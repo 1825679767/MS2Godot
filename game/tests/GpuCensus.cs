@@ -391,7 +391,12 @@ public sealed partial class GpuCensus : Node
         float dt = (float)delta;
         clock += dt;
         npcs?.Process(dt);
-        for (int i = 0; i < npending; i++) pending[i].Restart(0);
+        for (int i = 0; i < npending; i++)
+        {
+            pending[i].Restart(0);
+            // an effect that entered before the tracer lit the field joins its glow lights as it plays again
+            EffectInstance.Glowing.Enter(pending[i]);
+        }
         npending = 0;
         if (npcs != null)
             foreach (var oid in ids)
@@ -487,6 +492,8 @@ public sealed partial class GpuCensus : Node
                  $"proc_span {Avg(14)} phys_span_per_frame {Avg(15)} process_maxps {Avg(11)} physics_maxps {Avg(12)} {sched} " +
                  $"drawn {Avg(13, "F0")} draws {Avg(5, "F0")} draws_max {Max(6, "F0")} prims {Avg(7, "F0")} prims_max {Max(8, "F0")} drawn_max {Max(9, "F0")} vmem {Max(10, "F1")} shimmer_gpu {shimmerGpu / Math.Max(1, n):F2} shimmer_frames {shimmerFrames} sample_us {sampleUs / Math.Max(1, sampled):F1}" +
                  (hits > 0 ? $" hits {hitCount} hit_us {hitTicks * 1e6 / System.Diagnostics.Stopwatch.Frequency / Math.Max(1, hitCount):F2} hit_bytes {(double)hitBytes / Math.Max(1, hitCount):F1} damage_numbers {damage?.Count ?? -1}" : ""));
+        var glow = EffectInstance.Glowing;
+        GD.Print($"census-glow {name} on {glow.On} effects {glow.Count} shown {glow.Shown} made {glow.Made} frames {glow.Frames} samples {glow.Samples}");
         GD.Print($"census-glue-calls {name} {GlueProbe.Hist(n, 60)}");
         static string Pct(List<double> l, double q) { if (l.Count == 0) return "-"; var c = l.OrderBy(x => x).ToList(); return c[Math.Min(c.Count - 1, (int)(q * c.Count))].ToString("F2", System.Globalization.CultureInfo.InvariantCulture); }
         static string Mean(List<double> l) => l.Count == 0 ? "-" : l.Average().ToString("F3", System.Globalization.CultureInfo.InvariantCulture);

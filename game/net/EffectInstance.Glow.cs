@@ -55,11 +55,13 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
     }
 
     /// <summary>A glowing part's emission: its texture's mean emitted radiance (linear rgb, null until read) and, for a mesh,
-    /// its surface in its node's space (field units squared). Shared by every effect drawing the same mesh or system.</summary>
+    /// its surface and the centre of that surface in its own space (field units; a mesh's triangles may sit far from its
+    /// node's origin, and a skinned mesh's are in its skin frame). Shared by every effect drawing the same mesh or system.</summary>
     sealed class GlowPart
     {
         public volatile float[] Emit;
         public float Area;
+        public Vector3 Centre;
     }
 
     static readonly ConditionalWeakTable<object, GlowPart> glowParts = new();
@@ -91,7 +93,8 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
     GlowPart PartOf(object def, string file, int alphaFlags, ModelMesh mesh)
     {
         if (glowParts.TryGetValue(def, out var p)) return p;
-        p = new GlowPart { Area = mesh != null ? MeshArea(mesh) : 0f };
+        p = new GlowPart();
+        if (mesh != null) p.Area = MeshArea(mesh, out p.Centre);
         // a source blend of the source alpha (NiAlphaProperty's 6) weighs each texel by its alpha; a one-one blend adds the colour
         bool alpha = ((alphaFlags >> 1) & 15) == 6;
         string key = string.IsNullOrEmpty(file) ? null : (alpha ? "a:" : "g:") + file.ToLowerInvariant();
@@ -118,11 +121,12 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
         return p;
     }
 
-    static float MeshArea(ModelMesh m)
+    static float MeshArea(ModelMesh m, out Vector3 centre)
     {
+        centre = default;
         var p = m.Positions; var ix = m.Indices;
         if (p == null || ix == null) return 0f;
-        double area = 0;
+        double area = 0, cx = 0, cy = 0, cz = 0;
         for (int k = 0; k + 2 < ix.Length; k += 3)
         {
             int a = ix[k] * 3, b = ix[k + 1] * 3, c = ix[k + 2] * 3;
@@ -130,8 +134,11 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
             double ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
             double vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
             double x = uy * vz - uz * vy, y = uz * vx - ux * vz, zc = ux * vy - uy * vx;
-            area += Math.Sqrt(x * x + y * y + zc * zc);
+            double t = Math.Sqrt(x * x + y * y + zc * zc);
+            area += t;
+            cx += t * (p[a] + p[b] + p[c]); cy += t * (p[a + 1] + p[b + 1] + p[c + 1]); cz += t * (p[a + 2] + p[b + 2] + p[c + 2]);
         }
+        if (area > 0) centre = new Vector3((float)(cx / (3 * area)), (float)(cy / (3 * area)), (float)(cz / (3 * area)));
         return (float)(area * 0.5);
     }
 
@@ -160,7 +167,8 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
             var w = world[ms.Def.Node >= 0 && ms.Def.Node < world.Length ? ms.Def.Node : 0];
             double sq = w.Basis.Column0.LengthSquared(), surf = gp.Area * sq;
             double r = e[0] * GlowLin(ms.LastTint.X) * a, g = e[1] * GlowLin(ms.LastTint.Y) * a, b = e[2] * GlowLin(ms.LastTint.Z) * a;
-            Add(w.Origin, r, g, b, surf);
+            // a skinned mesh is drawn at its node's world times its skin frame (Place; one on moving bones at its held pose)
+            Add(ms.HasSkinFrame ? w * (ms.SkinFrame * gp.Centre) : w * gp.Centre, r, g, b, surf);
         }
         for (int j = 0; j < glowSys.Length; j++)
         {

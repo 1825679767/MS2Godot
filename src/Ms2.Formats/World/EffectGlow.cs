@@ -31,8 +31,11 @@ public static class EffectGlow
     public const int TracerLights = 64;
     /// <summary>How much brighter an effect's glow is as a light than its art shows it (<see cref="NightLamps.Power"/>'s scale;
     /// the lamps' is <see cref="NightLamps.TracedScale"/>). Fitted so a glowing attack lights a wall beside it about as bright
-    /// as its own drawn glow there, and no wall in front of a boss's attack clips to white.</summary>
-    public const double Scale = 60;
+    /// as its own drawn glow there, and no wall in front of a boss's attack clips to white. Measured at 60 (the gain beside the
+    /// effect against its drawn glow's halo, about +20 luma): the priest's heavens explosion fits at 2.8 times that, the heavy
+    /// gunner's laser cannon at 1.5, the wizard's lightning shock and Black Bean's ride above 4; at 3 times the priest and the
+    /// laser blow out more pixels than their drawn glow does, so 2 times.</summary>
+    public const double Scale = 120;
     /// <summary>The distance (field units) under which a nearer effect scores no higher: a camera inside an effect.</summary>
     public const double Near = 150;
     /// <summary>How much a lit effect's score is raised while it keeps its light: another must beat it by this much.</summary>
