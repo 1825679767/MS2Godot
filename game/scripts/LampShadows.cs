@@ -90,6 +90,7 @@ public sealed partial class LampShadows : Node3D
     public override void _EnterTree()
     {
         // the viewport the field renders in: its quadrants in one size while the maps live, as they were once they go
+        InTree = true;
         var vp = atlasOf = GetViewport();
         for (int q = 0; q < 4; q++) atlasBefore[q] = vp.GetPositionalShadowAtlasQuadrantSubdiv(q);
         for (int q = 0; q < 4; q++) vp.SetPositionalShadowAtlasQuadrantSubdiv(q, AtlasQuadrant);
@@ -97,6 +98,7 @@ public sealed partial class LampShadows : Node3D
 
     public override void _ExitTree()
     {
+        InTree = false;
         ModelBuilder.LampShadowForm = false;
         ModelBuilder.StepLampShadowForm(int.MaxValue);
         if (atlasOf == null) return;
@@ -119,6 +121,11 @@ public sealed partial class LampShadows : Node3D
     const int FormStep = 8;
     const float FaintLamps = 0.02f;
 
+    /// <summary>Set by <see cref="PipelineWarmup"/>'s second pass: the field materials hold the lamp-shadow form by day too and
+    /// the omnis show at the lamps nearest the focus, so their pipelines compile under the warm-up's cover and not at the first
+    /// dusk. <see cref="InTree"/>: a field has lamp shadows (the warm-up's second pass runs only then).</summary>
+    internal static bool Warm, InTree;
+
     public override void _Process(double delta)
     {
         // the focus: the camera's target, else the camera (a scripted shot with no own character)
@@ -126,10 +133,12 @@ public sealed partial class LampShadows : Node3D
         // the field materials take the forms with the lamp-shadow term from the first frame the lamps light to the last (not
         // per slot shown: each change moves every field material), a few a frame while the lamps are faint or out (a dusk
         // rises from 0 over minutes); all in one frame once they are lit, the field entered at night or the time set
-        bool lampForm = FieldLights.LampDim > 0f && !field.PathTraced;
+        bool lampForm = (FieldLights.LampDim > 0f || Warm) && !field.PathTraced;
         ModelBuilder.LampShadowForm = lampForm;
-        ModelBuilder.StepLampShadowForm(lampForm && FieldLights.LampDim > FaintLamps ? int.MaxValue : FormStep);
-        if (FieldLights.LampDim <= 0f || field.PathTraced || focus is not Vector3 g)
+        ModelBuilder.StepLampShadowForm(lampForm && (Warm || FieldLights.LampDim > FaintLamps) ? int.MaxValue : FormStep);
+        // the warm-up's pass shows the omnis by day too: their shadow maps' pipelines and the field materials' with
+        // positional lights and shadows in view compile under its cover (the materials' light() adds nothing by day)
+        if (FieldLights.LampDim <= 0f && !Warm || field.PathTraced || focus is not Vector3 g)
         {
             slots.Clear();
             for (int k = 0; k < lights.Length; k++) { Show(k, false); shownLamp[k] = -1; }

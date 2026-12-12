@@ -230,9 +230,37 @@ public class LampShadowSlotsTests
             (builder, "Layers = ownShadowFree ? 1u : LampShadows.StaticLayers, MaterialOverride = caster,"),
             (builder, "if (!traced) foreach (var (m, _) in me.Meshes) OwnShadowFree.Add(m);"),
             // no light, no map: by day, under the path tracer, with no shadow casters built or the option off
-            (shadows, "if (FieldLights.LampDim <= 0f || field.PathTraced || focus is not Vector3 g)"),
+            (shadows, "if (FieldLights.LampDim <= 0f && !Warm || field.PathTraced || focus is not Vector3 g)"),
             (field, "if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)"),
         })
             Assert.That(text, Does.Contain(Flat(line)), line);
+    }
+
+    /// <summary>The lamp-shadow form's pipelines compile under the warm-up's cover: with a field with lamp shadows the
+    /// warm-up settles a second time with every field material in that form and the omnis shown (LampShadows.Warm holds both
+    /// by day), and every way it ends puts the form back to the lamps' own.</summary>
+    [Test]
+    public void TheWarmUpCompilesTheLampShadowForm()
+    {
+        string Flat(string s) => FieldLightShaderMirrorTests.Flat(s);
+        string shadows = Flat(FieldLightShaderMirrorTests.GameFile("scripts", "LampShadows.cs"));
+        string warm = Flat(FieldLightShaderMirrorTests.GameFile("scripts", "PipelineWarmup.cs"));
+        foreach (var (text, line) in new[]
+        {
+            (shadows, "internal static bool Warm, InTree;"),
+            (shadows, "bool lampForm = (FieldLights.LampDim > 0f || Warm) && !field.PathTraced;"),
+            (shadows, "ModelBuilder.StepLampShadowForm(lampForm && (Warm || FieldLights.LampDim > FaintLamps) ? int.MaxValue : FormStep);"),
+            (shadows, "if (FieldLights.LampDim <= 0f && !Warm || field.PathTraced || focus is not Vector3 g)"),
+            (shadows, "InTree = true;"),
+            (shadows, "InTree = false; ModelBuilder.LampShadowForm = false;"),
+            (warm, "if (!lampPass && LampShadows.InTree) {"),
+            (warm, "lampPass = true; firstCompiling = wait.Compiling; LampShadows.Warm = true; ModelBuilder.LampShadowForm = true; ModelBuilder.StepLampShadowForm(int.MaxValue); wait.Restart(); settleSince = System.Diagnostics.Stopwatch.GetTimestamp(); return; } settled = true;"),
+            (warm, "void Finish(string note, bool stamp = true) { finished = true;"),
+            (warm, "LampShadows.Warm = false; ModelBuilder.LampShadowForm = false; ModelBuilder.StepLampShadowForm(int.MaxValue);"),
+        })
+            Assert.That(text, Does.Contain(Flat(line)), line);
+        // every way out goes through Finish (the one ChangeSceneToFile(next) is its)
+        Assert.That(warm.IndexOf("ChangeSceneToFile(next)", StringComparison.Ordinal), Is.EqualTo(warm.LastIndexOf("ChangeSceneToFile(next)", StringComparison.Ordinal)));
+        Assert.That(warm.IndexOf("ChangeSceneToFile(next)", StringComparison.Ordinal), Is.GreaterThan(warm.IndexOf("void Finish(", StringComparison.Ordinal)));
     }
 }

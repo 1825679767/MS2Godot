@@ -52,8 +52,8 @@ public sealed partial class PipelineWarmup : Node
     long since, settleSince, undrawnSince, labelAt;
     double loadMs;
     PipelineWait wait = new(SettleCapFrames, SettleCapMs);
-    bool loaded, settled, finished, masterMuted, inputDisabled;
-    int restarts, coverFrames;
+    bool loaded, settled, finished, masterMuted, inputDisabled, lampPass;
+    int restarts, coverFrames, firstCompiling = -1;
     int flushed;
     long flushAt;
     readonly uint flushSeed = (uint)System.Environment.TickCount64;
@@ -198,6 +198,19 @@ public sealed partial class PipelineWarmup : Node
             bool busy = PathTracer.PipelinesCompiling || tracing && !PathTracer.ShadersReady;
             ShowTime(true);
             if (wait.StepFromFirstDraw(busy, System.Diagnostics.Stopwatch.GetElapsedTime(settleSince).TotalMilliseconds)) return;
+            if (!lampPass && LampShadows.InTree)
+            {
+                // a second settle with the field materials in their lamp-shadow form (LampShadows.Warm holds it by day):
+                // the night's pipelines compile under the cover, not as the first dusk moves the materials over
+                lampPass = true;
+                firstCompiling = wait.Compiling;
+                LampShadows.Warm = true;
+                ModelBuilder.LampShadowForm = true;
+                ModelBuilder.StepLampShadowForm(int.MaxValue);
+                wait.Restart();
+                settleSince = System.Diagnostics.Stopwatch.GetTimestamp();
+                return;
+            }
             settled = true;
         }
         if (flushed < FlushPipelines)
@@ -256,8 +269,13 @@ public sealed partial class PipelineWarmup : Node
     void Finish(string note, bool stamp = true)
     {
         finished = true;
+        // the lamp-shadow form back to the lamps' own (LampShadows sets it again from the lamps' strength next frame)
+        LampShadows.Warm = false;
+        ModelBuilder.LampShadowForm = false;
+        ModelBuilder.StepLampShadowForm(int.MaxValue);
         GD.Print($"pipeline warm-up: field load {loadMs:0} ms, then {wait.Compiling} of {wait.Frames} frames compiling, " +
                  $"{System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms in all" +
+                 (firstCompiling >= 0 ? $" (the lamp-shadow form's pass after {firstCompiling} in the field's own form)" : "") +
                  (restarts > 0 ? $", the wait started over {restarts} times (window not drawing)" : "") + (note == null ? "" : "; " + note));
         if (stamp)
         {
