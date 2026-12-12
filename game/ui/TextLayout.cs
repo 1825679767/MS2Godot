@@ -494,6 +494,8 @@ public partial class TextNode
     {
         if (engineText != null && string.Equals(engineText, text)) return;
         Label.Text = engineText = text;
+        // a size placed while the label held a longer text was held at that text's width: the new text's width holds it now
+        if (Label.Size != placedSize) Label.Size = placedSize;
     }
 
     /// <summary>
