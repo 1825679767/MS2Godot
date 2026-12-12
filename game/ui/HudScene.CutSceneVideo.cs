@@ -55,7 +55,11 @@ public partial class HudScene
         cutSceneVideo.Position = (size - fit) / 2;
         // the player's subtitle goes to the pane's VideoPlayer on a change (SendSubtitle @0x140025990), once the pane's movie has loaded
         string subtitle = cutSceneVideo.Subtitle;
-        if (subtitle != cutSceneSubtitle && cutSceneSwfPane?.Subtitle(subtitle) == true) cutSceneSubtitle = subtitle;
+        if (subtitle != cutSceneSubtitle && cutSceneSwfPane?.Subtitle(subtitle) == true)
+        {
+            cutSceneSubtitle = subtitle;
+            if (Ms2Godot.Net.LiveSession.LiveCheck && CutSceneSubtitleScripted() is { } s) GD.Print($"live: cut scene subtitle {s.Cue} shows \"{s.Shown}\" at {s.Bounds}");
+        }
         return true;
     }
 
@@ -87,7 +91,7 @@ public partial class HudScene
         };
         cutSceneVideo.Finished += () =>
         {
-            var movie = Ms2Godot.Net.LiveSession.Instance?.Movie;
+            var movie = Ms2Godot.Net.LiveSession.Instance?.Movie ?? OfflineCutSceneMovie;     // offline (headless checks): the HUD's own movie state
             GD.Print($"cut scene movie {movie?.CutSceneId}: {cutScenePath} ended, stopped");
             if (movie?.IsPlaying == true && movie.Path == cutScenePath) movie.Stop();      // vfunc_31 "end" -> vfunc_53
         };

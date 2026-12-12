@@ -150,6 +150,17 @@ public partial class HudScene
         return cutSceneSwfMovie.View.GetGlobalTransformWithCanvas() * new Vector2((float)(b.X + b.W / 2), (float)(b.Y + b.H / 2));
     }
 
+    /// <summary>Harness: the usm cue the pane was last given, the text of its VideoPlayer's m_subtitle field, the field's stage
+    /// bounds and whether the field spans the pane's stage; null without a loaded pane or field.</summary>
+    public (string Cue, string Shown, string Bounds, bool Spans)? CutSceneSubtitleScripted()
+    {
+        var host = cutSceneSwfPane?.Host;
+        if (host?.Entity == null || host.Child("m_videoPlayer") is not { } player || host.Get(player, "m_subtitle") is not Ms2.Avm2.Flash.AsTextField field) return null;
+        var b = field.GetBounds(null);
+        double stageW = host.Player?.StageW ?? 0, stageH = host.Player?.StageH ?? 0;
+        return (cutSceneSubtitle, field.text, $"{b.X:0},{b.Y:0} {b.W:0}x{b.H:0} on stage {stageW:0}x{stageH:0}", System.Math.Abs(b.W - stageW) <= 1);
+    }
+
     /// <summary>Harness: the pane's state (made, loaded, hiding, m_exit visible and its alpha) for a live log line.</summary>
     public string CutSceneSwfPaneScripted()
     {
