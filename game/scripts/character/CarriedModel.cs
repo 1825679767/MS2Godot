@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
 using Ms2.Ui.Items;
@@ -81,8 +82,15 @@ public static class CarriedModel
     /// built in godot space at scale 1; null when the asset is missing or does not load (no guide). A preset item
     /// (CKfmCubeGuide) is not built (STILL-OPEN, the type doc); <paramref name="what"/> names the caller in the log.
     /// </summary>
-    public static Node3D BuildInstall(ItemData data, int itemId, ModelBuilder builder, PackSet packs, string name, string what)
+    public static Node3D BuildInstall(ItemData data, int itemId, ModelBuilder builder, PackSet packs, string name, string what) =>
+        BuildInstall(data, itemId, builder, packs, name, what, out _);
+
+    /// <summary><see cref="BuildInstall(ItemData, int, ModelBuilder, PackSet, string, string)"/> with the model data it was
+    /// built of (null when none was built): the guide's UGC look finds its mesh in it.</summary>
+    public static Node3D BuildInstall(ItemData data, int itemId, ModelBuilder builder, PackSet packs, string name, string what,
+        out ModelData model)
     {
+        model = null;
         if (data == null || builder == null || packs == null) return null;
         if (!string.IsNullOrEmpty(data.InstallPreset))
         {
@@ -93,7 +101,13 @@ public static class CarriedModel
         string entry = packs.Exists(pack, file.ToLowerInvariant()) ? file.ToLowerInvariant() : packs.FindByFileName(pack, System.IO.Path.GetFileName(file));
         if (entry == null) return null;                                  // LoadAsset fails: no guide
         if (Array.IndexOf(builder.TextureArchives, pack) < 0) builder.TextureArchives = [pack, .. builder.TextureArchives];
-        try { return builder.Build(builder.LoadModel(pack, entry), name); }
+        try
+        {
+            var md = builder.LoadModel(pack, entry);
+            var node = builder.Build(md, name);
+            model = md;
+            return node;
+        }
         catch (Exception e) { GD.PushWarning($"{what} {data.InstallAsset}: {e.Message}"); return null; }
     }
 

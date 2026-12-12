@@ -30,10 +30,14 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The UGC blueprint icon folder (Custom/Download/Blueprint, FUN_141027d30(0xd1)).</summary>
     public const string BlueprintIconDir = "user://ugc/blueprint/";
 
+    /// <summary>The UGC item folder (Custom/Download/Item, FUN_141027d30(2)): the cube looks (<see cref="CubeLooks"/>).</summary>
+    public const string ItemDir = "user://ugc/item/";
+
     static ProfileImages images;
     static GuildMarks marks;
     static WeddingProfiles wedding;
     static UgcProductIcons productIcons;
+    static CubeLooks looks;
     static ProfileImageService instance;
     static long partSeq;
     // a texture the cache lets go has its wrapper disposed (a view still showing it holds the engine texture itself)
@@ -42,6 +46,7 @@ public sealed partial class ProfileImageService : Node
     static readonly LruCache<string, ImageTexture> weddingTextures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> iconTextures = new(UgcProductIcons.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> blueprintIconTextures = new(UgcProductIcons.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
+    static readonly LruCache<string, ImageTexture> lookTextures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
 
     /// <summary>The longest upload answer read (a key and a code, ProfileImages.ParseUploadReply).</summary>
     const int MaxReplySize = 64 << 10;
@@ -61,6 +66,21 @@ public sealed partial class ProfileImageService : Node
 
     /// <summary>The run's Meret Market UGC product icon downloads (CUgcManager::FUN_1418841f0 / FUN_141885d20, kinds 0xc9 / 0xd1).</summary>
     public static UgcProductIcons ProductIcons => productIcons ??= NewProductIcons();
+
+    /// <summary>The run's cube look loads (CUgcDownloadCube, type 2); the host is the profile pictures' (one DAT_143accfc0).</summary>
+    public static CubeLooks Looks => looks ??= NewLooks();
+
+    static CubeLooks NewLooks()
+    {
+        var cl = new CubeLooks { Exists = name => name.Length > 0 && FileAccess.FileExists(ItemDir + name) };
+        cl.DownloadRequested += (key, url, name, local) =>
+        {
+            if (instance == null) { Looks.Downloaded(key, false); return; }
+            if (local) instance.LoadLook(key, name);
+            else instance.Fetch(Looks.Host, ItemDir, key, url, name, lookTextures, ok => Looks.Downloaded(key, ok), look: true);
+        };
+        return cl;
+    }
 
     static ProfileImages New()
     {
@@ -131,6 +151,7 @@ public sealed partial class ProfileImageService : Node
         _ = Marks;
         _ = Wedding;
         _ = ProductIcons;
+        _ = Looks;
     }
 
     /// <summary>Cancels in-flight product icon downloads, clears pending/failed state, and disposes cached icon GPU textures (logout / server switch / quit).</summary>
@@ -259,6 +280,31 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The downloaded UGC product icon of a kind (0xc9 item, 0xd1 blueprint) and file name, or null while absent.</summary>
     public static Texture2D ProductIconTexture(int kind, string name) => Load(ProductIconDir(kind), name, ProductIconCache(kind));
 
+    /// <summary>The decoded cube look of a file name (<see cref="CubeLooks.FileName"/>), or null while it is not loaded: a
+    /// look is only read off the main thread (<see cref="CubeLooks.Download"/>, whose <see cref="CubeLooks.Ready"/> says when
+    /// it is in), as CUgcDownloadLoad reads it on its own thread.</summary>
+    public static Texture2D LookTexture(string name) =>
+        Ms2.Ui.UgcPaths.SafeFileName(name) && lookTextures.TryGetValue(name, out var t) ? t : null;
+
+    /// <summary>CUgcDownloadLoad for a look already in the folder (DownloadCubeLook's bLocal): decoded on a worker, its texture
+    /// cached on the main thread; a file that is not a look is deleted, so the next ask downloads it again.</summary>
+    void LoadLook(string key, string name)
+    {
+        string g = Ms2.Ui.UgcPaths.SafeFileName(name) ? UnderUgc(ItemDir + name) : null;
+        if (g == null) { Looks.Downloaded(key, false); return; }
+        var into = new Decoded();
+        decoding.Add((System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into, look: true)), into, img =>
+        {
+            bool ok = img != null;
+            if (ok) lookTextures.Set(name, ImageTexture.CreateFromImage(img));
+            else if (FileAccess.FileExists(ItemDir + name)) DirAccess.RemoveAbsolute(ItemDir + name);
+            img?.Dispose();
+            GD.Print($"ugc images: {(ok ? "loaded" : "not a look")} {key}");
+            Looks.Downloaded(key, ok);
+        }));
+        SetProcess(true);
+    }
+
     /// <summary>A file already in the folder (a download of this run or an earlier one): read and decoded here, at most
     /// <see cref="ProfileImages.MaxDownloadSize"/> bytes and <see cref="ProfileImages.MaxPictureSide"/> pixels each way (a
     /// fresh download is decoded off the main thread by <see cref="Fetch"/> and is in the cache already). A file that is not
@@ -300,10 +346,24 @@ public sealed partial class ProfileImageService : Node
     /// <summary>A downloaded file's image on a worker into <paramref name="into"/>: the capped read and the header check make no
     /// engine call and run outside the gate; the image is built and handed over under <see cref="EngineCalls.Gate"/> while
     /// the quit has not closed it and the service has not left (none after).</summary>
-    void DecodeOffThread(string path, Decoded into)
+    void DecodeOffThread(string path, Decoded into, bool look = false)
     {
         var bytes = ReadCapped(path);
         if (bytes == null) return;
+        if (look)
+        {
+            var dds = CubeLooks.LookDds(bytes);
+            if (dds == null) return;
+            Ms2.Formats.Pixels.DdsPixels.FixForGodotReader(dds);
+            lock (EngineCalls.Gate)
+            {
+                if (dropped || EngineCalls.Closed) return;
+                var img = new Image();
+                if (img.LoadDdsFromBuffer(dds) == Error.Ok && !img.IsEmpty()) into.Image = img;
+                else img.Dispose();
+            }
+            return;
+        }
         var kind = PictureKind(bytes);
         if (kind == UgcImageInfo.Kind.None) return;
         lock (EngineCalls.Gate)
@@ -337,7 +397,7 @@ public sealed partial class ProfileImageService : Node
     /// <see cref="ProfileImages.MaxDownloadSize"/>; the body is decoded on a worker (<see cref="Decode"/>), and only a
     /// picture is kept: its texture goes into <paramref name="cache"/> on the main thread before <paramref name="done"/>.
     /// </summary>
-    void Fetch(string host, string dir, string key, string url, string name, LruCache<string, ImageTexture> cache, Action<bool> done, bool isProductIcon = false)
+    void Fetch(string host, string dir, string key, string url, string name, LruCache<string, ImageTexture> cache, Action<bool> done, bool isProductIcon = false, bool look = false)
     {
         if (string.IsNullOrEmpty(host) || Ms2.Ui.UgcPaths.FileUnder(dir, name) == null) { done(false); return; }
         string part = Ms2.Ui.UgcPaths.PartFileUnder(dir, name, System.Environment.ProcessId, System.Threading.Interlocked.Increment(ref partSeq));
@@ -372,7 +432,7 @@ public sealed partial class ProfileImageService : Node
             }
             string g = ProjectSettings.GlobalizePath(part);
             var into = new Decoded();
-            decoding.Add((System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into)), into, img => Finish(img, "not a picture")));
+            decoding.Add((System.Threading.Tasks.Task.Run(() => DecodeOffThread(g, into, look)), into, img => Finish(img, look ? "not a look" : "not a picture")));
             SetProcess(true);
         };
         if (http.Request(url) != Error.Ok)

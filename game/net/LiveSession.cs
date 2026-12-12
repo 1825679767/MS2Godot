@@ -2062,6 +2062,7 @@ public partial class LiveSession : Node
                 ProfileImageService.Marks.Host = ugc.Host;
                 ProfileImageService.Wedding.Host = ugc.Host;
                 ProfileImageService.ProductIcons.Host = ugc.Host;
+                ProfileImageService.Looks.Host = ugc.Host;
                 NoteServer(ugc.Host);
                 ProfileImageService.Images.UploadBase = ugc.UploadBase;
                 GD.Print($"live: web host {ugc.Host}, uploads {(ugc.UploadBase.Length > 0 ? "on" : "off")}");

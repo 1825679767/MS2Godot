@@ -101,6 +101,9 @@ public sealed class ModelMesh
     public SkinJointMap SkinJoints => skinJoints ??= SkinJointMap.Of(Joints, Weights);
     SkinJointMap skinJoints;
     public int ParentBone = -1;           // rigid meshes: the NiNode they hang from (-1 = scene root)
+    /// <summary>The block of the node the mesh hangs from in the file, skinned or not (a node's children, GetObjectByName then
+    /// child 0); -1 when it is not under one.</summary>
+    public int NodeParent = -1;
     public float[] Bound;                 // the NiMesh "Bounding Sphere" (its model bound): centre xyz, radius; null if absent
     public Xform Local = Xform.Identity;  // rigid meshes: transform relative to ParentBone
     /// <summary>Skinned meshes: the mesh node's transform relative to the scene root, which places <see cref="Bound"/> (the
@@ -1526,6 +1529,7 @@ public sealed class ModelData
             var mesh = new ModelMesh
             {
                 Name = nif.NodeName(i), FileName = nif.Name(i), Block = i, Skinned = skinned,
+                NodeParent = parent.TryGetValue(i, out var np) ? np : -1,
                 Positions = pos.v.Select(x => (float)x).ToArray(),
                 Textures = TexturesOf(nif, i),
                 Maps = MapsOf(nif, i),
