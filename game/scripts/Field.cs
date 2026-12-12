@@ -65,6 +65,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     FieldBuilder rtBuilder;
     RtSunShadow rtShadow;
     RtAmbientOcclusion rtAo;
+    // the night sky visibility (SkySight): the casters gathered by the build on a cycle field, then the bake over them
+    RtCasterSet skyCasters;
+    Func<string, Image> skyDecode;   // the cutout base maps' pixels the bake alpha tests, on its worker
+    SkySight skySight;
+    bool skyIn;
     bool rtSunTraced;   // the build left the static casters' map rows to the ray traced sun shadow
     float baseAmbient, baseSunDim, lightScale = 1f;
     Color ambientColor, sunColor, sunAmbient, sunSpecular;
@@ -283,6 +288,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         dayNightXBlock = Settings.DayNight ? LoadXBlock(packs, fieldName) : null;
         bool dayNightHere = Settings.DayNight && DayNightFields.Applies(fd, BgDay(dayNightXBlock));
         fb.DayNight = builder.DayNight = dayNightHere;   // before the prep: its workers mark lamp parts only then
+        fb.SkyCasters = skyCasters = dayNightHere ? new RtCasterSet() : null;
+        skyDecode = dayNightHere ? builder.DecodeQuiet : null;
         FieldLights.Clear();   // the region skills replayed during the build and packets in the load wait for this field's Add
         lightSet = fb.Lights;
         abandon = () =>   // what a stopped load holds off the tree
@@ -782,6 +789,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         rtAo = null;
         rtCasters = null;
         rtBuilder = null;
+        skySight?.Release();
+        skySight = null;
+        skyCasters = null;
+        skyDecode = null;
         // the root viewport outlives the field: a size change during the scene change (the HUD scene restoring the window's
         // content scale mode as it leaves) must not reach a field that is no longer in the tree
         if (rasterSource != null) { rasterSource.SizeChanged -= RasterOrigin; rasterSource = null; }
@@ -1118,6 +1129,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (aoPass) { rtAo = new RtAmbientOcclusion(structure); AddChild(rtAo); }
         }
         rtCasters = null;
+        skySight = SkySight.Start(skyCasters, skyDecode);   // the night's sky visibility, baked on the workers; in once Poll finds it done
+        skyCasters = null;
+        skyDecode = null;
     }
 
     /// <summary>The field's sun casts a shadow map: the last MS2DirectionalLight's CastShadows (false with no sun).</summary>
@@ -2216,6 +2230,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Ui.PerfLog.Frame("field");                 // MS2_PERF: frame time and draw calls also without the HUD
         if (dayNightOn) StepDayNight(delta);
         PlotMarks?.Tick(delta * 1000.0);   // CubeMapInformationService OnTick's FUN_1410ca170 marks
+        if (skySight != null && !skyIn) skyIn = skySight.Poll();
         if (lampGrid != null) FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
         StepReactionDoors();
         if (devBreakables != null)

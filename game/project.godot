@@ -752,6 +752,22 @@ ms2_lamp_dim={
 "type": "float",
 "value": 0.0
 }
+ms2_sky_night={
+"type": "float",
+"value": 0.0
+}
+ms2_sky_vis={
+"type": "sampler3D",
+"value": ""
+}
+ms2_sky_origin={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 100)
+}
+ms2_sky_scale={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 ms2_fog={
 "type": "vec4",
 "value": Vector4(5276, 20000, 1200, 0)

@@ -83,6 +83,7 @@ public partial class Field
         else sunLight.LightEnergy = 0;
         environment.AmbientLightEnergy = 1f;   // SetSunAndAmbient's dimmer is in the sky's radiance here
         sunLight.ShadowEnabled = true;
+        skySight?.SetNight(0f);   // the tracer's sky is its own
         sunLight.LightAngularDistance = 1f;
         sunLight.LightCullMask = 0xFFFFF & ~KeyLitLayer;
         // The client's ambient: ms2_ambient on every side, the sun's ambient colour on the side away from the sun (MS2Light:
@@ -358,6 +359,7 @@ void sky() {
             {
                 f.sunLight.LightColor = oldSunColour;
                 f.sunLight.ShadowEnabled = oldSunShadow;
+                f.skySight?.SetNight(f.dayNightOn ? f.dayNightState.Night : 0f);
                 f.sunLight.LightAngularDistance = oldSunAngle;
                 f.sunLight.LightCullMask = oldSunMask;
             }

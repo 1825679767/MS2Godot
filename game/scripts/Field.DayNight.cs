@@ -241,6 +241,7 @@ public partial class Field
         ownLight = DayNight.OwnLight(s);
         SetNightGlow(DayNight.Glow(s));
         SetEnvTone(ToGodot(DayNight.EnvTone(s)));
+        skySight?.SetNight(pt == null ? s.Night : 0f);   // the tracer's sky is its own
         ShowTimed(s.Night);
     }
 

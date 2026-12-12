@@ -151,6 +151,13 @@ global uniform sampler2D ms2_sun_vis : filter_nearest;
 // that reaches the surface there (1 open, toward 0 in corners, under props and characters), traced from the depth prepass
 global uniform float ms2_ao_rt;
 global uniform sampler2D ms2_ao : filter_nearest;
+// the night's sky visibility (SkySight.cs, Ms2.Formats SkyVisibility): per probe of the field's grid (origin xyz, spacing w;
+// scale: one over the grid's size) the open share of the sky and three times its mean open direction, which the night
+// ambient takes at the night share ms2_sky_night (0 by day, before the bake is in and under the path tracer)
+global uniform float ms2_sky_night;
+global uniform sampler3D ms2_sky_vis : filter_linear, repeat_disable;
+global uniform vec4 ms2_sky_origin;
+global uniform vec3 ms2_sky_scale;
 uniform vec3 mat_ambient = vec3(0.7058824);
 uniform vec3 mat_diffuse = vec3(0.7058824);
 uniform sampler2D glow_tex : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -441,6 +448,7 @@ void fragment() {
 	ms2_light(world_pos, normalize(world_normal), amb, dif, lit, lit0);
 	vec3 c = lit * t.rgb;
 	vec3 c0 = lit0 * t.rgb;
+	float sky_keep = 1.0;   // the share the traced occlusion left of the ambient (the night's sky visibility takes it)
 #ifdef OPAQUE
 #ifndef CASTER
 	// the ray traced ambient occlusion (the opaque form only, the one in the depth it traces from): the ambient terms lose
@@ -455,6 +463,7 @@ void fragment() {
 		ivec2 ao_p = ivec2(FRAGCOORD.xy);
 		if (all(lessThan(ao_p, textureSize(ms2_ao, 0)))) {
 			float occ = 1.0 - texelFetch(ms2_ao, ao_p, 0).r;
+			sky_keep = 1.0 - occ;
 			float ao_ndl = max(dot(normalize(world_normal), -ms2_sun_dir), 0.0);
 			vec3 amb0 = ms2_ambient * amb + dif * ms2_sun_ambient;
 			c -= occ * (amb0 - dif * ms2_sun_ambient * ao_ndl) * t.rgb;
@@ -462,6 +471,28 @@ void fragment() {
 		}
 	}
 #endif
+#endif
+#if !defined(CASTER) && !defined(ADD)
+	// the night's sky visibility (our addition; the client has no night): the night ambient reaches a surface only from the
+	// share of the sky it sees (SkyVisibility.Facing: the probe's open share plus 2/3 of its open direction along the
+	// normal), as the path tracer's sky does, so a street between houses or under a canopy loses what its sky does not give.
+	// The same ambient terms as the traced occlusion above, after its own share (sky_keep). The share the sky does not give
+	// is taken in linear light, as the tracer's sky light adds: of the linear step the ambient adds to the rest of the
+	// client's gamma colour, lin(c) - lin(c - ambient) (SkyVisibility.Seen); taken off the gamma colour itself it would
+	// keep a surface seeing 60% of the sky at 0.6^2.4 of its ambient light. By day ms2_sky_night is 0 and nothing changes
+	if (ms2_sky_night > 0.0) {
+		vec3 sky_n = normalize(world_normal);
+		vec3 sky_p = (world_pos + sky_n * ms2_sky_origin.w - ms2_sky_origin.xyz) * ms2_sky_scale;
+		vec4 sky_v = texture(ms2_sky_vis, sky_p.xzy);   // the texture's depth is the field's height (SkySight: a slice a height)
+		float sky_open = clamp(sky_v.x + (2.0 / 3.0) * dot(sky_v.yzw, sky_n), 0.0, 1.0);
+		float sky_lose = ms2_sky_night * (1.0 - sky_open);
+		float sky_ndl = max(dot(sky_n, -ms2_sun_dir), 0.0);
+		vec3 sky_amb = ms2_ambient * amb + dif * ms2_sun_ambient;
+		vec3 sky_l = ms2_lamp_lin(c), sky_r = ms2_lamp_lin(c - sky_keep * (sky_amb - dif * ms2_sun_ambient * sky_ndl) * t.rgb);
+		c = ms2_lamp_gamma(sky_l - sky_lose * (sky_l - sky_r));
+		vec3 sky_l0 = ms2_lamp_lin(c0), sky_r0 = ms2_lamp_lin(c0 - sky_keep * sky_amb * t.rgb);
+		c0 = ms2_lamp_gamma(sky_l0 - sky_lose * (sky_l0 - sky_r0));
+	}
 #endif
 #if defined(LIT) && !defined(ADD)
 	// the lamps (ms2_lamps.gdshaderinc, at night only): their light on the albedo the traced form takes (above), added in

@@ -1746,6 +1746,7 @@ public sealed partial class FieldBuilder
             c++;
         }
         Instances += ents.Count;
+        if (!mesh.NoShadow && SkyCasters != null) SkyCasters.Add(mesh, ents, Affine(local), runtimeDrawn ??= RuntimeDrawn);
         if (!mesh.NoShadow && (CastsShadows || RtCasters != null))
         {
             if (RtCasters == null) AddShadowCells(parent, ents[0].ModelName, built, ents.Where(e => e.CastsShadow).ToList(), local, LampParts.Contains(mesh));
@@ -1772,6 +1773,11 @@ public sealed partial class FieldBuilder
     /// of their shadow map rows (<see cref="RtCasterSet.Add"/>). Null (the default) gathers nothing and every casting copy
     /// gets its map row.</summary>
     public RtCasterSet RtCasters { get; set; }
+
+    /// <summary>The static casters the night sky visibility traces (<see cref="SkySight"/>): the same copies as
+    /// <see cref="RtCasters"/>, gathered on a field with the day and night cycle whatever the ray tracing options. Null (the
+    /// default) gathers nothing.</summary>
+    public RtCasterSet SkyCasters { get; set; }
 
     /// <summary>The ray traced sun shadow takes <see cref="RtCasters"/>' copies out of the shadow map. False when only the ray
     /// traced ambient occlusion gathers them: every casting copy keeps its map row then.</summary>

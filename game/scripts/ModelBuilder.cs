@@ -1839,6 +1839,11 @@ public sealed class ModelBuilder
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
     internal (string Archive, string Entry) FindQuiet(string fileName) => Find(fileName, false);
 
+    /// <summary>A NIF texture name's pixels decoded on a worker (<see cref="FindQuiet"/> then <see cref="DecodeOffThread"/>);
+    /// null when the packs do not hold it.</summary>
+    internal Image DecodeQuiet(string fileName) =>
+        FindQuiet(fileName) is { Entry: not null } at ? DecodeOffThread(at.Archive, at.Entry) : null;
+
     /// <summary>A texture entry's pixels decoded on a worker, as <see cref="Dds"/> decodes them: the read off the gate, the
     /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).</summary>
     internal Image DecodeOffThread(string archive, string entry)
