@@ -24,6 +24,19 @@ mkdir -p "$scratch/tmp"
 # DOTNET_GCgen0size: the gen0 budget, which the runtime otherwise derives from the CPU's cache size, so the collection
 # counts would differ between machines. 48 MB is the runtime's default cap (GCGen0MaxBudget), the value a large-cache CPU gets.
 export XDG_DATA_HOME=$scratch/xdg TMPDIR=$scratch/tmp DOTNET_ROLL_FORWARD=Major DOTNET_GCgen0size=0x3000000
+# The run must measure the committed code alone, whoever starts it. Two things from outside change what a session does and
+# were not checked: an override.cfg beside project.godot (Godot loads it over the project settings: a lane's one with
+# rendering/pathtracing/enabled=true put 10 more methods into the first options open, 58/59 against a limit of 57), and
+# any MS2_* test hook left in the caller's environment (a lane's shell exports its scene knobs). The hooks are dropped here
+# (the gate's own MS2_DATA, MS2_NIFXML and MS2_PERF_GATE* stay); an override.cfg stops the run, as it cannot be left out.
+for f in "$root/game/override.cfg" "$(dirname "$(readlink -f "$(command -v "$godot")")")/override.cfg"; do
+  [ -e "$f" ] && { echo "perfgate: $f changes the project settings of every session; remove it for the run" >&2; exit 2; }
+done
+dropped=
+for v in $(compgen -v MS2_); do
+  case $v in MS2_DATA|MS2_NIFXML|MS2_PERF_GATE|MS2_PERF_GATE_*) ;; *) unset "$v"; dropped="$dropped $v";; esac
+done
+[ -z "$dropped" ] || echo "perfgate: dropped from the environment:$dropped"
 # The inputs' fingerprint, written into every session's result: nif.xml, Xml.m2d, and the pack indexes (every .m2h
 # under the data folder, by path and content, in C-locale order, following links: a restored Data folder links them). compare exits 2 when it is not the baseline's.
 fp() { sha256sum < "$1" | cut -c1-16; }
