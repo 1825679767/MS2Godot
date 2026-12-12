@@ -30,10 +30,14 @@ public static class GlowTexels
     /// <paramref name="low"/> to <paramref name="high"/> (smoothstep; <paramref name="low"/> below zero: every texel), clipped
     /// to white as the display clips it, in linear light, weighted by the texel's alpha when <paramref name="alpha"/> (a
     /// blended part) and averaged over every texel of the surface: the part's mean emitted radiance (linear rgb), its dark
-    /// texels counted as zero. A glow map is strength 1 with no mask. Null for a file this cannot read.</summary>
-    public static float[] Emitted(byte[] dds, bool alpha, float strength, float low = -1f, float high = 0f)
+    /// texels counted as zero. A glow map is strength 1 with no mask. Null for a file this cannot read.
+    /// <paramref name="scene"/>, when given, takes each texel's brightest linear channel (0 to 1, as drawn) to the share of
+    /// the camera's white the scene behind it holds (0 to 1); the texel's colour is scaled by that over its brightest channel,
+    /// so its hue stays. The path tracer's light source gives it the camera's inverse curve: a texel drawn white is a light
+    /// at least the camera's white, a mid one far less (Lamp.Glow).</summary>
+    public static float[] Emitted(byte[] dds, bool alpha, float strength, float low = -1f, float high = 0f, Func<float, float> scene = null)
     {
-        var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high };
+        var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high, Scene = scene };
         if (!Scan(dds, ref acc) || acc.All == 0) return null;
         return new[] { (float)(acc.Er / acc.All), (float)(acc.Eg / acc.All), (float)(acc.Eb / acc.All) };
     }
@@ -84,6 +88,7 @@ public static class GlowTexels
         public bool Alpha;
         // the night glow's emission (Emitted): strength, mask and the linear sums
         public float Strength, Low, High;
+        public Func<float, float> Scene;
         public double Er, Eg, Eb;
         public void Add(float R, float G, float B, float A)
         {
@@ -95,7 +100,13 @@ public static class GlowTexels
                 float k = Strength * m, cover = Alpha ? A : 1f;
                 if (k > 0 && cover > 0)
                 {
-                    Er += cover * Lin(R * k); Eg += cover * Lin(G * k); Eb += cover * Lin(B * k);
+                    double lr = Lin(R * k), lg = Lin(G * k), lb = Lin(B * k);
+                    if (Scene != null)
+                    {
+                        double top = Math.Max(lr, Math.Max(lg, lb));
+                        cover *= top > 0 ? (float)(Scene((float)top) / top) : 0f;
+                    }
+                    Er += cover * lr; Eg += cover * lg; Eb += cover * lb;
                 }
             }
             if (Alpha && A < MinAlpha || max < MinBright) return;
