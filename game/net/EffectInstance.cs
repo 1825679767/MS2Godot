@@ -696,7 +696,40 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
         ? WithShimmer(WithFog(PartCode), true).Replace("PARTCULL", cull + ", fog_disabled").Replace("BLEND", "blend_mix")
         : WithBlend(WithFog(PartCode).Replace("PARTCULL", cull), add, one);
 
-    static string CullMode(FaceCull c) => c switch { FaceCull.None => "cull_disabled", FaceCull.Front => "cull_front", _ => "cull_back" };
+    /// <summary>The render mode of a face cull (every FaceCull has its own arm: a new one throws here and in
+    /// <see cref="Culls"/> until it is mapped, not draw as back-face culled).</summary>
+    internal static string CullMode(FaceCull c) => c switch
+    {
+        FaceCull.Back => "cull_back", FaceCull.Front => "cull_front", FaceCull.None => "cull_disabled",
+        _ => throw new ArgumentOutOfRangeException(nameof(c)),
+    };
+
+    /// <summary>Every cull render mode a mesh can take (<see cref="CullMode"/> over every FaceCull; the mirrored world's
+    /// swap, FaceCulls.UnderWorld, only picks among them).</summary>
+    internal static readonly string[] Culls = Enum.GetValues<FaceCull>().Select(CullMode).ToArray();
+
+    static string RenderState(string cull, bool zWrite, bool zTest)
+    {
+        string depth = zWrite ? "depth_draw_always" : "depth_draw_never";
+        return zTest ? $"{cull}, {depth}" : $"{cull}, {depth}, depth_test_disabled";
+    }
+
+    /// <summary>Every render mode line <see cref="RenderModes"/> can return: each cull, z write on and off, z test on and
+    /// off. The shader compile check builds every one (ShaderForms, ModelBuilder.CharacterForms).</summary>
+    internal static IEnumerable<string> RenderModeStates() =>
+        from cull in Culls from write in new[] { true, false } from test in new[] { true, false } select RenderState(cull, write, test);
+
+    /// <summary>The (add, unweighted) pair <see cref="WithBlend"/> takes for a blend form: the one the shader builders
+    /// derive from the NiAlphaProperty flags (BlendForms.Of). Opaque has none.</summary>
+    internal static (bool Add, bool One) BlendPair(BlendForm f) => f switch
+    {
+        BlendForm.Mix => (false, false), BlendForm.Add => (true, false), BlendForm.AddUnweighted => (false, true),
+        _ => throw new ArgumentOutOfRangeException(nameof(f)),
+    };
+
+    /// <summary>Every blend a blended effect shader takes, one per non-opaque BlendForm.</summary>
+    internal static readonly (string Name, bool Add, bool One)[] Blends =
+        Enum.GetValues<BlendForm>().Where(f => f != BlendForm.Opaque).Select(f => (f switch { BlendForm.Mix => "mix", BlendForm.Add => "add", _ => "one" }, BlendPair(f).Add, BlendPair(f).One)).ToArray();
 
     /// <summary>A mesh's render modes from its NiZBufferProperty and NiStencilProperty (the nearest up the graph, ModelMesh.ZFlags
     /// / DrawMode). Z write on = depth_draw_always (the portals' outer shells are 15, their glow shells 13: test, no write); z test
@@ -711,9 +744,7 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     /// while Godot flips the culled side of a mirrored instance.</summary>
     internal static string RenderModes(ModelMesh m, bool mirrored = false)
     {
-        string cull = CullMode(m.Cull.UnderWorld(mirrored));
-        string depth = m.ZWrite ? "depth_draw_always" : "depth_draw_never";
-        return m.ZTest ? $"{cull}, {depth}" : $"{cull}, {depth}, depth_test_disabled";
+        return RenderState(CullMode(m.Cull.UnderWorld(mirrored)), m.ZWrite, m.ZTest);
     }
 
     /// <param name="morphTargets">The offset targets of the mesh's morph (EffectMorph), 0 for none: the vertex adds each
@@ -880,15 +911,9 @@ void fragment() {
     /// </summary>
     internal static IEnumerable<(string Name, string Code)> ShaderForms()
     {
-        string[] culls = { "cull_back", "cull_front", "cull_disabled" };
-        var states = new List<string>();
-        foreach (var c in culls)
-            foreach (var d in new[] { "depth_draw_always", "depth_draw_never" })
-            {
-                states.Add($"{c}, {d}");
-                states.Add($"{c}, {d}, depth_test_disabled");
-            }
-        var blends = new (string Name, bool Add, bool One)[] { ("mix", false, false), ("add", true, false), ("one", false, true) };
+        var culls = Culls;
+        var states = RenderModeStates().ToList();
+        var blends = Blends;
         for (int morph = 0; morph <= MorphTerms.Length; morph++)
         {
             foreach (var st in states)
@@ -909,9 +934,11 @@ void fragment() {
         foreach (var h in HoTechnique.All)
             foreach (var particle in new[] { false, true })
             {
+                // a mesh's morph target count is the number of its morph's deltas (MorphTargets, 1-4); a particle system's quad
+                // shader (PartShader) is always built without morph targets
                 var hoStates = particle ? culls.Select(c => c + ", depth_draw_never").ToList() : states;
                 foreach (var st in hoStates)
-                    foreach (var morph in new[] { 0, MorphTerms.Length })
+                    foreach (var morph in particle ? new[] { 0 } : Enumerable.Range(0, MorphTerms.Length + 1))
                     {
                         yield return ($"effect ho {h.Name} {(particle ? "particle " : "")}[{st}] opaque morph{morph}", HoFormCode(h, st, particle, false, false, false, morph));
                         foreach (var (bn, add, one) in blends)

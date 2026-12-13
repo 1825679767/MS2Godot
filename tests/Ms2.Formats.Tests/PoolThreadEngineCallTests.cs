@@ -225,6 +225,12 @@ public class PoolThreadEngineCallTests
             "the shader compile check scene's watchdog: sleeps past the scene's own time limit, then ends the process if the scene has not finished; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Thread.Sleep(20000)", null,
             "the shader compile check scene's exit timer: ends the process 20 s after the scene's quit if the engine's own shutdown stalls; no engine call"),
+        new("tests/ShaderCompileCheck.cs", "Task.Run(() => c.Record(\"worker error\"))", null,
+            "the shader compile check scene's self-check: logs a made-up error from a pool thread into its own error log (a list of strings under a lock) and waits for it; no engine call"),
+        new("tests/ShaderCompileCheck.cs", "Task.Run(() => capture.Record(\"injected error (show)\"))", null,
+            "the shader compile check scene's SHADERCHECK_INJECT=show hook (a test of the check itself): logs a made-up error from a pool thread into the scene's error log and waits for it; no engine call"),
+        new("tests/ShaderCompileCheck.cs", "Task.Run(() => capture.Record(\"injected error (late)\"))", null,
+            "the shader compile check scene's SHADERCHECK_INJECT=late hook: the same, after the batch was judged; no engine call"),
         new("tests/OptionsThreadsCheck.cs", "new Thread(() =>", null,
             "the options-threads check scene: reads the options from 8 threads on purpose and joins them before it quits"),
     };
