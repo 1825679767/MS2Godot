@@ -69,7 +69,7 @@ public partial class ShimmerPass : SubViewport
     /// (<paramref name="points"/>, in the owner's space) for mode 1's near test.</summary>
     public static ShimmerWatch Watch(Node3D owner, Aabb box, Vector3[] points = null)
     {
-        var n = new ShimmerWatch { Name = "ShimmerWatch", Aabb = box, Layers = WatchBit, Drawn = owner, Points = points };
+        var n = new ShimmerWatch { Name = "ShimmerWatch", Aabb = box, Layers = WatchBit, Points = points };
         n.ScreenEntered += () => See(n, true);
         n.ScreenExited += () => See(n, false);
         n.TreeExiting += () => See(n, false);   // a notifier leaving the tree does not report the exit
