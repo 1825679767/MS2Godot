@@ -21,10 +21,11 @@ namespace Ms2.Ui;
 /// ... SecondIngEffect, vfunc_11 @0x141226950); a move without a sequence goes straight to its still state
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
 /// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
-/// FieldCubes.Animated.cs). STILL-OPEN: the state's sound (<see cref="Cube.Sound"/>, vfunc_11 @0x141226950: set, nothing plays it), the camera modes of UpdateCameraEffect (@0x141227950), the collision
-/// groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the home-made, nurturing and notice cube
+/// FieldCubes.Animated.cs). STILL-OPEN: the state's sound (<see cref="Cube.Sound"/>, vfunc_11 @0x141226950: set, nothing plays it), the collision groups
+/// (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the home-made, nurturing and notice cube
 /// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
-/// (StateUseFurnitureData).
+/// (StateUseFurnitureData). The camera modes of UpdateCameraEffect (@0x141227950) have no content: only the objects
+/// 30000003-30000008 set a camera and no item installs one (<see cref="Ms2.Formats.World.ObjectData.FunctionCube.Camera"/>).
 /// </summary>
 public sealed class FunctionCubes
 {
