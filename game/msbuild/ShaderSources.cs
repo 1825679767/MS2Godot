@@ -17,8 +17,9 @@ namespace Ms2Godot.Build
     /// code). A C# file holds shader code when a string in it starts with "shader_type ", "#version " or "#define ".
     /// The hash is over the files' paths, relative to the project and with '/', and their text with "\n" line ends, in
     /// path order, so builds on any system and checkout of the same sources agree; a change to any of those files, a file
-    /// added or one taken away changes it. For a C# file the text is only its shader-like string literals (<see cref="Literals"/>),
-    /// so a change to a log line, a comment or the code around the strings keeps the hash.
+    /// added or one taken away changes it. For a C# file the text is only its string literals as written (<see cref="Literals"/>),
+    /// so a change to a comment or the code around the strings keeps the hash. Values that reach a shader from another
+    /// file (constants, code that picks between literals) are not seen.
     /// </summary>
     public static class ShaderSources
     {
@@ -29,10 +30,8 @@ namespace Ms2Godot.Build
             !path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || Markers.Any(m => text.IndexOf(m, StringComparison.Ordinal) >= 0);
 
         /// <summary>
-        /// The shader-like string literals of C# <paramref name="text"/>, in order, joined by "\n\0": those that hold a line
-        /// break (a verbatim or raw literal across lines) or a "\n" escape, and those that start with one of the markers
-        /// (the code of a one-line shader or a define). Comments and char literals are skipped. An interpolated literal
-        /// counts with its holes as written.
+        /// Every string literal of C# <paramref name="text"/> as written (prefix, quotes, escapes and interpolation holes
+        /// included), in order, joined by "\n\0". Comments and char literals are skipped.
         /// </summary>
         public static string Literals(string text)
         {
@@ -52,58 +51,90 @@ namespace Ms2Godot.Build
                     i = e < 0 ? n : e + 2;
                     continue;
                 }
-                if (c == '\'')
-                {
-                    int j = i + 1;
-                    while (j < n && text[j] != '\'' && text[j] != '\n') j += text[j] == '\\' ? 2 : 1;
-                    i = j + 1;
-                    continue;
-                }
+                if (c == '\'') { i = Skip(text, i); continue; }
                 if (c != '"') { i++; continue; }
-                bool verbatim = i > 0 && (text[i - 1] == '@' || (text[i - 1] == '$' && i > 1 && text[i - 2] == '@'));
-                var buf = new StringBuilder();
-                int k = i;
-                if (!verbatim && i + 2 < n && text[i + 1] == '"' && text[i + 2] == '"')
+                int start = i;
+                while (start > 0 && (text[start - 1] == '$' || text[start - 1] == '@')) start--;
+                int end = Skip(text, i);
+                found.Add(text.Substring(start, end - start).Replace("\r\n", "\n"));
+                i = end;
+            }
+            return string.Join("\n\0", found);
+        }
+
+        /// <summary>End (exclusive) of the char or string literal whose first quote is at <paramref name="i"/>: escapes,
+        /// verbatim "" pairs, raw delimiters of any length and interpolation holes (with literals nested in them).</summary>
+        static int Skip(string t, int i)
+        {
+            int n = t.Length;
+            if (t[i] == '\'')
+            {
+                int j = i + 1;
+                while (j < n && t[j] != '\'' && t[j] != '\n') j += t[j] == '\\' ? 2 : 1;
+                return Math.Min(n, j + 1);
+            }
+            int p = i, dollars = 0;
+            bool verbatim = false;
+            while (p > 0 && (t[p - 1] == '$' || t[p - 1] == '@')) { p--; if (t[p] == '$') dollars++; else verbatim = true; }
+            int q = 0;
+            while (i + q < n && t[i + q] == '"') q++;
+            if (!verbatim && q >= 3)
+            {
+                // raw literal: closes on a run of q quotes; a hole opens on `dollars` braces
+                int k = i + q;
+                while (k < n)
                 {
-                    // raw literal: up to the next run of three quotes
-                    int e = text.IndexOf("\"\"\"", i + 3, StringComparison.Ordinal);
-                    if (e < 0) e = n;
-                    buf.Append(text, i + 3, e - i - 3);
-                    k = e + 3;
-                    while (k < n && text[k] == '"') k++;
+                    if (t[k] == '"' && Run(t, k, '"') >= q) return k + q;
+                    if (dollars > 0 && t[k] == '{' && Run(t, k, '{') >= dollars) { k = Hole(t, k + dollars); continue; }
+                    k++;
+                }
+                return n;
+            }
+            int m = i + 1;
+            while (m < n)
+            {
+                char d = t[m];
+                if (verbatim)
+                {
+                    if (d == '"') { if (m + 1 < n && t[m + 1] == '"') { m += 2; continue; } return m + 1; }
                 }
                 else
                 {
-                    k = i + 1;
-                    while (k < n)
-                    {
-                        char d = text[k];
-                        if (verbatim)
-                        {
-                            if (d == '"')
-                            {
-                                if (k + 1 < n && text[k + 1] == '"') { buf.Append('"'); k += 2; continue; }
-                                break;
-                            }
-                        }
-                        else
-                        {
-                            if (d == '\\' && k + 1 < n) { buf.Append(d).Append(text[k + 1]); k += 2; continue; }
-                            if (d == '"' || d == '\n') break;
-                        }
-                        buf.Append(d);
-                        k++;
-                    }
-                    k++;
+                    if (d == '\\') { m += 2; continue; }
+                    if (d == '"' || d == '\n') return m + 1;
                 }
-                i = k;
-                string lit = buf.ToString();
-                if (lit.IndexOf("\\n", StringComparison.Ordinal) >= 0 || lit.IndexOf('\n') >= 0 || lit.IndexOf('\r') >= 0
-                    || lit.StartsWith("shader_type ", StringComparison.Ordinal) || lit.StartsWith("#version ", StringComparison.Ordinal)
-                    || lit.StartsWith("#define ", StringComparison.Ordinal))
-                    found.Add(lit.Replace("\r\n", "\n"));
+                if (dollars > 0 && d == '{')
+                {
+                    if (m + 1 < n && t[m + 1] == '{') { m += 2; continue; }
+                    m = Hole(t, m + 1);
+                    continue;
+                }
+                m++;
             }
-            return string.Join("\n\0", found);
+            return n;
+        }
+
+        static int Run(string t, int k, char ch)
+        {
+            int r = 0;
+            while (k + r < t.Length && t[k + r] == ch) r++;
+            return r;
+        }
+
+        /// <summary>From just inside an interpolation hole to just after its closing brace; nested literals skipped.</summary>
+        static int Hole(string t, int k)
+        {
+            int depth = 0, n = t.Length;
+            while (k < n)
+            {
+                char c = t[k];
+                if (c == '"' || c == '\'') { k = Skip(t, k); continue; }
+                if (c == '{' || c == '(' || c == '[') depth++;
+                else if (c == ')' || c == ']') depth--;
+                else if (c == '}') { if (depth == 0) return k + 1; depth--; }
+                k++;
+            }
+            return n;
         }
 
         /// <summary>The hash of <paramref name="files"/> (paths relative to the project, and their text; the text of a .cs file is

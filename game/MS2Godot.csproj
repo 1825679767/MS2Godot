@@ -65,9 +65,11 @@
       <_Ms2ShaderSource Include="shaders/**/*.gdshader;shaders/**/*.gdshaderinc;shaders/**/*.glsl" />
       <_Ms2ShaderSource Include="@(Compile)" Exclude="tests/**" />
     </ItemGroup>
+    <!-- The list of sources is an input of the hash too: a deleted or renamed shader leaves no file to compare, but changes the list. -->
+    <WriteLinesToFile File="$(IntermediateOutputPath)ms2shadersources.list" Lines="@(_Ms2ShaderSource->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
   </Target>
   <Target Name="_Ms2ShaderSourceHashMake" DependsOnTargets="_Ms2ShaderSourceItems"
-          Inputs="@(_Ms2ShaderSource);$(MSBuildProjectFullPath);$(MSBuildThisFileDirectory)msbuild/ShaderSources.cs"
+          Inputs="@(_Ms2ShaderSource);$(IntermediateOutputPath)ms2shadersources.list;$(MSBuildProjectFullPath);$(MSBuildThisFileDirectory)msbuild/ShaderSources.cs"
           Outputs="$(IntermediateOutputPath)ms2shaderhash.txt">
     <Ms2ShaderSourceHash Files="@(_Ms2ShaderSource)" Root="$(MSBuildProjectDirectory)">
       <Output TaskParameter="Hash" PropertyName="_Ms2ShaderHashMade" />
