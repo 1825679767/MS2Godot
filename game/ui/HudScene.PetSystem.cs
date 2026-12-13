@@ -125,7 +125,7 @@ public partial class HudScene
         c.NoticeText = SystemNoticeText;
         c.ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind);
         c.PetBag = () => live.Pets.Inventory;
-        c.PlayingScoreUid = () => live.PlayingScoreUid;
+        c.PlayingScoreUid = PlayingScoreUid;
         c.InventoryBag = () => BagView;
         c.ItemSoundByUid = uid => { if (BagItem(uid) is { } i) PlayItemSound(i.Data); };   // PlayItemSoundByUid
         c.ShiftHeld = () => Input.IsKeyPressed(Key.Shift);

@@ -62,7 +62,7 @@ public partial class HudScene
             PlayerAlive = () => live.Me is { Dead: false },
             CanMove = it => StorageSender.BindingAllows(it, live.CharacterId),
             IsScoreItem = id => hudModel.Tables.Items.Get(id)?.IsScoreItem ?? false,
-            PlayingScoreUid = () => live.PlayingScoreUid,
+            PlayingScoreUid = PlayingScoreUid,
             SummonUid = () => live.Me?.Pet?.Uid ?? 0,
             IsPetItem = id => hudModel.Tables.Items.Get(id)?.IsPetItem ?? false,
             BindNotice = score => SystemNoticeText(hudModel.Tables.Common(score ? "s_item_err_binditem_by_playing_score" : "s_item_err_binditem_by_summon_pet") ?? ""),
