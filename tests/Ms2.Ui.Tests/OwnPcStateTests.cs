@@ -70,4 +70,19 @@ public class OwnPcStateTests
         var walking = new GuideManager(new StateWorld(OwnPcState.CurStateId(me.State, false, false, 2)));
         Assert.That(condition.Check(walking), Is.EqualTo(0), "walking: state 2");
     }
+
+    /// <summary>StateIdle::vfunc_9 (stateidle.cpp:320-334): the own land idle's sub id, which the sync record carries, is 9 in
+    /// the cube mode 1 and 8 with a held lift; it goes back to 1 after the craft, and water keeps 7.</summary>
+    [Test]
+    public void TheCraftIdleSubIsNineInCubeModeOneAndEightWithALift()
+    {
+        Assert.That(OwnPcState.IdleSub(runX: false, onWater: false, waterRunner: false, cubeMode1: true), Is.EqualTo(9), "UGC_CRAFT_IDLE");
+        Assert.That(OwnPcState.IdleSub(runX: true, onWater: false, waterRunner: false, cubeMode1: true), Is.EqualTo(9), "the cube mode wins over RunX");
+        Assert.That(OwnPcState.IdleSub(runX: false, onWater: false, waterRunner: false, holdsLift: true), Is.EqualTo(8), "CRAFT_IDLE");
+        Assert.That(OwnPcState.IdleSub(runX: false, onWater: false, waterRunner: false, cubeMode1: true, holdsLift: true), Is.EqualTo(9), "mode 1 first");
+        Assert.That(OwnPcState.IdleSub(runX: false, onWater: true, waterRunner: false, cubeMode1: true), Is.EqualTo(7), "water first");
+        Assert.That(OwnPcState.CraftIdleSub(9, cubeMode1: false, holdsLift: false), Is.EqualTo(1), "after the craft: 9 back to 1");
+        Assert.That(OwnPcState.CraftIdleSub(8, cubeMode1: false, holdsLift: false), Is.EqualTo(1), "8 back to 1");
+        Assert.That(OwnPcState.CraftIdleSub(0xc, cubeMode1: false, holdsLift: false), Is.EqualTo(0xc), "RunX stays");
+    }
 }

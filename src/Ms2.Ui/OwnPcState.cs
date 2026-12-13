@@ -43,13 +43,23 @@ public static class OwnPcState
     /// The own PC's StateIdle m_n10, which FUN_14166cc80 (@0x14166cc80, pcbase.cpp:1214-1217: the state's GetStateId, its m_n10,
     /// state.cpp:587-590) returns: vfunc_4 (@0x1417cd520, stateidle.cpp:170-180) sets 0xc with the RunX flag (FUN_141676b70), else
     /// 1, then 7 on water (FUN_141675ed0); MyPC's frame (stateidle.cpp:300-324) takes a water-running ridee's water as none and
-    /// puts 7 back to 1, and sets 7 again on water.
+    /// puts 7 back to 1, and sets 7 again on water. On land (<see cref="CraftIdleSub"/>) the cube mode 1 takes 9 and a held
+    /// lift 8.
     /// </summary>
-    public static int IdleSub(bool runX, bool onWater, bool waterRunner)
+    public static int IdleSub(bool runX, bool onWater, bool waterRunner, bool cubeMode1 = false, bool holdsLift = false)
     {
-        if (onWater) return waterRunner ? 1 : WaterIdleSub;
-        return runX ? 0xc : 1;
+        if (onWater && !waterRunner) return WaterIdleSub;
+        return CraftIdleSub(onWater ? 1 : runX ? 0xc : 1, cubeMode1, holdsLift);
     }
+
+    /// <summary>
+    /// The land idle's sub id in a craft: StateIdle::vfunc_9 (stateidle.cpp:320-334, MyPC only, State::FUN_1417b84b0) sets 9
+    /// in the cube mode 1 (PC::IsCubeMode1; UGC_CRAFT_IDLE "Ugc_Build_A" by FUN_1417ced70, :611-617), else 8 with a held lift
+    /// (PC::FUN_141659690; CRAFT_IDLE "BuildMod_Idle_A" by FUN_1417ceca0, :601-608), else puts 8 or 9 back to 1. The id is
+    /// what the own sync record carries, so the other players' StateIdle plays the same sequence.
+    /// </summary>
+    public static int CraftIdleSub(int sub, bool cubeMode1, bool holdsLift) =>
+        cubeMode1 ? 9 : holdsLift ? 8 : sub is 8 or 9 ? 1 : sub;
 
     /// <summary>
     /// MyPC::FUN_141527160 (@0x141527160, mypc.cpp:1873-1882), whether the own PC may enter a call state (the world map's OnTaxi
