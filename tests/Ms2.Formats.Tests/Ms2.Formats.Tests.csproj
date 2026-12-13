@@ -8,9 +8,10 @@
     <DefineConstants>$(DefineConstants);MS2_NO_MSBUILD_TASK</DefineConstants>
     <!-- The corpus sweeps allocate ~6 GB of short-lived large arrays (pack buffers, nif arrays) per sweep class, which
          starts a background gen2 every ~19 MB; test threads then wait in large-object allocation while it runs. The live
-         set is small (~230 MB), so a blocking gen2 is cheaper: full run 2491 -> 2214 s CPU (two alternated pairs, -11%),
-         wall 1568 -> 1152 s, same 1957 passed, peak RSS unchanged (3.4-4.5 GB). The finalizer thread was 0.3 s of the
-         run, not the cost. A larger LOH threshold also helped but throws OutOfMemoryException on .NET 8 above 4 MB. -->
+         set is small (~230 MB), so a blocking gen2 is cheaper: full run CPU -11% (two alternated pairs), the background
+         GC thread's ~200-250 s per run gone, same tests pass, peak RSS within the same range. The finalizer thread was
+         0.3 s of the run, not the cost. A larger LOH threshold also helped on .NET 10 but threw OutOfMemoryException on
+         .NET 8 at 8 and 16 MB (0x3F0000 passed). -->
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
