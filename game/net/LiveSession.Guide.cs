@@ -27,7 +27,7 @@ public partial class LiveSession
     /// <summary>UIInventoryDialog::s_nAlignMode (uiinventorydialog.cpp:481): EquipWeaponTutorial's isUse while it runs, 0 otherwise;
     /// the inventory's vfunc_43 reads it at each layout.</summary>
     public int InventoryAlignMode { get; private set; }
-    /// <summary>s_nUseOpenAnim (uimyinfodialog.cpp:154): the same action's flag for the my-info dialog's vfunc_43.</summary>
+    /// <summary>s_nUseOpenAnim (uimyinfodialog.cpp:151, @0x143af4550): the same action's flag for the my-info dialog's vfunc_43.</summary>
     public int MyInfoUseOpenAnim { get; private set; }
 
     /// <summary>
