@@ -983,6 +983,7 @@ public sealed partial class RemoteLayer : Node3D
             if (change == Ms2.Ui.Skills.HitReaction.Change.Hit) r.Pc.EnterHit(remoteHitData, remoteHitData.Duration > 0f);
             else if (change == Ms2.Ui.Skills.HitReaction.Change.Idle) r.Pc.ReactIdle();
             else if (change == Ms2.Ui.Skills.HitReaction.Change.Grab) r.Pc.States.Grab(record.OwnerId, grabNode);
+            else if (total < 0) r.Pc.States.Hurt();   // pState->vfunc_6() on the state kept (pc.cpp:952, :1075)
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
     }
@@ -1259,6 +1260,7 @@ public sealed partial class RemoteLayer : Node3D
         PrefetchCasts(u, gender, body.anims);   // its first cast's sequences, effects and sounds, on the worker paths
         var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, SpawnPoint(G(u.Position)), u.Rotation.Z, faceGrids);
         pc.JobGroup = u.User.JobCode;          // the user block's job group (CharacterInfo maps JobGroup from it)
+        pc.Gender = gender;
         pc.Platforms = LiveSession.Instance?.Breakables;   // the ride on a moving marker (PCBase::vfunc_68)
         pc.BattleStance = u.InBattle;
         pc.Effects = PlayGroundEffects;

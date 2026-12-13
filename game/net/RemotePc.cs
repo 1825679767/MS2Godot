@@ -631,6 +631,21 @@ public sealed partial class RemotePc : IRemotePc
     }
     string seqName, seqKey;
 
+    /// <summary>PCBase::PlayAnimation by name through CAnimationManager::PlayAnimation (animationmanager.cpp:248-265): the
+    /// weapon prefix in front when the body has that sequence (<see cref="ActionAnims.Played"/>, remembered per prefix and
+    /// name), else the name.</summary>
+    public bool PlayNamed(string name, float rate) => Mount == null ? PlayKey(Anims?.Played(name, WeaponPrefix), rate) : PlaySequence(name, rate);
+    /// <summary>The sequence playing is the one <see cref="PlayNamed"/> plays for <paramref name="name"/>.</summary>
+    public bool IsNamed(string name) => currentName != null && Mount == null && Anims?.Played(name, WeaponPrefix) == currentName;
+    /// <summary>FUN_14166de90(action, current): the sequence playing is the action's, or one of its names under the weapon
+    /// prefix played by name (<see cref="ActionAnims.IsActionSequence"/>).</summary>
+    public bool SequenceOfAction(int action) => currentName != null && (currentAct == action
+        || Mount == null && Anims != null && Anims.IsActionSequence((Act)action, currentName, WeaponPrefix));
+    /// <summary>The text key's time in the sequence playing (s, unscaled), -1 without one.</summary>
+    public float PlayingKeyTime(string key) => Mount != null ? Mount.TextKeyTime(currentName, key) : Anims?.TextKey(currentName, key) ?? -1f;
+    /// <summary>PC::GetGender: the user block's gender (0 male, 1 female).</summary>
+    public int Gender { get; set; }
+
     /// <summary>A loaded sequence by its AnimationPlayer key, outside the action table: the default transition from the
     /// current sequence; nothing when it is already playing or the body lacks it.</summary>
     bool PlayKey(string key, float rate)
@@ -883,6 +898,7 @@ public sealed partial class RemotePc : IRemotePc
             if (pc.Mount == null) pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031)
             pc.FaceTextKey(key);                      // the emo_ keys of the target sequence (pcbase.cpp:1032-1039)
             if (Cast) pc.States.CastTextKey(key, (float)time);
+            else pc.States.StateTextKey(key);         // the state's TextKeyEvent (StateCrawl::TextKeyEvent)
             return true;                              // a key that took the sequence back restarted the reader; the rest go on
         }
     }

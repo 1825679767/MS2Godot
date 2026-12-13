@@ -108,6 +108,20 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>PlayAnimation(name, rate, false, false): a sequence by its name; nothing when the sequence is playing or the
     /// body has no such sequence (false).</summary>
     bool PlaySequence(string name, float rate);
+    /// <summary>PCBase::PlayAnimation(name, rate, false, false) through CAnimationManager::PlayAnimation
+    /// (animationmanager.cpp:248-265): the weapon prefix (PC::vfunc_60) in front of <paramref name="name"/> when the body
+    /// has that sequence, else the name; nothing when it is playing already (false when the body has neither).</summary>
+    bool PlayNamed(string name, float rate) => PlaySequence(name, rate);
+    /// <summary>FUN_14166dc50 compared with <paramref name="name"/>: the sequence playing is the one
+    /// <see cref="PlayNamed"/> plays for the name.</summary>
+    bool IsNamed(string name) => false;
+    /// <summary>FUN_14166de90(<paramref name="action"/>, current) for a sequence played by name too: the sequence playing
+    /// is one of the action's names under the vfunc_60 prefix (pcbase.cpp:3515-3534).</summary>
+    bool SequenceOfAction(int action) => IsAction(action);
+    /// <summary>The time (s, unscaled) of the text key <paramref name="key"/> in the sequence playing, -1 without one.</summary>
+    float PlayingKeyTime(string key) => -1f;
+    /// <summary>PC::GetGender (pc.cpp): 0 male, 1 female.</summary>
+    int Gender => 0;
     /// <summary>SetTargetAnimation(seq, speed, true) (a forced restart: NiActorManager::Reset first), Update and
     /// SetOffset: the cast's sequence again from <paramref name="time"/> (s); the next frame throws its text keys from 0
     /// to the new time.</summary>
@@ -201,8 +215,9 @@ public struct HoldTarget
 /// Ported states: StateIdle (1), StateWalk (2), StateLand (4), StateFall (5), StateJump (6), StateSwim (0x1b), StateFallDamage (0x1f), and StateSkill
 /// (0x10) as far as the queue and the next state go (<see cref="Cast"/>, <see cref="CastSequenceEnded"/>, <see cref="EndSkill"/>), StateHold (0x20, on
 /// the held actor's node: <see cref="Hold"/>), StateGrabTarget (0x2b, on the grabber's node: <see cref="Release"/>), and
-/// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>.
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: crawl, ladder, rope, dash, climb, swim
+/// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>,
+/// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>.
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, rope, climb, swim
 /// dash, ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
 /// StateGrabTarget, StateGlide and the two emotion states only. The push
@@ -218,7 +233,8 @@ public sealed class RemotePcStates
     public const int StateNone = 0, StateIdle = 1, StateWalk = 2, StateLand = 4, StateFall = 5, StateJump = 6,
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
-        StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e;
+        StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
+        StateCrawl = 3, StateDash = 0x14;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -348,7 +364,8 @@ public sealed class RemotePcStates
         ActRun = 0x1c, ActWalk = 0x1d, ActRunX = 0x1f, ActTalkIdle = 0x2e, ActSpecialJumpUp = 0x2a, ActSpecialJumpDown = 0x2b,
         ActWaterIdle = 0x30, ActWaterSwim = 0x31, ActHoldIdle = 0x3e, ActStun = 0x28, ActFallDamage = 0x3f,
         ActUgcCraftIdle = 0x36, ActCraftIdle = 0x37, ActCraftRun = 0x38, ActCraftWalk = 0x39, ActCraftJumpUp = 0x3a,
-        ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c;
+        ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c, ActJumpDashDown = 6, ActJumpDashLand = 7, ActCrawlIdle = 0x20,
+        ActCrawlCrawling = 0x21, ActHit = 0x35;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -490,6 +507,9 @@ public sealed class RemotePcStates
     /// SetActor): the loop end effect ("endLoopKeepEffect", PlayLoopEndEffect :2376-2388) and the end effect (the state's
     /// exit, :536-545); the effect xml.</summary>
     public Action<string> InsertEffect;
+    /// <summary>GetCommonResource()-&gt;m_strDashEffect (+0x270, commonresource.cpp:156: the common resource key
+    /// "jump_Dash"), the effect StateDash::vfunc_4 inserts on the PC (<see cref="InsertEffect"/>); empty for none.</summary>
+    public string DashEffect = "";
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
     public Action<string> EventSound;
@@ -600,6 +620,10 @@ public sealed class RemotePcStates
 
     // StateWalk (statewalk.h:29-33: m_fSpeed1/m_fSpeed2 store vfunc_96/vfunc_97; m_n50 is only set by MyPC's vfunc_8)
     float walkSpeed1, walkSpeed2; int walkRun = 1; readonly int walkChanged = 0;
+    bool crawling;                                // StateCrawl m_bCrawling
+    float dashDist;                               // StateDash m_fDist
+    Vector3 dashLast, dashDir;                    // StateDash m_posLast, m_dir
+    float dashStopDuration = -1f, dashStopElapsed; // StateDash m_timerStop (s; unarmed below 0)
     // StateJump
     Vector3 jumpDir; int jumpFirstSteer; float jumpSavedSpeed; bool jumpHadInput; static int jumpToggle;
     static readonly int[] JumpSubs = { 0x21, 0x23, 0x22, 0x24 };   // m_aSub (@0x1417d5160, statejump.cpp:82-85): {0x21, 0x23}, +2 {0x22, 0x24}
@@ -1592,6 +1616,16 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StateCrawl:
+                // StateCrawl::vfunc_4 (@0x1417befc0, state.cpp:1640-1646): the crawl sub whatever the record's, not
+                // crawling, the face rests
+                subs[s] = 0x1c;
+                crawling = false;
+                Emotion?.FaceRest();                          // FUN_14166f8f0(0, 1)
+                break;
+            case StateDash:
+                DashEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -1745,6 +1779,14 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StateCrawl:
+                // StateCrawl::vfunc_5 (@0x1417bf020, state.cpp:1650-1656): the crawl sub, the row's run speed
+                subs[s] = 0x1c;
+                Speed = pc.RunSpeed;
+                break;
+            case StateDash:
+                Speed = pc.RunSpeed;                          // StateDash::vfunc_5 (@0x1417bfb70, state.cpp:1799-1804)
+                break;
             case StateWalk:
                 // StateWalk::vfunc_5 (statewalk.cpp:157-163)
                 subs[s] = 0x18;
@@ -1845,6 +1887,8 @@ public sealed class RemotePcStates
     {
         switch (Cur)
         {
+            case StateCrawl: CrawlMove(dt); break;
+            case StateDash: DashMove(dt); break;
             case StateIdle:
             case StateLand:
             case StateDead:
@@ -2011,6 +2055,8 @@ public sealed class RemotePcStates
                 break;
             }
             case StateWalk: WalkFrame(); break;
+            case StateCrawl: CrawlFrame(); break;
+            case StateDash: DashFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -2200,9 +2246,173 @@ public sealed class RemotePcStates
         if (!pc.IsAction(key)) pc.PlayAction(key, 1f, false);
     }
 
+    // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// StateCrawl::vfunc_3 (@0x1417bf080, state.cpp:1659-1672): vfunc_63 is 1 for a PC that is not MyPC
+    /// (pcbase.cpp:1248, m_unk_158 0). In the crawl sub (0x1c) the move direction (CalcMoveDirectionNoYaw) at vfunc_95
+    /// while the sequence is between its begin_crawling and end_crawling keys, else at 0.0001 m/s, as the controller's
+    /// velocity and the frame's move; the still sub (0x1b) moves by zero.
+    /// </summary>
+    void CrawlMove(float dt)
+    {
+        var move = Vector3.Zero;
+        if (subs[StateCrawl] == 0x1c)
+        {
+            var dir = MoveDirection();
+            float speed = crawling ? EffectiveSpeed : 0.01f;   // 0.0001 m/s in units
+            pc.SetVelocity(dir * speed);
+            move = dir * (speed * dt);
+        }
+        MoveBy(move, dt);
+    }
+
+    /// <summary>
+    /// StateCrawl::vfunc_9 (@0x1417bf3f0, state.cpp:1685-1719): on water StateSwim, in the air past the fall delay
+    /// StateFall; the still sub (0x1b) plays CRAWL_IDLE (0x20), the crawl sub plays Prostrate_Crawl_A, or
+    /// Prostrate_Crawl_B for a female PC (GetGender 1), by name, setting the speed to 0.807 or 0.84 m/s when the name is
+    /// not the one playing (FUN_14166dc50). The input test of vfunc_8 that changes the sub is MyPC's (mypc.cpp:2966): a
+    /// remote PC's sub comes from its records.
+    /// </summary>
+    void CrawlFrame()
+    {
+        if (pc.OnWater) { ChangeState(StateSwim); return; }
+        int delay = Ms(MathF.Sqrt(3f / MathF.Abs(pc.Gravity / 100f)));
+        if (pc.InAirFor(delay)) { ChangeState(StateFall); return; }
+        switch (subs[StateCrawl])
+        {
+            case 0x1b:
+                if (!pc.IsAction(ActCrawlIdle)) pc.PlayAction(ActCrawlIdle, pc.AnimSpeed, false);
+                break;
+            case 0x1c:
+            {
+                string name = pc.Gender == 1 ? CrawlFemale : CrawlMale;
+                if (!pc.IsNamed(name))
+                {
+                    Speed = name == CrawlMale ? 80.7f : 84f;
+                    pc.PlayNamed(name, pc.AnimSpeed);
+                }
+                break;
+            }
+        }
+    }
+    const string CrawlMale = "Prostrate_Crawl_A", CrawlFemale = "Prostrate_Crawl_B";
+
+    /// <summary>
+    /// A text key of the body's sequence: StateCrawl::TextKeyEvent (@0x1417bf760, state.cpp:1722-1731), in a sequence of
+    /// CRAWL_CRAWLING (0x21, FUN_14166de90) begin_crawling starts the crawl's move and end_crawling stops it.
+    /// </summary>
+    public void StateTextKey(string key)
+    {
+        if (Cur != StateCrawl || !pc.SequenceOfAction(ActCrawlCrawling)) return;
+        if (key == "begin_crawling") crawling = true;
+        else if (key == "end_crawling") crawling = false;
+    }
+
+    /// <summary>
+    /// StateDash::vfunc_4 (@0x1417bf9f0, state.cpp:1782-1797): the distance cleared, the position and the facing
+    /// (GetForwardDirection: -UNIT_Y turned by the Z rotation) kept, the speed 20 m/s, the jump stopped, the stop timer
+    /// disarmed, then the dash effect (GetCommonResource()-&gt;m_strDashEffect) inserted on the PC.
+    /// </summary>
+    void DashEnter()
+    {
+        dashDist = 0f;
+        dashLast = pc.Position;
+        float z = pc.RotationZ * 3.1415927f / 180f;
+        dashDir = new Vector3(MathF.Sin(z), -MathF.Cos(z), 0);
+        Speed = 2000f;
+        pc.StopJump();
+        dashStopDuration = -1f;
+        if (DashEffect.Length != 0) InsertEffect?.Invoke(DashEffect);
+    }
+
+    /// <summary>
+    /// StateDash::vfunc_3 (@0x1417bfbd0, state.cpp:1807-1848): in the rush (0x1d) and the hit rush (0x20) the facing at
+    /// vfunc_95; a step under 2 units (a frame at the client's 60 fps) is blocked and goes to StateIdle, touching the
+    /// ground starts the skid (0x1f), 600 units past the start goes on (0x1e) until the ground. The skid moves at full
+    /// speed until the stop timer is armed, then at 20 m/s times (1 - its ratio), and not at all once it ran out.
+    /// </summary>
+    void DashMove(float dt)
+    {
+        int sub = subs[StateDash];
+        switch (sub)
+        {
+            case 0x1d:
+            case 0x20:
+            {
+                MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                var p = pc.Position;
+                float step = MathF.Sqrt((p.X - dashLast.X) * (p.X - dashLast.X) + (p.Y - dashLast.Y) * (p.Y - dashLast.Y));
+                dashDist += step;
+                dashLast = p;
+                if (step < DashMinStep * dt * 60f) ChangeState(StateIdle);
+                else if (pc.OnGround) subs[StateDash] = 0x1f;
+                else if (dashDist >= 600f) subs[StateDash] = 0x1e;
+                break;
+            }
+            case 0x1e:
+                if (pc.OnGround) subs[StateDash] = 0x1f;
+                else MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                break;
+            case 0x1f:
+                if (dashStopDuration < 0f) MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                else if (dashStopElapsed < dashStopDuration)
+                {
+                    dashStopElapsed += dt;
+                    Speed = 2000f * (1f - MathF.Min(dashStopElapsed / dashStopDuration, 1f));
+                    MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                }
+                break;
+        }
+    }
+    /// <summary>StateDash::vfunc_3's blocked step (units per client frame).</summary>
+    const float DashMinStep = 2f;
+
+    /// <summary>
+    /// StateDash::vfunc_9 (@0x1417c0180, state.cpp:1852-1868): the skid plays JUMP_DASH_LAND (7) when it is not playing,
+    /// refreshes the ground material (vfunc_93(true)) and plays the ground's "land" effects; the rush plays
+    /// JUMP_DASH_DOWN (6). StateDash::AnimActivated (@0x1417c0320, :1878-1888) arms the stop timer at the start of 7 to
+    /// its "stop" key (the time left at the played rate).
+    /// </summary>
+    void DashFrame()
+    {
+        switch (subs[StateDash])
+        {
+            case 0x1f:
+                if (!pc.IsAction(ActJumpDashLand))
+                {
+                    if (pc.PlayAction(ActJumpDashLand, pc.AnimSpeed, false))
+                    {
+                        float stop = pc.PlayingKeyTime("stop");
+                        if (stop >= 0f) { dashStopDuration = stop / MathF.Max(pc.AnimSpeed, 1e-6f); dashStopElapsed = 0f; }
+                    }
+                    pc.RefreshGround();
+                    pc.PlayEffects("land");
+                }
+                break;
+            case 0x1d:
+                if (!pc.IsAction(ActJumpDashDown)) pc.PlayAction(ActJumpDashDown, pc.AnimSpeed, false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The current state's vfunc_6, which PC::vfunc_33 / vfunc_35 call after a hit of damage that changed no state
+    /// (pc.cpp:925-952, :1048-1075: pState is the state before the reaction then). StateDash::vfunc_6 (@0x1417c0470,
+    /// state.cpp:1900-1909): in the rush the PC goes on hit (0x20) and plays HIT (0x35); State::vfunc_6 does nothing.
+    /// </summary>
+    public void Hurt()
+    {
+        if (Cur != StateDash || subs[StateDash] != 0x1d) return;
+        subs[StateDash] = 0x20;
+        if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);
+    }
+
     /// <summary>NiActorManager's end of sequence (PCBase -> CStateManager::OnEndOfSequence -> the state's EndOfSequence).</summary>
     public void SequenceEnded(int action)
     {
+        // StateDash::EndOfSequence (@0x1417c0400, state.cpp:1891-1896): the end of JUMP_DASH_LAND goes to StateIdle
+        if (Cur == StateDash && action == ActJumpDashLand) ChangeState(StateIdle);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix

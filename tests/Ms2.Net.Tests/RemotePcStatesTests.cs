@@ -109,6 +109,15 @@ public class RemotePcStatesTests {
         public readonly List<(Vector3 dir, float dist, float height, float up)> LedgeAsked = new();
         public bool LedgeAhead(Vector3 dir, float dist, float height, float up) { LedgeAsked.Add((dir, dist, height, up)); return Ledge; }
         public bool Pushed { get; set; }
+        public int Gender { get; set; }
+        public bool PlayNamed(string name, float rate) { PlaySequence(name, rate); NamedRates.Add(rate); return true; }
+        public readonly List<float> NamedRates = new();
+        public bool IsNamed(string name) => Current == -1 && Sequences.Count > 0 && Sequences[^1] == name;
+        /// <summary>The crawl names are CRAWL_CRAWLING's (0x21) in the action table.</summary>
+        public bool SequenceOfAction(int action) => Current == action
+            || action == 0x21 && Current == -1 && Sequences.Count > 0 && Sequences[^1].StartsWith("Prostrate_Crawl", StringComparison.Ordinal);
+        public readonly Dictionary<string, float> PlayingKeys = new();
+        public float PlayingKeyTime(string key) => PlayingKeys.TryGetValue(key, out float t) ? t : -1f;
     }
 
     // the default field camera's Euler rotation (CameraMathTests: hangle 45, vangle 30), its flat view direction (1, 1)/sqrt 2
@@ -2651,5 +2660,102 @@ public class RemotePcStatesTests {
         int afterIdle = frames;
         Run(sm, 0.1f);
         Assert.That(frames, Is.EqualTo(afterIdle));
+    }
+
+    // ---- StateCrawl (3) and StateDash (0x14) ----
+
+    [Test] public void CrawlEntersTheCrawlSubAndMovesOnlyBetweenItsKeys() {
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        // StateCrawl::vfunc_4 (state.cpp:1640-1650): the crawl sub 0x1c whatever the record's sub, not crawling
+        sm.Push(Rec(3, 0x1b, b.Position, new Vector2(0, 1), 0f));
+        Run(sm, 0.1f);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateCrawl, 0x1c)));
+        Assert.That(b.Sequences, Does.Contain("Prostrate_Crawl_A"));
+        // StateCrawl::vfunc_3: 0.0001 m/s before begin_crawling
+        var p0 = b.Position; Run(sm, 0.5f);
+        Assert.That((b.Position - p0).Length(), Is.LessThan(0.1f));
+        // begin_crawling of the CRAWL_CRAWLING sequence: vfunc_95 at 0.807 m/s along the record's direction
+        sm.StateTextKey("begin_crawling");
+        p0 = b.Position; Run(sm, 1f);
+        Assert.That((b.Position - p0).Length(), Is.EqualTo(80.7f).Within(1.5f));
+        sm.StateTextKey("end_crawling");
+        p0 = b.Position; Run(sm, 0.5f);
+        Assert.That((b.Position - p0).Length(), Is.LessThan(0.1f));
+        // a record's still sub (0x1b) plays CRAWL_IDLE (0x20) and does not move
+        sm.Push(Rec(3, 0x1b, b.Position, new Vector2(0, 1), 0f));
+        sm.StateTextKey("begin_crawling");
+        p0 = b.Position; Run(sm, 0.5f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActCrawlIdle));
+        Assert.That((b.Position - p0).Length(), Is.LessThan(0.01f));
+    }
+
+    [Test] public void CrawlPlaysTheFemaleSequenceAtItsSpeed() {
+        var b = new Body { Gender = 1 };
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(3, 0x1c, b.Position, new Vector2(0, 1), 0f));
+        Run(sm, 0.1f);
+        Assert.That(b.Sequences[^1], Is.EqualTo("Prostrate_Crawl_B"));
+        sm.StateTextKey("begin_crawling");
+        var p0 = b.Position; Run(sm, 1f);
+        Assert.That((b.Position - p0).Length(), Is.EqualTo(84f).Within(1.5f));
+        // a crawl key outside the crawl state is no one's
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f)); Run(sm, 0.1f);
+        sm.StateTextKey("begin_crawling");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void DashRushesForwardThenSkidsToIdle() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
+        b.PlayingKeys["stop"] = 0.167f;
+        var sm = new RemotePcStates(b);
+        var inserted = new List<string>();
+        sm.InsertEffect = inserted.Add; sm.DashEffect = "Eff_Dash";
+        sm.Spawn();
+        sm.Push(Rec(0x14, 0x1d, b.Position, Vector2.Zero, 0f, yaw: 90));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateDash, 0x1d)));
+        Assert.That(inserted, Is.EqualTo(new[] { "Eff_Dash" }));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActJumpDashDown));
+        // GetForwardDirection at z 90: (1, 0); 20 m/s
+        var p0 = b.Position; sm.Update(1 / 60f);
+        Assert.That(b.Position.X - p0.X, Is.EqualTo(2000f / 60f).Within(0.01f));
+        Assert.That(b.Position.Y - p0.Y, Is.EqualTo(0f).Within(0.01f));
+        // falls onto the ground: the skid (0x1f) plays JUMP_DASH_LAND with the land effects, then slows to a stop
+        for (int i = 0; i < 60 && sm.Sub != 0x1f; i++) sm.Update(1 / 60f);
+        Assert.That(sm.Sub, Is.EqualTo(0x1f));
+        sm.Update(1 / 60f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActJumpDashLand));
+        Assert.That(b.Effects, Has.Some.Matches<(string action, string ground)>(e => e.action == "land"));
+        float before = 0f;
+        for (int i = 0; i < 30; i++) { p0 = b.Position; sm.Update(1 / 60f); float step = b.Position.X - p0.X; if (i == 1) before = step; }
+        p0 = b.Position; sm.Update(1 / 60f);
+        Assert.That(before, Is.GreaterThan(0f));
+        Assert.That(b.Position.X - p0.X, Is.EqualTo(0f).Within(1e-3f));   // the stop timer ran out: no move
+        sm.SequenceEnded(RemotePcStates.ActJumpDashLand);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void DashHitInTheRushPlaysHitAndALongRushGoesOn() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 300) };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(0x14, 0x1d, b.Position, Vector2.Zero, 0f, yaw: 90));
+        sm.Update(1 / 60f);
+        sm.Hurt();
+        Assert.That(sm.Sub, Is.EqualTo(0x20));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActHit));
+        // a hit outside the rush changes nothing
+        sm.Hurt();
+        Assert.That(b.Played.FindAll(a => a == RemotePcStates.ActHit), Has.Count.EqualTo(1));
+        // a rush of 600 units in the air goes on (0x1e)
+        var c = new Body { RotationZ = 90, Position = new Vector3(0, 0, 30000) };   // the record's position is a short
+        var sc = new RemotePcStates(c);
+        sc.Spawn();
+        sc.Push(Rec(0x14, 0x1d, c.Position, Vector2.Zero, 0f, yaw: 90));
+        for (int i = 0; i < 30; i++) sc.Update(1 / 60f);
+        Assert.That(sc.Sub, Is.EqualTo(0x1e));
     }
 }

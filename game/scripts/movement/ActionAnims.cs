@@ -21,7 +21,7 @@ public sealed class ActionAnims
         LadderLUp = 13, LadderRUp = 14, LadderUpLand = 15, LadderUpTake = 16,
         ClimbIdle = 17, ClimbLUp = 18, ClimbLCenter = 19, ClimbLDown = 20, ClimbRUp = 21, ClimbRCenter = 22,
         ClimbRDown = 23, ClimbUpLand = 24, ClimbUpTake = 25, ClimbDownLand = 26, ClimbDownTake = 27,
-        Run = 28, Walk = 29, PoleUp = 34, PoleDown = 35, PoleIdle = 36, PoleTurn = 37, PoleTake = 38, Stun = 40, SpecialJumpUp = 42, SpecialJumpDown = 43,
+        Run = 28, Walk = 29, CrawlIdle = 32, CrawlCrawling = 33, PoleUp = 34, PoleDown = 35, PoleIdle = 36, PoleTurn = 37, PoleTake = 38, Stun = 40, SpecialJumpUp = 42, SpecialJumpDown = 43,
         TalkUp = 45, TalkIdle = 46, ListenIdle = 47,
         WaterIdle = 48, WaterSwim = 49, WaterDash = 50, Revival = 51, Dead = 52, Hit = 53,
         UgcCraftIdle = 54, CraftIdle = 55, CraftRun = 56, CraftWalk = 57, CraftJumpUp = 58, CraftJumpDown = 59, CraftJumpLand = 60,
@@ -308,7 +308,7 @@ public sealed class ActionAnims
             aa.lists[a] = list;
             string key = list[0].ToLowerInvariant();
             // loaded on demand (battle stance, NameAt, the cube mode's carry and build motions, the grabbed body's STUN)
-            if (a is Act.BattleIdle or Act.Stun or Act.ModePvpDead or Act.ModePvpWin or (>= Act.UgcCraftIdle and <= Act.CraftJumpLand)) { aa.names[a] = key; continue; }
+            if (a is Act.BattleIdle or Act.Stun or Act.CrawlIdle or Act.CrawlCrawling or Act.ModePvpDead or Act.ModePvpWin or (>= Act.UgcCraftIdle and <= Act.CraftJumpLand)) { aa.names[a] = key; continue; }
             if (!lib.HasAnimation(key))
             {
                 var at = ($"{bodyDir}/{key}.kf", list[0]);
@@ -385,6 +385,19 @@ public sealed class ActionAnims
     }
 
     readonly Dictionary<(string Prefix, string Name), string> played = new();
+
+    /// <summary>
+    /// FUN_14166de90(type, current) (pcbase.cpp:3515-3534): <paramref name="key"/> is one of the action's names as
+    /// <see cref="Played"/> plays it under <paramref name="prefix"/> (a state that plays the action's sequence by name, as
+    /// StateCrawl plays Prostrate_Crawl_A, still reads as that action). Allocation-free once each name was played.
+    /// </summary>
+    public bool IsActionSequence(Act a, string key, string prefix)
+    {
+        if (key == null || !lists.TryGetValue(a, out var list)) return false;
+        foreach (var n in list)
+            if (n.Length > 0 && Played(n, prefix) == key) return true;
+        return false;
+    }
     /// <summary>Keys whose kf the body's pack lacks: a repeat <see cref="Sequence"/> of one does not read the pack and throw again.</summary>
     readonly HashSet<string> noKf = new(StringComparer.Ordinal);
     Func<string, bool> hasSequence;
