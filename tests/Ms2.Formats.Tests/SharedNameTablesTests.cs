@@ -94,6 +94,7 @@ public class SharedNameTablesTests
             double ms = sw.Elapsed.TotalMilliseconds;
             long bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
             TestContext.Out.WriteLine($"{DataSets.Var}: {n} {table.Count} rows, one read {bytes / 1048576.0:F2} MB {ms:F1} ms");
+            if (n == "mapname") table = DesignLabField.WithMapName(table);   // the one own row: the Design Lab's English name
             var shared = strings.Shared(n);
             Assert.That(shared, Is.EquivalentTo(table), n);
             Assert.That(new GameStrings(packs, "en").Shared(n), Is.SameAs(shared), n + ": one rows object per data set");
