@@ -12,7 +12,7 @@ namespace Ms2.Net.Packets;
 /// @0x141909880: i32 npc id, narrow illustration, wide script, i32 duration, u8 flag), 7 ClearTalks (@0x141909e80, no body),
 /// 8 BalloonTalk (FUN_141909eb0 @0x141909eb0: u8 raw, i32 object id, wide text, i32 duration, i32 delay), 9 ClearBalloonGroup
 /// (@0x14190a400: i32 object id), 10 Caption (@0x14190a6e0: four wide strings, i32 duration, three floats), 11 Opening (@0x14190ac70:
-/// wide text, bool), 12 Intro (@0x14190aee0: wide text). A type outside 1 to 12 is <see cref="Other"/>, nothing of it is read.
+/// wide text, bool), 12 Intro (@0x14190aee0: wide text). A type outside 1 to 12 is <see cref="Other"/>: the client's switch has no case for it, nothing of it is read and nothing happens.
 /// The client does not check for leftover bytes after a type, so neither does this reader.
 /// </summary>
 public abstract record CinematicPacket {
@@ -40,7 +40,8 @@ public abstract record CinematicPacket {
     public sealed record Opening(string Text, bool IsOpening) : CinematicPacket;
     /// <summary>Type 12: the intro screen text.</summary>
     public sealed record Intro(string Text) : CinematicPacket;
-    /// <summary>A type that is not ported; nothing of it is read.</summary>
+    /// <summary>A type the client's switch has no case for (UICutSceneCinematic::OnPacket handles 1 to 12 and has no default, uicutscenecinematic.cpp:302-321):
+    /// the client reads nothing of it and does nothing, so neither does this reader.</summary>
     public sealed record Other(byte Type) : CinematicPacket;
 
     public static CinematicPacket Read(ByteReader r) {
