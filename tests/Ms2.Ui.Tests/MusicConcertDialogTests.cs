@@ -301,4 +301,21 @@ public class MusicConcertDialogTests
         TestContext.WriteLine($"firework: '{fx}'");
         Assert.That(fx, Is.Not.Empty);
     }
+
+    /// <summary>vfunc_43 (@0x140e6a050, uimusicconcertdialog.cpp:155-162): after UIDialog's layout the movie entity is placed with
+    /// vfunc_2(5, 0, 0x19), the stage's top left corner 25 down, on every stage size (a resize included).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_strip_sits_in_the_top_left_corner_on_every_stage_size(string set)
+    {
+        var r = Open(set);
+        foreach (var (w, h) in new[] { (1600, 1200), (1920, 1080), (2560, 1440) })
+        {
+            r.Host.Player.StageW = w; r.Host.Player.StageH = h;
+            r.C.Layout(w, h);
+            double x = Rt.ToNumber(r.Host.Get(r.Host.Entity, "x")), y = Rt.ToNumber(r.Host.Get(r.Host.Entity, "y"));
+            TestContext.WriteLine($"{w}x{h}: entity at ({x}, {y})");
+            Assert.That((x, y), Is.EqualTo((0.0, 25.0)), $"{w}x{h}");
+        }
+    }
 }
