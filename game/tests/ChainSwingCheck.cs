@@ -14,12 +14,13 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>the cape's skeleton carries a swing;</item>
 /// <item>standing, the cape's dynamic bones move (gravity settles the chain, the cape wind sways it);</item>
-/// <item>carried along +x at a run's 350 units/s for half a second, the strand tips trail the body (their x relative to the
-/// body drops), and the kinematic bones keep their place on the body.</item>
+/// <item>set off forward at a run's 350 units/s for half a second, the strand ends swing back off their drape and stay on the
+/// body, and the kinematic bones keep their place on it.</item>
 /// </list>
-/// Then the bench: <see cref="BenchCount"/> dressed bodies, each with the cape, run <see cref="BenchFrames"/> frames each way:
-/// the swings' own time per character (in-modifier Stopwatch), the managed bytes they allocate per frame, and the whole
-/// frame's time with the swings on, off, and replaced by an engine SpringBoneSimulator3D per strand (the same bones).
+/// Then the bench: <see cref="BenchCount"/> dressed bodies, each with the cape, walking for <see cref="BenchFrames"/> frames:
+/// the swings' own time per character (in-modifier Stopwatch) and the managed bytes they allocate per frame (must be 0).
+/// With CHAIN_SWING_SHOTS=&lt;dir&gt; (on a display) a side camera follows the first body and saves frames of the stand and the
+/// run there (stand-NN.png, run-NN.png); CHAIN_SWING_OFF=1 turns the swings off first (the rigid cape of before).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class ChainSwingCheck : Node3D
@@ -57,6 +58,14 @@ public partial class ChainSwingCheck : Node3D
             return v;
         }
 
+        var shotDir = System.Environment.GetEnvironmentVariable("CHAIN_SWING_SHOTS");
+        Camera3D cam = null;
+        void Shoot(string name)
+        {
+            if (cam == null) return;
+            GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(shotDir, name + ".png"));
+        }
+
         // ---- one body: the swing moves the cape ----
         var body = Dressed(Vector3.Zero);
         await Frames(5);
@@ -67,6 +76,8 @@ public partial class ChainSwingCheck : Node3D
             fails.Add($"cape {Cape} worn: no swing on any skeleton (the cape's bones keep their rest pose)");
             return;
         }
+        if (System.Environment.GetEnvironmentVariable("CHAIN_SWING_OFF") == "1")
+            foreach (var s in swings) s.Active = false;   // the old code's look, for the before frames: the bones keep their rest pose
         var sw = swings[0];
         var skel = (Skeleton3D)sw.GetParent();
         var sim = sw.Sim;
@@ -86,7 +97,31 @@ public partial class ChainSwingCheck : Node3D
         };
         await Frames(2);
         Vector3 BonePos(int i) => drawn[i];
+        if (!string.IsNullOrEmpty(shotDir))
+        {
+            System.IO.Directory.CreateDirectory(shotDir);
+            cam = new Camera3D { Fov = 40, Far = 5000 };
+            AddChild(cam);
+            AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, 30, 0) });
+            AddChild(new WorldEnvironment { Environment = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color(0.55f, 0.6f, 0.65f), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color(0.6f, 0.6f, 0.6f) } });
+        }
+        void Aim(Vector3 side)
+        {
+            if (cam == null) return;
+            var at = body.GlobalPosition + new Vector3(0, 70, 0);
+            cam.GlobalPosition = at + side * 420 + new Vector3(0, 60, 0);
+            cam.LookAt(at, Vector3.Up);
+        }
         Vector3[] Rest(int[] set) => set.Select(i => BonePos(i) - body.GlobalPosition).ToArray();
+
+        var drape = Vector3.Zero;
+        foreach (int i in leaves) drape += RestGlobal(skel, sim.Body(i).Bone).Origin;
+        foreach (int i in kin) drape -= RestGlobal(skel, sim.Body(i).Bone).Origin * leaves.Length / kin.Length;
+        var back = skel.GlobalTransform.Basis * drape;
+        back.Y = 0;
+        back = back.Normalized();
+        var sideOn = (back.Cross(Vector3.Up).Normalized() + back).Normalized();   // the camera: behind and to the side
+        Aim(sideOn);
 
         // standing: gravity and wind move the dynamic bones from their authored pose
         var authored = dyn.Select(i => skel.GlobalTransform * RestGlobal(skel, sim.Body(i).Bone).Origin - body.GlobalPosition).ToArray();
@@ -95,6 +130,7 @@ public partial class ChainSwingCheck : Node3D
         for (int f = 0; f < 120; f++)
         {
             await Frames(1);
+            if (f % 12 == 0) Shoot($"stand-{f / 12:00}");
             var now = Rest(dyn);
             for (int k = 0; k < dyn.Length; k++) sway = Math.Max(sway, now[k].DistanceTo(prev[k]));
             prev = now;
@@ -107,12 +143,6 @@ public partial class ChainSwingCheck : Node3D
         // running forward (away from the side the cape hangs on, its authored drape) at 350 units/s for 0.5 s: the strands
         // swing back as the body sets off and stay on it. At a steady run they hang near their drape again: the PhysX bodies'
         // angular damping (50 to 300 per second on the king mantle) takes most of a body's turn relative to its joint each step.
-        var drape = Vector3.Zero;
-        foreach (int i in leaves) drape += RestGlobal(skel, sim.Body(i).Bone).Origin;
-        foreach (int i in kin) drape -= RestGlobal(skel, sim.Body(i).Bone).Origin * leaves.Length / kin.Length;
-        var back = skel.GlobalTransform.Basis * drape;
-        back.Y = 0;
-        back = back.Normalized();
         float Behind(int i) => (BonePos(i) - body.GlobalPosition).Dot(back);
         var standLeaves = leaves.Select(Behind).ToArray();
         var standKin = Rest(kin);
@@ -120,7 +150,9 @@ public partial class ChainSwingCheck : Node3D
         for (int f = 0; f < 30; f++)
         {
             body.Position -= back * (350f / 60);
+            Aim(sideOn);
             await Frames(1);
+            if (f % 3 == 0) Shoot($"run-{f / 3:00}");
             for (int k = 0; k < leaves.Length; k++) most[k] = Math.Max(most[k], Math.Abs(Behind(leaves[k]) - standLeaves[k]));
         }
         var runLeaves = leaves.Select(Behind).ToArray();
