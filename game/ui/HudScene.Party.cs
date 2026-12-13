@@ -134,6 +134,7 @@ public partial class HudScene
             Tables = tables,
             SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
             Buddies = CommunityBook(),
+            IsBlindBlocked = name => GameOptions.Blind.IsBlocked(0, name),  // partymanager.cpp:1362
             StringIdText = t => Notices?.Text(t) ?? t.Text ?? "",
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Notice = SystemNoticeText,

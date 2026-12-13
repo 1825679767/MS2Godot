@@ -48,6 +48,7 @@ public partial class HudScene
             Notice = HomeNotice,
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             RefuseInvite = () => GameOptions.AccountCommunity.DisableHomeRequest,     // the community block's disableHomeRequest
+            IsBlindBlocked = name => GameOptions.Blind.IsBlocked(0, name),  // scenestategame.cpp:8385
             IsBlockedBuddy = (name, id) => book != null && (book.IsBlockedName(name) || (id != 0 && book.IsBlocked(id))),
             VisitHome = uid => live.PortalAction.SendMode2(0, 0, 0, uid, ""),        // FUN_1418fd6c0
             Send = live.SendTalk,

@@ -111,6 +111,11 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.ToggleDynamicAction = toggleDynamicAction;   // the messenger's eventEmotion
         executeEmotion = ExecuteEmotionCommand;
         ChatLog.ExecuteEmotion = executeEmotion;             // a typed line's emotion command
+        // UIMessengerBrowser::vfunc_84's drops (uimessenger.cpp:2854, scenestategame.cpp:8385): a blinded name, a blocked
+        // buddy, and a whisper refused by the account's whisper block option (uimessenger.cpp:2868)
+        ChatLog.IsBlinded = name => GameOptions.Blind.IsBlocked(0, name);
+        ChatLog.IsBlockedBuddy = (name, id) => CommunityBook() is { } buddies && (buddies.IsBlockedName(name) || (id != 0 && buddies.IsBlocked(id)));
+        ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, or a Godot text control does
@@ -2562,6 +2567,7 @@ public partial class HudScene : Node, IUiStageHost
             Names = ChatLog,
             Common = hudModel.Tables.Common,
             LocalName = localName,
+            IsBlinded = name => GameOptions.Blind.IsBlocked(0, name),       // QueueTalkLog (uigroupmessenger.cpp:1757)
             LocalCharacterId = () => live?.CharacterId ?? (groupChatFixture ? PartyFixture.SelfCharacterId : 0),
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             ShowSystemNotice = (text, type, log) =>     // ShowSystemNotice, as the user chat's (WireUserChat)

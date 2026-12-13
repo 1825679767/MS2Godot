@@ -66,6 +66,10 @@ public static class GameOptions
     public static GameOption.CharacterFlag MouseControl { get { EnsureCharacter(); return mouseControl; } }
     /// <summary>The character file's "status"/"displayLearningQuestV2" (GetStatusChar).</summary>
     public static GameOption.CharacterFlag LearningQuest { get { EnsureCharacter(); return learningQuest; } }
+    /// <summary>BlindManager: the account folder's BlindList.xml, read with the account file (the client loads it after
+    /// LoadAccountOption, uiserverlistdialog.cpp:622-623). Without a chosen character it is empty and writes nothing.</summary>
+    public static Ms2.Ui.BlindList Blind { get { EnsureCharacter(); return blind; } }
+    static Ms2.Ui.BlindList blind = new();
     /// <summary>The account file's community block (m_account).</summary>
     public static GameOption.AccountCommunity AccountCommunity
     {
@@ -147,6 +151,13 @@ public static class GameOptions
         characterDoc = ReadOrDefault(characterPath, "table/default/defaultcharacteroption.xml");
         accountCommunity = new GameOption.AccountCommunity();
         accountCommunity.Load(accountDoc);
+        var blindList = new Ms2.Ui.BlindList
+        {
+            RegionKr = RegionIndex == 0,       // CFeatureManager::IsRegionKR
+            ServerNow = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        };
+        blindList.Load(f == null ? null : System.IO.Path.Combine(f.Value.Account, Ms2.Ui.BlindList.FileName));
+        blind = blindList;
         soundFlag = new SoundFlag();
         soundFlag.Load(characterDoc);
         mouseControl = GameOption.CharacterFlag.MouseControl();
