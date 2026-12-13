@@ -56,6 +56,7 @@ public sealed partial class InventoryController
                 return QuestStart(item);
             case "QuestScroll":         // @0x140d21520
                 return QuestScroll(item);
+            case "OpenMassive": return OpenMassive(item);       // @0x140d20710
             case "ChangeGuildName":
                 return ChangeGuildName(item);
             case "ChangeCharName":
