@@ -76,6 +76,11 @@ public sealed class UgcCubePaletteDialogController : UiController
     public Func<bool> RegionJp = () => false;
     /// <summary>FUN_141ade9e0 / UIService::OpenDialog(0x4e85): the toggle of the A key.</summary>
     public Action ToggleConstructHelp;
+    /// <summary>CUIService::IsDialogOpen(0x4e3b) / CloseDialog(0x4e3b): the npc shop window, which ExitCraftMode closes first.</summary>
+    public Func<bool> ShopOpen = () => false;
+    public Action CloseShop;
+    /// <summary>MyPC::SendCraftModeOff: the request to leave the build mode.</summary>
+    public Action CraftModeOff;
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
     public Func<int, string> Common;
     public Func<bool> AdventureLevel = () => false;
@@ -131,6 +136,30 @@ public sealed class UgcCubePaletteDialogController : UiController
         focusActive = false;
         timerArmed = false;
         Filter = new CubePaletteFilter();
+    }
+
+    /// <summary>
+    /// vfunc_13's Esc (@0x140eea8a0, uiugccubepalettedialog.cpp:953-958). The palette's own key handler never reaches
+    /// UIDialog::vfunc_13, so Esc does not close it. While the craft holds a lift (PC::FUN_141659690, craft mode 2) only the
+    /// place keys are read (:867-891) and Esc goes on. In cube mode 1 with an active craft (:892-897), Esc runs
+    /// <see cref="ExitCraftMode"/> and takes the key. The key walk asks the palette at its own place among the shown dialogs
+    /// (UISwfEntityManager::FUN_1422d1c20, uiswfentitymanager.cpp:296-329, the top-most first), so a window opened over it
+    /// closes on Esc before this runs.
+    /// </summary>
+    public override bool EscapeKey()
+    {
+        if (IsClosed || Craft == null || Building()) return false;
+        if (Craft.CubeMode != 1 || Craft.Active(Dead()) == null) return false;
+        ExitCraftMode();
+        return true;
+    }
+
+    /// <summary>ExitCraftMode (@0x140ef4010, uiugccubepalettedialog.cpp:2421-2433): an open npc shop (0x4e3b) closes, else
+    /// MyPC::SendCraftModeOff. One step a press.</summary>
+    public void ExitCraftMode()
+    {
+        if (ShopOpen()) CloseShop?.Invoke();
+        else CraftModeOff?.Invoke();
     }
 
     /// <summary>vfunc_15 (@0x140eea7c0), each frame: a focus rebuilds the list once, an expired timer shows its row.</summary>
