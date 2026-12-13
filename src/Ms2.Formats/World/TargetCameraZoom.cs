@@ -42,7 +42,8 @@ public sealed class TargetCameraZoom
     public float Distance;
     /// <summary>m_50 while it differs from the shown distance: a follow entry without the hand-over (<see cref="Enter"/>) sets
     /// it to the farthest but keeps the eye's offset (m_8c), so only the target height (vfunc_27) reads it. The next zoom
-    /// coast, blocked push, rotation or angle change measures the distance from the eye again and drops it; null otherwise.</summary>
+    /// coast, blocked push, rotation or angle change measures the distance from the eye again and drops it; null otherwise.
+    /// The retail first coast step's angle glitch after an entry is not kept, see <see cref="Update"/>.</summary>
     public float? HeightDistance;
     /// <summary>m_84: the zoom velocity, + toward the target.</summary>
     public float Velocity;
@@ -113,6 +114,7 @@ public sealed class TargetCameraZoom
         {
             HeightDistance = MaxZoom;
             enterPitch = Pitch;
+            lastYaw = null;   // m_68 is not touched by a mode switch: the first pass takes its yaw as the baseline
         }
         return snap;
     }
@@ -189,7 +191,11 @@ public sealed class TargetCameraZoom
             if (MathF.Abs(Velocity) >= 5f)
             {
                 VelocityActive = true;
-                // FUN_14183bfd0 measures m_50 from the moved eye: the height follows the shown distance again
+                // FUN_14183bfd0 measures m_50 from the moved eye: the height follows the shown distance again.
+                // Deviation (retail glitch): the client's first pass after a follow entry still takes the entry's m_50
+                // (= m_54) for the angle (targetcameramode.cpp:499) and as the previous distance of the farthest stop
+                // (:502-517), so the eye jumps to the far angle for one step (about 20 deg shown through the loose) and
+                // that step cannot stop at the farthest; ours takes the shown distance for both.
                 HeightDistance = null;
                 // the client's pass (targetcameramode.cpp:219-228) decays m_84 by 0.9 and then moves the eye by m_84 along
                 // the eye-to-target line, once a frame at its 60 fps, until |m_84| < 5. The pitch follows the distance, so

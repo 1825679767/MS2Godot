@@ -207,6 +207,13 @@ public class TargetCameraZoomTests
         z.Pitch = 1f;
         z.Update(Vector3.Zero, Yaw + 0.1f, Dt, 0, view);
         Assert.That(z.HeightDistance, Is.Null);
+
+        // a yaw changed while another mode ran is the entry's baseline, not a rotation
+        z.Enter();
+        z.Update(Vector3.Zero, Yaw - 0.2f, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
+        z.Update(Vector3.Zero, Yaw - 0.2f, Dt, 0, view);
+        Assert.That(z.HeightDistance, Is.EqualTo(z.MaxZoom));
     }
 
     /// <summary>The local camera mode entered from the follow mode hands its cameras over on its leave (FUN_14183dfe0,
