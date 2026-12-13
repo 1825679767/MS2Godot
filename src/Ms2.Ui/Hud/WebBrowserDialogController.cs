@@ -11,9 +11,12 @@ namespace Ms2.Ui.Hud;
 /// (CBigDataLogSystem::SendLog "webbrowser") are not sent; the mouse and key forward of vfunc_74 and the page texture of vfunc_25
 /// belong to the page backend.
 /// </summary>
-public sealed class WebBrowserDialogController : UiController
+public class WebBrowserDialogController : UiController
 {
     public const int UiId = 0x4e6a;
+
+    /// <summary>m_nBrowserId: <see cref="BrowserId"/> here; the pop-up's ctor sets 5.</summary>
+    public virtual int Browser => BrowserId;
 
     /// <summary>m_nBrowserId: UIWebBrowserBase(0), the type NewsNotificationRouter.WebBrowser routes back here.</summary>
     public const int BrowserId = NewsNotificationRouter.WebBrowser;
@@ -66,15 +69,15 @@ public sealed class WebBrowserDialogController : UiController
     public bool BrowserVisible { get; private set; }
 
     /// <summary>m_nWidth / m_nHeight: the window size the movie's onBrowserResize reports (0 until OnLoadInit).</summary>
-    public int Width { get; private set; }
-    public int Height { get; private set; }
+    public int Width { get; protected set; }
+    public int Height { get; protected set; }
 
     /// <summary>The ClientConstants WebBrowserSize* and WebBrowserEnableSizingButton OnLoadInit reads, and the movie's
     /// m_textureSize.</summary>
-    public int MinWidth { get; private set; }
-    public int MinHeight { get; private set; }
-    public int MaxWidth { get; private set; }
-    public int MaxHeight { get; private set; }
+    public int MinWidth { get; protected set; }
+    public int MinHeight { get; protected set; }
+    public int MaxWidth { get; protected set; }
+    public int MaxHeight { get; protected set; }
     public bool Resizable { get; private set; } = true;
     public uint TextureSize { get; private set; }
 
@@ -93,7 +96,7 @@ public sealed class WebBrowserDialogController : UiController
     {
         WaitsForToken = once;
         string resolved = Service.ExpandUrlPrefix(url) ?? "";
-        if (Host?.Entity != null) Service.Navigate(BrowserId, resolved);
+        if (Host?.Entity != null) Service.Navigate(Browser, resolved);
         else PendingUrl = resolved;
         if (IsClosed) OpenRequested?.Invoke();
     }
@@ -125,10 +128,10 @@ public sealed class WebBrowserDialogController : UiController
         base.OnLoadComplete();
         if (Host?.Entity is not { } e) return;
         SetBrowserSize(Width, Height);
-        Bind("m_btnHome", () => Service.Command(BrowserId, Home));
-        Bind("m_btnPrev", () => Service.Command(BrowserId, Back));
-        Bind("m_btnNext", () => Service.Command(BrowserId, Forward));
-        Bind("m_btnRefresh", () => Service.Command(BrowserId, Refresh));
+        Bind("m_btnHome", () => Service.Command(Browser, Home));
+        Bind("m_btnPrev", () => Service.Command(Browser, Back));
+        Bind("m_btnNext", () => Service.Command(Browser, Forward));
+        Bind("m_btnRefresh", () => Service.Command(Browser, Refresh));
         Bind("m_btnMinSize", () => Resize(MinWidth, MinHeight, 2));
         Bind("m_btnMaxSize", () => Resize(MaxWidth, MaxHeight, 1));
         UpdateSizeButtons();
@@ -136,7 +139,7 @@ public sealed class WebBrowserDialogController : UiController
         uint target = (uint)(TextureSize / scale);
         Host.Set(e, "m_targetWidth", target);                         // FUN_14135eda0
         Host.Set(e, "m_targetHeight", target);
-        if (WaitsForToken) NewsRequested?.Invoke(true, BrowserId);
+        if (WaitsForToken) NewsRequested?.Invoke(true, Browser);
         Host.Set(e, "x", Math.Floor(Rt.ToNumber(Host.Get(e, "x"))));
         Host.Set(e, "y", Math.Floor(Rt.ToNumber(Host.Get(e, "y"))));
         if (!FeatureEnabled(0x5c) && PendingUrl.Length == 0) PendingUrl = Stored;
@@ -157,7 +160,7 @@ public sealed class WebBrowserDialogController : UiController
     /// </summary>
     public void OpenPage(string token)
     {
-        Service.OpenBrowser(BrowserId, PendingUrl.Length > 0 ? PendingUrl : null, token ?? "", WindowType);
+        Service.OpenBrowser(Browser, PendingUrl.Length > 0 ? PendingUrl : null, token ?? "", WindowType);
         PendingUrl = "";
         if (Host?.Entity is { } e)
         {
@@ -165,10 +168,10 @@ public sealed class WebBrowserDialogController : UiController
             float scale = UiScale();                                  // vfunc_87
             int w = (int)Math.Floor(Rt.ToNumber(Host.Invoke(e, "getViewWidth")) / scale);
             int h = (int)Math.Floor(Rt.ToNumber(Host.Invoke(e, "getViewHeight")) / scale);
-            Service.ResizeBrowser(BrowserId, w, h);
+            Service.ResizeBrowser(Browser, w, h);
         }
         Show(BrowserVisible);
-        Service.SetOnNavigate(BrowserId, setStored);
+        Service.SetOnNavigate(Browser, setStored);
     }
 
     /// <summary>vfunc_88 (@0x141b503c0): the window type the browser's requests carry, 2 at the smallest width, else 1.</summary>
@@ -178,7 +181,7 @@ public sealed class WebBrowserDialogController : UiController
     void Show(bool visible)
     {
         BrowserVisible = visible;
-        Service.ShowBrowser(BrowserId, visible);
+        Service.ShowBrowser(Browser, visible);
         PlayerBrowsing?.Invoke(visible);
     }
 
@@ -193,8 +196,8 @@ public sealed class WebBrowserDialogController : UiController
     {
         SetBrowserSize(w, h);
         UpdateSizeButtons();
-        Service.SetBrowserWindowType(BrowserId, windowType);
-        Service.Command(BrowserId, Refresh);
+        Service.SetBrowserWindowType(Browser, windowType);
+        Service.Command(Browser, Refresh);
     }
 
     /// <summary>UpdateSizeButtons (@0x141b509b0): both hidden without the sizing flag (vfunc_91); else the min button shows unless
@@ -220,7 +223,7 @@ public sealed class WebBrowserDialogController : UiController
             if (args.Length >= 2)
             {
                 float scale = UiScale();
-                Service.ResizeBrowser(BrowserId, (int)Math.Floor((float)Rt.ToNumber(args[0]) / scale),
+                Service.ResizeBrowser(Browser, (int)Math.Floor((float)Rt.ToNumber(args[0]) / scale),
                     (int)Math.Floor((float)Rt.ToNumber(args[1]) / scale));
             }
             return true;
@@ -245,6 +248,6 @@ public sealed class WebBrowserDialogController : UiController
     {
         base.Close();
         Show(false);
-        Service.CloseBrowser(BrowserId);
+        Service.CloseBrowser(Browser);
     }
 }

@@ -5,8 +5,9 @@ namespace Ms2.Ui.Hud;
 /// <summary>
 /// UINoticeDialog (ms2/client/ms2/uinoticedialog.cpp; UI id 0x4ee9), the C++ side of uinoticedialog: the notice banner
 /// tab on the left edge. The client opens it with the field's HUD when the NoticeDialogUrl constant is set
-/// (CUIService, uiservice.cpp:742). Its page is a web browser page drawn into m_renderTarget (UIWebBrowserBase,
-/// CWebBrowserService), which is not ported: <see cref="BrowserVisible"/> keeps the state the client hands the browser.
+/// (CUIService, uiservice.cpp:742). Its page is a web browser page drawn into m_renderTarget (UIWebBrowserBase): the browser
+/// calls go to the browser manager (<see cref="Service"/>), whose page backend draws it; without one no page shows.
+/// STILL-OPEN: vfunc_85's img:// loader on m_renderTarget and SetBrowserKeyboard(id, 0) belong to the page backend.
 /// </summary>
 public sealed class NoticeDialogController : UiController
 {
@@ -31,7 +32,12 @@ public sealed class NoticeDialogController : UiController
     public bool BrowserVisible { get; private set; }
 
     /// <summary>m_nBrowserId (uinoticedialog.cpp): the browser id the dialog's page has in the browser service.</summary>
-    public const int BrowserId = 2;
+    public const int BrowserId = NewsNotificationRouter.Notice;
+
+    /// <summary>TSingleton&lt;CWebBrowserService&gt;.</summary>
+    public WebBrowserService Service = new();
+
+    object renderTarget;
 
     /// <summary>The NoticeDialogUrl constant NavigateToNoticeUrl reads (:271); empty means no navigation.</summary>
     public string NoticeUrl = "";
@@ -42,18 +48,27 @@ public sealed class NoticeDialogController : UiController
     /// <summary>m_strUrl, the address NavigateToNoticeUrl expands (ExpandUrlPrefix, uinoticedialog.cpp:283).</summary>
     public string PendingUrl { get; private set; } = "";
 
-    /// <summary>The address vfunc_89 last opened in the browser (OpenBrowser(m_nBrowserId, from, to)); null before the first.</summary>
+    /// <summary>The address vfunc_89 last opened in the browser (m_strUrl, or the maview home when empty); null before the first.</summary>
     public string Url { get; private set; }
+
+    /// <summary>The news reply's token vfunc_89 last opened the page with; null before the first.</summary>
+    public string Token { get; private set; }
 
     /// <summary>CWebBrowserService::SendNewsNotification(flag, id) from NavigateToNoticeUrl (:278): flag 1, the browser id.</summary>
     public event Action<bool, int> NewsRequested;
 
-    /// <summary>UIWebBrowserBase::vfunc_89 (uiupperhuddialog.cpp:2438): the page is opened at the address, m_strUrl is cleared and
-    /// the visibility the dialog has is applied again.</summary>
-    public void OpenUrl(string url)
+    /// <summary>UIWebBrowserBase::vfunc_89 (@0x14135f660), the news reply (scenestategame.cpp:3822, type 2) with its token:
+    /// OpenBrowser with m_strUrl (the maview home when empty), the token and window type 0 (vfunc_88); m_strUrl cleared; the
+    /// browser sized to m_renderTarget (vfunc_87 @0x1410093f0, GetWidthCeil / GetHeightCeil); the visibility applied again.</summary>
+    public void OpenUrl(string token)
     {
-        Url = url;
+        Url = PendingUrl.Length > 0 ? PendingUrl : Service.MaviewUrl;
+        Token = token ?? "";
+        Service.OpenBrowser(BrowserId, PendingUrl.Length > 0 ? PendingUrl : null, Token, 0);
         PendingUrl = "";
+        if (Host?.Entity != null && renderTarget != null)
+            Service.ResizeBrowser(BrowserId, (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "width"))),
+                (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "height"))));
         ShowBrowser(BrowserVisible);
     }
 
@@ -89,6 +104,7 @@ public sealed class NoticeDialogController : UiController
             maviewButton = Host.Child("m_maviewButton", mainWindow);
             if (maviewButton != null) Host.Invoke(maviewButton, "addEventListener", "buttonClick", Handler(() => ToggleWebBrowser?.Invoke()), false, 0, false);
             hitArea = Host.Child("m_hitArea", mainWindow);
+            renderTarget = Host.Child("m_renderTarget", mainWindow);
         }
         if (hitArea != null)
         {
@@ -103,8 +119,26 @@ public sealed class NoticeDialogController : UiController
 
     static Func<object[], object> Handler(Action a) => _ => { a(); return null; };
 
-    /// <summary>UIWebBrowserBase::vfunc_84: m_bVisible, then CWebBrowserService::ShowBrowser (not ported).</summary>
-    void ShowBrowser(bool visible) => BrowserVisible = visible;
+    /// <summary>UIWebBrowserBase::vfunc_84 (@0x14135ed30): m_bVisible, then CWebBrowserService::ShowBrowser.</summary>
+    void ShowBrowser(bool visible)
+    {
+        BrowserVisible = visible;
+        Service.ShowBrowser(BrowserId, visible);
+    }
+
+    /// <summary>UIWebBrowserBase::CloseBrowser (@0x14135f7f0): vfunc_84(false) and the browser closed.</summary>
+    void CloseBrowser()
+    {
+        ShowBrowser(false);
+        Service.CloseBrowser(BrowserId);
+    }
+
+    /// <summary>UIWebBrowserBase::vfunc_67 (@0x14135f080): UIDialog's close, then CloseBrowser.</summary>
+    public override void Close()
+    {
+        base.Close();
+        CloseBrowser();
+    }
 
     /// <summary>
     /// OnNoticeDialog (:224), the NoticeDialog packet: flag 0 on an open dialog sets the hide time
@@ -145,14 +179,15 @@ public sealed class NoticeDialogController : UiController
         ShowBrowser(true);
     }
 
-    /// <summary>Hide (@0x141009a60): the browser hidden, gotoAndPlay("hide"), the show button unselected, the browser closed
-    /// (not ported), no hide time.</summary>
+    /// <summary>Hide (@0x141009a60): the browser hidden, gotoAndPlay("hide"), the show button unselected, the browser closed,
+    /// no hide time.</summary>
     void Hide()
     {
         if (Host.Entity == null) return;
         ShowBrowser(false);
         Host.Invoke(Host.Entity, "gotoAndPlay", "hide");
         Host.Set(showButton, "selected", false);
+        CloseBrowser();
         hideAt = 0;
     }
 }

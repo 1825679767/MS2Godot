@@ -179,6 +179,10 @@ public sealed partial class GameTables
         WebBrowserSizeHeightMin = k.Int("WebBrowserSizeHeightMin", WebBrowserSizeHeightMin);
         WebBrowserSizeHeightMax = k.Int("WebBrowserSizeHeightMax", WebBrowserSizeHeightMax);
         WebBrowserEnableSizingButton = k.Bool("WebBrowserEnableSizingButton", WebBrowserEnableSizingButton);
+        WebBrowserPopupSizeWidthMin = k.Int("WebBrowserPopupSizeWidthMin", WebBrowserPopupSizeWidthMin);
+        WebBrowserPopupSizeWidthMax = k.Int("WebBrowserPopupSizeWidthMax", WebBrowserPopupSizeWidthMax);
+        WebBrowserPopupSizeHeightMin = k.Int("WebBrowserPopupSizeHeightMin", WebBrowserPopupSizeHeightMin);
+        WebBrowserPopupSizeHeightMax = k.Int("WebBrowserPopupSizeHeightMax", WebBrowserPopupSizeHeightMax);
         MusicListenInRadius = k.Float("MusicListenInRadius", MusicListenInRadius);
         MusicListenOutRadius = k.Float("MusicListenOutRadius", MusicListenOutRadius);
         WeddingInvitationMeso = k.Long("WeddingInvitationMeso", WeddingInvitationMeso);
@@ -857,6 +861,10 @@ public sealed partial class GameTables
     /// sizes and whether its size buttons show (UIWebBrowser::OnLoadInit @0x141b4f690).</summary>
     public int WebBrowserSizeWidthMin = 438, WebBrowserSizeWidthMax = 1700, WebBrowserSizeHeightMin = 708, WebBrowserSizeHeightMax = 1003;
     public bool WebBrowserEnableSizingButton = true;
+    /// <summary>ClientConstants WebBrowserPopupSizeWidthMin / WidthMax / HeightMin / HeightMax (Define defaults 800, 850, 1000, 1003,
+    /// unit_1402ab440_constantsblocks.cpp:1123-1126): the pop-up browser's sizes (UIWebBrowserPopup::OnLoadInit @0x140fc1ee0).</summary>
+    public int WebBrowserPopupSizeWidthMin = 800, WebBrowserPopupSizeWidthMax = 850, WebBrowserPopupSizeHeightMin = 1000,
+        WebBrowserPopupSizeHeightMax = 1003;
     /// <summary>ClientConstants MusicListenInRadius / MusicListenOutRadius (Define defaults 900 and 2200,
     /// unit_1402ab440_constantsblocks.cpp:1506-1507): CInstrumentManager::UpdateVolume distance falloff (instrumentmanager.cpp:1294-1340).</summary>
     public float MusicListenInRadius = 900f, MusicListenOutRadius = 2200f;

@@ -4361,12 +4361,13 @@ public partial class HudTests
 
     [Test]
     [GameData]
-    public void NoticeDialogShowRequestsTheNewsOnlyWithAUrlAndOpenUrlKeepsTheAddress()
+    public void NoticeDialogShowRequestsTheNewsOnlyWithAUrlAndTheReplyOpensTheNoticePageWithTheToken()
     {
         var m = Model();
-        var web = new WebBrowserService();
+        var pages = new WebBrowserDialogTests.Pages();
+        var web = new WebBrowserService { Pages = pages };
         web.ServerEnter("http://n", "", "");
-        var c = new NoticeDialogController { NoticeUrl = "maview:/notice", ExpandUrlPrefix = web.ExpandUrlPrefix };
+        var c = new NoticeDialogController { NoticeUrl = "maview:/notice", ExpandUrlPrefix = web.ExpandUrlPrefix, Service = web };
         var sent = new List<(bool, int)>();
         c.NewsRequested += (f, id) => sent.Add((f, id));
         var h = Load(c, m);
@@ -4374,9 +4375,16 @@ public partial class HudTests
         c.ToggleShowHide();                                   // Show: NavigateToNoticeUrl (uinoticedialog.cpp:275)
         Assert.That(sent, Is.EqualTo(new[] { (true, 2) }));
         Assert.That(c.PendingUrl, Is.EqualTo("http://n/notice"), "uinoticedialog.cpp:283: ExpandUrlPrefix");
-        c.OpenUrl("http://x");                                // vfunc_89
-        Assert.That(c.Url, Is.EqualTo("http://x"));
+        pages.Calls.Clear();
+        c.OpenUrl("tok");                                     // UIWebBrowserBase::vfunc_89: the news reply is the login token
+        TestContext.Out.WriteLine("notice calls: " + string.Join(", ", pages.Calls));
+        Assert.That((c.Url, c.Token), Is.EqualTo(("http://n/notice", "tok")));
         Assert.That(c.PendingUrl, Is.Empty);
+        Assert.That(pages.Calls[0], Is.EqualTo("open 2 http://n/notice tok 0"));
+        Assert.That(pages.Calls.Any(s => s.StartsWith("size 2 ")), Is.True, "the browser takes the render target's size");
+        pages.Calls.Clear();
+        c.ToggleShowHide();                                   // Hide: vfunc_84(0), then CloseBrowser
+        Assert.That(pages.Calls, Does.Contain("close 2"));
         var c2 = new NoticeDialogController();                // NoticeDialogUrl empty: nothing is sent
         var none = 0;
         c2.NewsRequested += (_, _) => none++;

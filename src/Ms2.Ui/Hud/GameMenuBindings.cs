@@ -61,6 +61,9 @@ public static class GameMenuBindings
         0x4ebc,
         // the Mushking Royale lobby (0x4fc0): entry 50 "survival" with the pass mode (feature 160) off, the pass window (0x4fc1) with it on
         0x4fc0, 0x4fc1,
+        // the web browser (0x4e6a): entries 14 / 36 "maver" and the key row 400015 (with no page backend, the maview home opens in
+        // the system browser)
+        0x4e6a,
     };
 
     /// <summary>The m_onClick handlers the HUD answers.</summary>
@@ -79,8 +82,6 @@ public static class GameMenuBindings
     /// <summary>Entries whose click does nothing yet, by entry id, with the client handler and the reason.</summary>
     public static readonly IReadOnlyDictionary<int, string> NotPorted = new Dictionary<int, string>
     {
-        [14] = "maver (maview): the web browser 0x4e6a opens from a url, the entry's url source is not ported",
-        [36] = "maver (adventurebar): the web browser 0x4e6a opens from a url, the entry's url source is not ported",
         [40] = "live: the platform's live cam handler (Unk_GmNet vfunc_66) has no counterpart",
     };
 

@@ -2037,7 +2037,8 @@ public partial class HudScene : Node, IUiStageHost
         noticeOpenTicks = (uint)constants.Int("NoticeDialogOpenSeconds", 0);     // added raw to the tick (SetHideAt @0x141009950)
         if (notice == null)
         {
-            var nc = new NoticeDialogController { NoticeUrl = constants.String("NoticeDialogUrl", ""), ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix };
+            var nc = new NoticeDialogController { NoticeUrl = constants.String("NoticeDialogUrl", ""), ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix, Service = WebBrowser.Service };
+            nc.ToggleWebBrowser += ToggleWebBrowser;     // OnMaviewButtonClick (uinoticedialog.cpp:260)
             nc.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
             notice = new MovieDialog(assets, nc, hudModel, ScreenMode.PixelSize(GetWindow()));
         }
@@ -3962,8 +3963,9 @@ public partial class HudScene : Node, IUiStageHost
         var r = newsRouter;
         // UIWebBrowser::vfunc_89: the token opens the maview page in the open window
         r.Register(NewsNotificationRouter.WebBrowser, token => { if (WebBrowserLoaded) webBrowser.OpenPage(token); });
-        r.Register(NewsNotificationRouter.Notice, url => (notice?.Host.Controller as NoticeDialogController)?.OpenUrl(url));
-        r.Register(NewsNotificationRouter.VisitorsBook, url => { if (VisitorsBookOpen) visitorsBook.OpenUrl(url); });
+        r.Register(NewsNotificationRouter.Notice, token => (notice?.Host.Controller as NoticeDialogController)?.OpenUrl(token));
+        r.Register(NewsNotificationRouter.Popup, token => { if (WebPopupLoaded) webPopup.OpenPage(token); });
+        r.Register(NewsNotificationRouter.VisitorsBook, token => { if (VisitorsBookOpen) visitorsBook.OpenUrl(token); });
         return r;
     }
 
@@ -4606,6 +4608,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (id == 0x4e21) { if (systemMenu == null || systemMenu.IsClosed) OpenSystemMenu(); else systemMenu.Close(); }
         else if (id == 0x4e3e) ToggleQuestLog();
+        else if (id == WebBrowserDialogController.UiId) ToggleWebBrowser();    // entries 14 / 36 "maver", key row 400015
         else if (id == 0x4e42) ToggleWorldMap();
         else if (id == 0x4e2d) ToggleInventory();
         else if (id == 0x4e97) ToggleBlackMarket();     // entry 18 "blackmarket", key row 400021

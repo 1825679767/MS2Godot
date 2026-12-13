@@ -28,7 +28,7 @@ public class WebBrowserDialogTests
         tables ??= GameTables.Shared(packs, "en");
     }
 
-    sealed class Pages : IWebPages
+    internal sealed class Pages : IWebPages
     {
         public readonly List<string> Calls = new();
         public void Open(int id, string page, string token, int windowType) => Calls.Add($"open {id} {page} {token} {windowType}");
@@ -206,5 +206,36 @@ public class WebBrowserDialogTests
         s.Command(7, 0);
         s.Command(6, 0);
         Assert.That(pages.Calls, Is.EqualTo(new[] { "go 6 http://h:1" }));
+    }
+
+    [Test, GameData]
+    public void ThePopupAsksForNewsFiveOpensAtItsLargestSizeAndTakesTheToken()
+    {
+        Setup();
+        var pages = new Pages();
+        var news = new List<string>();
+        var c = new WebBrowserPopupController();
+        c.Service.SetMaviewUrl("http://maview.test");
+        c.Service.Pages = pages;
+        c.NewsRequested += (flag, id) => news.Add(flag + " " + id);
+        Load(c);
+        TestContext.Out.WriteLine($"popup size {c.Width}x{c.Height} min {c.MinWidth}x{c.MinHeight} max {c.MaxWidth}x{c.MaxHeight} "
+            + $"title \"{Rt.ToString(c.Host.Get(c.Host.Child("m_title"), "text"))}\"");
+        Assert.That((WebBrowserPopupController.UiId, c.Browser), Is.EqualTo((0x4f40, 5)));
+        Assert.That(news, Is.EqualTo(new[] { "True 5" }), "SendNewsNotification(true, 5)");
+        Assert.That((c.MinWidth, c.MinHeight, c.MaxWidth, c.MaxHeight), Is.EqualTo((800, 1000, 850, 1003)), "WebBrowserPopupSize*");
+        Assert.That((c.Width, c.Height), Is.EqualTo((850, 1003)));
+        Assert.That(pages.Calls, Does.Contain("show 5 True"));
+        Assert.That(pages.Calls.Any(s => s.EndsWith(" 0 True") || s.StartsWith("open 0") || s.StartsWith("size 0")), Is.False,
+            "the popup never drives browser 0");
+        c.OpenPage("tok");
+        Assert.That(pages.Calls, Does.Contain("open 5 http://maview.test tok 1"));
+
+        Click(c, "m_btnMinSize");
+        Assert.That((c.Width, c.Height), Is.EqualTo((800, 1000)));
+        c.Close();
+        Assert.That(pages.Calls[^1], Is.EqualTo("close 5"));
+        Load(c);
+        Assert.That((c.Width, c.Height), Is.EqualTo((850, 1003)), "every open starts at the largest size");
     }
 }
