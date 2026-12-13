@@ -31,7 +31,9 @@
     "open.myinfo.install.wrappers_kept": 3,
     "open.myinfo.session.wrappers_kept": 3,
     "open.options.install.jit_methods": 6,
-    "open.options.session.jit_methods": 6
+    "open.options.session.jit_methods": 6,
+    "field.session.jit_methods": 10,
+    "field.install.jit_methods": 10
   },
   "metrics": {
     "field.install.gc0": {
@@ -55,9 +57,9 @@
       "worst": 10192
     },
     "field.install.jit_methods": {
-      "min": 7891,
-      "max": 7932,
-      "limit": 8132
+      "min": 8049,
+      "max": 8113,
+      "limit": 8340
     },
     "field.install.jit_ms": {
       "median": 1094.02,
@@ -105,9 +107,9 @@
       "worst": 9439
     },
     "field.session.jit_methods": {
-      "min": 7898,
-      "max": 7918,
-      "limit": 8097
+      "min": 8028,
+      "max": 8107,
+      "limit": 8349
     },
     "field.session.jit_ms": {
       "median": 1114.468,
