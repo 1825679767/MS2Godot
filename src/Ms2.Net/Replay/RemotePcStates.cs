@@ -137,6 +137,10 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878): m_spAnimMgr-&gt;StopAnimation, the sequence held where it is, so
     /// the next play of it starts it from 0.</summary>
     void StopAnimation() { }
+    /// <summary>PlayAnimation(FUN_141679170(<paramref name="action"/>, <paramref name="index"/>), rate, false, false): the
+    /// action's <paramref name="index"/>-th sequence name played by name (<see cref="PlayNamed"/>); nothing (false) past the
+    /// list's end or when the body lacks it.</summary>
+    bool PlayActionEntry(int action, int index, float rate) => false;
     /// <summary>CPhysXHelper::CastRay straight down from <paramref name="from"/> with no length limit (m_maxDist 0) on
     /// <paramref name="groups"/>, the PC left out (StateLadder::FUN_1417d99e0, stateladder.cpp:580-597): the hit point,
     /// null for none.</summary>
@@ -254,7 +258,8 @@ public struct HoldTarget
 /// hidden for the seeded 100-399 ms, then Idle), StateTransform (0x22, statetransform.cpp:54-86: the fitting doll effect
 /// and Equip_Change_Mantle_A, its end to Idle), StateSummon (0x26, statesummon.cpp:199-395: the pet-on effect, Object_React_A
 /// or Emotion_Pet_A), StateRecall (0x2c, statesummon.cpp:489-531: Object_React_A), StateTreeWatering (0x3e,
-/// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence).
+/// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
+/// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -274,7 +279,8 @@ public sealed class RemotePcStates
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
-        StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e;
+        StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
+        StatePvpWinLose = 0x28;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -283,6 +289,8 @@ public sealed class RemotePcStates
     /// <summary>StateTreeWatering's subs (m_n10, unit_140ad5280_statetreewateringcontext.cpp:96-226): watering, the
     /// watering emotion.</summary>
     public const int SubTreeWater = 0xa0, SubTreeEmotion = 0xa1;
+    /// <summary>StatePvPWinLose's subs (m_n10, statepvpwinlose.cpp:46-53): the win, the loss.</summary>
+    public const int SubPvpWin = 0x73, SubPvpLose = 0x74;
     /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
     /// taking hold, letting go.</summary>
     public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
@@ -425,7 +433,8 @@ public sealed class RemotePcStates
         ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32, ActPoleUp = 0x22, ActPoleDown = 0x23, ActPoleIdle = 0x24,
         ActPoleTurn = 0x25, ActPoleTake = 0x26, ActLadderLDown = 8, ActLadderRDown = 9, ActLadderDownLand = 10,
         ActLadderDownTake = 0xb, ActLadderIdle = 0xc, ActLadderLUp = 0xd, ActLadderRUp = 0xe, ActLadderUpLand = 0xf,
-        ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33;
+        ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33,
+        ActModePvpDead = 0x40, ActModePvpWin = 0x41;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -600,6 +609,8 @@ public sealed class RemotePcStates
     /// <summary>StateTreeWateringData m_strAnim (the record's m_str70): the sequence StateTreeWatering::vfunc_9 plays.</summary>
     public string WateringAnim { get; private set; } = "";
     string pendingWateringAnim = "";
+    /// <summary>The PC's CPvPInfo m_nTeam (PC::GetPvPInfo): the MODEPVP entry StatePvPWinLose::vfunc_4 plays.</summary>
+    public Func<int> PvpTeam;
     object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
@@ -1757,6 +1768,16 @@ public sealed class RemotePcStates
                 pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
                 WateringAnim = pendingWateringAnim;
                 break;
+            case StatePvpWinLose:
+            {
+                // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
+                // MODEPVP_WIN (0x41, sub 0x73) or MODEPVP_DEAD (0x40, sub 0x74), PlayAnimation(FUN_141679170(type, team),
+                // 1, false, false); any other sub plays nothing
+                int team = PvpTeam?.Invoke() ?? 0;
+                if (subs[s] == SubPvpWin) pc.PlayActionEntry(ActModePvpWin, team, 1f);
+                else if (subs[s] == SubPvpLose) pc.PlayActionEntry(ActModePvpDead, team, 1f);
+                break;
+            }
             case StateTalk:
                 // StateTalk::vfunc_4 (@0x1417fc0a0, statetalk.cpp:101-136): the talk anims are MyPC's (FUN_1417b8560), so
                 // another PC takes sub 0x49 whatever the record's and plays IDLE (vfunc_123(0)) at rate 1 unforced; m_n40
@@ -2109,9 +2130,11 @@ public sealed class RemotePcStates
             case StateTalk:
             case StateSummon:
             case StateTreeWatering:
+            case StatePvpWinLose:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
-                // StateSummon / StateTreeWatering::vfunc_3 (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300,
-                // statetalk.cpp:151-156, statesummon.cpp:274-280, @0x140ad57b0): vfunc_68 with a zero move
+                // StateSummon / StateTreeWatering / StatePvPWinLose::vfunc_3 (stateplayinstrumentdata.cpp:421-422,
+                // statefishingdata.cpp:300, statetalk.cpp:151-156, statesummon.cpp:274-280, @0x140ad57b0,
+                // statepvpwinlose.cpp:57-62): vfunc_68 with a zero move
                 MoveBy(Vector3.Zero, dt);
                 break;
             case StateMicroGameRps:
@@ -3248,9 +3271,16 @@ public sealed class RemotePcStates
     }
 
     /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
-    /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle.</summary>
+    /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle;
+    /// StatePvPWinLose::EndOfSequence (@0x1412826f0, statepvpwinlose.cpp:64-70) goes to Idle when the sequence is one of
+    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90).</summary>
     public void NamedSequenceEnded()
     {
+        if (Cur == StatePvpWinLose)
+        {
+            if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateTransform) return;
         if (transformEffect != 0 && ReferenceEquals(transformEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(transformEffect);
         transformEffect = 0;

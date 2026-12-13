@@ -177,6 +177,11 @@ public sealed class ActionAnims
         return Sequence(list[index].ToLowerInvariant());
     }
 
+    /// <summary>PCBase::FUN_141679170(type, index)'s name as the action table has it (the name a state passes to
+    /// PlayAnimation, which puts the weapon prefix in front, <see cref="Played"/>); null past the list's end.</summary>
+    public string EntryName(Act a, int index) =>
+        lists.TryGetValue(a, out var list) && index >= 0 && index < list.Length && list[index].Length != 0 ? list[index] : null;
+
     // the body's actor file (female/female.kfm, male/male.kfm: the KFM whose model is the f_body / m_body we load) and its
     // sequence ids by the lower-case kf name, which is the AnimationPlayer key
     KfmFile kfm;

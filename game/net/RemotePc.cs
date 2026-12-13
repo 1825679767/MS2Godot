@@ -667,6 +667,13 @@ public sealed partial class RemotePc : IRemotePc
     /// weapon prefix in front when the body has that sequence (<see cref="ActionAnims.Played"/>, remembered per prefix and
     /// name), else the name.</summary>
     public bool PlayNamed(string name, float rate) => Mount == null ? PlayKey(Anims?.Played(name, WeaponPrefix), rate) : PlaySequence(name, rate);
+    /// <summary>FUN_141679170(action, index) played by name (StatePvPWinLose::vfunc_4): the action table's entry through
+    /// <see cref="PlayNamed"/>; false past the list's end.</summary>
+    public bool PlayActionEntry(int action, int index, float rate)
+    {
+        string name = Anims?.EntryName((Act)action, index);
+        return name != null && PlayNamed(name, rate);
+    }
     /// <summary>The sequence playing is the one <see cref="PlayNamed"/> plays for <paramref name="name"/>.</summary>
     public bool IsNamed(string name) => currentName != null && Mount == null && Anims?.Played(name, WeaponPrefix) == currentName;
     /// <summary>FUN_14166de90(action, current): the sequence playing is the action's, or one of its names under the weapon

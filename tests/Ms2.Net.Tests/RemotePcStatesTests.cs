@@ -100,7 +100,14 @@ public class RemotePcStatesTests {
         public (int id, string node) GrabAsked;
         public HoldTarget FindGrabTarget(int id, string node) { GrabAsked = (id, node); return Grab; }
         public readonly List<string> Sequences = new();
-        public bool PlaySequence(string name, float rate) { if (Sequences.Count == 0 || Sequences[^1] != name) Sequences.Add(name); Current = -1; return true; }
+        public bool PlaySequence(string name, float rate) { if (Sequences.Count == 0 || Sequences[^1] != name) Sequences.Add(name); Current = -1; EntryAction = -1; return true; }
+        /// <summary>The action table entries played by name (action, index, rate); the last one's action stays
+        /// <see cref="EntryAction"/> until another sequence plays.</summary>
+        public readonly List<(int action, int index, float rate)> Entries = new();
+        public int EntryAction = -1;
+        public bool PlayActionEntry(int action, int index, float rate) {
+            PlaySequence($"entry_{action:x}_{index}", rate); Entries.Add((action, index, rate)); EntryAction = action; return true;
+        }
         public readonly Dictionary<string, float> CastKeys = new();
         public float CastKeyTime(string key) => CastKeys.TryGetValue(key, out float t) ? t : -1f;
         public readonly List<float> Seeks = new();
@@ -114,7 +121,7 @@ public class RemotePcStatesTests {
         public readonly List<float> NamedRates = new();
         public bool IsNamed(string name) => Current == -1 && Sequences.Count > 0 && Sequences[^1] == name;
         /// <summary>The crawl names are CRAWL_CRAWLING's (0x21) in the action table.</summary>
-        public bool SequenceOfAction(int action) => Current == action
+        public bool SequenceOfAction(int action) => Current == action || Current == -1 && EntryAction == action
             || action == 0x21 && Current == -1 && Sequences.Count > 0 && Sequences[^1].StartsWith("Prostrate_Crawl", StringComparison.Ordinal);
         public readonly Dictionary<string, float> PlayingKeys = new();
         public float PlayingKeyTime(string key) => PlayingKeys.TryGetValue(key, out float t) ? t : -1f;
@@ -2949,6 +2956,36 @@ public class RemotePcStatesTests {
             Run(sm, 0.3f);
             Assert.That(b.Stops, Is.EqualTo(stops + 1));
         }
+    }
+
+    [Test] public void PvpWinLosePlaysTheTeamsEntryAndItsEndGoesIdle() {
+        // statepvpwinlose.cpp:37-70: vfunc_4 plays FUN_141679170(MODEPVP_WIN 0x41 / MODEPVP_DEAD 0x40, team) for sub
+        // 0x73 / 0x74; zero move; EndOfSequence goes Idle only when the sequence is one of those actions'
+        foreach (var (sub, action) in new[] { (RemotePcStates.SubPvpWin, 0x41), (RemotePcStates.SubPvpLose, 0x40) }) {
+            var b = new Body { Position = Vector3.Zero };
+            var sm = new RemotePcStates(b) { PvpTeam = () => 2 };
+            sm.Spawn();
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.3f);
+            sm.Push(Rec(RemotePcStates.StatePvpWinLose, sub, b.Position, Vector2.Zero, 0.4f));
+            Run(sm, 0.5f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StatePvpWinLose));
+            Assert.That(b.Entries, Is.EqualTo(new[] { (action, 2, 1f) }));
+            Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+            sm.NamedSequenceEnded();
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        }
+        // another sequence's end keeps the state
+        var o = new Body { Position = Vector3.Zero };
+        var so = new RemotePcStates(o) { PvpTeam = () => 0 };
+        so.Spawn();
+        so.Push(Rec(1, 0, o.Position, Vector2.Zero, 0f));
+        Run(so, 0.3f);
+        so.Push(Rec(RemotePcStates.StatePvpWinLose, RemotePcStates.SubPvpWin, o.Position, Vector2.Zero, 0.4f));
+        Run(so, 0.5f);
+        o.PlayNamed("Emotion_Other_A", 1f);
+        so.NamedSequenceEnded();
+        Assert.That(so.Cur, Is.EqualTo(RemotePcStates.StatePvpWinLose));
     }
 
     [Test] public void DashRushesForwardThenSkidsToIdle() {
