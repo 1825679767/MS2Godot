@@ -388,7 +388,7 @@ public sealed class HouseMarkEntry
     public void FieldMoved() => pending = true;
 
     /// <summary>True once per field, at the first call after it has loaded.</summary>
-    public bool Take(bool fieldLoaded)
+    public bool Due(bool fieldLoaded)
     {
         if (!pending || !fieldLoaded) return false;
         pending = false;

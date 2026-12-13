@@ -13,21 +13,21 @@ public class HouseMarkEntryTests
     public void TheFirstFieldGetsItsMarksOnceItHasLoaded()
     {
         var e = new HouseMarkEntry();
-        Assert.That(e.Take(false), Is.False, "not before the field has loaded");
-        Assert.That(e.Take(true), Is.True, "the login's first field");
-        Assert.That(e.Take(true), Is.False, "once per field");
+        Assert.That(e.Due(false), Is.False, "not before the field has loaded");
+        Assert.That(e.Due(true), Is.True, "the login's first field");
+        Assert.That(e.Due(true), Is.False, "once per field");
     }
 
     [Test]
     public void EachMovedIntoFieldGetsItsMarksOnce()
     {
         var e = new HouseMarkEntry();
-        e.Take(true);
+        e.Due(true);
         e.FieldMoved();
-        Assert.That(e.Take(false), Is.False, "the new field is still loading");
-        Assert.That(e.Take(true), Is.True, "the new field");
-        Assert.That(e.Take(true), Is.False, "once per field");
+        Assert.That(e.Due(false), Is.False, "the new field is still loading");
+        Assert.That(e.Due(true), Is.True, "the new field");
+        Assert.That(e.Due(true), Is.False, "once per field");
         e.FieldMoved();
-        Assert.That(e.Take(true), Is.True, "the next field");
+        Assert.That(e.Due(true), Is.True, "the next field");
     }
 }
