@@ -12,7 +12,9 @@ namespace Ms2.Ui.Tests;
 /// runs it for the own PC: EndOfSequence comes from the kf's "end" key (NiActorManager.cpp:1079-1093, once per pass of a looping
 /// kf), so a hit ends at the later of its key and its duration, a down hit plays Damg_C then and ends at Damg_C's own key. The
 /// fly sequence's kf loops: waiting for its clip to stop left a lifting hit (a spring trap's push) flying for good. A sequence
-/// without the key never throws EndOfSequence, in the client too: those are counted.
+/// without the key never throws EndOfSequence, in the client too: those are counted. StateHit (vfunc_4) plays the hit data's
+/// animation instead when the body has it (StateHitData.Animation, the skills' pushAnimation): every one of those is swept too,
+/// two of them (Push_A, Emotion_Dance_E) looping kfs the old clip-stop wait left stuck the same way.
 /// </summary>
 [DataFixture]
 public class PcHitSequenceSweepTests
@@ -20,12 +22,16 @@ public class PcHitSequenceSweepTests
     const string Arc = "Resource/Model/Character";
     const float Dt = 1f / 60f, Duration = 0.2f;
     static readonly string[] Bodies = { "male/male.kfm", "female/female.kfm" };
+    /// <summary>Data animations the sweep must reach on some body (hit_picks lists them as the skills' push animations).</summary>
+    static readonly string[] DataFloor = { "Push_A", "Emotion_Dance_E", "Emotion_Sleep_A", "GM_Skill_Love_A" };
 
     [Test, GameData]
     public void EveryPcHitSequenceEndsTheHitStateAtTheClientsTime()
     {
         var packs = TestData.Packs(DataSets.Dir());
         var spec = new NifSpec(NifXml());
+        var dataAnims = PushAnimations(GameTables.Shared(packs, "en").SkillDamage);
+        var dataSwept = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         int seqs = 0, loops = 0, holds = 0, runs = 0;
         var bad = new List<string>();
         foreach (var body in Bodies)
@@ -48,11 +54,13 @@ public class PcHitSequenceSweepTests
             var fly = Kf(StateHitTimeline.FlySequence);
             if (fly == null) bad.Add($"{body}: no {StateHitTimeline.FlySequence}");
             else if (fly.Cycle != 0) bad.Add($"{body}: {StateHitTimeline.FlySequence} does not loop (cycle {fly.Cycle}): the spring case is not this one");
-            foreach (var s in kfm.Sequences.Where(s => s.Name.Contains("Damg", StringComparison.Ordinal)).Select(s => s.Name).Distinct())
+            foreach (var s in kfm.Sequences.Where(s => s.Name.Contains("Damg", StringComparison.Ordinal) || dataAnims.Contains(s.Name))
+                         .Select(s => s.Name).Distinct())
             {
                 var kf = Kf(s);
                 if (kf == null) continue;
                 seqs++;
+                if (dataAnims.Contains(s)) dataSwept.Add(s);
                 if (kf.Cycle == 0) loops++;
                 double key = SequenceEndClock.EndKey(kf.TextKeys);
                 bool lifts = s == StateHitTimeline.FlySequence;
@@ -74,7 +82,9 @@ public class PcHitSequenceSweepTests
                 }
             }
         }
-        TestContext.WriteLine($"{DataSets.Var}: pc hit sequences {seqs} (looping {loops}), without an end key {holds}; runs {runs}; failing {bad.Count}");
+        foreach (var f in DataFloor.Where(f => !dataSwept.Contains(f))) bad.Add($"data animation {f}: not swept on either body");
+        TestContext.WriteLine($"{DataSets.Var}: pc hit sequences {seqs} (looping {loops}), without an end key {holds}; runs {runs}; "
+            + $"data animations {dataAnims.Count}, swept {string.Join(",", dataSwept)}; failing {bad.Count}");
         foreach (var b in bad.Take(50)) TestContext.WriteLine("  BAD " + b);
         Assert.That(seqs, Is.GreaterThan(10), "pc hit sequences read");
         Assert.That(bad, Is.Empty);
@@ -105,6 +115,21 @@ public class PcHitSequenceSweepTests
             if (step == HitStep.Down && playing != StateHitTimeline.DownSequence) { playing = StateHitTimeline.DownSequence; Play(playing, getUp, now); }
         }
         return null;
+    }
+
+    /// <summary>The pushAnimation values of every skill's attacks (HitReaction: StateHitData.Animation), as hit_picks reads them.</summary>
+    static HashSet<string> PushAnimations(SkillDamageTable table)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (uint id in table.SkillIds)
+            for (int level = 0; level < 256; level++)
+            {
+                if (!table.HasLevel((int)id, level)) { if (level > 1) break; continue; }
+                for (int m = 0; m < 32; m++)
+                    for (int a = 0; table.Get((int)id, level, m, a) is { } d; a++)
+                        if (!string.IsNullOrEmpty(d.PushAnimation)) seen.Add(d.PushAnimation);
+            }
+        return seen;
     }
 
     /// <summary>MS2_NIFXML, else the tree's external/nifxml.</summary>
