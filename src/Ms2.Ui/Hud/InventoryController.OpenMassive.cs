@@ -48,14 +48,15 @@ public sealed partial class InventoryController
     }
 
     /// <summary>
-    /// UIMessageBox::HandleOpenMassiveButton's use (uimessagebox.cpp:2193): the checks of <see cref="OpenMassiveCheck.ForConfirm"/>
+    /// UIMessageBox::HandleOpenMassiveButton's use (uimessagebox.cpp:2193): the shutdown notice first, then the item and the player, then the other checks of <see cref="OpenMassiveCheck.ForConfirm"/>
     /// again (a notice, the box stays), then the item of the uid used with the typed text. No item, no player: the box stays.
     /// </summary>
     public bool ConfirmOpenMassive(long uid, string text)
     {
         if (Model == null || OpenMassiveWorld == null) return false;
-        if (View?.FindByUid(uid) is not { } e || ToItem(e, Model.Tables.Items) is not { } item) return false;
         var facts = OpenMassiveWorld();
+        if (facts.Shutdown) { ShowOpenMassiveNotice(OpenMassiveCheck.Notice.Shutdown); return false; }   // before the item lookup (uimessagebox.cpp:2199)
+        if (View?.FindByUid(uid) is not { } e || ToItem(e, Model.Tables.Items) is not { } item) return false;
         if (!facts.HasPlayer) return false;
         var notice = OpenMassiveCheck.ForConfirm(facts);
         if (notice != OpenMassiveCheck.Notice.None) { ShowOpenMassiveNotice(notice); return false; }

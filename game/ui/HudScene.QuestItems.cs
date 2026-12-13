@@ -10,6 +10,7 @@ public partial class HudScene
     {
         Ms2Godot.Net.LiveQuestState State() => live.CanAskQuestStart && live.FieldId is int field
             ? live.QuestStartState(assets.Packs, SessionQuestTable(), field) : null;
+        c.QuestStateKnown = () => State() != null;
         c.CanAcceptQuest = id => State()?.CanAccept(id);
         c.HasQuestRecord = id => live.Quests.Get(id) != null;
         c.IsQuestActive = id => live.Quests.Get(id)?.State == 1;

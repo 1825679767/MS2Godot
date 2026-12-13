@@ -1,3 +1,5 @@
+using Ms2.Quest;
+
 namespace Ms2.Ui.Hud;
 
 /// <summary>The world the OpenMassive checks read (WorldService, the field entry bytes, the local player, the scene).</summary>
@@ -34,7 +36,7 @@ public static class OpenMassiveCheck
         if (!f.HasFieldData) { silent = true; return Notice.None; }
         if (f.FieldType != 0) return Notice.CantOpen;                       // FUN_140930b10
         if (f.MassiveEventField == 1) return Notice.CantOpen;
-        if (wedding ? f.InstanceType != WeddingInstanceType : !(f.FieldType != 2 && f.InstanceType == 0)) return Notice.CantOpen;   // FUN_140930b70
+        if (wedding ? f.InstanceType != WeddingInstanceType : !QuestCommon.FieldEntryAllows(f.FieldType, f.InstanceType)) return Notice.CantOpen;   // FUN_140930b70
         if (f.StateId != IdleState || f.SubSceneId != FieldReactors.FieldSubSceneId) return Notice.InvalidState;
         return Notice.None;
     }

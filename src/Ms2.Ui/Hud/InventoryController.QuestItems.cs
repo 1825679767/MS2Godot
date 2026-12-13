@@ -15,6 +15,9 @@ public sealed partial class InventoryController
     /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0) of the character (null: the session's inputs are not known; the item then
     /// takes the plain notice).</summary>
     public Func<int, bool?> CanAcceptQuest;
+    /// <summary>The session's quest state is known right now (a field and the own user). False: both quest items take the plain
+    /// notice rather than answer from an unknown state; null: no such host (the tests' fake), taken as known.</summary>
+    public Func<bool> QuestStateKnown;
     /// <summary>Unk_IuQuestMgr::vfunc_3 (m_list): the character has a record of the quest.</summary>
     public Func<int, bool> HasQuestRecord = _ => false;
     /// <summary>CQuestManagerCommon::IsQuestActive: the quest is in progress.</summary>
@@ -32,7 +35,7 @@ public sealed partial class InventoryController
     /// </summary>
     bool? QuestStart(Item item)
     {
-        if (CanAcceptQuest == null || !item.Data.HasFunction) return null;
+        if (CanAcceptQuest == null || !item.Data.HasFunction || QuestStateKnown?.Invoke() == false) return null;
         int questId = item.Data.FunctionArgInt(0, 0);
         int level = (ushort)item.Data.FunctionArgInt(1, 0);
         if (level == 0) level = 10;
@@ -57,7 +60,7 @@ public sealed partial class InventoryController
     /// </summary>
     bool? QuestScroll(Item item)
     {
-        if (CanAcceptQuest == null || !item.Data.HasFunction) return null;
+        if (CanAcceptQuest == null || !item.Data.HasFunction || QuestStateKnown?.Invoke() == false) return null;
         string warn = item.Data.FunctionXmlString("warnMsg");
         if (warn.Length != 0)
         {
