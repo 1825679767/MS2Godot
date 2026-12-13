@@ -251,12 +251,13 @@ public partial class HudScene
 
     /// <summary>The "Lua Script" open dialog (GameMakerMainDialogController.Filter). The client builds a CFileDialog with
     /// bOpenFileDialog 0 (a save-style box that also takes a name of no file, which OnPlay then cannot open); this one is an open
-    /// box, so only a script that exists can be kept: OnPlay reads the kept path.</summary>
+    /// box, so only a script that exists can be kept: OnPlay reads the kept path. Like the client's, the box is the OS's own where
+    /// the platform has one (Godot's otherwise).</summary>
     void ChooseLuaFile(Action<(string Path, string FileName)?> done)
     {
         var d = new FileDialog
         {
-            FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false,
+            FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true,
             Filters = new[] { "*.lua ; Lua Script" },
         };
         bool answered = false;
@@ -362,12 +363,13 @@ public partial class HudScene
     internal bool CardReverseOpenScripted() => OpenMinigameDialog("CardReverseGameDialog") != 0;
     internal bool GameMakerOpenScripted() => OpenMinigameDialog("GameMakerMainDialog") != 0;
 
-    /// <summary>The movie's "..." button (onClickOpen -> OnOpen): true when the Lua Script dialog is shown.</summary>
+    /// <summary>The movie's "..." button (onClickOpen -> OnOpen): true when the Lua Script dialog is up (a native one leaves the
+    /// FileDialog node hidden; the node lives until the answer).</summary>
     internal bool GameMakerBrowseScripted()
     {
         if (!GameMakerOpen || gameMaker.Host is not { } h) return false;
         GameMakerClick(h, "m_buttonOpen");
-        return luaPicker is { Visible: true };
+        return luaPicker != null;
     }
 
     /// <summary>Picks <paramref name="file"/> in the shown Lua Script dialog, then reads the movie's project label.</summary>
