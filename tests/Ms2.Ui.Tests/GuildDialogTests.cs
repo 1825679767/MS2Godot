@@ -948,6 +948,50 @@ public class GuildDialogTests
         Assert.That(sent.Count, Is.EqualTo(2), "more than stored: nothing sent");
     }
 
+    /// <summary>UpdateStoragePage (uiguilddialog.cpp:2640): the storage's items fill the bag GuildDialog_storageItems in (item id, rank)
+    /// order, an id without item data left out, each slot's count the stored count (not clamped); a removed entry redraws the bag and
+    /// the close unregisters its slots.</summary>
+    [Test]
+    [GameData]
+    public void TheStorageGridListsTheStoredItems()
+    {
+        var b = InGuild();
+        var c = Load(b);
+        const int instrument = 11400001, score = 20300327;
+        Assume.That(tables.Items.Get(instrument), Is.Not.Null);
+        Assume.That(tables.Items.Get(score), Is.Not.Null);
+        int absent = 99999901;
+        while (tables.Items.Get(absent) != null) absent++;
+        void Put(int id, int rank, int count) =>
+            b.Apply(new GuildMessage((byte)0x6e) { StorageItem = new GuildStorageItem(id, rank, count, false, false, false, false) });
+        Put(score, 2, 3);
+        Put(absent, 1, 5);
+        Put(instrument, 1, 1);
+        Put(score, 1, 5000);
+        Assert.That(c.GetBagSlotBindings(GuildDialogController.StorageBagId), Is.Empty, "no page: no bag");
+        c.OpenCategoryPage("Storage");
+        var slots = c.GetBagSlotBindings(GuildDialogController.StorageBagId).ToList();
+        Assert.That(slots, Is.EqualTo(new[] { "GuildDialog_storageItems.0", "GuildDialog_storageItems.1", "GuildDialog_storageItems.2" }));
+        (uint id, string count) Slot(string n)
+        {
+            var v = c.GetBinding(n);
+            Assert.That(v, Is.Not.Null, n);
+            return (Rt.ToUint32(c.Host.Get(v, "itemID")), Rt.ToString(c.Host.Get(v, "itemCount")));
+        }
+        Assert.That(Slot(slots[0]), Is.EqualTo(((uint)instrument, "1")));
+        Assert.That(Slot(slots[1]), Is.EqualTo(((uint)score, "5000")), "the stored count, not clamped to the slot max");
+        Assert.That(Slot(slots[2]), Is.EqualTo(((uint)score, "3")));
+        Assert.That(c.Model.ItemSlots[slots[1]].Item.Rarity, Is.EqualTo(tables.Items.Get(score).Rank == 0 ? 1 : tables.Items.Get(score).Rank));
+
+        Put(instrument, 1, 0);
+        slots = c.GetBagSlotBindings(GuildDialogController.StorageBagId).ToList();
+        Assert.That(slots.Count, Is.EqualTo(2), "the removed entry left the bag");
+        Assert.That(Slot(slots[0]).id, Is.EqualTo((uint)score));
+        Assert.That(c.Model.ItemSlots.ContainsKey("GuildDialog_storageItems.2"), Is.False);
+        c.Close();
+        Assert.That(c.Model.ItemSlots.Keys.Any(k => k.StartsWith("GuildDialog_storageItems.")), Is.False, "the close destroys the bag");
+    }
+
     const string RaidTableXml = "<ms2><guildRaid dungeonRoomID=\"7\"/><guildRaid dungeonRoomID=\"3\"/></ms2>";
 
     static (GuildDialogController c, List<IReadOnlyList<object>> history) RaidPage(GuildBook b)
