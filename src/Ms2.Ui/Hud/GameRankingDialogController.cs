@@ -15,8 +15,8 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 /// <remarks>
 /// Ranking rows, own rank and searches come from <see cref="RankingClient"/> (CGameRankingCli over POST /irrq.aspx).
-/// STILL-OPEN: the home visit (FUN_1418fd330 and its box FUN_1418fde20 with kind 0x11) is an event, as the community
-/// window's.
+/// The home visit (onMoveHome) is an event: the HUD runs FUN_1418fd330's gate and the box FUN_1418fde20 with kind 0x11
+/// (<see cref="HomeVisitGate.TryRequestRankingVisit"/>), whose yes moves to the row's account.
 /// </remarks>
 public sealed class GameRankingDialogController : UiController
 {
