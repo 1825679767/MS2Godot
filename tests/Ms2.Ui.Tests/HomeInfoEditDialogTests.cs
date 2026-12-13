@@ -181,6 +181,12 @@ public class HomeInfoEditDialogTests
         c.OpenUrl("tok");                                     // UIWebBrowserBase::vfunc_89: the news reply is the login token
         Assert.That((c.Url, c.Token, c.PendingUrl), Is.EqualTo(("http://h:1/Guestbook?s=77", "tok", "")));
         Assert.That(pages.Calls, Is.EqualTo(new[] { "open 1 http://h:1/Guestbook?s=77 tok 0", "size 1 560x700", "show 1 True" }));
+        // loadRenderTarget (UIWebBrowserBase::vfunc_85): the movie loads the browser's render target image
+        var urls = new List<string>();
+        c.Host.Player.LoadUrl = (_, u) => urls.Add(u);
+        for (int i = 0; i < 3; i++) c.Host.Player.Tick();
+        TestContext.Out.WriteLine("visitors book image: " + string.Join(", ", urls));
+        Assert.That(urls, Has.Exactly(1).Matches<string>(u => u.StartsWith("img://" + c.Host.Id + ":webBrowser/", StringComparison.Ordinal)));
         pages.Calls.Clear();
         c.Close();
         Assert.That(pages.Calls, Is.EqualTo(new[] { "show 1 False", "close 1" }));

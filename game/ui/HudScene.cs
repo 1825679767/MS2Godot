@@ -2044,6 +2044,7 @@ public partial class HudScene : Node, IUiStageHost
             nc.ToggleWebBrowser += ToggleWebBrowser;     // OnMaviewButtonClick (uinoticedialog.cpp:260)
             nc.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
             notice = new MovieDialog(assets, nc, hudModel, ScreenMode.PixelSize(GetWindow()));
+            if (WebHost.Pages != null) WebHostNode.Attach(notice, NoticeDialogController.BrowserId);
         }
         ui.AddChild(notice);
     }
