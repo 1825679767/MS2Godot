@@ -20,8 +20,8 @@ namespace Ms2.Ui;
 /// move when the record's flag is set). A state plays its sequence (ZeroSeq ... SecondIngSeq) and its sound (ZeroEffect
 /// ... SecondIngEffect, vfunc_11 @0x141226950); a move without a sequence goes straight to its still state
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
-/// STILL-OPEN: the cube entities and their sequence playback (no placed cube has a model here; <see cref="Cube.Sequence"/>
-/// and <see cref="Cube.Sound"/> say what would play), the camera modes of UpdateCameraEffect (@0x141227950), the collision
+/// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
+/// FieldCubes.Animated.cs). STILL-OPEN: the camera modes of UpdateCameraEffect (@0x141227950), the collision
 /// groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the home-made, nurturing and notice cube
 /// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
 /// (StateUseFurnitureData).
