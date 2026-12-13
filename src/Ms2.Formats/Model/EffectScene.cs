@@ -1065,6 +1065,7 @@ public sealed class EffectScene
         foreach (var m in model.Meshes)
         {
             if (m.Block < 0 || !sc.NodeOfBlock.TryGetValue(m.Block, out int node)) continue;
+            m.UseNifAlpha();   // an effect runs its CLAMP alpha controllers from its start (EffectMesh.Opacity), not held at the field's app time
             var em = new EffectMesh { Mesh = m, Node = node, AlphaBoost = ModelData.AlphaBoost(n, m.Block),
                                       SkinFrame = m.Skinned ? m.SkinTransform : null };
             if (m.Skinned) SkinBones(sc, model, em, n.Roots.Count > 0 ? n.Roots[0] : -1);
@@ -1080,7 +1081,7 @@ public sealed class EffectScene
                 if (b < 0 || b >= B.Count || !seen.Add(b)) continue;
                 if (B[(int)b].Type == "NiMesh")
                 {
-                    sc.WalkedMesh = meshOf.TryGetValue((int)b, out var wm) ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault();
+                    sc.WalkedMesh = meshOf.TryGetValue((int)b, out var wm) ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault()?.UseNifAlpha();
                     break;
                 }
                 // only an NiNode kind has Children (NiDynamicCast(NiNode) in Next)
