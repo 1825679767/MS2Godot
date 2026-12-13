@@ -40,6 +40,14 @@ public sealed class GameEventUserValues
         }
     }
 
+    /// <summary>Drops every value of both lists and keeps the listeners (they are registered on this instance by open dialogs):
+    /// a new account's login starts with no value of the previous account's session.</summary>
+    public void Clear()
+    {
+        lists[0].Clear();
+        lists[1].Clear();
+    }
+
     /// <summary>GameEventUserValueManager::RegisterListener @0x140da5430: a listener of a value type; one delegate is added once per call.</summary>
     public void RegisterListener(int type, Action<GameEventVariable> listener)
     {

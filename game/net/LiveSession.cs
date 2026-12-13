@@ -2077,6 +2077,7 @@ public partial class LiveSession : Node
             if (o.CharacterRows > 0) CharacterRows = o.CharacterRows;
             CheckNames = o.CheckNames;
             LoginNotice.Clear();
+            userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
             foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;

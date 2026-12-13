@@ -1,3 +1,4 @@
+using Ms2.Ui.Hud;
 using Ms2.Net.Packets;
 using NUnit.Framework;
 
@@ -48,5 +49,25 @@ public class LoginNoticeEventsTests
         bool asked = false;
         Assert.That(e.IsBurningLevelupEventRunning(() => asked = true), Is.False);
         Assert.That(asked, Is.False);
+    }
+
+    [Test]
+    public void ClearDropsThePreviousAccountsValuesAndKeepsTheListeners()
+    {
+        var v = new GameEventUserValues(() => 0);
+        var notice = new LoginNoticeEvents();
+        notice.Apply(Msg(0, new[] { (9, "LoginNotice") }));
+        v.Apply(new GameEventUserValueMessage(0, 0, new[] { new GameEventVariable(LoginNoticeController.AttendKind, 0, "1", 100) }));
+        Assert.That(notice.IsBurningLevelupEventRunning(() => v.GetBool(0, LoginNoticeController.AttendKind, 0)), Is.False, "account A attended");
+        int heard = 0;
+        v.RegisterListener(LoginNoticeController.AttendKind, _ => heard++);
+
+        v.Clear();
+
+        Assert.That(v.Count(0), Is.Zero);
+        Assert.That(v.Count(1), Is.Zero);
+        Assert.That(notice.IsBurningLevelupEventRunning(() => v.GetBool(0, LoginNoticeController.AttendKind, 0)), Is.True, "account B has not attended");
+        v.Apply(new GameEventUserValueMessage(1, 0, new[] { new GameEventVariable(LoginNoticeController.AttendKind, 0, "1", 100) }));
+        Assert.That(heard, Is.EqualTo(1), "the listener registered before the clear still hears a new value");
     }
 }
