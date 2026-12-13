@@ -2988,6 +2988,7 @@ public partial class HudScene : Node, IUiStageHost
             questLogSide.RegisterQuest += (id, on) => RequestQuestTracking(questLogSide.Log?.State, id, on);
             // the row's check box asks the tracker first (CanAdd) and shows its limit notice (ShowLimitMessage)
             questLogSide.Guide = () => questGuideSide;
+            questLogSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
             questLogSide.SendGiveUp += id => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.QuestAbandonRequest(id));
             // onOkSetting: an open world map takes the new display options (OnDisplaySettingsChanged)
             questLogSide.SettingsChanged += () => { if (WorldMapOpen) worldMapSide.DisplaySettingsChanged(); };

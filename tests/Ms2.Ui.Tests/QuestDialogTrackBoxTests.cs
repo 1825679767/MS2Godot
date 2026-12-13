@@ -87,7 +87,7 @@ public class QuestDialogTrackBoxTests
         var notices = new List<int>();
         var guide = new QuestGuideController { Table = table, State = state, FieldId = 50, MaxCount = maxCount, Notice = notices.Add };
         if (guideOpen) HudTests.Load(guide, HudTests.Model());
-        var log = new QuestDialogController { Log = new QuestLog(table, state), OpenTab = tab, OpenSubTab = 1 };
+        var log = new QuestDialogController { Log = new QuestLog(table, state), OpenTab = tab, OpenSubTab = 1, Notice = notices.Add };
         if (guideOpen) log.Guide = () => guide;
         // HudScene.RequestQuestTracking: the packet only when the state changes (QuestTrackingAsk), the server's echo sets it
         log.RegisterQuest += (id, on) =>
@@ -133,7 +133,7 @@ public class QuestDialogTrackBoxTests
     [GameData]
     public void EveryQuestKindOfTheJournalTabsKeepsATickAndSendsTheTrackingPacket()
     {
-        // tab 0 epic, 1 sub / event / guild, 2 world (questType 1), 3 field / alliance
+        // tab 0 epic, 1 sub / event / guild, 2 world (questType 1), 3 alliance (field quests are forced: ticked and disabled, see ForcedFieldQuestRowIsTickedAndDisabled)
         foreach (var (tab, kinds) in new[] { (0, new[] { 0 }), (1, new[] { 2, 6 }), (2, new[] { 1 }), (3, new[] { 9 }) })
             foreach (int kind in kinds)
             {
@@ -170,9 +170,31 @@ public class QuestDialogTrackBoxTests
     [GameData]
     public void WithoutTheTrackerDialogTheCallIsNotHandled()
     {
-        // pGuide == 0: the client returns 0 for CanAdd, nothing is answered
-        var (log, _, _, _, _, _) = Setup(0, guideOpen: false);
+        // pGuide == 0: the client returns 0 for CanAdd, nothing is answered; the movie reads that as full and calls
+        // ShowLimitMessage, which the log shows itself (uiquestdialog.cpp:414)
+        var (log, _, h, _, sent, notices) = Setup(0, guideOpen: false);
         Assert.That(log.Guide(), Is.Null);
         Assert.That(log.OnCallback("CanAdd", Array.Empty<object>()), Is.False);
+        notices.Clear();
+        var row = Row(h, IdOf(0));
+        Assert.That(row, Is.Not.Null);
+        Toggle(h, row);
+        Assert.That(Ticked(h, row), Is.False, "no tracker: the box clears");
+        Assert.That(sent, Is.Empty, "no tracker: no packet");
+        Assert.That(notices, Is.EqualTo(new[] { 0x5f1 }), "no tracker: the limit notice from the log");
+    }
+
+    [Test]
+    [GameData]
+    public void ForcedFieldQuestRowIsTickedAndDisabled()
+    {
+        // kind 8 (field) quests are forced (QuestTable.ForceRegist): the row is ticked and disabled, a toggle sends nothing
+        var (_, _, h, _, sent, notices) = Setup(3);
+        var row = Row(h, IdOf(8));
+        Assert.That(row, Is.Not.Null, "the field quest row is listed");
+        Assert.That(Ticked(h, row), Is.True, "forced: ticked");
+        Assert.That(Rt.ToBoolean(h.Get(Box(h, row), "enabled")), Is.False, "forced: disabled");
+        Toggle(h, row);
+        Assert.That(sent, Is.Empty, "forced: no tracking packet");
     }
 }

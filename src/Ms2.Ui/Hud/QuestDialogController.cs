@@ -46,9 +46,12 @@ public sealed class QuestDialogController : UiController
     public event Action<string, int> Goto;
     /// <summary>
     /// The quest tracker dialog (UIQuestGuideDialog 0x4e43, Unk_SptGetUI), null while it is not open. CanAdd asks its CanAdd
-    /// (not handled without it) and ShowLimitMessage shows its limit notice, common string 0x5f1 (FUN_141275260(0x5f1, 1, 1)).
+    /// (not handled without it).
     /// </summary>
     public Func<QuestGuideController> Guide = () => null;
+
+    /// <summary>FUN_141275260(id, 1, 1): the system notice of a common string id (ShowLimitMessage's 0x5f1).</summary>
+    public Action<int> Notice;
 
     /// <summary>OnLoadInit (uiquestdialog.cpp:314) and OnLoadComplete: the focus quest the log was opened on (m_188), else the
     /// tab and sub-tab it was last closed on (m_180 / m_184); the focus is cleared after its row is scrolled to.</summary>
@@ -100,7 +103,7 @@ public sealed class QuestDialogController : UiController
                 Host.ReturnValue = can;
                 return true;
             case "showlimitmessage":
-                Guide()?.ShowLimitMessage();
+                Notice?.Invoke(0x5f1);      // FUN_141275260(0x5f1, 1, 1), uiquestdialog.cpp:414: from the log itself, whether or not the tracker is open
                 return true;
             case "onselectproperlevel":
                 SetFilter(filterA, args);

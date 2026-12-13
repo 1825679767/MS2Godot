@@ -725,7 +725,7 @@ public partial class LiveSession
                 GD.Print($"live: combat rolloff: {FieldAudio.Instance?.DescribeRolloff() ?? "no field audio"}");
                 continue;
             }
-            if (step.StartsWith("box:"))      // box:<quest id>:<0|1>: the quest log row's check box ticked or unticked in the movie (CanAdd, onRegister), then until the server's echo; box:close shuts the log
+            if (step.StartsWith("box:"))      // box:<quest id>:<0|1>: the quest log row's check box ticked or unticked in the movie (CanAdd, onRegister), then until the server's echo; boxclose shuts the log
             {
                 var parts = step[4..].Split(':');
                 int id = int.Parse(parts[0]);
