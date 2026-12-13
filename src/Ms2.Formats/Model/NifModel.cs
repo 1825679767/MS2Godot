@@ -1177,12 +1177,21 @@ public sealed class ModelData
     /// <paramref name="block"/>: the nearest NiZBufferProperty and NiStencilProperty up the scene graph
     /// (NiNode::UpdateProperties pushes each node's properties over its parent's; <see cref="ModelMesh.ZFlags"/>,
     /// <see cref="ModelMesh.DrawMode"/>), and whether an NiSortAdjustNode above it turns sorting off
-    /// (<see cref="ModelMesh.NoSort"/>). <paramref name="parent"/> maps a block to the node whose Children hold it.</summary>
+    /// (<see cref="ModelMesh.NoSort"/>). <paramref name="parent"/> maps a block to the node whose Children hold it.
+    /// A master particle of an NiPSMeshParticleSystem is held by no node (ModelData.MasterParticleBlocks): its clones are drawn
+    /// with the system's property state, each clone's UpdatePropertiesDownward taking the system's m_spPropertyState
+    /// (NiPSMeshParticleSystem::InitializeParticle, NiPSMeshParticleSystem.cpp:270; UpdatePropertiesDownward, :441-446), so
+    /// the walk goes on from the master's root to the system and up the system's parents. The clones are also added to the
+    /// visible set inside the system's OnVisible (NiPSMeshParticleSystem.cpp:459-463), so an NiSortAdjustNode above the
+    /// system marks them unsorted as well (NiSortAdjustNode::OnVisible, NiSortAdjustNode.cpp:36-56). The landing dust's cylinders
+    /// (eff_jump_default.nif Cylinder01, a master with no z-buffer property of its own) take the 13 (test, no write) of the
+    /// node above the system: the client draws them with ZWRITEENABLE FALSE. The walk stopped at the master's root and
+    /// kept the default 15, so the dust wrote depth and the glass floor drawn after it was cut away.</summary>
     public static void ReadDrawState(NifFile nif, IReadOnlyDictionary<int, int> parent, int block, ModelMesh mesh)
     {
         var B = nif.Blocks;
         bool zSet = false, stSet = false;
-        for (int n = block, guard = 0; n >= 0 && guard < 256; n = parent.TryGetValue(n, out int up) ? up : -1, guard++)
+        for (int n = block, guard = 0; n >= 0 && guard < 256; n = parent.TryGetValue(n, out int up) ? up : MasterSystem(nif, n), guard++)
         {
             int z = -1, st = -1;
             if (B[n].Type == "NiSortAdjustNode") mesh.NoSort = B[n].IntOr("Sorting Mode", 0) == 1;   // SORTING_OFF
@@ -1196,6 +1205,19 @@ public sealed class ModelData
             if (z >= 0 && !zSet) { mesh.ZFlags = (int)B[z].Int("Flags"); zSet = true; }
             if (st >= 0 && !stSet) { mesh.DrawMode = ((int)B[st].Int("Flags") >> 10) & 3; stSet = true; }
         }
+    }
+
+    /// <summary>The NiPSMeshParticleSystem whose "Master Particles" holds block <paramref name="master"/>, or -1 (also for
+    /// the scene root, which no system holds).</summary>
+    static int MasterSystem(NifFile nif, int master)
+    {
+        if (nif.Roots.Contains(master)) return -1;
+        var B = nif.Blocks;
+        for (int i = 0; i < B.Count; i++)
+            if (B[i].Type == "NiPSMeshParticleSystem" && B[i].Has("Master Particles"))
+                foreach (var m in B[i].Ints("Master Particles"))
+                    if (m == master) return i;
+        return -1;
     }
 
     /// <summary>The client gives the render object (a mesh or a particle system) at block <paramref name="block"/>

@@ -124,6 +124,35 @@ public class RenderStateTests
         Assert.That(edited.Material.Mesh.Cull, Is.EqualTo(FaceCull.None));
     }
 
+    /// <summary>The jump dust: a mesh-particle system's masters are held by no node, and each particle draws a clone that
+    /// takes the system's property state under its own (NiPSMeshParticleSystem.cpp:270). The dust cylinders have no z-buffer
+    /// property of their own, so they take the system's parent node's 13 (test, no write), not the scene root's 15: the
+    /// client draws them with ZWRITEENABLE FALSE, so glass drawn after them still shows through the dust.</summary>
+    [Test]
+    [GameData]
+    public void MeshParticleMastersTakeTheSystemsZBuffer()
+    {
+        var (packs, spec) = NifEnv.Open();
+        foreach (var file in new[] { "eff_jump_default.nif", "eff_jump_water.nif" })
+        {
+            string entry = packs.List(Archive).Single(e => e.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase));
+            var sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry)));
+            var systems = sc.Systems.Where(s => s.MeshParticles).ToList();
+            Assert.That(systems, Is.Not.Empty, file);
+            foreach (var s in systems)
+            {
+                var masters = s.MasterMeshes.SelectMany(g => g).Select(i => sc.Meshes[i].Mesh).ToList();
+                Assert.That(masters, Is.Not.Empty, file);
+                Assert.That(s.Material.Mesh.ZFlags, Is.EqualTo(13), file);
+                foreach (var m in masters)
+                {
+                    Assert.That(m.ZFlags, Is.EqualTo(13), $"{file} {m.Name}");
+                    Assert.That(m.ZTest && !m.ZWrite, $"{file} {m.Name}: tests depth, writes none");
+                }
+            }
+        }
+    }
+
     /// <summary>Every effect particle system's culled side is the draw mode of the nearest NiStencilProperty on it or above it
     /// (the default DRAW_CCW_OR_BOTH without one), as for meshes, on both data sets. The census: no system has one, so every system culls its
     /// back faces; the fixed-normal and per-particle-normal quads are the ones that can show their back.</summary>
