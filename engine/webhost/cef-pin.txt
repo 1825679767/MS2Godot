@@ -1,0 +1,9 @@
+# The Chromium Embedded Framework build that engine/webhost/build.sh (to build the page renderer) and setup-webview.sh (to
+# run it, on the player's own machine) download from the CEF project's binary distribution server. Nothing listed here is
+# part of this repository or of a game package: this is only the version, the archive names and the SHA-256 sums a
+# download must match.
+# Lines: <sha256> <platform: linux|windows> <archive name>
+base https://cef-builds.spotifycdn.com
+version 158.0.7+g8900448+chromium-158.0.8127.108
+
+c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085 linux cef_binary_158.0.7+g8900448+chromium-158.0.8127.108_linux64_minimal.tar.bz2
