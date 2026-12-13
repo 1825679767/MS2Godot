@@ -91,6 +91,7 @@ public class LocalCameraTests
                 Assert.That(running.AllowsMove, Is.EqualTo(movable), $"movable {movable}");
                 Assert.That(InputBlock.OwnKeysBlocked, Is.EqualTo(!movable), $"own keys, movable {movable}");
                 Assert.That(InputBlock.ClickedKeyBlocked, Is.EqualTo(!movable), $"clicked key, movable {movable}");
+                Assert.That(InputBlock.RideeKeysBlocked, Is.EqualTo(!movable), $"own mount's keys, movable {movable}");
                 Assert.That(MoveGate.Passes(false, false, 0, false, 0, InputBlock.OwnCameraAllowsMove()), Is.EqualTo(movable), $"gate, movable {movable}");
             }
             running = null;   // the mode left: every other mode passes (cameramode.h:173)

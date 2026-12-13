@@ -68,10 +68,12 @@ public static class InputBlock
     /// <summary>
     /// The same gate for the own mount's Unk_PCMove (Ridee m_unk_6d8, whose IsActionKeyDown(0x49401) Ridee::UpdateRunEffects
     /// reads, ridee.cpp:719): FUN_141683ef0 asks its owner, the ridee, so the rider's state flags and stun are not its terms.
+    /// Its camera term (CameraMgr::FUN_140aed3e0, unit_141682f80.cpp:515) is asked for every owner, the own mount too: a
+    /// running local camera without CharacterMovable shuts the mount's keys (<see cref="OwnCameraAllowsMove"/>).
     /// STILL-OPEN: the ridee's own terms (its vfunc_63 / state flags, its buff list's stun) and the local player's dead test are
     /// not kept here (no buff list is kept for the own mount); taken as none.
     /// </summary>
-    public static bool RideeKeysBlocked => Active;
+    public static bool RideeKeysBlocked => Active || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The interact key's gate, the field scene's read of action 0x493e2: a press in UISceneGamePlay::vfunc_14 (@0x141aca2b0,
