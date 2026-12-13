@@ -16,7 +16,8 @@ namespace Ms2Godot.Tests;
 /// <list type="bullet">
 /// <item>the book's canvas layer is above the message box layer;</item>
 /// <item>it has the guide event's layer value and comes before the guide's layer in the HUD's children (under the guide);</item>
-/// <item>after the book closes, a story book packet opens it with the HUD's dialogs again.</item>
+/// <item>after the book closes, a story book packet opens it with the HUD's dialogs again;</item>
+/// <item>with that book still open under the terms box, which stays up, the box's answer 2 moves it over the box.</item>
 /// </list>
 /// With MS2_CARTOON_SHOT set, the screen with the book over the box is saved there. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -99,9 +100,29 @@ public partial class CartoonOverModalDriver : Node
                 if (wait < 60) return;
                 var book = Get(hud, "cartoonMovie") as Node;
                 var hudLayer = ((Node)Get(hud, "uiRoot")) is { } root ? LayerOf(root) : null;
-                if (book == null) failures.Add("the story book packet opened no book");
-                else if (LayerOf(book) != hudLayer)
+                if (book == null) { failures.Add("the story book packet opened no book"); Finish(); return; }
+                if (LayerOf(book) != hudLayer)
                     failures.Add($"the packet's book opened in {LayerOf(book)?.Name} ({LayerOf(book)?.Layer}), not the HUD's dialogs ({hudLayer?.Layer})");
+                Next();
+                return;
+            }
+            case 5:
+                // the terms box stays up through the book's close, so the packet's book opened under it
+                if (MessageBoxLayer.Instance is not { Drawn: true }) { failures.Add("the terms box closed before the second answer"); Finish(); return; }
+                if (wait < 20) return;
+                ((Ms2.Ui.Hud.UgcTermsGuide)Call(hud, "NewUgcTermsGuide")).Answer(2);
+                Next();
+                return;
+            case 6:
+            {
+                if (wait < 60) return;
+                var book = Get(hud, "cartoonMovie") as Node;
+                var over = (CanvasLayer)Get(hud, "cartoonOverModalLayer");
+                var box = MessageBoxLayer.Instance;
+                if (book == null) failures.Add("the open book closed on answer 2");
+                else if (LayerOf(book) != over || over.Layer <= box.Layer)
+                    failures.Add($"the open book stayed in {LayerOf(book)?.Name} (canvas {LayerOf(book)?.Layer}), not over the message box's ({box.Layer})");
+                GD.Print($"cartoon over modal: the open book moved to {(book == null ? null : LayerOf(book)?.Name)} (canvas {(book == null ? null : LayerOf(book)?.Layer)}), box canvas {box.Layer}");
                 Finish();
                 return;
             }

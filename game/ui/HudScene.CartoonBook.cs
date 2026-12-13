@@ -18,7 +18,27 @@ public partial class HudScene
     CartoonBook cartoonBook;
     Action unwatchCartoonBook;
 
-    CartoonBook CartoonBookState => cartoonBook ??= new CartoonBook(() => hudModel?.Tables.StoryBooks);
+    CartoonBook CartoonBookState => cartoonBook ??= NewCartoonBook();
+
+    CartoonBook NewCartoonBook()
+    {
+        var b = new CartoonBook(() => hudModel?.Tables.StoryBooks);
+        b.LayerChanged += MoveCartoon;
+        return b;
+    }
+
+    /// <summary>The viewer's host for its layer: a book at layer 0x22 (PopupModal) goes over the modal message box, the
+    /// rest load with the HUD's dialogs.</summary>
+    Node CartoonHost => (CartoonBookState.OverModal ? cartoonOverModalLayer : null) ?? (Node)uiRoot;
+
+    /// <summary>FUN_1418dfb30's move of an open viewer (RemoveFromLayer / AddToLayer / SwapDepthLayer): the loaded movie goes
+    /// to the host its new layer picks, e.g. a book open with the dialogs that the UGC terms guide opens over its box.</summary>
+    void MoveCartoon()
+    {
+        if (cartoonMovie == null) return;
+        var host = CartoonHost;
+        if (cartoonMovie.GetParent() != host) cartoonMovie.Reparent(host, false);
+    }
 
     bool CartoonOpen => cartoonMovie != null && cartoon?.IsClosed == false;
 
@@ -48,8 +68,7 @@ public partial class HudScene
             m.QueueFree();
             if (cartoonMovie == m) cartoonMovie = null;
         };
-        // a book opened at layer 0x22 (PopupModal) goes over the modal message box; the rest load with the HUD's dialogs
-        ((CartoonBookState.OverModal ? cartoonOverModalLayer : null) ?? (Node)uiRoot).AddChild(m);
+        CartoonHost.AddChild(m);
     }
 
     /// <summary>
