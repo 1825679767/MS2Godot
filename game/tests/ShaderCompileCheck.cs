@@ -201,7 +201,7 @@ public partial class ShaderCompileCheck : Node
             }
             foreach (var l in failLines) GD.Print(l);
             GD.Print("forms per shader: " + string.Join(", ", forms.GroupBy(f => f.Group).Select(g => $"{g.Key} {g.Count()}")));
-            GD.Print($"SHADER COMPILE CHECK: {forms.Count} forms, {failing} failing, {(DateTime.UtcNow - started).TotalSeconds:0.0} s");
+            GD.Print($"SHADER COMPILE CHECK: {forms.Count} forms, {failing} failing, {(DateTime.UtcNow - started).TotalSeconds:0.0} s, peak {StatusMb("VmHWM")} MB process");
             code = failing == 0 ? 0 : 1;
         }
         catch (Exception e)
@@ -246,7 +246,7 @@ public partial class ShaderCompileCheck : Node
     async Task Draw(List<Form> batch)
     {
         if ((drawn += batch.Count) / 256 != (drawn - batch.Count) / 256)
-            GD.Print($"shader compile check: {drawn} forms drawn, {failing} failing, {(DateTime.UtcNow - started).TotalSeconds:0} s, {OS.GetStaticMemoryUsage() / 1048576} MB");
+            GD.Print($"shader compile check: {drawn} forms drawn, {failing} failing, {(DateTime.UtcNow - started).TotalSeconds:0} s, {OS.GetStaticMemoryUsage() / 1048576} MB engine, {StatusMb("VmRSS")} MB process");
         var shown = Show(batch, out var parseErrors);   // a form the shader language refuses logs while it is set
         foreach (var (f, error) in parseErrors) Fail(f, error);
         await Frames(ParseOnly ? 2 : SettleFrames);
@@ -271,6 +271,19 @@ public partial class ShaderCompileCheck : Node
             failing++;
             failLines.Add($"SHADER FAIL {rest[0].Name} (and {rest.Count - 1} drawn with it, not repeated alone): {batchErrors[0]}");
         }
+    }
+
+    /// <summary>A /proc/self/status size line (VmRSS now, VmHWM the peak) in MB; 0 where there is no /proc.</summary>
+    static long StatusMb(string key)
+    {
+        try
+        {
+            foreach (var line in System.IO.File.ReadLines("/proc/self/status"))
+                if (line.StartsWith(key + ":", StringComparison.Ordinal))
+                    return long.Parse(line.Split(':')[1].Trim().Split(' ')[0]) / 1024;
+        }
+        catch (Exception) { }
+        return 0;
     }
 
     void Fail(Form f, string error)
