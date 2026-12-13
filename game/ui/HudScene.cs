@@ -99,6 +99,9 @@ public partial class HudScene : Node, IUiStageHost
         UiAudio.Ensure(this);   // the UI sounds' players outlive the field (the flow's when it runs, else the HUD's own)
         WebBrowser.InClient = NavigateInClient;
         WebBrowser.InstallTestPages();
+        // the page renderer, when set up: its node outlives the HUD (the renderer is the process's, as the service)
+        if (WebHost.Install() is { } webHost) GetTree().Root.CallDeferred(Node.MethodName.AddChild, webHost);
+        WebHost.Off = CloseWebWindows;
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.HUDSHOT) shotDir = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];

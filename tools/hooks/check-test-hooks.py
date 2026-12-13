@@ -29,6 +29,7 @@ CALLS_OK = {
     "game/scripts/UiCode.cs": {"GetEnvironmentVariable"},            # MS2_GC_LATENCY, MS2_GC_COMPACT_ON_LOAD
     "game/scripts/GameOptions.cs": {"GetCmdlineUserArgs"},           # --options-file, --language
     "game/net/LiveSession.cs": {"GetCmdlineArgs", "GetCmdlineUserArgs"},  # LaunchArgs: the launcher's --ticket/--ip/--port
+    "game/ui/WebHost.cs": {"GetEnvironmentVariable"},               # XDG_RUNTIME_DIR: where the page frame files go
 }
 # names a player or a packager may set (the file's own literal reads them), allowed in any file
 NAMES_OK = {
