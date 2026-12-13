@@ -35,6 +35,9 @@ public sealed class HouseMarkController : UiController
     public int SaleWaitingTime;
     /// <summary>AddressPopupDuration (+0x4390, 3000, constantsblocks.cpp:926).</summary>
     public int PopupDuration = 3000;
+    /// <summary>HouseMarkPopupDistance (+0x1348, int 200, constantsblocks.cpp:786; 160 in the data): the plot popup's
+    /// open and close range (<see cref="UpdateNearest"/>).</summary>
+    public float PopupDistance = 200;
 
     /// <summary>GetTickCountMs2.</summary>
     public Func<long> TickMs = () => Environment.TickCount64;
@@ -94,6 +97,10 @@ public sealed class HouseMarkController : UiController
 
     readonly SortedDictionary<int, Mark> marks = new();       // m_entities (std::map by id)
     readonly LinkedList<Mark> pending = new();                // m_pending
+    Mark held;                                                // CubeMapInformationService f158 (its post's mark)
+
+    /// <summary>The mark whose popup the pc's place opened (<see cref="UpdateNearest"/>), null without one.</summary>
+    public Mark Held => held;
 
     public IReadOnlyDictionary<int, Mark> Marks => marks;
     public int PendingCount => pending.Count;
@@ -122,6 +129,7 @@ public sealed class HouseMarkController : UiController
         foreach (var m in marks.Values) if (m.Clip != null) Host?.SetVisible(m.Clip, false);
         marks.Clear();
         pending.Clear();
+        held = null;            // FUN_1410b76d0 at the next field: f158 0, f160 false
     }
 
     /// <summary>
@@ -161,12 +169,60 @@ public sealed class HouseMarkController : UiController
     public void Tick()
     {
         if (Host?.Entity == null) return;
+        UpdateNearest();
         foreach (var m in marks.Values) Update(m);
         if (pending.First is { } node)
         {
             pending.RemoveFirst();
             Create(node.Value);
         }
+    }
+
+    /// <summary>
+    /// CubeMapInformationService::FUN_1410c93c0 (cubemapinformationservice_3.cpp:3366-3402, run by its OnTick each frame):
+    /// the plot popup of the post the pc stands near. Without a held post, the nearest sale post of the field within
+    /// <see cref="PopupDistance"/> (FUN_1410bb610 with mask 5, 3291-3322: owned and unowned groups alike, the 3D distance,
+    /// sorted nearest first) opens its mark's popup (OpenPopup) and is held. A held post closes its mark's popup once the pc
+    /// is <see cref="PopupDistance"/> or more away in the plane (GetPlanarDistance) and is let go; while one is held no other
+    /// post opens. The client adds each mark as its post loads with the movie already up (uiservice.cpp:897); here the movie
+    /// loads with the first mark and makes one pending mark per frame, so the check waits until none is pending.
+    /// </summary>
+    void UpdateNearest()
+    {
+        if (PcPosition() is not { } pc) return;
+        if (held == null)
+        {
+            if (pending.Count != 0) return;
+            Mark nearest = null;
+            float best = 0;
+            foreach (var m in marks.Values)
+            {
+                float d = Distance(pc, m.Position);
+                if (d < PopupDistance && (nearest == null || d < best)) { nearest = m; best = d; }
+            }
+            if (nearest == null) return;
+            OpenPopup(nearest);
+            held = nearest;
+        }
+        else if (PlanarDistance(held.Position, pc) >= PopupDistance)
+        {
+            ClosePopup(held);
+            held = null;
+        }
+    }
+
+    /// <summary>GetDistance (actionkeyobject.cpp @0x140966f00).</summary>
+    public static float Distance(Vec3 a, Vec3 b)
+    {
+        float dx = (float)(a.X - b.X), dy = (float)(a.Y - b.Y), dz = (float)(a.Z - b.Z);
+        return MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
+    /// <summary>GetPlanarDistance (actionkeyobject.cpp @0x140966ea0): the distance in the xy plane.</summary>
+    public static float PlanarDistance(Vec3 a, Vec3 b)
+    {
+        float dx = (float)(a.X - b.X), dy = (float)(a.Y - b.Y);
+        return MathF.Sqrt(dx * dx + dy * dy);
     }
 
     /// <summary>

@@ -53,6 +53,7 @@ public partial class HudScene
             ClippingDown = k.Float("HouseMarkShowClippingDown", 200),
             SaleWaitingTime = (int)tables.UgcHomeSaleWaitingTime,
             PopupDuration = k.Int("AddressPopupDuration", 3000),
+            PopupDistance = k.Int("HouseMarkPopupDistance", 200),
             ServerTime = MasteryNow,
             PcPosition = () => (player ??= FindPlayer(this)) is { } p ? ToMs2(p.GlobalPosition) : null,
             Project = at => ProjectActionTarget(at),
