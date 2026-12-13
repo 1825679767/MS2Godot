@@ -98,12 +98,13 @@ public class MarketBillDialogTests
 
     [GameData]
     [Test]
-    public void ABlockedBuyShowsTheNoticeAndStaysOpen()
+    public void ABlockedBuyShowsTheBlockBoxAndStaysOpen()
     {
         var r = new Rig();
-        r.C.BuyBlocked = () => "blocked";
+        int shown = 0;
+        r.C.BuyBlocked = () => { shown++; return true; };
         r.C.OnCallback("onClickBuy", Array.Empty<object>());
-        Assert.That((r.Bought, r.Notices.Count, r.C.IsClosed), Is.EqualTo((0, 1, false)));
+        Assert.That((r.Bought, shown, r.Notices.Count, r.C.IsClosed), Is.EqualTo((0, 1, 0, false)));
     }
 
     [GameData]

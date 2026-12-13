@@ -80,14 +80,15 @@ public class InstrumentOpenCheckTests
         // every refusal set at once: each one removed in turn uncovers the next of the client's order
         var f = new InstrumentOpenCheck.Facts
         {
-            FeatureOn = true, HasPlayer = true, Dead = true, StateId = 2, SubState = 0, HoldsItem = true, HasFieldData = true,
+            FeatureOn = true, HasPlayer = true, Dead = true, StateId = 2, SubState = 0, HoldsItem = true, ActionBlocked = true, HasFieldData = true,
             LimitContent8 = true, WriteMusicOpen = true, PreListening = true, PlayDialogOpen = true, HouseForbids = true, ConcertAllows = false,
         };
         Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidState));
         f.Dead = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidState));
         f.StateId = 1; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidState));
         f.SubState = 2; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidState));
-        f.HoldsItem = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidMap));
+        f.HoldsItem = false; Assert.That(InstrumentOpenCheck.Decide(f), Is.EqualTo(new InstrumentOpenCheck.Result(false, default, true)));
+        f.ActionBlocked = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidMap));
         f.LimitContent8 = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.WhileWriteMusic));
         f.WriteMusicOpen = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.WhilePreListening));
         f.PreListening = false; Assert.That(Key(f), Is.EqualTo(InstrumentOpenCheck.InvalidState));

@@ -40,7 +40,7 @@ public sealed record PopupPetInfo(long AccountId, long CharacterId, string Owner
 /// as the character id and name only (CClientPlatformBase::vfunc_48 SetCharacterTarget), which the scene opens.
 /// The field pet menu (<see cref="OpenOnFieldPet"/>) answers 0x1f9 (SendRequestPet: the own pet window or RequestPet 0x10 of
 /// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), STILL-OPEN in the scene.
-/// 500 Trade is SendTradeRequest (<see cref="TradeBook.RequestTrade"/>; its block list check is STILL-OPEN there).
+/// 500 Trade is SendTradeRequest (<see cref="TradeBook.RequestTrade"/>, with its block check FindBlockedAction(0x20)).
 /// EditBuddyMemo (0x192) and EditHomeBlockMemo (0x387) message the community dialog when it is open on their tab
 /// (<see cref="CommunityTab"/>, <see cref="CommunityMessage"/>), else ask the query dialog; 0x385/0x386 are the home block
 /// queries (FUN_141a84130). 0x1f7 Visit House is FUN_141a86970 (:3378): <see cref="HomeVisitGate.TryRequestVisit"/> with the

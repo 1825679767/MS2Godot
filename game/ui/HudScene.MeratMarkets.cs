@@ -78,6 +78,7 @@ public partial class HudScene
         var c = new MeratMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            BlockedAction = a => live?.Blocks.Blocked(a) == true,    // ShowBlockNotice(block, a, 0)
             IsBlindProduct = BlindProduct,
             Gms2 = live?.GameProfile.IsGms2 == true,
             Feature = MarketFeature,
@@ -317,6 +318,7 @@ public partial class HudScene
         var c = new MeratMarketRegisterDialogController
         {
             Send = p => live?.SendTalk(p),
+            Blocked = () => live?.Blocks.Blocked(0x21) == true,
             Candidates = () => CollectRegisterCandidates(live, t.Items),
             CanList = item => MeratMarketRegisterDialogController.CanRegisterItem(item, t.Items, MarketFeature),
             CostTable = () => live?.MeratHeld.CostTable,

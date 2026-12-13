@@ -60,7 +60,7 @@ public sealed class MarketBillParam
 /// are the movie's callbacks. Money is only summed here: the buy callback queues the packets.
 /// <para>STILL-OPEN: the blueprint, UGC map package and locked item warning boxes of OnClickBuy (FUN_140eaad30) and the gift
 /// confirm (FUN_140eab330), the buddy block test of a gift, the pool text of pay type 3 and the blueprint rows (FUN_140eabc00,
-/// FUN_140eabdc0), the payback manager (FUN_140a8b490), the block notice (FindBlockedAction 0x26), the basket mode's rows,
+/// FUN_140eabdc0), the payback manager (FUN_140a8b490), the basket mode's rows,
 /// tooltips (m_dgTooltip) and the map order of the sums (the client's CAtlMap order).</para>
 /// </summary>
 public sealed class MarketBillDialogController : ModalDialogController
@@ -82,8 +82,9 @@ public sealed class MarketBillDialogController : ModalDialogController
     public Action<string> Notice = _ => { };
     /// <summary>The local player's name (MyPC::vfunc_77), for the own-name gift refusal.</summary>
     public Func<string> PlayerName = () => "";
-    /// <summary>FindBlockedAction(0x26): the block notice text, or null when the buy is not blocked.</summary>
-    public Func<string> BuyBlocked = () => null;
+    /// <summary>FindBlockedAction(0x26) with ShowBlockNotice(block, 0x26, 0) (uimarketbilldialog.cpp:369): true when the buy
+    /// is blocked (the host shows the box).</summary>
+    public Func<bool> BuyBlocked = () => false;
 
     public MarketBillParam Param { get; private set; }
     public int Mode { get; private set; }
@@ -293,12 +294,12 @@ public sealed class MarketBillDialogController : ModalDialogController
 
     static string Str(object v) => v == null || v is Undefined ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture) ?? "";
 
-    /// <summary>onClickBuy: the basket mode cancels; a blocked buy shows the block notice; else m_dgBuy once and close.</summary>
+    /// <summary>onClickBuy: the basket mode cancels; a blocked buy shows the block box; else m_dgBuy once and close.</summary>
     public void ClickBuy()
     {
         if (IsClosed || CloseAsked || Param == null) return;
         if (Mode == 4) { Cancel(); return; }
-        if (BuyBlocked() is { } blocked) { Notice(blocked); return; }
+        if (BuyBlocked()) return;
         var p = Param;
         Param = null;
         p.Buy?.Invoke(p, Prices);

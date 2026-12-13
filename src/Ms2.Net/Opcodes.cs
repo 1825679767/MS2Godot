@@ -168,6 +168,7 @@ public enum Inbound : ushort {
     FieldAddPet = 0x5A,     // RecvOp::FieldAddPet (commonfiles/opcodes.h:98): CSceneStateGame::OnFieldAddPet
     FieldRemovePet = 0x5B,  // RecvOp::FieldRemovePet (commonfiles/opcodes.h:99): CSceneStateGame::OnFieldRemovePet
     SyncPetTamingPoint = 0x5C, // RecvOp::SyncPetTamingPoint (commonfiles/opcodes.h:100)
+    AdminBlock = 0x62,      // RecvOp::AdminBlock (commonfiles/opcodes.h:106): CSceneStateGame::OnAdminBlock @0x141721c90 -> CBlockManager::OnBlockPacket
     InteractObject = 0x63,  // RecvOp::InteractObject (commonfiles/opcodes.h:107): CSceneStateGame::OnInteractObject
     GameEvent = 0xB2,       // RecvOp::GameEvent (commonfiles/opcodes.h:185): GameEventManagerCli::Dispatch
     Attendance = 0xA4,      // RecvOp::Attendance: UIAttendGiftDialog::OnAttendancePacket @0x14102EBB0 (uiattendgiftdialog.cpp:345); GMS2 0xA6

@@ -38,8 +38,8 @@ public sealed class MesoMarketBook
     public Func<long> ServerTime = () => 0;
     /// <summary>Client::Constants MesoMarketBasePrice (<see cref="GameTables.MesoMarketBasePrice"/>), for the rows' unit price.</summary>
     public Func<long> BasePrice = () => 10000000;
-    /// <summary>CBlockManager::FindBlockedAction(kind) found a block. STILL-OPEN: the port has no block manager feed yet, so
-    /// nothing is blocked and results 0x12 / 0x13 show nothing, as the client does without a block.</summary>
+    /// <summary>CBlockManager::FindBlockedAction(kind) found a block (the host's <see cref="BlockBook"/>);
+    /// without one results 0x12 / 0x13 show nothing, as in the client.</summary>
     public Func<int, bool> ActionBlocked = _ => false;
 
     /// <summary>ShowMessageBoxWithCallback(text, 0, ...): an OK box.</summary>

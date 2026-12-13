@@ -77,6 +77,28 @@ public sealed partial class DropLayer : Node3D
     public Func<FieldAddItem, bool> CanStack = _ => false;
     /// <summary>The player cannot pick up (dead, or riding a mount that disables it): MyPC::FUN_141530db0's first tests.</summary>
     public Func<bool> PickupBlocked = () => false;
+    /// <summary>CBlockManager::FindBlockedAction(action) found a block (0x13 an item pick, 0x1e the meso pick).</summary>
+    public Func<int, bool> ActionBlocked = _ => false;
+    /// <summary>GetBlockActionMessage(block, 0x20): the account block's chat text, asked only when it is told.</summary>
+    public Func<int, string> BlockedText = _ => null;
+    /// <summary>FUN_1412751b0(text, 0x14): a system chat line.</summary>
+    public Action<string> ChatLine;
+    /// <summary>The blocked item pick (0x13) and meso pick (0x1e) actions.</summary>
+    public const int ItemPickAction = 0x13, MesoPickAction = 0x1e;
+    // the two static Unk_IntervalTimers (dropitem.cpp:963, mypc.cpp:4805): the last time each told its block
+    uint? itemBlockToldAt, mesoBlockToldAt;
+
+    /// <summary>The blocked text of the action, told at most once in 5 s (Unk_IntervalTimer::Check(5000)); true when blocked.</summary>
+    bool Blocked(int action, ref uint? toldAt, uint now)
+    {
+        if (!ActionBlocked(action)) return false;
+        if (toldAt is not { } t || now - t >= 5000)
+        {
+            toldAt = now;
+            if (BlockedText(action) is { } text) ChatLine?.Invoke(text);
+        }
+        return true;
+    }
     public Func<uint> Clock = () => (uint)Time.GetTicksMsec();
     /// <summary>The field's effect service (CEffectService) the rest effects run in; none when null.</summary>
     public Func<IRegionSkillEffects> Effects = () => null;
@@ -432,7 +454,7 @@ public sealed partial class DropLayer : Node3D
         }
         planner.Frame(now, globalUntil, constants.MaxLength, constants.MoneyMaxLength, RequestMesoPickup.MaxCount, auto?.Meso == true, key);
         foreach (int i in planner.Auto) { AutoRequested?.Invoke(planned[i].Packet); Request(planned[i], now); }
-        if (planner.MesoSends > 0)
+        if (planner.MesoSends > 0 && !Blocked(MesoPickAction, ref mesoBlockToldAt, now))    // MyPC::FUN_1415310e0 (mypc.cpp:4802)
         {
             mesoIds.Clear();
             foreach (int i in planner.Mesos) { planned[i].LastRequest = now; mesoIds.Add(planned[i].Packet.ObjectId); }
@@ -512,12 +534,19 @@ public sealed partial class DropLayer : Node3D
 
     /// <summary>
     /// CDropItem::FUN_141190900 (dropitem.cpp:950): the request with the picker (0 for the player, the pet's object id for its pick);
-    /// when the bag cannot take it, notice 0x43, the warning sound and the drop hopping back first.
-    /// STILL-OPEN: the blocked action 0x13's notice (the block manager is not ported).
+    /// when the bag cannot take it, notice 0x43, the warning sound and the drop hopping back first. An item that is not a
+    /// currency or a special id is not asked for while the account is blocked from picking items (action 0x13, :960): its
+    /// text goes to the chat at most once in 5 s and the drop hops back (FUN_1411911a0).
     /// </summary>
     void Request(Drop d, uint now, int picker = 0)
     {
         if (DropPickup.KeepsOnRemove(d.PickerId, d.Motion.State)) return;   // FUN_1411900d0: being picked up
+        int item = d.Packet.ItemId;
+        if (!DropPickup.IsCurrencyId(item) && !DropPickup.IsSpecialId(item) && Blocked(ItemPickAction, ref itemBlockToldAt, now))
+        {
+            d.Motion.PickFailed();
+            return;
+        }
         d.LastRequest = now;
         d.Requested = true;   // SendRequestItemPickup: FUN_141192840(1)
         int id = d.Packet.ItemId;

@@ -114,6 +114,7 @@ public partial class HudScene : Node, IUiStageHost
         // UIMessengerBrowser::vfunc_84's drops (uimessenger.cpp:2854, scenestategame.cpp:8385): a blinded name, a blocked
         // buddy, and a whisper refused by the account's whisper block option (uimessenger.cpp:2868)
         ChatLog.IsBlinded = name => GameOptions.Blind.IsBlocked(0, name);
+        ChatLog.ChatPenalty = ChatPenalty;
         ChatLog.IsBlockedBuddy = (name, id) => CommunityBook() is { } buddies && (buddies.IsBlockedName(name) || (id != 0 && buddies.IsBlocked(id)));
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
@@ -2561,6 +2562,7 @@ public partial class HudScene : Node, IUiStageHost
         book.LocalName = localName;
         book.Send = live != null ? live.SendGroupChat : packet => GD.Print($"groupchat: offline, not sent: {packet}");
         book.ChatLimited = () => live?.FieldHasLimitContent(0x100) ?? false;    // groupchatmanager.cpp:566
+        book.BlockedMessage = () => live?.Blocks.BlockedMessage(2);     // FindBlockedAction(2), GetBlockActionMessage
         var b = new GroupMessengerBrowserController
         {
             Book = book,
@@ -4102,6 +4104,7 @@ public partial class HudScene : Node, IUiStageHost
         {
             FeatureEnabledByName = f => Ms2.Ui.LobbyFeatures.IsEnabled(assets.Packs, f),
             OpenExternalWeb = WebBrowser.OpenExternal,   // UIObject::vfunc_45 "externalWeb"
+            BlockManager = () => Ms2Godot.Net.LiveSession.Instance?.Blocks,   // GetBlockManager()
             OpenWebPage = WebBrowser.Navigate,           // UIObject::vfunc_45 "webPage"
             OpenWorldMapAtField = LinkOpenWorldMap,      // UIObject::vfunc_45 "worldmap"
             QuestLinkAvailable = LinkQuestAvailable,     // UIObject::vfunc_45 "quest" -> HasAvailable
@@ -4816,9 +4819,13 @@ public partial class HudScene : Node, IUiStageHost
     /// The run's CUgcManager for this HUD: its files under user://ugc/ (<see cref="Ms2Godot.Net.UgcFileService"/>), the
     /// upload dialog as the one dialog it opens, the character window as the profile viewer, the posts through the web
     /// host's urq.aspx and the keys to the game server.
-    /// STILL-OPEN: the blocked-action check (CBlockManager::FindBlockedAction(3)); dialog 0x4e70 (the banner upload), which
-    /// OpenExclusiveUploadDialog closes and ShowUploadResult answers, is not in this HUD.
+    /// The blocked-action checks (CBlockManager::FindBlockedAction 3 / 5 / 8) read the session's block book; dialog 0x4e70
+    /// (the banner upload) is <see cref="OpenBannerDialog"/>.
     /// </summary>
+    /// <summary>CBlockManager::FindBlockedAction(2) for a typed line: the block's kind and its FUN_140a2fcd0 span.</summary>
+    static (int Kind, string Remaining)? ChatPenalty() =>
+        Ms2Godot.Net.LiveSession.Instance?.Blocks is { } b && b.FindBlockedAction(2) is { } r ? (r.Kind, b.SpanText(r)) : null;
+
     Ms2.Ui.Hud.UgcManager Ugc()
     {
         if (ugc != null) return ugc;
@@ -4863,6 +4870,11 @@ public partial class HudScene : Node, IUiStageHost
             HasLocalPlayer = () => true,    // the HUD is the field's, over the own player
             InField = () => true,
             User = () => Ms2Godot.Net.LiveSession.Instance?.UgcUser ?? default,
+            ActionBlocked = a => Ms2Godot.Net.LiveSession.Instance?.Blocks.FindBlockedAction(a) != null,
+            BlockBox = a => Ms2Godot.Net.LiveSession.Instance?.Blocks.BlockedBox(a),
+            BlockSpanLine = a => Ms2Godot.Net.LiveSession.Instance?.Blocks.BlockedSpanLine(a),
+            BlockNotice = (a, l) => Ms2Godot.Net.LiveSession.Instance?.Blocks.Blocked(a, l) == true,
+            ChatLine = text => ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice),   // FUN_1412751b0(text, 0x14)
             Post = Ms2Godot.Net.ProfileImageService.Post,
             ReadFileAsync = Ms2Godot.Net.ProfileImageService.ReadUgcFileAsync,
             CancelPosts = Ms2Godot.Net.ProfileImageService.CancelUploads,

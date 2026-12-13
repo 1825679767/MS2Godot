@@ -17,14 +17,15 @@ namespace Ms2.Ui.Hud;
 /// STILL-OPEN: the other in-guild pages (House, Storage, Raid, ChampionShip,
 /// ChampionShipHistroy) and their callbacks (PvP, mail and house), the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
-/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the block check of OnClickCreateGuild (CBlockManager
-/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the championship icon
+/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the championship icon
 /// (CGameRule::IsGuildChampionshipOpen), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
 public sealed class GuildDialogController : UiController, IMessageBoxListener
 {
+    /// <summary>The blocked action of OnClickCreateGuild (uiguilddialog.cpp:737).</summary>
+    public const int CreateGuildAction = 7;
     public override string Movie => "uiguilddialog";
     protected override string EntityMethod => "showGuildDialog";
     /// <summary>GetTypeName (@0x1419625d0).</summary>
@@ -1582,7 +1583,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             case "onclickcreateguild":
             {
-                // the block check (FindBlockedAction(7) -> ShowBlockNotice, return 0) is STILL-OPEN
+                if (Model.Blocks?.Blocked(CreateGuildAction, this) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice
                 var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice, NameLengthMin, NameLengthMax),
                     this, "createGuild");
                 box.SetInput(0, "", NameLengthMax, 0, 0);

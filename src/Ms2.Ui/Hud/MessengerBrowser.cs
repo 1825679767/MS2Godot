@@ -733,7 +733,7 @@ public sealed class MessengerBrowser
     /// the checker is not ported, so 0.</summary>
     public Func<string, int> TargetCheck = _ => 0;
     /// <summary>CBlockManager::FindBlockedAction(2), a chat penalty: its kind and, for other kinds than 2, the
-    /// FUN_140a2fcd0 remaining time line; null = none. STILL-OPEN: the block manager is not ported.</summary>
+    /// FUN_140a2fcd0 span line; null = none.</summary>
     public Func<(int Kind, string Remaining)?> ChatPenalty = () => null;
     /// <summary>The field data's HasLimitContent(0x100); false until the HUD wires the current field's.</summary>
     public Func<bool> FieldChatLimited = () => false;

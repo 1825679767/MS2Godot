@@ -134,8 +134,8 @@ public sealed class BlackMarketBook
     public Func<long, Item> FindItem = _ => null;
     /// <summary>DAT_143ab2898: the mesos held.</summary>
     public Func<long> Mesos = () => 0;
-    /// <summary>CBlockManager::FindBlockedAction(id) found a block (ShowBlockNotice shows it). STILL-OPEN: the port has no
-    /// block manager feed yet, so nothing is blocked.</summary>
+    /// <summary>CBlockManager::FindBlockedAction(id) found a block (ShowBlockNotice shows it); the host reads
+    /// the session's <see cref="BlockBook"/>.</summary>
     public Func<int, bool> ActionBlocked = _ => false;
     /// <summary>CGameRule::GetBlackMarketFeeDiscountRate (@0x140479560, m_690): -1 (the ctor and reset) or the rate in
     /// 0..10000 a GameEventBlackMarketFeeDiscount sets while it runs (gameevent.cpp:1314). STILL-OPEN: the port has no game

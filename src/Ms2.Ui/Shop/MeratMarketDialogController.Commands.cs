@@ -31,8 +31,9 @@ public sealed partial class MeratMarketDialogController
     public Action<int> OpenCoinShop;
     /// <summary>Right-click popup menu on a bookmarked seller (OnRightClickSeller, uimeratmarketdialog.cpp:4399): (x, y, charId, name).</summary>
     public Action<float, float, long, string> OpenSellerPopup;
-    /// <summary>Blocked action check (FindBlockedAction: 0x21 register, 0x23 settle): returns notice text or null.</summary>
-    public Func<int, string> BlockedAction = _ => null;
+    /// <summary>FindBlockedAction(action) with ShowBlockNotice(block, action, 0) (0x21 register, 0x23 settle;
+    /// uimeratmarketdialog.cpp:3343): true when blocked (the host shows the box).</summary>
+    public Func<int, bool> BlockedAction = _ => false;
     /// <summary>Tagged achieve title (FUN_14093bad0) and require-achieve tooltip text (GetRequireAchieveText).</summary>
     public Func<int, int, string, string> TaggedAchieveTitle = (_, _, _) => "";
     public Func<int, int, string> RequireAchieveTooltipText = (_, _) => "";
@@ -599,7 +600,7 @@ public sealed partial class MeratMarketDialogController
         string oid = Rt.ToString(args[0]) ?? "";
         var key = MeratMarketRows.ParseKey(oid);
         if (Held.Find(key) is not { Ugc: { State: 3 } u }) return;
-        if (BlockedAction(0x21) is { } blocked) { Notice(blocked); return; }
+        if (BlockedAction(0x21)) return;
         if (u.SellKind == 3)
         {
             bool answered = false;
@@ -676,7 +677,7 @@ public sealed partial class MeratMarketDialogController
 
     void OnClickCalculateSales(object[] args)
     {
-        if (BlockedAction(0x23) is { } blocked) { Notice(blocked); return; }
+        if (BlockedAction(0x23)) return;
         bool start = args.Length > 0 && Rt.ToBoolean(args[0]);
         if (start)
         {
@@ -747,7 +748,7 @@ public sealed partial class MeratMarketDialogController
             ShowData(MessageBoxQueue.Create(0, Common(0xa29, MeratMarketRegisterDialogController.ProductCap), null, ""));
             return;
         }
-        if (BlockedAction(0x21) is { } blocked) { Notice(blocked); return; }
+        if (BlockedAction(0x21)) return;
         OpenRegisterDialog?.Invoke(0, default);
     }
 

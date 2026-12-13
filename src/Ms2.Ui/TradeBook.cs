@@ -130,7 +130,7 @@ public sealed class TradeBook
     /// <summary>CGameOption's refuse trade option (m_bRefuseTrade).</summary>
     public Func<bool> RefuseTrade = () => false;
     /// <summary>CBlockManager::FindBlockedAction(0x20) with GetBlockActionMessage(.., 0x20): the block's message, or null
-    /// when trade is not blocked. STILL-OPEN: the block manager is not ported, so null.</summary>
+    /// when trade is not blocked (the host's <see cref="BlockBook.BlockedMessage"/>).</summary>
     public Func<string> BlockedMessage = () => null;
     /// <summary>FUN_14151f820: a message box is up.</summary>
     public Func<bool> BoxShown = () => MessageBoxQueue.Current() != null;
@@ -225,7 +225,7 @@ public sealed class TradeBook
     /// open (not limited on the map, no tutorial in the way, its own vfunc_75); false shows its own notice.</summary>
     public Func<bool> CanOpenDialog = () => true;
     /// <summary>CBlockManager::FindBlockedAction(0x20) with ShowBlockNotice(block, 0x20, 0): true when trading is blocked
-    /// (the host shows the notice). STILL-OPEN: no block list is decoded, so the host gives false.</summary>
+    /// (the host shows the notice, <see cref="BlockBook.Blocked"/>).</summary>
     public Func<bool> TradeBlocked = () => false;
 
     /// <summary>

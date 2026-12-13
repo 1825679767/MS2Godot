@@ -119,8 +119,8 @@ public sealed class InventoryEquip
     /// items, or a top-and-bottom outfit (FUN_14053d2b0, equip subtype 0x16) while CL and PA do, at the item's layer
     /// (CItem::FUN_14052a170: 1 with a skin type, 2 for a variant-2 outfit with 0x8e, else 0): system notice 0x43, false (the
     /// swap would need a free cell for the second item). Without the wearer's record the equipment checks see nothing worn.
-    /// STILL-OPEN: the cube texture block (HasCubeTextureMesh with CBlockManager::FindBlockedAction(4): the port has no block
-    /// manager) and the notice's system sound DAT_143ab78e8.
+    /// Last, an item with a cube texture mesh while action 4 is blocked: ShowBlockNotice, false (:1555). STILL-OPEN: the
+    /// notice's system sound DAT_143ab78e8.
     /// </summary>
     public bool CanEquipItem(Item item, int slot, int layer)
     {
@@ -183,8 +183,12 @@ public sealed class InventoryEquip
             if (WornEquipment.IsTwoHanded(d, models) && Split(4, 5) || d.EquipSubtype == 0x16 && Split(8, 9))
             { SystemNoticeId(BagFullNoticeId); return false; }
         }
+        if (d.HasCubeTextureMesh && Model()?.Blocks?.Blocked(CubeTextureAction) == true) return false;    // :1555
         return true;
     }
+
+    /// <summary>The blocked action of putting on an item with a cube texture mesh (inventory.cpp:1555).</summary>
+    public const int CubeTextureAction = 4;
 
     /// <summary>
     /// PC::vfunc_132 @0x141657e20 (pc.cpp:1688) for a weapon put on as a skin (or at layer 2, <paramref name="force"/>): the

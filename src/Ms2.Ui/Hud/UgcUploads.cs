@@ -463,8 +463,29 @@ public sealed class UgcManager
     public Action<int, IMessageBoxListener, string> Box;
     /// <summary>A box of a text (CommonByKey / FormatStringId).</summary>
     public Action<string> TextBox;
-    /// <summary>CBlockManager::FindBlockedAction(3) (FUN_140a30ad0 shows its notice). STILL-OPEN: no block list.</summary>
-    public Func<bool> UploadBlocked = () => false;
+    /// <summary>CBlockManager::FindBlockedAction(action) found a live block.</summary>
+    public Func<int, bool> ActionBlocked = _ => false;
+    /// <summary>FUN_140a30ad0(FindBlockedAction(action), action, 0): the plain box of the block's action message.</summary>
+    public Action<int> BlockBox = _ => { };
+    /// <summary>The block of an action: GetStringCommon(0x446) + FUN_140a2fcd0(start, expiry), the 0x7a result's chat line
+    /// (FUN_1412751b0(text, 0x14)); null when the action is not blocked.</summary>
+    public Func<int, string> BlockSpanLine = _ => null;
+    /// <summary>A system chat line (FUN_1412751b0(text, 0x14)).</summary>
+    public Action<string> ChatLine = _ => { };
+    /// <summary>FindBlockedAction(action) then ShowBlockNotice(block, action, listener): true (the notice shown) when blocked.</summary>
+    public Func<int, IMessageBoxListener, bool> BlockNotice = (_, _) => false;
+
+    /// <summary>The upload block (FindBlockedAction(3)) without a notice (StartUpload's 0x7a).</summary>
+    bool UploadBlocked() => ActionBlocked(UploadAction);
+    /// <summary>FindBlockedAction(action), then FUN_140a30ad0's box: true when blocked.</summary>
+    bool BlockedWithBox(int action)
+    {
+        if (!ActionBlocked(action)) return false;
+        BlockBox(action);
+        return true;
+    }
+    /// <summary>The upload action (3), the guild mark (8), the banner (5).</summary>
+    public const int UploadAction = 3, GuildMarkAction = 8, BannerAction = 5;
     /// <summary>FindDialog(id): open and not closed.</summary>
     public Func<int, bool> DialogOpen = _ => false;
     public Action<int> CloseDialog;
@@ -512,9 +533,6 @@ public sealed class UgcManager
     public Func<long> GuildId = () => 0;
     /// <summary>The guild window (0x4e4f) the guild mark viewer shows on, or null.</summary>
     public Func<GuildDialogController> GuildDialog = () => null;
-    /// <summary>CBlockManager::FindBlockedAction(8) with its notice (FUN_140a30ad0): true when the guild mark upload is
-    /// blocked. STILL-OPEN: the port has no block manager feed, so nothing blocks.</summary>
-    public Func<bool> GuildMarkBlocked = () => false;
     /// <summary>SendUGCMode1 (@0x141883170): the upload asked of the game server first.</summary>
     public Action<UgcUploadCtrl> SendUpload;
     /// <summary>SendUGCMode3 (@0x1418832a0): the posted upload confirmed to the game server.</summary>
@@ -531,8 +549,6 @@ public sealed class UgcManager
     /// <summary>SaveBufferToFileW(path, D3DXIFF_PNG, target, rect, 0): the back buffer's left, top, right, bottom written as a
     /// PNG at the client path; false when it is not written.</summary>
     public Func<string, int, int, int, int, bool> SaveBuffer = (_, _, _, _, _) => false;
-    /// <summary>CBlockManager::FindBlockedAction(5) with its notice (uiugcbannerdialog.cpp:616, ugcmanager_4.cpp:702).</summary>
-    public Func<bool> BannerBlocked = () => false;
     /// <summary>Preview/restore hooks for <see cref="BannerUploadViewer"/> (world banner decal texture).</summary>
     public Action<int, string> BannerPreview;
     public Action<int> BannerRestore;
@@ -664,7 +680,7 @@ public sealed class UgcManager
             return true;
         }
         if (banner.Admin && playerLevel < 50) { CommonNotice?.Invoke(0x2e6); return false; }
-        if (BannerBlocked()) return false;
+        if (BlockedWithBox(BannerAction)) return false;   // ugcmanager_4.cpp:701
         if (banner.Ad == 2 && !string.IsNullOrEmpty(banner.WebOpenUrl))
         {
             OpenWebUrl?.Invoke(banner.WebOpenUrl);
@@ -778,7 +794,7 @@ public sealed class UgcManager
     public void OpenProfileUpload()
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
-        if (UploadBlocked()) return;
+        if (BlockedWithBox(UploadAction)) return;
         if (DialogOpen(UploadDialogId)) return;
         CloseDialog?.Invoke(0x4e69);
         CloseDialog?.Invoke(0x4e70);
@@ -797,7 +813,7 @@ public sealed class UgcManager
     public void OpenWeddingProfileUpload()
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
-        if (UploadBlocked()) return;
+        if (BlockedWithBox(UploadAction)) return;
         if (!WeddingEnabled()) return;
         if (DialogOpen(UploadDialogId)) return;
         CloseDialog?.Invoke(EquipDialogId);
@@ -818,7 +834,7 @@ public sealed class UgcManager
     public void OpenGuildMarkUpload()
     {
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
-        if (GuildMarkBlocked()) return;
+        if (BlockedWithBox(GuildMarkAction)) return;
         if (DialogOpen(UploadDialogId)) return;
         CloseDialog?.Invoke(EquipDialogId);
         CloseDialog?.Invoke(0x4e70);
@@ -847,12 +863,12 @@ public sealed class UgcManager
     }
 
     /// <summary>
-    /// BeginUpload (@0x14187f410, ugcmanager_4.cpp:642): a blocked upload stops (its notice is the host's); mode 1 gives
+    /// BeginUpload (@0x14187f410, ugcmanager_4.cpp:642): a blocked upload stops with its FUN_140a30ad0 box; mode 1 gives
     /// notice 0x2e7; else a new upload of kind 0 for dialog 0x4e69 becomes the current one.
     /// </summary>
     public bool BeginUpload()
     {
-        if (UploadBlocked()) return false;
+        if (BlockedWithBox(UploadAction)) return false;
         if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return false; }
         Current = new UgcUploadCtrl { Kind = 0, Dialog = EquipDialogId, User = User() };
         return true;
@@ -1325,7 +1341,8 @@ public sealed class UgcManager
     /// <summary>
     /// ShowUploadResult @0x1418826a0 (ugcmanager_4.cpp:1302-1325): by the upload's dialog, the open upload dialog's
     /// OnUploadResult(n) (0x4e56) or the open item design dialog's OnMakeResult(n) (0x4e69); a nonzero result restores the
-    /// viewer, unlocks and clears; the banner dialog (0x4e70) takes its OnUploadResult(n). STILL-OPEN: 0x7a's block notice.
+    /// viewer, unlocks and clears; the banner dialog (0x4e70) takes its OnUploadResult(n); a 0x7a result with the upload still blocked adds the
+    /// 0x446 + span chat line (:1332).
     /// </summary>
     public void ShowUploadResult(int n)
     {
@@ -1338,6 +1355,7 @@ public sealed class UgcManager
             Current.Viewer?.Restore();
             Unlock();
         }
+        if (n == 0x7a && BlockSpanLine(UploadAction) is { } line) ChatLine(line);
     }
 
     /// <summary>UnlockUpload alone (ugcmanager_4.cpp:1236-1247): unlocked, the current upload kept; cancels any in-flight post.</summary>

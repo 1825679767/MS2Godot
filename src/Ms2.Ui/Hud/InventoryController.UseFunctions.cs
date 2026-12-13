@@ -610,10 +610,14 @@ public sealed partial class InventoryController
         return false;
     }
 
-    /// <summary>ChangeCharName @0x140d236a0: the name box (<see cref="CharNameChange.InputBox"/>); 1. STILL-OPEN: the blocked
-    /// action 10 (CBlockManager::FindBlockedAction, its notice FUN_140a30ad0) goes first in the client.</summary>
+    /// <summary>ChangeCharName @0x140d236a0: action 10 blocked shows its box (FUN_140a30ad0) and stops, 1; else the name box
+    /// (<see cref="CharNameChange.InputBox"/>); 1.</summary>
+    /// <summary>The blocked action of a character name change (unit_140d1ae30_itemfunctiondispatch.cpp:1486).</summary>
+    public const int CharNameAction = 10;
+
     bool ChangeCharName(Item item)
     {
+        if (Model.Blocks?.BlockedBox(CharNameAction) == true) return true;    // :1486
         ShowBox(CharNameChange.InputBox(item.Uid, Model.Tables.Common));
         return true;
     }

@@ -386,7 +386,7 @@ public class UgcUploadTests
         files.Add("mark.png", 1, (64, 64), folder: UgcManager.FolderOf(6));
         m.RefreshLocalFiles(6);
         m.Current.File = m.GetFile(0);
-        m.UploadBlocked = () => true;
+        m.ActionBlocked = a => a == UgcManager.UploadAction;
         Assert.That(m.StartUpload(), Is.EqualTo(0x7a));
         Assert.That(sent, Is.Empty);
         Assert.That(m.Locked, Is.False);

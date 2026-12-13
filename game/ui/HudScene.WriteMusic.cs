@@ -9,10 +9,13 @@ namespace Ms2Godot.Ui;
 /// UIWriteMusicDialog (0x4eed, <see cref="WriteMusicDialogController"/>): the score editor. A score item's use (invenslot.cpp:800-850) opens it
 /// for a blank score (BeginWriteWithItem) or asks the server for the text of a written one (ViewScore); the manager's ScoreMade, ComposeResult
 /// and ScoreTextShown answers reach <see cref="WriteMusicSession"/>.
-/// STILL-OPEN: the account content shutdown flag (content 5) and the blocked action 0x10 checks of the use.
+/// The blocked action 0x10 shows its box (FUN_140a30ad0, invenslot.cpp:827) after the pre-listening check.
+/// STILL-OPEN: the account content shutdown flag (content 5) check of the use.
 /// </summary>
 public partial class HudScene
 {
+    /// <summary>The blocked action of a score's use (invenslot.cpp:827).</summary>
+    const int WriteMusicAction = 0x10;
     WriteMusicSession writeMusic;
     WriteMusicDialogController writeMusicDialog;
     MovieDialog writeMusicMovie;
@@ -47,6 +50,7 @@ public partial class HudScene
         if (!mgr.FeatureEnabled(10)) return;
         if (InstrumentOpen) { mgr.Notice("s_play_instrument_cant_while_play_instrument"); return; }
         if (mgr.HasOtherFlags(1)) { mgr.Notice("s_play_instrument_cant_while_pre_listening"); return; }
+        if (live.Blocks.BlockedBox(WriteMusicAction)) return;
         if (item.Record is not { HasMusic: true } r) return;
         if (string.IsNullOrEmpty(r.MusicWriter))
         {

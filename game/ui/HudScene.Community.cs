@@ -118,8 +118,15 @@ public partial class HudScene
         blocks.MemoChanged += BlockMemo;
         blocks.Removed += BlockRemoved;
         live.HomeBlockPacketReceived += BlockPacket;
+        // CBlockManager's texts: the AdminBlock notices (FUN_1412751b0(text, 0x14), a system chat line) and the block boxes
+        var admin = live.Blocks;
+        admin.Common = hudModel.Tables.Common;
+        admin.CommonByKey = hudModel.Tables.Common;
+        admin.Notice = text => { if (!string.IsNullOrEmpty(text)) ChatLog.AddSystemLine(text, TalkKind.SystemNotice); };
+        admin.RegionKr = () => GameOptions.Current?.StatusOption?.RegionKr ?? false;
         unwatchBuddies = () =>
         {
+            admin.Notice = _ => { };
             blocks.Notice -= BlockNotice; blocks.Added -= BlockAdded; blocks.MemoChanged -= BlockMemo; blocks.Removed -= BlockRemoved;
             live.HomeBlockPacketReceived -= BlockPacket;
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ListRebuild -= Rebuild;

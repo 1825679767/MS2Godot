@@ -7,7 +7,7 @@ namespace Ms2.Ui.Hud;
 /// order, before the play instrument state and the use request. Every refusal is ShowSystemNotice(text, 1, 1); the house check also
 /// plays the not-this-place sound. The host fills <see cref="Facts"/>; <see cref="Decide"/> names the first refusal.
 /// STILL-OPEN: content shutdown 5 (notice 0x2f7: the shutdown flags are not kept), the breakable object under the player
-/// (s_play_instrument_invalid_position: the physics hit report is not ported) and FindBlockedAction(0xf) (no block manager).
+/// (s_play_instrument_invalid_position: the physics hit report is not ported).
 /// </summary>
 public static class InstrumentOpenCheck
 {
@@ -28,6 +28,7 @@ public static class InstrumentOpenCheck
         public int StateId;             // PCBase::GetCurStateId, 1 the move state
         public int SubState;            // FUN_14166cc80, 1..5 the standing and moving subs
         public bool HoldsItem;          // PC::GetHeldItem
+        public bool ActionBlocked;      // CBlockManager::FindBlockedAction(0xf) (:1918)
         public bool HasFieldData;       // WorldService::GetFieldData
         public bool LimitContent8;      // m_nLimitContent & 8
         public bool WriteMusicOpen;     // IsDialogOpen(0x4eed)
@@ -37,8 +38,12 @@ public static class InstrumentOpenCheck
         public bool ConcertAllows;      // WorldService::FUN_141bcada0(own character id): <see cref="ConcertRegistered"/>
     }
 
-    /// <summary>The result: <see cref="Open"/> or the refusal's notice (none when the client refuses silently).</summary>
-    public readonly record struct Result(bool Open, CastNotice.Notice Notice);
+    /// <summary>The result: <see cref="Open"/> or the refusal's notice (none when the client refuses silently);
+    /// <see cref="Blocked"/>: the block's box instead (FUN_140a30ad0(block, 0xf, 0)).</summary>
+    public readonly record struct Result(bool Open, CastNotice.Notice Notice, bool Blocked = false);
+
+    /// <summary>The blocked action of OpenInstrument (:1918).</summary>
+    public const int BlockedAction = 0xf;
 
     static Result Refuse(string key) => new(false, new CastNotice.Notice(0, key, null));
     static readonly Result Silent = new(false, default);
@@ -51,6 +56,7 @@ public static class InstrumentOpenCheck
         if (f.StateId != 1) return Refuse(InvalidState);
         if (f.SubState >= 0 && (f.SubState < 1 || f.SubState > 5)) return Refuse(InvalidState);
         if (f.HoldsItem) return Refuse(InvalidState);
+        if (f.ActionBlocked) return new(false, default, true);
         if (!f.HasFieldData) return Silent;
         if (f.LimitContent8) return Refuse(InvalidMap);
         if (f.WriteMusicOpen) return Refuse(WhileWriteMusic);

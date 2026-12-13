@@ -1323,7 +1323,7 @@ public partial class LiveSession : Node
     /// <summary>CBlackMarketMan (blackmarketman.cpp): the own listings and the search results from the BlackMarket packets
     /// (0x98, OnBlackMarket @0x140a20650); live only. Its sends (BlackMarket 0x5F) go out while the game connection is up.
     /// The HUD sets the texts, the item data and the dialog.</summary>
-    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook { Send = SendBlackMarket };
+    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook { Send = SendBlackMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null };
     Ms2.Ui.BlackMarketBook blackMarket;
     /// <summary>The black market sends (BlackMarket 0x5F).</summary>
     public void SendBlackMarket(Ms2.Net.Wire.IOutPacket packet)
@@ -1333,7 +1333,14 @@ public partial class LiveSession : Node
     /// <summary>CMesoMarketMan (mesomarketproductcli.cpp:181-585): the meso market's limits, counts, own listings and search
     /// result from the MesoMarket packets (0x99, OnMesoMarket @0x140d6e490); live only. Its sends (MesoMarket 0x81) go out
     /// while the game connection is up. The HUD sets the texts and the mesos.</summary>
-    public Ms2.Ui.MesoMarketBook MesoMarket => mesoMarket ??= new Ms2.Ui.MesoMarketBook { Send = SendMesoMarket };
+    public Ms2.Ui.MesoMarketBook MesoMarket => mesoMarket ??= NewMesoMarket();
+
+    Ms2.Ui.MesoMarketBook NewMesoMarket()
+    {
+        var b = new Ms2.Ui.MesoMarketBook { Send = SendMesoMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null };
+        b.BlockNotice += a => Blocks.Blocked(a);    // ShowBlockNotice(block, kind, 0)
+        return b;
+    }
     Ms2.Ui.MesoMarketBook mesoMarket;
     /// <summary>The meso market sends (MesoMarket 0x81).</summary>
     public void SendMesoMarket(Ms2.Net.Wire.IOutPacket packet)
@@ -1523,7 +1530,11 @@ public partial class LiveSession : Node
     /// <summary>CTradeManagerEx (trademanagerex_1.cpp): the trade with another player from the Trade packets (0x82,
     /// OnTrade @0x14185bd20); live only. Its sends (Trade 0x49) go out while the game connection is up. The partner is
     /// looked up in the field's users (WorldService::FUN_141bd1530): the name and the picture key.</summary>
-    public Ms2.Ui.TradeBook Trades => trades ??= new Ms2.Ui.TradeBook { Send = SendTrade, FindPlayer = TradePartner };
+    public Ms2.Ui.TradeBook Trades => trades ??= new Ms2.Ui.TradeBook
+    {
+        Send = SendTrade, FindPlayer = TradePartner,
+        BlockedMessage = () => Blocks.BlockedMessage(0x20), TradeBlocked = () => Blocks.Blocked(0x20),
+    };
     Ms2.Ui.TradeBook trades;
     /// <summary>The trade sends (Trade 0x49).</summary>
     public void SendTrade(Ms2.Net.Wire.IOutPacket packet)
@@ -2976,6 +2987,9 @@ public partial class LiveSession : Node
             DropAutoRequest?.Invoke(d.ObjectId);
         };
         dropLayer.Level = () => player != null && IsInstanceValid(player) && Me.User is { } u ? u.Level : null;
+        dropLayer.ActionBlocked = a => Blocks.FindBlockedAction(a) != null;
+        dropLayer.BlockedText = a => Blocks.BlockedMessage(a, 0x20);
+        dropLayer.ChatLine = text => Blocks.Notice(text);                  // FUN_1412751b0(text, 0x14): the HUD's chat line
         dropLayer.Notice = id =>
         {
             string text = Ms2.Ui.Hud.MessageBoxData.Common(id);
@@ -4246,6 +4260,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.UserMaid)) OnUserMaid(UserMaidPacket.Read(p.Reader()));             // OnUserMaid (scenestategame.cpp:1717)
             else if (game.Is(p, Inbound.MaidCraftItem)) OnMaidCraftItem(MaidCraftItemPacket.Read(p.Reader())); // CManufactureManager (networkservice.cpp:693)
             else if (game.Is(p, Inbound.HomeBlock)) OnHomeBlock(HomeBlockPacket.Read(p.Reader()));         // OnHomeBlock (scenestategame.cpp:5437): no ExpectEnd
+            else if (game.Is(p, Inbound.AdminBlock)) OnAdminBlock(AdminBlockPacket.Read(p.Reader()));      // OnAdminBlock (scenestategame.cpp:3707): no ExpectEnd
             else if (game.Is(p, Inbound.Tombstone))
             {
                 var t = TombstoneUpdate.Read(p.Reader());      // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300
