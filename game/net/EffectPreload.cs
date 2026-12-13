@@ -100,8 +100,10 @@ public sealed partial class EffectPreload : Node
         Name = "EffectPreload";
     }
 
-    /// <summary>The effect files SkillDataTableCli::PreloadSkill walks for a skill's level (its motions' motion, splash, loop
-    /// and end effects, the tag effects and the attack points' hit effects), each once.</summary>
+    /// <summary>The effect files SkillDataTableCli::PreloadSkill (@0x140aae720, skilldatatablecli.cpp:102-190) walks for a
+    /// skill's level, each once: per motion its motion, splash, loop and end effects, the tag effects, then per attack the
+    /// arrow's effect, effectRemain, effectDestroy and targetKeepEffect and the damage's effectHit and effectRemain
+    /// (<see cref="SkillMotion.AttackEffects"/>). The skills and additional effects it hands on are <see cref="AddSkill"/>'s.</summary>
     public static IEnumerable<string> SkillFiles(SkillTable skills, int id, int level)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -115,10 +117,19 @@ public sealed partial class EffectPreload : Node
             if (mo.TagEffects != null)
                 foreach (var f in mo.TagEffects.Values)
                     if (!string.IsNullOrEmpty(f) && seen.Add(f)) yield return f;
+            foreach (var f in mo.AttackEffects)
+                if (seen.Add(f)) yield return f;
             foreach (var f in mo.HitEffects)
                 if (!string.IsNullOrEmpty(f) && seen.Add(f)) yield return f;
         }
     }
+
+    /// <summary>
+    /// A skill's level at <paramref name="casterKind"/>'s class: its files (<see cref="SkillFiles"/>), then what PreloadSkill
+    /// hands on: each attack's &lt;actionSkill&gt; skills but the skill itself, queued for their own preload
+    /// (CFilePreload::FUN_141210540, skilldatatablecli.cpp:163-174), each attack's &lt;actionAdditional&gt; effects (:175-180) and
+    /// the level's (:184-185) through <see cref="AddBuff"/>. Each skill and level once, so a chain that comes back ends.
+    /// </summary>
 
     public void AddSkill(int id, int level, int casterKind)
     {
@@ -126,7 +137,16 @@ public sealed partial class EffectPreload : Node
         bool own = casterKind == Ms2.Audio.SoundMusicEffectState.CasterMyPc;
         if ((own ? ownSkillSet : npcSkillSet).Add((id, level))) (own ? ownSkills : npcSkills).Add((id, level));
         if (!listedSkills.Add((id, level))) return;
-        foreach (var f in SkillFiles(skills, id, Math.Max(1, level))) AddFile(f, casterKind);
+        int lv = Math.Max(1, level);
+        foreach (var f in SkillFiles(skills, id, lv)) AddFile(f, casterKind);
+        for (int i = 0, n = skills.MotionCount(id, lv); i < n; i++)
+        {
+            if (skills.Motion(id, lv, i) is not { } mo) continue;
+            foreach (var (skill, skillLevel) in mo.ActionSkills)
+                if (skill != id) AddSkill(skill, skillLevel, casterKind);
+            foreach (var (buff, buffLevel) in mo.ActionAdditionals) AddBuff(buff, buffLevel, casterKind);
+        }
+        foreach (var (buff, buffLevel) in skills.LevelAdditionals(id, lv)) AddBuff(buff, buffLevel, casterKind);
     }
 
     public void AddFile(string xml, int casterKind)
@@ -195,11 +215,26 @@ public sealed partial class EffectPreload : Node
                         if (!string.IsNullOrEmpty(f)) yield return f;
     }
 
+    readonly HashSet<(int, int)> listedBuffs = new();
+
+    /// <summary>
+    /// An additional effect's level at <paramref name="casterKind"/>'s class, as SkillDataTableCli::PreloadAdditional
+    /// (@0x140aaf190, skilldatatablecli.cpp:194-232): its files (<see cref="BuffFiles"/>), its &lt;Skill&gt; skills queued for their
+    /// own preload (:215-221, <see cref="AddSkill"/>) and its &lt;Additional&gt; effects but itself (:222-231). Each effect and level
+    /// once, so a chain that comes back ends.
+    /// </summary>
     public void AddBuff(int id, int level, int casterKind)
     {
         if (id <= 0) return;
+        int lv = Math.Max(1, level);
+        if (!listedBuffs.Add((id, lv))) return;
         buffs ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
-        foreach (var f in BuffFiles(buffs.GetLevel((uint)id, (ushort)Math.Max(1, level)))) AddFile(f, casterKind);
+        var data = buffs.GetLevel((uint)id, (ushort)lv);
+        if (data == null) return;
+        foreach (var f in BuffFiles(data)) AddFile(f, casterKind);
+        foreach (var (skill, skillLevel) in data.Skills) AddSkill((int)skill, skillLevel, casterKind);
+        foreach (var (buff, buffLevel) in data.Additionals)
+            if (buff != (uint)id) AddBuff((int)buff, buffLevel, casterKind);
     }
 
     /// <summary>The npcs a field can spawn: every npc spawn point's npc list (a trigger spawns some of them later), and the

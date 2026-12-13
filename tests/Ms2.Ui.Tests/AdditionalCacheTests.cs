@@ -52,7 +52,7 @@ public class AdditionalCacheTests
                     && n.IndexOf('/', AdditionalTable.Gms2Folder.Length) < 0 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
                     if (uint.TryParse(Path.GetFileNameWithoutExtension(n), out var id)) ids.Add(id);
             Assert.That(ids.Count, Is.GreaterThan(1000));
-            int category9 = 0, shields = 0, shieldUis = 0, levels = 0, balloons = 0, specials = 0, armors = 0, stuns = 0, overlaps = 0, keeps = 0, overlapKeeps = 0, dotSounds = 0, confusions = 0, noFlies = 0, silences = 0, slotDisables = 0, fixedZ = 0, tails = 0;
+            int category9 = 0, shields = 0, shieldUis = 0, levels = 0, balloons = 0, specials = 0, armors = 0, stuns = 0, overlaps = 0, keeps = 0, overlapKeeps = 0, dotSounds = 0, confusions = 0, noFlies = 0, silences = 0, slotDisables = 0, fixedZ = 0, tails = 0, chains = 0;
             foreach (var id in ids.Append(0u).Append(99999999u))
             {
                 var a = xml.Additional.GetAdditional(id);
@@ -86,6 +86,8 @@ public class AdditionalCacheTests
                     if (la.MaxBuffCount != 1) overlaps++;
                     Assert.That(lb.TailEffect, Is.EqualTo(la.TailEffect), $"effect {id} level {lv} tail");
                     if (la.TailEffect != 0) tails++;
+                    Assert.That((lb.Additionals, lb.Skills), Is.EqualTo((la.Additionals, la.Skills)), $"effect {id} level {lv} chain rows");
+                    if (la.Additionals.Length + la.Skills.Length > 0) chains++;
                     Assert.That((lb.SpecialEffectType, lb.SpecialEffectProbability, lb.SpecialEffectValues), Is.EqualTo((la.SpecialEffectType, la.SpecialEffectProbability, la.SpecialEffectValues)), $"effect {id} level {lv} special effect");
                     Assert.That((lb.InvokeSkillId, lb.InvokeSkillGroupId, lb.InvokeEffectId, lb.InvokeEffectGroupId, lb.InvokeTypes, lb.InvokeValues, lb.InvokeRates),
                         Is.EqualTo((la.InvokeSkillId, la.InvokeSkillGroupId, la.InvokeEffectId, la.InvokeEffectGroupId, la.InvokeTypes, la.InvokeValues, la.InvokeRates)), $"effect {id} level {lv} invoke effect");
@@ -132,6 +134,7 @@ public class AdditionalCacheTests
             Assert.That(slotDisables, Is.GreaterThan(0), "levels with itemSlotDisable");
             Assert.That(overlaps, Is.GreaterThan(0), "levels with a max buff count");
             Assert.That(tails, Is.GreaterThan(0), "levels with a tail");
+            Assert.That(chains, Is.GreaterThan(0), "levels with an Additional or Skill chain row");
             TestContext.Progress.WriteLine($"additional cache: {keeps} levels with a keep effect, {overlapKeeps} with overlap keep effects");
             Assert.That(keeps, Is.GreaterThan(1000), "levels with a keep effect");
             TestContext.Progress.WriteLine($"additional cache: {dotSounds} levels with a dot sound material");

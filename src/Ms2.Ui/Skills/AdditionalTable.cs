@@ -173,6 +173,32 @@ public sealed class AdditionalLevelData
     /// additionalactionadditional.cpp:1082): the skills the effect lets the player use, in the set's order (ascending as
     /// unsigned); null without the attribute. UILapenshardShieldBar::OpenShieldBar names the first in its reward message.</summary>
     public uint[] AttackPossibleSkillIds;
+    /// <summary>The level's &lt;Additional&gt; rows, pair by pair (m_vAdditional, additionalactionadditional.cpp:1366-1373;
+    /// AdditionalActionAdditional::Load :589: the "skillID" and "level" lists), 0 ids left out: SkillDataTableCli::PreloadAdditional
+    /// (@0x140aaf190, skilldatatablecli.cpp:222-231) preloads each but the effect's own id. The GMS2 additionaleffect files write
+    /// them as &lt;conditionSkill&gt;. INFERRED from the data (the GMS2 exe's reader is not decompiled): all 3456 such rows name an
+    /// additionaleffect file, and the KMS rows never have the element.</summary>
+    public (uint Id, ushort Level)[] Additionals = Array.Empty<(uint, ushort)>();
+    /// <summary>The level's &lt;Skill&gt; rows (m_vSkill, additionalactionadditional.cpp:1374-1380; AdditionalActionSkill::Load
+    /// :670: "skillID" and "level"), 0 ids left out: PreloadAdditional queues each skill's own preload (skilldatatablecli.cpp:215-221).
+    /// The GMS2 additionaleffect files write them as &lt;splashSkill&gt; (INFERRED as above: 1083 of 1110 rows name a skill file).</summary>
+    public (uint Id, ushort Level)[] Skills = Array.Empty<(uint, ushort)>();
+
+    static (uint, ushort)[] ChainRows(XElement e, string kms, string gms2)
+    {
+        List<(uint, ushort)> rows = null;
+        foreach (var r in e.Elements(kms).Concat(e.Elements(gms2)))
+        {
+            var ids = ((string)r.Attribute("skillID") ?? "").Split(',');
+            var levels = ((string)r.Attribute("level") ?? "").Split(',');
+            for (int i = 0; i < ids.Length; i++)
+                if (uint.TryParse(ids[i].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out uint id) && id != 0)
+                    (rows ??= new()).Add((id, i < levels.Length && ushort.TryParse(levels[i].Trim(), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out ushort lv) ? lv : (ushort)1));
+        }
+        return rows?.ToArray() ?? Array.Empty<(uint, ushort)>();
+    }
+
     /// <summary>&lt;Shield hpValue hpByTargetMaxHP uiType uiTypeValue&gt; (m_shield +0x2a0, ShieldProperty,
     /// additionalactionadditional.h:451-471, read at additionalactionadditional.cpp:1326-1333): the shield's fixed hp, its share of
     /// the target's max hp, the UI kind (m_eUIType, 0 none; nonzero makes it the list's shield, AdditionalCliList::Add
@@ -337,6 +363,8 @@ public sealed class AdditionalLevelData
             lv.ConsumeSpRate = Xml.Float(consume, "spRate");
             lv.ConsumeSpChangeHpRate = Xml.Float(consume, "spConsumeChangeHpRate");
         }
+        lv.Additionals = ChainRows(e, "Additional", "conditionSkill");
+        lv.Skills = ChainRows(e, "Skill", "splashSkill");
         return lv;
     }
 

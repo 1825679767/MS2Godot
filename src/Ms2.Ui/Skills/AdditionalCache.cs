@@ -15,7 +15,7 @@ namespace Ms2.Ui.Skills;
 public sealed class AdditionalCache
 {
     /// <summary>The format and parse version: bump it with any change to what the build writes or how the XML is read.</summary>
-    public const int Version = 34;     // 2: the levels' EventBuffType; 3: PvpOnOff; 4: ForceApplyTarget, Hide; 5: SpecialEffect; 6: InvokeEffect; 7: SpecialAbility; 8: DisableRevivalHere; 9: Invincible, SuperArmor, SuperArmorApplyFieldType; 10: the GMS2 additionaleffect/ files; 11: the GMS2 koradditionaldescription files; 12: the GMS2 special abilities; 13: MaxBuffCount, Stun, StunAnimation; 14: the motion effects, InvokeEvent, OverlapKeep; 15: DotSoundMaterial; 16: IconBalloonOnOff; 17: Category; 18: the Shield; 19: AttackPossibleSkillIds; 20: the Recovery rows; 21: AlphaBlending; 22: Scale; 23: AllowBattleRidingState; 24: ConfusionMove; 25: NoFly; 26: SkillUseDisable, SkillUseDisableIds; 27: ItemSlotDisable; 28: FixedZRotation; 29: ImmediateActiveRequireSkill, UsedSkillIds; 30: VisibleItemOption; 31: InfinitySp, ConsumeSpRate, ConsumeSpChangeHpRate, the GMS2 sp cost option type; 32: the Recovery show-text, rate and no-critical fields, IntervalTick, DotCondition; 33: the GMS2 cooldown option type; 34: TailEffect
+    public const int Version = 35;     // 2: the levels' EventBuffType; 3: PvpOnOff; 4: ForceApplyTarget, Hide; 5: SpecialEffect; 6: InvokeEffect; 7: SpecialAbility; 8: DisableRevivalHere; 9: Invincible, SuperArmor, SuperArmorApplyFieldType; 10: the GMS2 additionaleffect/ files; 11: the GMS2 koradditionaldescription files; 12: the GMS2 special abilities; 13: MaxBuffCount, Stun, StunAnimation; 14: the motion effects, InvokeEvent, OverlapKeep; 15: DotSoundMaterial; 16: IconBalloonOnOff; 17: Category; 18: the Shield; 19: AttackPossibleSkillIds; 20: the Recovery rows; 21: AlphaBlending; 22: Scale; 23: AllowBattleRidingState; 24: ConfusionMove; 25: NoFly; 26: SkillUseDisable, SkillUseDisableIds; 27: ItemSlotDisable; 28: FixedZRotation; 29: ImmediateActiveRequireSkill, UsedSkillIds; 30: VisibleItemOption; 31: InfinitySp, ConsumeSpRate, ConsumeSpChangeHpRate, the GMS2 sp cost option type; 32: the Recovery show-text, rate and no-critical fields, IntervalTick, DotCondition; 33: the GMS2 cooldown option type; 34: TailEffect; 35: the Additional and Skill chain rows (Additionals, Skills)
     const uint Magic = 0x4441324D;     // "M2AD"
     const uint EndMagic = 0x444E4541;  // "AEND"
 
@@ -184,6 +184,8 @@ public sealed class AdditionalCache
             w.Write(l.UsedSkillIds?.Length ?? -1);
             if (l.UsedSkillIds != null) foreach (var v in l.UsedSkillIds) w.Write(v);
             w.Write(l.InfinitySp); w.Write(l.ConsumeSpRate); w.Write(l.ConsumeSpChangeHpRate);
+            WriteChain(w, l.Additionals);
+            WriteChain(w, l.Skills);
         }
     }
 
@@ -191,6 +193,21 @@ public sealed class AdditionalCache
     {
         w.Write(a?.Length ?? -1);
         if (a != null) foreach (var n in a) w.Write(n);
+    }
+
+    static void WriteChain(BinaryWriter w, (uint Id, ushort Level)[] rows)
+    {
+        w.Write(rows.Length);
+        foreach (var (id, lv) in rows) { w.Write(id); w.Write(lv); }
+    }
+
+    static (uint, ushort)[] ReadChain(BinaryReader r)
+    {
+        int n = r.ReadInt32();
+        if (n == 0) return Array.Empty<(uint, ushort)>();
+        var rows = new (uint, ushort)[n];
+        for (int i = 0; i < n; i++) rows[i] = (r.ReadUInt32(), r.ReadUInt16());
+        return rows;
     }
 
     static void WriteRows(BinaryWriter w, (uint Count, string Effect)[] rows)
@@ -355,6 +372,8 @@ public sealed class AdditionalCache
             l.ImmediateActiveRequireSkill = r.ReadBoolean();
             l.UsedSkillIds = ReadUInts(r);
             l.InfinitySp = r.ReadBoolean(); l.ConsumeSpRate = r.ReadSingle(); l.ConsumeSpChangeHpRate = r.ReadSingle();
+            l.Additionals = ReadChain(r);
+            l.Skills = ReadChain(r);
             d.Levels.Add(l);
         }
         return d;
