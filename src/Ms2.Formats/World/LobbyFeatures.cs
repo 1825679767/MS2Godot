@@ -62,7 +62,11 @@ public static class LobbyFeatures
         return name.ToLowerInvariant() switch { "dev" => 1, "devstage" => 2, "qa" => 3, "stage" => 4, "live" => 5, _ => 0 };
     }
 
-    /// <summary>CFeatureManager::GetServerType (featuremanager.cpp:1125): the live type name's id (s_nServerType, 0 until a name is set).</summary>
+    /// <summary>
+    /// CFeatureManager::GetServerType (featuremanager.cpp:1125): the live type name's id (s_nServerType, 0 until a name is set).
+    /// Read by the KR platform's vfunc_1 (== 4, clientplatformnexonkorea.cpp:383);
+    /// STILL-OPEN: not wired (see CharacterListController.ServerListEnabled).
+    /// </summary>
     public static int ServerTypeId => serverTypeId;
 
     /// <summary>CFeatureManager::IsTestServerType (featuremanager.cpp:1131-1133): the live type name's id is 1, 2 or 3 (dev, devstage, qa). Its reader is the character list's server button (uicharacterlistdialog.cpp:723).</summary>

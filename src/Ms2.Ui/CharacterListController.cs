@@ -48,7 +48,13 @@ public sealed class CharacterListController : UiController, IMessageBoxListener
     public (string Name, string IconPath)? Server;
     /// <summary>CFeatureManager::IsFeatureEnabled(0x112): m_deleteAccount stays visible only with it (OnLoadComplete :716-720).</summary>
     public bool DeleteAccountEnabled;
-    /// <summary>The platform's vfunc_1, or a test server: m_serverlist's enabled and visible (OnLoadComplete :721-728).</summary>
+    /// <summary>
+    /// The platform's vfunc_1, or a test server: m_serverlist's enabled and visible (OnLoadComplete :721-728).
+    /// STILL-OPEN: constant true. The client is platform vfunc_1 || CFeatureManager::IsTestServerType (:721-728); on the KR
+    /// platform vfunc_1 is GetServerType() == 4 (CClientPlatformNexonKorea::vfunc_1 @0x140c78cb0,
+    /// clientplatformnexonkorea.cpp:380-385), so a "live" list hides the button there. Wirable from
+    /// LobbyFeatures.ServerTypeId / IsTestServerType once the platform per region is decided.
+    /// </summary>
     public bool ServerListEnabled = true;
     /// <summary>
     /// The platform's vfunc_1 is set, as on the KMS client's Nexon Korea platform (4; CreateClientPlatform makes it for
