@@ -1064,11 +1064,12 @@ public sealed partial class NpcTalk : Node
             case NpcTalkMessage.SpecialNpc s:
                 // sub 1 (uitalkcinematic.cpp:1054-1062): FindNpcById is by the FIELD OBJECT id (worldservice_1.cpp:6176,
                 // keyed by GetObjectId at :3159), as mode 1's object id; its balloon kept, then the first content's line
-                // in it (PCBase::ShowChatBalloon); the other subs open the special npc's own talk page (m_nSpecialNpc),
-                // which is not ported
+                // in it (PCBase::ShowChatBalloon). The other subs (:1064-1075) show the packet's script as a special npc's
+                // talk page (flags 0x10, m_nSpecialNpc, FUN_141b200d0 or ShowCurrentPage); no retail recording (KMS or GMS2)
+                // has a mode 10 with another sub and the Maple2 server never sends one, so that page is left out
                 if (s.Sub != 1 || s.Script.Contents.Count == 0)
                 {
-                    GD.Print($"talk: mode 10 sub {s.Sub}: the special npc's talk page is not ported");
+                    GD.Print($"talk: mode 10 sub {s.Sub}: no talk page for a special npc's script");
                     return;
                 }
                 var special = LiveNpc(s.NpcId);
