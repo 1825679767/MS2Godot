@@ -664,7 +664,7 @@ void light() {
 #endif
 		DIFFUSE_LIGHT += sun_share * mix(1.0, att, ms2_receive);
 	}
-#if !defined(ADD) && !defined(RT) && defined(LAMP_SHADOW)
+#ifdef LAMP_TERM
 	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
 	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
 	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added

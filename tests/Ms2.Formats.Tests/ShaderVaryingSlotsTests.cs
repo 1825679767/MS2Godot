@@ -13,7 +13,8 @@ namespace Ms2.Formats.Tests;
 /// cards we run on. A form over it draws with the error material. The headless renderer cannot catch this (its compiler
 /// keeps no base slots and allows 31), so the forms are resolved here: the source with its #include files expanded and
 /// every combination of the names its conditionals test but never #define itself (the forms ModelBuilder, the path tracer
-/// and the lamp shadows compile are among them).
+/// and the lamp shadows compile are among them). It covers the game/shaders .gdshader files only: the shaders built from
+/// C# strings (EffectInstance) are not enumerated here (each keeps a few varyings, far under the limit).
 /// </summary>
 public class ShaderVaryingSlotsTests
 {
@@ -29,12 +30,17 @@ public class ShaderVaryingSlotsTests
         @"^(?:(?:flat|smooth)\s+)?varying\s+(?:(?:flat|smooth)\s+)?(?:(?:lowp|mediump|highp)\s+)?(\w+)\s+(\w+)\s*(?:\[\s*(\d+)\s*\])?\s*;");
     static readonly Regex Tested = new(@"^\s*#(?:ifdef|ifndef)\s+(\w+)|defined\s*\(\s*(\w+)\s*\)", RegexOptions.Multiline);
     static readonly Regex Defines = new(@"^\s*#define\s+(\w+)", RegexOptions.Multiline);
+    static readonly Regex AnyInclude = new(@"^\s*#include\b.*$", RegexOptions.Multiline);
 
-    /// <summary>The source with its #include lines replaced by the included files, as Godot's preprocessor does.</summary>
+    /// <summary>The source with its #include lines replaced by the included files, as Godot's preprocessor does. An
+    /// #include in a form this does not read throws: its varyings and names would be missed, and the count would be short.</summary>
     internal static string Expand(string src, int depth = 0)
     {
         Assert.That(depth, Is.LessThan(8), "include depth");
-        return Include.Replace(src, m => Expand(FieldShaderFormsTests.ShaderSource(m.Groups[1].Value), depth + 1));
+        var expanded = Include.Replace(src, m => Expand(FieldShaderFormsTests.ShaderSource(m.Groups[1].Value), depth + 1));
+        var left = AnyInclude.Match(expanded);
+        if (depth == 0 && left.Success) throw new InvalidDataException($"an #include the expansion does not read: {left.Value.Trim()}");
+        return expanded;
     }
 
     /// <summary>The slots the varying declarations among the resolved lines take, counted as ShaderNode::Varying::get_size does.</summary>
@@ -113,5 +119,7 @@ public class ShaderVaryingSlotsTests
         int slots = Slots(FieldShaderFormsTests.Resolve(src, lamp));
         int mutant = Slots(FieldShaderFormsTests.Resolve(src.Replace("varying vec4 vcolor;", "varying vec4 vcolor;\nvarying float extra;"), lamp));
         Assert.That(mutant, Is.EqualTo(slots + 1));
+        // an include in another form (a subfolder here) is not skipped
+        Assert.Throws<InvalidDataException>(() => Expand(src + "\n#include \"res://shaders/sub/extra.gdshaderinc\"\n"));
     }
 }
