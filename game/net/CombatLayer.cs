@@ -59,9 +59,10 @@ public sealed class CombatLayer
     {
         this.packs = packs; this.mb = mb; this.effects = effects; this.parent = parent;
         if (!mb.TextureArchives.Contains(EffectArchive)) mb.TextureArchives = mb.TextureArchives.Append(EffectArchive).ToArray();
-        barShader = new Shader
-        {
-            Code = @"shader_type spatial;
+        barShader = new Shader { Code = BarCode };
+    }
+
+    const string BarCode = @"shader_type spatial;
 render_mode unshaded, depth_test_disabled, cull_disabled;
 uniform float fill = 1.0;
 uniform vec4 full_color = vec4(0.85, 0.15, 0.15, 1.0);   // gamma values: the colour buffer holds gamma values (field_lit.gdshader)
@@ -73,9 +74,10 @@ void fragment() {
     bool edge = UV.x < 0.02 || UV.x > 0.98 || UV.y < 0.08 || UV.y > 0.92;
     vec3 c = edge ? vec3(0.0) : (UV.x < fill ? full_color.rgb : vec3(0.537));
     ALBEDO = c;
-}",
-        };
-    }
+}";
+
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms() { yield return ("CombatLayer.bar", BarCode); }
 
     static Godot.Vector3 G(float x, float y, float z) => new(x, z, -y);
 

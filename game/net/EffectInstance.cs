@@ -553,12 +553,18 @@ void fragment() {
     {
         string key = h.Name + " " + state + (particle ? " particle" : "") + (!blendOn ? " opaque" : unweighted ? " one" : add ? " add" : " mix") + (morphTargets > 0 ? " morph" + morphTargets : "");
         if (hoShaders.TryGetValue(key, out var sh)) return sh;
+        return hoShaders[key] = new Shader { Code = HoFormCode(h, state, particle, blendOn, add, unweighted, morphTargets), ResourceName = h.Name };   // the name: the technique (tests)
+    }
+
+    /// <summary>The code of an _HO technique's shader form (<see cref="HoShader"/>).</summary>
+    static string HoFormCode(HoTechnique h, string state, bool particle, bool blendOn, bool add, bool unweighted, int morphTargets)
+    {
         var defs = new System.Text.StringBuilder();
         void Def(bool on, string name) { if (on) defs.Append("#define ").Append(name).Append('\n'); }
         Def(h.Dissolve, "DISSOLVE"); Def(h.Glow, "GLOW"); Def(h.Wrap, "WRAP"); Def(h.VertexColor, "VC"); Def(h.GlowVertexColor, "GLOWVC");
         Def(particle, "PARTICLE"); Def(blendOn, "WRITE_ALPHA"); Def(unweighted, "ONE");
         string code = WithFog(HoCode).Replace("DEFINES", defs.ToString()).Replace("MESHSTATE", state).Replace("BLEND", unweighted ? "blend_premul_alpha" : add ? "blend_add" : "blend_mix");
-        return hoShaders[key] = new Shader { Code = WithMorph(code, morphTargets), ResourceName = h.Name };   // the name: the technique (tests)
+        return WithMorph(code, morphTargets);
     }
 
     // the alpha test of an NiAlphaProperty's flags as HoCode's alpha_test (bit 9 on, the function in bits 10-12), -1 off
@@ -681,16 +687,49 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
         bool one = Unweighted(d.AlphaFlags);
         string key = cull + (one ? " one" : d.Additive ? " add" : " mix") + (shimmer ? " shimmer" : "");
         if (!partShaders.TryGetValue(key, out var sh))
-            partShaders[key] = sh = new Shader
-            {
-                Code = shimmer
-                    ? WithShimmer(WithFog(PartCode), true).Replace("PARTCULL", cull + ", fog_disabled").Replace("BLEND", "blend_mix")
-                    : WithBlend(WithFog(PartCode).Replace("PARTCULL", cull), d.Additive, one),
-            };
+            partShaders[key] = sh = new Shader { Code = PartFormCode(cull, shimmer, d.Additive, one) };
         return sh;
     }
 
-    static string CullMode(FaceCull c) => c switch { FaceCull.None => "cull_disabled", FaceCull.Front => "cull_front", _ => "cull_back" };
+    /// <summary>The code of a particle system's standard quad shader form (<see cref="PartShader"/>).</summary>
+    static string PartFormCode(string cull, bool shimmer, bool add, bool one) => shimmer
+        ? WithShimmer(WithFog(PartCode), true).Replace("PARTCULL", cull + ", fog_disabled").Replace("BLEND", "blend_mix")
+        : WithBlend(WithFog(PartCode).Replace("PARTCULL", cull), add, one);
+
+    /// <summary>The render mode of a face cull (every FaceCull has its own arm: a new one throws here and in
+    /// <see cref="Culls"/> until it is mapped, not draw as back-face culled).</summary>
+    internal static string CullMode(FaceCull c) => c switch
+    {
+        FaceCull.Back => "cull_back", FaceCull.Front => "cull_front", FaceCull.None => "cull_disabled",
+        _ => throw new ArgumentOutOfRangeException(nameof(c)),
+    };
+
+    /// <summary>Every cull render mode a mesh can take (<see cref="CullMode"/> over every FaceCull; the mirrored world's
+    /// swap, FaceCulls.UnderWorld, only picks among them).</summary>
+    internal static readonly string[] Culls = Enum.GetValues<FaceCull>().Select(CullMode).ToArray();
+
+    static string RenderState(string cull, bool zWrite, bool zTest)
+    {
+        string depth = zWrite ? "depth_draw_always" : "depth_draw_never";
+        return zTest ? $"{cull}, {depth}" : $"{cull}, {depth}, depth_test_disabled";
+    }
+
+    /// <summary>Every render mode line <see cref="RenderModes"/> can return: each cull, z write on and off, z test on and
+    /// off. The shader compile check builds every one (ShaderForms, ModelBuilder.CharacterForms).</summary>
+    internal static IEnumerable<string> RenderModeStates() =>
+        from cull in Culls from write in new[] { true, false } from test in new[] { true, false } select RenderState(cull, write, test);
+
+    /// <summary>The (add, unweighted) pair <see cref="WithBlend"/> takes for a blend form: the one the shader builders
+    /// derive from the NiAlphaProperty flags (BlendForms.Of). Opaque has none.</summary>
+    internal static (bool Add, bool One) BlendPair(BlendForm f) => f switch
+    {
+        BlendForm.Mix => (false, false), BlendForm.Add => (true, false), BlendForm.AddUnweighted => (false, true),
+        _ => throw new ArgumentOutOfRangeException(nameof(f)),
+    };
+
+    /// <summary>Every blend a blended effect shader takes, one per non-opaque BlendForm.</summary>
+    internal static readonly (string Name, bool Add, bool One)[] Blends =
+        Enum.GetValues<BlendForm>().Where(f => f != BlendForm.Opaque).Select(f => (f switch { BlendForm.Mix => "mix", BlendForm.Add => "add", _ => "one" }, BlendPair(f).Add, BlendPair(f).One)).ToArray();
 
     /// <summary>A mesh's render modes from its NiZBufferProperty and NiStencilProperty (the nearest up the graph, ModelMesh.ZFlags
     /// / DrawMode). Z write on = depth_draw_always (the portals' outer shells are 15, their glow shells 13: test, no write); z test
@@ -705,9 +744,7 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     /// while Godot flips the culled side of a mirrored instance.</summary>
     internal static string RenderModes(ModelMesh m, bool mirrored = false)
     {
-        string cull = CullMode(m.Cull.UnderWorld(mirrored));
-        string depth = m.ZWrite ? "depth_draw_always" : "depth_draw_never";
-        return m.ZTest ? $"{cull}, {depth}" : $"{cull}, {depth}, depth_test_disabled";
+        return RenderState(CullMode(m.Cull.UnderWorld(mirrored)), m.ZWrite, m.ZTest);
     }
 
     /// <param name="morphTargets">The offset targets of the mesh's morph (EffectMorph), 0 for none: the vertex adds each
@@ -720,17 +757,27 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
             string sstate = CullMode(m.Cull.UnderWorld(mirrored)) + ", depth_draw_never, fog_disabled";
             string skey = sstate + " shimmer" + (morphTargets > 0 ? " morph" + morphTargets : "");
             if (!meshShaders.TryGetValue(skey, out var ssh))
-                meshShaders[skey] = ssh = new Shader { Code = WithShimmer(WithMorph(WithFog(MeshCode), morphTargets), false).Replace("MESHSTATE", sstate).Replace("BLEND", "blend_mix") };
+                meshShaders[skey] = ssh = new Shader { Code = MeshShimmerFormCode(sstate, morphTargets) };
             return ssh;
         }
         bool one = Unweighted(m.AlphaFlags);
         string state = RenderModes(m, mirrored), key = state + (one ? " one" : add ? " add" : " mix") + (morphTargets > 0 ? " morph" + morphTargets : "");
         if (!meshShaders.TryGetValue(key, out var sh))
         {
-            string code = WithMorph(WithFog(MeshCode), morphTargets).Replace("MESHSTATE", state);
-            meshShaders[key] = sh = new Shader { Code = WithBlend(one ? WithAlphaTest(code) : code, add, one) };
+            meshShaders[key] = sh = new Shader { Code = MeshFormCode(state, add, one, morphTargets) };
         }
         return sh;
+    }
+
+    /// <summary>The code of an effect mesh's shimmer form (<see cref="MeshShader"/>).</summary>
+    static string MeshShimmerFormCode(string state, int morphTargets) =>
+        WithShimmer(WithMorph(WithFog(MeshCode), morphTargets), false).Replace("MESHSTATE", state).Replace("BLEND", "blend_mix");
+
+    /// <summary>The code of an effect mesh's standard shader form (<see cref="MeshShader"/>).</summary>
+    static string MeshFormCode(string state, bool add, bool one, int morphTargets)
+    {
+        string code = WithMorph(WithFog(MeshCode), morphTargets).Replace("MESHSTATE", state);
+        return WithBlend(one ? WithAlphaTest(code) : code, add, one);
     }
 
     // The colour tail the mesh and quad shaders end with, which a shimmer mesh (ModelMesh.Shimmer) replaces
@@ -847,10 +894,57 @@ void fragment() {
         bool blend = BlendOn(m.AlphaFlags);
         string state = RenderModes(m, mirrored), key = state + (blend ? " mix" : " opaque") + (morphTargets > 0 ? " morph" + morphTargets : "");
         if (!maskShaders.TryGetValue(key, out var sh))
-            maskShaders[key] = sh = new Shader { Code = WithMorph(MaskCode.Replace("MAPDECL", MapDecl), morphTargets).Replace("MESHSTATE", state)
-                .Replace(", MASKBLEND", blend ? ", blend_mix" : "")
-                .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0);" : "") };
+            maskShaders[key] = sh = new Shader { Code = MaskFormCode(state, blend, morphTargets) };
         return sh;
+    }
+
+    /// <summary>The code of an effect mesh's glow mask shader form (<see cref="MaskShader"/>).</summary>
+    static string MaskFormCode(string state, bool blend, int morphTargets) =>
+        WithMorph(MaskCode.Replace("MAPDECL", MapDecl), morphTargets).Replace("MESHSTATE", state)
+            .Replace(", MASKBLEND", blend ? ", blend_mix" : "")
+            .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0);" : "");
+
+    /// <summary>
+    /// Every shader form the effect meshes and particle systems can be drawn in, by the code the builders above make (the
+    /// real compile check, ShaderCompileCheck): the mesh, quad, glow mask and _HO technique shaders over every render mode
+    /// <see cref="RenderModes"/> gives (cull side, z write, z test), every blend, the shimmer forms and every morph target count.
+    /// </summary>
+    internal static IEnumerable<(string Name, string Code)> ShaderForms()
+    {
+        var culls = Culls;
+        var states = RenderModeStates().ToList();
+        var blends = Blends;
+        for (int morph = 0; morph <= MorphTerms.Length; morph++)
+        {
+            foreach (var st in states)
+            {
+                foreach (var (bn, add, one) in blends)
+                    yield return ($"effect mesh [{st}] {bn} morph{morph}", MeshFormCode(st, add, one, morph));
+                yield return ($"effect mask [{st}] opaque morph{morph}", MaskFormCode(st, false, morph));
+                yield return ($"effect mask [{st}] mix morph{morph}", MaskFormCode(st, true, morph));
+            }
+            foreach (var c in culls)
+                yield return ($"effect mesh shimmer [{c}] morph{morph}", MeshShimmerFormCode(c + ", depth_draw_never, fog_disabled", morph));
+        }
+        foreach (var c in culls)
+        {
+            foreach (var (bn, add, one) in blends) yield return ($"effect quad [{c}] {bn}", PartFormCode(c, false, add, one));
+            yield return ($"effect quad shimmer [{c}]", PartFormCode(c, true, false, false));
+        }
+        foreach (var h in HoTechnique.All)
+            foreach (var particle in new[] { false, true })
+            {
+                // a mesh's morph target count is the number of its morph's deltas (MorphTargets, 1-4); a particle system's quad
+                // shader (PartShader) is always built without morph targets
+                var hoStates = particle ? culls.Select(c => c + ", depth_draw_never").ToList() : states;
+                foreach (var st in hoStates)
+                    foreach (var morph in particle ? new[] { 0 } : Enumerable.Range(0, MorphTerms.Length + 1))
+                    {
+                        yield return ($"effect ho {h.Name} {(particle ? "particle " : "")}[{st}] opaque morph{morph}", HoFormCode(h, st, particle, false, false, false, morph));
+                        foreach (var (bn, add, one) in blends)
+                            yield return ($"effect ho {h.Name} {(particle ? "particle " : "")}[{st}] {bn} morph{morph}", HoFormCode(h, st, particle, true, add, one, morph));
+                    }
+            }
     }
 
     /// <summary>An effect mesh with a glow map joins the glow pass as a field mesh does (ModelBuilder.AddGlowTwin): a twin

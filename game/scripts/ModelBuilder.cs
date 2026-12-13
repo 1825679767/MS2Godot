@@ -1372,8 +1372,23 @@ public sealed class ModelBuilder
     {
         if (blend == BlendForm.Opaque)
             return (CullMode(m), "");
-        var op = blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" };
-        return ($"{op}, {Net.EffectInstance.RenderModes(m)}", blend == BlendForm.AddUnweighted ? "#define BLEND\n#define ONE\n" : "#define BLEND\n");
+        return (BlendModes(blend, Net.EffectInstance.RenderModes(m)), BlendDefines(blend));
+    }
+
+    static string BlendModes(BlendForm blend, string state) =>
+        $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
+
+    static string BlendDefines(BlendForm blend) => blend == BlendForm.AddUnweighted ? "#define BLEND\n#define ONE\n" : "#define BLEND\n";
+
+    /// <summary>Every form <see cref="CharacterForm"/> can return: the opaque one per cull, and each blend over every
+    /// render mode state (<see cref="Net.EffectInstance.RenderModeStates"/>) with the blend's defines. The shader compile
+    /// check builds each of them (<see cref="CharacterCode"/>).</summary>
+    internal static IEnumerable<(string Modes, string Defines)> CharacterForms()
+    {
+        foreach (var c in Net.EffectInstance.Culls) yield return (c, "");
+        foreach (var blend in new[] { BlendForm.Mix, BlendForm.Add, BlendForm.AddUnweighted })
+            foreach (var state in Net.EffectInstance.RenderModeStates())
+                yield return (BlendModes(blend, state), BlendDefines(blend));
     }
 
     /// <summary>The character shader in the mesh's form (CharacterForm): its render mode line and defines.</summary>
@@ -1392,12 +1407,19 @@ public sealed class ModelBuilder
         var key = defines + modes;
         if (characterShaders.TryGetValue(key, out var sh)) return sh;
         characterCode ??= characterShader.Code;
-        // unshaded is its own line in the shader, left out of the traced form (character_lit.gdshader)
-        const string opaque = "render_mode cull_back;";
-        int nl = characterCode.IndexOf('\n', characterCode.IndexOf("shader_type")) + 1;
-        var code = characterCode.Replace(opaque, $"render_mode {modes};").Insert(nl, defines);
-        characterForms[sh = new Shader { Code = code }] = (modes, defines);
+        characterForms[sh = new Shader { Code = CharacterCode(characterCode, modes, defines) }] = (modes, defines);
         return characterShaders[key] = sh;
+    }
+
+    /// <summary>The character shader's <paramref name="source"/> in a form: its render mode line replaced by
+    /// <paramref name="modes"/> and <paramref name="defines"/> put after its shader_type line (unshaded is its own line in
+    /// the shader, left out of the traced form, character_lit.gdshader).</summary>
+    internal static string CharacterCode(string source, string modes, string defines)
+    {
+        const string opaque = "render_mode cull_back;";
+        if (!source.Contains(opaque)) throw new InvalidOperationException("the character shader lost its render_mode line");
+        int nl = source.IndexOf('\n', source.IndexOf("shader_type")) + 1;
+        return source.Replace(opaque, $"render_mode {modes};").Insert(nl, defines);
     }
 
     static readonly Dictionary<Shader, (string Modes, string Defines)> characterForms = new();
@@ -1644,7 +1666,7 @@ public sealed class ModelBuilder
     internal static bool ShadowCullingKeeps(ModelMesh m) =>
         !m.AlphaBlendOn || (m.Diffuse != null && MathF.Abs(m.MaterialAlpha - 1f) < 1e-6f);
 
-    static string CullMode(ModelMesh m) => m.Cull switch { FaceCull.None => "cull_disabled", FaceCull.Front => "cull_front", _ => "cull_back" };
+    static string CullMode(ModelMesh m) => Net.EffectInstance.CullMode(m.Cull);
 
     /// <summary>Whether <paramref name="s"/> is the character shader or one of its blended forms.</summary>
     internal static bool IsCharacterShader(Shader s) => s != null && (s == characterShader || characterShaders.ContainsValue(s));
