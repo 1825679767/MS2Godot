@@ -74,6 +74,80 @@ public class PhysXChainTests
         Assert.That(dyn.Select(b => b.AngularDamping), Is.All.EqualTo(2.865f).Within(0.001f));
     }
 
+    /// <summary>The pony hair assets (asset elements with jointangle rows) of the hair ItemModel files: itemmodel/102 (KMS),
+    /// item/1/02/ (GMS2).</summary>
+    static IEnumerable<System.Xml.Linq.XElement> PonyAssets(PackSet packs)
+    {
+        foreach (var entry in packs.List("Xml"))
+        {
+            if (!(entry.StartsWith("itemmodel/102", StringComparison.Ordinal) || entry.StartsWith("item/1/02/", StringComparison.Ordinal)) || !entry.EndsWith(".xml", StringComparison.Ordinal)) continue;
+            foreach (var asset in Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", entry)).Descendants("asset"))
+                if (asset.Element("jointangle") != null) yield return asset;
+        }
+    }
+
+    /// <summary>An asset's nif: its name's last ':' part (urn:...:10200055_F_BigPonyTail_P_A).</summary>
+    static string NifOf(System.Xml.Linq.XElement asset) => ((string)asset.Attribute("name") ?? "").Split(':')[^1].ToLowerInvariant() + ".nif";
+
+    /// <summary>
+    /// The hair's joint rows go over the nif's joints (CPonyTailPhysXHelper::UpdateModelPhysXValues, <see cref="PhysXChain.WithPonyJoints"/>):
+    /// BigPonyTail's UConstraint01 / 02 / 03 (nif swing limits 0.262 / 0.436 / 0.524) take the rows' soft 0.5 / 0.5 / 0.2 on both
+    /// swings, and their axes the rows' Euler turns: each lands within 35 degrees of the nif's own axis (31, 13, 24), where the
+    /// matrix's rows instead of its columns would put them 92 to 142 degrees off. The cached chain keeps the nif's values.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void PonyHairRowsOverrideBigPonyTailJoints()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (md, chain) = Load(packs, spec, "10200055_f_bigponytail_p_a.nif");
+        var asset = PonyAssets(packs).FirstOrDefault(a => NifOf(a) == "10200055_f_bigponytail_p_a.nif");
+        Assert.That(asset, Is.Not.Null, "BigPonyTail's hair asset");
+        var rows = PonyJoint.Read(asset);
+        Assert.That(rows.Select(r => r.Name), Is.EqualTo(new[] { "UConstraint01", "UConstraint02", "UConstraint03" }));
+        var over = chain.WithPonyJoints(rows);
+        Assert.That(over, Is.Not.SameAs(chain));
+        var soft = new Dictionary<string, float> { ["UConstraint01"] = 0.5f, ["UConstraint02"] = 0.5f, ["UConstraint03"] = 0.2f };
+        int seen = 0;
+        for (int i = 0; i < chain.Bodies.Length; i++)
+        {
+            var b0 = chain.Bodies[i]; var b1 = over.Bodies[i];
+            if (b0.Kinematic) { Assert.That(b1, Is.SameAs(b0)); continue; }
+            seen++;
+            Assert.That((b1.Swing1, b1.Swing2), Is.EqualTo((soft[b0.JointName], soft[b0.JointName])), b0.JointName);
+            float deg = MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Transform(Vector3.UnitX, b0.SwingFrame), Vector3.Transform(Vector3.UnitX, b1.SwingFrame)), -1, 1)) * 180 / MathF.PI;
+            Assert.That(deg, Is.LessThan(35f), $"{b0.JointName}: the row's axis {deg:F0} degrees off the nif's");
+        }
+        Assert.That(seen, Is.EqualTo(3));
+        Assert.That(chain.Bodies.Where(b => !b.Kinematic).Select(b => b.Swing1), Is.EqualTo(new[] { 0.262f, 0.436f, 0.524f }).Within(0.001f), "the nif's chain is unchanged");
+    }
+
+    /// <summary>No pony hair nif carries the "&lt;joint name&gt;0" / "1" NiFloatsExtraData anchors the client's override reads
+    /// first, so the joint anchors stay the nif's (<see cref="PhysXChain.WithPonyJoints"/>).</summary>
+    [Test]
+    [GameData]
+    public void PonyHairNifsCarryNoAnchorExtraData()
+    {
+        var (packs, spec) = NifEnv.Open();
+        int nifs = 0, joints = 0;
+        foreach (var file in PonyAssets(packs).Select(NifOf).Distinct())
+        {
+            var entry = packs.FindByFileName(ItemArchive, file);
+            if (entry == null) continue;
+            var nif = NifFile.Load(spec, packs.Read(ItemArchive, entry));
+            var names = new HashSet<string>();
+            for (int i = 0; i < nif.Blocks.Count; i++)
+                if (nif.Blocks[i].Type == "NiPhysXD6JointDesc") names.Add(nif.StrField(nif.Blocks[i], "Joint Name"));
+            if (names.Count == 0) continue;
+            nifs++; joints += names.Count;
+            for (int i = 0; i < nif.Blocks.Count; i++)
+                if (nif.Blocks[i].Type == "NiFloatsExtraData" && nif.Name(i) is { Length: > 1 } n && names.Contains(n[..^1]) && n[^1] is '0' or '1')
+                    Assert.Fail($"{file}: anchor extra data {n}");
+        }
+        Assert.That(nifs, Is.GreaterThan(20), "pony hair nifs with joints");
+        TestContext.Out.WriteLine($"{nifs} pony hair nifs, {joints} joints, no anchor extra data");
+    }
+
     /// <summary>The snapshot's actor poses and the nodes agree: reset on the rest kinematic nodes, every dynamic node sits at its
     /// rest origin and rotation, on every item chain of the data.</summary>
     [Test]

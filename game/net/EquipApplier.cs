@@ -1944,7 +1944,16 @@ public sealed class EquipApplier
         // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
         // field's PhysX scene); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
         if (ModelBuilder.ChainOf(md) is { } chain)
+        {
+            if (pony && item.Slot == EquipSlot.HR)
+            {
+                // a hair's pony part (the item's first ModelGroup of type 1, CItemData::FUN_14053cfd0; HR here, as MT stands
+                // for the cape group) takes the hair's joint rows (CKfmModel::vfunc_31 @0x14143fe10, kfmmodel.cpp:777-788,
+                // CPonyTailPhysXHelper::UpdateModelPhysXValues @0x1416962d0, ponytailphysxhelper.cpp:1069-1180)
+                chain = chain.WithPonyJoints(PonyJoint.Read(asset));
+            }
             ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null));
+        }
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self
         // bone pose placed above; the cap census does not test this (its one self-bone kfm cap, 11300709, wears its model by

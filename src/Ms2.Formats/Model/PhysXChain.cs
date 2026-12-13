@@ -35,6 +35,40 @@ public sealed class PhysXChainBody
     /// <summary>The joint's swing limits (radians): swing 1 turns about the frame's y, swing 2 about its z. Motion 0 (locked)
     /// = 0, motion 2 (free) = pi.</summary>
     public float Swing1, Swing2;
+    /// <summary>The joint's swing motions are limited (motion 1), the ones a limit value moves (<see cref="PhysXChain.WithPonyJoints"/>).</summary>
+    public bool Swing1Limited, Swing2Limited;
+    /// <summary>The D6 joint's Joint Name (UConstraint01 on the pony hairs), null for a kinematic body.</summary>
+    public string JointName;
+    /// <summary>The parent actor's frame in its node's frame (identity on every shipped chain): a joint frame given in the
+    /// actor's frame maps through it.</summary>
+    public Quaternion ParentActorFrame = Quaternion.Identity;
+
+    internal PhysXChainBody Copy() => (PhysXChainBody)MemberwiseClone();
+}
+
+/// <summary>
+/// One &lt;jointangle name soft posz zero negz/&gt; row of a pony hair asset (ModelPart::Load, itemdatastruct.cpp:363-376,
+/// at most 4 rows; the ModelNamedColor defaults of itemdatastruct.cpp:270-276: soft 0.01, the angles 0, an empty or absent
+/// attribute keeps its default). <see cref="Soft"/> is the joint's limit (radians), the angles are degrees of an Euler XYZ turn.
+/// </summary>
+public readonly record struct PonyJoint(string Name, float Soft, float X, float Y, float Z)
+{
+    public const int MaxRows = 4;
+
+    /// <summary>The asset element's jointangle rows, in order, the first <see cref="MaxRows"/>.</summary>
+    public static List<PonyJoint> Read(System.Xml.Linq.XElement asset)
+    {
+        var rows = new List<PonyJoint>();
+        if (asset == null) return rows;
+        foreach (var j in asset.Elements("jointangle"))
+        {
+            if (rows.Count == MaxRows) break;
+            static float F(System.Xml.Linq.XElement e, string a, float d) =>
+                float.TryParse((string)e.Attribute(a), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
+            rows.Add(new PonyJoint((string)j.Attribute("name") ?? "", F(j, "soft", 0.01f), F(j, "posz", 0), F(j, "zero", 0), F(j, "negz", 0)));
+        }
+        return rows;
+    }
 }
 
 /// <summary>
@@ -52,6 +86,51 @@ public sealed class PhysXChain
     public int Skipped;
 
     const long KinematicFlag = 0x80;   // NX_BF_KINEMATIC
+
+    /// <summary>
+    /// The chain with a pony hair's joint rows written over its joints, as CPonyTailPhysXHelper::UpdateModelPhysXValues
+    /// (@0x1416962d0, ponytailphysxhelper.cpp:1069-1180) does to the live D6 joints: each joint whose name is a row's
+    /// (the first row of that name of the 4) takes
+    /// <list type="bullet">
+    /// <item>the row's soft as every limit value (SetD6JointLimits @0x141696ea0: linear, swing 1, swing 2, twist low and
+    /// high); the motions stay, so only a limited swing moves (linear and twist are locked or not modelled here);</item>
+    /// <item>actor 0's Local Axis = M (0,0,1) and Local Normal = M (1,0,0), M = NiMatrix3::FromEulerAnglesXYZ of the row's
+    /// angles in radians (copied entry for entry to the NxMat33, FUN_141696f40);</item>
+    /// <item>the anchors from the model root's NiFloatsExtraData "&lt;joint name&gt;0" / "1" times the model scale, else the
+    /// joint's own anchors times it (the extra data is then made from them). No pony hair nif of either data set carries
+    /// that extra data (PhysXChainTests), so the anchors stay the nif's and the model scale is the sim's scale
+    /// (<see cref="PhysXChainSim.Scale"/>).</item>
+    /// </list>
+    /// A row with a non-finite axis is skipped, as the client logs and skips it. Returns this chain when no joint matches,
+    /// else a copy: the cached chain stays the nif's.
+    /// </summary>
+    public PhysXChain WithPonyJoints(IReadOnlyList<PonyJoint> rows)
+    {
+        if (rows == null || rows.Count == 0) return this;
+        PhysXChainBody[] bodies = null;
+        for (int i = 0; i < Bodies.Length; i++)
+        {
+            var b = Bodies[i];
+            if (b.Kinematic || b.JointName == null) continue;
+            int k = -1;
+            for (int r = 0; r < rows.Count && r < PonyJoint.MaxRows; r++)
+                if (rows[r].Name == b.JointName) { k = r; break; }
+            if (k < 0) continue;
+            var row = rows[k];
+            var m = DummyWorld.EulerXyz(row.X, row.Y, row.Z);
+            var axis = Vector3.Transform(new Vector3((float)m[2], (float)m[5], (float)m[8]), b.ParentActorFrame);
+            var normal = Vector3.Transform(new Vector3((float)m[0], (float)m[3], (float)m[6]), b.ParentActorFrame);
+            if (!float.IsFinite(axis.X + axis.Y + axis.Z + normal.X + normal.Y + normal.Z + row.Soft) || axis.LengthSquared() < 1e-12f) continue;
+            bodies ??= (PhysXChainBody[])Bodies.Clone();
+            var c = bodies[i] = b.Copy();
+            if (c.Swing1Limited) c.Swing1 = row.Soft;
+            if (c.Swing2Limited) c.Swing2 = row.Soft;
+            axis = Vector3.Normalize(axis);
+            normal = Vector3.Normalize(normal - axis * Vector3.Dot(normal, axis));
+            c.SwingFrame = Frame(axis, normal);
+        }
+        return bodies == null ? this : new PhysXChain { Bodies = bodies, Skipped = Skipped };
+    }
 
     /// <summary>The model's chains, or null when it has no NiPhysXProp with a jointed dynamic body.</summary>
     public static PhysXChain Read(NifFile nif, ModelData md)
@@ -148,6 +227,10 @@ public sealed class PhysXChain
                 pb.SwingFrame = Frame(axis, normal);
                 pb.Swing1 = Limit(j.Int("Swing 1 Motion"), j.Struct("Swing 1 Limit"));
                 pb.Swing2 = Limit(j.Int("Swing 2 Motion"), j.Struct("Swing 2 Limit"));
+                pb.Swing1Limited = j.Int("Swing 1 Motion") == 1;
+                pb.Swing2Limited = j.Int("Swing 2 Motion") == 1;
+                pb.JointName = nif.StrField(j, "Joint Name");
+                pb.ParentActorFrame = ActorInBone(pa);
                 // the leaf's tip: the far hull point along its twist axis (the child side's Local Axis)
                 var twist = Vector3.Normalize(ActorVec(ai, jc.Struct("Local Axis")));
                 float reach = HullReach(B, B[ai], twist, ActorInBone(ai), scale, anchor1);

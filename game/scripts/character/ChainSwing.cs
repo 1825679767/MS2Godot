@@ -17,9 +17,19 @@ namespace Ms2Godot.Look;
 /// on every dynamic actor. dt is taken as the PhysX scene's 1/60 step, the frame time the client's force goes with.</item>
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
 /// </list>
-/// STILL-OPEN: the wind skips a crawling wearer (GetCurStateId 3, gosCrawl, equipmodelforceapplier.cpp:171); not mirrored,
-/// the port has no crawl state for a body yet (the crawl key is unbound, PlayerEmotion). The swing does not collide
-/// with the body (the client's bodies have hull shapes but the props' collision groups keep them off the character).
+/// A pony hair's chain takes the hair's joint rows first (<see cref="PhysXChain.WithPonyJoints"/>, CKfmModel::vfunc_31
+/// @0x14143fe10, kfmmodel.cpp:777-788, with the kfm config's physics flag at +0xb8).
+/// STILL-OPEN:
+/// <list type="bullet">
+/// <item>the wind skips a crawling wearer (GetCurStateId 3, gosCrawl, equipmodelforceapplier.cpp:171); not mirrored, the
+/// port has no crawl state for a body yet (the crawl key is unbound, PlayerEmotion);</item>
+/// <item>the swing does not collide with the body (the client's bodies have hull shapes but the props' collision groups keep
+/// them off the character);</item>
+/// <item>a running wearer's trail is approximate: <see cref="PhysXChainSim"/> is a damped point per body inside the swing
+/// cone, not PhysX's rigid bodies, so the lag and the settle look alike but are not stepped as PhysX steps them;</item>
+/// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
+/// carries them (PhysXChainTests), so the nif's anchors are the client's too;</item>
+/// </list>
 /// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
 /// </summary>
 public sealed partial class ChainSwing : SkeletonModifier3D
