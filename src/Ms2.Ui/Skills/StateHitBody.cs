@@ -1,4 +1,5 @@
 using System.Numerics;
+using Ms2.Net.Replay;
 
 namespace Ms2.Ui.Skills;
 
@@ -93,6 +94,10 @@ public sealed class StateHitTimeline
     /// <summary>m_strAnim: the sequence playing; empty when the body has none.</summary>
     public string Sequence = "";
 
+    // the played sequence's "end" key on the game time (SequenceEndClock) and the time it was last read up to
+    SequenceEndClock sequenceEnd;
+    double sequenceFrom;
+
     /// <summary>The hit lifts the body (m_fB0 is not about 0, :88).</summary>
     public bool Lifts => !HitReaction.NearlyZero(Data.UpDistance);
 
@@ -127,6 +132,30 @@ public sealed class StateHitTimeline
         OwnerZ = 0f;
         Data.Clear();
         Sequence = "";
+        sequenceEnd = SequenceEndClock.None;
+    }
+
+    /// <summary>
+    /// The state's PlayAnimation of its sequence (vfunc_4's, the fly replay's or Damg_C's) took effect at
+    /// <paramref name="now"/>: from then its "end" key, the key NiActorManager turns into EndOfSequence (see
+    /// <see cref="SequenceEndClock"/>), comes at <paramref name="endKey"/> seconds of the kf at the play
+    /// <paramref name="speed"/>, once for a clamped kf and once per pass of a looping one. The fly sequence's kf loops
+    /// (Jump_FlyDamg_A, cycle LOOP on both bodies), so its end is its key, never the clip stopping. A negative key (none)
+    /// gives no end.
+    /// </summary>
+    public void Played(double now, double endKey, double length, bool loops, double speed)
+    {
+        sequenceEnd = SequenceEndClock.Start(now, endKey, length, loops, speed);
+        sequenceFrom = now;
+    }
+
+    /// <summary>Whether the played sequence threw its "end" key since the last read (or its play) up to
+    /// <paramref name="now"/>, the EndOfSequence the state takes this frame; read once per frame.</summary>
+    public bool SequenceEnded(double now)
+    {
+        bool thrown = sequenceEnd.Thrown(sequenceFrom, now);
+        sequenceFrom = now;
+        return thrown;
     }
 
     /// <summary>

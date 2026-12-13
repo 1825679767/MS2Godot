@@ -26,9 +26,9 @@ public partial class Player : IHitBody, IPushBody
     readonly LiftArc lift = new();
     /// <summary>StateHit m_strAnim: the body's key of the sequence it plays; empty when the body has none.</summary>
     string hitAnim = "";
-    /// <summary>The client's name of the sequence playing (EndOfSequence compares names); its end is taken once per play.</summary>
+    /// <summary>The client's name of the sequence playing (EndOfSequence compares names); its end is the kf's "end" key,
+    /// once per play of a clamped kf and once per pass of a looping one (<see cref="StateHitTimeline.Played"/>).</summary>
     string hitPlaying = "";
-    bool hitSeqEnded;
     /// <summary>The game time StateHit reads (CMainSystem::GetGameTime): the frames' scaled deltas, seconds.</summary>
     double gameTime;
     /// <summary>The previous move state, for GetPrevState (the push tick's StateHold test).</summary>
@@ -158,8 +158,14 @@ public partial class Player : IHitBody, IPushBody
         string key = Anims?.Played(seq, WeaponPrefix);
         hitAnim = key ?? "";
         hitPlaying = key != null ? seq : "";
-        hitSeqEnded = false;
-        if (key != null) PlaySequence(key, speed, restart);
+        if (key == null) { hit.Played(gameTime, -1, 0, false, 0); return; }
+        // the same sequence asked again without restart plays on (Damg_C over itself): its end key stays where it was
+        bool playsOn = !restart && key == CurrentAnim && Anim.IsPlaying();
+        PlaySequence(key, speed, restart);
+        if (playsOn) return;
+        // the end key runs from the clip's start, after a blend's held start frame (PlaySequence's blendHold)
+        var cycle = KeyCycle(key);
+        hit.Played(gameTime + Math.Max(blendHold, 0), cycle.EndKey, cycle.Length, cycle.Loops, speed);
     }
 
     /// <summary>PC::vfunc_59(1) from the hit reaction (pc.cpp:946-950): a push the PC does not react to, or a skill hit in
@@ -188,9 +194,10 @@ public partial class Player : IHitBody, IPushBody
     void HitUpdate(Vector2 held, Vector2 pressed, bool jumpPressed)
     {
         kVel = Vector3.Zero;   // vfunc_3: vfunc_68(ZERO)
-        if (!hitSeqEnded && hitAnim.Length > 0 && CurrentAnim == hitAnim && !Anim.IsPlaying())
+        // EndOfSequence comes from the kf's "end" key (NiActorManager, once per pass of a loop), not from the clip stopping:
+        // the fly sequence's kf loops, so a lifting hit waited for an end that never came and the body flew on in the air
+        if (hit.SequenceEnded(gameTime) && hitAnim.Length > 0 && CurrentAnim == hitAnim)
         {
-            hitSeqEnded = true;
             var end = hit.EndOfSequence(hitPlaying);
             if (end == HitStep.Idle) { Enter(MoveState.Idle); return; }
             if (end == HitStep.ReplayFly) PlayHitSequence(hitPlaying, true, 1f);   // PlayAnimation("Jump_FlyDamg_A", 1.0f, true): not the data's speed

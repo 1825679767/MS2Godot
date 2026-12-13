@@ -329,6 +329,21 @@ public partial class HitPickCheck : Node3D
         Count("fly end replays");
         if (!replayed || !s.InHit() || s.Seq() != fly)
             fails.Add($"{s.Who} '{prefix}' fly end: replayed {replayed}, in hit {s.InHit()}, plays '{s.Seq()}' ({len:0.00} s clip)");
+        // and the hit ends: the fly kf loops, so its "end" key (not the clip stopping) is the EndOfSequence that reaches the
+        // end time and goes to StateIdle (statehit.cpp:155-175); a spring trap's lift left the body flying for good
+        float end = len * 3f + 0.5f;
+        float left = Run(s, end + len + 1f, () => !s.InHit());
+        Count("fly end leaves");
+        if (s.InHit())
+            fails.Add($"{s.Who} '{prefix}' fly end: still in hit playing '{s.Seq()}' {len * 2f + left:0.00} s into a {end:0.00} s lifting hit");
+        // a lifting hit that knocks down: the fly sequence until the end time, Damg_C, then StateIdle at Damg_C's end
+        s.Idle();
+        s.Enter(new StateHitData { SpeedRate = 1f, Duration = 0.4f, UpDistance = 100f, Down = 1 }, true);
+        bool flew = s.Seq() == fly, sawDamgC = false;
+        Run(s, 6f, () => { if (s.InHit() && down.Length > 0 && s.Seq() == down) sawDamgC = true; return !s.InHit(); });
+        Count("fly down end");
+        if (!flew || (down.Length > 0 && !sawDamgC) || s.InHit())
+            fails.Add($"{s.Who} '{prefix}' fly down: flew {flew}, Damg_C seen {sawDamgC}, in hit {s.InHit()} after 6 s");
         s.Idle();
     }
 

@@ -392,7 +392,12 @@ public partial class Player : CharacterBody3D
     /// none.</summary>
     public Ms2.Net.Replay.EmotionPlay SequenceCycle(string name)
     {
-        string key = Anims?.Sequence(name);
+        return KeyCycle(Anims?.Sequence(name));
+    }
+
+    /// <summary><see cref="SequenceCycle"/> of a body key already resolved (the weapon-prefixed name the hit state plays).</summary>
+    public Ms2.Net.Replay.EmotionPlay KeyCycle(string key)
+    {
         if (key == null || Anim == null || !Anim.HasAnimation(key)) return default;
         Anims.Kf.TryGetValue(key, out var kf);
         return new Ms2.Net.Replay.EmotionPlay(true, Anim.GetAnimation(key).Length, kf == null || kf.Cycle == 0,
