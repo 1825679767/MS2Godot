@@ -1308,7 +1308,7 @@ public partial class InventoryTests
             foreach (int state in new[] { 0, 1, 5 })
             {
                 pc.Manager = PcItemUseTests.Manager(state);
-                Refused(0, t.Common(InventoryController.WeddingKey), $"wedding state {state}: the wedding box");
+                Refused(0, t.Common(InventoryController.WeddingKey) ?? "", $"wedding state {state}: the wedding box");
             }
             foreach (int state in new[] { 2, 3, 4 })
             {
@@ -1374,7 +1374,7 @@ public partial class InventoryTests
             data.PCBang = false; data.Vip = true;
             Assert.That((c.UseItem(c.FindItem(20), true), sent.Count, boxes.Last()), Is.EqualTo((false, 0, t.Common(InventoryController.VipKey))));
             data.Vip = false; data.Wedding = true;
-            Assert.That((c.UseItem(c.FindItem(20), true), sent.Count, boxes.Last()), Is.EqualTo((false, 0, t.Common(InventoryController.WeddingKey))));
+            Assert.That((c.UseItem(c.FindItem(20), true), sent.Count, boxes.Last()), Is.EqualTo((false, 0, t.Common(InventoryController.WeddingKey) ?? "")));
             data.Wedding = false;
             Assert.That((c.UseItem(c.FindItem(21), true), sent.Count, boxes.Last()), Is.EqualTo((false, 0, t.Common(InventoryController.OwnerBindBoxId))));
             pc.CharacterId = 555;

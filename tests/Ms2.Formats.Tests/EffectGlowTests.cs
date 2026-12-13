@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
+using Ms2Godot.Tests;
 using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
@@ -410,12 +411,16 @@ public class EffectGlowTests
         var fx = new List<Fx>();
         for (int i = 0; i < 60; i++) { var f = Glow(i * 40 - 1200, i % 7 * 100); reg.Enter(f); fx.Add(f); }
         for (int frame = 0; frame < 5; frame++) reg.Frame(sink, Camera, EffectGlow.Cap, M);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int frame = 0; frame < 200; frame++)
+        // the least of up to 5 windows (Alloc.Least): the thread's counter can jump once by a few KB on a loaded machine with
+        // nothing allocated by the step; an allocation in the step is in every window
+        long bytes = Alloc.Least(() =>
         {
-            fx[frame % 60].S.R = frame % 3 * 0.4f;
-            reg.Frame(sink, Camera, EffectGlow.Cap, M);
-        }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            for (int frame = 0; frame < 200; frame++)
+            {
+                fx[frame % 60].S.R = frame % 3 * 0.4f;
+                reg.Frame(sink, Camera, EffectGlow.Cap, M);
+            }
+        });
+        Assert.That(bytes, Is.Zero);
     }
 }

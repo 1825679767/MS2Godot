@@ -31,17 +31,17 @@ public class LampGridTests
     [Test]
     public void EachPointTakesItsNearestLamps()
     {
-        // fourteen equal lamps 100 apart on x: a point takes the twelve nearest, the nearest first
-        var g = LampGrid.Build(Enumerable.Range(0, 14).Select(i => Lamp(i * 100)).ToList());
-        Assert.That(LampGrid.Slots, Is.EqualTo(12));
-        Assert.That(g.Lights, Has.Count.EqualTo(14));
+        // twenty-six equal lamps 50 apart on x: a point takes the twenty-four nearest, the nearest first
+        var g = LampGrid.Build(Enumerable.Range(0, 26).Select(i => Lamp(i * 50)).ToList());
+        Assert.That(LampGrid.Slots, Is.EqualTo(24));
+        Assert.That(g.Lights, Has.Count.EqualTo(26));
         Assert.That(g.Dropped, Is.Zero);
-        // (a cell is 100 across, so the two lamps on its edges tie at its nearest point and come first in either order)
-        Assert.That(g.CellAt(10, 0), Is.EquivalentTo(Enumerable.Range(0, 12)));
-        Assert.That(g.CellAt(10, 0).Take(2), Is.EquivalentTo(new[] { 0, 1 }));
-        Assert.That(g.CellAt(1290, 0), Is.EquivalentTo(Enumerable.Range(2, 12)));
-        Assert.That(g.CellAt(1290, 0).Take(2), Is.EquivalentTo(new[] { 12, 13 }));
-        Assert.That(g.CellAt(210, 0).Take(2), Is.EquivalentTo(new[] { 2, 3 }));
+        // (a cell is 100 across, so the lamps on its edges and middle tie at its nearest point and come first in any order)
+        Assert.That(g.CellAt(10, 0), Is.EquivalentTo(Enumerable.Range(0, 24)));
+        Assert.That(g.CellAt(10, 0).Take(3), Is.EquivalentTo(new[] { 0, 1, 2 }));
+        Assert.That(g.CellAt(1240, 0), Is.EquivalentTo(Enumerable.Range(2, 24)));
+        Assert.That(g.CellAt(1240, 0).Take(2), Is.EquivalentTo(new[] { 24, 25 }));
+        Assert.That(g.CellAt(210, 0).Take(3), Is.EquivalentTo(new[] { 4, 5, 6 }));
         Assert.That(g.CellAt(210, 0), Has.Count.EqualTo(LampGrid.Slots));
         // y-up: the field's y is Godot's -z
         var h = LampGrid.Build(new() { Lamp(0, 0), Lamp(0, 1000) });
@@ -194,8 +194,8 @@ public class LampGridTests
             edges++;
         }
         Assert.That(edges, Is.GreaterThan(10));
-        // a dense block of twenty lamps 60 apart: the cells keep twelve, and the census finds the ones that leave light out
-        var dense = Enumerable.Range(0, 20).Select(i => Lamp(i % 5 * 60, i / 5 * 60) with { Drop = 300 }).ToList();
+        // a dense block of thirty lamps 60 apart: the cells keep twenty-four, and the census finds the ones that leave light out
+        var dense = Enumerable.Range(0, 30).Select(i => Lamp(i % 6 * 60, i / 6 * 60) with { Drop = 300 }).ToList();
         var d = LampGrid.Build(dense);
         Assert.That(d.Overflow, Is.GreaterThan(0));
         Assert.That(d.WorstMissing, Is.GreaterThan(LampGrid.OverflowShare));
@@ -257,11 +257,11 @@ public class LampGridTests
         var shut = new[] { 0.6f, 0f, 0.9f, 0f };   // its own model shuts the light in below: lights the sides
         var crowds = new (string Name, List<NightLamps.Lamp> Lamps)[]
         {
-            ("low block", Enumerable.Range(0, 25).Select(i => Low(i % 5 * 70, i / 5 * 70)).ToList()),
-            ("plaza", Enumerable.Range(0, 20).Select(i => Lamp(i % 5 * 60, i / 5 * 60) with { Drop = 300 }).ToList()),
+            ("low block", Enumerable.Range(0, 30).Select(i => Low(i % 6 * 70, i / 6 * 70)).ToList()),
+            ("plaza", Enumerable.Range(0, 30).Select(i => Lamp(i % 6 * 60, i / 6 * 60) with { Drop = 300 }).ToList()),
             ("tower", Enumerable.Range(0, 30).Select(i => Low(i % 5 * 60 + i / 10 * 13, i / 5 % 2 * 80, 50 + i / 10 * 220)).ToList()),
-            ("signals", Enumerable.Range(0, 25).Select(i => i % 4 == 0 ? Signal(i % 5 * 70, i / 5 * 70) : Low(i % 5 * 70, i / 5 * 70)).ToList()),
-            ("shut in", Enumerable.Range(0, 25).Select(i => Low(i % 5 * 70, i / 5 * 70) with { Sight = i % 2 == 0 ? shut : null }).ToList()),
+            ("signals", Enumerable.Range(0, 42).Select(i => i % 4 == 0 ? Signal(i % 7 * 70, i / 7 * 70) : Low(i % 7 * 70, i / 7 * 70)).ToList()),
+            ("shut in", Enumerable.Range(0, 30).Select(i => Low(i % 6 * 70, i / 6 * 70) with { Sight = i % 2 == 0 ? shut : null }).ToList()),
         };
         foreach (var (name, lamps) in crowds)
         {
@@ -286,7 +286,7 @@ public class LampGridTests
     {
         static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
             new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
-        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 25, i / 4 * 25, 650, 0.05f)).ToList();
+        var lamps = Enumerable.Range(0, 30).Select(i => Up(i % 6 * 25, i / 6 * 25, 650, 0.05f)).ToList();
         lamps.Add(Up(40, 40, 50, 0.004f));
         var g = LampGrid.Build(lamps);
         int street = g.Lamps.FindIndex(l => l.Head.Z == 50);
@@ -395,7 +395,7 @@ public class LampGridTests
     {
         static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
             new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
-        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 350, 0.02f + 0.002f * i)).ToList();
+        var lamps = Enumerable.Range(0, 28).Select(i => Up(i % 7 * 6, i / 7 * 6, 350, 0.02f + 0.002f * i)).ToList();
         var g = LampGrid.Build(lamps);
         Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
         double cx0 = g.Lights.Average(l => l.At.X), cy0 = g.Lights.Average(l => l.At.Y), cz0 = g.Lights.Average(l => l.At.Z);
@@ -407,7 +407,9 @@ public class LampGridTests
             double t = tilt * Math.PI / 180;
             normals.Add(new Vec3(hx * Math.Sin(t), Math.Cos(t), hz * Math.Sin(t)));
         }
-        int points = 0; double worstOver = 0, worstUnder = 0, worstTilted = 0; string overAt = "", underAt = "", tiltedAt = "";
+        int points = 0; double worstOver = 0, worstUnder = 0, worstTilted = 0, worstTiltedUp = 0;
+        string overAt = "", underAt = "", tiltedAt = "", tiltedUpAt = "";
+        double worstNegative = 0; string negativeAt = "";
         for (int k = 0; k < g.Ny; k++)
         for (int gz = 0; gz < g.Wz; gz++)
         for (int gx = 0; gx < g.Wx; gx++)
@@ -421,17 +423,28 @@ public class LampGridTests
             {
                 var n = normals[ni];
                 double all = g.Lights.Sum(l => LampGrid.At(l, p, n).R), shown = g.Shown(cx, cz, p, n).R;
+                var rest = g.RestFacing(p, n);
+                double low = Math.Min(rest.R, Math.Min(rest.G, rest.B));
+                if (low < worstNegative) (worstNegative, negativeAt) = (low, $"{x},{y},{z} n {n} rest {rest}");
                 if (all <= 0 && shown <= 0) continue;
                 points++;
                 double over = LampGrid.Steps((float)shown, (float)all), under = LampGrid.Steps((float)all, (float)shown);
+                if (ni >= 6 && n.Y > 0 && over > worstTiltedUp) (worstTiltedUp, tiltedUpAt) = (over, $"{x},{y},{z} n {n} shown {shown} all {all}");
                 if (ni >= 6) { if (over > worstTilted) (worstTilted, tiltedAt) = (over, $"{x},{y},{z} n {n} shown {shown} all {all}"); }
                 else if (over > worstOver) (worstOver, overAt) = (over, $"{x},{y},{z} n {n} shown {shown} all {all}");
                 if (under > worstUnder) (worstUnder, underAt) = (under, $"{x},{y},{z} n {n} shown {shown} all {all}");
             }
         }
-        TestContext.Out.WriteLine($"points {points} over {worstOver:0.00} at {overAt} | under {worstUnder:0.00} at {underAt} | tilted {worstTilted:0.00} at {tiltedAt}");
+        TestContext.Out.WriteLine($"points {points} over {worstOver:0.00} at {overAt} | under {worstUnder:0.00} at {underAt} | tilted {worstTilted:0.00} at {tiltedAt} | tilted up {worstTiltedUp:0.00} at {tiltedUpAt}");
         Assert.That(points, Is.GreaterThan(1000));
+        // the up face's loss never takes more than the up face gives: the left-out light is never under none
+        Assert.That(worstNegative, Is.GreaterThanOrEqualTo(0), negativeAt);
         Assert.That(worstOver, Is.LessThan(1), overAt);
+        // a surface tilted up loses from the up face the side faces it turns from (LampGrid.RestFacing): 35.0 steps at
+        // worst, 50.5 without
+        Assert.That(worstTiltedUp, Is.LessThan(37), tiltedUpAt);
+        // (the tilted faces between the side and up faces: 44.9 steps at worst here, a face tilted down; 106 with twelve
+        // slots a cell)
         Assert.That(worstTilted, Is.LessThan(46), tiltedAt);
         Assert.That(worstUnder, Is.LessThan(1), underAt);
     }
@@ -445,7 +458,7 @@ public class LampGridTests
     {
         static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
             new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
-        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 337, 0.02f + 0.002f * i)).ToList();
+        var lamps = Enumerable.Range(0, 30).Select(i => Up(i % 6 * 6, i / 6 * 6, 337, 0.02f + 0.002f * i)).ToList();
         var g = LampGrid.Build(lamps);
         Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
         int below = (int)Math.Floor(g.LayerOf(337));
@@ -482,7 +495,7 @@ public class LampGridTests
     {
         static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
             new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
-        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 350, 0.02f + 0.002f * i)).ToList();
+        var lamps = Enumerable.Range(0, 30).Select(i => Up(i % 6 * 6, i / 6 * 6, 350, 0.02f + 0.002f * i)).ToList();
         var g = LampGrid.Build(lamps);
         Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
         var dirs = new[] { new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0.6, -0.48, 0.64) };
@@ -569,12 +582,14 @@ public class LampGridTests
         byte east = 255 & ~(2 | 32 | 128);
         for (double t = 0; t <= 1; t += 0.0625)
             Assert.That(LampGrid.Share(m, 0, t), Is.EqualTo(LampGrid.Share(east, 1, t)), $"t {t}");
-        var g = LampGrid.Build(Enumerable.Range(0, 20).Select(i => Lamp(i % 5 * 60, i / 5 * 60) with { Drop = 300 }).ToList());
+        var g = LampGrid.Build(Enumerable.Range(0, 30).Select(i => Lamp(i % 6 * 60, i / 6 * 60) with { Drop = 300 }).ToList());
         var texels = g.Texels();
         Assert.That(texels, Has.Length.EqualTo(g.Nx * g.Nz * LampGrid.Slots * 2));
         int c = g.Nx * (g.Nz / 2) + g.Nx / 2;
-        Assert.That(texels.Skip(c * 24).Take(12), Is.EqualTo(g.Cells.Skip(c * 12).Take(12)));
-        Assert.That(texels.Skip(c * 24 + 12).Take(12), Is.EqualTo(g.Masks.Skip(c * 12).Take(12)));
+        const int n = LampGrid.Slots;
+        Assert.That(texels.Skip(c * n * 2).Take(n), Is.EqualTo(g.Cells.Skip(c * n).Take(n)));
+        Assert.That(texels.Skip(c * n * 2 + n).Take(n), Is.EqualTo(g.Masks.Skip(c * n).Take(n)));
+        Assert.That(g.Masks.Skip(c * n).Take(n), Has.Some.Not.EqualTo((byte)255), "the middle cell fades a lamp");
     }
 
     [Test]
@@ -675,6 +690,39 @@ public class LampGridTests
             Assert.That(builder, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
     }
 
+    /// <summary>A cell ranks a cycling lamp by the lenses it may show, each shut in as its own sight from there, not by its
+    /// head with every way open: twelve brighter lamps over the cell whose lenses their own models shut in all round never
+    /// take the slots from the lamp that lights it, which would leave that lamp to the left-out light's lattice, whose up
+    /// face lights a slope facing away from it.</summary>
+    [Test]
+    public void ALensItsModelShutsInTakesNoSlot()
+    {
+        static AlphaAnim Blink() => new() { KeyType = 1, Times = new[] { 0f, 1f, 1.001f, 2f, 2.001f, 4f },
+            Values = new[] { 1f, 1f, 0f, 0f, 1f, 1f }, Start = 0, Stop = 4, Frequency = 1 };
+        float[] shut = { 0f, 0f, 0f, 0f }, white = { 1f, 1f, 1f };
+        var lamps = new List<NightLamps.Lamp> { Lamp(0) };
+        for (int k = 0; k < LampGrid.Slots; k++)
+        {
+            double a = k * 2 * Math.PI / LampGrid.Slots;
+            var head = new Vec3(30 * Math.Cos(a), 30 * Math.Sin(a), 300);
+            var cycle = NightLamps.GlowCycle.Of(new NightLamps.GlowCycle.Part[] { new(white, 1f, Blink(), 1f, head, 10f, shut) }, false);
+            lamps.Add(Lamp(head.X, head.Y, 1f) with { Cycle = cycle });
+        }
+        var g = LampGrid.Build(lamps);
+        Assert.That(g.Lights, Has.Count.EqualTo(LampGrid.Slots + 1));
+        Assert.That(g.Cycling, Has.Count.EqualTo(LampGrid.Slots));
+        // a slope 200 units off the lamp's foot, facing away from it (+x and up): the lamp gives it nothing
+        var n = new Vec3(1 / Math.Sqrt(1.25), 0.5 / Math.Sqrt(1.25), 0);
+        foreach (double x in new[] { 0.0, 120, 200, 260 })
+        {
+            var p = new Vec3(x, 0, 0);
+            int cx = (int)Math.Floor((p.X - g.X0) / g.Cell), cz = (int)Math.Floor((p.Z - g.Z0) / g.Cell);
+            float exact = LampGrid.At(g.Lights[0], p, n).R, shown = g.Shown(cx, cz, p, n).R;
+            Assert.That(LampGrid.Steps(shown, exact), Is.LessThan(1f), $"x {x}: shown {shown} exact {exact}");
+            Assert.That(g.CellAt(x, 0), Does.Contain(0), $"x {x}: the cell names the lamp that lights it");
+        }
+    }
+
     /// <summary>Where a cycling object's lit part's light stands (<see cref="NightLamps.GlowCycle.Lens"/>): a closed part (a
     /// cube off the housing, its normals cancelling) keeps it at its centre; an open lens pushes it out past its
     /// surface, away from the housing.</summary>
@@ -745,6 +793,15 @@ public class LampGridTests
         Assert.That(withGrid & ~carriedRow, Is.EqualTo(at & ~carriedRow), "every other row as it was");
     }
 
+    [Test]
+    public void ALampStraightOverTakesTheWholeSide()
+    {
+        // a tilt byte of 255 decodes to 1: tan(pi/2) in floats is -2.29e7, which would light the point, not take none
+        Assert.That(LampGrid.SideShare(0.5f, 0.5f, 1f), Is.EqualTo(0f));
+        Assert.That(LampGrid.SideShare(0.5f, 0.5f, 254f / 255), Is.EqualTo(0f));
+        Assert.That(LampGrid.SideShare(0.5f, 0f, 1f), Is.EqualTo(0.5f));
+    }
+
     /// <summary>ms2_lamps.gdshaderinc's ms2_lamp_at is <see cref="LampGrid.At"/>, its globals are declared in project.godot,
     /// and field_lit adds the lamps' light: edit the shader and <see cref="LampGrid.At"/> together.</summary>
     [Test]
@@ -760,10 +817,13 @@ public class LampGridTests
             "float ndl = max(dot(to, n), 0.0) / d;",
             "float seen = clamp(v.x - dot(v.yzw, to) / d, 0.0, 1.0);",
             "return b.rgb * (seen * w * w * ndl / max(d2, b.w * b.w));",
-            "ivec2 t = ivec2(c.x * 6, c.y);",
+            $"ivec2 t = ivec2(c.x * {LampGrid.Slots / 2}, c.y);",
             "vec2 f = (g - vec2(c)) * 4.0;",
             $"for (int k = 0; k < {LampGrid.Slots}; k++) {{",
-            "if (k > 0 && (k & 3) == 0) { ids = texelFetch(ms2_lamp_grid, t + ivec2(k >> 2, 0), 0) * 255.0; masks = texelFetch(ms2_lamp_grid, t + ivec2(3 + (k >> 2), 0), 0) * 255.0; }",
+            $"if (k > 0 && (k & 3) == 0) {{ ids = texelFetch(ms2_lamp_grid, t + ivec2(k >> 2, 0), 0) * 255.0; masks = texelFetch(ms2_lamp_grid, t + ivec2({LampGrid.Slots / 4} + (k >> 2), 0), 0) * 255.0; }}",
+            $"vec4 masks = texelFetch(ms2_lamp_grid, t + ivec2({LampGrid.Slots / 4}, 0), 0) * 255.0;",
+            $"for (int k = 0; k < {LampGrid.Slots / 4}; k++) {{ vec4 ids = texelFetch(ms2_lamp_grid, t + ivec2(k, 0), 0) * 255.0;",
+            $"float m = texelFetch(ms2_lamp_grid, t + ivec2({LampGrid.Slots / 4} + k, 0), 0)[j] * 255.0;",
             "int id = int(ids[k & 3] + 0.5) - 1;",
             "texelFetch(ms2_lamp_table, ivec2(id, 2), 0), p, n);",
             "if (id < 0) { break; }",
@@ -788,7 +848,7 @@ public class LampGridTests
             "global uniform sampler3D ms2_lamp_down : filter_linear;",
             "global uniform sampler3D ms2_lamp_tilt_under : filter_linear;",
             "global uniform sampler3D ms2_lamp_tilt_over : filter_linear;",
-            "return max(side - y * min(tan(tilt * 1.5707964), 64.0), 0.0);",
+            "return max(side - y * min(tan(min(tilt, 0.996) * 1.5707964), 64.0), 0.0);",
             "vec3 lsize = vec3(textureSize(ms2_lamp_rest, 0));",
             $"vec3 rest_at = vec3(g * {LampGrid.RestNodes - 1}.0, (p.y - ms2_lamp_rise.x) * ms2_lamp_rise.y);",
             "vec3 uvw = (rest_at + 0.5) / lsize;",
@@ -804,7 +864,15 @@ public class LampGridTests
             "vec4 tilt = n.y >= 0.0 ? textureLod(ms2_lamp_tilt_under, uvw, 0.0) : textureLod(ms2_lamp_tilt_over, uvw, 0.0);",
             "float wx = ms2_lamp_side(abs(n.x), abs(n.y), n.x >= 0.0 ? tilt.r : tilt.g);",
             "float wz = ms2_lamp_side(abs(n.z), abs(n.y), n.z >= 0.0 ? tilt.b : tilt.a);",
-            "return (sum + abs(n.y) * face_y + wx * face_x + wz * face_z) * ms2_lamp_dim;",
+            "vec3 lit_y = abs(n.y) * face_y;",
+            "if (n.y >= 0.0) {",
+            "vec3 away_x = n.x >= 0.0 ? textureLod(ms2_lamp_neg_x, uvw, 0.0).rgb : textureLod(ms2_lamp_pos_x, uvw, 0.0).rgb;",
+            "vec3 away_z = n.z >= 0.0 ? textureLod(ms2_lamp_neg_z, uvw, 0.0).rgb : textureLod(ms2_lamp_pos_z, uvw, 0.0).rgb;",
+            "vec4 over = textureLod(ms2_lamp_tilt_over, uvw, 0.0);",
+            "float kx = abs(n.x) - ms2_lamp_side(abs(n.x), n.y, n.x >= 0.0 ? over.g : over.r);",
+            "float kz = abs(n.z) - ms2_lamp_side(abs(n.z), n.y, n.z >= 0.0 ? over.a : over.b);",
+            "lit_y = max(lit_y - kx * away_x - kz * away_z, vec3(0.0));",
+            "return (sum + lit_y + wx * face_x + wz * face_z) * ms2_lamp_dim;",
         })
             Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat(line)));
         string project = FieldLightShaderMirrorTests.GameFile("project.godot");
@@ -813,9 +881,10 @@ public class LampGridTests
             Assert.That(inc, Does.Contain($"global uniform {type} {g}"), g);
             Assert.That(project, Does.Contain($"\n{g}={{"), $"{g} in project.godot");
         }
-        // the grid's image: six texels a cell, twelve id bytes then twelve mask bytes; the table three rows; the share's
-        // lattice is the rest's (f runs 0..4 across a cell)
-        Assert.That(LampGrid.Slots, Is.EqualTo(12));
+        // the grid's image: twelve texels a cell, twenty-four id bytes then twenty-four mask bytes; the table three rows; the
+        // share's lattice is the rest's (f runs 0..4 across a cell)
+        Assert.That(LampGrid.Slots, Is.EqualTo(24));
+        Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat($"c.x * {LampGrid.Slots / 2} >= size.x")));
         Assert.That(LampGrid.RestNodes, Is.EqualTo(5));
         // no lamp light depends on the view: no view vector, no specular, anywhere in the lamps' code
         foreach (var word in new[] { "VIEW", "SPECULAR", "CAMERA", "EYE" })
@@ -847,7 +916,7 @@ public class LampGridTests
     [Test]
     public void TheLatticeIsBuiltLaterTheSame()
     {
-        var lamps = Enumerable.Range(0, 14).Select(i => Lamp(i * 100)).ToList();
+        var lamps = Enumerable.Range(0, 30).Select(i => Lamp(i * 50)).ToList();
         var full = LampGrid.Build(lamps);
         var later = LampGrid.Build(lamps, lattice: false);
         Assert.That(full.Packed, Is.Not.Empty);

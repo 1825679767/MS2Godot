@@ -267,6 +267,7 @@ public sealed partial class QuestTable
     public static QuestTable Load(PackSet packs, string[] languages, string locale, Func<string, bool> featureOn)
     {
         var t = new QuestTable(locale, featureOn);
+        bool koreanGivesWay = languages.Length == 0 || !string.Equals(languages[0], "kr", StringComparison.OrdinalIgnoreCase);   // the game's own order is kr first: its folder is the one it reads
         var entries = packs.List("Xml").ToList();
         if (packs.Exists("Xml", QuestDataFile))
             try { t.AddQuests(Parse(PackXml.Text(packs.Read("Xml", QuestDataFile)))); } catch (System.Xml.XmlException) { }
@@ -322,7 +323,7 @@ public sealed partial class QuestTable
             }
             foreach (var (id, c) in chapterRows) t.chapters.TryAdd(id, c);
             foreach (var (id, n) in nameRows)
-                if (!t.descriptions.TryAdd(id, n)) t.descriptions[id].FillMarkers(n);   // a marker field takes the next language's text
+                if (!t.descriptions.TryAdd(id, n)) t.descriptions[id].FillMarkers(n, koreanGivesWay);   // a marker field takes the next language's text
         }
         foreach (var d in t.descriptions.Values) d.ClearMarkers();
         return t;
