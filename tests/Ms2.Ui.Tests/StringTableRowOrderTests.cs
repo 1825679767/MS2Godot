@@ -39,6 +39,12 @@ public class StringTableRowOrderTests
         return result;
     }
 
+    static readonly System.Text.RegularExpressions.Regex HangulRun = new(@"[\uAC00-\uD7A3\u1100-\u11FF\u3130-\u318F]");
+    static readonly System.Text.RegularExpressions.Regex ParticleToken = new(@"\$pp2?:[^$]*\$");
+
+    /// <summary>The test's own Korean-text check (Hangul outside the particle tokens), not the code under test's.</summary>
+    static bool Korean(string text) => !string.IsNullOrEmpty(text) && HangulRun.IsMatch(ParticleToken.Replace(text, ""));
+
     static readonly System.Text.RegularExpressions.Regex Placeholder = new(@"^[A-Z]+_[0-9]+_[A-Z]+$");
 
     /// <summary>
@@ -47,9 +53,9 @@ public class StringTableRowOrderTests
     /// has an available row with no text for the id (then none), and a bare placeholder key goes when any language has such a row.
     /// null = no entry.
     /// </summary>
-    static string Expected(List<List<(string Id, string Text)>> perLanguage, string id, bool skipEmpty)
+    static string Expected(List<List<(string Id, string Text)>> perLanguage, string id, bool skipEmpty, bool koreanGivesWay)
     {
-        string marker = null;
+        string marker = null, chosen = null;
         bool claimed = false;
         foreach (var rows in perLanguage)
         {
@@ -59,27 +65,38 @@ public class StringTableRowOrderTests
             if (own.Count > 0)
             {
                 var real = own.LastOrDefault(t => !GameStrings.IsUntranslated(t));
-                if (real != null) return real;
+                if (real != null)
+                {
+                    // Korean text of an earlier language gives way to a later language's real text without Hangul, unless kr is first
+                    if (chosen == null || koreanGivesWay && Korean(chosen) && real.Length > 0 && !Korean(real)) chosen = real;
+                    if (!koreanGivesWay || !Korean(chosen)) return chosen;
+                    continue;
+                }
                 if (marker == null && !claimed) marker = own[^1];
             }
             if (skipEmpty && all.Any(string.IsNullOrEmpty)) claimed = true;
         }
+        if (chosen != null) return chosen;
         if (marker != null && skipEmpty && claimed && Placeholder.IsMatch(marker)) return null;
         return marker;
     }
 
     /// <summary>
     /// Whole list: every table of table/string.xml. Each id has the text of the last available row of the first language that
-    /// has one. Counts the ids with two available rows of different text (the ones the old first-row rule got wrong).
+    /// has one (Korean text of it gives way to a later language's real text without Hangul, unless kr is the first language: the game's
+    /// own order). Counts the ids with two available rows of different text (the ones the old first-row rule got wrong).
     /// </summary>
     [GameData]
-    [DataCase("MS2_GMS2_DATA")]
-    [DataCase("MS2_DATA")]
-    public void EveryClientStringTableKeepsTheLastAvailableRow(string variable)
+    [DataCase("MS2_GMS2_DATA", "en")]
+    [DataCase("MS2_DATA", "en")]
+    [DataCase("MS2_GMS2_DATA", "kr")]
+    [DataCase("MS2_DATA", "kr")]
+    public void EveryClientStringTableKeepsTheLastAvailableRow(string variable, string first)
     {
         string data = variable == "MS2_DATA" ? RcGap.KmsData() : RcGap.Data(variable);
         using var packs = new PackSet(data);
-        var strings = new GameStrings(packs, "en");
+        var strings = new GameStrings(packs, first);
+        bool koreanGivesWay = first != "kr";
         var path = TablePath.Resolve(packs, "string.xml");
         Assert.That(path, Is.Not.Null);
         var tables = Ms2.Formats.Text.XmlRows.Elements(packs.Read("Xml", path), "key")
@@ -105,7 +122,7 @@ public class StringTableRowOrderTests
             if (allIds.Count == 0) continue;
             foreach (var id in allIds)
             {
-                var expected = Expected(perLanguage, id, skipEmpty);
+                var expected = Expected(perLanguage, id, skipEmpty, koreanGivesWay);
                 if (GameStrings.IsUntranslated(expected)) expected = null;   // a marker no language has a real text for is no text
                 Assert.That(table.TryGetValue(id, out var got), Is.EqualTo(expected != null), $"{name} {id} has an entry only with a text");
                 if (expected != null) Assert.That(got, Is.EqualTo(expected), $"{name} {id}");
@@ -130,7 +147,7 @@ public class StringTableRowOrderTests
             ids += allIds.Count;
             checkedTables++;
         }
-        TestContext.Out.WriteLine($"{variable}: {checkedTables} tables, {ids} ids, {duplicated} ids with two available rows of different text ({string.Join(", ", dupExamples)}), {filled} ids with an empty row in a language that now take another language's text, {dropped} with no entry ({held} of them held back as placeholders)");
+        TestContext.Out.WriteLine($"{variable} ({first} first): {checkedTables} tables, {ids} ids, {duplicated} ids with two available rows of different text ({string.Join(", ", dupExamples)}), {filled} ids with an empty row in a language that now take another language's text, {dropped} with no entry ({held} of them held back as placeholders)");
         Assert.That(checkedTables, Is.GreaterThan(20));
         if (variable == "MS2_GMS2_DATA") Assert.That(duplicated, Is.GreaterThan(0), "the GMS2 data has ids with two available rows");
     }

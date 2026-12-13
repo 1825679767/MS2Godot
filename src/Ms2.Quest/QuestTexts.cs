@@ -122,17 +122,20 @@ public sealed class QuestDescription
     static bool Real(string text) => !string.IsNullOrEmpty(text) && !Marked(text);
 
     /// <summary>
-    /// Each text field that is a marker here takes the later language's row when that one has real text for it (the rule
-    /// GameStrings.Table follows for the other string tables); the objective lines are replaced together. An empty field of
-    /// the later language is no text, so it leaves the marker for a language after it to fill.
+    /// Each text field that is a marker here, or Korean, takes the later language's row when that one has real text for it
+    /// (a marker takes any real text, the rule GameStrings.Table follows for the other string tables; Korean text takes only
+    /// text that is not Korean, so the English row wins wherever one exists in any language); the objective lines are
+    /// replaced together. Korean text gives way only when <paramref name="koreanGivesWay"/> (the first language is not kr). An empty field of the later language is no text, so it leaves the field for a language after it to fill.
     /// </summary>
-    public void FillMarkers(QuestDescription later)
+    public void FillMarkers(QuestDescription later, bool koreanGivesWay = true)
     {
-        if (Marked(Name) && Real(later.Name)) { Name = later.Name; Summary = later.Summary; }
-        if (Marked(Desc) && Real(later.Desc)) Desc = later.Desc;
-        if (Marked(Complete) && Real(later.Complete)) Complete = later.Complete;
-        if (Marked(DescFameUI) && Real(later.DescFameUI)) DescFameUI = later.DescFameUI;
-        if (Manual.Any(Marked) && later.Manual.Length > 0 && !later.Manual.Any(Marked)) Manual = later.Manual;
+        bool Replaces(string own, string text) => Real(text) && Ms2.Formats.World.GameStrings.Replaces(own, text, koreanGivesWay);
+        if (Replaces(Name, later.Name)) { Name = later.Name; Summary = later.Summary; }
+        if (Replaces(Desc, later.Desc)) Desc = later.Desc;
+        if (Replaces(Complete, later.Complete)) Complete = later.Complete;
+        if (Replaces(DescFameUI, later.DescFameUI)) DescFameUI = later.DescFameUI;
+        if (later.Manual.Length > 0 && !later.Manual.Any(Marked)
+            && (Manual.Any(Marked) || koreanGivesWay && Manual.Any(Ms2.Formats.World.GameStrings.IsKorean) && !later.Manual.Any(Ms2.Formats.World.GameStrings.IsKorean))) Manual = later.Manual;
     }
 
     /// <summary>A field no language has real text for is empty, never the raw marker.</summary>

@@ -14,6 +14,14 @@ public sealed class GameStrings
     readonly PackSet packs;
     public readonly string[] Languages;
 
+    /// <summary>
+    /// Whether Korean text of one language gives way to a later language's English row (<see cref="Replaces"/>): only when the
+    /// first language is not kr. The game runs in the kr folder, which the restore patch fills with English where it has no
+    /// Korean row of its own; with kr first, the en folder's rows are no replacement for the kr folder's text (they are
+    /// other words: the ban and reserved name lists, the event titles, the cutscene lines).
+    /// </summary>
+    public bool KoreanGivesWay => !string.Equals(Languages[0], "kr", StringComparison.OrdinalIgnoreCase);
+
     public GameStrings(PackSet packs, params string[] languages)
     {
         this.packs = packs;
@@ -83,7 +91,7 @@ public sealed class GameStrings
                     if (claimed != null && IsUntranslated(value) && claimed.Contains(id)) continue;   // the id stays "" as the client's own folder gives it
                     d[id] = value;
                 }
-                else if (IsUntranslated(had) && !IsUntranslated(value)) d[id] = value;
+                else if (Replaces(had, value, KoreanGivesWay)) d[id] = value;
             }
             if (empty != null) claimed.UnionWith(empty);
         }
@@ -379,6 +387,25 @@ public sealed class GameStrings
             if (!map.ContainsKey(key) && !IsUntranslated(text) && !(skipHangul && HasHangul(text))) map[key] = text;
     }
 
+    static readonly System.Text.RegularExpressions.Regex ParticleToken = new(@"\$pp2?:[^$]*\$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// A text in Korean: it holds Hangul outside the "$pp:a,b$" particle tokens (an English row keeps the token its Korean row
+    /// has, and the token's two particles are Hangul).
+    /// </summary>
+    public static bool IsKorean(string text) =>
+        !string.IsNullOrEmpty(text) && HasHangul(text.Contains("$pp", StringComparison.Ordinal) ? ParticleToken.Replace(text, "") : text);
+
+    /// <summary>
+    /// Whether <paramref name="later"/>, a later language's row of the same id, replaces <paramref name="had"/>: it is real
+    /// text, and <paramref name="had"/> is a localisation marker, or Korean text while <paramref name="later"/> is not. The en
+    /// folder of the KMS data holds some rows in Korean where the kr folder's patched row is English, and the English row wins
+    /// wherever one exists in any language. Korean text never replaces Korean text, and only gives way at all when
+    /// <paramref name="koreanGivesWay"/> (<see cref="KoreanGivesWay"/>: the first language is not kr).
+    /// </summary>
+    public static bool Replaces(string had, string later, bool koreanGivesWay = true) =>
+        !IsUntranslated(later) && (IsUntranslated(had) || koreanGivesWay && !string.IsNullOrEmpty(later) && IsKorean(had) && !IsKorean(later));
+
     /// <summary>Whether a text holds a Hangul syllable or jamo (U+AC00-U+D7A3, U+1100-U+11FF, U+3130-U+318F).</summary>
     public static bool HasHangul(string text)
     {
@@ -400,7 +427,20 @@ public sealed class GameStrings
     /// "&lt;TABLE&gt;_&lt;id&gt;_&lt;ATTRIBUTE&gt;" with no feature part.
     /// </summary>
     public static bool IsUntranslated(string text) =>
-        text != null && (text.StartsWith("KORFLASH_", StringComparison.Ordinal) || IsFeatureMarker(text) || IsSystemMailMarker(text) || IsBareKey(text));
+        text != null && (text.StartsWith("KORFLASH_", StringComparison.Ordinal) || IsFeatureMarker(text) || IsSystemMailMarker(text) || IsBareKey(text) || IsCommonKey(text));
+
+    /// <summary>
+    /// "STRINGCOMMON_&lt;WORD KEY&gt;_VALUE": the en stringcommon.xml's placeholder for a row it has no text for, with the id's own
+    /// words as the key and no feature part (STRINGCOMMON_S_MICROGAME_COUPLE_DANCE_FAIL_MESSAGE_VALUE). Upper case letters,
+    /// digits and "_" only.
+    /// </summary>
+    static bool IsCommonKey(string text)
+    {
+        if (!text.StartsWith("STRINGCOMMON_", StringComparison.Ordinal) || !text.EndsWith("_VALUE", StringComparison.Ordinal)) return false;
+        foreach (var c in text)
+            if (c is not (>= 'A' and <= 'Z' or >= '0' and <= '9' or '_')) return false;
+        return true;
+    }
 
     /// <summary>
     /// "&lt;TABLE&gt;_&lt;id&gt;_&lt;ATTRIBUTE&gt;" with no feature part: the placeholder key a language's table holds for an id it
