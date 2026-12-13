@@ -128,6 +128,23 @@ public class FieldShaderFormsTests
         }
     }
 
+    /// <summary>light()'s lamp-shadow term (LampShadows' omnis) is in a lit form only with LAMP_SHADOW, the form
+    /// ModelBuilder.LampShadowForm picks while the lamps light: its mere presence costs by day, when no omni shows. Never in
+    /// the additive forms or under the path tracer.</summary>
+    [Test]
+    public void LampShadowTermOnlyInTheLampForm()
+    {
+        var src = ShaderSource();
+        static bool Term(List<string> lines) => lines.Any(l => l.Contains("lamp_add") && l.StartsWith("else if"));
+        foreach (var (name, defines) in Forms)
+        {
+            bool lit = name != "shell", add = defines.Contains("ADD");
+            Assert.That(Term(Resolve(src, defines)), Is.False, $"{name}: day form");
+            Assert.That(Term(Resolve(src, defines.Append("LAMP_SHADOW"))), Is.EqualTo(lit && !add), $"{name}: lamp form");
+            Assert.That(Term(Resolve(src, defines.Append("LAMP_SHADOW").Append("RT"))), Is.False, $"{name}: traced lamp form");
+        }
+    }
+
     /// <summary>The path tracer compiles each form again with RT defined: still one render_mode, and no FOG write (the client
     /// fog is applied on the traced image, so the hit shaders write none).</summary>
     [TestCase("field_lit.gdshader")]

@@ -65,6 +65,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     FieldBuilder rtBuilder;
     RtSunShadow rtShadow;
     RtAmbientOcclusion rtAo;
+    // the night sky visibility (SkySight): the casters gathered by the build on a cycle field, then the bake over them
+    RtCasterSet skyCasters;
+    Func<string, Image> skyDecode;   // the cutout base maps' pixels the bake alpha tests, on its worker
+    SkySight skySight;
+    bool skyIn;
     bool rtSunTraced;   // the build left the static casters' map rows to the ray traced sun shadow
     float baseAmbient, baseSunDim, lightScale = 1f;
     Color ambientColor, sunColor, sunAmbient, sunSpecular;
@@ -286,6 +291,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         dayNightXBlock = Settings.DayNight ? LoadXBlock(packs, fieldName) : null;
         bool dayNightHere = Settings.DayNight && DayNightFields.Applies(fd, BgDay(dayNightXBlock));
         fb.DayNight = builder.DayNight = dayNightHere;   // before the prep: its workers mark lamp parts only then
+        fb.SkyCasters = skyCasters = dayNightHere ? new RtCasterSet() : null;
+        skyDecode = dayNightHere ? builder.DecodeQuiet : null;
         FieldLights.Clear();   // the region skills replayed during the build and packets in the load wait for this field's Add
         lightSet = fb.Lights;
         abandon = () =>   // what a stopped load holds off the tree
@@ -326,18 +333,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // the raster's lamp lights (the cycle's, not the tracer's: it lights the lamps itself): each pixel takes the lamps
             // nearest it (LampGrid), the field's draws none of the night lamp rows of the lamps it carries; set after the
             // lights (FieldLights.SetLamps)
-            long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetAllocatedBytesForCurrentThread();
+            long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetTotalAllocatedBytes(true);
             lampGrid = dayNightHere && !traced && fb.Lamps != null ? FieldLights.LampsFor(fb.Lights, fb.Lamps, fb.FreezeAt) : null;
             if (lampGrid != null)
             {
                 double gridMs = System.Diagnostics.Stopwatch.GetElapsedTime(gridT0).TotalMilliseconds;
-                double gridKB = (GC.GetAllocatedBytesForCurrentThread() - gridB0) / 1024.0;
+                double gridKB = (GC.GetTotalAllocatedBytes(true) - gridB0) / 1024.0;   // every thread's: the ranking runs on the pool
                 fb.Lights.GridRows = lampGrid.RowsOf(fb.Lights);
                 GD.Print($"MS2Godot lamp grid: {lampGrid.Lights.Count} lamps ({lampGrid.Dropped} without a known emission, {lampGrid.Shut} shut in by their own model), {lampGrid.Nx}x{lampGrid.Nz} cells of {lampGrid.Cell:0}, "
                     + $"{lampGrid.Overflow} cells missing over {LampGrid.OverflowShare:P0} (worst {lampGrid.WorstMissing:P1}), "
                     + $"{lampGrid.Visible} of them by a display step or more (worst {lampGrid.WorstSteps:0.0} at {lampGrid.WorstX:0},{lampGrid.WorstZ:0}), "
                     + $"{lampGrid.CycleLights} cycling ({lampGrid.LensesOpen} lenses open, {lampGrid.LensesClosed} closed, farthest {lampGrid.LensFar:0.0} from the head), "
-                    + $"{gridMs:0.0} ms {gridKB:0} KB");
+                    + $"{gridMs:0.0} ms {gridKB:0} KB (all threads)");
             }
             ptLamps = traced ? Ms2.Formats.World.NightLamps.Traced(fb.Lights, fb.Lamps, FieldLights.TracedLampCap) : null;
             if (traced)
@@ -440,6 +447,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         await Budget();
         GD.Print($"MS2Godot lights: {FieldLights.Add(fb.Lights, Ms2.Formats.Options.GraphicGates.LightDimmerScale(hdrOn))}, {fb.LightMaskedDraws} draws masked");
         FieldLights.SetLamps(lampGrid);
+        // the lamps nearest the camera's target cast real shadows (LampShadows): only over the raster's own shadow casters,
+        // with which a shadow map sees the walls and housings (none built: no map, as it would see nothing)
+        if (lampGrid != null && fb.CastsShadows && fb.RtCasters == null && Settings.LampShadows > 0)
+            AddChild(new LampShadows(this, lampGrid, Settings.LampShadows) { Name = "LampShadows" });
         StartDayNight();
         await Budget();
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
@@ -793,6 +804,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         rtAo = null;
         rtCasters = null;
         rtBuilder = null;
+        skySight?.Release();
+        skySight = null;
+        skyCasters = null;
+        skyDecode = null;
         // the root viewport outlives the field: a size change during the scene change (the HUD scene restoring the window's
         // content scale mode as it leaves) must not reach a field that is no longer in the tree
         if (rasterSource != null) { rasterSource.SizeChanged -= RasterOrigin; rasterSource = null; }
@@ -1129,6 +1144,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (aoPass) { rtAo = new RtAmbientOcclusion(structure); AddChild(rtAo); }
         }
         rtCasters = null;
+        skySight = SkySight.Start(skyCasters, skyDecode);   // the night's sky visibility, baked on the workers; in once Poll finds it done
+        skyCasters = null;
+        skyDecode = null;
     }
 
     /// <summary>The field's sun casts a shadow map: the last MS2DirectionalLight's CastShadows (false with no sun).</summary>
@@ -2260,7 +2278,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Ui.PerfLog.Frame("field");                 // MS2_PERF: frame time and draw calls also without the HUD
         if (dayNightOn) StepDayNight(delta);
         PlotMarks?.Tick(delta * 1000.0);   // CubeMapInformationService OnTick's FUN_1410ca170 marks
-        if (lampGrid != null) FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
+        if (skySight != null && !skyIn) skyIn = skySight.Poll();
+        if (lampGrid != null)
+        {
+            FieldLights.PollLattice(lampGrid);   // the lamps' left-out light, baked on a worker from the dusk
+            FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
+        }
         StepReactionDoors();
         if (devBreakables != null)
         {

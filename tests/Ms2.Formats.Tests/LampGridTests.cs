@@ -182,7 +182,7 @@ public class LampGridTests
         var g = LampGrid.Build(cluster);
         Assert.That(g.Overflow, Is.Zero);
         Assert.That(g.WorstMissing, Is.Zero);
-        Assert.That(g.Rest, Is.Empty);
+        Assert.That(g.Packed, Is.Empty);
         int edges = 0;
         for (double x = g.X0 + g.Cell; x < g.X0 + g.Nx * g.Cell; x += g.Cell)
         {
@@ -200,34 +200,381 @@ public class LampGridTests
         Assert.That(d.Overflow, Is.GreaterThan(0));
         Assert.That(d.WorstMissing, Is.GreaterThan(LampGrid.OverflowShare));
         Assert.That(d.Visible, Is.InRange(0, d.Overflow));
-        // what a full cell leaves out comes back on the ground at its corners: kept plus rest is every lamp's light there,
-        // the same from either side of a corner, and a cell with a free slot holds none
-        Assert.That(d.Rest, Has.Length.EqualTo(d.Nx * d.Nz * 12));
-        int full = 0;
+        // what a cell leaves out comes back on the ground at its points: at each, the lamps it names by their share there
+        // plus the rest is every lamp's light (to the rest's shared exponent), the same in every cell the point lies on
+        const int q = LampGrid.RestNodes - 1;
+        Assert.That((d.Wx, d.Wz), Is.EqualTo((d.Nx * q + 1, d.Nz * q + 1)));
+        Assert.That(d.Packed, Has.Length.EqualTo(d.Wx * d.Wz * d.Ny));
+        Assert.That(d.Packed, Has.Length.EqualTo(d.Wx * d.Wz * d.Ny));
+        Assert.That(d.Masks, Has.Length.EqualTo(d.Cells.Length));
+        int ground = Array.IndexOf(d.Layers, 0f);
+        Assert.That(ground, Is.GreaterThanOrEqualTo(0), "a layer lies on the lamps' floor");
+        Assert.That(d.LayerOf(0), Is.EqualTo(ground));
+        int full = 0, faded = 0;
+        var up = new Vec3(0, 1, 0);
         for (int cz = 0; cz < d.Nz; cz++)
         for (int cx = 0; cx < d.Nx; cx++)
         {
-            int o = (cz * d.Nx + cx) * 12;
             var kept = d.CellAt(d.X0 + (cx + 0.5) * d.Cell, d.Z0 + (cz + 0.5) * d.Cell);
-            if (kept.Count < LampGrid.Slots)
+            if (kept.Count == LampGrid.Slots) full++;
+            for (int s = 0; s < kept.Count; s++) if (d.Masks[(cz * d.Nx + cx) * LampGrid.Slots + s] != 255) faded++;
+            for (int j = 0; j <= q; j++)
+            for (int k = 0; k <= q; k++)
             {
-                Assert.That(d.Rest.Skip(o).Take(12), Is.All.Zero, $"cell {cx},{cz}");
-                continue;
-            }
-            full++;
-            for (int c = 0; c < 4; c++)
-            {
-                double x = d.X0 + (cx + (c & 1)) * d.Cell, z = d.Z0 + (cz + (c >> 1)) * d.Cell;
-                double all = d.Lights.Sum(l => LampGrid.Ground(l, x, z).R);
-                double sum = kept.Sum(i => LampGrid.Ground(d.Lights[i], x, z).R) + d.Rest[o + c * 3];
-                Assert.That(sum, Is.EqualTo(all).Within(1e-3).Percent, $"cell {cx},{cz} corner {c}");
+                int gx = cx * q + k, gz = cz * q + j;
+                float rest = d.RestPoint(gx, gz, ground).R;
+                double x = d.X0 + gx * (double)d.Cell / q, z = d.Z0 + gz * (double)d.Cell / q;
+                var p = new Vec3(x, 0, z);
+                double all = d.Lights.Sum(l => LampGrid.At(l, p, up).R);
+                double shown = d.Shown(cx, cz, p, up).R;
+                Assert.That(shown, Is.EqualTo(all).Within(0.2).Percent.Or.EqualTo(all).Within(1e-9), $"cell {cx},{cz} point {k},{j}");
+                Assert.That(d.RestAt(x, 0, z).R, Is.EqualTo(rest).Within(1e-3).Percent.Or.EqualTo(rest).Within(1e-9));
             }
         }
+        Assert.That(faded, Is.GreaterThan(0), "a lamp one cell names and the next leaves out fades toward their edge");
         Assert.That(full, Is.GreaterThan(0));
         // a seam shows by display steps: none where the light is past white either way, one or more on a dark surface
         Assert.That(LampGrid.Steps(100f, 80f), Is.Zero);
         Assert.That(LampGrid.Steps(0.0004f, 0.0003f), Is.GreaterThanOrEqualTo(0.3f).And.LessThan(1f));
         Assert.That(LampGrid.Steps(0.01f, 0.009f), Is.GreaterThan(1f));
+    }
+
+    /// <summary>No cell edge shows: at every edge between two cells, at points along it, at every named lamp's base height and
+    /// over it, facing up, sideways, tilted and down, the two cells give the same light to under a display step
+    /// (<see cref="LampGrid.Seams"/>), in the crowds that leave lamps out: a block of low lamps close together (sharp pools),
+    /// a plaza of twenty, a tower of floors over each other (the floors' lamps share cells), traffic signals among them
+    /// (cycling: no rest) and lamps their own models shut in.</summary>
+    [Test]
+    public void NoCellEdgeShowsASeam()
+    {
+        static NightLamps.Lamp Low(double x, double y, double head = 50, double drop = 50) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 400, Size: 8, Emit: new[] { 0.02f, 0.02f, 0.02f }) with { Drop = (float)drop };
+        static AlphaAnim Blink() => new() { KeyType = 1, Times = new[] { 0f, 1f, 1.001f, 2f, 2.001f, 4f },
+            Values = new[] { 1f, 1f, 0f, 0f, 1f, 1f }, Start = 0, Stop = 4, Frequency = 1 };
+        static NightLamps.Lamp Signal(double x, double y) => new NightLamps.Lamp(new Vec3(x, y, 120), 400, new[] { 1f, 1f, 1f }, 10,
+            new[] { 0.3f, 0.2f, 0.05f }, NightLamps.GlowCycle.Of(new NightLamps.GlowCycle.Part[] {
+                new(new[] { 0.9f, 0.05f, 0.05f }, 1f, Blink(), 1f), new(new[] { 0.05f, 0.8f, 0.1f }, 1f, null, 0f) }, false)) with { Drop = 120 };
+        var shut = new[] { 0.6f, 0f, 0.9f, 0f };   // its own model shuts the light in below: lights the sides
+        var crowds = new (string Name, List<NightLamps.Lamp> Lamps)[]
+        {
+            ("low block", Enumerable.Range(0, 25).Select(i => Low(i % 5 * 70, i / 5 * 70)).ToList()),
+            ("plaza", Enumerable.Range(0, 20).Select(i => Lamp(i % 5 * 60, i / 5 * 60) with { Drop = 300 }).ToList()),
+            ("tower", Enumerable.Range(0, 30).Select(i => Low(i % 5 * 60 + i / 10 * 13, i / 5 % 2 * 80, 50 + i / 10 * 220)).ToList()),
+            ("signals", Enumerable.Range(0, 25).Select(i => i % 4 == 0 ? Signal(i % 5 * 70, i / 5 * 70) : Low(i % 5 * 70, i / 5 * 70)).ToList()),
+            ("shut in", Enumerable.Range(0, 25).Select(i => Low(i % 5 * 70, i / 5 * 70) with { Sight = i % 2 == 0 ? shut : null }).ToList()),
+        };
+        foreach (var (name, lamps) in crowds)
+        {
+            var g = LampGrid.Build(lamps);
+            var now = g.Seams();
+            TestContext.Out.WriteLine($"{name}: cell {g.Cell} {g.Nx}x{g.Nz} overflow {g.Overflow} cycling {g.Cycling.Count}; now {now}");
+            Assert.That(g.Overflow, Is.GreaterThan(0), $"{name}: the case needs cells that leave lamps out");
+            Assert.That(now.Edges, Is.GreaterThan(20), name);
+            Assert.That(now.Seams, Is.Zero, $"{name}: {now}");
+            Assert.That(now.Worst, Is.LessThan(0.05f), $"{name}: the two sides agree to float rounding");
+        }
+        Assert.That(LampGrid.Build(crowds[3].Lamps).Cycling, Has.Count.GreaterThan(0));
+    }
+
+    /// <summary>The left-out light follows the floors: sixteen bright lamps on a tower's upper floor over a street with one
+    /// dim lamp. The street lamp takes a slot in the cells it lights (each floor's brightest lamps rank first, though the
+    /// cells' lamps a floor up are brighter at their own floor); every lattice point, at every layer (a block top), gives
+    /// every lamp's exact light (to the rest's shared exponent), so the upper floor gives the street only what it gives it
+    /// exactly, between the points too; and no edge steps.</summary>
+    [Test]
+    public void RestFollowsTheFloors()
+    {
+        static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
+        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 25, i / 4 * 25, 650, 0.05f)).ToList();
+        lamps.Add(Up(40, 40, 50, 0.004f));
+        var g = LampGrid.Build(lamps);
+        int street = g.Lamps.FindIndex(l => l.Head.Z == 50);
+        Assert.That(street, Is.GreaterThanOrEqualTo(0));
+        Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
+        Assert.That(g.CellAt(40, -40), Does.Contain(street), "the street's brightest lamp takes a slot under the tower");
+        Assert.That(g.CellAt(40, -40), Has.Count.EqualTo(LampGrid.Slots));
+        Assert.That(g.Layers[0], Is.EqualTo(g.Y0));
+        Assert.That(g.Rise, Is.EqualTo(LampGrid.Floor));
+        for (int k = 0; k < g.Ny; k++) Assert.That(g.Layers[k], Is.EqualTo(g.Y0 + k * g.Rise));
+        Assert.That(g.Y0 % LampGrid.Floor, Is.Zero, "the layers on the blocks' tops");
+        const int q = LampGrid.RestNodes - 1;
+        var up = new Vec3(0, 1, 0);
+        int points = 0;
+        for (int k = 0; k < g.Ny; k++)
+        for (int gz = 0; gz < g.Wz; gz += 3)
+        for (int gx = 0; gx < g.Wx; gx += 3)
+        {
+            var p = new Vec3(g.X0 + gx * (double)g.Cell / q, g.Layers[k], g.Z0 + gz * (double)g.Cell / q);
+            double all = g.Lights.Sum(l => LampGrid.At(l, p, up).R);
+            double shown = g.Shown(Math.Min(gx / q, g.Nx - 1), Math.Min(gz / q, g.Nz - 1), p, up).R;
+            // RGB9E5 keeps nine bits under the shared exponent: half a step is at most 1/512 of the brightest channel
+            Assert.That(shown, Is.EqualTo(all).Within(0.2).Percent.Or.EqualTo(all).Within(1e-9), $"point {gx},{gz} layer {k}");
+            if (all > 0) points++;
+        }
+        Assert.That(points, Is.GreaterThan(1000));
+        // on the street under the tower, between the points: within 2% of every lamp's light (the old rest gave the street
+        // the upper lamps' light at their own floor, many times more)
+        for (double x = -200; x <= 300; x += 7)
+        for (double z = -300; z <= 200; z += 11)
+        {
+            var p = new Vec3(x, 0, z);
+            double all = g.Lights.Sum(l => LampGrid.At(l, p, up).R);
+            int cx = (int)Math.Floor((x - g.X0) / g.Cell), cz = (int)Math.Floor((z - g.Z0) / g.Cell);
+            Assert.That(g.Shown(cx, cz, p, up).R, Is.EqualTo(all).Within(2).Percent, $"street {x},{z}");
+        }
+        var seams = g.Seams();
+        Assert.That(seams.Seams, Is.Zero, seams.ToString());
+    }
+
+    /// <summary>Walls take the left-out light: two blocks of twenty lamps of one colour across a street from each other, so
+    /// every cell leaves lamps out on both sides. At every lattice point between the blocks and under them, a wall facing
+    /// either block gets every lamp's exact light (to the rest's shared exponent and the shares' bytes): the block behind
+    /// the wall takes nothing from the block in front. Between the points on a block top the wall's foot stays within a
+    /// few percent; no edge steps.</summary>
+    [Test]
+    public void WallsTakeTheLeftOutLight()
+    {
+        static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
+        // the field's y is the grid's -z: one block at z -200..-275, the other at z 200..275
+        var lamps = Enumerable.Range(0, 20).Select(i => Up(i % 5 * 25, 200 + i / 5 * 25, 350, 0.02f + 0.002f * i))
+            .Concat(Enumerable.Range(0, 20).Select(i => Up(i % 5 * 25 + 10, -200 - i / 5 * 25, 350, 0.01f + 0.003f * i))).ToList();
+        var g = LampGrid.Build(lamps);
+        Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
+        Assert.That(g.Faces.Concat(g.Tilts), Has.All.Length.EqualTo(g.Packed.Length));
+        float low = g.Lights.Min(l => (float)l.At.Y);
+        const int q = LampGrid.RestNodes - 1;
+        var walls = new[] { new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(1, 0, 0), new Vec3(-1, 0, 0) };
+        int points = 0;
+        for (int k = 0; k < g.Ny && g.Layers[k] <= low; k++)
+        for (int gz = 0; gz < g.Wz; gz++)
+        for (int gx = 0; gx < g.Wx; gx += 2)
+        {
+            var p = new Vec3(g.X0 + gx * (double)g.Cell / q, g.Layers[k], g.Z0 + gz * (double)g.Cell / q);
+            if (Math.Abs(p.Z) > 150) continue;
+            int cx = Math.Min(gx / q, g.Nx - 1), cz = Math.Min(gz / q, g.Nz - 1);
+            // the shares' bytes: each within half a 255th of the side light, at most every lamp's light on the four walls
+            double sides = walls.Sum(n => g.Lights.Sum(l => LampGrid.At(l, p, n).R));
+            foreach (var n in walls)
+            {
+                double all = g.Lights.Sum(l => LampGrid.At(l, p, n).R);
+                Assert.That(g.Shown(cx, cz, p, n).R, Is.EqualTo(all).Within(0.003 * all + sides / 510 + 1e-9), $"wall {n} at {gx},{gz} layer {k}");
+                if (all > 0) points++;
+            }
+        }
+        Assert.That(points, Is.GreaterThan(2000));
+        // between the points on x and z, at the foot of a wall facing a block (a layer: a block top): within 3% of every
+        // lamp's light (up a wall, between layers, the light is the two layers' blend)
+        var toward = new Vec3(0, 0, -1);
+        double worst = 0; string at = "";
+        for (double x = -150; x <= 250; x += 7)
+        for (double z = -100; z <= 100; z += 11)
+        {
+            var p = new Vec3(x, 0, z);
+            double all = g.Lights.Sum(l => LampGrid.At(l, p, toward).R);
+            int cx = (int)Math.Floor((x - g.X0) / g.Cell), cz = (int)Math.Floor((z - g.Z0) / g.Cell);
+            double off = Math.Abs(g.Shown(cx, cz, p, toward).R - all) / Math.Max(all, 1e-6);
+            if (off > worst) (worst, at) = (off, $"{x},{z} all {all}");
+        }
+        Assert.That(worst, Is.LessThan(0.03), at);
+        var seams = g.Seams();
+        Assert.That(seams.Seams, Is.Zero, seams.ToString());
+    }
+
+    /// <summary>A slope over lamps the cells leave out takes their light by its normal along their way, not by their side
+    /// part alone: over a tight cluster of lamps (more than a cell names), seen from well away (a narrow cone), a surface
+    /// facing straight up, out or down takes every lamp's light within a display step on a dark surface, and one tilted
+    /// 30 or 60 degrees from up toward any side never less than a display step under it. (Lamps spread wide around a point
+    /// under a slope share a side face's angle, so the slope takes the face's mean: <see cref="LampGrid.Tilts"/>.)
+    /// The limit: the up and down faces sum the lamps of every side, so a slope leaning away from lamps above it (or a
+    /// ceiling slope from lamps below) still takes their up face's light by its normal's up part; it is held to the
+    /// bound measured here (a lamp just over the slope's plane, seen 30 degrees off it).</summary>
+    [Test]
+    public void SlopesOverLeftOutLampsTakeTheirLight()
+    {
+        static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
+        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 350, 0.02f + 0.002f * i)).ToList();
+        var g = LampGrid.Build(lamps);
+        Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
+        double cx0 = g.Lights.Average(l => l.At.X), cy0 = g.Lights.Average(l => l.At.Y), cz0 = g.Lights.Average(l => l.At.Z);
+        const int q = LampGrid.RestNodes - 1;
+        var normals = new List<Vec3> { new(0, 1, 0), new(0, -1, 0), new(1, 0, 0), new(-1, 0, 0), new(0, 0, 1), new(0, 0, -1) };
+        foreach (double tilt in new[] { 30.0, 60.0, 120.0 })
+        foreach (var (hx, hz) in new[] { (0.0, 1.0), (0.0, -1.0), (1.0, 0.0), (-1.0, 0.0), (0.7071, 0.7071), (-0.7071, 0.7071), (0.7071, -0.7071), (-0.7071, -0.7071) })
+        {
+            double t = tilt * Math.PI / 180;
+            normals.Add(new Vec3(hx * Math.Sin(t), Math.Cos(t), hz * Math.Sin(t)));
+        }
+        int points = 0; double worstOver = 0, worstUnder = 0, worstTilted = 0; string overAt = "", underAt = "", tiltedAt = "";
+        for (int k = 0; k < g.Ny; k++)
+        for (int gz = 0; gz < g.Wz; gz++)
+        for (int gx = 0; gx < g.Wx; gx++)
+        {
+            double y = g.Layers[k], x = g.X0 + (double)gx / q * g.Cell, z = g.Z0 + (double)gz / q * g.Cell;
+            double away = Math.Sqrt((x - cx0) * (x - cx0) + (y - cy0) * (y - cy0) + (z - cz0) * (z - cz0));
+            if (away < 250) continue;
+            int cx = Math.Min(gx / q, g.Nx - 1), cz = Math.Min(gz / q, g.Nz - 1);
+            var p = new Vec3(x, y, z);
+            for (int ni = 0; ni < normals.Count; ni++)
+            {
+                var n = normals[ni];
+                double all = g.Lights.Sum(l => LampGrid.At(l, p, n).R), shown = g.Shown(cx, cz, p, n).R;
+                if (all <= 0 && shown <= 0) continue;
+                points++;
+                double over = LampGrid.Steps((float)shown, (float)all), under = LampGrid.Steps((float)all, (float)shown);
+                if (ni >= 6) { if (over > worstTilted) (worstTilted, tiltedAt) = (over, $"{x},{y},{z} n {n} shown {shown} all {all}"); }
+                else if (over > worstOver) (worstOver, overAt) = (over, $"{x},{y},{z} n {n} shown {shown} all {all}");
+                if (under > worstUnder) (worstUnder, underAt) = (under, $"{x},{y},{z} n {n} shown {shown} all {all}");
+            }
+        }
+        TestContext.Out.WriteLine($"points {points} over {worstOver:0.00} at {overAt} | under {worstUnder:0.00} at {underAt} | tilted {worstTilted:0.00} at {tiltedAt}");
+        Assert.That(points, Is.GreaterThan(1000));
+        Assert.That(worstOver, Is.LessThan(1), overAt);
+        Assert.That(worstTilted, Is.LessThan(46), tiltedAt);
+        Assert.That(worstUnder, Is.LessThan(1), underAt);
+    }
+
+    /// <summary>The rest carries no light over a left-out lamp's head: a tight cluster of lamps (more than a cell names)
+    /// with their heads between two floors, and a roof over them; a roof facing up, at any height over the heads, takes no
+    /// light from them (a plain blend between the layers carried the light under the heads up to the next floor), nor a
+    /// floor facing down under them. The ends lie at the heads (LampGrid.Ends).</summary>
+    [Test]
+    public void NoRestLightOverALampsHead()
+    {
+        static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
+        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 337, 0.02f + 0.002f * i)).ToList();
+        var g = LampGrid.Build(lamps);
+        Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
+        int below = (int)Math.Floor(g.LayerOf(337));
+        Assert.That(g.Layers[below], Is.LessThan(337f));
+        Assert.That(g.Layers[below + 1], Is.GreaterThan(337f), "the heads between two layers");
+        Assert.That(g.Ends.Count(e => e != 0xFFFF), Is.GreaterThan(0));
+        Assert.That(g.Ends.Where(e => e != 0xFFFF).Max(e => e & 255) / 255.0 * g.Rise + g.Layers[below], Is.LessThanOrEqualTo(337));
+        var up = new Vec3(0, 1, 0);
+        var down = new Vec3(0, -1, 0);
+        int points = 0, under = 0;
+        for (double y = 338; y < 700; y += 9)
+        for (double x = -400; x <= 400; x += 13)
+        for (double z = -400; z <= 400; z += 17)
+        {
+            int cx = (int)Math.Floor((x - g.X0) / g.Cell), cz = (int)Math.Floor((z - g.Z0) / g.Cell);
+            if (cx < 0 || cz < 0 || cx >= g.Nx || cz >= g.Nz) continue;
+            Assert.That(g.Shown(cx, cz, new Vec3(x, y, z), up).R, Is.Zero, $"roof {x},{y},{z}");
+            points++;
+            double yu = 674 - y;
+            Assert.That(g.Shown(cx, cz, new Vec3(x, yu, z), down).R, Is.Zero, $"floor under {x},{yu},{z}");
+            under++;
+        }
+        Assert.That(points, Is.GreaterThan(1000));
+        Assert.That(under, Is.GreaterThan(1000));
+    }
+
+    /// <summary>Every lamp's light ends at its range: the exact light (and the shader's, which reads the range as the same
+    /// 32-bit float from the table) is exactly 0 from the range out, and its window takes it there smoothly (no step at the
+    /// range). The rest's lattice holds the exact light at its points, so a left-out lamp's light runs on past its range at
+    /// most one lattice step (a quarter cell across, a layer gap up), under a display step there, and is exactly 0 past
+    /// that.</summary>
+    [Test]
+    public void TheLightEndsAtTheRange()
+    {
+        static NightLamps.Lamp Up(double x, double y, double head, float emit) => new NightLamps.Lamp(
+            new Vec3(x, y, head), 1000, Size: 8, Emit: new[] { emit, emit, emit * 0.6f }) with { Drop = 50 };
+        var lamps = Enumerable.Range(0, 16).Select(i => Up(i % 4 * 6, i / 4 * 6, 350, 0.02f + 0.002f * i)).ToList();
+        var g = LampGrid.Build(lamps);
+        Assert.That(g.Overflow, Is.GreaterThan(0), "the cells leave lamps out");
+        var dirs = new[] { new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0.6, -0.48, 0.64) };
+        foreach (var l in g.Lights)
+        foreach (var u in dirs)
+        {
+            var n = new Vec3(-u.X, -u.Y, -u.Z);
+            Vec3 At(double d) => new(l.At.X + u.X * d, l.At.Y + u.Y * d, l.At.Z + u.Z * d);
+            // exactly at the range the window leaves float rounding (1e-17 of the light), past it nothing
+            Assert.That(LampGrid.At(l, At(l.Range), n).R, Is.LessThan(1e-12f));
+            Assert.That(LampGrid.At(l, At(l.Range * (1 + 1e-6)), n).R, Is.Zero);
+            Assert.That(LampGrid.At(l, At(l.Range + 0.01), n).R, Is.Zero);
+            Assert.That(LampGrid.At(l, At(l.Range * 0.995), n).R, Is.GreaterThan(0f));
+            Assert.That(LampGrid.Steps(LampGrid.At(l, At(l.Range * 0.995), n).R, 0), Is.LessThan(0.01), "the window ends smoothly");
+        }
+        string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
+        Assert.That(lights, Does.Contain("table[a + 3] = l.Range;"));
+        string inc = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("shaders", "ms2_lamps.gdshaderinc"));
+        Assert.That(inc, Does.Contain("float d2 = dot(to, to), r2 = a.w * a.w;"));
+        Assert.That(inc, Does.Contain("if (d2 >= r2) { return vec3(0.0); }"));
+        double across = Math.Sqrt(2) * g.Cell / (LampGrid.RestNodes - 1), past = Math.Sqrt(across * across + g.Rise * g.Rise);
+        int band = 0, outside = 0; double worst = 0;
+        var up = new Vec3(0, 1, 0);
+        var normals = new[] { up, new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(0, 0, -1) };
+        for (double y = g.Y0; y <= g.Layers[^1]; y += 23)
+        for (double x = g.X0; x < g.X0 + g.Nx * g.Cell; x += 37)
+        for (double z = g.Z0; z < g.Z0 + g.Nz * g.Cell; z += 41)
+        {
+            var p = new Vec3(x, y, z);
+            double gap = g.Lights.Min(l => Math.Sqrt((l.At.X - x) * (l.At.X - x) + (l.At.Y - y) * (l.At.Y - y) + (l.At.Z - z) * (l.At.Z - z)) - l.Range);
+            if (gap < 0) continue;
+            int cx = Math.Min((int)((x - g.X0) / g.Cell), g.Nx - 1), cz = Math.Min((int)((z - g.Z0) / g.Cell), g.Nz - 1);
+            foreach (var n in normals)
+            {
+                float shown = g.Shown(cx, cz, p, n).R;
+                if (gap > past) { Assert.That(shown, Is.Zero, $"past {x},{y},{z}"); outside++; }
+                else { worst = Math.Max(worst, LampGrid.Steps(shown, 0)); band++; }
+            }
+        }
+        TestContext.Out.WriteLine($"range: band {band} worst {worst:0.000} steps, outside {outside}");
+        Assert.That(band, Is.GreaterThan(100));
+        Assert.That(outside, Is.GreaterThan(1000));
+        Assert.That(worst, Is.LessThan(1));
+    }
+
+    /// <summary>RGB9E5 as the GPU reads it: a 9-bit mantissa a channel under the largest's exponent, rounded to nearest.</summary>
+    [Test]
+    public void RestPacksAsTheGpuReadsIt()
+    {
+        Assert.That(LampGrid.PackRgb9e5(0, 0, 0), Is.Zero);
+        Assert.That(LampGrid.UnpackRgb9e5(LampGrid.PackRgb9e5(1, 0.5f, 0.25f)), Is.EqualTo((1f, 0.5f, 0.25f)));
+        // 1.0 is mantissa 256 under exponent 16 (2^(16 - 24) * 256 = 1)
+        Assert.That(LampGrid.PackRgb9e5(1, 0, 0), Is.EqualTo(256u | 16u << 27));
+        var rnd = new Random(7);
+        for (int i = 0; i < 2000; i++)
+        {
+            float r = (float)Math.Pow(10, rnd.NextDouble() * 6 - 4), g = r * (float)rnd.NextDouble(), b = r * (float)rnd.NextDouble();
+            var (ur, ug, ub) = LampGrid.UnpackRgb9e5(LampGrid.PackRgb9e5(r, g, b));
+            float most = MathF.Max(r, MathF.Max(g, b)) / 511f;
+            Assert.That(Math.Abs(ur - r), Is.LessThanOrEqualTo(most), $"{r}");
+            Assert.That(Math.Abs(ug - g), Is.LessThanOrEqualTo(most), $"{g}");
+            Assert.That(Math.Abs(ub - b), Is.LessThanOrEqualTo(most), $"{b}");
+        }
+    }
+
+    /// <summary>A slot's share (<see cref="LampGrid.Share"/>): 1 over the whole cell when it lights every edge and corner
+    /// exactly, else 1 inside the outer quarter of the cell and falling to 0 at an edge or corner whose bit is clear, the
+    /// same either side of an edge for two cells' masks that agree there; and the shader reads the grid's six texels a
+    /// cell.</summary>
+    [Test]
+    public void ShareFadesToTheEdgesTheNextCellLeavesTheLampOut()
+    {
+        Assert.That(LampGrid.Share(255, 0, 0), Is.EqualTo(1f));
+        Assert.That(LampGrid.Share(255, 0.5, 1), Is.EqualTo(1f));
+        // every bit but the west edge and the corners on it
+        byte m = 255 & ~(1 | 16 | 64);
+        Assert.That(LampGrid.Share(m, 0, 0.5), Is.Zero);
+        Assert.That(LampGrid.Share(m, 0.125, 0.5), Is.EqualTo(0.5f).Within(1e-6));
+        Assert.That(LampGrid.Share(m, 0.25, 0.5), Is.EqualTo(1f));
+        Assert.That(LampGrid.Share(m, 1, 0.5), Is.EqualTo(1f));
+        Assert.That(LampGrid.Share(m, 1, 0), Is.EqualTo(1f));
+        Assert.That(LampGrid.Share(m, 0.125, 0), Is.EqualTo(0.5f).Within(1e-6), "the north edge's corner on the west is clear");
+        // the west edge of one cell is the east edge of the next: the same share along it
+        byte east = 255 & ~(2 | 32 | 128);
+        for (double t = 0; t <= 1; t += 0.0625)
+            Assert.That(LampGrid.Share(m, 0, t), Is.EqualTo(LampGrid.Share(east, 1, t)), $"t {t}");
+        var g = LampGrid.Build(Enumerable.Range(0, 20).Select(i => Lamp(i % 5 * 60, i / 5 * 60) with { Drop = 300 }).ToList());
+        var texels = g.Texels();
+        Assert.That(texels, Has.Length.EqualTo(g.Nx * g.Nz * LampGrid.Slots * 2));
+        int c = g.Nx * (g.Nz / 2) + g.Nx / 2;
+        Assert.That(texels.Skip(c * 24).Take(12), Is.EqualTo(g.Cells.Skip(c * 12).Take(12)));
+        Assert.That(texels.Skip(c * 24 + 12).Take(12), Is.EqualTo(g.Masks.Skip(c * 12).Take(12)));
     }
 
     [Test]
@@ -413,31 +760,146 @@ public class LampGridTests
             "float ndl = max(dot(to, n), 0.0) / d;",
             "float seen = clamp(v.x - dot(v.yzw, to) / d, 0.0, 1.0);",
             "return b.rgb * (seen * w * w * ndl / max(d2, b.w * b.w));",
-            "ivec2 t = ivec2(c.x * 3, c.y);",
+            "ivec2 t = ivec2(c.x * 6, c.y);",
+            "vec2 f = (g - vec2(c)) * 4.0;",
             $"for (int k = 0; k < {LampGrid.Slots}; k++) {{",
-            "if (k > 0 && (k & 3) == 0) { ids = texelFetch(ms2_lamp_grid, t + ivec2(k >> 2, 0), 0) * 255.0; }",
+            "if (k > 0 && (k & 3) == 0) { ids = texelFetch(ms2_lamp_grid, t + ivec2(k >> 2, 0), 0) * 255.0; masks = texelFetch(ms2_lamp_grid, t + ivec2(3 + (k >> 2), 0), 0) * 255.0; }",
             "int id = int(ids[k & 3] + 0.5) - 1;",
             "texelFetch(ms2_lamp_table, ivec2(id, 2), 0), p, n);",
-            "if (id < 0) { return sum * ms2_lamp_dim; }",
-            "vec2 f = g - vec2(c);",
-            "vec3 rest = mix(mix(r0.rgb, vec3(r0.a, r1.rg), f.x), mix(vec3(r1.ba, r2.r), r2.gba, f.x), f.y);",
-            "return (sum + rest * clamp(n.y, 0.0, 1.0)) * ms2_lamp_dim;",
+            "if (id < 0) { break; }",
+            // LampGrid.Share: the slot's share on the cell's five by five points, its mask's bits on the edges and corners
+            "float s = ms2_lamp_share(uint(masks[k & 3] + 0.5), f);",
+            "if (s > 0.0) { sum += s * ms2_lamp_at(",
+            "if (m == 255u) { return 1.0; }",
+            "ivec2 i = min(ivec2(f), ivec2(3));",
+            "return mix(mix(ms2_lamp_node(m, i.x, i.y), ms2_lamp_node(m, i.x + 1, i.y), u.x), mix(ms2_lamp_node(m, i.x, i.y + 1), ms2_lamp_node(m, i.x + 1, i.y + 1), u.x), u.y);",
+            "if (k == 0) { bit = j == 0 ? 4 : (j == 4 ? 6 : 0); }",
+            "else if (k == 4) { bit = j == 0 ? 5 : (j == 4 ? 7 : 1); }",
+            "else if (j == 0) { bit = 2; }",
+            "else if (j == 4) { bit = 3; }",
+            "return float(((m | 256u) >> uint(bit)) & 1u);",
+            // LampGrid.RestFacing: the lattice's texels, RestNodes - 1 a cell on x and z and a layer a floor, filtered between
+            // them; the up or down face by its ends (LampGrid.Lattice); the faces the normal points to by its x, y and z
+            "global uniform sampler3D ms2_lamp_rest : filter_linear;",
+            "global uniform sampler3D ms2_lamp_pos_x : filter_linear;",
+            "global uniform sampler3D ms2_lamp_neg_x : filter_linear;",
+            "global uniform sampler3D ms2_lamp_pos_z : filter_linear;",
+            "global uniform sampler3D ms2_lamp_neg_z : filter_linear;",
+            "global uniform sampler3D ms2_lamp_down : filter_linear;",
+            "global uniform sampler3D ms2_lamp_tilt_under : filter_linear;",
+            "global uniform sampler3D ms2_lamp_tilt_over : filter_linear;",
+            "return max(side - y * min(tan(tilt * 1.5707964), 64.0), 0.0);",
+            "vec3 lsize = vec3(textureSize(ms2_lamp_rest, 0));",
+            $"vec3 rest_at = vec3(g * {LampGrid.RestNodes - 1}.0, (p.y - ms2_lamp_rise.x) * ms2_lamp_rise.y);",
+            "vec3 uvw = (rest_at + 0.5) / lsize;",
+            "global uniform sampler3D ms2_lamp_ends : filter_linear;",
+            "float layer = clamp(floor(rest_at.z), 0.0, max(lsize.z - 2.0, 0.0));",
+            "float u = clamp(rest_at.z - layer, 0.0, 1.0);",
+            "vec2 ends = max(textureLod(ms2_lamp_ends, vec3(uvw.xy, (layer + 0.5) / lsize.z), 0.0).rg, vec2(1.0 / 255.0));",
+            "float uy = n.y >= 0.0 ? min(u / ends.r, 1.0) : 1.0 - min((1.0 - u) / ends.g, 1.0);",
+            "vec3 uvw_y = vec3(uvw.xy, (layer + uy + 0.5) / lsize.z);",
+            "vec3 face_y = n.y >= 0.0 ? textureLod(ms2_lamp_rest, uvw_y, 0.0).rgb : textureLod(ms2_lamp_down, uvw_y, 0.0).rgb;",
+            "vec3 face_x = n.x >= 0.0 ? textureLod(ms2_lamp_pos_x, uvw, 0.0).rgb : textureLod(ms2_lamp_neg_x, uvw, 0.0).rgb;",
+            "vec3 face_z = n.z >= 0.0 ? textureLod(ms2_lamp_pos_z, uvw, 0.0).rgb : textureLod(ms2_lamp_neg_z, uvw, 0.0).rgb;",
+            "vec4 tilt = n.y >= 0.0 ? textureLod(ms2_lamp_tilt_under, uvw, 0.0) : textureLod(ms2_lamp_tilt_over, uvw, 0.0);",
+            "float wx = ms2_lamp_side(abs(n.x), abs(n.y), n.x >= 0.0 ? tilt.r : tilt.g);",
+            "float wz = ms2_lamp_side(abs(n.z), abs(n.y), n.z >= 0.0 ? tilt.b : tilt.a);",
+            "return (sum + abs(n.y) * face_y + wx * face_x + wz * face_z) * ms2_lamp_dim;",
         })
             Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat(line)));
         string project = FieldLightShaderMirrorTests.GameFile("project.godot");
-        foreach (var (type, g) in new[] { ("sampler2D", "ms2_lamp_table"), ("sampler2D", "ms2_lamp_grid"), ("sampler2D", "ms2_lamp_rest"), ("vec3", "ms2_lamp_cells"), ("float", "ms2_lamp_dim") })
+        foreach (var (type, g) in new[] { ("sampler2D", "ms2_lamp_table"), ("sampler2D", "ms2_lamp_grid"), ("sampler3D", "ms2_lamp_rest"), ("sampler3D", "ms2_lamp_pos_x"), ("sampler3D", "ms2_lamp_neg_x"), ("sampler3D", "ms2_lamp_pos_z"), ("sampler3D", "ms2_lamp_neg_z"), ("sampler3D", "ms2_lamp_down"), ("sampler3D", "ms2_lamp_tilt_under"), ("sampler3D", "ms2_lamp_tilt_over"), ("sampler3D", "ms2_lamp_ends"), ("vec3", "ms2_lamp_cells"), ("vec2", "ms2_lamp_rise"), ("float", "ms2_lamp_dim") })
         {
             Assert.That(inc, Does.Contain($"global uniform {type} {g}"), g);
             Assert.That(project, Does.Contain($"\n{g}={{"), $"{g} in project.godot");
         }
-        // the grid's image: three texels (twelve bytes) a cell; the table three rows
+        // the grid's image: six texels a cell, twelve id bytes then twelve mask bytes; the table three rows; the share's
+        // lattice is the rest's (f runs 0..4 across a cell)
         Assert.That(LampGrid.Slots, Is.EqualTo(12));
+        Assert.That(LampGrid.RestNodes, Is.EqualTo(5));
+        // no lamp light depends on the view: no view vector, no specular, anywhere in the lamps' code
+        foreach (var word in new[] { "VIEW", "SPECULAR", "CAMERA", "EYE" })
+            Assert.That(inc, Does.Not.Contain(word), word);
         string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
-        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * LampGrid.Slots / 4, grid.Nz, false, Image.Format.Rgba8, grid.Cells)"));
+        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * LampGrid.Slots / 2, grid.Nz, false, Image.Format.Rgba8, grid.Texels())"));
         Assert.That(lights, Does.Contain("Image.CreateFromData(n, 3, false, Image.Format.Rgbaf, bytes)"));
-        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * 3, grid.Nz, false, Image.Format.Rgbah,"));
+        Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Wx, grid.Wz, false, format, texels)"));
+        Assert.That(lights, Does.Contain("lattice.Create(format, grid.Wx, grid.Wz, grid.Ny, false, slices);"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Packed, Image.Format.Rgbe9995)"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Faces[k - 1], Image.Format.Rgbe9995)"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Tilts[k - 6], Image.Format.Rgba8)"));
+        Assert.That(lights, Does.Contain("lampTiltNames = { \"ms2_lamp_tilt_under\", \"ms2_lamp_tilt_over\" }"));
+        Assert.That(lights, Does.Contain("lampFaceNames = { \"ms2_lamp_pos_x\", \"ms2_lamp_neg_x\", \"ms2_lamp_pos_z\", \"ms2_lamp_neg_z\", \"ms2_lamp_down\" }"));
+        Assert.That(lights, Does.Contain("new Vector2(grid.Y0, 1f / grid.Rise)"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Ends, Image.Format.Rg8)"));
         string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("shaders", "field_lit.gdshader"));
         Assert.That(field, Does.Contain("#include \"res://shaders/ms2_lamps.gdshaderinc\""));
         Assert.That(field, Does.Contain("vec3 lamp = ms2_lamps(world_pos, normalize(world_normal));"));
+        // the lamp shadow takes its shadow off the share of the lamp's exact light the pixel's cell takes, and writes no specular
+        Assert.That(field, Does.Contain("float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;"));
+        Assert.That(field, Does.Contain("* (lc.b / rg) * taken);"));
+        Assert.That(field, Does.Not.Contain("SPECULAR_LIGHT"));
+    }
+
+    /// <summary>The lattice waits for the lamps: the field's grid is built without it (the cells, masks and lights the field's
+    /// draws need at load), and BuildLattice later gives the very arrays a full build does; DropLattice empties them once the
+    /// GPU holds them, and the left-out light on the CPU is then 0.</summary>
+    [Test]
+    public void TheLatticeIsBuiltLaterTheSame()
+    {
+        var lamps = Enumerable.Range(0, 14).Select(i => Lamp(i * 100)).ToList();
+        var full = LampGrid.Build(lamps);
+        var later = LampGrid.Build(lamps, lattice: false);
+        Assert.That(full.Packed, Is.Not.Empty);
+        Assert.That(later.Packed, Is.Empty);
+        Assert.That(later.Ends, Is.Empty);
+        Assert.That(later.Cells, Is.EqualTo(full.Cells));
+        Assert.That(later.Masks, Is.EqualTo(full.Masks));
+        later.BuildLattice();
+        Assert.That((later.Wx, later.Wz, later.Ny, later.Y0, later.Rise), Is.EqualTo((full.Wx, full.Wz, full.Ny, full.Y0, full.Rise)));
+        Assert.That(later.Packed, Is.EqualTo(full.Packed));
+        for (int a = 0; a < full.Faces.Length; a++) Assert.That(later.Faces[a], Is.EqualTo(full.Faces[a]), $"face {a}");
+        for (int a = 0; a < full.Tilts.Length; a++) Assert.That(later.Tilts[a], Is.EqualTo(full.Tilts[a]), $"tilt {a}");
+        Assert.That(later.Ends, Is.EqualTo(full.Ends));
+        Assert.That(later.RestAt(250, 0, 0), Is.EqualTo(full.RestAt(250, 0, 0)));
+        later.DropLattice();
+        Assert.That(later.Packed, Is.Empty);
+        Assert.That(later.Faces.All(f => f.Length == 0) && later.Tilts.All(t => t.Length == 0) && later.Ends.Length == 0);
+        Assert.That(later.RestFacing(new Vec3(250, 0, 0), new Vec3(0, 1, 0)), Is.EqualTo((0f, 0f, 0f)));
+    }
+
+    /// <summary>The field's grid comes without its lattice, which a worker bakes from the first night share over 0 (a day visit
+    /// bakes none) and the field's frames upload a texture each, every global set with the last, its CPU arrays then dropped; the next grid set (another field's,
+    /// or none: a dungeon) first points every lamp global at a stand-in, then frees the last grid's textures.</summary>
+    [Test]
+    public void TheLatticeWaitsForTheDuskAndTheTexturesGo()
+    {
+        string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
+        foreach (var line in new[]
+        {
+            "LampGrid.Build(NightLamps.Free(set, lamps ?? Array.Empty<NightLamps.Lamp>()), frozenAt, lattice: false);",
+            "public static void SetLamps(LampGrid grid) { FreeLamps();",
+            "LatticeStandIns(); latticeFor = grid; } PublishLampDim(); }",
+            "if (d > 0f && latticeFor != null) BeginLattice();",
+            "grid.BuildLattice();",
+            "if (built != grid || built != lampsShown || built.Packed.Length == 0) return;",
+            "grid.DropLattice();",
+            // a texture a frame; the globals only with the last (no frame mixes baked and stand-in textures)
+            "int k = latticeStep++;",
+            "if (k == lattice.Length - 1) { RenderingServer.GlobalShaderParameterSet(lampRestName, lattice[0]);",
+            "if (k < lattice.Length - 1) return; latticeUp = null;",
+            "latticeBake = null; latticeUp = null;",
+            // the stand-ins before the frees
+            "LatticeStandIns(); if (noTable == null)",
+            "RenderingServer.GlobalShaderParameterSet(lampGridName, noGrid); for (int a = 0; a < lattice.Length; a++) { lattice[a]?.Dispose(); lattice[a] = null; }",
+            "lampGridTexture?.Dispose();",
+            "lampTableTexture?.Dispose();",
+            "SetLamps(null);",
+        })
+            Assert.That(lights, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
+        // one bake place
+        Assert.That(lights.IndexOf("Task.Run(", StringComparison.Ordinal), Is.EqualTo(lights.LastIndexOf("Task.Run(", StringComparison.Ordinal)));
+        string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.cs"));
+        Assert.That(field, Does.Contain("FieldLights.PollLattice(lampGrid);"));
     }
 }

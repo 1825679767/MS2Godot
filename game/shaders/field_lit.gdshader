@@ -157,6 +157,13 @@ global uniform sampler2D ms2_sun_vis : filter_nearest;
 // that reaches the surface there (1 open, toward 0 in corners, under props and characters), traced from the depth prepass
 global uniform float ms2_ao_rt;
 global uniform sampler2D ms2_ao : filter_nearest;
+// the night's sky visibility (SkySight.cs, Ms2.Formats SkyVisibility): per probe of the field's grid (origin xyz, spacing w;
+// scale: one over the grid's size) the open share of the sky and three times its mean open direction, which the night
+// ambient takes at the night share ms2_sky_night (0 by day, before the bake is in and under the path tracer)
+global uniform float ms2_sky_night;
+global uniform sampler3D ms2_sky_vis : filter_linear, repeat_disable;
+global uniform vec4 ms2_sky_origin;
+global uniform vec3 ms2_sky_scale;
 uniform vec3 mat_ambient = vec3(0.7058824);
 uniform vec3 mat_diffuse = vec3(0.7058824);
 uniform sampler2D glow_tex : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -221,6 +228,14 @@ instance uniform float ms2_receive = 1.0;
 // the per-vertex form: the lit colour and the same in the sun's full shadow, from the vertex shader
 varying vec3 vert_lit;
 varying vec3 vert_lit0;
+#if !defined(ADD) && !defined(RT)
+// the lamp shadows (game/scripts/LampShadows.cs, light() below): the colour without the sun before the lamps (linear), the
+// lamps' light added to it, the albedo they light (linear, times their dimmer) and the share of the colour the fog leaves
+// (lamp_c0.a: one varying, as Godot counts each varying as one of its 32 slots whatever its size)
+varying vec4 lamp_c0;
+varying vec3 lamp_add;
+varying vec3 lamp_alb;
+#endif
 
 // The lights are evaluated per vertex (PERVERTEXFORLIGHTS 1, see the top).
 bool per_vertex() {
@@ -460,6 +475,7 @@ void fragment() {
 	ms2_light(world_pos, normalize(world_normal), amb, dif, lit, lit0);
 	vec3 c = lit * t.rgb;
 	vec3 c0 = lit0 * t.rgb;
+	float sky_keep = 1.0;   // the share the traced occlusion left of the ambient (the night's sky visibility takes it)
 #ifdef OPAQUE
 #ifndef CASTER
 	// the ray traced ambient occlusion (the opaque form only, the one in the depth it traces from): the ambient terms lose
@@ -474,6 +490,7 @@ void fragment() {
 		ivec2 ao_p = ivec2(FRAGCOORD.xy);
 		if (all(lessThan(ao_p, textureSize(ms2_ao, 0)))) {
 			float occ = 1.0 - texelFetch(ms2_ao, ao_p, 0).r;
+			sky_keep = 1.0 - occ;
 			float ao_ndl = max(dot(normalize(world_normal), -ms2_sun_dir), 0.0);
 			vec3 amb0 = ms2_ambient * amb + dif * ms2_sun_ambient;
 			c -= occ * (amb0 - dif * ms2_sun_ambient * ao_ndl) * t.rgb;
@@ -482,15 +499,47 @@ void fragment() {
 	}
 #endif
 #endif
+#if !defined(CASTER) && !defined(ADD)
+	// the night's sky visibility (our addition; the client has no night): the night ambient reaches a surface only from the
+	// share of the sky it sees (SkyVisibility.Facing: the probe's open share plus 2/3 of its open direction along the
+	// normal), as the path tracer's sky does, so a street between houses or under a canopy loses what its sky does not give.
+	// The same ambient terms as the traced occlusion above, after its own share (sky_keep). The share the sky does not give
+	// is taken in linear light, as the tracer's sky light adds: of the linear step the ambient adds to the rest of the
+	// client's gamma colour, lin(c) - lin(c - ambient) (SkyVisibility.Seen); taken off the gamma colour itself it would
+	// keep a surface seeing 60% of the sky at 0.6^2.4 of its ambient light. By day ms2_sky_night is 0 and nothing changes
+	if (ms2_sky_night > 0.0) {
+		vec3 sky_n = normalize(world_normal);
+		vec3 sky_p = (world_pos + sky_n * ms2_sky_origin.w - ms2_sky_origin.xyz) * ms2_sky_scale;
+		vec4 sky_v = texture(ms2_sky_vis, sky_p.xzy);   // the texture's depth is the field's height (SkySight: a slice a height)
+		float sky_open = clamp(sky_v.x + (2.0 / 3.0) * dot(sky_v.yzw, sky_n), 0.0, 1.0);
+		float sky_lose = ms2_sky_night * (1.0 - sky_open);
+		float sky_ndl = max(dot(sky_n, -ms2_sun_dir), 0.0);
+		vec3 sky_amb = ms2_ambient * amb + dif * ms2_sun_ambient;
+		vec3 sky_l = ms2_lamp_lin(c), sky_r = ms2_lamp_lin(c - sky_keep * (sky_amb - dif * ms2_sun_ambient * sky_ndl) * t.rgb);
+		c = ms2_lamp_gamma(sky_l - sky_lose * (sky_l - sky_r));
+		vec3 sky_l0 = ms2_lamp_lin(c0), sky_r0 = ms2_lamp_lin(c0 - sky_keep * sky_amb * t.rgb);
+		c0 = ms2_lamp_gamma(sky_l0 - sky_lose * (sky_l0 - sky_r0));
+	}
+#endif
 #if defined(LIT) && !defined(ADD)
 	// the lamps (ms2_lamps.gdshaderinc, at night only): their light on the albedo the traced form takes (above), added in
 	// linear light to the client's colour as the tracer adds its lamps, the same in and out of the sun's shadow
+#ifndef RT
+	lamp_add = vec3(0.0);
+	lamp_c0 = vec4(0.0, 0.0, 0.0, 1.0);
+#endif
 	if (ms2_lamp_dim > 0.0) {
 		vec3 lamp = ms2_lamps(world_pos, normalize(world_normal));
 		if (any(greaterThan(lamp, vec3(0.0)))) {
 			vec3 lw = ms2_ambient + ms2_sun_color;
 			vec3 lm = mix(dif, (ms2_ambient * amb + ms2_sun_color * dif) / max(lw, vec3(1e-4)), step(vec3(1e-4), lw));
-			vec3 lamp_lit = clamp(ms2_lamp_lin(lm * t.rgb), 0.0, 1.0) * lamp;
+			vec3 lamp_a = clamp(ms2_lamp_lin(lm * t.rgb), 0.0, 1.0);
+			vec3 lamp_lit = lamp_a * lamp;
+#ifndef RT
+			lamp_c0.rgb = ms2_lamp_lin(c0);
+			lamp_add = lamp_lit;
+			lamp_alb = lamp_a * ms2_lamp_dim;
+#endif
 			c = ms2_lamp_gamma(ms2_lamp_lin(c) + lamp_lit);
 			c0 = ms2_lamp_gamma(ms2_lamp_lin(c0) + lamp_lit);
 		}
@@ -529,6 +578,9 @@ void fragment() {
 #ifndef ADD
 	c = mix(c, ms2_hfog_color, hf);
 	c0 = mix(c0, ms2_hfog_color, hf);
+#if defined(LIT) && !defined(RT)
+	lamp_c0.a = 1.0 - hf;
+#endif
 #endif
 	vec4 fog_out = vec4(ms2_fog_color, fog_share);
 #ifndef FADE
@@ -541,6 +593,9 @@ void fragment() {
 		float k = a > 1.0 ? a : 1.0;
 		c = clamp(mix(c, ms2_fog_color, fog_share) * k, 0.0, 1.0);
 		c0 = clamp(mix(c0, ms2_fog_color, fog_share) * k, 0.0, 1.0);
+#if defined(LIT) && !defined(ADD) && !defined(RT)
+		lamp_c0.a *= (1.0 - fog_share) * k;
+#endif
 		a = min(a, 1.0);
 		fog_out = vec4(0.0);
 	}
@@ -595,5 +650,35 @@ void light() {
 #endif
 		DIFFUSE_LIGHT += sun_share * mix(1.0, att, ms2_receive);
 	}
+#if !defined(ADD) && !defined(RT) && defined(LAMP_SHADOW)
+	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
+	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
+	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added
+	// (ms2_lamp_at), by the fade and by the share of the lamp's exact light the pixel's cell takes (ms2_lamp_taken: toward an
+	// edge the next cell leaves the lamp out at, the light fades to the cells' shared left-out light, unshadowed both sides);
+	// the lamp's own-model share stays (the map leaves the lamp's own model out, whose shut-in the share already holds). The engine's own light from it is not used. Only in the LAMP_SHADOW forms, which
+	// ModelBuilder.LampShadowForm picks while the lamps light: the term costs by day just by being here, with no omni shown.
+	else if (any(greaterThan(lamp_add, vec3(0.0)))) {
+		vec3 lc = LIGHT_COLOR;
+		float rg = lc.r + lc.g;
+		int id = rg > 0.0 ? int(lc.r / rg * 256.0) : -1;
+		float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;
+		if (taken > 0.0) {
+			vec4 la = texelFetch(ms2_lamp_table, ivec2(id, 0), 0), lb = texelFetch(ms2_lamp_table, ivec2(id, 1), 0),
+				lv = texelFetch(ms2_lamp_table, ivec2(id, 2), 0);
+			vec3 to = la.xyz - world_pos;
+			float d2 = dot(to, to), r2 = la.w * la.w;
+			if (d2 < r2) {
+				float x = d2 / r2, w = 1.0 - x * x;
+				float d = max(sqrt(d2), 1e-6);
+				float ndl = max(dot(to, normalize(world_normal)), 0.0) / d;
+				float seen = clamp(lv.x - dot(lv.yzw, to) / d, 0.0, 1.0);
+				vec3 lost = lamp_alb * lb.rgb * (ndl / max(d2, lb.w * lb.w) * seen * max(w * w - ATTENUATION, 0.0) * (lc.b / rg) * taken);
+				vec3 had = lamp_c0.rgb + lamp_add;
+				DIFFUSE_LIGHT += (ms2_lamp_gamma(lamp_c0.rgb + max(lamp_add - lost, vec3(0.0))) - ms2_lamp_gamma(had)) * lamp_c0.a;
+			}
+		}
+	}
+#endif
 }
 #endif

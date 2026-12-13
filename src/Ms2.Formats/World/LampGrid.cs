@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Ms2.Formats.Model;
 
 namespace Ms2.Formats.World;
@@ -12,22 +13,25 @@ namespace Ms2.Formats.World;
 /// and a grid over the field's ground whose cells name the <see cref="Slots"/> lamps that light the cell most (each at its
 /// point in the cell nearest the lamp). A ground pixel takes the lamps of its cell, so every draw is lit by the lamps
 /// nearest to it however many the field has, at a fixed cost per pixel (at most three cell fetches and <see cref="Slots"/>
-/// lamps), with no light rows of the field's 24 taken. A cell whose slots are all taken also holds the ground light of the
-/// lamps it leaves out at its four corners (<see cref="Rest"/>), which a pixel takes between them: the light of a crowded
-/// plaza stays whole, and two cells beside each other give their shared corners the same light. <see cref="Overflow"/>
-/// counts the cells whose lamps past the last slot give a share of their light.
+/// lamps), with no light rows of the field's 24 taken. A cell whose slots are all taken leaves the other lamps' ground light
+/// to points over and above it (<see cref="Packed"/>), which a pixel takes between them: the light of a crowded plaza stays whole. A lamp
+/// one cell names and the next leaves out fades from exact light to that ground light toward their shared edge
+/// (<see cref="Masks"/>, <see cref="Share"/>), so two cells give every point of their edge the same light whatever its height,
+/// facing or the camera (<see cref="Seams"/>). <see cref="Overflow"/> counts the cells whose lamps past the last slot give a
+/// share of their light.
 /// <para>Positions are Godot's y-up space (x, z, -y of the field's z-up); the grid lies on x and z.</para>
 /// <para>The raster's form is weaker than the tracer's in reach (<see cref="Reach"/>), in how many lamps a cell takes, in
 /// what shuts the light in (the lamp's own model only, as a smooth spread over its directions: no other model's shadow),
-/// in the grid lying on the ground (a lamp ranks in a cell by the light it gives at its own base's height) and in the
-/// lamps a cell leaves out (<see cref="Rest"/>: their light on level ground at each lamp's base, spread evenly over the
-/// cell between its corners, on what faces up only).</para>
+/// in the grid lying on the ground (a lamp ranks in a cell by the light it gives at the floors of the lamps reaching the
+/// cell, <see cref="Floor"/>) and in the lamps a cell leaves out (<see cref="Packed"/>: their light on what faces up, taken
+/// between points a quarter cell apart and a floor's height apart, and the lamps fading to it toward an edge the next cell
+/// leaves them out at).</para>
 /// </summary>
 public sealed class LampGrid
 {
     /// <summary>The lamps a grid cell names (three texels' four bytes each): in the towns with up to 17 lamps reaching one
     /// cell, past the twelfth their share stays under the census's (<see cref="OverflowShare"/>); a crowded plaza's cell
-    /// leaves the rest to <see cref="Rest"/>.</summary>
+    /// leaves the rest to <see cref="Packed"/>.</summary>
     public const int Slots = 12;
     /// <summary>A cell names a lamp by its table index plus one in a byte (0: none).</summary>
     public const int MaxLamps = 255;
@@ -69,11 +73,69 @@ public sealed class LampGrid
     public float X0, Z0, Cell = MinCell;
     public int Nx, Nz;
     public byte[] Cells = Array.Empty<byte>();
-    /// <summary>A cell's lamps left out, the ones reaching it past its last slot: their light (as <see cref="Light"/>'s
-    /// brightness, linear rgb) on level ground at each lamp's base height facing up (<see cref="Ground"/>), at the cell's
-    /// four corners, twelve floats a cell (corner (0, 0), (1, 0), (0, 1), (1, 1) of x and z, rgb each), row by row (z);
-    /// 0 in a cell with a free slot, and empty when every cell has one. A traffic signal's cycling light (<see cref="Cycling"/>) takes no part.</summary>
-    public float[] Rest = Array.Empty<float>();
+    /// <summary>The light the field's points take from lamps not lit exactly there, at a lattice of points over the grid:
+    /// <see cref="RestNodes"/> - 1 spans a cell on x and z (the cells' edges and corners on it, shared by the cells touching
+    /// them), in layers at the heights <see cref="Layers"/> lists. A point holds each lamp reaching it that a cell
+    /// touching it leaves out (<see cref="Covers"/>) by its exact light there on a surface facing up (<see cref="At"/>, as
+    /// <see cref="Light"/>'s brightness, linear rgb): a lamp on an upper floor gives a lower one only what it gives it
+    /// exactly, and nothing over its head; <see cref="Faces"/> the same on surfaces facing the other five ways. The lamps a
+    /// cell names fade from exact light to it toward an edge or corner a cell beside it leaves them out at
+    /// (<see cref="Share"/>). Point (x, z, layer) at (layer * <see cref="Wz"/> + z) * <see cref="Wx"/> + x, as RGB9E5 (9-bit
+    /// rgb with a shared exponent, <see cref="PackRgb9e5"/>), a texel a point, layer by layer, as the GPU's 3D texture holds
+    /// it: the CPU keeps no other copy. Empty when no cell is full (each then names every lamp reaching it). A traffic
+    /// signal's cycling light (<see cref="Cycling"/>) takes no part: it fades to nothing toward a cell that leaves it out.
+    /// <see cref="RestAt"/> takes it between the points as the shaders' sampler does, <see cref="RestFacing"/> on a
+    /// surface facing any way.</summary>
+    public uint[] Packed = Array.Empty<uint>();
+    /// <summary>The left-out light on surfaces facing +x, -x, +z, -z and down (-y), at the points of <see cref="Packed"/>
+    /// (same index, RGB9E5), as it holds facing up: each lamp by its exact light there on that face (a cube around the
+    /// point, each lamp lighting the three faces toward it by how square each faces it). A surface takes the three faces
+    /// its normal points to by the normal's x, y and z (<see cref="RestFacing"/>): a lamp's light on it is then
+    /// exactly its light there wherever the lamp lies on the normal's side on each of x, y and z (a floor, a ceiling and
+    /// a wall square to x or z take every lamp's exact light), and more than that only by the parts of a lamp's way
+    /// that lie behind the surface on an axis (a lamp below a slope facing up and out), never less.</summary>
+    public uint[][] Faces = { Array.Empty<uint>(), Array.Empty<uint>(), Array.Empty<uint>(), Array.Empty<uint>(), Array.Empty<uint>() };
+    /// <summary>How steeply the lamps lighting each side face (+x, -x, +z, -z: <see cref="Faces"/>' first four) lie under
+    /// (<c>[0]</c>) and over (<c>[1]</c>) the point, at the points of <see cref="Packed"/> (same index): a byte a side
+    /// (r, g, b, a), the angle (0 level, 255 straight down or up) whose tangent is the lamps' vertical part over their part
+    /// on that side, each lamp's vertical part shared between its two sides by its part on each. A surface facing up and
+    /// out takes a side face less by its normal's y times that tangent (<see cref="RestFacing"/>): a lamp under a slope
+    /// lights it by its way along the slope's normal, not by its side part alone, so a slope over a lamp it faces away
+    /// from takes none of it; a wall (y 0) takes the side faces whole, a floor (no side) none of them.</summary>
+    public uint[][] Tilts = { Array.Empty<uint>(), Array.Empty<uint>() };
+    /// <summary>The points a side of a cell holds its left-out light at (<see cref="Packed"/>), its edges included: a lamp left
+    /// out close to the cell peaks between the corners alone, so a quarter cell apart its light stays within a display step
+    /// of the exact light the next cell gives it.</summary>
+    public const int RestNodes = 5;
+    /// <summary>The lattice's points on x and z (<see cref="RestNodes"/> - 1 a cell, plus one), its layers
+    /// (<see cref="Layers"/>), the height of its lowest (y-up) and the height between two layers: <see cref="Floor"/>, a
+    /// multiple of it past <see cref="RestBudget"/> points.</summary>
+    public int Wx, Wz, Ny;
+    public float Y0, Rise = Floor;
+    /// <summary>The lattice's layers' heights (y-up), lowest first: <see cref="Y0"/> + k * <see cref="Rise"/>, on the
+    /// ground blocks' tops, where the field's floors lie.</summary>
+    public float[] Layers = Array.Empty<float>();
+    /// <summary>Where the light on a surface facing up (r) and down (g) between a point and the one over it ends, at the
+    /// points of <see cref="Packed"/> (same index, the lower point's, two bytes: r the low one), as a share of the
+    /// height between them (1/255 to 1; 1, both 255, where nothing ends). A lamp lights a surface facing up under its
+    /// head and nothing over it (one facing down the other way), so between two layers a left-out lamp's head lies
+    /// between, the up face's light goes from the lower point's to the upper one's by the height <c>r</c> * <see cref="Rise"/>
+    /// over the lower and stays the upper one's over it, never over the highest such head; the down face's from the
+    /// lower's to the upper's over the height <c>g</c> * <see cref="Rise"/> under the upper one, never under the lowest
+    /// such head (<see cref="RestFacing"/>). The shaders take a point's ends between the four nearest points, so each is
+    /// the lowest of its own and the eight around it: no blend of them takes a point's light past its heads.</summary>
+    public ushort[] Ends = Array.Empty<ushort>();
+    /// <summary>A ground block's height (field units): the floors a field's lamps stand on lie a multiple of it apart.</summary>
+    public const float Floor = 150f;
+    /// <summary>The most points <see cref="Packed"/> holds (34 bytes each on the GPU: it, <see cref="Faces"/> and
+    /// <see cref="Tilts"/>, four each, and <see cref="Ends"/>' two; at most 136 MB).</summary>
+    public const int RestBudget = 4 << 20;
+    /// <summary>Per slot of <see cref="Cells"/> (same index), which of the cell's edges and corners the lamp there lights
+    /// exactly: bit 0 the west edge (x-), 1 east (x+), 2 north (z-), 3 south (z+), 4 the north-west corner, 5 north-east,
+    /// 6 south-west, 7 south-east; set where every cell touching that edge or corner names the lamp or lies past its
+    /// reach (<see cref="Covers"/>). <see cref="Share"/> takes them over the cell; 255 (every bit) lights the whole cell
+    /// exactly.</summary>
+    public byte[] Masks = Array.Empty<byte>();
     /// <summary>Lamps left out: no lit parts' size or emission known (no tracer light either), or past <see cref="MaxLamps"/>.</summary>
     public int Dropped;
     /// <summary>The cells where the lamps reaching them past the last slot give more than <see cref="OverflowShare"/> of the
@@ -81,7 +143,7 @@ public sealed class LampGrid
     /// and the largest such share of any corner. <see cref="Visible"/>: those of them where that left-out light also shows,
     /// one display step or more (<see cref="Steps"/>), the ones a seam can show at; <see cref="WorstSteps"/> the most display
     /// steps such a corner leaves out, at (<see cref="WorstX"/>, <see cref="WorstZ"/>). On what faces up the shaders give
-    /// that left-out light back from <see cref="Rest"/>.</summary>
+    /// that left-out light back from <see cref="Packed"/>.</summary>
     public int Overflow, Visible;
     public float WorstMissing, WorstSteps, WorstX, WorstZ;
     /// <summary>The lights whose own model shuts some of their light in (<see cref="Sight"/>).</summary>
@@ -104,8 +166,10 @@ public sealed class LampGrid
     /// most <see cref="MaxLamps"/> of them (spread by power, <see cref="NightLamps.SpreadByPower"/>). A lamp whose lit parts
     /// fade (<see cref="NightLamps.GlowCycle"/>) reaches as far as with every part lit, as the tracer's, from the lens it shows
     /// (<see cref="LensAt"/>); the cells take it wherever one of its lenses' lights reaches. A frozen one (a static entity's
-    /// controllers) gives what its parts show at <paramref name="frozenAt"/>, the others go into <see cref="Cycling"/>.</summary>
-    public static LampGrid Build(List<NightLamps.Lamp> free, float frozenAt = -1f)
+    /// controllers) gives what its parts show at <paramref name="frozenAt"/>, the others go into <see cref="Cycling"/>.
+    /// <paramref name="lattice"/> false leaves the left-out light's lattice (<see cref="Packed"/>, <see cref="Faces"/>,
+    /// <see cref="Tilts"/>, <see cref="Ends"/>) empty, for <see cref="BuildLattice"/> to build when the lamps are first lit.</summary>
+    public static LampGrid Build(List<NightLamps.Lamp> free, float frozenAt = -1f, bool lattice = true)
     {
         var g = new LampGrid();
         var pick = free.Count > MaxLamps ? NightLamps.SpreadByPower(free, MaxLamps) : free;
@@ -160,8 +224,24 @@ public sealed class LampGrid
             var (r, gr, b) = g.CycleAt(i, frozenAt);
             g.Lights[i] = g.Lights[i] with { R = r, G = gr, B = b };
         }
-        g.Remainder();
+        if (lattice) g.Remainder();
         return g;
+    }
+
+    /// <summary>Builds the left-out light's lattice (<see cref="Packed"/>, <see cref="Faces"/>, <see cref="Tilts"/>,
+    /// <see cref="Ends"/>, their layers and place) of a grid <see cref="Build"/> made without it, anew each call. No engine
+    /// call, so a worker may run it while the field draws: it reads the cells and the lights that do not cycle, which
+    /// nothing changes after the build (a cycling light's, which a frame may set, it never reads).</summary>
+    public void BuildLattice() => Remainder();
+
+    /// <summary>Drops the lattice's arrays once the GPU holds them (<see cref="BuildLattice"/> builds them again): the
+    /// left-out light (<see cref="RestAt"/>, <see cref="RestFacing"/>, <see cref="Shown"/>) is then 0 on the CPU.</summary>
+    public void DropLattice()
+    {
+        Packed = Array.Empty<uint>();
+        for (int a = 0; a < Faces.Length; a++) Faces[a] = Array.Empty<uint>();
+        for (int a = 0; a < Tilts.Length; a++) Tilts[a] = Array.Empty<uint>();
+        Ends = Array.Empty<ushort>();
     }
 
     /// <summary>Where light <paramref name="i"/> stands at scene time <paramref name="time"/> (seconds, y-up) and its size when
@@ -212,25 +292,20 @@ public sealed class LampGrid
     }
 
     /// <summary>What lamp <paramref name="l"/> gives a surface facing it at (<paramref name="x"/>, <paramref name="z"/>) at
-    /// the height of its own base (<see cref="Light.Drop"/> under its head), its brightest channel: how the cells rank the
-    /// lamps and the census (<see cref="Overflow"/>) weighs them.</summary>
-    static float Score(in Light l, double x, double z)
+    /// the height of its own base (<see cref="Light.Drop"/> under its head), its brightest channel: how the census
+    /// (<see cref="Overflow"/>) weighs the lamps.</summary>
+    static float Score(in Light l, double x, double z) => Score(l, x, l.At.Y - l.Drop, z);
+
+    /// <summary>What lamp <paramref name="l"/> gives a surface facing it at (<paramref name="x"/>, <paramref name="y"/>,
+    /// <paramref name="z"/>), its brightest channel: how the cells rank the lamps at a floor.</summary>
+    static float Score(in Light l, double x, double y, double z)
     {
-        float dx = (float)(x - l.At.X), dz = (float)(z - l.At.Z), dy = -l.Drop;
+        float dx = (float)(x - l.At.X), dz = (float)(z - l.At.Z), dy = (float)(y - l.At.Y);
         float d2 = dx * dx + dy * dy + dz * dz, r2 = l.Range * l.Range;
         if (d2 >= r2) return 0;
         float q = d2 / r2, w = 1f - q * q, d = MathF.Max(MathF.Sqrt(d2), 1e-6f);
         float seen = Math.Clamp(l.V0 + (l.Vx * dx + l.Vy * dy + l.Vz * dz) / d, 0f, 1f);
         return MathF.Max(l.R, MathF.Max(l.G, l.B)) * seen * w * w / MathF.Max(d2, l.Size * l.Size);
-    }
-
-    /// <summary>What lamp <paramref name="l"/> gives level ground facing up at (<paramref name="x"/>, <paramref name="z"/>) at
-    /// the height of its own base (<see cref="Light.Drop"/> under its head), as <see cref="At"/> there: what a cell's
-    /// <see cref="Rest"/> holds of a lamp it leaves out.</summary>
-    public static (float R, float G, float B) Ground(in Light l, double x, double z)
-    {
-        var p = new Vec3(x, l.At.Y - l.Drop, z);
-        return At(l, p, new Vec3(0, 1, 0));
     }
 
     static readonly float[] Open = { 1f, 0f, 0f, 0f };
@@ -327,78 +402,533 @@ public sealed class LampGrid
         Nx = Math.Clamp((int)Math.Ceiling((x1 - x0) / Cell), 1, MaxSide);
         Nz = Math.Clamp((int)Math.Ceiling((z1 - z0) / Cell), 1, MaxSide);
         Cells = new byte[Nx * Nz * Slots];
-        var scores = new float[Nx * Nz * Slots];
-        var corners = Array.Empty<float>();
+        // the lamps reaching each cell
+        var reaching = new List<int>[Nx * Nz];
         for (int i = 0; i < Lights.Count; i++)
         {
             var l = Lights[i];
             int ax = Math.Max(0, (int)Math.Floor((l.At.X - l.Range - X0) / Cell)), bx = Math.Min(Nx - 1, (int)Math.Floor((l.At.X + l.Range - X0) / Cell));
             int az = Math.Max(0, (int)Math.Floor((l.At.Z - l.Range - Z0) / Cell)), bz = Math.Min(Nz - 1, (int)Math.Floor((l.At.Z + l.Range - Z0) / Cell));
-            // its light at the corners of the cells it may reach, each scored once for the up to four cells sharing it
-            int w = bx - ax + 2;
-            if (corners.Length < w * (bz - az + 2)) corners = new float[w * (bz - az + 2)];
-            for (int pz = az; pz <= bz + 1; pz++)
-            for (int px = ax; px <= bx + 1; px++)
-                corners[(pz - az) * w + px - ax] = Score(l, X0 + px * Cell, Z0 + pz * Cell);
             for (int cz = az; cz <= bz; cz++)
             for (int cx = ax; cx <= bx; cx++)
+                if (Reaches(l, cx, cz)) (reaching[cz * Nx + cx] ??= new List<int>()).Add(i);
+        }
+        Parallel.For(0, Nz, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) }, cz =>
+        {
+            var floors = new List<double>();
+            var best = new List<float>();
+            var rank = new List<(float Rank, float Most, int Id)>();
+            var at = new List<float>();
+            for (int cx = 0; cx < Nx; cx++)
             {
-                // reaches the cell: its nearest point within range
-                double nx = Math.Clamp(l.At.X, X0 + cx * Cell, X0 + (cx + 1) * Cell), nz = Math.Clamp(l.At.Z, Z0 + cz * Cell, Z0 + (cz + 1) * Cell);
-                if ((nx - l.At.X) * (nx - l.At.X) + (nz - l.At.Z) * (nz - l.At.Z) >= (double)l.Range * l.Range) continue;
-                // ranked by its light at the cell's point nearest it, or at a corner where that is more (a lamp its own
-                // model shuts in below lights the cell's sides, not the point under it): two cells beside each other rank
-                // a lamp by what it gives their shared edge at most, not by their centres
-                int o = (cz - az) * w + cx - ax;
-                float s = MathF.Max(MathF.Max(Score(l, nx, nz), corners[o]), MathF.Max(corners[o + 1], MathF.Max(corners[o + w], corners[o + w + 1])));
-                s = MathF.Max(s, 1e-30f);
-                int at = (cz * Nx + cx) * Slots;
-                int k = Slots;
-                while (k > 0 && (Cells[at + k - 1] == 0 || scores[at + k - 1] < s)) k--;
-                if (k >= Slots) continue;
-                for (int j = Slots - 1; j > k; j--) { Cells[at + j] = Cells[at + j - 1]; scores[at + j] = scores[at + j - 1]; }
-                Cells[at + k] = (byte)(i + 1);
-                scores[at + k] = s;
+                var list = reaching[cz * Nx + cx];
+                if (list == null) continue;
+                // the floors of the lamps reaching the cell (their bases to the nearest block top)
+                floors.Clear();
+                foreach (int i in list)
+                {
+                    double f = FloorOf(Lights[i]);
+                    if (!floors.Contains(f)) floors.Add(f);
+                }
+                // each lamp at each floor by its light at the cell's point nearest it, or at a corner where that is more (a
+                // lamp its own model shuts in below lights the cell's sides, not the point under it): two cells beside each
+                // other rank a lamp by what it gives their shared edge at most, not by their centres
+                at.Clear();
+                best.Clear();
+                foreach (double y in floors) best.Add(0f);
+                foreach (int i in list)
+                {
+                    var l = Lights[i];
+                    double x0 = X0 + cx * Cell, z0 = Z0 + cz * Cell;
+                    double nx = Math.Clamp(l.At.X, x0, x0 + Cell), nz = Math.Clamp(l.At.Z, z0, z0 + Cell);
+                    for (int f = 0; f < floors.Count; f++)
+                    {
+                        double y = floors[f];
+                        float s = MathF.Max(MathF.Max(Score(l, nx, y, nz), Score(l, x0, y, z0)),
+                            MathF.Max(MathF.Max(Score(l, x0 + Cell, y, z0), Score(l, x0, y, z0 + Cell)), Score(l, x0 + Cell, y, z0 + Cell)));
+                        at.Add(s);
+                        best[f] = MathF.Max(best[f], s);
+                    }
+                }
+                // ranked by the most it gives a floor against the brightest lamp there: each floor's brightest lamps take
+                // the slots, not a floor's under the next floor's
+                rank.Clear();
+                for (int j = 0; j < list.Count; j++)
+                {
+                    float r = 0, most = 0;
+                    for (int f = 0; f < floors.Count; f++)
+                    {
+                        float s = at[j * floors.Count + f];
+                        most = MathF.Max(most, s);
+                        if (best[f] > 0) r = MathF.Max(r, s / best[f]);
+                    }
+                    rank.Add((r, most, list[j]));
+                }
+                rank.Sort((p, q) => p.Rank != q.Rank ? q.Rank.CompareTo(p.Rank) : p.Most != q.Most ? q.Most.CompareTo(p.Most) : p.Id.CompareTo(q.Id));
+                for (int k = 0; k < Math.Min(Slots, rank.Count); k++) Cells[(cz * Nx + cx) * Slots + k] = (byte)(rank[k].Id + 1);
             }
+        });
+        // which edges and corners each slot's lamp lights exactly: at the reach the cells were filled by (a cycling lamp's
+        // grown), so the next cell's leaving it out means it reached that cell too
+        Masks = new byte[Cells.Length];
+        for (int cz = 0; cz < Nz; cz++)
+        for (int cx = 0; cx < Nx; cx++)
+        for (int s = 0, at = (cz * Nx + cx) * Slots; s < Slots && Cells[at + s] != 0; s++)
+        {
+            int i = Cells[at + s] - 1;
+            bool w = Covers(i, cx - 1, cz), e = Covers(i, cx + 1, cz), n = Covers(i, cx, cz - 1), so = Covers(i, cx, cz + 1);
+            int m = (w ? 1 : 0) | (e ? 2 : 0) | (n ? 4 : 0) | (so ? 8 : 0);
+            if (w && n && Covers(i, cx - 1, cz - 1)) m |= 16;
+            if (e && n && Covers(i, cx + 1, cz - 1)) m |= 32;
+            if (w && so && Covers(i, cx - 1, cz + 1)) m |= 64;
+            if (e && so && Covers(i, cx + 1, cz + 1)) m |= 128;
+            Masks[at + s] = (byte)m;
         }
         Census();
     }
 
-    // each full cell's lamps left out: their ground light at its corners (Rest)
+    // lamp l reaches cell (cx, cz): the cell's point nearest it (edges included) within its range, on the ground plane; the
+    // light past that is 0 at any height (the window ends at the range in 3D)
+    bool Reaches(in Light l, int cx, int cz)
+    {
+        double nx = Math.Clamp(l.At.X, X0 + cx * Cell, X0 + (cx + 1) * Cell), nz = Math.Clamp(l.At.Z, Z0 + cz * Cell, Z0 + (cz + 1) * Cell);
+        return (nx - l.At.X) * (nx - l.At.X) + (nz - l.At.Z) * (nz - l.At.Z) < (double)l.Range * l.Range;
+    }
+
+    /// <summary>The floor lamp <paramref name="l"/> stands on: its base's height to the nearest block top (<see cref="Floor"/>).</summary>
+    public static double FloorOf(in Light l) => Math.Floor((l.At.Y - l.Drop) / Floor + 0.5) * Floor;
+
+    /// <summary>Whether cell (<paramref name="cx"/>, <paramref name="cz"/>) lights lamp <paramref name="i"/> exactly wherever
+    /// it gives light there: it names the lamp, the lamp does not reach it, or it lies outside the grid (past every lamp's
+    /// reach).</summary>
+    public bool Covers(int i, int cx, int cz)
+    {
+        if (cx < 0 || cz < 0 || cx >= Nx || cz >= Nz) return true;
+        return Array.IndexOf(Cells, (byte)(i + 1), (cz * Nx + cx) * Slots, Slots) >= 0 || !Reaches(Lights[i], cx, cz);
+    }
+
+    // lattice point (gx, gz) (Rest): whether every cell it lies on covers lamp i
+    bool NodeCovers(int i, int gx, int gz)
+    {
+        const int q = RestNodes - 1;
+        int x1 = gx / q, z1 = gz / q, x0 = gx % q == 0 ? x1 - 1 : x1, z0 = gz % q == 0 ? z1 - 1 : z1;
+        for (int cz = z0; cz <= z1; cz++)
+        for (int cx = x0; cx <= x1; cx++)
+            if (!Covers(i, cx, cz)) return false;
+        return true;
+    }
+
+    /// <summary>The share of a slot's exact light at (<paramref name="fx"/>, <paramref name="fz"/>) (0..1 across the cell)
+    /// for its <paramref name="mask"/> (<see cref="Masks"/>): 1 at the points inside the cell's edges and at each edge or
+    /// corner whose bit is set, 0 at the others, taken between the nearest four of the cell's <see cref="RestNodes"/> by
+    /// <see cref="RestNodes"/> points as <see cref="Packed"/> is (ms2_lamps.gdshaderinc's ms2_lamp_share).</summary>
+    public static float Share(byte mask, double fx, double fz)
+    {
+        if (mask == 255) return 1f;
+        const int last = RestNodes - 1;
+        double px = Math.Clamp(fx, 0, 1) * last, pz = Math.Clamp(fz, 0, 1) * last;
+        int i = Math.Min((int)px, last - 1), j = Math.Min((int)pz, last - 1);
+        float ux = (float)(px - i), uz = (float)(pz - j);
+        float N(int k, int l)
+        {
+            int bit = 8;
+            if (k == 0) bit = l == 0 ? 4 : l == last ? 6 : 0;
+            else if (k == last) bit = l == 0 ? 5 : l == last ? 7 : 1;
+            else if (l == 0) bit = 2;
+            else if (l == last) bit = 3;
+            return ((mask | 256) >> bit) & 1;
+        }
+        return (N(i, j) * (1 - ux) + N(i + 1, j) * ux) * (1 - uz) + (N(i, j + 1) * (1 - ux) + N(i + 1, j + 1) * ux) * uz;
+    }
+
+    // the lattice's points: the light facing up of the lamps a cell touching the point leaves out (Rest), from a floor
+    // under the lowest lamp's (ground dipping under it) to the first layer over the highest head (none facing up there)
     void Remainder()
     {
         if (Lights.Count == 0) return;
         bool any = false;
         for (int at = Slots - 1; at < Cells.Length && !any; at += Slots) any = Cells[at] != 0;
         if (!any) return;
-        Rest = new float[Nx * Nz * 12];
         var cycling = new HashSet<int>(Cycling);
+        var left = new List<int>();
+        double lo = double.MaxValue, hi = double.MinValue;
         for (int i = 0; i < Lights.Count; i++)
         {
             if (cycling.Contains(i)) continue;
-            var l = Lights[i];
-            byte id = (byte)(i + 1);
-            int ax = Math.Max(0, (int)Math.Ceiling((l.At.X - l.Range - X0) / Cell)), bx = Math.Min(Nx, (int)Math.Floor((l.At.X + l.Range - X0) / Cell));
-            int az = Math.Max(0, (int)Math.Ceiling((l.At.Z - l.Range - Z0) / Cell)), bz = Math.Min(Nz, (int)Math.Floor((l.At.Z + l.Range - Z0) / Cell));
-            for (int pz = az; pz <= bz; pz++)
-            for (int px = ax; px <= bx; px++)
+            left.Add(i);
+            lo = Math.Min(lo, Lights[i].At.Y - Lights[i].Drop);
+            hi = Math.Max(hi, Lights[i].At.Y);
+        }
+        if (left.Count == 0) return;
+        const int q = RestNodes - 1;
+        Wx = Nx * q + 1;
+        Wz = Nz * q + 1;
+        Y0 = (float)((Math.Floor(lo / Floor) - 2) * Floor);
+        double top = (Math.Ceiling(hi / Floor) + 2) * Floor;
+        // layers a floor apart on the blocks' tops (wider past the budget, by whole floors)
+        long most = Math.Max(2, RestBudget / ((long)Wx * Wz));
+        for (Rise = Floor; (long)Math.Ceiling((top - Y0) / Rise) + 1 > most; Rise += Floor) { }
+        Ny = (int)Math.Ceiling((top - Y0) / Rise) + 1;
+        Layers = new float[Ny];
+        for (int k = 0; k < Ny; k++) Layers[k] = Y0 + k * Rise;
+        Packed = new uint[Wx * Wz * Ny];
+        for (int a = 0; a < Faces.Length; a++) Faces[a] = new uint[Packed.Length];
+        for (int a = 0; a < Tilts.Length; a++) Tilts[a] = new uint[Packed.Length];
+        Ends = new ushort[Packed.Length];
+        // at each point, between each layer and the next: the share of the height between them the highest and lowest
+        // head of a lamp left out there lies at (none: -1 and 2)
+        var hiHead = new float[Packed.Length];
+        var loHead = new float[Packed.Length];
+        Array.Fill(hiHead, -1f);
+        Array.Fill(loHead, 2f);
+        double span = (double)Cell / q;
+        var rows = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
+        Parallel.For(0, Wz, rows, gz =>
+        {
+            double z = Z0 + gz * span;
+            foreach (int i in left)
             {
-                (float r, float g, float b) = (0, 0, 0);
-                bool lit = false;
-                // the up to four cells this corner is a corner of
-                for (int c = 0; c < 4; c++)
+                var l = Lights[i];
+                int kh = Below(l.At.Y);
+                if (kh < 0 || kh >= Ny - 1 || Layers[kh] >= l.At.Y) continue;
+                double dz = z - l.At.Z, r2 = (double)l.Range * l.Range;
+                if (dz * dz >= r2) continue;
+                double half = Math.Sqrt(r2 - dz * dz);
+                int gx0 = Math.Max(0, (int)Math.Ceiling((l.At.X - half - X0) / span)), gx1 = Math.Min(Wx - 1, (int)Math.Floor((l.At.X + half - X0) / span));
+                float h = (float)((l.At.Y - Layers[kh]) / Rise);
+                for (int gx = gx0; gx <= gx1; gx++)
                 {
-                    int cx = px - (c & 1), cz = pz - (c >> 1);
-                    if (cx < 0 || cz < 0 || cx >= Nx || cz >= Nz) continue;
-                    int at = (cz * Nx + cx) * Slots;
-                    if (Cells[at + Slots - 1] == 0 || Array.IndexOf(Cells, id, at, Slots) >= 0) continue;
-                    if (!lit) { (r, g, b) = Ground(l, X0 + px * Cell, Z0 + pz * Cell); lit = true; }
-                    if (r + g + b <= 0) break;
-                    int o = (cz * Nx + cx) * 12 + c * 3;
-                    Rest[o] += r; Rest[o + 1] += g; Rest[o + 2] += b;
+                    if (NodeCovers(i, gx, gz)) continue;
+                    int t = (kh * Wz + gz) * Wx + gx;
+                    hiHead[t] = MathF.Max(hiHead[t], h);
+                    loHead[t] = MathF.Min(loHead[t], h);
                 }
             }
+        });
+        // the ends: at the highest head (up) and the lowest (down) of the point and the eight around it, so the shaders'
+        // blend of four points' ends never takes one of them over (under) its heads; 255 with none
+        Parallel.For(0, Wz, rows, gz =>
+        {
+            for (int k = 0; k < Ny; k++)
+            for (int gx = 0; gx < Wx; gx++)
+            {
+                float up = 1, down = 1;
+                for (int bz = Math.Max(0, gz - 1); bz <= Math.Min(Wz - 1, gz + 1); bz++)
+                for (int bx = Math.Max(0, gx - 1); bx <= Math.Min(Wx - 1, gx + 1); bx++)
+                {
+                    int b = (k * Wz + bz) * Wx + bx;
+                    if (hiHead[b] < 0) continue;
+                    up = MathF.Min(up, hiHead[b]);
+                    down = MathF.Min(down, 1 - loHead[b]);
+                }
+                Ends[(k * Wz + gz) * Wx + gx] = (ushort)(EndByte(up) | EndByte(down) << 8);
+            }
+        });
+        // a row of points at a time: the light on a surface facing +y, +x, -x, +z, -z and -y, rgb each, then the side
+        // faces' (+x, -x, +z, -z) lamps' vertical parts, under the point and over it, their brightness's; one row buffer a
+        // worker, cleared for each row (a new one a row was ~1 MB each on the large heap, Ludari ~370 MB a bake)
+        const int Per = 26;
+        Parallel.For(0, Wz, rows, () => new float[Wx * Ny * Per], (gz, _, row) =>
+        {
+            Array.Clear(row);
+            double z = Z0 + gz * span;
+            foreach (int i in left)
+            {
+                var l = Lights[i];
+                double dz = z - l.At.Z, r2 = (double)l.Range * l.Range;
+                if (dz * dz >= r2) continue;
+                double half = Math.Sqrt(r2 - dz * dz);
+                int gx0 = Math.Max(0, (int)Math.Ceiling((l.At.X - half - X0) / span)), gx1 = Math.Min(Wx - 1, (int)Math.Floor((l.At.X + half - X0) / span));
+                int k0 = Math.Max(0, Below(l.At.Y - l.Range)), k1 = Math.Min(Ny - 1, Below(l.At.Y + l.Range) + 1);
+                for (int gx = gx0; gx <= gx1; gx++)
+                {
+                    if (NodeCovers(i, gx, gz)) continue;
+                    double x = X0 + gx * span;
+                    for (int k = k0; k <= k1; k++)
+                    {
+                        // the light facing the lamp, on the three faces toward it by how square each faces it
+                        double y = Layers[k], tx = l.At.X - x, ty = l.At.Y - y, tz = l.At.Z - z;
+                        double d = Math.Sqrt(tx * tx + ty * ty + tz * tz);
+                        if (d <= 1e-6) continue;
+                        var (r, g, b) = At(l, new Vec3(x, y, z), new Vec3(tx / d, ty / d, tz / d));
+                        if (r + g + b <= 0) continue;
+                        int o = (k * Wx + gx) * Per;
+                        void Add(int face, double cos)
+                        {
+                            float c = (float)cos;
+                            row[o + face * 3] += r * c; row[o + face * 3 + 1] += g * c; row[o + face * 3 + 2] += b * c;
+                        }
+                        double ax = Math.Abs(tx) / d, ay = Math.Abs(ty) / d, az = Math.Abs(tz) / d;
+                        Add(ty >= 0 ? 0 : 5, ay);
+                        Add(tx >= 0 ? 1 : 2, ax);
+                        Add(tz >= 0 ? 3 : 4, az);
+                        if (ax + az > 0)
+                        {
+                            float up = (float)(ay / (ax + az)) * (r + g + b);
+                            int v = o + 18 + (ty >= 0 ? 4 : 0);
+                            row[v + (tx >= 0 ? 0 : 1)] += up * (float)ax;
+                            row[v + (tz >= 0 ? 2 : 3)] += up * (float)az;
+                        }
+                    }
+                }
+            }
+            // as the GPU holds them: the shared exponent's rgb
+            for (int k = 0; k < Ny; k++)
+            for (int gx = 0; gx < Wx; gx++)
+            {
+                int o = (k * Wx + gx) * Per, t = (k * Wz + gz) * Wx + gx;
+                Packed[t] = PackRgb9e5(row[o], row[o + 1], row[o + 2]);
+                for (int a = 0; a < Faces.Length; a++)
+                    Faces[a][t] = PackRgb9e5(row[o + 3 + a * 3], row[o + 4 + a * 3], row[o + 5 + a * 3]);
+                for (int over = 0; over < 2; over++)
+                {
+                    uint bytes = 0;
+                    for (int h = 0; h < 4; h++)
+                    {
+                        float side = row[o + 3 + h * 3] + row[o + 4 + h * 3] + row[o + 5 + h * 3], up = row[o + 18 + over * 4 + h];
+                        if (side > 0 && up > 0) bytes |= (uint)Math.Round(Math.Atan2(up, side) / (Math.PI / 2) * 255) << (8 * h);
+                    }
+                    Tilts[over][t] = bytes;
+                }
+            }
+            return row;
+        }, _ => { });
+    }
+
+    // an end (Ends) as its byte: never past the share (1/255 the least)
+    static int EndByte(float share) => Math.Clamp((int)Math.Floor(share * 255), 1, 255);
+
+    // whether some cell lamp i reaches leaves it out (a lattice point then holds it)
+    bool LeftOut(int i)
+    {
+        var l = Lights[i];
+        int ax = Math.Max(0, (int)Math.Floor((l.At.X - l.Range - X0) / Cell)), bx = Math.Min(Nx - 1, (int)Math.Floor((l.At.X + l.Range - X0) / Cell));
+        int az = Math.Max(0, (int)Math.Floor((l.At.Z - l.Range - Z0) / Cell)), bz = Math.Min(Nz - 1, (int)Math.Floor((l.At.Z + l.Range - Z0) / Cell));
+        for (int cz = az; cz <= bz; cz++)
+        for (int cx = ax; cx <= bx; cx++)
+            if (!Covers(i, cx, cz)) return true;
+        return false;
+    }
+
+    // the highest layer at or under height y (-1 under the lowest)
+    int Below(double y)
+    {
+        int k = Array.BinarySearch(Layers, (float)y);
+        return k >= 0 ? k : ~k - 1;
+    }
+
+    /// <summary>The lattice's layer (fractional, 0 at <see cref="Y0"/>) at height <paramref name="y"/> (y-up).</summary>
+    public double LayerOf(double y) => Ny == 0 ? 0 : (y - Y0) / Rise;
+
+    /// <summary>The left-out light <see cref="Packed"/> holds at lattice point <paramref name="gx"/>, <paramref name="gz"/>
+    /// of layer <paramref name="k"/>.</summary>
+    public (float R, float G, float B) RestPoint(int gx, int gz, int k) => UnpackRgb9e5(Packed[(k * Wz + gz) * Wx + gx]);
+
+    /// <summary>Linear rgb (0 up) as RGB9E5 (a 9-bit mantissa a channel, a shared 5-bit exponent, bias 15: red in bits 0-8,
+    /// green 9-17, blue 18-26, the exponent 27-31), rounded to nearest as EXT_texture_shared_exponent packs it.</summary>
+    public static uint PackRgb9e5(float r, float g, float b)
+    {
+        const float most = 511f / 512f * 65536f;
+        r = Math.Clamp(r, 0f, most); g = Math.Clamp(g, 0f, most); b = Math.Clamp(b, 0f, most);
+        float m = MathF.Max(r, MathF.Max(g, b));
+        if (m <= 0) return 0;
+        int e = Math.Max(-16, (int)MathF.Floor(MathF.Log2(m))) + 16;
+        double scale = Math.Pow(2, e - 24);
+        if ((int)Math.Floor(m / scale + 0.5) == 512) { e++; scale *= 2; }
+        uint Q(float c) => (uint)Math.Min(511, Math.Floor(c / scale + 0.5));
+        return Q(r) | Q(g) << 9 | Q(b) << 18 | (uint)e << 27;
+    }
+
+    /// <summary>The linear rgb RGB9E5 <paramref name="t"/> holds (<see cref="PackRgb9e5"/>).</summary>
+    public static (float R, float G, float B) UnpackRgb9e5(uint t)
+    {
+        float scale = MathF.ScaleB(1f, (int)(t >> 27) - 24);
+        return ((t & 511) * scale, (t >> 9 & 511) * scale, (t >> 18 & 511) * scale);
+    }
+
+    /// <summary>The left-out light (<see cref="Packed"/>) at <paramref name="x"/>, <paramref name="y"/>, <paramref name="z"/>
+    /// (y-up), linear rgb, between its eight nearest points as ms2_lamps.gdshaderinc's sampler takes it (past the lattice's
+    /// edge its edge's); 0 with no Rest.</summary>
+    public (float R, float G, float B) RestAt(double x, double y, double z) => Lattice(Packed, x, y, z, 0);
+
+    /// <summary>The left-out light at <paramref name="p"/> (y-up) on a surface facing <paramref name="n"/> (unit), as
+    /// ms2_lamps.gdshaderinc takes it: the faces (<see cref="Packed"/> up, <see cref="Faces"/>) its normal points to, each
+    /// between the eight nearest points, by the normal's x, y and z, a side face less by its y times the tangent of its
+    /// lamps' angle under (a surface facing up) or over it (<see cref="Tilts"/>); the up or down face between two layers
+    /// by where its light ends there (<see cref="Ends"/>).</summary>
+    public (float R, float G, float B) RestFacing(Vec3 p, Vec3 n)
+    {
+        if (Packed.Length == 0) return (0, 0, 0);
+        var (yr, yg, yb) = Lattice(n.Y >= 0 ? Packed : Faces[4], p.X, p.Y, p.Z, n.Y >= 0 ? 0 : 1);
+        var (xr, xg, xb) = Lattice(n.X >= 0 ? Faces[0] : Faces[1], p.X, p.Y, p.Z);
+        var (zr, zg, zb) = Lattice(n.Z >= 0 ? Faces[2] : Faces[3], p.X, p.Y, p.Z);
+        var tilt = TiltAt(Tilts[n.Y >= 0 ? 0 : 1], p.X, p.Y, p.Z);
+        float wy = (float)Math.Abs(n.Y);
+        float wx = SideShare((float)Math.Abs(n.X), wy, tilt[n.X >= 0 ? 0 : 1]), wz = SideShare((float)Math.Abs(n.Z), wy, tilt[n.Z >= 0 ? 2 : 3]);
+        return (wy * yr + wx * xr + wz * zr, wy * yg + wx * xg + wz * zg, wy * yb + wx * xb + wz * zb);
+    }
+
+    /// <summary>The share of a side face a surface takes: its normal's part on that side less its y times the tangent of
+    /// the face's lamps' angle (<paramref name="tilt"/>, 0..1 for level..straight under or over; the tangent at most 64),
+    /// never under 0. As ms2_lamps.gdshaderinc's ms2_lamp_side.</summary>
+    public static float SideShare(float side, float y, float tilt) => MathF.Max(side - y * MathF.Min(MathF.Tan(tilt * (MathF.PI / 2)), 64f), 0f);
+
+    // Tilts' four bytes between the eight nearest points, as the shaders' sampler takes them (unorm)
+    float[] TiltAt(uint[] at, double x, double y, double z)
+    {
+        var tilt = new float[4];
+        if (at.Length == 0) return tilt;
+        const int q = RestNodes - 1;
+        double gx = Math.Clamp((x - X0) / Cell * q, 0, Wx - 1), gz = Math.Clamp((z - Z0) / Cell * q, 0, Wz - 1), gy = Math.Clamp(LayerOf(y), 0, Ny - 1);
+        int ix = Math.Min((int)gx, Wx - 2), iz = Math.Min((int)gz, Wz - 2), iy = Math.Min((int)gy, Ny - 2);
+        float ux = (float)(gx - ix), uz = (float)(gz - iz), uy = (float)(gy - iy);
+        for (int k = 0; k < 8; k++)
+        {
+            int dx = k & 1, dz = k >> 1 & 1, dy = k >> 2;
+            float w = (dx == 1 ? ux : 1 - ux) * (dz == 1 ? uz : 1 - uz) * (dy == 1 ? uy : 1 - uy);
+            uint t = at[((iy + dy) * Wz + iz + dz) * Wx + ix + dx];
+            for (int c = 0; c < 4; c++) tilt[c] += (t >> (8 * c) & 255) / 255f * w;
         }
+        return tilt;
+    }
+
+    // one of the lattice's arrays between its eight nearest points, as the shaders' sampler takes it (past the lattice's
+    // edge its edge's), RGB9E5 rgb; an up face (end 0) or a down face (end 1) between two layers by its Ends there (taken
+    // at the lower layer, between the four nearest points)
+    (float, float, float) Lattice(uint[] at, double x, double y, double z, int end = -1)
+    {
+        if (at.Length == 0) return (0, 0, 0);
+        const int q = RestNodes - 1;
+        double gx = Math.Clamp((x - X0) / Cell * q, 0, Wx - 1), gz = Math.Clamp((z - Z0) / Cell * q, 0, Wz - 1), gy = Math.Clamp(LayerOf(y), 0, Ny - 1);
+        int ix = Math.Min((int)gx, Wx - 2), iz = Math.Min((int)gz, Wz - 2), iy = Math.Min((int)gy, Ny - 2);
+        float ux = (float)(gx - ix), uz = (float)(gz - iz), uy = (float)(gy - iy);
+        if (end >= 0 && Ends.Length > 0)
+        {
+            float e = 0;
+            for (int k = 0; k < 4; k++)
+            {
+                int dx = k & 1, dz = k >> 1;
+                e += (Ends[(iy * Wz + iz + dz) * Wx + ix + dx] >> (8 * end) & 255) / 255f * (dx == 1 ? ux : 1 - ux) * (dz == 1 ? uz : 1 - uz);
+            }
+            e = MathF.Max(e, 1f / 255);
+            uy = end == 0 ? MathF.Min(uy / e, 1f) : 1f - MathF.Min((1f - uy) / e, 1f);
+        }
+        float r = 0, g = 0, b = 0;
+        for (int k = 0; k < 8; k++)
+        {
+            int dx = k & 1, dz = k >> 1 & 1, dy = k >> 2;
+            float w = (dx == 1 ? ux : 1 - ux) * (dz == 1 ? uz : 1 - uz) * (dy == 1 ? uy : 1 - uy);
+            uint t = at[((iy + dy) * Wz + iz + dz) * Wx + ix + dx];
+            var c = UnpackRgb9e5(t);
+            r += c.Item1 * w; g += c.Item2 * w; b += c.Item3 * w;
+        }
+        return (r, g, b);
+    }
+
+    /// <summary>The lamps' light (linear rgb, a white surface's, at full night) at <paramref name="p"/> (y-up) facing
+    /// <paramref name="n"/> (unit) as cell (<paramref name="cx"/>, <paramref name="cz"/>) gives it, the point taken on
+    /// the cell (its edges included): each lamp it names by its exact light (<see cref="At"/>) times its
+    /// <see cref="Share"/> there, and the left-out light (<see cref="RestFacing"/>). ms2_lamps.gdshaderinc's ms2_lamps is this; the
+    /// light takes no view direction.</summary>
+    public (float R, float G, float B) Shown(int cx, int cz, Vec3 p, Vec3 n)
+    {
+        if (cx < 0 || cz < 0 || cx >= Nx || cz >= Nz) return (0, 0, 0);
+        double fx = (p.X - X0) / Cell - cx, fz = (p.Z - Z0) / Cell - cz;
+        float r = 0, g = 0, b = 0;
+        for (int s = 0, at = (cz * Nx + cx) * Slots; s < Slots && Cells[at + s] != 0; s++)
+        {
+            float k = Share(Masks[at + s], fx, fz);
+            if (k <= 0) continue;
+            var (lr, lg, lb) = At(Lights[Cells[at + s] - 1], p, n);
+            r += k * lr; g += k * lg; b += k * lb;
+        }
+        var (rr, rg, rb) = RestFacing(p, n);
+        return (r + rr, g + rg, b + rb);
+    }
+
+    /// <summary>A seam test of the grid: every edge between two cells, at nine points along it (its ends and points
+    /// included), at the base height of every lamp either cell names and 150 units over it, facing up, along each of the
+    /// four ground ways, tilted halfway to each, and down, the light (<see cref="Shown"/>) each of the two cells gives the
+    /// same point; an edge is a seam where the two differ by one display step or more (<see cref="Steps"/>, either way,
+    /// any channel). The lamps' light takes no view direction, so what holds for one camera holds for all.</summary>
+    public SeamCount Seams()
+    {
+        var count = new SeamCount();
+        var heights = new List<double>();
+        for (int axis = 0; axis < 2; axis++)
+        for (int e = 1; e < (axis == 0 ? Nx : Nz); e++)
+        for (int c = 0; c < (axis == 0 ? Nz : Nx); c++)
+        {
+            int ax = axis == 0 ? e - 1 : c, az = axis == 0 ? c : e - 1, bx = axis == 0 ? e : c, bz = axis == 0 ? c : e;
+            int a = (az * Nx + ax) * Slots, b = (bz * Nx + bx) * Slots;
+            if (Cells[a] == 0 && Cells[b] == 0) continue;
+            heights.Clear();
+            foreach (int at in new[] { a, b })
+                for (int s = 0; s < Slots && Cells[at + s] != 0; s++)
+                {
+                    var l = Lights[Cells[at + s] - 1];
+                    double y = Math.Round(l.At.Y - l.Drop);
+                    if (!heights.Contains(y)) heights.Add(y);
+                    if (!heights.Contains(y + 150)) heights.Add(y + 150);
+                }
+            count.Edges++;
+            float worst = 0;
+            for (int m = 0; m <= 8; m++)
+            {
+                double t = (c + m / 8.0) * Cell, x = axis == 0 ? X0 + e * Cell : X0 + t, z = axis == 0 ? Z0 + t : Z0 + e * Cell;
+                foreach (double y in heights)
+                foreach (var n in SeamNormals)
+                {
+                    var p = new Vec3(x, y, z);
+                    var (r0, g0, b0) = Shown(ax, az, p, n);
+                    var (r1, g1, b1) = Shown(bx, bz, p, n);
+                    float step = MathF.Max(Apart(r0, r1), MathF.Max(Apart(g0, g1), Apart(b0, b1)));
+                    if (step <= worst) continue;
+                    worst = step;
+                    if (step > count.Worst) (count.Worst, count.X, count.Y, count.Z) = (step, (float)x, (float)y, (float)z);
+                }
+            }
+            if (worst >= 1) count.Seams++;
+        }
+        return count;
+    }
+
+    /// <summary>What <see cref="Seams"/> finds: the cell edges it looked at, those with a step of one display step or
+    /// more, and the largest step, at (<see cref="X"/>, <see cref="Y"/>, <see cref="Z"/>).</summary>
+    public sealed class SeamCount
+    {
+        public int Edges, Seams;
+        public float Worst, X, Y, Z;
+        public override string ToString() => $"{Seams} seams of {Edges} edges, worst {Worst:0.00} at {X:0},{Y:0},{Z:0}";
+    }
+
+    static float Apart(float a, float b) => MathF.Max(Steps(a, b), Steps(b, a));
+
+    static readonly Vec3[] SeamNormals = MakeNormals();
+
+    static Vec3[] MakeNormals()
+    {
+        var list = new List<Vec3> { new(0, 1, 0), new(0, -1, 0) };
+        double h = Math.Sqrt(0.5);
+        foreach (var (x, z) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+        {
+            list.Add(new Vec3(x, 0, z));
+            list.Add(new Vec3(x * h, h, z * h));
+        }
+        return list.ToArray();
+    }
+
+    /// <summary>The grid's image (Rgba8, six texels a cell side by side, row by row (z)): the cell's <see cref="Slots"/>
+    /// lamp bytes (<see cref="Cells"/>), then their <see cref="Masks"/>.</summary>
+    public byte[] Texels()
+    {
+        var t = new byte[Cells.Length * 2];
+        for (int c = 0; c < Nx * Nz; c++)
+        {
+            Buffer.BlockCopy(Cells, c * Slots, t, c * Slots * 2, Slots);
+            Buffer.BlockCopy(Masks, c * Slots, t, c * Slots * 2 + Slots, Slots);
+        }
+        return t;
     }
 
     // every lamp's light at the grid's corners against the light of the lamps each cell keeps there

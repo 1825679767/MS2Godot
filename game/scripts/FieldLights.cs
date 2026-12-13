@@ -128,28 +128,30 @@ public static class FieldLights
     /// <summary>The raster's lamp lights (LampGrid, ms2_lamps.gdshaderinc) as last set: on while a field's grid has any.</summary>
     static bool lampsOn;
     static float lampDimShown;
+    /// <summary>The lamps' strength as last set (ms2_lamp_dim, <see cref="PublishLampDim"/>): 0 by day or without lamps.</summary>
+    public static float LampDim => lampDimShown;
     static readonly StringName lampTableName = "ms2_lamp_table", lampGridName = "ms2_lamp_grid", lampCellsName = "ms2_lamp_cells",
-        lampRestName = "ms2_lamp_rest",
+        lampRestName = "ms2_lamp_rest", lampRiseName = "ms2_lamp_rise", lampEndsName = "ms2_lamp_ends",
         lampDimName = "ms2_lamp_dim";
 
     /// <summary>The raster lamp grid of the field's lamps and glowing objects the field's own lights leave
     /// (<see cref="NightLamps.Free"/>): built before the field's draws, which then take none of the night lamp rows of the
     /// lamps it carries (<see cref="FieldLightSet.GridRows"/>). <paramref name="frozenAt"/>: a static entity's controllers' held time
-    /// (FieldBuilder.FreezeAt).</summary>
+    /// (FieldBuilder.FreezeAt). Without its left-out light's lattice, which waits for the dusk (<see cref="PollLattice"/>).</summary>
     public static LampGrid LampsFor(FieldLightSet set, System.Collections.Generic.IReadOnlyList<NightLamps.Lamp> lamps, float frozenAt) =>
-        LampGrid.Build(NightLamps.Free(set, lamps ?? Array.Empty<NightLamps.Lamp>()), frozenAt);
+        LampGrid.Build(NightLamps.Free(set, lamps ?? Array.Empty<NightLamps.Lamp>()), frozenAt, lattice: false);
 
     /// <summary>Sets the raster's lamp lights to <paramref name="grid"/> (null or none: off), once per field after
-    /// <see cref="Add"/>: the lamp table (a column a lamp, three rows), the grid and its cells' left-out light
-    /// (<see cref="LampGrid.Rest"/>, half floats) as textures, the grid's place. Their
-    /// strength follows the night share (<see cref="SetDayNight"/>); per frame only a cycling lamp's texel, when it
-    /// changed (<see cref="CycleLamps"/>).</summary>
+    /// <see cref="Add"/>: the lamp table (a column a lamp, three rows), the grid as textures, the grid's place. The left-out
+    /// light (<see cref="LampGrid.Packed"/>, 3D textures) stands in empty until the lamps are first lit: then a worker
+    /// builds it and <see cref="PollLattice"/> uploads it, so a day visit builds none. Frees the textures the last grid
+    /// set, each global pointing at a stand-in first. Their strength follows the night share (<see cref="SetDayNight"/>);
+    /// per frame only a cycling lamp's texel, when it changed (<see cref="CycleLamps"/>).</summary>
     public static void SetLamps(LampGrid grid)
     {
+        FreeLamps();
         lampsOn = grid != null && grid.Lights.Count > 0;
         lampsShown = lampsOn ? grid : null;
-        lampTable = null;
-        lampTableTexture = null;
         if (lampsOn)
         {
             int n = grid.Lights.Count;
@@ -167,30 +169,168 @@ public static class FieldLights
             lampTable = Image.CreateFromData(n, 3, false, Image.Format.Rgbaf, bytes);
             lampTableTexture = ImageTexture.CreateFromImage(lampTable);
             RenderingServer.GlobalShaderParameterSet(lampTableName, lampTableTexture);
-            RenderingServer.GlobalShaderParameterSet(lampGridName,
-                ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * LampGrid.Slots / 4, grid.Nz, false, Image.Format.Rgba8, grid.Cells)));
-            if (grid.Rest.Length > 0)
-            {
-                var rest = new Half[grid.Rest.Length];
-                for (int i = 0; i < rest.Length; i++) rest[i] = (Half)grid.Rest[i];
-                RenderingServer.GlobalShaderParameterSet(lampRestName, ImageTexture.CreateFromImage(Image.CreateFromData(grid.Nx * 3, grid.Nz,
-                    false, Image.Format.Rgbah, System.Runtime.InteropServices.MemoryMarshal.AsBytes(rest.AsSpan()).ToArray())));
-            }
-            else
-            {
-                // no cell full: the shaders never read it
-                noRest ??= ImageTexture.CreateFromImage(Image.CreateEmpty(1, 1, false, Image.Format.Rgbah));
-                RenderingServer.GlobalShaderParameterSet(lampRestName, noRest);
-            }
+            using (var cells = Image.CreateFromData(grid.Nx * LampGrid.Slots / 2, grid.Nz, false, Image.Format.Rgba8, grid.Texels()))
+                lampGridTexture = ImageTexture.CreateFromImage(cells);
+            RenderingServer.GlobalShaderParameterSet(lampGridName, lampGridTexture);
             RenderingServer.GlobalShaderParameterSet(lampCellsName, new Vector3(grid.X0, grid.Z0, 1f / grid.Cell));
+            // nothing left out until the lattice is in (as where no cell is full: every lamp reaching a cell lit exactly there)
+            LatticeStandIns();
+            latticeFor = grid;
         }
         PublishLampDim();
     }
 
+    // the lattice's globals at the 1x1x1 stand-ins (no left-out light)
+    static void LatticeStandIns()
+    {
+        noRest ??= Empty3D(Image.Format.Rgbe9995);
+        RenderingServer.GlobalShaderParameterSet(lampRestName, noRest);
+        foreach (var name in lampFaceNames) RenderingServer.GlobalShaderParameterSet(name, noRest);
+        noTilt ??= Empty3D(Image.Format.Rgba8);
+        foreach (var name in lampTiltNames) RenderingServer.GlobalShaderParameterSet(name, noTilt);
+        noEnds ??= Empty3D(Image.Format.Rg8);
+        RenderingServer.GlobalShaderParameterSet(lampEndsName, noEnds);
+    }
+
+    // the last grid's textures: each global points at a stand-in first, so no material reads a freed one; a lattice still
+    // baking for it is dropped when it ends (its grid no longer the one set)
+    static void FreeLamps()
+    {
+        latticeFor = null;
+        latticeBake = null;
+        latticeUp = null;
+        if (lampTableTexture == null && lampGridTexture == null && lattice[0] == null) return;
+        LatticeStandIns();
+        if (noTable == null)
+        {
+            using var one = Image.CreateEmpty(1, 1, false, Image.Format.Rgbaf);
+            noTable = ImageTexture.CreateFromImage(one);
+        }
+        RenderingServer.GlobalShaderParameterSet(lampTableName, noTable);
+        if (noGrid == null)
+        {
+            using var one = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+            noGrid = ImageTexture.CreateFromImage(one);
+        }
+        RenderingServer.GlobalShaderParameterSet(lampGridName, noGrid);
+        for (int a = 0; a < lattice.Length; a++)
+        {
+            lattice[a]?.Dispose();
+            lattice[a] = null;
+        }
+        lampGridTexture?.Dispose();
+        lampGridTexture = null;
+        lampTableTexture?.Dispose();
+        lampTableTexture = null;
+        lampTable?.Dispose();
+        lampTable = null;
+    }
+
+    // the lattice's bake from the first night share over 0 (PublishLampDim) for the grid set: on a worker (LampGrid.BuildLattice,
+    // no engine call), its time and the bytes every thread allocated meanwhile with it
+    static void BeginLattice()
+    {
+        var grid = latticeFor;
+        latticeFor = null;
+        latticeBake = System.Threading.Tasks.Task.Run(() =>
+        {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), b0 = GC.GetTotalAllocatedBytes(true);
+            grid.BuildLattice();
+            return (grid, System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds, GC.GetTotalAllocatedBytes(true) - b0);
+        });
+    }
+
+    /// <summary>From the field's _Process: once the lattice of <paramref name="grid"/> (the one set) is baked, makes one of its
+    /// 3D textures a frame (nine, the globals still at the stand-ins, so a frame never mixes them) and with the last sets every
+    /// global at once, then drops the CPU's arrays (<see cref="LampGrid.DropLattice"/>). Nothing while no bake ended.</summary>
+    public static void PollLattice(LampGrid grid)
+    {
+        if (latticeUp == null)
+        {
+            if (latticeBake == null || !latticeBake.IsCompleted) return;
+            var done = latticeBake;
+            latticeBake = null;
+            if (done.IsFaulted)
+            {
+                GD.PushWarning("lamp lattice: " + done.Exception?.GetBaseException().Message);
+                return;
+            }
+            var (built, ms, bytes) = done.Result;
+            if (built != grid || built != lampsShown || built.Packed.Length == 0) return;   // a field since left, or nothing left out
+            latticeUp = built; latticeStep = 0; bakeMs = ms; bakeBytes = bytes; uploadMs = 0; uploadWorst = 0;
+            return;
+        }
+        if (latticeUp != grid || latticeUp != lampsShown) { latticeUp = null; return; }   // SetLamps since: FreeLamps took the made ones
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        int k = latticeStep++;
+        lattice[k] = k == 0 ? Lattice(grid, grid.Packed, Image.Format.Rgbe9995)
+            : k < 6 ? Lattice(grid, grid.Faces[k - 1], Image.Format.Rgbe9995)
+            : k < 8 ? Lattice(grid, grid.Tilts[k - 6], Image.Format.Rgba8)
+            : Lattice(grid, grid.Ends, Image.Format.Rg8);
+        if (k == lattice.Length - 1)
+        {
+            RenderingServer.GlobalShaderParameterSet(lampRestName, lattice[0]);
+            for (int a = 0; a < lampFaceNames.Length; a++) RenderingServer.GlobalShaderParameterSet(lampFaceNames[a], lattice[1 + a]);
+            for (int a = 0; a < lampTiltNames.Length; a++) RenderingServer.GlobalShaderParameterSet(lampTiltNames[a], lattice[6 + a]);
+            RenderingServer.GlobalShaderParameterSet(lampEndsName, lattice[8]);
+            RenderingServer.GlobalShaderParameterSet(lampRiseName, new Vector2(grid.Y0, 1f / grid.Rise));
+        }
+        double stepMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        uploadMs += stepMs; uploadWorst = Math.Max(uploadWorst, stepMs);
+        if (k < lattice.Length - 1) return;
+        latticeUp = null;
+        long points = grid.Packed.Length;
+        grid.DropLattice();
+        GD.Print($"MS2Godot lamp lattice: {grid.Wx}x{grid.Wz}x{grid.Ny} points, bake {bakeMs:0} ms {bakeBytes / 1048576.0:0.0} MB (all threads), "
+            + $"upload {uploadMs:0} ms over {lattice.Length} frames (worst {uploadWorst:0.0}), textures {points * 34 / 1048576.0:0.0} MB");
+    }
+
+    // one of the lamp lattice's arrays (LampGrid.Packed, Faces, Tilts, Ends) as a 3D texture: a texel a point, a slice a
+    // layer (the sampler filters between them); one buffer carries every slice's bytes (the image copies them)
+    static ImageTexture3D Lattice<T>(LampGrid grid, T[] points, Image.Format format) where T : unmanaged
+    {
+        int layer = grid.Wx * grid.Wz;
+        var texels = new byte[layer * System.Runtime.CompilerServices.Unsafe.SizeOf<T>()];
+        using var raw = new Godot.Collections.Array(); var slices = new Godot.Collections.Array<Image>(raw);
+        for (int k = 0; k < grid.Ny; k++)
+        {
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(points.AsSpan(k * layer, layer)).CopyTo(texels);
+            slices.Add(Image.CreateFromData(grid.Wx, grid.Wz, false, format, texels));
+        }
+        var lattice = new ImageTexture3D();
+        lattice.Create(format, grid.Wx, grid.Wz, grid.Ny, false, slices);
+        foreach (var slice in slices) slice.Dispose();
+        return lattice;
+    }
+
+    static ImageTexture3D Empty3D(Image.Format format)
+    {
+        using var empty = Image.CreateEmpty(1, 1, false, format);
+        using var raw = new Godot.Collections.Array { empty }; var list = new Godot.Collections.Array<Image>(raw);
+        var texture = new ImageTexture3D();
+        texture.Create(format, 1, 1, 1, false, list);
+        return texture;
+    }
+
     static LampGrid lampsShown;
-    static ImageTexture noRest;
+    static ImageTexture3D noRest, noTilt, noEnds;
+    static ImageTexture noTable, noGrid;
+    // LampGrid.Faces' arrays' globals, in its order
+    static readonly StringName[] lampFaceNames = { "ms2_lamp_pos_x", "ms2_lamp_neg_x", "ms2_lamp_pos_z", "ms2_lamp_neg_z", "ms2_lamp_down" };
+    // LampGrid.Tilts' arrays' globals, in its order
+    static readonly StringName[] lampTiltNames = { "ms2_lamp_tilt_under", "ms2_lamp_tilt_over" };
     static Image lampTable;
-    static ImageTexture lampTableTexture;
+    static ImageTexture lampTableTexture, lampGridTexture;
+    // the set grid's lattice textures (rest, the five faces, the two tilts, the ends), null until PollLattice makes them
+    static readonly ImageTexture3D[] lattice = new ImageTexture3D[9];
+    // the set grid while its lattice waits for the dusk; the bake running for it
+    static LampGrid latticeFor;
+    static System.Threading.Tasks.Task<(LampGrid Grid, double Ms, long Bytes)> latticeBake;
+    // the baked lattice being uploaded (a texture a frame), the next of its nine, and its numbers for the log line
+    static LampGrid latticeUp;
+    static int latticeStep;
+    static double bakeMs, uploadMs, uploadWorst;
+    static long bakeBytes;
 
     /// <summary>The raster lamp lights whose lit parts fade on their controllers (<see cref="LampGrid.Cycling"/>, a traffic
     /// signal's lenses) follow those parts at the shaders' scene <paramref name="time"/>, as the tracer's (<see cref="CycleLamp"/>):
@@ -224,6 +364,7 @@ public static class FieldLights
     static void PublishLampDim()
     {
         float d = lampsOn && nightLamps > 0 ? MathF.Pow(scale * nightLamps, 2.2f) : 0f;
+        if (d > 0f && latticeFor != null) BeginLattice();
         if (d == lampDimShown) return;
         lampDimShown = d;
         RenderingServer.GlobalShaderParameterSet(lampDimName, d);

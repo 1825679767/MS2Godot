@@ -207,6 +207,18 @@ public class PoolThreadEngineCallTests
             "InstrumentAudio's MIDI feeder thread: MidiOutput.OnTimer and MidiSynth.Mix are Ms2.Audio (no engine) using a thread-safe " +
             "non-engine clock; its engine calls (playback frame counts, PushBuffer, deferred idle stop) run under lock (EngineCalls.Gate) " +
             "while EngineCalls.Closed is unset, and _ExitTree stops playback and joins the feeder before freeing"),
+        new("scripts/FieldLights.cs", "grid.BuildLattice();", null,
+            "the lamp grid's left-out light, baked from the dusk: LampGrid.BuildLattice is Ms2.Formats (no engine) and reads the " +
+            "cells and the lights that do not cycle, which nothing sets after the build; the time and the allocation count are " +
+            "System calls; the textures and the shader globals are made on the main thread (FieldLights.PollLattice)"),
+        new("scripts/SkySight.cs", "SkyVisibility.Bake(tris, cuts, token, albedo: albedo)", null,
+            "the night sky visibility's bake: the cutout meshes' triangles and alpha maps (RtCasterSet, CutoutMaps, Ms2.Formats) " +
+            "and SkyVisibility.Bake (TriangleBvh, Ms2.Formats) use no engine; the base maps come from ModelBuilder.DecodeQuiet " +
+            "(FindQuiet's PackSet lookups, then DecodeOffThread builds and loads the Image under EngineCalls.Gate while the quit " +
+            "has not closed it), and SkySight.Pixels reads, converts and disposes each one under the same gate while the quit has " +
+            "not closed it; the texture and the shader globals are made on the main thread (SkySight.Poll)"),
+        new("scripts/SkySight.cs", ".ContinueWith(_ => cancel.Dispose())", null,
+            "SkySight.Release on a bake still running: disposes the cancel source once the bake ends (no engine call)"),
         new("scripts/StallRecorder.cs", "new Thread(sampler.Run)", null,
             "the stall recorder's sampler (off unless MS2_STALL is set): reads /proc and writes its TSV, no engine call; the recorder stops and joins it when it leaves the tree"),
         new("tests/OptionsThreadsCheck.cs", "new Thread(() =>", null,

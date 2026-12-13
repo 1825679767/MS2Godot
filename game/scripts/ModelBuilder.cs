@@ -955,18 +955,103 @@ public sealed class ModelBuilder
     static readonly Dictionary<string, Shader> fieldShaders = new();
     static readonly Dictionary<Shader, string> fieldCull = new();
 
-    /// <summary>The field shader compiled with <paramref name="forms"/> (BLEND, ADD, SHELL, FADE defines) and a cull define.</summary>
+    /// <summary>The field shader compiled with <paramref name="forms"/> (BLEND, ADD, SHELL, FADE defines) and a cull define,
+    /// in the lamp-shadow form while <see cref="LampShadowForm"/> holds.</summary>
     static Shader FieldVariant(string forms, string cull)
     {
         var key = forms + "|" + cull;
-        if (fieldShaders.TryGetValue(key, out var sh)) return sh;
+        if (!fieldShaders.TryGetValue(key, out var sh))
+        {
+            fieldShaders[key] = sh = NewFieldShader(forms, cull, false);
+            // the casters' form runs no light(), so it has no lamp-shadow twin
+            if (!forms.Contains("CASTER"))
+            {
+                var lamp = NewFieldShader(forms, cull, true);
+                lampTwin[sh] = lamp;
+                lampTwin[lamp] = sh;
+            }
+        }
+        return lampShadowForm && lampTwin.TryGetValue(sh, out var twin) ? twin : sh;
+    }
+
+    static Shader NewFieldShader(string forms, string cull, bool lampShadow)
+    {
         fieldCode ??= GD.Load<Shader>("res://shaders/field_lit.gdshader").Code;
         int nl = fieldCode.IndexOf('\n', fieldCode.IndexOf("shader_type")) + 1;
-        var defines = forms + (cull != null ? $"#define {cull}\n" : "");
-        fieldShaders[key] = sh = new Shader { Code = defines.Length == 0 ? fieldCode : fieldCode.Insert(nl, defines) };
+        var defines = forms + (cull != null ? $"#define {cull}\n" : "") + (lampShadow ? "#define LAMP_SHADOW\n" : "");
+        var sh = new Shader { Code = defines.Length == 0 ? fieldCode : fieldCode.Insert(nl, defines) };
         fieldCull[sh] = cull;
         fieldForms[sh] = forms;
+        if (lampShadow) lampForms.Add(sh);
         return sh;
+    }
+
+    static bool lampShadowForm;
+    /// <summary>Each field form and its lamp-shadow form, both ways.</summary>
+    static readonly Dictionary<Shader, Shader> lampTwin = new();
+    static readonly HashSet<Shader> lampForms = new();
+    /// <summary>The instance ids of the materials made in a field form (<see cref="TrackFieldMaterial"/>), which
+    /// <see cref="LampShadowForm"/> moves between the two forms.</summary>
+    static readonly List<ulong> fieldMaterials = new();
+    static int fieldMaterialsLive;
+
+    /// <summary>
+    /// Whether the field materials draw in the forms that hold light()'s lamp-shadow term (LAMP_SHADOW: <see cref="LampShadows"/>
+    /// sets it from the first frame the lamps light to the last, at night off the path tracer, and clears it when it leaves
+    /// the field). The term draws nothing without a lamp omni, yet only its being in the shader cost ~0.2 ms a frame at
+    /// 1920x1080 by day (Kerning, Tria and Ellinia on a 3060, the least frames of an in-run toggle against the shader without
+    /// it), so day and dungeons draw with the forms that leave it out. Both forms of each are compiled once and kept, and
+    /// <see cref="StepLampShadowForm"/> moves the field materials to the set form a few a frame: setting the shared shaders'
+    /// code instead recompiled them (~180 ms frames at each change), and moving all ~300 Kerning materials in one frame held
+    /// it ~25 ms. The change comes as the lamps start to light or have gone out, so a material still in the other form for
+    /// those frames draws the same. Materials made later take the set form from <see cref="FieldVariant"/>.
+    /// </summary>
+    internal static bool LampShadowForm
+    {
+        get => lampShadowForm;
+        set
+        {
+            if (lampShadowForm == value) return;
+            lampShadowForm = value;
+            formCursor = 0;
+            formDone = false;
+        }
+    }
+
+    static int formCursor;
+    static bool formDone = true;
+
+    /// <summary>Moves up to <paramref name="budget"/> field materials to the form <see cref="LampShadowForm"/> sets (each
+    /// frame while it changes); at the end of a pass drops the materials that are gone. Nothing once all are moved.</summary>
+    internal static void StepLampShadowForm(int budget)
+    {
+        if (formDone) return;
+        while (formCursor < fieldMaterials.Count && budget > 0)
+        {
+            if (GodotObject.InstanceFromId(fieldMaterials[formCursor++]) is ShaderMaterial sm && sm.Shader is { } sh
+                && lampForms.Contains(sh) != lampShadowForm && lampTwin.TryGetValue(sh, out var twin))
+            {
+                sm.Shader = twin;
+                budget--;
+            }
+        }
+        if (formCursor < fieldMaterials.Count) return;
+        fieldMaterials.RemoveAll(id => !GodotObject.IsInstanceIdValid(id));
+        fieldMaterialsLive = fieldMaterials.Count;
+        formDone = true;
+    }
+
+    /// <summary>Keeps <paramref name="sm"/> for <see cref="LampShadowForm"/> when it draws in a field form with a lamp-shadow
+    /// twin (each field material as it is made, and the copies of one: <see cref="MaterialCopy.Of"/>). The dead ones are
+    /// dropped at the end of each change, and here when the list has doubled since.</summary>
+    internal static void TrackFieldMaterial(ShaderMaterial sm)
+    {
+        if (sm.Shader == null || !lampTwin.ContainsKey(sm.Shader)) return;
+        fieldMaterials.Add(sm.GetInstanceId());
+        // not while a change is under way (StepLampShadowForm's place in the list)
+        if (fieldMaterials.Count < 2 * fieldMaterialsLive + 1024 || !formDone) return;
+        fieldMaterials.RemoveAll(id => !GodotObject.IsInstanceIdValid(id));
+        fieldMaterialsLive = fieldMaterials.Count;
     }
 
     static readonly Dictionary<Shader, string> fieldForms = new();
@@ -1155,6 +1240,7 @@ public sealed class ModelBuilder
         {
             // field meshes: Gamebryo-style gamma-space lighting (shaders/field_lit.gdshader)
             var sm = new ShaderMaterial { Shader = FieldShader(m) };
+            TrackFieldMaterial(sm);
             sm.SetShaderParameter(ShaderParam.HasTex, tex != null);
             if (tex != null) sm.SetShaderParameter(ShaderParam.BaseTex, tex);
             var dark = m.Textures.TryGetValue("dark", out var darkName) ? Texture(darkName) : null;
@@ -1848,6 +1934,11 @@ public sealed class ModelBuilder
     /// <summary>The archive entry of a NIF's texture name, for a worker: <see cref="Texture"/>'s lookup without its warning
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
     internal (string Archive, string Entry) FindQuiet(string fileName) => Find(fileName, false);
+
+    /// <summary>A NIF texture name's pixels decoded on a worker (<see cref="FindQuiet"/> then <see cref="DecodeOffThread"/>);
+    /// null when the packs do not hold it.</summary>
+    internal Image DecodeQuiet(string fileName) =>
+        FindQuiet(fileName) is { Entry: not null } at ? DecodeOffThread(at.Archive, at.Entry) : null;
 
     /// <summary>A texture entry's pixels decoded on a worker, as <see cref="Dds"/> decodes them: the read off the gate, the
     /// Image built under <see cref="EngineCalls.Gate"/> while the quit has not closed it (null then, or when it fails).</summary>

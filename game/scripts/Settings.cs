@@ -300,6 +300,20 @@ public static class Settings
     static bool? dayNight;
 
     /// <summary>
+    /// How many of the raster's night lamps cast a real shadow (LampShadows, Ms2.Formats.World.LampShadowSlots): the ones that
+    /// light the own character most, 0..<see cref="MaxLampShadows"/>, 0 none. [render] lamp_shadows in res://local.cfg or
+    /// user://settings.cfg, MS2_LAMP_SHADOWS overrides. Each field reads it as it loads.
+    /// </summary>
+    public static int LampShadows
+    {
+        get => lampShadows ??= int.TryParse(Text("MS2_LAMP_SHADOWS", "render", "lamp_shadows"), out int n)
+            ? System.Math.Clamp(n, 0, MaxLampShadows) : DefaultLampShadows;
+        set => lampShadows = System.Math.Clamp(value, 0, MaxLampShadows);
+    }
+    static int? lampShadows;
+    public const int MaxLampShadows = 8, DefaultLampShadows = 6;
+
+    /// <summary>
     /// How bright the day and night cycle's night is, 0..100 (Ms2.Formats.World.DayNight.Look): 0 uses the night colours
     /// from before the option (darker), 50 the default, 100 the brightest that still reads as night. [render] night_brightness in
     /// res://local.cfg or user://settings.cfg, MS2_NIGHT_BRIGHTNESS overrides; setting it here changes the running field at

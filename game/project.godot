@@ -741,16 +741,68 @@ ms2_lamp_grid={
 "value": ""
 }
 ms2_lamp_rest={
-"type": "sampler2D",
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_pos_x={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_neg_x={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_pos_z={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_neg_z={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_down={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_tilt_under={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_tilt_over={
+"type": "sampler3D",
+"value": ""
+}
+ms2_lamp_ends={
+"type": "sampler3D",
 "value": ""
 }
 ms2_lamp_cells={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+ms2_lamp_rise={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
 ms2_lamp_dim={
 "type": "float",
 "value": 0.0
+}
+ms2_sky_night={
+"type": "float",
+"value": 0.0
+}
+ms2_sky_vis={
+"type": "sampler3D",
+"value": ""
+}
+ms2_sky_origin={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 100)
+}
+ms2_sky_scale={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
 }
 ms2_fog={
 "type": "vec4",
