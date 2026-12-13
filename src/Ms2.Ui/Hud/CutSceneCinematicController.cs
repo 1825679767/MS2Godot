@@ -54,7 +54,7 @@ public sealed class CutSceneCinematicController : UiController, ICinematicPane
     public override void Layout(double stageW, double stageH)
     {
         if (Host.Entity == null) return;
-        Host.Align(Host.Entity, 5, 0, 0);
+        Host.Align(Host.Entity, 5, 1, 1);
         Host.Invoke("setStageSize", ClientWidth, ClientHeight, MovieScale);
     }
 

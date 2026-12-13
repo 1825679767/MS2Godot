@@ -14,6 +14,8 @@ namespace Ms2Godot.Ui;
 /// ASMouseCursor::SetCursorMode (asmousecursor.cpp:53-79): while the window is active (vfunc_19, mode 1) the system cursor
 /// is hidden and the clip draws it; when inactive (vfunc_20, mode 2) the system cursor shows and the clip hides. The system
 /// cursor is hidden only once the clip is known, so a movie that fails to load never leaves the window without a cursor.
+/// A Godot window shown over the game (a file dialog where the platform has no native one, an option list) takes mode 2 too
+/// (<see cref="PopupShown"/>).
 /// </summary>
 public partial class MouseCursorLayer : CanvasLayer
 {
@@ -24,6 +26,8 @@ public partial class MouseCursorLayer : CanvasLayer
     As3View view;
     Viewport sizeSource;
     bool active = true;
+    /// <summary>The Godot windows under the root seen so far (each one's visibility moves the cursor mode).</summary>
+    readonly List<Window> windows = new();
 
     public static MouseCursorLayer Instance => instance;
     public MouseCursorController Controller => controller;
@@ -63,6 +67,9 @@ public partial class MouseCursorLayer : CanvasLayer
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
         GetTree().NodeAdded += KeepLast;
+        GetTree().NodeAdded += TrackWindow;
+        GetTree().NodeRemoved += UntrackWindow;
+        foreach (var n in GetTree().Root.FindChildren("*", nameof(Window), true, false)) TrackWindow(n);
         Relayout();
     }
 
@@ -88,6 +95,10 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
         GetTree().NodeAdded -= KeepLast;
+        GetTree().NodeAdded -= TrackWindow;
+        GetTree().NodeRemoved -= UntrackWindow;
+        foreach (var w in windows) if (IsInstanceValid(w)) w.VisibilityChanged -= ApplyMode;
+        windows.Clear();
         if (UiHost.MouseCursor == controller) UiHost.MouseCursor = null;
         if (instance == this) instance = null;
         Input.MouseMode = Input.MouseModeEnum.Visible;
@@ -107,11 +118,46 @@ public partial class MouseCursorLayer : CanvasLayer
         else if (what == NotificationApplicationFocusOut) { active = false; ApplyMode(); }
     }
 
+    /// <summary>A Godot window (Window and its kinds: FileDialog, PopupMenu, a tooltip panel) entering the tree: its showing
+    /// and hiding apply the cursor mode again, and it is dropped as it leaves.</summary>
+    void TrackWindow(Node n)
+    {
+        if (n is not Window w || w == GetTree().Root || windows.Contains(w)) return;
+        windows.Add(w);
+        w.VisibilityChanged += ApplyMode;
+    }
+
+    /// <summary>A tracked window leaving the tree. The tree's NodeRemoved (unhooked in <see cref="_ExitTree"/>), not a handler
+    /// on the window: when the layer leaves first, _ExitTree has already unhooked every window, and a handler left on the window
+    /// would unhook it again (Godot's "disconnect a nonexistent connection" on quit).</summary>
+    void UntrackWindow(Node n)
+    {
+        if (n is not Window w || !windows.Remove(w)) return;
+        w.VisibilityChanged -= ApplyMode;
+        ApplyMode();
+    }
+
+    /// <summary>
+    /// Whether a Godot window is shown. The root draws an embedded window on its sub-window canvas (layer 1024), above this
+    /// layer (100), and a window of its own is another OS window: either way the clip would be under it or outside it, with the
+    /// system cursor hidden (GitHub issue #125: the image upload's file dialog had no cursor). The client's only windows of
+    /// this kind are the OS's modal dialogs (CFileDialog::DoModal, the upload's open file), under which its own window is
+    /// inactive (vfunc_20, mode 2): the system cursor shows while one is up.
+    /// </summary>
+    public bool PopupShown
+    {
+        get
+        {
+            foreach (var w in windows) if (IsInstanceValid(w) && w.Visible) return true;
+            return false;
+        }
+    }
+
     /// <summary>SetCursorMode: mode 1 hides the system cursor and shows the clip; mode 2 the other way round. Before the clip is
-    /// known the system cursor stays.</summary>
+    /// known, and while a Godot window is shown (<see cref="PopupShown"/>), the system cursor stays.</summary>
     void ApplyMode()
     {
-        bool soft = active && controller is { Ready: true };
+        bool soft = active && controller is { Ready: true } && !PopupShown;
         if (movie != null) movie.Visible = soft;
         Input.MouseMode = soft ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
     }

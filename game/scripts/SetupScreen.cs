@@ -89,9 +89,10 @@ public partial class SetupScreen : Control
         start.Pressed += OnStart;
         box.AddChild(start);
 
-        dirDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false, Title = "Client Data folder" };
+        // the platform's own file dialog where it has one, Godot's otherwise
+        dirDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenDir, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "Client Data folder" };
         dirDialog.DirSelected += d => { dataDir = d; Refresh(); };
-        fileDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false, Title = "nif.xml", Filters = new[] { "*.xml ; XML" } };
+        fileDialog = new FileDialog { FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true, Title = "nif.xml", Filters = new[] { "*.xml ; XML" } };
         fileDialog.FileSelected += f => { nifPath = f; Refresh(); };
         AddChild(dirDialog);
         AddChild(fileDialog);

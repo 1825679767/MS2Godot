@@ -37,6 +37,18 @@ public sealed class BlueprintMarketDialogController : UiController
     const string EntityClass = "scaleform.ms2.controls.dialog.BlueprintMarketDialog";
     public override string TypeName => "BlueprintMarketDialog";
 
+    /// <summary>DAT_1439f8ccc / DAT_1439f8cd0: the exp bar's and the adventure bar's heights.</summary>
+    public int BottomBarHeight = 21, AdventureBarHeight = 21;
+
+    /// <summary>vfunc_43 (@0x140bbae80, uiblueprintmarketdialog.cpp:303-310): no UIDialog layout (the movie's alignment and a
+    /// saved place are not used); m_90 (the movie root as an ASDialog) goes to the bottom right corner, vfunc_2(8, 0, -h), above
+    /// the bottom bars: FUN_1418dd0c0 (the exp bar's height - 2) + FUN_1418dd110 (the adventure bar's - 2 with feature 0xbd, else 0).</summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (Host?.Entity is not { } e) return;
+        Host.Align(e, 8, 0, -(BottomBarHeight - 2 + (Model.IsFeatureEnabled(MainPlayerInfoController.AdventureLevelFeature) ? AdventureBarHeight - 2 : 0)));
+    }
+
     public override AsObject FindEntity()
     {
         static bool Is(AsClass k) { for (; k != null; k = k.Super) if (k.Name == EntityClass) return true; return false; }

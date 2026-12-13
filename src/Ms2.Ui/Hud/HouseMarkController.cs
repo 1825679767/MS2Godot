@@ -372,3 +372,26 @@ public sealed class HouseMarkController : UiController
         ToggleContract(m.Group);
     }
 }
+
+/// <summary>
+/// When the HUD adds the field's sale sign marks. The client adds a mark as each sale post entity loads
+/// (CubeMapInformationService::FUN_1410cef70, the entity change handler, runs FUN_1410cf160 for every entity outside world
+/// state 6, cubemapinformationservice_3.cpp:2366-2375 and 4027-4032), so the login's first field gets its marks the same
+/// as a field moved into. The HUD reads the kept map once the field has loaded: once for the first field, then once
+/// after each move.
+/// </summary>
+public sealed class HouseMarkEntry
+{
+    bool pending = true;     // the login's first field, then each move's
+
+    /// <summary>A field move started: the new field's marks are added at its load.</summary>
+    public void FieldMoved() => pending = true;
+
+    /// <summary>True once per field, at the first call after it has loaded.</summary>
+    public bool Due(bool fieldLoaded)
+    {
+        if (!pending || !fieldLoaded) return false;
+        pending = false;
+        return true;
+    }
+}

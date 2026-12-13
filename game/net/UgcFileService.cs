@@ -238,13 +238,14 @@ public sealed class UgcFileService : IUgcFiles
     /// <summary>
     /// FUN_141b6e360 (open) or FUN_141b6e6f0 (save, the overwrite asked) (util.cpp): a file dialog under <paramref name="host"/> in
     /// the client folder <paramref name="dir"/> with one Godot filter; the pick's file system path, or "" when it is cancelled.
+    /// The client's box is the OS's own (CFileDialog::DoModal): the platform's native dialog where it has one, else Godot's.
     /// </summary>
     public static void PickFile(Node host, string dir, string filter, bool save, Action<string> picked)
     {
         var d = new FileDialog
         {
             FileMode = save ? FileDialog.FileModeEnum.SaveFile : FileDialog.FileModeEnum.OpenFile,
-            Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false,
+            Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = true,
             CurrentDir = ProjectSettings.GlobalizePath(dir == "./" || dir == ".\\" ? "user://" : Local(dir, true)),
             Filters = new[] { filter },
         };

@@ -37,6 +37,14 @@ public sealed class MusicConcertDialogController : UiController
     /// uidialog.cpp:848; CUIService::IsDialogClosable, uiservice.cpp:1009).</summary>
     public override bool NotClosable => true;
 
+    /// <summary>vfunc_43 (@0x140e6a050, uimusicconcertdialog.cpp:155-162): UIDialog's layout, then the movie entity's
+    /// vfunc_2(5, 0, 0x19), the stage's top left corner 25 down, on every layout (open and resize), a saved place included.</summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        base.Layout(stageW, stageH);
+        if (Host?.Entity is { } e) Host.Align(e, 5, 0, 0x19);
+    }
+
     public override AsObject FindEntity()
     {
         static Ms2.Avm2.Flash.AsDisplayObject Walk(Ms2.Avm2.Flash.AsDisplayObject o)
