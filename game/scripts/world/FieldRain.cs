@@ -21,8 +21,9 @@ namespace Ms2Godot.World;
 /// NiPSParticleSystem::LoadBinary sets IS_PARTICLE_SYSTEM, the flag that turns the depth fog off for a nif's particles.
 /// The system's bound is a 3000-unit sphere at the world origin, so the whole system goes unseen when that sphere is out
 /// of the camera's frustum (the node's Visible here).
-/// STILL-OPEN: the cubes added or removed at run time (RainCubeHeights) and a rain turned on by a field property
-/// (FieldPropertyWeather) are not ported.
+/// The columns are the field's height index (<see cref="RainCubeHeights"/>, owned by the field). The cubes and vibrate
+/// objects that change it at run time mark the system dirty (<see cref="MarkDirty"/>). A rain that a field property turns
+/// on (FieldPropertyWeather, weather 3 and 4) is a new sky object built by Field.ApplyWeatherProperty on the same index.
 /// </summary>
 public sealed partial class FieldRain : Node3D
 {
@@ -61,7 +62,7 @@ void fragment() {
 
     /// <summary>The rain of a field: its entities' cube columns, the local player's position (Godot space) and the
     /// CommonResource rainDropPath. Null when no texture of the flipbook is found.</summary>
-    public static FieldRain Create(ModelBuilder builder, IEnumerable<FieldEntity> entities, Func<Vector3?> player, string rainDropPath)
+    public static FieldRain Create(ModelBuilder builder, RainCubeHeights heights, Func<Vector3?> player, string rainDropPath)
     {
         const string prefix = "./Data/" + EffectArchive + "/";
         string path = (rainDropPath ?? "").Replace('\\', '/');
@@ -73,7 +74,6 @@ void fragment() {
             frames[i] = builder.TextureEntry(EffectArchive, entry);
             if (frames[i] == null) { GD.PushWarning($"rain: no {entry}"); return null; }
         }
-        var heights = RainCubeHeights.Build(entities);
         GD.Print($"field rain: {heights.Count} cube columns");
         return new FieldRain(heights, player, frames);
     }
@@ -100,6 +100,10 @@ void fragment() {
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
     }
+
+    /// <summary>DestroyRain (effectservice.cpp:1914): the height index changed, the next tick fills the columns again
+    /// (RainDropSystem's MarkDirty @0x1416f17e0).</summary>
+    public void MarkDirty() => emitter?.MarkDirty();
 
     public override void _Ready()
     {

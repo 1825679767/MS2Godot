@@ -158,7 +158,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     string defaultMapEffectId;
     PackSet weatherPacks;
     ModelBuilder weatherBuilder;
-    IReadOnlyList<FieldEntity> weatherEntities;
+    // CubeMapInformationService's height index (f2a8): the map's cube columns, changed by the cubes and vibrate objects at run
+    // time; the field's rain reads it, across weather swaps
+    Ms2.Ui.RainCubeHeights rainHeights;
     /// <summary>An object's MS2 position and facing Z rotation in degrees (WorldService::FUN_141bd1200, LocalCamera NPC target).</summary>
     public Func<int, (System.Numerics.Vector3 Position, float RotZ)?> ObjectPose;
     /// <summary>WorldService::FUN_141bd9e60 / FUN_141bda050: fade other PCs and NPCs except skipId for LocalCamera NPC target.</summary>
@@ -407,9 +409,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModels));
         weatherPacks = packs;
         weatherBuilder = builder;
-        weatherEntities = map.Entities;
+        rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
         defaultMapEffectId = fd?.MapEffectId;
-        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, weatherEntities, () => player?.GlobalPosition) is { } weather)
+        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, rainHeights, () => player?.GlobalPosition) is { } weather)
         {
             fieldWeather = weather;
             AddChild(weather);
@@ -454,6 +456,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
         if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf));
+        BindRainColumns();
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
             commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
@@ -599,6 +602,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         bloom.DofRange = TriggerCamera.Effects;   // the range the depth of field reads (gfRange), the trigger cameras' to set
         // PCBase::vfunc_68 (pcbase.cpp:1864-1868): in a local camera only the camera's target turns, and only when the setup lets it
         if (player != null) player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+        // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock)
+        Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active?.TriggerCamera?.AllowsMove ?? true;
         OnFieldBuilt(builder, map, fieldName);
         Built?.Invoke(this, builder);
         Audio = FieldAudio.Start(this, data, packs, fieldName, map, player, player?.Anim);   // sound: game/audio
@@ -641,7 +646,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             steps.EffectFile = f => ground.Play(f, player.GlobalPosition, player.Visual?.GlobalRotation.Y ?? 0);
             steps.Ground = () => player.GroundMaterial;
             // PlayEffects' tests for MyPC (groundeffectdata.cpp:278-291): the job group's battle stance "run*" skip; MyPC passes
-            // the optimizer test; the first-person camera's hide flag (m_unk_b0) is not ported (no first-person camera)
+            // the optimizer test; the first-person camera's hide flag (m_unk_b0) stays off: that mode (CFPSCameraMode, camera mode
+            // 10) is not ported; its two entries are a camera function cube that no item installs (ObjectData.FunctionCube.Camera)
+            // and the camera mode cycle of the developer camera keys (CameraMgr::FUN_140aea7f0: Ctrl+F6, camera.cpp:1952-1988; the
+            // region gate at :1917-1918 opens them to every account in the KR region and to GM level 52 and up in the NA region),
+            // a developer tool with no content behind it, left unported with Ctrl+F4 and Shift+F5 (not a player gap)
             steps.Allows = (action, g) => Ms2.Net.Replay.GroundEffectGate.Allows(true, Net.LiveSession.Instance?.Me.User?.JobCode ?? 0,
                 player.InBattle, action, g, false, true, true);
             player.StepKey += steps.Step;   // the body's run*/walk* keys (PCBase::TextKeyEvent)
@@ -774,6 +783,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (TriggerCamera != null && Net.CameraShakes.Effects.Emptied?.Target == TriggerCamera) Net.CameraShakes.Effects.Emptied = null;
         Breakables?.Detach();
         Vibrates?.Detach();
+        UnbindRainColumns();
         SearchProps?.RestoreAll();
         if (Interacts != null)
         {
@@ -1265,17 +1275,26 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov);
     }
 
-    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0), the local mode's while it runs.</summary>
-    float CurrentModeFov => TriggerCamera?.Local is { } local ? local.Fov : modeFov;
+    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local mode's, or the lock, fly-by or
+    /// action mode's while it runs.</summary>
+    float CurrentModeFov => TriggerCamera switch
+    {
+        { Local: { } local } => local.Fov,
+        { RunsModeSetting: true } tc => tc.Current.Fov,
+        _ => modeFov,
+    };
 
     /// <summary>FUN_140ad4ff0 (@0x140ad4ff0, unit_140ad1860_mousecontroller.cpp:1104-1112): the current mode's vfunc_11.
     /// The follow mode keeps it as its fov and the camera takes it while that mode places the camera (CCameraMode
-    /// m_pOwner->FUN_140947940, cameramode.cpp:157-164). STILL-OPEN: a lock or fly-by mode as the current one (its
-    /// CCameraMode::vfunc_11) is not ported; the follow mode keeps the fov for when it shows again.</summary>
+    /// m_pOwner->FUN_140947940, cameramode.cpp:157-164). A running local, lock, fly-by or action mode takes it instead
+    /// (TriggerCamera.SetActiveFov), and the camera shows it on that mode's next frame.
+    /// Deviation: the client leaves the follow mode's fov as it was, so after such a mode the old mouse-mode fov comes back
+    /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov)
     {
         if (TriggerCamera?.Local is { } local) local.SetFov(fov);
-        else SetFollowFov(fov);
+        else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
+        SetFollowFov(fov);
     }
 
     // CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on the follow mode: m_setting.m_0, and the
@@ -1570,11 +1589,54 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         string effectId = defaultMapEffectId;
         if (Ms2.Ui.Hud.FieldProperties.WeatherEffectKey(weather) is { } key)
             effectId = Ms2.Ui.GameTables.Shared(weatherPacks, GameOptions.StringLanguage).CommonResource(key);
-        if (World.FieldWeather.Create(weatherPacks, weatherBuilder, effectId, weatherEntities, () => player?.GlobalPosition) is { } next)
+        if (World.FieldWeather.Create(weatherPacks, weatherBuilder, effectId, rainHeights, () => player?.GlobalPosition) is { } next)
         {
             fieldWeather = next;
             AddChild(next);
         }
+    }
+
+    Ms2.Ui.CubeCellMap rainCells;
+    Ms2.Ui.FieldVibrates rainVibrates;
+
+    /// <summary>The height index's run-time writers (<see cref="Ms2.Ui.RainCubeHeights.Apply"/>): the cube map's changes and
+    /// the vibrate objects' break, drop and return. Each change that writes the index marks the rain dirty (DestroyRain).</summary>
+    void BindRainColumns()
+    {
+        if (rainHeights == null) return;
+        rainCells = player?.Cubes?.Cells;
+        rainVibrates = Net.LiveSession.Instance?.Vibrates;
+        if (rainCells != null) rainCells.Changed += OnRainCubeChanged;
+        if (rainVibrates != null) { rainVibrates.CellCleared = OnRainVibrateCleared; rainVibrates.CellReturned = OnRainVibrateReturned; }
+    }
+
+    void UnbindRainColumns()
+    {
+        if (rainCells != null) rainCells.Changed -= OnRainCubeChanged;
+        if (rainVibrates != null && rainVibrates.CellCleared == OnRainVibrateCleared) { rainVibrates.CellCleared = null; rainVibrates.CellReturned = null; }
+        rainCells = null;
+        rainVibrates = null;
+    }
+
+    void OnRainCubeChanged(Ms2.Ui.CubeChange c)
+    {
+        if (rainHeights.Apply(c, rainCells, rainVibrates)) DestroyRain();
+    }
+
+    void OnRainVibrateCleared(Ms2.Ui.FieldVibrates.Entry e)
+    {
+        if (rainHeights.VibrateCleared(e, rainCells, rainVibrates)) DestroyRain();
+    }
+
+    void OnRainVibrateReturned(Ms2.Ui.FieldVibrates.Entry e)
+    {
+        if (rainHeights.VibrateReturned(e, rainCells)) DestroyRain();
+    }
+
+    /// <summary>CEffectService::DestroyRain (effectservice.cpp:1914): the rain drop system refills its columns.</summary>
+    void DestroyRain()
+    {
+        if (fieldWeather != null && GodotObject.IsInstanceValid(fieldWeather)) fieldWeather.Rain?.MarkDirty();
     }
 
     /// <summary>The free camera is on (CameraMgr mode 6 is the running mode).</summary>

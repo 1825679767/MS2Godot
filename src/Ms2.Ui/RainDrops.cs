@@ -11,9 +11,12 @@ namespace Ms2.Ui;
 /// sets them from the entity: field70 when its model contains MS2CubeProp (0xd8dea70d), field6c from GeneratePhysX
 /// (0x38141815). FUN_1410cf160 (cubemapinformationservice_3.cpp:4026-4048) makes the cube for an MS2CubeProp entity
 /// at the cell of its Position (0xfd95ca52). It tests MS2SalePost (0xf01a7608) first, and a sale post gets no cube.
-/// STILL-OPEN: the cubes the client adds and removes at run time: house and item cubes (FUN_1410c06b0,
-/// cubemapinformationservice_3.cpp:5093) and the removal that lowers a column (FUN_1410b25a0, vibrator and
-/// breakable cubes). Each of these marks the rain dirty (DestroyRain, effectservice.cpp:1914).
+/// At run time a cube that enters f98 (FUN_1410c06b0, cubemapinformationservice_3.cpp:5092-5093: a placed cube whose item has
+/// install cubeProp and generatePhysX, FUN_1408a0480 ugcmapdata_1.cpp:136-137, or a map cube coming back) adds its cell, a
+/// cube that leaves (FUN_1410c1910, :5256) lowers its column (<see cref="Remove"/>), and so do a vibrate object's break and
+/// drop (entityvibrator.cpp:167, :593); its return adds the cell again when the entity is a cube (:291-295). Each of these
+/// marks the rain dirty (DestroyRain, effectservice.cpp:1914): see <see cref="Apply"/>, <see cref="VibrateCleared"/> and
+/// <see cref="VibrateReturned"/>.
 /// </summary>
 public sealed class RainCubeHeights
 {
@@ -64,6 +67,89 @@ public sealed class RainCubeHeights
     {
         int key = Key(x, y);
         if (!heights.TryGetValue(key, out int old) || old < z) heights[key] = z;
+    }
+
+    /// <summary>
+    /// FUN_1410b25a0 (cubemapinformationservice_1.cpp:81-103): a cube left the cell (x, y, z). Nothing when the column's
+    /// height is above z. Otherwise the height becomes the first cell below z, going down, that holds a cube
+    /// (GetCubeAtCell) whose entity is not a broken vibrate object (FindVibrator, FUN_1411cd550); the walk stops above 0
+    /// (<c>while (--height &gt; 0)</c>), so a column with no such cube is left at height 0, as in the client. True when the
+    /// height was set: the client then calls DestroyRain.
+    /// </summary>
+    public bool Remove(int x, int y, int z, Func<int, int, int, bool> standingCubeAt)
+    {
+        int key = Key(x, y);
+        if (heights.TryGetValue(key, out int old) && old > z) return false;
+        int height = z;
+        while (--height > 0)
+            if (standingCubeAt(x, y, height)) break;
+        heights[key] = height;
+        return true;
+    }
+
+    /// <summary>
+    /// A cube change of the field's cube map; true when the rain is dirty (DestroyRain). A cube that enters f98 runs
+    /// FUN_1410c06b0 (:5092-5093): its cell is added when its field70 and field6c are set (<see cref="CubeCellMap.RaisesColumn"/>);
+    /// a placed cube is made by CreateCube and a map cube coming back by FUN_1410be0c0 (:4176-4177), both reaching
+    /// FUN_1410c06b0 through the entity's create message (FUN_1410cef70 -> FUN_1410cf5c0, :2377, :5678). A cube that leaves
+    /// (FUN_1410c1910) lowers its column at its point (:5256). A cube going away until its respawn, coming back, or
+    /// turning does not touch the heights (only :4011, :5093 and :5256 call the index in the service).
+    /// </summary>
+    public bool Apply(CubeChange c, CubeCellMap cells, FieldVibrates vibrates)
+    {
+        var (x, y, z) = CubeCell.Unpack(c.Key);   // FUN_1408a0400: the key's signed bytes, the point FUN_1410c1910 gets
+        switch (c.Kind)
+        {
+            case CubeChangeKind.Placed:
+            case CubeChangeKind.MapRestored:
+                if (!cells.RaisesColumn(c.Key)) return false;
+                Add(x, y, z);
+                return true;
+            case CubeChangeKind.Removed:
+            case CubeChangeKind.MapRemoved:
+                return Remove(x, y, z, (cx, cy, cz) => StandingCubeAt(cells, vibrates, cx, cy, cz));
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>A vibrate object broke (the cast ctor, entityvibrator.cpp:162-167) or dropped (StartFall, :590-593): its
+    /// rest position's cell (m_ac, FUN_1408a1430) lowers its column, whether or not the entity is a cube. True when the rain
+    /// is dirty.</summary>
+    public bool VibrateCleared(FieldVibrates.Entry e, CubeCellMap cells, FieldVibrates vibrates)
+    {
+        var (x, y, z) = Cell(e.Position);
+        return Remove(x, y, z, (cx, cy, cz) => StandingCubeAt(cells, vibrates, cx, cy, cz));
+    }
+
+    /// <summary>A vibrate object came back into place (Update's return, entityvibrator.cpp:291-295): when its entity has a
+    /// cube (FindCubeByEntityRef) the rest position's cell is added. True when the rain is dirty.</summary>
+    public bool VibrateReturned(FieldVibrates.Entry e, CubeCellMap cells)
+    {
+        if (!IsCubeEntity(e, cells)) return false;
+        var (x, y, z) = Cell(e.Position);
+        Add(x, y, z);
+        return true;
+    }
+
+    /// <summary>FindCubeByEntityRef of a vibrate object: its entity is the MS2CubeProp entity whose cube holds its cell (the
+    /// first cube prop of the cell, FUN_1410c1330), and that cube is in f98.</summary>
+    public static bool IsCubeEntity(FieldVibrates.Entry e, CubeCellMap cells)
+    {
+        if (e?.Entity == null || cells == null || !MakesCube(e.Entity)) return false;
+        var (x, y, z) = Cell(e.Position);
+        int key = CubeCell.Key(x, y, z);
+        return cells.TryMapCell(key, out _, out var at) && cells.TryTraits(key, out _)
+            && at == new System.Numerics.Vector3((float)e.Position.X, (float)e.Position.Y, (float)e.Position.Z);
+    }
+
+    /// <summary>FUN_1410b25a0's test of a cell: a cube there (GetCubeAtCell) that is not a broken vibrate object. GetCubeAtCell
+    /// goes through GetCubeByKey, which returns no cube for one in the away list (cubemapinformationservice_3.cpp:617-624),
+    /// so an away cube does not count.</summary>
+    static bool StandingCubeAt(CubeCellMap cells, FieldVibrates vibrates, int x, int y, int z)
+    {
+        if (cells == null || !cells.HasCubeAtKey(CubeCell.Key(x, y, z))) return false;
+        return vibrates == null || !vibrates.BrokenCubeAt(x, y, z, cells);
     }
 
     /// <summary>The column's top cell z, or int.MinValue when it has no cube (GetHeight, cubecraft_3.cpp:449-454).</summary>

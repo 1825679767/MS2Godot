@@ -30,7 +30,7 @@ public sealed partial class FieldWeather : Node3D
     const float AheadOfCamera = 1500f;   // FUN_1411aab90 fDistance
 
     /// <summary>The weather of a map effect, or null when it has no weather part with a sky object.</summary>
-    public static FieldWeather Create(PackSet packs, ModelBuilder builder, string mapEffectId, IEnumerable<FieldEntity> entities = null, Func<Vector3?> player = null)
+    public static FieldWeather Create(PackSet packs, ModelBuilder builder, string mapEffectId, RainCubeHeights heights = null, Func<Vector3?> player = null)
     {
         if (string.IsNullOrEmpty(mapEffectId)) return null;
         var part = new EffectTable(packs).Get(mapEffectId)?.LastOrDefault(p => p.Type == "weather");
@@ -47,14 +47,20 @@ public sealed partial class FieldWeather : Node3D
             var w = new FieldWeather { Name = "FieldWeather" };
             w.AddChild(new EffectInstance(scene, builder, 1e7f, 0, cycleLit: true) { Name = "Sky" });
             // SetSkyObject's SetRainEnabled(nIndex >= 3 && nIndex <= 4) (effectservice.cpp:1898)
-            if (RainDropRule.Enabled(part.FallType) && entities != null && player != null
-                && FieldRain.Create(builder, entities, player, tables.CommonResource("rainDropPath")) is { } rain)
+            if (RainDropRule.Enabled(part.FallType) && heights != null && player != null
+                && FieldRain.Create(builder, heights, player, tables.CommonResource("rainDropPath")) is { } rain)
+            {
+                w.Rain = rain;
                 w.AddChild(rain);
+            }
             GD.Print($"field weather: {mapEffectId} fallType {part.FallType} {entry}, {scene.Systems.Count} systems");
             return w;
         }
         catch (Exception ex) { GD.PushWarning($"weather {entry}: {ex.Message}"); return null; }
     }
+
+    /// <summary>The rain drop system of a rain sky object (SetRainEnabled), or null.</summary>
+    public FieldRain Rain { get; private set; }
 
     public override void _Ready() => TopLevel = true;
 

@@ -69,6 +69,37 @@ public class LocalCameraTests
         for (float s = 0; s < seconds && cam.PendingMode == 0; s += dt) cam.Frame(dt, zoom, t);
     }
 
+    /// <summary>CLocalTargetCameraMode::vfunc_34 (localtargetcameramode.h:54), asked by CameraMgr::FUN_140aed3e0 in the own
+    /// pc's move gate (Unk_PCMove::FUN_141683ef0, unit_141682f80.cpp:515): a running setup with CharacterMovable off shuts
+    /// the own keys (move, jump, casts, a clicked quick slot) until the mode is gone.</summary>
+    [Test, NonParallelizable]   // sets the process-wide camera hook the key gate reads
+    public void ASetupWithoutCharacterMovableShutsTheOwnKeys()
+    {
+        var keep = InputBlock.OwnCameraAllowsMove;
+        try
+        {
+            LocalTargetCamera running = null;
+            InputBlock.OwnCameraAllowsMove = () => running?.AllowsMove ?? true;
+            Assert.That(InputBlock.OwnKeysBlocked, Is.False, "no local mode");
+            foreach (bool movable in new[] { false, true })
+            {
+                var t = new Target();
+                var s = Setup() with { CharacterMovable = movable };
+                running = new LocalTargetCamera(Prev(t.Position.Value));
+                running.Start(s, t);
+                Run(running, t, s.InterpolationTime + 0.05f);
+                Assert.That(running.AllowsMove, Is.EqualTo(movable), $"movable {movable}");
+                Assert.That(InputBlock.OwnKeysBlocked, Is.EqualTo(!movable), $"own keys, movable {movable}");
+                Assert.That(InputBlock.ClickedKeyBlocked, Is.EqualTo(!movable), $"clicked key, movable {movable}");
+                Assert.That(InputBlock.RideeKeysBlocked, Is.EqualTo(!movable), $"own mount's keys, movable {movable}");
+                Assert.That(MoveGate.Passes(false, false, 0, false, 0, InputBlock.OwnCameraAllowsMove()), Is.EqualTo(movable), $"gate, movable {movable}");
+            }
+            running = null;   // the mode left: every other mode passes (cameramode.h:173)
+            Assert.That(InputBlock.OwnKeysBlocked, Is.False, "after the local mode");
+        }
+        finally { InputBlock.OwnCameraAllowsMove = keep; }
+    }
+
     [Test]
     public void NormalizeDegreesAndEase()
     {
@@ -366,6 +397,7 @@ public class LocalCameraTests
 
         int setups = 0, autoFound = 0, boxless = 0;
         var operates = new SortedDictionary<int, int>();
+        var unmovable = new List<string>();   // setups whose mode shuts the own pc's keys (vfunc_34, m_59 off)
         foreach (var field in withCameras)
         {
             var map = Map(field);
@@ -375,6 +407,7 @@ public class LocalCameraTests
             {
                 setups++;
                 operates[s.Operate] = operates.GetValueOrDefault(s.Operate) + 1;
+                if (!s.CharacterMovable) unmovable.Add($"{field} {s.LocalCameraId} (Operate {s.Operate})");
                 Assert.That(s.Operate, Is.InRange(0, 3), field);
                 Assert.That(s.InterpolationTime, Is.GreaterThanOrEqualTo(0f), field);
                 Assert.That(s.CharacterAngle.Z, Is.InRange(0f, 359f), field);
@@ -429,6 +462,7 @@ public class LocalCameraTests
                 var c = t.Position.Value + s.OffsetPosition;
                 Near(cam.Placed.Position, c - Dir(s.Setting.Rotation) * s.TargetDistance, $"{entry} {id}", 0.5f);
                 Assert.That(cam.Fov, Is.EqualTo(s.Setting.Fov), $"{entry} {id}");
+                Assert.That(cam.AllowsMove, Is.EqualTo(s.CharacterMovable), $"{entry} {id}");
                 if (s.ChangeCharacterAngle) Assert.That(t.Rotation.Z % 360f, Is.EqualTo(s.CharacterAngle.Z % 360f).Within(0.01f), $"{entry} {id}");
                 else Assert.That(t.Rotation, Is.EqualTo(new Vector3(0, 0, 45)), $"{entry} {id}");
                 t.LocalCamerasOn = false;
@@ -457,7 +491,7 @@ public class LocalCameraTests
             }
         }
         TestContext.Progress.WriteLine($"{variable}: {withCameras.Count} fields with {setups} local cameras (Operate {string.Join(", ", operates.Select(kv => $"{kv.Key}: {kv.Value}"))}), "
-            + $"{autoFound} found by the auto check, {boxless} Operate 3 without their box; {uses} SetLocalCamera uses ({enters} enter, {leaves} leave): "
+            + $"{autoFound} found by the auto check, {boxless} Operate 3 without their box, CharacterMovable off: {string.Join(", ", unmovable)}; {uses} SetLocalCamera uses ({enters} enter, {leaves} leave): "
             + $"{hits} name an Operate 2 setup, {misses} none, {noField} in a field without an xblock; {overAuto} enters over an auto setup of the same field");
         Assert.That(setups, Is.GreaterThan(100));
         Assert.That(hits, Is.GreaterThan(50));

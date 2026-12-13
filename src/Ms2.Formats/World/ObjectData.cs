@@ -39,7 +39,10 @@ public sealed class ObjectData
         /// <summary>UseUiFunction for a FunctionUI cube only (:154-170): 1 TriggerTool, 2 FittingDoll, 3 itemFusion, 4 bank,
         /// 5 BeautyMirror, 6 Password, 7 Summon; 0 otherwise.</summary>
         public int UiFunction;
-        /// <summary>camera SetCamera: 1 TPSCamera, 2 FPSCamera, 3 2DCamera, 4 RPGCamera, 5 PVPCamera, 6 ConsoleCamera.</summary>
+        /// <summary>camera SetCamera: 1 TPSCamera, 2 FPSCamera, 3 2DCamera, 4 RPGCamera, 5 PVPCamera, 6 ConsoleCamera; the camera
+        /// mode CFunctionCubeObject::UpdateCameraEffect switches to (functioncubeobject.cpp:921-990: modes 9-14) while the cube's
+        /// state is 1. Only the objects 30000003-30000008 set it (one each, in the KMS and the GMS2 data), and no item installs
+        /// them (no item's install objCode names one), so no placed cube in the data takes a camera.</summary>
         public int Camera;
         public int ForbidJump, ForbidClimb, ForbidSkill, ForbidPlayInstrument, ForbidExceptOwner;
         public int EnableTriggerControl;
