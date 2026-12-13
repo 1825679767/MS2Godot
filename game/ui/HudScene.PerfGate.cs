@@ -280,12 +280,13 @@ public partial class HudScene
         else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet) GateLiveStart("move", true);
         else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle) { GateLiveEnd(); GateIdleEnd(); }
         // the other players (HudScene.PerfGateRemotes.cs): their spawn, then the remotes window GateQuiet frames after a collection
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30) GateRemotesSpawn();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + 10) GateRemotesSpawnEnd();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle - GateQuiet) GateCollect();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle) GateRemotesStart();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle + GateIdle) GateRemotesEnd();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle + GateIdle + 30)
+        // once the spawn's own work is done (GateRemotesSettled)
+        else if (t == GateRemotesAt) GateRemotesSpawn();
+        else if (t == GateRemotesAt + 10) GateRemotesSpawnEnd();
+        else if (gateRemoteStartAt == null && t >= GateRemotesAt + GateRemoteSettle - GateQuiet && GateRemotesSettled(t)) { GateCollect(); gateRemoteStartAt = t + GateQuiet; }
+        else if (t == gateRemoteStartAt) GateRemotesStart();
+        else if (t == gateRemoteStartAt + GateIdle) GateRemotesEnd();
+        else if (t == gateRemoteStartAt + GateIdle + 30)
         {
             GateDumpFinish();
             gateOut["opens"] = gateOpens;
