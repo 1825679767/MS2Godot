@@ -78,9 +78,10 @@ public partial class ShaderCompileCheck : Node
         {
             if (errorType == (int)ErrorType.Warning) return;
             var text = !string.IsNullOrWhiteSpace(rationale) ? rationale : code;
-            // the engine's disk cache of built shaders logs this when it reads a cache file another form's build is still
-            // writing (the form is then built from source): not a form's failure
-            if ((code ?? "").Contains("shader_file_header")) return;
+            // the engine's disk cache of built shaders logs these when it reads a cache file another form's build is still
+            // writing (a short header, or a variant shorter than its table says; the form is then built from source): not a
+            // form's failure
+            if ((code ?? "").Contains("shader_file_header") || function == "_load_from_cache") return;
             Record((text ?? "").Trim().Split('\n')[0] + (file != null ? $" ({System.IO.Path.GetFileName(file)}:{line})" : ""));
         }
     }
