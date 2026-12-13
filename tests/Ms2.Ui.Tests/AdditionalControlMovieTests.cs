@@ -7,8 +7,10 @@ namespace Ms2.Ui.Tests;
 /// <summary>
 /// UIAdditionalControlDialog (UI type 0x4e8f, "AdditionalEffectControlDialog", uiadditionalcontroldialog.cpp) is the developer
 /// tool of the debug hotkeys (UISceneGamePlay::HandleDebugHotkeys, uiscenegame.cpp:1294) and of the debug center menu
-/// (uidialogcenterdialog.cpp:252). No data set has a movie for it or for the debug center menu, so the dialog has nothing to
-/// build from and is not ported; the packet it sends (RequestAdditionalEffect 0x5C) stays in the net layer.
+/// (uidialogcenterdialog.cpp:252). No data set's Resource/Gfx has a movie for it or for the debug center menu, so the dialog has
+/// nothing to build from and is not ported; the packet it sends (RequestAdditionalEffect 0x5C) stays in the net layer. Both
+/// movies, the tool's (debug_uiadditionaleffectcontroldialog) and the debug center menu's (debug_uidialogcenterdialog), are in the
+/// developer GfxDebug.m2d only, which the retail KMS2 and GMS2 data do not ship; a developer tool, not ported.
 /// </summary>
 [DataFixture]
 public class AdditionalControlMovieTests

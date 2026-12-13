@@ -81,9 +81,10 @@ public static class DamageNumbers
     /// each nonzero value of the three in order is one number of type 5, 6 and 7 (FUN_1417403b0 @0x1417403b0, :9005) on the
     /// owner, with the packet's target as the caster (pOwner->vfunc_111(value, type, nTargetId, ZERO)). STILL-OPEN: the
     /// buff's invoke effect on the owner (FUN_14096fc00, additionalcli_2.cpp:325) and CNpc::vfunc_111's skip of a dead npc whose data
-    /// has CorpseHitAble (@0x141090620). The DPS meter's AddStat / AddHealTarget are not ported: only the developer DPS
-    /// dialog starts the meter (StartRecord, UIDPSDialog, uidpsdialog.cpp:146), whose movie is absent from the retail KMS2 and
-    /// GMS2 data.</para>
+    /// has CorpseHitAble (@0x141090620). CDPSMeterSystem's AddStat / AddHealTarget are developer-only: only the developer DPS
+    /// dialog starts that log (StartRecord, UIDPSDialog, uidpsdialog.cpp:146), whose movie ships only in GfxDebug.m2d, not in
+    /// the retail KMS2 or GMS2 data. The retail damage meters (<see cref="IndividualDpsController"/>,
+    /// <see cref="PartyDpsController"/>, <see cref="ChaosDpsController"/>) are ported.</para>
     /// </summary>
     public static void Records(SkillDamage d, List<DamageNumber> into, System.Func<int, bool> isObject, SkillDamageTable damage,
         System.Func<int, System.Numerics.Vector3?> targetPosition = null, FieldSight sight = default,
