@@ -4373,6 +4373,7 @@ public partial class HudScene : Node, IUiStageHost
             SlotWorld = QuickSlotWorld,
             SlotExpand = GameOptions.GamePad.Use,
             PadKind = () => optionHost?.GetPadKind() ?? 0,
+            ShowSkillName = () => GameOptions.GamePad.ShowSkillName,
             TooltipPlayer = () => { QuickSlotWorld(); return SkillTooltipPlayer(slotJobs); },
             Send = packet =>
             {
@@ -4389,6 +4390,8 @@ public partial class HudScene : Node, IUiStageHost
             UseUgcOxSlotItem = data => ExecuteUgcOxSlotItem(data),
         };
         playerInfo.SkillSetModeChanged += mode => upperHudSide?.OnSkillSetMode(mode);   // NotifySkillSetMode's other listener
+        PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
+        PadInput.Shared.ModifiedKeySelect += PadModifiedKeySelect;   // MS2InputService::WasKeyPressedGated's UIMainPlayerInfo::ShowModifiedKeySelect
         OwnBuffs();
         playerInfoMovie = new MovieDialog(assets, playerInfo, hudModel, window);
         RideeAvatarLookup(playerInfoMovie);

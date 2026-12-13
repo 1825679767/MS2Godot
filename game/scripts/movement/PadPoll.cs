@@ -10,6 +10,9 @@ namespace Ms2Godot.Movement;
 /// Once per process frame whoever asks first (the HUD's frame, the own player's move read), so a press is seen in one frame only.
 /// Pad 0 pulled (Godot's joy_connection_changed) reads as no pad, the cursor mode kept. 0 B per frame; with the option off
 /// nothing past the option check.
+/// STILL-OPEN: the client reads the one pad DetectGamePad picked (an XInput pad first, else DirectInput) and that pad decides the
+/// kind; here pad 0 is read while the kind follows all the connected pads, so with mixed pads one pad can be read with the other's
+/// face-button layout.
 /// </summary>
 public static class PadPoll
 {
@@ -18,6 +21,27 @@ public static class PadPoll
 
     /// <summary>The pad is read: the pad option, or the --gamepad switch (<see cref="MoveInput.GamePad"/>).</summary>
     public static bool Enabled => MoveInput.GamePad || GameOptions.GamePad.Use;
+
+    static readonly PadKindCache kinds = new(PadNames);
+
+    static System.Collections.Generic.IEnumerable<string> PadNames()
+    {
+        foreach (int id in Input.GetConnectedJoypads()) yield return Input.GetJoyName(id);
+    }
+
+    /// <summary>The layout of the connected pads for <see cref="GamePadKeys"/>' face buttons (<see cref="PadKindCache"/>, the rule of
+    /// <c>GameOptionHost.DetectPadKind</c>), read again when any pad connects or leaves.</summary>
+    public static int Kind
+    {
+        get { Hook(); return kinds.Kind; }
+    }
+
+    static void Hook()
+    {
+        if (hooked) return;
+        hooked = true;
+        Input.JoyConnectionChanged += OnJoyConnection;
+    }
 
     public static PadInput Poll(KeyTable keys = null)
     {
@@ -29,7 +53,7 @@ public static class PadPoll
         ulong frame = Engine.GetProcessFrames();
         if (frame == polledFrame) return pad;
         polledFrame = frame;
-        if (!hooked) { hooked = true; Input.JoyConnectionChanged += OnJoyConnection; }
+        Hook();
         if (!connected) { pad.Update(false, 0, 0, 0, 0, 0); return pad; }   // pulled: up, the cursor mode kept
         uint bits = 0;
         for (int key = GamePadKeys.DpadUp; key <= GamePadKeys.Select; key++)
@@ -42,6 +66,7 @@ public static class PadPoll
 
     static void OnJoyConnection(long device, bool on)
     {
+        kinds.OnConnection(device, on);   // any pad joining or leaving can change the kind
         if (device == 0) connected = on;
     }
 
@@ -49,7 +74,7 @@ public static class PadPoll
     {
         if (key == GamePadKeys.L2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
         if (key == GamePadKeys.R2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = GamePadKeys.ButtonOfKey(key);
+        int button = GamePadKeys.ButtonOfKey(key, Kind);
         return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
     }
 }

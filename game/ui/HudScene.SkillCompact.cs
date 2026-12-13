@@ -107,7 +107,7 @@ public partial class HudScene
     {
         if (key == Ms2.Ui.GamePadKeys.L2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
         if (key == Ms2.Ui.GamePadKeys.R2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = Ms2.Ui.GamePadKeys.ButtonOfKey(key);
+        int button = Ms2.Ui.GamePadKeys.ButtonOfKey(key, Ms2Godot.Movement.PadPoll.Kind);
         return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
     }
 
