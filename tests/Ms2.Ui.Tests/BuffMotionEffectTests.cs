@@ -184,25 +184,38 @@ public class BuffMotionEffectTests
         Assert.That(o.End, Is.Empty);
     }
 
-    [Test]
-    public void LoadingTheOverlapRowsMakesNoClosurePerRow()
+    static System.Xml.Linq.XElement OverlapDoc(int rows)
     {
         var sb = new System.Text.StringBuilder("<OverlapKeepEffectProperty>");
         foreach (var list in new[] { "start", "keep", "end" })
         {
             sb.Append('<').Append(list).Append('>');
-            for (int c = 1; c <= 20; c++) sb.Append("<overlap count='").Append(c).Append("' effect='e").Append(c).Append("'/>");
+            for (int c = 1; c <= rows; c++) sb.Append("<overlap count='").Append(c).Append("' effect='e").Append(c).Append("'/>");
             sb.Append("</").Append(list).Append('>');
         }
-        var e = System.Xml.Linq.XElement.Parse(sb.Append("</OverlapKeepEffectProperty>").ToString());
-        OverlapKeepEffects.Load(e);
-        long bytes = Alloc.Least(() => OverlapKeepEffects.Load(e));
-        TestContext.Out.WriteLine($"Load of 3 lists x 20 rows: {bytes} B");
-        // the lists, their arrays and the attribute reads read 4528 B; the closure per row the loop replaced read 9808 B
-        Assert.That(bytes, Is.LessThan(LoadBudget));
+        return System.Xml.Linq.XElement.Parse(sb.Append("</OverlapKeepEffectProperty>").ToString());
+    }
+
+    [Test]
+    public void LoadingTheOverlapRowsMakesNoClosurePerRow()
+    {
+        var e20 = OverlapDoc(20);
+        var e40 = OverlapDoc(40);
+        OverlapKeepEffects.Load(e20);
+        OverlapKeepEffects.Load(e40);
+        long b20 = Alloc.Least(() => OverlapKeepEffects.Load(e20));
+        long b40 = Alloc.Least(() => OverlapKeepEffects.Load(e40));
+        long perRow = (b40 - b20) / (3 * 20);
+        TestContext.Out.WriteLine($"Load of 3 lists x 20 rows: {b20} B, x 40 rows: {b40} B, {perRow} B a row");
+        // the lists, their arrays and the attribute reads read 4528 B for 20 rows; the closure per row the loop replaced
+        // read 9808 B (88 B a row more). The slope is what a per-row allocation moves, whatever the total's budget is
+        Assert.That(b20, Is.LessThan(LoadBudget));
+        Assert.That(perRow, Is.LessThan(PerRowBudget), "a row of an overlap list allocates more than the lists' growth and attribute reads");
     }
 
     const long LoadBudget = 6_000;
+    // measured 68 B a row (the lists' growth to 40 rows and the attribute reads); 24 B more a row fails
+    const long PerRowBudget = 76;
 
     [TestCase(false)]
     [TestCase(true)]
