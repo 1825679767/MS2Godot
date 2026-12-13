@@ -1068,7 +1068,7 @@ public partial class LiveSession : Node
 
     /// <summary>The own body's items: <see cref="OwnLook"/> with the craft's gear on top (worn on layer 5 like the held item;
     /// the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
-    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear);
+    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear.Gear);
 
     /// <summary>A character on the field now: the own one (MyCharacter's user block and look) or another player's (the layer's record);
     /// null when it is not here. WorldService::FUN_141bd1530's answer, for the dungeon closing photo's copies.</summary>
@@ -3022,6 +3022,7 @@ public partial class LiveSession : Node
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
         if (OwnFieldCharacterId is long ownCharacter) PvpManager.Teams.MarkOffline(ownCharacter);
         player = null;
+        ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
         selfObject = -1;
         OwnHideAndSeek = null;   // the record is the PC's (PC::GetHideAndSeekInfo)
         hideAndSeekRecords.Clear();

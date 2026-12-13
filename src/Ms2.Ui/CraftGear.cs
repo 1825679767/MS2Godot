@@ -49,9 +49,32 @@ public static class CraftGear
     public static IEnumerable<EquipItem> With(IEnumerable<EquipItem> look, IReadOnlyList<EquipItem> gear) =>
         gear.Count == 0 ? look : (look ?? None).Concat(gear);
 
+    /// <summary>
+    /// The gear one body wears, as last dressed: <see cref="Set"/> says when the body must be dressed again (the pieces
+    /// changed). The gear belongs to the body: a dropped body (a field change) takes it along, and the next body is spawned
+    /// from the plain look, so <see cref="BodyDropped"/> empties it and the next craft sync dresses the new body, as
+    /// FUN_1410ad780 runs again for the new pc's craft.
+    /// </summary>
+    public sealed class Dressed
+    {
+        public IReadOnlyList<EquipItem> Gear { get; private set; } = None;
+
+        /// <summary>True when <paramref name="gear"/> differs from what the body wears (it is kept as worn).</summary>
+        public bool Set(IReadOnlyList<EquipItem> gear)
+        {
+            gear ??= None;
+            if (Gear.Select(g => g.Id).SequenceEqual(gear.Select(g => g.Id))) return false;
+            Gear = gear;
+            return true;
+        }
+
+        public void BodyDropped() => Gear = None;
+    }
+
     static bool Made(int id, Func<int, bool> itemExists) => id != 0 && itemExists(id);
 
-    // the client gives each piece a new unique id (GenerateUniqueId); one fixed uid per piece keeps the slot key the same
-    // across redresses, so the parts are not rebuilt while the craft stays
+    // the client gives each piece a new unique id (GenerateUniqueId); ours keeps uid 0 (no inventory row, a slot-keyed
+    // display, the item's default dye), so the slot key stays the same across redresses and the parts are not rebuilt
+    // while the craft stays
     static EquipItem Piece(int id, EquipSlot slot) => new() { Id = id, Slot = slot, Amount = 1 };
 }

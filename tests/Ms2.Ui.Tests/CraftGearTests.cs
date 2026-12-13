@@ -53,4 +53,39 @@ public class CraftGearTests
         Assert.That(WornEquips.Shown(CraftGear.With(look, gear))[EquipSlot.CP].Id, Is.EqualTo(11300053));
         Assert.That(CraftGear.With(look, CraftGear.Items(false, false, Ids, All)), Is.SameAs(look));
     }
+
+    // the own pc's order on a field change in a mode-1 craft: the craft sync dressed the old body, the body is dropped, the
+    // next AddUser makes a new pc (NewPc, then Set with the same mode 1 craft, which waits for the model) while no body is
+    // bound, the model attaches (the craft is made, still no body bound), and the sync after the new body binds must dress
+    // it again, as FUN_1410ad780 runs for the new pc's craft
+    [Test]
+    public void AFieldChangeInAModeOneCraftDressesTheNewBody()
+    {
+        var cube = new CubeCraftState();
+        var dressed = new CraftGear.Dressed();
+        cube.Set(1, 1, new CubeItemInfo { ItemId = 50200286 }, dead: false);
+        cube.ModelAttached();
+        Assert.That(dressed.Set(CraftGear.Of(cube, Ids, All)), Is.True);
+        Assert.That(Worn(dressed.Gear), Is.EqualTo("CP:11300053 LH:13100014 RH:13100046"));
+        Assert.That(dressed.Set(CraftGear.Of(cube, Ids, All)), Is.False, "the same craft does not redress");
+
+        dressed.BodyDropped();
+        Assert.That(dressed.Gear, Is.Empty);
+        cube.NewPc();
+        cube.Set(1, 1, new CubeItemInfo { ItemId = 50200286 }, dead: false);
+        Assert.That(CraftGear.Of(cube, Ids, All), Is.Empty, "the craft waits for the new model");
+        cube.ModelAttached();
+        Assert.That(dressed.Set(CraftGear.Of(cube, Ids, All)), Is.True, "the new body is dressed with the gear");
+        Assert.That(Worn(dressed.Gear), Is.EqualTo("CP:11300053 LH:13100014 RH:13100046"));
+    }
+
+    [Test]
+    public void AChangeOfPiecesRedressesEvenAtTheSameCount()
+    {
+        var dressed = new CraftGear.Dressed();
+        Assert.That(dressed.Set(CraftGear.Items(true, false, Ids, All)), Is.True);
+        Assert.That(dressed.Set(CraftGear.Items(true, false, Ids with { Cap = 11300054 }, All)), Is.True);
+        Assert.That(dressed.Set(CraftGear.Items(false, false, Ids, All)), Is.True);
+        Assert.That(dressed.Set(CraftGear.Items(false, true, Ids, All)), Is.False);
+    }
 }
