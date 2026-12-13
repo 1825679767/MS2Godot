@@ -100,8 +100,21 @@ public partial class HudScene
         book.Sent += Sent;
         book.ErrorCode += SendError;
         book.GiftReceived += Gift;
+        // CNpc::OpenTalkUi's mail branch (@0x141094200, unit_14108e1e0_npcactorandvibrate.cpp:1353-1355): a mailbox npc's talk
+        // closes the mail send window and the mail list, then opens a fresh mail send window; CloseTalkUi (ResetTalk) closes it
+        void TalkOpen(int id)
+        {
+            if (id != MailSendDialogController.UiId) return;
+            if (MailSendOpen) mailSend.Close();
+            if (MailOpen) mail.Close();
+            OpenMailSend(null);
+        }
+        void TalkClose(int id) { if (id == MailSendDialogController.UiId && MailSendOpen) mailSend.Close(); }
+        live.TalkUiOpen += TalkOpen;
+        live.TalkUiClose += TalkClose;
         unwatchMails = () =>
         {
+            live.TalkUiOpen -= TalkOpen; live.TalkUiClose -= TalkClose;
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.ReadMail -= Read;
             book.RefreshRequested -= Refresh; book.MenuCount -= Count; book.Sent -= Sent; book.ErrorCode -= SendError; book.GiftReceived -= Gift;
             live.MailListOpen = () => false;

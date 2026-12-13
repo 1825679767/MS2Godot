@@ -434,6 +434,7 @@ public partial class LiveSession
             if (await live.MinigamesStep(step, hud, frames, until, Shot, Check)) continue;     // the minigame steps (LiveSession.MinigamesRuns.cs)
             if (await live.PetStep(step, hud, frames, until, Shot, Check)) continue;     // the own pet steps (LiveSession.PetRuns.cs)
             if (await live.BirthdayStep(step, hud, frames, until, Shot, Check)) continue;     // the birthday card and wedding billboard steps (LiveSession.BirthdayRuns.cs)
+            if (await live.TalkUiStep(step, hud, frames, until, Shot, Check)) continue;     // an npc's talk ui (LiveSession.TalkUiRuns.cs)
             if (await live.ScoreStep(step, hud, frames, until, Shot, Check)) continue;     // a played score's checks (LiveSession.ScoreRuns.cs)
             if (await live.CharacterStep(step, hud, frames, until, Shot, Check)) continue;    // the title step (LiveSession.CharacterRuns.cs)
             if (await live.HomeCameraStep(step, hud, frames, until, Shot, Check)) continue;     // the home camera steps (LiveSession.HomeCameraRuns.cs)
