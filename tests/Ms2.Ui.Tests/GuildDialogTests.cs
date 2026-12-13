@@ -1307,7 +1307,7 @@ public class GuildDialogTests
             Is.EqualTo((1, "c3e0", (IMessageBoxListener)closed, "leaveGuild")));
         closed.OnMessageBox(null, 1, "leaveGuild");
         Assert.That(sent, Is.Empty, "button 1 is no");
-        closed.OnMessageBox(null, 0, "breakGuild");
+        closed.OnMessageBox(null, 0, "unregistPvP");                   // SendPvp(2) sends whenever it runs
         Assert.That(sent, Is.Empty, "a page answer waits for an open dialog");
         closed.OnMessageBox(null, 0, "leaveGuild");
         Assert.That(sent.Single(), Is.EqualTo(new GuildLeaveRequest()));
