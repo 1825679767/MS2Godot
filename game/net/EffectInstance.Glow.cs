@@ -82,7 +82,7 @@ public sealed partial class EffectInstance : EffectGlow.IGlowing
 
     static readonly ConditionalWeakTable<object, GlowPart> glowParts = new();
     // the textures' emission per pack set (another data set in the same process reads its own)
-    static readonly ConditionalWeakTable<PackSet, EffectGlow.EmissionCache> glowTextures = new();
+    static readonly PackCache<EffectGlow.EmissionCache> glowTextures = new();
     static readonly EffectGlow.Emission GlowDark = new() { Value = new float[3] };
     // this effect's parts in meshes and systems order (null: not glowing); built at its first sample
     GlowPart[] glowMesh, glowSys;
