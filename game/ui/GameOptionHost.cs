@@ -66,6 +66,7 @@ public sealed class GameOptionHost : IGameOptionDialogHost
     public string Common(int id)
     {
         if (CommonKeys.TryGetValue(id, out var key)) return common(key) ?? "";
+        if (Ms2.Formats.Text.CommonStringIds.Key(id) is { } byId) return common(byId) ?? "";
         GD.PushWarning($"options: common string 0x{id:x} has no key here");
         return "";
     }
@@ -313,6 +314,15 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     public void PageMessageBox(int stringId, string tag, OptionPage listener) =>
         MessageBoxQueue.ShowMessageBox(Common(stringId), 1, new Listener(listener.OnMessage, false), tag);
+
+    /// <summary>ShowMessageBox(text, type, page, tag) for the key edit's questions and notices. The listener is made per box.</summary>
+    public void PageTextBox(string text, int type, string tag, OptionPage listener) =>
+        MessageBoxQueue.ShowMessageBox(text, type, new Listener(listener.OnMessage, false), tag);
+
+    public long NowMs => System.Environment.TickCount64;
+
+    /// <summary>FUN_141901390(release, 0x4ef3): the player's move keys are held back while a key cell waits for its key.</summary>
+    public void BlockKeys(bool release) => Ms2.Ui.KeyInput.Move(release, 0x4ef3);
 
     /// <summary>MS2InputService::GetPadKind through DetectGamePad's rules (<see cref="Ms2.Ui.PadKinds.Detect"/>). STILL-OPEN: Godot
     /// does not tell XInput from DirectInput pads; a pad whose name says Xbox or XInput counts as the XInput one, every other

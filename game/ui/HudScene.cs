@@ -2779,6 +2779,7 @@ public partial class HudScene : Node, IUiStageHost
         bool field = MovieLayerHost.Layers.InFieldScene;
         // UIPopUpMenu::vfunc_13: the open popup menu sits in the key walk's layer 0, ahead of every dialog and the field's Esc
         if (k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
+        if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
         if (ClosetOpen && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;
         if (DynamicActionKeys(k)) return true;

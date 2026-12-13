@@ -761,6 +761,98 @@ public sealed class KeyTable : IKeyTable
     public bool IsListedInCategory12(long action) =>
         settings.TryGetValue(12, out var l) && l.Any(s => s.Action == action);
 
+    /// <summary>FindSettingParam (@0x141430590, keytable.cpp:2209-2223): the first setting row of any category with the action; null
+    /// for none.</summary>
+    public KeySetting FindSettingParam(long action)
+    {
+        foreach (var list in settings.Values)
+            foreach (var s in list)
+                if (s.Action == action) return s;
+        return null;
+    }
+
+    /// <summary>IsGamepadShoulderKey (@0x141430c30, keytable.cpp:2294-2303): 0x96..0x99 (m_220).</summary>
+    public static bool IsShoulderKey(int key) => key >= 0x96 && key <= 0x99;
+
+    // The interface's views of the static helpers.
+    bool IKeyTable.IsKeyRebindable(int key) => IsKeyRebindable(key);
+    bool IKeyTable.IsQuickSlotAction(long action) => IsQuickSlotAction(action);
+    bool IKeyTable.IsPrefixOnlyAction(long action) => IsPrefixOnlyAction(action);
+    bool IKeyTable.IsShoulderKey(int key) => IsShoulderKey(key);
+    bool IKeyTable.IsGamepadKey(long key) => IsGamepadKey(key);
+    bool IKeyTable.IsShoulderPadCombo(int key) => IsShoulderPadCombo(key);
+
+    /// <summary>FUN_14142b1c0 (@0x14142b1c0, keytable.cpp:690-700), the bind of a key edit: the shoulder move of a pad shoulder key
+    /// (<see cref="MoveShoulderCombos"/>), then the binding (slot 0), and the table is dirty (sent on save).</summary>
+    public bool BindEdited(int key, int type, long action, int priority, int oldKey)
+    {
+        MoveShoulderCombos(action, key, priority, oldKey);
+        if (!SetBinding(key, type, action, 0, priority)) return false;
+        IsDirty = true;
+        return true;
+    }
+
+    /// <summary>The first quick slot action a prefix-only action (0xc3501..0xc3503) stands for (FUN_1414317b0 @0x1414317b0); 0 for
+    /// any other.</summary>
+    static long ShoulderActionBase(long action) => action switch { 0xc3501 => 0x7a121, 0xc3502 => 0x7a129, 0xc3503 => 0x7a131, _ => 0 };
+
+    /// <summary>FUN_141430d30 (@0x141430d30, keytable.cpp:2318-2336): a pad shoulder key (priority 2) bound to a prefix-only action
+    /// from another key takes the action's combo keys along (<see cref="SwapShoulderCombos"/>); a shoulder key that held another
+    /// prefix-only action hands it to the key it leaves.</summary>
+    void MoveShoulderCombos(long action, int key, int priority, int oldKey)
+    {
+        if (priority != 2 || !IsPrefixOnlyAction(action) || !IsShoulderKey(key) || key == oldKey) return;
+        if (!byId.TryGetValue(key, out var held)) return;
+        long heldAction = held.Code;
+        SwapShoulderCombos(oldKey, key, heldAction, action);
+        if (IsPrefixOnlyKey(key)) SetBinding(oldKey, 2, heldAction, 0, 2);
+    }
+
+    /// <summary>FUN_1414310f0 (@0x1414310f0, keytable.cpp:2381-2448): the combo keys (shoulder + d-pad or face button, priority 2) of
+    /// <paramref name="otherAction"/> (the action being bound to <paramref name="otherKey"/>) are collected, and those of
+    /// <paramref name="action"/> (the prefix action <paramref name="otherKey"/> held) when it held one; the combos of both shoulder
+    /// keys are cleared (FUN_1414316e0); then the first set rebinds under <paramref name="otherKey"/> and the second under
+    /// <paramref name="key"/>. The slot of a quick slot binding is 0 (SetBinding), so the client's GetSkillIdByKey read is not needed.</summary>
+    void SwapShoulderCombos(int key, int otherKey, long action, long otherAction)
+    {
+        bool otherHeld = IsPrefixOnlyKey(otherKey);
+        var moved = CollectShoulderCombos(otherAction, otherKey);
+        List<(int Combo, long Action)> back = null;
+        if (otherHeld)
+        {
+            back = CollectShoulderCombos(action, key);
+            ClearShoulderCombos(otherKey);
+        }
+        ClearShoulderCombos(key);
+        foreach (var (combo, comboAction) in moved) SetBinding(combo, 2, comboAction, 0, 2);
+        if (back != null) foreach (var (combo, comboAction) in back) SetBinding(combo, 2, comboAction, 0, 2);
+    }
+
+    /// <summary>The loop of FUN_1414310f0: each quick slot action of the prefix action's block (8, or 6 for 0x7a131) with a priority 2
+    /// key gives (that key's second key under <paramref name="newPrefix"/>, the action).</summary>
+    List<(int Combo, long Action)> CollectShoulderCombos(long prefixAction, int newPrefix)
+    {
+        var list = new List<(int, long)>();
+        long start = ShoulderActionBase(prefixAction);
+        int count = start == 0x7a131 ? 6 : 8;
+        for (long a = start; a < start + count && start != 0; a++)
+        {
+            int combo = FindKeyByActionAndPriority(a, 2);
+            if (combo == 0) continue;
+            list.Add((MakeCombineKey(newPrefix, (combo & 0xff) + 0x91, 0xf0), a));
+        }
+        return list;
+    }
+
+    static readonly int[] ShoulderSecondKeys = { 0x94, 0x92, 0x95, 0x93, 0x9c, 0x9a, 0x9d, 0x9b };
+
+    /// <summary>FUN_1414316e0 (@0x1414316e0, keytable.cpp:2451-2461): the combos of <paramref name="prefix"/> with each of m_200 get no
+    /// action (type 2, priority 2).</summary>
+    void ClearShoulderCombos(int prefix)
+    {
+        foreach (int second in ShoulderSecondKeys) SetBinding(MakeCombineKey(prefix, second, 0xf0), 2, 0, 0, 2);
+    }
+
     /// <summary>GetSettingList (:2226): the category's rows; null for none.</summary>
     public IReadOnlyList<KeySetting> GetSettingList(int category) => settings.TryGetValue(category, out var l) ? l : null;
 

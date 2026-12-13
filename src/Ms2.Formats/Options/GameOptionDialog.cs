@@ -79,6 +79,29 @@ public interface IKeyTable
     long GetQuickSlotAction(int index) => 0;
     /// <summary>CKeyTable::FindKeyByQuickSlot (@0x14142cb40): the key bound to the slot's action at that priority, 0 for none.</summary>
     int FindKeyByQuickSlot(int index, int priority) => 0;
+
+    // ---- the key edit (gameoptioninputdefault.cpp BeginKeyEdit, the capture in vfunc_8) ----
+    /// <summary>CKeyTable::FindSettingParam (@0x141430590): the row of the action in any category; null for none.</summary>
+    KeySetting FindSettingParam(long action) => null;
+    /// <summary>CKeyTable::GetKeyAction (@0x14142c9e0): the action bound to the key, 0 for none.</summary>
+    long GetKeyAction(int key) => 0;
+    /// <summary>CKeyTable::IsKeyRebindable (@0x14142cc40).</summary>
+    bool IsKeyRebindable(int key) => true;
+    /// <summary>CKeyTable::FUN_141430470 (@0x141430470): the action has a row in key setting category 12 (replaced without asking).</summary>
+    bool IsListedInCategory12(long action) => false;
+    /// <summary>CKeyTable::IsQuickSlotAction.</summary>
+    bool IsQuickSlotAction(long action) => false;
+    /// <summary>CKeyTable::FUN_141430b10 (@0x141430b10): one of the prefix-only actions 0xc3501..0xc3503.</summary>
+    bool IsPrefixOnlyAction(long action) => false;
+    /// <summary>CKeyTable::IsGamepadShoulderKey (@0x141430c30): 0x96..0x99.</summary>
+    bool IsShoulderKey(int key) => false;
+    /// <summary>CKeyTable::IsGamepadKey (@0x14142cc90).</summary>
+    bool IsGamepadKey(long key) => false;
+    /// <summary>CKeyTable::FUN_141430cb0 (@0x141430cb0): a shoulder key with a d-pad or face button (the combine keys).</summary>
+    bool IsShoulderPadCombo(int key) => false;
+    /// <summary>CKeyTable::FUN_14142b1c0 (@0x14142b1c0): binds the edited key (slot 0; the shoulder move of a pad shoulder key
+    /// first) and marks the table dirty; false when the binding is refused.</summary>
+    bool BindEdited(int key, int type, long action, int priority, int oldKey) => false;
 }
 
 /// <summary>
@@ -273,6 +296,16 @@ public interface IGameOptionDialogHost
     bool MouseCameraMode { get; }
     /// <summary>ShowMessageBox(BlockFormat(id), 1, page, tag): a yes/no box whose answer goes to the page's OnMessage.</summary>
     void PageMessageBox(int stringId, string tag, OptionPage listener);
+
+    /// <summary>ShowMessageBox(text, type, page, tag): a box with the given text whose answer goes to the page's OnMessage.</summary>
+    void PageTextBox(string text, int type, string tag, OptionPage listener) { }
+
+    /// <summary>The page timer's clock, in milliseconds (the client's Timer reads its own).</summary>
+    long NowMs => Environment.TickCount64;
+
+    /// <summary>FUN_141901390(release, 0x4ef3): blocks (false) or releases (true) the player's keys for the dialog.</summary>
+    void BlockKeys(bool release) { }
+
     /// <summary>CGameOptionCamera::vfunc_10's camera side (@0x141248f10): the field's camera option switch, CameraMgr's
     /// scale and loose steps, and BGTransparencyMgr::SetUserFlags.</summary>
     void ApplyCamera(GameOption.Camera camera);
@@ -393,6 +426,14 @@ public class OptionPage
     public virtual void ReadControls() { }
     /// <summary>CBaseOption::vfunc_8 (baseoption.cpp:80): the page takes the key (UIGameOptionDialog::vfunc_13).</summary>
     public virtual int TakesKey() => 0;
+    /// <summary>A key edit is running: the dialog hands it the pressed keys (<see cref="CaptureKey"/>) and the held pad keys
+    /// (<see cref="CapturePadKeys"/>) before anything else.</summary>
+    public virtual bool IsEditing => false;
+    /// <summary>A keyboard key went down while <see cref="IsEditing"/> (the client polls it in vfunc_8); true when the page took it.</summary>
+    public virtual bool CaptureKey(int key) => false;
+    /// <summary>The pad's held keys while <see cref="IsEditing"/>: the shoulder key held (FindActiveComboPrefixKey(0)) and the key
+    /// held (FindActiveKey(0)); true when the page took a key.</summary>
+    public virtual bool CapturePadKeys(int prefix, int active) => false;
     /// <summary>CBaseOption::vfunc_9 (baseoption.cpp:86): the changes are dropped (FUN_141943d80).</summary>
     public virtual void DropChanges() { }
     /// <summary>CBaseOption::vfunc_10 (baseoption.cpp:91): read the controls when active, then the page applies.</summary>
@@ -610,6 +651,36 @@ public sealed class GameOptionDialog
         if (!escape) return false;
         OnCloseDialog();
         return true;
+    }
+
+    /// <summary>A page runs a key edit (an input page between a focus in and its bind).</summary>
+    public bool IsEditingKey
+    {
+        get
+        {
+            if (Host.IsClosed) return false;
+            var snap = frameSnapshot ??= pages.Values.ToArray();
+            for (int i = 0; i < snap.Length; i++) if (snap[i].IsEditing) return true;
+            return false;
+        }
+    }
+
+    /// <summary>A keyboard key (a client key id) went down: the editing page takes it (vfunc_8 runs before the dialog's own key).</summary>
+    public bool OnKeyId(int key)
+    {
+        if (Host.IsClosed) return false;
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        for (int i = 0; i < snap.Length; i++) if (snap[i].IsEditing && snap[i].CaptureKey(key)) return true;
+        return false;
+    }
+
+    /// <summary>The pad's held keys, each frame the pad option is on and a key edit runs. No allocation.</summary>
+    public bool OnPadKeys(int prefix, int active)
+    {
+        if (Host.IsClosed) return false;
+        var snap = frameSnapshot ??= pages.Values.ToArray();
+        for (int i = 0; i < snap.Length; i++) if (snap[i].IsEditing && snap[i].CapturePadKeys(prefix, active)) return true;
+        return false;
     }
 
     /// <summary>UIGameOptionDialog::FUN_141943a30: the reset box. The category is the movie's, or s_gameoption_init_shoutcut on tabs 9..0xd.</summary>
@@ -1182,8 +1253,10 @@ public sealed class CommunityOptionPage : OptionPage
 }
 
 /// <summary>CGameOptionInputDefault (gameoptioninputdefault.cpp), pages 9..13: the key list of keySetting.xml's category
-/// (the page id) with the bound keys. Key editing (onFocusIn*, the key capture in vfunc_8, the save to the server) is not
-/// ported: it changes the live key bindings.</summary>
+/// (the page id) with the bound keys, and the key edit: a focus in on a key cell unbinds the slot and blocks the player's keys,
+/// the next key pressed (or the shoulder key released, on the pad) binds it, a bound key asks first (0x84f) and an action of
+/// category 12 is replaced without asking. The keys go to the server on save (<see cref="Save"/>). STILL-OPEN: the mouse buttons
+/// as keys (the client's key table lists them in the mouse control key set).</summary>
 public sealed class InputOptionPage : OptionPage
 {
     public InputOptionPage(int id, int type) : base(id, type) { }
@@ -1191,8 +1264,202 @@ public sealed class InputOptionPage : OptionPage
     /// <summary>@0x141250c10: n 0 runs the base (fill or pend) and ends any edit; otherwise the list is refreshed.</summary>
     public override void Open(int n)
     {
-        if (n == 0) base.Open(n);
+        if (n == 0)
+        {
+            base.Open(n);
+            if (Id == 9) Host.Keys?.BackupKeys();
+            LeaveEdit();
+            changed = false;
+            confirm = false;
+        }
         else RefreshKeyList(Type);
+    }
+
+    /// <summary>@0x141250c80: n 0 ends any edit.</summary>
+    public override void Close(int n)
+    {
+        base.Close(n);
+        if (n == 0) LeaveEdit();
+    }
+
+    // ---- the key edit (gameoptioninputdefault.cpp) ----
+
+    /// <summary>The edited setting (m_spEdit with its priority), the key the slot had (m_nOldKey), the confirm box up (m_bConfirm),
+    /// the page changed (m_bChanged), the player's keys released (m_nRelease), the re-release deadline (m_timer, -1 off) and the shoulder
+    /// key held on the pad (s_nHeldKey).</summary>
+    bool editing, confirm, changed, released = true;
+    long editAction, timerEnd = -1;
+    int editType, editPriority, oldKey, heldKey;
+
+    public override bool IsEditing => editing;
+
+    /// <summary>vfunc_14 (@0x141251d90): m_bChanged.</summary>
+    public override int HasChanges() => changed ? 1 : 0;
+
+    /// <summary>FUN_141252cf0 (@0x141252cf0): blocks or releases the player's keys, once per change.</summary>
+    void ReleaseKeys(bool release)
+    {
+        if (released == release) return;
+        released = release;
+        Host.BlockKeys(release);
+    }
+
+    /// <summary>vfunc_13 (@0x141251490): 300 ms after a bind the player's keys are released.</summary>
+    public override void Update()
+    {
+        if (timerEnd < 0 || Host.NowMs < timerEnd) return;
+        timerEnd = -1;
+        ReleaseKeys(true);
+    }
+
+    /// <summary>FUN_141252460 (@0x141252460): leaves the edit; an edit of a prefix-only action (a pad shoulder key's) is first
+    /// put back as it was (FUN_141252840(0)).</summary>
+    void LeaveEdit()
+    {
+        if (!editing || !(Host.Keys?.IsPrefixOnlyAction(editAction) ?? false))
+        {
+            editing = false;
+            oldKey = 0;
+            timerEnd = -1;
+            ReleaseKeys(true);
+        }
+        else CancelEdit(0);
+    }
+
+    /// <summary>BeginKeyEdit (@0x1412525c0): a focus in on a key cell. The action comes as the row's keyGUID (a string, or the int of
+    /// action 0x49409); its slot is unbound, the player's keys are blocked and Apply is enabled.</summary>
+    void BeginKeyEdit(object keyGuid, int priority)
+    {
+        changed = true;
+        long action = ActionOf(keyGuid);
+        if (action == 0) return;
+        var keys = Host.Keys;
+        if (keys?.FindSettingParam(action) is { } param)
+        {
+            oldKey = keys.FindKeyByActionAndPriority(action, priority);
+            editing = true;
+            editAction = action;
+            editType = param.Type;
+            editPriority = priority;
+            if (oldKey != 0) keys.BindEdited(oldKey, 0, 0, priority, -1);       // FUN_1412524d0: the slot is unbound
+            ReleaseKeys(false);
+        }
+        Host.SetApplyEnabled(true);                                                // FUN_140a02d90(1)
+    }
+
+    /// <summary>atoi of the keyGUID (ActionToString writes the action as %I64u; the 0x49409 row sends the int).</summary>
+    static long ActionOf(object keyGuid)
+    {
+        if (keyGuid is string str)
+        {
+            int i = 0;
+            while (i < str.Length && char.IsWhiteSpace(str[i])) i++;
+            long value = 0;
+            for (; i < str.Length && str[i] >= '0' && str[i] <= '9'; i++) value = value * 10 + (str[i] - '0');
+            return value;
+        }
+        return keyGuid == null ? 0 : Convert.ToInt64(keyGuid, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>FUN_141252700 (@0x141252700): binds the edited slot to the key; on success the list refreshes, the 300 ms timer starts
+    /// and the edit ends.</summary>
+    void Bind(int key)
+    {
+        if (!editing || key == 0 || Host.Keys == null) return;
+        if (!Host.Keys.BindEdited(key, editType, editAction, editPriority, oldKey)) return;
+        RefreshKeyList(Type);
+        timerEnd = Host.NowMs + 300;
+        editing = false;
+        oldKey = 0;
+    }
+
+    /// <summary>FUN_141252840 (@0x141252840): the slot gets its old key back, and the notice (with this page as the listener).</summary>
+    void CancelEdit(int messageId)
+    {
+        Bind(oldKey);
+        if (messageId != 0) Host.PageTextBox(Host.Common(messageId), 0, "", this);
+    }
+
+    /// <summary>FUN_141252d40 (@0x141252d40): whether the key may be bound to the edited slot; a pad shoulder action takes only a
+    /// shoulder key (0x853), a shoulder key only a shoulder action, the third key only a pad key (0x855) and the others no pad key
+    /// (0x854); a refusal cancels the edit with the notice.</summary>
+    bool KeyFitsEdit(int key)
+    {
+        var keys = Host.Keys;
+        bool prefixOnly = keys.IsPrefixOnlyAction(editAction);
+        if (prefixOnly && !keys.IsShoulderKey(key)) { CancelEdit(0x853); return false; }
+        if (keys.IsShoulderKey(key) && keys.IsPrefixOnlyAction(keys.GetKeyAction(key)) && !prefixOnly) { CancelEdit(0x853); return false; }
+        if (editPriority == 2)
+        {
+            if (key < 0x91) { CancelEdit(0x855); return false; }
+        }
+        else if (keys.IsGamepadKey(key)) { CancelEdit(0x854); return false; }
+        return true;
+    }
+
+    /// <summary>A keyboard key goes down (the client polls FindActiveKey(0)): nothing is held, so the key is the capture.</summary>
+    public override bool CaptureKey(int key)
+    {
+        if (!editing || confirm || Host.IsClosed) return false;
+        heldKey = 0;
+        return Take(key);
+    }
+
+    /// <summary>vfunc_8's pad polling: with a shoulder key held, a combine key with it is waited out, another key held with it is the
+    /// capture, and the shoulder alone is remembered; the remembered shoulder key is the capture once nothing is held.</summary>
+    public override bool CapturePadKeys(int prefix, int active)
+    {
+        if (!editing || confirm || Host.IsClosed) return false;
+        int key = 0;
+        if (prefix != 0)
+        {
+            if (prefix == active) { heldKey = prefix; return false; }
+            if (Host.Keys.IsShoulderPadCombo(active)) { heldKey = 0; return false; }
+            if (active == 0) { heldKey = prefix; return false; }
+            heldKey = 0;
+            key = active;
+        }
+        else if (active != 0) { heldKey = 0; key = active; }
+        else if (heldKey != 0) { key = heldKey; heldKey = 0; }
+        else return false;
+        return Take(key);
+    }
+
+    /// <summary>The captured key of vfunc_8 (:78-120): the key must fit the slot (else the confirm wait with the notice up), be
+    /// rebindable (else 0x84c), and when another action holds it that one is replaced after a question (0x84f, the action's name; a
+    /// quick slot's with its key), without one for an action of category 12.</summary>
+    bool Take(int key)
+    {
+        if (!KeyFitsEdit(key))
+        {
+            confirm = true;
+            heldKey = 0;
+            return false;
+        }
+        var keys = Host.Keys;
+        if (!keys.IsKeyRebindable(key))
+        {
+            Host.Notice(0x84c);
+            return true;
+        }
+        long action = keys.GetKeyAction(key);
+        if (action == 0 || keys.IsListedInCategory12(action)) { Bind(key); return true; }
+        string name = keys.IsQuickSlotAction(action) ? $"{keys.ActionName(action)}[{keys.GetKeyName(key)}]" : keys.ActionName(action);
+        confirm = true;
+        Host.PageTextBox(Host.FormatStringId(0x84f, name), 1, key.ToString(System.Globalization.CultureInfo.InvariantCulture), this);
+        return true;
+    }
+
+    /// <summary>OnMessage (@0x141252f20): the answer of the 0x84f question (tag = the key) or of a notice (tag empty): the box closes;
+    /// yes binds the key, any other answer puts the old key back; then the edit ends (FUN_141252460).</summary>
+    public override void OnMessage(string tag, int answer)
+    {
+        confirm = false;
+        Host.NextMessageBox();
+        int key = int.TryParse(tag, out var k) ? k : 0;
+        if (answer == 0) Bind(key);
+        else if (editing && oldKey != 0) Bind(oldKey);
+        LeaveEdit();
     }
 
     /// <summary>@0x1412514e0.</summary>
@@ -1251,8 +1518,7 @@ public sealed class InputOptionPage : OptionPage
     /// ResetKeysToDefault(nPadKind) (@0x141252200, gameoptioninputdefault.cpp:444-485): in the tab, the quick slots are snapshotted;
     /// with the game pad feature (0xb5) on, pad kind 2 loads DefaultPSKey.xml and kinds 1 and 3 DefaultXboxKey.xml through
     /// FUN_141429e60 (sent to the server); any other kind, or the feature off, loads DefaultKey.xml with nothing sent. Then the slots
-    /// refresh and the notify posts; the list refreshes when the tab is current. STILL-OPEN: the edit reset (m_spEdit = 0, the key
-    /// capture is not ported).
+    /// refresh and the notify posts; the list refreshes when the tab is current; the edit is dropped (m_spEdit = 0).
     /// </summary>
     void ResetKeysToDefault(int padKind)
     {
@@ -1265,6 +1531,7 @@ public sealed class InputOptionPage : OptionPage
             NotifyChanged();
         }
         if (Dialog.Tab == Type) RefreshKeyList(Type);
+        editing = false;
     }
 
     /// <summary>vfunc_12 (@0x141251e90, :402-432): a page reset (FUN_141254a00 != 0) with the game pad feature (0xb5) on, in its tab,
@@ -1305,6 +1572,7 @@ public sealed class InputOptionPage : OptionPage
         quickSlots.Clear();
         Host.QuickSlots?.UpdateModifiedKeys();
         NotifyChanged();
+        changed = false;
     }
 
     /// <summary>RefreshKeyList @0x141250cc0: a row per setting of the page id's category. Action 0x49409 shows key 1 as
@@ -1330,8 +1598,8 @@ public sealed class InputOptionPage : OptionPage
         Tab.SetKeyRows(category, Type, rows);
     }
 
-    /// <summary>@0x141251a30: OnSelectCategory refreshes the list for the category given; the focus callbacks are taken
-    /// (their key editing is not ported).</summary>
+    /// <summary>@0x141251a30: OnSelectCategory refreshes the list for the category given; onFocusIn* starts the key edit of the
+    /// row's action in the slot (primary 0, secondary 1, thirdly 2), onFocusOut* ends it unless the confirm box is up.</summary>
     public override int OnMovieCall(string name, object[] args)
     {
         if (string.Equals(name, "OnSelectCategory", StringComparison.OrdinalIgnoreCase))
@@ -1339,15 +1607,24 @@ public sealed class InputOptionPage : OptionPage
             if (args is { Length: > 0 }) RefreshKeyList(Convert.ToInt32(args[0], System.Globalization.CultureInfo.InvariantCulture));
             return 1;
         }
-        foreach (var f in FocusCallbacks)
-            if (string.Equals(name, f, StringComparison.OrdinalIgnoreCase)) return 1;
+        for (int i = 0; i < FocusIn.Length; i++)
+        {
+            if (string.Equals(name, FocusIn[i], StringComparison.OrdinalIgnoreCase))
+            {
+                BeginKeyEdit(args is { Length: > 0 } ? args[0] : null, i);
+                return 1;
+            }
+            if (string.Equals(name, FocusOut[i], StringComparison.OrdinalIgnoreCase))
+            {
+                if (!confirm) LeaveEdit();
+                return 1;
+            }
+        }
         return 0;
     }
 
-    static readonly string[] FocusCallbacks =
-    {
-        "onFocusInPrimary", "onFocusInSecondary", "onFocusInThirdly", "onFocusOutPrimary", "onFocusOutSecondary", "onFocusOutThirdly",
-    };
+    static readonly string[] FocusIn = { "onFocusInPrimary", "onFocusInSecondary", "onFocusInThirdly" };
+    static readonly string[] FocusOut = { "onFocusOutPrimary", "onFocusOutSecondary", "onFocusOutThirdly" };
 }
 
 /// <summary>CGameOptionGamePad (gameoptiongamepad.cpp): two check boxes and the vibration box, three sliders; the state is a

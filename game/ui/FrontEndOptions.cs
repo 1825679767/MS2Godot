@@ -71,9 +71,19 @@ public sealed partial class FrontEndOptions : Node
     {
         if (host.IsClosed || e is not InputEventKey { Pressed: true, Echo: false } k) return;
         var vp = GetViewport();
+        if (dialog.IsEditingKey && HudScene.IdOfKey(k) is var id and not 0 && dialog.OnKeyId(id))
+        {
+            if (IsInstanceValid(vp)) vp.SetInputAsHandled();
+            return;
+        }
         if (dialog.OnKey(k.Keycode == Key.Escape) && IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
 
     /// <summary>vfunc_15 (@0x141942bf0): the pages' frame step while open (no allocation; the page snapshot is kept).</summary>
-    public override void _Process(double delta) => dialog.Update();
+    public override void _Process(double delta)
+    {
+        dialog.Update();
+        if (dialog.IsEditingKey && GameOptions.GamePad.Use && host.Keys is Ms2.Ui.KeyTable keys)
+            dialog.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(HudScene.padKeyDown), keys.FindActivePadKey(HudScene.padKeyDown));
+    }
 }
