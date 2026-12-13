@@ -45,8 +45,13 @@ public sealed partial class EffectPreload : Node
     readonly SkillTable skills;
     readonly NpcTable npcTable;
     readonly Queue<FilePrep> queue = new();
-    readonly HashSet<string> listed = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<(int, int)> listedSkills = new();
+    /// <summary>Each listed file's strongest class so far, and its prep (also after its steps). A file listed again at a
+    /// stronger class takes it, as the client's preload lowers a cached file's class on every ask (FindCachedNif,
+    /// nifeffectparam.cpp:2376-2428): <see cref="AddFile"/>.</summary>
+    readonly Dictionary<string, (NifCache.CacheClass Class, FilePrep Prep)> listed = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Each listed skill and level, and additional effect and level (<see cref="listedBuffs"/>), with the strongest
+    /// class it was walked at: a stronger one walks it again, so its chains take that class too.</summary>
+    readonly Dictionary<(int, int), NifCache.CacheClass> listedSkills = new();
     readonly HashSet<int> listedNpcs = new();
     /// <summary>The npcs the field can spawn that the list named (its spawn points' and region spawns' npcs).</summary>
     public IEnumerable<int> Npcs => listedNpcs;
@@ -103,7 +108,10 @@ public sealed partial class EffectPreload : Node
     /// <summary>The effect files SkillDataTableCli::PreloadSkill (@0x140aae720, skilldatatablecli.cpp:102-190) walks for a
     /// skill's level, each once: per motion its motion, splash, loop and end effects, the tag effects, then per attack the
     /// arrow's effect, effectRemain, effectDestroy and targetKeepEffect and the damage's effectHit and effectRemain
-    /// (<see cref="SkillMotion.AttackEffects"/>). The skills and additional effects it hands on are <see cref="AddSkill"/>'s.</summary>
+    /// (<see cref="SkillMotion.AttackEffects"/>). The skills and additional effects it hands on are <see cref="AddSkill"/>'s.
+    /// Two files per motion are deliberate extras PreloadSkill does not load: the loop keep and loop end effects
+    /// (loopKeepEffect, loopEndEffect), which a cast plays too; listed here they are built before the cast at the preload's
+    /// class instead of in the cast's frame.</summary>
     public static IEnumerable<string> SkillFiles(SkillTable skills, int id, int level)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -136,7 +144,7 @@ public sealed partial class EffectPreload : Node
         if (id <= 0) return;
         bool own = casterKind == Ms2.Audio.SoundMusicEffectState.CasterMyPc;
         if ((own ? ownSkillSet : npcSkillSet).Add((id, level))) (own ? ownSkills : npcSkills).Add((id, level));
-        if (!listedSkills.Add((id, level))) return;
+        if (!Stronger(listedSkills, (id, level), casterKind)) return;
         int lv = Math.Max(1, level);
         foreach (var f in SkillFiles(skills, id, lv)) AddFile(f, casterKind);
         for (int i = 0, n = skills.MotionCount(id, lv); i < n; i++)
@@ -153,9 +161,33 @@ public sealed partial class EffectPreload : Node
     {
         if (string.IsNullOrEmpty(xml)) return;
         if (casterKind == Ms2.Audio.SoundMusicEffectState.CasterMyPc && ownFileSet.Add(xml)) ownFiles.Add(xml);
-        if (!listed.Add(xml)) return;
-        queue.Enqueue(new FilePrep(xml, casterKind));
+        var cls = CombatLayer.ClassOf(casterKind);
+        if (listed.TryGetValue(xml, out var was))
+        {
+            if (cls >= was.Class) return;
+            // listed again at a stronger class: the steps still to come take it, the scenes already held take it now
+            listed[xml] = (cls, was.Prep);
+            was.Prep.Kind = casterKind;
+            if (was.Prep.Part > 0 && table.Get(xml) is { } parts)   // steps ran: a step to come touches its held parts itself
+                foreach (var part in parts)
+                    if (NifEntry(part) is { } entry && held.TryGetValue(entry, out var sc) && sc != null)
+                        NifCache.Touch(packs, CombatLayer.SceneKey(entry), cls);
+            return;
+        }
+        var prep = new FilePrep(xml, casterKind);
+        listed[xml] = (cls, prep);
+        queue.Enqueue(prep);
         if (casterKind != Ms2.Audio.SoundMusicEffectState.CasterMyPc) npcFiles.Add(xml);
+    }
+
+    /// <summary>Records <paramref name="key"/> at <paramref name="casterKind"/>'s class: true when it was not listed or only
+    /// at a weaker class (a walk to do).</summary>
+    static bool Stronger(Dictionary<(int, int), NifCache.CacheClass> seen, (int, int) key, int casterKind)
+    {
+        var cls = CombatLayer.ClassOf(casterKind);
+        if (seen.TryGetValue(key, out var was) && was <= cls) return false;
+        seen[key] = cls;
+        return true;
     }
 
     readonly HashSet<(int, int)> ownSkillSet = new(), npcSkillSet = new();
@@ -202,7 +234,9 @@ public sealed partial class EffectPreload : Node
     Ms2.Ui.Skills.AdditionalTable buffs;
 
     /// <summary>The effect files an additional effect's level plays (its start, keep, stop and invoke effects and its
-    /// overlap keep rows), each once.</summary>
+    /// overlap keep rows), each once. The overlap keep rows' start, keep and end effects are deliberate extras
+    /// PreloadAdditional does not load: the buff list plays them as the stack count changes, so listed here they are built
+    /// before that frame, at the preload's class.</summary>
     public static IEnumerable<string> BuffFiles(Ms2.Ui.Skills.AdditionalLevelData lv)
     {
         if (lv == null) yield break;
@@ -215,7 +249,7 @@ public sealed partial class EffectPreload : Node
                         if (!string.IsNullOrEmpty(f)) yield return f;
     }
 
-    readonly HashSet<(int, int)> listedBuffs = new();
+    readonly Dictionary<(int, int), NifCache.CacheClass> listedBuffs = new();
 
     /// <summary>
     /// An additional effect's level at <paramref name="casterKind"/>'s class, as SkillDataTableCli::PreloadAdditional
@@ -227,7 +261,7 @@ public sealed partial class EffectPreload : Node
     {
         if (id <= 0) return;
         int lv = Math.Max(1, level);
-        if (!listedBuffs.Add((id, lv))) return;
+        if (!Stronger(listedBuffs, (id, lv), casterKind)) return;
         buffs ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
         var data = buffs.GetLevel((uint)id, (ushort)lv);
         if (data == null) return;
@@ -284,7 +318,8 @@ public sealed partial class EffectPreload : Node
     sealed class FilePrep
     {
         public readonly string Xml;
-        public readonly int Kind;
+        /// <summary>The caster kind of the strongest class the file was listed at (a later listing may lower it).</summary>
+        public int Kind;
         public FilePrep(string xml, int kind) { Xml = xml; Kind = kind; }
         /// <summary>0 nothing started, 1 the parts' list, 2 the scenes, 3 the pixels; the stage's work runs in Work.</summary>
         public int Stage;
@@ -493,6 +528,7 @@ public sealed partial class EffectPreload : Node
                 held[entry] = sc;
                 if (sc != null) Scenes++;
             }
+            else if (sc != null) NifCache.Touch(packs, CombatLayer.SceneKey(entry), cls);   // another file's part: this one's class too
             if (sc == null || built.TryGetValue(sc, out _)) continue;
             built.Add(sc, null);
             var inst = new EffectInstance(sc, mb, 1f, 0, part.UseLighting, true, part.Duration <= 0)
