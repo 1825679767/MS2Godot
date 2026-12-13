@@ -8,11 +8,13 @@ public sealed class TimeCtl
     public double Freq = 1, Phase, Start, Stop;
     public int Cycle;
     public bool Active = true;
+    /// <summary>APP_INIT (flags bit 0): the controller's time starts at its first update, not at the app time.</summary>
+    public bool AppInit;
 
     public static TimeCtl Of(NifStruct c)
     {
         long flags = c.IntOr("Flags", 0);
-        return new TimeCtl { Freq = c.Float("Frequency"), Phase = c.Float("Phase"), Start = c.Float("Start Time"), Stop = c.Float("Stop Time"), Cycle = (int)((flags >> 1) & 3), Active = (flags & 8) != 0 };
+        return new TimeCtl { Freq = c.Float("Frequency"), Phase = c.Float("Phase"), Start = c.Float("Start Time"), Stop = c.Float("Stop Time"), Cycle = (int)((flags >> 1) & 3), Active = (flags & 8) != 0, AppInit = (flags & 1) != 0 };
     }
 
     /// <summary>The animation time a controller reads at effect time t.</summary>

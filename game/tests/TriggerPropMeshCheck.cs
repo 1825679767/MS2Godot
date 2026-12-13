@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using Godot;
+using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
@@ -20,6 +21,8 @@ namespace Ms2Godot.Tests;
 /// triggeractioncli.cpp:643-651: FadeEntity acts on the entity's scene graph whatever draws it).</item>
 /// <item>Each of their meshes draws with an alpha above 0: the controller's held last key (ModelData.ReadAlphaHold), not
 /// the stored 0.</item>
+/// <item>A static object's clamped clip holds its last key (FieldProps.Build): Plane03 and Plane04 grown to 4.057, the
+/// client's one update at the game time (scenegraphservice.cpp:849-850, NiTimeController.cpp:110-142).</item>
 /// <item>A Trigger packet hiding them hides each prop node; showing them shows it again.</item>
 /// <item>A show and a hide with a fade of 10 (1 s) ramp the meshes' alpha (WorldService::FadeEntity, worldservice_1.cpp:8393-8424:
 /// CEntityShower / CEntityHider over the entity's scene graph): at the start a shown node at alpha 0, half way half its
@@ -106,6 +109,31 @@ public partial class TriggerPropMeshCheck : Node
         }
         GD.Print($"trigger prop mesh check: {meshes} meshes, {drawn} drawn with an alpha above 0");
         if (drawn != meshes) fails.Add($"{meshes - drawn} of {meshes} meshes drawn with alpha 0");
+
+        // 1b. a static object's clamped APP_TIME clip holds its last key: the client updates the entity once at the game time
+        // (EntityEnterWorld -> AddToUpdateOnce), past the clip's stop (eff_light_footprint.nif: Plane03 and Plane04 grown 1 -> 4.057)
+        var taken = (System.Collections.IDictionary)typeof(FieldProps).GetField("byLlid", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(props);
+        int scaled = 0, held = 0;
+        foreach (var (id, e) in objects)
+        {
+            if (props.NodeOf(e) is not { } node || !FieldBuilder.IsStatic(e)) continue;
+            var (md, anim) = ((ModelData, KfAnimation))taken[e.Get("NifAsset")];
+            if (anim.AppInit || ClipCache.LoopMode(anim.Cycle) != Godot.Animation.LoopModeEnum.None) continue;
+            var skel = node.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
+            foreach (var (name, ch) in anim.Channels)
+            {
+                int bi = md.BoneIndex(name);
+                if (ch.S == null || bi < 0) continue;
+                int sb = skel.FindBone(md.Bones[bi].SkeletonName);
+                float want = (float)ch.S(anim.Duration), got = sb < 0 ? -1f : skel.GetBonePoseScale(sb).X;
+                scaled++;
+                if (Math.Abs(got - want) < 1e-3f) held++;
+                else if (fails.Count < 20) fails.Add($"{id} ({e.ModelName}) node {name}: scale {got}, the clip's last key {want}");
+            }
+        }
+        GD.Print($"trigger prop mesh check: {scaled} scaled nodes of static clamped objects, {held} at the last key");
+        if (scaled == 0) fails.Add("no scaled node on a static clamped trigger object");
+        else if (held != scaled) fails.Add($"{scaled - held} of {scaled} scaled nodes not at the clip's last key");
 
         // 2. hide, then show, every mesh object by a Trigger packet with no fade: the prop nodes follow at the fader's next tick
         var ids = objects.Where(o => TriggerObjects.KindOf(o.E.HasMixin) == TriggerObjectKind.Mesh).Select(o => o.Id).Distinct().ToList();
