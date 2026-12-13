@@ -161,7 +161,7 @@ public sealed class PartyNotices
 
     /// <summary>
     /// DungeonRecordManagerCli::OnError (@0x140b21310, dungeonrecordcli.cpp:323) codes 1-0x1E: the plain boxes by key, the formatted
-    /// boxes of 0x11/0x12 and 4, and the notice of 0x13 (FUN_1412752d0(key, 1), shown as the system notice line). 6 is
+    /// boxes of 0x11/0x12 and 4, and the notice of 0x13 (FUN_1412752d0(key, 1): the system notice line, skipped when the key has no text). 6 is
     /// <see cref="ShowLackExtraTicket"/>.
     /// </summary>
     public void OnRoomDungeonError(int code, int arg)
@@ -172,7 +172,9 @@ public sealed class PartyNotices
             case RoomErrorKind.Box:
             case RoomErrorKind.DateBox: ShowBox(MessageBoxQueue.Create(0, n.Text, null, "")); break;   // FUN_140d73ff0(key); ShowMessageBox(text, 0, 0, L"") (:346)
             case RoomErrorKind.CallbackBox: ShowBox(MessageBoxQueue.CreateWithCallback(n.Text, 0, null)); break;
-            case RoomErrorKind.Notice:
+            case RoomErrorKind.Notice:                                   // FUN_1412752d0(key, 1) (@0x1412752d0): ShowSystemNotice(GetStringByKey(key), 1, 1), nothing for an empty text
+                if (n.Text.Length != 0) Notice(n.Text);
+                break;
             case RoomErrorKind.SystemNotice: Notice(n.Text); break;
             case RoomErrorKind.Purchase: ShowLackExtraTicket((uint)arg); break;
         }

@@ -152,6 +152,16 @@ public class DungeonRoomErrorNoticeTests
         if (where == "box") Assert.That(shown[0], Is.Not.Empty);
     }
 
+    // FUN_1412752d0 (@0x1412752d0) shows nothing for a key with no text; the system notice codes pass their text on as they are.
+    [Test]
+    public void ANoticeByKeyWithNoTextShowsNothing()
+    {
+        var notices = new List<string>();
+        var n = new PartyNotices { Notice = notices.Add };            // no tables: every key has no text
+        n.OnRoomDungeonError(0x13, 3);
+        Assert.That(notices, Is.Empty);
+    }
+
     // OnRewardNotice (dungeonrecordcli.cpp:263): kinds 1-3 are a key, kind 4 names the room, any other kind shows nothing.
     [Test]
     [GameData]
