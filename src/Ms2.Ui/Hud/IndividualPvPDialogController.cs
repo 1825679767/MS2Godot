@@ -12,8 +12,10 @@ namespace Ms2.Ui.Hud;
 /// uiindividualpvpdialog): the individual arena picker. The arena buttons m_arena1..3 carry the arena names (the individual arena
 /// strings, StringManager category 4) and the wait-time labels; the picked arena shows its name, detail, banner and the two reward
 /// items; the register (Pvp 9), unregister (Pvp 10) and join (Pvp 0x0b) buttons follow the PvP manager's state. Arena 2 is disabled
-/// ("under renovation"). STILL-OPEN: no client code path that opens 0x4ed1 was found (no ToggleDialog/OpenDialog of the id in the
-/// recovered units); the dialog opens from tests and the live pvpmode step. The buttons are bound handlers; the class has no vfunc_28 (vftable
+/// ("under renovation"). The client has no opener of 0x4ed1: the id is registered (uiservice.cpp:2521) and only
+/// looked up, never toggled or opened, by CSceneStateGame::RefreshIndividualPvPDialog (@0x1417398d0, scenestategame.cpp:4967) and Pvp
+/// mode 12 (:5057), which act only on an already open dialog; the game menu's "individualbattle" entry (gameeventmanagercli.cpp:603-607)
+/// and the hotkey 400020 (keytable.cpp:815) open the rank duel lobby 0x4f04. The dialog opens here from tests and the live pvpmode step. The buttons are bound handlers; the class has no vfunc_28 (vftable
 /// slot 28 is UIDialog::vfunc_28 @0x141925a50). The movie links scaleform.ms2.utils.IncludeFiles, so its library classes AvatarController
 /// (OnAvatar*), MarketBasketItemRenderer (onClickBuyBasketItem, onClickRemoveBasketItem) and AutoCompleteTextInput (OnSelected) list those
 /// calls, but the movie places no avatar view, basket or text input, and the client would drop the calls anyway; they are not taken here.
