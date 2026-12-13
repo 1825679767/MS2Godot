@@ -100,32 +100,52 @@ public sealed class SkillMotion
     /// splash 0 and "skillID" (INFERRED as above: 13310 of 13545 splash 0 rows name an additionaleffect file).</summary>
     public (int Id, int Level)[] ActionAdditionals = Array.Empty<(int, int)>();
 
-    /// <summary>The &lt;actionSkill&gt; pairs of <paramref name="attack"/> (KMS), then its &lt;conditionSkill splash="1"&gt; ones (GMS2).</summary>
-    internal static IEnumerable<(int Id, int Level)> ActionSkillRows(XElement attack)
+    static readonly XName ActionSkillName = "actionSkill", ActionAdditionalName = "actionAdditional", ConditionSkillName = "conditionSkill";
+
+    /// <summary>Adds the chain rows of <paramref name="parent"/> (an attack or a level) to the lists, made on first use. Skills
+    /// (with <paramref name="withSkills"/>): its &lt;actionSkill&gt; pairs (KMS), then its &lt;conditionSkill splash="1"&gt; ones
+    /// (GMS2). Additionals: its &lt;actionAdditional&gt; rows (KMS), then its &lt;conditionSkill&gt; rows that are not splash 1
+    /// (GMS2). Walks the child nodes without an iterator: the table reads every skill row on the field load.</summary>
+    internal static void ChainRows(XElement parent, bool withSkills, ref List<(int Id, int Level)> skills,
+        ref List<(int Id, int Level)> additionals)
     {
-        foreach (var e in attack.Elements("actionSkill")) foreach (var p in Pairs(e, "skillID")) yield return p;
-        foreach (var e in attack.Elements("conditionSkill"))
-            if ((string)e.Attribute("splash") == "1") foreach (var p in Pairs(e, "skillID")) yield return p;
+        for (var n = parent.FirstNode; n != null; n = n.NextNode)
+            if (n is XElement e)
+            {
+                if (withSkills && e.Name == ActionSkillName) Pairs(e, "skillID", ref skills);
+                else if (e.Name == ActionAdditionalName) Pairs(e, "additionalID", ref additionals);
+            }
+        for (var n = parent.FirstNode; n != null; n = n.NextNode)
+            if (n is XElement e && e.Name == ConditionSkillName)
+            {
+                if ((string)e.Attribute("splash") != "1") Pairs(e, "skillID", ref additionals);
+                else if (withSkills) Pairs(e, "skillID", ref skills);
+            }
     }
 
-    /// <summary>The &lt;actionAdditional&gt; rows of <paramref name="parent"/> (an attack or a level; KMS), then its
-    /// &lt;conditionSkill&gt; rows that are not splash 1 (GMS2).</summary>
-    internal static IEnumerable<(int Id, int Level)> ActionAdditionalRows(XElement parent)
+    /// <summary>Adds the ids of the comma list <paramref name="idName"/> with the same place of the "level" list (1 past its
+    /// end), as XmlSplit fills m_arrSkillID and m_arrLevel; 0 ids are left out.</summary>
+    static void Pairs(XElement e, string idName, ref List<(int Id, int Level)> into)
     {
-        foreach (var e in parent.Elements("actionAdditional")) foreach (var p in Pairs(e, "additionalID")) yield return p;
-        foreach (var e in parent.Elements("conditionSkill"))
-            if ((string)e.Attribute("splash") != "1") foreach (var p in Pairs(e, "skillID")) yield return p;
-    }
-
-    /// <summary>The ids of the comma list <paramref name="idName"/> with the same place of the "level" list (1 past its end),
-    /// as XmlSplit fills m_arrSkillID and m_arrLevel; 0 ids are left out.</summary>
-    static IEnumerable<(int Id, int Level)> Pairs(XElement e, string idName)
-    {
-        var ids = ((string)e.Attribute(idName) ?? "").Split(',');
-        var levels = ((string)e.Attribute("level") ?? "").Split(',');
-        for (int i = 0; i < ids.Length; i++)
-            if (int.TryParse(ids[i].Trim(), out int id) && id != 0)
-                yield return (id, i < levels.Length && int.TryParse(levels[i].Trim(), out int lv) ? lv : 1);
+        ReadOnlySpan<char> ids = (string)e.Attribute(idName), levels = (string)e.Attribute("level");
+        bool levelsLeft = true;
+        while (true)
+        {
+            int ic = ids.IndexOf(',');
+            var id = ic < 0 ? ids : ids[..ic];
+            var lv = ReadOnlySpan<char>.Empty;
+            bool hasLevel = levelsLeft;
+            if (levelsLeft)
+            {
+                int lc = levels.IndexOf(',');
+                lv = lc < 0 ? levels : levels[..lc];
+                if (lc < 0) levelsLeft = false; else levels = levels[(lc + 1)..];
+            }
+            if (int.TryParse(id.Trim(), out int i) && i != 0)
+                (into ??= new()).Add((i, hasLevel && int.TryParse(lv.Trim(), out int l) ? l : 1));
+            if (ic < 0) break;
+            ids = ids[(ic + 1)..];
+        }
     }
 
     /// <summary>Two motions with the same value in every field (lists and the tag map by their items, floats by their bits):
@@ -179,7 +199,7 @@ public sealed class SkillLevelRow
     public List<SkillMotion> Motions = new();
     /// <summary>The level's own &lt;actionAdditional&gt; rows (SkillLevelData::m_vAdditional, skillleveldata.cpp:944-949), which
     /// PreloadSkill hands to PreloadAdditional after the motions (skilldatatablecli.cpp:184-185); GMS2: the level's
-    /// &lt;conditionSkill&gt; rows that are not splash 1 (<see cref="SkillMotion.ActionAdditionalRows"/>).</summary>
+    /// &lt;conditionSkill&gt; rows that are not splash 1 (<see cref="SkillMotion.ChainRows"/>).</summary>
     public (int Id, int Level)[] ActionAdditionals = Array.Empty<(int, int)>();
 }
 
@@ -402,12 +422,19 @@ public sealed class SkillTable
                     mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
                     var arrow = a.Element("arrow");
                     var damage = a.Element("damage");
-                    foreach (var f in new[] { (string)arrow?.Attribute("effect"), (string)arrow?.Attribute("effectRemain"),
-                                 (string)arrow?.Attribute("effectDestroy"), (string)arrow?.Attribute("targetKeepEffect"),
-                                 (string)damage?.Attribute("effectHit"), (string)damage?.Attribute("effectRemain") })
-                        if (!string.IsNullOrEmpty(f)) (attackEffects ??= new()).Add(f);
-                    foreach (var p in SkillMotion.ActionSkillRows(a)) (actionSkills ??= new()).Add(p);
-                    foreach (var p in SkillMotion.ActionAdditionalRows(a)) (actionAdditionals ??= new()).Add(p);
+                    if (arrow != null)
+                    {
+                        AddEffect(ref attackEffects, arrow, "effect");
+                        AddEffect(ref attackEffects, arrow, "effectRemain");
+                        AddEffect(ref attackEffects, arrow, "effectDestroy");
+                        AddEffect(ref attackEffects, arrow, "targetKeepEffect");
+                    }
+                    if (damage != null)
+                    {
+                        AddEffect(ref attackEffects, damage, "effectHit");
+                        AddEffect(ref attackEffects, damage, "effectRemain");
+                    }
+                    SkillMotion.ChainRows(a, true, ref actionSkills, ref actionAdditionals);
                 }
                 if (attackEffects != null) mo.AttackEffects = attackEffects.ToArray();
                 if (actionSkills != null) mo.ActionSkills = actionSkills.ToArray();
@@ -418,7 +445,9 @@ public sealed class SkillTable
                 row.Motions.Add(mo);
             }
             row.Motions.TrimExcess();
-            if (SkillMotion.ActionAdditionalRows(l).ToArray() is { Length: > 0 } levelAdditionals) row.ActionAdditionals = levelAdditionals;
+            List<(int, int)> noSkills = null, levelAdditionals = null;
+            SkillMotion.ChainRows(l, false, ref noSkills, ref levelAdditionals);
+            if (levelAdditionals != null) row.ActionAdditionals = levelAdditionals.ToArray();
             levels.Add(row);
         }
         levels.TrimExcess();
@@ -483,6 +512,13 @@ public sealed class SkillTable
     public SkillStateMove StateMove(int skillId) => stateMoves.TryGetValue(skillId, out var m) ? m : default;
 
     static int Int(XElement e, string name) => e != null && int.TryParse((string)e.Attribute(name), out int v) ? v : 0;
+    /// <summary>Adds attribute <paramref name="name"/> of <paramref name="e"/> to <paramref name="into"/> (made on first use)
+    /// when it is set and not empty.</summary>
+    static void AddEffect(ref List<string> into, XElement e, string name)
+    {
+        if ((string)e.Attribute(name) is { Length: > 0 } f) (into ??= new()).Add(f);
+    }
+
     static float Float(XElement e, string name) =>
         e != null && float.TryParse((string)e.Attribute(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
 
