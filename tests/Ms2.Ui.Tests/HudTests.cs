@@ -4364,14 +4364,16 @@ public partial class HudTests
     public void NoticeDialogShowRequestsTheNewsOnlyWithAUrlAndOpenUrlKeepsTheAddress()
     {
         var m = Model();
-        var c = new NoticeDialogController { NoticeUrl = "http://n" };
+        var web = new WebBrowserService();
+        web.ServerEnter("http://n", "", "");
+        var c = new NoticeDialogController { NoticeUrl = "maview:/notice", ExpandUrlPrefix = web.ExpandUrlPrefix };
         var sent = new List<(bool, int)>();
         c.NewsRequested += (f, id) => sent.Add((f, id));
         var h = Load(c, m);
         Assert.That(sent, Is.Empty);
         c.ToggleShowHide();                                   // Show: NavigateToNoticeUrl (uinoticedialog.cpp:275)
         Assert.That(sent, Is.EqualTo(new[] { (true, 2) }));
-        Assert.That(c.PendingUrl, Is.EqualTo("http://n"));
+        Assert.That(c.PendingUrl, Is.EqualTo("http://n/notice"), "uinoticedialog.cpp:283: ExpandUrlPrefix");
         c.OpenUrl("http://x");                                // vfunc_89
         Assert.That(c.Url, Is.EqualTo("http://x"));
         Assert.That(c.PendingUrl, Is.Empty);

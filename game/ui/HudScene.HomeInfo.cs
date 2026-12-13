@@ -165,7 +165,7 @@ public partial class HudScene
             visitorsBookMovie = null;
         }
         var live = liveHome;
-        var c = visitorsBook = new VisitorsBookDialogController { CubeMap = () => live.CubeMap };
+        var c = visitorsBook = new VisitorsBookDialogController { CubeMap = () => live.CubeMap, ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix };
         // CWebBrowserService::SendNewsNotification(true, browser id)
         c.NewsRequested += (flag, id) => live.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
         var m = visitorsBookMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));

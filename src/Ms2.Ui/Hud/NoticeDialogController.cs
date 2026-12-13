@@ -36,7 +36,10 @@ public sealed class NoticeDialogController : UiController
     /// <summary>The NoticeDialogUrl constant NavigateToNoticeUrl reads (:271); empty means no navigation.</summary>
     public string NoticeUrl = "";
 
-    /// <summary>m_strUrl, the address NavigateToNoticeUrl expands (ExpandUrlPrefix, not ported: kept as given).</summary>
+    /// <summary>CWebBrowserService::ExpandUrlPrefix (<see cref="WebBrowserService.ExpandUrlPrefix"/>); the address as given without one.</summary>
+    public Func<string, string> ExpandUrlPrefix = url => url;
+
+    /// <summary>m_strUrl, the address NavigateToNoticeUrl expands (ExpandUrlPrefix, uinoticedialog.cpp:283).</summary>
     public string PendingUrl { get; private set; } = "";
 
     /// <summary>The address vfunc_89 last opened in the browser (OpenBrowser(m_nBrowserId, from, to)); null before the first.</summary>
@@ -58,7 +61,7 @@ public sealed class NoticeDialogController : UiController
     void NavigateToNoticeUrl()
     {
         if (string.IsNullOrEmpty(NoticeUrl)) return;
-        PendingUrl = NoticeUrl;
+        PendingUrl = ExpandUrlPrefix(NoticeUrl) ?? "";
         NewsRequested?.Invoke(true, BrowserId);
     }
 

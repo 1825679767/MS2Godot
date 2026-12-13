@@ -165,12 +165,14 @@ public class HomeInfoEditDialogTests
     {
         var map = House(77, "Their home", "");
         var news = new List<(bool, int)>();
-        var c = new VisitorsBookDialogController { CubeMap = () => map };
+        var web = new WebBrowserService();
+        web.ServerEnter("http://h:1", "", "");
+        var c = new VisitorsBookDialogController { CubeMap = () => map, ExpandUrlPrefix = web.ExpandUrlPrefix };
         c.NewsRequested += (f, id) => news.Add((f, id));
         Load(c);
         Assert.That(Get(c, "m_homeOwnerName", "text"), Is.EqualTo("Their home"));
         Assert.That(news, Is.EqualTo(new[] { (true, 1) }));
-        Assert.That(c.PendingUrl, Is.EqualTo("maview:/Guestbook?s=77"));
+        Assert.That(c.PendingUrl, Is.EqualTo("http://h:1/Guestbook?s=77"), "uiupperhuddialog.cpp:1264: ExpandUrlPrefix");
         Assert.That(c.BrowserVisible, Is.True);
         Assert.That((VisitorsBookDialogController.UiId, c.TypeName), Is.EqualTo((0x4ed9, "VisitorsBookDialog")));
         c.OpenUrl("https://example.com/book");

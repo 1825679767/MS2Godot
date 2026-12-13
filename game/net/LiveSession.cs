@@ -2467,7 +2467,13 @@ public partial class LiveSession : Node
     void TakeEntry()
     {
         gameLeft = false;   // a game state to leave again
-        if (entry.Enter != null) { NoteServerEnter(entry.Enter.Channel); Housing.ServerEnter(); UpdateReconnectIdentity(); }
+        if (entry.Enter != null)
+        {
+            NoteServerEnter(entry.Enter.Channel); Housing.ServerEnter(); UpdateReconnectIdentity();
+            // OnServerEnter (scenestategame.cpp:2127-2135): the maview address, the web api address and the allow-list patterns.
+            // STILL-OPEN: the GMS2 form's trailing strings (ServerEnter.Gms2Strings) have no recovered use, so they set nothing.
+            Ms2Godot.Ui.WebBrowser.Service.ServerEnter(entry.Enter.Url1, entry.Enter.Url2, entry.Enter.Url3);
+        }
         // a new game scene: the old one's OnLeave ran GameEventManagerCli::Clear (scenestategame.cpp:1314)
         InteractShutdowns.Clear();
         Construction.Clear();

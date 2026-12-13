@@ -32,7 +32,10 @@ public sealed class VisitorsBookDialogController : UiController
     /// <summary>UIWebBrowserBase m_bVisible (vfunc_84, uiupperhuddialog.cpp:2271).</summary>
     public bool BrowserVisible { get; private set; }
 
-    /// <summary>m_strUrl, the address OnLoadComplete builds (ExpandUrlPrefix is not ported: kept as formatted).</summary>
+    /// <summary>CWebBrowserService::ExpandUrlPrefix (<see cref="WebBrowserService.ExpandUrlPrefix"/>); the address as given without one.</summary>
+    public Func<string, string> ExpandUrlPrefix = url => url;
+
+    /// <summary>m_strUrl, the address OnLoadComplete formats and expands (ExpandUrlPrefix, uiupperhuddialog.cpp:1264).</summary>
     public string PendingUrl { get; private set; } = "";
 
     /// <summary>The address vfunc_89 last opened in the browser; null before the first.</summary>
@@ -57,7 +60,7 @@ public sealed class VisitorsBookDialogController : UiController
         var map = CubeMap();
         Host.Invoke(e, "setHomeOwnerName", map?.Name ?? "");
         BrowserVisible = true;                                          // vfunc_84(true)
-        PendingUrl = string.Format(VisitorBookUrl, (ulong)(map?.Owner ?? 0));
+        PendingUrl = ExpandUrlPrefix(string.Format(VisitorBookUrl, (ulong)(map?.Owner ?? 0))) ?? "";
     }
 
     /// <summary>UIWebBrowserBase::vfunc_89 (uiupperhuddialog.cpp:2438), the news reply (scenestategame.cpp:3816, type 1): the page
