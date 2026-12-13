@@ -524,12 +524,15 @@ public sealed partial class FieldBuilder
     /// reaching by their size. Loads those models into the field's cache, where the build finds them; a step per entity, so
     /// the loading screen keeps its frames. <see cref="NightLampsAdded"/> holds how many were added once it ends. Only for the
     /// path tracer (<paramref name="traced"/>) and with the cycle (the raster's lamp grid, LampGrid) are the lit parts' emission
-    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer.
+    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. Under the path tracer
+    /// (<paramref name="traced"/>) a model the effect runtime plays is left out (<see cref="NightLamps.LightsTracer"/>) and
+    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it.
     /// </summary>
     internal IEnumerable<int> AddNightLamps(IEnumerable<FieldEntity> entities, bool traced)
     {
         var lamps = new List<NightLamps.Lamp>();
         NightLampGlows = 0;
+        NightLampEffects = 0;
         long ticks = 0, bytes = 0;
         foreach (var e in entities)
         {
@@ -546,6 +549,9 @@ public sealed partial class FieldBuilder
             }
             t0 = System.Diagnostics.Stopwatch.GetTimestamp(); b0 = GC.GetAllocatedBytesForCurrentThread();
             if (Model(llid) is not { } me) { yield return 0; continue; }
+            // a model the effect runtime plays (the aurora, the light effects) is not part of the traced field
+            // (NightLamps.LightsTracer); the raster's lamp grid keeps it as it was
+            if (traced && entry != null && !NightLamps.LightsTracer(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
             var xf = ModelBuilder.ToGodot(e.Transform);   // Z-up field space, as the entity transform
             if (lamp && DayNight)
             {
@@ -574,7 +580,7 @@ public sealed partial class FieldBuilder
                 float surface = 0;
                 // the lit parts' emission and surface: the path tracer's light, and the raster's lamp light (LampGrid)
                 Func<ModelMesh, bool> lit = m => m.NightGlow != NightGlowForm.None || NightGlow.SelfLit(m);
-                var emit = PartsEmit(me, lit, (float)e.Scale, out surface, out _, litParts: traced ? lampLit : null, mark: traced, wantGlow: false);
+                var emit = PartsEmit(me, lit, (float)e.Scale, out surface, litParts: traced ? lampLit : null, mark: traced);
                 // the raster's lamp light is shut in where the lamp's own model stands around its head, as the tracer's is
                 var sight = traced ? null : LampGrid.Sight(at, Occluders(me, xf, lit));
                 if (!traced) foreach (var (m, _) in me.Meshes) OwnShadowFree.Add(m);
@@ -644,7 +650,7 @@ public sealed partial class FieldBuilder
 
     /// <summary>How many night lamp lights <see cref="AddNightLamps"/> added, of how many candidates (lamps and glowing
     /// objects), how many candidates were glowing objects and how many already had a field light.</summary>
-    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit;
+    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit, NightLampEffects;
 
     /// <summary>The day and night cycle runs on this field (set on the main thread before <see cref="StartPrep"/>): only then
     /// does a model read mark its lamp parts (<see cref="NightGlow.Mark"/>); the prep workers read this copy, never the
@@ -690,7 +696,7 @@ public sealed partial class FieldBuilder
         var parts = new List<NightLamps.GlowCycle.Part>();
         var partMeshes = new List<int>();
         Func<ModelMesh, bool> lightPart = m => NightGlow.LightTexture(m) != null;
-        var emit = PartsEmit(me, lightPart, scale, out var surface, out var glow, parts, traced ? litParts : null, traced, partMeshes);
+        var emit = PartsEmit(me, lightPart, scale, out var surface, parts, traced ? litParts : null, traced, partMeshes);
         var head = new Vec3(at.X, at.Y, at.Z);
         // a cycling object's light stands at the lens it shows (both renderers, NightLamps.GlowCycle.Lens), the raster's shut
         // in by its own model as seen from each lens (the tracer's shadow rays stop at the housing)
@@ -715,7 +721,7 @@ public sealed partial class FieldBuilder
         }
         return new NightLamps.Lamp(head, NightLamps.RangeForSize(radius * scale), colour, radius * scale, emit,
             NightLamps.GlowCycle.Of(parts, frozen), surface,
-            traced || cycles ? null : LampGrid.Sight(head, Occluders(me, xf, lightPart)), at.Z - xf.Origin.Z, glow);
+            traced || cycles ? null : LampGrid.Sight(head, Occluders(me, xf, lightPart)), at.Z - xf.Origin.Z);
     }
 
     // a mesh's triangles placed by w (field z-up, nine floats a triangle; none without positions or indices)
@@ -743,35 +749,23 @@ public sealed partial class FieldBuilder
     // (field units squared, 0 when not known). parts, when given, takes each lit part's (NightLamps.GlowCycle.Part);
     // litParts each lit part's meshes (LampPartKeys: a posed skinned copy and the model's own mesh); mark: the parts go into
     // LampParts (the path tracer's lamps; the raster's lamp grid reads the emission only); partMeshes each part's index in
-    // me.Meshes. glow: with mark and wantGlow, the path tracer's light the same way (NightLamps.Lamp.Glow), each texel at the
-    // brightness the camera's curve says it stood for (GlowTexels.Emitted's scene: PtTone.Uncurve as a share of its white),
-    // each part's too (NightLamps.GlowCycle.Part.Glow); else null (a night lamp's head lights the tracer by its Emit). It
-    // inverts the grey curve on the brightest channel, the hue kept (not the shader's per-channel inverse), at exposure 1:
-    // the field's exposure is not known per texel and the tracer's scale (NightLamps.DayLitScale) stands for it
-    float[] PartsEmit(ModelEntry me, Func<ModelMesh, bool> part, float scale, out float surface, out float[] glow,
-        List<NightLamps.GlowCycle.Part> parts = null, List<ModelMesh> litParts = null, bool mark = true, List<int> partMeshes = null,
-        bool wantGlow = true)
+    // me.Meshes. The path tracer and the raster's lamp grid both light by this emission, on one scale (NightLamps.TracedScale)
+    float[] PartsEmit(ModelEntry me, Func<ModelMesh, bool> part, float scale, out float surface,
+        List<NightLamps.GlowCycle.Part> parts = null, List<ModelMesh> litParts = null, bool mark = true, List<int> partMeshes = null)
     {
-        double r = 0, g = 0, b = 0, wsum = 0, area = 0, gr = 0, gg = 0, gb = 0;
-        bool scene = mark && wantGlow;
+        double r = 0, g = 0, b = 0, wsum = 0, area = 0;
         for (int mi = 0; mi < me.Meshes.Count; mi++)
         {
             var (m, local) = me.Meshes[mi];
             if (m.Bound == null || !part(m)) continue;
-            float[] sum = null, seen = null;
-            if (NightGlow.LightTexture(m) is var (tex, alpha) && Emitted(tex, alpha, 1f, -1f, 0f, scene, out var litSeen) is { } lit)
-            {
+            float[] sum = null;
+            if (NightGlow.LightTexture(m) is var (tex, alpha) && Emitted(tex, alpha, 1f, -1f, 0f) is { } lit)
                 sum = Add(sum, lit);
-                if (scene) seen = Add(seen, litSeen);
-            }
             if (m.NightGlow != NightGlowForm.None && m.Textures.TryGetValue("base", out var bt) && !string.IsNullOrEmpty(bt))
             {
                 var (k, lo, hi) = NightGlow.Param(m.NightGlow);
-                if (Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi, scene, out var nightSeen) is { } night)
-                {
+                if (Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi) is { } night)
                     sum = Add(sum, night);
-                    if (scene) seen = Add(seen, nightSeen);
-                }
             }
             if (sum == null) continue;
             if (mark) LampParts.Add(m);
@@ -781,13 +775,10 @@ public sealed partial class FieldBuilder
             area += tri;
             float er = Math.Min(sum[0], 1f), eg = Math.Min(sum[1], 1f), eb = Math.Min(sum[2], 1f);
             r += w * er; g += w * eg; b += w * eb; wsum += w;
-            float[] partGlow = seen == null ? null : new[] { Math.Min(seen[0], 1f), Math.Min(seen[1], 1f), Math.Min(seen[2], 1f) };
-            if (partGlow != null) { gr += w * partGlow[0]; gg += w * partGlow[1]; gb += w * partGlow[2]; }
-            parts?.Add(new(new[] { er, eg, eb }, (float)w, m.AlphaAnim, m.MaterialAlpha, Glow: partGlow));
+            parts?.Add(new(new[] { er, eg, eb }, (float)w, m.AlphaAnim, m.MaterialAlpha));
             partMeshes?.Add(mi);
         }
         surface = (float)area;
-        glow = scene && wsum > 0 ? new[] { (float)(gr / wsum), (float)(gg / wsum), (float)(gb / wsum) } : null;
         return wsum > 0 ? new[] { (float)(r / wsum), (float)(g / wsum), (float)(b / wsum) } : null;
 
         static float[] Add(float[] a, float[] c) => a == null ? c : c == null ? a : new[] { a[0] + c[0], a[1] + c[1], a[2] + c[2] };
@@ -854,25 +845,16 @@ public sealed partial class FieldBuilder
     // a texture's emitted radiance (GlowTexels.Emitted), read once per pack set and held by it
     static readonly PackCache<System.Collections.Concurrent.ConcurrentDictionary<string, float[]>> emitted = new();
 
-    // scene: each texel at the brightness the camera's curve says it stood for, as a share of its white (NightLamps.Lamp.Glow).
-    // It inverts the grey curve on the brightest channel, the hue kept (not the shader's per-channel inverse), at exposure 1:
-    // the field's exposure is not known per texel and the tracer's scale (NightLamps.DayLitScale) stands for it
-    // seen: with scene, the same texture's scene emission (else null); both come from one read and are held under their keys
-    float[] Emitted(string fileName, bool alpha, float strength, float low, float high, bool scene, out float[] seen)
+    float[] Emitted(string fileName, bool alpha, float strength, float low, float high)
     {
         var cache = emitted.GetOrCreateValue(packs);
         string key = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(alpha ? 'a' : 'g')}:{strength}:{low}:{high}:{fileName.ToLowerInvariant()}");
-        string sceneKey = "s" + key;
-        seen = null;
-        if (cache.TryGetValue(key, out var hit) && (!scene || cache.TryGetValue(sceneKey, out seen))) return hit;
+        if (cache.TryGetValue(key, out var hit)) return hit;
         var (archive, entry) = builder.FindTexture(fileName);
-        var res = archive == null ? null : GlowTexels.Emitted(packs.Read(archive, entry), alpha, strength, low, high, scene ? SceneShare : null, out seen);
+        var res = archive == null ? null : GlowTexels.Emitted(packs.Read(archive, entry), alpha, strength, low, high);
         cache[key] = res;
-        if (scene) cache[sceneKey] = seen;
         return res;
     }
-
-    static readonly Func<float, float> SceneShare = y => PtTone.Uncurve(y) / PtTone.White;
 
     // the lit texels of a glow or additive texture, read once per pack set and held by it (null: not found or not readable)
     static readonly PackCache<System.Collections.Concurrent.ConcurrentDictionary<string, GlowTexels.Result?>> texels = new();

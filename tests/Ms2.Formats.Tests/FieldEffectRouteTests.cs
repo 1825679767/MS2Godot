@@ -89,4 +89,17 @@ public class FieldEffectRouteTests
         Assert.That(md.Meshes.Any(m => m.Skinned), Is.True);
         Assert.That(e.PlaysAsEffect(archive, md), Is.False);
     }
+
+    /// <summary>The path tracer's lamps leave out a model the effect runtime plays (NightLamps.LightsTracer): the aurora
+    /// (Eff_co_Aurora_A01, an EffectMesh map-archive model) gave the tracer an emitter of e 288.9 over 32 m, by day too. A
+    /// skinned EffectMesh map model, drawn as a prop, and a plain map model stay candidates.</summary>
+    [Test]
+    public void TracerLampsLeaveOutModelsTheEffectRuntimePlays()
+    {
+        var fx = Entity("EffectMesh");
+        Assert.That(NightLamps.LightsTracer(fx, "Resource/Model/Map", Model(false)), Is.False);        // the aurora
+        Assert.That(NightLamps.LightsTracer(fx, FieldEntity.EffectArchive, Model(false)), Is.False);
+        Assert.That(NightLamps.LightsTracer(fx, "Resource/Model/Map", Model(true)), Is.True);          // drawn as a prop
+        Assert.That(NightLamps.LightsTracer(Entity("Mesh"), "Resource/Model/Map", Model(false)), Is.True);
+    }
 }

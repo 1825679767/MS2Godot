@@ -235,50 +235,35 @@ public class NightLampsTests
         Assert.That(plain.NightLights, Is.Zero);
     }
 
-    /// <summary>The tracer lights a lamp with its <see cref="NightLamps.Lamp.Glow"/> and its cycle's parts with theirs; the
-    /// raster's lamp is the one drawn. The pick ranks by the tracer's light and hands back the lamps as drawn.</summary>
+    /// <summary>A wood box (el_fi_prop_woodbox_B01, a glowing object) as the field reads it: its lit part's surface
+    /// and what that part shows (Emit, linear). The tracer took a second light for it from the camera's inverse curve over
+    /// its art (0.0058, 0.0039, 0.0002, times 5.6): 34.0 at one metre, 0.39 of the 87.1 the raster's lamp grid lights by,
+    /// and the box lit its floor darker under the tracer than the raster drew it. The tracer and the grid light it by one
+    /// emission on one scale (<see cref="NightLamps.TracedScale"/>), so one energy.</summary>
     [Test]
-    public void ForTracerLightsTheGlowAndThePickRanksByIt()
+    public void RealGlowingObjectLightsTheTracerAsTheRasterGrid()
     {
-        var part = new NightLamps.GlowCycle.Part(new[] { 0.5f, 0.5f, 0.5f }, 1f, null, 1f, Glow: new[] { 0.02f, 0.01f, 0f });
-        var lamp = new NightLamps.Lamp(new Vec3(0, 0, 300), 400, Colour: new[] { 1f, 1f, 1f }, Size: 20, Emit: new[] { 0.5f, 0.5f, 0.5f }, Surface: 400,
-            Cycle: new NightLamps.GlowCycle(new[] { part, part with { Weight = 2f } }, false), Glow: new[] { 0.02f, 0.01f, 0f });
-        var t = NightLamps.ForTracer(lamp);
-        // the glow on the lamps' footing: times DayLitScale / TracedScale
-        float k = NightLamps.DayLitScale / NightLamps.TracedScale;
-        Assert.That(t.Emit, Is.EqualTo(new[] { 0.02f * k, 0.01f * k, 0f }).Within(1e-6f));
-        Assert.That(t.Cycle?.Parts.Select(p => p.Emit[0]), Is.EqualTo(new[] { 0.02f * k, 0.02f * k }).Within(1e-6f));
-        Assert.That(NightLamps.TracerEmit(lamp), Is.EqualTo(t.Emit), "the pick's light is the tracer's");
-        // a glow over the drawn emission's brightest channel stops there, its hue kept
-        Assert.That(NightLamps.TracerEmit(lamp with { Glow = new[] { 0.4f, 0.2f, 0f } }), Is.EqualTo(new[] { 0.5f, 0.25f, 0f }).Within(1e-6f));
-        Assert.That(NightLamps.TracerEmit(lamp with { Colour = null }), Is.SameAs(lamp.Emit), "a night lamp's is its drawn head");
-        Assert.That(t.Cycle?.Parts[1].Weight, Is.EqualTo(2f));
-        Assert.That(lamp.Emit[0], Is.EqualTo(0.5f), "the drawn lamp is untouched");
-        Assert.That(NightLamps.ForTracer(lamp with { Glow = null }), Is.EqualTo(lamp with { Glow = null }));
-        Assert.That(NightLamps.ForTracer(lamp with { Colour = null }), Is.EqualTo(lamp with { Colour = null }),
-            "a night lamp keeps its drawn head");
-        // a lamp drawn bright from a dim scene (its art mid grey) ranks under one drawn as bright from a white one
-        var dimScene = lamp with { Cycle = null };
-        var white = lamp with { Head = new Vec3(10, 0, 300), Cycle = null, Glow = new[] { 0.5f, 0.5f, 0.5f } };
-        var pick = NightLamps.Traced(new FieldLightSet(), new[] { dimScene, white }, 1);
-        Assert.That(pick.Single().Head.X, Is.EqualTo(10.0), "the white-scene lamp");
-        Assert.That(pick.Single().Emit[0], Is.EqualTo(0.5f), "handed back as drawn");
+        var box = new NightLamps.Lamp(new Vec3(-1529, -1613, 3489), 400, Colour: new[] { 1f, 1f, 1f }, Size: 171.8f,
+            Emit: new[] { 0.08345969f, 0.055899f, 0.0029571527f }, Surface: 262388f);
+        // the pick hands the tracer the lamp as drawn
+        var traced = NightLamps.Traced(new FieldLightSet(), new[] { box }, 1).Single();
+        Assert.That(traced, Is.EqualTo(box));
+        var t = NightLamps.Emitter(traced, 0.01, 1f).Value;
+        var grid = NightLamps.Omni(box, 0.01, 1f).Value;
+        // energy = 500 x 0.08346 x 262388 x 0.01^2 / 4 pi
+        Assert.That(t.Energy, Is.EqualTo(87.1326).Within(1e-3));
+        Assert.That(grid.Energy, Is.EqualTo((float)t.Energy));
+        Assert.That(t.Colour, Is.EqualTo(new[] { 1f, 0.055899f / 0.08345969f, 0.0029571527f / 0.08345969f }).Within(1e-6f));
     }
 
-    /// <summary>Three glowing objects of the ice boss room (02200001_dg) as the field reads them: their lit parts' surface,
-    /// what those parts show (Emit) and the light behind it (Glow). The drawn emission lit the tracer before; the aurora
-    /// ribbons' faint grey, drawn as 0.009, stood for a scene 13 times darker, and its light was the room's brightest. Art
-    /// near white keeps its drawn light (<see cref="NightLamps.TracerEmit"/>'s cap).</summary>
-    [TestCase(86165.66f, 0.016f, 0.128f, 0.510f, 0.0155f, 0.1168f, 0.5004f, 174.8496, 174.8496, TestName = "Door: its white-blue art keeps its light")]
-    [TestCase(18026680f, 0.009f, 0.009f, 0.009f, 0.0007f, 0.0007f, 0.0007f, 645.5329, 281.1652, TestName = "Aurora: faint grey art gives a faint light")]
-    [TestCase(167202.9f, 0.130f, 0.131f, 0.146f, 0.0678f, 0.0683f, 0.0707f, 97.1308, 97.1308, TestName = "Trigger glow: its light-grey art keeps its light")]
-    public void RealGlowsLightTheTracerByTheirGlow(float surface, float er, float eg, float eb, float gr, float gg, float gb,
-        double drawn, double traced)
+    /// <summary>A lamp carries one light (<see cref="NightLamps.Lamp.Emit"/>, its cycle's parts theirs): no second light
+    /// for the tracer beside the one the raster's grid lights by.</summary>
+    [Test]
+    public void LampHasOneEmission()
     {
-        var lamp = new NightLamps.Lamp(default, 400, Colour: new[] { 1f, 1f, 1f }, Size: 100, Emit: new[] { er, eg, eb }, Surface: surface, Glow: new[] { gr, gg, gb });
-        // energy = TracedScale x the brightest channel x the lit surface / 4 pi, in metres squared (0.01 m a unit)
-        Assert.That(NightLamps.Emitter(lamp, 0.01, 1f).Value.Energy, Is.EqualTo(drawn).Within(1e-3), "as drawn");
-        Assert.That(NightLamps.Emitter(NightLamps.ForTracer(lamp), 0.01, 1f).Value.Energy, Is.EqualTo(traced).Within(1e-3), "traced");
+        Assert.That(typeof(NightLamps.Lamp).GetProperty("Glow"), Is.Null);
+        Assert.That(typeof(NightLamps.GlowCycle.Part).GetProperty("Glow"), Is.Null);
+        Assert.That(typeof(NightLamps).GetMethod("ForTracer"), Is.Null);
     }
 
     [Test]

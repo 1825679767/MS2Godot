@@ -35,12 +35,9 @@ public static class NightLamps
     /// surface (field units squared, the sum of their triangles; 0: not known, the sphere's). <paramref name="Sight"/>: which
     /// ways the light leaves the lamp's own model, its other parts shutting the rest in (<see cref="LampGrid.Sight"/>, the
     /// raster's lamp grid; null: every way). <paramref name="Drop"/>: the head's height over the lamp's own base, the ground
-    /// it stands on (field units; 0: not known). <paramref name="Glow"/>: the light source behind what the lit parts show, for
-    /// the path tracer only (linear rgb, as <paramref name="Emit"/> but each texel's brightest channel through the camera's
-    /// grey curve inverted, Pixels.GlowTexels.Emitted's scene, as a share of the camera's white; null: not read):
-    /// <see cref="ForTracer"/> lights the tracer with it.</summary>
+    /// it stands on (field units; 0: not known).</summary>
     public readonly record struct Lamp(Vec3 Head, float Range, float[] Colour = null, float Size = 0, float[] Emit = null,
-        GlowCycle Cycle = null, float Surface = 0, float[] Sight = null, float Drop = 0, float[] Glow = null)
+        GlowCycle Cycle = null, float Surface = 0, float[] Sight = null, float Drop = 0)
     {
         /// <summary>A glowing object (its own colour, lit day and night), not a lamp (lit at night only).</summary>
         public bool DayLit => Colour != null;
@@ -55,48 +52,6 @@ public static class NightLamps
     /// white, as a display shows them, while a real lamp is thousands of times brighter than the street it lights; this
     /// gives that back. 1 would be the art's own brightness taken as the light's.</summary>
     public const float TracedScale = 500f;
-
-    /// <summary>The path tracer's scale for a glowing object's light (<see cref="Lamp.DayLit"/>, its <see cref="Lamp.Glow"/>),
-    /// as <see cref="TracedScale"/> is the lamps'. The glow takes each texel back through the camera's curve, a share of the
-    /// camera's white, where a lamp's emission is its art as drawn: the two stand on different footings. Fitted on the
-    /// path traced ring 0-1 m around the glowing objects of two fields' night scenes against the raster's (log-interpolated
-    /// between runs at 2000 and 4000): a traffic signal 2830 (raster 41: 38 at 2000, 44 at 4000) and two lit wood boxes
-    /// 2520 and 3170 (66: 61, 76; 89: 85, 91); the median, rounded. A glow is never more than its drawn art gives on
-    /// <see cref="TracedScale"/> (<see cref="TracerEmit"/>).</summary>
-    public const float DayLitScale = 2800f;
-
-    // whether the path tracer lights lamp by its glow (ForTracer, TracerEmit)
-    static bool UsesGlow(Lamp lamp) => lamp.DayLit && lamp.Glow is { Length: 3 };
-
-    // a glow on TracedScale's footing: times DayLitScale / TracedScale, at most the drawn emission's brightest channel (the
-    // hue the glow's own)
-    static float[] OnTracedScale(float[] glow, float[] drawn)
-    {
-        float k = DayLitScale / TracedScale, top = Math.Max(glow[0], Math.Max(glow[1], glow[2]));
-        if (drawn is { Length: 3 } && top > 0) k = Math.Min(k, Math.Max(drawn[0], Math.Max(drawn[1], drawn[2])) / top);
-        return new[] { glow[0] * k, glow[1] * k, glow[2] * k };
-    }
-
-    /// <summary>What the path tracer's light of <paramref name="lamp"/> gives off, on <see cref="TracedScale"/>'s footing:
-    /// a glowing object's <see cref="Lamp.Glow"/> at <see cref="DayLitScale"/>, else its <see cref="Lamp.Emit"/>. The glow is
-    /// at most the drawn <see cref="Lamp.Emit"/>'s brightest channel: art drawn near white says only that the scene was at
-    /// least the camera's white, and the lamps' footing stands for it (mid-tone art falls well under it). The pick
-    /// (<see cref="Traced"/>) ranks by it and <see cref="ForTracer"/> lights by it.</summary>
-    public static float[] TracerEmit(Lamp lamp) => UsesGlow(lamp) ? OnTracedScale(lamp.Glow, lamp.Emit) : lamp.Emit;
-
-    /// <summary>
-    /// The lamp the path tracer lights (FieldLights.MirrorLamps, CycleLamp): a glowing object giving off its
-    /// <see cref="Lamp.Glow"/> at <see cref="DayLitScale"/> rather than what its art shows (<see cref="Lamp.Emit"/>), its
-    /// cycle's parts too (<see cref="GlowCycle.ForTracer"/>). The art draws a light at most white, the camera's curve
-    /// (PtTone) having rolled it off: a texel drawn white stands for a source at least the camera's white, one drawn mid
-    /// grey for one about a sixteenth of it, so each object's light follows its own art's texels. The glow inverts the
-    /// grey curve on each texel's brightest channel, the hue kept (not the shader's per-channel inverse), at exposure 1:
-    /// the field's exposure is not known per texel and the scale stands for it. A lamp without <see cref="Lamp.Glow"/>, and
-    /// a night lamp (not <see cref="Lamp.DayLit"/>: its head is the light source <see cref="TracedScale"/> was fitted on,
-    /// the art drawing its night glow), are returned as they are.
-    /// </summary>
-    public static Lamp ForTracer(Lamp lamp) =>
-        UsesGlow(lamp) ? lamp with { Emit = TracerEmit(lamp), Cycle = lamp.Cycle?.ForTracer() } : lamp;
 
     /// <summary>The traced light's reach ends where it gives a white surface facing it this much (linear): on a dark night
     /// surface about one 8-bit step of the displayed colour (1/1024 linear is 3/255 from black), under one on a lit one.</summary>
@@ -174,7 +129,7 @@ public static class NightLamps
     public sealed class GlowCycle
     {
         public readonly record struct Part(float[] Emit, float Weight, AlphaAnim Anim, float Alpha, Vec3 At = default, float Size = 0,
-            float[] Sight = null, bool Open = false, float[] Glow = null);
+            float[] Sight = null, bool Open = false);
 
         public readonly Part[] Parts;
         public readonly bool Frozen;
@@ -189,17 +144,6 @@ public static class NightLamps
             foreach (var p in parts)
                 if (Fades(p.Anim)) return true;
             return false;
-        }
-
-        /// <summary>The cycle the path tracer lights (<see cref="NightLamps.ForTracer"/>): each part giving off its
-        /// <see cref="Part.Glow"/> at <see cref="DayLitScale"/>, at most its drawn <see cref="Part.Emit"/> (a part without one
-        /// keeps its <see cref="Part.Emit"/>).</summary>
-        public GlowCycle ForTracer()
-        {
-            var parts = new Part[Parts.Length];
-            for (int i = 0; i < parts.Length; i++)
-                parts[i] = Parts[i].Glow is { Length: 3 } g ? Parts[i] with { Emit = OnTracedScale(g, Parts[i].Emit) } : Parts[i];
-            return new GlowCycle(parts, Frozen);
         }
 
         public GlowCycle(Part[] parts, bool frozen)
@@ -423,10 +367,20 @@ public static class NightLamps
     /// size), from the same candidates, rule and light as the raster's, picked spread out and by power
     /// (<see cref="SpreadByPower"/>). A glowing object's glow map is lit by day as by night, so its light is too
     /// (<see cref="Lamp.DayLit"/>); a lamp's head lights only at night, so its light takes the night share as the raster's.
-    /// The pick ranks each by the light the tracer gives it (<see cref="TracerEmit"/>); the lamps come back as they are.
     /// </summary>
     public static List<Lamp> Traced(FieldLightSet set, IReadOnlyList<Lamp> lamps, int cap) =>
-        SpreadByPower(Free(set, lamps), cap, TracerEmit);
+        SpreadByPower(Free(set, lamps), cap);
+
+    /// <summary>Whether entity <paramref name="e"/> (its model <paramref name="model"/> from <paramref name="archive"/>) can be
+    /// one of the path tracer's lamps or glowing objects: not when it plays through the effect runtime
+    /// (<see cref="FieldEntity.PlaysAsEffect"/>: the aurora, the light effects). The effects draw it, translucent, its alpha
+    /// on its controllers and shown by the time of day, so it is not part of the traced field: the tracer has no surface of
+    /// it to give its light off, and an emitter over its whole glowing area lit the field day and night (a 32 m aurora
+    /// 45 m from an arena, 4 of them, the arena's brightest light by day). Such a model gets no traced light of its own: a
+    /// placed effect registers no glow light (the effect runtime gives glow lights to skill and attack effects only). On the
+    /// day and night fields that place one, the raster's lamp grid still lights from it at night (15 fields in KMS and in
+    /// GMS2 data; NightLampsCensusTests).</summary>
+    public static bool LightsTracer(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
 
     /// <summary>At most <paramref name="cap"/> of <paramref name="free"/> for the path tracer, picked as <see cref="Spread"/>
     /// with each lamp's distance weighted by its reach: the square root of its traced light's power at full dimmer
@@ -434,10 +388,7 @@ public static class NightLamps
     /// emission is not known. The brightest first, each next the one whose distance to those picked times its reach is the
     /// largest (the first in order on a tie): a bright lamp beside dim ones is kept and they go, where <see cref="Spread"/>
     /// would keep the first of them. Equal reaches pick as <see cref="Spread"/>.</summary>
-    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap) => SpreadByPower(free, cap, l => l.Emit);
-
-    /// <summary><see cref="SpreadByPower(List{Lamp}, int)"/> with each lamp's emission from <paramref name="emission"/>.</summary>
-    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap, Func<Lamp, float[]> emission)
+    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap)
     {
         var picked = new List<Lamp>(Math.Min(cap, free.Count));
         if (free.Count == 0 || cap <= 0) return picked;
@@ -447,7 +398,7 @@ public static class NightLamps
         for (int i = 0; i < free.Count; i++)
         {
             var l = free[i];
-            if (emission(l) is not { Length: 3 } e) { reach[i] = double.NaN; continue; }
+            if (l.Emit is not { Length: 3 } e) { reach[i] = double.NaN; continue; }
             reach[i] = l.Size > 0 ? Math.Sqrt(Power(e, l.LitSurface, 1.0, 1f, TracedScale, colour)) : 0;
             known.Add(reach[i]);
         }
