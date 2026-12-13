@@ -325,6 +325,7 @@ public sealed partial class AvatarView : Node
         if (copy == null || anim == null) return;
         var rig = Ms2Godot.Net.EquipApplier.RigOf(copy);
         rig?.SetState(true, true);
+        Ms2Godot.Net.EquipApplier.SetBattleStance(copy, true);    // the items' battle idle effects (equipmodel.cpp:847)
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         EnsureFace(true);
         face?.SetBattle(true, Ms);
@@ -358,6 +359,7 @@ public sealed partial class AvatarView : Node
         if (pose == 2) { PlayWinPose(); return; }
         var rig = Ms2Godot.Net.EquipApplier.RigOf(copy);
         rig?.SetState(false, false);
+        Ms2Godot.Net.EquipApplier.SetBattleStance(copy, false);
         face?.SetBattle(false, Ms);
         if (pose == 1 || pose == 3)
         {

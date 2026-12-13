@@ -73,7 +73,11 @@ public static class PlayerLook
                 equip.Apply(visual, md, gender, items, skin?.Primary, skin?.Secondary);
                 visual.SetMeta(FaceTexture.FaceItemMeta, equip.FaceItem(visual));
                 dressers.AddOrUpdate(visual, new Dresser(equip, builder, packs));
-                if (Array.IndexOf(args, Flag.BATTLE) >= 0) EquipApplier.RigOf(visual)?.SetState(true, true);
+                if (Array.IndexOf(args, Flag.BATTLE) >= 0)
+                {
+                    EquipApplier.RigOf(visual)?.SetState(true, true);
+                    EquipApplier.SetBattleStance(visual, true);
+                }
                 GD.Print($"player look: {dir}, job {job}{(LiveSession.Active ? " (live)" : "")}, items {string.Join(" ", items.Select(i => $"{i.Slot}:{i.Id}"))}");
             }
             catch (Exception ex) { GD.PushWarning("player look: " + ex.Message); }

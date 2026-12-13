@@ -49,7 +49,7 @@ public sealed class EquipApplier
         public readonly Dictionary<int, Dictionary<int, XElement>> Models = new();     // itemmodel/{prefix}.xml: ItemModel by id
         public readonly Dictionary<int, Dictionary<int, int>> Presets = new();         // itemdata/{prefix}.xml: item -> tool itemPreset
         public readonly Dictionary<int, int> Subtypes = new();                         // item -> limit type==1 subtype (weapon kind)
-        public readonly Dictionary<int, string> CharacterIdle = new();                 // item -> its <effect characterIdle>
+        public readonly Dictionary<int, ItemEffectNames> IdleNames = new();            // item -> its <effect> idle names
         public readonly Dictionary<int, int> EnchantShapes = new();                    // item -> its <effect enchantShape> when not 1
         public readonly HashSet<int> Glows = new();                                    // items that can carry the enchant glow
         public readonly HashSet<int> Skins = new();                                    // items with a skinType (outfit layer)
@@ -63,7 +63,19 @@ public sealed class EquipApplier
     readonly ItemTables shared;
     Dictionary<int, Dictionary<int, XElement>> docs => shared.Models;
     Dictionary<int, Dictionary<int, int>> presets => shared.Presets;
-    Dictionary<int, string> characterIdle => shared.CharacterIdle;
+    Dictionary<int, ItemEffectNames> idleNames => shared.IdleNames;
+
+    /// <summary>An item's idle effect names (ItemEffect::Load @0x140549740, itemdatastruct.cpp:1609-1625): idle / battleIdle
+    /// for the model's slot 0, characterIdle / characterBattleIdle for slot 1, and whether a slot keeps its effect across the
+    /// stance (the two names the same and not empty, CompareNoCase).</summary>
+    sealed record ItemEffectNames(string Idle, string BattleIdle, string CharacterIdle, string CharacterBattleIdle)
+    {
+        public bool SameBattleIdle => Idle.Length > 0 && Idle.Equals(BattleIdle, StringComparison.OrdinalIgnoreCase);
+        public bool SameCharacterBattleIdle =>
+            CharacterIdle.Length > 0 && CharacterIdle.Equals(CharacterBattleIdle, StringComparison.OrdinalIgnoreCase);
+        /// <summary>Slot 1's effect in the stance (FUN_141202bd0, equipmodel.cpp:1123-1129).</summary>
+        public string Character(bool inBattle) => inBattle ? CharacterBattleIdle : CharacterIdle;
+    }
     Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
     public int IdleEffects, IdleEffectsOpen;
@@ -93,7 +105,7 @@ public sealed class EquipApplier
         return FindModel(byItem.TryGetValue(id, out int preset) ? preset : id);
     }
 
-    /// <summary>The tool itemPreset redirect, the weapon subtype and the characterIdle effect of one item row.</summary>
+    /// <summary>The tool itemPreset redirect, the weapon subtype and the idle effect names of one item row.</summary>
     void ReadItemRow(int i, XElement e, Dictionary<int, int> byItem, bool perItemFile = false)
     {
         if (int.TryParse((string)e.Descendants("tool").FirstOrDefault()?.Attribute("itemPreset"), out int p) && p != 0)
@@ -108,10 +120,15 @@ public sealed class EquipApplier
         // HasSkinType (itemdata.cpp:756): skinType set; the GMS2 outfits write property@skin="1" instead (ItemData.HasSkinType)
         if (int.TryParse((string)prop?.Attribute("skinType"), out int skin) && skin != 0
             || int.TryParse((string)prop?.Attribute("skin"), out skin) && skin != 0) shared.Skins.Add(i);
-        // ItemEffect::Load (itemdatastruct.cpp:1609-1625): <effect characterIdle> and enchantShape (default 1) of the item itself
+        // ItemEffect::Load (itemdatastruct.cpp:1609-1625): the <effect> idle names and enchantShape (default 1) of the item itself
         var effect = e.Descendants("effect").FirstOrDefault();
-        if ((string)effect?.Attribute("characterIdle") is { Length: > 0 } fx)
-            characterIdle[i] = fx;
+        if (effect != null)
+        {
+            string A(string name) => (string)effect.Attribute(name) ?? "";
+            var names = new ItemEffectNames(A("idle"), A("battleIdle"), A("characterIdle"), A("characterBattleIdle"));
+            if (names.Idle.Length + names.BattleIdle.Length + names.CharacterIdle.Length + names.CharacterBattleIdle.Length > 0)
+                idleNames[i] = names;
+        }
         if (int.TryParse((string)effect?.Attribute("enchantShape"), out int shape) && shape != 1) shared.EnchantShapes[i] = shape;
     }
 
@@ -339,6 +356,7 @@ public sealed class EquipApplier
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
             BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
         looks.AddOrUpdate(visual, look);
+        stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
         var list = Visible(items);
@@ -406,7 +424,7 @@ public sealed class EquipApplier
             var names = NodeNamesOf(look);
             if (!names.SetEquals(namesBefore)) PlayIdleEffects(visual, look, list);     // an unchanged item's parentNode may have come or gone
             else foreach (var slot in slots)
-                if (list.FirstOrDefault(i => i.Slot == slot) is { } it) IdleEffectsOf(model, look.Skel, it, names);
+                if (list.FirstOrDefault(i => i.Slot == slot) is { } it) IdleEffectsOf(model, look.Skel, it, names, InBattleStance(visual));
         }
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
@@ -979,8 +997,8 @@ public sealed class EquipApplier
 
     /// <summary>
     /// The items' character idle effects. FUN_141202bd0 (equipmodel.cpp:1113-1131) gives each equip model two effect slots:
-    /// - slot 0: the item's idle effect on the model;
-    /// - slot 1: the item's characterIdle effect (characterBattleIdle in battle stance).
+    /// - slot 0: the item's idle effect on the model (battleIdle in battle stance);
+    /// - slot 1: the item's characterIdle effect (characterBattleIdle in battle stance, <see cref="SetBattleStance"/>).
     /// It runs after the model loads (FUN_141200ca0, equipmodel.cpp:730). Slot 1 is started with no node
     /// (FUN_141203570 / FUN_141203660, equipmodel.cpp:1241-1280), so NoticeMessage::Bind hangs it on the owner's own scene
     /// graph (effectservice.cpp:288). A nif part with attachToNode="true" (attach type 1) goes to AttachToModelNode
@@ -988,7 +1006,7 @@ public sealed class EquipApplier
     /// FUN_14154c580 (1158-1164) wraps it in a SeparateNode when its update bits are not all set.
     /// A loop effect stays; another one goes after its duration (CEffect::vfunc_9).
     /// Not done:
-    /// - battle stance (characterBattleIdle);
+    /// - slot 0 (idle / battleIdle);
     /// - parent nodes that only an item model has (wings, kfm bodies): counted in IdleEffectsOpen;
     /// - attachType "Mesh" and attach type 0, applyNodeTransform="false", and the non-nif kinds (swoosh, sound).
     /// </summary>
@@ -999,33 +1017,89 @@ public sealed class EquipApplier
         foreach (var old in model.FindChildren("itemfx_*", "", true, false)) { old.Name = "old_" + old.Name; old.QueueFree(); }
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
-        foreach (var item in Visible(items)) IdleEffectsOf(model, look.Skel, item, names);
+        bool inBattle = InBattleStance(visual);
+        foreach (var item in Visible(items)) IdleEffectsOf(model, look.Skel, item, names, inBattle);
     }
 
-    /// <summary>One item's idle effects (PlayIdleEffects).</summary>
-    void IdleEffectsOf(Node3D model, Skeleton3D skel, EquipItem item, HashSet<string> itemNodes)
+    /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
+    bool IdleNamesOf(int id, out ItemEffectNames names) =>
+        idleNames.TryGetValue(id, out names) || FindItem(id) != null && idleNames.TryGetValue(id, out names);
+
+    /// <summary>The node name prefix of an item's slot 1 effect (characterIdle / characterBattleIdle).</summary>
+    static string CharacterPrefix(int itemId) => $"itemfx_{itemId}_c_";
+
+    /// <summary>One item's idle effects (PlayIdleEffects), for the stance.</summary>
+    void IdleEffectsOf(Node3D model, Skeleton3D skel, EquipItem item, HashSet<string> itemNodes, bool inBattle)
     {
+        if (IdleNamesOf(item.Id, out var names)) CharacterEffectOf(model, skel, item, names.Character(inBattle), itemNodes);
+    }
+
+    /// <summary>One item's slot 1 effect <paramref name="xml"/> hung on the character (none when empty).</summary>
+    void CharacterEffectOf(Node3D model, Skeleton3D skel, EquipItem item, string xml, HashSet<string> itemNodes)
+    {
+        if (string.IsNullOrEmpty(xml)) return;
+        effects ??= new Ms2.Formats.World.EffectTable(packs);
+        string prefix = CharacterPrefix(item.Id);
+        // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
-            if (!characterIdle.TryGetValue(item.Id, out var xml) && (FindItem(item.Id) == null || !characterIdle.TryGetValue(item.Id, out xml))) return;
-            effects ??= new Ms2.Formats.World.EffectTable(packs);
-            // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
-            foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+            if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
+            if (!part.AttachToNode || !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
+            Node3D parent;
+            string name = part.ParentNode ?? "";
+            int bone = ModelBuilder.FindBone(skel, name);
+            if (bone >= 0)
             {
-                if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
-                if (!part.AttachToNode || !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
-                Node3D parent;
-                string name = part.ParentNode ?? "";
-                int bone = ModelBuilder.FindBone(skel, name);
-                if (bone >= 0)
-                {
-                    var att = new BoneAttachment3D { Name = $"itemfx_{item.Id}_attach", BoneName = skel.GetBoneName(bone) };
-                    skel.AddChild(att);
-                    parent = att;
-                }
-                else if (itemNodes.Contains(name)) { IdleEffectsOpen++; continue; }
-                else parent = model;    // no node of that name anywhere: the graph root
-                if (HangPart(parent, part, $"itemfx_{item.Id}_", $"item {item.Id} idle effect") != null) IdleEffects++;
+                var att = new BoneAttachment3D { Name = prefix + "attach", BoneName = skel.GetBoneName(bone) };
+                skel.AddChild(att);
+                parent = att;
             }
+            else if (itemNodes.Contains(name)) { IdleEffectsOpen++; continue; }
+            else parent = model;    // no node of that name anywhere: the graph root
+            if (HangPart(parent, part, prefix, $"item {item.Id} idle effect") != null) IdleEffects++;
+        }
+    }
+
+    /// <summary>A character's battle stance as its equip models read it (PC vfunc_65, PCBase m_unk_160, pcbase.cpp:1284) and
+    /// the applier that built its look last; kept per character node, so a look built again (or not yet) keeps it.</summary>
+    sealed class Stance { public bool InBattle; public EquipApplier Owner; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, Stance> stances = new();
+
+    /// <summary>Whether a character is in battle stance for its equip models (<see cref="SetBattleStance"/>).</summary>
+    public static bool InBattleStance(Node3D visual) => visual != null && stances.TryGetValue(visual, out var s) && s.InBattle;
+
+    /// <summary>
+    /// A character's battle stance put on its equip models: the stance change (PCBase::SetEmotion, pcbase.cpp:1264-1279; PC
+    /// pc.cpp:1251) runs CEquipment::FUN_1411e89d0 (equipment.cpp:1814-1828) to CEquipModel::vfunc_32 (equipmodel.cpp:847), which
+    /// runs FUN_141202bd0 again (equipmodel.cpp:1113-1131): each item's slot 1 effect goes to characterBattleIdle in the stance
+    /// and back to characterIdle out of it. FUN_141202d20 keeps the running effect when the two names are the same
+    /// (sameCharacterBattleIdle) and the slot holds one; otherwise FUN_141203660 (equipmodel.cpp:1252-1280) releases the slot
+    /// and starts the new name, none when it is empty. The stance is kept for a look built later.
+    /// </summary>
+    public static void SetBattleStance(Node3D visual, bool inBattle)
+    {
+        if (visual == null) return;
+        var st = stances.GetOrCreateValue(visual);
+        if (st.InBattle == inBattle) return;
+        st.InBattle = inBattle;
+        st.Owner?.StanceChanged(visual, inBattle);
+    }
+
+    void StanceChanged(Node3D visual, bool inBattle)
+    {
+        if (!GodotObject.IsInstanceValid(visual) || !looks.TryGetValue(visual, out var look)) return;
+        var model = visual.GetNodeOrNull<Node3D>("Model");
+        if (model == null) return;
+        HashSet<string> itemNodes = null;
+        foreach (var item in look.Shown)
+        {
+            if (!IdleNamesOf(item.Id, out var names)) continue;
+            string prefix = CharacterPrefix(item.Id);
+            var running = model.FindChildren(prefix + "*", "", true, false);
+            if (names.SameCharacterBattleIdle && running.Count > 0) continue;
+            foreach (var fx in running) { fx.Name = "old_" + fx.Name; fx.QueueFree(); }
+            itemNodes ??= NodeNamesOf(look);
+            CharacterEffectOf(model, look.Skel, item, names.Character(inBattle), itemNodes);
         }
     }
 
