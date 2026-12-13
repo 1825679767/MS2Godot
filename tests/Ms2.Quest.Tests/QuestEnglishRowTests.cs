@@ -28,7 +28,7 @@ public class QuestEnglishRowTests
     static bool Real(string t) => !string.IsNullOrEmpty(t) && !GameStrings.IsUntranslated(t);
 
     /// <summary>The rows of every language source, the loop's order: language, then file name.</summary>
-    static Dictionary<uint, List<QuestDescription>> RawRows(PackSet packs, string[] languages)
+    static Dictionary<uint, List<QuestDescription>> RawRows(PackSet packs, string[] languages, QuestTable table)
     {
         var rows = new Dictionary<uint, List<QuestDescription>>();
         var entries = packs.List("Xml").ToList();
@@ -41,7 +41,7 @@ public class QuestEnglishRowTests
                 XDocument doc;
                 try { doc = PackXml.Parse(packs.Read("Xml", e)); } catch (System.Xml.XmlException) { continue; }
                 foreach (var q in doc.Root?.Elements("quest") ?? Enumerable.Empty<XElement>())
-                    if (uint.TryParse((string)q.Attribute("questID"), out uint id)) perLang[id] = QuestDescription.Read(q);
+                    if (table.Available(q) && uint.TryParse((string)q.Attribute("questID"), out uint id)) perLang[id] = QuestDescription.Read(q);
             }
             foreach (var (id, d) in perLang)
             {
@@ -75,10 +75,10 @@ public class QuestEnglishRowTests
         Manual = s.Manual.ToArray(), Counts = s.Counts,
     };
 
-    static (QuestTable table, string[] languages) Load(PackSet packs)
+    static (QuestTable table, string[] languages) Load(PackSet packs, string first = "en")
     {
         string locale = RcGap.IsKr(packs) ? "KR" : "NA";
-        var languages = new GameStrings(packs, "en").Languages;   // an English client: en folder first, then kr
+        var languages = new GameStrings(packs, first).Languages;   // an English client: en folder first, then kr; the game's own order: kr first
         return (QuestTable.Load(packs, languages, locale, _ => true), languages);
     }
 
@@ -91,7 +91,7 @@ public class QuestEnglishRowTests
     {
         using var packs = new PackSet(RcGap.Data(DataSets.Var));
         var (table, languages) = Load(packs);
-        var raw = RawRows(packs, languages);
+        var raw = RawRows(packs, languages, table);
         var bad = new List<string>();
         int checkedRows = 0;
         foreach (var (id, langs) in raw)
@@ -125,7 +125,7 @@ public class QuestEnglishRowTests
         var (table, languages) = Load(packs);
         int compared = 0;
         var changed = new List<string>();
-        foreach (var (id, langs) in RawRows(packs, languages))
+        foreach (var (id, langs) in RawRows(packs, languages, table))
         {
             var d = table.Description((int)id);
             if (d == null) continue;
@@ -135,6 +135,32 @@ public class QuestEnglishRowTests
                 if (Field(d, f) != Field(old, f)) changed.Add($"{id} {f}");
         }
         TestContext.Out.WriteLine($"gms2: {compared} quest rows compared with the marker-only rule, {changed.Count} differ");
+        Assert.That(compared, Is.GreaterThan(0));
+        Assert.That(changed.Take(20), Is.Empty);
+    }
+
+    /// <summary>
+    /// The game's own order, kr first: its folder is the one it reads, so no en row replaces a kr text. Every quest field equals what
+    /// the marker-only rule gave (the loader's rule before the Korean-row change), on both data sets.
+    /// </summary>
+    [Test, GameData]
+    public void QuestTextsFollowTheMarkerOnlyRuleWhenKrIsFirst()
+    {
+        using var packs = new PackSet(RcGap.Data(DataSets.Var));
+        var (table, languages) = Load(packs, "kr");
+        Assert.That(languages[0], Is.EqualTo("kr"));
+        int compared = 0;
+        var changed = new List<string>();
+        foreach (var (id, langs) in RawRows(packs, languages, table))
+        {
+            var d = table.Description((int)id);
+            if (d == null) continue;
+            var old = OldRule(langs);
+            compared++;
+            foreach (var f in Fields)
+                if (Field(d, f) != Field(old, f)) changed.Add($"{id} {f}");
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}, kr first: {compared} quest rows compared with the marker-only rule, {changed.Count} differ");
         Assert.That(compared, Is.GreaterThan(0));
         Assert.That(changed.Take(20), Is.Empty);
     }

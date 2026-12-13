@@ -156,7 +156,8 @@ public class MapNameFeatureTests
         int off = 0;
         foreach (var g in rows.GroupBy(r => r.Id))
         {
-            bool on = g.Any(r => r.Available);
+            // an available row that is only the placeholder key (STRINGCOMMON_<KEY>_VALUE) is no text: the id reads as missing
+            bool on = g.Any(r => r.Available && !System.Text.RegularExpressions.Regex.IsMatch(r.Name ?? "", "^STRINGCOMMON_[A-Z0-9_]+_VALUE$"));
             Assert.That(common.ContainsKey(g.Key), Is.EqualTo(on), g.Key);
             if (on) Assert.That(g.Any(r => r.Available && r.Name == common[g.Key]), Is.True, $"{g.Key}: the text comes from an available row");
             if (g.Any(r => !r.Available)) off++;

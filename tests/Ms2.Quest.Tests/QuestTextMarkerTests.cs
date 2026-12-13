@@ -65,4 +65,16 @@ public class QuestTextMarkerTests
         Assert.That(GameStrings.IsKorean("Find $pp:\uC774,\uAC00$ it"), Is.False);
         Assert.That(GameStrings.IsKorean("\uD3EC\uB8E8\uB098 $pp2:\uC744,\uB97C$"), Is.True);
     }
+
+    [Test]
+    public void KoreanTextStaysWhenKrIsTheFirstLanguage()
+    {
+        var first = new QuestDescription { Name = "\uD3EC\uB8E8\uB098", Desc = "\uC124\uBA85", Complete = "QUESTDESCRIPTION_1_COMPLETE", Manual = new[] { "\uBAA9\uD45C" } };
+        var english = new QuestDescription { Name = "Runa", Desc = "text", Complete = "done", Manual = new[] { "goal" } };
+        first.FillMarkers(english, koreanGivesWay: false);
+        Assert.That(first.Name, Is.EqualTo("\uD3EC\uB8E8\uB098"), "the kr folder's own text is not replaced by the en folder's");
+        Assert.That(first.Desc, Is.EqualTo("\uC124\uBA85"));
+        Assert.That(first.Manual, Is.EqualTo(new[] { "\uBAA9\uD45C" }));
+        Assert.That(first.Complete, Is.EqualTo("done"), "a marker still takes the next language's text");
+    }
 }
