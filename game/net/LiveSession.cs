@@ -2038,7 +2038,11 @@ public partial class LiveSession : Node
             if (configured) (serverHost, serverPort) = (host, (ushort)port);
             if (string.IsNullOrEmpty(serverHost) || serverPort == 0) { GD.PushWarning("live: the picked server has no address"); return false; }
             NoteServer(serverHost);
+            // the single-server auto pick skips the dialog, but the client's list always goes through UIServerListDialog::ReceiveServerList,
+            // which writes the list's type as the live type name (uiserverlistdialog.cpp:314); the feature levels stay the start type's
+            if (list != null) LobbyFeatures.SetServerTypeName(list.EnvName);
             if (LiveCheck) GD.Print($"live: server list {list?.Servers.Count ?? 0} server(s), picked {serverId} channel {channel} of {channels.Length}, login at {GameClient.EndpointText(serverHost, serverPort)}");
+            if (LiveCheck) GD.Print($"live: server list type {LobbyFeatures.ServerType} (live name, id {LobbyFeatures.ServerTypeId}); feature levels stay the start type's: {LobbyFeatures.StartServerType}; DirectQuestFindParty {(LobbyFeatures.IsEnabled(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), FeatureTable.Names[0xdc - 1]) ? "on" : "off")}");
             // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear on server selection/connect
             ProfileImageService.CancelRankings();
             ProfileImageService.CancelUploads();
