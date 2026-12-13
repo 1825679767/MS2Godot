@@ -188,7 +188,8 @@ public partial class LiveSession
     /// button's press (slot 35 to the controller's vfunc_4 @0x140ef2d90, the mode's vfunc_5) places or removes at the craft's
     /// cell; the wheel (slot 39, vfunc_6 :2207, the mode's vfunc_7 :2049-2058) steps the craft in mode 1 only, while
     /// GetUGCCubePaletteDialog(0x4f16) finds the palette. Everything here needs the palette open (<see cref="PaletteHotKey"/>
-    /// set). The camera zoom still reads the wheel.
+    /// set). While mode 1 holds the wheel from the game (<see cref="UgcKeyController.WheelHeld"/>) the camera zoom does not
+    /// read it (<see cref="Ms2Godot.Field"/>'s wheel).
     /// STILL-OPEN: slot 35 is taken as the right button's press from the slots' order (32-37 as WM_LBUTTONDOWN..
     /// WM_RBUTTONDBLCLK, 38 the move, 39 the wheel). The window side is read (windowservice.cpp:682-707: messages 0x200-0x20a
     /// and 0x2a3 go to the current scene state's vfunc_13 with the message, x, y, the buttons and the wheel); the scene

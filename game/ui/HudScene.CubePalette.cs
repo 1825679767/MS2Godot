@@ -174,6 +174,7 @@ public partial class HudScene
         live.PaletteSelectUid = null;
         live.PaletteHotKey = null;
         live.PalettePlace = null;
+        live.CubeKeys.PaletteClosed();
         cubePaletteLive = null;
     }
 
