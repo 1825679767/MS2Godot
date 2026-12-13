@@ -105,6 +105,11 @@ public partial class HudScene
         webPopupMovie = LoadBrowserMovie(WebPopupDialog, webPopupMovie);
     }
 
+    internal void WebBrowserMenuScripted() => GameMenuToggle(WebBrowserDialogController.UiId);
+    internal bool WebBrowserOpenScripted() => WebBrowserLoaded;
+    internal void WebPopupNavigateScripted(string url) => NavigatePopup(url);
+    internal void WebPopupCloseScripted() { if (WebPopupLoaded) webPopup.Close(); }
+
     MovieDialog LoadBrowserMovie(WebBrowserDialogController c, MovieDialog old)
     {
         if (old != null)
