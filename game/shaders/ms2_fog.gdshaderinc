@@ -25,7 +25,10 @@ global uniform vec3 ms2_fog_color;  // gamma value
 
 const uint FOG_LAYER = 1048576u;    // 1 << 20, Field.FogLayer
 
+// a shader short of varying slots defines MS2_FOG_SHARE_PACKED and names fog_share a spare component of its own (field_lit)
+#ifndef MS2_FOG_SHARE_PACKED
 varying float fog_share;
+#endif
 
 float ms2_fog_share(mat4 view, vec3 world, uint layers) {
 	if ((layers & FOG_LAYER) == 0u || ms2_fog.w != 0.0) {
