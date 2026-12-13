@@ -142,6 +142,16 @@ public partial class HudScene
     {
         if (GuildOpen) return;
         if (guildMovie != null) { guildMovie.Host.Unload(); guildMovie.QueueFree(); guildMovie = null; }
+        var book = EnsureGuildDialog().Book;
+        guildMovie = new MovieDialog(assets, guild, hudModel, ScreenMode.PixelSize(GetWindow()));
+        GD.Print($"guild: load={guildMovie.Loaded} (in guild {book.InGuild})");
+        uiRoot.AddChild(guildMovie);
+    }
+
+    /// <summary>UIGuildDialog's C++ side for the current guild book, made on first use and kept between opens (the client's dialog
+    /// lives with the HUD, so a box it listens to is answered with its movie closed).</summary>
+    GuildDialogController EnsureGuildDialog()
+    {
         var book = GuildState();
         if (guild == null || guild.Book != book)
         {
@@ -192,9 +202,7 @@ public partial class HudScene
             c.Unloaded += () => { guildMovie?.Host.Unload(); guildMovie?.QueueFree(); guildMovie = null; };
             guild = c;
         }
-        guildMovie = new MovieDialog(assets, guild, hudModel, ScreenMode.PixelSize(GetWindow()));
-        GD.Print($"guild: load={guildMovie.Loaded} (in guild {book.InGuild})");
-        uiRoot.AddChild(guildMovie);
+        return guild;
     }
 
     /// <summary>CUIService::ToggleDialog(0x4f2e): the guild house upgrade dialog, open when closed, else vfunc_67.</summary>

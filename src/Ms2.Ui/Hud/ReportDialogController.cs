@@ -51,8 +51,8 @@ public sealed record UserReportData(int Type, string Target, long Id = 0, string
 /// the box's yes sends <see cref="ReportRequest"/> (SendReport @0x141ab9d70: 1..4000 characters, a target of 1..24, 16 for a
 /// page), closes the dialog on a send (a refusal is the 0x8ac box) and for reportAndBan blocks the target
 /// (BlockReportedTarget @0x141aba110). OnCancel closes.
-/// <para>STILL-OPEN: the blind list (BlindManager::BlockId, Block) and the design item / wall poster notices have no port; the
-/// block of those kinds is the <see cref="TargetBlocked"/> event.</para>
+/// <para>The block of those kinds is the <see cref="TargetBlocked"/> event; the HUD puts it on the blind list (BlindList:
+/// BlindManager::BlockId, Block). STILL-OPEN: the design item / wall poster notices.</para>
 /// </summary>
 public sealed class ReportDialogController : UiController, IMessageBoxListener
 {
@@ -101,7 +101,7 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_141275260(id, 1, 1): a system notice.</summary>
     public event Action<string> SystemNotice;
     /// <summary>The blocks that are not buddy requests (BlindManager::BlockId(2, poster) and the banner, BlockId(3, item) and its
-    /// notification, Block(4, page name)): the kind and the id or name. STILL-OPEN: no blind list is ported.</summary>
+    /// notification, Block(4, page name)): the kind and the id or name; the HUD's handler writes them to BlindList.</summary>
     public event Action<ReportKind, long, string> TargetBlocked;
 
     /// <summary>The kind the movie is told (OnLoadInit): "OnSelectCharacter" and so on; null when nothing is set.</summary>

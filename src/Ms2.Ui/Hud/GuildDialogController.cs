@@ -1583,7 +1583,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             case "onclickcreateguild":
             {
-                if (Model.Blocks?.Blocked(CreateGuildAction, this) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice
+                if (Model.Blocks?.Blocked(CreateGuildAction, null) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice(.., listener 0)
                 var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice, NameLengthMin, NameLengthMax),
                     this, "createGuild");
                 box.SetInput(0, "", NameLengthMax, 0, 0);
@@ -1658,7 +1658,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ShowBox(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
                 return true;
             case "onleaveguild":
-                ShowBox(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));  // ShowMessageBox(BlockFormat(0x3e0), 1, ...)
+                ConfirmLeave();
                 return true;
             case "onsetpropensity":
                 if (args.Length > 0 && Int(0) == 1)
@@ -1963,12 +1963,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         ShowBox(box);
     }
 
+    /// <summary>The leave-guild question, ShowMessageBox(BlockFormat(0x3e0), 1, this dialog, "leaveGuild"): the dialog's own
+    /// onLeaveGuild and the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992, @0x14136c880) both ask it, so the answer is
+    /// this dialog's (<see cref="OnMessageBox"/>, SendGuildMode7) whether its movie is open or not.</summary>
+    public void ConfirmLeave() => ShowBox(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
+
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes
     /// through MessageBoxQueue.Next and the listener says it used the answer.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
-        if (IsClosed) return false;
+        // the client's OnMessage has no closed check (the dialog lives with the HUD); ours keeps one for the answers whose handlers
+        // read the pages, but the leave question is also asked by the chat command while the dialog is closed
+        if (IsClosed && tag != "leaveGuild") return false;
         bool close = true;
         if (button == 0)
         {
