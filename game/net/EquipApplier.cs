@@ -28,8 +28,6 @@ public sealed class EquipApplier
     readonly PackSet packs;
     readonly ModelBuilder mb;
     readonly Dictionary<string, ModelData> nifs = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>An item kfm model's PhysX chain by its nif entry; null when the nif has no jointed dynamic body.</summary>
-    readonly Dictionary<string, PhysXChain> chains = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<ModelMesh, ArrayMesh> meshes = new();
     public int Resolved, NoModelEntry, NoAsset, Loaded, Failed, MissingItemIds, NotAttached;
     public readonly HashSet<int> MissingIds = new();
@@ -172,25 +170,6 @@ public sealed class EquipApplier
         if (Array.IndexOf(mb.TextureArchives, archive) < 0 && packs.Exists(archive, entry)) mb.TextureArchives = [.. mb.TextureArchives, archive];
         md = packs.Exists(archive, entry) ? mb.LoadModel(archive, entry) : null;
         return nifs[key] = md;
-    }
-
-    /// <summary>The PhysX chain of an item nif read as <paramref name="md"/> (the same file), read once per entry: the nif is
-    /// parsed again only when it holds a D6 joint (every jointed item chain is a kfm model's nif; the census in
-    /// PhysXChainTests).</summary>
-    PhysXChain Chain(string entry, ModelData md)
-    {
-        if (chains.TryGetValue(entry, out var chain)) return chain;
-        chain = null;
-        if (packs.Exists(ItemArchive, entry))
-        {
-            var bytes = packs.Read(ItemArchive, entry);
-            if (bytes.AsSpan().IndexOf("NiPhysXD6JointDesc"u8) >= 0)
-            {
-                try { chain = PhysXChain.Read(NifFile.Load(mb.Spec, bytes), md); }
-                catch (Exception ex) { GD.PushWarning($"{entry} physx: {ex.Message}"); }
-            }
-        }
-        return chains[entry] = chain;
     }
 
     /// <summary>
@@ -1964,7 +1943,7 @@ public sealed class EquipApplier
         }
         // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
         // field's PhysX scene); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
-        if (Chain(nifEntry, md) is { } chain)
+        if (ModelBuilder.ChainOf(md) is { } chain)
             ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null));
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self
