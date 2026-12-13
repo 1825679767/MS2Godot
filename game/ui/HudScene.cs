@@ -2190,6 +2190,7 @@ public partial class HudScene : Node, IUiStageHost
         if (questLogSide?.Detail != null) questLogSide.Detail.FieldId = xblockFieldId;
         StubHudData.Instance.LoadedFields.Add(xblockFieldId);      // FUN_141bd7bf0's candidates, tested when the tiles are read
         fieldEnterMoviePending = true;
+        houseMarkEntry.FieldMoved();
         if (worldMapSide != null) { worldMapSide.FieldId = xblockFieldId; worldMapSide.VisitedFields = VisitedFieldIds(); }
         SystemMenuFacts();
         FieldMoves++;
@@ -2288,7 +2289,6 @@ public partial class HudScene : Node, IUiStageHost
         OpenHomeMenuOnEntry();
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();
-        HouseMarksOnEntry();
         PartyOnFieldEntry();        // the open list's 0x4e45 (uiservice.cpp:747): the kept party window refreshes and registers again
         ChaosDpsOnEntry();          // the open list's 0x4f23 runs at every field entry (uiservice.cpp:751-754)
     }
@@ -6482,6 +6482,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (!Field.LoadComplete) return;            // the field builds over several frames behind the loading screen
         if (worldLoadPending) WorldLoadComplete();
+        if (houseMarkEntry.Take(Field.LoadComplete)) HouseMarksOnEntry();   // the first field's and each move's (HouseMarkEntry)
         if (fieldEnterMoviePending) FieldEnterMovie();
         if (!minimapOpened && minimap == null && minimapSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } mfc) OpenMinimap(mfc);
         if (!questNavigationOpened && questNavigationSlot != null && GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Portals: not null } qfc) OpenQuestNavigation(qfc);
