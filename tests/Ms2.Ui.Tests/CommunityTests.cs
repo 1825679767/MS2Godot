@@ -353,11 +353,36 @@ public class CommunityTests
         Assert.That(q.OnKey(false, false), Is.False);
     }
 
-    [TestCase(7L, 8)]
-    [TestCase(123456789012L, 7)]
-    public void TheHomeVisitLogLineHasTheIdAndNotTheName(long id, int kind)
+    [Test]
+    public void TheVisitButtonAsksThenMovesAFriendByKind7AndANearbyPlayerByKind8()
     {
-        string line = Ms2.Ui.Hud.CommunityController.HomeVisitLogLine(id, kind);
-        Assert.That(line, Does.Contain(id.ToString()).And.Contain("kind " + kind));
+        // OnHomeVisit (uibuddyeventlistener.cpp:944): a buddy id -> FUN_1418fde20(0, its character id, 7, name); else the id
+        // is a nearby character, kind 8; the 0x879 box's yes -> FUN_1418fd740 by the kind
+        var book = Book(B(1, "Ann"));
+        book.FindById(1).HomeMapId = 62000000;
+        book.FindById(1).AccountId = 9101;
+        var boxes = new List<MessageBoxData>();
+        var sent = new List<string>();
+        var c = new CommunityController(book)
+        {
+            Common = Text, ShowBox = boxes.Add, SelfCharacterId = () => 7,
+            NearbyPlayers = () => new[] { new NearbyPlayer(205, "Eve", "", 21, 100, "", "", (0, 0, 0)) },
+            VisitState = () => new HomeVisitState(true, 7, false, false, false, true, false, 1, 1),
+        };
+        c.Visit = new HomeVisitMove
+        {
+            HasLocalPlayer = () => true, Buddies = book,
+            FieldProxy = id => id == 205 ? new FieldProxyHome(62000002, 3, 0, "", 9205) : null,
+            Send = (map, plot, apt, account) => sent.Add($"{map} {plot} {apt} {account}"),
+        };
+        Assert.That(c.OnCallback("onhomevisit", new object[] { "1" }), Is.True);
+        Assert.That(boxes.Single().Msg, Is.EqualTo(Ms2.Quest.ClientFormat.Format(Text(HomeVisitGate.ConfirmTextId), "Ann")));
+        boxes[0].Callback(0, boxes[0]);
+        Assert.That(c.OnCallback("onhomevisit", new object[] { "205" }), Is.True);
+        boxes[1].Callback(0, boxes[1]);
+        Assert.That(sent, Is.EqualTo(new[] { "62000000 0 0 9101", "62000002 3 0 9205" }));
+        Assert.That(c.OnCallback("onhomevisit", new object[] { "7" }), Is.False, "the own id: the gate refuses, no box");
+        Assert.That(c.OnCallback("onhomevisit", Array.Empty<object>()), Is.False);
+        Assert.That(boxes, Has.Count.EqualTo(2));
     }
 }

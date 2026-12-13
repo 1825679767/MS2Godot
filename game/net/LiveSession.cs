@@ -1542,6 +1542,31 @@ public partial class LiveSession : Node
             if (a.Add?.User is { } u && u.CharacterId != CharacterId) yield return u;
     }
 
+    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
+    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
+    /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
+    readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
+    readonly Dictionary<int, long> proxyCharacters = new();       // proxy id -> character id, for the remove (command 4)
+
+    void KeepProxyHome(ProxyGameObj p)
+    {
+        if (p.Command == 3)
+        {
+            proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
+            proxyCharacters[p.ObjectId] = p.CharacterId;
+        }
+        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id)) proxyHomes.Remove(id);
+    }
+
+    /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
+    /// map holds only the field's players).</summary>
+    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId)
+    {
+        if (!proxyHomes.TryGetValue(characterId, out var h)) return null;
+        foreach (var u in FieldUsers()) if (u.CharacterId == characterId) return h;
+        return null;
+    }
+
     static Ms2.Ui.AchieveData.Background trophyData;
     static string trophyDataDir;
 
@@ -3741,7 +3766,11 @@ public partial class LiveSession : Node
                 GD.Print($"live: SyncNumber {syncNumber}");
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
+            {
+                proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
+                proxyCharacters.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
+            }
             else if (game.Is(p, Inbound.Trigger))
                 OnTrigger(p.Body);
             else if (game.Is(p, Inbound.Cinematic))
@@ -4689,7 +4718,9 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.ProxyGameObj))
             {
-                Me.Apply(ProxyGameObj.Read(p.Reader()));          // the own AddPlayer proxy's trophy counts
+                var proxy = ProxyGameObj.Read(p.Reader());
+                Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
+                KeepProxyHome(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {

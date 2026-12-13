@@ -55,7 +55,7 @@ public partial class HudTests
         // a character menu after it keeps no pet info; no name opens nothing
         c.OpenOnFieldPc(99, 2, new PopupMenuTarget { Name = "Other", CharacterId = 4002, Alive = true, World = new(100, 200, 0) });
         Assert.That(c.Pet, Is.Null);
-        Assert.That(c.MenuKind, Is.EqualTo(0));
+        Assert.That(c.MenuKind, Is.EqualTo(PopupMenuController.FieldPcMenuKind));   // m_110 = 10 (uipartydialog.cpp:3778)
         c.ClosePopup();
         c.OpenOnFieldPet(502, false, new PopupMenuTarget(), new PopupPetInfo(8, 4002, "Other", 0x2222));
         Assert.That(c.IsClosed, Is.True);

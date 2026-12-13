@@ -41,12 +41,13 @@ public sealed record PopupPetInfo(long AccountId, long CharacterId, string Owner
 /// The field pet menu (<see cref="OpenOnFieldPet"/>) answers 0x1f9 (SendRequestPet: the own pet window or RequestPet 0x10 of
 /// the other owner's pet) and 0x1fa (the unsummon); its 0x1f5 is the pet report (CUserReportData 7), STILL-OPEN in the scene.
 /// 500 Trade is SendTradeRequest (<see cref="TradeBook.RequestTrade"/>; its block list check is STILL-OPEN there).
-/// STILL-OPEN, by handler: EditBuddyMemo's
-/// community dialog branch (0x4e4d open on its memo tab; the party slots' m_d0 is 0, so it is not taken); 0x1f6 group chat (FUN_141a86920 :3371 -> UIGroupMessengerBrowser FUN_141951f70, uigroupmessenger.cpp:1784: with no
+/// EditBuddyMemo (0x192) and EditHomeBlockMemo (0x387) message the community dialog when it is open on their tab
+/// (<see cref="CommunityTab"/>, <see cref="CommunityMessage"/>), else ask the query dialog; 0x385/0x386 are the home block
+/// queries (FUN_141a84130). 0x1f7 Visit House is FUN_141a86970 (:3378): <see cref="HomeVisitGate.TryRequestVisit"/> with the
+/// menu's account (m_a0), character (m_a8) and menu type (m_110), whose yes is <see cref="Visit"/> (FUN_1418fd740).
+/// STILL-OPEN, by handler: 0x1f6 group chat (FUN_141a86920 :3371 -> UIGroupMessengerBrowser FUN_141951f70, uigroupmessenger.cpp:1784: with no
 /// group chat CGroupChatManager::Create sends GroupChat u8 1 + name, with any a choice box (type 0x16, common 0x81a) of
-/// the chats; the chat count comes from the GroupChat packets, not decoded); 0x1f7 Visit House (FUN_141a86970 :3378: the checks
-/// of FUN_1418fd330, uicommon.cpp:384, read the cube map service and PC states not ported, then the 0x879 box whose yes,
-/// FUN_1418fd740, uicommon.cpp:539, moves by the party member's account, RequestMoveField mode 2).
+/// the chats; the chat count comes from the GroupChat packets, not decoded).
 /// Also opened for the guild dialog's members (<see cref="OpenForGuildMember"/>).
 /// </summary>
 public sealed class PopupMenuController : UiController, IMessageBoxListener
@@ -63,6 +64,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public const int ViewOwnCharacter = 100, Whisper = 0x65, ViewCharacter = 0x66;
     public const int LeaveParty = 200, InviteToParty = 0xc9, KickFromParty = 0xca, MakePartyLeader = 0xcb, VoteToKick = 0xcc, ReadyCheck = 0xcd;
     public const int Unfriend = 300, AddFriend = 0x12d, Block = 400, Unblock = 0x191, EditBlockReason = 0x192;
+    /// <summary>The home block items (FUN_141a84cb0): block the home, unblock it, its memo.</summary>
+    public const int HomeBlockAdd = 0x385, HomeBlockRemove = 0x386, HomeBlockMemo = 0x387;
     public const int Trade = 500, Report = 0x1f5, InviteToGroupChat = 0x1f6, VisitHouse = 0x1f7, InviteToMyHome = 0x1f8, GrantFurnishingRights = 0x1fb;
     public const int InviteToGuild = 0x2bd;
     public const int CoupleAction = 0x1fc;
@@ -105,6 +108,11 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// <summary>FUN_141a8ab90's Unk_PopupMenuInfo for a PC clicked in the field (uipartydialog.cpp:3776): mode 1 (placed beside
     /// the PC on screen), flags 0x3f3fe, type 1, an empty info string; PopUpMenu's own type 10.</summary>
     public const int FieldPcMode = 1, FieldPcFlags = 0x3f3fe, FieldPcType = 1;
+    /// <summary>OnBuddyPopupMenu's infos (uibuddyeventlistener.cpp:557): the nearby tab's (FUN_141a7eb60 type 8), a buddy's
+    /// (PopUpMenuForBuddy) and a home block's (PopUpMenuForHomeBlock), whose m_110 is 7.</summary>
+    public const int NearbyFlags = 0x3f3fe, NearbyMenuKind = 8, BuddyFlags = 0x63fe, HomeBlockFlags = 0x20046, CommunityMenuKind = 7;
+    /// <summary>m_110 of PopUpMenuFromPartyMember, PopUpMenuFromGuildMember, PopUpMenuFromClubMember and a field PC's PopUpMenu.</summary>
+    public const int PartyMenuKind = 2, GuildMenuKind = 3, ClubMenuKind = 0xe, FieldPcMenuKind = 10;
     /// <summary>FUN_141a8ab90's Unk_PopupMenuInfo for a pet (uipartydialog.cpp:3786, :3800): mode 1, flags 0xc00 for the own
     /// summoned pet and 0x440 for another player's, type 0; FUN_141a7e870's own type (m_110) 0xf; GetTargetKind 5 (a CPet).</summary>
     public const int OwnPetFlags = 0xc00, OtherPetFlags = 0x440, FieldPetType = 0, PetMenuKind = 0xf, PetTargetKind = 5;
@@ -180,6 +188,25 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// <summary>m_d0: the buddy id the menu was opened with. The party window's Unk_PopupMenuInfo (FUN_141a77760) leaves it
     /// 0, so FUN_141a83ed0 sends id 0 and skips FindBuddy for a party slot.</summary>
     public long BuddyId;
+    /// <summary>HomeBlockManager's list: the home block items (FUN_141a84cb0) and their queries (FUN_141a84130).</summary>
+    public HomeBlockBook HomeBlocks = new();
+    /// <summary>m_d8: the home block id the menu was opened with (PopUpMenuForHomeBlock, or FUN_141a7eb60's
+    /// HomeBlockManager::FindByAccountId of the character); 0 = none.</summary>
+    public long HomeBlockId { get; private set; }
+    /// <summary>m_a0: the account the menu was opened with (FUN_141a7eb60's proxy, FUN_141a7f090's), which Visit House sends
+    /// as the param; 0 for most.</summary>
+    public long AccountId { get; private set; }
+    /// <summary>The community dialog's (0x4e4d, FUN_140ae5990) tab (GetTab) when it is shown (vfunc_55 0); -1 when it is not.</summary>
+    public Func<int> CommunityTab = () => -1;
+    /// <summary>UIMsg(name, arg) to the community dialog (0x4e4d): "editMemo" with a buddy id, "editMemoHomeBlock" with a home
+    /// block id.</summary>
+    public Action<string, string> CommunityMessage = (_, _) => { };
+    /// <summary>FUN_1418fd330's state (uicommon.cpp:384) for Visit House.</summary>
+    public Func<HomeVisitState> VisitState = () => default;
+    /// <summary>The Visit House refusal's notice (FUN_1418fd330's system text).</summary>
+    public Action<string> VisitNotice = _ => { };
+    /// <summary>FUN_1418fd740: the visit box's yes.</summary>
+    public HomeVisitMove Visit = new();
     /// <summary>DAT_143ab2828: the own character id.</summary>
     public long SelfCharacterId;
     /// <summary>The current field's data (GetFieldData); null = none, the menu stays allowed.</summary>
@@ -305,8 +332,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// character: PopUpMenu on the own PC (kind 1, type 1). Another character: FindProxyObjectByOwner gives a proxy in the field
     /// (<see cref="OpenForFieldPlayer"/>, FUN_141a7eb60, type 1, kind 2);
     /// none: FUN_141a7f090 (:2102), OpenFromCharName (:2537) with type 0 for the chief's name, the account and the character id
-    /// (kind 2). No local player (the world's), nothing. <paramref name="accountId"/> is accepted and ignored: the client's m_a0
-    /// only feeds CUserReportData, which the report window does not read (vfunc_48 takes only the character id and name).
+    /// (kind 2). No local player (the world's), nothing. <paramref name="accountId"/> is m_a0 (<see cref="AccountId"/>), the
+    /// account Visit House sends for the kinds that take the param.
     /// </summary>
     public void OpenForPartySearch(float x, float y, long accountId, long characterId, string name, PlayerState self)
     {
@@ -323,15 +350,19 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// another player or the own PC), the info of mode 3, type 1, the given flags and string: ClosePopup; a proxy with no
     /// name opens nothing; ApplyMenuInfo; the target from the proxy (its level, the profile image of its portrait, the name,
     /// online, alive, the trophy tally's sum, the job group and the job code); the buddy it finds by FindBuddy(0, id, name) gives
-    /// m_d0; Open with the flags, kind 1 for the own PC and 2 for another. STILL-OPEN: the home block lookup (m_d8,
-    /// HomeBlockManager::FindByAccountId) is only read by handlers not ported; GetTally is RebuildTally over the achievements
-    /// (RecvOp Achieve 0x5E, not decoded), so the three achievement counts of the FieldAddUser block stand in for the trophy.
+    /// m_d0; the home block HomeBlockManager::FindByAccountId gives for the character id (its map is keyed by the entry's
+    /// character id) gives m_d8; m_110 the menu type and m_a0 the proxy's account; Open with the flags, kind 1 for the own
+    /// PC and 2 for another. STILL-OPEN: GetTally is RebuildTally over the achievements (RecvOp Achieve 0x5E, not decoded),
+    /// so the three achievement counts of the FieldAddUser block stand in for the trophy.
     /// </summary>
-    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString)
+    void OpenForFieldPlayer(float x, float y, UserBlock proxy, int flags, string infoString, int menuKind = 0)
     {
         ClosePopup();
         if (string.IsNullOrEmpty(proxy.Name)) return;
         ApplyMenuInfo(PartySlotMode, PartySlotType, infoString);
+        MenuKind = menuKind;                                            // m_110 = nType
+        AccountId = proxy.AccountId;                                    // m_a0
+        if (HomeBlocks?.FindByCharacterId(proxy.CharacterId) is { } home) HomeBlockId = home.Id;   // m_d8 (m_18)
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = proxy.Name, CharacterId = proxy.CharacterId, Level = (ushort)proxy.Level,
@@ -342,6 +373,61 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (Buddies.FindBuddy(0, proxy.CharacterId, proxy.Name) is { } buddy) BuddyId = buddy.Id;
         int kind = proxy.CharacterId == SelfCharacterId ? 1 : 2;
         if (!Open(t, flags, kind)) ResetState();
+    }
+
+    /// <summary>
+    /// UIBuddyEventListener::OnBuddyPopupMenu (uibuddyeventlistener.cpp:557) on the community's nearby tab (0):
+    /// FindProxyObjectByOwner(id), then <see cref="OpenForFieldPlayer"/> (FUN_141a7eb60) with info(x, y, 3,
+    /// <see cref="NearbyFlags"/>, 1, "") and menu type 8. No proxy, nothing.
+    /// </summary>
+    public void OpenForNearby(float x, float y, long characterId)
+    {
+        if (characterId == 0) return;
+        if (FieldUser(characterId) is { } proxy) OpenForFieldPlayer(x, y, proxy, NearbyFlags, "", NearbyMenuKind);
+    }
+
+    /// <summary>
+    /// PopUpMenuForBuddy (@0x141a7f950, uipartydialog.cpp:2191), from OnBuddyPopupMenu's buddy tabs: ClosePopup; the buddy
+    /// FindById gives; no buddy or an empty name, nothing; ApplyMenuInfo(3, type 1, ""), m_110 7, m_d0 the buddy's id; the
+    /// target its level, character id, profile image, name, online (IsOnline), trophy sum, job id and job code (GetJobCode); Open
+    /// with <see cref="BuddyFlags"/> and kind 2.
+    /// </summary>
+    public void OpenForBuddy(float x, float y, long buddyId)
+    {
+        ClosePopup();
+        if (Buddies?.FindById(buddyId) is not { } b || string.IsNullOrEmpty(b.Name)) return;
+        ApplyMenuInfo(PartySlotMode, PartySlotType, "");
+        MenuKind = CommunityMenuKind;
+        BuddyId = b.Id;
+        var t = new PopupMenuTarget
+        {
+            X = x, Y = y, Name = b.Name, CharacterId = b.CharacterId, Level = (ushort)b.Level,
+            Image = ProfileImagePath(b.CharacterId, b.ProfilePath ?? ""), Alive = true, Online = b.Online,
+            Trophy = b.TrophyTotal, JobGroup = b.JobGroup, JobCode = b.Job,
+        };
+        if (!Open(t, BuddyFlags, 2)) ResetState();
+    }
+
+    /// <summary>
+    /// PopUpMenuForHomeBlock (@0x141a7fc50, uipartydialog.cpp:2223), from OnBuddyPopupMenu's home block tab (4): ClosePopup;
+    /// the entry HomeBlockManager::FindById gives; none or an empty name, nothing; ApplyMenuInfo(3, type 1, ""), m_110 7,
+    /// m_d8 the entry's id; the target its level, character id, profile image, name, offline, no trophy, job group and code;
+    /// Open with <see cref="HomeBlockFlags"/> and kind 2.
+    /// </summary>
+    public void OpenForHomeBlock(float x, float y, long homeBlockId)
+    {
+        ClosePopup();
+        if (HomeBlocks?.FindById(homeBlockId) is not { } h || string.IsNullOrEmpty(h.Name)) return;
+        ApplyMenuInfo(PartySlotMode, PartySlotType, "");
+        MenuKind = CommunityMenuKind;
+        HomeBlockId = h.Id;
+        var t = new PopupMenuTarget
+        {
+            X = x, Y = y, Name = h.Name, CharacterId = h.CharacterId, Level = (ushort)h.Level,
+            Image = ProfileImagePath(h.CharacterId, h.ProfilePath ?? ""), Alive = true, Online = false,
+            Trophy = 0, JobGroup = h.JobGroup, JobCode = h.JobCode,
+        };
+        if (!Open(t, HomeBlockFlags, 2)) ResetState();
     }
 
     /// <summary>
@@ -515,6 +601,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (Host?.Entity == null) return false;                         // m_30
         if (string.IsNullOrEmpty(name)) return false;
         entityKey = 0;
+        AccountId = accountId;                                          // m_a0 (FUN_141a7f090)
         var t = new PopupMenuTarget { X = x, Y = y, Name = name, CharacterId = characterId, Alive = true, Online = true, ByName = true };
         items.Clear();
         BuildItems(flags, kind, t);
@@ -543,6 +630,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         var u = m.User;
         if (string.IsNullOrEmpty(u.Name)) return;
         ApplyMenuInfo(PartySlotMode, PartySlotType, PartySlotInfo);
+        MenuKind = PartyMenuKind;                                       // m_110 = 2
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = u.Name, CharacterId = u.CharacterId, Level = (ushort)u.Level,
@@ -562,6 +650,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         ClosePopup();
         if (string.IsNullOrEmpty(m.Name)) return;                       // "UIPopUpMenu::PopUpMenuFromGuildMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
+        MenuKind = GuildMenuKind;                                       // m_110 = 3
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = m.Name, CharacterId = m.CharId, Level = (ushort)m.Level,
@@ -576,7 +665,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// PopUpMenuFromClubMember (@0x141a80210, uipartydialog.cpp:2280), the club dialog's member right click at the movie position
     /// (x, y), the info (mode 3, <see cref="GuildMemberFlags"/>, type 1, ""): the member's level, character id, profile picture,
     /// name, online when its offline flag is 0, the trophy sum, job code and job, then Open, kind 1 for the own character and 2
-    /// for another. The menu type 0xe (m_110) and the account only feed CUserReportData, which the report window does not read (vfunc_48 takes only the character id and name).
+    /// for another. The menu type 0xe (m_110) is Visit House's kind (FUN_1418fd740 reads the club member's account).
     /// </summary>
     public void OpenForClubMember(float x, float y, Ms2.Net.Packets.ClubMember m)
     {
@@ -584,6 +673,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         var info = m.Info;
         if (string.IsNullOrEmpty(info.Name)) return;                    // "UIPopUpMenu::PopUpMenuFromClubMember Empty Menu"
         ApplyMenuInfo(PartySlotMode, PartySlotType, "");
+        MenuKind = ClubMenuKind;                                        // m_110 = 0xe
         var t = new PopupMenuTarget
         {
             X = x, Y = y, Name = info.Name, CharacterId = info.CharacterId, Level = (ushort)info.Level,
@@ -608,6 +698,7 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (kind == 0 || kind == 3) return;
         if (string.IsNullOrEmpty(t?.Name)) return;                      // "UIPopUpMenu::PopUpMenu Empty Menu"
         ApplyMenuInfo(FieldPcMode, FieldPcType, "");
+        MenuKind = FieldPcMenuKind;                                     // m_110 = 10 (FUN_141a8ab90, :3778)
         this.entityKey = entityKey;
         t.Online = true;
         if (!Open(t, FieldPcFlags, kind)) ResetState();
@@ -635,8 +726,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if (!Open(t, own ? OwnPetFlags : OtherPetFlags, PetTargetKind)) ResetState();
     }
 
-    /// <summary>m_110: the type FUN_141a7e870 was given (0xf for a pet) or FUN_141a7f090's (6 for a group chat member), which
-    /// ReportUser reads; 0 otherwise.</summary>
+    /// <summary>m_110: the menu type its opener set (2 a party member, 3 a guild member, 7 a buddy or home block, 8 a nearby
+    /// player, 0xe a club member, 0xf a pet, FUN_141a7f090's for the others), which ReportUser and Visit House read.</summary>
     public int MenuKind { get; private set; }
 
     /// <summary>ApplyMenuInfo (:2403): the info's mode (m_80), type (m_84) and string (m_88).</summary>
@@ -647,6 +738,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         info = infoString;
         entityKey = 0;
         BuddyId = 0;                                                    // m_d0 = 0
+        HomeBlockId = 0;                                                // m_d8 = 0
+        AccountId = 0;                                                  // m_a0 = info.m_p (0 here)
         Pet = null;                                                     // m_1a8: the info's (empty but for a pet)
         ReportHistory = "";                                             // m_108
         MenuKind = 0;
@@ -735,8 +828,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         if ((flags & 0x2000) != 0 && kind == 2 && OtherCharacter(id) && InOwnHome() && Registered(GrantFurnishingRights))
             Add(GrantFurnishingRights);                                                                    // AddRequestCubeMenu: FUN_1418fd670
         if ((flags & 0x10) != 0 && kind != 1 && (id != 0 || t.ByName)) AddBlockItems(t.ByName ? Buddies.FindByName(t.Name) : Buddies.FindByAccount(id));         // FUN_141a84860 (:2984)
-        // STILL-OPEN: 0x20000 FUN_141a84cb0 (the home block items) and 0x1000 (the home action
-        // items under feature 0x39) list nothing here
+        if ((flags & 0x20000) != 0 && kind != 1 && id != 0) AddHomeBlockItems(HomeBlocks?.FindByCharacterId(id));       // FUN_141a84cb0 (:3100)
+        // STILL-OPEN: 0x1000 (the home action items under feature 0x39) lists nothing here
         if ((flags & 0x400) != 0 && kind == PetTargetKind) Add(ViewPet);                                   // AddRequestPetMenu (:3043)
         if ((flags & 0x800) != 0 && kind == PetTargetKind) Add(UnsummonPet);                               // FUN_141a84a90 (:3050)
         if ((flags & 0x8000) != 0 && kind != 1) Add(CoupleAction);                                         // AddCoupleActionMenu (:3066)
@@ -768,6 +861,18 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         }
         Add(Unblock);
         Add(EditBlockReason);
+    }
+
+    /// <summary>FUN_141a84cb0 (:3100): a home block entry, 0x386 (unblock) and 0x387 (its memo); none, 0x385 (block) in the
+    /// own home only (the house owner FUN_1410c3180 is the own account).</summary>
+    void AddHomeBlockItems(HomeBlockEntry home)
+    {
+        if (home != null)
+        {
+            Add(HomeBlockRemove);
+            Add(HomeBlockMemo);
+        }
+        else if (InOwnHome()) Add(HomeBlockAdd);
     }
 
     /// <summary>AddPartyMenus (:2915).</summary>
@@ -836,6 +941,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
         Pet = null;
         ReportHistory = "";
         MenuKind = 0;
+        BuddyId = 0;
+        HomeBlockId = 0;
+        AccountId = 0;
         bannerUploadUid = 0;                                            // m_b8 = 0 (:2599)
         bannerUploadName = "";
         bannerIndex = 0;
@@ -945,8 +1053,27 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             case Unblock:                                               // FUN_141a854b0 (:3231)
                 if (name.Length != 0) QueryBuddy(1, 7, name, charId);
                 break;
-            case EditBlockReason:                                       // EditBuddyMemo (:3238): the 0x4e4d branch needs m_d0
-                if (name.Length != 0) QueryBuddy(0, 4, name, charId);
+            case EditBlockReason:                                       // EditBuddyMemo (:3238)
+                if (name.Length == 0) break;
+                if (BuddyId != 0 && CommunityTab() == 3)
+                    CommunityMessage("editMemo", BuddyId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                else QueryBuddy(0, 4, name, charId);
+                break;
+            case HomeBlockAdd:                                          // FUN_141a87100 (:3500)
+                if (name.Length != 0) QueryHomeBlock(0, 3, name, charId);
+                break;
+            case HomeBlockRemove:                                       // FUN_141a87150 (:3507)
+                if (name.Length != 0) QueryHomeBlock(1, 8, name, charId);
+                break;
+            case HomeBlockMemo:                                         // EditHomeBlockMemo (:3515)
+                if (name.Length == 0) break;
+                if (HomeBlockId != 0 && CommunityTab() == 4)
+                    CommunityMessage("editMemoHomeBlock", HomeBlockId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                else QueryHomeBlock(0, 5, name, charId);
+                break;
+            case VisitHouse:                                            // FUN_141a86970 (:3378)
+                HomeVisitGate.TryRequestVisit(VisitState(), AccountId, charId, MenuKind, name, i => Model?.Tables.Common(i) ?? "",
+                    VisitNotice, Visit.Move, ShowBox);
                 break;
             case InviteToGuild:                                         // InviteToGuild (:3482): FUN_1413b71c0(m_90)
                 if (name.Length != 0) Guild?.Invite(name);
@@ -999,6 +1126,22 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             }
         }
         BuddyQuery?.Invoke(query, kind, name, buddyId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            charId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>
+    /// FUN_141a84130 (:2846): with a home block id (m_d8) the entry FindById gives (none, nothing) and its id; then UIMsg(query,
+    /// kind, m_90, the home block id and m_a8 as strings) to the 0x4e4e dialog's OnMessage (<see cref="BuddyQuery"/>).
+    /// </summary>
+    void QueryHomeBlock(int query, int kind, string name, long charId)
+    {
+        long homeId = HomeBlockId;
+        if (homeId != 0)
+        {
+            if (HomeBlocks?.FindById(homeId) is not { } home) return;
+            homeId = home.Id;
+        }
+        BuddyQuery?.Invoke(query, kind, name, homeId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             charId.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

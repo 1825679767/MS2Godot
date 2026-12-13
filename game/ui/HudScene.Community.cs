@@ -11,9 +11,8 @@ namespace Ms2Godot.Ui;
 /// The friend list: UICommunityDialog (0x4e4d, movie uicommunitydialog) and its query, UICommunityQueryDialog (0x4e4e, movie
 /// uicommunityquerydialog: ask a friend, block, edit a memo), over CBuddyManager's entries. Live, the book is the session's (the
 /// Buddy packets, 0x61) and the sends go out (Buddy 0x30, EventReward 0x97). Offline, an empty book, and the sends are logged.
-/// Both C++ sides are kept between opens, as the client keeps its dialogs. STILL-OPEN: the popup (0x4e39), the home visit,
-/// the home blocks (HomeBlockManager, the HomeBlock packet 0x138) and the VIP page are not in this HUD: their requests are
-/// logged.
+/// Both C++ sides are kept between opens, as the client keeps its dialogs. The row popups (0x4e39) open by the tab
+/// (OnBuddyPopupMenu: nearby, friends, home blocks) and the visit button asks, then moves (FUN_1418fde20).
 /// </summary>
 public partial class HudScene
 {
@@ -142,8 +141,12 @@ public partial class HudScene
 
     /// <summary>The field's users as the nearby tab reads them (FUN_1418d8540); the own character is one of them. Offline,
     /// the HUD's player alone. The address is CProxyGameObject::FUN_1416c2600 (<see cref="AddressTable.ProxyAddress"/>): the
-    /// own GetHomeAddress, a buddy's home from its buddy entry. STILL-OPEN: another character's own proxy home fields
-    /// (m_b4/m_b8/m_bc/m_c0 from its 0x7E add) are not kept by the session, so a character that is not a buddy shows "".</summary>
+    /// own GetHomeAddress, a buddy's home from its buddy entry, another character's proxy home fields (m_b4 map, m_b8 plot,
+    /// m_c0 home name, from its 0x7E add: <see cref="Ms2Godot.Net.LiveSession.FieldProxyHome"/>).</summary>
+    static string ProxyAddress(bool self, string own, Ms2.Net.Packets.BuddyInfo buddy, Ms2.Ui.Hud.FieldProxyHome? home, UgcMapTable maps,
+        Func<int, string> mapName) =>
+        AddressTable.ProxyAddress(self, own, buddy, home?.MapId ?? 0, home?.Plot ?? 0, home?.HomeName ?? "", maps, mapName);
+
     IEnumerable<NearbyPlayer> NearbyPlayers()
     {
         if (Ms2Godot.Net.LiveSession.Instance is { } live)
@@ -154,7 +157,7 @@ public partial class HudScene
             string own = AddressTable.HomeAddress(live.Home, maps, MapName);
             return live.FieldUsers().Select(u => new NearbyPlayer(u.CharacterId, u.Name ?? "", u.Picture ?? "",
                 u.Level, u.Job,
-                AddressTable.ProxyAddress(u.CharacterId == live.CharacterId, own, book.FindByAccount(u.CharacterId), 0, 0, "", maps, MapName),
+                ProxyAddress(u.CharacterId == live.CharacterId, own, book.FindByAccount(u.CharacterId), live.FieldProxyHome(u.CharacterId), maps, MapName),
                 u.Motto ?? "", (u.AchievementCombat, u.AchievementAdventure, u.AchievementLifestyle)));
         }
         if (!hudModel.HasLocalPlayer) return Enumerable.Empty<NearbyPlayer>();
@@ -195,8 +198,16 @@ public partial class HudScene
                 HomeBlocks = HomeBlocks(),
             };
             c.QueryRequested += (a, b) => CommunityQuery().OnQuery(a, b);
-            c.PopupRequested += (x, y, id, tab) => GD.Print($"community: popup for {id} on tab {tab} (0x4e39 is not in this HUD)");
-            c.HomeVisitRequested += (id, kind, _) => GD.Print(CommunityController.HomeVisitLogLine(id, kind));
+            c.PopupRequested += (x, y, id, tab) =>                     // OnBuddyPopupMenu (uibuddyeventlistener.cpp:557)
+            {
+                var menu = EnsurePopupMenu();
+                if (tab == 0) menu.OpenForNearby(x, y, id);
+                else if (tab == 4) menu.OpenForHomeBlock(x, y, id);
+                else menu.OpenForBuddy(x, y, id);
+            };
+            c.VisitState = BuildHomeVisitState;
+            c.VisitNotice = msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0);
+            c.Visit = NewHomeVisitMove();
             c.VipPageRequested += () => WebBrowser.Navigate(Ms2.Ui.FeatureElements.Constants(assets.Packs).String("TencentWebURL", ""));   // the constant at +0x8838
             c.Unloaded += () => { communityMovie?.Host.Unload(); communityMovie?.QueueFree(); communityMovie = null; };
             community = c;
