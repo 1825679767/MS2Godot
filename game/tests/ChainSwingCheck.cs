@@ -269,10 +269,10 @@ public partial class ChainSwingCheck : Node3D
             }
         }
         on.Sort(); off.Sort(); diff.Sort();
-        double Med(List<double> l) => l[l.Count / 2];
+        double Median(List<double> l) => l[l.Count / 2];
         double self = crowdTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / on.Count;
         GD.Print($"chain swing crowd: {BenchCount} bodies ({hairs} pony hair, {capes} cape, {tails} tail swings), {on.Count} frame pairs: " +
-                 $"median frame {Med(on):F3} ms with the swings, {Med(off):F3} ms without, median pair difference {Med(diff):F3} ms " +
+                 $"median frame {Median(on):F3} ms with the swings, {Median(off):F3} ms without, median pair difference {Median(diff):F3} ms " +
                  $"(the swings' own {self:F3} ms, {crowdRuns / on.Count} runs a frame; a paced frame hides less than its wait)");
         foreach (var b in crowd) b.QueueFree();
         await Frames(2);
