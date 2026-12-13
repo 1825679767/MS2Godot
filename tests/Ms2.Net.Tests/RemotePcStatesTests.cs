@@ -3026,6 +3026,39 @@ public class RemotePcStatesTests {
         Assert.That(so.Cur, Is.EqualTo(RemotePcStates.StatePvpWinLose));
     }
 
+    [Test] public void ReactPlaysTheRecordsReactorAnimationAndEachRecordEntersAgain() {
+        // statereact.cpp:115-120, 135-171, 174-190, 276-280, 320-355: the record's m_n64 reactor and m_str70 animation;
+        // with the reactor's data the record's animation, else the sub's pick (0x9e create, 0x9f react); an unknown reactor
+        // plays nothing; vfunc_25 is false, so a record of the same state plays it again; vfunc_3 is a zero move
+        var asked = new List<(int, int)>();
+        string Pick(int id, int sub) { asked.Add((id, sub)); return id == 2000001 ? (sub == 0x9f ? "Object_React_B" : "") : null; }
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b) { ReactorAnimation = Pick };
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        b.Sequences.Clear();
+        var first = Rec(RemotePcStates.StateReact, 0x9f, b.Position, Vector2.Zero, 0.4f, yaw: 90, skill: 2000001, anim: "Object_React_A");
+        first.RotationZ = 0;   // the body faces 0, the target yaw is 90
+        sm.Push(first);
+        Run(sm, 0.5f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateReact));
+        Assert.That(asked, Is.EqualTo(new[] { (2000001, 0) }), "the record's animation asks only for the data");
+        Assert.That((sm.ReactAnim, b.Sequences.ToArray()), Is.EqualTo(("Object_React_A", new[] { "Object_React_A" })));
+        Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+        Assert.That(b.RotationZ, Is.GreaterThan(1f), "the zero move turns toward the target yaw");
+        // the same state again, no animation in the record: the react pick plays from the start
+        b.PlayNamed("Idle_A", 1f);
+        sm.Push(Rec(RemotePcStates.StateReact, 0x9f, b.Position, Vector2.Zero, 0.6f, yaw: 90, skill: 2000001));
+        Run(sm, 0.7f);
+        Assert.That((sm.ReactAnim, b.Sequences[^1]), Is.EqualTo(("Object_React_B", "Object_React_B")));
+        // an unknown reactor plays nothing
+        b.Sequences.Clear();
+        sm.Push(Rec(RemotePcStates.StateReact, 0x9e, b.Position, Vector2.Zero, 0.8f, skill: 5, anim: "Object_React_A"));
+        Run(sm, 0.9f);
+        Assert.That((sm.Cur, sm.ReactAnim, b.Sequences.Count), Is.EqualTo((RemotePcStates.StateReact, "", 0)));
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;

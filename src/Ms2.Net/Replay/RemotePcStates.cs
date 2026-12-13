@@ -263,7 +263,8 @@ public struct HoldTarget
 /// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
 /// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
 /// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
-/// normal attack preview, which no sender here plays).
+/// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
+/// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -284,7 +285,7 @@ public sealed class RemotePcStates
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
-        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe;
+        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -621,6 +622,14 @@ public sealed class RemotePcStates
     public Action<int> SetEmotion;
     /// <summary>The PC's CPvPInfo m_nTeam (PC::GetPvPInfo): the MODEPVP entry StatePvPWinLose::vfunc_4 plays.</summary>
     public Func<int> PvpTeam;
+    /// <summary>CReactorDataTable::GetReactorData(id) with ReactorData::GetCreateAnimation (sub 0x9e) / GetReactAnimation
+    /// (0x9f) (reactordata.cpp:223-238): a random entry of the sub's list, "" for any other sub or an empty list, null for
+    /// an unknown reactor.</summary>
+    public Func<int, int, string> ReactorAnimation;
+    /// <summary>StateReactData m_strAnim as StateReact::FUN_140b8e030 played it, "" when it played none.</summary>
+    public string ReactAnim { get; private set; } = "";
+    int pendingReactId;
+    string pendingReactAnim = "";
     object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
@@ -1257,6 +1266,8 @@ public sealed class RemotePcStates
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
         // StateTreeWateringData::vfunc_2 (@0x140ad5380): m_strAnim = m_str70
         if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
+        // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
+        if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
         // StateCoupleEmotionData::vfunc_2 (@0x140b7fbe0, statecoupleemotion.cpp:190-205): the emotion (m_n64) and the
         // StateSyncObjectCoupleEmotion fields (requester, partner, animation, end angles, start)
         if (r.State == StateCoupleEmotion) { CoupleEmotion = r.SkillId; CoupleTail = r.SpecialTail; }
@@ -1340,7 +1351,8 @@ public sealed class RemotePcStates
     public void ChangeState(int state, int sub = 0, bool force = false)
     {
         if (state < 0 || state > 255 || !registered[state]) return;
-        if (state == Cur && !force)
+        // StateReact::vfunc_25 returns false (statereact.cpp:276-280): the same state enters again
+        if (state == Cur && !force && Cur != StateReact)
         {
             if (sub != 0 && Cur == StateWaitingSelect) { WaitingSelectSub(sub); NotifyWeaponKey(); return; }   // State::vfunc_25 -> vfunc_2
             if (sub != 0) subs[Cur] = sub;
@@ -1789,6 +1801,17 @@ public sealed class RemotePcStates
                 WaitingSelectSub(SubEquipIdle);
                 break;
             }
+            case StateReact:
+            {
+                // StateReact::vfunc_4 (@0x140b8d680, statereact.cpp:135-171) -> FUN_140b8e030 (@0x140b8e030,
+                // statereact.cpp:320-355): with the reactor's data (else nothing), the data's m_strAnim, else the sub's
+                // pick (0x9e create, 0x9f react), through PlayAnimation(name, 1, false, false); the 0x9f cast after it is
+                // MyPC's (FUN_1417b84b0)
+                string pick = ReactorAnimation?.Invoke(pendingReactId, pendingReactAnim.Length > 0 ? 0 : subs[s]);
+                ReactAnim = pick == null ? "" : pendingReactAnim.Length > 0 ? pendingReactAnim : pick;
+                if (ReactAnim.Length != 0) pc.PlayNamed(ReactAnim, 1f);
+                break;
+            }
             case StatePvpWinLose:
             {
                 // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
@@ -2153,11 +2176,13 @@ public sealed class RemotePcStates
             case StateTreeWatering:
             case StatePvpWinLose:
             case StateWaitingSelect:
+            case StateReact:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
-                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect::vfunc_3
+                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact::vfunc_3
                 // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
-                // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188): vfunc_68
-                // with a zero move
+                // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188,
+                // @0x140b8d900 statereact.cpp:174-190): vfunc_68 with a zero move (StateReact's 0x9f target check is
+                // MyPC's)
                 MoveBy(Vector3.Zero, dt);
                 break;
             case StateMicroGameRps:

@@ -23,6 +23,16 @@ public sealed partial class RemoteLayer
     MagicRayCast remoteMagicRayCast;
     // STILL-OPEN: the client's CRT rand (FUN_14109a9e0); Random.Shared gives the same range (0..32767) from another generator
     static readonly Func<int> magicRand = () => Random.Shared.Next(0x8000);
+
+    /// <summary>CReactorDataTable::GetReactorData and the sub's random animation (ReactorData::GetCreateAnimation /
+    /// GetReactAnimation, reactordata.cpp:223-238) for another PC's StateReact: null for an unknown reactor.</summary>
+    string ReactorAnimation(int reactorId, int sub)
+    {
+        var data = LiveSession.Instance?.Reactors?.DataOf(reactorId);
+        if (data == null) return null;
+        var list = sub == Ms2.Ui.ReactState.KindCreate ? data.CreateAnimations : sub == Ms2.Ui.ReactState.KindReact ? data.ReactAnimations : null;
+        return list != null && list.Count > 0 ? list[Random.Shared.Next(list.Count)] : "";
+    }
     static readonly StringName PlayerGroup = Player.Group;
     Player magicPlayer;
     System.Numerics.Vector3? magicPlayerPos;   // client space, FillMagicObjects; null without a local player
@@ -312,6 +322,7 @@ public sealed partial class RemoteLayer
         st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
         st.SetEmotion = e => SetEmotion(r, e);   // StateWaitingSelect's poses
         st.PvpTeam = () => r.Pvp.Team;   // StatePvPWinLose's MODEPVP entry
+        st.ReactorAnimation = ReactorAnimation;   // StateReact's animation
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";
