@@ -510,6 +510,56 @@ public sealed partial class RemotePc : IRemotePc
         return h is { } hit ? M(hit.Position - Body.GlobalPosition + Body.Position) : null;
     }
 
+    public float ClimbSpeedV => MoveConfig.ClimbVelocityV * 100f;
+    public float ClimbSpeedH => MoveConfig.ClimbVelocityH * 100f;
+
+    /// <summary>The climb's wall tests on this body's rays and the field's cubes (the own player's grid).</summary>
+    ClimbProbe Probe => new(rayQ, Body.GetWorld3D().DirectSpaceState, Body.GetRid(), LiveSession.Instance?.OwnPlayer?.Cubes);
+    Vector3 WorldOf(System.Numerics.Vector3 feet) => Body.GlobalPosition + (G(feet) - Body.Position);
+    static Vector3 GodotForward(float rotZ)
+    {
+        float a = Mathf.DegToRad(rotZ);
+        return new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+    }
+    // the Z rotation whose forward is the Godot direction (SetLookDirection, the height left out); a vertical one keeps it
+    static float RotZOf(Vector3 dir, float keep) =>
+        dir.X * dir.X + dir.Z * dir.Z < 1e-6f ? keep : Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z));
+
+    public (System.Numerics.Vector3 Feet, float RotZ)? ClimbWallAhead(System.Numerics.Vector3 feet, float rotZ)
+    {
+        if (!Body.IsInsideTree()) return null;
+        var probe = Probe;
+        var w = WorldOf(feet);
+        var f = GodotForward(rotZ);
+        for (int i = 0; i < ClimbProbe.WallAheadTries; i++)
+        {
+            if (probe.WallAhead(w, f, rotZ, i) is not var (t, n)) continue;
+            if (nx.OverlapsAt(new Transform3D(Basis.Identity, t + new Vector3(0, 2, 0)), CapsuleOverlapGroups)) continue;
+            return (M(t - Body.GlobalPosition + Body.Position), RotZOf(-n, rotZ));
+        }
+        return null;
+    }
+
+    public bool ClimbWallInFront(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.WallInFront(WorldOf(feet), GodotForward(rotZ));
+
+    public bool ClimbSideCube(System.Numerics.Vector3 feet, float rotZ, bool left)
+    {
+        if (!Body.IsInsideTree()) return false;
+        var f = GodotForward(rotZ);
+        var right = new Vector3(-f.Z, 0, f.X);   // facing x up (MS2 UnitCross with +Z)
+        return Probe.SideCube(WorldOf(feet), f, left ? -right : right);
+    }
+
+    public bool ClimbableWallAhead(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.HasClimbableWallAhead(WorldOf(feet), GodotForward(rotZ));
+
+    public bool ClimbTopClear(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.TopClear(WorldOf(feet), GodotForward(rotZ));
+
+    public float? ClimbWallFacing(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.WallNormal(WorldOf(feet), GodotForward(rotZ)) is { } n ? RotZOf(-n, rotZ) : null;
+
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
     /// on the player (a string to StringName conversion each call).</summary>

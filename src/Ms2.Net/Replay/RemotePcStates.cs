@@ -147,6 +147,24 @@ public interface IRemotePc : ISkillMotionOwner
     /// <paramref name="groups"/>, the PC left out (StateLadder::FUN_1417d99e0, stateladder.cpp:580-597): the hit point,
     /// null for none.</summary>
     Vector3? CastDown(Vector3 from, uint groups) => null;
+    /// <summary>Client::Constants climbSpeedV and climbSpeedH (StateClimb::vfunc_4, state.cpp:1034-1035), units per second.</summary>
+    float ClimbSpeedV => 300f;
+    float ClimbSpeedH => 100f;
+    /// <summary>PC::FUN_14165b500(1) (pc.cpp:3839-3880) from <paramref name="feet"/> facing <paramref name="rotZ"/>: a cube
+    /// wall 58 around the hands with room for the body; the feet 28 off it and the Z rotation facing it, else null.</summary>
+    (Vector3 Feet, float RotZ)? ClimbWallAhead(Vector3 feet, float rotZ) => null;
+    /// <summary>StateClimb::IsWallInFront: a wall within 50 ahead of the hands (feet + 90), groups 0x201.</summary>
+    bool ClimbWallInFront(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bd030: a cube within 50 ahead from 30 to the <paramref name="left"/> (else right) and 54 up.</summary>
+    bool ClimbSideCube(Vector3 feet, float rotZ, bool left) => false;
+    /// <summary>StateClimb::HasClimbableWallAhead (with FUN_1417bd420): a cube ahead at +54 with none on it, whose top the
+    /// hands reach.</summary>
+    bool ClimbableWallAhead(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bda60's top rays: no group-0 wall ahead at +99 (and 5 to either side along x).</summary>
+    bool ClimbTopClear(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bd310 (state.cpp:1254-1266): the Z rotation facing a wall within 50 ahead at +54
+    /// (SetLookDirection(-normal)), else null.</summary>
+    float? ClimbWallFacing(Vector3 feet, float rotZ) => null;
 }
 
 /// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
@@ -264,8 +282,10 @@ public struct HoldTarget
 /// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
 /// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
 /// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
-/// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's).
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
+/// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's),
+/// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
+/// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest).
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: the trigger emotion, taxi call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
 /// StateGrabTarget, StateGlide, StateSwimDash and the two emotion states only. The push
@@ -285,7 +305,7 @@ public sealed class RemotePcStates
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
-        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d;
+        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -308,6 +328,11 @@ public sealed class RemotePcStates
     public const int SubLadderIdle = 0x2a, SubLadderUp = 0x2b, SubLadderDown = 0x2c, SubLadderUpLand = 0x2d,
         SubLadderDownLand = 0x2e, SubLadderTakeUp = 0x2f, SubLadderTakeDown = 0x30, SubLadderTakeAir = 0x31,
         SubLadderLetGo = 0x32;
+    /// <summary>StateClimb's subs (m_n10, state.cpp:1029-1593): hanging, up (straight, left, right), down (straight, left,
+    /// right), left, right, over the top, the takes from below and from the top, landing at the bottom.</summary>
+    public const int SubClimbHang = 0x56, SubClimbUp = 0x57, SubClimbUpLeft = 0x58, SubClimbUpRight = 0x59,
+        SubClimbDown = 0x5a, SubClimbDownLeft = 0x5b, SubClimbDownRight = 0x5c, SubClimbLeft = 0x5d, SubClimbRight = 0x5e,
+        SubClimbOverTop = 0x5f, SubClimbTakeUp = 0x60, SubClimbTakeDown = 0x61, SubClimbDownLand = 0x62;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -442,7 +467,9 @@ public sealed class RemotePcStates
         ActPoleTurn = 0x25, ActPoleTake = 0x26, ActLadderLDown = 8, ActLadderRDown = 9, ActLadderDownLand = 10,
         ActLadderDownTake = 0xb, ActLadderIdle = 0xc, ActLadderLUp = 0xd, ActLadderRUp = 0xe, ActLadderUpLand = 0xf,
         ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33,
-        ActModePvpDead = 0x40, ActModePvpWin = 0x41;
+        ActModePvpDead = 0x40, ActModePvpWin = 0x41, ActClimbIdle = 0x11, ActClimbLUp = 0x12, ActClimbLCenter = 0x13,
+        ActClimbLDown = 0x14, ActClimbRUp = 0x15, ActClimbRCenter = 0x16, ActClimbRDown = 0x17, ActClimbUpLand = 0x18,
+        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -1261,7 +1288,7 @@ public sealed class RemotePcStates
         if (r.State == StateGlide) { pendingGlideSkill = r.SkillId; pendingGlideLevel = r.Level; pendingGlideId = r.GlideId; }
         // StateMoveSkill::vfunc_27 is a StateSkillData (state.cpp:1604-1608), whose vfunc_2 reads the skill and level
         // (state.cpp:2067)
-        if (r.State == StateSwimDash) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
+        if (r.State is StateSwimDash or StateClimb) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
         // StateUseFurnitureData::vfunc_2 (@0x141282b60, stateusefurnituredata.cpp:147): m_strKey = m_str70
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
         // StateTreeWateringData::vfunc_2 (@0x140ad5380): m_strAnim = m_str70
@@ -1849,6 +1876,9 @@ public sealed class RemotePcStates
             case StateLadder:
                 LadderEnter();
                 break;
+            case StateClimb:
+                ClimbEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -2143,6 +2173,11 @@ public sealed class RemotePcStates
                 pc.ClearHits();
                 ladder = -1;
                 break;
+            case StateClimb:
+                // StateClimb::vfunc_5 (@0x1417bc390, state.cpp:1059-1064): StopJump, the shadow back on
+                pc.StopJump();
+                ShadowVisible?.Invoke(true);
+                break;
         }
     }
 
@@ -2156,6 +2191,7 @@ public sealed class RemotePcStates
             case StateSwimDash: SwimDashMove(dt); break;
             case StateRope: RopeMove(dt); break;
             case StateLadder: LadderMove(); break;
+            case StateClimb: ClimbMove(dt); break;
             case StateSpawn: SpawnMove(dt); break;
             case StateJumpTo:
                 // StateJumpTo::vfunc_3 (@0x1417d7090, statejumpto.cpp:99-117) with m_n10 0x29: a record carries no
@@ -2356,6 +2392,7 @@ public sealed class RemotePcStates
             case StateSwimDash: SwimDashFrame(); break;
             case StateRope: RopeFrame(); break;
             case StateLadder: LadderFrame(); break;
+            case StateClimb: ClimbFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -3068,6 +3105,217 @@ public sealed class RemotePcStates
         else if (action == ActLadderDownLand) ChangeState(StateIdle);
     }
 
+    // ---- StateClimb (0x1d) -------------------------------------------------------------------------------------------
+
+    bool climbAltUp, climbAltSide;
+    float climbHang;   // m_timerHang's run since its last start (100 ms)
+    float climbDt;     // the last frame's time (CMainSystem::GetLastGameTimeDelta for the text key's move)
+
+    /// <summary>
+    /// StateClimb::vfunc_4 (@0x1417bc180, state.cpp:1029-1056): StateMoveSkill::vfunc_4 (State::vfunc_4, then without a
+    /// level row of the record's skill the fallback, StateIdle, state.cpp:1008), the alt flags and the hang timer reset, the
+    /// shadow off, the sub the take from below (0x60) when PC::FUN_14165b500(1) finds a wall ahead (which puts the feet
+    /// 28 off it facing it, pc.cpp:3874-3877) and the take from the top (0x61) otherwise, then StopJump. The record's sub
+    /// gives way to it, as in the client.
+    /// </summary>
+    void ClimbEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel)) { ChangeState(StateIdle); return; }
+        climbAltUp = climbAltSide = false;
+        climbHang = 0f;
+        ShadowVisible?.Invoke(false);
+        if (pc.ClimbWallAhead(pc.Position, pc.RotationZ) is var (feet, rot))
+        {
+            pc.Position = feet;
+            SetRotationAndTargetYaw(rot);
+            subs[StateClimb] = SubClimbTakeUp;
+        }
+        else subs[StateClimb] = SubClimbTakeDown;
+        pc.StopJump();
+    }
+
+    /// <summary>
+    /// StateClimb::vfunc_3 (@0x1417bc3e0, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
+    /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
+    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1531-1557), moves any climbing
+    /// PC by its input while the viewer's own CMouseController has a move; that path is not ported. FUN_1417bd6c0 (a marker
+    /// ceiling or floor ends the climb) is not ported here nor for the own player.
+    /// </summary>
+    void ClimbMove(float dt)
+    {
+        climbDt = dt;
+        ClimbPhaseFromInput();
+        ClimbByPhase(dt);
+        if (Cur == StateClimb) ClimbCheck();
+    }
+
+    /// <summary>StateClimb::UpdatePhaseFromInput (@0x1417bdee0, state.cpp:1392-1430): the takes, over the top and the landing
+    /// keep their sub; otherwise the move input (x left, y up; x reversed when facing -Y or -X) picks hanging, up, down,
+    /// left, right or a diagonal.</summary>
+    void ClimbPhaseFromInput()
+    {
+        ref int sub = ref subs[StateClimb];
+        if (sub is SubClimbTakeUp or SubClimbOverTop or SubClimbTakeDown or SubClimbDownLand) return;
+        var input = MoveInput;
+        var f = ForwardOf(pc.RotationZ);
+        if (f.Y < -0.999f || f.X < -0.999f) input.X = -input.X;
+        if (input == Vector2.Zero) sub = SubClimbHang;
+        else if (input.X == 0f) { if (input.Y > 0f) sub = SubClimbUp; else if (input.Y < 0f) sub = SubClimbDown; }
+        else if (input.Y == 0f) { if (input.X > 0f) sub = SubClimbLeft; else if (input.X < 0f) sub = SubClimbRight; }
+        else if (input.Y > 0f) sub = input.X > 0f ? SubClimbUpLeft : SubClimbUpRight;
+        else sub = input.X > 0f ? SubClimbDownLeft : SubClimbDownRight;
+    }
+
+    /// <summary>
+    /// StateClimb::MoveByPhase (@0x1417be120, state.cpp:1433-1492) with MoveUp / MoveDown / MoveLeft / MoveRight
+    /// (state.cpp:1497-1529): up at climbSpeedV while a wall is in front of the hands, down at climbSpeedV, sideways at
+    /// climbSpeedH while a cube is 30 to that side; over the top 170 up and 105 forward per second, the take from the top
+    /// 170 down per second; hanging, each 100 ms with no wall in front goes to StateIdle. All move by vfunc_68 with no
+    /// gravity (the last argument 1).
+    /// </summary>
+    void ClimbByPhase(float dt)
+    {
+        climbHang += dt;
+        float v = pc.ClimbSpeedV, h = pc.ClimbSpeedH;
+        switch (subs[StateClimb])
+        {
+            case SubClimbUp: ClimbUp(v, dt); break;
+            case SubClimbDown: ClimbStep(new Vector3(0, 0, -v * dt), dt); break;
+            case SubClimbLeft: ClimbSide(true, h, dt); break;
+            case SubClimbRight: ClimbSide(false, h, dt); break;
+            case SubClimbUpLeft: ClimbUp(v, dt); ClimbSide(true, h, dt); break;
+            case SubClimbUpRight: ClimbUp(v, dt); ClimbSide(false, h, dt); break;
+            case SubClimbDownLeft: ClimbStep(new Vector3(0, 0, -v * dt), dt); ClimbSide(true, h, dt); break;
+            case SubClimbDownRight: ClimbStep(new Vector3(0, 0, -v * dt), dt); ClimbSide(false, h, dt); break;
+            case SubClimbOverTop: ClimbStep((new Vector3(0, 0, 170f) + ForwardOf(pc.RotationZ) * 105f) * dt, dt); break;
+            case SubClimbTakeDown: ClimbStep(new Vector3(0, 0, -170f * dt), dt); break;
+            case SubClimbHang:
+                if (climbHang >= 0.1f)
+                {
+                    climbHang = 0f;
+                    if (!pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ChangeState(StateIdle);
+                }
+                break;
+        }
+    }
+
+    void ClimbUp(float v, float dt)
+    {
+        if (pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ClimbStep(new Vector3(0, 0, v * dt), dt);
+    }
+
+    // kLeft = -facing x Z, kRight = facing x Z
+    void ClimbSide(bool left, float h, float dt)
+    {
+        if (!pc.ClimbSideCube(pc.Position, pc.RotationZ, left)) return;
+        var f = ForwardOf(pc.RotationZ);
+        var right = new Vector3(f.Y, -f.X, 0f);
+        ClimbStep((left ? -right : right) * h * dt, dt);
+    }
+
+    void ClimbStep(Vector3 move, float dt) => MoveBy(move, dt, noVelocity: true);
+
+    /// <summary>
+    /// StateClimb::FUN_1417bda60 (@0x1417bda60, state.cpp:1340-1390): climbing down, ground within 5 lands (0x62); climbing
+    /// up, a climbable wall ahead keeps the climb, or goes over the top (0x5f) when the top rays find no more wall; hanging,
+    /// over the top and the takes stop here. Otherwise FUN_1417bd310: a wall at +54 turns the PC to face it, none lets go
+    /// (StopJump, StateFall).
+    /// </summary>
+    void ClimbCheck()
+    {
+        ref int sub = ref subs[StateClimb];
+        var feet = pc.Position;
+        float rot = pc.RotationZ;
+        switch (sub)
+        {
+            case SubClimbDown or SubClimbDownLeft or SubClimbDownRight:
+                if (GroundDistance?.Invoke(5f) != null) { sub = SubClimbDownLand; return; }
+                break;
+            case SubClimbUp or SubClimbUpLeft or SubClimbUpRight:
+                if (pc.ClimbableWallAhead(feet, rot))
+                {
+                    if (pc.ClimbTopClear(feet, rot)) sub = SubClimbOverTop;
+                    return;
+                }
+                break;
+            case SubClimbHang or SubClimbOverTop or SubClimbTakeUp or SubClimbTakeDown:
+                return;
+        }
+        if (pc.ClimbWallFacing(feet, rot) is float face) SetRotationAndTargetYaw(face);
+        else
+        {
+            pc.StopJump();
+            ChangeState(StateFall);
+        }
+    }
+
+    /// <summary>StateClimb::vfunc_9 (@0x1417bc540, state.cpp:1106-1145): PlayAnimationById of the sub's action: hanging
+    /// CLIMB_IDLE with the alt flags reset; up CLIMB_L_UP or CLIMB_R_UP and down CLIMB_L_DOWN or CLIMB_R_DOWN by the alt
+    /// flags; left CLIMB_L_CENTER, right CLIMB_R_CENTER; over the top CLIMB_UP_LAND, the takes CLIMB_UP_TAKE and
+    /// CLIMB_DOWN_TAKE, the landing CLIMB_DOWN_LAND.</summary>
+    void ClimbFrame()
+    {
+        int act;
+        switch (subs[StateClimb])
+        {
+            case SubClimbHang: act = ActClimbIdle; climbAltUp = climbAltSide = false; break;
+            case SubClimbUp or SubClimbUpLeft or SubClimbUpRight: act = climbAltUp ? ActClimbLUp : ActClimbRUp; break;
+            case SubClimbDown or SubClimbDownLeft or SubClimbDownRight: act = climbAltSide ? ActClimbLDown : ActClimbRDown; break;
+            case SubClimbLeft: act = ActClimbLCenter; break;
+            case SubClimbRight: act = ActClimbRCenter; break;
+            case SubClimbOverTop: act = ActClimbUpLand; break;
+            case SubClimbTakeUp: act = ActClimbUpTake; break;
+            case SubClimbTakeDown: act = ActClimbDownTake; break;
+            case SubClimbDownLand: act = ActClimbDownLand; break;
+            default: return;
+        }
+        if (!pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateClimb::TextKeyEvent (@0x1417bc8a0, state.cpp:1148-1157): "upLanding" in CLIMB_UP_LAND moves the PC 2
+    /// along its facing (vfunc_68 with no gravity).</summary>
+    void ClimbTextKey(string key)
+    {
+        if (key == "upLanding" && pc.SequenceOfAction(ActClimbUpLand)) MoveBy(ForwardOf(pc.RotationZ) * 2f, climbDt, noVelocity: true);
+    }
+
+    /// <summary>StateClimb::EndOfSequence (@0x1417bc9b0, state.cpp:1160-1186): the end of a climb up or down cycle with the
+    /// move still up or down stops the animation (FUN_14166e0a0), so the next cycle starts from 0, and the other hand
+    /// leads it; a sideways cycle with the move still sideways stops too; CLIMB_UP_LAND's end climbs over the top, the
+    /// takes' end hangs, CLIMB_DOWN_LAND's end is StateIdle.</summary>
+    void ClimbEndOfSequence(int action)
+    {
+        ref int sub = ref subs[StateClimb];
+        if (action is ActClimbLUp or ActClimbRUp)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            climbAltUp = !climbAltUp;
+        }
+        else if (action is ActClimbLDown or ActClimbRDown)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            climbAltSide = !climbAltSide;
+        }
+        else if (action is ActClimbLCenter or ActClimbRCenter) { if (MoveInput.X != 0f) pc.StopAnimation(); }
+        else if (action == ActClimbUpLand) ClimbOverTop();
+        else if (action is ActClimbUpTake or ActClimbDownTake) sub = SubClimbHang;
+        else if (action == ActClimbDownLand) ChangeState(StateIdle);
+    }
+
+    /// <summary>StateClimb::ClimbOverTop (@0x1417bcc80, state.cpp:1571-1593): the ground GetGroundDistance finds within 150
+    /// under a point 90 + 1 + 2 above the feet and 52 ahead (less the 2 margin; none: that point's height) at the feet's
+    /// x and y, then StateIdle. The camera shake is MyPC's (FUN_1417b84b0).</summary>
+    void ClimbOverTop()
+    {
+        var pos = pc.Position;
+        var probe = pos + new Vector3(0, 0, 90f + 1f + 2f) + ForwardOf(pc.RotationZ) * 52f;
+        float dist = 0f;
+        if (pc.CastDown(probe, 0x389) is Vector3 hit && probe.Z - hit.Z <= 150f) dist = probe.Z - hit.Z - 2f;
+        pc.Position = new Vector3(pos.X, pos.Y, probe.Z - dist);
+        ChangeState(StateIdle);
+    }
+
     // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
 
     /// <summary>
@@ -3170,6 +3418,7 @@ public sealed class RemotePcStates
     {
         if (Cur == StateRope) { RopeTextKey(key); return; }
         if (Cur == StateLadder) { LadderTextKey(key); return; }
+        if (Cur == StateClimb) { ClimbTextKey(key); return; }
         if (Cur != StateCrawl || !pc.SequenceOfAction(ActCrawlCrawling)) return;
         if (key == "begin_crawling") crawling = true;
         else if (key == "end_crawling") crawling = false;
@@ -3402,6 +3651,7 @@ public sealed class RemotePcStates
         if (Cur == StateRevival && action == ActRevival) ChangeState(StateIdle);
         if (Cur == StateRope) RopeEndOfSequence(action);
         if (Cur == StateLadder) LadderEndOfSequence(action);
+        if (Cur == StateClimb) ClimbEndOfSequence(action);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix

@@ -133,6 +133,17 @@ public class RemotePcStatesTests {
         /// <summary>The ladder top's down ray: <see cref="Top"/> wherever it starts (<see cref="CastFrom"/>).</summary>
         public Vector3? Top; public Vector3 CastFrom;
         public Vector3? CastDown(Vector3 from, uint groups) { CastFrom = from; return Top; }
+        /// <summary>StateClimb's wall tests as set: the wall ahead the take finds, a wall in front of the hands, a cube to
+        /// either side, a climbable wall ahead with a clear top, the facing of a wall at +54.</summary>
+        public (Vector3 Feet, float RotZ)? WallAhead;
+        public bool WallFront, SideLeft, SideRight, Climbable, TopClear;
+        public float? Facing;
+        public (Vector3 Feet, float RotZ)? ClimbWallAhead(Vector3 feet, float rotZ) => WallAhead;
+        public bool ClimbWallInFront(Vector3 feet, float rotZ) => WallFront;
+        public bool ClimbSideCube(Vector3 feet, float rotZ, bool left) => left ? SideLeft : SideRight;
+        public bool ClimbableWallAhead(Vector3 feet, float rotZ) => Climbable;
+        public bool ClimbTopClear(Vector3 feet, float rotZ) => TopClear;
+        public float? ClimbWallFacing(Vector3 feet, float rotZ) => Facing;
     }
 
     /// <summary>One rope (index 0) at <see cref="At"/>: the take finds it (kind 3), the next segment up (kind 1) and down (kind 2)
@@ -3420,5 +3431,175 @@ public class RemotePcStatesTests {
         none.Push(Rec(RemotePcStates.StateLadder, 0, nb.Position, Vector2.Zero, 0f));
         none.Update(1 / 60f);
         Assert.That(none.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    // ---- StateClimb (0x1d) ----
+
+    /// <summary>A PC 300 up facing yaw 90 (+X) takes a climb record; with <paramref name="hang"/> the take's end leaves it
+    /// hanging (0x56) and a frame plays CLIMB_IDLE.</summary>
+    static (Body b, RemotePcStates sm, List<bool> shadow) OnClimb(Body b, bool hang) {
+        b.Position = new Vector3(0, 0, 300); b.RotationZ = 90;
+        var sm = new RemotePcStates(b);
+        var shadow = new List<bool>();
+        sm.ShadowVisible = shadow.Add;
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(RemotePcStates.StateClimb, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+        sm.Update(1 / 60f);
+        if (hang) {
+            sm.SequenceEnded(sm.Sub == RemotePcStates.SubClimbTakeUp ? RemotePcStates.ActClimbUpTake : RemotePcStates.ActClimbDownTake);
+            sm.Update(1 / 60f);
+        }
+        return (b, sm, shadow);
+    }
+
+    static void Steer(RemotePcStates sm, Body b, Vector2 move) => sm.Push(Rec(RemotePcStates.StateClimb, 0, b.Position, move, 0f, yaw: b.RotationZ));
+
+    [Test] public void ClimbTakeFromBelowSnapsToTheWallAndHangs() {
+        // StateClimb::vfunc_4 (state.cpp:1029-1056): PC::FUN_14165b500(1) finds a wall: the feet 28 off it facing it, the take
+        // from below (0x60, CLIMB_UP_TAKE), the shadow off; the take's end hangs (EndOfSequence, :1160-1186)
+        var b = new Body { WallAhead = (new Vector3(40, 10, 300), 180f), WallFront = true };
+        var (_, sm, shadow) = OnClimb(b, false);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateClimb, RemotePcStates.SubClimbTakeUp)));
+        Assert.That(b.Position, Is.EqualTo(new Vector3(40, 10, 300)));
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((180f, 180f)));
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(b.Played[^1], Is.EqualTo(RemotePcStates.ActClimbUpTake));
+        sm.SequenceEnded(RemotePcStates.ActClimbUpTake);
+        sm.Update(1 / 60f);
+        Assert.That((sm.Cur, sm.Sub, b.Played[^1]), Is.EqualTo((RemotePcStates.StateClimb, RemotePcStates.SubClimbHang, RemotePcStates.ActClimbIdle)));
+        Assert.That(b.Position, Is.EqualTo(new Vector3(40, 10, 300)));
+    }
+
+    [Test] public void ClimbTakeFromTheTopSlidesDown() {
+        // no wall ahead: the take from the top (0x61, CLIMB_DOWN_TAKE) moves 170 down a second by vfunc_68 with no gravity
+        // (MoveByPhase, state.cpp:1433-1492); the state's exit turns the shadow back on
+        var b = new Body();
+        var (_, sm, shadow) = OnClimb(b, false);
+        Assert.That((sm.Cur, sm.Sub, b.Played[^1]), Is.EqualTo((RemotePcStates.StateClimb, RemotePcStates.SubClimbTakeDown, RemotePcStates.ActClimbDownTake)));
+        float z = b.Position.Z;
+        Run(sm, 0.5f);
+        Assert.That(b.Position.Z, Is.EqualTo(z - 85f).Within(0.5f));
+        Assert.That(b.MoveFlags.Skip(b.MoveFlags.Count - 10).All(f => f.noVelocity), Is.True);
+        sm.ChangeState(RemotePcStates.StateIdle);
+        Assert.That(shadow, Is.EqualTo(new[] { false, true }));
+    }
+
+    [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
+        // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
+        var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };
+        var states = new List<int>();
+        var sm = new RemotePcStates(b) { HasSkillLevel = (_, _) => false };
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.StateChanged = states.Add;
+        sm.Push(Rec(RemotePcStates.StateClimb, 0, b.Position, Vector2.Zero, 0f, skill: 20000001, level: 1));
+        sm.Update(1 / 60f);
+        Assert.That(states.Take(2), Is.EqualTo(new[] { RemotePcStates.StateClimb, RemotePcStates.StateIdle }));
+        Assert.That(b.Position, Is.Not.EqualTo(new Vector3(40, 10, 300)));
+    }
+
+    [Test] public void ClimbUpMovesAtClimbSpeedVAndAlternatesHands() {
+        // up: 300 a second while a wall is in front of the hands (MoveUp, state.cpp:1497-1503); CLIMB_R_UP, then at its
+        // end with the move still up the animation stops and CLIMB_L_UP leads (EndOfSequence, vfunc_9 :1106-1145)
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm, _) = OnClimb(b, true);
+        Steer(sm, b, new Vector2(0, 1));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Played[^1]), Is.EqualTo((RemotePcStates.SubClimbUp, RemotePcStates.ActClimbRUp)));
+        Run(sm, 0.5f);
+        Assert.That(Vector3.Distance(b.Moves[^1].move, new Vector3(0, 0, 300f / 60f)), Is.LessThan(1e-4f));
+        Assert.That((b.Position.X, b.Position.Y), Is.EqualTo((0f, 0f)));
+        int stops = b.Stops;
+        sm.SequenceEnded(RemotePcStates.ActClimbRUp);
+        sm.Update(1 / 60f);
+        Assert.That((b.Stops, b.Played[^1]), Is.EqualTo((stops + 1, RemotePcStates.ActClimbLUp)));
+        // no wall in front: no move up
+        b.WallFront = false;
+        float z = b.Position.Z;
+        Run(sm, 0.05f);
+        Assert.That(b.Position.Z, Is.EqualTo(z));
+    }
+
+    [Test] public void ClimbUpOverTheTopLandsOnTheGroundAbove() {
+        // FUN_1417bda60 (state.cpp:1340-1390): climbing up, a climbable wall with a clear top goes over (0x5f, CLIMB_UP_LAND),
+        // 170 up and 105 forward a second; "upLanding" moves 2 forward (TextKeyEvent :1148-1157); the end puts the feet on
+        // the ground 150 under a point 93 up and 52 ahead, plus the 2 margin, and idles (ClimbOverTop :1571-1593)
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f, Climbable = true, TopClear = true };
+        var (_, sm, _) = OnClimb(b, true);
+        Steer(sm, b, new Vector2(0, 1));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubClimbOverTop));
+        sm.Update(1 / 60f);
+        Assert.That(b.Played[^1], Is.EqualTo(RemotePcStates.ActClimbUpLand));
+        var p = b.Position;
+        Run(sm, 0.2f);
+        Assert.That(b.Position.X - p.X, Is.EqualTo(21f).Within(0.2f));
+        Assert.That(b.Position.Z - p.Z, Is.EqualTo(34f).Within(0.2f));
+        p = b.Position;
+        sm.StateTextKey("upLanding");
+        Assert.That(b.Position.X - p.X, Is.EqualTo(2f).Within(0.01f));
+        p = b.Position;
+        b.Top = new Vector3(p.X + 52, p.Y, p.Z + 50);
+        sm.SequenceEnded(RemotePcStates.ActClimbUpLand);
+        Assert.That(Vector3.Distance(b.CastFrom, p + new Vector3(52, 0, 93)), Is.LessThan(1e-3f));
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(Vector3.Distance(b.Position, new Vector3(p.X, p.Y, p.Z + 52)), Is.LessThan(1e-3f));
+    }
+
+    [Test] public void ClimbDownLandsOnGroundWithinFive() {
+        // down: 300 a second down (MoveDown); ground within 5 lands (0x62, CLIMB_DOWN_LAND), whose end is StateIdle
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm, _) = OnClimb(b, true);
+        float? ground = null;
+        sm.GroundDistance = _ => ground;
+        Steer(sm, b, new Vector2(0, -1));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Played[^1]), Is.EqualTo((RemotePcStates.SubClimbDown, RemotePcStates.ActClimbRDown)));
+        Run(sm, 0.1f);
+        Assert.That(Vector3.Distance(b.Moves[^1].move, new Vector3(0, 0, -300f / 60f)), Is.LessThan(1e-4f));
+        ground = 3f;
+        sm.Update(1 / 60f);
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubClimbDownLand));
+        sm.Update(1 / 60f);
+        Assert.That(b.Played[^1], Is.EqualTo(RemotePcStates.ActClimbDownLand));
+        sm.SequenceEnded(RemotePcStates.ActClimbDownLand);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void ClimbHangingWithNoWallLetsGoAfter100Ms() {
+        // hanging: each 100 ms of m_timerHang with no wall in front of the hands goes to StateIdle (MoveByPhase)
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true };
+        var (_, sm, _) = OnClimb(b, true);
+        var states = new List<int>();
+        sm.StateChanged = states.Add;
+        Run(sm, 0.2f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb));
+        b.WallFront = false;
+        Run(sm, 0.05f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb));
+        Run(sm, 0.07f);
+        Assert.That(states[0], Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void ClimbSidewaysOnlyAlongACubeAndFacesTheWall() {
+        // facing +X (yaw 90) the input x is not reversed: left (0x5d, CLIMB_L_CENTER) moves along -(facing x Z) = +Y at
+        // climbSpeedH while FUN_1417bd030 finds a cube there; FUN_1417bd310 turns the PC to face the wall at +54, none lets go
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 80f, SideLeft = true };
+        var (_, sm, _) = OnClimb(b, true);
+        Steer(sm, b, new Vector2(1, 0));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Played[^1]), Is.EqualTo((RemotePcStates.SubClimbLeft, RemotePcStates.ActClimbLCenter)));
+        Assert.That(sm.TargetYaw, Is.EqualTo(80f));
+        b.Facing = 90f;
+        sm.Update(1 / 60f);
+        var p = b.Position;
+        Run(sm, 0.5f);
+        Assert.That(b.Position.Z, Is.EqualTo(p.Z));
+        Assert.That(Vector2.Distance(new Vector2(b.Position.X - p.X, b.Position.Y - p.Y), new Vector2(0, 50)), Is.LessThan(0.6f));
+        b.SideLeft = false; p = b.Position;
+        Run(sm, 0.1f);
+        Assert.That(b.Position, Is.EqualTo(p));
+        b.Facing = null;
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateFall));
     }
 }
