@@ -310,6 +310,7 @@ public sealed partial class RemoteLayer
         // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
         // the owner's
         st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        st.SetEmotion = e => SetEmotion(r, e);   // StateWaitingSelect's poses
         st.PvpTeam = () => r.Pvp.Team;   // StatePvPWinLose's MODEPVP entry
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";

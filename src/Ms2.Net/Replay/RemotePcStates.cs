@@ -141,6 +141,8 @@ public interface IRemotePc : ISkillMotionOwner
     /// action's <paramref name="index"/>-th sequence name played by name (<see cref="PlayNamed"/>); nothing (false) past the
     /// list's end or when the body lacks it.</summary>
     bool PlayActionEntry(int action, int index, float rate) => false;
+    /// <summary>PCBase::FUN_14166f8f0(0, 1): the face goes to its rest face.</summary>
+    void RestFace() { }
     /// <summary>CPhysXHelper::CastRay straight down from <paramref name="from"/> with no length limit (m_maxDist 0) on
     /// <paramref name="groups"/>, the PC left out (StateLadder::FUN_1417d99e0, stateladder.cpp:580-597): the hit point,
     /// null for none.</summary>
@@ -259,7 +261,9 @@ public struct HoldTarget
 /// and Equip_Change_Mantle_A, its end to Idle), StateSummon (0x26, statesummon.cpp:199-395: the pet-on effect, Object_React_A
 /// or Emotion_Pet_A), StateRecall (0x2c, statesummon.cpp:489-531: Object_React_A), StateTreeWatering (0x3e,
 /// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
-/// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle).
+/// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
+/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
+/// normal attack preview, which no sender here plays).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -280,7 +284,7 @@ public sealed class RemotePcStates
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
-        StatePvpWinLose = 0x28;
+        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -291,6 +295,9 @@ public sealed class RemotePcStates
     public const int SubTreeWater = 0xa0, SubTreeEmotion = 0xa1;
     /// <summary>StatePvPWinLose's subs (m_n10, statepvpwinlose.cpp:46-53): the win, the loss.</summary>
     public const int SubPvpWin = 0x73, SubPvpLose = 0x74;
+    /// <summary>StateWaitingSelect's subs (m_n10, statewaitingselect.cpp:66-162): the Equip_Change poses (cap, idle, body,
+    /// head, hair, glove, mantle, shoes), the normal attack preview and the battle idle.</summary>
+    public const int SubEquipCap = 0x4c, SubEquipIdle = 0x4d, SubEquipShoes = 0x53, SubEquipAttack = 0x54, SubEquipWeapon = 0x55;
     /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
     /// taking hold, letting go.</summary>
     public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
@@ -609,6 +616,9 @@ public sealed class RemotePcStates
     /// <summary>StateTreeWateringData m_strAnim (the record's m_str70): the sequence StateTreeWatering::vfunc_9 plays.</summary>
     public string WateringAnim { get; private set; } = "";
     string pendingWateringAnim = "";
+    /// <summary>PCBase::SetEmotion (pcbase.cpp:1268-1273) with PC::vfunc_66 (pc.cpp:1236-1260): the battle stance, the
+    /// weapons in the hands, the hp bar, as the remote's battle packet sets them.</summary>
+    public Action<int> SetEmotion;
     /// <summary>The PC's CPvPInfo m_nTeam (PC::GetPvPInfo): the MODEPVP entry StatePvPWinLose::vfunc_4 plays.</summary>
     public Func<int> PvpTeam;
     object transformEffectScope;
@@ -1332,6 +1342,7 @@ public sealed class RemotePcStates
         if (state < 0 || state > 255 || !registered[state]) return;
         if (state == Cur && !force)
         {
+            if (sub != 0 && Cur == StateWaitingSelect) { WaitingSelectSub(sub); NotifyWeaponKey(); return; }   // State::vfunc_25 -> vfunc_2
             if (sub != 0) subs[Cur] = sub;
             if (sub != 0 && Cur == StateStun) { Stun.SetSub(sub); StunShow(); }   // StateStun::vfunc_2 (statestun.cpp:202-210)
             if (sub != 0 && Cur == StateBanner) BannerSub(sub);                  // StateBanner::vfunc_2 (@0x140b7eff0)
@@ -1768,6 +1779,16 @@ public sealed class RemotePcStates
                 pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
                 WateringAnim = pendingWateringAnim;
                 break;
+            case StateWaitingSelect:
+            {
+                // CStateManager::ChangeState (statemanager.cpp:306-312) runs vfunc_2(sub) before StateWaitingSelect::vfunc_4
+                // (@0x1417ff2e0, statewaitingselect.cpp:166-172): flag 0x10, vfunc_22(ZERO), vfunc_2(0x4d)
+                int first = subs[s];
+                subs[s] = 0;
+                if (first != 0) WaitingSelectSub(first);
+                WaitingSelectSub(SubEquipIdle);
+                break;
+            }
             case StatePvpWinLose:
             {
                 // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
@@ -2131,10 +2152,12 @@ public sealed class RemotePcStates
             case StateSummon:
             case StateTreeWatering:
             case StatePvpWinLose:
+            case StateWaitingSelect:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
-                // StateSummon / StateTreeWatering / StatePvPWinLose::vfunc_3 (stateplayinstrumentdata.cpp:421-422,
-                // statefishingdata.cpp:300, statetalk.cpp:151-156, statesummon.cpp:274-280, @0x140ad57b0,
-                // statepvpwinlose.cpp:57-62): vfunc_68 with a zero move
+                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect::vfunc_3
+                // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
+                // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188): vfunc_68
+                // with a zero move
                 MoveBy(Vector3.Zero, dt);
                 break;
             case StateMicroGameRps:
@@ -3270,12 +3293,61 @@ public sealed class RemotePcStates
         return s1 ^ s2 ^ s3;
     }
 
+    /// <summary>StateWaitingSelect::vfunc_2 (@0x1417feae0, statewaitingselect.cpp:63-163; FUN_1417b8370 is the owner as
+    /// a PC). 0x4d: SetEmotion(0), "Equip_Change_Idle_A", the rest face (FUN_14166f8f0(0, 1)). A pose (0x4c, 0x4e..0x53)
+    /// other than the current sub: SetEmotion(0), its "Equip_Change_*_A" (played again when it is the playing one, the
+    /// FUN_14166dc50 compare; PlayPartChangeAnimation for the hair). 0x55: SetEmotion(1), UpdateWeaponAction,
+    /// PlayAnimationById(BATTLE_IDLE). 0x54: SetEmotion(1); its normal attack record (vfunc_102) is not ported.</summary>
+    void WaitingSelectSub(int n)
+    {
+        string pose = n switch
+        {
+            SubEquipCap => "Equip_Change_Cap_A",
+            0x4e => "Equip_Change_Body_A",
+            0x4f => "Equip_Change_Head_A",
+            0x50 => "Equip_Change_Hair_A",
+            0x51 => "Equip_Change_Glove_A",
+            0x52 => "Equip_Change_Mantle_A",
+            SubEquipShoes => "Equip_Change_Shoes_A",
+            _ => null,
+        };
+        if (n == SubEquipIdle)
+        {
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(0);
+            pc.PlayNamed("Equip_Change_Idle_A", 1f);
+            pc.RestFace();
+        }
+        else if (pose != null)
+        {
+            if (subs[StateWaitingSelect] == n) return;
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(0);
+            if (pc.IsNamed(pose)) pc.StopAnimation();   // bRestart: the playing pose plays from its start
+            pc.PlayNamed(pose, 1f);
+        }
+        else if (n == SubEquipWeapon || n == SubEquipAttack)
+        {
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(1);
+            if (n == SubEquipWeapon) pc.PlayAction(ActBattleIdle, 1f, false);
+        }
+    }
+
     /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
     /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle;
     /// StatePvPWinLose::EndOfSequence (@0x1412826f0, statepvpwinlose.cpp:64-70) goes to Idle when the sequence is one of
     /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90).</summary>
     public void NamedSequenceEnded()
     {
+        // StateWaitingSelect::EndOfSequence (@0x1417ff470, statewaitingselect.cpp:191-208): a pose's end (0x4c, 0x4e..0x53)
+        // goes back to the idle pose
+        if (Cur == StateWaitingSelect)
+        {
+            int n = subs[StateWaitingSelect];
+            if (n == SubEquipCap || n > SubEquipIdle && n <= SubEquipShoes) WaitingSelectSub(SubEquipIdle);
+            return;
+        }
         if (Cur == StatePvpWinLose)
         {
             if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);

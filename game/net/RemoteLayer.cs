@@ -1200,6 +1200,20 @@ public sealed partial class RemoteLayer : Node3D
 
     /// The remote's weapon hold, from its state machine: State::vfunc_15 of the current state, sub state and StateWalk's run flag.
     /// Called on a key change (RemotePcStates.WeaponKeyChanged) and on a battle-stance change, not per frame.
+    /// <summary>PCBase::SetEmotion (pcbase.cpp:1268-1273) and PC::vfunc_66 (pc.cpp:1236-1260): on a change, the battle
+    /// stance (vfunc_65, m_unk_160, PlayEffects' run test), the weapons in the hands and the hp bar.</summary>
+    void SetEmotion(Remote r, int emotion)
+    {
+        if (r.Emotion == emotion) return;
+        r.Emotion = emotion;
+        r.InBattle = emotion != 0;
+        r.Pc.BattleStance = r.InBattle;
+        RefreshWeapons(r);
+        EquipApplier.SetBattleStance(r.Visual, r.InBattle);   // CEquipment::FUN_1411e89d0 (pc.cpp:1251)
+        EnsureBar(r)?.Stance(r.InBattle, r.HpCur, r.HpMax);
+        BattleStanceChanged?.Invoke(r.ObjectId, r.Emotion);
+    }
+
     static void RefreshWeapons(Remote r)
     {
         var st = r.Pc.States;
@@ -1657,14 +1671,7 @@ public sealed partial class RemoteLayer : Node3D
                     // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. STILL-OPEN: the
                     // ridee's and the own target's emotion (spRidee / FUN_141bd3620) need ridees and pets.
                     if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
-                    if (sb.Pc.States.Cur == 0xe || sb.Emotion == bat.Emotion) break;
-                    sb.Emotion = bat.Emotion;
-                    sb.InBattle = bat.Emotion != 0;
-                    sb.Pc.BattleStance = sb.InBattle;   // vfunc_65 (m_unk_160), PlayEffects' run test
-                    RefreshWeapons(sb);
-                    EquipApplier.SetBattleStance(sb.Visual, sb.InBattle);   // CEquipment::FUN_1411e89d0 (pc.cpp:1251)
-                    EnsureBar(sb)?.Stance(sb.InBattle, sb.HpCur, sb.HpMax);
-                    BattleStanceChanged?.Invoke(bat.ObjectId, sb.Emotion);
+                    if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
                     break;
                 case UserStateEvent us:
                     // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12

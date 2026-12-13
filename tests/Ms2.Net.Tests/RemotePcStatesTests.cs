@@ -128,6 +128,8 @@ public class RemotePcStatesTests {
         /// <summary>FUN_14166e0a0: the playing sequence stops, so the next PlayAnimationById of it plays it again.</summary>
         public int Stops;
         public void StopAnimation() { Stops++; Current = -1; }
+        public int Rests;
+        public void RestFace() => Rests++;
         /// <summary>The ladder top's down ray: <see cref="Top"/> wherever it starts (<see cref="CastFrom"/>).</summary>
         public Vector3? Top; public Vector3 CastFrom;
         public Vector3? CastDown(Vector3 from, uint groups) { CastFrom = from; return Top; }
@@ -2956,6 +2958,42 @@ public class RemotePcStatesTests {
             Run(sm, 0.3f);
             Assert.That(b.Stops, Is.EqualTo(stops + 1));
         }
+    }
+
+    [Test] public void WaitingSelectPlaysThePosesAndGoesBackToTheIdlePose() {
+        // statewaitingselect.cpp:62-208: vfunc_2(sub) then vfunc_4's vfunc_2(0x4d) on entering; each record's sub through
+        // vfunc_25 -> vfunc_2; a pose plays once per change and its end goes back to 0x4d; 0x55 is the battle idle
+        var b = new Body { Position = Vector3.Zero };
+        var emotions = new List<int>();
+        var sm = new RemotePcStates(b) { SetEmotion = emotions.Add };
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(RemotePcStates.StateWaitingSelect, RemotePcStates.SubEquipWeapon, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.2f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateWaitingSelect));
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubEquipIdle));
+        Assert.That(b.Sequences[^1], Is.EqualTo("Equip_Change_Idle_A"));
+        Assert.That(emotions, Is.EqualTo(new[] { 1, 0 }));
+        Assert.That(b.Rests, Is.EqualTo(1));
+        sm.Push(Rec(RemotePcStates.StateWaitingSelect, RemotePcStates.SubEquipCap, b.Position, Vector2.Zero, 0.7f));
+        Run(sm, 0.2f);
+        Assert.That(b.Sequences[^1], Is.EqualTo("Equip_Change_Cap_A"));
+        int played = b.NamedRates.Count;
+        sm.Push(Rec(RemotePcStates.StateWaitingSelect, RemotePcStates.SubEquipCap, b.Position, Vector2.Zero, 0.9f));
+        Run(sm, 0.2f);
+        Assert.That(b.NamedRates, Has.Count.EqualTo(played), "the same pose does not play again");
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubEquipIdle));
+        Assert.That(b.Sequences[^1], Is.EqualTo("Equip_Change_Idle_A"));
+        Assert.That(b.Rests, Is.EqualTo(2));
+        sm.Push(Rec(RemotePcStates.StateWaitingSelect, RemotePcStates.SubEquipWeapon, b.Position, Vector2.Zero, 1.1f));
+        Run(sm, 0.2f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActBattleIdle));
+        Assert.That(emotions[^1], Is.EqualTo(1));
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubEquipWeapon), "the battle idle's end keeps the sub");
+        Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
     }
 
     [Test] public void PvpWinLosePlaysTheTeamsEntryAndItsEndGoesIdle() {

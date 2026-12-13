@@ -667,6 +667,8 @@ public sealed partial class RemotePc : IRemotePc
     /// weapon prefix in front when the body has that sequence (<see cref="ActionAnims.Played"/>, remembered per prefix and
     /// name), else the name.</summary>
     public bool PlayNamed(string name, float rate) => Mount == null ? PlayKey(Anims?.Played(name, WeaponPrefix), rate) : PlaySequence(name, rate);
+    /// <summary>PCBase::FUN_14166f8f0(0, 1) (StateWaitingSelect's idle pose): the face rests.</summary>
+    public void RestFace() => FaceEmotion?.ToRest(true, FaceMs);
     /// <summary>FUN_141679170(action, index) played by name (StatePvPWinLose::vfunc_4): the action table's entry through
     /// <see cref="PlayNamed"/>; false past the list's end.</summary>
     public bool PlayActionEntry(int action, int index, float rate)
