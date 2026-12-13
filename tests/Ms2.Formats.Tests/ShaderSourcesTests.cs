@@ -87,6 +87,7 @@ public class ShaderSourcesTests
         Assert.That(ShaderSources.Literals("var v = $\"#define {x}\";"), Is.EqualTo("$\"#define {x}\""));
         Assert.That(ShaderSources.Literals("var v = $\"#define A {x.ToString(\"0.0\")}\\n\"; var w = \"z\";"), Is.EqualTo("$\"#define A {x.ToString(\"0.0\")}\\n\"\n\0\"z\""));
         Assert.That(ShaderSources.Literals("var r = \"\"\"\"a \"\"\" b\"\"\"\"; var w = \"z\";"), Is.EqualTo("\"\"\"\"a \"\"\" b\"\"\"\"\n\0\"z\""));
+        Assert.That(ShaderSources.Literals("var v = $\"a {x.Replace(\"}\", \"\")} b\"; var w = \"z\";"), Is.EqualTo("$\"a {x.Replace(\"}\", \"\")} b\"\n\0\"z\""), "a brace inside a literal in a hole");
         Assert.That(ShaderSources.Literals("class H { }"), Is.EqualTo(""));
     }
 }
