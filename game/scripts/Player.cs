@@ -77,7 +77,7 @@ public partial class Player : CharacterBody3D
     public int MoveStateId => StateId(State);
     /// <summary>The move state's m_n10 as FUN_14166cc80 reads it: StateIdle's by <see cref="Ms2.Ui.OwnPcState.IdleSub"/> (7 on water),
     /// any other state's by <see cref="SubOf"/>.</summary>
-    public int MoveSubStateId => State == MoveState.Idle ? Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner) : SubOf(State);
+    public int MoveSubStateId => State == MoveState.Idle ? Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift) : SubOf(State);
 
     /// <summary>
     /// State::vfunc_15 (@0x1417b8150, state.cpp:684): whether the current movement state allows weapons to remain in

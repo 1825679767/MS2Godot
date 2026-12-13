@@ -286,8 +286,23 @@ public partial class LiveSession
             InCubeMode = CubeCraft.InCubeMode, CubeMode1 = CubeCraft.CubeMode == 1, HoldsLift = CubeCraft.Current is { HoldsLift: true }, HasGuide2 = on,
         };
         if (on || CubeCraft.Current?.CarriesItemModel == true) GD.Print($"live: carried model of item {CubeCraft.Current?.Item?.ItemId ?? 0}: {(on ? "on the body" : "not built")}");
+        // the craft's gear (Unk_PCCubeCraft::FUN_1410ad780 / FUN_1410add30, cubecraft_2.cpp:807-865): put on or taken off
+        var gear = CraftGearOf(CubeCraft);
+        if (ownGear.Set(gear))
+        {
+            RedressOwn();
+            GD.Print($"live: craft gear {(gear.Count == 0 ? "off" : string.Join(" ", gear.Select(g => g.Id)))}");
+        }
         RefreshLiftMarkers();
     }
+
+    /// <summary>The gear the own pc's craft wears (<see cref="Ms2.Ui.CraftGear"/>), as last dressed on the bound body.</summary>
+    readonly Ms2.Ui.CraftGear.Dressed ownGear = new();
+    static Ms2.Ui.CraftGear.Ids? craftGearIds;
+    static readonly System.Func<int, bool> craftGearItemExists = id => ItemDataOf(id) != null;
+    /// <summary>A pc's craft gear: the constants' item ids, the item data as FUN_140523c40's test.</summary>
+    internal static IReadOnlyList<EquipItem> CraftGearOf(Ms2.Ui.CubeCraftState cube) =>
+        Ms2.Ui.CraftGear.Of(cube, craftGearIds ??= Ms2.Ui.CraftGear.Ids.From(Constants()), craftGearItemExists);
 
     /// <summary>WorldService::FUN_141bd3920 (worldservice_1.cpp:7117-7131) at the end of a craft start or stop
     /// (cubecraft_2.cpp:416), the own pc's or another's: each lift target box's and target guide's marker by the own pc's cube mode and craft

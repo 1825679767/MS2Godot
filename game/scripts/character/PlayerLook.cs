@@ -115,6 +115,12 @@ public static class PlayerLook
     public static bool Redress(Player player, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null) =>
         Dress(player, items, force, held, true) >= 0;
 
+#if MS2_TESTHOOKS
+    /// <summary>The item whose model is built in a slot of the body <see cref="Build"/> dressed, else 0.</summary>
+    public static int BuiltItem(Player player, EquipSlot slot) =>
+        player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.BuiltItem(v, slot) : 0;
+#endif
+
     /// <summary>
     /// A worn item read again in place (an enchant result): the worn items and their glows are brought up to date, and only a
     /// slot whose model changed is rebuilt (then the player takes the new rig and face as in <see cref="Redress"/>). The slots

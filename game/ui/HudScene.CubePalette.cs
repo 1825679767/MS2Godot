@@ -123,6 +123,9 @@ public partial class HudScene
             PayText = (kind, amount) => Ms2.Ui.Shop.ShopController.FormatCurrencyPrice(tables, hudModel.IsFeatureEnabled(Feature.RedMerat),
                 kind == 3 && hudModel.IsFeatureEnabled(0x61) ? 10 : kind, amount),
             ToggleConstructHelp = () => SetConstructHelp(!ConstructHelpOpen),
+            ShopOpen = () => ShopOpen,
+            CloseShop = () => shop.Close(),
+            CraftModeOff = () => live.SendCraftModeOff(),
             AdventureLevel = () => hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature),
         };
         holder.SelectRow = c.SelectRow;
@@ -174,6 +177,7 @@ public partial class HudScene
         live.PaletteSelectUid = null;
         live.PaletteHotKey = null;
         live.PalettePlace = null;
+        live.CubeKeys.PaletteClosed();
         cubePaletteLive = null;
     }
 

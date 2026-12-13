@@ -66,6 +66,10 @@ public sealed partial class RemoteLayer : Node3D
         public IReadOnlyList<Ms2.Net.Packets.EquipItem> Outfit2 = Array.Empty<Ms2.Net.Packets.EquipItem>();
         /// <summary>The equipment's layer period (SetLayerPeriod: FieldAddUser's, then ItemUse mode 5's).</summary>
         public long CodiStart, CodiEnd; public bool CodiShown = true;
+        /// <summary>The craft's gear on the body (<see cref="Ms2.Ui.CraftGear"/>); <see cref="GearDressed"/> once the spawn
+        /// dressed the pc, so a later craft change redresses it.</summary>
+        public IReadOnlyList<Ms2.Net.Packets.EquipItem> Gear = Array.Empty<Ms2.Net.Packets.EquipItem>();
+        public bool GearDressed;
         /// <summary>FieldAddUser's premium club time and wedding state (PC m_n1190 / m_n1220) and the user block's PC bang
         /// grade (m_nFF8, scenestategame.cpp:11151), the PC::CanUseItem inputs of the balloon gem.</summary>
         public long PremiumTime; public short WeddingState; public byte PcBangGrade;
@@ -546,7 +550,7 @@ public sealed partial class RemoteLayer : Node3D
     {
         r.Baked?.Unbake();
         int faceBefore = equip.FaceItem(r.Visual);
-        equip.Reapply(r.Visual, LookOf(r), force, r.Held.WornEquip(LiveSession.WornLayer));
+        equip.Reapply(r.Visual, Ms2.Ui.CraftGear.With(LookOf(r), r.Gear), force, r.Held.WornEquip(LiveSession.WornLayer));
         r.Weapons = EquipApplier.RigOf(r.Visual);
         r.Pc.DyeCycles = EquipApplier.DyeCyclesOf(r.Visual);
         UpdateSetName(r);
@@ -1320,6 +1324,11 @@ public sealed partial class RemoteLayer : Node3D
             bool built = Look.CarriedModel.Sync(r.Visual, r.Cube.Current, builder, packs, LiveSession.ItemDataOf, LiveSession.Instance?.GuideModels);
             pc.CarriesGuide2 = r.Cube.InCubeMode && built;
             LiveSession.Instance?.RefreshLiftMarkers();   // cubecraft_2.cpp:416, any pc's craft
+            // the craft's gear on any pc (FUN_1410ad780 / FUN_1410add30, cubecraft_2.cpp:807-865); dressed once the pc is built
+            var gear = LiveSession.CraftGearOf(r.Cube);
+            if (gear.Count == r.Gear.Count) return;
+            r.Gear = gear;
+            if (r.GearDressed) Redress(r);
         };
         r.Cube.NewPc(); r.Cube.Set(u.CubeMode, u.CraftMode, u.CubeItem, pc.States.Dead); r.Cube.ModelAttached();
         r.Held.AddUser(u.HeldObject, ItemExists?.Invoke(u.HeldObject) ?? true);
@@ -1332,6 +1341,8 @@ public sealed partial class RemoteLayer : Node3D
         // FUN_14165f1f0's vfunc_127 / vfunc_128 (pc.cpp:3443, :3453): the held item's model on layer 5 and its weapon action
         r.Held.Changed += () => Redress(r);
         if (r.Held.Held) Redress(r);
+        r.GearDressed = true;
+        if (r.Gear.Count > 0 && !r.Held.Held) Redress(r);
         var dummies = Ms2.Formats.World.EffectDummyTable.Load(packs).Pc(u.User.Gender);
         EffectAttach.SetDummies(visual, dummies, md.RootName);
         var model = visual.GetNodeOrNull<Node3D>("Model");

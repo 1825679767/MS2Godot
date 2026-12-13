@@ -20,8 +20,8 @@ public enum UgcKeyMode
 /// F2 (0x3c) or F3 (0x3d), first one wins, only while FUN_140ef4970 holds (the own pc is in cube mode). The palette dialog
 /// is made once, so the mode stays through palette closes and field changes for the session.
 /// The UI service flag each mode's vfunc_1 sets (FUN_141adbdc0 → FUN_141adbd60, uiservice.cpp:1184; 0 in mode 1, 1 in the
-/// others) is read by GetMouseDelta, Customize::EditItems::Update (customize.cpp:327), the camera edit dialog
-/// (FUN_1418de260) and the item customize controller, none of them in build mode, so it is not kept here.
+/// others) is kept as <see cref="WheelHeld"/>: GetMouseDelta reads it, and with it set gives the wheel as 0, so the camera's
+/// zoom keys never see a turn.
 /// </summary>
 public sealed class UgcKeyController
 {
@@ -55,4 +55,27 @@ public sealed class UgcKeyController
 
     /// <summary>The wheel steps the craft (vfunc_7, mode 1 only).</summary>
     public bool Wheel => Mode == UgcKeyMode.Pick;
+
+    /// <summary>CUIService m_n124 (FUN_141adbd60), the wheel held from the game. CUIService::FUN_141adbd10 (uiservice.cpp:1163-1166)
+    /// is 1 while it is set, and CInputKeyHandler::GetMouseDelta (@0x14116dbf0, inputkeyhandler.cpp:246-261) and
+    /// MS2InputService::GetMouseDelta (ms2inputservice.cpp:372-385) then give the wheel as 0. Unk_PCMove::IsActionKeyDown
+    /// (unit_141682f80.cpp:234-245) reads the zoom keys 300008/300009 from that wheel, so the camera does not zoom. Mode 1 sets
+    /// it each frame while the palette is open, so there the wheel moves only the craft, never the camera; F1 and F3 let
+    /// the camera have it again.</summary>
+    public bool WheelHeld { get; private set; }
+
+    /// <summary>The palette's per-frame update (UIUGCCubePaletteDialog::vfunc_15 @0x140eea7c0, uiugccubepalettedialog.cpp:845-849,
+    /// while the palette is open) to vfunc_0 (only in cube mode) and the mode's vfunc_1: UGCKeyMode (@0x140ef1c00, :1955-1958)
+    /// lets the wheel go; UGCKeyMode1 (@0x140ef1c70, :1977) holds it and UGCKeyMode2 (@0x140ef2370, :2078) lets it go, both only
+    /// with the pc's construction guide (GetConstructionGuide), else the flag stays as it was.</summary>
+    public void Frame(bool inCubeMode, bool hasGuide)
+    {
+        if (!inCubeMode) return;
+        if (Mode == UgcKeyMode.Plain) WheelHeld = false;
+        else if (hasGuide) WheelHeld = Mode == UgcKeyMode.Pick;
+    }
+
+    /// <summary>The palette's close (UIUGCCubePaletteDialog::vfunc_67 @0x140eea550, uiugccubepalettedialog.cpp:809,
+    /// FUN_141adbdc0(1)) lets the wheel go.</summary>
+    public void PaletteClosed() => WheelHeld = false;
 }

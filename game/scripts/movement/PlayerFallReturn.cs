@@ -149,7 +149,7 @@ public partial class Player
             MoveState.Swim => SwimRunX ? (byte)0x85 : (byte)0x84,
             MoveState.Jump => (byte)jumpSub,
             MoveState.Land => landRunX ? (byte)0x87 : (byte)0x86,
-            MoveState.Idle => RunX ? (byte)0xc : (byte)1,
+            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.CraftIdleSub(RunX ? 0xc : 1, Craft.CubeMode1, Craft.HoldsLift),   // 9 / 8 in a craft (StateIdle::vfunc_9)
             MoveState.Ladder => (byte)lsub,
             MoveState.Rope => (byte)rsub,
             MoveState.Climb => (byte)csub,

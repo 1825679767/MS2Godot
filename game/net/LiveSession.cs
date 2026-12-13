@@ -1069,6 +1069,10 @@ public partial class LiveSession : Node
         return result;
     }
 
+    /// <summary>The own body's items: <see cref="OwnLook"/> with the craft's gear on top (worn on layer 5 like the held item;
+    /// the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
+    IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear.Gear);
+
     /// <summary>A character on the field now: the own one (MyCharacter's user block and look) or another player's (the layer's record);
     /// null when it is not here. WorldService::FUN_141bd1530's answer, for the dungeon closing photo's copies.</summary>
     public CharacterLook LookOfCharacter(long characterId)
@@ -1087,7 +1091,7 @@ public partial class LiveSession : Node
         if (Me.ReplaceWornItem(item))
         {
             if (player != null && GodotObject.IsInstanceValid(player)
-                && Look.PlayerLook.RefreshWorn(player, OwnLook(), HeldItem.WornEquip(WornLayer)) > 0)
+                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer)) > 0)
                 OwnBuffList?.ApplyAlphaBlending();
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));
@@ -1099,7 +1103,7 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnLook(), force, HeldItem.WornEquip(WornLayer));
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer));
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
     }
 
@@ -3031,6 +3035,7 @@ public partial class LiveSession : Node
         // ~PC (pc.cpp:761) runs for the own PC too: its team PvP row goes offline (FUN_14101c0b0)
         if (OwnFieldCharacterId is long ownCharacter) PvpManager.Teams.MarkOffline(ownCharacter);
         player = null;
+        ownGear.BodyDropped();   // the dropped body wore it; the next body is spawned without it (Field.SpawnPlayer)
         selfObject = -1;
         OwnHideAndSeek = null;   // the record is the PC's (PC::GetHideAndSeekInfo)
         hideAndSeekRecords.Clear();
@@ -3426,6 +3431,7 @@ public partial class LiveSession : Node
         TickFishing();   // CFishingManager::Update (LiveSession.Fishing.cs)
         TickFishingFloat(delta);   // StateFishingFloat (LiveSession.FishingFloat.cs)
         TickMagicGuide(delta);   // StateSkillMagicControl / StatePcGuideObjectController (LiveSession.MagicGuide.cs)
+        if (PaletteHotKey != null) CubeKeys.Frame(CubeCraft.InCubeMode, CubeCraft.Guide != null);   // the palette's vfunc_15 (LiveSession.CubeLift.cs)
         guide?.OwnPcTick();   // MyPC::vfunc_53 (mypc.cpp:2976): only once the own pc is in the entered field
         TickNametag();        // MyPC::SendNametag, the end of MyPC::vfunc_53 (mypc.cpp:3007)
         LogGuideStatus();

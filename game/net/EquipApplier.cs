@@ -331,6 +331,12 @@ public sealed class EquipApplier
     public int FaceItem(Node3D visual) =>
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(EquipSlot.FA, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
 
+#if MS2_TESTHOOKS
+    /// <summary>The item whose model is built in a slot of an applied character (meshes on the look), else 0.</summary>
+    public int BuiltItem(Node3D visual, EquipSlot slot) =>
+        looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
+#endif
+
     public void Apply(Node3D visual, ModelData body, int gender, IEnumerable<EquipItem> items, Rgba? skinColor = null, Rgba? skinShade = null,
         EquipItem held = null)
     {

@@ -86,6 +86,35 @@ public class UgcCubePaletteDialogTests
 
     static double Num(UiHost h, object o, string m) => Rt.ToNumber(h.Get(o, m));
 
+    [Test]
+    [GameData]
+    public void EscClosesTheShopThenLeavesTheBuildModeAndNeverClosesThePalette()
+    {
+        var r = Open();
+        bool shop = true;
+        int shopCloses = 0, offs = 0;
+        r.C.ShopOpen = () => shop;
+        r.C.CloseShop = () => { shopCloses++; shop = false; };
+        r.C.CraftModeOff = () => offs++;
+
+        // ExitCraftMode: one step a press, the npc shop first
+        Assert.That(r.C.EscapeKey(), Is.True, "the palette takes Esc in cube mode 1");
+        Assert.That((shopCloses, offs), Is.EqualTo((1, 0)), "the first press closes the shop only");
+        Assert.That(r.C.EscapeKey(), Is.True);
+        Assert.That((shopCloses, offs), Is.EqualTo((1, 1)), "the second press asks to leave the build mode");
+        Assert.That(r.C.IsClosed, Is.False, "the palette's Esc is not UIDialog's close");
+
+        // craft mode 2 (a held lift): only the place keys are read, Esc goes on to the rest of the walk
+        r.Craft.Set(1, 2, new CubeItemInfo(), dead: false);
+        r.C.Building = () => r.Craft.Current is { HoldsLift: true };
+        Assert.That(r.C.EscapeKey(), Is.False, "craft mode 2 leaves Esc to the others");
+        // out of the cube mode: nothing
+        r.C.Building = () => false;
+        r.Craft.Set(0, 0, new CubeItemInfo(), dead: false);
+        Assert.That(r.C.EscapeKey(), Is.False, "no cube mode, no Esc");
+        Assert.That((shopCloses, offs), Is.EqualTo((1, 1)));
+    }
+
     [TestCaseSource(nameof(Sets))]
     [GameData]
     public void TheLoadFillsTheControlsAndTheFirstTickListsSelectsAndAsksForTheFirstCube(string set)
