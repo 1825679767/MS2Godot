@@ -428,6 +428,14 @@ public static class NightLamps
     public static List<Lamp> Traced(FieldLightSet set, IReadOnlyList<Lamp> lamps, int cap) =>
         SpreadByPower(Free(set, lamps), cap, TracerEmit);
 
+    /// <summary>Whether entity <paramref name="e"/> (its model <paramref name="model"/> from <paramref name="archive"/>) can be
+    /// one of the path tracer's lamps or glowing objects: not when it plays through the effect runtime
+    /// (<see cref="FieldEntity.PlaysAsEffect"/>: the aurora, the light effects). The effects draw it, translucent, its alpha
+    /// on its controllers and shown by the time of day, so it is not part of the traced field: the tracer has no surface of
+    /// it to give its light off, and an emitter over its whole glowing area lit the field day and night (a 32 m aurora
+    /// 45 m from an arena, 4 of them, the arena's brightest light by day). An effect's own light is the effect runtime's.</summary>
+    public static bool LightsTracer(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
+
     /// <summary>At most <paramref name="cap"/> of <paramref name="free"/> for the path tracer, picked as <see cref="Spread"/>
     /// with each lamp's distance weighted by its reach: the square root of its traced light's power at full dimmer
     /// (<see cref="Power"/>, the distance at which it lights a surface by a given amount), the median reach for a lamp whose

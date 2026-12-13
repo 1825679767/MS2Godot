@@ -530,6 +530,7 @@ public sealed partial class FieldBuilder
     {
         var lamps = new List<NightLamps.Lamp>();
         NightLampGlows = 0;
+        NightLampEffects = 0;
         long ticks = 0, bytes = 0;
         foreach (var e in entities)
         {
@@ -546,6 +547,9 @@ public sealed partial class FieldBuilder
             }
             t0 = System.Diagnostics.Stopwatch.GetTimestamp(); b0 = GC.GetAllocatedBytesForCurrentThread();
             if (Model(llid) is not { } me) { yield return 0; continue; }
+            // a model the effect runtime plays (the aurora, the light effects) is not part of the traced field
+            // (NightLamps.LightsTracer); the raster's lamp grid keeps it as it was
+            if (traced && entry != null && !NightLamps.LightsTracer(e, archive, me.Data)) { NightLampEffects++; yield return 0; continue; }
             var xf = ModelBuilder.ToGodot(e.Transform);   // Z-up field space, as the entity transform
             if (lamp && DayNight)
             {
@@ -644,7 +648,7 @@ public sealed partial class FieldBuilder
 
     /// <summary>How many night lamp lights <see cref="AddNightLamps"/> added, of how many candidates (lamps and glowing
     /// objects), how many candidates were glowing objects and how many already had a field light.</summary>
-    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit;
+    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit, NightLampEffects;
 
     /// <summary>The day and night cycle runs on this field (set on the main thread before <see cref="StartPrep"/>): only then
     /// does a model read mark its lamp parts (<see cref="NightGlow.Mark"/>); the prep workers read this copy, never the
