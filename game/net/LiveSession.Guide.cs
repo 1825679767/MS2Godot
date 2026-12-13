@@ -27,6 +27,8 @@ public partial class LiveSession
     /// <summary>UIInventoryDialog::s_nAlignMode (uiinventorydialog.cpp:481): EquipWeaponTutorial's isUse while it runs, 0 otherwise;
     /// the inventory's vfunc_43 reads it at each layout.</summary>
     public int InventoryAlignMode { get; private set; }
+    /// <summary>s_nUseOpenAnim (uimyinfodialog.cpp:151, @0x143af4550): the same action's flag for the my-info dialog's vfunc_43.</summary>
+    public int MyInfoUseOpenAnim { get; private set; }
 
     /// <summary>
     /// The HUD's dialog registry (CUIService::FindObjectByName over the scene's open movies), which the guide's dialog
@@ -186,9 +188,10 @@ public partial class LiveSession
         /// as the client's while no dialog object is there.</summary>
         public override GuideDialog FindDialog(string name) => s.FindDialogOf?.Invoke(name);
         public override void SmartRecommend(int code) => s.OnSmartRecommendRequested(code);
-        /// <summary>UIInventoryDialog::SetAlignMode (@0x141999d20). STILL-OPEN: SetUseOpenAnim (uimyinfodialog.cpp:154-157), the
-        /// my-info dialog's open animation flag, has no reader in this client yet.</summary>
+        /// <summary>UIInventoryDialog::SetAlignMode (@0x141999d20).</summary>
         public override void SetInventoryTutorial(int mode) => s.InventoryAlignMode = mode;
+        /// <summary>SetUseOpenAnim (@0x141a5d0a0).</summary>
+        public override void SetUseOpenAnim(int n) => s.MyInfoUseOpenAnim = n;
 
         static readonly Ms2Godot.World.GuideCameraPort NoCamera = new(null, null);
         Field camField;

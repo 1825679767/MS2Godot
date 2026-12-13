@@ -29,7 +29,7 @@ public partial class InventoryTests
 
     /// <summary>Drags the bag by its drag bar (MOUSE_DOWN on m_dragBar is InventoryDialog.onStartDrag) 100 px left and lets go;
     /// the bag's x after it.</summary>
-    static double DragLeft(UiHost h)
+    internal static double DragLeft(UiHost h)
     {
         var p = h.Player;
         var bar = (Ms2.Avm2.Flash.AsDisplayObject)h.Child("m_dragBar");

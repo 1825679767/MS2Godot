@@ -61,6 +61,24 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// the callbacks only it handles.
     /// </summary>
     public bool PcInfoDialog { get; init; }
+
+    /// <summary>s_nUseOpenAnim (uimyinfodialog.cpp:151, @0x143af4550, set by SetUseOpenAnim @0x141a5d0a0): EquipWeaponTutorial's isUse while that
+    /// guide action runs (guideaction.cpp:1078-1090), 0 otherwise. UIPCInfoDialog (<see cref="PcInfoDialog"/>) does not read it.</summary>
+    public Func<int> UseOpenAnim = static () => 0;
+
+    /// <summary>
+    /// UIMyInfoDialog::vfunc_43 (@0x141a58be0, uimyinfodialog.cpp:280-293): while the flag is set the window goes left of centre,
+    /// ASDisplayObject::vfunc_2(3, 200, 0) (the alignment call, as the bag's AlignTo(4, -200, 0)), and loses its drag,
+    /// FUN_141923710(0) = ASWindow::SetCanDrag(0). Otherwise UIDialog's (<see cref="UiController.Layout"/>). The client never
+    /// turns the drag back on, but OnEndClose unloads the movie (uidialog.cpp:894-900), so it is back at the next open; ours builds
+    /// a new movie per open.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        if (PcInfoDialog || UseOpenAnim() == 0) { base.Layout(stageW, stageH); return; }
+        AlignTo(3, 200, 0);
+        Host.Invoke("setCanDrag", false);
+    }
     /// <summary>The <see cref="PcInfoDialog"/>'s request state; its record is cleared at the close.</summary>
     public PcInfoRequests Requests;
     /// <summary>The dialog's m_strGemBag / m_strEquipBag: <see cref="GemBag"/> / <see cref="EquipBag"/>, or
