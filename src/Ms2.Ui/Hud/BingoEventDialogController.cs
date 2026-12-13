@@ -108,7 +108,6 @@ public sealed class BingoEventDialogController : UiController, IMessageBoxListen
         board.SendOpen();
     }
 
-    /// <summary>OnLoadComplete (@0x140bad530): the board, the lines, the reward lists and the two item panels are bound, then Refresh.</summary>
     /// <summary>vfunc_43 (@0x140bb0660, uibingoeventdialog.cpp:591-597): UIDialog's layout, then the dialog's vfunc_2(0, 0, 0),
     /// the stage centre on every layout, a saved place included.</summary>
     public override void Layout(double stageW, double stageH)
@@ -117,6 +116,7 @@ public sealed class BingoEventDialogController : UiController, IMessageBoxListen
         if (Host?.Entity is { } e) Host.Align(e, 0, 0, 0);
     }
 
+    /// <summary>OnLoadComplete (@0x140bad530): the board, the lines, the reward lists and the two item panels are bound, then Refresh.</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
