@@ -73,7 +73,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
                 "Needs Ray Reconstruction on. Applies on the next map."),
             new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
-                "Glowing skill effects light the scene. Applies on the next map."),
+                "Skill glows light the scene. Applies on the next map."),
         }),
     };
 
