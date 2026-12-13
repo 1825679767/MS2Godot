@@ -114,9 +114,17 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     // Textures are taken raw (no source_color): the colour buffer holds gamma values (field_lit.gdshader). The texturing
     // property's filter mode 0 (nearest) and clamp mode 0 (clamp both), :427-429.
-    static Shader ShaderFor(bool additive) => new()
+    static Shader ShaderFor(bool additive) => new() { Code = CodeFor(additive) };
+
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms()
     {
-        Code = "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
+        yield return ("SwooshEffect.mix", CodeFor(false));
+        yield return ("SwooshEffect.add", CodeFor(true));
+    }
+
+    static string CodeFor(bool additive) =>
+        "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
 uniform sampler2D tex : repeat_disable, filter_nearest;
 uniform bool has_tex = true;
 uniform float opacity = 1.0;
@@ -125,8 +133,7 @@ void fragment() {
     vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);
     ALBEDO = c.rgb;
     ALPHA = unweighted ? 1.0 : c.a * opacity;
-}",
-    };
+}";
 
     public override void _Process(double delta)
     {

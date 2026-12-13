@@ -100,6 +100,9 @@ public partial class Field
         sky.SetShaderParameter(PtDriver.SunDirParam, d);
     }
 
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms() { yield return ("Field.PtSky", PtDriver.SkyCode); }
+
     /// <summary>The path tracer's per field state: what it changed (restored when it turns off), the readiness wait, and the
     /// per frame inputs (fog and background to <see cref="PtEncode"/>; the sun, sky and lamps again when the day and night
     /// cycle, the server or a trigger changes them).</summary>
@@ -107,7 +110,7 @@ public partial class Field
     {
         public static readonly StringName Amb = "amb", SunAmb = "sun_amb", SunDirParam = "sun_dir";
 
-        const string SkyCode = @"shader_type sky;
+        internal const string SkyCode = @"shader_type sky;
 uniform vec3 amb;
 uniform vec3 sun_amb;
 uniform vec3 sun_dir;   // the direction the sun's light travels

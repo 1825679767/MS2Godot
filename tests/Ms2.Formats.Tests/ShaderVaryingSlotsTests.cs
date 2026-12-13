@@ -13,8 +13,10 @@ namespace Ms2.Formats.Tests;
 /// cards we run on. A form over it draws with the error material. The headless renderer cannot catch this (its compiler
 /// keeps no base slots and allows 31), so the forms are resolved here: the source with its #include files expanded and
 /// every combination of the names its conditionals test but never #define itself (the forms ModelBuilder, the path tracer
-/// and the lamp shadows compile are among them). It covers the game/shaders .gdshader files only: the shaders built from
-/// C# strings (EffectInstance) are not enumerated here (each keeps a few varyings, far under the limit).
+/// and the lamp shadows compile are among them). It covers the game/shaders .gdshader files only. This is the static guard that runs
+/// without a GPU (CI); the full guard is the real compile check, game/tests/ShaderCompileCheck.cs (tools/shadercheck/run.sh),
+/// which has the engine build every form on a Vulkan device, the shaders built from C# strings (EffectInstance and the
+/// others) included, and fails on any error it logs.
 /// </summary>
 public class ShaderVaryingSlotsTests
 {

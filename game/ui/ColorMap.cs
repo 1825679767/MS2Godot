@@ -173,10 +173,15 @@ void fragment() {{
     const int Cap = 1024;
 
     /// <summary>The shader of a blend (0 normal, 1 add, 2 multiply, 3 subtract, as <see cref="CanvasItemMaterial"/> does it).</summary>
-    internal static Shader ShaderOf(int blend) => shaders[blend] ??= new Shader
+    internal static Shader ShaderOf(int blend) => shaders[blend] ??= new Shader { Code = CodeOf(blend) };
+
+    static string CodeOf(int blend) => string.Format(Code, blend switch { 1 => "blend_add", 2 => "blend_mul", 3 => "blend_sub", _ => "blend_mix" });
+
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms()
     {
-        Code = string.Format(Code, blend switch { 1 => "blend_add", 2 => "blend_mul", 3 => "blend_sub", _ => "blend_mix" }),
-    };
+        for (var b = 0; b < 4; b++) yield return ("ColorMap.blend" + b, CodeOf(b));
+    }
 
     internal static void Set(ShaderMaterial mat, in ColorMap m)
     {

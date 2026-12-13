@@ -27,6 +27,10 @@ namespace Ms2Godot.World;
 public sealed partial class FieldRain : Node3D
 {
     const string EffectArchive = "Resource/Model/Effect";
+
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms() { yield return ("FieldRain", EffectInstance.WithFog(Code)); }
+
     static readonly StringName TexParam = "tex";
     static readonly Transform3D Gone = new(new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero), Vector3.Zero);
 

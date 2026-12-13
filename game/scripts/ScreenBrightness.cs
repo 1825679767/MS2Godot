@@ -28,6 +28,13 @@ uniform float amount : hint_range(0.0, 1.0) = 0.0;
 void fragment() { COLOR = vec4(vec3(amount), 1.0); }
 ";
 
+    /// <summary>Every form of this class's shader, for the compile check.</summary>
+    internal static System.Collections.Generic.IEnumerable<(string Name, string Code)> ShaderForms()
+    {
+        yield return ("ScreenBrightness.add", Code);
+        yield return ("ScreenBrightness.sub", CodeSub);
+    }
+
     static readonly StringName AmountParam = new("amount");
 
     ColorRect rect;
