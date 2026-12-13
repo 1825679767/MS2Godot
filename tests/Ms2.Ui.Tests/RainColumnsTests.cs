@@ -131,6 +131,18 @@ public class RainColumnsTests
     }
 
     [Test]
+    public void TheWalkDownPassesAnAwayCube()
+    {
+        var r = new Rig();
+        r.Place(4, 4, 2, Both);
+        r.Place(4, 4, 4, Both);
+        Assert.That(r.Cells.SendAway(CubeCell.Key(4, 4, 2), 10000, 0), Is.True);
+        Assert.That(r.Heights.GetHeight(4, 4), Is.EqualTo(4), "going away does not touch the heights");
+        Assert.That(r.Cells.RemoveCube(CubeCell.Key(4, 4, 4)), Is.True);
+        Assert.That(r.Heights.GetHeight(4, 4), Is.EqualTo(0), "GetCubeByKey returns no cube for an away cube, so the walk passes it");
+    }
+
+    [Test]
     public void AMapCubeReplacedAndRebuiltLowersThenRaisesItsColumn()
     {
         var r = new Rig(MapCube(3, 3, 2), MapCube(3, 3, 4));

@@ -143,10 +143,12 @@ public sealed class RainCubeHeights
             && at == new System.Numerics.Vector3((float)e.Position.X, (float)e.Position.Y, (float)e.Position.Z);
     }
 
-    /// <summary>FUN_1410b25a0's test of a cell: a cube there (GetCubeAtCell) that is not a broken vibrate object.</summary>
+    /// <summary>FUN_1410b25a0's test of a cell: a cube there (GetCubeAtCell) that is not a broken vibrate object. GetCubeAtCell
+    /// goes through GetCubeByKey, which returns no cube for one in the away list (cubemapinformationservice_3.cpp:617-624),
+    /// so an away cube does not count.</summary>
     static bool StandingCubeAt(CubeCellMap cells, FieldVibrates vibrates, int x, int y, int z)
     {
-        if (cells == null || !cells.TryCubeAtCell((x, y, z), out _)) return false;
+        if (cells == null || !cells.HasCubeAtKey(CubeCell.Key(x, y, z))) return false;
         return vibrates == null || !vibrates.BrokenCubeAt(x, y, z, cells);
     }
 
