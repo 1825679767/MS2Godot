@@ -2507,4 +2507,29 @@ public partial class MeratMarketDialogTests
         Assert.That(icons.QueuedCount, Is.EqualTo(0));
         Assert.That(icons.InFlightCount, Is.EqualTo(UgcProductIcons.MaxInFlight));
     }
+
+    /// <summary>vfunc_43 (@0x140bbae80, uiblueprintmarketdialog.cpp:303-310): the market sits in the bottom right corner above the
+    /// exp bar (21 - 2) and, with feature 0xbd, the adventure bar (21 - 2), on every stage size.</summary>
+    [Test, GameData]
+    public void TheBlueprintMarketSitsInTheBottomRightCornerAboveTheBars()
+    {
+        var (_, model) = Tables();
+        foreach (bool adventure in new[] { false, true })
+        {
+            if (adventure) model.Features.Add(MainPlayerInfoController.AdventureLevelFeature);
+            else model.Features.Remove(MainPlayerInfoController.AdventureLevelFeature);
+            var c = new BlueprintMarketDialogController();
+            var (host, errs, _) = Load(c, model);
+            Assert.That(errs, Is.Empty);
+            foreach (var (w, h) in new[] { (1600, 1200), (1920, 1080) })
+            {
+                host.Player.StageW = w; host.Player.StageH = h;
+                c.Layout(w, h);
+                double x = Rt.ToNumber(host.Get(host.Entity, "x")), y = Rt.ToNumber(host.Get(host.Entity, "y"));
+                int ew = (int)Rt.ToNumber(host.Get(host.Entity, "width")), eh = (int)Rt.ToNumber(host.Get(host.Entity, "height"));
+                TestContext.WriteLine($"adventure {adventure} {w}x{h}: ({x}, {y}), size {ew}x{eh}");
+                Assert.That((x, y), Is.EqualTo(((double)(w - ew), (double)(h - eh - (adventure ? 38 : 19)))), $"adventure {adventure} {w}x{h}");
+            }
+        }
+    }
 }
