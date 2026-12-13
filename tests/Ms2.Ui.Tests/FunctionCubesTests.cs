@@ -105,6 +105,70 @@ public class FunctionCubesTests
         Assert.That((c.State, c.Sequence), Is.EqualTo((1, "Dead_A")));
     }
 
+    sealed class SoundLog : ICubeSounds
+    {
+        public readonly List<string> Calls = new();
+        int next;
+        public int Play(string effect, Vector3 at) { Calls.Add($"play {effect} {at}"); return ++next; }
+        public void Stop(int handle) => Calls.Add($"stop {handle}");
+    }
+
+    /// <summary>vfunc_11 (@0x141226950, functioncubeobject.cpp:656-670): each state change stops the kept sound and plays the
+    /// state's sound at the cube, kept; a state with no sound plays none; the cube's removal (the dtor, :425-428) stops it.</summary>
+    [Test]
+    public void AStateChangeStopsTheKeptSoundAndPlaysTheStatesAtTheCube()
+    {
+        var log = new SoundLog();
+        var t = new FunctionCubes { Sounds = log };
+        var c = Place(t, Switch);                                        // the default state 0: snd0
+        Set(t, Update(t, c.Id, 1, 1));                                   // the move into 1: snd4
+        FunctionCubes.EndOfSequence(c);                                  // the still state 1: no sound
+        Set(t, Update(t, c.Id, 0, 0));                                   // state 0 again: snd0
+        Assert.That(t.Remove(c.Id), Is.True);
+        Assert.That(log.Calls, Is.EqualTo(new[]
+        {
+            $"play snd0 {At}", "stop 1", $"play snd4 {At}", "stop 2", $"play snd0 {At}", "stop 3",
+        }));
+        Assert.That(c.SoundHandle, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    /// The whole list: every object of MS2_DATA and MS2_GMS2_DATA with a function cube, each of its six state sounds
+    /// (ZeroEffect ... SecondIngEffect) is an effect file the effect table reads, with a soundEvent part (what vfunc_11
+    /// plays) unless the file is empty (UGC_Test/Sound_Computer_operate.xml is an empty ms2 node: nothing plays, in the client
+    /// too). Prints the counts.
+    /// </summary>
+    [Test, GameData]
+    public void EveryFunctionCubeStateSoundIsASoundEffect()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var effects = EffectTable.For(packs);
+        int objects = 0, sounds = 0, empty = 0;
+        var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bad = new List<string>();
+        foreach (var n in packs.List("Xml"))
+        {
+            if (!n.StartsWith("object/", StringComparison.Ordinal) || Regex.Match(n, @"^object/(\d+)\.xml$") is not { Success: true } m) continue;
+            var o = ObjectData.Load(packs, uint.Parse(m.Groups[1].Value));
+            if (o == null || !o.Cube.Enabled) continue;
+            objects++;
+            for (int i = 0; i < 6; i++)
+            {
+                string fx = o.Cube.Effects[i];
+                if (fx == "") continue;
+                sounds++;
+                files.Add(fx);
+                var parts = effects.Get(fx);
+                if (parts == null) bad.Add($"{o.Id} state {i}: {fx} not read");
+                else if (parts.Count == 0) empty++;
+                else if (!parts.Any(p => p.Type == "soundEvent")) bad.Add($"{o.Id} state {i}: {fx} has no soundEvent part");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Var}: {objects} function cube objects, {sounds} state sounds ({empty} of an empty effect), {files.Count} effect files");
+        Assert.That(sounds, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty);
+    }
+
     [Test]
     public void AStateOutsideTheSixIsRefused()
     {

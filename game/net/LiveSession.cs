@@ -2886,6 +2886,7 @@ public partial class LiveSession : Node
         remote.PetAdded = OnFieldPetAdded;
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
+        if (FieldCubeCells() is { } cubeCells) cubeCells.Functions.Sounds = new CubeStateSounds(this, remote);   // vfunc_11's state sounds
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(

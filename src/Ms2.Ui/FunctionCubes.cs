@@ -21,8 +21,10 @@ namespace Ms2.Ui;
 /// ... SecondIngEffect, vfunc_11 @0x141226950); a move without a sequence goes straight to its still state
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
 /// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
-/// FieldCubes.Animated.cs). STILL-OPEN: the state's sound (<see cref="Cube.Sound"/>, vfunc_11 @0x141226950: set, nothing plays it), the collision groups
-/// (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the home-made, nurturing and notice cube
+/// FieldCubes.Animated.cs); the state sound plays through <see cref="Sounds"/> at the cube's point.
+/// STILL-OPEN: the home-made cube's second sound (CHomemadeCubeObject::vfunc_11, :1319-1339: m_str108 when
+/// FUN_141229120), the collision groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the
+/// home-made, nurturing and notice cube
 /// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
 /// (StateUseFurnitureData). The camera modes of UpdateCameraEffect (@0x141227950) have no content: only the objects
 /// 30000003-30000008 set a camera and no item installs one (<see cref="Ms2.Formats.World.ObjectData.FunctionCube.Camera"/>).
@@ -64,6 +66,11 @@ public sealed class FunctionCubes
         public string Sequence { get; internal set; } = "";
         /// <summary>The sound the last state change started (vfunc_11), "" for none.</summary>
         public string Sound { get; internal set; } = "";
+        /// <summary>m_nSoundHandle: the kept effect id of <see cref="Sound"/> (CEffectService::FUN_1411a49c0), 0 for none.</summary>
+        public int SoundHandle { get; internal set; }
+        /// <summary>The service the cube is of: its <see cref="FunctionCubes.Sounds"/> plays the state sounds. Null for a
+        /// pending cube.</summary>
+        internal FunctionCubes Service;
         /// <summary>m_spBooty: the object has a booty popup (firstAdditionalPopup; vfunc_2 :574-582).</summary>
         public bool HasBootyPopup => Data != null && Data.FirstEffect.Popup != 0;
 
@@ -150,9 +157,16 @@ public sealed class FunctionCubes
     /// <summary>The cubes as the concrete value collection: a <c>foreach</c> over it does not box its enumerator.</summary>
     public Dictionary<string, Cube>.ValueCollection Values => cubes.Values;
 
+    /// <summary>
+    /// The effect service the state sounds play through (vfunc_11 @0x141226950, functioncubeobject.cpp:656-670): a kept
+    /// effect at the cube (FUN_1411a49c0, the request's kind 0 and the entity's node) and its stop (FUN_1411a6060). Null:
+    /// nothing plays (<see cref="Cube.Sound"/> still says what would).
+    /// </summary>
+    public ICubeSounds Sounds;
+
     /// <summary>A cube was added (AddCube) or removed (RemoveCube); the host follows it (the booty popups, the action key).</summary>
     public Action<Cube> Added, Removed;
-    /// <summary>A cube's state changed (<see cref="SetState"/> / <see cref="Apply(FunctionCubeState)"/> / <see cref="EndOfSequence"/>); animated cubes follow its sequence (the sound is STILL-OPEN, see the class note).</summary>
+    /// <summary>A cube's state changed (<see cref="SetState"/> / <see cref="Apply(FunctionCubeState)"/> / <see cref="EndOfSequence"/>); animated cubes follow its sequence (the state sound plays from the change itself, <see cref="Sounds"/>).</summary>
     public Action<Cube> StateChanged;
 
     /// <summary>A nest's pet was made (SpawnPet / ChangePetLevel → OnObjectCreated) or removed (FUN_141bbb7f0: the swap and
@@ -188,7 +202,7 @@ public sealed class FunctionCubes
         AddPending(id, obj.Cube.ControlType);
         var c = new Cube
         {
-            Id = id, Data = obj.Cube, CellKey = cellKey, ObjectId = (int)obj.Id, Kind = obj.Cube.ControlType, ItemId = itemId, Owner = owner, Position = position,
+            Id = id, Service = this, Data = obj.Cube, CellKey = cellKey, ObjectId = (int)obj.Id, Kind = obj.Cube.ControlType, ItemId = itemId, Owner = owner, Position = position,
             Rotation = rotation,
             ByActionKey = obj.Cube.StateChangeAction == 1 && obj.Cube.ControlType is 3 or 9,
             ByAttack = obj.Cube.ControlType == 3 && obj.Cube.StateChangeAction == 2,
@@ -310,6 +324,7 @@ public sealed class FunctionCubes
     public bool Remove(string id)
     {
         if (!cubes.Remove(id, out var c)) return false;
+        StopSound(c);                                                // the dtor (@0x141225270, :425-428)
         if (c.Nurture != null) nests.Remove(c);
         Version++;
         Removed?.Invoke(c);
@@ -356,6 +371,24 @@ public sealed class FunctionCubes
         }
         c.Sequence = c.Data.UseKfm != 0 ? seq : "";
         c.Sound = c.Data.Effects[state];
+        PlaySound(c);
+    }
+
+    /// <summary>vfunc_11 (@0x141226950, functioncubeobject.cpp:656-670): the kept sound stops, then the state's sound, when
+    /// it has one, plays at the cube and is kept. The client leaves the stopped id in m_nSoundHandle when the new state
+    /// has no sound (stopping it again later finds nothing); here it is cleared, as the ids of the effect layer are
+    /// numbered again and a stale one could stop another effect.</summary>
+    static void PlaySound(Cube c)
+    {
+        StopSound(c);
+        if (c.Sound != "" && c.Service?.Sounds is { } fx) c.SoundHandle = fx.Play(c.Sound, c.Position);
+    }
+
+    static void StopSound(Cube c)
+    {
+        if (c.SoundHandle == 0) return;
+        c.Service?.Sounds?.Stop(c.SoundHandle);
+        c.SoundHandle = 0;
     }
 
     /// <summary>EndOfSequence (@0x141226d70): a move's sequence ended; the cube goes to the move's still state.</summary>
@@ -740,4 +773,13 @@ public struct FunctionCubeActionState
         }
         return false;
     }
+}
+
+/// <summary>CEffectService's part the function cubes use for their state sounds (<see cref="FunctionCubes.Sounds"/>).</summary>
+public interface ICubeSounds
+{
+    /// <summary>FUN_1411a49c0: the effect kept at the client space point (kind 0); its id, 0 when it did not spawn.</summary>
+    int Play(string effect, Vector3 at);
+    /// <summary>FUN_1411a6060: the kept effect stops at once.</summary>
+    void Stop(int handle);
 }
