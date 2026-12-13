@@ -2882,6 +2882,75 @@ public class RemotePcStatesTests {
         Assert.That(stops, Is.EqualTo(new[] { 21 }), "the end outside the state does nothing");
     }
 
+    [Test] public void SummonPlaysTheSubsSequenceAndThePetOnEffectUnlessOnlyMyPetShows() {
+        // statesummon.cpp:199-395: no record data, so m_n10 is the record's sub; 0x83 inserts Eff_PetOn unless
+        // DisplayShowOnlyMyPet; vfunc_9 plays Object_React_A (0x82) / Emotion_Pet_A (0x83); zero move; the exit stops the anim
+        foreach (var (sub, onlyMine, seq, fx) in new[] {
+            (RemotePcStates.SubSummonPet, false, "Emotion_Pet_A", 1), (RemotePcStates.SubSummonPet, true, "Emotion_Pet_A", 0),
+            (RemotePcStates.SubSummonRide, false, "Object_React_A", 0) }) {
+            var b = new Body { Position = Vector3.Zero };
+            var sm = new RemotePcStates(b);
+            var inserted = new List<string>();
+            sm.InsertEffect = inserted.Add;
+            sm.ShowOnlyMyPet = () => onlyMine;
+            sm.Spawn();
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.3f);
+            sm.Push(Rec(RemotePcStates.StateSummon, sub, b.Position, Vector2.Zero, 0.4f));
+            Run(sm, 0.5f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSummon));
+            Assert.That(inserted, Is.EqualTo(Enumerable.Repeat(RemotePcStates.SummonPetEffect, fx)), $"sub {sub:x} only-my-pet {onlyMine}");
+            Assert.That(b.Sequences[^1], Is.EqualTo(seq));
+            Assert.That(b.NamedRates[^1], Is.EqualTo(1f));
+            Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+            int stops = b.Stops;
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 1.0f));
+            Run(sm, 0.3f);
+            Assert.That(b.Stops, Is.EqualTo(stops + 1), "vfunc_5 stops the animation");
+        }
+    }
+
+    [Test] public void RecallPlaysObjectReactOnceAndStopsItOnExit() {
+        // statesummon.cpp:489-531: PlayAnimation("Object_React_A", 1) at the enter; no move or frame of its own; vfunc_5 stops it
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(RemotePcStates.StateRecall, 0, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.5f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateRecall));
+        Assert.That(b.Sequences[^1], Is.EqualTo("Object_React_A"));
+        Assert.That(b.NamedRates, Has.Count.EqualTo(1).And.Contains(1f));
+        int stops = b.Stops;
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 1.0f));
+        Run(sm, 0.3f);
+        Assert.That(b.Stops, Is.EqualTo(stops + 1));
+    }
+
+    [Test] public void TreeWateringPlaysTheRecordsSequence() {
+        // unit_140ad5280_statetreewateringcontext.cpp:96-226: m_strAnim from the record's m_str70, played by vfunc_9 for
+        // subs 0xa0 / 0xa1 at the anim speed; zero move; vfunc_5 stops the animation
+        foreach (int sub in new[] { RemotePcStates.SubTreeWater, RemotePcStates.SubTreeEmotion }) {
+            var b = new Body { Position = Vector3.Zero };
+            var sm = new RemotePcStates(b);
+            sm.Spawn();
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.3f);
+            sm.Push(Rec(RemotePcStates.StateTreeWatering, sub, b.Position, Vector2.Zero, 0.4f, anim: "Watering_A"));
+            Run(sm, 0.5f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTreeWatering));
+            Assert.That(sm.WateringAnim, Is.EqualTo("Watering_A"));
+            Assert.That(b.Sequences[^1], Is.EqualTo("Watering_A"));
+            Assert.That(b.NamedRates[^1], Is.EqualTo(1f));
+            Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+            int stops = b.Stops;
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 1.0f));
+            Run(sm, 0.3f);
+            Assert.That(b.Stops, Is.EqualTo(stops + 1));
+        }
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
