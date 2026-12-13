@@ -552,12 +552,26 @@ public sealed class KeyTable : IKeyTable
         return false;
     }
 
+    /// <summary>
+    /// CKeyTable::IsActionKeyPressed @0x14142c4b0 (keytable.cpp:1079-1090): a key m_actionKeys holds for <paramref name="action"/>
+    /// (a key bound to it, any priority) went down this frame (<paramref name="wasPressed"/>, WasKeyPressedGated). The edge
+    /// twin of <see cref="IsActionKeyDown"/>. 0 B.
+    /// </summary>
+    public bool IsActionKeyPressed(long action, Func<int, bool> wasPressed)
+    {
+        if (action == 0) return false;
+        EnsureBound();
+        for (int i = 0; i < boundKeys.Length; i++)
+            if (boundKeys[i].Code == action && wasPressed(boundIds[i])) return true;
+        return false;
+    }
+
     /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
     /// 0x30d41-0x30d48: up, down, left, right, then up-left, up-right, down-left, down-right), the jump (0x493e1), the walk hold
     /// (walkPress 0x493ea) and the action key (interact, talk, portal: 0x493e2, FieldContents' action poll).</summary>
     public const long MoveUpAction = 0x30d41, MoveDownAction = 0x30d42, MoveLeftAction = 0x30d43, MoveRightAction = 0x30d44,
         MoveUpLeftAction = 0x30d45, MoveUpRightAction = 0x30d46, MoveDownLeftAction = 0x30d47, MoveDownRightAction = 0x30d48,
-        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2;
+        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2, CancelAction = 0x49409;
 
     /// <summary>
     /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:313-338): the direction is the move actions'

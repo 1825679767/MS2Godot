@@ -106,6 +106,7 @@ public partial class HudScene : Node, IUiStageHost
         // Unk_PCMove::IsActionKeyDown: the own pc's move, jump and walk keys (and the action key) are the ones this model's key table
         // binds, so the input-mode dialog's preset (arrows or W, A, S, D) moves it
         Ms2Godot.Movement.MoveInput.ActionKeyDown = moveActionKeyDown = TableActionDown;
+        Ms2Godot.Movement.MoveInput.ActionKeyPressed = moveActionKeyPressed = TableActionPressed;
         ChatLog.ResetIdleTimer = () => Ms2.Net.WorldIdleTimer.Current?.ResetIdleTimer();   // UIMessenger::SendChat's end (uimessenger.cpp:4360): WorldService::ResetIdleTimer
         ChatLog.ToggleDynamicAction = toggleDynamicAction;   // the messenger's eventEmotion
         executeEmotion = ExecuteEmotionCommand;
@@ -262,6 +263,7 @@ public partial class HudScene : Node, IUiStageHost
         KeyInput.ReleaseAll();
         keySides.Clear();
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
+        if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
         ExitPad();                       // the pad cursor's lock and a held pad click outlive the scene otherwise
         ResetSceneHotkeys();
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
@@ -5281,6 +5283,13 @@ public partial class HudScene : Node, IUiStageHost
     bool? TableActionDown(long action) =>
         hudModel?.Keys is { IsEmpty: false } keys ? keys.IsActionKeyDown(action, KeyIdDown) : null;
 
+    /// <summary>
+    /// CKeyTable::IsActionKeyPressed (keytable.cpp:1079) over a key event: a key the table binds to the action is the event's key
+    /// (<see cref="EventIsKey"/>, WasKeyPressedGated). null while the model has no key table (<see cref="TableActionDown"/>).
+    /// </summary>
+    bool? TableActionPressed(long action, InputEventKey e) =>
+        hudModel?.Keys is { IsEmpty: false } keys ? keys.IsActionKeyPressed(action, id => EventIsKey(e, id)) : null;
+
     /// <summary>The dialogs' action key read (their ActionKeyDown): <see cref="TableActionDown"/>, false without a key table.</summary>
     bool ActionKeyDown(int action) => TableActionDown(action) == true;
 
@@ -5292,6 +5301,7 @@ public partial class HudScene : Node, IUiStageHost
     /// the process, cleared when the window loses the focus and when the scene leaves the tree.</summary>
     static readonly Ms2.Ui.KeySides keySides = new();
 
+    Func<long, InputEventKey, bool?> moveActionKeyPressed;   // the edge read this scene gave MoveInput; given back in _ExitTree
     Func<long, bool?> moveActionKeyDown;   // the move keys' read this scene gave MoveInput; given back in _ExitTree
 
     /// <summary>A key event that names its side (InputEventKey.Location) sets that side's held flag (<see cref="IdOfKey"/>).</summary>

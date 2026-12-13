@@ -54,6 +54,32 @@ public static class MoveInput
     public static bool ActionDown(long action) => ActionKeyDown?.Invoke(action) ?? DefaultKeyDown(action);
 
     /// <summary>
+    /// CInputKeyHandler::IsActionKeyPressed (@0x14116dd30) over CKeyTable::IsActionKeyPressed (@0x14142c4b0): a key the key table
+    /// binds to the action went down in this key event (the engine's key events are its "pressed this frame": the HUD gives the
+    /// event's client key id to the table's walk). The HUD sets it to its model's key table: null (no HUD) or a null result (no
+    /// key table yet) reads DefaultKey.xml's keys, as <see cref="ActionKeyDown"/> does.
+    /// </summary>
+    public static Func<long, InputEventKey, bool?> ActionKeyPressed;
+
+    static bool DefaultKeyPressed(long action, InputEventKey e)
+    {
+        Key key = action switch
+        {
+            KeyTable.MoveUpAction => Key.Up, KeyTable.MoveDownAction => Key.Down,
+            KeyTable.MoveLeftAction => Key.Left, KeyTable.MoveRightAction => Key.Right,
+            KeyTable.JumpAction => Key.C, KeyTable.WalkAction => Key.Comma,
+            KeyTable.InteractAction => Key.Space, KeyTable.CancelAction => Key.Escape,
+            _ => Key.None,
+        };
+        return key != Key.None && e.PhysicalKeycode == key;
+    }
+
+    /// <summary>The edge read: the key event <paramref name="e"/> is a fresh press (not an echo) of a key the key table binds to
+    /// the action (<see cref="ActionKeyPressed"/>); DefaultKey.xml's keys without a table answer.</summary>
+    public static bool ActionPressed(long action, InputEventKey e) =>
+        e is { Pressed: true, Echo: false } && (ActionKeyPressed?.Invoke(action, e) ?? DefaultKeyPressed(action, e));
+
+    /// <summary>
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-317) gives no direction while the guide holds
     /// PlayerControl or PlayerMove (CGuideManager::IsRestricted 0x15 / 0x14): no key, pad or click move.
     /// </summary>
