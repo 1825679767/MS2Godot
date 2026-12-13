@@ -5,6 +5,8 @@
 #    Each offending commit is printed with its author and committer.
 # 2. every commit in RANGE that changes tools/perfgate/baseline.json must carry a "Perf-baseline: <reason>" trailer
 #    with a reason (the key matches in any case). Prints each such commit and its reason (for the reviewer to accept or not).
+#    A merge whose baseline.json equals any parent's version takes an existing baseline and is skipped (printed as such);
+#    a merge that makes a new baseline still needs the trailer.
 # Exit codes: 0 all good; 1 a baseline commit lacks the trailer; 2 missing or bad RANGE; 3 a commit has another identity
 # (3 wins when both fail).
 set -u
@@ -23,6 +25,15 @@ while IFS="$sep" read -r h a c; do
 done <<< "$idents"
 bad=0
 for c in $revs; do
+  # a merge whose baseline equals one parent's takes an existing baseline (that parent's own commit carries the reason): skip it
+  same=0
+  parents=$(git rev-list --parents -n 1 "$c" | cut -d' ' -f2-)
+  if [ "$(echo $parents | wc -w)" -gt 1 ]; then
+    for p in $parents; do
+      git diff --quiet "$p" "$c" -- tools/perfgate/baseline.json && { same=1; break; }
+    done
+  fi
+  if [ $same = 1 ]; then echo "perfgate: $(git log -1 --format='%h' "$c") merge takes an existing baseline (same as parent $(git rev-parse --short "$p"))"; continue; fi
   reason=$(git log -1 --format='%(trailers:key=Perf-baseline,valueonly)' "$c" | sed '/^[[:space:]]*$/d' | head -1)
   if [ -z "$reason" ]; then echo "perfgate: $(git log -1 --format='%h %s' "$c"): changes the baseline without a Perf-baseline: trailer"; bad=1
   else echo "perfgate: $(git log -1 --format='%h' "$c") updates the baseline: $reason"; fi
