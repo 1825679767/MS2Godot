@@ -82,6 +82,17 @@ public class DungeonSearchSettingDialogTests
     static object Check(UiHost h, int row) => h.Child("m_checkBox", Row(h, row));
     static bool Shown(UiHost h, int row) => Rt.ToBoolean(h.Get(Row(h, row), "visible"));
 
+    /// <summary>OnLoadComplete (uidungeonsearchsettingdialog.cpp:114): the root's "m_groupDesc" text is centred vertically (FUN_140d01340(text, 2, 2)).</summary>
+    [Test]
+    [GameData]
+    public void TheGroupDescTextIsCentredVertically()
+    {
+        var (c, h, p) = Dialog(new Env());
+        var desc = h.Child("m_groupDesc");
+        Assert.That(desc, Is.Not.Null, "the movie has the text");
+        Assert.That(((Ms2.Avm2.Flash.AsTextField)desc).VerticalAlign, Is.EqualTo("center"));
+    }
+
     [Test]
     [GameData]
     public void TheOpenListsTheRoomsOfBothGroupsInTheTablesOrder()

@@ -9,8 +9,9 @@ namespace Ms2.Ui.Hud;
 /// (<see cref="DungeonControlCenterController.OnSetting"/>) hands it the bookmarked rooms (SetSelected @0x140c112a0) and opens it; it
 /// lists the rooms of the two dungeon groups (or one) as check boxes, red where the player cannot enter, and its OK button gives the
 /// ticked ids back to the control center (SetBookmarks) and closes. The ctor (@0x140c0fdc0) sets SetTweenEnabled(1) and group 0.
-/// STILL-OPEN: the optional m_groupDesc text (FUN_140d01340(target, 2, 2)) is not recovered, and the movie has no such member on its
-/// root; the redraws the list makes on its own besides a scroll are not followed (<see cref="Tick"/>).
+/// The optional m_groupDesc text (OnLoadComplete :114, FUN_140d01340(text, 2, 2) = TextFieldEx.setVerticalAlign(centre), @0x140d01340) is
+/// centred when the movie has it; the client never fills it (no other reference in the dialog). STILL-OPEN: the redraws the list makes on
+/// its own besides a scroll are not followed (<see cref="Tick"/>).
 /// </summary>
 public sealed class DungeonSearchSettingController : ModalDialogController
 {
@@ -85,6 +86,9 @@ public sealed class DungeonSearchSettingController : ModalDialogController
         if (dropdown == null || page == null || ok == null) { Host.RT.NoteMissing("dungeon search setting: dropdown, page or ok button"); return; }
         var list = Host.Child("m_customList", page);
         if (list == null) { Host.RT.NoteMissing("dungeon search setting: m_customList"); return; }
+
+        // :114 the optional root text m_groupDesc is centred vertically: FUN_140d01340(text, 2, 2) (@0x140d01340).
+        if (Host.Child("m_groupDesc") is { } groupDesc) Host.SetTextVerticalAlign(groupDesc, 2);
 
         var dp = Host.Get(dropdown, "dataProvider");
         if (!Rt.IsNullish(dp)) Host.Invoke(dp, "cleanUp");
