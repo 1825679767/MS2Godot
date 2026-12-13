@@ -315,7 +315,8 @@ public partial class HudScene
     /// motion on the own body, the cast's cooldown (FUN_141525ff0) and the charge use (OnRechargeSkillUsed), then the motion
     /// effect.
     /// STILL-OPEN, not fired here: the pet inventory lookup of a storage item record (:1173, m_bStorageItem, which nothing sets);
-    /// NotifyUseSKill and the DPS meter (:1206, :1210); a level with a sequence while riding, and a level without one's
+    /// NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
+    /// starts it), nothing to port; a level with a sequence while riding, and a level without one's
     /// ridee FUN_141706650 / FUN_141524a80 (:1220-1224); its StateSkill::FireFirstAttack (:1225) is
     /// <see cref="FireOwnAttack"/>.
     /// <paramref name="key"/>: the key id of the press (kReq.m_n34, mypc.cpp:1690-1729), 0 for a clicked slot without a key;
