@@ -30,7 +30,7 @@ namespace Ms2.Ui;
 /// sleeps, 3 s after the cast, or with its vibrator.</para>
 /// STILL-OPEN: the debris shape's groupsMask (the counter mod 8 into DAT_1439f7040's eight masks) and the scene's group pair
 /// table that says which groups meet group 10 are not in the decomp: the host's body meets what the player's down ray meets.
-/// The cube height index cell a break clears and the return sets (FUN_1410b25a0 / FUN_1410b2510), the GeneratePhysX box the return makes again (FUN_1410c5570), the Transparency
+/// The GeneratePhysX box the return makes again (FUN_1410c5570), the Transparency
 /// flag (0x9004569a) a break clears, the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5), the
 /// model swap of the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6) and the object weapon's
 /// respawn tick the tag pass checks (FindCubeByEntityRef's minTick).
@@ -156,7 +156,11 @@ public sealed class FieldVibrates
             start = serial;
             made = now;
             int limit = (int)Entry.Entity.Number("brokenDefence");
-            if (brokenTick > 0 && brokenOffence > limit) Broken = true;
+            if (brokenTick > 0 && brokenOffence > limit)
+            {
+                Broken = true;
+                owner.CellCleared?.Invoke(Entry);   // the height index's FUN_1410b25a0 at m_ac's cell (:162-167)
+            }
             else start = now;
             if (Broken) MakeDebris(brokenForce, hit);
             owner.EffectPlayed?.Invoke(Entry, Entry.Entity.Get("XmlFilePath") ?? "");
@@ -239,6 +243,7 @@ public sealed class FieldVibrates
             owner.Faded?.Invoke(Entry, false, 0.1f);
             Broken = true;
             held = true;
+            owner.CellCleared?.Invoke(Entry);   // FUN_1410b25a0 at m_ac's cell (:590-593)
         }
 
         /// <summary>FUN_1411cdd90 (@0x1411cdd90, :601): ShowVibrate, the hold ends and the return shows the entity.</summary>
@@ -312,6 +317,7 @@ public sealed class FieldVibrates
                     {
                         SetPose(Vector3.Zero, null);
                         if (!disableCollision) owner.CollisionSet?.Invoke(Entry, true);
+                        owner.CellReturned?.Invoke(Entry);   // FindCubeByEntityRef, then FUN_1410b2510 at m_ac's cell (:291-295)
                         return false;
                     }
                 }
@@ -353,6 +359,12 @@ public sealed class FieldVibrates
     public Action<Entry, bool> VisibleSet;
     public Action<Entry> Moved;
     public Action<Entry, string> EffectPlayed;
+    /// <summary>A break (the cast ctor, entityvibrator.cpp:162-167) or a drop (StartFall, :590-593) cleared the height index
+    /// cell of the rest position (CubeMapInformationService's FUN_1410b25a0, see <see cref="RainCubeHeights.VibrateCleared"/>).</summary>
+    public Action<Entry> CellCleared;
+    /// <summary>The return ended (Update, :291-295): the height index gets the rest position's cell back when the entity is a
+    /// cube (FindCubeByEntityRef, then FUN_1410b2510; see <see cref="RainCubeHeights.VibrateReturned"/>).</summary>
+    public Action<Entry> CellReturned;
     /// <summary>A break's debris body (<see cref="Debris"/>); false: the host made none (the client without a PhysX scene).</summary>
     public Func<Entry, Debris, bool> DebrisMade;
     /// <summary>The entry's debris body as it is now; null: it has none.</summary>
@@ -378,6 +390,20 @@ public sealed class FieldVibrates
     public Entry Find(string name) => name != null && byName.TryGetValue(name, out var e) ? e : null;
 
     public Vibrator VibratorOf(Entry e) => e != null && running.TryGetValue(e, out var v) ? v : null;
+
+    /// <summary>FUN_1410b25a0's skip (cubemapinformationservice_1.cpp:92-95): the cube at the cell belongs to an entity whose
+    /// vibrator (FindVibrator) is broken (FUN_1411cd550). The cube's entity is the vibrate object that makes that cell's cube
+    /// (<see cref="RainCubeHeights.IsCubeEntity"/>).</summary>
+    public bool BrokenCubeAt(int x, int y, int z, CubeCellMap cells)
+    {
+        foreach (var (e, v) in running)
+        {
+            if (!v.Broken) continue;
+            if (RainCubeHeights.Cell(e.Position) != (x, y, z)) continue;
+            if (RainCubeHeights.IsCubeEntity(e, cells)) return true;
+        }
+        return false;
+    }
 
     /// <summary>The entries in key order, as the tag pass walks m_5e8 (a CRBMap keyed by the lowercase name: ordinal order).</summary>
     public IReadOnlyList<Entry> Sorted

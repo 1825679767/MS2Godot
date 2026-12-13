@@ -158,7 +158,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     string defaultMapEffectId;
     PackSet weatherPacks;
     ModelBuilder weatherBuilder;
-    IReadOnlyList<FieldEntity> weatherEntities;
+    // CubeMapInformationService's height index (f2a8): the map's cube columns, changed by the cubes and vibrate objects at run
+    // time; the field's rain reads it, across weather swaps
+    Ms2.Ui.RainCubeHeights rainHeights;
     /// <summary>An object's MS2 position and facing Z rotation in degrees (WorldService::FUN_141bd1200, LocalCamera NPC target).</summary>
     public Func<int, (System.Numerics.Vector3 Position, float RotZ)?> ObjectPose;
     /// <summary>WorldService::FUN_141bd9e60 / FUN_141bda050: fade other PCs and NPCs except skipId for LocalCamera NPC target.</summary>
@@ -410,9 +412,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModels));
         weatherPacks = packs;
         weatherBuilder = builder;
-        weatherEntities = map.Entities;
+        rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
         defaultMapEffectId = fd?.MapEffectId;
-        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, weatherEntities, () => player?.GlobalPosition) is { } weather)
+        if (World.FieldWeather.Create(packs, builder, defaultMapEffectId, rainHeights, () => player?.GlobalPosition) is { } weather)
         {
             fieldWeather = weather;
             AddChild(weather);
@@ -457,6 +459,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
         if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf));
+        BindRainColumns();
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
             commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
@@ -777,6 +780,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (TriggerCamera != null && Net.CameraShakes.Effects.Emptied?.Target == TriggerCamera) Net.CameraShakes.Effects.Emptied = null;
         Breakables?.Detach();
         Vibrates?.Detach();
+        UnbindRainColumns();
         SearchProps?.RestoreAll();
         if (Interacts != null)
         {
@@ -1573,11 +1577,54 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         string effectId = defaultMapEffectId;
         if (Ms2.Ui.Hud.FieldProperties.WeatherEffectKey(weather) is { } key)
             effectId = Ms2.Ui.GameTables.Shared(weatherPacks, GameOptions.StringLanguage).CommonResource(key);
-        if (World.FieldWeather.Create(weatherPacks, weatherBuilder, effectId, weatherEntities, () => player?.GlobalPosition) is { } next)
+        if (World.FieldWeather.Create(weatherPacks, weatherBuilder, effectId, rainHeights, () => player?.GlobalPosition) is { } next)
         {
             fieldWeather = next;
             AddChild(next);
         }
+    }
+
+    Ms2.Ui.CubeCellMap rainCells;
+    Ms2.Ui.FieldVibrates rainVibrates;
+
+    /// <summary>The height index's run-time writers (<see cref="Ms2.Ui.RainCubeHeights.Apply"/>): the cube map's changes and
+    /// the vibrate objects' break, drop and return. Each change that writes the index marks the rain dirty (DestroyRain).</summary>
+    void BindRainColumns()
+    {
+        if (rainHeights == null) return;
+        rainCells = player?.Cubes?.Cells;
+        rainVibrates = Net.LiveSession.Instance?.Vibrates;
+        if (rainCells != null) rainCells.Changed += OnRainCubeChanged;
+        if (rainVibrates != null) { rainVibrates.CellCleared = OnRainVibrateCleared; rainVibrates.CellReturned = OnRainVibrateReturned; }
+    }
+
+    void UnbindRainColumns()
+    {
+        if (rainCells != null) rainCells.Changed -= OnRainCubeChanged;
+        if (rainVibrates != null && rainVibrates.CellCleared == OnRainVibrateCleared) { rainVibrates.CellCleared = null; rainVibrates.CellReturned = null; }
+        rainCells = null;
+        rainVibrates = null;
+    }
+
+    void OnRainCubeChanged(Ms2.Ui.CubeChange c)
+    {
+        if (rainHeights.Apply(c, rainCells, rainVibrates)) DestroyRain();
+    }
+
+    void OnRainVibrateCleared(Ms2.Ui.FieldVibrates.Entry e)
+    {
+        if (rainHeights.VibrateCleared(e, rainCells, rainVibrates)) DestroyRain();
+    }
+
+    void OnRainVibrateReturned(Ms2.Ui.FieldVibrates.Entry e)
+    {
+        if (rainHeights.VibrateReturned(e, rainCells)) DestroyRain();
+    }
+
+    /// <summary>CEffectService::DestroyRain (effectservice.cpp:1914): the rain drop system refills its columns.</summary>
+    void DestroyRain()
+    {
+        if (fieldWeather != null && GodotObject.IsInstanceValid(fieldWeather)) fieldWeather.Rain?.MarkDirty();
     }
 
     /// <summary>The free camera is on (CameraMgr mode 6 is the running mode).</summary>

@@ -124,6 +124,7 @@ public sealed class CubeCellMap : ICubeCells
             Pullable = BoolOf(get("IsVisible")),
             ActiveDistance = FloatOf(get("ObjectWeaponActiveDistance"), CubeCell.WeaponDefaultDistance),
             WeaponItemCode = get("ObjectWeaponItemCode") != null,
+            GeneratePhysX = BoolOf(get("GeneratePhysX")) ? 1 : 0,
         };
         // XmlSplit(typeText, types, ","): each token through atoi
         if (get("InstallStackable") is { } list)
@@ -146,6 +147,13 @@ public sealed class CubeCellMap : ICubeCells
     }
 
     static bool BoolOf(string s) => s != null && (s.Equals("True", StringComparison.OrdinalIgnoreCase) || s == "1");
+
+    /// <summary>Whether the cube at the key raises its rain column when it enters f98 (FUN_1410c06b0, :5092-5093): its field70
+    /// and field6c are set. A map cube's field70 is 1 (FUN_1410cf160 :4047, FUN_1410be0c0 :4176) and its field6c its
+    /// entity's GeneratePhysX (FUN_1408a1640); a placed cube's are its item's install cubeProp and generatePhysX
+    /// (FUN_1408a0480, ugcmapdata_1.cpp:136-137).</summary>
+    public bool RaisesColumn(int key) =>
+        traits.TryGetValue(key, out var t) && t.GeneratePhysX != 0 && (!t.Placed || t.CubeProp != 0);
 
     /// <summary>The traits of the cube at the key (GetCubeByKey's fields); false without a cube.</summary>
     public bool TryTraits(int key, out CubeTraits t) => traits.TryGetValue(key, out t);
@@ -1096,6 +1104,7 @@ public sealed class CubeCellMap : ICubeCells
             t.Wall = d.InstallWall;
             t.ObjCode = d.InstallObjCode;
             t.CubeProp = d.InstallCubeProp;
+            t.GeneratePhysX = d.InstallGeneratePhysX;
         }
         traits[key] = t;
         if (house != 0)
@@ -1163,6 +1172,9 @@ public struct CubeTraits
     /// FUN_1408a0480, ugcmapdata_1.cpp:137): GetCubeByEntity (:690), FUN_1410b9080 (:675) and GetCubeByRaycast (:721) return only a cube
     /// with it non-zero. A map cube's is 1 for its MS2CubeProp props (:4047, :4176), not kept here.</summary>
     public int CubeProp;
+    /// <summary>The cube's field6c: a map cube's entity GeneratePhysX (0x38141815, FUN_1408a1640 ugcmapdata_1.cpp:331), a placed
+    /// cube's item install generatePhysX (FUN_1408a0480, :136). With field70 it raises the rain column (FUN_1410c06b0).</summary>
+    public int GeneratePhysX;
     public float Rotation;
     public int House;
     /// <summary>The entity's IsObjectWeapon (0x9ea356ad), IsVisible (0xa0b6b179) and ObjectWeaponActiveDistance
