@@ -18,8 +18,7 @@ namespace Ms2.Ui.Hud;
 /// (CreateHousePage and the following). STILL-OPEN: the storage page's item grid (UpdateStoragePage), the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
 /// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the block check of OnClickCreateGuild (CBlockManager
-/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the championship icon
-/// (CGameRule::IsGuildChampionshipOpen), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
@@ -259,7 +258,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             }
             else Book.Search(true);                             // SendGuildMode87(1)
             if (FeatureEnabled(ChampionshipFeature) && Host.Child("m_championshipIcon") is { } icon)
-                Host.SetVisible(icon, false);                   // IsGuildChampionshipOpen && IsInGuild; STILL-OPEN: never open
+                Host.SetVisible(icon, GuildChampionshipOpen() && Book.InGuild);   // IsGuildChampionshipOpen && IsInGuild (uiguilddialog.cpp:395)
         }
         OnRequestsForGuild();                                   // FUN_14196da70: setAcceptMemberCount(the requests' count)
     }
@@ -322,7 +321,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
         // the session or the locale: a KMS server can run with GMS2 data and the reverse.
-        if (MovieTakesCategoryFlag) Host.Invoke(Host.Entity, "setupCategory", false);
+        if (MovieTakesCategoryFlag) Host.Invoke(Host.Entity, "setupCategory", GuildChampionshipOpen() && Book.InGuild);   // :1722-1727
         Host.Invoke(Host.Entity, "showGuildDialog", Book.InGuild ? 1 : 0); // ShowGuildDialog
         SetMasterInfo();
         SetGradeInfo();
@@ -535,7 +534,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CGameRule::IsGuildChampionshipOpen (@0x14047e880), the flag GameEventGuildChampionship::OnStart (@0x1403c6a10, gameevent.cpp:3109) sets
-    /// when feature 0x110 is on and vfunc_6 (@0x1403c6a50) clears. STILL-OPEN: the game event that raises it is not ported, so the host leaves it false.</summary>
+    /// when feature 0x110 is on and vfunc_6 (@0x1403c6a50) clears (GameEventStates.GuildChampionshipOpen); false until the host sets it.</summary>
     public Func<bool> GuildChampionshipOpen = () => false;
     /// <summary>The game option's etc flag m_n00 (CGameOption::GetEtc, the championship page's SetInformArena).</summary>
     public Func<bool> InformArena = () => false;

@@ -22,7 +22,7 @@ public class GuildDialogTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null)
+    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null, Action<GuildDialogController> before = null)
     {
         var d = DataSets.Dir();
         packs ??= TestData.Packs(d);
@@ -46,6 +46,7 @@ public class GuildDialogTests
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
         if (translate != null) p.Translate = translate;
+        before?.Invoke(c);
         var h = new UiHost(p, c, new UiModel(t));
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 5; i++) p.Tick();
@@ -83,6 +84,20 @@ public class GuildDialogTests
         for (int i = 0; i < 5; i++) pl.Tick();
         Assert.That(rt.Errors, Is.Empty);
         Assert.That(h.Child("m_category") is { } bar ? h.Get(h.Get(bar, "dataProvider"), "length") : null, Is.GreaterThan(0));
+    }
+
+    /// <summary>The open in a guild with feature 0x110 on (uiguilddialog.cpp:391-399): m_championshipIcon shows while
+    /// CGameRule::IsGuildChampionshipOpen (the GuildChampionship game event runs) and hides when it is closed.</summary>
+    [Test, GameData]
+    public void TheChampionshipIconShowsWhileTheChampionshipIsOpen()
+    {
+        bool Shown(bool open)
+        {
+            var c = Load(InGuild(), before: d => { d.FeatureEnabled = id => id == 0x110; d.GuildChampionshipOpen = () => open; });
+            Assert.That(c.Host.Child("m_championshipIcon"), Is.Not.Null, "the movie's icon");
+            return Rt.ToBoolean(c.Host.Get(c.Host.Child("m_championshipIcon"), "visible"));
+        }
+        Assert.That((Shown(true), Shown(false)), Is.EqualTo((true, false)));
     }
 
     /// <summary>A book in a two-member guild whose grades give the master every right.</summary>

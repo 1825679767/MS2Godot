@@ -1324,6 +1324,43 @@ public class GuildBookTests {
         t += 86400; r.B.Update();
         Assert.That((r.B.InGuild, r.Calls.Count), Is.EqualTo((false, 0)), "outside a guild");
     }
+    /// <summary>m_noticeAttendance (guildmanager.cpp:200) with the GuildChampionship event running (CGameRule::IsGuildChampionshipOpen):
+    /// the guild info writes the 0x3c3 chat line of kind 0xd (OnPacketGuildInfo, :1540-1544) or the tick shows the 0x3c4 notice of
+    /// type 4 to the chat log too (FUN_1413b5e80, :220-225), whichever comes first, once; nothing sets the flag again. Closed, or
+    /// outside a guild, nothing shows.</summary>
+    [Test]
+    public void TheChampionshipAttendanceNoticeShowsOnce() {
+        var r = new Rig();
+        bool open = false;
+        r.B.GuildChampionshipOpen = () => open;
+        var info = r.B.Info;
+        string line = r.B.Common(0x3c3), notice = $"notice {r.B.Common(0x3c4)} 4 True";
+        r.Lines.Clear(); r.Calls.Clear();
+        r.B.Update();
+        r.Apply(0, m => m with { GuildId = 7, Info = info });
+        Assert.That((r.Lines.Count(l => l.Text == line), r.Calls.Count(c => c == notice)), Is.EqualTo((0, 0)), "closed");
+        open = true;
+        r.Apply(0, m => m with { GuildId = 7, Info = info });
+        Assert.That(r.Lines.Count(l => l == (line, 0xd)), Is.EqualTo(1), "the guild info's chat line");
+        r.B.Update();
+        r.Apply(0, m => m with { GuildId = 7, Info = info });
+        Assert.That((r.Lines.Count(l => l.Text == line), r.Calls.Count(c => c == notice)), Is.EqualTo((1, 0)), "once");
+
+        var tick = new Rig();
+        tick.B.GuildChampionshipOpen = () => true;
+        tick.Lines.Clear(); tick.Calls.Clear();
+        tick.B.Update(); tick.B.Update();
+        tick.Apply(0, m => m with { GuildId = 7, Info = tick.B.Info });
+        Assert.That((tick.Calls.Count(c => c == notice), tick.Lines.Count(l => l.Text == line)), Is.EqualTo((1, 0)), "the tick's notice, once");
+
+        var outside = new Rig();
+        outside.B.LeaveGame();
+        outside.B.GuildChampionshipOpen = () => true;
+        outside.Calls.Clear();
+        outside.B.Update();
+        Assert.That((outside.B.InGuild, outside.Calls.Count(c => c == notice)), Is.EqualTo((false, 0)), "outside a guild");
+    }
+
     /// <summary>The HUD calls Update each frame once the guild is watched: in a guild with a new server second each call (the
     /// day check and its two calendar days every time, the worst case; all within the guild info's day, so no redraw) and
     /// outside a guild, it allocates nothing.</summary>

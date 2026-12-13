@@ -45,7 +45,8 @@ public partial class LiveSession
     /// <summary>The running FinishPayback events (GameEventManagerCli::IsEnabled(L"FinishPayback")), kept across fields.</summary>
     public readonly HeldEventContexts<FinishPaybackEvent> FinishPaybacks = new(e => e.Id);
     /// <summary>GameEventManagerCli's held events per type name (IsEnabled), kept across fields.</summary>
-    public readonly GameEventStates EventStates = new();
+    public GameEventStates EventStates => eventStates ??= new GameEventStates { GuildChampionshipFeature = ChampionshipFeature };
+    GameEventStates eventStates;
     /// <summary>CGameEventValueFestival's running festivals (GameEventFestival), kept across fields.</summary>
     public readonly HeldEventContexts<FestivalEvent> Festivals = new(e => e.Id);
 
@@ -137,13 +138,17 @@ public partial class LiveSession
     }
 
     /// <summary>Feature 0x109 (the merat payback), as UiModel.IsFeatureEnabled reads it.</summary>
-    bool PaybackFeature()
+    bool PaybackFeature() => paybackFeature ??= FeatureByName(PaybackManager.FeatureId);
+
+    bool? championshipFeature;
+    /// <summary>Feature 0x110, the one GameEventGuildChampionship::OnStart tests (gameevent.cpp:3111).</summary>
+    bool ChampionshipFeature() => championshipFeature ??= FeatureByName(GameEventStates.GuildChampionshipFeatureId);
+
+    /// <summary>A feature id's switch by its feature table name, as UiModel.IsFeatureEnabled reads it.</summary>
+    static bool FeatureByName(int id)
     {
-        if (paybackFeature is { } on) return on;
-        try { on = Ms2.Ui.LobbyFeatures.IsEnabledByName(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), Ms2.Ui.FeatureTable.Names[PaybackManager.FeatureId - 1]); }
-        catch (Exception e) { GD.Print($"live: feature table unavailable ({e.Message})"); on = false; }
-        paybackFeature = on;
-        return on;
+        try { return Ms2.Ui.LobbyFeatures.IsEnabledByName(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), Ms2.Ui.FeatureTable.Names[id - 1]); }
+        catch (Exception e) { GD.Print($"live: feature table unavailable ({e.Message})"); return false; }
     }
 
     /// <summary>The Payback packet (PaybackManagerClient::OnPaybackPacket @0x140a8afb0, networkservice.cpp:717).</summary>
