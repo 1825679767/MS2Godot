@@ -29,6 +29,7 @@ namespace Ms2Godot.Look;
 /// cone, not PhysX's rigid bodies, so the lag and the settle look alike but are not stepped as PhysX steps them;</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too;</item>
+/// <item>NPC kfm chains (11000041_warrior, 4 bodies) are not swung: only worn items build a swing (EquipApplier).</item>
 /// </list>
 /// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
 /// </summary>
