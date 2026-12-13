@@ -5406,6 +5406,7 @@ public partial class HudScene : Node, IUiStageHost
         Func<string, string> checkGuildName = name => CommunityChecker().CheckGuildName(name, hudModel.Tables.GuildNameLengthMin,
             hudModel.Tables.GuildNameLengthMax, out var msg) == 0 ? null : msg ?? "";
         Action<string> boxNotice = SystemNoticeText;
+        boxes.UseOpenMassive = (uid, text) => inventory?.ConfirmOpenMassive(uid, text) ?? false;     // HandleOpenMassiveButton
         boxes.UseGuildNameItem = useGuildName; boxes.CheckGuildName = checkGuildName; boxes.SystemNotice = boxNotice;
         Action<long, string> useCharName = (uid, name) => inventory?.ConfirmCharName(uid, name);     // HandleConfirmChangeCharNameButton
         boxes.UseCharNameItem = useCharName;
@@ -5653,6 +5654,7 @@ public partial class HudScene : Node, IUiStageHost
         c.AddToQuickSlot = item => playerInfo?.AddItemFromBag(item);                           // InvenSlot::vfunc_14 case 7
         c.FindMyInfoDialog = () => myInfo is { IsClosed: false } ? myInfo : null;                // case 12: FindMyInfoDialog(0x2711)
         c.IsQuestRewarded = id => live?.Quests.Get(id)?.State == 2;
+        if (live != null) { WireQuestItems(c, live); WireOpenMassive(c, live); }
         c.IsGuildMaster = () => hudModel.HasLocalPlayer && live?.Guilds is { } g && g.IsMaster(hudModel.Player.Name);
         c.GmLevel = () => ChatLog?.GmLevel() ?? 0;
         c.WeddingState = () => live?.Wedding.Proxy?.State ?? 0;           // ChangeGender: WeddingProxy m_nState

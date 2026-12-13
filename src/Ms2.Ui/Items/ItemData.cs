@@ -105,22 +105,44 @@ public sealed class ItemData
     public int FunctionXmlInt(string name) => Atoi(FunctionXmlString(name));
 
     /// <summary>The function's xml values HasKey(name): the parameter is xml values with that attribute.</summary>
-    public bool HasFunctionXmlKey(string name)
+    public bool HasFunctionXmlKey(string name) => FunctionXml?.Attribute(name) != null;
+
+    /// <summary>The parsed function xml, kept for the parameter string it was parsed from (keyed on the reference: the field is
+    /// public and tests set it). Null: the parameter is no xml. One parse per item however often it is read (use, tooltip hover).</summary>
+    internal System.Xml.Linq.XElement FunctionXml
     {
-        string s = FunctionParameter;
-        if (s.Length < 2 || s[0] != '<' || s[^1] != '>') return false;
-        try { return System.Xml.Linq.XElement.Parse(s).Attribute(name) != null; }
-        catch (System.Xml.XmlException) { return false; }
+        get
+        {
+            string s = FunctionParameter;
+            var c = functionXmlCache;
+            if (c == null || !ReferenceEquals(c.Source, s))
+                functionXmlCache = c = new XmlCache(s, HasFunctionXml ? FunctionXmlRoot(s) : null);
+            return c.Root;
+        }
+    }
+    sealed record XmlCache(string Source, System.Xml.Linq.XElement Root);
+    XmlCache functionXmlCache;
+
+    /// <summary>The function's xml values as an element. The data writes some of them with a space after the '&lt;'
+    /// ("&lt; v fieldID=...") which the client's parser reads; XElement needs the tag glued to the bracket. Null: no xml.</summary>
+    static System.Xml.Linq.XElement FunctionXmlRoot(string s)
+    {
+        try { return System.Xml.Linq.XElement.Parse(s); }
+        catch (System.Xml.XmlException) { }
+        int i = 1;
+        while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
+        if (i == 1) return null;
+        try { return System.Xml.Linq.XElement.Parse("<" + s.Substring(i)); }
+        catch (System.Xml.XmlException) { return null; }
     }
 
+    /// <summary>The function's xml values GetIntArray (CXmlData::GetIntArray, astooltip.cpp:5740): the attribute split at ',' with
+    /// each token read with atoi, empty tokens dropped; empty when the parameter has no such attribute.</summary>
+    public List<int> FunctionXmlInts(string name) => HasFunctionXmlKey(name)
+        ? FunctionXmlString(name).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Atoi).ToList() : new List<int>();
+
     /// <summary>The function's xml values GetString(name, ""): "" when the parameter is no xml or has no such attribute.</summary>
-    public string FunctionXmlString(string name)
-    {
-        string s = FunctionParameter;
-        if (s.Length < 2 || s[0] != '<' || s[^1] != '>') return "";
-        try { return (string)System.Xml.Linq.XElement.Parse(s).Attribute(name) ?? ""; }
-        catch (System.Xml.XmlException) { return ""; }
-    }
+    public string FunctionXmlString(string name) => (string)FunctionXml?.Attribute(name) ?? "";
     /// <summary>CItemData::Load (itemdata.cpp:364): &lt;tool itemPreset&gt;, the item model id.</summary>
     public int ItemPreset;
     /// <summary>ItemProperty "sell price" (itemdatastruct.cpp:1136): the &lt;property&gt;&lt;sell price&gt; list, each token

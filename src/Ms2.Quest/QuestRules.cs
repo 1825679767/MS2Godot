@@ -287,6 +287,9 @@ public sealed class QuestRules
     bool? Rewarded(uint id) => ctx.Get((int)id)?.IsRewarded ?? false;
     bool? Active(uint id) => ctx.Get((int)id)?.IsActive ?? false;
 
+    /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0): the requirements alone (the QuestStart item asks this before the start rules).</summary>
+    public bool? CanAcceptQuest(int questId) => CanAccept(questId, 0);
+
     /// <summary>CQuestManagerCommon::CanAcceptQuest (questdata.cpp @0x140745820).</summary>
     bool? CanAccept(int questId, int flag)
     {

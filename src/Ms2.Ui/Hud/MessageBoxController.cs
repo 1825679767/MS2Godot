@@ -734,6 +734,7 @@ public sealed class MessageBoxController : UiController
         if (tokens[0] == InvalidNameRename.Tag) return HandleChangeInvalidCharNameButton(button, tokens[1]);
         if (tokens[0] == InventoryController.ChangeGuildNameTag) return HandleChangeGuildNameButton(button, tokens[1]);
         if (tokens[0] == CharNameChange.Tag) return HandleChangeCharNameButton(button, tokens[1]);
+        if (tokens[0] == InventoryController.OpenMassiveTag) return HandleOpenMassiveButton(button, tokens[1]);
         if (data?.Listener == null) UnportedTag?.Invoke(button, tag);
         return false;
     }
@@ -1017,6 +1018,17 @@ public sealed class MessageBoxController : UiController
         if (CheckGuildName?.Invoke(name) is { } message) { SystemNotice?.Invoke(message); return false; }
         return UseGuildNameItem?.Invoke(data.ItemUid, name) ?? false;
     }
+
+    /// <summary>HandleOpenMassiveButton @0x1419ff130 (uimessagebox.cpp:2193): no record, 1; the yes (button 0) runs the item's checks
+    /// again and uses it with the typed text; a refusal keeps the box (0); another button, 1.</summary>
+    internal bool HandleOpenMassiveButton(int button, string text)
+    {
+        if (data == null) return true;
+        if (button != 0) return true;
+        return UseOpenMassive?.Invoke(data.ItemUid, text) ?? false;
+    }
+    /// <summary>The massive portal box's use: the item uid and the typed text; false keeps the box.</summary>
+    public Func<long, string, bool> UseOpenMassive;
 
     /// <summary>HandleChangeCharNameButton @0x1419feae0 (uimessagebox.cpp:2086): no record, 1; see <see cref="CharNameChange.Answer"/>.
     /// The check goes as SendOp CheckCharName with the name and the box's item uid.</summary>

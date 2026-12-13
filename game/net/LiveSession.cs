@@ -6103,7 +6103,7 @@ public partial class LiveSession : Node
         // MS2_LIVE_EMOTE="step|step|...": "dialog" opens the dynamic action dialog; "use:<id>" clicks that emotion in it
         // ("use:first" the first valid learned one with a row, "use:idle" the first with an idleAnim too); "/<word>" types that line in the first chat window ("word:first"
         // the first reserved word of a valid emotion other than the one playing); "sticker"
-        // opens the sticker dialog and sends its first usable sticker from the preview; "useitem:<id>" double clicks that bag
+        // opens the sticker dialog and sends its first usable sticker from the preview; "give:<id>" gives that item with the GM item command, "useitem:<id>" double clicks that bag
         // item and answers its box yes; "preview:<id>" (or "preview:first", "preview:idle") is the dialog's shift + right click
         // on that emotion (the skill preview, a shot each half second for 6 s as preview_<n>_<k>.png); "close" closes both
         // dialogs; "~N" waits N s.
@@ -6265,6 +6265,12 @@ public partial class LiveSession : Node
                         if (half % 4 == 0 && !string.IsNullOrEmpty(emoteShots))
                             flow.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(emoteShots, $"emote_{n}_{half / 2:00}s.png"));
                     }
+                }
+                else if (step.StartsWith("give:") && int.TryParse(step.AsSpan(5), out int giveId))
+                {
+                    // "give:<item id>": the GM item command typed into the first chat window, then 2 s for the item to arrive in the bag
+                    GD.Print($"live: emote give {giveId}: {(eh.SubmitChatLine($"/item {giveId}") ? "sent" : "no chat window")}");
+                    await Frames(120);
                 }
                 else if (step.StartsWith("useitem:") && int.TryParse(step.AsSpan(8), out int itemId))
                 {
