@@ -20,8 +20,10 @@
 //   key <id> <0 down|1 up|2 char> <windows key code> <character> <mods>
 //   close <id>    quit
 // Events (host -> game):
-//   ready | nosandbox | blocked <id> <url> | popup <id> <url> | loaded <id> <url> | cursor <id> <type> | crashed <id>
-//   closed <id> | error <id> <what> | bye (after quit, the last line)
+//   ready | nosandbox | nav <id> <url> | blocked <id> <url> | popup <id> <url> | loaded <id> <url> | cursor <id> <type>
+//   crashed <id> | closed <id> | error <id> <what> | bye (after quit, the last line)
+// "nav" is an allowed page the browser goes to (m_onNavigate), "blocked" one it did not go to (the game opens it here with
+// "go" when its allow list takes it, else in the system browser), "popup" a new window the page asked for.
 //
 // The sandbox stays on: Chromium's namespace sandbox needs unprivileged user namespaces. Without them the host says
 // "nosandbox" and ends; the game then keeps every page in the system browser. It never runs a setuid helper and never
@@ -138,13 +140,19 @@ struct Page {
     int maxw = 0, maxh = 0, w = 0, h = 0;
     FrameHeader* frame = nullptr;
     size_t frameBytes = 0;
-    std::vector<uint8_t> latest;    // the last painted frame, RGBA, latestW x latestH
+    std::vector<uint8_t> view;      // the last painted view, BGRA as CEF paints it, viewW x viewH
+    int viewW = 0, viewH = 0;
+    std::vector<uint8_t> popup;     // an open select box's list (PET_POPUP), BGRA, at popupRect
+    CefRect popupRect;
+    bool popupShow = false;
+    std::vector<uint8_t> latest;    // the frame for the game: the view with the popup over it, RGBA, latestW x latestH
     int latestW = 0, latestH = 0;
     bool pending = false;           // painted but not yet in the shared file
     std::map<std::string, std::string> headers;
     std::string token;              // cleared by the first request
     std::set<std::string> allowedUrls, allowedOrigins;
     std::string pendingUrl;         // opened before the browser exists
+    std::string lastNav;            // the last address reported with nav
 };
 
 class Client : public CefClient,
@@ -164,6 +172,8 @@ public:
 
     void GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) override;
     void OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) override;
+    void OnPopupShow(CefRefPtr<CefBrowser>, bool show) override;
+    void OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) override;
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
     void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
     bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString& target_url, const CefString&,
@@ -181,6 +191,9 @@ public:
         Emit("cursor\t" + std::to_string(id_) + "\t" + std::to_string(static_cast<int>(type)));
         return true;
     }
+    // Back and forward can restore a page from the history cache without OnBeforeBrowse; the address change still
+    // reports it, so the game's m_onNavigate sees every page the window shows.
+    void OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) override;
     void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
         if (frame->IsMain()) Emit("loaded\t" + std::to_string(id_) + "\t" + frame->GetURL().ToString());
     }
@@ -228,22 +241,65 @@ public:
     }
     static void FlushTask(int id) { if (g_host) g_host->Flush(id); }
 
-    void Paint(int id, const void* buffer, int width, int height) {
+    // COffscreenWebBrowser::OnPaint: the view, or an open select box's list kept apart and drawn over the view
+    // (UpdateTexture's CopyBrowserPixels of m_pPopupPixels at m_rcPopup)
+    void Paint(int id, bool popup, const void* buffer, int width, int height) {
         Page* p = Find(id);
         if (!p || !p->frame) return;
-        width = std::min(width, p->maxw);
-        height = std::min(height, p->maxh);
-        p->latest.resize(static_cast<size_t>(width) * height * 4);
         const uint8_t* src = static_cast<const uint8_t*>(buffer);
-        uint8_t* dst = p->latest.data();
-        // CEF paints BGRA; the game's texture is RGBA
-        for (size_t i = 0, n = static_cast<size_t>(width) * height; i < n; ++i, src += 4, dst += 4) {
-            dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
+        size_t bytes = static_cast<size_t>(width) * height * 4;
+        if (popup) {
+            if (width != p->popupRect.width || height != p->popupRect.height) return;
+            p->popup.assign(src, src + bytes);
+        } else {
+            p->view.assign(src, src + bytes);
+            p->viewW = width;
+            p->viewH = height;
         }
-        p->latestW = width;
-        p->latestH = height;
-        p->pending = true;
+        Compose(*p);
         Flush(id);
+    }
+
+    void Compose(Page& p) {
+        int width = std::min(p.viewW, p.maxw), height = std::min(p.viewH, p.maxh);
+        if (width <= 0 || height <= 0) return;
+        p.latest.resize(static_cast<size_t>(width) * height * 4);
+        // CEF paints BGRA; the game's texture is RGBA
+        for (int y = 0; y < height; ++y) {
+            const uint8_t* src = p.view.data() + static_cast<size_t>(y) * p.viewW * 4;
+            uint8_t* dst = p.latest.data() + static_cast<size_t>(y) * width * 4;
+            for (int x = 0; x < width; ++x, src += 4, dst += 4) {
+                dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
+            }
+        }
+        const CefRect& r = p.popupRect;
+        if (p.popupShow && !p.popup.empty() && static_cast<size_t>(r.width) * r.height * 4 == p.popup.size()) {
+            for (int y = std::max(0, -r.y); y < r.height && r.y + y < height; ++y) {
+                for (int x = std::max(0, -r.x); x < r.width && r.x + x < width; ++x) {
+                    const uint8_t* src = p.popup.data() + (static_cast<size_t>(y) * r.width + x) * 4;
+                    uint8_t* dst = p.latest.data() + (static_cast<size_t>(r.y + y) * width + (r.x + x)) * 4;
+                    dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
+                }
+            }
+        }
+        p.latestW = width;
+        p.latestH = height;
+        p.pending = true;
+    }
+
+    void PopupShow(int id, bool show) {
+        Page* p = Find(id);
+        if (!p) return;
+        p->popupShow = show;
+        if (!show) {
+            p->popupRect = CefRect();
+            p->popup.clear();
+            if (p->browser) p->browser->GetHost()->Invalidate(PET_VIEW);
+        }
+    }
+
+    void PopupSize(int id, const CefRect& rect) {
+        if (Page* p = Find(id)) p->popupRect = rect;
     }
 
     void Open(const std::vector<std::string>& f) {
@@ -373,8 +429,12 @@ void Client::GetViewRect(CefRefPtr<CefBrowser>, CefRect& rect) {
 }
 
 void Client::OnPaint(CefRefPtr<CefBrowser>, PaintElementType type, const RectList&, const void* buffer, int width, int height) {
-    if (type == PET_VIEW) g_host->Paint(id_, buffer, width, height);
+    g_host->Paint(id_, type == PET_POPUP, buffer, width, height);
 }
+
+void Client::OnPopupShow(CefRefPtr<CefBrowser>, bool show) { g_host->PopupShow(id_, show); }
+
+void Client::OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) { g_host->PopupSize(id_, rect); }
 
 void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     Page* p = g_host->Find(id_);
@@ -384,15 +444,27 @@ void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
 
 void Client::OnBeforeClose(CefRefPtr<CefBrowser>) { g_host->Forget(id_); }
 
-// The client's OnBeforeBrowse route: a page window stays on addresses the game allowed (the server's allow list); any
-// other main-frame navigation is cancelled and handed to the game, which opens it here (go) or in the system browser.
+void Client::OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) {
+    Page* p = g_host->Find(id_);
+    if (!p || !frame->IsMain() || url.ToString() == p->lastNav) return;
+    p->lastNav = url.ToString();
+    Emit("nav\t" + std::to_string(id_) + "\t" + p->lastNav);
+}
+
+// The client's OnBeforeBrowse route: a page window stays on addresses the game allowed (the server's allow list) and reports
+// each one (m_onNavigate); any other main-frame navigation is cancelled and handed to the game, which opens it here (go)
+// or in the system browser. A frame inside the page loads only from a server an allowed page came from; any other is
+// cancelled (only allow-listed servers draw in the window).
 bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool, bool is_redirect) {
-    if (!frame->IsMain()) return false;
     Page* p = g_host->Find(id_);
     std::string url = request->GetURL().ToString();
     if (!p || url == "about:blank") return false;
-    if (p->allowedUrls.count(Canonical(url))) return false;
-    if (is_redirect && p->allowedOrigins.count(Origin(url))) return false;
+    if (!frame->IsMain()) return url.rfind("about:", 0) != 0 && !p->allowedOrigins.count(Origin(url));
+    if (p->allowedUrls.count(Canonical(url)) || (is_redirect && p->allowedOrigins.count(Origin(url)))) {
+        p->lastNav = url;
+        Emit("nav\t" + std::to_string(id_) + "\t" + url);
+        return false;
+    }
     Emit("blocked\t" + std::to_string(id_) + "\t" + url);
     return true;
 }
