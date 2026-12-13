@@ -286,11 +286,13 @@ public struct HoldTarget
 /// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
 /// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest), StateWeddingEmotion (0x47,
 /// stateweddingemotiondata.cpp:116-253: the table row's animations in turn or the record's own, looped for the record's
-/// duration, then Idle).
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: the trigger emotion, taxi call, interaction,
+/// duration, then Idle), StateTriggerEmotion (0x35, stateemotionidle.cpp:384-461: a record carries no emotions, so the
+/// playing sequence goes on and its end goes to Idle), StateTriggerFollowNpc (0x46, :497-583: the npc's position,
+/// rotation and sequence each frame).
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: the taxi call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
-/// StateGrabTarget, StateGlide, StateSwimDash and the two emotion states only. The push
+/// StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc and the two emotion states only. The push
 /// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
 /// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
 /// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
@@ -308,7 +310,7 @@ public sealed class RemotePcStates
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
-        StateWeddingEmotion = 0x47;
+        StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -670,6 +672,16 @@ public sealed class RemotePcStates
     IReadOnlyList<string> weddingNames;
     int weddingIndex;
     double weddingStart;
+    /// <summary>StateTriggerFollowNpc's npc (WorldService::FindNpcById): its position (vfunc_18, client z-up), its Z rotation
+    /// in degrees (vfunc_20) and its sync sequence key (CNpc::FUN_141093510); null when no npc of the id is in the field.</summary>
+    public Func<int, (Vector3 Pos, float RotZ, short AnimKey)?> FollowNpcPose;
+    /// <summary>NiActorManager::GetSequenceData(key)'s name on StateTriggerFollowNpc::vfunc_3's actor (the rider for a ridee,
+    /// FUN_141468360 / GetRider, stateemotionidle.cpp:525-527, 541-549); null when its kfm has no sequence of the key.</summary>
+    public Func<short, string> FollowSequenceName;
+    /// <summary>The npc StateTriggerFollowNpc follows (m_spData2->m_nNpc), 0 outside the state.</summary>
+    public int FollowedNpc => Cur == StateTriggerFollowNpc ? followNpc : 0;
+    int followNpc, pendingFollowNpc;
+    short followAnim;                             // m_nAnim: the last npc sequence key played
     object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
@@ -1308,6 +1320,9 @@ public sealed class RemotePcStates
         if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
         // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
         if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
+        // StateDataTriggerFollowNpc::vfunc_2 (@0x1417c4a60, stateemotionidle.cpp:479-482): m_nNpc = m_n64. StateTriggerEmotion's
+        // StateTriggerEmotionData (vfunc_27, :587-591) has no vfunc_1 / vfunc_2 of its own, so a record carries no emotions
+        if (r.State == StateTriggerFollowNpc) pendingFollowNpc = r.SkillId;
         // StateWeddingEmotionData::vfunc_2 (@0x140ac65d0, stateweddingemotiondata.cpp:81-98): the tail's flags, duration,
         // code and keep flag, the record's m_str70 without the table
         if (r.State == StateWeddingEmotion)
@@ -1327,7 +1342,12 @@ public sealed class RemotePcStates
         // pActor->vfunc_59 (statemanager.cpp:637) -> PCBase::vfunc_59 (pcbase.cpp:1098-1112), the PC taken as ready (m_unk_b4):
         // in StateRide with a ridee (m_spB10) the record's state goes to the ridee's vfunc_59 and the rider keeps its own
         // (the ridee's manager takes only the ids it registered, ridee.cpp:365-374)
-        if (Cur == StateRide && Ridee != null) Ridee.ChangeState(r.State, r.Sub, force);
+        if (Cur == StateRide && Ridee != null)
+        {
+            // the ridee's manager runs its own ChangeState on the record's data: its running state decides the re-enter
+            Ridee.pendingFollowNpc = pendingFollowNpc;
+            Ridee.ChangeState(r.State, r.Sub, Ridee.Cur == r.State && Ridee.StateForces(r));
+        }
         else ChangeState(r.State, r.Sub, force);
         pendingGrab = false;                         // the record's StateData goes with the vfunc_59 call that made it
     }
@@ -1376,6 +1396,7 @@ public sealed class RemotePcStates
         : Cur == StateMicroGameRps ? subs[StateMicroGameRps] != r.Sub || !RpsSame(r.SpecialTail)   // StateMicroGameRps::vfunc_28 @0x140b87100
         : Cur == StateMicroGameCoupleDance ? subs[StateMicroGameCoupleDance] != r.Sub || !CoupleDanceSame(r.SpecialTail)   // StateMicroGameCoupleDance::vfunc_28 @0x140b89350
         : Cur == StateWeddingEmotion ? WeddingDiffers(r)
+        : Cur == StateTriggerFollowNpc ? followNpc != r.SkillId           // StateTriggerFollowNpc::vfunc_25 @0x1417c4fe0 (:568-578)
         : Cur == StateEmotion && (!emotionData || emotionId != r.SkillId);
 
     /// <summary>FUN_140b87210 -> StateMicroGameRpsData::FUN_1417c16b0: the kept data's card, mode and action are the record's
@@ -1872,6 +1893,18 @@ public sealed class RemotePcStates
             case StateWeddingEmotion:
                 WeddingEnter();
                 break;
+            case StateTriggerFollowNpc:
+                // StateTriggerFollowNpc::vfunc_4 (@0x1417c4b40, stateemotionidle.cpp:497-519): the record's data (vfunc_27
+                // always makes one, :593-597), m_nAnim 0, Idle when no npc of the id is here; the cube request is MyPC's
+                followNpc = pendingFollowNpc;
+                followAnim = 0;
+                if (FollowNpcPose?.Invoke(followNpc) == null) ChangeState(StateIdle);
+                break;
+            case StateTriggerEmotion:
+                // StateTriggerEmotion::vfunc_4 (@0x1417c4500, stateemotionidle.cpp:384-415) on the record's default data: no
+                // emotion names, mode 0, flag 0, so nothing plays and the sequence playing goes on; vfunc_3 is State's (no
+                // move); the cube request is MyPC's
+                break;
             case StatePvpWinLose:
             {
                 // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
@@ -2226,6 +2259,7 @@ public sealed class RemotePcStates
             case StateLadder: LadderMove(); break;
             case StateClimb: ClimbMove(dt); break;
             case StateSpawn: SpawnMove(dt); break;
+            case StateTriggerFollowNpc: FollowNpcMove(); break;
             case StateJumpTo:
                 // StateJumpTo::vfunc_3 (@0x1417d7090, statejumpto.cpp:99-117) with m_n10 0x29: a record carries no
                 // StateJumpToData (StateJumpTo has no vfunc_27, statejumpto.h:21-25; State::vfunc_27 returns null,
@@ -3660,6 +3694,11 @@ public sealed class RemotePcStates
             WeddingEndOfSequence();
             return;
         }
+        if (Cur == StateTriggerEmotion)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
         if (Cur == StatePvpWinLose)
         {
             if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
@@ -3741,6 +3780,28 @@ public sealed class RemotePcStates
         ChangeState(StateIdle);
     }
 
+    /// <summary>
+    /// StateTriggerFollowNpc::vfunc_3 (@0x1417c4c90, stateemotionidle.cpp:521-562): with the npc gone, StateIdle; else the PC
+    /// stands at the npc's position (vfunc_19), takes its rotation at once (SetRotationAndTargetYaw), and when the npc's
+    /// sequence key is set and differs from the last one plays Jump_Down_A for the jump keys (-2, -3), else the actor's own
+    /// sequence of that key, by name at rate 1 without a restart (PlayAnimation(name, 1, false, false)). No vfunc_68 runs.
+    /// </summary>
+    void FollowNpcMove()
+    {
+        if (FollowNpcPose?.Invoke(followNpc) is not { } npc)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
+        pc.Position = npc.Pos;
+        pc.RotationZ = TargetYaw = npc.RotZ;
+        short key = npc.AnimKey;
+        if (key == 0 || key == followAnim) return;
+        followAnim = key;
+        string name = key is -2 or -3 ? "Jump_Down_A" : FollowSequenceName?.Invoke(key);
+        if (!string.IsNullOrEmpty(name)) pc.PlayNamed(name, 1f);
+    }
+
     /// <summary>PlayAnimation(name, 1, true, ...): the sequence from its start even when it is playing.</summary>
     void WeddingRestart(string name)
     {
@@ -3767,6 +3828,9 @@ public sealed class RemotePcStates
         if (Cur == StateRope) RopeEndOfSequence(action);
         if (Cur == StateLadder) LadderEndOfSequence(action);
         if (Cur == StateClimb) ClimbEndOfSequence(action);
+        // StateTriggerEmotion::EndOfSequence (@0x1417c47d0, stateemotionidle.cpp:431-461): mode 0 steps past the record's
+        // empty list, so the end of the sequence that was playing goes to StateIdle
+        if (Cur == StateTriggerEmotion) ChangeState(StateIdle);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix

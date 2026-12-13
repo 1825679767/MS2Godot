@@ -1803,9 +1803,13 @@ public class RemotePcStatesTests {
             rider.Spawn(); ridee.Spawn();
             rider.RideOn(ridee, 100, 100);
             int before = ridee.Cur;
+            var entered = new List<int>();
+            ridee.StateChanged = entered.Add;
             rider.ServerState(id, 100, 100);
             Assert.That(rider.Cur, Is.EqualTo(RemotePcStates.StateRide), $"state {id:x}: the rider keeps its own state");
-            if (Array.IndexOf(own, id) >= 0) { Assert.That(ridee.Cur, Is.EqualTo(id), $"state {id:x}"); taken++; }
+            // StateTriggerFollowNpc::vfunc_4 (stateemotionidle.cpp:490-507): no npc of the id -> StateIdle right after the enter
+            if (id == RemotePcStates.StateTriggerFollowNpc) { Assert.That((entered.Contains(id), ridee.Cur), Is.EqualTo((true, RemotePcStates.StateIdle))); taken++; }
+            else if (Array.IndexOf(own, id) >= 0) { Assert.That(ridee.Cur, Is.EqualTo(id), $"state {id:x}"); taken++; }
             else { Assert.That(ridee.Cur, Is.EqualTo(before), $"state {id:x}: not registered"); ignored++; }
         }
         Assert.That((taken, ignored), Is.EqualTo((own.Length, 256 - own.Length)));
@@ -3559,6 +3563,117 @@ public class RemotePcStatesTests {
         Run(sm, 1.3f);
         Assert.That(b.Sequences.Count(n => n == "Emotion_HandKiss_A"), Is.EqualTo(1), "the same animation does not enter again");
         Assert.That(states.Count(s => s == RemotePcStates.StateIdle), Is.EqualTo(0));
+    }
+
+    static (Body b, RemotePcStates sm, List<int> states) OnIdle(RemotePcStates sm = null, Body b = null) {
+        b ??= new Body { Position = Vector3.Zero };
+        sm ??= new RemotePcStates(b);
+        var states = new List<int>();
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        b.Sequences.Clear();
+        sm.StateChanged = states.Add;
+        return (b, sm, states);
+    }
+
+    [Test] public void TriggerEmotionKeepsTheSequenceAndEndsInIdle() {
+        // A remote's StateTriggerEmotionData is the default one (no vfunc_1/2 reads the record): mode 0, no list, so
+        // vfunc_4 plays nothing and the playing sequence goes on; EndOfSequence @0x1417c47d0 (stateemotionidle.cpp:431-461)
+        // then takes index 1 >= count 0 -> StateIdle. Whole list: both end paths (a named sequence, an action-table one).
+        foreach (bool named in new[] { true, false }) {
+            var (b, sm, states) = OnIdle();
+            b.Position = new Vector3(5, 5, 0);
+            sm.Push(Rec(RemotePcStates.StateTriggerEmotion, 0, new Vector3(80, 0, 0), new Vector2(1, 0), 0.4f));
+            Run(sm, 0.4f);
+            Assert.That((sm.Cur, b.Sequences.Count), Is.EqualTo((RemotePcStates.StateTriggerEmotion, 0)), "plays nothing on enter");
+            var at = b.Position;
+            Run(sm, 0.3f);
+            Assert.That(b.Position, Is.EqualTo(at), "State::vfunc_3 moves nothing");
+            if (named) sm.NamedSequenceEnded(); else sm.SequenceEnded(b.Current);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle), named ? "named end" : "action end");
+            Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateTriggerEmotion, RemotePcStates.StateIdle }));
+        }
+    }
+
+    static (Body b, RemotePcStates sm, List<int> states, Dictionary<int, (Vector3, float, short)> npcs) OnFollow() {
+        var npcs = new Dictionary<int, (Vector3, float, short)>();
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b) {
+            FollowNpcPose = id => npcs.TryGetValue(id, out var n) ? n : null,
+            FollowSequenceName = k => k == 5 ? "Npc_Seq_A" : k == 6 ? "Npc_Seq_B" : null,
+        };
+        var (_, _, states) = OnIdle(sm, b);
+        return (b, sm, states, npcs);
+    }
+
+    [Test] public void TriggerFollowNpcCopiesTheNpcAndPlaysItsKeyOncePerChange() {
+        // StateTriggerFollowNpc (stateemotionidle.cpp:467-597): vfunc_2 takes the npc id from the record's m_n64; vfunc_3
+        // puts the pc on the npc (vfunc_19 + SetRotationAndTargetYaw) and plays the sequence of the npc's animation key
+        // at rate 1 when it is nonzero and changed; -2 / -3 play Jump_Down_A
+        var (b, sm, states, npcs) = OnFollow();
+        npcs[77] = (new Vector3(300, 200, 50), 90f, 5);
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.4f, skill: 77));
+        Run(sm, 0.2f);
+        Assert.That((sm.Cur, sm.FollowedNpc, b.Position, b.RotationZ), Is.EqualTo((RemotePcStates.StateTriggerFollowNpc, 77, new Vector3(300, 200, 50), 90f)));
+        Assert.That((b.Sequences.ToArray(), b.NamedRates.ToArray()), Is.EqualTo((new[] { "Npc_Seq_A" }, new[] { 1f })));
+        npcs[77] = (new Vector3(320, 210, 50), 45f, 5);
+        Run(sm, 0.2f);
+        Assert.That((b.Position, b.RotationZ, b.NamedRates.Count), Is.EqualTo((new Vector3(320, 210, 50), 45f, 1)), "the same key plays once");
+        npcs[77] = (new Vector3(320, 210, 50), 45f, 0);
+        Run(sm, 0.1f);
+        Assert.That(b.NamedRates.Count, Is.EqualTo(1), "key 0 plays nothing");
+        foreach (short k in new short[] { -2, 6, -3 }) {
+            npcs[77] = (new Vector3(320, 210, 50), 45f, k);
+            Run(sm, 0.1f);
+            Assert.That(b.Sequences[^1], Is.EqualTo(k == 6 ? "Npc_Seq_B" : "Jump_Down_A"), $"key {k}");
+        }
+        Assert.That(b.NamedRates.Count, Is.EqualTo(4));
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateTriggerFollowNpc }));
+    }
+
+    [Test] public void TriggerFollowNpcWithoutTheNpcIsIdle() {
+        // vfunc_4 (:490-507) and vfunc_3 (:513-520): FindNpcById failing -> StateIdle, on enter and on any later frame
+        var (b, sm, states, npcs) = OnFollow();
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.4f, skill: 12));
+        Run(sm, 0.2f);
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateTriggerFollowNpc, RemotePcStates.StateIdle }), "no npc at enter");
+        npcs[13] = (new Vector3(10, 0, 0), 0f, 0);
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.7f, skill: 13));
+        Run(sm, 0.2f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTriggerFollowNpc));
+        npcs.Remove(13);
+        Run(sm, 0.1f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle), "the npc gone later");
+    }
+
+    [Test] public void TriggerFollowNpcEntersAgainOnlyForAnotherNpc() {
+        // vfunc_25 @0x1417c4fe0 (:568-578): the same npc keeps the state (the last key stays), another npc enters it again
+        var (b, sm, states, npcs) = OnFollow();
+        npcs[1] = (new Vector3(10, 0, 0), 0f, 5);
+        npcs[2] = (new Vector3(90, 0, 0), 0f, 5);
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.4f, skill: 1));
+        Run(sm, 0.2f);
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.6f, skill: 1));
+        Run(sm, 0.2f);
+        Assert.That((states.Count, b.NamedRates.Count), Is.EqualTo((1, 1)), "same npc");
+        sm.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, b.Position, Vector2.Zero, 0.8f, skill: 2));
+        Run(sm, 0.2f);
+        Assert.That((states.Count, sm.FollowedNpc, b.Position.X, b.NamedRates.Count), Is.EqualTo((2, 2, 90f, 2)), "another npc: the key plays again");
+    }
+
+    [Test] public void AMountFollowsTheNpcOfItsRidersRecord() {
+        // Ridee registers 0x46 (ridee.cpp:365-374); PCBase::vfunc_59 passes the rider's record on, so the mount's
+        // StateTriggerFollowNpcData reads the same m_n64
+        var npcs = new Dictionary<int, (Vector3, float, short)> { [40] = (new Vector3(60, 60, 0), 180f, 0) };
+        var rb = new Body { Position = Vector3.Zero };
+        var rider = new RemotePcStates(new Body());
+        var ridee = new RemotePcStates(rb, ridee: true) { FollowNpcPose = id => npcs.TryGetValue(id, out var n) ? n : null };
+        rider.Spawn(); ridee.Spawn();
+        rider.RideOn(ridee, 100, 100);
+        rider.Push(Rec(RemotePcStates.StateTriggerFollowNpc, 0, Vector3.Zero, Vector2.Zero, 0.1f, skill: 40));
+        Run(rider, 0.2f); Run(ridee, 0.2f);
+        Assert.That((rider.Cur, ridee.Cur, ridee.FollowedNpc, rb.Position), Is.EqualTo((RemotePcStates.StateRide, RemotePcStates.StateTriggerFollowNpc, 40, new Vector3(60, 60, 0))));
     }
 
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
