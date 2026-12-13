@@ -23,9 +23,7 @@ public class WebBrowserServiceTests
     [Test]
     public void DefaultsAndEmptyAddressesKeepTheHeldOnes()
     {
-        var s = new WebBrowserService();
-        Assert.That(s.ExpandUrlPrefix("maview:/a"), Is.EqualTo("http://ms2plan:8000/a"), "webbrowserservice.cpp:29");
-        Assert.That(s.ExpandUrlPrefix("api:/a"), Is.EqualTo("http://ms2plan:8002/a"), "webbrowserservice.cpp:28");
+        var s = new WebBrowserService { Log = null };
         s.ServerEnter("http://h:1", "http://a:2", null);
         s.ServerEnter("", null, "");                 // SetMaviewUrl / SetWebApiUrl: only a non-empty address is taken
         Assert.That((s.MaviewUrl, s.WebApiUrl), Is.EqualTo(("http://h:1", "http://a:2")));
@@ -33,12 +31,35 @@ public class WebBrowserServiceTests
     }
 
     [Test]
+    public void AnUnsentBaseExpandsToNothingNotTheDefineHost()
+    {
+        // the client starts at http://ms2plan:8000 / :8002 (webbrowserservice.cpp:28-29), a host no player reaches
+        var logs = new List<string>();
+        var s = new WebBrowserService { Log = logs.Add };
+        Assert.That((s.MaviewUrl, s.WebApiUrl), Is.EqualTo(("", "")));
+        Assert.That(s.ExpandUrlPrefix("maview:/a"), Is.Null);
+        Assert.That(s.ExpandUrlPrefix("search:x"), Is.Null);
+        Assert.That(s.ExpandUrlPrefix("api:/a"), Is.Null);
+        Assert.That(s.ExpandUrlPrefix("maview:/b"), Is.Null);
+        Assert.That(logs, Has.Count.EqualTo(2), "one line per base: " + string.Join(" | ", logs));
+        Assert.That(s.ExpandUrlPrefix("external:http://x/"), Is.EqualTo("http://x/"));
+        Assert.That(s.ExpandUrlPrefix("http://x/"), Is.EqualTo("http://x/"));
+
+        s.ServerEnter("http://h:1", "", "");          // the upstream server sends no api address
+        Assert.That(s.ExpandUrlPrefix("maview:/a"), Is.EqualTo("http://h:1/a"));
+        Assert.That(s.ExpandUrlPrefix("search:x"), Is.EqualTo("http://h:1/search?q=x"));
+        Assert.That(s.ExpandUrlPrefix("api:/a"), Is.Null);
+        Assert.That(logs, Has.Count.EqualTo(2));
+    }
+
+    [Test]
     public void ALongRestIsKeptWhole()
     {
         // the client's strcpy_s(szRest, 200, ...) ends in the invalid parameter handler for 200+ chars; this keeps it
         var s = new WebBrowserService();
+        s.ServerEnter("http://h:1", "", "");
         string rest = "/" + new string('q', 250);
-        Assert.That(s.ExpandUrlPrefix("maview:" + rest), Is.EqualTo(s.MaviewUrl + rest));
+        Assert.That(s.ExpandUrlPrefix("maview:" + rest), Is.EqualTo("http://h:1" + rest));
     }
 
     [Test]

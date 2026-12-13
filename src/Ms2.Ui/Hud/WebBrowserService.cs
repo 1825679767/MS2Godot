@@ -10,15 +10,23 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public sealed class WebBrowserService
 {
-    /// <summary>g_strMaviewURL's start value (webbrowserservice.cpp:29).</summary>
+    /// <summary>g_strMaviewURL's start value in the client (webbrowserservice.cpp:29), a host inside the developer's network.
+    /// Not used here: an address the server never sent stays empty (<see cref="MaviewUrl"/>).</summary>
     public const string DefaultMaviewUrl = "http://ms2plan:8000";
-    /// <summary>g_strWebApiURL's start value (webbrowserservice.cpp:28).</summary>
+    /// <summary>g_strWebApiURL's start value in the client (webbrowserservice.cpp:28); not used here, as
+    /// <see cref="DefaultMaviewUrl"/>.</summary>
     public const string DefaultWebApiUrl = "http://ms2plan:8002";
 
-    /// <summary>g_strMaviewURL: the "maview:" and "search:" prefixes expand to it; OpenBrowser's start page.</summary>
-    public string MaviewUrl { get; private set; } = DefaultMaviewUrl;
-    /// <summary>g_strWebApiURL: the "api:" prefix expands to it.</summary>
-    public string WebApiUrl { get; private set; } = DefaultWebApiUrl;
+    /// <summary>g_strMaviewURL: the "maview:" and "search:" prefixes expand to it; OpenBrowser's start page. Empty until the
+    /// server sends one: the client starts at <see cref="DefaultMaviewUrl"/>, which no player can reach, so a page on it would
+    /// open a dead address.</summary>
+    public string MaviewUrl { get; private set; } = "";
+    /// <summary>g_strWebApiURL: the "api:" prefix expands to it. Empty until the server sends one, as <see cref="MaviewUrl"/>.</summary>
+    public string WebApiUrl { get; private set; } = "";
+
+    /// <summary>Where the one line per prefix goes when an address cannot expand (its base is empty).</summary>
+    public Action<string> Log = Console.WriteLine;
+    bool loggedMaview, loggedApi;
 
     /// <summary>The client region (DAT_143ab0248: 0 KR, 1 JP, 2 NA) for <see cref="IsAllowedUrl"/>.</summary>
     public Func<int> Region = () => 0;
@@ -76,17 +84,29 @@ public sealed class WebBrowserService
     /// ExpandUrlPrefix (@0x141b794e0, webbrowserservice.cpp:474): "maview:" becomes the maview address, "api:" the web api
     /// address, "search:" the maview address plus "/search?q=", "external:" nothing; the rest of the text follows. Any other
     /// address comes back unchanged; a null one gives null (the client leaves its output alone).
+    /// A "maview:", "search:" or "api:" address whose base the server never sent gives null, so nothing opens (the client
+    /// would expand it to its unreachable start host); the first such address of each base is logged once.
     /// The client copies the rest with strcpy_s into 200 chars: a rest of 200 chars or more ends in the invalid parameter
     /// handler, which is the crash dump handler (minidump.cpp:94). Here the whole rest is kept and nothing ends.
     /// </summary>
     public string ExpandUrlPrefix(string url)
     {
         if (url == null) return null;
-        if (url.StartsWith("maview:", StringComparison.Ordinal)) return MaviewUrl + url.Substring(7);
-        if (url.StartsWith("api:", StringComparison.Ordinal)) return WebApiUrl + url.Substring(4);
-        if (url.StartsWith("search:", StringComparison.Ordinal)) return MaviewUrl + "/search?q=" + url.Substring(7);
+        if (url.StartsWith("maview:", StringComparison.Ordinal)) return MaviewUrl.Length == 0 ? NoBase(url, ref loggedMaview) : MaviewUrl + url.Substring(7);
+        if (url.StartsWith("api:", StringComparison.Ordinal)) return WebApiUrl.Length == 0 ? NoBase(url, ref loggedApi) : WebApiUrl + url.Substring(4);
+        if (url.StartsWith("search:", StringComparison.Ordinal)) return MaviewUrl.Length == 0 ? NoBase(url, ref loggedMaview) : MaviewUrl + "/search?q=" + url.Substring(7);
         if (url.StartsWith("external:", StringComparison.Ordinal)) return url.Substring(9);
         return url;
+    }
+
+    string NoBase(string url, ref bool logged)
+    {
+        if (!logged)
+        {
+            logged = true;
+            Log?.Invoke("web: " + url + " not opened, the server sent no address for its prefix");
+        }
+        return null;
     }
 }
 
