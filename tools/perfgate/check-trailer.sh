@@ -1,16 +1,29 @@
 #!/bin/bash
-# tools/perfgate/check-trailer.sh RANGE: every commit in RANGE (git rev-list syntax, e.g. origin/main..HEAD) that changes
-# tools/perfgate/baseline.json must carry a "Perf-baseline: <reason>" trailer with a reason (the key matches in any case).
-# Prints each such commit and its reason (for the reviewer to accept or not). Exits 1 when one lacks it, 2 on a missing
-# or bad RANGE.
+# tools/perfgate/check-trailer.sh RANGE (git rev-list syntax, e.g. origin/main..HEAD) runs two checks:
+# 1. identity: every commit in RANGE must have author AND committer exactly
+#    "riyukuro <68317883+riyukuro@users.noreply.github.com>" (the merge gate and the push step refuse any other).
+#    Each offending commit is printed with its author and committer.
+# 2. every commit in RANGE that changes tools/perfgate/baseline.json must carry a "Perf-baseline: <reason>" trailer
+#    with a reason (the key matches in any case). Prints each such commit and its reason (for the reviewer to accept or not).
+# Exit codes: 0 all good; 1 a baseline commit lacks the trailer; 2 missing or bad RANGE; 3 a commit has another identity
+# (3 wins when both fail).
 set -u
 [ $# = 1 ] || { echo "usage: tools/perfgate/check-trailer.sh RANGE" >&2; exit 2; }
 cd "$(dirname "$0")/../.." || exit 2
+want="riyukuro <68317883+riyukuro@users.noreply.github.com>"
 revs=$(git rev-list "$1" -- tools/perfgate/baseline.json) || { echo "perfgate: bad range: $1" >&2; exit 2; }
+ident=0
+while IFS='|' read -r h a c; do
+  [ -n "$h" ] || continue
+  if [ "$a" != "$want" ] || [ "$c" != "$want" ]; then
+    echo "perfgate: $h: identity is not '$want' (author '$a', committer '$c')"; ident=1
+  fi
+done < <(git log --format='%h|%an <%ae>|%cn <%ce>' "$1")
 bad=0
 for c in $revs; do
   reason=$(git log -1 --format='%(trailers:key=Perf-baseline,valueonly)' "$c" | sed '/^[[:space:]]*$/d' | head -1)
   if [ -z "$reason" ]; then echo "perfgate: $(git log -1 --format='%h %s' "$c"): changes the baseline without a Perf-baseline: trailer"; bad=1
   else echo "perfgate: $(git log -1 --format='%h' "$c") updates the baseline: $reason"; fi
 done
+[ $ident = 1 ] && exit 3
 exit $bad
