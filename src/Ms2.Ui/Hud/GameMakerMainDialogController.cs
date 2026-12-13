@@ -28,16 +28,22 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>CFileDialog::DoModal for <see cref="Filter"/>: answers (path, file name) through the callback, or null when the user
     /// cancels (the client's dialog is modal; a host that cannot block answers later).</summary>
     public Action<Action<(string Path, string FileName)?>> ChooseFile = done => done(null);
-    /// <summary>CFile::Open + Read of a path: the file's text; null when it cannot be read.</summary>
-    public Func<string, string> ReadFile = _ => null;
+    /// <summary>CFile::Open + Read of a path: the file's raw bytes, at most <see cref="MaxReadBytes"/> of them (the host reads no
+    /// more, so a huge file is never loaded; what is read decides: the BOM, the first NUL and the cap are applied here); null when
+    /// it cannot be read.</summary>
+    public Func<string, byte[]> ReadFile = _ => null;
     /// <summary>FUN_140710590: sends a packet; false when it did not go out.</summary>
     public Func<IOutPacket, bool> Send = _ => false;
-    /// <summary>The longest script one packet carries: the text is written by WriteString, a u16 length then one byte per
-    /// character (the writer keeps the low byte of each char), so the cap is a character count.</summary>
+    /// <summary>The longest script one packet carries, in bytes: the u16 length of the packet's string.</summary>
     public const int MaxScriptBytes = ushort.MaxValue;
-    /// <summary>The system chat line for a script over <see cref="MaxScriptBytes"/>. Our own text: the client has no such line (it
-    /// would write a length that wraps and send a broken string).</summary>
+    /// <summary>What a host reads of a file at most: the cap, a UTF-8 BOM and one byte more, so that a longer file is seen as too long.</summary>
+    public const int MaxReadBytes = MaxScriptBytes + 3 + 1;
+    /// <summary>The system chat line for a script over <see cref="MaxScriptBytes"/>. Our own text and guard: the client's WriteString
+    /// cuts the string to its first 0xffff bytes (packet.h:68-74, Left(0xffff)); a cut script would not parse, so ours refuses it
+    /// and says so.</summary>
     public const string TooLongText = "The script is longer than 65535 bytes, so it was not sent.";
+    /// <summary>The system chat line for a script file that could not be read (our own: the client says nothing).</summary>
+    public const string UnreadableText = "The script file could not be read.";
     /// <summary>Shows a system chat line (a host stand-in for the chat's system message).</summary>
     public Action<string> SystemMessage = _ => { };
 
@@ -70,13 +76,14 @@ public sealed class GameMakerMainDialogController : UiController
     void Play()
     {
         if (path.Length == 0) return;
-        if (ReadFile(path) is not { } text) return;
-        int end = text.IndexOf('\0');                          // WriteString of the read buffer: up to the first NUL (uigamemakermaindialog.cpp:84-87)
-        SendScript(end >= 0 ? text[..end] : text);
+        if (ReadFile(path) is not { } bytes) { SystemMessage(UnreadableText); return; }
+        int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;   // our own step: a UTF-8 BOM is no script text
+        int end = Array.IndexOf(bytes, (byte)0, skip);          // WriteString of the read buffer: up to the first NUL (uigamemakermaindialog.cpp:84-87)
+        SendScript(bytes.AsSpan(skip, (end >= 0 ? end : bytes.Length) - skip).ToArray());
     }
 
-    /// <summary>The Ugd packet of a script: over <see cref="MaxScriptBytes"/> characters it is not sent and a system line says so.</summary>
-    void SendScript(string script)
+    /// <summary>The Ugd packet of a script: over <see cref="MaxScriptBytes"/> bytes it is not sent and a system line says so.</summary>
+    void SendScript(byte[] script)
     {
         if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
         Send(new UgdScriptRequest(script));
@@ -85,7 +92,7 @@ public sealed class GameMakerMainDialogController : UiController
     void Execute(string command)
     {
         if (string.IsNullOrEmpty(command)) return;
-        SendScript(command);
+        SendScript(System.Text.Encoding.UTF8.GetBytes(command));
     }
 
     /// <summary>vfunc_43 (@0x140c19a30): ASDialog::vfunc_2(8, -5, -5).</summary>

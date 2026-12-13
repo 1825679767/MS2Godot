@@ -219,7 +219,7 @@ public partial class HudScene
             Send = p => live?.SendMinigame(p) ?? false,
             ChooseFile = ChooseLuaFile,
             SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
-            ReadFile = path => { try { return System.IO.File.ReadAllText(path); } catch (Exception) { return null; } },
+            ReadFile = ReadLuaFile,
         };
     }
 
@@ -230,6 +230,21 @@ public partial class HudScene
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.CurrentEntry is not { } entry) return;
         if (GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen)) OpenMinigameDialog("GameMakerMainDialog");
+    }
+
+    /// <summary>The raw bytes of a script file, at most <see cref="GameMakerMainDialogController.MaxReadBytes"/> of them (a bigger file
+    /// is never loaded whole); null when it cannot be opened or read.</summary>
+    static byte[] ReadLuaFile(string path)
+    {
+        try
+        {
+            using var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite);
+            var b = new byte[(int)Math.Min(fs.Length, GameMakerMainDialogController.MaxReadBytes)];
+            fs.ReadExactly(b);
+            return b;
+        }
+        catch (System.IO.IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
     }
 
     FileDialog luaPicker;   // the shown "Lua Script" dialog, for the live step

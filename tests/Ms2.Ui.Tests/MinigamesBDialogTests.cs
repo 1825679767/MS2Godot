@@ -114,7 +114,7 @@ public class MinigamesBDialogTests
         {
             Send = p => { sent.Add(Bytes(p)); return true; },
             ChooseFile = done => done(("/x/a.lua", "a.lua")),
-            ReadFile = path => path == "/x/a.lua" ? "print(1)" : null,
+            ReadFile = path => path == "/x/a.lua" ? Utf8("print(1)") : null,
         };
         var h = Load(c, out _);
         var label = h.Child("m_labelTitle");
@@ -152,9 +152,11 @@ public class MinigamesBDialogTests
         Assert.That(c.IsClosed, Is.True);
     }
 
-    // The Design Lab console's script packet (Ugd 0x1e) and its cap: the u16 length of WriteString holds 65535 bytes at most, so a longer
+    // The Design Lab console's script packet (Ugd 0x1e) and its cap: the u16 byte length of the packet string holds 65535 bytes at most, so a longer
     // script is not sent and a system chat line says so.
-    static GameMakerMainDialogController CapConsole(List<IOutPacket> sent, List<string> chat, string file)
+    static byte[] Utf8(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+
+    static GameMakerMainDialogController CapConsole(List<IOutPacket> sent, List<string> chat, byte[] file)
     {
         var c = new GameMakerMainDialogController
         {
@@ -178,7 +180,7 @@ public class MinigamesBDialogTests
     public void AScriptOverTheCapSendsNothingAndSaysSo(string set)
     {
         var sent = new List<IOutPacket>(); var chat = new List<string>();
-        PickAndPlay(CapConsole(sent, chat, new string('a', GameMakerMainDialogController.MaxScriptBytes + 1)));
+        PickAndPlay(CapConsole(sent, chat, Utf8(new string('a', GameMakerMainDialogController.MaxScriptBytes + 1))));
         Assert.That(sent, Is.Empty);
         Assert.That(chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText }));
     }
@@ -188,7 +190,7 @@ public class MinigamesBDialogTests
     public void AScriptAtTheCapIsSentWholeWithItsLength(string set)
     {
         var sent = new List<IOutPacket>(); var chat = new List<string>();
-        PickAndPlay(CapConsole(sent, chat, new string('a', GameMakerMainDialogController.MaxScriptBytes)));
+        PickAndPlay(CapConsole(sent, chat, Utf8(new string('a', GameMakerMainDialogController.MaxScriptBytes))));
         Assert.That(chat, Is.Empty);
         Assert.That(sent, Has.Count.EqualTo(1));
         var bytes = Bytes(sent[0]);
@@ -198,18 +200,58 @@ public class MinigamesBDialogTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
-    public void TheCapCountsCharactersAsTheWriterDoes(string set)
+    public void TheCapCountsUtf8BytesNotCharacters(string set)
     {
-        // WriteString writes a u16 character count and one byte per character: 65536 two byte characters wrap the length,
-        // 65535 do not (the length is ff ff and the packet is 4 + 65535 bytes)
+        // 21845 three byte characters are 65535 bytes (sent, length ff ff), 21846 are 65538 (refused)
         var sent = new List<IOutPacket>(); var chat = new List<string>();
-        PickAndPlay(CapConsole(sent, chat, new string('\u00e9', 65536)));
+        PickAndPlay(CapConsole(sent, chat, Utf8(new string('\uAC00', 21846))));
         Assert.That(sent, Is.Empty);
-        Assert.That(chat, Has.Count.EqualTo(1));
-        PickAndPlay(CapConsole(sent, chat, new string('\u00e9', 65535)));
+        Assert.That(chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText }));
+        PickAndPlay(CapConsole(sent, chat, Utf8(new string('\uAC00', 21845))));
         Assert.That(sent, Has.Count.EqualTo(1));
         Assert.That(Bytes(sent[0])[..4], Is.EqualTo(new byte[] { 0x1e, 0, 0xff, 0xff }));
         Assert.That(Bytes(sent[0]), Has.Length.EqualTo(4 + 65535));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AFileReadBeyondTheCapIsTooLongWithoutAnyNulAndCutAtOneThatComesFirst(string set)
+    {
+        // the host reads at most MaxReadBytes: more than the cap and no NUL is too long; a NUL before the cap ends the script
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        PickAndPlay(CapConsole(sent, chat, new byte[GameMakerMainDialogController.MaxReadBytes].Select(_ => (byte)'a').ToArray()));
+        Assert.That(sent, Is.Empty);
+        Assert.That(chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText }));
+        var big = new byte[GameMakerMainDialogController.MaxReadBytes];
+        Array.Fill(big, (byte)'a'); big[5] = 0;
+        PickAndPlay(CapConsole(sent, chat, big));
+        Assert.That(Bytes(sent[0]), Is.EqualTo(new byte[] { 0x1e, 0, 5, 0, 97, 97, 97, 97, 97 }));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AUtf8BomIsDroppedAndAnUnreadableFileSaysSo(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        PickAndPlay(CapConsole(sent, chat, new byte[] { 0xEF, 0xBB, 0xBF, (byte)'x' }));
+        Assert.That(Bytes(sent[0]), Is.EqualTo(new byte[] { 0x1e, 0, 1, 0, (byte)'x' }));
+        PickAndPlay(CapConsole(sent, chat, null));
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That(chat, Is.EqualTo(new[] { GameMakerMainDialogController.UnreadableText }));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AKoreanScriptGoesOutAsItsUtf8FileBytes(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        var file = Utf8("-- \uAC00\nprint('\uD55C\uAE00')");
+        var c = CapConsole(sent, chat, file);
+        PickAndPlay(c);
+        c.OnCallback("OnExecute", new object[] { "-- \uAC00\nprint('\uD55C\uAE00')" });
+        Assert.That(Bytes(sent[0])[4..], Is.EqualTo(file), "a file's bytes unchanged");
+        Assert.That(Bytes(sent[1]), Is.EqualTo(Bytes(sent[0])), "a typed line is the same UTF-8");
+        Assert.That(Bytes(sent[0])[2] | Bytes(sent[0])[3] << 8, Is.EqualTo(file.Length), "the length is the byte count");
     }
 
     [TestCaseSource(nameof(Sets))]
@@ -228,7 +270,7 @@ public class MinigamesBDialogTests
     public void ATypedLineSendsTheSamePacketAsAFileOfTheSameText(string set)
     {
         var sent = new List<IOutPacket>(); var chat = new List<string>();
-        var c = CapConsole(sent, chat, "print(1)");
+        var c = CapConsole(sent, chat, Utf8("print(1)"));
         PickAndPlay(c);
         c.OnCallback("OnExecute", new object[] { "print(1)" });
         Assert.That(sent, Has.Count.EqualTo(2));
@@ -249,7 +291,7 @@ public class MinigamesBDialogTests
         {
             Send = p => { sent.Add(p); return true; },
             ChooseFile = done => done(pick),
-            ReadFile = path => path == "a.lua" ? "print(1)\0junk" : path == "b.lua" ? "print(2)" : null,
+            ReadFile = path => path == "a.lua" ? Utf8("print(1)\0junk") : path == "b.lua" ? Utf8("print(2)") : null,
         };
         Load(c, out _);
         c.OnCallback("OnOpen", Array.Empty<object>());
@@ -257,7 +299,7 @@ public class MinigamesBDialogTests
         pick = ("b.lua", "b.lua");
         c.OnCallback("OnOpen", Array.Empty<object>());
         c.OnCallback("OnPlay", Array.Empty<object>());
-        Assert.That(sent.ConvertAll(p => ((UgdScriptRequest)p).Script), Is.EqualTo(new[] { "print(1)", "print(2)" }));
+        Assert.That(sent.ConvertAll(p => System.Text.Encoding.UTF8.GetString(((UgdScriptRequest)p).Script)), Is.EqualTo(new[] { "print(1)", "print(2)" }));
         Assert.That(c.OnCallback("OnConsole", Array.Empty<object>()), Is.True);
         Assert.That(sent, Has.Count.EqualTo(2), "OnConsole sends nothing");
         Assert.That(c.OnCallback("OnNope", Array.Empty<object>()), Is.False);
