@@ -1,3 +1,4 @@
+using Ms2.Formats.Model;
 using System.Linq;
 using Ms2.Formats.World;
 using Ms2.Ui.Hud;
