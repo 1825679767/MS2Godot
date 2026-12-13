@@ -29,10 +29,10 @@ namespace Ms2.Formats.World;
 /// </summary>
 public sealed class LampGrid
 {
-    /// <summary>The lamps a grid cell names (three texels' four bytes each): in the towns with up to 17 lamps reaching one
-    /// cell, past the twelfth their share stays under the census's (<see cref="OverflowShare"/>); a crowded plaza's cell
-    /// leaves the rest to <see cref="Packed"/>.</summary>
-    public const int Slots = 12;
+    /// <summary>The lamps a grid cell names (six texels' four bytes each): the towns' up to 17 lamps reaching one cell all
+    /// fit; a crowded plaza's cell leaves the rest to <see cref="Packed"/> (with twelve, the lamps it left out stood close
+    /// enough that the lattice lit the points under a lamp's head over their light).</summary>
+    public const int Slots = 24;
     /// <summary>A cell names a lamp by its table index plus one in a byte (0: none).</summary>
     public const int MaxLamps = 255;
     /// <summary>The grid's most cells on a side, and its smallest cell (field units, the ground blocks' 150 less a third).</summary>
@@ -186,10 +186,13 @@ public sealed class LampGrid
                 v[0], v[1], v[2], v[3], Math.Max(lamp.Drop, 0f)));
             g.Lamps.Add(lamp);
         }
-        // the cells rank every lamp by its light with every part lit from its head, a cycling one's reach grown by its
-        // lenses' lights' farthest from the head, so a cell takes it wherever the lens it shows lights; it then stands at the
-        // lens shown and gives what its parts show
+        // the cells take every lamp its light reaches, a cycling one's reach grown by its lenses' lights' farthest from the
+        // head, so a cell takes it wherever the lens it shows lights; they rank it by its light with every part lit from its
+        // head, a cycling one's from the lenses it may show (each, and all lit at once), each shut in as its sight from there:
+        // a lens its own model shuts in never ranks over a lamp that lights the cell; it then stands at the lens shown and
+        // gives what its parts show
         var reach = new float[g.Lights.Count];
+        var lenses = new Light[g.Lights.Count][];
         for (int i = 0; i < g.Lights.Count; i++)
         {
             reach[i] = g.Lights[i].Range;
@@ -205,9 +208,10 @@ public sealed class LampGrid
                     if (p.Open) g.LensesOpen++; else g.LensesClosed++;
                 }
             g.LensFar = MathF.Max(g.LensFar, (float)far);
+            lenses[i] = Lenses(g.Lights[i], cycle, reach[i]);
             g.Lights[i] = g.Lights[i] with { Range = (float)(reach[i] + far) };
         }
-        g.Place();
+        g.Place(lenses);
         Span<float> seen = stackalloc float[4];
         for (int i = 0; i < g.Lights.Count; i++)
         {
@@ -386,9 +390,49 @@ public sealed class LampGrid
         return list;
     }
 
-    // the grid over every lamp's reach, its cells filled with the lamps reaching them brightest at their nearest point,
-    // then the census of what the cells leave out (Overflow)
-    void Place()
+    // the lights a cycling lamp l may show, reaching as far as reach: each lens's that has a place (its sight, Open when
+    // none) and every one of them lit at once (LightAt's mean); null when none has a place (it ranks from its head then)
+    static Light[] Lenses(in Light l, NightLamps.GlowCycle cycle, float reach)
+    {
+        var list = new List<Light>();
+        double x = 0, y = 0, z = 0, s = 0, sum = 0, v0 = 0, vx = 0, vy = 0, vz = 0;
+        foreach (var p in cycle.Parts)
+        {
+            if (p.Size <= 0) continue;
+            var v = p.Sight is { Length: 4 } sight ? sight : Open;
+            var at = YUp(p.At);
+            list.Add(l with { At = at, Range = reach, Size = p.Size, V0 = v[0], Vx = v[1], Vy = v[2], Vz = v[3] });
+            double w = p.Weight * MathF.Max(p.Emit[0], MathF.Max(p.Emit[1], p.Emit[2]));
+            x += w * at.X; y += w * at.Y; z += w * at.Z; s += w * p.Size; sum += w;
+            v0 += w * v[0]; vx += w * v[1]; vy += w * v[2]; vz += w * v[3];
+        }
+        if (list.Count == 0) return null;
+        if (sum > 0)
+            list.Add(l with { At = new Vec3(x / sum, y / sum, z / sum), Range = reach, Size = (float)(s / sum),
+                V0 = (float)(v0 / sum), Vx = (float)(vx / sum), Vy = (float)(vy / sum), Vz = (float)(vz / sum) });
+        return list.ToArray();
+    }
+
+    // what light i gives a surface facing it at the cell (x0, z0) of side c at height y, its brightest channel, the most of
+    // the cell's point nearest it and its four corners (Place's rank); lens: the lights it ranks by (Lenses), null its own
+    static float CellScore(in Light l, Light[] lens, double x0, double z0, double c, double y)
+    {
+        if (lens == null) return CellScore(l, x0, z0, c, y);
+        float s = 0;
+        foreach (var k in lens) s = MathF.Max(s, CellScore(k, x0, z0, c, y));
+        return s;
+    }
+
+    static float CellScore(in Light l, double x0, double z0, double c, double y)
+    {
+        double nx = Math.Clamp(l.At.X, x0, x0 + c), nz = Math.Clamp(l.At.Z, z0, z0 + c);
+        return MathF.Max(MathF.Max(Score(l, nx, y, nz), Score(l, x0, y, z0)),
+            MathF.Max(MathF.Max(Score(l, x0 + c, y, z0), Score(l, x0, y, z0 + c)), Score(l, x0 + c, y, z0 + c)));
+    }
+
+    // the grid over every lamp's reach, its cells filled with the lamps reaching them brightest at their nearest point
+    // (a cycling one's by lenses, Lenses), then the census of what the cells leave out (Overflow)
+    void Place(Light[][] lenses)
     {
         if (Lights.Count == 0) return;
         double x0 = double.MaxValue, z0 = double.MaxValue, x1 = double.MinValue, z1 = double.MinValue;
@@ -438,14 +482,10 @@ public sealed class LampGrid
                 foreach (double y in floors) best.Add(0f);
                 foreach (int i in list)
                 {
-                    var l = Lights[i];
                     double x0 = X0 + cx * Cell, z0 = Z0 + cz * Cell;
-                    double nx = Math.Clamp(l.At.X, x0, x0 + Cell), nz = Math.Clamp(l.At.Z, z0, z0 + Cell);
                     for (int f = 0; f < floors.Count; f++)
                     {
-                        double y = floors[f];
-                        float s = MathF.Max(MathF.Max(Score(l, nx, y, nz), Score(l, x0, y, z0)),
-                            MathF.Max(MathF.Max(Score(l, x0 + Cell, y, z0), Score(l, x0, y, z0 + Cell)), Score(l, x0 + Cell, y, z0 + Cell)));
+                        float s = CellScore(Lights[i], lenses[i], x0, z0, Cell, floors[f]);
                         at.Add(s);
                         best[f] = MathF.Max(best[f], s);
                     }
@@ -755,17 +795,32 @@ public sealed class LampGrid
     /// ms2_lamps.gdshaderinc takes it: the faces (<see cref="Packed"/> up, <see cref="Faces"/>) its normal points to, each
     /// between the eight nearest points, by the normal's x, y and z, a side face less by its y times the tangent of its
     /// lamps' angle under (a surface facing up) or over it (<see cref="Tilts"/>); the up or down face between two layers
-    /// by where its light ends there (<see cref="Ends"/>).</summary>
+    /// by where its light ends there (<see cref="Ends"/>); a surface facing up loses from the up face the light of the side
+    /// faces it turns away from (the lamps on that side low enough that it no longer faces them): by the normal's part on
+    /// that side the side face itself would not take against those lamps' angle over the point, never under none. (The
+    /// same on a surface facing down leaves it darker than its lamps.)</summary>
     public (float R, float G, float B) RestFacing(Vec3 p, Vec3 n)
     {
         if (Packed.Length == 0) return (0, 0, 0);
-        var (yr, yg, yb) = Lattice(n.Y >= 0 ? Packed : Faces[4], p.X, p.Y, p.Z, n.Y >= 0 ? 0 : 1);
+        bool up = n.Y >= 0;
+        var (yr, yg, yb) = Lattice(up ? Packed : Faces[4], p.X, p.Y, p.Z, up ? 0 : 1);
         var (xr, xg, xb) = Lattice(n.X >= 0 ? Faces[0] : Faces[1], p.X, p.Y, p.Z);
         var (zr, zg, zb) = Lattice(n.Z >= 0 ? Faces[2] : Faces[3], p.X, p.Y, p.Z);
-        var tilt = TiltAt(Tilts[n.Y >= 0 ? 0 : 1], p.X, p.Y, p.Z);
-        float wy = (float)Math.Abs(n.Y);
-        float wx = SideShare((float)Math.Abs(n.X), wy, tilt[n.X >= 0 ? 0 : 1]), wz = SideShare((float)Math.Abs(n.Z), wy, tilt[n.Z >= 0 ? 2 : 3]);
-        return (wy * yr + wx * xr + wz * zr, wy * yg + wx * xg + wz * zg, wy * yb + wx * xb + wz * zb);
+        var tilt = TiltAt(Tilts[up ? 0 : 1], p.X, p.Y, p.Z);
+        float wy = (float)Math.Abs(n.Y), sx = (float)Math.Abs(n.X), sz = (float)Math.Abs(n.Z);
+        float wx = SideShare(sx, wy, tilt[n.X >= 0 ? 0 : 1]), wz = SideShare(sz, wy, tilt[n.Z >= 0 ? 2 : 3]);
+        float lr = wy * yr, lg = wy * yg, lb = wy * yb;
+        if (up)
+        {
+            var (ar, ag, ab) = Lattice(n.X >= 0 ? Faces[1] : Faces[0], p.X, p.Y, p.Z);
+            var (cr, cg, cb) = Lattice(n.Z >= 0 ? Faces[3] : Faces[2], p.X, p.Y, p.Z);
+            var over = TiltAt(Tilts[1], p.X, p.Y, p.Z);
+            float kx = sx - SideShare(sx, wy, over[n.X >= 0 ? 1 : 0]), kz = sz - SideShare(sz, wy, over[n.Z >= 0 ? 3 : 2]);
+            lr = MathF.Max(lr - kx * ar - kz * cr, 0);
+            lg = MathF.Max(lg - kx * ag - kz * cg, 0);
+            lb = MathF.Max(lb - kx * ab - kz * cb, 0);
+        }
+        return (lr + wx * xr + wz * zr, lg + wx * xg + wz * zg, lb + wx * xb + wz * zb);
     }
 
     /// <summary>The share of a side face a surface takes: its normal's part on that side less its y times the tangent of
@@ -918,7 +973,7 @@ public sealed class LampGrid
         return list.ToArray();
     }
 
-    /// <summary>The grid's image (Rgba8, six texels a cell side by side, row by row (z)): the cell's <see cref="Slots"/>
+    /// <summary>The grid's image (Rgba8, <see cref="Slots"/> / 2 texels a cell side by side, row by row (z)): the cell's <see cref="Slots"/>
     /// lamp bytes (<see cref="Cells"/>), then their <see cref="Masks"/>.</summary>
     public byte[] Texels()
     {
