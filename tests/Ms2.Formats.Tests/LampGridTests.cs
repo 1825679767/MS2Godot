@@ -826,8 +826,8 @@ public class LampGridTests
         Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Wx, grid.Wz, false, format, texels)"));
         Assert.That(lights, Does.Contain("lattice.Create(format, grid.Wx, grid.Wz, grid.Ny, false, slices);"));
         Assert.That(lights, Does.Contain("Lattice(grid, grid.Packed, Image.Format.Rgbe9995)"));
-        Assert.That(lights, Does.Contain("Lattice(grid, grid.Faces[a], Image.Format.Rgbe9995)"));
-        Assert.That(lights, Does.Contain("Lattice(grid, grid.Tilts[a], Image.Format.Rgba8)"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Faces[k - 1], Image.Format.Rgbe9995)"));
+        Assert.That(lights, Does.Contain("Lattice(grid, grid.Tilts[k - 6], Image.Format.Rgba8)"));
         Assert.That(lights, Does.Contain("lampTiltNames = { \"ms2_lamp_tilt_under\", \"ms2_lamp_tilt_over\" }"));
         Assert.That(lights, Does.Contain("lampFaceNames = { \"ms2_lamp_pos_x\", \"ms2_lamp_neg_x\", \"ms2_lamp_pos_z\", \"ms2_lamp_neg_z\", \"ms2_lamp_down\" }"));
         Assert.That(lights, Does.Contain("new Vector2(grid.Y0, 1f / grid.Rise)"));
@@ -839,5 +839,67 @@ public class LampGridTests
         Assert.That(field, Does.Contain("float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;"));
         Assert.That(field, Does.Contain("* (lc.b / rg) * taken);"));
         Assert.That(field, Does.Not.Contain("SPECULAR_LIGHT"));
+    }
+
+    /// <summary>The lattice waits for the lamps: the field's grid is built without it (the cells, masks and lights the field's
+    /// draws need at load), and BuildLattice later gives the very arrays a full build does; DropLattice empties them once the
+    /// GPU holds them, and the left-out light on the CPU is then 0.</summary>
+    [Test]
+    public void TheLatticeIsBuiltLaterTheSame()
+    {
+        var lamps = Enumerable.Range(0, 14).Select(i => Lamp(i * 100)).ToList();
+        var full = LampGrid.Build(lamps);
+        var later = LampGrid.Build(lamps, lattice: false);
+        Assert.That(full.Packed, Is.Not.Empty);
+        Assert.That(later.Packed, Is.Empty);
+        Assert.That(later.Ends, Is.Empty);
+        Assert.That(later.Cells, Is.EqualTo(full.Cells));
+        Assert.That(later.Masks, Is.EqualTo(full.Masks));
+        later.BuildLattice();
+        Assert.That((later.Wx, later.Wz, later.Ny, later.Y0, later.Rise), Is.EqualTo((full.Wx, full.Wz, full.Ny, full.Y0, full.Rise)));
+        Assert.That(later.Packed, Is.EqualTo(full.Packed));
+        for (int a = 0; a < full.Faces.Length; a++) Assert.That(later.Faces[a], Is.EqualTo(full.Faces[a]), $"face {a}");
+        for (int a = 0; a < full.Tilts.Length; a++) Assert.That(later.Tilts[a], Is.EqualTo(full.Tilts[a]), $"tilt {a}");
+        Assert.That(later.Ends, Is.EqualTo(full.Ends));
+        Assert.That(later.RestAt(250, 0, 0), Is.EqualTo(full.RestAt(250, 0, 0)));
+        later.DropLattice();
+        Assert.That(later.Packed, Is.Empty);
+        Assert.That(later.Faces.All(f => f.Length == 0) && later.Tilts.All(t => t.Length == 0) && later.Ends.Length == 0);
+        Assert.That(later.RestFacing(new Vec3(250, 0, 0), new Vec3(0, 1, 0)), Is.EqualTo((0f, 0f, 0f)));
+    }
+
+    /// <summary>The field's grid comes without its lattice, which a worker bakes from the first night share over 0 (a day visit
+    /// bakes none) and the field's frames upload a texture each, every global set with the last, its CPU arrays then dropped; the next grid set (another field's,
+    /// or none: a dungeon) first points every lamp global at a stand-in, then frees the last grid's textures.</summary>
+    [Test]
+    public void TheLatticeWaitsForTheDuskAndTheTexturesGo()
+    {
+        string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
+        foreach (var line in new[]
+        {
+            "LampGrid.Build(NightLamps.Free(set, lamps ?? Array.Empty<NightLamps.Lamp>()), frozenAt, lattice: false);",
+            "public static void SetLamps(LampGrid grid) { FreeLamps();",
+            "LatticeStandIns(); latticeFor = grid; } PublishLampDim(); }",
+            "if (d > 0f && latticeFor != null) BeginLattice();",
+            "grid.BuildLattice();",
+            "if (built != grid || built != lampsShown || built.Packed.Length == 0) return;",
+            "grid.DropLattice();",
+            // a texture a frame; the globals only with the last (no frame mixes baked and stand-in textures)
+            "int k = latticeStep++;",
+            "if (k == lattice.Length - 1) { RenderingServer.GlobalShaderParameterSet(lampRestName, lattice[0]);",
+            "if (k < lattice.Length - 1) return; latticeUp = null;",
+            "latticeBake = null; latticeUp = null;",
+            // the stand-ins before the frees
+            "LatticeStandIns(); if (noTable == null)",
+            "RenderingServer.GlobalShaderParameterSet(lampGridName, noGrid); for (int a = 0; a < lattice.Length; a++) { lattice[a]?.Dispose(); lattice[a] = null; }",
+            "lampGridTexture?.Dispose();",
+            "lampTableTexture?.Dispose();",
+            "SetLamps(null);",
+        })
+            Assert.That(lights, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
+        // one bake place
+        Assert.That(lights.IndexOf("Task.Run(", StringComparison.Ordinal), Is.EqualTo(lights.LastIndexOf("Task.Run(", StringComparison.Ordinal)));
+        string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.cs"));
+        Assert.That(field, Does.Contain("FieldLights.PollLattice(lampGrid);"));
     }
 }

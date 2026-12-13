@@ -330,18 +330,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // the raster's lamp lights (the cycle's, not the tracer's: it lights the lamps itself): each pixel takes the lamps
             // nearest it (LampGrid), the field's draws none of the night lamp rows of the lamps it carries; set after the
             // lights (FieldLights.SetLamps)
-            long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetAllocatedBytesForCurrentThread();
+            long gridT0 = System.Diagnostics.Stopwatch.GetTimestamp(), gridB0 = GC.GetTotalAllocatedBytes(true);
             lampGrid = dayNightHere && !traced && fb.Lamps != null ? FieldLights.LampsFor(fb.Lights, fb.Lamps, fb.FreezeAt) : null;
             if (lampGrid != null)
             {
                 double gridMs = System.Diagnostics.Stopwatch.GetElapsedTime(gridT0).TotalMilliseconds;
-                double gridKB = (GC.GetAllocatedBytesForCurrentThread() - gridB0) / 1024.0;
+                double gridKB = (GC.GetTotalAllocatedBytes(true) - gridB0) / 1024.0;   // every thread's: the ranking runs on the pool
                 fb.Lights.GridRows = lampGrid.RowsOf(fb.Lights);
                 GD.Print($"MS2Godot lamp grid: {lampGrid.Lights.Count} lamps ({lampGrid.Dropped} without a known emission, {lampGrid.Shut} shut in by their own model), {lampGrid.Nx}x{lampGrid.Nz} cells of {lampGrid.Cell:0}, "
                     + $"{lampGrid.Overflow} cells missing over {LampGrid.OverflowShare:P0} (worst {lampGrid.WorstMissing:P1}), "
                     + $"{lampGrid.Visible} of them by a display step or more (worst {lampGrid.WorstSteps:0.0} at {lampGrid.WorstX:0},{lampGrid.WorstZ:0}), "
                     + $"{lampGrid.CycleLights} cycling ({lampGrid.LensesOpen} lenses open, {lampGrid.LensesClosed} closed, farthest {lampGrid.LensFar:0.0} from the head), "
-                    + $"{gridMs:0.0} ms {gridKB:0} KB");
+                    + $"{gridMs:0.0} ms {gridKB:0} KB (all threads)");
             }
             ptLamps = traced ? Ms2.Formats.World.NightLamps.Traced(fb.Lights, fb.Lamps, FieldLights.TracedLampCap) : null;
             if (traced)
@@ -2235,7 +2235,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (dayNightOn) StepDayNight(delta);
         PlotMarks?.Tick(delta * 1000.0);   // CubeMapInformationService OnTick's FUN_1410ca170 marks
         if (skySight != null && !skyIn) skyIn = skySight.Poll();
-        if (lampGrid != null) FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
+        if (lampGrid != null)
+        {
+            FieldLights.PollLattice(lampGrid);   // the lamps' left-out light, baked on a worker from the dusk
+            FieldLights.CycleLamps(lampGrid, FrameRateClock.ShaderTime);
+        }
         StepReactionDoors();
         if (devBreakables != null)
         {

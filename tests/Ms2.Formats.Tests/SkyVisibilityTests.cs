@@ -440,7 +440,7 @@ public class SkyVisibilityTests
             "foreach (var slice in slices) slice.Dispose();",
             "if (texture != null) { Publish(0f); RenderingServer.GlobalShaderParameterSet(VisName, Empty3D); texture.Dispose(); } texture = null;",
             "if (bake == null || bake.IsCompleted) cancel.Dispose(); else bake.ContinueWith(_ => cancel.Dispose());",
-            "empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, new Godot.Collections.Array<Image> { empty });",
+            "using var raw = new Godot.Collections.Array { empty }; var list = new Godot.Collections.Array<Image>(raw); empty3D = new ImageTexture3D(); empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, list);",
         })
             Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
         // Poll converts nothing itself: the one Half conversion is HalfSlices', on the worker

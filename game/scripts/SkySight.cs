@@ -218,7 +218,7 @@ public sealed class SkySight
             return true;
         }
         var (sky, halfSlices) = done.Result;
-        var slices = new Godot.Collections.Array<Image>();
+        using var raw = new Godot.Collections.Array(); var slices = new Godot.Collections.Array<Image>(raw);
         foreach (var bytes in halfSlices)
             slices.Add(Image.CreateFromData(sky.Nx, sky.Nz, false, Image.Format.Rgbah, bytes));
         texture = new ImageTexture3D();
@@ -277,8 +277,9 @@ public sealed class SkySight
         {
             if (empty3D != null) return empty3D;
             using var empty = Image.CreateEmpty(1, 1, false, Image.Format.Rgbah);
+            using var raw = new Godot.Collections.Array { empty }; var list = new Godot.Collections.Array<Image>(raw);
             empty3D = new ImageTexture3D();
-            empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, new Godot.Collections.Array<Image> { empty });
+            empty3D.Create(Image.Format.Rgbah, 1, 1, 1, false, list);
             return empty3D;
         }
     }

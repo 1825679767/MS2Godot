@@ -197,6 +197,10 @@ public class PoolThreadEngineCallTests
             "InstrumentAudio's MIDI feeder thread: MidiOutput.OnTimer and MidiSynth.Mix are Ms2.Audio (no engine) using a thread-safe " +
             "non-engine clock; its engine calls (playback frame counts, PushBuffer, deferred idle stop) run under lock (EngineCalls.Gate) " +
             "while EngineCalls.Closed is unset, and _ExitTree stops playback and joins the feeder before freeing"),
+        new("scripts/FieldLights.cs", "grid.BuildLattice();", null,
+            "the lamp grid's left-out light, baked from the dusk: LampGrid.BuildLattice is Ms2.Formats (no engine) and reads the " +
+            "cells and the lights that do not cycle, which nothing sets after the build; the time and the allocation count are " +
+            "System calls; the textures and the shader globals are made on the main thread (FieldLights.PollLattice)"),
         new("scripts/SkySight.cs", "SkyVisibility.Bake(tris, cuts, token, albedo: albedo)", null,
             "the night sky visibility's bake: the cutout meshes' triangles and alpha maps (RtCasterSet, CutoutMaps, Ms2.Formats) " +
             "and SkyVisibility.Bake (TriangleBvh, Ms2.Formats) use no engine; the base maps come from ModelBuilder.DecodeQuiet " +

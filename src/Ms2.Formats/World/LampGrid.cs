@@ -166,8 +166,10 @@ public sealed class LampGrid
     /// most <see cref="MaxLamps"/> of them (spread by power, <see cref="NightLamps.SpreadByPower"/>). A lamp whose lit parts
     /// fade (<see cref="NightLamps.GlowCycle"/>) reaches as far as with every part lit, as the tracer's, from the lens it shows
     /// (<see cref="LensAt"/>); the cells take it wherever one of its lenses' lights reaches. A frozen one (a static entity's
-    /// controllers) gives what its parts show at <paramref name="frozenAt"/>, the others go into <see cref="Cycling"/>.</summary>
-    public static LampGrid Build(List<NightLamps.Lamp> free, float frozenAt = -1f)
+    /// controllers) gives what its parts show at <paramref name="frozenAt"/>, the others go into <see cref="Cycling"/>.
+    /// <paramref name="lattice"/> false leaves the left-out light's lattice (<see cref="Packed"/>, <see cref="Faces"/>,
+    /// <see cref="Tilts"/>, <see cref="Ends"/>) empty, for <see cref="BuildLattice"/> to build when the lamps are first lit.</summary>
+    public static LampGrid Build(List<NightLamps.Lamp> free, float frozenAt = -1f, bool lattice = true)
     {
         var g = new LampGrid();
         var pick = free.Count > MaxLamps ? NightLamps.SpreadByPower(free, MaxLamps) : free;
@@ -222,8 +224,24 @@ public sealed class LampGrid
             var (r, gr, b) = g.CycleAt(i, frozenAt);
             g.Lights[i] = g.Lights[i] with { R = r, G = gr, B = b };
         }
-        g.Remainder();
+        if (lattice) g.Remainder();
         return g;
+    }
+
+    /// <summary>Builds the left-out light's lattice (<see cref="Packed"/>, <see cref="Faces"/>, <see cref="Tilts"/>,
+    /// <see cref="Ends"/>, their layers and place) of a grid <see cref="Build"/> made without it, anew each call. No engine
+    /// call, so a worker may run it while the field draws: it reads the cells and the lights that do not cycle, which
+    /// nothing changes after the build (a cycling light's, which a frame may set, it never reads).</summary>
+    public void BuildLattice() => Remainder();
+
+    /// <summary>Drops the lattice's arrays once the GPU holds them (<see cref="BuildLattice"/> builds them again): the
+    /// left-out light (<see cref="RestAt"/>, <see cref="RestFacing"/>, <see cref="Shown"/>) is then 0 on the CPU.</summary>
+    public void DropLattice()
+    {
+        Packed = Array.Empty<uint>();
+        for (int a = 0; a < Faces.Length; a++) Faces[a] = Array.Empty<uint>();
+        for (int a = 0; a < Tilts.Length; a++) Tilts[a] = Array.Empty<uint>();
+        Ends = Array.Empty<ushort>();
     }
 
     /// <summary>Where light <paramref name="i"/> stands at scene time <paramref name="time"/> (seconds, y-up) and its size when
@@ -606,12 +624,13 @@ public sealed class LampGrid
                 Ends[(k * Wz + gz) * Wx + gx] = (ushort)(EndByte(up) | EndByte(down) << 8);
             }
         });
-        Parallel.For(0, Wz, rows, gz =>
+        // a row of points at a time: the light on a surface facing +y, +x, -x, +z, -z and -y, rgb each, then the side
+        // faces' (+x, -x, +z, -z) lamps' vertical parts, under the point and over it, their brightness's; one row buffer a
+        // worker, cleared for each row (a new one a row was ~1 MB each on the large heap, Ludari ~370 MB a bake)
+        const int Per = 26;
+        Parallel.For(0, Wz, rows, () => new float[Wx * Ny * Per], (gz, _, row) =>
         {
-            // a row of points at a time: the light on a surface facing +y, +x, -x, +z, -z and -y, rgb each, then the side
-            // faces' (+x, -x, +z, -z) lamps' vertical parts, under the point and over it, their brightness's
-            const int Per = 26;
-            var row = new float[Wx * Ny * Per];
+            Array.Clear(row);
             double z = Z0 + gz * span;
             foreach (int i in left)
             {
@@ -672,7 +691,8 @@ public sealed class LampGrid
                     Tilts[over][t] = bytes;
                 }
             }
-        });
+            return row;
+        }, _ => { });
     }
 
     // an end (Ends) as its byte: never past the share (1/255 the least)
