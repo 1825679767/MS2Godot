@@ -30,7 +30,7 @@ public sealed class CombatLayer
     public NifCache.Lease Lease;
     /// <summary>The cache class of the play in progress (<see cref="ClassOf"/>), for the scenes it loads.</summary>
     NifCache.CacheClass playClass = NifCache.CacheClass.DependTime;
-    bool playOwnLight;   // the effect file being played has its own light part (no glow light: EffectInstance.Glow)
+    bool playOwnLight;   // the effect being played makes its own light part (no glow light: EffectInstance.Glow)
     public bool Particles = true;
     public int SceneEffects, ParticleSystemsRun, SceneFallbacks;
     public readonly HashSet<string> Unsupported = new();
@@ -158,12 +158,14 @@ void fragment() {
         playClass = ClassOf(casterKind);
         var parts = effects.Get(xmlPath);
         if (parts == null) { EffectsNoXml++; MissingEffects.Add(xmlPath); return; }
-        playOwnLight = EffectInstance.Glowing.On && EffectInstance.LightPartIn(parts);
         var owner = EffectOwners.Of(casterKind, actor);
+        var played = Ms2.Formats.World.EffectRandom.PlayList(parts, 0, Ms2.Formats.World.EffectRandom.Tick, playParts, owner);
+        // no glow light beside a light part this play makes
+        playOwnLight = EffectInstance.Glowing.On && Ms2.Formats.World.EffectGlow.OwnLight(played, owner);
         // the camera's actor for the nif and vibrate parts' view tests; kind 0 is never out of view (IsOutOfView, effectskipmgr.cpp:136)
         var eye = casterKind != 0 && Skip != null ? (ViewerOf != null ? ViewerOf() : EffectView.Viewer) : null;
         // a random part makes one child, picked once for this play (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
-        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(parts, 0, Ms2.Formats.World.EffectRandom.Tick, playParts, owner))
+        foreach (var part in played)
         {
             if (part.SkippedFor(owner)) continue;   // CEffectParam::vfunc_7 (effectservice.cpp:245-259)
             if (FxTrace && part.RandomParent >= 0)

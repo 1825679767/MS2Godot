@@ -22,6 +22,14 @@ namespace Ms2Godot.Tests;
 /// effect and raster without it, each after <c>--pt-glow-wait=frames</c> (120) frames (<c>--pt-glow-timeout=s</c>, 540, the whole run);</item>
 /// <item>prints each glow light (place on screen, energy, reach, colour) for the shots' measure.</item>
 /// </list>
+/// With <c>--pt-glow-perf=rounds</c> it measures instead, on the first effect only: it plays the effect 8 times in a ring in
+/// front of the player, holds every part at its peak (a frozen scene: nothing moves, only the lights change), then runs
+/// <c>rounds</c> rounds of four windows, 0, 4 and 8 glow lights (<see cref="EffectInstance.GlowLightsMax"/>) and 8 lights
+/// without shadows, in an order turned by one each round; each window settles 40 frames (the fades and the tracer's history)
+/// and measures 80, printing "pt glow perf r&lt;round&gt; lights &lt;n&gt; shadows &lt;on|off&gt; frame &lt;ms&gt; gpu &lt;ms&gt; cpu &lt;ms&gt;
+/// step &lt;ms&gt;". Before the rounds, with shots on, it shoots each of the 16 frames after the lights go from 8 to 0 and
+/// back (seq-out-NN, seq-in-NN: the fade's frame sequence, saved after it so no frame of it waits on a write; each frame's
+/// time printed as "pt glow seq &lt;tag&gt; dt &lt;ms&gt;").
 /// FAIL when an effect xml plays no effect, when an effect with no light part of its own glows and gets no light, when one with its own light part gets one, when
 /// more lights show or more pool nodes are made than <see cref="EffectGlow.Cap"/>.
 /// Quits with 0 when every step passed, else 1.
@@ -41,12 +49,19 @@ public partial class PtGlowCheck : Node
 /// <summary>The run's driver, at the tree root so it outlives the scene change to the HUD.</summary>
 public partial class PtGlowDriver : Node
 {
-    enum Step { Start, Probe, Clear, Hold, Shots, Rebuild, Done }
+    enum Step { Start, Probe, Clear, Hold, Shots, Rebuild, Seq, Perf, Done }
 
     string[] fx = Array.Empty<string>();
     string shots = "";
     float[] ks = { 0.25f, 0.5f, 2f, 4f };
     int wait = 120;
+    // perf: rounds (0 off), the window in the round, the frames in the window, the sums and the GPU probe
+    int perfRounds, perfRound, perfWin, perfFrames;
+    double perfMs;
+    long perfTicks;
+    RenderProbe perfProbe;
+    const int PerfSettle = 40, PerfMeasure = 80, SeqFrames = 16;
+    static readonly (int lights, bool shadows)[] PerfModes = { (0, true), (4, true), (8, true), (8, false) };
     ulong timeoutMs = 540_000;
     double settleSec = 8;
     Step step = Step.Start;
@@ -69,6 +84,7 @@ public partial class PtGlowDriver : Node
             if (a.StartsWith("--pt-glow-fx=", StringComparison.Ordinal)) fx = a["--pt-glow-fx=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries);
             else if (a.StartsWith("--pt-glow-shots=", StringComparison.Ordinal)) shots = a["--pt-glow-shots=".Length..];
             else if (a.StartsWith("--pt-glow-timeout=", StringComparison.Ordinal)) timeoutMs = 1000UL * ulong.Parse(a["--pt-glow-timeout=".Length..], CultureInfo.InvariantCulture);
+            else if (a.StartsWith("--pt-glow-perf=", StringComparison.Ordinal)) perfRounds = int.Parse(a["--pt-glow-perf=".Length..], CultureInfo.InvariantCulture);
             else if (a.StartsWith("--pt-glow-wait=", StringComparison.Ordinal)) wait = int.Parse(a["--pt-glow-wait=".Length..], CultureInfo.InvariantCulture);
             else if (a.StartsWith("--pt-glow-k=", StringComparison.Ordinal))
                 ks = Array.ConvertAll(a["--pt-glow-k=".Length..].Split(',', StringSplitOptions.RemoveEmptyEntries), s => float.Parse(s, CultureInfo.InvariantCulture));
@@ -119,7 +135,15 @@ public partial class PtGlowDriver : Node
         float turn = 0;
         int sep = path.IndexOf('@');
         if (sep > 0) { turn = Mathf.DegToRad(float.Parse(path[(sep + 1)..], CultureInfo.InvariantCulture)); path = path[..sep]; }
-        combat.PlayEffect(path, at, yaw + turn, 0);
+        if (perfRounds > 0 && step == Step.Clear)
+        {
+            // the perf ring: 8 copies, two rows of four across the view
+            var fwd = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw));
+            var right = new Vector3(fwd.Z, 0, -fwd.X);
+            for (int k = 0; k < 8; k++)
+                combat.PlayEffect(path, at + right * ((k % 4 - 1.5f) * 160) + fwd * (k / 4 * 200 - 60), yaw + turn, 0);
+        }
+        else combat.PlayEffect(path, at, yaw + turn, 0);
         t = 0;
     }
 
@@ -174,6 +198,12 @@ public partial class PtGlowDriver : Node
             case Step.Hold:
                 if (t < peakT) return;
                 foreach (var inst in Under<EffectInstance>(host)) inst.ProcessMode = ProcessModeEnum.Disabled;
+                if (perfRounds > 0)
+                {
+                    step = Step.Seq;
+                    frames = 0;
+                    return;
+                }
                 step = Step.Shots;
                 shot = 0;
                 frames = 0;
@@ -181,12 +211,91 @@ public partial class PtGlowDriver : Node
             case Step.Shots:
                 Shots();
                 return;
+            case Step.Seq:
+                Seq(delta);
+                return;
+            case Step.Perf:
+                Perf(delta);
+                return;
             case Step.Rebuild:
                 if (!EffectInstance.Glowing.On) frames = 0;
                 if (++frames < wait) return;   // the traced shaders and history start again
                 Begin();
                 return;
         }
+    }
+
+    // the fade's frames: settled at 8 lights, then each frame after they go to 0, then after they come back
+    readonly List<(string, Image)> seqShots = new();
+
+    void Keep(string tag, double delta)
+    {
+        GD.Print(FormattableString.Invariant($"pt glow seq {tag} dt {delta * 1000:F1} ms shown {EffectInstance.Glowing.Shown}"));
+        if (shots.Length > 0) seqShots.Add((tag, GetViewport().GetTexture().GetImage()));
+    }
+
+    void Seq(double delta)
+    {
+        frames++;
+        if (frames < wait) return;
+        int f = frames - wait;
+        if (f == 0) { Collect(); Lights(); EffectInstance.GlowLightsMax = 0; }
+        else if (f <= SeqFrames) Keep($"seq-out-{f:D2}", delta);
+        else if (f == SeqFrames + 1) EffectInstance.GlowLightsMax = EffectGlow.Cap;
+        else if (f <= 2 * SeqFrames + 1) Keep($"seq-in-{f - SeqFrames - 1:D2}", delta);
+        else
+        {
+            // saved after the sequence, so no frame of it waits on a png write
+            foreach (var (tag, img) in seqShots) img.SavePng($"{shots}/{index}-{tag}.png");
+            seqShots.Clear();
+            perfProbe = new RenderProbe(GetViewport(), true);
+            perfRound = perfWin = perfFrames = 0;
+            PerfMode();
+            step = Step.Perf;
+        }
+    }
+
+    (int lights, bool shadows) PerfNow => PerfModes[(perfWin + perfRound) % PerfModes.Length];
+
+    void PerfMode()
+    {
+        var (n, shadows) = PerfNow;
+        EffectInstance.GlowLightsMax = n;
+        EffectInstance.GlowShadows = shadows;
+        foreach (var o in Under<OmniLight3D>(field))
+            if (o.Name.ToString().StartsWith("EffectGlow", StringComparison.Ordinal)) o.ShadowEnabled = shadows;
+    }
+
+    void Perf(double delta)
+    {
+        perfFrames++;
+        if (perfFrames == PerfSettle)
+        {
+            perfProbe.Reset();
+            perfMs = 0;
+            perfTicks = EffectInstance.GlowTicks;
+            EffectInstance.Glowing.Frames = 0;
+            return;
+        }
+        if (perfFrames < PerfSettle) return;
+        perfMs += delta * 1000;
+        perfProbe.Sample();
+        if (perfFrames < PerfSettle + PerfMeasure) return;
+        var (n, shadows) = PerfNow;
+        long stepped = Math.Max(1L, EffectInstance.Glowing.Frames);
+        double stepMs = (EffectInstance.GlowTicks - perfTicks) * 1000.0 / System.Diagnostics.Stopwatch.Frequency / stepped;
+        GD.Print(FormattableString.Invariant(
+            $"pt glow perf r{perfRound} lights {n} shown {EffectInstance.Glowing.Shown} shadows {(shadows ? "on" : "off")} frame {perfMs / PerfMeasure:F3} gpu {perfProbe.GpuAvg:F3} cpu {perfProbe.CpuAvg:F3} step {stepMs:F4}"));
+        perfFrames = 0;
+        if (++perfWin == PerfModes.Length) { perfWin = 0; perfRound++; }
+        if (perfRound == perfRounds)
+        {
+            EffectInstance.GlowLightsMax = EffectGlow.Cap;
+            EffectInstance.GlowShadows = true;
+            Finish();
+            return;
+        }
+        PerfMode();
     }
 
     bool HasLive()
@@ -222,12 +331,7 @@ public partial class PtGlowDriver : Node
     {
         frames++;
         int last = ks.Length;
-        if (shot == 0 && frames == 1)
-        {
-            glow.Clear(); energies.Clear();
-            foreach (var o in Under<OmniLight3D>(field))
-                if (o.Visible && o.Name.ToString().StartsWith("EffectGlow", StringComparison.Ordinal)) { glow.Add(o); energies.Add(o.LightEnergy); }
-        }
+        if (shot == 0 && frames == 1) Collect();
         if (frames < wait) return;
         frames = 0;
         if (shot == 0)
@@ -262,6 +366,14 @@ public partial class PtGlowDriver : Node
         else foreach (var inst in Under<EffectInstance>(host)) inst.Visible = false;
     }
 
+    // the glow lights shown now and their energies
+    void Collect()
+    {
+        glow.Clear(); energies.Clear();
+        foreach (var o in Under<OmniLight3D>(field))
+            if (o.Visible && o.Name.ToString().StartsWith("EffectGlow", StringComparison.Ordinal)) { glow.Add(o); energies.Add(o.LightEnergy); }
+    }
+
     void Lights()
     {
         var cam = GetViewport().GetCamera3D();
@@ -269,6 +381,10 @@ public partial class PtGlowDriver : Node
         try { own = EffectInstance.LightPartIn(EffectTable.For(field.Packs).Get(fx[index])); } catch (Exception) { }
         Power(out int glowing);
         GD.Print(FormattableString.Invariant($"pt glow: fx {index} lights {glow.Count} glowing instances {glowing} own light part {own}"));
+        foreach (var inst in Under<EffectInstance>(host))
+            if (((EffectGlow.IGlowing)inst).Sample(out var src))
+                GD.Print(FormattableString.Invariant(
+                    $"pt glow: source fx {index} surface {src.Surface:G4} length {src.Length:F0} width {src.Width:F0} lit {EffectGlow.LitSurface(src) / src.Surface:F3}"));
         foreach (var o in glow)
         {
             var sp = cam.UnprojectPosition(o.GlobalPosition);

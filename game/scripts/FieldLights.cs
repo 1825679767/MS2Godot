@@ -27,13 +27,10 @@ public static class FieldLights
     const int Rows = 6;
     /// <summary>The light mask is a float instance uniform: 24 bits are exact.</summary>
     const int MaxLights = 24;
-    /// <summary>The path tracer's light buffer: it lights from at most this many lights per frame (RT_LIGHTS_MAX,
-    /// render_raytracing.h), keeping the ones nearest the camera.</summary>
-    const int TracerLights = 64;
     /// <summary>How many lamp and glowing object lights the path tracer gets (<see cref="NightLamps.Traced"/>): what its
-    /// light buffer holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
+    /// light buffer (<see cref="EffectGlow.TracerLights"/>) holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
     /// those, nor a lamp's light as the camera moves.</summary>
-    internal const int TracedLampCap = TracerLights - 1 - MaxLights;
+    internal const int TracedLampCap = EffectGlow.TracerLights - 1 - MaxLights;
 
     static FieldLightSet current;
     /// <summary>The HDR light scale every light's dimmer is times (GraphicGates.LightDimmerScale).</summary>

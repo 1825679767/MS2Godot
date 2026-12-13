@@ -157,7 +157,7 @@ public class PoolThreadEngineCallTests
         new("net/EffectInstance.Glow.cs", "GlowTexels.Emitted(packs.Read(archive, entry), alpha, 1f)", null,
             "a glowing effect part's texture emission under the path tracer (the effect glow option): ModelBuilder.FindTexture " +
             "with no warning (PackSet lookups), the archive read (PackSet) and GlowTexels.Emitted (Ms2.Formats pixels): no " +
-            "engine; the result goes to a concurrent map and a volatile field the main thread reads"),
+            "engine; the result goes to a volatile field (EffectGlow.Emission.Fill) the main thread reads"),
         new("net/ProfileImageService.cs", "Task.Run(() => DecodeOffThread(g, into))", null,
             "a downloaded profile picture or guild mark: the capped file read (System.IO) and the header check (UgcImageInfo, no " +
             "engine) outside the gate, then the Image built, loaded and handed over under EngineCalls.Gate while the quit has not " +

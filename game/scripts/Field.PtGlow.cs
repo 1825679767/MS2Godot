@@ -31,16 +31,14 @@ public partial class Field
             // the effects already playing (they entered the tree before the tracer lit the field) join as they are next played
         }
 
-        void GlowFrame()
+        void GlowFrame(double dt)
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            int others = 1;   // the sun
-            foreach (var n in lightCopies.Nodes) if (n != null && n.Visible) others++;
-            if (lampNodes != null) foreach (var n in lampNodes) if (n != null && n.Visible) others++;
-            if (own != null && own.Visible) others++;
+            // the sun, the light copies and lamps on, the own light
+            int others = EffectInstance.GlowOthers = 1 + lightsOn + (ownOn ? 1 : 0);
             var cam = field.camera.GlobalPosition;
-            int budget = EffectInstance.GlowLightsHidden ? 0 : EffectGlow.Budget(others);
-            EffectInstance.Glowing.Frame(this, new Vec3(cam.X, cam.Y, cam.Z), budget, FieldLights.WorldUnit);
+            int budget = System.Math.Min(EffectInstance.GlowLightsMax, EffectGlow.Budget(others));
+            EffectInstance.Glowing.Frame(this, new Vec3(cam.X, cam.Y, cam.Z), budget, FieldLights.WorldUnit, dt);
             EffectInstance.GlowTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         }
 
@@ -57,7 +55,7 @@ public partial class Field
         void EffectGlow.ISink.Make(int slot)
         {
             if (lights == null) field.AddChild(lights = new Node3D { Name = "PathTracedLights" });
-            var o = new OmniLight3D { Name = "EffectGlow" + slot, OmniAttenuation = 2f, ShadowEnabled = true, Visible = false };
+            var o = new OmniLight3D { Name = "EffectGlow" + slot, OmniAttenuation = 2f, ShadowEnabled = EffectInstance.GlowShadows, Visible = false };
             o.Set(GlowShadowRenderers, GlowShadowPathTracer);
             lights.AddChild(o);
             glowNodes[slot] = o;
