@@ -4932,8 +4932,8 @@ public partial class HudScene : Node, IUiStageHost
     /// The game menu design entry, UIGameMenuDialog::FUN_14193bbe0 (uigamemenudialog.cpp:1881): close the item design dialog when it is
     /// open, else open it when the terms were agreed, else the ugc terms box ("$s_msgbox_ugc_turms_content", type 0x1e, title
     /// "$s_msgbox_ugc_turms_title"; the movie resolves the keys). Its answer FUN_14193d8a0 (:2256) opens the dialog on button 0 and marks the
-    /// terms agreed. STILL-OPEN: the guide book and web buttons 2/3 of FUN_141900c80 (uicommon.cpp:1416) read client constants m_d358 /
-    /// m_d2f8 that are not decoded, and ResetUgcTermsAgreed (the ResetOpendUgcTerms user command) is not wired.
+    /// terms agreed, after <see cref="Ms2.Ui.Hud.UgcTermsGuide"/> (FUN_141900c80: buttons 2/3 open the story book and the web page and keep the
+    /// box). STILL-OPEN: ResetUgcTermsAgreed (the ResetOpendUgcTerms user command) is not wired.
     /// </summary>
     void ToggleUgcDesign()
     {
@@ -4941,13 +4941,25 @@ public partial class HudScene : Node, IUiStageHost
         if (ugcTermsAgreed) { OpenUgcItemEdit(); return; }
         var box = MessageBoxQueue.CreateWithCallback("$s_msgbox_ugc_turms_content", 0x1e, (button, _) =>
         {
+            bool close = NewUgcTermsGuide().Answer(button);
             if (button == 0) { OpenUgcItemEdit(); ugcTermsAgreed = true; }
-            return button is not (2 or 3);
+            return close;
         });
         box.Title = "$s_msgbox_ugc_turms_title";
         MessageBoxQueue.Show(box);
     }
     MovieDialog ugcItemEditMovie;
+
+    /// <summary>FUN_141900c80 for this hud: the UGCInfo constants, the cartoon dialog and the external browser.</summary>
+    Ms2.Ui.Hud.UgcTermsGuide NewUgcTermsGuide() => new()
+    {
+        StoryBookId = hudModel.Tables.UgcInfoStoryBookId,
+        DetailViewPage = hudModel.Tables.UgcInfoDetailViewPage ?? "",
+        ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix,
+        OpenExternal = WebBrowser.OpenExternal,
+        OpenBook = id => CartoonBookState.OpenBook(id, 0x22, 0, CartoonOpen ? cartoon : null, OpenCartoon),
+        CloseBookIfShown = id => { if (CartoonOpen && CartoonBookState.BookId == id) cartoon.Close(); },
+    };
 
     /// <summary>CBanTextChecker::FUN_140225630: the UGC item name check bounded by UgcNameLengthMin / UgcNameLengthMax; null when it passes.</summary>
     string UgcItemNameError(string text) =>

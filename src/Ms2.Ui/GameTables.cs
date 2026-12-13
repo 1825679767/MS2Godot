@@ -170,6 +170,8 @@ public sealed partial class GameTables
         RideeCameraMinDistance = k.Float("UgcshopRideeCameraMinDistance", RideeCameraMinDistance);
         RideeCameraZoomVelocity = k.Float("UgcshopRideeCameraZoomVelocity", RideeCameraZoomVelocity);
         WriteMusicStoryBookId = k.Int("WriteMusicStoryBookID", WriteMusicStoryBookId);
+        UgcInfoDetailViewPage = k.String("UGCInfoDetailViewPage", UgcInfoDetailViewPage);
+        UgcInfoStoryBookId = k.Int("UGCInfoStoryBookID", UgcInfoStoryBookId);
         MusicListenInRadius = k.Float("MusicListenInRadius", MusicListenInRadius);
         MusicListenOutRadius = k.Float("MusicListenOutRadius", MusicListenOutRadius);
         WeddingInvitationMeso = k.Long("WeddingInvitationMeso", WeddingInvitationMeso);
@@ -835,6 +837,10 @@ public sealed partial class GameTables
     }
 
     public int WriteMusicStoryBookId;
+    /// <summary>ClientConstants UGCInfoDetailViewPage and UGCInfoStoryBookID (Define defaults "http://maplestory2.nexon.com/" and 0,
+    /// unit_1402ab440_constantsblocks.cpp:1502-1503): the UGC terms box's web page and story book (<see cref="Hud.UgcTermsGuide"/>).</summary>
+    public string UgcInfoDetailViewPage = "http://maplestory2.nexon.com/";
+    public int UgcInfoStoryBookId;
     /// <summary>ClientConstants MusicListenInRadius / MusicListenOutRadius (Define defaults 900 and 2200,
     /// unit_1402ab440_constantsblocks.cpp:1506-1507): CInstrumentManager::UpdateVolume distance falloff (instrumentmanager.cpp:1294-1340).</summary>
     public float MusicListenInRadius = 900f, MusicListenOutRadius = 2200f;
