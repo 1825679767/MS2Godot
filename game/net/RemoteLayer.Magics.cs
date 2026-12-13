@@ -328,6 +328,14 @@ public sealed partial class RemoteLayer
         // StateTriggerFollowNpc's npc (FindNpcById) and the sequence of its key on the rider's body (a ridee's GetRider)
         st.FollowNpcPose = npcs.FollowPoseOf;
         st.FollowSequenceName = key => r.Pc?.Anims?.SequenceName(key);
+        // StateNurturing's sequence and the nearest nurturing cube's pet (m_spTarget, kept on the PC until the state ends)
+        st.NurturingAnimation = Ms2.Ui.NurturingState.ActionAnimation;
+        st.NurturingEntered = (sub, pos) => owner.NurturingTarget = LiveSession.Instance?.RemoteNurturingEntered(pos, sub);
+        st.NurturingExited = () =>
+        {
+            LiveSession.RemoteNurturingExited(owner.NurturingTarget);
+            owner.NurturingTarget = null;
+        };
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";

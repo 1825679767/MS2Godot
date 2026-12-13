@@ -3733,6 +3733,42 @@ public class RemotePcStatesTests {
         Assert.That(shown[0], Is.True);
     }
 
+    // ---- StateNurturing (0x40) ----
+
+    static string NurtureName(int sub) => sub switch { 0xa7 => "Gift", 0xa5 => "Feed", 0xa6 => "Play", _ => "React" };
+
+    [Test] public void NurturingPlaysTheSubsSequenceAgainAtEachEndAndTendsThePet() {
+        // StateNurturing::vfunc_4 (statenurturing.cpp:171-232): PlayAnimation(GetActionAnimation(), 1, ...) by the sub, the
+        // nearest cube's pet from the PC's position; vfunc_3 a zero move; EndOfSequence (:301-308) the sequence again;
+        // vfunc_5 (:245-265) vfunc_23(0) and the pet back to idle. Whole list: the gift, feed and play subs and another.
+        foreach (int sub in new[] { 0xa7, 0xa5, 0xa6, 0x9 }) {
+            var (b, sm, states) = OnIdle();
+            var log = new List<string>();
+            sm.NurturingAnimation = NurtureName;
+            sm.NurturingEntered = (n, at) => log.Add($"pet {n:x} {at.X}");
+            sm.NurturingExited = () => log.Add("pet idle");
+            sm.BodyShown = on => log.Add(on ? "body+" : "body-");
+            sm.Push(Rec(RemotePcStates.StateNurturing, sub, new Vector3(40, 0, 0), Vector2.Zero, 0f));
+            sm.Update(1 / 60f);
+            Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateNurturing, sub)));
+            Assert.That(b.Sequences[^1], Is.EqualTo(NurtureName(sub)), $"sub {sub:x}");
+            Assert.That(log, Is.EqualTo(new[] { $"pet {sub:x} {b.Position.X}" }));
+            var at = b.Position;
+            Run(sm, 0.3f);
+            Assert.That(b.Position, Is.EqualTo(at), "zero move");
+            int stops = b.Stops;
+            sm.NamedSequenceEnded();
+            Assert.That((sm.Cur, b.Stops, b.Sequences[^1]), Is.EqualTo((RemotePcStates.StateNurturing, stops + 1, NurtureName(sub))),
+                "the end plays it again");
+            log.Clear();
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+            Assert.That(log, Is.EqualTo(new[] { "body+", "pet idle" }));
+            Assert.That(states[0], Is.EqualTo(RemotePcStates.StateNurturing));
+        }
+    }
+
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
         // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
         var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };

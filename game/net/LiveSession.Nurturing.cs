@@ -148,6 +148,38 @@ public partial class LiveSession
         if (game != null) Send(new FunctionCubeHomemadeRequest(FunctionCubeHomemadeRequest.End, new List<string>(mode5Ids)));
     }
 
+    /// <summary>
+    /// StateNurturing::vfunc_4's cube part for another PC at <paramref name="pos"/> (MS2 units, statenurturing.cpp:190-226):
+    /// CollectNurturingCubes, the nearest within MasteryObjectInteractionDistance on the same layer (FUN_1408a1360) is the
+    /// target and its pet takes the interaction of <paramref name="sub"/> (vfunc_59(0x19, 0, m_n10)); the feed-item test is
+    /// MyPC's. The target cube, or null.
+    /// </summary>
+    internal FunctionCubes.Cube RemoteNurturingEntered(System.Numerics.Vector3 pos, int sub)
+    {
+        var cubes = FieldCubeCells()?.Functions;
+        if (cubes == null) return null;
+        float range = Constants()?.Float("MasteryObjectInteractionDistance", 300f) ?? 300f;
+        float best = float.MaxValue;
+        FunctionCubes.Cube target = null;
+        foreach (var c in cubes.All)
+        {
+            if (c.Kind != 0xd || c.Nurture == null) continue;
+            float dist = System.Numerics.Vector3.Distance(pos, c.Position);
+            if (dist >= range || !FunctionCubes.SameCubeLayer(pos, c.Position)) continue;
+            if (dist < best) { best = dist; target = c; }
+        }
+        if (target?.Nurture?.Pet is { } pet)
+            World.NurturingPetLayer.Live?.SetPetInteraction(pet, sub);
+        return target;
+    }
+
+    /// <summary>StateNurturing::vfunc_5 for another PC: the target cube's pet back to idle (vfunc_59(1, 0, 0xa2)).</summary>
+    internal static void RemoteNurturingExited(FunctionCubes.Cube target)
+    {
+        if (target?.Nurture?.Pet is { } pet)
+            World.NurturingPetLayer.Live?.SetPetIdle(pet);
+    }
+
     void OnNurturingExited(Player p)
     {
         CastingBar?.Cancel();

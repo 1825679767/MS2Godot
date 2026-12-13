@@ -289,7 +289,8 @@ public struct HoldTarget
 /// duration, then Idle), StateTriggerEmotion (0x35, stateemotionidle.cpp:384-461: a record carries no emotions, so the
 /// playing sequence goes on and its end goes to Idle), StateTriggerFollowNpc (0x46, :497-583: the npc's position,
 /// rotation and sequence each frame), StateObserver (0x3f, stateobserver.cpp:268-317: the body and its shadow hidden,
-/// no move, shown again on the way out).
+/// no move, shown again on the way out), StateNurturing (0x40, statenurturing.cpp:171-308: the sub's sequence, again at
+/// each end, no move, the nearest nurturing cube's pet interacting until the state ends).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: the taxi call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -312,7 +313,7 @@ public sealed class RemotePcStates
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
         StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
-        StateObserver = 0x3f;
+        StateObserver = 0x3f, StateNurturing = 0x40;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -559,6 +560,15 @@ public sealed class RemotePcStates
     public Func<bool> BodyIsShown;
     /// <summary>PC::vfunc_31 (GameObject::vfunc_31, gameobject.cpp:638): the shadow enabled or not.</summary>
     public Action<bool> ShadowEnabled;
+    /// <summary>StateNurturing::GetActionAnimation (@0x140ac13a0, statenurturing.cpp:314-324): the sequence name of the
+    /// nurturing sub (m_n10: gift, feed, play, else Object_React_C).</summary>
+    public Func<int, string> NurturingAnimation;
+    /// <summary>StateNurturing::vfunc_4's cube part (statenurturing.cpp:190-226) for the sub and the PC's position: the
+    /// nearest nurturing cube within MasteryObjectInteractionDistance on the PC's layer (FUN_1408a1360) is the target, its
+    /// pet takes state 0x19 with the sub (vfunc_59(0x19, 0, m_n10)).</summary>
+    public Action<int, Vector3> NurturingEntered;
+    /// <summary>StateNurturing::vfunc_5's target pet back to its idle (vfunc_59(1, 0, 0xa2), statenurturing.cpp:255-264).</summary>
+    public Action NurturingExited;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -1910,6 +1920,15 @@ public sealed class RemotePcStates
                 followAnim = 0;
                 if (FollowNpcPose?.Invoke(followNpc) == null) ChangeState(StateIdle);
                 break;
+            case StateNurturing:
+                // StateNurturing::vfunc_4 (@0x140ac09e0, statenurturing.cpp:171-232): PlayAnimation(GetActionAnimation(), 1,
+                // false, false), then the nearest cube's pet; the casting bar, the held item's cube request, the feed-item
+                // test (FUN_14122bda0) and SendFunctionCubeMode4 are MyPC's (FUN_1417b84b0). The cubes' usable flag
+                // (FUN_1412277d0) the client sets from any PC's distance is not set for another PC: it is the own action
+                // key's state.
+                if (NurturingAnimation?.Invoke(subs[s]) is { Length: > 0 } nurture) pc.PlayNamed(nurture, 1f);
+                NurturingEntered?.Invoke(subs[s], pc.Position);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
                 // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
@@ -2115,6 +2134,12 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StateNurturing:
+                // StateNurturing::vfunc_5 (@0x140ac0f80, statenurturing.cpp:245-265): the casting bar is MyPC's; vfunc_23(0)
+                // shows the body, the target pet goes back to idle
+                BodyShown?.Invoke(true);
+                NurturingExited?.Invoke();
+                break;
             case StateObserver:
                 // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
                 // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
@@ -2318,8 +2343,10 @@ public sealed class RemotePcStates
             case StatePvpWinLose:
             case StateWaitingSelect:
             case StateReact:
+            case StateNurturing:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
-                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact::vfunc_3
+                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact / StateNurturing::vfunc_3
+                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar)
                 // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
                 // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188,
                 // @0x140b8d900 statereact.cpp:174-190): vfunc_68 with a zero move (StateReact's 0x9f target check is
@@ -3735,6 +3762,14 @@ public sealed class RemotePcStates
         if (Cur == StateTriggerEmotion)
         {
             ChangeState(StateIdle);
+            return;
+        }
+        if (Cur == StateNurturing)
+        {
+            // StateNurturing::EndOfSequence (@0x140ac12c0, statenurturing.cpp:301-308): the action's sequence again
+            if (NurturingAnimation?.Invoke(subs[StateNurturing]) is not { Length: > 0 } nurture) return;
+            if (pc.IsNamed(nurture)) pc.StopAnimation();
+            pc.PlayNamed(nurture, 1f);
             return;
         }
         if (Cur == StatePvpWinLose)
