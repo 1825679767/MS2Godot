@@ -248,7 +248,8 @@ public struct HoldTarget
 /// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>,
 /// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>, StateRope (9, statemanager.cpp:1222-1530):
 /// <see cref="RopeEnter"/>, StateLadder (8, stateladder.cpp:140-597): <see cref="LadderEnter"/>, StateJumpTo (7,
-/// statejumpto.cpp:52-117: without its data it goes to Idle at the first move).
+/// statejumpto.cpp:52-117: without its data it goes to Idle at the first move), StatePush (0x15, statemanager.cpp:869-890:
+/// KNOCK_BACK).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -266,7 +267,8 @@ public sealed class RemotePcStates
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
-        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7;
+        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
+        StatePush = 0x15;
     /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
     /// taking hold, letting go.</summary>
     public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
@@ -409,7 +411,7 @@ public sealed class RemotePcStates
         ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32, ActPoleUp = 0x22, ActPoleDown = 0x23, ActPoleIdle = 0x24,
         ActPoleTurn = 0x25, ActPoleTake = 0x26, ActLadderLDown = 8, ActLadderRDown = 9, ActLadderDownLand = 10,
         ActLadderDownTake = 0xb, ActLadderIdle = 0xc, ActLadderLUp = 0xd, ActLadderRUp = 0xe, ActLadderUpLand = 0xf,
-        ActLadderUpTake = 0x10;
+        ActLadderUpTake = 0x10, ActKnockBack = 0x29;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -1667,6 +1669,12 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StatePush:
+                // StatePush::vfunc_4 (@0x1417dfbe0, statemanager.cpp:880-885): PlayAnimationById(0x29), KNOCK_BACK; the state
+                // has no move or frame of its own (State::vfunc_3 is empty, state.cpp:594-596), so the body holds the
+                // sequence until the next record
+                pc.PlayAction(ActKnockBack, pc.AnimSpeed, false);
+                break;
             case StateCrawl:
                 // StateCrawl::vfunc_4 (@0x1417befc0, state.cpp:1640-1646): the crawl sub whatever the record's, not
                 // crawling, the face rests

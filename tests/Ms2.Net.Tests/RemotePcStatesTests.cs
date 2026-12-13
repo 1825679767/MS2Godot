@@ -2747,6 +2747,22 @@ public class RemotePcStatesTests {
         Assert.That(Vector3.Distance(b.Position, to), Is.LessThan(0.01f));
     }
 
+    [Test] public void PushPlaysKnockBackAndHoldsItUntilTheNextRecord() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 0) };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+        Run(sm, 0.3f);
+        sm.Push(Rec(RemotePcStates.StatePush, 0, b.Position, Vector2.Zero, 0.4f, yaw: 90));
+        Run(sm, 1f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StatePush));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActKnockBack));
+        // the state has no end of its own: the sequence's end leaves it in place
+        sm.SequenceEnded(RemotePcStates.ActKnockBack);
+        Run(sm, 0.5f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StatePush));
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
