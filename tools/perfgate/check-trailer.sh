@@ -13,12 +13,14 @@ cd "$(dirname "$0")/../.." || exit 2
 want="riyukuro <68317883+riyukuro@users.noreply.github.com>"
 revs=$(git rev-list "$1" -- tools/perfgate/baseline.json) || { echo "perfgate: bad range: $1" >&2; exit 2; }
 ident=0
-while IFS='|' read -r h a c; do
+sep=$(printf '\037')
+idents=$(git log --format="%h%x1f%an <%ae>%x1f%cn <%ce>" "$1") || { echo "perfgate: git log failed for: $1" >&2; exit 2; }
+while IFS="$sep" read -r h a c; do
   [ -n "$h" ] || continue
   if [ "$a" != "$want" ] || [ "$c" != "$want" ]; then
     echo "perfgate: $h: identity is not '$want' (author '$a', committer '$c')"; ident=1
   fi
-done < <(git log --format='%h|%an <%ae>|%cn <%ce>' "$1")
+done <<< "$idents"
 bad=0
 for c in $revs; do
   reason=$(git log -1 --format='%(trailers:key=Perf-baseline,valueonly)' "$c" | sed '/^[[:space:]]*$/d' | head -1)
