@@ -123,12 +123,13 @@ public class RemotePcStatesTests {
     // the default field camera's Euler rotation (CameraMathTests: hangle 45, vangle 30), its flat view direction (1, 1)/sqrt 2
     static readonly Vector3 Cam = new(90, 45, -40);
 
-    static SyncRecord Rec(int state, int sub, Vector3 pos, Vector2 move, float timeS, float yaw = 0, Vector3? cam = null, int skill = 0, int hold = 0, string holdNode = null, byte[] tail = null, string anim = null) {
+    static SyncRecord Rec(int state, int sub, Vector3 pos, Vector2 move, float timeS, float yaw = 0, Vector3? cam = null, int skill = 0, int hold = 0, string holdNode = null, byte[] tail = null, string anim = null, int level = 0) {
         var s = new StateSync {
             State = (byte) state, SubState = (byte) sub, Position = new Vector3S((short) pos.X, (short) pos.Y, (short) pos.Z),
             Rotation = (short) (yaw * 10), Rotation2 = (short) (yaw * 10), Unknown1 = 2, Unknown3 = (short) (timeS * 1000), SyncNumber = 0x7fffffff,
         };
         if (skill != 0) { s.Flags |= StateSync.Flag.Flag1; s.Flag1Value = skill; }   // m_n64, optional bit 0
+        if (level != 0) { s.Flags |= StateSync.Flag.Flag3; s.Flag3Value = (short) level; }   // m_n6c, optional bit 2
         if (hold != 0) { s.Flags |= StateSync.Flag.Flag6; s.Flag6Value = hold; s.Flag6Text = holdNode; }   // m_n90 / m_str98, optional bit 5
         if (tail != null) s.SpecialTail = tail;                                                            // a special state's fields
         if (anim != null) { s.Flags |= StateSync.Flag.Animation; s.AnimationName = anim; }                 // m_str70, optional bit 3
@@ -2757,5 +2758,59 @@ public class RemotePcStatesTests {
         sc.Push(Rec(0x14, 0x1d, c.Position, Vector2.Zero, 0f, yaw: 90));
         for (int i = 0; i < 30; i++) sc.Update(1 / 60f);
         Assert.That(sc.Sub, Is.EqualTo(0x1e));
+    }
+
+    [Test] public void SwimDashMovesAtTheDashSpeedAndKeepsItsEffect() {
+        // StateSwimDash (stateswimdash.cpp): the record's skill and level checked (vfunc_38), the dash effect started on enter
+        // (:92-99) and again when WATER_DASH starts (:186-188); the move at the speed the owner has, then the dash speed set
+        // (:111-127), so the first frame moves at the run speed StateSwim's exit left; the exit stops the effect (:102-108)
+        var b = new Body { WaterFromX = -100000, Position = Vector3.Zero };   // on the water's surface (no fall)
+        var sm = new RemotePcStates(b);
+        var log = new List<string>();
+        int next = 0;
+        sm.SwimTubes.Start = a => { log.Add($"start {a:x} #{next + 1}"); return ++next; };
+        sm.SwimTubes.Stop = id => log.Add($"stop #{id}");
+        (int skill, int level) asked = default;
+        sm.HasSkillLevel = (skill, level) => { asked = (skill, level); return true; };
+        sm.ChangeState(RemotePcStates.StateSwim);
+        log.Clear();
+        sm.Push(Rec(0x1c, 0, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0), skill: 10200011, level: 1));
+        var p0 = b.Position;
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSwimDash));
+        Assert.That(asked, Is.EqualTo((10200011, 1)));
+        Assert.That((b.Position - p0).Length(), Is.EqualTo(350f / 60f).Within(0.01f));
+        Assert.That(b.PlayLog[^1].action, Is.EqualTo(RemotePcStates.ActWaterDash));
+        Assert.That(b.PlayLog[^1].rate, Is.EqualTo(640f / 350f).Within(1e-4f));
+        Assert.That(log, Is.EqualTo(new[] { "stop #1", "start 32 #2", "stop #2", "start 32 #3" }));
+        p0 = b.Position;
+        sm.Update(1 / 60f);
+        Assert.That((b.Position - p0).Length(), Is.EqualTo(640f / 60f).Within(0.01f));
+        Assert.That(log.Count, Is.EqualTo(4));                       // the sequence playing: no restart
+        sm.Push(Rec(0x1b, 0x84, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0)));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSwim));
+        Assert.That(log[4], Is.EqualTo("stop #3"));
+        Assert.That(sm.SwimTubes.DashEffect, Is.EqualTo(0));
+    }
+
+    [Test] public void SwimDashWithoutTheSkillsLevelSwimsAndKeepsTheDashEffectUntilFreed() {
+        // StateMoveSkill::vfunc_4 (statemanager.cpp:670-690): no level row -> the fallback StateSwim (stateswimdash.cpp:82) at
+        // once, then StateSwimDash::vfunc_4 still starts its effect, kept on the left state until the PC is freed (:86-89)
+        var b = new Body { WaterFromX = -100000, Position = Vector3.Zero };   // on the water's surface (no fall)
+        var sm = new RemotePcStates(b);
+        int next = 0;
+        var stopped = new List<int>();
+        sm.SwimTubes.Start = a => ++next;
+        sm.SwimTubes.Stop = stopped.Add;
+        sm.HasSkillLevel = (skill, level) => false;
+        sm.Push(Rec(0x1c, 0, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0), skill: 10200011, level: 1));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSwim));
+        Assert.That(sm.SwimTubes.DashEffect, Is.Not.EqualTo(0));
+        Assert.That(sm.SwimTubes.RunEffect, Is.Not.EqualTo(0));
+        int dash = sm.SwimTubes.DashEffect;
+        sm.SwimTubes.Free();
+        Assert.That(stopped, Does.Contain(dash));
     }
 }

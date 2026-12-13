@@ -7,12 +7,12 @@ namespace Ms2.Net.Replay;
 /// StateSwim's m_nEffect, PC::GetSwimEffectName(0x31) (the run tube or the swim gem's runEffect), and StateIdle's
 /// m_nSoundIdle, PC::GetSwimEffectName(0x30) (the idle tube or the gem's idleEffect). Each is started with
 /// CEffectService::FUN_1411a49c0 (SetActor at the PC, kept) and stopped at once with FUN_1411a6060.
-/// The swim dash's effect (0x32) is StateSwimDash's own and not kept here.
+/// StateSwimDash's m_nEffect, PC::GetSwimEffectName(0x32) (the dash tube or the gem's dashEffect), is kept here too.
 /// </summary>
 public sealed class SwimEffects
 {
     /// <summary>The actions PC::GetSwimEffectName takes here: 0x30 the water idle, 0x31 the swim.</summary>
-    public const int IdleAction = 0x30, RunAction = 0x31;
+    public const int IdleAction = 0x30, RunAction = 0x31, DashAction = 0x32;
     /// <summary>The client state ids (gostate.h) and StateIdle's water sub (m_n10 7).</summary>
     public const int StateIdle = 1, StateSwim = 0x1b, WaterIdleSub = 7;
 
@@ -24,13 +24,15 @@ public sealed class SwimEffects
     /// unstopped, as the field that held it is gone. Null: one scope.</summary>
     public Func<object> Scope;
 
-    int run, idle;
-    object runScope, idleScope;
+    int run, idle, dash;
+    object runScope, idleScope, dashScope;
 
     /// <summary>StateSwim m_nEffect, 0 for none.</summary>
     public int RunEffect => run;
     /// <summary>StateIdle m_nSoundIdle, 0 for none.</summary>
     public int IdleEffect => idle;
+    /// <summary>StateSwimDash m_nEffect, 0 for none.</summary>
+    public int DashEffect => dash;
     /// <summary>The effects started and stopped so far (for the checks).</summary>
     public int Started { get; private set; }
     public int Stopped { get; private set; }
@@ -72,6 +74,26 @@ public sealed class SwimEffects
         if (ReferenceEquals(idleScope, Scope?.Invoke())) Stop?.Invoke(idle);
         idle = 0;
         idleScope = null;
+        Stopped++;
+    }
+
+    /// <summary>StateSwimDash::FUN_1417fbec0 (@0x1417fbec0, stateswimdash.cpp:221-233): StopEffect, then the dash effect
+    /// kept as m_nEffect.</summary>
+    public void StartDash()
+    {
+        StopDash();
+        dashScope = Scope?.Invoke();
+        dash = Start?.Invoke(DashAction) ?? 0;
+        Started++;
+    }
+
+    /// <summary>StateSwimDash::StopEffect (@0x1417fbe80, stateswimdash.cpp:211-218).</summary>
+    public void StopDash()
+    {
+        if (dash == 0) return;
+        if (ReferenceEquals(dashScope, Scope?.Invoke())) Stop?.Invoke(dash);
+        dash = 0;
+        dashScope = null;
         Stopped++;
     }
 
@@ -128,10 +150,12 @@ public sealed class SwimEffects
         else if (state == StateIdle && sub == WaterIdleSub) StopIdle();
     }
 
-    /// <summary>The PC is freed: StateSwim::~StateSwim (stateswim.cpp:85) and StateIdle::~StateIdle (stateidle.cpp:162).</summary>
+    /// <summary>The PC is freed: StateSwim::~StateSwim (stateswim.cpp:85), StateIdle::~StateIdle (stateidle.cpp:162) and
+    /// StateSwimDash::~StateSwimDash (stateswimdash.cpp:86-89).</summary>
     public void Free()
     {
         StopRun();
         StopIdle();
+        StopDash();
     }
 }

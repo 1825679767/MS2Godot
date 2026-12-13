@@ -1393,6 +1393,8 @@ public sealed partial class RemoteLayer : Node3D
         // no-fly buff of vfunc_3 (:165-183)
         pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
             (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ());
+        // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
+        pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.GlideEffect = fx =>
         {
             int glideFx = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterSystem);

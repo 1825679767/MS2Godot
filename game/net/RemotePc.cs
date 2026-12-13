@@ -761,6 +761,8 @@ public sealed partial class RemotePc : IRemotePc
     public float RunSpeed => Mount == null ? MoveConfig.RunSpeed
         : (float)((double)Mount.Data.RunSpeed * (double)(1.0f + (RiderAbilityRate?.Invoke(Player.RunXSameSpeedAbility) ?? 0f)) + 0.000001) * 100f;
     public float SwimSpeed => Mount == null ? MoveConfig.SwimSpeed : Mount.Data.SwimSpeed * 100f;
+    /// <summary>Client::Constants SwimDashSpeed (table/constants.xml), StateSwimDash's speed (stateswimdash.cpp:124).</summary>
+    public float SwimDashSpeed => MoveConfig.SwimDashSpeed * 100f;
     /// <summary>The row's run speed with no ability rate (m_unk_180.m_z, ridee.cpp:431), StateSwim sub 0x84's.</summary>
     public float RowRunSpeed => Mount == null ? MoveConfig.RunSpeed : Mount.Data.RunSpeed * 100f;
     /// <summary>Ridee::GetRideSpeed @0x1417070a0 (ridee.cpp:1014-1025): the row's runXSpeed times 1 + the rider's
@@ -910,7 +912,7 @@ public sealed partial class RemotePc : IRemotePc
     /// releases its actor (FUN_1417082c0, ridee.cpp:407), so a sweep later in the same frame does not meet it.</summary>
     public void Free()
     {
-        States.SwimTubes.Free();                      // ~StateSwim, ~StateIdle: the kept swim effects stop
+        States.SwimTubes.Free();                      // ~StateSwim, ~StateIdle, ~StateSwimDash: the kept swim effects stop
         States.FreeStateEffects();                    // ~State (state.h:104): the kept state effects stop
         FreeFace();                                   // ~PCBase: ClearEffects (pcbase.cpp:830)
         EffectKeys.Clear();                           // ~PCBase: FUN_141679e90 (pcbase.cpp:831)

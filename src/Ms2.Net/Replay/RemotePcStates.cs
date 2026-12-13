@@ -66,6 +66,8 @@ public interface IRemotePc : ISkillMotionOwner
     float WalkSpeed { get; }
     float RunSpeed { get; }
     float SwimSpeed { get; }
+    /// <summary>Client::Constants SwimDashSpeed (+0x56a8, constantsblocks.cpp:982; table/constants.xml), units/s.</summary>
+    float SwimDashSpeed => 640f;
     /// <summary>StateSwim::FUN_1417fb370 (stateswim.cpp:304-310): a ridee that runs on water (Ridee::FUN_1417075e0), which
     /// swims at its row's run speed (sub 0x84); false for a PC.</summary>
     bool WaterRunner { get; }
@@ -216,11 +218,12 @@ public struct HoldTarget
 /// (0x10) as far as the queue and the next state go (<see cref="Cast"/>, <see cref="CastSequenceEnded"/>, <see cref="EndSkill"/>), StateHold (0x20, on
 /// the held actor's node: <see cref="Hold"/>), StateGrabTarget (0x2b, on the grabber's node: <see cref="Release"/>), and
 /// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>,
-/// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>.
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, rope, climb, swim
-/// dash, ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
+/// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>,
+/// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>.
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, rope, climb,
+/// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
-/// StateGrabTarget, StateGlide and the two emotion states only. The push
+/// StateGrabTarget, StateGlide, StateSwimDash and the two emotion states only. The push
 /// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
 /// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
 /// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
@@ -234,7 +237,7 @@ public sealed class RemotePcStates
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
-        StateCrawl = 3, StateDash = 0x14;
+        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -365,7 +368,7 @@ public sealed class RemotePcStates
         ActWaterIdle = 0x30, ActWaterSwim = 0x31, ActHoldIdle = 0x3e, ActStun = 0x28, ActFallDamage = 0x3f,
         ActUgcCraftIdle = 0x36, ActCraftIdle = 0x37, ActCraftRun = 0x38, ActCraftWalk = 0x39, ActCraftJumpUp = 0x3a,
         ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c, ActJumpDashDown = 6, ActJumpDashLand = 7, ActCrawlIdle = 0x20,
-        ActCrawlCrawling = 0x21, ActHit = 0x35;
+        ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -496,6 +499,10 @@ public sealed class RemotePcStates
     /// (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 -> FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset.</summary>
     public int StandCell { get; private set; } = 0x7fffffff;
     int pendingGlideSkill, pendingGlideLevel, pendingGlideId;
+    int pendingMoveSkill, pendingMoveLevel;
+    /// <summary>StateMoveSkill::vfunc_38 (statemanager.cpp:745-754): SkillDataTableCli::GetSkillLevelData of the record's
+    /// skill and level is found. Null: found.</summary>
+    public Func<int, int, bool> HasSkillLevel;
     int glideAnim = 99, glideEffect;
     object glideEffectScope;
     /// <summary>An effect of the cast's motion kept on the caster (CEffectService::FUN_1411a49c0 with SetActor): the motion
@@ -1138,6 +1145,9 @@ public sealed class RemotePcStates
         // StateGlideData::vfunc_2 (@0x1417c1160, state.cpp:2089-2093): StateSkillData's skill (m_n64) and level (m_n6c),
         // then m_n20 = m_n68, the glide id
         if (r.State == StateGlide) { pendingGlideSkill = r.SkillId; pendingGlideLevel = r.Level; pendingGlideId = r.GlideId; }
+        // StateMoveSkill::vfunc_27 is a StateSkillData (state.cpp:1604-1608), whose vfunc_2 reads the skill and level
+        // (state.cpp:2067)
+        if (r.State == StateSwimDash) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
         // StateUseFurnitureData::vfunc_2 (@0x141282b60, stateusefurnituredata.cpp:147): m_strKey = m_str70
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
         // StateCoupleEmotionData::vfunc_2 (@0x140b7fbe0, statecoupleemotion.cpp:190-205): the emotion (m_n64) and the
@@ -1626,6 +1636,9 @@ public sealed class RemotePcStates
             case StateDash:
                 DashEnter();
                 break;
+            case StateSwimDash:
+                SwimDashEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -1787,6 +1800,12 @@ public sealed class RemotePcStates
             case StateDash:
                 Speed = pc.RunSpeed;                          // StateDash::vfunc_5 (@0x1417bfb70, state.cpp:1799-1804)
                 break;
+            case StateSwimDash:
+                // StateSwimDash::vfunc_5 (@0x1417fb6d0, stateswimdash.cpp:102-108): StateMoveSkill::vfunc_5, the run speed
+                // (m_z), StopEffect
+                Speed = pc.RunSpeed;
+                SwimTubes.StopDash();
+                break;
             case StateWalk:
                 // StateWalk::vfunc_5 (statewalk.cpp:157-163)
                 subs[s] = 0x18;
@@ -1889,6 +1908,7 @@ public sealed class RemotePcStates
         {
             case StateCrawl: CrawlMove(dt); break;
             case StateDash: DashMove(dt); break;
+            case StateSwimDash: SwimDashMove(dt); break;
             case StateIdle:
             case StateLand:
             case StateDead:
@@ -2057,6 +2077,7 @@ public sealed class RemotePcStates
             case StateWalk: WalkFrame(); break;
             case StateCrawl: CrawlFrame(); break;
             case StateDash: DashFrame(); break;
+            case StateSwimDash: SwimDashFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -2247,6 +2268,48 @@ public sealed class RemotePcStates
     }
 
     // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// StateSwimDash::vfunc_4 (@0x1417fb670, stateswimdash.cpp:92-99): StateMoveSkill::vfunc_4 (statemanager.cpp:670-690):
+    /// State::vfunc_4, then, when vfunc_38 finds no level row of the record's skill and level (FUN_1417df370), the fallback
+    /// StateSwim (m_nFallbackState 0x1b, stateswimdash.cpp:82) at once; then FUN_1417fbec0 starts the dash effect, on the
+    /// fallback's path too, where it stays kept on the left state until its next exit or the PC is freed. SendRequestCube is
+    /// MyPC's (FUN_1417b84b0).
+    /// </summary>
+    void SwimDashEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel))
+            ChangeState(StateSwim);                       // FUN_1417df370: vfunc_59(m_nFallbackState)
+        SwimTubes.StartDash();
+    }
+
+    /// <summary>
+    /// StateSwimDash::vfunc_3 (@0x1417fb730, stateswimdash.cpp:111-127): FUN_1417df6a0 (the EP and skill use checks) is
+    /// MyPC's and true for another PC, vfunc_63 is 1 for it (pcbase.cpp:1248); the move direction (CalcMoveDirectionNoYaw)
+    /// at the speed it has now (vfunc_95), then the speed set to Client::Constants SwimDashSpeed, so the first frame moves
+    /// at the speed the left state's exit set; the controller's velocity and the frame's move.
+    /// </summary>
+    void SwimDashMove(float dt)
+    {
+        var v = MoveDirection() * EffectiveSpeed;
+        Speed = pc.SwimDashSpeed;
+        pc.SetVelocity(v);
+        MoveBy(v * dt, dt);
+    }
+
+    /// <summary>
+    /// StateSwimDash::vfunc_9 (@0x1417fbb50, stateswimdash.cpp:167-189): unless the sequence playing is of WATER_DASH (0x32,
+    /// FUN_14166de90), WATER_DASH at the rate of vfunc_10(vfunc_95, swim speed m_w, walk speed m_y) (:184); a start of it
+    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). STILL-OPEN: the costume's swim name
+    /// (PC::GetSwimAnimName), as for StateSwim.
+    /// </summary>
+    void SwimDashFrame()
+    {
+        if (pc.SequenceOfAction(ActWaterDash)) return;
+        pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
+        if (pc.PlayAction(ActWaterDash, pc.AnimSpeed, false)) SwimTubes.StartDash();
+    }
 
     /// <summary>
     /// StateCrawl::vfunc_3 (@0x1417bf080, state.cpp:1659-1672): vfunc_63 is 1 for a PC that is not MyPC
