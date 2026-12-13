@@ -384,7 +384,7 @@ public class SkyVisibilityTests
             "bool cut = RtCasterSet.Cutout(m) && !RtCasterSet.OpacityNotBaseAlpha(m) && m.Uvs.Length >= m.Positions.Length / 3 * 2;",
             "meshAlbedo[mi] = map.Albedo;",
             "meshMap[mi] = cuts.AddMap(map.A, map.W, map.H, m.MaterialAlpha, m.AlphaTestRef, above, below, equal);",
-            "var sky = SkyVisibility.Bake(tris, cuts, token, albedo: albedo, scheduler: LowPriorityThreads.Shared);",
+            "var sky = SkyVisibility.Bake(tris, cuts, token, albedo: albedo);",
             "albedo[tri] = al;",
         })
             Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
@@ -406,13 +406,11 @@ public class SkyVisibilityTests
             "public void Release() { casters = null; decode = null; cancel.Cancel(); if (texture != null) {",
         })
             Assert.That(sight, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
-        // the one task is Begin's, on the low priority threads, and the bake's parts run on them too
+        // the one Task.Run is Begin's
         int begin = sight.IndexOf("void Begin()", StringComparison.Ordinal);
         Assert.That(begin, Is.GreaterThan(0));
-        Assert.That(sight, Does.Not.Contain("Task.Run("));
-        Assert.That(sight.IndexOf("Task.Factory.StartNew(", StringComparison.Ordinal), Is.GreaterThan(begin));
-        Assert.That(sight.IndexOf("Task.Factory.StartNew(", StringComparison.Ordinal), Is.EqualTo(sight.LastIndexOf("Task.Factory.StartNew(", StringComparison.Ordinal)));
-        Assert.That(sight, Does.Contain("}, token, TaskCreationOptions.DenyChildAttach, LowPriorityThreads.Shared);"));
+        Assert.That(sight.IndexOf("Task.Run(", StringComparison.Ordinal), Is.GreaterThan(begin));
+        Assert.That(sight.IndexOf("Task.Run(", StringComparison.Ordinal), Is.EqualTo(sight.LastIndexOf("Task.Run(", StringComparison.Ordinal)));
         string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "Field.cs"));
         Assert.That(field, Does.Contain("bool dayNightHere = Settings.DayNight && DayNightFields.Applies(fd, BgDay(dayNightXBlock));"));
         Assert.That(field, Does.Contain("fb.SkyCasters = skyCasters = dayNightHere ? new RtCasterSet() : null;"));
@@ -452,7 +450,6 @@ public class SkyVisibilityTests
         Assert.That(sight.IndexOf("(Half)", StringComparison.Ordinal), Is.GreaterThan(sight.IndexOf("static byte[][] HalfSlices(", StringComparison.Ordinal)));
         string bake = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("..", "src", "Ms2.Formats", "World", "SkyVisibility.cs"));
         Assert.That(bake, Does.Contain("MaxDegreeOfParallelism = threads > 0 ? threads : Math.Max(1, Environment.ProcessorCount / 2),"));
-        Assert.That(bake, Does.Contain("TaskScheduler = scheduler ?? TaskScheduler.Default,"));
         // half floats hold the probes (0..1 shares and albedo) to 1e-3, so the slices lose nothing the shader shows
         var t = new List<float>();
         Square(t, -1000, -1000, 1000, 1000, 0);
