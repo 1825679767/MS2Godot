@@ -378,12 +378,14 @@ public sealed class UiAssets
             try
             {
                 double waited = 0;
+                long bytes0 = GC.GetAllocatedBytesForCurrentThread();
                 var ahead = TakeAtlasRead(file, ref waited);
                 var entry = ahead?.Entry ?? Packs.FindByFileName("Resource/Gfx", file);
                 if (ahead == null && entry != null) AtlasMainReads++;
                 // the texture holds its own copy: the image's pixels are let go now, not at a later collection
                 if (entry != null && AtlasCache.Load(Packs, entry, ahead, waited) is { } img)
                     using (img) tex = ImageTexture.CreateFromImage(img);
+                if (ahead == null && entry != null) AtlasMainReadBytes += GC.GetAllocatedBytesForCurrentThread() - bytes0;
             }
             catch (Exception e) { GD.PushWarning($"UI atlas {file}: {e.Message}"); }
             if (tex == null) GD.PushWarning($"UI atlas {file} not available");
@@ -423,6 +425,13 @@ public sealed class UiAssets
 
     /// <summary>The atlases <see cref="Atlas"/> read on the main thread (none read ahead): the read-ahead check counts them.</summary>
     public static int AtlasMainReads;
+
+    /// <summary>
+    /// The bytes the main thread allocated reading those atlases (a read buffer when no spare is free: 5 MB for a 1024x1280
+    /// atlas). Whether a reader got to an atlas before the first sync took it depends on the load of the machine, so the
+    /// perf gate counts these as it counts a reader's: not in the main thread's bytes of an open (the reads are counted).
+    /// </summary>
+    public static long AtlasMainReadBytes;
 
     /// <summary>The atlases named to read ahead, the ones of them read and no frame took (let go, their read wasted), and the
     /// most read at once: the read-ahead check counts them.</summary>

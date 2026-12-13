@@ -71,21 +71,22 @@ public partial class HudScene
 
     /// <summary>The counters a measured window starts from.</summary>
     readonly record struct GateMark(long Main, long Total, int Gc0, int Gc1, int Gc2, double Objects, double Nodes, long Ticks,
-        long FxBytes, long FxInstances, long FxTicks, long Jit, long JitTicks, long JitAll, long WrapGodot, long WrapOther)
+        long FxBytes, long FxInstances, long FxTicks, long Jit, long JitTicks, long JitAll, long WrapGodot, long WrapOther, long AtlasMain)
     {
         public static GateMark Now() => new(GC.GetAllocatedBytesForCurrentThread(), GC.GetTotalAllocatedBytes(true),
             GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2),
             Performance.GetMonitor(Performance.Monitor.ObjectCount), Performance.GetMonitor(Performance.Monitor.ObjectNodeCount),
             System.Diagnostics.Stopwatch.GetTimestamp(), EffectInstance.CountBytes, EffectInstance.CountInstances, EffectInstance.CountTicks,
             System.Runtime.JitInfo.GetCompiledMethodCount(true), System.Runtime.JitInfo.GetCompilationTime(true).Ticks,
-            System.Runtime.JitInfo.GetCompiledMethodCount(false), GateWrap(0), GateWrap(1));
+            System.Runtime.JitInfo.GetCompiledMethodCount(false), GateWrap(0), GateWrap(1), UiAssets.AtlasMainReadBytes);
 
         public static double Ms(long from, long to) => (to - from) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
     }
 
     static JsonObject GateDelta(GateMark a, GateMark b) => new()
     {
-        ["main_bytes"] = b.Main - a.Main,
+        // the main thread's allocation without the atlases it read itself when no reader had got to them (UiAssets.AtlasMainReadBytes)
+        ["main_bytes"] = b.Main - a.Main - (b.AtlasMain - a.AtlasMain),
         ["total_bytes"] = b.Total - a.Total,
         ["gc0"] = b.Gc0 - a.Gc0, ["gc1"] = b.Gc1 - a.Gc1, ["gc2"] = b.Gc2 - a.Gc2,
         ["objects"] = (long)(b.Objects - a.Objects),
