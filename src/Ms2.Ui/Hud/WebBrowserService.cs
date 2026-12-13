@@ -174,6 +174,12 @@ public sealed class WebBrowserService
         Pages?.Close(id);
     }
 
+    /// <summary>SetBrowserKeyboard (m_bKeyboard): the notice's and the visitors book's pages take no keys.</summary>
+    public void SetBrowserKeyboard(int id, bool on)
+    {
+        if (IsValidIndex(id)) Pages?.SetKeyboard(id, on);
+    }
+
     /// <summary>COffscreenWebBrowser::SetOnNavigate: who hears the addresses the browser goes to.</summary>
     public void SetOnNavigate(int id, Action<string> onNavigate)
     {
@@ -202,6 +208,8 @@ public interface IWebPages
     void Show(int id, bool show);
     void Resize(int id, int width, int height);
     void Close(int id);
+    /// <summary>SetBrowserKeyboard: whether the browser takes key events.</summary>
+    void SetKeyboard(int id, bool on) { }
 }
 
 /// <summary>
