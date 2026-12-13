@@ -1739,6 +1739,10 @@ public partial class LiveSession : Node
     }
     /// <summary>The chat window's UserChat (0x11) sends (FUN_141276f80).</summary>
     public void SendChat(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
+
+    /// <summary>The chat commands' own sends (CUserCommandCli: Party, RequestHome, SuperWorldChat).</summary>
+    public void SendUserCommand(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
+
     /// <summary>The own pc opened a talk with this npc: it stops walking until its next block (<see cref="Ms2.Net.Replay.NpcTalkRange.Step"/>).</summary>
     public void HoldNpcForTalk(int objectId) => remote?.HoldNpcForTalk(objectId);
     /// <summary>The field's live npcs (by FieldAddNpc), for the talk; empty before the field is built.</summary>

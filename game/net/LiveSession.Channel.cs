@@ -50,6 +50,8 @@ public partial class LiveSession
 
     /// <summary>GetCurrentChannel @0x14092f640.</summary>
     public int CurrentChannel => serverChannel == 0 ? fallbackChannel : serverChannel;
+    /// <summary>FUN_14092f660 (DAT_1439f4a7c == 0): the server announced no channel in ServerEnter.</summary>
+    public bool NoServerChannel => serverChannel == 0;
 
     /// <summary>The channels of the current server (DynamicChannel kind 1, UIServerListDialog::SetChannels), in the order sent.</summary>
     public IReadOnlyList<ushort> ChannelTabs => channelTabs;

@@ -1631,11 +1631,37 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.CommandHooks.GmLevel = ChatLog.GmLevel;
         ChatLog.CommandHooks.CopyDebugInfo = CopyDebugInfo;   // the tester command /debuginfo (HudScene.DebugInfo.cs)
         ChatLog.CommandHooks.ShowPopupText = (text, url) => CommunityPopup?.Show(text, url);   // ShowPopupText (usercommandcli.cpp:2100)
+        BindChatCommands(live);
         ChatLog.CommandHooks.Unported = (name, args) =>
         {
             GD.Print($"chat: the user command {name} is not ported");
             return 1;
         };
+    }
+
+    /// <summary>RegisterChat's functions (UserCommands): the web browser, the guild manager and dialog, the party manager, the
+    /// sends, and the channel the server list dialog knows.</summary>
+    void BindChatCommands(Ms2Godot.Net.LiveSession live)
+    {
+        var h = ChatLog.CommandHooks;
+        h.Navigate = WebBrowser.Navigate;                                     // FindWebBrowser(0x4e6a)->Navigate(url, true)
+        h.GuildInvite = name => GuildState().Invite(name);                   // CGuildManager FUN_1413b71c0
+        // ShowMessageBox(BlockFormat(0x3e0), 1, the guild dialog, "leaveGuild"): its button 0 is the dialog's SendGuildMode7
+        h.ConfirmLeaveGuild = () => MessageBoxQueue.Show(MessageBoxQueue.CreateWithCallback(MessageBoxData.Common(0x3e0), 1, (result, _) =>
+        {
+            if (result == 0) GuildState().Leave();
+            return true;
+        }));
+        h.HasPlayer = () => hudModel.HasLocalPlayer;
+        h.HideAndSeekSide = () => live.OwnHideAndSeek?.Team ?? 0;
+        h.IsPartyLeader = () => live.Party.IsLeader(live.CharacterId);
+        h.PlaySound = Ms2.Ui.UiSound.PlayName;
+        h.SystemNotice = text => ChatLog.ShowSystemNotice?.Invoke(text, 1, true);
+        h.Send = live.SendUserCommand;
+        h.SendChat = text => ChatLog.SendUserChat(new Ms2.Net.Packets.UserChatRequest(0, text, "", 0));   // FUN_141276f80, CommandChat kind 0
+        h.NoServerChannel = () => live.NoServerChannel;
+        h.CurrentChannel = () => live.CurrentChannel;
+        h.ChannelCount = () => live.ChannelTabs.Count;   // UIServerListDialog::GetChannelCount: the game scene's dialog always exists here
     }
 
     /// <summary>OnNotice (0x71)'s routing; its sinks are this HUD's system text, the shared chat log and the box queue.</summary>

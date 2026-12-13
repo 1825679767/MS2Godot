@@ -12,10 +12,11 @@ namespace Ms2.Ui.Hud;
 /// registered functions (RegisterChat @0x141362e60, RegisterDebug @0x141363160; RegisterInternalCommands @0x141364f70 the server's, <see cref="ExecuteInternal"/>)
 /// run a command (<see cref="Execute"/>). The ctor (@0x141361c50) loads, then registers. The maps are CAtlMap with
 /// CStringElementTraitsI, so the names are case-blind; the help order is a CRBMap by stringOrder.
-/// Of the functions only Help is ported (<see cref="ShowHelp"/>); the ones whose body starts with the GM level test (return 0
-/// under 50) return 0 below it. STILL-OPEN: every other function's body is not ported; <see cref="Hooks.Unported"/> runs it
-/// (by default it does nothing and returns 1, as most of them do; some return 0 for wrong arguments or a missing actor,
-/// which then lets the line go out as chat).
+/// RegisterChat's functions are ported (<see cref="RegisterChatFunctions"/>, Help <see cref="ShowHelp"/>); of RegisterDebug's
+/// only PopupText. The debug ones whose body starts with the GM level test (return 0 under 50) return 0 below it.
+/// STILL-OPEN: RegisterDebug's other bodies (the developer tools: cameras, guide and npc debug, reloads, packet delays,
+/// home and UGC map admin) are not ported; <see cref="Hooks.Unported"/> runs them (by default it does nothing and returns
+/// 1, as most of them do; some return 0 for wrong arguments or a missing actor, which then lets the line go out as chat).
 /// </summary>
 public sealed class UserCommands
 {
@@ -50,7 +51,7 @@ public sealed class UserCommands
         /// <summary>FUN_1412751b0(text, kind): a system line of the chat log; null without the log.</summary>
         public Action<string, int> ChatLine;
         /// <summary>A registered function whose body is not ported, by its registered name and argument text; returns its
-        /// result. STILL-OPEN: none is ported, so 1.</summary>
+        /// result. STILL-OPEN: RegisterDebug's developer tools, so 1.</summary>
         public Func<string, string, int> Unported = (_, _) => 1;
         /// <summary>g_143ab2a90.SetAutoEquipEnabled (<see cref="AutoEquip.SetAutoEquipEnabled"/>), the internal command
         /// AutoInstallEquipMent's; null without the inventory.</summary>
@@ -60,6 +61,34 @@ public sealed class UserCommands
         public Action<string, string> ShowPopupText;
         /// <summary>The tester command <see cref="DebugInfo"/> (not a client function): copies the bug-report text; null without the host.</summary>
         public Action CopyDebugInfo;
+        /// <summary>FindWebBrowser(0x4e6a)->Navigate(url, true), SearchMaview's; null without the browser.</summary>
+        public Action<string> Navigate;
+        /// <summary>CGuildManager FUN_1413b71c0 (<see cref="GuildBook.Invite"/>), InviteGuild's; null without the guild manager.</summary>
+        public Action<string> GuildInvite;
+        /// <summary>ConfirmLeaveGuild's ShowMessageBox(BlockFormat(0x3e0), 1, the guild dialog 0x4e4f, "leaveGuild"): a type 1 box whose
+        /// button 0 leaves the guild (UIGuildDialog's answer, SendGuildMode7); null without the dialog.</summary>
+        public Action ConfirmLeaveGuild;
+        /// <summary>WorldService::GetLocalPlayer() != null.</summary>
+        public Func<bool> HasPlayer = () => false;
+        /// <summary>The local PC's GetHideAndSeekInfo()->FUN_14050a6a0(), its hide-and-seek side (0 none, 1 or 2); 0 without the info.</summary>
+        public Func<int> HideAndSeekSide = () => 0;
+        /// <summary>CPartyManager::IsLocalPlayerLeader.</summary>
+        public Func<bool> IsPartyLeader = () => false;
+        /// <summary>PlaySystemSound(name, "").</summary>
+        public Action<string> PlaySound;
+        /// <summary>ShowSystemNotice(text, 1, 1).</summary>
+        public Action<string> SystemNotice;
+        /// <summary>FUN_140710590: the packet goes out; null offline.</summary>
+        public Action<Ms2.Net.Wire.IOutPacket> Send;
+        /// <summary>FUN_141276f80 with a CommandChat of kind 0 (SendCommand @0x141361e60's send); null without the chat.</summary>
+        public Action<string> SendChat;
+        /// <summary>FUN_14092f660 (DAT_1439f4a7c == 0): the server announced no channel.</summary>
+        public Func<bool> NoServerChannel = () => true;
+        /// <summary>GetCurrentChannel (@0x14092f640).</summary>
+        public Func<int> CurrentChannel = () => 0;
+        /// <summary>The scene is the game's (CStateService::GetCurrentSceneId() == 0x620000c) and FindServerListDialog(0x4ef0) found
+        /// the dialog: its GetChannelCount (@0x141ad0f80, the channels of the chosen server); null when either is not so.</summary>
+        public Func<int?> ChannelCount = () => null;
     }
 
     static readonly Hooks NoHooks = new();
@@ -161,6 +190,120 @@ public sealed class UserCommands
         return 1;
     }
 
+    /// <summary>The ItemFunctionArgs words (FUN_14025a680 at " ", empty parts dropped).</summary>
+    static string[] Words(string arguments) => (arguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>FUN_1408d21c0(0, L""): argument 0, or "" without one.</summary>
+    static string Arg0(string arguments) { var w = Words(arguments); return w.Length > 0 ? w[0] : ""; }
+
+    /// <summary>The functions RegisterChat (@0x141362e60, usercommandcli.cpp:770-781) registers besides Help, by name; null for
+    /// any other name.</summary>
+    Func<string, Hooks, int> RegisterChatFunction(string name) => name switch
+    {
+        "SearchMaview" => SearchMaview,
+        "GuildInvite" => static (args, h) => { h.GuildInvite?.Invoke(Arg0(args)); return 1; },     // InviteGuild @0x14136c7f0
+        "GuildLeave" => static (_, h) => { h.ConfirmLeaveGuild?.Invoke(); return 1; },             // ConfirmLeaveGuild @0x14136c880
+        "PartyInvite" => InviteToPartyByName,
+        "PartyLeave" => LeaveParty,
+        "PartyVoteReady" => StartPartyReadyCheck,
+        "HomeInvite" => InviteHome,
+        "SuperWorldChat" => SendSuperWorldChat,
+        "MovePrevChannel" => MovePrevChannel,
+        "MoveNextChannel" => MoveNextChannel,
+        _ => null,
+    };
+
+    /// <summary>SearchMaview (@0x14136c6f0, usercommandcli.cpp:1974): "maview:/Main/Search?tk=" and the whole argument text
+    /// (GetText) to the web browser 0x4e6a; 0 without it, else 1.</summary>
+    static int SearchMaview(string arguments, Hooks h)
+    {
+        if (h.Navigate == null) return 0;
+        h.Navigate("maview:/Main/Search?tk=" + (arguments ?? ""));
+        return 1;
+    }
+
+    /// <summary>The party commands' guard (:1998-2000, :2009-2011): no local player, or a hide-and-seek side, ends them with 1.</summary>
+    static bool PartyBlocked(Hooks h) => !h.HasPlayer() || h.HideAndSeekSide() != 0;
+
+    /// <summary>InviteToPartyByName (@0x14136c940, :1996): with exactly one argument CPartyManager::SendPartyMode1 (partymanager.cpp:761):
+    /// a non-empty name goes out as Party u8 1 and the sound PC_InviteSuccess (DAT_143ae2ca8) plays. 1.</summary>
+    static int InviteToPartyByName(string arguments, Hooks h)
+    {
+        if (PartyBlocked(h)) return 1;
+        var words = Words(arguments);
+        if (words.Length != 1) return 1;
+        h.Send?.Invoke(new Ms2.Net.Packets.PartyInviteRequest(words[0]));
+        h.PlaySound?.Invoke("PC_InviteSuccess");
+        return 1;
+    }
+
+    /// <summary>LeaveParty (@0x14136ca90, :2007): SendPartyMode3 (Party u8 3). 1.</summary>
+    static int LeaveParty(string _, Hooks h)
+    {
+        if (PartyBlocked(h)) return 1;
+        h.Send?.Invoke(new Ms2.Net.Packets.PartyLeaveRequest());
+        return 1;
+    }
+
+    /// <summary>StartPartyReadyCheck (@0x14136cb60, :2016): the leader sends SendPartyMode46 (Party u8 0x2e), anyone else gets the
+    /// system notice s_party_err_can_use_only_chief. 1.</summary>
+    int StartPartyReadyCheck(string _, Hooks h)
+    {
+        if (h.IsPartyLeader()) h.Send?.Invoke(new Ms2.Net.Packets.PartyReadyCheckRequest());
+        else h.SystemNotice?.Invoke(Common("s_party_err_can_use_only_chief") ?? "");
+        return 1;
+    }
+
+    /// <summary>InviteHome (@0x14136cc10, :2025): with exactly one argument RequestHome u8 1 and the name. 1.</summary>
+    static int InviteHome(string arguments, Hooks h)
+    {
+        var words = Words(arguments);
+        if (words.Length == 1) h.Send?.Invoke(new Ms2.Net.Packets.HomeInviteRequest(words[0]));
+        return 1;
+    }
+
+    /// <summary>SendSuperWorldChat (@0x14136d0a0, :2059): with an argument SuperWorldChat u8 0 and its _wtol (FUN_1408d1fd0(0, 0)),
+    /// without one u8 1. 1.</summary>
+    static int SendSuperWorldChat(string arguments, Hooks h)
+    {
+        var words = Words(arguments);
+        h.Send?.Invoke(words.Length > 0
+            ? Ms2.Net.Packets.SuperWorldChatRequest.Select(Ms2.Formats.Options.GraphicOptionPage.Wtoi(words[0]))
+            : Ms2.Net.Packets.SuperWorldChatRequest.Clear());
+        return 1;
+    }
+
+    /// <summary>SendCommand (@0x141361e60, :660): "/" and the command as a kind 0 CommandChat (FUN_141276f80).</summary>
+    static void SendCommand(string command, Hooks h) => h.SendChat?.Invoke("/" + command);
+
+    /// <summary>MovePrevChannel (@0x14136d170, :2073): no server channel is 1; the channel below the current one, or from channel 1
+    /// the server's last (outside the game scene or without the server list 0); "MoveChannel n" goes out. 1.</summary>
+    static int MovePrevChannel(string _, Hooks h)
+    {
+        if (h.NoServerChannel()) return 1;
+        int channel = h.CurrentChannel() - 1;
+        if (channel <= 0)
+        {
+            if (h.ChannelCount() is not { } count) return 0;
+            channel = count;
+        }
+        SendCommand("MoveChannel " + channel.ToString(CultureInfo.InvariantCulture), h);
+        return 1;
+    }
+
+    /// <summary>MoveNextChannel (@0x14136d230, :2086): no server channel is 1; the channel above the current one (0 when not above 0,
+    /// outside the game scene or without the server list), past the server's last channel 1; "MoveChannel n" goes out. 1.</summary>
+    static int MoveNextChannel(string _, Hooks h)
+    {
+        if (h.NoServerChannel()) return 1;
+        int channel = h.CurrentChannel() + 1;
+        if (channel <= 0) return 0;
+        if (h.ChannelCount() is not { } count) return 0;
+        if (channel > count) channel = 1;
+        SendCommand("MoveChannel " + channel.ToString(CultureInfo.InvariantCulture), h);
+        return 1;
+    }
+
     void Register()
     {
         foreach (var name in Registered)
@@ -168,6 +311,7 @@ public sealed class UserCommands
             string n = name;
             commands[n] = n == "Help" ? (_, h) => ShowHelp(h)
                 : n == PopupText ? (args, h) => ShowPopupText(args, h)
+                : RegisterChatFunction(n) is { } f ? f
                 : GmGated.Contains(n) ? (args, h) => h.GmLevel() < 50 ? 0 : h.Unported(n, args)
                 : (args, h) => h.Unported(n, args);
         }
