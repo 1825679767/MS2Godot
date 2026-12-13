@@ -649,6 +649,54 @@ public partial class HudTests
 
     [Test]
     [GameData]
+    public void AQuickSlotKeyPressStartsItsSlotsIconTweenUnlessInputIsBlocked()
+    {
+        // UIMainPlayerInfo::FUN_1419f1c80 (uimainplayerinfo.cpp:1093-1104), run first by MyPC::vfunc_104 (mypc.cpp:1679-1681):
+        // each quick slot whose action key (500001 + i) was pressed this frame calls SkillSlot::FUN_14175f200, the slot's
+        // startIconTween unless FUN_14116d7a0(0xf) blocks input; an empty slot tweens too, a key of no quick slot tweens none
+        var m = Model();
+        var t = new ServerKeyTable();
+        t.Apply(new Maple2.PacketLib.Tools.ByteReader(ServerKeyTable.Write(0, false, Array.Empty<KeyBinding>(), 0,
+            new IReadOnlyList<(int, QuickSlotEntry)>[] { new[] { (3, new QuickSlotEntry(10500001, 0, 0)) } })));
+        m.Keys = new KeyTable(packs, "en"); m.ServerKeys = t; m.Keys.Apply(t);
+        bool blocked = false;
+        var c = new MainPlayerInfoController { InputBlocked = () => blocked, Send = _ => { } };
+        var h = Load(c, m);
+        double Scale(int slot)
+        {
+            var o = c.SlotObject(slot);
+            Assert.That(o, Is.InstanceOf<AsObject>(), "slot " + slot + " bound");
+            return Rt.ToNumber(h.Get(h.Get(o, "contentCanvas"), "scaleX"));
+        }
+        void Frames(int n) { for (int i = 0; i < n; i++) h.Player.Tick(); }
+        int KeyOf(int slot) => m.Keys.KeysOfAction(KeyTable.FirstQuickSlotAction + slot).First();
+        int[] watched = { 0, 1, 3 };
+        int[] Press(int key)
+        {
+            c.StartPressedKeyTweens(k => k == key);
+            Frames(3);
+            var shrunk = watched.Where(s => Scale(s) < 0.99).ToArray();
+            Frames(30);                                                      // both tweens done
+            foreach (int s in watched) Assert.That(Scale(s), Is.EqualTo(1).Within(1e-6), "slot " + s + " back to full size");
+            return shrunk;
+        }
+        Frames(30);
+        int key3 = KeyOf(3), key1 = KeyOf(1);
+        Assert.That(key3, Is.Not.EqualTo(key1));
+
+        blocked = true;
+        Assert.That(Press(key3), Is.Empty, "input blocked: no tween on the key press");
+        blocked = false;
+        Assert.That(Press(key3), Is.EqualTo(new[] { 3 }), "the slot's key runs its tween only");
+        Assert.That(Press(key1), Is.EqualTo(new[] { 1 }), "an empty slot's key runs its tween");
+        int none = Enumerable.Range(1, 0xff).First(k => !Enumerable.Range(0, MainPlayerInfoController.SlotCount)
+            .Any(s => m.Keys.KeysOfAction(KeyTable.FirstQuickSlotAction + s).Contains(k)));
+        Assert.That(Press(none), Is.Empty, "a key of no quick slot runs none");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void ASkillSetSwapWritesThePageAndThePageNotifyReloadsTheSlots()
     {
         // SkillSlot::vfunc_18 (skillslot.cpp:516-545): the swap writes the page (SetQuickSlotEntry) only with a skill set

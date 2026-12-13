@@ -69,12 +69,15 @@ public partial class HudScene
     /// </summary>
     bool CastKeys(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false } k || Ms2.Ui.InputBlock.OwnKeysBlocked || hudModel?.Keys == null) return false;
+        if (e is not InputEventKey { Pressed: true, Echo: false } k || hudModel?.Keys == null) return false;
+        bool tweenOnly = OwnKeysBlockedByStateFlagsOnly();
+        if (!tweenOnly && Ms2.Ui.InputBlock.OwnKeysBlocked) return false;
         int sided = k.Location == KeyLocation.Unspecified ? 0 : IdOfKey(k);   // a left or right Ctrl, Shift, Alt or Windows key
         for (int dik = 1; dik < Ms2.Ui.KeyboardKeys.Count; dik++)
         {
             if (GodotKeyOfId(dik) != k.PhysicalKeycode || (sided != 0 && dik != sided)) continue;
-            if (hudModel.Keys.IsShortKey(dik)) continue;   // a dialog's short key casts nothing (mypc.cpp:1799)
+            // a dialog's short key casts nothing (mypc.cpp:1799), nor a key the state flags hold; both still tween their slots
+            if (tweenOnly || hudModel.Keys.IsShortKey(dik)) { TweenPressedSlots(dik); continue; }
             if (CastKey(dik) is { } r) return r;
         }
         return false;
@@ -85,6 +88,7 @@ public partial class HudScene
     /// the key gives no skill, true when it went to the request (<see cref="RequestOwn"/>, then <see cref="RouteOwn"/>).</summary>
     bool? CastKey(int dik)
     {
+        TweenPressedSlots(dik);
         if (TryExecuteUgcOxQuickSlotKey(dik)) return true;
         int k = KeyRequest(dik, out var r);
         if (k == 0) return null;
@@ -94,6 +98,32 @@ public partial class HudScene
         if (r != null) RouteOwn(r);
         return true;
     }
+
+    /// <summary>MyPC::vfunc_104's first step for a key just pressed (mypc.cpp:1672-1681): past the cube mode, state 0x2f and
+    /// a lift that skips vfunc_104 (as <see cref="KeyRequest"/>), UIMainPlayerInfo::FUN_1419f1c80 starts the icon tween of
+    /// each quick slot the key is bound to (<see cref="Ms2.Ui.Hud.MainPlayerInfoController.StartPressedKeyTweens"/>), before
+    /// and whatever the skill pick gives. Only presses come here, never the held keys' polls. 0 B (the key read is cached).</summary>
+    void TweenPressedSlots(int dik)
+    {
+        if (playerInfo == null || CubeModeHoldsPick() || OwnCurStateId() == 0x2f) return;
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is Player { PollsSkills: false }) return;
+        tweenKey = dik;
+        tweenKeyPressed ??= key => key == tweenKey;
+        playerInfo.StartPressedKeyTweens(tweenKeyPressed);
+    }
+    int tweenKey;
+    Func<int, bool> tweenKeyPressed;
+
+    /// <summary>The own keys are held by the pc's state flags alone (<see cref="Ms2.Ui.InputBlock.OwnStateFlags"/>, the move
+    /// gate Unk_PCMove::FUN_141683ef0, unit_141682f80.cpp:495: a message box's or modal dialog's key layer 0x20, the auto-find
+    /// camera, lock-my-pc): the client's casts are off, but the slot tween is not. StateIdle::vfunc_8 runs State::vfunc_8, and so
+    /// MyPC::vfunc_104 and its tween, before its vfunc_63 check (stateidle.cpp:224), and the tween's key read
+    /// (CKeyTable::IsActionKeyPressed, keytable.cpp:1079, then MS2InputService::WasKeyPressedGated, ms2inputservice.cpp:263)
+    /// asks only whether the app is active. A focused text field, the ensemble, the field's move cover, the stun and the talk
+    /// still hold everything: the tween refuses on FUN_14116d7a0(0xf) and StateStun / StateTalk have an empty vfunc_8.</summary>
+    static bool OwnKeysBlockedByStateFlagsOnly() =>
+        !Ms2.Ui.InputBlock.Active && !Ms2.Ui.InputBlock.OwnStunned() && Ms2.Ui.InputBlock.OwnStateFlags() != 0
+        && Ms2Godot.World.NpcTalk.Current?.Open != true;
 
     /// <summary>MyPC::vfunc_104 (mypc.cpp:1687-1729) for a key: 0 when it gives no skill, 1 when its quick slot item refuses,
     /// else 2 with the request's record in <paramref name="r"/> (null when the request refused).</summary>

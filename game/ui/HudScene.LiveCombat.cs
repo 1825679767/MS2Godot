@@ -479,6 +479,17 @@ public partial class HudScene
         return true;
     }
 
+    /// <summary>The window point a mouse click on quick slot <paramref name="slot"/> lands on (the slot clip's hit area); null
+    /// without the bar or the slot.</summary>
+    public Vector2? QuickSlotPointScripted(int slot) =>
+        playerInfoMovie != null && playerInfo?.SlotObject(slot) is Ms2.Avm2.Flash.AsDisplayObject d ? WindowPoint(playerInfoMovie, d) : null;
+
+    /// <summary>Quick slot <paramref name="slot"/>'s icon scale (BaseSlot's contentCanvas.scaleX, which startIconTween's shrink
+    /// and grow tweens drive: 1 at rest, 0.8 at the shrink's end); NaN without the slot.</summary>
+    public double QuickSlotIconScaleScripted(int slot) =>
+        playerInfoMovie?.Host is { } h && playerInfo?.SlotObject(slot) is { } o && h.Get(o, "contentCanvas") is { } cc
+            ? Ms2.Avm2.Rt.ToNumber(h.Get(cc, "scaleX")) : double.NaN;
+
     /// <summary>The quick slots' cooldown answer for skill <paramref name="skillId"/>: each slot holding it, whether the slot
     /// shows the skill's running cooldown (<see cref="Ms2.Ui.Skills.SkillSlotState.NotifyCooldownStart"/>, the check that runs
     /// the slot's onCooldownStart) with its time left and total; the same check without a slot when none holds it.</summary>
