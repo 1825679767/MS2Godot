@@ -78,7 +78,7 @@ public partial class HudScene
 
     /// <summary>
     /// A pad key pressed this frame (a button, a stick direction or a combo key, <see cref="PadInput.PressedKeys"/>): the bar first
-    /// (UIGamePadMenuDialog::vfunc_13), then the cancel action as Escape, then the field's action key rows by the key's binding
+    /// (UIGamePadMenuDialog::vfunc_13), then the cancel action as Escape, then the open talk window's focus keys (UITalkCinematic::vfunc_13), then the field's action key rows by the key's binding
     /// (ExecuteActionKey, as <see cref="FieldShortcutKey"/>), then the own cast (MyPC::vfunc_104 over the key, as
     /// <see cref="CastKeys"/>: a dialog's short key casts nothing).
     /// </summary>
@@ -89,6 +89,7 @@ public partial class HudScene
         if (UiFocus.IsTyping) return false;
         var keys = hudModel.Keys;
         if (keys.GetKeyAction(id) == CancelAction) { SendPadKey(Key.Escape); return true; }
+        if (Ms2Godot.World.NpcTalk.Current?.PadKey(id, keys) == true) return true;   // the open talk window's focus up and down
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0
         if (actions && MovieLayerHost.Layers.InFieldScene && FieldShortcutKeyId(id)) return true;
         if (stateObserver.Active || Ms2.Ui.InputBlock.OwnKeysBlocked || keys.IsShortKey(id)) return false;

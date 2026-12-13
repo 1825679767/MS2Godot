@@ -7,6 +7,7 @@ using Ms2Godot.Net;
 using Ms2Godot.Ui;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
+using Ms2Godot.Movement;
 
 namespace Ms2Godot.World;
 
@@ -1313,19 +1314,39 @@ public sealed partial class NpcTalk : Node
         return Start(TalkActionNpc());
     }
 
+    /// <summary>
+    /// UITalkCinematic::vfunc_13 (uitalkcinematic.cpp:243-270), the keys of the open window by a press in this key event: the end
+    /// is Esc (IsEscapePressed @0x14116d840: WasKeyPressedGated(1), else the cancel action 0x49409 from the key table); the
+    /// focus up and down are the arrow keys 0x79 and 0x7e (WasKeyPressed, fixed) or the move up and down actions 0x30d41 and
+    /// 0x30d42 from the key table (W and S in the mouse preset). Edge reads: a held key's echoes give nothing. The pad's d-pad keys
+    /// 0x92 and 0x93 and the stick rows of the table come through <see cref="PadKey"/> (the pad's press walk, HudScene.TickPad).
+    /// </summary>
+    public static TalkCinematicController.TalkKey? TalkKeyOf(InputEventKey k)
+    {
+        if (k is not { Pressed: true, Echo: false }) return null;
+        if (k.PhysicalKeycode == Key.Escape || MoveInput.ActionPressed(Ms2.Ui.KeyTable.CancelAction, k)) return TalkCinematicController.TalkKey.End;
+        if (k.PhysicalKeycode == Key.Up || MoveInput.ActionPressed(Ms2.Ui.KeyTable.MoveUpAction, k)) return TalkCinematicController.TalkKey.Up;
+        if (k.PhysicalKeycode == Key.Down || MoveInput.ActionPressed(Ms2.Ui.KeyTable.MoveDownAction, k)) return TalkCinematicController.TalkKey.Down;
+        return null;
+    }
+
+    /// <summary>A pad key pressed this frame on the open window (<see cref="TalkCinematicController.PadKeyOf"/>): true when it moved
+    /// the choice focus (the key is taken, as vfunc_13's non-zero return).</summary>
+    public bool PadKey(int id, Ms2.Ui.KeyTable keys)
+    {
+        if (window == null || side == null || Ms2.Ui.FieldMoveCover.Up) return false;
+        if (TalkCinematicController.PadKeyOf(id, keys) is not { } k) return false;
+        side.Key(k);
+        return true;
+    }
+
     public override void _Input(InputEvent e)
     {
         if (Ms2.Ui.FieldMoveCover.Up) return;       // the talk ended at the move; the next field's has not begun
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) PopupKey(PopupNpcTalkController.PopupKey.Escape);
         if (window == null || side == null) return;
         if (e is not InputEventKey { Pressed: true } k) return;
-        TalkCinematicController.TalkKey? key = k.Keycode switch
-        {
-            Key.Escape when !k.Echo => TalkCinematicController.TalkKey.End,
-            Key.Up => TalkCinematicController.TalkKey.Up,
-            Key.Down => TalkCinematicController.TalkKey.Down,
-            _ => null,
-        };
+        var key = TalkKeyOf(k);
         if (key == null) return;
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         side.Key(key.Value);

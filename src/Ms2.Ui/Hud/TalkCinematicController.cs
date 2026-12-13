@@ -377,6 +377,22 @@ public sealed class TalkCinematicController : UiController
     /// <summary>The keys vfunc_13 (:243) takes while the window is up.</summary>
     public enum TalkKey { Next, End, Up, Down }
 
+    /// <summary>The pad's d-pad up and down keys (NiInputGamePad buttons 0x92 and 0x93), the fixed rows of vfunc_13 (:243).</summary>
+    public const int PadUpKey = 0x92, PadDownKey = 0x93;
+
+    /// <summary>
+    /// vfunc_13's pad rows (uitalkcinematic.cpp:243-270) for the pad key <paramref name="id"/> pressed this frame: the d-pad
+    /// 0x92 and 0x93 (WasKeyPressed, fixed) or a pad key the key table binds to the move up or down action 0x30d41 or 0x30d42
+    /// (the left stick in the xbox preset, IsActionKeyPressed). Null when it is neither. 0 B.
+    /// </summary>
+    public static TalkKey? PadKeyOf(int id, KeyTable keys)
+    {
+        long action = keys?.GetKeyAction(id) ?? 0;
+        if (id == PadUpKey || action == KeyTable.MoveUpAction) return TalkKey.Up;
+        if (id == PadDownKey || action == KeyTable.MoveDownAction) return TalkKey.Down;
+        return null;
+    }
+
     /// <summary>
     /// vfunc_13 (:243): the next key (action 0x493e2) is 0x493e2; action 0x49409 or Esc is 1 (end); the up keys (0x79,
     /// action 0x30d41, 0x92) and down keys (0x7e, action 0x30d42, 0x93) move the choice focus.
