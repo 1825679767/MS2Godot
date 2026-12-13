@@ -11,12 +11,16 @@ namespace Ms2.Ui.Hud;
 /// The opener: UICharacterListDialog::OnLoadComplete (uicharacterlistdialog.cpp:709-710) opens 0x4f2a while IsBurningLevelupEventRunning
 /// (:880-888: the server's LoginNotice game event is on, CGameRule::IsLoginNoticeOn, and the attend table's kind 900 lookup does not
 /// answer true), and its vfunc_67 closes it again (:806-807).
-/// STILL-OPEN: no host opens this dialog (the lobby does not hold the LoginNotice game event, GameEventLoginNotice::OnStart,
-/// gameeventlobbymap.cpp:115), and neither the KMS fork nor upstream Maple2 handles NoticeDialog (the opcode is only in RecvOp).
+/// The lobby holds the LoginNotice game event (<see cref="LoginNoticeEvents"/>, GameEventLoginNotice::OnStart, gameeventlobbymap.cpp:115)
+/// from the login connection's GameEvent packets, and the character list scene opens this dialog when it loads. Neither the KMS fork
+/// nor upstream Maple2 handles NoticeDialog (the opcode is only in RecvOp).
 /// </summary>
 public sealed class LoginNoticeController : UiController
 {
     public const int UiId = 0x4f2a;
+
+    /// <summary>The attend table kind whose true value turns the notice off for the account (IsBurningLevelupEventRunning, :885).</summary>
+    public const int AttendKind = 900;
 
     /// <summary>The character create dialog OnClickCreateButton opens (:56-60).</summary>
     public const int CreateDialogId = 0x4eea;

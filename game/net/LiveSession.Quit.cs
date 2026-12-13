@@ -86,6 +86,8 @@ public partial class LiveSession
                 if (o.CharacterLimit > 0) CharacterLimit = o.CharacterLimit;
                 if (o.CharacterRows > 0) CharacterRows = o.CharacterRows;
                 CheckNames = o.CheckNames;
+                LoginNotice.Clear();
+                foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
                 GD.Print($"live: back at character select, {o.Characters.Count} character(s)");
                 CharacterListReturned?.Invoke();
             }).CallDeferred();
