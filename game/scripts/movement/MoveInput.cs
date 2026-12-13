@@ -68,14 +68,14 @@ public static class MoveInput
             KeyTable.MoveUpAction => Key.Up, KeyTable.MoveDownAction => Key.Down,
             KeyTable.MoveLeftAction => Key.Left, KeyTable.MoveRightAction => Key.Right,
             KeyTable.JumpAction => Key.C, KeyTable.WalkAction => Key.Comma,
-            KeyTable.InteractAction => Key.Space, KeyTable.CancelAction => Key.Escape,
+            KeyTable.InteractAction => Key.Space,
             _ => Key.None,
         };
         return key != Key.None && e.PhysicalKeycode == key;
     }
 
     /// <summary>The edge read: the key event <paramref name="e"/> is a fresh press (not an echo) of a key the key table binds to
-    /// the action (<see cref="ActionKeyPressed"/>); DefaultKey.xml's keys without a table answer.</summary>
+    /// the action (<see cref="ActionKeyPressed"/>); DefaultKey.xml's keys without a table answer (it has no cancel row: Esc is its system row, a fixed key read by the callers).</summary>
     public static bool ActionPressed(long action, InputEventKey e) =>
         e is { Pressed: true, Echo: false } && (ActionKeyPressed?.Invoke(action, e) ?? DefaultKeyPressed(action, e));
 

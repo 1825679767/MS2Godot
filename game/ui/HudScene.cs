@@ -5287,8 +5287,17 @@ public partial class HudScene : Node, IUiStageHost
     /// CKeyTable::IsActionKeyPressed (keytable.cpp:1079) over a key event: a key the table binds to the action is the event's key
     /// (<see cref="EventIsKey"/>, WasKeyPressedGated). null while the model has no key table (<see cref="TableActionDown"/>).
     /// </summary>
-    bool? TableActionPressed(long action, InputEventKey e) =>
-        hudModel?.Keys is { IsEmpty: false } keys ? keys.IsActionKeyPressed(action, id => EventIsKey(e, id)) : null;
+    bool? TableActionPressed(long action, InputEventKey e)
+    {
+        if (hudModel?.Keys is not { IsEmpty: false } keys) return null;
+        pressedEvent = e;
+        try { return keys.IsActionKeyPressed(action, eventIsKey ??= PressedEventIsKey); }
+        finally { pressedEvent = null; }
+    }
+
+    InputEventKey pressedEvent;   // the key event TableActionPressed is reading; the cached delegate takes it from here (0 B per read)
+    Func<int, bool> eventIsKey;
+    bool PressedEventIsKey(int id) => EventIsKey(pressedEvent, id);
 
     /// <summary>The dialogs' action key read (their ActionKeyDown): <see cref="TableActionDown"/>, false without a key table.</summary>
     bool ActionKeyDown(int action) => TableActionDown(action) == true;

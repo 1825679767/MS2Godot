@@ -557,14 +557,7 @@ public sealed class KeyTable : IKeyTable
     /// (a key bound to it, any priority) went down this frame (<paramref name="wasPressed"/>, WasKeyPressedGated). The edge
     /// twin of <see cref="IsActionKeyDown"/>. 0 B.
     /// </summary>
-    public bool IsActionKeyPressed(long action, Func<int, bool> wasPressed)
-    {
-        if (action == 0) return false;
-        EnsureBound();
-        for (int i = 0; i < boundKeys.Length; i++)
-            if (boundKeys[i].Code == action && wasPressed(boundIds[i])) return true;
-        return false;
-    }
+    public bool IsActionKeyPressed(long action, Func<int, bool> wasPressed) => IsActionKeyDown(action, wasPressed);
 
     /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
     /// 0x30d41-0x30d48: up, down, left, right, then up-left, up-right, down-left, down-right), the jump (0x493e1), the walk hold

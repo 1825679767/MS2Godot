@@ -1,5 +1,6 @@
 using Ms2.Formats.Pack;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -68,5 +69,31 @@ public class ActionKeyPressedTests
         Assert.That(keys.IsActionKeyPressed(KeyTable.MoveUpAction, k => k == KeyW), Is.True);
         Assert.That(keys.IsActionKeyPressed(0, _ => true), Is.False, "action 0 is no binding");
         Assert.That(keys.IsActionKeyPressed(KeyTable.MoveDownAction, _ => true), Is.False, "no key bound to the action");
+    }
+
+    [Test]
+    public void ARebindCancelKeyIsReadThroughTheTable()
+    {
+        const int KeyQ = 0x10;
+        var keys = new KeyTable(new Dictionary<string, string> { [KeyQ.ToString()] = "q", [KeyTable.CancelAction.ToString()] = "cancel" });
+        Assert.That(keys.SetBinding(KeyQ, 1, KeyTable.CancelAction, 0, 0), Is.True);
+        Assert.That(Pressed(keys, KeyTable.CancelAction, KeyQ), Is.True, "the rebound cancel key went down");
+        Assert.That(Pressed(keys, KeyTable.CancelAction, KeyEsc), Is.False, "Esc is no row of this table (IsEscapePressed reads it as the fixed key)");
+    }
+
+    [Test]
+    [GameData]
+    public void ThePadTalkKeysAreTheDpadAndTheXboxSticksRows()
+    {
+        var keys = Preset(mouse: false);
+        Assert.That(keys.LoadDefaultPadKeys(1), Is.True);   // the xbox table: left stick up 165 = 200001, down 166 = 200002
+        Assert.That(TalkCinematicController.PadKeyOf(0x92, keys), Is.EqualTo(TalkCinematicController.TalkKey.Up), "d-pad up");
+        Assert.That(TalkCinematicController.PadKeyOf(0x93, keys), Is.EqualTo(TalkCinematicController.TalkKey.Down), "d-pad down");
+        Assert.That(TalkCinematicController.PadKeyOf(0xa5, keys), Is.EqualTo(TalkCinematicController.TalkKey.Up), "left stick up (the table's 200001)");
+        Assert.That(TalkCinematicController.PadKeyOf(0xa6, keys), Is.EqualTo(TalkCinematicController.TalkKey.Down), "left stick down (the table's 200002)");
+        Assert.That(TalkCinematicController.PadKeyOf(156, keys), Is.Null, "a pad key bound to another action");
+        Assert.That(TalkCinematicController.PadKeyOf(157, keys), Is.Null, "the cancel key ends the talk through the Escape route, not here");
+        Assert.That(TalkCinematicController.PadKeyOf(0x92, null), Is.EqualTo(TalkCinematicController.TalkKey.Up), "the d-pad is fixed, with no table");
+        Assert.That(TalkCinematicController.PadKeyOf(0xa5, null), Is.Null);
     }
 }

@@ -51,6 +51,7 @@ public partial class KeyPresetMoveDriver : Node
     HudScene hud;
     UiModel model;
     Func<long, bool?> hudReader;
+    Func<long, InputEventKey, bool?> hudPressed;
     int ticks, step, wait;
 
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
@@ -72,8 +73,10 @@ public partial class KeyPresetMoveDriver : Node
 
     static bool Down(long action) => MoveInput.ActionDown(action);
 
+    static InputEventKey Ev(Key k, bool pressed = true, bool echo = false) => new() { PhysicalKeycode = k, Keycode = k, Pressed = pressed, Echo = echo };
+
     static string Talk(Key k, bool pressed = true, bool echo = false) =>
-        (Ms2Godot.World.NpcTalk.TalkKeyOf(new InputEventKey { PhysicalKeycode = k, Keycode = k, Pressed = pressed, Echo = echo })?.ToString() ?? "none");
+        (Ms2Godot.World.NpcTalk.TalkKeyOf(Ev(k, pressed, echo))?.ToString() ?? "none");
 
     void Preset(bool mouse) => Check(model.Keys.LoadDefaultKeys(mouse ? KeyTable.DefaultMouseControlKeyPath : KeyTable.DefaultKeyPath, false),
         "the preset file did not load");   // KeySettingSelectController.SelectMode's call
@@ -99,7 +102,8 @@ public partial class KeyPresetMoveDriver : Node
         {
             case 0:
                 hudReader = MoveInput.ActionKeyDown;
-                Check(hudReader != null, "the HUD gave MoveInput no key table read");
+                hudPressed = MoveInput.ActionKeyPressed;
+                Check(hudReader != null && hudPressed != null, "the HUD gave MoveInput no key table reads");
                 model = (UiModel)typeof(HudScene).GetField("hudModel", Private)!.GetValue(hud);
                 Check(model?.Keys is { IsEmpty: false }, "the HUD model has no key table");
                 Preset(mouse: true);
@@ -163,10 +167,15 @@ public partial class KeyPresetMoveDriver : Node
                 Release(Key.Space);
                 // a reader with no table answer: DefaultKey.xml's keys
                 MoveInput.ActionKeyDown = _ => null;
+                MoveInput.ActionKeyPressed = (_, _) => null;
                 Press(Key.Left);
                 break;
             case 12:
                 Check(Talk(Key.Up) == "Up" && Talk(Key.Escape) == "End" && Talk(Key.W) == "none", "no table answer, talk window: the default keys (arrows, Esc) did not answer");
+                // the fallback itself, through a key that no fixed arm of the talk window covers
+                Check(MoveInput.ActionPressed(KeyTable.MoveUpAction, Ev(Key.Up)) && !MoveInput.ActionPressed(KeyTable.MoveUpAction, Ev(Key.W))
+                    && MoveInput.ActionPressed(KeyTable.InteractAction, Ev(Key.Space)) && !MoveInput.ActionPressed(KeyTable.InteractAction, Ev(Key.Space, echo: true)),
+                    "no table answer: DefaultKey.xml's keys did not answer the edge read");
                 Check(s.Move == new Vector2(-1, 0), $"no table answer, Left: move {s.Move}, want the default arrows' (-1, 0)");
                 Release(Key.Left);
                 // a reader that binds W to up
@@ -177,10 +186,11 @@ public partial class KeyPresetMoveDriver : Node
                 Check(s.Move == new Vector2(0, 1), $"a reader with W for up: move {s.Move}, want (0, 1)");
                 ReleaseAll();
                 MoveInput.ActionKeyDown = hudReader;
+                MoveInput.ActionKeyPressed = hudPressed;
                 hud.QueueFree();
                 break;
             case 14:
-                Check(MoveInput.ActionKeyDown == null, "the HUD's exit left its key table read in MoveInput");
+                Check(MoveInput.ActionKeyDown == null && MoveInput.ActionKeyPressed == null, "the HUD's exit left its key table reads in MoveInput");
                 Done();
                 break;
         }
