@@ -220,6 +220,7 @@ static class Gms2Opcodes {
         [Inbound.Prestige] = 0x11E,
         [Inbound.Lapenshard] = 0x11D,
         [Inbound.Buddy] = 0x63,
+        [Inbound.AdminBlock] = 0x64,   // upstream SendOp AdminBlock
         [Inbound.Fishing] = 0xC6,
         [Inbound.StateFishingData] = 0xFC,
         [Inbound.DarkStream] = 0xC7,   // the upstream Maple2 server's SendOp DarkStream (SendOp.cs); it has no packet class for it (nothing writes it), so the body is read with the KMS2 layout

@@ -73,7 +73,7 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
     public Action<string> PlaySound;
     /// <summary>ShowSystemNotice(text, type, bLog); null shows nothing.</summary>
     public Action<string, int, bool> ShowSystemNotice;
-    /// <summary>BlindManager::IsBlocked(0, name). STILL-OPEN: the blind list is not ported, so nobody is blocked.</summary>
+    /// <summary>BlindManager::IsBlocked(0, name) (<see cref="BlindList"/>); nobody until the game wires the account's list.</summary>
     public Func<string, bool> IsBlinded = _ => false;
     /// <summary>The window's open (UIDialog vfunc_65: the movie made and loaded); false when it could not be opened.</summary>
     public Func<GroupMessengerController, bool> OpenWindow = _ => true;

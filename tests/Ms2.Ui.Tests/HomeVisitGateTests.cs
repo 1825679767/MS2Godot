@@ -91,4 +91,34 @@ public class HomeVisitGateTests
         Assert.That(box.Callback(0, box), Is.True);
         Assert.That(moved, Is.EqualTo(new[] { 9001L }));
     }
+
+    [Test]
+    public void MoveSendsTheHomeOfEveryKindAndNothingWithoutAMatch()
+    {
+        // FUN_1418fd740 (uicommon.cpp:537-614): SendRequestMoveFieldMode2(map, plot, apartment, account, "") by the kind
+        var buddies = new BuddyBook();
+        buddies.Add(new Ms2.Net.Packets.BuddyInfo { Id = 1, CharacterId = 300, AccountId = 9300, Name = "Ann",
+            HomeMapId = 62000000, HomePlot = 4, HomeApartment = 2 });
+        var sent = new List<string>();
+        var m = new HomeVisitMove
+        {
+            HasLocalPlayer = () => true, Buddies = buddies,
+            PartyMemberAccount = id => id == 301 ? 9301 : null,
+            ClubMemberAccount = id => id == 302 ? 9302 : null,
+            FieldProxy = id => id == 303 ? new FieldProxyHome(62000003, 7, 1, "home", 9303) : null,
+            Send = (map, plot, apt, account) => sent.Add($"{map} {plot} {apt} {account}"),
+        };
+        Assert.That(m.Move(0, 300, 7) && m.Move(0, 301, 2) && m.Move(0, 302, 0xe) && m.Move(9304, 1, 4)
+                    && m.Move(9305, 1, HomeVisitGate.RankingVisitKind) && m.Move(0, 303, 8) && m.Move(0, 303, 10), Is.True);
+        Assert.That(sent, Is.EqualTo(new[]
+        {
+            "62000000 4 2 9300", "0 0 0 9301", "0 0 0 9302", "0 0 0 9304", "0 0 0 9305", "62000003 7 1 9303", "62000003 7 1 9303",
+        }));
+        sent.Clear();
+        Assert.That(m.Move(0, 301, 7) || m.Move(0, 300, 2) || m.Move(0, 300, 0xe) || m.Move(0, 300, 8), Is.False, "no match");
+        Assert.That(m.Move(0, 300, 3), Is.False, "the guild member's account has no feed (STILL-OPEN)");
+        m.HasLocalPlayer = () => false;
+        Assert.That(m.Move(0, 300, 7), Is.False, "no local player");
+        Assert.That(sent, Is.Empty);
+    }
 }

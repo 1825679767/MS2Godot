@@ -20,8 +20,9 @@ public sealed record NearbyPlayer(long CharacterId, string Name, string Portrait
 /// <see cref="Send"/>.
 /// Tab 4 lists <see cref="HomeBlocks"/> (HomeBlockManager) and follows it through vfunc_buddy_12..14
 /// (<see cref="OnHomeBlockAdded"/>, <see cref="OnHomeBlockMemo"/>, <see cref="OnHomeBlockRemoved"/>).
-/// STILL-OPEN: the popups (0x4e39: PopUpMenuForBuddy, the proxy popup, PopUpMenuForHomeBlock), the home visit (FUN_1418fd330 and its box
-/// FUN_1418fde20), the VIP page (FindWebBrowser(0x4e6a)) and the query dialog's open come out as events; FUN_1422dc3b0 of
+/// The popups (0x4e39: PopUpMenuForBuddy, the proxy popup, PopUpMenuForHomeBlock) come out as <see cref="PopupRequested"/>;
+/// the home visit runs <see cref="HomeVisitGate.TryRequestVisit"/> with <see cref="Visit"/>.
+/// STILL-OPEN: the VIP page (FindWebBrowser(0x4e6a)) and the query dialog's open come out as events; FUN_1422dc3b0 of
 /// ChangeTab is left out.
 /// </summary>
 public sealed class CommunityController : UiController, IMessageBoxListener
@@ -79,13 +80,15 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     /// <summary>FUN_1418d6ed0(a, b): the query dialog (0x4e4e) gets a message of the two ints (OnAddBuddy 0, 1; OnAddBan 0, 2).</summary>
     public event Action<int, int> QueryRequested;
     /// <summary>OnBuddyPopupMenu: the popup 0x4e39 at (x, y) for the id on the tab (PopUpMenuForBuddy flags 0x63fe; the
-    /// proxy popup 0x3f3fe on tab 0; PopUpMenuForHomeBlock 0x20046 on tab 4). STILL-OPEN.</summary>
+    /// proxy popup 0x3f3fe on tab 0; PopUpMenuForHomeBlock 0x20046 on tab 4), which the scene opens on
+    /// <see cref="PopupMenuController"/>.</summary>
     public event Action<float, float, long, int> PopupRequested;
-    /// <summary>onHomeVisit: FUN_1418fd330(id) and the box FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm
-    /// (kind 7 a friend, 8 a player nearby). STILL-OPEN.</summary>
-    public event Action<long, int, string> HomeVisitRequested;
-    /// <summary>The game log's line for a home visit request: the id and the kind, never the player's name.</summary>
-    public static string HomeVisitLogLine(long id, int kind) => $"community: home visit {id} (kind {kind}, not in this HUD)";
+    /// <summary>FUN_1418fd330's facts (the local PC, the field and the cube map) at the click.</summary>
+    public Func<HomeVisitState> VisitState = () => default;
+    /// <summary>ShowSystemNotice(id, 1, 0): FUN_1418fd330's refusal text.</summary>
+    public Action<string> VisitNotice = _ => { };
+    /// <summary>FUN_1418fd740: OnHomeVisitConfirm's move.</summary>
+    public HomeVisitMove Visit = new();
     /// <summary>OnVIPGMClick: FindWebBrowser(0x4e6a)->Navigate(the constant at +0x8838, true). STILL-OPEN.</summary>
     public event Action VipPageRequested;
     /// <summary>HomeBlockManager: tab 4's list, its memo send (FUN_140a47c80) and the popup's FindById.</summary>
@@ -244,10 +247,8 @@ public sealed class CommunityController : UiController, IMessageBoxListener
                     id = target; kind = 8;
                     if (NearbyPlayers().FirstOrDefault(p => p.CharacterId == id) is { } p) who = p.Name;
                 }
-                // FUN_1418fd330(id) != 0, then the box: both are the home visit's (STILL-OPEN), answered 0 here as the
-                // client does when the test fails
-                HomeVisitRequested?.Invoke(id, kind, who);
-                return false;
+                // FUN_1418fd330(id) != 0, then FUN_1418fde20(0, id, kind, name) with OnHomeVisitConfirm (:944): 1; a refusal 0
+                return HomeVisitGate.TryRequestVisit(VisitState(), 0, id, kind, who, Common, VisitNotice, Visit.Move, ShowBox) != null;
             }
             case "onbuddypopupmenu":
             {

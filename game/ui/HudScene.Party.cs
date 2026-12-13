@@ -134,6 +134,7 @@ public partial class HudScene
             Tables = tables,
             SelfCharacterId = live?.CharacterId ?? PartyFixture.SelfCharacterId,
             Buddies = CommunityBook(),
+            IsBlindBlocked = name => GameOptions.Blind.IsBlocked(0, name),  // partymanager.cpp:1362
             StringIdText = t => Notices?.Text(t) ?? t.Text ?? "",
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Notice = SystemNoticeText,
@@ -370,6 +371,11 @@ public partial class HudScene
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage
             c.BuddyQuery = (query, kind, name, buddyId, charId) => CommunityQuery().OnQuery(query, kind, name, buddyId, charId);
             c.Messenger = ChatLog;                                  // Unk_MdState m_48: the chat windows' browser
+            c.VisitState = BuildHomeVisitState;                     // FUN_1418fd330's state (Visit House)
+            c.VisitNotice = msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0);
+            // UICommunityDialog (0x4e4d) shown: its tab and its OnMessage (EditBuddyMemo, EditHomeBlockMemo)
+            c.CommunityTab = () => CommunityOpen ? community.Tab : -1;
+            c.CommunityMessage = (command, id) => { if (CommunityOpen) community.PopupCommand(command, id); };
             c.PlaySound = key => FieldAudio.Instance?.PlayUi(key);
             c.OpenMyInfo += () => { if (myInfo == null || myInfo.IsClosed) OpenMyInfo(); };     // OpenDialog(0x2711)
             c.OpenCoupleAction += OpenCoupleActionDialog;           // 0x1fc: UICoupleActionDialog (0x4f4e)
@@ -399,6 +405,8 @@ public partial class HudScene
         popupMenu.TradeBook = Trades;                               // Trade (500): UIPopUpMenu::SendTradeRequest; live only
         popupMenu.Buddies = CommunityBook();                        // CBuddyManager: live, or the offline book
         popupMenu.Guild = GuildState();                             // CGuildManager: the guild invite item and its send
+        popupMenu.HomeBlocks = HomeBlocks();                        // HomeBlockManager: the home block items and queries
+        popupMenu.Visit = NewHomeVisitMove();                       // Visit House's yes (FUN_1418fd740)
         return popupMenu;
     }
 }

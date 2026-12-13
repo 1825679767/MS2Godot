@@ -733,7 +733,7 @@ public sealed class MessengerBrowser
     /// the checker is not ported, so 0.</summary>
     public Func<string, int> TargetCheck = _ => 0;
     /// <summary>CBlockManager::FindBlockedAction(2), a chat penalty: its kind and, for other kinds than 2, the
-    /// FUN_140a2fcd0 remaining time line; null = none. STILL-OPEN: the block manager is not ported.</summary>
+    /// FUN_140a2fcd0 span line; null = none.</summary>
     public Func<(int Kind, string Remaining)?> ChatPenalty = () => null;
     /// <summary>The field data's HasLimitContent(0x100); false until the HUD wires the current field's.</summary>
     public Func<bool> FieldChatLimited = () => false;
@@ -799,16 +799,16 @@ public sealed class MessengerBrowser
     public Action<string> SystemSound;
     /// <summary>The local player's character id (MyPC FUN_141656a80); 0 without one.</summary>
     public Func<long> LocalCharacterId = () => 0;
-    /// <summary>BlindManager::IsBlocked(0, name). STILL-OPEN: the blind list is not ported, so nobody is blocked.</summary>
+    /// <summary>BlindManager::IsBlocked(0, name) (<see cref="BlindList"/>); nobody until the game wires the account's list.</summary>
     public Func<string, bool> IsBlinded = _ => false;
-    /// <summary>CBuddyManager FUN_140ae5240(name) / FUN_140ae51b0(character id), the block list. STILL-OPEN: the buddy
-    /// manager is not ported, so nobody is blocked.</summary>
+    /// <summary>CBuddyManager FUN_140ae5240(name) / FUN_140ae51b0(character id), the buddy list's blocked entries
+    /// (<see cref="BuddyBook.IsBlockedName"/>, <see cref="BuddyBook.IsBlocked"/>); nobody until the game wires the book.</summary>
     public Func<string, long, bool> IsBlockedBuddy = (_, _) => false;
     /// <summary>
-    /// The whisper block option (CGameOption community settings m_b7): instead of showing a whisper the client sends
-    /// CommandChat kind 6 to its sender (FUN_141276f80). STILL-OPEN: the game option is not ported, so null = off.
+    /// The whisper block option (CGameOption community settings m_b7, the account file's disableWhisperNotify): instead of
+    /// showing a whisper the client sends CommandChat kind 6 to its sender (FUN_141276f80, uimessenger.cpp:2868-2875).
     /// </summary>
-    public Action<string> WhisperBlockedReply;
+    public Func<bool> RefuseWhispers = () => false;
     /// <summary>UIWhisperNotifyDialog (0x4e5e) AddWhisper(character id, text, the line's string: the sender's profile picture
     /// key, which the dialog shows); null without the dialog.</summary>
     public Action<long, string, string> WhisperNotify;
@@ -879,7 +879,7 @@ public sealed class MessengerBrowser
                 ShowSystemNotice?.Invoke(text, 1, false);
                 break;
             case 3:
-                if (WhisperBlockedReply != null) { WhisperBlockedReply(name); return; }
+                if (RefuseWhispers()) { SendUserChat(new UserChatRequest(6, "", name, 0)); return; }
                 foreach (var w in Windows) w?.WhisperFrom(text, m.WhisperWindow ?? "");
                 WhisperNotify?.Invoke(charId, text, m.WhisperWindow ?? "");
                 SystemSound?.Invoke(WhisperSound);

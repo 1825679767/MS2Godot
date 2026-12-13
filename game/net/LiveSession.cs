@@ -1330,7 +1330,7 @@ public partial class LiveSession : Node
     /// <summary>CBlackMarketMan (blackmarketman.cpp): the own listings and the search results from the BlackMarket packets
     /// (0x98, OnBlackMarket @0x140a20650); live only. Its sends (BlackMarket 0x5F) go out while the game connection is up.
     /// The HUD sets the texts, the item data and the dialog.</summary>
-    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook { Send = SendBlackMarket };
+    public Ms2.Ui.BlackMarketBook BlackMarket => blackMarket ??= new Ms2.Ui.BlackMarketBook { Send = SendBlackMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null };
     Ms2.Ui.BlackMarketBook blackMarket;
     /// <summary>The black market sends (BlackMarket 0x5F).</summary>
     public void SendBlackMarket(Ms2.Net.Wire.IOutPacket packet)
@@ -1340,7 +1340,14 @@ public partial class LiveSession : Node
     /// <summary>CMesoMarketMan (mesomarketproductcli.cpp:181-585): the meso market's limits, counts, own listings and search
     /// result from the MesoMarket packets (0x99, OnMesoMarket @0x140d6e490); live only. Its sends (MesoMarket 0x81) go out
     /// while the game connection is up. The HUD sets the texts and the mesos.</summary>
-    public Ms2.Ui.MesoMarketBook MesoMarket => mesoMarket ??= new Ms2.Ui.MesoMarketBook { Send = SendMesoMarket };
+    public Ms2.Ui.MesoMarketBook MesoMarket => mesoMarket ??= NewMesoMarket();
+
+    Ms2.Ui.MesoMarketBook NewMesoMarket()
+    {
+        var b = new Ms2.Ui.MesoMarketBook { Send = SendMesoMarket, ActionBlocked = a => Blocks.FindBlockedAction(a) != null };
+        b.BlockNotice += a => Blocks.Blocked(a);    // ShowBlockNotice(block, kind, 0)
+        return b;
+    }
     Ms2.Ui.MesoMarketBook mesoMarket;
     /// <summary>The meso market sends (MesoMarket 0x81).</summary>
     public void SendMesoMarket(Ms2.Net.Wire.IOutPacket packet)
@@ -1530,7 +1537,11 @@ public partial class LiveSession : Node
     /// <summary>CTradeManagerEx (trademanagerex_1.cpp): the trade with another player from the Trade packets (0x82,
     /// OnTrade @0x14185bd20); live only. Its sends (Trade 0x49) go out while the game connection is up. The partner is
     /// looked up in the field's users (WorldService::FUN_141bd1530): the name and the picture key.</summary>
-    public Ms2.Ui.TradeBook Trades => trades ??= new Ms2.Ui.TradeBook { Send = SendTrade, FindPlayer = TradePartner };
+    public Ms2.Ui.TradeBook Trades => trades ??= new Ms2.Ui.TradeBook
+    {
+        Send = SendTrade, FindPlayer = TradePartner,
+        BlockedMessage = () => Blocks.BlockedMessage(0x20), TradeBlocked = () => Blocks.Blocked(0x20),
+    };
     Ms2.Ui.TradeBook trades;
     /// <summary>The trade sends (Trade 0x49).</summary>
     public void SendTrade(Ms2.Net.Wire.IOutPacket packet)
@@ -1547,6 +1558,31 @@ public partial class LiveSession : Node
         if (remote == null) yield break;
         foreach (var a in remote.Tracker.Snapshot())
             if (a.Add?.User is { } u && u.CharacterId != CharacterId) yield return u;
+    }
+
+    /// <summary>CProxyGameObject's home fields from its 0x7E add (scenestategame.cpp:11340-11355): m_b4 the home map, m_b8 the
+    /// plot, m_bc the apartment, m_c0 the home name, m_48 the account; the home visit's kind 8 move (FUN_1418fd740 default,
+    /// uicommon.cpp:537) and the nearby tab's address read them.</summary>
+    readonly Dictionary<long, Ms2.Ui.Hud.FieldProxyHome> proxyHomes = new();      // by character id
+    readonly Dictionary<int, long> proxyCharacters = new();       // proxy id -> character id, for the remove (command 4)
+
+    void KeepProxyHome(ProxyGameObj p)
+    {
+        if (p.Command == 3)
+        {
+            proxyHomes[p.CharacterId] = new Ms2.Ui.Hud.FieldProxyHome(p.HomePlotMapId, p.HomePlotNumber, p.HomeApartmentNumber, p.HomeName ?? "", p.AccountId);
+            proxyCharacters[p.ObjectId] = p.CharacterId;
+        }
+        else if (p.Command == 4 && proxyCharacters.Remove(p.ObjectId, out long id)) proxyHomes.Remove(id);
+    }
+
+    /// <summary>The proxy home of a character in the field (<see cref="FieldUsers"/>), else null (WorldService's proxy
+    /// map holds only the field's players).</summary>
+    public Ms2.Ui.Hud.FieldProxyHome? FieldProxyHome(long characterId)
+    {
+        if (!proxyHomes.TryGetValue(characterId, out var h)) return null;
+        foreach (var u in FieldUsers()) if (u.CharacterId == characterId) return h;
+        return null;
     }
 
     static Ms2.Ui.AchieveData.Background trophyData;
@@ -1743,6 +1779,10 @@ public partial class LiveSession : Node
     }
     /// <summary>The chat window's UserChat (0x11) sends (FUN_141276f80).</summary>
     public void SendChat(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
+
+    /// <summary>The chat commands' own sends (CUserCommandCli: Party, RequestHome, SuperWorldChat).</summary>
+    public void SendUserCommand(Ms2.Net.Wire.IOutPacket packet) => Send(packet);
+
     /// <summary>The own pc opened a talk with this npc: it stops walking until its next block (<see cref="Ms2.Net.Replay.NpcTalkRange.Step"/>).</summary>
     public void HoldNpcForTalk(int objectId) => remote?.HoldNpcForTalk(objectId);
     /// <summary>The field's live npcs (by FieldAddNpc), for the talk; empty before the field is built.</summary>
@@ -2960,6 +3000,9 @@ public partial class LiveSession : Node
             DropAutoRequest?.Invoke(d.ObjectId);
         };
         dropLayer.Level = () => player != null && IsInstanceValid(player) && Me.User is { } u ? u.Level : null;
+        dropLayer.ActionBlocked = a => Blocks.FindBlockedAction(a) != null;
+        dropLayer.BlockedText = a => Blocks.BlockedMessage(a, 0x20);
+        dropLayer.ChatLine = text => Blocks.Notice(text);                  // FUN_1412751b0(text, 0x14): the HUD's chat line
         dropLayer.Notice = id =>
         {
             string text = Ms2.Ui.Hud.MessageBoxData.Common(id);
@@ -3752,7 +3795,11 @@ public partial class LiveSession : Node
                 GD.Print($"live: SyncNumber {syncNumber}");
             }
             else if (game.Is(p, Inbound.RequestFieldEnter))
+            {
+                proxyHomes.Clear();                               // a new field: WorldService's proxies go with the old one
+                proxyCharacters.Clear();
                 OnRequestFieldEnter(RequestFieldEnter.Read(p.Reader()));
+            }
             else if (game.Is(p, Inbound.Trigger))
                 OnTrigger(p.Body);
             else if (game.Is(p, Inbound.Cinematic))
@@ -4228,6 +4275,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.UserMaid)) OnUserMaid(UserMaidPacket.Read(p.Reader()));             // OnUserMaid (scenestategame.cpp:1717)
             else if (game.Is(p, Inbound.MaidCraftItem)) OnMaidCraftItem(MaidCraftItemPacket.Read(p.Reader())); // CManufactureManager (networkservice.cpp:693)
             else if (game.Is(p, Inbound.HomeBlock)) OnHomeBlock(HomeBlockPacket.Read(p.Reader()));         // OnHomeBlock (scenestategame.cpp:5437): no ExpectEnd
+            else if (game.Is(p, Inbound.AdminBlock)) OnAdminBlock(AdminBlockPacket.Read(p.Reader()));      // OnAdminBlock (scenestategame.cpp:3707): no ExpectEnd
             else if (game.Is(p, Inbound.Tombstone))
             {
                 var t = TombstoneUpdate.Read(p.Reader());      // OnTombstone (scenestategame.cpp:9644) -> PC::FUN_14165d300
@@ -4700,7 +4748,9 @@ public partial class LiveSession : Node
             }
             else if (game.Is(p, Inbound.ProxyGameObj))
             {
-                Me.Apply(ProxyGameObj.Read(p.Reader()));          // the own AddPlayer proxy's trophy counts
+                var proxy = ProxyGameObj.Read(p.Reader());
+                Me.Apply(proxy);                                  // the own AddPlayer proxy's trophy counts
+                KeepProxyHome(proxy);
             }
             else if (game.Is(p, Inbound.SkillPoint))
             {

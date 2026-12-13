@@ -1346,4 +1346,55 @@ public class GuildDialogTests
         Assert.That(opened, Is.EqualTo(1));
         Assert.DoesNotThrow(() => c.SetGuildMarkIfOpen("thumb.png"), "closed: no movie, nothing drawn");
     }
+
+    /// <summary>ConfirmLeave, the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992): the box 0x3e0 with the guild dialog as its
+    /// listener and the tag "leaveGuild", answered by the dialog (SendGuildMode7) with its movie never opened, as the dialog's own
+    /// onLeaveGuild box is when it is open; another tag still waits for an open dialog.</summary>
+    [Test]
+    [GameData]
+    public void TheChatCommandsLeaveQuestionIsTheDialogsBoxAndLeavesWithTheDialogClosed()
+    {
+        var b = InGuild();
+        b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
+        b.PlayerName = () => "Bo";                                      // a member: the master gets the notice 0x396, no send
+        var sent = new List<IOutPacket>();
+        b.Send = sent.Add;
+        var boxes = new List<MessageBoxData>();
+        var closed = new GuildDialogController(b) { Common = id => $"c{id:x}", ShowBox = boxes.Add };
+        closed.ConfirmLeave();
+        Assert.That((boxes.Single().Type, boxes.Single().Msg, boxes.Single().Listener, boxes.Single().Extra),
+            Is.EqualTo((1, "c3e0", (IMessageBoxListener)closed, "leaveGuild")));
+        closed.OnMessageBox(null, 1, "leaveGuild");
+        Assert.That(sent, Is.Empty, "button 1 is no");
+        closed.OnMessageBox(null, 0, "unregistPvP");                   // SendPvp(2) sends whenever it runs
+        Assert.That(sent, Is.Empty, "a page answer waits for an open dialog");
+        closed.OnMessageBox(null, 0, "leaveGuild");
+        Assert.That(sent.Single(), Is.EqualTo(new GuildLeaveRequest()));
+
+        var open = Load(InGuild());
+        var openBoxes = new List<MessageBoxData>();
+        open.ShowBox = openBoxes.Add;
+        open.OnCallback("onLeaveGuild", System.Array.Empty<object>());
+        Assert.That((openBoxes.Single().Type, openBoxes.Single().Msg, openBoxes.Single().Listener, openBoxes.Single().Extra),
+            Is.EqualTo((1, tables.Common(0x3e0), (IMessageBoxListener)open, "leaveGuild")), "the dialog's own button asks the same box");
+    }
+
+    /// <summary>onClickCreateGuild while action 7 is blocked (kind 3): FindBlockedAction(7) -> ShowBlockNotice with listener 0
+    /// (uiguilddialog.cpp:737), so the notice has no listener and no create box opens; with no block the create box is the dialog's.</summary>
+    [Test]
+    [GameData]
+    public void ABlockedGuildCreateShowsTheNoticeWithNoListener()
+    {
+        var c = Load(new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma" });
+        var boxes = new List<MessageBoxData>();
+        c.ShowBox = boxes.Add;
+        var blocks = new BlockBook { ServerNow = () => 100, Common = tables.Common, ShowBox = boxes.Add };
+        blocks.Set(new AccountBlock(1, 3, 0, "", 0, 200));
+        c.Model.BlockManager = () => blocks;
+        Assert.That(c.OnCallback("onClickCreateGuild", System.Array.Empty<object>()), Is.False);
+        Assert.That((boxes.Count, boxes[0].Listener, boxes[0].Extra), Is.EqualTo((1, (IMessageBoxListener)null, "")));
+        c.Model.BlockManager = () => null;
+        Assert.That(c.OnCallback("onClickCreateGuild", System.Array.Empty<object>()), Is.True);
+        Assert.That((boxes.Count, boxes[1].Listener, boxes[1].Extra), Is.EqualTo((2, (IMessageBoxListener)c, "createGuild")));
+    }
 }

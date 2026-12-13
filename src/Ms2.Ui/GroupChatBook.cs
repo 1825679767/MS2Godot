@@ -62,7 +62,7 @@ public sealed class GroupChatBook
     /// STILL-OPEN: the option dialog's setting is not ported, so false.</summary>
     public Func<bool> RefuseInvite = () => false;
     /// <summary>CBlockManager::FindBlockedAction(2) with GetBlockActionMessage(.., 2): the block's message, or null when chat
-    /// is not blocked. STILL-OPEN: the block manager is not ported, so null.</summary>
+    /// is not blocked (the host's <see cref="BlockBook.BlockedMessage"/>).</summary>
     public Func<string> BlockedMessage = () => null;
     /// <summary>The field data's HasLimitContent(0x100) (groupchatmanager.cpp:566); false until the HUD wires the current field's.</summary>
     public Func<bool> ChatLimited = () => false;

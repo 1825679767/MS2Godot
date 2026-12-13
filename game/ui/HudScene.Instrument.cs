@@ -147,7 +147,7 @@ public partial class HudScene
     }
 
     /// <summary>OpenInstrument's checks (@0x140d23c50, <see cref="InstrumentOpenCheck.Decide"/>) in the client's order: the feature, the
-    /// player's state, sub-state and held item, the map's limit, the write music and play dialogs, the pre-listening, the house
+    /// player's state, sub-state and held item, the blocked action 0xf (its box), the map's limit, the write music and play dialogs, the pre-listening, the house
     /// permission 3 and the concert registration. Each notice is ShowSystemNotice(text, 1, 1).</summary>
     bool CanOpenInstrument(InventoryController inv, Item item)
     {
@@ -162,6 +162,7 @@ public partial class HudScene
             StateId = state,
             SubState = live.OwnCurSubStateNow,
             HoldsItem = live.HeldItem.Held,
+            ActionBlocked = live.Blocks.FindBlockedAction(InstrumentOpenCheck.BlockedAction) != null,
             HasFieldData = live.HasFieldData,
             LimitContent8 = live.FieldHasLimitContent(8),
             WriteMusicOpen = WriteMusicOpen,
@@ -171,7 +172,8 @@ public partial class HudScene
             ConcertAllows = live.ConcertAllowsOwnPc(hudModel.IsFeatureEnabled(0x60)),
         };
         var r = InstrumentOpenCheck.Decide(f);
-        if (!r.Open) ShowCastNotice(r.Notice, 0, preGate: true);
+        if (r.Blocked) live.Blocks.BlockedBox(InstrumentOpenCheck.BlockedAction);
+        else if (!r.Open) ShowCastNotice(r.Notice, 0, preGate: true);
         if (Ms2Godot.Net.LiveSession.LiveCheck && !r.Open) GD.Print($"instrument: open refused ({r.Notice.Key ?? r.Notice.StringId.ToString()})");
         return r.Open;
     }

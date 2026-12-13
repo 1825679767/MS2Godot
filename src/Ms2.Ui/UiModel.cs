@@ -122,6 +122,10 @@ public sealed class UiModel
     public Func<DateTime> ServerTime;
     /// <summary>A label the host shows when the values are not from a live character (fixture data); null = live.</summary>
     public string FixtureLabel;
+    /// <summary>GetBlockManager(): the session's account blocks (CBlockManager); null = nothing blocked.</summary>
+    public Func<BlockBook> BlockManager = () => null;
+    /// <summary><see cref="BlockManager"/>'s book now.</summary>
+    public BlockBook Blocks => BlockManager();
     /// <summary>UISwfEntityManager m_258: the key of the top-most dialog (FUN_1422d4dd0). A dialog's open (UIDialog,
     /// uidialog.cpp:583) and a movie's "OnTopMostLayer" callback (gfxmovieheadupdisplay.cpp:100) set it; FUN_1422d4e20
     /// compares a dialog's key with it.</summary>

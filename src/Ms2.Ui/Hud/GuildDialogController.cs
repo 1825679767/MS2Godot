@@ -17,13 +17,14 @@ namespace Ms2.Ui.Hud;
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
 /// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
-/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the block check of OnClickCreateGuild (CBlockManager
-/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
 public sealed class GuildDialogController : UiController, IMessageBoxListener
 {
+    /// <summary>The blocked action of OnClickCreateGuild (uiguilddialog.cpp:737).</summary>
+    public const int CreateGuildAction = 7;
     public override string Movie => "uiguilddialog";
     protected override string EntityMethod => "showGuildDialog";
     /// <summary>GetTypeName (@0x1419625d0).</summary>
@@ -1625,7 +1626,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 return true;
             case "onclickcreateguild":
             {
-                // the block check (FindBlockedAction(7) -> ShowBlockNotice, return 0) is STILL-OPEN
+                if (Model.Blocks?.Blocked(CreateGuildAction, null) == true) return false;   // :737 FindBlockedAction(7) -> ShowBlockNotice(.., listener 0)
                 var box = MessageBoxQueue.Create(5, ClientFormat.Format(Common(0x3db), CreatePrice, NameLengthMin, NameLengthMax),
                     this, "createGuild");
                 box.SetInput(0, "", NameLengthMax, 0, 0);
@@ -1700,7 +1701,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ShowBox(MessageBoxQueue.Create(1, Common(0x3df), this, "breakGuild"));   // ShowMessageBox(BlockFormat(0x3df), 1, ...)
                 return true;
             case "onleaveguild":
-                ShowBox(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));  // ShowMessageBox(BlockFormat(0x3e0), 1, ...)
+                ConfirmLeave();
                 return true;
             case "onsetpropensity":
                 if (args.Length > 0 && Int(0) == 1)
@@ -2005,12 +2006,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         ShowBox(box);
     }
 
+    /// <summary>The leave-guild question, ShowMessageBox(BlockFormat(0x3e0), 1, this dialog, "leaveGuild"): the dialog's own
+    /// onLeaveGuild and the chat command's ConfirmLeaveGuild (usercommandcli.cpp:1992, @0x14136c880) both ask it, so the answer is
+    /// this dialog's (<see cref="OnMessageBox"/>, SendGuildMode7) whether its movie is open or not.</summary>
+    public void ConfirmLeave() => ShowBox(MessageBoxQueue.Create(1, Common(0x3e0), this, "leaveGuild"));
+
     /// <summary>OnMessage (:560): a box's answer. The client closes the box (FUN_14151f200) unless an answer of 0
     /// with a one-part tag (which closes it first) or a two-part tag whose handler says to keep it; here the box closes
     /// through MessageBoxQueue.Next and the listener says it used the answer.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)
     {
-        if (IsClosed) return false;
+        // the client's OnMessage has no closed check (the dialog lives with the HUD); ours keeps one for the answers whose handlers
+        // read the pages, but the leave question is also asked by the chat command while the dialog is closed
+        if (IsClosed && tag != "leaveGuild") return false;
         bool close = true;
         if (button == 0)
         {

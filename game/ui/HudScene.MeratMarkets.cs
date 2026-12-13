@@ -78,6 +78,8 @@ public partial class HudScene
         var c = new MeratMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            BlockedAction = a => live?.Blocks.Blocked(a) == true,    // ShowBlockNotice(block, a, 0)
+            IsBlindProduct = BlindProduct,
             Gms2 = live?.GameProfile.IsGms2 == true,
             Feature = MarketFeature,
             BlueBalance = () => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player),
@@ -316,6 +318,7 @@ public partial class HudScene
         var c = new MeratMarketRegisterDialogController
         {
             Send = p => live?.SendTalk(p),
+            Blocked = () => live?.Blocks.Blocked(0x21) == true,
             Candidates = () => CollectRegisterCandidates(live, t.Items),
             CanList = item => MeratMarketRegisterDialogController.CanRegisterItem(item, t.Items, MarketFeature),
             CostTable = () => live?.MeratHeld.CostTable,
@@ -416,6 +419,7 @@ public partial class HudScene
         var c = new BlueprintMarketDialogController
         {
             Send = p => live?.SendTalk(p),
+            IsBlindProduct = BlindProduct,
             BanText = BanMarketSearchOrNull,
             Notice = ShowSystemText,
             PreviewCooldownMs = () => (live?.BlueprintPreviewCooldownSeconds ?? 0) * 1000L,
@@ -499,4 +503,8 @@ public partial class HudScene
         if (meratRegister is { IsClosed: false } b) b.Tick();
         if (blueprintMarket is { IsClosed: false } d) d.Tick();
     }
+
+    /// <summary>BlindManager::IsBlockedId(3, the design's uid): a product the player blinded from a report
+    /// (uimeratmarketcommon.cpp:180, uimeratmarketdialog.cpp:1749).</summary>
+    static bool BlindProduct(long uid) => GameOptions.Blind.IsBlockedId(3, (ulong)uid);
 }

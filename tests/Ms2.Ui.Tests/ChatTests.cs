@@ -74,11 +74,14 @@ public class ChatTests
         Assert.That(b.Logs, Is.Empty);
         b.OnUserChat(Msg(4));                          // a whisper sent is not checked against the block list
         Assert.That(b.Logs.Single().Kind, Is.EqualTo(4));
-        b.WhisperBlockedReply = n => s.Calls.Add($"reply {n}");
+        var sent = new List<UserChatRequest>();
+        b.SendPacket = sent.Add;
+        b.RefuseWhispers = () => true;
         b.IsBlockedBuddy = (_, _) => false;
         s.Calls.Clear();
         b.OnUserChat(Msg(3));
-        Assert.That(s.Calls, Is.EqualTo(new[] { "reply name" }));
+        Assert.That(s.Calls, Is.Empty, "a refused whisper is not shown");
+        Assert.That(sent, Is.EqualTo(new[] { new UserChatRequest(6, "", "name", 0) }), "CommandChat kind 6 to the sender");
     }
 
     [Test]

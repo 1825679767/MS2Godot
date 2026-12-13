@@ -13,6 +13,8 @@ namespace Ms2Godot.Ui;
 /// </summary>
 public partial class HudScene
 {
+    /// <summary>The blocked action of the register window's open (uipartysearchregisterdialog.cpp:133).</summary>
+    const int PartySearchRegisterAction = 0xe;
     PartySearchDialogController partySearch;
     MovieDialog partySearchMovie;
     PartySearchRegisterDialogController partySearchRegister;
@@ -82,10 +84,12 @@ public partial class HudScene
         uiRoot.AddChild(m);
     }
 
-    /// <summary>OpenDialog(0x4edb) from the search window's register button; the controller is made once and kept.</summary>
+    /// <summary>OpenDialog(0x4edb) from the search window's register button; the controller is made once and kept. Its open
+    /// (vfunc_73, uipartysearchregisterdialog.cpp:133) first shows the box of a blocked action 0xe and stays shut.</summary>
     void OpenPartySearchRegister()
     {
         if (PartySearchRegisterOpen || partyBook == null) return;
+        if (Ms2Godot.Net.LiveSession.Instance?.Blocks.BlockedBox(PartySearchRegisterAction) == true) return;
         var t = (menuModel ??= NewModel()).Tables;
         if (partySearchRegister == null)
         {

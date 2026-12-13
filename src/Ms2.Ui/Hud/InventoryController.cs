@@ -681,16 +681,21 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>
     /// InvenSlot::vfunc_17: the slot's item through vfunc_26; the slot is pushed again (vfunc_12) whatever the result, and
-    /// result 1 drops the item (FUN_14140c4d0). STILL-OPEN: the blocked action 0x14 (CBlockManager::FindBlockedAction) is not
-    /// ported, so no drop is blocked by it.
+    /// result 1 drops the item (FUN_14140c4d0) unless action 0x14 is blocked (CBlockManager::FindBlockedAction, then
+    /// ShowBlockNotice: invenslot.cpp:1122).
     /// </summary>
     public void DragOut(string name)
     {
         Item item = FindSlotItem(name);
         int result = CanDragOut(item);
         RefreshSlot(name);
-        if (result == 1) DropItem(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
+        if (result != 1) return;
+        if (Model.Blocks?.Blocked(DropAction) == true) return;
+        DropItem(item.Uid, (int)item.Count, (int)item.Data.SlotMax);
     }
+
+    /// <summary>The blocked action of dropping an item on the ground (invenslot.cpp:1122).</summary>
+    public const int DropAction = 0x14;
 
     /// <summary>
     /// InvenSlot::vfunc_26, in the client's order: no item or data, 0. The guide restriction 6 (item drop): notice 0x88a. A dead

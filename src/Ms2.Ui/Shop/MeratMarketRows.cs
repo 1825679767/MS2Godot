@@ -7,8 +7,8 @@ namespace Ms2.Ui.Shop;
 /// common members are the product type, the key text (<c>productOID</c>: "P_" and the premium id, "U_" and the design id, "0_0" with
 /// neither), the item id and the premium flag; the user-designed branch follows. STILL-OPEN: createtime (FUN_1407194b0 text), the
 /// icon path of the look and of a music note (the client's local cache path), the can-use flag against the player's job and level
-/// (FUN_140ebb780), saleState / resale (the packet's fields are not named), soldOut (FUN_1408961a0), saleCountTotal and the blind
-/// manager's block list.
+/// (FUN_140ebb780), saleState / resale (the packet's fields are not named), soldOut (FUN_1408961a0) and saleCountTotal. isBlind
+/// reads the blind list (BlindList type 3) through the caller's isBlind.
 /// </summary>
 public static class MeratMarketRows
 {

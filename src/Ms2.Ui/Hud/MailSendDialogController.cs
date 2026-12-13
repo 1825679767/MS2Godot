@@ -14,9 +14,8 @@ namespace Ms2.Ui.Hud;
 /// UpdateSendFee (usermail.cpp:280, :379) only clear the draft and compute a fee nobody reads. The exe has no caller of
 /// SetSendKeepItem, SetSendKeepAttachment, SetSendMoney, GetSendFee or CreateSendMail, and the send (FUN_1401fc2a0) writes
 /// only the receiver, title and content.</para>
-/// <para>STILL-OPEN: the block check (CBlockManager::FindBlockedAction(0xb)) sits in the mail list's onSendMail and waits on
-/// the block manager, which is not ported (the AdminBlock packet, blockmanager.cpp:85). CBanTextChecker::FilterReservedWords
-/// (the URL ban words) is a delegate with no default. FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
+/// <para>The block check (CBlockManager::FindBlockedAction(0xb)) is the mail list's onSendMail, see MailListController.
+/// STILL-OPEN: CBanTextChecker::FilterReservedWords (the URL ban words) is a delegate with no default. FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
 /// </summary>
 public sealed class MailSendDialogController : UiController
 {

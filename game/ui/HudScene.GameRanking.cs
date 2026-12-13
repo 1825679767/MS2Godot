@@ -99,6 +99,23 @@ public partial class HudScene
             CurSubState: live?.OwnCurSubStateNow ?? -1);
     }
 
+    /// <summary>FUN_1418fd740 (uicommon.cpp:537-614) on the live session: the books it reads by kind and
+    /// SendRequestMoveFieldMode2. STILL-OPEN: a guild member's (kind 3) account is the guild record's +0x20, which is not
+    /// mapped, so that kind sends nothing.</summary>
+    Ms2.Ui.Hud.HomeVisitMove NewHomeVisitMove() => new()
+    {
+        HasLocalPlayer = () => hudModel.HasLocalPlayer && Ms2Godot.Net.LiveSession.Instance != null,
+        Buddies = CommunityBook(),
+        PartyMemberAccount = id => Ms2Godot.Net.LiveSession.Instance?.Party.Find(id)?.User.AccountId,
+        ClubMemberAccount = id => ClubOpen && Ms2Godot.Net.LiveSession.Instance is { } l
+            ? l.Clubs.FindMember(club.ClubId, id)?.Info.AccountId : null,
+        FieldProxy = id => Ms2Godot.Net.LiveSession.Instance?.FieldProxyHome(id),
+        Send = (map, plot, apartment, account) =>
+        {
+            if (hudModel.HasLocalPlayer && Ms2Godot.Net.LiveSession.Instance is { } l) l.PortalAction.SendMode2(map, plot, apartment, account, "");
+        },
+    };
+
     /// <summary>
     /// UIGameRankingDialog onMoveHome (uigamerankingdialog.cpp:335-349,1384-1394) -> FUN_1418fd330 + FUN_1418fde20
     /// kind 0x11 -> SendRequestMoveFieldMode2(0, 0, 0, accountId, "") (uicommon.cpp:384-422,593-597,619-630).

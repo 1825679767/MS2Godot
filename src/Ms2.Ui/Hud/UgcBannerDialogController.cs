@@ -301,7 +301,7 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
     public bool UploadFile(int index)
     {
         if (reservePending) return false;
-        if (Manager.BannerBlocked()) return false;
+        if (Manager.BlockNotice(UgcManager.BannerAction, this)) return false;   // uiugcbannerdialog.cpp:616
         if (index == -1) { Manager.Box?.Invoke(0x2e0, null, ""); return false; }
         if (pickedHours.Count == 0) { Manager.Box?.Invoke(0x2e4, null, ""); return false; }
         long price = TotalPrice();
