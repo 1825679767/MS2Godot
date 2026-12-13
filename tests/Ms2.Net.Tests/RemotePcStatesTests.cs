@@ -3769,6 +3769,36 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void TaxiCallRunsItsPhasesWithoutAMoveThenIdle() {
+        // StateTaxiCall::vfunc_4 (statetaxicalldata.cpp:167-215) starts the phases, vfunc_3 (:239-300) runs them with the
+        // frame's time and no vfunc_68 (no move, even with the record's move input), the end after 0x6a goes to Idle
+        // (vfunc_59(1)); vfunc_5 (:222-233) on the way out, once, also for a record of another state.
+        foreach (bool byRecord in new[] { false, true }) {
+            var (b, sm, states) = OnIdle();
+            var log = new List<string>();
+            float timer = 0;
+            sm.TaxiCallEntered = () => { log.Add("enter"); timer = 0; };
+            sm.TaxiCallFrame = dt => { timer += dt; if (!byRecord && timer >= 1f) sm.ChangeState(RemotePcStates.StateIdle); };
+            sm.TaxiCallLeft = () => log.Add("left");
+            sm.Push(Rec(RemotePcStates.StateTaxiCall, 0, b.Position, new Vector2(1, 0), 0f));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTaxiCall));
+            Assert.That(log, Is.EqualTo(new[] { "enter" }));
+            var at = b.Position;
+            Run(sm, 0.5f);
+            Assert.That(b.Position, Is.EqualTo(at), "no move");
+            Assert.That(timer, Is.GreaterThan(0.4f), "the frame's time reaches the phases");
+            if (byRecord) {
+                sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0.6f));
+                sm.Update(1 / 60f);
+            }
+            else Run(sm, 0.7f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle), byRecord ? "record" : "phase end");
+            Assert.That(log, Is.EqualTo(new[] { "enter", "left" }));
+            Assert.That(states[0], Is.EqualTo(RemotePcStates.StateTaxiCall));
+        }
+    }
+
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
         // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
         var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };

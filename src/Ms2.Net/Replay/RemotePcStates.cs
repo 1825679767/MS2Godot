@@ -290,8 +290,10 @@ public struct HoldTarget
 /// playing sequence goes on and its end goes to Idle), StateTriggerFollowNpc (0x46, :497-583: the npc's position,
 /// rotation and sequence each frame), StateObserver (0x3f, stateobserver.cpp:268-317: the body and its shadow hidden,
 /// no move, shown again on the way out), StateNurturing (0x40, statenurturing.cpp:171-308: the sub's sequence, again at
-/// each end, no move, the nearest nurturing cube's pet interacting until the state ends).
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: the taxi call, interaction,
+/// each end, no move, the nearest nurturing cube's pet interacting until the state ends), StateTaxiCall (0x25,
+/// statetaxicalldata.cpp:167-379: the call sequence, then the call, arrive and leave effects with the body hidden between,
+/// no move, Idle at the end; <see cref="TaxiCallEntered"/>).
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: the cash call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
 /// StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc and the two emotion states only. The push
@@ -313,7 +315,7 @@ public sealed class RemotePcStates
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
         StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
-        StateObserver = 0x3f, StateNurturing = 0x40;
+        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -569,6 +571,15 @@ public sealed class RemotePcStates
     public Action<int, Vector3> NurturingEntered;
     /// <summary>StateNurturing::vfunc_5's target pet back to its idle (vfunc_59(1, 0, 0xa2), statenurturing.cpp:255-264).</summary>
     public Action NurturingExited;
+    /// <summary>StateTaxiCall::vfunc_4 (@0x1417fd1d0, statetaxicalldata.cpp:167-215) on another PC: a record always carries a
+    /// StateTaxiCallData (vfunc_27), so phase 0x65 starts for the owner's level's duration with Object_React_B; the bar, the
+    /// voice and the held item's cube request are MyPC's (FUN_1417b8560 / FUN_1417b84b0).</summary>
+    public Action TaxiCallEntered;
+    /// <summary>StateTaxiCall::vfunc_3 (@0x1417fd690, :239-300) with the frame's seconds: the phases 0x65-0x6a (the call, arrive
+    /// and leave effects, the body hidden at 0x67, Idle after 0x6a); RequestTaxi at 0x69 is MyPC's.</summary>
+    public Action<float> TaxiCallFrame;
+    /// <summary>StateTaxiCall::vfunc_5 (@0x1417fd600, :222-233): the body shown (vfunc_23(0)); the bar is MyPC's.</summary>
+    public Action TaxiCallLeft;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -1929,6 +1940,9 @@ public sealed class RemotePcStates
                 if (NurturingAnimation?.Invoke(subs[s]) is { Length: > 0 } nurture) pc.PlayNamed(nurture, 1f);
                 NurturingEntered?.Invoke(subs[s], pc.Position);
                 break;
+            case StateTaxiCall:
+                TaxiCallEntered?.Invoke();
+                break;
             case StateObserver:
                 // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
                 // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
@@ -2140,6 +2154,9 @@ public sealed class RemotePcStates
                 BodyShown?.Invoke(true);
                 NurturingExited?.Invoke();
                 break;
+            case StateTaxiCall:
+                TaxiCallLeft?.Invoke();
+                break;
             case StateObserver:
                 // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
                 // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
@@ -2313,6 +2330,11 @@ public sealed class RemotePcStates
             case StateClimb: ClimbMove(dt); break;
             case StateSpawn: SpawnMove(dt); break;
             case StateTriggerFollowNpc: FollowNpcMove(); break;
+            case StateTaxiCall:
+                // StateTaxiCall::vfunc_3 (@0x1417fd690): State::vfunc_3 (empty, state.cpp:594-596) and the phases; no
+                // vfunc_68, so no move; vfunc_8's move input is MyPC's (FUN_1417b84b0)
+                TaxiCallFrame?.Invoke(dt);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_3 (@0x140ac3f50, stateobserver.cpp:304-317): no move (State::vfunc_3 is empty,
                 // state.cpp:594-596); a body shown again (FUN_14123c660() == 0) is hidden and its shadow turned off; the

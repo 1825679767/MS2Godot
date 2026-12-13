@@ -336,6 +336,21 @@ public sealed partial class RemoteLayer
             LiveSession.RemoteNurturingExited(owner.NurturingTarget);
             owner.NurturingTarget = null;
         };
+        // StateTaxiCall's phases (the own call's state with no bar, voice or request), by the player's level at the enter
+        st.TaxiCallEntered = () => owner.TaxiCall = LiveSession.Instance?.RemoteTaxiCall(st, owner, r.Level);
+        st.TaxiCallFrame = dt =>
+        {
+            var call = owner.TaxiCall;
+            if (call == null) return;
+            call.Tick(dt);
+            if (call.Finished && owner.TaxiCall == call) owner.TaxiCall = null;
+        };
+        st.TaxiCallLeft = () =>
+        {
+            var call = owner.TaxiCall;
+            owner.TaxiCall = null;
+            call?.LeaveState();
+        };
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";

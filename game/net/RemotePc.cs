@@ -786,6 +786,8 @@ public sealed partial class RemotePc : IRemotePc
 
     /// <summary>StateNurturing's m_spTarget: the nurturing cube whose pet the PC is tending, null outside the state.</summary>
     public Ms2.Ui.FunctionCubes.Cube NurturingTarget;
+    /// <summary>StateTaxiCall's phases while this player calls a taxi (<see cref="LiveSession.RemoteTaxiCall"/>).</summary>
+    public Ms2.Ui.TaxiCallState TaxiCall;
 
     /// <summary>The rest of PC::vfunc_23(!shown) (pc.cpp:4640-4653): the tails shown or hidden.</summary>
     public System.Action<bool> BodyShownSet;

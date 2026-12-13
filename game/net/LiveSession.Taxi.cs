@@ -165,14 +165,53 @@ public partial class LiveSession
     void SpawnTaxiEffect(string effect)
     {
         if (player == null || !IsInstanceValid(player)) return;
-        var own = Ms2Godot.World.FieldPortals.ToMs2(player.GlobalPosition);
+        SpawnTaxiEffectAt(effect, Ms2Godot.World.FieldPortals.ToMs2(player.GlobalPosition), player.FacingRotZ, taxiCall?.Surprise ?? false,
+                          Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+    }
+
+    /// <summary>SpawnTaxiEffect from the owner's position and rotation (FUN_1417b8370's vfunc_18 / vfunc_20), the object kind 1 for
+    /// the own player and 3 for another (:376).</summary>
+    void SpawnTaxiEffectAt(string effect, Vec3 own, float rotZ, bool surprise, int casterKind)
+    {
         int st = TaxiAction.FindStation(own, TaxiAction.FindDistance + TaxiEffectPlacement.SearchExtra);
         bool has = st >= 0;
         var xf = TaxiEffectPlacement.Compute(has, has ? TaxiAction.Stations[st] : own, has ? TaxiAction.StationRotations[st] : new Vec3(0, 0, 0),
-                                             own, new Vec3(0, 0, player.FacingRotZ), taxiCall?.Surprise ?? false);
-        GD.Print($"live: taxi effect {effect} at {xf.T.X:0.0} {xf.T.Y:0.0} {xf.T.Z:0.0}, station {(has ? st.ToString() : "none")}");
+                                             own, new Vec3(0, 0, rotZ), surprise);
+        GD.Print($"live: taxi effect {effect} at {xf.T.X:0.0} {xf.T.Y:0.0} {xf.T.Z:0.0}, station {(has ? st.ToString() : "none")}, caster {casterKind}");
         TaxiEffectSpawned?.Invoke(effect, xf);
-        remote?.InsertEffectAt(effect, xf, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+        remote?.InsertEffectAt(effect, xf, casterKind);
+    }
+
+    /// <summary>StateTaxiCall on another player (statetaxicalldata.cpp:167-379; FUN_1417b8370 is the state's owner, so the body
+    /// hides and shows on that player): the own call's phases (<see cref="TaxiCallState"/> with Local false, so no bar, voice,
+    /// held item or RequestTaxi), the duration and effect set from the player's level (vfunc_78, FUN_141b71c00), its own
+    /// surprise roll, and the effects at the station near that player as object kind 3. The phases end with Idle.</summary>
+    internal TaxiCallState RemoteTaxiCall(Ms2.Net.Replay.RemotePcStates st, RemotePc owner, int level)
+    {
+        TaxiCallState call = null;
+        call = new TaxiCallState
+        {
+            PlayAnimation = name => owner.PlayNamed(name, 1f),
+            // PlayAnimationById(0): IDLE at the body's rate, no restart
+            PlayIdle = () => owner.PlayAction(Ms2.Net.Replay.RemotePcStates.ActIdle, owner.AnimSpeed, false),
+            PlayFace = owner.Face,
+            EnterIdle = () => st.ChangeState(Ms2.Net.Replay.RemotePcStates.StateIdle),
+            SetShown = owner.SetBodyShown,
+            SpawnEffect = effect =>
+            {
+                var at = owner.Position;
+                SpawnTaxiEffectAt(effect, new Vec3(at.X, at.Y, at.Z), owner.RotationZ, call.Surprise,
+                                  Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            },
+        };
+        bool best = level >= TaxiBestDriverLevel;
+        var (callKey, arrive, leave) = TaxiCallState.EffectKeys(best);
+        call.CallEffect = TaxiEffectPath(callKey);
+        call.ArriveEffect = TaxiEffectPath(arrive);
+        call.LeaveEffect = TaxiEffectPath(leave);
+        call.Surprise = 0.9f < TaxiRandom01();
+        call.Begin(true, 0, TaxiCallState.Duration(level, TaxiBestDriverLevel, TaxiCallDurationMs, TaxiBestDriverDurationMs), false);
+        return call;
     }
 
     /// <summary>The own state is set (CStateManager::ChangeState, statemanager.cpp:291, through PCBase::vfunc_59, pcbase.cpp:1098): the
