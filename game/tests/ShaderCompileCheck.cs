@@ -365,8 +365,8 @@ public partial class ShaderCompileCheck : Node
         await Frames(ParseOnly ? 2 : SettleFrames);
         Clear(shown);
         lastBatch = batch;
-        InjectLate();
         var batchErrors = capture.Claim(0, false);
+        InjectLate();   // after the batch was judged: the next batch's ReportLate (or the final one) must find it
         if (batchErrors.Count == 0) return;
         var rest = batch.Where(f => !parseErrors.Any(p => p.Form == f)).ToList();
         if (rest.Count == 0) { failing++; failLines.Add($"SHADER FAIL {batch[0].Name} (batch of {batch.Count}, errors after its forms' own): {Joined(batchErrors)}"); return; }
