@@ -132,6 +132,30 @@ public class FunctionCubesTests
         Assert.That(c.SoundHandle, Is.EqualTo(0));
     }
 
+    /// <summary>The client's cube plays its state's sound when it is made (vfunc_11); a cube placed before the field's
+    /// effect layer is bound plays it at the bind, and a bind that replaces the service stops the old one's kept sound
+    /// through the old service before the new one plays.</summary>
+    [Test]
+    public void ACubePlacedBeforeTheBindPlaysItsStateSoundAtTheBind()
+    {
+        var t = new FunctionCubes();
+        var c = Place(t, Switch);                                        // the default state 0: snd0, nothing bound yet
+        Assert.That(c.SoundHandle, Is.EqualTo(0));
+        var first = new SoundLog();
+        t.Sounds = first;
+        Assert.That(first.Calls, Is.EqualTo(new[] { $"play snd0 {At}" }));
+        Assert.That(c.SoundHandle, Is.EqualTo(1));
+        t.Sounds = first;                                                // the same service again: nothing replays
+        Assert.That(first.Calls, Has.Count.EqualTo(1));
+        var second = new SoundLog();
+        t.Sounds = second;
+        Assert.That(first.Calls, Is.EqualTo(new[] { $"play snd0 {At}", "stop 1" }));
+        Assert.That(second.Calls, Is.EqualTo(new[] { $"play snd0 {At}" }));
+        t.Sounds = null;
+        Assert.That(second.Calls, Is.EqualTo(new[] { $"play snd0 {At}", "stop 1" }));
+        Assert.That(c.SoundHandle, Is.EqualTo(0));
+    }
+
     /// <summary>
     /// The whole list: every object of MS2_DATA and MS2_GMS2_DATA with a function cube, each of its six state sounds
     /// (ZeroEffect ... SecondIngEffect) is an effect file the effect table reads, with a soundEvent part (what vfunc_11

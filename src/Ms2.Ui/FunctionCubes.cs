@@ -160,9 +160,24 @@ public sealed class FunctionCubes
     /// <summary>
     /// The effect service the state sounds play through (vfunc_11 @0x141226950, functioncubeobject.cpp:656-670): a kept
     /// effect at the cube (FUN_1411a49c0, the request's kind 0 and the entity's node) and its stop (FUN_1411a6060). Null:
-    /// nothing plays (<see cref="Cube.Sound"/> still says what would).
+    /// nothing plays (<see cref="Cube.Sound"/> still says what would). The client's cube plays its state's sound when it is
+    /// made (vfunc_11 from the entity's state set); a cube placed here before the field's effect layer is bound had nothing to
+    /// play through, so the bind plays each cube's current state sound then. A bind that replaces another service first stops
+    /// the kept sounds through the old one (its ids are not the new one's).
     /// </summary>
-    public ICubeSounds Sounds;
+    public ICubeSounds Sounds
+    {
+        get => sounds;
+        set
+        {
+            if (ReferenceEquals(value, sounds)) return;
+            foreach (var c in cubes.Values) StopSound(c);
+            sounds = value;
+            if (value == null) return;
+            foreach (var c in cubes.Values) PlaySound(c);
+        }
+    }
+    ICubeSounds sounds;
 
     /// <summary>A cube was added (AddCube) or removed (RemoveCube); the host follows it (the booty popups, the action key).</summary>
     public Action<Cube> Added, Removed;
