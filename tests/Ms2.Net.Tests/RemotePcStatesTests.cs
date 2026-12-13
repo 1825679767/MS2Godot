@@ -121,20 +121,26 @@ public class RemotePcStatesTests {
         /// <summary>FUN_14166e0a0: the playing sequence stops, so the next PlayAnimationById of it plays it again.</summary>
         public int Stops;
         public void StopAnimation() { Stops++; Current = -1; }
+        /// <summary>The ladder top's down ray: <see cref="Top"/> wherever it starts (<see cref="CastFrom"/>).</summary>
+        public Vector3? Top; public Vector3 CastFrom;
+        public Vector3? CastDown(Vector3 from, uint groups) { CastFrom = from; return Top; }
     }
 
     /// <summary>One rope (index 0) at <see cref="At"/>: the take finds it (kind 3), the next segment up (kind 1) and down (kind 2)
     /// as <see cref="Up"/> / <see cref="Down"/> say; no ladder.</summary>
     sealed class Ropes : IRemoteClimbs {
-        public Vector3 At; public bool Usable = true, Up = true, Down = true, None;
+        public Vector3 At; public bool Usable = true, Up = true, Down = true, None, Ladder;
+        public float YawDeg, ExtrudeBy;
         public readonly List<(int kind, bool rope, float height)> Asked = new();
         public int Find(Vector3 feet, int kind, bool rope, float height) {
             Asked.Add((kind, rope, height));
-            if (None || !rope) return -1;
+            if (None || rope == Ladder) return -1;
             return kind == 3 || kind == 1 && Up || kind == 2 && Down ? 0 : -1;
         }
         public Vector3 Position(int climb) => At;
         bool IRemoteClimbs.Usable(int climb) => Usable;
+        public float Yaw(int climb) => YawDeg;
+        public float Extrude(int climb) => ExtrudeBy;
     }
 
     // the default field camera's Euler rotation (CameraMathTests: hangle 45, vangle 30), its flat view direction (1, 1)/sqrt 2
@@ -2945,5 +2951,146 @@ public class RemotePcStatesTests {
         Run(sm, 0.3f);
         Assert.That(Vector3.Distance(b.Position, new Vector3(0, 10, 50)), Is.LessThan(0.01f));
         Assert.That(b.RotationZ, Is.EqualTo(180f).Within(0.01f));
+    }
+
+    // A ladder at (-30, 0, 0) turned 90 with a 20 extrude: StateLadder::vfunc_4 (stateladder.cpp:140-203) faces it
+    // ((90 + 180) mod 360 = 270, the forward (-1, 0)) and takes the base 20 out from it toward the PC, (-10, 0), at the
+    // rung FUN_1417d9880 (:563-577) picks for feet at 0: |90 + 56| < |90 + 131|, so 56 - 5
+    static readonly Vector3 LadderBase = new(-10, 0, 51);
+
+    static (Body b, RemotePcStates sm, Ropes r, List<bool> shadow) OnLadder(int sub) {
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        var r = new Ropes { At = new Vector3(-30, 0, 0), Ladder = true, YawDeg = 90, ExtrudeBy = 20 };
+        var shadow = new List<bool>();
+        sm.Climbs = r; sm.ShadowVisible = shadow.Add;
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(RemotePcStates.StateLadder, sub, b.Position, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        return (b, sm, r, shadow);
+    }
+
+    [Test] public void LadderTakeFromTheAirFacesTheLadderAndMovesToTheRung() {
+        // no take sub: side 3 (FUN_141659af0 asks a ladder 90 over the feet first), the air take (0x31) straight to the
+        // base over 100 ms (FUN_1417d9240, :473-560), then holding on (0x2a, LADDER_IDLE); the shadow off
+        var (b, sm, r, shadow) = OnLadder(0);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateLadder, RemotePcStates.SubLadderTakeAir)));
+        Assert.That(r.Asked[0], Is.EqualTo((3, false, 90f)));
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((270f, 270f)));
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Run(sm, 0.03f);
+        Assert.That(b.Position.Z, Is.InRange(10f, 45f));                   // the take's lerp, not a jump to the base
+        Run(sm, 0.1f);
+        Assert.That(Vector3.Distance(b.Position, LadderBase), Is.LessThan(0.01f));
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderIdle, RemotePcStates.ActLadderIdle)));
+    }
+
+    [Test] public void LadderTakesFromBelowAndFromTheTopPlayTheirTakes() {
+        // 0x2f: side 1, LADDER_UP_TAKE, straight over 150 ms; 0x30: side 2, LADDER_DOWN_TAKE, over the base at the feet'
+        // height in the first half of 200 ms, then down to it
+        var (b, sm, r, _) = OnLadder(RemotePcStates.SubLadderTakeUp);
+        Assert.That(r.Asked[0], Is.EqualTo((1, false, 90f)));
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderTakeUp, RemotePcStates.ActLadderUpTake)));
+        Run(sm, 0.15f);
+        Assert.That(Vector3.Distance(b.Position, LadderBase), Is.LessThan(0.01f));
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubLadderIdle));
+        (b, sm, r, _) = OnLadder(RemotePcStates.SubLadderTakeDown);
+        Assert.That(r.Asked[0], Is.EqualTo((2, false, 90f)));
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderTakeDown, RemotePcStates.ActLadderDownTake)));
+        Run(sm, 0.1f);
+        Assert.That(b.Position.Z, Is.EqualTo(0f).Within(1f), "over the base at the feet' height first");
+        Assert.That(b.Position.X, Is.EqualTo(-10f).Within(1f));
+        Run(sm, 0.12f);
+        Assert.That(Vector3.Distance(b.Position, LadderBase), Is.LessThan(0.01f));
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubLadderIdle));
+    }
+
+    [Test] public void LadderClimbStepsAfterTheBeginKeyAndTheHandsTakeTurns() {
+        // vfunc_3 (:219-243): up from holding on; TextKeyEvent "begin" (:311-324) starts the 200 ms up timer, UpdateClimb
+        // (:370-470) climbs 75 by its ratio; EndOfSequence (:327-344) with the move still up stops the sequence and the
+        // other hand leads: LADDER_R_UP, then LADDER_L_UP
+        var (b, sm, _, _) = OnLadder(0);
+        Run(sm, 0.2f);
+        sm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderUp, b.Position, new Vector2(0, 1), 0f, yaw: 270f));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderUp, RemotePcStates.ActLadderRUp)));
+        float z0 = b.Position.Z;
+        Run(sm, 0.1f);
+        Assert.That(b.Position.Z, Is.EqualTo(z0), "no step before the begin key");
+        sm.StateTextKey("begin");
+        Run(sm, 0.25f);
+        Assert.That(b.Position.Z - z0, Is.EqualTo(75f).Within(0.5f));
+        sm.SequenceEnded(RemotePcStates.ActLadderRUp);
+        Assert.That(b.Stops, Is.EqualTo(1));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderUp, RemotePcStates.ActLadderLUp)));
+        // the end with no move left keeps the sequence; the step over, holding on plays LADDER_IDLE with the hands back
+        sm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderIdle, b.Position, Vector2.Zero, 0f, yaw: 270f));
+        sm.Update(1 / 60f);
+        sm.SequenceEnded(RemotePcStates.ActLadderLUp);
+        Run(sm, 0.05f);
+        Assert.That(b.Stops, Is.EqualTo(1));
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderIdle, RemotePcStates.ActLadderIdle)));
+    }
+
+    [Test] public void TheLadderTopLandsOverTheTopThenStandsThere() {
+        // no ladder above: FUN_1417d99e0 (:580-597) casts down from 75 ahead and 500 up; the hit 5 up, within 150 and
+        // free of the capsule, is the 200 ms landing (0x2d, LADDER_UP_LAND): over the top first, then on it, StateIdle
+        var (b, sm, r, shadow) = OnLadder(0);
+        Run(sm, 0.2f);
+        r.Up = false;
+        b.Top = new Vector3(-85, 0, 120);
+        sm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderUp, b.Position, new Vector2(0, 1), 0f, yaw: 270f));
+        sm.Update(1 / 60f);
+        Assert.That(Vector3.Distance(b.CastFrom, new Vector3(-85, 0, 551)), Is.LessThan(0.01f));
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderUpLand, RemotePcStates.ActLadderUpLand)));
+        Run(sm, 0.1f);
+        Assert.That((b.Position.X, b.Position.Y), Is.EqualTo((-10f, 0f)), "straight up over the top first");
+        Assert.That(b.Position.Z, Is.InRange(100f, 125f));
+        // the frame the landing ends (later frames correct toward the last record, which the sender's next one moves)
+        for (int i = 0; i < 12 && sm.Cur == RemotePcStates.StateLadder; i++) sm.Update(1 / 60f);
+        Assert.That(Vector3.Distance(b.Position, new Vector3(-85, 0, 125)), Is.LessThan(0.01f));
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(shadow, Is.EqualTo(new[] { false, true }));
+        // a top past 150 holds on instead
+        (b, sm, r, _) = OnLadder(0);
+        Run(sm, 0.2f);
+        r.Up = false;
+        b.Top = new Vector3(-85, 0, 400);
+        sm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderUp, b.Position, new Vector2(0, 1), 0f, yaw: 270f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Sub, Is.Not.EqualTo(RemotePcStates.SubLadderUpLand));
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateLadder));
+    }
+
+    [Test] public void LadderBottomLandsOnTheGroundAndAnUnclimbableLadderLetsGo() {
+        // no ladder below: ground the step reaches is LADDER_DOWN_LAND (0x2e), whose end is StateIdle
+        var (b, sm, r, _) = OnLadder(0);
+        Run(sm, 0.2f);
+        r.Down = false;
+        sm.GroundDistance = _ => b.Position.Z - 20f;
+        sm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderDown, b.Position, new Vector2(0, -1), 0f, yaw: 270f));
+        sm.Update(1 / 60f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderDown, RemotePcStates.ActLadderRDown)));
+        sm.StateTextKey("begin");
+        Run(sm, 0.25f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubLadderDownLand, RemotePcStates.ActLadderDownLand)));
+        Assert.That(b.Position.Z, Is.InRange(19f, 40f));
+        sm.SequenceEnded(RemotePcStates.ActLadderDownLand);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        // the Climbable flag off over ground: the let-go sub and StateFall
+        (b, sm, r, _) = OnLadder(0);
+        Run(sm, 0.2f);
+        r.Usable = false;
+        sm.GroundDistance = _ => 40f;
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateFall));
+        // no ladder or rope at all: StateIdle
+        var nb = new Body { Position = Vector3.Zero };
+        var none = new RemotePcStates(nb) { Climbs = new Ropes { None = true } };
+        none.Spawn(); Run(none, 0.1f);
+        none.Push(Rec(RemotePcStates.StateLadder, 0, nb.Position, Vector2.Zero, 0f));
+        none.Update(1 / 60f);
+        Assert.That(none.Cur, Is.EqualTo(RemotePcStates.StateIdle));
     }
 }

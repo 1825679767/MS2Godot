@@ -137,6 +137,10 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878): m_spAnimMgr-&gt;StopAnimation, the sequence held where it is, so
     /// the next play of it starts it from 0.</summary>
     void StopAnimation() { }
+    /// <summary>CPhysXHelper::CastRay straight down from <paramref name="from"/> with no length limit (m_maxDist 0) on
+    /// <paramref name="groups"/>, the PC left out (StateLadder::FUN_1417d99e0, stateladder.cpp:580-597): the hit point,
+    /// null for none.</summary>
+    Vector3? CastDown(Vector3 from, uint groups) => null;
 }
 
 /// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
@@ -150,6 +154,10 @@ public interface IRemoteClimbs
     Vector3 Position(int climb);
     /// <summary>The entity's climbable flag (property 0x4df0c0de).</summary>
     bool Usable(int climb);
+    /// <summary>The entity's Z rotation in degrees (property 0x68c7c29d).</summary>
+    float Yaw(int climb);
+    /// <summary>The entity's ExtrudeOffset (property 0xf8b99313).</summary>
+    float Extrude(int climb);
 }
 
 /// <summary>
@@ -239,8 +247,8 @@ public struct HoldTarget
 /// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>,
 /// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>,
 /// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>, StateRope (9, statemanager.cpp:1222-1530):
-/// <see cref="RopeEnter"/>.
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, climb,
+/// <see cref="RopeEnter"/>, StateLadder (8, stateladder.cpp:140-597): <see cref="LadderEnter"/>.
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
 /// StateGrabTarget, StateGlide, StateSwimDash and the two emotion states only. The push
@@ -257,11 +265,16 @@ public sealed class RemotePcStates
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
-        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9;
+        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8;
     /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
     /// taking hold, letting go.</summary>
     public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
         SubRopeTake = 0x38, SubRopeLetGo = 0x39;
+    /// <summary>StateLadder's subs (m_n10, stateladder.cpp:140-597): holding on, up, down, landing at the top, landing at
+    /// the bottom, the takes from below, from the top and from the air, letting go.</summary>
+    public const int SubLadderIdle = 0x2a, SubLadderUp = 0x2b, SubLadderDown = 0x2c, SubLadderUpLand = 0x2d,
+        SubLadderDownLand = 0x2e, SubLadderTakeUp = 0x2f, SubLadderTakeDown = 0x30, SubLadderTakeAir = 0x31,
+        SubLadderLetGo = 0x32;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -393,7 +406,9 @@ public sealed class RemotePcStates
         ActUgcCraftIdle = 0x36, ActCraftIdle = 0x37, ActCraftRun = 0x38, ActCraftWalk = 0x39, ActCraftJumpUp = 0x3a,
         ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c, ActJumpDashDown = 6, ActJumpDashLand = 7, ActCrawlIdle = 0x20,
         ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32, ActPoleUp = 0x22, ActPoleDown = 0x23, ActPoleIdle = 0x24,
-        ActPoleTurn = 0x25, ActPoleTake = 0x26;
+        ActPoleTurn = 0x25, ActPoleTake = 0x26, ActLadderLDown = 8, ActLadderRDown = 9, ActLadderDownLand = 10,
+        ActLadderDownTake = 0xb, ActLadderIdle = 0xc, ActLadderLUp = 0xd, ActLadderRUp = 0xe, ActLadderUpLand = 0xf,
+        ActLadderUpTake = 0x10;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -1667,6 +1682,9 @@ public sealed class RemotePcStates
             case StateRope:
                 RopeEnter();
                 break;
+            case StateLadder:
+                LadderEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -1932,6 +1950,16 @@ public sealed class RemotePcStates
                 ShadowVisible?.Invoke(true);
                 TargetYaw = pc.RotationZ;
                 break;
+            case StateLadder:
+                // StateLadder::vfunc_5 (@0x1417d82a0, stateladder.cpp:206-216): the target yaw the Z rotation, StopJump,
+                // the shadow back on, holding on as the sub, no touched entity, no ladder
+                TargetYaw = pc.RotationZ;
+                pc.StopJump();
+                ShadowVisible?.Invoke(true);
+                subs[StateLadder] = SubLadderIdle;
+                pc.ClearHits();
+                ladder = -1;
+                break;
         }
     }
 
@@ -1944,6 +1972,7 @@ public sealed class RemotePcStates
             case StateDash: DashMove(dt); break;
             case StateSwimDash: SwimDashMove(dt); break;
             case StateRope: RopeMove(dt); break;
+            case StateLadder: LadderMove(); break;
             case StateIdle:
             case StateLand:
             case StateDead:
@@ -2114,6 +2143,7 @@ public sealed class RemotePcStates
             case StateDash: DashFrame(); break;
             case StateSwimDash: SwimDashFrame(); break;
             case StateRope: RopeFrame(); break;
+            case StateLadder: LadderFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -2525,6 +2555,307 @@ public sealed class RemotePcStates
         else if (action is ActPoleTurn or ActPoleTake) subs[StateRope] = SubRopeIdle;
     }
 
+    // ---- StateLadder (8) ---------------------------------------------------------------------------------------------
+
+    // m_pLadder (-1 none), m_timerUp / m_timerDown (a climb cycle's step up / down), m_bUpFlip / m_bDownFlip (which
+    // hand leads the next cycle)
+    int ladder = -1;
+    ClientTimer ladderUp, ladderDown;
+    bool ladderUpFlip, ladderDownFlip;
+    // m_step0 (the take from below), m_step1 (the take from the top), m_step2 (the take from the air), m_step3 (the
+    // landing at the top)
+    LadderStep ladderTakeUp, ladderTakeDown, ladderTakeAir, ladderLand;
+
+    /// <summary>Unk_LadderStep (stateladder.cpp:96-123): three points and a timer; FUN_1417d79e0 sets the points with the
+    /// timer reset, FUN_1417d7a60 clears them, FUN_1417d7ad0 starts the timer, FUN_1417d7b00 is its ratio.</summary>
+    struct LadderStep
+    {
+        public Vector3 A, B, C;
+        public ClientTimer Timer;
+        public void Set(Vector3 a, Vector3 b, Vector3 c) { Timer.Reset(); A = a; B = b; C = c; }
+        public void Clear() => Set(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// StateLadder::vfunc_4 (@0x1417d7ce0, stateladder.cpp:140-203): State::vfunc_4, StopJump, both step timers reset, the
+    /// four steps cleared, the hands back. The take sub picks the side (from below 0x2f: 1, from the top 0x30: 2, else 3)
+    /// for FUN_141659af0 (a ladder, else a rope, 90 over the feet). With one the PC faces it (its Z rotation + 180 in whole
+    /// degrees, as the rotation and the target yaw), its base is the entity's position less the new facing times
+    /// its extrude offset at the rung height (<see cref="LadderRung"/>), and the take starts: from below a straight
+    /// 150 ms move to the base, from the top a 200 ms move over the base at the feet' height then down to it, from the
+    /// air (any other sub, which becomes 0x31) a straight 100 ms move. Without one, StateIdle. The shadow goes off.
+    /// The client turns the shadow off after the move to StateIdle too (as <see cref="RopeEnter"/>); here only a PC
+    /// on the ladder hides it. MyPC's input timer (m_timerPos) and the cube request are not another player's.
+    /// </summary>
+    void LadderEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        pc.StopJump();
+        ladderUp.Reset();
+        ladderDown.Reset();
+        ladderTakeUp.Clear();
+        ladderTakeDown.Clear();
+        ladderTakeAir.Clear();
+        ladderLand.Clear();
+        ladderUpFlip = ladderDownFlip = false;
+        ref int sub = ref subs[StateLadder];
+        int side = sub == SubLadderTakeUp ? 1 : sub == SubLadderTakeDown ? 2 : 3;
+        ladder = -1;
+        if (Climbs != null)
+        {
+            ladder = Climbs.Find(pc.Position, side, false, 90f);
+            if (ladder < 0) ladder = Climbs.Find(pc.Position, side, true, 90f);
+        }
+        if (ladder < 0) { ChangeState(StateIdle); return; }
+        float rot = WholeDegrees(Climbs.Yaw(ladder) + 180f);  // FUN_140291bc0 (commonutil.cpp:1527-1533)
+        SetRotationAndTargetYaw(rot);
+        var basePos = Climbs.Position(ladder) - ForwardOf(rot) * Climbs.Extrude(ladder);
+        basePos.Z = LadderRung(ladder);
+        var pos = pc.Position;
+        var mid = new Vector3(basePos.X, basePos.Y, pos.Z);
+        ladderTakeUp.Set(pos, Vector3.Zero, basePos);
+        ladderLand.Set(pos, mid, basePos);
+        ladderTakeDown.Set(pos, mid, basePos);
+        ladderTakeAir.Set(pos, Vector3.Zero, basePos);
+        if (sub == SubLadderTakeUp) ladderTakeUp.Timer.Start(bodyTime, 150);
+        else if (sub == SubLadderTakeDown) ladderTakeDown.Timer.Start(bodyTime, 200);
+        else
+        {
+            sub = SubLadderTakeAir;
+            ladderTakeAir.Timer.Start(bodyTime, 100);
+        }
+        ShadowVisible?.Invoke(false);
+    }
+
+    /// <summary>NormalizeDegrees (@0x140291b70, commonutil.cpp:1518-1525) as FUN_140291bc0 applies it: the whole degrees
+    /// (truncated) into [0, 360).</summary>
+    static float WholeDegrees(float deg)
+    {
+        int n = (int)deg % 360;
+        if (n < 0) n += 360;
+        return n;
+    }
+
+    /// <summary>StateLadder::FUN_1417d9880 (@0x1417d9880, stateladder.cpp:563-577): of the rungs 56 and 131 over the
+    /// entity's position, the one whose offset from the hands (90 over the feet) is the smaller, less 5.</summary>
+    float LadderRung(int climb)
+    {
+        float above = pc.Position.Z + 90f, at = Climbs.Position(climb).Z;
+        float near = MathF.Abs(above - at + 56f), far = MathF.Abs(above - at + 131f);
+        return (near < far ? at + 56f : at + 131f) - 5f;
+    }
+
+    /// <summary>
+    /// StateLadder::vfunc_3 (@0x1417d8370, stateladder.cpp:219-243), on the record's move (vfunc_22): no ladder does
+    /// nothing. A climb cycle whose step is over puts the PC where it is and holds on (0x2a); holding on, up climbs up and
+    /// down climbs down; then the step (<see cref="LadderClimb"/>) places the PC (<see cref="LadderPlace"/>).
+    /// </summary>
+    void LadderMove()
+    {
+        if (ladder < 0) return;
+        ref int sub = ref subs[StateLadder];
+        if (sub == SubLadderUp && !ladderUp.Running(bodyTime)) { LadderPlace(0f); sub = SubLadderIdle; }
+        if (sub == SubLadderDown && !ladderDown.Running(bodyTime)) { LadderPlace(0f); sub = SubLadderIdle; }
+        if (sub == SubLadderIdle)
+        {
+            float y = MoveInput.Y;
+            if (y > 0f) sub = SubLadderUp;
+            else if (y < 0f) sub = SubLadderDown;
+        }
+        LadderPlace(LadderClimb());
+    }
+
+    /// <summary>StateLadder::FUN_1417d8b20 (@0x1417d8b20, stateladder.cpp:347-367): the ladder 90 over (side 1) or 75 under
+    /// (side 2) the feet, -1 for none or for another one turned otherwise than the held one.</summary>
+    int NextLadder(int side)
+    {
+        int found = Climbs.Find(pc.Position, side, false, 90f);
+        if (found < 0) return -1;
+        if (found != ladder && Climbs.Yaw(found) != Climbs.Yaw(ladder)) return -1;
+        return found;
+    }
+
+    /// <summary>
+    /// StateLadder::UpdateClimb (@0x1417d8c00, stateladder.cpp:370-470): a ladder no longer climbable lets go (0x32) over
+    /// ground (GetGroundDistance unlimited). Climbing up, the step is 75 times the up timer's ratio since the last frame;
+    /// the next ladder up is taken, and without one the top (<see cref="LadderTop"/>, 5 over the hit, none: no step)
+    /// within 150 of the stepped feet where the capsule fits starts the 200 ms landing over it (0x2d), else the PC holds
+    /// on. Climbing down, the same with the down timer and the next ladder down; without one, ground under the feet
+    /// that the step reaches lands at the bottom (0x2e, the PC lifted 1 over it when below), else a step under the
+    /// ladder's position drops the PC into StateFall; with no ground at all the bottom is the ladder's position.
+    /// </summary>
+    float LadderClimb()
+    {
+        ref int sub = ref subs[StateLadder];
+        float move = 0f;
+        if (!Climbs.Usable(ladder))
+        {
+            if (GroundDistance?.Invoke(0f) is float g && g != float.MaxValue) sub = SubLadderLetGo;
+        }
+        else if (sub == SubLadderUp)
+        {
+            move = 75f * ladderUp.RatioDelta(bodyTime);
+            int next = NextLadder(1);
+            if (next < 0)
+            {
+                if (LadderTop() is not Vector3 top) return 0f;
+                top.Z += 5f;
+                var pos = pc.Position;
+                pos.Z += move;
+                if (Vector3.Distance(pos, top) > 150f) sub = SubLadderIdle;
+                else if (!pc.CapsuleOverlapsAt(top))
+                {
+                    ladderLand.Set(pos, new Vector3(pos.X, pos.Y, top.Z), top);
+                    ladderLand.Timer.Start(bodyTime, 200);
+                    sub = SubLadderUpLand;
+                }
+                else sub = SubLadderIdle;
+            }
+            else if (next != ladder) ladder = next;
+        }
+        else if (sub == SubLadderDown)
+        {
+            move = 75f * ladderDown.RatioDelta(bodyTime);
+            int next = NextLadder(2);
+            if (next < 0)
+            {
+                var pos = pc.Position;
+                float at = Climbs.Position(ladder).Z;
+                if (GroundDistance?.Invoke(0f) is float g)
+                {
+                    float hit = pos.Z - g;
+                    if (pos.Z - move <= hit && g != float.MaxValue)
+                    {
+                        sub = SubLadderDownLand;
+                        if (pos.Z < hit) pc.Position = new Vector3(pos.X, pos.Y, hit + 1f);
+                    }
+                    else if (pos.Z - move <= at) ChangeState(StateFall);
+                }
+                else if (MathF.Abs(pos.Z - at) <= 1e-6f) sub = SubLadderDownLand;   // IsNearlyEqual
+            }
+            else if (next != ladder) ladder = next;
+        }
+        return move;
+    }
+
+    /// <summary>StateLadder::FUN_1417d99e0 (@0x1417d99e0, stateladder.cpp:580-597): the hit of an unlimited ray straight
+    /// down from 75 ahead of the feet and 500 over them, on groups 0x201 with the PC left out; null for none (ZERO).</summary>
+    Vector3? LadderTop()
+    {
+        var from = pc.Position + ForwardOf(pc.RotationZ) * 75f;
+        from.Z += 500f;
+        return pc.CastDown(from, 0x201) is Vector3 hit && hit != Vector3.Zero ? hit : null;
+    }
+
+    /// <summary>
+    /// StateLadder::FUN_1417d9240 (@0x1417d9240, stateladder.cpp:473-560): climbing up or down steps the feet; letting go
+    /// steps down and goes to StateFall; the landing at the top goes to the point over the top in the first half of its
+    /// timer, to the top in the second, and at the end stands there in StateIdle; the takes from below and from the air
+    /// move straight to the base, the take from the top over it then down, and at the end hold on (0x2a). Any other sub
+    /// leaves the PC where it is. The position is set without a capsule test (vfunc_19).
+    /// </summary>
+    void LadderPlace(float dist)
+    {
+        var pos = pc.Position;
+        ref int sub = ref subs[StateLadder];
+        switch (sub)
+        {
+            case SubLadderUp: pos.Z += dist; break;
+            case SubLadderDown: pos.Z -= dist; break;
+            case SubLadderLetGo:
+                pos.Z -= dist;
+                ChangeState(StateFall);
+                break;
+            case SubLadderUpLand:
+            {
+                float r = ladderLand.Timer.Ratio(bodyTime);
+                if (r <= 0.5f) pos = ladderLand.A + (ladderLand.B - ladderLand.A) * (r * 2f);
+                else if (r < 1f) pos = ladderLand.B + (ladderLand.C - ladderLand.B) * ((r - 0.5f) * 2f);
+                else if (r == 1f)
+                {
+                    pos = ladderLand.C;
+                    ChangeState(StateIdle);
+                }
+                break;
+            }
+            case SubLadderTakeUp:
+            {
+                float r = ladderTakeUp.Timer.Ratio(bodyTime);
+                if (r == 1f) { pos = ladderTakeUp.C; sub = SubLadderIdle; }
+                else pos = ladderTakeUp.A + (ladderTakeUp.C - ladderTakeUp.A) * r;
+                break;
+            }
+            case SubLadderTakeDown:
+            {
+                float r = ladderTakeDown.Timer.Ratio(bodyTime);
+                if (r <= 0.5f) pos = ladderTakeDown.A + (ladderTakeDown.B - ladderTakeDown.A) * (r * 2f);
+                else if (r < 1f) pos = ladderTakeDown.B + (ladderTakeDown.C - ladderTakeDown.B) * ((r - 0.5f) * 2f);
+                else if (r == 1f) { pos = ladderTakeDown.C; sub = SubLadderIdle; }
+                break;
+            }
+            case SubLadderTakeAir:
+            {
+                float r = ladderTakeAir.Timer.Ratio(bodyTime);
+                if (r == 1f) { pos = ladderTakeAir.C; sub = SubLadderIdle; }
+                else pos = ladderTakeAir.A + (ladderTakeAir.C - ladderTakeAir.A) * r;
+                break;
+            }
+            default:
+                return;
+        }
+        pc.Position = pos;
+    }
+
+    /// <summary>StateLadder::vfunc_9 (@0x1417d86d0, stateladder.cpp:266-308): PlayAnimationById of the sub's action: holding
+    /// on LADDER_IDLE with the hands back; up LADDER_L_UP or LADDER_R_UP and down LADDER_L_DOWN or LADDER_R_DOWN by the
+    /// leading hand; the landings LADDER_UP_LAND and LADDER_DOWN_LAND; the takes from the top LADDER_DOWN_TAKE and from
+    /// below LADDER_UP_TAKE; the take from the air and letting go play nothing.</summary>
+    void LadderFrame()
+    {
+        int act;
+        switch (subs[StateLadder])
+        {
+            case SubLadderIdle: act = ActLadderIdle; ladderUpFlip = ladderDownFlip = false; break;
+            case SubLadderUp: act = ladderUpFlip ? ActLadderLUp : ActLadderRUp; break;
+            case SubLadderDown: act = ladderDownFlip ? ActLadderLDown : ActLadderRDown; break;
+            case SubLadderUpLand: act = ActLadderUpLand; break;
+            case SubLadderDownLand: act = ActLadderDownLand; break;
+            case SubLadderTakeDown: act = ActLadderDownTake; break;
+            case SubLadderTakeUp: act = ActLadderUpTake; break;
+            default: return;
+        }
+        if (!pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateLadder::TextKeyEvent (@0x1417d8840, stateladder.cpp:311-324): the "begin" key of a climb up starts the
+    /// up timer, of a climb down the down timer, 200 ms over the animation speed.</summary>
+    void LadderTextKey(string key)
+    {
+        if (key != "begin") return;
+        if (pc.SequenceOfAction(ActLadderLUp) || pc.SequenceOfAction(ActLadderRUp))
+            ladderUp.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+        else if (pc.SequenceOfAction(ActLadderLDown) || pc.SequenceOfAction(ActLadderRDown))
+            ladderDown.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+    }
+
+    /// <summary>StateLadder::EndOfSequence (@0x1417d8980, stateladder.cpp:327-344): the end of a climb cycle with the move
+    /// still up or down stops the animation (FUN_14166e0a0), so the next cycle starts from 0, and the other hand leads
+    /// it; the end of LADDER_DOWN_LAND is StateIdle.</summary>
+    void LadderEndOfSequence(int action)
+    {
+        if (action is ActLadderLUp or ActLadderRUp)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            ladderUpFlip = !ladderUpFlip;
+        }
+        else if (action is ActLadderLDown or ActLadderRDown)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            ladderDownFlip = !ladderDownFlip;
+        }
+        else if (action == ActLadderDownLand) ChangeState(StateIdle);
+    }
+
     // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
 
     /// <summary>
@@ -2626,6 +2957,7 @@ public sealed class RemotePcStates
     public void StateTextKey(string key)
     {
         if (Cur == StateRope) { RopeTextKey(key); return; }
+        if (Cur == StateLadder) { LadderTextKey(key); return; }
         if (Cur != StateCrawl || !pc.SequenceOfAction(ActCrawlCrawling)) return;
         if (key == "begin_crawling") crawling = true;
         else if (key == "end_crawling") crawling = false;
@@ -2736,6 +3068,7 @@ public sealed class RemotePcStates
         // StateDash::EndOfSequence (@0x1417c0400, state.cpp:1891-1896): the end of JUMP_DASH_LAND goes to StateIdle
         if (Cur == StateDash && action == ActJumpDashLand) ChangeState(StateIdle);
         if (Cur == StateRope) RopeEndOfSequence(action);
+        if (Cur == StateLadder) LadderEndOfSequence(action);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix

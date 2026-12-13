@@ -501,6 +501,14 @@ public sealed partial class RemotePc : IRemotePc
     }
     const uint CapsuleOverlapGroups = 0x389;
 
+    public System.Numerics.Vector3? CastDown(System.Numerics.Vector3 from, uint groups)
+    {
+        if (!Body.IsInsideTree()) return null;
+        var at = Body.GlobalPosition + (G(from) - Body.Position);
+        var h = rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, at, at + Vector3.Down * MoveConfig.UnlimitedRay, Body.GetRid(), groups);
+        return h is { } hit ? M(hit.Position - Body.GlobalPosition + Body.Position) : null;
+    }
+
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
     /// on the player (a string to StringName conversion each call).</summary>

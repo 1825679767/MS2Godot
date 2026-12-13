@@ -30,4 +30,8 @@ public sealed class RemoteClimbs : IRemoteClimbs
         field() is { } f && (uint)climb < (uint)f.All.Count ? M(f.All[climb].Position) : default;
 
     public bool Usable(int climb) => field() is { } f && (uint)climb < (uint)f.All.Count && f.All[climb].Usable;
+
+    public float Yaw(int climb) => field() is { } f && (uint)climb < (uint)f.All.Count ? f.All[climb].YawDeg : 0f;
+
+    public float Extrude(int climb) => field() is { } f && (uint)climb < (uint)f.All.Count ? f.All[climb].Extrude : 0f;
 }
