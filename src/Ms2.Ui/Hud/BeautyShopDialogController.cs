@@ -147,6 +147,9 @@ public sealed class BeautyShopDialogController : UiController
     public Action<int, int> SetColors;
     /// <summary>ApplyPreviewMode (@0x1418c7d90): FUN_1418cae60 shows the cap slot 6 (Customize::ShowSlot), FUN_1418caec0 hides it. Host-set.</summary>
     public Action<bool> ApplyCapPreview;
+    /// <summary>PlayHairApplyEffect (@0x140f01350), run by FUN_1418ca400 in every item event with a Customize: the own PC enters the
+    /// wait-select state if it is not in it, takes the hair sub-state and the hair apply effect is inserted on it. Host-set.</summary>
+    public Action PlayHairApplyEffect;
     /// <summary>The gem equip's cap slot 0 is hidden (FUN_1418cbc70 :2171, m_2b0). Host-set; read by <see cref="BuildPage"/>.</summary>
     public Func<bool> CapSlotHidden;
     /// <summary>The achieve check of FUN_140f02790 (@0x140f02790): CAchieveManager::IsBeforeStartGrade(achieve, grade) == 0, the grade is not
@@ -821,8 +824,9 @@ public sealed class BeautyShopDialogController : UiController
     /// <summary>The item event listeners vfunc_21 (@0x1418c57b0, the own equip's new item; <paramref name="newItemId"/> is its id),
     /// vfunc_24 (@0x1418c5850, OnItemUpdate) and vfunc_25 (@0x1418c58a0, the skin colour) of the dialog (uibeautyshopdialog.cpp:896-925):
     /// with the movie attached (m_30) each runs FUN_1418ca240 (:1868): the wait ends, the slot is restored and the shop takes input again,
-    /// which is how a successful buy unlocks; vfunc_21 also keeps the item on the special page (m_2c8). STILL-OPEN: FUN_1418c7ce0 (the
-    /// refresh), FUN_1418ca400 (the hair apply effect), vfunc_84 (the list rebuild) and, on page 1, FUN_1418cb6a0.</summary>
+    /// which is how a successful buy unlocks; vfunc_21 also keeps the item on the special page (m_2c8). FUN_1418ca400 is the hair apply
+    /// effect (<see cref="PlayHairApplyEffect"/>). STILL-OPEN: FUN_1418c7ce0 (the refresh), vfunc_84 (the list rebuild) and, on
+    /// page 1, FUN_1418cb6a0.</summary>
     public void OnItemEvent(int newItemId = 0, bool ownEquip = false)
     {
         if (Host?.Entity == null) return;   // m_30 == 0
@@ -839,6 +843,7 @@ public sealed class BeautyShopDialogController : UiController
             picked = null;
             PickedColor = (0, 0);
             if (!Closing) RefreshButtons();   // FUN_1418c7ce0 (:1875)
+            PlayHairApplyEffect?.Invoke();    // FUN_1418ca400 (:1876)
             InputOff = false;                 // FUN_1412761e0(m_30, 1) (:1877)
             BuildList();                      // vfunc_84 (:1878)
         }

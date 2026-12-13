@@ -73,7 +73,8 @@ public sealed class BeautyStyleDialogController : UiController
     public Action NotEnough;
     /// <summary>FUN_14134a120(4, 0, 0) of result 0x14 (a purchase shortcut, not ported).</summary>
     public Action Unavailable;
-    /// <summary>PlayHairApplyEffect (mode 0x15): not ported, set by the host.</summary>
+    /// <summary>PlayHairApplyEffect (@0x140f01350, mode 0x15): the own PC takes the wait-select state and its hair sub-state and the hair
+    /// apply effect plays on it. Host-set.</summary>
     public Action PlayHairApplyEffect;
     /// <summary>The constants BeautyStyleExpandSlotPrice, BeautyStyleExpandSlotCount1time, BeautyStyleDefaultSlotCount and
     /// BeautyStyleMaxSlotCount (clientconstants.h:428-431), set from <see cref="GameTables"/>.</summary>
