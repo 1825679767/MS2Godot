@@ -12,7 +12,8 @@ namespace Ms2.Formats.Tests;
 /// <see cref="SkillMotion.ChainRows"/> reads the attack and level chain rows (actionSkill, actionAdditional, conditionSkill) in
 /// one walk of the child nodes, without iterators or split strings, since the skill table reads every row on the field load. It
 /// must give the rows the element-by-element reading gives: the KMS rows before the GMS2 conditionSkill rows, 0 ids left out,
-/// level 1 past the end of the level list or where a level does not parse.
+/// level 1 past the end of the level list or where a level does not parse. <see cref="SkillMotion.AttackEffectRows"/> reads
+/// the attack effect files the same way: the arrow ones before the damage ones, unset and empty ones left out.
 /// </summary>
 [DataFixture]
 public class SkillChainRowsReadTests
@@ -32,6 +33,26 @@ public class SkillChainRowsReadTests
         for (int i = 0; i < ids.Length; i++)
             if (int.TryParse(ids[i].Trim(), out int id) && id != 0)
                 yield return (id, i < levels.Length && int.TryParse(levels[i].Trim(), out int lv) ? lv : 1);
+    }
+
+    /// <summary>The array reading <see cref="SkillMotion.AttackEffectRows"/> replaces.</summary>
+    static List<string> ReferenceEffects(XElement attack)
+    {
+        var arrow = attack.Element("arrow");
+        var damage = attack.Element("damage");
+        return new[]
+        {
+            (string)arrow?.Attribute("effect"), (string)arrow?.Attribute("effectRemain"), (string)arrow?.Attribute("effectDestroy"),
+            (string)arrow?.Attribute("targetKeepEffect"), (string)damage?.Attribute("effectHit"), (string)damage?.Attribute("effectRemain"),
+        }.Where(f => !string.IsNullOrEmpty(f)).ToList();
+    }
+
+    static void AssertSameEffects(XElement attack)
+    {
+        List<string> effects = null;
+        SkillMotion.AttackEffectRows(attack, ref effects);
+        Assert.That(effects ?? new(), Is.EqualTo(ReferenceEffects(attack)), attack.ToString());
+        Assert.That(effects == null || effects.Count > 0, Is.True, "a list is made only for an effect");
     }
 
     static void AssertSame(XElement parent)
@@ -73,6 +94,32 @@ public class SkillChainRowsReadTests
     }
 
     [Test]
+    public void OddAttackEffectsReadAsTheArrayReadingDoes()
+    {
+        var attack = XElement.Parse("""
+            <attack>
+              <damage effectHit="h" effectRemain="" />
+              <arrow effect="" effectRemain="r" targetKeepEffect="k" />
+            </attack>
+            """);
+        AssertSameEffects(attack);
+        List<string> effects = null;
+        SkillMotion.AttackEffectRows(attack, ref effects);
+        Assert.That(effects, Is.EqualTo(new[] { "r", "k", "h" }));
+        var full = XElement.Parse("""
+            <attack>
+              <arrow effect="a" effectRemain="b" effectDestroy="c" targetKeepEffect="d" />
+              <damage effectHit="e" effectRemain="f" />
+            </attack>
+            """);
+        effects = null;
+        SkillMotion.AttackEffectRows(full, ref effects);
+        Assert.That(effects, Is.EqualTo(new[] { "a", "b", "c", "d", "e", "f" }));
+        AssertSameEffects(full);
+        AssertSameEffects(new XElement("attack"));
+    }
+
+    [Test]
     [GameData]
     public void EverySkillRowReadsAsTheSplitReadingDoes()
     {
@@ -80,7 +127,7 @@ public class SkillChainRowsReadTests
         var entries = packs.List("Xml").Where(n => n.StartsWith("skilldata/", System.StringComparison.OrdinalIgnoreCase)
             || SkillTable.PerSkillId(n) != null).ToList();
         Assert.That(entries, Is.Not.Empty);
-        int rows = 0;
+        int rows = 0, attacks = 0;
         foreach (var entry in entries)
         {
             XDocument x;
@@ -90,9 +137,15 @@ public class SkillChainRowsReadTests
                 if (e.Name == "attack" || e.Name == "level")
                 {
                     AssertSame(e);
+                    if (e.Name == "attack")
+                    {
+                        AssertSameEffects(e);
+                        attacks++;
+                    }
                     rows++;
                 }
         }
         Assert.That(rows, Is.GreaterThan(1000));
+        Assert.That(attacks, Is.GreaterThan(1000));
     }
 }

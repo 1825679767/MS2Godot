@@ -102,6 +102,32 @@ public sealed class SkillMotion
 
     static readonly XName ActionSkillName = "actionSkill", ActionAdditionalName = "actionAdditional", ConditionSkillName = "conditionSkill";
 
+    /// <summary>Adds the effect files of <paramref name="attack"/> to <paramref name="into"/> (made on first use), in this order:
+    /// its &lt;arrow&gt; effect, effectRemain, effectDestroy and targetKeepEffect, then its &lt;damage&gt; effectHit and
+    /// effectRemain. Unset and empty attributes are left out.</summary>
+    internal static void AttackEffectRows(XElement attack, ref List<string> into)
+    {
+        if (attack.Element("arrow") is { } arrow)
+        {
+            AddEffect(ref into, arrow, "effect");
+            AddEffect(ref into, arrow, "effectRemain");
+            AddEffect(ref into, arrow, "effectDestroy");
+            AddEffect(ref into, arrow, "targetKeepEffect");
+        }
+        if (attack.Element("damage") is { } damage)
+        {
+            AddEffect(ref into, damage, "effectHit");
+            AddEffect(ref into, damage, "effectRemain");
+        }
+    }
+
+    /// <summary>Adds attribute <paramref name="name"/> of <paramref name="e"/> to <paramref name="into"/> (made on first use)
+    /// when it is set and not empty.</summary>
+    static void AddEffect(ref List<string> into, XElement e, string name)
+    {
+        if ((string)e.Attribute(name) is { Length: > 0 } f) (into ??= new()).Add(f);
+    }
+
     /// <summary>Adds the chain rows of <paramref name="parent"/> (an attack or a level) to the lists, made on first use. Skills
     /// (with <paramref name="withSkills"/>): its &lt;actionSkill&gt; pairs (KMS), then its &lt;conditionSkill splash="1"&gt; ones
     /// (GMS2). Additionals: its &lt;actionAdditional&gt; rows (KMS), then its &lt;conditionSkill&gt; rows that are not splash 1
@@ -420,20 +446,7 @@ public sealed class SkillTable
                 foreach (var a in m.Elements("attack"))
                 {
                     mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
-                    var arrow = a.Element("arrow");
-                    var damage = a.Element("damage");
-                    if (arrow != null)
-                    {
-                        AddEffect(ref attackEffects, arrow, "effect");
-                        AddEffect(ref attackEffects, arrow, "effectRemain");
-                        AddEffect(ref attackEffects, arrow, "effectDestroy");
-                        AddEffect(ref attackEffects, arrow, "targetKeepEffect");
-                    }
-                    if (damage != null)
-                    {
-                        AddEffect(ref attackEffects, damage, "effectHit");
-                        AddEffect(ref attackEffects, damage, "effectRemain");
-                    }
+                    SkillMotion.AttackEffectRows(a, ref attackEffects);
                     SkillMotion.ChainRows(a, true, ref actionSkills, ref actionAdditionals);
                 }
                 if (attackEffects != null) mo.AttackEffects = attackEffects.ToArray();
@@ -512,12 +525,6 @@ public sealed class SkillTable
     public SkillStateMove StateMove(int skillId) => stateMoves.TryGetValue(skillId, out var m) ? m : default;
 
     static int Int(XElement e, string name) => e != null && int.TryParse((string)e.Attribute(name), out int v) ? v : 0;
-    /// <summary>Adds attribute <paramref name="name"/> of <paramref name="e"/> to <paramref name="into"/> (made on first use)
-    /// when it is set and not empty.</summary>
-    static void AddEffect(ref List<string> into, XElement e, string name)
-    {
-        if ((string)e.Attribute(name) is { Length: > 0 } f) (into ??= new()).Add(f);
-    }
 
     static float Float(XElement e, string name) =>
         e != null && float.TryParse((string)e.Attribute(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) ? v : 0f;
