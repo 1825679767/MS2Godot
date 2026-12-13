@@ -329,6 +329,10 @@ public sealed class LocalTargetCamera
     public LocalCameraSetting PreviousSetting => prevSetting;
     /// <summary>The setup it runs (m_108).</summary>
     public LocalCameraSetup Setup => setup;
+    /// <summary>CLocalTargetCameraMode::vfunc_34 (localtargetcameramode.h:54): the running setup's m_59 (CharacterMovable).
+    /// CameraMgr::FUN_140aed3e0 asks it for the own pc's move gate (<see cref="MoveGate"/>, unit_141682f80.cpp:515) and for
+    /// the pc's turn toward its target yaw (PCBase::vfunc_68, pcbase.cpp:1865).</summary>
+    public bool AllowsMove => setup.CharacterMovable;
     /// <summary>m_178 is clear: the camera holds the setup's view.</summary>
     public bool Steady => !interpolating;
     /// <summary>m_184: an abort is moving the camera back.</summary>

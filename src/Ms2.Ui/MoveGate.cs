@@ -11,12 +11,10 @@ namespace Ms2.Ui;
 /// <item>vfunc_63 (the slot at 0x1f8) is 0: the pc holds state flags (PCBase m_unk_158, AddStateFlags);</item>
 /// <item>with m_ready 0, the additional list stuns (AdditionalCliList::FUN_1409709b0, m_motion.m_nStun);</item>
 /// <item>the pc is in cube mode 1 (PC::FUN_1416596d0, m_nCubeModeFFC == 1);</item>
-/// <item>the camera mode refuses (CameraMgr::FUN_140aed3e0, the mode's vfunc_34).</item>
+/// <item>the camera mode refuses (CameraMgr::FUN_140aed3e0, the mode's vfunc_34; only the local camera mode overrides it,
+/// localtargetcameramode.h:54, with its setup's m_59: <see cref="LocalTargetCamera.AllowsMove"/>, <see cref="InputBlock.OwnCameraAllowsMove"/>).</item>
 /// </list>
 /// STILL-OPEN: what writes m_ready (+0x50) is not known; it is taken as 0, so a stun always closes the gate.
-/// STILL-OPEN: only LocalTargetCameraMode overrides vfunc_34 (its m_108.m_59, the setup's CharacterMovable). The mode is ported
-/// (<see cref="LocalTargetCamera"/>) and its flag turns the pc toward the target (Field TurnsTowardTargetYaw), but the own
-/// gate is not asked it: the caller passes no cameraAllowsMove, so the camera passes.
 /// </summary>
 public static class MoveGate
 {

@@ -183,6 +183,9 @@ public sealed class TriggerCamera
     public readonly Ms2.Ui.LocalCameraCycle Cycle = new();
     /// <summary>The running local mode while the mode is <see cref="LocalTarget"/>.</summary>
     public Ms2.Ui.LocalTargetCamera Local => mode == LocalTarget ? local : null;
+    /// <summary>CameraMgr::FUN_140aed3e0 (camera.cpp:1369-1374): the current mode's vfunc_34, which only the local mode
+    /// overrides (<see cref="Ms2.Ui.LocalTargetCamera.AllowsMove"/>); every other mode lets the own pc move (cameramode.h:173).</summary>
+    public bool AllowsMove => Local?.AllowsMove ?? true;
     /// <summary>The running boss target mode while the mode is <see cref="BossTarget"/>.</summary>
     public Ms2.Ui.BossTargetCamera Boss => mode == BossTarget ? boss : null;
     /// <summary>The running look-center target mode while the mode is <see cref="LookCenter"/> (0x13).</summary>
