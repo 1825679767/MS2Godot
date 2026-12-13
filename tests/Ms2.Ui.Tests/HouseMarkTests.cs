@@ -130,7 +130,7 @@ public class HouseMarkTests
             ToggleContract = g => toggled = g,
             PlaySound = sounds.Add,
         };
-        c.Add(5, new Vec3(100, 0, 1000), true);
+        c.Add(5, new Vec3(300, 0, 1000), true);           // past HouseMarkPopupDistance: only the roll over opens it
         Assert.That((c.PendingCount, c.Marks.Count), Is.EqualTo((1, 0)), "pending until the movie is loaded");
         var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
@@ -160,6 +160,73 @@ public class HouseMarkTests
         c.Clear();
         Assert.That(c.Marks, Is.Empty);
         for (int i = 0; i < 5; i++) p.Tick();
+        Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
+    }
+
+    /// <summary>
+    /// #130: CubeMapInformationService::OnTick's FUN_1410c93c0 (cubemapinformationservice_3.cpp:3366-3402). Without a held
+    /// post the nearest sale post of the field within HouseMarkPopupDistance (3D, FUN_1410bb610 mask 5: owned and unowned)
+    /// opens its mark's popup and is held; a held post closes its popup once the pc is HouseMarkPopupDistance or more away
+    /// in the plane, and a nearer post does not take over while one is held. Range 200 = the client default (data 160).
+    /// </summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void StandingNearAPlotOpensItsPopupAndLeavingClosesIt(string set)
+    {
+        var (packs, src) = Data();
+        var pc = new Vec3(0, 0, 1000);
+        var sounds = new List<string>();
+        var c = new HouseMarkController
+        {
+            TickMs = () => 0,
+            PcPosition = () => pc,
+            Project = _ => (320f, 200f),
+            IconState = g => (g == 2 ? 3 : 0, 0),       // group 2 owned by someone else: mask 5 takes it too
+            Address = _ => new HouseMarkController.AddressArgs(0, "Map", "", "1,000", "", "For sale"),
+            PlaySound = sounds.Add,
+        };
+        c.Add(1, new Vec3(1000, 0, 1000), false);
+        c.Add(2, new Vec3(0, 1000, 1000), false);
+        c.Add(3, new Vec3(1000, 300, 1000), false);
+        var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, model);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        for (int i = 0; i < 3; i++) c.Tick();
+        var (m1, m2, m3) = (c.Marks[1], c.Marks[2], c.Marks[3]);
+        Assert.That((m1.Popup, m2.Popup, m3.Popup), Is.EqualTo((false, false, false)), "nothing within the range");
+
+        pc = new Vec3(1000, 140, 1100);                 // 3D 172 from post 1, 188 from post 3: the nearest
+        c.Tick();
+        Assert.That((m1.Popup, m2.Popup, m3.Popup, m1.LastAddress?.Address), Is.EqualTo((true, false, false, "For sale")),
+            "near post 1: its popup");
+        Assert.That(sounds, Is.EqualTo(new[] { "System_HouseIcon" }));
+        c.Tick();
+        Assert.That(sounds.Count, Is.EqualTo(1), "held: not opened again");
+
+        pc = new Vec3(1000, 199, 1000);                 // planar 199 from post 1: still held, post 3 (101) not taken
+        c.Tick();
+        Assert.That((m1.Popup, m3.Popup), Is.EqualTo((true, false)), "held: a nearer post does not take over");
+        pc = new Vec3(1000, 200, 1000);                 // planar 200: closed, released
+        c.Tick();
+        Assert.That((m1.Popup, m3.Popup), Is.EqualTo((false, false)), "left the range: closed (the release tick opens none)");
+        c.Tick();
+        Assert.That(m3.Popup, Is.True, "then the nearest post within the range");
+
+        pc = new Vec3(10, 990, 1000);                   // owned post 2: post 3 released first
+        c.Tick();
+        Assert.That(m3.Popup, Is.False);
+        c.Tick();
+        Assert.That((m1.Popup, m2.Popup), Is.EqualTo((false, true)), "an owned plot opens the same");
+
+        pc = new Vec3(0, 0, 1000);
+        c.Tick();
+        pc = new Vec3(0, 900, 1260);                    // planar 100 but 3D 277: not opened (the open test is 3D)
+        c.Tick();
+        Assert.That(m2.Popup, Is.False, "open needs the 3D distance");
+        c.Clear();
         Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
     }
 }
