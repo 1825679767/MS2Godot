@@ -1945,14 +1945,23 @@ public sealed class EquipApplier
         // field's PhysX scene); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
         if (ModelBuilder.ChainOf(md) is { } chain)
         {
-            if (pony && item.Slot == EquipSlot.HR)
+            float partScale = 1;
+            if (pony)
             {
                 // a hair's pony part (the item's first ModelGroup of type 1, CItemData::FUN_14053cfd0; HR here, as MT stands
                 // for the cape group) takes the hair's joint rows (CKfmModel::vfunc_31 @0x14143fe10, kfmmodel.cpp:777-788,
                 // CPonyTailPhysXHelper::UpdateModelPhysXValues @0x1416962d0, ponytailphysxhelper.cpp:1069-1180)
-                chain = chain.WithPonyJoints(PonyJoint.Read(asset));
+                if (item.Slot == EquipSlot.HR) chain = chain.WithPonyJoints(PonyJoint.Read(asset));
+                // and the self node's hair data scale, which the client applies to the joint anchors as the model scale
+                // (vfunc_21, ponytailphysxhelper.cpp:1131-1146): the chain's bones under the self node draw at it
+                int self = -1;
+                for (int b = 0; b < md.Bones.Count && self < 0; b++) if (Self(b) && !Under(b)) self = b;
+                bool allUnder = self >= 0;
+                foreach (var cb in chain.Bodies) allUnder &= Self(cb.Bone) || Under(cb.Bone);
+                double restScale = self >= 0 ? md.Bones[self].Rest.S : 1;
+                if (allUnder && restScale > 0) partScale = (float)(scale / restScale);
             }
-            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null));
+            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale));
         }
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self

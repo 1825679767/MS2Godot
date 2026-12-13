@@ -18,7 +18,7 @@ namespace Ms2Godot.Look;
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
 /// </list>
 /// A pony hair's chain takes the hair's joint rows first (<see cref="PhysXChain.WithPonyJoints"/>, CKfmModel::vfunc_31
-/// @0x14143fe10, kfmmodel.cpp:777-788, with the kfm config's physics flag at +0xb8).
+/// @0x14143fe10, kfmmodel.cpp:777-788, with the kfm config's physics flag at +0xb8) and the part's scale (partScale).
 /// STILL-OPEN:
 /// <list type="bullet">
 /// <item>the wind skips a crawling wearer (GetCurStateId 3, gosCrawl, equipmodelforceapplier.cpp:171); not mirrored, the
@@ -46,7 +46,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     readonly PhysXChainSim sim;
     readonly Skeleton3D skeleton;
     readonly Node3D windFrame;
-    readonly float rootScale;
+    readonly float rootScale, partScale;
     readonly float[] boneScale;
     float windElapsed, windPeriod;
 
@@ -55,7 +55,11 @@ public sealed partial class ChainSwing : SkeletonModifier3D
 
     /// <param name="skeleton">The worn model's skeleton (this node's parent).</param>
     /// <param name="windFrame">The wearer's body model node whose +y the wind blows along (a cape), else null.</param>
-    public ChainSwing(PhysXChain chain, ModelData md, Skeleton3D skeleton, Node3D windFrame)
+    /// <param name="partScale">A pony hair part's scale over its self node's rest scale (the hair data's a[0], which the part's
+    /// self node takes, EquipApplier.AttachKfm), when every body of the chain hangs under that node; else 1. The client
+    /// scales the joints' anchors by the model scale (CKfmModel::vfunc_21, ponytailphysxhelper.cpp:1131-1146), so the sim
+    /// and the swung bones take it.</param>
+    public ChainSwing(PhysXChain chain, ModelData md, Skeleton3D skeleton, Node3D windFrame, float partScale = 1)
     {
         Name = "ChainSwing";
         this.chain = chain;
@@ -65,11 +69,13 @@ public sealed partial class ChainSwing : SkeletonModifier3D
         // the PhysX scene is the model root's parent space; the skeleton is under the root (the Model node carries RootLocal)
         rootScale = (float)md.RootLocal.S;
         if (!(rootScale > 0)) rootScale = 1;
+        if (!(partScale > 0)) partScale = 1;
+        this.partScale = partScale;
         boneScale = new float[chain.Bodies.Length];
         for (int i = 0; i < boneScale.Length; i++)
         {
             float s = (float)md.Bones[chain.Bodies[i].Bone].World.S;
-            boneScale[i] = s > 0 ? s : 1;
+            boneScale[i] = (s > 0 ? s : 1) * partScale;
         }
     }
 
@@ -101,7 +107,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
         var g = skeleton.GlobalTransform;
         float worldScale = g.Basis.X.Length();
         if (!(worldScale > 0)) return;
-        sim.Scale = worldScale / rootScale;
+        sim.Scale = worldScale / rootScale * partScale;
         var gq = g.Basis.GetRotationQuaternion();
         var b = chain.Bodies;
         for (int i = 0; i < b.Length; i++)

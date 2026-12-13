@@ -17,7 +17,9 @@ namespace Ms2Godot.Tests;
 /// <item>set off forward at a run's 350 units/s for half a second, the strand ends swing back off their drape and stay on the
 /// body, and the kinematic bones keep their place on it.</item>
 /// </list>
-/// Then the bench: <see cref="BenchCount"/> dressed bodies, each with the cape, walking for <see cref="BenchFrames"/> frames:
+/// Then a pony hair at a customized scale (<see cref="Pony"/>). Then the bench, and a town crowd timed with its swings on
+/// and off (each body with the pony hair and a cape or the fox tail). The bench: <see cref="BenchCount"/> dressed bodies,
+/// each with the cape, walking for <see cref="BenchFrames"/> frames:
 /// the swings' own time per character (in-modifier Stopwatch) and the managed bytes they allocate per frame (must be 0).
 /// With CHAIN_SWING_SHOTS=&lt;dir&gt; (on a display) a side camera follows the first body and saves frames of the stand and the
 /// run there (stand-NN.png, run-NN.png); CHAIN_SWING_OFF=1 turns the swings off first (the rigid cape of before).
@@ -27,7 +29,10 @@ public partial class ChainSwingCheck : Node3D
 {
     const int Cape = 11800015;
     const int BenchCount = 32;
+    const int FoxTail = 11850014;
     const int BenchFrames = 300;
+    const int PonyHair = 10200055;
+    const float PonyScale = 1.2f;
 
     public override async void _Ready()
     {
@@ -48,13 +53,22 @@ public partial class ChainSwingCheck : Node3D
         probe.Free();
         var worn = Look.PlayerLook.OfflineWorn.Where(i => i.Slot != EquipSlot.MT).Append(new EquipItem { Id = Cape, Uid = 9001, Slot = EquipSlot.MT }).ToList();
         var equip = new EquipApplier(packs, builder);
+        // the town crowd: the pony hair on every body, every other one with the fox tail on the back instead of the cape
+        var hairApp = new float[CreateItem.AppearanceLength(EquipSlot.HR)];
+        hairApp[0] = 1;
+        var crowdWorn = new[]
+        {
+            worn.Where(i => i.Slot != EquipSlot.HR).Append(new EquipItem { Id = PonyHair, Uid = 9003, Slot = EquipSlot.HR, Appearance = hairApp }).ToList(),
+            worn.Where(i => i.Slot is not (EquipSlot.HR or EquipSlot.MT)).Append(new EquipItem { Id = PonyHair, Uid = 9003, Slot = EquipSlot.HR, Appearance = hairApp })
+                .Append(new EquipItem { Id = FoxTail, Uid = 9004, Slot = EquipSlot.MT }).ToList(),
+        };
 
-        Node3D Dressed(Vector3 at)
+        Node3D Dressed(Vector3 at, List<EquipItem> items = null)
         {
             var v = builder.Build(md, "Caped");
             v.Position = at;
             AddChild(v);
-            equip.Apply(v, md, gender, worn);
+            equip.Apply(v, md, gender, items ?? worn);
             return v;
         }
 
@@ -171,6 +185,8 @@ public partial class ChainSwingCheck : Node3D
         body.QueueFree();
         await Frames(2);
 
+        await Pony(builder, packs, fails);
+
         // ---- the bench ----
         Engine.MaxFps = 0;
         var bodies = new List<Node3D>();
@@ -202,6 +218,123 @@ public partial class ChainSwingCheck : Node3D
                  $"{us / BenchFrames:F0} us a frame for all, {runs} runs, swing bytes per frame {bytes:F0}");
         if (runs < (long)all.Count * BenchFrames * 9 / 10) fails.Add($"bench: {runs} swing runs over {BenchFrames} frames of {all.Count} bodies");
         if (bytes > 0) fails.Add($"bench: the swings allocate {bytes:F0} managed bytes a frame");
+        foreach (var b in bodies) b.QueueFree();
+        await Frames(2);
+
+        // ---- the town crowd: frames with the swings on and off ----
+        // every body with the pony hair, half with the cape and half with the fox tail: the swings' own time a frame (the
+        // in-modifier Stopwatch) and the frame's wall time with them on and off; headless frames are paced, so the wall time
+        // shows the swings and the skeleton updates their pose writes cause only past the pacing's wait
+        var crowd = new List<Node3D>();
+        for (int n = 0; n < BenchCount; n++) crowd.Add(Dressed(new Vector3(n % 8 * 80, 0, n / 8 * 80), crowdWorn[n % 2]));
+        bodies.Clear(); bodies.AddRange(crowd);
+        await Frames(10);
+        var crowdSwings = new List<Look.ChainSwing>();
+        int tails = 0, capes = 0, hairs = 0;
+        for (int n = 0; n < crowd.Count; n++)
+        {
+            int from = crowdSwings.Count;
+            Collect(crowd[n], crowdSwings);
+            for (int k = from; k < crowdSwings.Count; k++)
+            {
+                // the item's kfm root (EquipApplier.AttachKfm names it eq<item id>_...) holds Model, the skeleton, the swing
+                string item = crowdSwings[k].GetParent().GetParent().GetParent().Name;
+                if (item.StartsWith($"eq{PonyHair}_")) hairs++;
+                else if (item.StartsWith($"eq{FoxTail}_")) tails++;
+                else capes++;
+            }
+        }
+        if (hairs != BenchCount || capes != BenchCount / 2 || tails != BenchCount / 2)
+            fails.Add($"crowd: {hairs} hair, {capes} cape and {tails} tail swings on {BenchCount} bodies");
+        // a frame's wall time, from one process frame to the next: the scene's process with its deferred skeleton updates,
+        // where the modifiers run (Performance's TimeProcess is the second's most, not the frame's)
+        // paired frames (on, then off, each after a settle frame for the toggle's own pose reset) and the median of the
+        // pairs' differences, so the machine's load drift cancels out of the crowd's cost
+        var on = new List<double>(); var off = new List<double>(); var diff = new List<double>();
+        long crowdTicks = 0, crowdRuns = 0;
+        for (int pair = -10; pair < BenchFrames; pair++)
+        {
+            double onMs = 0;
+            for (int side = 0; side < 2; side++)
+            {
+                bool active = side == 0;
+                foreach (var s in crowdSwings) s.Active = active;
+                Walk(); await Frames(1);
+                long t0 = Look.ChainSwing.Ticks, r0 = Look.ChainSwing.Runs, w0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                Walk(); await Frames(1);
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - w0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (pair < 0) continue;
+                if (active) { onMs = ms; on.Add(ms); crowdTicks += Look.ChainSwing.Ticks - t0; crowdRuns += Look.ChainSwing.Runs - r0; }
+                else { off.Add(ms); diff.Add(onMs - ms); if (Look.ChainSwing.Runs != r0) fails.Add("crowd: the swings ran with the swings off"); }
+            }
+        }
+        on.Sort(); off.Sort(); diff.Sort();
+        double Med(List<double> l) => l[l.Count / 2];
+        double self = crowdTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency / on.Count;
+        GD.Print($"chain swing crowd: {BenchCount} bodies ({hairs} pony hair, {capes} cape, {tails} tail swings), {on.Count} frame pairs: " +
+                 $"median frame {Med(on):F3} ms with the swings, {Med(off):F3} ms without, median pair difference {Med(diff):F3} ms " +
+                 $"(the swings' own {self:F3} ms, {crowdRuns / on.Count} runs a frame; a paced frame hides less than its wait)");
+        foreach (var b in crowd) b.QueueFree();
+        await Frames(2);
+    }
+
+    /// <summary>
+    /// A pony hair (10200055, BigPonyTail) worn at the hair data's scale <see cref="PonyScale"/>: its chain takes the hair's
+    /// joint rows (UConstraint01's swing limits 0.5 from the nif's 0.262, CPonyTailPhysXHelper::UpdateModelPhysXValues), and
+    /// after 1 s at rest every dynamic bone hangs on its parent where the rest pose puts it (joint gap at most 0.5) and draws at
+    /// the part's scale, the same as the kinematic bones (the client scales the joint anchors by the model scale).
+    /// </summary>
+    async System.Threading.Tasks.Task Pony(ModelBuilder builder, PackSet packs, List<string> fails)
+    {
+        var md = builder.LoadModel("female/f_body.nif");
+        var v = builder.Build(md, "Pony");
+        AddChild(v);
+        var app = new float[CreateItem.AppearanceLength(EquipSlot.HR)];
+        app[0] = PonyScale;
+        new EquipApplier(packs, builder).Apply(v, md, 1, new[] { new EquipItem { Id = PonyHair, Uid = 9002, Slot = EquipSlot.HR, Appearance = app } });
+        await Frames(2);
+        var swings = new List<Look.ChainSwing>();
+        Collect(v, swings);
+        var sw = swings.FirstOrDefault(s => Enumerable.Range(0, s.Sim.Count).Any(i => s.Sim.Body(i).JointName == "UConstraint01"));
+        if (sw == null) { fails.Add($"pony hair {PonyHair}: no swing with a UConstraint01 joint ({swings.Count} swings)"); v.QueueFree(); return; }
+        var sim = sw.Sim;
+        var skel = (Skeleton3D)sw.GetParent();
+        for (int i = 0; i < sim.Count; i++)
+            if (sim.Body(i).JointName == "UConstraint01" && (Math.Abs(sim.Body(i).Swing1 - 0.5f) > 1e-4f || Math.Abs(sim.Body(i).Swing2 - 0.5f) > 1e-4f))
+                fails.Add($"pony hair {PonyHair}: UConstraint01 swing limits {sim.Body(i).Swing1:F3}/{sim.Body(i).Swing2:F3}, not the hair row's 0.5");
+        var drawn = new Transform3D[sim.Count];
+        skel.SkeletonUpdated += () =>
+        {
+            if (!GodotObject.IsInstanceValid(skel)) return;
+            for (int i = 0; i < drawn.Length; i++) drawn[i] = skel.GetBoneGlobalPose(sim.Body(i).Bone);
+        };
+        await Frames(60);
+        // the part's scale sits on its self node, the top bone over the chain (EquipApplier.AttachKfm sets its rest and pose
+        // to the hair data's transform, so the rests below carry it too): each drawn bone keeps its rest's scale
+        float gap = 0, ratioOff = 0, kinRatio = 0;
+        for (int i = 0; i < sim.Count; i++)
+        {
+            if (!sim.Body(i).Kinematic) continue;
+            int top = sim.Body(i).Bone;
+            while (skel.GetBoneParent(top) >= 0) top = skel.GetBoneParent(top);
+            kinRatio = Math.Max(kinRatio, skel.GetBonePoseScale(top).X);
+        }
+        for (int i = 0; i < sim.Count; i++)
+        {
+            var bi = sim.Body(i);
+            if (bi.Kinematic || bi.Parent < 0) continue;
+            int pb = sim.Body(bi.Parent).Bone;
+            var at = drawn[bi.Parent] * (RestGlobal(skel, pb).AffineInverse() * RestGlobal(skel, bi.Bone)).Origin;
+            gap = Math.Max(gap, at.DistanceTo(drawn[i].Origin));
+            float ratio = drawn[i].Basis.X.Length() / RestGlobal(skel, bi.Bone).Basis.X.Length();
+            ratioOff = Math.Max(ratioOff, Math.Abs(ratio - 1));
+        }
+        GD.Print($"chain swing: pony hair {PonyHair} at scale {PonyScale}: {sim.Count} bodies, kinematic scale {kinRatio:F3}, most joint gap {gap:F3}, most dynamic scale off its rest {ratioOff:F4}");
+        if (Math.Abs(kinRatio - PonyScale) > 0.01f) fails.Add($"pony hair {PonyHair}: the part's self node is at {kinRatio:F3}, not the part's {PonyScale}");
+        if (gap > 0.5f) fails.Add($"pony hair {PonyHair} at scale {PonyScale}: a dynamic bone is {gap:F2} off its joint on the parent");
+        if (ratioOff > 0.01f) fails.Add($"pony hair {PonyHair} at scale {PonyScale}: a dynamic bone draws {ratioOff:F3} off the part's scale");
+        v.QueueFree();
+        await Frames(2);
     }
 
     /// <summary>A bone's rest pose in the skeleton's space.</summary>
