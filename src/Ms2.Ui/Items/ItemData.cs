@@ -109,8 +109,20 @@ public sealed class ItemData
     {
         string s = FunctionParameter;
         if (s.Length < 2 || s[0] != '<' || s[^1] != '>') return false;
-        try { return System.Xml.Linq.XElement.Parse(s).Attribute(name) != null; }
-        catch (System.Xml.XmlException) { return false; }
+        return FunctionXmlRoot(s)?.Attribute(name) != null;
+    }
+
+    /// <summary>The function's xml values as an element. The data writes some of them with a space after the '&lt;'
+    /// ("&lt; v fieldID=...") which the client's parser reads; XElement needs the tag glued to the bracket. Null: no xml.</summary>
+    static System.Xml.Linq.XElement FunctionXmlRoot(string s)
+    {
+        try { return System.Xml.Linq.XElement.Parse(s); }
+        catch (System.Xml.XmlException) { }
+        int i = 1;
+        while (i < s.Length && char.IsWhiteSpace(s[i])) i++;
+        if (i == 1) return null;
+        try { return System.Xml.Linq.XElement.Parse("<" + s.Substring(i)); }
+        catch (System.Xml.XmlException) { return null; }
     }
 
     /// <summary>The function's xml values GetIntArray (CXmlData::GetIntArray, astooltip.cpp:5740): the attribute split at ',' with
@@ -123,8 +135,7 @@ public sealed class ItemData
     {
         string s = FunctionParameter;
         if (s.Length < 2 || s[0] != '<' || s[^1] != '>') return "";
-        try { return (string)System.Xml.Linq.XElement.Parse(s).Attribute(name) ?? ""; }
-        catch (System.Xml.XmlException) { return ""; }
+        return (string)FunctionXmlRoot(s)?.Attribute(name) ?? "";
     }
     /// <summary>CItemData::Load (itemdata.cpp:364): &lt;tool itemPreset&gt;, the item model id.</summary>
     public int ItemPreset;

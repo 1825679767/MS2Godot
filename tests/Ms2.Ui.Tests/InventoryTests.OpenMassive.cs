@@ -15,12 +15,14 @@ public partial class InventoryTests
         // the scene; then a type 5 box (input 5, 6 characters) tagged "openMassive"; its yes (@0x1419ff130) checks again and uses it.
         var ids = ItemsOfFunction("OpenMassive");
         if (ids.Count == 0) Assert.Ignore("the data has no OpenMassive item");
+        var unnamed = new List<string>();
         foreach (int id in ids)
         {
             var (c, model, item, sent, boxes, raised) = UseSetup("OpenMassive", id);
             var notices = new List<string>();
             c.NoticeText += notices.Add;
             c.FieldName = f => $"map{f}";
+            if (string.IsNullOrEmpty(model.Tables.MapName(item.Data.FunctionXmlInt("fieldID")))) unnamed.Add($"{id}:{item.Data.FunctionXmlInt("fieldID")} [{item.Data.FunctionParameter}]");
             string flag = item.Data.FunctionXmlString("weddingParty");
             bool wedding = flag == "1" || flag.Equals("true", StringComparison.OrdinalIgnoreCase);
             var good = new OpenMassiveFacts(false, true, 0, 0, true, 0, wedding ? 0xf : 0, 0, 1, FieldReactors.FieldSubSceneId);
@@ -64,7 +66,7 @@ public partial class InventoryTests
             Assert.That(mb.HandleOpenMassiveButton(0, "7"), Is.True, what);
             Assert.That(sent, Is.EqualTo(new[] { (50L, "7") }), $"{what}: the item is used with the typed text");
         }
-        TestContext.Out.WriteLine($"OpenMassive items checked: {ids.Count} ({string.Join(",", ids.Take(8))})");
+        TestContext.Out.WriteLine($"OpenMassive items checked: {ids.Count} ({string.Join(",", ids.Take(8))}); no map name in the table (item:field): {string.Join(",", unnamed)}");
     }
 
     [Test]
@@ -76,5 +78,40 @@ public partial class InventoryTests
         var (c, _, item, sent, boxes, raised) = UseSetup("OpenMassive", ids[0]);
         c.UseItem(item, true);
         Assert.That((raised, sent.Count, boxes.Count), Is.EqualTo((new[] { "notifySlotUse" }, 0, 0)));
+    }
+
+    [Test]
+    public void FunctionXmlWithASpaceAfterTheBracketIsRead()
+    {
+        // The data writes the massive items as "< v fieldID=... />"; the values are read like the glued form.
+        var d = new Ms2.Ui.Items.ItemData { FunctionName = "OpenMassive", FunctionParameter = "< v fieldID=\"84000003\" portalDurationTick=\"180000\" maxCount=\"70\" weddingParty=\"1\" />" };
+        Assert.That((d.FunctionXmlInt("fieldID"), d.FunctionXmlInt("maxCount"), d.FunctionXmlString("weddingParty"), d.HasFunctionXmlKey("portalDurationTick")),
+            Is.EqualTo((84000003, 70, "1", true)));
+        var glued = new Ms2.Ui.Items.ItemData { FunctionParameter = "<v fieldID=\"5\" />" };
+        Assert.That((glued.FunctionXmlInt("fieldID"), glued.FunctionXmlInt("none")), Is.EqualTo((5, 0)));
+    }
+
+    [Test]
+    [GameData]
+    public void EveryFunctionXmlOfTheDataParses()
+    {
+        // Whole list: an item whose function parameter is "<...>" must give its values (a key of the data, here any attribute).
+        var packs = Packs();
+        var table = new Ms2.Ui.Items.ItemDataTable(packs);
+        var bad = new List<string>();
+        int xml = 0;
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            if (table.Get(id) is not { HasFunction: true, HasFunctionXml: true } d) continue;
+            xml++;
+            string inner = d.FunctionParameter.Substring(1).TrimStart();
+            int eq = inner.IndexOf('=');
+            if (eq < 0) continue;                       // no attribute
+            var name = System.Text.RegularExpressions.Regex.Match(inner, @"\s([A-Za-z_][\w]*)\s*=");
+            if (!name.Success) continue;
+            if (!d.HasFunctionXmlKey(name.Groups[1].Value)) bad.Add($"{id}:{d.FunctionParameter}");
+        }
+        TestContext.Out.WriteLine($"function xml items: {xml}, unreadable: {bad.Count} {string.Join(" | ", bad.Take(5))}");
+        Assert.That(bad, Is.Empty);
     }
 }
