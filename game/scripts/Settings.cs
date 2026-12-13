@@ -102,7 +102,7 @@ public static class Settings
     static bool? rtShadows;
 
     /// <summary>
-    /// The server type whose feature levels the client runs with (<see cref="Ms2.Ui.LobbyFeatures.SetServerTypeName"/>): the
+    /// The server type whose feature levels the client runs with (<see cref="Ms2.Ui.LobbyFeatures.SetStartServerType"/>): the
     /// command line's <c>-env:&lt;type&gt;</c> as the client reads it (<see cref="Ms2.Ui.LobbyFeatures.EnvArg"/>), else
     /// [game] env in res://local.cfg or user://settings.cfg, else null (the default, Live).
     /// </summary>

@@ -195,13 +195,13 @@ public partial class HudTests
         try
         {
             var atLive = Buttons();
-            LobbyFeatures.SetServerTypeName(LobbyFeatures.EnvArg(new[] { "-env:Dev" }));
+            LobbyFeatures.SetStartServerType(LobbyFeatures.EnvArg(new[] { "-env:Dev" }));
             var atDev = Buttons();
             TestContext.Out.WriteLine($"{env} DirectQuestFindParty level {level}: guide row buttons at Live [{string.Join(", ", atLive)}], at -env:Dev [{string.Join(", ", atDev)}]");
             Assert.That(atLive, Does.Contain("$s_quest_guide_move_dungeon"));
             Assert.That(atLive.Contains(partyFind), Is.EqualTo(level <= 78), "Live's level (78) against the data's");
             Assert.That(atDev, Does.Contain(partyFind), "Dev's level (99) holds every feature level");
         }
-        finally { LobbyFeatures.SetServerTypeName("Live"); }
+        finally { LobbyFeatures.SetStartServerType("Live"); }
     }
 }

@@ -238,6 +238,9 @@ public partial class LoginScene : Control
             EndPopdownToLogin = onBackToLogin,
         };
         c.ReceiveServerList(list);
+        if (Ms2Godot.Net.LiveSession.LiveCheck)
+            GD.Print("server list type " + LobbyFeatures.ServerType + " (live name); feature levels stay the start type's: " + LobbyFeatures.StartServerType
+                + "; DirectQuestFindParty " + (LobbyFeatures.IsEnabled(assets.Packs, FeatureTable.Names[0xdc - 1]) ? "on" : "off"));
         ServerList = c;
         if (dialog != null) dialog.Visible = false;
         serverListDialog = new MovieDialog(assets, c, model, GetViewportRect().Size);

@@ -10,9 +10,9 @@ namespace Ms2.Ui.Tests;
 [NonParallelizable]   // the list's type name sets the process-wide server type other fixtures read
 public sealed class ServerListDialogTests
 {
-    /// <summary>The list's type name is applied to the process-wide server type: put the default back after each test.</summary>
+    /// <summary>The start type and the list's type name are process-wide: put the default back after each test.</summary>
     [TearDown]
-    public void ServerTypeBack() => LobbyFeatures.SetServerTypeName("Live");
+    public void ServerTypeBack() => LobbyFeatures.SetStartServerType("Live");
 
     static ServerList SampleList() => new("dev", new List<ServerListChannelEntry>
     {
@@ -243,31 +243,49 @@ public sealed class ServerListDialogTests
     }
 
     /// <summary>
-    /// ReceiveServerList (uiserverlistdialog.cpp:314) hands the packet's type name to CFeatureManager::SetServerTypeName, so the
-    /// lobby reads its feature levels for the list's type, whatever the -env start value was; an empty name is ignored there.
-    /// Dev's level (99) holds more features than Live's (78).
+    /// ReceiveServerList (uiserverlistdialog.cpp:314) hands the packet's type name to CFeatureManager::SetServerTypeName, which
+    /// writes only s_strServerType / s_nServerType (featuremanager.cpp:1116-1122): the live type name and its id change, the
+    /// feature levels (m_nLevel, copied from the -env start type when the manager was created, :720-725) never do. An empty
+    /// name is ignored. Dev's level (99) holds more features than Live's (78).
     /// </summary>
     [Test, GameData]
-    public void ListTypeNameBecomesTheServerTypeTheFeatureLevelsAreReadFor()
+    public void ListTypeNameChangesTheLiveNameAndNeverTheFeatureLevels()
     {
         var packs = TestData.Packs(DataSets.Dir());
         var c = new ServerListDialogController();
-        LobbyFeatures.SetServerTypeName("Dev");
+        LobbyFeatures.SetStartServerType("Dev");
         int atDev = LobbyFeatures.Enabled(packs).Count;
-        LobbyFeatures.SetServerTypeName("Live");
+        LobbyFeatures.SetStartServerType("Live");
         int atLive = LobbyFeatures.Enabled(packs).Count;
         Assert.That(atDev, Is.GreaterThan(atLive), "the data has a feature between Live's and Dev's level");
 
-        LobbyFeatures.SetServerTypeName("Dev");             // the -env start value
+        // start Dev (-env:Dev), then the list says live: levels stay Dev's
+        LobbyFeatures.SetStartServerType("Dev");
         c.ReceiveServerList(new ServerList("live", new List<ServerListChannelEntry>()));
         Assert.That(LobbyFeatures.ServerType, Is.EqualTo("live"));
-        Assert.That(LobbyFeatures.Enabled(packs).Count, Is.EqualTo(atLive), "the list's type name replaced the start value");
+        Assert.That(LobbyFeatures.IsTestServerType, Is.False, "the live name is read by IsTestServerType");
+        Assert.That(LobbyFeatures.StartServerType, Is.EqualTo("Dev"));
+        Assert.That(LobbyFeatures.Enabled(packs).Count, Is.EqualTo(atDev), "the list's type name left the start type's levels");
 
+        // start Live, then the list says dev: levels stay Live's
+        LobbyFeatures.SetStartServerType("Live");
         c.ReceiveServerList(new ServerList("dev", new List<ServerListChannelEntry>()));
-        Assert.That(LobbyFeatures.Enabled(packs).Count, Is.EqualTo(atDev));
+        Assert.That(LobbyFeatures.ServerType, Is.EqualTo("dev"));
+        Assert.That(LobbyFeatures.IsTestServerType, Is.True);
+        Assert.That(LobbyFeatures.Enabled(packs).Count, Is.EqualTo(atLive));
 
         c.ReceiveServerList(new ServerList("", new List<ServerListChannelEntry>()));
         Assert.That(LobbyFeatures.ServerType, Is.EqualTo("dev"), "an empty name is ignored (featuremanager.cpp:1116-1122)");
         Assert.That(c.ServerTypeName, Is.EqualTo(""));
+    }
+
+    /// <summary>Parse_140219a50 (commonenum.cpp:613-621) and IsTestServerType (featuremanager.cpp:1131-1133): ids 1..3 are test types.</summary>
+    [TestCase("dev", 1, true), TestCase("DevStage", 2, true), TestCase("QA", 3, true), TestCase("stage", 4, false),
+     TestCase("LIVE", 5, false), TestCase("other", 0, false)]
+    public void ServerTypeNameIdAndTestType(string name, int id, bool test)
+    {
+        LobbyFeatures.SetServerTypeName(name);
+        Assert.That(LobbyFeatures.ServerTypeId, Is.EqualTo(id));
+        Assert.That(LobbyFeatures.IsTestServerType, Is.EqualTo(test));
     }
 }
