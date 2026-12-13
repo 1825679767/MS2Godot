@@ -1301,6 +1301,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// page's save (gameoption.cpp:513-517) set them.</summary>
     void SetLoose(float scale)
     {
+        looseScale = scale;
         looseFinal = looseFinalConst * scale;
         looseNow = looseNowConst * scale;
         looseUpdate = looseUpdateConst * scale;
@@ -1741,6 +1742,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // field load by CameraMgr::FUN_140aec4c0's scaled one.
     float looseFinalConst = 0.08f, looseNowConst = 0.002f, looseUpdateConst = 0.03f;
     float looseFinal = 0.08f, looseNow = 0.002f, looseUpdate = 0.03f;
+    float looseScale = 1f;   // the camera option's speed scale (m_n04 / 100) the loose was last set with
     Transform3D? shownCam;
     bool camBlending;
     float camBlendTime;
@@ -1889,6 +1891,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         var p = shown.Position; var r = shown.Rotation;
         shownCam = new World.CameraSetting { Position = new Vector3(p.X, p.Y, p.Z), Rotation = new Vector3(r.X, r.Y, r.Z) }.Transform();
+        zoom.HandOver();            // m_f8 = 1
+    }
+
+    void World.ILocalCameraFollow.EnterFollow()
+    {
+        if (!zoom.Enter()) return;  // m_f8: the local mode's hand-over keeps m_50 and the shown camera
+        shownCam = null;            // m_f0 = 0: the next pass takes the placed camera
+        camBlending = false;        // m_fc = 0: no near-settle blend
+        camBlendTime = 0;           // m_100 = 0: its timer
+        // m_9c / m_a0 / m_a4 start again. Deviation: the client takes the constants unscaled here (m_1a80 / m_1ad8 / m_1b30),
+        // dropping the camera option's speed until the next field load or option save; ours keeps the option's scale
+        SetLoose(looseScale);
     }
 
     void World.ILocalCameraFollow.Retarget(float? distance)

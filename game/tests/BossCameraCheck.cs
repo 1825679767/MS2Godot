@@ -39,6 +39,7 @@ public partial class BossCameraCheck : Node
         public float FollowDistance => 800f;
         public void TakeShown(Ms2.Ui.CameraPose shown) { }
         public void Retarget(float? distance) { }
+        public void EnterFollow() { }
     }
 
     sealed class Player : Ms2.Ui.ILocalCameraTarget
