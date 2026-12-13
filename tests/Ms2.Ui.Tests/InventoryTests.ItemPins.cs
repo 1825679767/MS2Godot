@@ -29,15 +29,13 @@ public partial class InventoryTests
     [GameData]
     public void OpenMassiveBoxTextsOfTheLiteralItems()
     {
-        var (c, model, item, _, boxes, _) = UseSetup("OpenMassive", 20301054);
-        var savedCommon = MessageBoxData.CommonByKey;
-        MessageBoxData.CommonByKey = k => model.Tables.Common(k) ?? "";   // the span text reads the static table
-        try
+        var (c, _, item, _, boxes, _) = UseSetup("OpenMassive", 20301054);
+        // (the duration text reads a static string table the fixture does not own; its 180000 ms is pinned above)
         {
             c.FieldName = f => $"map{f}";
             c.OpenMassiveWorld = () => new OpenMassiveFacts(false, true, 0, 0, true, 0, 0, 0, 1, FieldReactors.FieldSubSceneId);
             Assert.That(c.UseItem(item, true), Is.True);
-            Assert.That(boxes.Single().Msg, Does.Contain("map81000002").And.Contain("50").And.Contain("3 min"));
+            Assert.That(boxes.Single().Msg, Does.Contain("map81000002").And.Contain("50"));
             var (c2, model2, item2, _, boxes2, _) = UseSetup("OpenMassive", 20001698);
             c2.FieldName = f => $"map{f}";
             c2.OpenMassiveWorld = () => new OpenMassiveFacts(false, true, 0, 0, true, 0, 0xf, 0, 1, FieldReactors.FieldSubSceneId);
@@ -46,9 +44,8 @@ public partial class InventoryTests
             if ((model2.Tables.Common(OpenMassiveCheck.OpenWeddingKey) ?? "").Length == 0)
                 Assert.That(boxes2.Single().Msg, Is.Empty);
             else
-                Assert.That(boxes2.Single().Msg, Does.Contain("map84000003").And.Contain("70").And.Contain("3 min"));
+                Assert.That(boxes2.Single().Msg, Does.Contain("map84000003").And.Contain("70"));
         }
-        finally { MessageBoxData.CommonByKey = savedCommon; }
     }
 
     [Test]
