@@ -30,16 +30,9 @@ public partial class HudScene
                 if (Ms2Godot.Net.LiveSession.Instance is { } l) l.SendBeauty(p);
                 else GD.Print($"beauty list: {p.GetType().Name} not sent (offline)");
             },
-            HasPlayer = () => GetTree().GetFirstNodeInGroup(Player.Group) is Player,
+            HasPlayer = () => HasLocalPlayerNode,
             FieldId = () => Ms2Godot.Net.LiveSession.Instance?.FieldId ?? 0,
-            CanMoveFromHere = () =>
-            {
-                var l = Ms2Godot.Net.LiveSession.Instance;
-                if (l?.FieldId is not int id) return false;
-                // STILL-OPEN: the account session state (DAT_143ab2878) is not kept; 0 is the normal state
-                return BeautyListDialogController.CanMove(l.CurrentChannel, HomeOptionHost.FieldIsHome(assets.Packs, id),
-                    l.CubeMap.Owner == l.OwnAccountId && l.OwnAccountId != 0, 0);
-            },
+            CanMoveFromHere = BeautyCanMoveFromHere,
         };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>

@@ -23,6 +23,16 @@ public static class GameMenuActions
     /// <summary>The home entry's handler (@0x14193b750, uigamemenudialog.cpp:1830-1880): the return to the own home, or in the own
     /// home its leave and mode toggles (<see cref="Ms2.Ui.HomeReturn"/>).</summary>
     public const string ReturnHome = "FUN_14193b750";
+    /// <summary>The beauty_hair entry's handler (@0x14193bf70): the goto-beauty-map box for map type 1 (<see cref="GameMenuGoto.BeautyHair"/>).</summary>
+    public const string BeautyHair = "FUN_14193bf70";
+    /// <summary>The beauty_skin entry's handler (@0x14193bfa0): the goto-beauty-map box for map type 3.</summary>
+    public const string BeautySkin = "FUN_14193bfa0";
+    /// <summary>The beauty_item entry's handler (@0x14193bfd0): the goto-beauty-map box for map type 5.</summary>
+    public const string BeautyItem = "FUN_14193bfd0";
+    /// <summary>The epic_restart entry's handler (@0x14193c000, uigamemenudialog.cpp:1946).</summary>
+    public const string EpicRestart = "FUN_14193c000";
+    /// <summary>The skyFortress entry's handler (@0x14193d030, uigamemenudialog.cpp:2100).</summary>
+    public const string SkyFortress = "FUN_14193d030";
     /// <summary>The learning entry's handler.</summary>
     public const string OpenLearningQuest = "OpenLearningQuestDialog";
     /// <summary>The jobchange entry's handler, ToggleDialog(0x4f6b) (@0x14193d590, uigamemenudialog.cpp:2200).</summary>

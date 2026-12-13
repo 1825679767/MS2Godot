@@ -2500,6 +2500,7 @@ public partial class LiveSession : Node
         Rps.Clear();
         CollectItemGroups.Clear();
         Galleries.Clear();
+        EpicRestarts.Clear();
         ReactorRules.Clear();
         TreeWaterings.Clear();
         Vip.Reset();
