@@ -2731,6 +2731,22 @@ public class RemotePcStatesTests {
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
     }
 
+    [Test] public void JumpToWithoutItsDataGoesToIdleAtTheFirstMoveOnTheRecordsPosition() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 0) };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+        Run(sm, 0.5f);
+        var states = new List<int>();
+        sm.StateChanged += states.Add;
+        var to = new Vector3(300, 0, 0);
+        sm.Push(Rec(RemotePcStates.StateJumpTo, 0, to, Vector2.Zero, 0.6f, yaw: 90));
+        Run(sm, 0.2f);
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateJumpTo, RemotePcStates.StateIdle }));
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(Vector3.Distance(b.Position, to), Is.LessThan(0.01f));
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
