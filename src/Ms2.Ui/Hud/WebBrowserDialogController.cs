@@ -185,6 +185,16 @@ public class WebBrowserDialogController : UiController
         PlayerBrowsing?.Invoke(visible);
     }
 
+    /// <summary>
+    /// vfunc_43 (@0x141b50380, uiwebbrowser.cpp:200-205): the browser takes its size before UIDialog's alignment, so the
+    /// dialog is placed by the browser size on load and on every stage resize.
+    /// </summary>
+    public override void Layout(double stageW, double stageH)
+    {
+        SetBrowserSize(Width, Height);
+        base.Layout(stageW, stageH);
+    }
+
     /// <summary>SetBrowserSize (@0x141b507b0): the movie's setBrowserSize, which reports onBrowserResize back at once.</summary>
     void SetBrowserSize(int w, int h)
     {

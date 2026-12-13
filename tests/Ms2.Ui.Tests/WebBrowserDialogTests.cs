@@ -54,11 +54,12 @@ public class WebBrowserDialogTests
         return (c, pages, news);
     }
 
-    static void Load(UiController c)
+    static void Load(UiController c, Action<UiHost> before = null)
     {
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
         var h = new UiHost(p, c, new UiModel(tables));
+        before?.Invoke(h);
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors) + " missing: " + string.Join("; ", rt.Missing.Keys));
         for (int i = 0; i < 3; i++) p.Tick();
     }
@@ -206,6 +207,42 @@ public class WebBrowserDialogTests
         s.Command(7, 0);
         s.Command(6, 0);
         Assert.That(pages.Calls, Is.EqualTo(new[] { "go 6 http://h:1" }));
+    }
+
+    /// <summary>Records, at every "alignment" call, the browser size the controller set since the last one ("none" when
+    /// it set none): vfunc_43 sets the size first.</summary>
+    static List<string> AlignSizes(WebBrowserDialogController c)
+    {
+        var got = new List<string>();
+        string size = "none";
+        Load(c, h => h.Invoked += (t, m, a) =>
+        {
+            if (m == "setBrowserSize") size = $"{Rt.ToNumber(a[0])}x{Rt.ToNumber(a[1])}";
+            else if (m == "alignment") { got.Add(size); size = "none"; }
+        });
+        bool aligns = c.Host.Player.FindOwner("alignment") != null;
+        TestContext.Out.WriteLine($"{c.Movie}: aligns {aligns}, sizes at alignment: {string.Join(", ", got)}");
+        if (!aligns) Assert.Ignore(c.Movie + " has no alignment method in this data");
+        return got;
+    }
+
+    [Test, GameData]
+    public void TheAlignmentPlacesTheWindowByTheBrowserSizeOnLoadAndAfterAResize()
+    {
+        Setup();
+        var c = new WebBrowserDialogController();
+        c.Service.Pages = new Pages();
+        var got = AlignSizes(c);
+        Assert.That(got, Is.EqualTo(new[] { "1700x1003" }), "load: setBrowserSize(m_nWidth, m_nHeight) before the alignment");
+
+        Click(c, "m_btnMinSize");
+        got.Clear();
+        c.Layout(1280, 720);
+        Assert.That(got, Is.EqualTo(new[] { "438x708" }), "a stage resize after the small size");
+
+        var popup = new WebBrowserPopupController();
+        popup.Service.Pages = new Pages();
+        Assert.That(AlignSizes(popup), Is.EqualTo(new[] { "850x1003" }), "the popup inherits vfunc_43");
     }
 
     [Test, GameData]
