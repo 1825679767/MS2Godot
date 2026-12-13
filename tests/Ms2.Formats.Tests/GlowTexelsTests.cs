@@ -1,6 +1,5 @@
 using System;
 using Ms2.Formats.Pixels;
-using Ms2Godot;
 using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
@@ -110,39 +109,5 @@ public class GlowTexelsTests
         block[0] = 255; block[1] = 255;
         Assert.That(GlowTexels.Emitted(Dds(4, 4, "DXT5", block), alpha: true, strength: 1f)[2], Is.EqualTo(1f).Within(1e-6));
         Assert.That(GlowTexels.Emitted(new byte[200], alpha: false, strength: 1f), Is.Null);
-    }
-
-    /// <summary>The path tracer's light source (Lamp.Glow): each texel at the share of the camera's white its drawn value
-    /// stands for (the camera's inverse curve), its hue kept; a texel drawn white keeps all of it, a mid one a sixteenth.</summary>
-    [Test]
-    public void EmittedSceneTakesEachTexelBackThroughTheCamera()
-    {
-        static float Share(float y) => PtTone.Uncurve(y) / PtTone.White;
-        // half the surface red 1: drawn white, it is the camera's white, as before
-        var blocks = new byte[16];
-        ColourBlock(Red, Black, 0).CopyTo(blocks, 0);
-        ColourBlock(Red, Black, 1).CopyTo(blocks, 8);
-        var red = Dds(8, 4, "DXT1", blocks);
-        Assert.That(GlowTexels.Emitted(red, alpha: false, strength: 1f, scene: Share)[0], Is.EqualTo(0.5f).Within(1e-4));
-        // a mid grey (16 of 31, 0.2293 linear) is a scene of 0.2366 against a white of 16.29: 0.01452 of it, 16 times less
-        const ushort Grey = (16 << 11) | (32 << 5) | 16;
-        var grey = Dds(4, 4, "DXT1", ColourBlock(Grey, Black, 0));
-        float drawn = GlowTexels.Emitted(grey, alpha: false, strength: 1f)[0];
-        Assert.That(drawn, Is.EqualTo(0.2293f).Within(2e-4));
-        var seen = GlowTexels.Emitted(grey, alpha: false, strength: 1f, scene: Share);
-        Assert.That(seen[0], Is.EqualTo(0.01452f).Within(2e-4));
-        Assert.That(seen[0], Is.EqualTo(Share(drawn)).Within(1e-6));
-        // the hue stays: an orange texel (red 1, green 0.5 drawn) keeps green at the same share of red
-        const ushort Orange = (31 << 11) | (32 << 5);
-        var orange = GlowTexels.Emitted(Dds(4, 4, "DXT1", ColourBlock(Orange, Black, 0)), alpha: false, strength: 1f);
-        var orangeSeen = GlowTexels.Emitted(Dds(4, 4, "DXT1", ColourBlock(Orange, Black, 0)), alpha: false, strength: 1f, scene: Share);
-        Assert.That(orangeSeen[0], Is.EqualTo(1f).Within(1e-4));
-        Assert.That(orangeSeen[1] / orangeSeen[0], Is.EqualTo(orange[1] / orange[0]).Within(1e-5));
-        // one read gives both, the same as the two reads; without a scene there is no scene emission
-        var both = GlowTexels.Emitted(grey, false, 1f, -1f, 0f, Share, out var bothSeen);
-        Assert.That(both, Is.EqualTo(GlowTexels.Emitted(grey, alpha: false, strength: 1f)));
-        Assert.That(bothSeen, Is.EqualTo(seen));
-        Assert.That(GlowTexels.Emitted(grey, false, 1f, -1f, 0f, null, out var none), Is.EqualTo(both));
-        Assert.That(none, Is.Null);
     }
 }

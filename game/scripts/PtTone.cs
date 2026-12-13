@@ -115,7 +115,7 @@ vec3 add_bloom(vec3 s, vec3 b) {
     /// engine's tonemapper_params.</summary>
     public static (float Contrast, float ToeA, float Slope, float W) Curve() => Params;
 
-    // Curve() worked out once: Grey and Uncurve run per texel (GlowTexels.Emitted's scene, NightLamps.Lamp.Glow)
+    // Curve() worked out once: Grey and Uncurve take it on every call
     static readonly (float Contrast, float ToeA, float Slope, float W) Params = Curve(Contrast, White);
 
     /// <summary>The curve's parameters at any contrast and white, as environment_get_tonemap_parameters works them out:

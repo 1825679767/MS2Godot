@@ -351,9 +351,6 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             {
                 fb.TraceLamps(ptLamps);
                 GD.Print($"MS2Godot path traced lamp lights: {ptLamps.Count} (cap {FieldLights.TracedLampCap})");
-                // the tracer lights each with its own art's light at the camera's brightness (NightLamps.ForTracer); the builder's
-                // keys and the raster's lamp grid keep the lamps as drawn
-                ptLamps = ptLamps.ConvertAll(Ms2.Formats.World.NightLamps.ForTracer);
             }
             foreach (var _ in fb.BuildSteps(map)) await Budget();
             ptFreezeAt = fb.FreezeAt;
