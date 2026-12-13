@@ -21,7 +21,7 @@ namespace Ms2.Ui;
 /// ... SecondIngEffect, vfunc_11 @0x141226950); a move without a sequence goes straight to its still state
 /// (FUN_14122edc0 @0x14122edc0), and a move's sequence ending does the same (EndOfSequence @0x141226d70).</para>
 /// The cube entities are drawn (FieldCubes) and the animated cubes play their state sequences (AnimatedFunctionCubeTracker,
-/// FieldCubes.Animated.cs). STILL-OPEN: the camera modes of UpdateCameraEffect (@0x141227950), the collision
+/// FieldCubes.Animated.cs). STILL-OPEN: the state's sound (<see cref="Cube.Sound"/>, vfunc_11 @0x141226950: set, nothing plays it), the camera modes of UpdateCameraEffect (@0x141227950), the collision
 /// groups (FUN_141227cd0), the forbid flags' notices (FUN_141227dd0 @0x141227dd0), the home-made, nurturing and notice cube
 /// subclasses' own fields beyond the nurturing record, pet and near flags (<see cref="Nurturing"/>), and the furniture state 0x29
 /// (StateUseFurnitureData).
@@ -151,7 +151,7 @@ public sealed class FunctionCubes
 
     /// <summary>A cube was added (AddCube) or removed (RemoveCube); the host follows it (the booty popups, the action key).</summary>
     public Action<Cube> Added, Removed;
-    /// <summary>A cube's state changed (<see cref="SetState"/> / <see cref="Apply(FunctionCubeState)"/> / <see cref="EndOfSequence"/>); animated cubes follow its sequence and sound.</summary>
+    /// <summary>A cube's state changed (<see cref="SetState"/> / <see cref="Apply(FunctionCubeState)"/> / <see cref="EndOfSequence"/>); animated cubes follow its sequence (the sound is STILL-OPEN, see the class note).</summary>
     public Action<Cube> StateChanged;
 
     /// <summary>A nest's pet was made (SpawnPet / ChangePetLevel → OnObjectCreated) or removed (FUN_141bbb7f0: the swap and

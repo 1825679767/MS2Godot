@@ -161,7 +161,8 @@ public sealed class WeddingManagerState
 
     /// <summary>
     /// WeddingManager::OnPacket's proxy modes: 0 OnProxy (@0x141b83a20) and 6 OnProposeAccepted (:249) both run m_proxy.Read; 0x23 is
-    /// above. The other modes do not touch the state here. Returns true when the state was set.
+    /// above. Mode 1, 0xF/0x16 and 0x13 set the own ticket, 0x17-0x19 the invitation tickets, 3 the target, 0x1E/0x1F the step;
+    /// the listed no-state modes return true; any other mode returns false (the session logs it as read, not applied).
     /// </summary>
     public bool OnPacket(WeddingPacket packet)
     {
