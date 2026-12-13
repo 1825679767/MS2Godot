@@ -57,6 +57,34 @@ public partial class HudScene
         return true;
     }
 
+    /// <summary>Scripted runs: the check box of the quest's journal row set on or off in the open movie, as a click on it does
+    /// (the CLIK selected setter raises select, QuestListRenderer.onRegister asks CanAdd and sends the tracking). The log is
+    /// opened and focused on the quest first; the box state afterwards, null when the row is not listed.</summary>
+    public bool? QuestBoxScripted(int questId, bool on)
+    {
+        if (!QuestStoryScripted(questId)) return null;
+        var host = questLog.Host;
+        AsContainer found = null;
+        void Walk(AsContainer node)
+        {
+            foreach (var k in node.Children.OfType<AsContainer>())
+            {
+                if (found != null) return;
+                if (k.Children.OfType<AsDisplayObject>().Any(c => c.InstanceName == "m_checkBox")
+                    && host.Get(k, "data") is { } d && (int)Rt.ToNumber(host.Get(d, "id")) == questId) { found = k; return; }
+                Walk(k);
+            }
+        }
+        Walk((AsContainer)host.Player.Root);
+        if (found == null) return null;
+        host.Set(host.Child("m_checkBox", found), "selected", on);
+        for (int i = 0; i < 3; i++) host.Player.Tick();
+        return Rt.ToBoolean(host.Get(host.Child("m_checkBox", found), "selected"));
+    }
+
+    /// <summary>Scripted runs: closes the quest log when open.</summary>
+    public void QuestLogCloseScripted() { if (questLog != null && questLogSide is { IsClosed: false }) questLogSide.Close(); }
+
     /// <summary>The quest log opened with the guide's dialog limits out of the way (the tutorial event 10020000 holds
     /// QuestDialog shut for a new character); whether it is open.</summary>
     public bool OpenQuestLogIgnoringGuide()
