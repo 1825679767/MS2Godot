@@ -51,6 +51,16 @@ public class ServerMessagePacketTests
     }
 
     [Test]
+    public void WebOpenIsRecvOp0x9BOnKmsAnd0x9DOnGms2AndReadsTypeAndAddress()
+    {
+        // opcodes.h:163 RecvOp WebOpen; upstream SendOp WebOpen
+        Assert.That((int)Inbound.WebOpen, Is.EqualTo(0x9B));
+        Assert.That(ProtocolProfile.Gms2.Number(Inbound.WebOpen), Is.EqualTo(0x9D));
+        var m = WebOpenMessage.Read(Reader(w => { w.WriteByte(1); w.WriteUnicodeString("maview:/rank/guild"); }));
+        Assert.That(m, Is.EqualTo(new WebOpenMessage(1, "maview:/rank/guild")));
+    }
+
+    [Test]
     public void NewsNotificationReadsTheServersOpenUiAndTokenForms()
     {
         // NewsNotificationPacket.OpenUi / ResponseToken

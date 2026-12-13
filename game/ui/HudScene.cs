@@ -3927,6 +3927,26 @@ public partial class HudScene : Node, IUiStageHost
         feed.OnCurrencyToken(new Ms2.Net.Packets.CurrencyTokenUpdate(5, 1990, 150, 0, 40));
     }
 
+    WebOpenRouter webOpen;
+
+    /// <summary>OnWebOpen's router: ranking dialog 0x4f24, the web browser, and the world service's external open on the next frame.</summary>
+    WebOpenRouter WebOpen => webOpen ??= MakeWebOpenRouter();
+
+    WebOpenRouter MakeWebOpenRouter()
+    {
+        var r = new WebOpenRouter
+        {
+            FeatureEnabled = hudModel.IsFeatureEnabled,
+            ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix,
+            OpenRankingByUrl = url => { EnsureGameRanking().SelectCategoryByUrl(url); OpenGameRanking(null); return true; },
+            Navigate = WebBrowser.Navigate,
+            OpenExternal = WebBrowser.OpenExternal,
+        };
+        var tick = Callable.From(r.Tick);
+        r.ScheduleTick = () => tick.CallDeferred();
+        return r;
+    }
+
     NewsNotificationRouter MakeNewsRouterFor()
     {
         var r = newsRouter;
@@ -3986,13 +4006,16 @@ public partial class HudScene : Node, IUiStageHost
         var news = MakeNewsRouterFor();
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
         Action<Ms2.Net.Packets.NoticeDialogMessage> onNotice = m => (notice?.Host.Controller as NoticeDialogController)?.OnNoticeDialog(m.Flag, (uint)Time.GetTicksMsec(), noticeOpenTicks);
+        Action<Ms2.Net.Packets.WebOpenMessage> onWebOpen = m => WebOpen.Handle(m.Type, m.Url);
         live.NewsNotificationReceived += onNews; live.NoticeDialogReceived += onNotice;
+        live.WebOpenReceived += onWebOpen;
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
             live.MeretReceived -= onMeret; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
+            live.WebOpenReceived -= onWebOpen;
         };
     }
 

@@ -933,6 +933,8 @@ public partial class LiveSession : Node
     public event Action<NoticeDialogMessage> NoticeDialogReceived;
     /// <summary>NewsNotification (0x9F, :3789).</summary>
     public event Action<NewsNotification> NewsNotificationReceived;
+    /// <summary>WebOpen (0x9B, scenestategame.cpp:3743).</summary>
+    public event Action<WebOpenMessage> WebOpenReceived;
     /// <summary>OnItemDropNotice: a drop notice for the chat log.</summary>
     public event Action<ItemDropNotice> ItemDropNoticed;
     /// <summary>AppendMessageKillBoss (UIMessengerBrowser::FUN_141a22ee0): the boss kill line for the chat log.</summary>
@@ -3705,6 +3707,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.NoticeDialog)) NoticeDialogReceived?.Invoke(NoticeDialogMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.NewsNotification)) NewsNotificationReceived?.Invoke(NewsNotification.Read(p.Reader()));
+            else if (game.Is(p, Inbound.WebOpen)) WebOpenReceived?.Invoke(WebOpenMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.UiText))
             {
                 var t = UiText.Read(p.Reader());   // CSceneStateGame::FUN_141731190 (:7878): a recover number on the actor
