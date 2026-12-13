@@ -32,7 +32,7 @@ public class FieldShaderFormsTests
         ("blend zwrite", new[] { "BLEND", "ZWRITE" }),
     }).ToArray();
 
-    static string ShaderSource(string file = "field_lit.gdshader")
+    internal static string ShaderSource(string file = "field_lit.gdshader")
     {
         for (var dir = new DirectoryInfo(TestContext.CurrentContext.TestDirectory); dir != null; dir = dir.Parent)
         {
@@ -46,7 +46,7 @@ public class FieldShaderFormsTests
     /// <summary>The lines left after the conditionals (#ifdef, #ifndef, #if/#elif with defined(X) and !defined(X) terms joined
     /// by &amp;&amp;, #else, #endif), with
     /// the given names defined (#define inside a live block adds one).</summary>
-    static List<string> Resolve(string src, IEnumerable<string> defines)
+    internal static List<string> Resolve(string src, IEnumerable<string> defines)
     {
         var defined = new HashSet<string>(defines);
         // per open block: whether its parent is live, and whether a branch of it has been taken

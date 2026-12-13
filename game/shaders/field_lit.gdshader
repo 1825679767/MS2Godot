@@ -41,6 +41,8 @@
 shader_type spatial;
 #include "res://shaders/ms2_lights.gdshaderinc"
 #include "res://shaders/ms2_lamps.gdshaderinc"
+// the depth fog's share rides in world_pos's spare component (world_pos_fog below), so the include declares no varying
+#define MS2_FOG_SHARE_PACKED
 #include "res://shaders/ms2_fog.gdshaderinc"
 // Culling from the mesh's NiStencilProperty draw mode (ModelMesh.DrawMode, ModelBuilder.FieldShader), as NiDX9RenderState
 // maps it (NiDX9RenderState::ApplyStencil, NiDX9RenderState.cpp:592, mapping :380-389, left-handed off): DRAW_BOTH = no culling, DRAW_CW = the front faces, DRAW_CCW and
@@ -85,6 +87,10 @@ render_mode ambient_light_disabled, specular_disabled, MS2_CULL;
 #endif
 // every form but SHELL takes the sun's shadow through light()
 #define LIT
+// light()'s lamp-shadow term and the fragment-to-light varyings it reads (lamp_c0, lamp_add, lamp_alb): the LAMP_SHADOW forms only
+#if !defined(ADD) && !defined(RT) && defined(LAMP_SHADOW)
+#define LAMP_TERM
+#endif
 #endif
 
 global uniform vec3 ms2_ambient;     // ambient light colour * dimmer
@@ -193,17 +199,25 @@ uniform float flip_period = 1.0;
 #define ALPHA_ANIM_TIME anim_time()
 #include "res://shaders/ms2_alpha_anim.gdshaderinc"
 
+// Godot counts each varying as one of the device's slots whatever its size (ShaderLanguage: 32 on desktop Vulkan, of which
+// the forward renderers take 15 for their own; fragment-to-light varyings count too), so the vec2 and float ones are
+// packed in pairs into vec4s and named by the macros below. Each component interpolates as it did alone.
 varying vec3 world_normal;
-varying vec2 base_uv;    // each drawn map's uv through its texture transform (field_uv map_uv)
-varying vec2 dark_uv;
-varying vec2 glow_uv;
-varying vec2 decal_uv;
-varying vec2 detail_uv;
-varying vec3 world_pos;
+varying vec4 uv_base_dark;    // each drawn map's uv through its texture transform (field_uv map_uv)
+varying vec4 uv_glow_decal;
+varying vec4 uv_detail_env;
+varying vec4 world_pos_fog;   // the world position and the depth fog's share (ms2_fog.gdshaderinc fog_share)
+#define base_uv uv_base_dark.xy
+#define dark_uv uv_base_dark.zw
+#define glow_uv uv_glow_decal.xy
+#define decal_uv uv_glow_decal.zw
+#define detail_uv uv_detail_env.xy
+#define env_uv uv_detail_env.zw
+#define world_pos world_pos_fog.xyz
+#define fog_share world_pos_fog.w
 varying vec4 vcolor;
 varying vec3 env_u_world;
 varying vec3 env_v_world;
-varying vec2 env_uv;
 // Declared first and outside every #ifdef: instance uniforms of one name must have the same index in every shader form
 // (a fluid mesh draws SHELL with a BLEND colour pass as next_pass), so ms2_light_off is index 0 in all of them.
 // The field lights that do not reach this copy, one bit per light in FieldLights order (FieldLightSet.Unlit: the client's
@@ -228,7 +242,7 @@ instance uniform float ms2_receive = 1.0;
 // the per-vertex form: the lit colour and the same in the sun's full shadow, from the vertex shader
 varying vec3 vert_lit;
 varying vec3 vert_lit0;
-#if !defined(ADD) && !defined(RT)
+#ifdef LAMP_TERM
 // the lamp shadows (game/scripts/LampShadows.cs, light() below): the colour without the sun before the lamps (linear), the
 // lamps' light added to it, the albedo they light (linear, times their dimmer) and the share of the colour the fog leaves
 // (lamp_c0.a: one varying, as Godot counts each varying as one of its 32 slots whatever its size)
@@ -285,20 +299,20 @@ void vertex() {
 		VERTEX = (f * vec4(VERTEX, 1.0)).xyz;
 		NORMAL = normalize(mat3(f) * NORMAL);
 	}
-	base_uv = map_uv(0, UV);
-	dark_uv = map_uv(1, dark_uv2 ? UV2 : UV);
-	glow_uv = map_uv(2, UV);
-	decal_uv = map_uv(3, UV);
-	detail_uv = map_uv(4, detail_uv2 ? UV2 : UV);
+	// the packed varyings are written whole: Godot reads a swizzle write as a use, and a varying may not be used in
+	// vertex() before it is assigned
+	uv_base_dark = vec4(map_uv(0, UV), map_uv(1, dark_uv2 ? UV2 : UV));
+	uv_glow_decal = vec4(map_uv(2, UV), map_uv(3, UV));
+	vec2 detail = map_uv(4, detail_uv2 ? UV2 : UV);
 	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vcolor = has_vcolor ? CUSTOM0 : vec4(1.0);
-	fog_share = no_fog ? 0.0 : ms2_fog_share(VIEW_MATRIX, world_pos, CAMERA_VISIBLE_LAYERS);
+	world_pos_fog = vec4(wpos, no_fog ? 0.0 : ms2_fog_share(VIEW_MATRIX, wpos, CAMERA_VISIBLE_LAYERS));
 	env_u_world = normalize((MODEL_MATRIX * vec4(env_u, 0.0)).xyz);
 	env_v_world = normalize((MODEL_MATRIX * vec4(env_v, 0.0)).xyz);
 	// per-vertex lighting (PERVERTEXFORLIGHTS) makes the sphere-map uv in the vertex shader too (NiStandardMaterial,
 	// ENVMAPTYPE on the vertex descriptor without a normal map)
-	env_uv = env_sphere_uv(world_pos, world_normal, INV_VIEW_MATRIX[3].xyz, env_u_world, env_v_world);
+	uv_detail_env = vec4(detail, env_sphere_uv(wpos, world_normal, INV_VIEW_MATRIX[3].xyz, env_u_world, env_v_world));
 #ifdef SHIMMER
 	shimmer_far = ms2_shimmer_far(MODEL_MATRIX[3].xyz);
 #endif
@@ -524,7 +538,7 @@ void fragment() {
 #if defined(LIT) && !defined(ADD)
 	// the lamps (ms2_lamps.gdshaderinc, at night only): their light on the albedo the traced form takes (above), added in
 	// linear light to the client's colour as the tracer adds its lamps, the same in and out of the sun's shadow
-#ifndef RT
+#ifdef LAMP_TERM
 	lamp_add = vec3(0.0);
 	lamp_c0 = vec4(0.0, 0.0, 0.0, 1.0);
 #endif
@@ -535,7 +549,7 @@ void fragment() {
 			vec3 lm = mix(dif, (ms2_ambient * amb + ms2_sun_color * dif) / max(lw, vec3(1e-4)), step(vec3(1e-4), lw));
 			vec3 lamp_a = clamp(ms2_lamp_lin(lm * t.rgb), 0.0, 1.0);
 			vec3 lamp_lit = lamp_a * lamp;
-#ifndef RT
+#ifdef LAMP_TERM
 			lamp_c0.rgb = ms2_lamp_lin(c0);
 			lamp_add = lamp_lit;
 			lamp_alb = lamp_a * ms2_lamp_dim;
@@ -578,7 +592,7 @@ void fragment() {
 #ifndef ADD
 	c = mix(c, ms2_hfog_color, hf);
 	c0 = mix(c0, ms2_hfog_color, hf);
-#if defined(LIT) && !defined(RT)
+#ifdef LAMP_TERM
 	lamp_c0.a = 1.0 - hf;
 #endif
 #endif
@@ -593,7 +607,7 @@ void fragment() {
 		float k = a > 1.0 ? a : 1.0;
 		c = clamp(mix(c, ms2_fog_color, fog_share) * k, 0.0, 1.0);
 		c0 = clamp(mix(c0, ms2_fog_color, fog_share) * k, 0.0, 1.0);
-#if defined(LIT) && !defined(ADD) && !defined(RT)
+#ifdef LAMP_TERM
 		lamp_c0.a *= (1.0 - fog_share) * k;
 #endif
 		a = min(a, 1.0);
@@ -650,7 +664,7 @@ void light() {
 #endif
 		DIFFUSE_LIGHT += sun_share * mix(1.0, att, ms2_receive);
 	}
-#if !defined(ADD) && !defined(RT) && defined(LAMP_SHADOW)
+#ifdef LAMP_TERM
 	// A lamp shadow (game/scripts/LampShadows.cs): an omni light at a grid lamp with its shadow map, its colour coding the
 	// lamp (r / (r + g) = (id + 0.5) / 256) and the slot's fade (b / (r + g)); its attenuation, the engine's omni window
 	// (1 - (d / range)^4)^2 at no decay times the shadow, takes the place of that lamp's window in the light fragment() added
