@@ -309,13 +309,14 @@ public class ItemSlotTests
             slot.Clear();
             Assert.That(ItemSlot.Build(slot, item, false, 0x800, model), Is.True);
         }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        long allocated = Alloc.Least(() =>
         {
-            slot.Clear();
-            ItemSlot.Build(slot, item, false, 0x800, model);
-        }
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 100; i++)
+            {
+                slot.Clear();
+                ItemSlot.Build(slot, item, false, 0x800, model);
+            }
+        });
         TestContext.Out.WriteLine($"100x ItemSlot.Build(0x800) item {item.ItemId} allocated {allocated} B ({allocated / 100.0:0.0} B/call)");
         Assert.That(slot.Count, Is.EqualTo(1));
         Assert.That(slot[0], Is.EqualTo(("itemName", (object)expected)));

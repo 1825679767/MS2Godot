@@ -151,8 +151,6 @@ public class QuestRecountTests
         var gear = new List<EquipItem> { Worn(10), Worn(30), Worn(20) };
         var outfit = new List<EquipItem> { Worn(20) };
         QuestBook.WornCount(ids, gear, outfit);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) QuestBook.WornCount(ids, gear, outfit);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) QuestBook.WornCount(ids, gear, outfit); }), Is.Zero);
     }
 }

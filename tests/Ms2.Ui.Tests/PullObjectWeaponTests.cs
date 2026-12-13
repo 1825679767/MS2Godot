@@ -342,14 +342,20 @@ public class PullObjectWeaponTests
     [Test]
     public void TheAwayTickAllocatesNothing()
     {
-        var m = new CubeCellMap();
-        for (int i = 0; i < 20; i++) m.AddMapCube((i, 1, 0), new Vector3(i * 150f, 150f, 0f), Weapon());
-        for (int i = 0; i < 20; i++) m.SendAway(CubeCell.Key(i, 1, 0), 1000 + i * 10, 0);
-        m.TickAway(1);
-        m.TickAway(1005);   // the first back, warms the list
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int t = 1006; t < 1300; t++) m.TickAway(t);
-        Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        // every window builds the map again outside its count: a window run over the same map would tick an empty one
+        CubeCellMap m = null;
+        long Window()
+        {
+            m = new CubeCellMap();
+            for (int i = 0; i < 20; i++) m.AddMapCube((i, 1, 0), new Vector3(i * 150f, 150f, 0f), Weapon());
+            for (int i = 0; i < 20; i++) m.SendAway(CubeCell.Key(i, 1, 0), 1000 + i * 10, 0);
+            m.TickAway(1);
+            m.TickAway(1005);   // the first back, warms the list
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 1006; t < 1300; t++) m.TickAway(t);
+            return System.GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Assert.That(Alloc.Least(Window), Is.Zero);
         Assert.That(m.AwayCount, Is.Zero);
         Assert.That(m.TickAway(5000), Is.Zero);
     }

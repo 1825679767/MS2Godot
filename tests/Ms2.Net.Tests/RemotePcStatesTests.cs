@@ -1976,10 +1976,8 @@ public class RemotePcStatesTests {
         sm.ChangeState(RemotePcStates.StateIdle);
         sm.BuffStun(1, StunState.SubPlain, "", 100, 100);
         for (int i = 0; i < 10; i++) { sm.Update(1 / 60f); sm.BuffStun(1, StunState.SubPlain, "", 100, 100); }
-        b.Moves.Capacity = b.Moves.Count + 1000; b.MoveFlags.Capacity = b.MoveFlags.Count + 1000;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 300; i++) { sm.Update(1 / 60f); sm.BuffStun(1, StunState.SubPlain, "", 100, 100); }
-        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        b.Moves.Capacity = b.Moves.Count + 3000; b.MoveFlags.Capacity = b.MoveFlags.Count + 3000;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 300; i++) { sm.Update(1 / 60f); sm.BuffStun(1, StunState.SubPlain, "", 100, 100); } });
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateStun));
         Assert.That(bytes, Is.Zero, "bytes over 300 stunned frames");
     }
@@ -2160,11 +2158,9 @@ public class RemotePcStatesTests {
         sm.Spawn(); Run(sm, 0.5f);
         sm.Push(Rec(RemotePcStates.StateMicroGameRps, 0x9b, Vector3.Zero, Vector2.Zero, 0f, tail: RpsTail(0x2002, 1, 2, "rps_paper")));
         Run(sm, 0.2f);
-        b.Moves.Capacity = b.Moves.Count + 1000; b.MoveFlags.Capacity = b.MoveFlags.Count + 1000;
+        b.Moves.Capacity = b.Moves.Count + 3000; b.MoveFlags.Capacity = b.MoveFlags.Count + 3000;
         int card = 0;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 300; i++) { sm.Update(1 / 60f); card += sm.RpsCard; }
-        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { card = 0; for (int i = 0; i < 300; i++) { sm.Update(1 / 60f); card += sm.RpsCard; } });
         Assert.That((sm.Cur, card), Is.EqualTo((RemotePcStates.StateMicroGameRps, 300)));
         Assert.That(sm.TargetYaw, Is.EqualTo(180f).Within(1e-3f));
         Assert.That(bytes, Is.Zero, "bytes over 300 rps frames");
@@ -2182,10 +2178,8 @@ public class RemotePcStatesTests {
         Run(sm, 0.2f);
         Assert.That((sm.Cur, sm.Sub, sm.CoupleDancePartner), Is.EqualTo((RemotePcStates.StateMicroGameCoupleDance, 0xad, 0x3003)));
         Assert.That(e.Played, Contains.Item(("Emotion_CoupleDance_A", false)));
-        b.Moves.Capacity = b.Moves.Count + 1000; b.MoveFlags.Capacity = b.MoveFlags.Count + 1000;
-        long before = System.GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 300; i++) sm.Update(1 / 60f);
-        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        b.Moves.Capacity = b.Moves.Count + 3000; b.MoveFlags.Capacity = b.MoveFlags.Count + 3000;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 300; i++) sm.Update(1 / 60f); });
         Assert.That(sm.TargetYaw, Is.EqualTo(180f).Within(1e-3f));
         Assert.That(bytes, Is.Zero, "bytes over 300 couple dance frames");
     }

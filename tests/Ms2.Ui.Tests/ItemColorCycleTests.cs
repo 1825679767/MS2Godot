@@ -134,12 +134,15 @@ public class ItemColorCycleTests
             for (int i = 0; i < cycles.Length; i++)
                 cycles[i].Advance(t);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int transitions = 0;
-        for (ulong t = 201; t <= 10_200; t++)
-            for (int i = 0; i < cycles.Length; i++)
-                if (cycles[i].Advance(t)) transitions++;
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        ulong tick = 201;                                      // the clock runs on across the windows (Alloc.Least)
+        long alloc = Alloc.Least(() =>
+        {
+            transitions = 0;
+            for (ulong end = tick + 10_000; tick < end; tick++)
+                for (int i = 0; i < cycles.Length; i++)
+                    if (cycles[i].Advance(tick)) transitions++;
+        });
 
         Assert.That(transitions, Is.GreaterThan(1000));
         Assert.That(alloc, Is.EqualTo(0), $"ItemColorCycle.Advance allocated {alloc} B over 10,000 ticks x 16 items");

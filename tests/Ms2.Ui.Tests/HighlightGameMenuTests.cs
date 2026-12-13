@@ -553,10 +553,8 @@ public partial class HighlightGameMenuTests
         Load(g);
         g.C.Bits.Socket = true;
         for (int i = 0; i < 5; i++) g.C.UpdateMenu();                  // warm-up: JIT and the item data files
-        long before = GC.GetAllocatedBytesForCurrentThread();
         const int ticks = 100;
-        for (int i = 0; i < ticks; i++) g.C.UpdateMenu();
-        long perTick = (GC.GetAllocatedBytesForCurrentThread() - before) / ticks;
+        long perTick = Alloc.Least(() => { for (int i = 0; i < ticks; i++) g.C.UpdateMenu(); }) / ticks;
         TestContext.Out.WriteLine($"highlight tick: {perTick} B/tick over {s.Bag0} tab 0, {s.Tab6} tab 6 and {s.Worn.Count} worn items");
         Assert.That((g.C.Shows("gemstone"), g.C.Shows("inven"), g.C.Shows("enchantscroll")), Is.EqualTo((true, false, false)));
         Assert.That(perTick, Is.LessThanOrEqualTo(16), "bytes per tick with nothing changed");

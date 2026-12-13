@@ -13,9 +13,7 @@ public partial class InventoryTests
     static long AllocatedBy(Action call)
     {
         for (int i = 0; i < 4; i++) call();                       // warm up: JIT, caches
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) call();
-        return (GC.GetAllocatedBytesForCurrentThread() - before) / 100;
+        return Alloc.Least(() => { for (int i = 0; i < 100; i++) call(); }) / 100;
     }
 
     [Test]

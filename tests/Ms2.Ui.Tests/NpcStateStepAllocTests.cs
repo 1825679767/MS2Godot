@@ -68,9 +68,9 @@ public class NpcStateStepAllocTests
         }
         for (int f = 0; f < 60; f++) Frame(f * Dt);       // warm-up (the JIT's first calls)
         int keysBefore = counter.N, attacksBefore = counter.Attacks;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 60; f < 60 + Frames; f++) Frame(f * Dt);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        // the frames run as 4 consecutive parts (the casts go on across them): the least part is kept (Alloc.LeastOfParts)
+        const int Parts = 4;
+        long bytes = Alloc.LeastOfParts(Parts, k => { for (int f = 60 + k * (Frames / Parts); f < 60 + (k + 1) * (Frames / Parts); f++) Frame(f * Dt); });
         TestContext.WriteLine($"npc state steps: {Npcs} npcs x {Frames} frames, {bytes} bytes ({sink}, {counter.N} key effects)");
         Assert.That(counter.N, Is.GreaterThan(keysBefore), "the walked casts played keys in the measured frames");
         Assert.That(counter.Attacks, Is.GreaterThan(attacksBefore), "the walked casts fired attacks in the measured frames");

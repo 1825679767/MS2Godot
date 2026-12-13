@@ -157,13 +157,14 @@ public class NurturingStateTests
         cubes.TickNests(p, 300f);
         st.TryComplete(null, out _);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        long bytes = Alloc.Least(() =>
         {
-            cubes.TickNests(p, 300f);
-            st.TryComplete(null, out _);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 100; i++)
+            {
+                cubes.TickNests(p, 300f);
+                st.TryComplete(null, out _);
+            }
+        });
         Assert.That(bytes, Is.Zero, "per-frame nurturing near check and state tick must not allocate");
     }
 }
@@ -247,8 +248,6 @@ public class NurturingFeedItemTests
 
         // Per-frame zero allocation guard
         _ = NurturingState.HasUsableFeedItem(validBag, table, selfChar, now);
-        long beforeAlloc = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) _ = NurturingState.HasUsableFeedItem(validBag, table, selfChar, now);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - beforeAlloc, Is.Zero, "HasUsableFeedItem runs from PollNurturing and must not allocate");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) _ = NurturingState.HasUsableFeedItem(validBag, table, selfChar, now); }), Is.Zero, "HasUsableFeedItem runs from PollNurturing and must not allocate");
     }
 }

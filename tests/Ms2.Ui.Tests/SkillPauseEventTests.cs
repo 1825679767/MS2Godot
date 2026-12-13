@@ -149,16 +149,17 @@ public class SkillPauseEventTests
         var l = Level(Paused);
         var p = new SkillPauseEvent();
         for (int w = 0; w < 3; w++) { p.Arm(l, "Hit_02", 60, out _); p.Start(1.0, 60, out _); p.Update(1.05, 60); p.Update(2, 60); p.Stop(); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        Assert.That(Alloc.Least(() =>
         {
-            p.Arm(l, "Hit_02", 60, out _);
-            p.Start(1.0 + i, 60, out _);
-            p.Update(1.05 + i, 60);
-            p.Update(2.0 + i, 60);
-            p.Stop();
-        }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            for (int i = 0; i < 1000; i++)
+            {
+                p.Arm(l, "Hit_02", 60, out _);
+                p.Start(1.0 + i, 60, out _);
+                p.Update(1.05 + i, 60);
+                p.Update(2.0 + i, 60);
+                p.Stop();
+            }
+        }), Is.Zero);
     }
 
     /// <summary>

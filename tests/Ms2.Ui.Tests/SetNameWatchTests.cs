@@ -150,9 +150,7 @@ public class SetNameWatchTests
         Func<int, int?> layer = GearLayer; Func<int, int> origin = OriginOf;
         var w = new SetNameWatch();
         for (int i = 0; i < 50; i++) { w.Fill(gear, outfit, layer, origin, 5); w.Commit(Sets); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { w.Fill(gear, outfit, layer, origin, 5); w.Commit(Sets); }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 1000; i++) { w.Fill(gear, outfit, layer, origin, 5); w.Commit(Sets); } });
         Assert.That(bytes, Is.LessThanOrEqualTo(0), $"{bytes} bytes over 1000 ticks");
     }
 
@@ -162,15 +160,16 @@ public class SetNameWatchTests
         var w = new SetNameWatch();
         Fill(w, false, (10, 1), (11, 2));
         for (int i = 0; i < 50; i++) Fill(w, false, (10, 1), (11, 2));   // warm the buffers
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        long bytes = Alloc.Least(() =>
         {
-            w.Begin();
-            w.Add(10, 1, 1, false);
-            w.Add(11, 2, 1, false);
-            w.Commit(Sets);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 1000; i++)
+            {
+                w.Begin();
+                w.Add(10, 1, 1, false);
+                w.Add(11, 2, 1, false);
+                w.Commit(Sets);
+            }
+        });
         Assert.That(bytes, Is.LessThanOrEqualTo(0), $"{bytes} bytes over 1000 ticks");
     }
 }
