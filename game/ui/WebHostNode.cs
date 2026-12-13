@@ -23,8 +23,8 @@ public partial class WebHostNode : Node
     {
         if ((uint)id >= WebBrowserService.MaxBrowsers) return;
         string prefix = "img://" + movie.Host.Id + ":webBrowser/";
-        foreach (var n in movie.GetChildren())
-            if (n is As3View v) v.ImageLookup = url => url.StartsWith(prefix, StringComparison.Ordinal) ? TextureFor(id, url[prefix.Length..], v) : null;
+        for (int i = 0, count = movie.GetChildCount(); i < count; i++)
+            if (movie.GetChild(i) is As3View v) v.ImageLookup = url => url.StartsWith(prefix, StringComparison.Ordinal) ? TextureFor(id, url[prefix.Length..], v) : null;
     }
 
     static PageTexture TextureFor(int id, string size, As3View view)
@@ -44,7 +44,7 @@ public partial class WebHostNode : Node
         {
             if (textures[id] is not { } t) continue;
             if (!IsInstanceValid(t.View)) { t.Release(); textures[id] = null; continue; }
-            if (pages.PeekFrame(id, out int w, out int h) && w > 0 && h > 0) t.Take(pages, id, w, h);
+            if (pages.PeekFrame(id, out int w, out int h) && w > 0 && h > 0) t.Upload(pages, id, w, h);
         }
     }
 
@@ -183,7 +183,7 @@ public partial class PageTexture : Texture2D
 
     /// <summary>The page's new frame (<paramref name="w"/> x <paramref name="h"/>) into the page texture; a new size makes a
     /// new image and redraws the sprite.</summary>
-    public void Take(WebHostPages pages, int id, int w, int h)
+    public void Upload(WebHostPages pages, int id, int w, int h)
     {
         int bytes = w * h * 4;
         if (pixels == null || pixels.Length != bytes) pixels = new byte[bytes];   // perf-ok: only when the page size changes
