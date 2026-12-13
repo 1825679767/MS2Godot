@@ -172,6 +172,8 @@ public sealed partial class GameTables
         WriteMusicStoryBookId = k.Int("WriteMusicStoryBookID", WriteMusicStoryBookId);
         UgcInfoDetailViewPage = k.String("UGCInfoDetailViewPage", UgcInfoDetailViewPage);
         UgcInfoStoryBookId = k.Int("UGCInfoStoryBookID", UgcInfoStoryBookId);
+        UgcAttention = k.Int("UGCAttention", UgcAttention);
+        UgcInfringementCenter = k.Int("UGCInfringementCenter", UgcInfringementCenter);
         MusicListenInRadius = k.Float("MusicListenInRadius", MusicListenInRadius);
         MusicListenOutRadius = k.Float("MusicListenOutRadius", MusicListenOutRadius);
         WeddingInvitationMeso = k.Long("WeddingInvitationMeso", WeddingInvitationMeso);
@@ -841,6 +843,10 @@ public sealed partial class GameTables
     /// unit_1402ab440_constantsblocks.cpp:1502-1503): the UGC terms box's web page and story book (<see cref="Hud.UgcTermsGuide"/>).</summary>
     public string UgcInfoDetailViewPage = "http://maplestory2.nexon.com/";
     public int UgcInfoStoryBookId;
+    /// <summary>ClientConstants UGCAttention (+0xdf30) and UGCInfringementCenter (+0xdf88) (Define defaults 1 and 1,
+    /// unit_1402ab440_constantsblocks.cpp:1537-1538): the UGC terms box shows its story book and web page buttons when they are set
+    /// (CMsgBoxData::FillUgcNoticeObj @0x141a058c0, MessageBoxUgcTerms.setBoxType).</summary>
+    public int UgcAttention = 1, UgcInfringementCenter = 1;
     /// <summary>ClientConstants MusicListenInRadius / MusicListenOutRadius (Define defaults 900 and 2200,
     /// unit_1402ab440_constantsblocks.cpp:1506-1507): CInstrumentManager::UpdateVolume distance falloff (instrumentmanager.cpp:1294-1340).</summary>
     public float MusicListenInRadius = 900f, MusicListenOutRadius = 2200f;

@@ -39,4 +39,12 @@ public class UgcTermsGuideTests
         Assert.That(g.Answer(1), Is.True);
         Assert.That(log, Is.EqualTo(new[] { "close 7", "close 7" }));
     }
+
+    [Test]
+    public void TheTermsBoxSendsTheGuideButtonFlagsFromTheConstants()
+    {
+        var o = new MessageBoxData(0x1e).FillObj(false);
+        Assert.That((o["boxType"], o["ugcAttention"], o["ugcInfringementCenter"]), Is.EqualTo(("ugcterms", 1, 1)), "Define defaults 1 and 1");
+        Assert.That(new MessageBoxData(0x1b).FillObj(false).ContainsKey("ugcAttention"), Is.False, "only the ugcterms box");
+    }
 }

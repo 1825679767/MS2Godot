@@ -505,7 +505,8 @@ public class WriteMusicDialogTests
         TestContext.Out.WriteLine($"{set}: WriteMusicDetailWebPage=\"{t.WriteMusicDetailWebPage}\" WriteMusicStoryBookID={t.WriteMusicStoryBookId}");
         // the UGC terms box's guide constants (constantsblocks.cpp:1502-1503)
         Assert.That(t.UgcInfoDetailViewPage, Is.Not.Null);
-        TestContext.Out.WriteLine($"{set}: UGCInfoDetailViewPage=\"{t.UgcInfoDetailViewPage}\" UGCInfoStoryBookID={t.UgcInfoStoryBookId}");
+        TestContext.Out.WriteLine($"{set}: UGCInfoDetailViewPage=\"{t.UgcInfoDetailViewPage}\" UGCInfoStoryBookID={t.UgcInfoStoryBookId}"
+            + $" UGCAttention={t.UgcAttention} UGCInfringementCenter={t.UgcInfringementCenter}");
     }
 
     [TestCaseSource(nameof(Sets))]

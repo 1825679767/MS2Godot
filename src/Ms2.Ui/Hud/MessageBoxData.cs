@@ -359,7 +359,7 @@ public sealed class MessageBoxData
 
     /// <summary>FillObj @0x141a034d0, for the members this port keeps: the common members, the timer (4), the input (2), the first item
     /// (1), the check boxes (8), the size (0x10) and the terms boxes' agreement (WriteAgreement @0x141a056f0, types 0x1b,
-    /// 0x1c and 0x1f) and the hyper link (0x40); the second item and the other per-type members are not ported.
+    /// 0x1c and 0x1f), the UGC terms flags (FillUgcNoticeObj, 0x1e) and the hyper link (0x40); the second item and the other per-type members are not ported.
     /// <paramref name="showModaless"/> is FUN_14151f9c0, <paramref name="rbMerat"/> is feature 0x61. <paramref name="model"/>
     /// holds the item slot bindings (CreateItemInfoSlot); without it the item block is left out.</summary>
     public Dictionary<string, object> FillObj(bool showModaless, bool rbMerat = false, UiModel model = null)
@@ -436,6 +436,12 @@ public sealed class MessageBoxData
         }
         if (Type is 0x1b or 0x1c or 0x1f) o["agreement"] = Agreement;
         if (Type == 0x1d) o["retraction"] = Retraction; // WriteRetraction (@0x141a05730, uimessageboxdata.cpp:420-422, 490-493)
+        if (Type == 0x1e)                               // FillUgcNoticeObj (@0x141a058c0, uimessageboxdata.cpp:428-430, 508-512)
+        {
+            var t = model?.Tables ?? GameTables.Empty;
+            o["ugcAttention"] = t.UgcAttention;
+            o["ugcInfringementCenter"] = t.UgcInfringementCenter;
+        }
         if ((Flags & 0x40) != 0 && LinkTitle.Length > 0)    // uimessageboxdata.cpp:219-223
         {
             o["hyperLinkTitle"] = LinkTitle;
