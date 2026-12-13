@@ -153,6 +153,43 @@ public class RenderStateTests
         }
     }
 
+    /// <summary>The same property state gives a master's clones the system's NiAlphaProperty and NiVertexColorProperty when the
+    /// master has none of its own (NiPSMeshParticleSystem.cpp:270): tomb_hourglass_a01's idle effect master "Editable Mesh" has
+    /// no alpha property, its NiPSMeshParticleSystem has 4333 (blend SRCALPHA/INVSRCALPHA), so the client blends the clones;
+    /// the restore set's flying maple master "Editable Poly#255" likewise. The mafia ball's master takes the system's
+    /// NiVertexColorProperty 0 (LIGHTING_E), on both data sets.</summary>
+    [Test]
+    [GameData]
+    public void MeshParticleMastersTakeTheSystemsAlphaAndVertexColor()
+    {
+        var (packs, spec) = NifEnv.Open();
+        List<ModelMesh> Masters(string file)
+        {
+            string entry = packs.List(Archive).Single(e => e.EndsWith("/" + file, StringComparison.OrdinalIgnoreCase));
+            var sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry)));
+            var list = sc.Systems.Where(s => s.MeshParticles).SelectMany(s => s.MasterMeshes.SelectMany(g => g)).Select(i => sc.Meshes[i].Mesh).ToList();
+            foreach (var m in list) TestContext.Out.WriteLine($"{DataSets.Name} {file} {m.Name} alpha {m.AlphaFlags} vc {m.VertexColorFlags}");
+            return list;
+        }
+        var tomb = Masters("tomb_hourglass_a01_idleeffect.nif").Where(m => m.Name.StartsWith("Editable Mesh")).ToList();
+        var mafia = Masters("eff_mafiastarweapon_attack_01_a_balldestroy_01.nif").Where(m => m.Name.StartsWith("Editable Mesh")).ToList();
+        var maple = DataSets.Name == "kms" ? Masters("40410023_f_flyingmaple_idle.nif").Where(m => m.Name.StartsWith("Editable Poly#255")).ToList() : null;
+        Assert.Multiple(() =>
+        {
+            Assert.That(tomb, Is.Not.Empty);
+            foreach (var m in tomb)
+            {
+                Assert.That(m.AlphaFlags, Is.EqualTo(4333), $"tomb {m.Name}");
+                Assert.That(m.AlphaBlendOn, $"tomb {m.Name}: blended");
+            }
+            Assert.That(mafia, Is.Not.Empty);
+            foreach (var m in mafia) Assert.That(m.VertexColorFlags, Is.EqualTo(0), $"mafia {m.Name}");
+            if (maple == null) return;
+            Assert.That(maple, Has.Count.EqualTo(1));
+            foreach (var m in maple) Assert.That(m.AlphaFlags, Is.EqualTo(4333), $"maple {m.Name}");
+        });
+    }
+
     /// <summary>Every effect particle system's culled side is the draw mode of the nearest NiStencilProperty on it or above it
     /// (the default DRAW_CCW_OR_BOTH without one), as for meshes, on both data sets. The census: no system has one, so every system culls its
     /// back faces; the fixed-normal and per-particle-normal quads are the ones that can show their back.</summary>

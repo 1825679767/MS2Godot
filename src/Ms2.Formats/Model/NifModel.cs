@@ -1186,25 +1186,45 @@ public sealed class ModelData
     /// system marks them unsorted as well (NiSortAdjustNode::OnVisible, NiSortAdjustNode.cpp:36-56). The landing dust's cylinders
     /// (eff_jump_default.nif Cylinder01, a master with no z-buffer property of its own) take the 13 (test, no write) of the
     /// node above the system: the client draws them with ZWRITEENABLE FALSE. The walk stopped at the master's root and
-    /// kept the default 15, so the dust wrote depth and the glass floor drawn after it was cut away.</summary>
+    /// kept the default 15, so the dust wrote depth and the glass floor drawn after it was cut away. The same property state
+    /// gives a master's clones the nearest NiAlphaProperty and NiVertexColorProperty on that walk when the master has none of
+    /// its own (<see cref="ModelMesh.AlphaFlags"/>, <see cref="ModelMesh.VertexColorFlags"/>; e.g. tomb_hourglass_a01's idle
+    /// effect master, blended by the system's 4333); for a mesh that is no master these stay its own.</summary>
     public static void ReadDrawState(NifFile nif, IReadOnlyDictionary<int, int> parent, int block, ModelMesh mesh)
     {
         var B = nif.Blocks;
-        bool zSet = false, stSet = false;
-        for (int n = block, guard = 0; n >= 0 && guard < 256; n = parent.TryGetValue(n, out int up) ? up : MasterSystem(nif, n), guard++)
+        bool zSet = false, stSet = false, viaSystem = false;
+        int al = -1, vc = -1;
+        for (int n = block, guard = 0; n >= 0 && guard < 256; guard++)
         {
             int z = -1, st = -1;
             if (B[n].Type == "NiSortAdjustNode") mesh.NoSort = B[n].IntOr("Sorting Mode", 0) == 1;   // SORTING_OFF
-            if (!B[n].TryGetValue("Properties", out var pv) || pv is not long[] props) continue;
-            foreach (var p in props)
+            if (B[n].TryGetValue("Properties", out var pv) && pv is long[] props)
             {
-                if (p < 0) continue;
-                if (B[(int)p].Type == "NiZBufferProperty") z = (int)p;
-                else if (B[(int)p].Type == "NiStencilProperty") st = (int)p;
+                foreach (var p in props)
+                {
+                    if (p < 0) continue;
+                    var type = B[(int)p].Type;
+                    if (type == "NiZBufferProperty") z = (int)p;
+                    else if (type == "NiStencilProperty") st = (int)p;
+                    else if (type == "NiAlphaProperty" && al < 0) al = (int)p;
+                    else if (type == "NiVertexColorProperty" && vc < 0) vc = (int)p;
+                }
+                if (z >= 0 && !zSet) { mesh.ZFlags = (int)B[z].Int("Flags"); zSet = true; }
+                if (st >= 0 && !stSet) { mesh.DrawMode = ((int)B[st].Int("Flags") >> 10) & 3; stSet = true; }
             }
-            if (z >= 0 && !zSet) { mesh.ZFlags = (int)B[z].Int("Flags"); zSet = true; }
-            if (st >= 0 && !stSet) { mesh.DrawMode = ((int)B[st].Int("Flags") >> 10) & 3; stSet = true; }
+            if (parent.TryGetValue(n, out int up)) n = up;
+            else { n = MasterSystem(nif, n); viaSystem |= n >= 0; }
         }
+        // a master's clones take the alpha and vertex colour state from the same property state as the z-buffer; a mesh
+        // that is no master keeps only its own (its ancestors' are not read here)
+        if (viaSystem && mesh.AlphaFlags < 0 && al >= 0)
+        {
+            mesh.AlphaTest = true;
+            mesh.AlphaFlags = (int)B[al].Int("Flags");
+            mesh.AlphaThreshold = (int)B[al].IntOr("Threshold", 0);
+        }
+        if (viaSystem && mesh.VertexColorFlags < 0 && vc >= 0) mesh.VertexColorFlags = (int)B[vc].Int("Flags");
     }
 
     /// <summary>The NiPSMeshParticleSystem whose "Master Particles" holds block <paramref name="master"/>, or -1 (also for
