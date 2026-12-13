@@ -100,6 +100,7 @@ public static class Hook
     public const string LIVE_GUILD_SHOTS = "MS2_LIVE_GUILD_SHOTS";
     public const string LIVE_GUILD_STEP = "MS2_LIVE_GUILD_STEP";
     public const string LIVE_HOLD = "MS2_LIVE_HOLD";
+    public const string LIVE_WEB_MEASURE = "MS2_LIVE_WEB_MEASURE";
     public const string LIVE_KILL_SECS = "MS2_LIVE_KILL_SECS";
     public const string LIVE_LIFT_AT = "MS2_LIVE_LIFT_AT";
     public const string LIVE_LOCK_ITEM = "MS2_LIVE_LOCK_ITEM";
@@ -240,6 +241,7 @@ public static class Hook
     public const string LIVE_GUILD_SHOTS = null;
     public const string LIVE_GUILD_STEP = null;
     public const string LIVE_HOLD = null;
+    public const string LIVE_WEB_MEASURE = null;
     public const string LIVE_KILL_SECS = null;
     public const string LIVE_LIFT_AT = null;
     public const string LIVE_LOCK_ITEM = null;
