@@ -735,6 +735,8 @@ public partial class LiveSession
                 Check($"quest {id} box {(on ? "ticked" : "unticked")} stays {after}", after == on);
                 await until(() => live.Quests.Get(id) is { } q && q.Tracked == on, 60 * 10); await frames(30);
                 Check($"quest {id} tracked {live.Quests.Get(id)?.Tracked} (wanted {on})", live.Quests.Get(id) is { } t && t.Tracked == on);
+                var inTracker = hud.QuestInTrackerScripted(id);
+                Check($"quest {id} in the HUD tracker: {inTracker} (wanted {on})", inTracker == on);
                 continue;
             }
             if (step == "closeall") { hud.CloseAllDialogsScripted(); await frames(30); continue; }

@@ -416,6 +416,9 @@ public sealed class QuestGuideController : UiController
     /// <summary>The quest log's ShowLimitMessage call (uiquestdialog.cpp:414): common string 0x5f1 as a system message.</summary>
     public void ShowLimitMessage() => Notice?.Invoke(0x5f1);
 
+    /// <summary>Whether the tracker movie holds an entity for the quest (null while the tracker is not loaded).</summary>
+    public bool? TrackerHasQuest(int id) => Loaded ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) : null;
+
     /// <summary>RemoveQuestEntity (@0x141aac360): the movie's removeEntity with the id.</summary>
     void RemoveQuestEntity(int id)
     {

@@ -82,6 +82,9 @@ public partial class HudScene
         return Rt.ToBoolean(host.Get(host.Child("m_checkBox", found), "selected"));
     }
 
+    /// <summary>Scripted runs: whether the main HUD quest tracker holds an entity for the quest (null: tracker not loaded).</summary>
+    public bool? QuestInTrackerScripted(int questId) => questGuideSide?.TrackerHasQuest(questId);
+
     /// <summary>Scripted runs: closes the quest log when open.</summary>
     public void QuestLogCloseScripted() { if (questLog != null && questLogSide is { IsClosed: false }) questLogSide.Close(); }
 
