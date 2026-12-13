@@ -129,10 +129,10 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     }
 
     /// <summary>
-    /// UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f1da0 (uimainplayerinfo.cpp:1177-1198), which MS2InputService::WasKeyPressedGated
+    /// UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f22a0 (uimainplayerinfo.cpp:1177-1198), which MS2InputService::WasKeyPressedGated
     /// calls when the first held shoulder button changes (<see cref="PadInput.ModifiedKeySelect"/>): nothing before the movie loads;
-    /// else the combination's index is its key's action less 800001 (the actions 800001..800003 are L1, L2 and R2's quick slot
-    /// rows), and the movie's showModifiedKeySelect gets { index, bPress, showSkillName, slotNames }, the names of the eight slots
+    /// else the combination's index is its key's action less 800001 (the actions 800001, 800002 and 800003 are L2, R2 and L1 in
+    /// the default pad tables, which the user can rebind, and give rows 0, 1 and 2), and the movie's showModifiedKeySelect gets { index, bPress, showSkillName, slotNames }, the names of the eight slots
     /// from index * 8 (<see cref="SlotDisplayName"/>, "" for a slot the bag lacks). The box, arrow and highlight are the movie's.
     /// </summary>
     public void ShowModifiedKeySelect(int key, bool press)

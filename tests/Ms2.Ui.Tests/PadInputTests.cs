@@ -295,6 +295,48 @@ public class PadInputTests
         Assert.That(GamePadKeys.ButtonOfKey(cancel, PadKinds.Dual), Is.EqualTo(1), "cancel: the Circle");
     }
 
+    // The client's own two default tables, read without the icon art: the same action sits on the same physical button on an Xbox
+    // pad (DefaultXboxKey, kind 1) and on a PlayStation pad (DefaultPSKey, kind 2), so the JoyButton each reads must be equal
+    [TestCase(0x493e1, 0, "jump")]
+    [TestCase(0x493e2, 2, "interact")]
+    [TestCase(0x49409, 1, "cancel")]
+    [GameData]
+    public void XboxAndPlayStationDefaultTablesPutAnActionOnTheSameJoyButton(int action, int joyButton, string what)
+    {
+        int Button(int kind)
+        {
+            var k = new KeyTable(new PackSet(DataSets.Dir()), "en");
+            Assert.That(k.LoadDefaultPadKeys(kind), Is.True);
+            int key = k.FindKeyByActionAndPriority(action, 2);
+            Assert.That(key, Is.Not.EqualTo(0), $"{what} in the default table of kind {kind}");
+            return GamePadKeys.ButtonOfKey(key, kind);
+        }
+        Assert.That(Button(PadKinds.Dual), Is.EqualTo(Button(PadKinds.XInput)), what);
+        Assert.That(Button(PadKinds.XInput), Is.EqualTo(joyButton), what + ": SDL south 0, east 1, west 2");
+    }
+
+    // Any pad joining or leaving can change the kind (DetectGamePad runs on every device change): a DualShock first, an Xbox pad
+    // beside it afterwards must switch the layout, and the Xbox pad leaving must switch it back
+    [Test]
+    public void PadKindIsReadAgainWhenAnyPadConnectsOrLeaves()
+    {
+        var pads = new System.Collections.Generic.List<string> { "PS4 Controller" };
+        int reads = 0;
+        var cache = new PadKindCache(() => { reads++; return pads; });
+        Assert.That(cache.Kind, Is.EqualTo(PadKinds.Dual));
+        Assert.That(cache.Kind, Is.EqualTo(PadKinds.Dual));
+        Assert.That(reads, Is.EqualTo(1), "kept until a pad event");
+        pads.Add("Xbox 360 Controller");
+        cache.OnConnection(1, true);
+        Assert.That(cache.Kind, Is.EqualTo(PadKinds.XInput), "an Xbox pad as device 1");
+        pads.RemoveAt(1);
+        cache.OnConnection(1, false);
+        Assert.That(cache.Kind, Is.EqualTo(PadKinds.Dual), "device 1 left");
+        pads.Clear();
+        cache.OnConnection(0, false);
+        Assert.That(cache.Kind, Is.EqualTo(PadKinds.XInput), "no pad");
+    }
+
     [Test]
     public void ButtonAndKeyMapsAreInversesInBothLayouts()
     {

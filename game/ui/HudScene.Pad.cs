@@ -48,7 +48,7 @@ public partial class HudScene
     }
 
     /// <summary>The held shoulder button changed (<see cref="PadInput.ModifiedKeySelect"/>): the main player info's box over the quick
-    /// slots (UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f1da0).</summary>
+    /// slots (UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f22a0).</summary>
     void PadModifiedKeySelect(int key, bool on) => playerInfo?.ShowModifiedKeySelect(key, on);
 
     /// <summary>The ups of the clicks the cursor mode held when the pad went (pulled, the option off, the HUD's exit), at the

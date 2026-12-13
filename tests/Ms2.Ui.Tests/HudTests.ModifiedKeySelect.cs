@@ -6,7 +6,7 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>Holding a shoulder button on the pad shows the quick slot combination box (GitHub issue #129): the client's
-/// WasKeyPressedGated calls UIMainPlayerInfo::ShowModifiedKeySelect (@0x1419f1da0, uimainplayerinfo.cpp:1177-1198), which hands the
+/// WasKeyPressedGated calls UIMainPlayerInfo::ShowModifiedKeySelect (@0x1419f22a0, uimainplayerinfo.cpp:1177-1198), which hands the
 /// movie { index, bPress, showSkillName, slotNames } for the combination's eight slots; the movie draws the box, the arrow and the
 /// highlight. Before, nothing called the movie, so a held combination showed nothing.</summary>
 public partial class HudTests
