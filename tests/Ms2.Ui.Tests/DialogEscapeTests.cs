@@ -376,6 +376,22 @@ public class DialogEscapeTests
         Assert.That(menu.IsClosed, Is.False, "flag 1 is not closable (IsDialogClosable, uiservice.cpp:1001)");
     }
 
+    [Test]
+    [GameData]
+    public void CloseAllPassesThePlayInstrumentDialog()
+    {
+        var book = new Ms2.Net.Packets.ItemBook { TabOf = _ => 0, BaseSlots = _ => 24 };
+        var inv = new InventoryController { View = new Ms2.Net.Packets.InventoryView(book) };
+        var play = new PlayInstrumentDialogController { Manager = new InstrumentManager() };
+        Load(inv); Load(play);
+        UiController[] registry = { inv, play };
+        Assert.That(play.IsClosed, Is.False, "the play dialog is up");
+        DialogGates.CloseAll(registry);
+        Settle(registry);
+        Assert.That(inv.IsClosed, Is.True, "CloseAllDialogs closes the bag");
+        Assert.That(play.IsClosed, Is.False, "IsDialogClosable refuses the dialog id 0x4eec (uiservice.cpp:1011)");
+    }
+
     /// <summary>Every client dialog whose ctor sets flag 1 (SetFlag(1, 1)): the Esc key and CloseAllDialogs pass it by
     /// (UIDialog::vfunc_13, uidialog.cpp:848; CUIService::IsDialogClosable, uiservice.cpp:1009). The client list is all 24
     /// ctors with the call; UIDPSDialog (uidpsdialog.cpp:67) and UIUGCExtraCNDialog (uiugcextracndialog.cpp:119, the Chinese
