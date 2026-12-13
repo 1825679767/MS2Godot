@@ -44,7 +44,7 @@ public sealed class ServerListDialogController : UiController
     readonly List<ServerListChannelEntry> orderedServers = new();
     bool bannerOpened;
 
-    /// <summary>The server type name the list carried, applied by <see cref="ReceiveServerList"/> (CFeatureManager::SetServerTypeName, uiserverlistdialog.cpp:314).</summary>
+    /// <summary>The server type name the list carried, applied by <see cref="ReceiveServerList"/> as the live type name (CFeatureManager::SetServerTypeName, uiserverlistdialog.cpp:314); it changes no feature level.</summary>
     public string ServerTypeName { get; private set; } = "";
     /// <summary>m_strServer: selected server name (initialised from GameOption.ConnectOption.WorldName, :249).</summary>
     public string ServerName { get; set; } = "";
@@ -107,8 +107,9 @@ public sealed class ServerListDialogController : UiController
         orderedServers.Clear();
         if (list == null) return;
         ServerTypeName = list.EnvName ?? "";
-        // CFeatureManager::SetServerTypeName(packet.ReadString()) (:314): the list's server type becomes the one the lobby's feature
-        // levels are read for, replacing the -env start value; an empty name is ignored there
+        // CFeatureManager::SetServerTypeName(packet.ReadString()) (:314): the list's type becomes the live type name (GetServerTypeName,
+        // GetServerType, IsTestServerType); an empty name is ignored there. The feature levels stay the start type's (the -env value):
+        // the feature manager copied it at startup and SetServerTypeName does not refresh it (featuremanager.cpp:720-725, :1116-1122)
         LobbyFeatures.SetServerTypeName(ServerTypeName);
         foreach (var s in list.Servers)
         {

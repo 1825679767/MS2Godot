@@ -110,8 +110,9 @@ The game opens on a launcher.
 - **Single player:** an offline sandbox with a stub character list. No server is contacted.
 - **Command line:** `--ip=<host> --port=<n>` together with `--ticket=<token>`, or with the environment variable
   `MS2_LIVE_ACCOUNT=user:password`, skips the launcher and connects. An address alone does nothing.
-  - `-env:<type>` (or `env` under `[game]` in `settings.cfg`) picks the server type whose feature levels apply, as
-    the original client takes it. Live by default; Dev or Qa turn on the developer features too.
+  - `-env:<type>` (or `env` under `[game]` in `settings.cfg`) picks the server type whose feature levels apply for
+    the whole session, as in the original client; the server list's type does not change them. Live by default; Dev or Qa
+    turn on the developer features too.
 
 Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
 

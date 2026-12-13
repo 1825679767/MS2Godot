@@ -552,17 +552,19 @@ public class QuestGotoDataSweepTests
         int level = LobbyFeatures.LevelOf(packs, name);
         try
         {
-            Assert.That(LobbyFeatures.ServerType, Is.EqualTo("Live"));
+            Assert.That(LobbyFeatures.StartServerType, Is.EqualTo("Live"));
             bool atLive = PartyButton();
-            LobbyFeatures.SetServerTypeName(LobbyFeatures.EnvArg(new[] { "-env:dev" }));
+            LobbyFeatures.SetStartServerType(LobbyFeatures.EnvArg(new[] { "-env:dev" }));
             bool atDev = PartyButton();
             TestContext.Out.WriteLine($"{env} DirectQuestFindParty level {level}: party button at Live {atLive}, at -env:dev {atDev}");
             if (level > 78) Assert.That(atLive, Is.False, "this data's level is above Live's");
             Assert.That(atDev, Is.True, "Dev's level (99) holds every feature level");
+            LobbyFeatures.SetStartServerType("");
+            Assert.That(LobbyFeatures.StartServerType, Is.EqualTo("dev"), "an empty type is ignored");
             LobbyFeatures.SetServerTypeName("");
-            Assert.That(LobbyFeatures.ServerType, Is.EqualTo("dev"), "an empty type is ignored");
+            Assert.That(LobbyFeatures.ServerType, Is.EqualTo("dev"), "an empty name is ignored");
         }
-        finally { LobbyFeatures.SetServerTypeName("Live"); }
+        finally { LobbyFeatures.SetStartServerType("Live"); }
         Assert.That(LobbyFeatures.IsEnabled(packs, name), Is.EqualTo(level <= 78));
     }
 }
