@@ -284,7 +284,9 @@ public struct HoldTarget
 /// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
 /// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's),
 /// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
-/// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest).
+/// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest), StateWeddingEmotion (0x47,
+/// stateweddingemotiondata.cpp:116-253: the table row's animations in turn or the record's own, looped for the record's
+/// duration, then Idle).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: the trigger emotion, taxi call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -305,7 +307,8 @@ public sealed class RemotePcStates
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
-        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d;
+        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
+        StateWeddingEmotion = 0x47;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -657,6 +660,16 @@ public sealed class RemotePcStates
     public string ReactAnim { get; private set; } = "";
     int pendingReactId;
     string pendingReactAnim = "";
+    /// <summary>WeddingEmotionTable::FindByCode(code)'s animation list (GetWeddingEmotionTable, weddingemotiondata.cpp:110),
+    /// null for an unknown code.</summary>
+    public Func<int, IReadOnlyList<string>> WeddingEmotionNames;
+    /// <summary>The sequence StateWeddingEmotion played last, "" before any.</summary>
+    public string WeddingAnim { get; private set; } = "";
+    WeddingEmotionSyncTail wedding, pendingWedding;
+    string weddingRecordAnim = "", pendingWeddingAnim = "";
+    IReadOnlyList<string> weddingNames;
+    int weddingIndex;
+    double weddingStart;
     object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
@@ -1295,6 +1308,13 @@ public sealed class RemotePcStates
         if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
         // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
         if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
+        // StateWeddingEmotionData::vfunc_2 (@0x140ac65d0, stateweddingemotiondata.cpp:81-98): the tail's flags, duration,
+        // code and keep flag, the record's m_str70 without the table
+        if (r.State == StateWeddingEmotion)
+        {
+            WeddingEmotionSyncTail.TryRead(r.SpecialTail, out pendingWedding);
+            pendingWeddingAnim = pendingWedding.UseTable ? "" : r.GrabNode ?? "";
+        }
         // StateCoupleEmotionData::vfunc_2 (@0x140b7fbe0, statecoupleemotion.cpp:190-205): the emotion (m_n64) and the
         // StateSyncObjectCoupleEmotion fields (requester, partner, animation, end angles, start)
         if (r.State == StateCoupleEmotion) { CoupleEmotion = r.SkillId; CoupleTail = r.SpecialTail; }
@@ -1355,6 +1375,7 @@ public sealed class RemotePcStates
         : Cur == StateGlide ? Glide == null || Glide.RowId == 0 || Glide.RowId != r.GlideId   // StateGlide::vfunc_28 @0x1417c9660 (stateglide.cpp:268-273)
         : Cur == StateMicroGameRps ? subs[StateMicroGameRps] != r.Sub || !RpsSame(r.SpecialTail)   // StateMicroGameRps::vfunc_28 @0x140b87100
         : Cur == StateMicroGameCoupleDance ? subs[StateMicroGameCoupleDance] != r.Sub || !CoupleDanceSame(r.SpecialTail)   // StateMicroGameCoupleDance::vfunc_28 @0x140b89350
+        : Cur == StateWeddingEmotion ? WeddingDiffers(r)
         : Cur == StateEmotion && (!emotionData || emotionId != r.SkillId);
 
     /// <summary>FUN_140b87210 -> StateMicroGameRpsData::FUN_1417c16b0: the kept data's card, mode and action are the record's
@@ -1366,6 +1387,15 @@ public sealed class RemotePcStates
     /// <summary>FUN_140b89410 -> StateMicroGameCoupleDanceData::FUN_1417c1990 (state.cpp:2239): compares m_str.</summary>
     bool CoupleDanceSame(byte[] tail) =>
         coupleDanceRead && CoupleDanceSyncTail.TryRead(tail, out var b) && coupleDance.Action == b.Action;
+
+    /// <summary>StateWeddingEmotion::vfunc_22 (@0x140ac7090, stateweddingemotiondata.cpp:233-253): the record wants another
+    /// animation: the table flag differs, or with the table another code, else another m_str70.</summary>
+    bool WeddingDiffers(SyncRecord r)
+    {
+        WeddingEmotionSyncTail.TryRead(r.SpecialTail, out var t);
+        if (wedding.UseTable != t.UseTable) return true;
+        return wedding.UseTable ? wedding.Code != t.Code : !string.Equals(weddingRecordAnim, r.GrabNode ?? "", StringComparison.Ordinal);
+    }
 
     /// <summary>A swim gem put on this PC: the current state's vfunc_29 (SwimEffects.SwimGemEquipped).</summary>
     public void SwimGemEquipped() => SwimTubes.SwimGemEquipped(Cur, subs[Cur]);
@@ -1839,6 +1869,9 @@ public sealed class RemotePcStates
                 if (ReactAnim.Length != 0) pc.PlayNamed(ReactAnim, 1f);
                 break;
             }
+            case StateWeddingEmotion:
+                WeddingEnter();
+                break;
             case StatePvpWinLose:
             {
                 // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
@@ -3622,6 +3655,11 @@ public sealed class RemotePcStates
             if (n == SubEquipCap || n > SubEquipIdle && n <= SubEquipShoes) WaitingSelectSub(SubEquipIdle);
             return;
         }
+        if (Cur == StateWeddingEmotion)
+        {
+            WeddingEndOfSequence();
+            return;
+        }
         if (Cur == StatePvpWinLose)
         {
             if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
@@ -3632,6 +3670,83 @@ public sealed class RemotePcStates
         transformEffect = 0;
         transformEffectScope = null;
         ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateWeddingEmotion::vfunc_4 (@0x140ac67e0, stateweddingemotiondata.cpp:116-151): the record's data, the start
+    /// (m_n50), then with the table the row's first animation, else the record's own, at FUN_1416713c0's rate without a
+    /// restart; no row, an empty row or no animation goes to Idle. The held item's cube request (SendRequestCube) is
+    /// MyPC's (FUN_1417b84b0). vfunc_3 is State's (no move) and vfunc_5 State's.
+    /// </summary>
+    void WeddingEnter()
+    {
+        wedding = pendingWedding;
+        weddingRecordAnim = pendingWeddingAnim;
+        weddingStart = bodyTime;
+        weddingNames = null;
+        if (wedding.UseTable)
+        {
+            weddingNames = WeddingEmotionNames?.Invoke(wedding.Code);
+            if (weddingNames is { Count: > 0 })
+            {
+                weddingIndex = 0;
+                WeddingAnim = weddingNames[0];
+                pc.PlayNamed(WeddingAnim, pc.AnimSpeed);
+                return;
+            }
+        }
+        else if (weddingRecordAnim.Length != 0)
+        {
+            WeddingAnim = weddingRecordAnim;
+            pc.PlayNamed(WeddingAnim, pc.AnimSpeed);
+            return;
+        }
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateWeddingEmotion::EndOfSequence (@0x140ac6d10, stateweddingemotiondata.cpp:192-228): a loop past its duration
+    /// goes to Idle; with the table the row's next animation from its start at rate 1, Idle after the last one unless it
+    /// loops (no row: Idle); without it a loop plays the record's animation again from its start, else Idle.
+    /// </summary>
+    void WeddingEndOfSequence()
+    {
+        if (wedding.Loop && weddingStart + wedding.DurationMs / 1000.0 < bodyTime)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
+        if (wedding.UseTable)
+        {
+            if (weddingNames is not { Count: > 0 })
+            {
+                ChangeState(StateIdle);
+                return;
+            }
+            int next = (weddingIndex + 1) % weddingNames.Count;
+            if (!wedding.Loop && next <= weddingIndex)
+            {
+                ChangeState(StateIdle);
+                return;
+            }
+            weddingIndex = next;
+            WeddingRestart(weddingNames[next]);
+            return;
+        }
+        if (wedding.Loop)
+        {
+            WeddingRestart(weddingRecordAnim);
+            return;
+        }
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>PlayAnimation(name, 1, true, ...): the sequence from its start even when it is playing.</summary>
+    void WeddingRestart(string name)
+    {
+        WeddingAnim = name;
+        if (pc.IsNamed(name)) pc.StopAnimation();
+        pc.PlayNamed(name, 1f);
     }
 
     /// <summary>FUN_1411a6060(m_n44): the talk's kept effect stops, in the field it was kept in.</summary>

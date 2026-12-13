@@ -323,6 +323,8 @@ public sealed partial class RemoteLayer
         st.SetEmotion = e => SetEmotion(r, e);   // StateWaitingSelect's poses
         st.PvpTeam = () => r.Pvp.Team;   // StatePvPWinLose's MODEPVP entry
         st.ReactorAnimation = ReactorAnimation;   // StateReact's animation
+        // StateWeddingEmotion's row: WeddingEmotionTable::FindByCode, read at the state's enter only
+        st.WeddingEmotionNames = code => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).WeddingEmotions?.FindByCode(unchecked((uint)code));
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";

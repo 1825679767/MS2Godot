@@ -3484,6 +3484,83 @@ public class RemotePcStatesTests {
         Assert.That(shadow, Is.EqualTo(new[] { false, true }));
     }
 
+    static (Body b, RemotePcStates sm, List<int> states, List<int> asked) OnWedding() {
+        var asked = new List<int>();
+        IReadOnlyList<string> Row(int code) { asked.Add(code); return code == 3 ? new[] { "Emotion_Wedding_A", "Emotion_Wedding_B" } : code == 4 ? new[] { "Emotion_Wedding_C" } : null; }
+        var b = new Body { Position = Vector3.Zero };
+        var states = new List<int>();
+        var sm = new RemotePcStates(b) { WeddingEmotionNames = Row };
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        b.Sequences.Clear();
+        sm.StateChanged = states.Add;
+        return (b, sm, states, asked);
+    }
+
+    [Test] public void WeddingEmotionPlaysTheTableRowInTurnThenIdle() {
+        // stateweddingemotiondata.cpp:81-98, 116-151, 192-228: with the table the row's first animation, at each end the
+        // next one from its start, Idle after the last one when it does not loop; no move (State::vfunc_3)
+        var (b, sm, states, asked) = OnWedding();
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.4f, tail: StateSync.WeddingEmotionTail(true, false, 0, 3, false)));
+        Run(sm, 0.5f);
+        Assert.That((sm.Cur, asked.ToArray(), b.Sequences.ToArray()), Is.EqualTo((RemotePcStates.StateWeddingEmotion, new[] { 3 }, new[] { "Emotion_Wedding_A" })));
+        sm.NamedSequenceEnded();
+        Assert.That((sm.Cur, sm.WeddingAnim, b.Sequences[^1]), Is.EqualTo((RemotePcStates.StateWeddingEmotion, "Emotion_Wedding_B", "Emotion_Wedding_B")));
+        sm.NamedSequenceEnded();
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateWeddingEmotion, RemotePcStates.StateIdle }));
+        Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+    }
+
+    [Test] public void WeddingEmotionLoopsTheRecordsAnimationForItsDuration() {
+        // without the table the record's m_str70; a loop plays it again from its start at each end (PlayAnimation(.., 1,
+        // true, false)) until the record's seconds are past, then Idle
+        var (b, sm, states, _) = OnWedding();
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.4f, tail: StateSync.WeddingEmotionTail(false, true, 2, 0, false), anim: "Emotion_HandKiss_A"));
+        Run(sm, 0.5f);
+        Assert.That(b.Sequences.ToArray(), Is.EqualTo(new[] { "Emotion_HandKiss_A" }));
+        int stops = b.Stops, plays = b.NamedRates.Count;
+        Run(sm, 1f);
+        sm.NamedSequenceEnded();
+        Assert.That((sm.Cur, b.Sequences[^1], b.NamedRates.Count - plays, b.NamedRates[^1], b.Stops), Is.EqualTo((RemotePcStates.StateWeddingEmotion, "Emotion_HandKiss_A", 1, 1f, stops + 1)), "played again from its start at rate 1");
+        Run(sm, 1.2f);
+        sm.NamedSequenceEnded();
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateWeddingEmotion, RemotePcStates.StateIdle }));
+    }
+
+    [Test] public void WeddingEmotionWithoutARowOrAnimationGoesIdle() {
+        // vfunc_4: an unknown code (or an empty row) and, without the table, an empty m_str70 go to Idle (vfunc_59(1))
+        var (b, sm, states, asked) = OnWedding();
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.4f, tail: StateSync.WeddingEmotionTail(true, true, 5, 9, false)));
+        Run(sm, 0.5f);
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.6f, tail: StateSync.WeddingEmotionTail(false, false, 0, 0, false)));
+        Run(sm, 0.7f);
+        Assert.That(states, Is.EqualTo(new[] { RemotePcStates.StateWeddingEmotion, RemotePcStates.StateIdle, RemotePcStates.StateWeddingEmotion, RemotePcStates.StateIdle }));
+        Assert.That((asked.ToArray(), b.Sequences.Count), Is.EqualTo((new[] { 9 }, 0)));
+    }
+
+    [Test] public void WeddingEmotionEntersAgainOnlyForAnotherRowOrAnimation() {
+        // vfunc_22 (stateweddingemotiondata.cpp:233-253): the same code keeps the row playing; another code, the table
+        // flag or (without the table) another animation enters the state again
+        var (b, sm, states, asked) = OnWedding();
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.4f, tail: StateSync.WeddingEmotionTail(true, true, 30, 3, false)));
+        Run(sm, 0.5f);
+        sm.NamedSequenceEnded();
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.6f, tail: StateSync.WeddingEmotionTail(true, true, 30, 3, false)));
+        Run(sm, 0.7f);
+        Assert.That((sm.WeddingAnim, asked.Count), Is.EqualTo(("Emotion_Wedding_B", 1)), "the same row keeps playing");
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 0.8f, tail: StateSync.WeddingEmotionTail(true, true, 30, 4, false)));
+        Run(sm, 0.9f);
+        Assert.That((sm.WeddingAnim, asked.ToArray()), Is.EqualTo(("Emotion_Wedding_C", new[] { 3, 4 })));
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 1.0f, tail: StateSync.WeddingEmotionTail(false, true, 30, 0, false), anim: "Emotion_HandKiss_A"));
+        Run(sm, 1.1f);
+        Assert.That(sm.WeddingAnim, Is.EqualTo("Emotion_HandKiss_A"));
+        sm.Push(Rec(RemotePcStates.StateWeddingEmotion, 0, b.Position, Vector2.Zero, 1.2f, tail: StateSync.WeddingEmotionTail(false, true, 30, 0, false), anim: "Emotion_HandKiss_A"));
+        Run(sm, 1.3f);
+        Assert.That(b.Sequences.Count(n => n == "Emotion_HandKiss_A"), Is.EqualTo(1), "the same animation does not enter again");
+        Assert.That(states.Count(s => s == RemotePcStates.StateIdle), Is.EqualTo(0));
+    }
+
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
         // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
         var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };
