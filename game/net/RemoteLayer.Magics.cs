@@ -307,6 +307,9 @@ public sealed partial class RemoteLayer
         st.TagEffect = (_, fx) => KeepOnRemote(owner, actor, fx);
         st.KeepEffect = fx => KeepOnRemote(owner, actor, fx);
         st.InsertEffect = fx => InsertOnRemote(owner, actor, fx);
+        // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
+        // the owner's
+        st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";
         st.TalkFailEffect = talkFailEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Fail") ?? "";

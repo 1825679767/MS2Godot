@@ -849,6 +849,7 @@ public sealed partial class RemotePc : IRemotePc
         SequenceEnds++;
         if (currentAct >= 0) States.SequenceEnded(currentAct);
         else if (States.Cur == RemotePcStates.StateSkill) States.CastSequenceEnded();
+        else States.NamedSequenceEnded();
     }
 
     /// <summary>The current sequence's pass (<see cref="SequencePass"/>), restarted at each play and seek.</summary>

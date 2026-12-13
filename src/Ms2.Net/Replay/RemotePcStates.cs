@@ -251,7 +251,8 @@ public struct HoldTarget
 /// statejumpto.cpp:52-117: without its data it goes to Idle at the first move), StatePush (0x15, statemanager.cpp:869-890:
 /// KNOCK_BACK), StateRevival (0x18, statedead.cpp:324-336: REVIVAL, its end to Idle), StateTalk (0x16,
 /// statetalk.cpp:101-247: IDLE held, the enchant result effect of subs 0x4a / 0x4b), StateSpawn (0x11, statespawn.cpp:65-135:
-/// hidden for the seeded 100-399 ms, then Idle).
+/// hidden for the seeded 100-399 ms, then Idle), StateTransform (0x22, statetransform.cpp:54-86: the fitting doll effect
+/// and Equip_Change_Mantle_A, its end to Idle).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -271,7 +272,7 @@ public sealed class RemotePcStates
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
-        StateSpawn = 0x11;
+        StateSpawn = 0x11, StateTransform = 0x22;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -571,6 +572,10 @@ public sealed class RemotePcStates
     public string TalkSuccessEffect = "", TalkFailEffect = "";
     int talkShown, talkEffect;   // StateTalk m_n40 (the sub the frame last showed), m_n44 (its kept effect)
     object talkEffectScope;
+    /// <summary>An effect a state keeps on the PC itself (CEffectService::FUN_1411a49c0 with SetActor, no sight test):
+    /// the effect xml and the query's object kind (m_nObject: 0 none, else the PC's, WorldService::GetObjectKind); the kept
+    /// effect's id, 0 for none. StateTalk (kind 0) and StateTransform (the PC's kind).</summary>
+    public Func<string, int, int> ActorEffect;
     /// <summary>GameObject::GetObjectId: the PC's object id, StateSpawn's random seed (statespawn.cpp:72).</summary>
     public int ObjectId;
     /// <summary>PCBase::AddHideReason / RemoveHideReason (pcbase.cpp): the reason bit set (true) or cleared.</summary>
@@ -578,6 +583,10 @@ public sealed class RemotePcStates
     /// <summary>StateSpawn's hide reason (statespawn.cpp:71).</summary>
     public const int HideReasonSpawn = 10;
     float spawnWait, spawnElapsed;   // StateSpawn m_timer (s left), m_fElapsed
+    /// <summary>StateTransform::vfunc_4 (statetransform.cpp:56-63): the effect and the sequence by name.</summary>
+    public const string TransformEffect = "CH/Common/Eff_FittingDoll.xml", TransformSequence = "Equip_Change_Mantle_A";
+    int transformEffect;   // StateTransform m_nEffect
+    object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
     public Action<string> EventSound;
@@ -1706,6 +1715,14 @@ public sealed class RemotePcStates
                 HideReason?.Invoke(HideReasonSpawn, true);
                 spawnWait = (SeededNext(ObjectId) % 300 + 100) / 1000f;
                 break;
+            case StateTransform:
+                // StateTransform::vfunc_4 (@0x1417fe4d0, statetransform.cpp:54-64): the fitting doll effect kept on the PC
+                // (its object kind, SetActor), then PlayAnimation("Equip_Change_Mantle_A", 1, false, false); the id before
+                // is overwritten, not stopped
+                transformEffect = ActorEffect?.Invoke(TransformEffect, 1) ?? 0;
+                transformEffectScope = transformEffect != 0 ? StateEffectScope?.Invoke() : null;
+                pc.PlayNamed(TransformSequence, 1f);
+                break;
             case StateTalk:
                 // StateTalk::vfunc_4 (@0x1417fc0a0, statetalk.cpp:101-136): the talk anims are MyPC's (FUN_1417b8560), so
                 // another PC takes sub 0x49 whatever the record's and plays IDLE (vfunc_123(0)) at rate 1 unforced; m_n40
@@ -1893,7 +1910,7 @@ public sealed class RemotePcStates
                 break;
             case StateSpawn:
                 // StateSpawn::vfunc_5 (@0x1417f6260, statespawn.cpp:79-90): hide reason 10 off, the shadow on (the mount id
-                // it reads is unused)
+                // it reads is unused); StateTransform::vfunc_5 does nothing of its own, its effect runs on
                 HideReason?.Invoke(HideReasonSpawn, false);
                 ShadowVisible?.Invoke(true);
                 spawnElapsed = 0;
@@ -3145,7 +3162,7 @@ public sealed class RemotePcStates
         string fx = sub == SubTalkSuccess ? TalkSuccessEffect : sub == SubTalkFail ? TalkFailEffect : "";
         if (fx.Length != 0)
         {
-            talkEffect = KeepEffect?.Invoke(fx) ?? 0;
+            talkEffect = ActorEffect?.Invoke(fx, 0) ?? 0;
             talkEffectScope = talkEffect != 0 ? StateEffectScope?.Invoke() : null;
         }
         talkShown = sub;
@@ -3176,6 +3193,17 @@ public sealed class RemotePcStates
         s2 = (s2 & 0xfffffff8) << 4 ^ (s2 << 2 ^ s2) >> 25;
         s3 = (s3 & 0xfffffff0) << 17 ^ (s3 << 3 ^ s3) >> 11;
         return s1 ^ s2 ^ s3;
+    }
+
+    /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
+    /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle.</summary>
+    public void NamedSequenceEnded()
+    {
+        if (Cur != StateTransform) return;
+        if (transformEffect != 0 && ReferenceEquals(transformEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(transformEffect);
+        transformEffect = 0;
+        transformEffectScope = null;
+        ChangeState(StateIdle);
     }
 
     /// <summary>FUN_1411a6060(m_n44): the talk's kept effect stops, in the field it was kept in.</summary>

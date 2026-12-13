@@ -2787,7 +2787,7 @@ public class RemotePcStatesTests {
         var stops = new List<int>();
         int next = 10;
         object layer = new object();
-        sm.KeepEffect = fx => { kept.Add(fx); return ++next; };
+        sm.ActorEffect = (fx, kind) => { kept.Add(fx); Assert.That(kind, Is.EqualTo(0), "the talk effect is a system object's"); return ++next; };
         sm.StopEffect = stops.Add;
         sm.StateEffectScope = () => layer;
         sm.Spawn();
@@ -2844,6 +2844,42 @@ public class RemotePcStatesTests {
             Assert.That(hides[^1], Is.EqualTo((RemotePcStates.HideReasonSpawn, false)));
             Assert.That(shadow[^1], Is.True);
         }
+    }
+
+    [Test] public void TransformKeepsTheFittingDollEffectUntilItsSequenceEnds() {
+        // statetransform.cpp:54-86: the effect on the PC, the sequence by name; the sequence end stops it and goes Idle
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        var kept = new List<(string, int)>();
+        var stops = new List<int>();
+        int next = 20;
+        object layer = new object();
+        sm.ActorEffect = (fx, kind) => { kept.Add((fx, kind)); return ++next; };
+        sm.StopEffect = stops.Add;
+        sm.StateEffectScope = () => layer;
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(RemotePcStates.StateTransform, 0, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTransform));
+        Assert.That(kept, Is.EqualTo(new[] { (RemotePcStates.TransformEffect, 1) }));
+        Assert.That(b.Sequences[^1], Is.EqualTo(RemotePcStates.TransformSequence));
+        Assert.That(b.NamedRates[^1], Is.EqualTo(1f));
+        Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(stops, Is.EqualTo(new[] { 21 }));
+        // a later record leaving the state does not stop the effect (vfunc_5 has no stop of its own)
+        sm.Push(Rec(RemotePcStates.StateTransform, 0, b.Position, Vector2.Zero, 0.8f));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTransform));
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 1.2f));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(stops, Is.EqualTo(new[] { 21 }));
+        sm.NamedSequenceEnded();
+        Assert.That(stops, Is.EqualTo(new[] { 21 }), "the end outside the state does nothing");
     }
 
     [Test] public void DashRushesForwardThenSkidsToIdle() {
