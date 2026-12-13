@@ -2278,6 +2278,7 @@ public partial class HudScene : Node, IUiStageHost
         ScreenMask();
         if (systemText == null && SystemText != null && systemTextSlot != null && IsInstanceValid(systemTextSlot)) LoadSystemText();
         gameMenu?.UpdateHomeMenu();   // the game menu outlives the field: its home entry follows the new field. A stand-in: the client runs UpdateContractAndHomeMenu from RefreshMenu (the menu's OnLoadComplete and its dirty flag, uigamemenudialog.cpp:855, 1070-1072) and from the UGC events 5/6 (vfunc_ugc_5/6, :2222-2236), which come from ResponseCube 4 and 7 (a plot bought or given up, scenestategame.cpp:9939, 9971; also bound in HudScene.RealEstate); its click re-asks the same test (:1841-1849)
+        OpenGameMakerOnEntry();     // the Design Lab's console, our own feature (no retail caller)
         OpenHomeMenuOnEntry();
         OpenHomeInfoOnEntry();
         OpenHomeResizeOnEntry();

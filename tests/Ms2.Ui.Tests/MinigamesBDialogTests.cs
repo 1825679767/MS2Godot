@@ -1,5 +1,6 @@
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
+using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
@@ -135,6 +136,106 @@ public class MinigamesBDialogTests
         Assert.That(sent[0], Is.Not.EqualTo(sent[1]));
         Assert.That(sent[1], Is.EqualTo(Bytes(new UgdScriptRequest("cmd"))));
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheGameMakerConsoleClosesAtTheFieldUnload(string set)
+    {
+        // the Design Lab's console is opened at the field enter and is no flag 2 dialog: the old field's unload (CloseClosableDialogs,
+        // uiservice.cpp:1496-1510) closes it, and the next field enter opens it again only where the opener says so
+        var c = new GameMakerMainDialogController();
+        Load(c, out _);
+        Assert.That(c.IsClosed, Is.False);
+        Assert.That(c.ReopenedAtFieldEnter, Is.False);
+        Assert.That(DialogGates.CloseClosable(new UiController[] { c }), Is.EqualTo(1));
+        Assert.That(c.IsClosed, Is.True);
+    }
+
+    // The Design Lab console's script packet (Ugd 0x1e) and its cap: the u16 length of WriteString holds 65535 bytes at most, so a longer
+    // script is not sent and a system chat line says so.
+    static GameMakerMainDialogController CapConsole(List<IOutPacket> sent, List<string> chat, string file)
+    {
+        var c = new GameMakerMainDialogController
+        {
+            Send = p => { sent.Add(p); return true; },
+            SystemMessage = chat.Add,
+            ChooseFile = done => done(("/x/a.lua", "a.lua")),
+            ReadFile = _ => file,
+        };
+        Load(c, out _);
+        return c;
+    }
+
+    static void PickAndPlay(GameMakerMainDialogController c)
+    {
+        c.OnCallback("OnOpen", Array.Empty<object>());
+        c.OnCallback("OnPlay", Array.Empty<object>());
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AScriptOverTheCapSendsNothingAndSaysSo(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        PickAndPlay(CapConsole(sent, chat, new string('a', GameMakerMainDialogController.MaxScriptBytes + 1)));
+        Assert.That(sent, Is.Empty);
+        Assert.That(chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText }));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AScriptAtTheCapIsSentWholeWithItsLength(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        PickAndPlay(CapConsole(sent, chat, new string('a', GameMakerMainDialogController.MaxScriptBytes)));
+        Assert.That(chat, Is.Empty);
+        Assert.That(sent, Has.Count.EqualTo(1));
+        var bytes = Bytes(sent[0]);
+        Assert.That(bytes[..4], Is.EqualTo(new byte[] { 0x1e, 0, 0xff, 0xff }), "i16 0x1e, then the u16 length");
+        Assert.That(bytes, Has.Length.EqualTo(4 + GameMakerMainDialogController.MaxScriptBytes));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheCapCountsCharactersAsTheWriterDoes(string set)
+    {
+        // WriteString writes a u16 character count and one byte per character: 65536 two byte characters wrap the length,
+        // 65535 do not (the length is ff ff and the packet is 4 + 65535 bytes)
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        PickAndPlay(CapConsole(sent, chat, new string('\u00e9', 65536)));
+        Assert.That(sent, Is.Empty);
+        Assert.That(chat, Has.Count.EqualTo(1));
+        PickAndPlay(CapConsole(sent, chat, new string('\u00e9', 65535)));
+        Assert.That(sent, Has.Count.EqualTo(1));
+        Assert.That(Bytes(sent[0])[..4], Is.EqualTo(new byte[] { 0x1e, 0, 0xff, 0xff }));
+        Assert.That(Bytes(sent[0]), Has.Length.EqualTo(4 + 65535));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ATypedLineOverTheCapIsNotSentEither(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        var c = CapConsole(sent, chat, null);
+        c.OnCallback("OnExecute", new object[] { new string('b', GameMakerMainDialogController.MaxScriptBytes + 1) });
+        Assert.That(sent, Is.Empty);
+        Assert.That(chat, Has.Count.EqualTo(1));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ATypedLineSendsTheSamePacketAsAFileOfTheSameText(string set)
+    {
+        var sent = new List<IOutPacket>(); var chat = new List<string>();
+        var c = CapConsole(sent, chat, "print(1)");
+        PickAndPlay(c);
+        c.OnCallback("OnExecute", new object[] { "print(1)" });
+        Assert.That(sent, Has.Count.EqualTo(2));
+        Assert.That(Bytes(sent[1]), Is.EqualTo(Bytes(sent[0])));
+        Assert.That(sent[1].Op, Is.EqualTo(Outbound.Ugd));
+        Assert.That(Bytes(sent[1]), Is.EqualTo(new byte[] { 0x1e, 0, 8, 0, (byte)'p', (byte)'r', (byte)'i', (byte)'n', (byte)'t', (byte)'(', (byte)'1', (byte)')' }));
+        Assert.That(chat, Is.Empty);
     }
 
     [TestCaseSource(nameof(Sets))]

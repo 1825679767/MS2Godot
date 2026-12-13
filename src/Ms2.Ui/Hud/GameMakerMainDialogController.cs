@@ -9,6 +9,7 @@ namespace Ms2.Ui.Hud;
 /// filter "Lua Script (*.lua)|*.lua|"; the chosen path is kept and its file name goes to the movie's "setLabel"), OnPlay (reads the
 /// kept file and sends Ugd, i16 0x1e and the text up to its first NUL), OnConsole (nothing) and OnExecute (the command text; empty is ignored, else the
 /// same Ugd packet). vfunc_43 (@0x140c19a30) puts the entity at align 8, (-5, -5).
+/// A script over 65535 bytes (the u16 length of WriteString) is not sent: a system chat line says so (our own rule, the client has none).
 /// <para>STILL-OPEN: the Maple2 server has no Ugd handler; OnPlay with no kept path opens "" in the client (CFile::Open fails and
 /// throws); here nothing is sent then.</para>
 /// </summary>
@@ -31,6 +32,14 @@ public sealed class GameMakerMainDialogController : UiController
     public Func<string, string> ReadFile = _ => null;
     /// <summary>FUN_140710590: sends a packet; false when it did not go out.</summary>
     public Func<IOutPacket, bool> Send = _ => false;
+    /// <summary>The longest script one packet carries: the text is written by WriteString, a u16 length then one byte per
+    /// character (the writer keeps the low byte of each char), so the cap is a character count.</summary>
+    public const int MaxScriptBytes = ushort.MaxValue;
+    /// <summary>The system chat line for a script over <see cref="MaxScriptBytes"/>. Our own text: the client has no such line (it
+    /// would write a length that wraps and send a broken string).</summary>
+    public const string TooLongText = "The script is longer than 65535 bytes, so it was not sent.";
+    /// <summary>Shows a system chat line (a host stand-in for the chat's system message).</summary>
+    public Action<string> SystemMessage = _ => { };
 
     public string Path => path;
 
@@ -63,13 +72,20 @@ public sealed class GameMakerMainDialogController : UiController
         if (path.Length == 0) return;
         if (ReadFile(path) is not { } text) return;
         int end = text.IndexOf('\0');                          // WriteString of the read buffer: up to the first NUL (uigamemakermaindialog.cpp:84-87)
-        Send(new UgdScriptRequest(end >= 0 ? text[..end] : text));
+        SendScript(end >= 0 ? text[..end] : text);
+    }
+
+    /// <summary>The Ugd packet of a script: over <see cref="MaxScriptBytes"/> characters it is not sent and a system line says so.</summary>
+    void SendScript(string script)
+    {
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
+        Send(new UgdScriptRequest(script));
     }
 
     void Execute(string command)
     {
         if (string.IsNullOrEmpty(command)) return;
-        Send(new UgdScriptRequest(command));
+        SendScript(command);
     }
 
     /// <summary>vfunc_43 (@0x140c19a30): ASDialog::vfunc_2(8, -5, -5).</summary>

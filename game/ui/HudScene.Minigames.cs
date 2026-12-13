@@ -70,12 +70,15 @@ public partial class HudScene
         live.MapleopolyReceived += marble;
         live.CardReverseReceived += cards;
         live.UgcPvpControlReceived += pvp;
+        Action ownPc = OpenGameMakerOnEntry;   // the Design Lab's console, once the player exists
+        live.OwnPcCreated += ownPc;
         unwatchMinigames = () =>
         {
             live.PlayArcadeReceived -= arcade;
             live.MapleopolyReceived -= marble;
             live.CardReverseReceived -= cards;
             live.UgcPvpControlReceived -= pvp;
+            live.OwnPcCreated -= ownPc;
             arcadeMain?.OnUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
@@ -215,8 +218,18 @@ public partial class HudScene
         {
             Send = p => live?.SendMinigame(p) ?? false,
             ChooseFile = ChooseLuaFile,
+            SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
             ReadFile = path => { try { return System.IO.File.ReadAllText(path); } catch (Exception) { return null; } },
         };
+    }
+
+    /// <summary>The Design Lab's opener (our own feature, retail has none): the field entry of a GameMaker room opens the console
+    /// (<see cref="GameMakerEntry.Decide"/>). The field unload closes it with the other dialogs (<see cref="CloseClosableDialogs"/>).
+    /// Runs at <see cref="WorldLoadComplete"/> and again when the own player is made (a first call may find no player).</summary>
+    void OpenGameMakerOnEntry()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.CurrentEntry is not { } entry) return;
+        if (GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen)) OpenMinigameDialog("GameMakerMainDialog");
     }
 
     FileDialog luaPicker;   // the shown "Lua Script" dialog, for the live step

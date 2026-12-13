@@ -15,6 +15,12 @@ public static class HomeMenuEntry
 {
     public const int HomeMapType = 3;
 
+    /// <summary>The map type the home dialogs' entry tests read for a field. The Design Lab's data says map type 3 (a build room, so
+    /// the cube layer is on) but it is no home: no owner, no plot, so the home menu and the home info do not open there (our own
+    /// rule, the retail client has no such room). Any other field gives its own map type.</summary>
+    public static int EntryMapType(int fieldId, int mapType)
+        => fieldId == Ms2.Formats.World.DesignLabField.MapId ? 0 : mapType;
+
     /// <summary>Whether the entry opens the menu. <paramref name="mapType"/> null = no field data; <paramref name="hasLocalPlayer"/> is
     /// GetLocalPlayer() != 0 (:760-763); <paramref name="menuOpen"/> = the dialog is already open (a second queued open does nothing).</summary>
     public static bool Decide(int? mapType, bool hasLocalPlayer, bool menuOpen)

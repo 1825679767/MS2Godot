@@ -29,7 +29,7 @@ public partial class HudScene
     {
         FieldData fd = null;
         try { fd = FieldData.FindByXBlock(assets.Packs, xblock); } catch (Exception ex) { GD.PushWarning("home menu field data: " + ex.Message); }
-        return fd?.MapType;
+        return fd == null ? null : HomeMenuEntry.EntryMapType(fd.Id, fd.MapType);
     }
 
     /// <summary>uiservice.cpp:768-769: in plot mode 2 (bTab2) the blueprint market 0x4f7f follows 0x4f7c in the entry's list. Runs from the
