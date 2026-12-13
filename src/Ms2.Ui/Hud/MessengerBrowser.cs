@@ -825,6 +825,8 @@ public sealed class MessengerBrowser
     public Func<int, bool> FeatureEnabled;
     /// <summary>CClubClientManager::GetClubName for type 0x14 lines (see <see cref="ChatHtml.Context.ClubName"/>).</summary>
     public Func<long, string> ClubName = _ => "";
+    /// <summary>FUN_14083bdc0(CMsTime(t), true, "/", ":") for a type 0x19 line's wedding time (see <see cref="ChatHtml.Context.DateText"/>).</summary>
+    public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
 
     /// <summary>The wedding feature vfunc_84 tests before a type 0x19 line.</summary>
     public const int WeddingFeature = 0x104;
@@ -846,7 +848,7 @@ public sealed class MessengerBrowser
     /// Type 10 is a user command and ends it. Other than a whisper sent (4), a blocked name or character ends it. The item
     /// links are coloured (<see cref="ColorItemLinks"/>, :2939). The balloon, then for 0x12 s_guild_chat_mega_phone as a guild
     /// megaphone notice with its sound. The html is the wedding line for 0x19 (read only with feature 0x104, else the line
-    /// is dropped; STILL-OPEN: FUN_141841180 needs the wedding table, so "") or <see cref="ChatHtml.Line"/> at the shared
+    /// is dropped; <see cref="ChatHtml.WeddingLine"/>, FUN_141841180) or <see cref="ChatHtml.Line"/> at the shared
     /// font size, and goes into the log (FUN_141a26e00) and the report log (<see cref="ReportLine"/>) by its kind
     /// (<see cref="ChatHtml.Kind"/>). <paramref name="readWedding"/> reads the packet's WeddingChatHall.
     /// </summary>
@@ -908,20 +910,18 @@ public sealed class MessengerBrowser
             SystemSound?.Invoke(GuildMegaphoneSound);
         }
         string html;
+        var c = new ChatHtml.Context
+        {
+            Tables = t, LocalName = Model?.HasLocalPlayer == true ? Model.Player.Name : null, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText,
+        };
         if (type == 0x19)
         {
             if (!Feature(WeddingFeature)) return;
-            readWedding?.Invoke();
-            html = "";
+            // FUN_1407a5960 reads the hall block, FUN_141841180 makes the line (uimessenger.cpp:2950-2953)
+            // (no reader: no block to read, an empty line as before)
+            html = readWedding?.Invoke() is { } wed ? ChatHtml.WeddingLine(c, m, wed, text, (uint)GlobalScreen.FontSize) : "";
         }
-        else
-        {
-            var c = new ChatHtml.Context
-            {
-                Tables = t, LocalName = Model?.HasLocalPlayer == true ? Model.Player.Name : null, FeatureEnabled = Feature, ClubName = ClubName,
-            };
-            html = ChatHtml.Line(c, m, text, (uint)GlobalScreen.FontSize);
-        }
+        else html = ChatHtml.Line(c, m, text, (uint)GlobalScreen.FontSize);
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind);
         ReportLine(name, html, kind);
