@@ -32,6 +32,27 @@ public class PvpPacketTests {
         Assert.That(PvpMessage.Read(R(w => w.WriteByte((byte)'f'))), Is.EqualTo(new PvpClear()));
     }
 
+    /// <summary>The whole list: CSceneStateGame::OnPvp (scenestategame.cpp:4986-5065: 'f' 'd' 'e' 'r' 'u' 4 9 10 11 12 0x11) and CPVPManager::OnMessage's
+    /// three parts (pvpmanager.cpp:88: the timer 0x67-0x6a, the team tables 0x6b-0x71, the rank duel 0xe 0xf 0x10 0x12 0x13 0x16 0x17 0x19 0x1a-0x1f).
+    /// Each is read into its own record with four bytes of body to spare; any other mode is a PvpOther.</summary>
+    [Test]
+    public void EveryModeTheClientHandlesHasAReader() {
+        var handled = new List<int> { 'f', 'd', 'e', 'r', 'u', 4, 9, 10, 11, 12, 0x11, 0xe, 0xf, 0x10, 0x12, 0x13, 0x16, 0x17, 0x19 };
+        handled.AddRange(Enumerable.Range(0x1a, 6));
+        handled.AddRange(Enumerable.Range(0x67, 4));
+        handled.AddRange(Enumerable.Range(0x6b, 7));
+        Assert.That(handled.Count, Is.EqualTo(36), "list size");
+        for (int mode = 0; mode < 256; mode++) {
+            PvpMessage m;
+            // A reader that stops short of the padding reports the left-over bytes (PacketLayoutException) and one that wants more
+            // than the padding runs out of packet: either way the mode has a reader, which is what is checked.
+            try { m = PvpMessage.Read(R(w => { w.WriteByte((byte)mode); for (int i = 0; i < 8; i++) w.WriteInt(0); })); }
+            catch (Exception e) when (e is PacketLayoutException or IndexOutOfRangeException && handled.Contains(mode)) { continue; }
+            if (handled.Contains(mode)) Assert.That(m, Is.Not.InstanceOf<PvpOther>(), $"mode 0x{mode:x}");
+            else Assert.That(m, Is.EqualTo(new PvpOther((byte)mode)), $"mode 0x{mode:x}");
+        }
+    }
+
     [Test]
     public void AModeTheClientIgnoresLeavesItsBodyUnread() {
         Assert.That(PvpMessage.Read(R(w => { w.WriteByte(0x40); w.WriteInt(5); })), Is.EqualTo(new PvpOther(0x40)));
