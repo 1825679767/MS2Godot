@@ -70,6 +70,7 @@ public partial class Player : CharacterBody3D
         InBattle = inBattle;
         battleTimer = inBattle ? durationSeconds : -1f;
         UpdateWeaponStance();
+        Net.EquipApplier.SetBattleStance(Visual, inBattle);   // the equip models' stance effects (CEquipment::FUN_1411e89d0, pc.cpp:1251)
         FaceEmotion?.SetBattle(inBattle, FaceMs);      // PC::vfunc_66: the rest face
     }
 

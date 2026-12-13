@@ -247,8 +247,27 @@ public sealed class ModelBuilder
         keep == null ? ReadModel(archive, entry)
                      : keep.Get(keep.Models, (archive + "/" + entry).ToLowerInvariant(), () => ReadModel(archive, entry));
 
-    /// <summary>One read of a model nif; a kept builder reads each once, so its load warnings show once.</summary>
-    ModelData ReadModel(string archive, string entry) => Read(NifFile.Load(spec, packs.Read(archive, entry)), archive + "/" + entry);
+    /// <summary>One read of a model nif; a kept builder reads each once, so its load warnings show once. A nif with a D6
+    /// joint has its NiPhysX chain read from the same parse (<see cref="ChainOf"/>).</summary>
+    ModelData ReadModel(string archive, string entry)
+    {
+        var nif = NifFile.Load(spec, packs.Read(archive, entry));
+        var md = Read(nif, archive + "/" + entry);
+        for (int i = 0; i < nif.Blocks.Count; i++)
+        {
+            if (nif.Blocks[i].Type != "NiPhysXD6JointDesc") continue;
+            try { if (PhysXChain.Read(nif, md) is { } chain) chains.AddOrUpdate(md, chain); }
+            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
+            break;
+        }
+        return md;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
+
+    /// <summary>The NiPhysX chain (<see cref="PhysXChain"/>) of a model this builder read, null when its nif has no D6 joint
+    /// (every jointed item chain is a kfm model's nif; the census in PhysXChainTests).</summary>
+    public static PhysXChain ChainOf(ModelData md) => md != null && chains.TryGetValue(md, out var chain) ? chain : null;
 
     /// <summary>A model read from a loaded nif, its load warnings pushed under <paramref name="name"/>; every model read in
     /// the game goes through here so none is silent.</summary>

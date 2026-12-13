@@ -1336,6 +1336,7 @@ public sealed partial class RemoteLayer : Node3D
         pc.DyeCycles = EquipApplier.DyeCyclesOf(visual);
         r.Pc.States.WeaponKeyChanged = () => RefreshWeapons(r);
         UpdateSetName(r);   // the new PC's CEquipment: its worn models load and mark the set (equipmodel.cpp:729)
+        EquipApplier.SetBattleStance(visual, r.InBattle);   // the models' stance effects (FUN_141202bd0 reads vfunc_65)
         RefreshWeapons(r);
         ExpectStance(r);
         // FUN_14165f1f0's vfunc_127 / vfunc_128 (pc.cpp:3443, :3453): the held item's model on layer 5 and its weapon action
@@ -1654,6 +1655,7 @@ public sealed partial class RemoteLayer : Node3D
                     sb.InBattle = bat.Emotion != 0;
                     sb.Pc.BattleStance = sb.InBattle;   // vfunc_65 (m_unk_160), PlayEffects' run test
                     RefreshWeapons(sb);
+                    EquipApplier.SetBattleStance(sb.Visual, sb.InBattle);   // CEquipment::FUN_1411e89d0 (pc.cpp:1251)
                     EnsureBar(sb)?.Stance(sb.InBattle, sb.HpCur, sb.HpMax);
                     BattleStanceChanged?.Invoke(bat.ObjectId, sb.Emotion);
                     break;

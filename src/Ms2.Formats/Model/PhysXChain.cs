@@ -1,0 +1,292 @@
+using System.Numerics;
+using Maple2.File.IO.Nif;
+using Ms2.Formats.Nif;
+
+namespace Ms2.Formats.Model;
+
+/// <summary>
+/// One rigid body of an item's NiPhysX chain (<see cref="PhysXChain"/>), in the frame of the node it drives or follows.
+/// Positions are relative to the body's pivot (the joint point to its parent) and in model units (the PhysX metres times the
+/// prop's PhysX to World Scale), unscaled by the wearer.
+/// </summary>
+public sealed class PhysXChainBody
+{
+    /// <summary>The node, an index into <see cref="ModelData.Bones"/>: the NiPhysXDynamicSrc source of a kinematic body (the
+    /// animation moves the actor), the NiPhysXTransformDest target of a dynamic one (the actor moves the node).</summary>
+    public int Bone;
+    /// <summary>Body Desc flags bit 0x80 (NX_BF_KINEMATIC): the body follows its node and is not simulated.</summary>
+    public bool Kinematic;
+    /// <summary>The body the joint hangs this one on (the D6 joint's actor 0), an index into <see cref="PhysXChain.Bodies"/>;
+    /// -1 for a kinematic body.</summary>
+    public int Parent = -1;
+    /// <summary>Body Desc Mass (kg), Linear Damping and Angular Damping (per second).</summary>
+    public float Mass, LinearDamping, AngularDamping;
+    /// <summary>This body's pivot in its parent's frame, relative to the parent's pivot (the joint's actor 0 Local Anchor).</summary>
+    public Vector3 Anchor;
+    /// <summary>The node's origin relative to the pivot, in this body's frame (minus the joint's actor 1 Local Anchor).</summary>
+    public Vector3 Origin;
+    /// <summary>This body's rest rotation in its parent's frame (the snapshot's actor poses).</summary>
+    public Quaternion RestLocal;
+    /// <summary>The body's far end relative to the pivot, in its own frame: its first child's pivot, else the far point of its
+    /// collision hull along the joint's twist axis. The solver swings the pivot-to-tip segment.</summary>
+    public Vector3 Tip;
+    /// <summary>The joint's frame on the parent (actor 0 Local Axis = x, the twist axis; Local Normal = y), in the parent's frame.</summary>
+    public Quaternion SwingFrame;
+    /// <summary>The joint's swing limits (radians): swing 1 turns about the frame's y, swing 2 about its z. Motion 0 (locked)
+    /// = 0, motion 2 (free) = pi.</summary>
+    public float Swing1, Swing2;
+    /// <summary>The joint's swing motions are limited (motion 1), the ones a limit value moves (<see cref="PhysXChain.WithPonyJoints"/>).</summary>
+    public bool Swing1Limited, Swing2Limited;
+    /// <summary>The D6 joint's Joint Name (UConstraint01 on the pony hairs), null for a kinematic body.</summary>
+    public string JointName;
+    /// <summary>The parent actor's frame in its node's frame (identity on every shipped chain): a joint frame given in the
+    /// actor's frame maps through it.</summary>
+    public Quaternion ParentActorFrame = Quaternion.Identity;
+
+    internal PhysXChainBody Copy() => (PhysXChainBody)MemberwiseClone();
+}
+
+/// <summary>
+/// One &lt;jointangle name soft posz zero negz/&gt; row of a pony hair asset (ModelPart::Load, itemdatastruct.cpp:363-376,
+/// at most 4 rows; the ModelNamedColor defaults of itemdatastruct.cpp:270-276: soft 0.01, the angles 0, an empty or absent
+/// attribute keeps its default). <see cref="Soft"/> is the joint's limit (radians), the angles are degrees of an Euler XYZ turn.
+/// </summary>
+public readonly record struct PonyJoint(string Name, float Soft, float X, float Y, float Z)
+{
+    public const int MaxRows = 4;
+
+    /// <summary>The asset element's jointangle rows, in order, the first <see cref="MaxRows"/>.</summary>
+    public static List<PonyJoint> Read(System.Xml.Linq.XElement asset)
+    {
+        var rows = new List<PonyJoint>();
+        if (asset == null) return rows;
+        foreach (var j in asset.Elements("jointangle"))
+        {
+            if (rows.Count == MaxRows) break;
+            static float F(System.Xml.Linq.XElement e, string a, float d) =>
+                float.TryParse((string)e.Attribute(a), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : d;
+            rows.Add(new PonyJoint((string)j.Attribute("name") ?? "", F(j, "soft", 0.01f), F(j, "posz", 0), F(j, "zero", 0), F(j, "negz", 0)));
+        }
+        return rows;
+    }
+}
+
+/// <summary>
+/// The PhysX rigid-body chains of an item model (a cape, a pony tail, a tail): the NIF's NiPhysXProp snapshot
+/// (NiPhysXPropDesc actors, body descs and D6 joint descs) with each actor's NiPhysXDynamicSrc / NiPhysXTransformDest node.
+/// The client adds the prop to the field's PhysX scene once the kfm model loads (CKfmModel::vfunc_33, kfmmodel.cpp:430); the
+/// kinematic actors follow their animated nodes and the dynamic ones, hung on them by D6 joints (X/Y/Z motion locked = a
+/// ball joint, swing limited, twist locked or limited), write their poses back to their nodes.
+/// </summary>
+public sealed class PhysXChain
+{
+    /// <summary>Kinematic bodies and the dynamic bodies hung on them, every parent before its children.</summary>
+    public PhysXChainBody[] Bodies = [];
+    /// <summary>Dynamic actors left out: no joint, a joint to the world, or a parent left out.</summary>
+    public int Skipped;
+
+    const long KinematicFlag = 0x80;   // NX_BF_KINEMATIC
+
+    /// <summary>
+    /// The chain with a pony hair's joint rows written over its joints, as CPonyTailPhysXHelper::UpdateModelPhysXValues
+    /// (@0x1416962d0, ponytailphysxhelper.cpp:1069-1180) does to the live D6 joints: each joint whose name is a row's
+    /// (the first row of that name of the 4) takes
+    /// <list type="bullet">
+    /// <item>the row's soft as every limit value (SetD6JointLimits @0x141696ea0: linear, swing 1, swing 2, twist low and
+    /// high); the motions stay, so only a limited swing moves (linear and twist are locked or not modelled here);</item>
+    /// <item>actor 0's Local Axis = M (0,0,1) and Local Normal = M (1,0,0), M = NiMatrix3::FromEulerAnglesXYZ of the row's
+    /// angles in radians (copied entry for entry to the NxMat33, FUN_141696f40);</item>
+    /// <item>the anchors from the model root's NiFloatsExtraData "&lt;joint name&gt;0" / "1" times the model scale, else the
+    /// joint's own anchors times it (the extra data is then made from them). No pony hair nif of either data set carries
+    /// that extra data (PhysXChainTests), so the anchors stay the nif's and the model scale is the sim's scale
+    /// (<see cref="PhysXChainSim.Scale"/>).</item>
+    /// </list>
+    /// A row with a non-finite axis is skipped, as the client logs and skips it. Returns this chain when no joint matches,
+    /// else a copy: the cached chain stays the nif's.
+    /// </summary>
+    public PhysXChain WithPonyJoints(IReadOnlyList<PonyJoint> rows)
+    {
+        if (rows == null || rows.Count == 0) return this;
+        PhysXChainBody[] bodies = null;
+        for (int i = 0; i < Bodies.Length; i++)
+        {
+            var b = Bodies[i];
+            if (b.Kinematic || b.JointName == null) continue;
+            int k = -1;
+            for (int r = 0; r < rows.Count && r < PonyJoint.MaxRows; r++)
+                if (rows[r].Name == b.JointName) { k = r; break; }
+            if (k < 0) continue;
+            var row = rows[k];
+            var m = DummyWorld.EulerXyz(row.X, row.Y, row.Z);
+            var axis = Vector3.Transform(new Vector3((float)m[2], (float)m[5], (float)m[8]), b.ParentActorFrame);
+            var normal = Vector3.Transform(new Vector3((float)m[0], (float)m[3], (float)m[6]), b.ParentActorFrame);
+            if (!float.IsFinite(axis.X + axis.Y + axis.Z + normal.X + normal.Y + normal.Z + row.Soft) || axis.LengthSquared() < 1e-12f) continue;
+            bodies ??= (PhysXChainBody[])Bodies.Clone();
+            var c = bodies[i] = b.Copy();
+            if (c.Swing1Limited) c.Swing1 = row.Soft;
+            if (c.Swing2Limited) c.Swing2 = row.Soft;
+            axis = Vector3.Normalize(axis);
+            normal = Vector3.Normalize(normal - axis * Vector3.Dot(normal, axis));
+            c.SwingFrame = Frame(axis, normal);
+        }
+        return bodies == null ? this : new PhysXChain { Bodies = bodies, Skipped = Skipped };
+    }
+
+    /// <summary>The model's chains, or null when it has no NiPhysXProp with a jointed dynamic body.</summary>
+    public static PhysXChain Read(NifFile nif, ModelData md)
+    {
+        var B = nif.Blocks;
+        var prop = B.FirstOrDefault(b => b.Type == "NiPhysXProp");
+        if (prop == null) return null;
+        long snap = prop.Int("Snapshot");
+        if (snap < 0) return null;
+        float scale = prop.Float("PhysX to World Scale");
+        var boneOf = new Dictionary<int, int>();
+        for (int i = 0; i < md.Bones.Count; i++) boneOf[md.Bones[i].Block] = i;
+        // a bone's rest rotation and position relative to the model's root node's parent (the PhysX scene's frame)
+        Xform World(int bone) => md.RootLocal.Compose(md.Bones[bone].World);
+
+        var actors = new Dictionary<int, (int Bone, bool Kin, NifStruct Body, Xform Pose)>();
+        foreach (var ai in B[(int)snap].Ints("Actors"))
+        {
+            if (ai < 0) continue;
+            var a = B[(int)ai];
+            long bi = a.Int("Body Desc");
+            if (bi < 0) continue;   // a static actor
+            var body = B[(int)bi];
+            bool kin = (body.Int("Flags") & KinematicFlag) != 0;
+            long link = kin ? a.Int("Source") : a.Int("Dest");
+            int node = link < 0 ? -1 : (int)B[(int)link].Int(kin ? "Source" : "Target");
+            if (node < 0 || !boneOf.TryGetValue(node, out int bone)) continue;
+            var poses = a.Structs("Poses");
+            var pose = poses.Length > 0 ? PhysXCollision.Matrix34(poses[0]) : Xform.Identity;
+            actors[(int)ai] = (bone, kin, body, new Xform(pose.T * scale, pose.R, 1));
+        }
+        if (!actors.Values.Any(a => !a.Kin)) return null;
+
+        // the joints, by actor: most hang actor 1 on actor 0, some list the child first (jujuwave hair); the side already
+        // placed is the parent
+        var joints = B.Where(b => b.Type == "NiPhysXD6JointDesc" && b.Structs("Actors").Length >= 2).ToList();
+
+        // the actor frame in its node's frame (identity on every shipped chain; kept so a node authored off its actor still works)
+        Quaternion ActorInBone(int ai) => Q(World(actors[ai].Bone).Rotation.Conjugate() * actors[ai].Pose.Rotation);
+        Vector3 ActorVec(int ai, NifStruct v) => Vector3.Transform(V(v), ActorInBone(ai));
+
+        var order = new List<int>();
+        var index = new Dictionary<int, int>();
+        foreach (var (ai, a) in actors) if (a.Kin) { index[ai] = order.Count; order.Add(ai); }
+        var pending = actors.Keys.Where(ai => !actors[ai].Kin).ToList();
+        var chain = new PhysXChain();
+        // each dynamic actor's joint and the index of the joint's parent side (0 or 1)
+        var hang = new Dictionary<int, (NifStruct Joint, int Side)>();
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach (var ai in pending.ToArray())
+                foreach (var j in joints)
+                {
+                    var ja = j.Structs("Actors");
+                    int a0 = (int)ja[0].Int("Actor"), a1 = (int)ja[1].Int("Actor");
+                    int side = a1 == ai && index.ContainsKey(a0) ? 0 : a0 == ai && index.ContainsKey(a1) ? 1 : -1;
+                    if (side < 0) continue;
+                    hang[ai] = (j, side);
+                    index[ai] = order.Count; order.Add(ai); pending.Remove(ai); grew = true;
+                    break;
+                }
+        }
+        chain.Skipped = pending.Count;
+
+        var bodies = new PhysXChainBody[order.Count];
+        for (int k = 0; k < order.Count; k++)
+        {
+            int ai = order[k];
+            var a = actors[ai];
+            var pb = new PhysXChainBody
+            {
+                Bone = a.Bone, Kinematic = a.Kin, Mass = a.Body.Float("Mass"),
+                LinearDamping = a.Body.Float("Linear Damping"), AngularDamping = a.Body.Float("Angular Damping"),
+                RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity,
+            };
+            if (!a.Kin)
+            {
+                var (j, side) = hang[ai];
+                var ja = j.Structs("Actors");
+                var (jp, jc) = (ja[side], ja[1 - side]);
+                int pa = (int)jp.Int("Actor");
+                var p = bodies[index[pa]];
+                pb.Parent = index[pa];
+                // anchors are PhysX metres in each actor's frame
+                var anchor0 = ActorVec(pa, jp.Struct("Local Anchor")) * scale;
+                var anchor1 = ActorVec(ai, jc.Struct("Local Anchor")) * scale;
+                pb.Anchor = anchor0 + p.Origin;    // relative to the parent's pivot (the parent's origin is its pivot + Origin)
+                pb.Origin = -anchor1;
+                pb.RestLocal = Quaternion.Normalize(Q(World(actors[pa].Bone).Rotation.Conjugate() * World(a.Bone).Rotation));
+                var axis = Vector3.Normalize(ActorVec(pa, jp.Struct("Local Axis")));
+                var normal = ActorVec(pa, jp.Struct("Local Normal"));
+                normal = Vector3.Normalize(normal - axis * Vector3.Dot(normal, axis));
+                pb.SwingFrame = Frame(axis, normal);
+                pb.Swing1 = Limit(j.Int("Swing 1 Motion"), j.Struct("Swing 1 Limit"));
+                pb.Swing2 = Limit(j.Int("Swing 2 Motion"), j.Struct("Swing 2 Limit"));
+                pb.Swing1Limited = j.Int("Swing 1 Motion") == 1;
+                pb.Swing2Limited = j.Int("Swing 2 Motion") == 1;
+                pb.JointName = nif.StrField(j, "Joint Name");
+                pb.ParentActorFrame = ActorInBone(pa);
+                // the leaf's tip: the far hull point along its twist axis (the child side's Local Axis)
+                var twist = Vector3.Normalize(ActorVec(ai, jc.Struct("Local Axis")));
+                float reach = HullReach(B, B[ai], twist, ActorInBone(ai), scale, anchor1);
+                pb.Tip = twist * (reach > 0 ? reach : Vector3.Distance(Vector3.Zero, p.Tip) * 0.5f);
+            }
+            bodies[k] = pb;
+        }
+        // a body with children ends at its first child's pivot
+        for (int k = 0; k < bodies.Length; k++)
+            if (bodies[k].Parent >= 0 && !bodies[bodies[k].Parent].Kinematic && FirstChild(bodies, bodies[k].Parent) == k)
+                bodies[bodies[k].Parent].Tip = bodies[k].Anchor;
+        chain.Bodies = bodies;
+        return chain;
+    }
+
+    static int FirstChild(PhysXChainBody[] bodies, int parent)
+    {
+        for (int k = 0; k < bodies.Length; k++) if (bodies[k].Parent == parent) return k;
+        return -1;
+    }
+
+    /// <summary>D6 motion 0 = locked, 1 = limited (the limit's Value), 2 = free.</summary>
+    static float Limit(long motion, NifStruct limit) => motion switch { 0 => 0f, 1 => limit.Float("Value"), _ => MathF.PI };
+
+    /// <summary>The farthest hull vertex along <paramref name="axis"/> from the pivot (model units, the body's frame), 0 if none reads.</summary>
+    static float HullReach(List<NifStruct> B, NifStruct actor, Vector3 axis, Quaternion actorInBone, float scale, Vector3 pivot)
+    {
+        float best = 0;
+        foreach (var si in actor.Ints("Shape Descriptions"))
+        {
+            if (si < 0) continue;
+            var sh = B[(int)si];
+            long mi = sh.Int("Mesh");
+            if (mi < 0) continue;
+            PhysXMesh px;
+            try { px = new PhysXMesh(B[(int)mi].Struct("Mesh Data").Bytes("Data")); }
+            catch { continue; }
+            var local = PhysXCollision.Matrix34(sh.Struct("Local Pose"));
+            foreach (var v in px.Vertices)
+            {
+                var p = local.Apply(new Vec3(v.X, v.Y, v.Z));
+                var q = Vector3.Transform(new Vector3((float)p.X, (float)p.Y, (float)p.Z), actorInBone) * scale;
+                best = MathF.Max(best, Vector3.Dot(q - pivot, axis));
+            }
+        }
+        return best;
+    }
+
+    static Vector3 V(NifStruct v) => new(v.Float("x"), v.Float("y"), v.Float("z"));
+    static Quaternion Q(Quat q) => new((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
+
+    /// <summary>The rotation taking x to <paramref name="x"/> and y to <paramref name="y"/> (both unit, orthogonal).</summary>
+    public static Quaternion Frame(Vector3 x, Vector3 y)
+    {
+        var z = Vector3.Cross(x, y);
+        var m = new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1);   // rows = images of the axes
+        return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
+    }
+}
