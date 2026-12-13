@@ -32,5 +32,6 @@ sealed class HomeOptionHost(Net.LiveSession live, GameOptionHost options, Func<i
     public void SendRow(int row, bool on, int level) => live.SendHomeOptionRow(row, on, level);
 
     /// <summary>CFieldData::FUN_140374410: the field's map type is 3 (home).</summary>
-    public static bool FieldIsHome(Ms2.Formats.Pack.PackSet packs, int id) => Ms2.Formats.World.FieldData.FindById(packs, id)?.MapType == 3;
+    public static bool FieldIsHome(Ms2.Formats.Pack.PackSet packs, int id) =>
+        Ms2.Formats.World.FieldData.FindById(packs, id) is { } fd && Ms2.Ui.Hud.HomeMenuEntry.EntryMapType(fd.Id, fd.MapType) == 3;
 }
