@@ -7,7 +7,12 @@ namespace Ms2.Ui;
 /// cluster is the d-pad and the right cluster the face buttons. Godot reports a pad's buttons in SDL's positional layout, so
 /// each button maps to the slot at the same place: the south face button is RDOWN (0x9b), the north RUP (0x9a).
 /// RemapPadButtonForDualShock (@0x140d8c150) swaps six slots for pad kind 2, where DirectInput reports a DualShock's raw
-/// button order; SDL already reports that pad in the positional layout, so the swap has no counterpart here.
+/// button order; SDL already reports those (the triggers, stick clicks, start and select) at their positions, so that swap has
+/// no counterpart here. The face buttons are the other part: the client's slot names are the Xbox letters (y 0x9a, a 0x9b, x 0x9c,
+/// b 0x9d) and the dual icons export_icon_key_dual_* draw them in DirectInput's order (component_v1.gfx: dual_a is the Square,
+/// dual_b the Cross, dual_x the Circle, dual_y the Triangle), so with pad kind 2 a DualShock's Square is the slot a, its Cross
+/// the slot b, its Circle the slot x and its Triangle the slot y, not the south / east / west / north positions
+/// (DefaultPSKey.xml: jump 0x9d the Cross, interact 0x9b the Square, cancel 0x9c the Circle).
 /// L2 and R2 (0x97, 0x99) are the triggers: NiInputXInputGamePad (NiInputXInputGamePad.cpp:147-150) hands bLeftTrigger and
 /// bRightTrigger (0..255) to NiInputGamePad::UpdateAnalogButton (@0x141d07150, NiInputGamePad.cpp:421-470), which holds the
 /// button down while the value is at least ms_iDefaultAnalogThreshold (32: the exe's .data int at 0x1439fae7c, read by its two
@@ -23,12 +28,13 @@ public static class GamePadKeys
 
     /// <summary>The key id of Godot's JoyButton <paramref name="button"/> (SDL order: A 0, B 1, X 2, Y 3, Back 4, Guide 5, Start 6,
     /// LeftStick 7, RightStick 8, LeftShoulder 9, RightShoulder 10, DpadUp 11 .. DpadRight 14); 0 for a button the client has
-    /// no slot for (Guide, Misc1, the paddles, the touchpad).</summary>
-    public static int KeyOfButton(int button) => button switch
+    /// no slot for (Guide, Misc1, the paddles, the touchpad). <paramref name="padKind"/> 2 (<see cref="PadKinds.Dual"/>) reads the face
+    /// buttons in the dual icons' order (the class summary).</summary>
+    public static int KeyOfButton(int button, int padKind = PadKinds.XInput) => button switch
     {
-        0 => South,
-        1 => East,
-        2 => West,
+        0 => padKind == PadKinds.Dual ? East : South,
+        1 => padKind == PadKinds.Dual ? West : East,
+        2 => padKind == PadKinds.Dual ? South : West,
         3 => North,
         4 => Select,
         6 => Start,
@@ -45,11 +51,11 @@ public static class GamePadKeys
 
     /// <summary>Godot's JoyButton for key id <paramref name="key"/> (<see cref="KeyOfButton"/> the other way); -1 for none (the
     /// triggers L2 / R2 are axes).</summary>
-    public static int ButtonOfKey(int key) => key switch
+    public static int ButtonOfKey(int key, int padKind = PadKinds.XInput) => key switch
     {
-        South => 0,
-        East => 1,
-        West => 2,
+        South => padKind == PadKinds.Dual ? 2 : 0,
+        East => padKind == PadKinds.Dual ? 0 : 1,
+        West => padKind == PadKinds.Dual ? 1 : 2,
         North => 3,
         Select => 4,
         Start => 6,

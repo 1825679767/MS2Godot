@@ -19,6 +19,39 @@ public static class PadPoll
     /// <summary>The pad is read: the pad option, or the --gamepad switch (<see cref="MoveInput.GamePad"/>).</summary>
     public static bool Enabled => MoveInput.GamePad || GameOptions.GamePad.Use;
 
+    static int kind = -1;
+
+    /// <summary>The layout of the connected pads for <see cref="GamePadKeys"/>' face buttons, by the rule of
+    /// <c>GameOptionHost.DetectPadKind</c> (so the button read and the key icon agree): <see cref="PadKinds.XInput"/> when a pad's
+    /// name says Xbox or XInput, <see cref="PadKinds.Dual"/> when only other pads are there. Read again when a pad connects or leaves.</summary>
+    public static int Kind
+    {
+        get
+        {
+            if (kind < 0) { Hook(); kind = ReadKind(); }
+            return kind;
+        }
+    }
+
+    static void Hook()
+    {
+        if (hooked) return;
+        hooked = true;
+        Input.JoyConnectionChanged += OnJoyConnection;
+    }
+
+    static int ReadKind()
+    {
+        bool other = false;
+        foreach (int id in Input.GetConnectedJoypads())
+        {
+            string name = Input.GetJoyName(id).ToLowerInvariant();
+            if (name.Contains("xbox") || name.Contains("xinput")) return PadKinds.XInput;
+            other = true;
+        }
+        return other ? PadKinds.Dual : PadKinds.XInput;
+    }
+
     public static PadInput Poll(KeyTable keys = null)
     {
         var pad = PadInput.Shared;
@@ -29,7 +62,7 @@ public static class PadPoll
         ulong frame = Engine.GetProcessFrames();
         if (frame == polledFrame) return pad;
         polledFrame = frame;
-        if (!hooked) { hooked = true; Input.JoyConnectionChanged += OnJoyConnection; }
+        Hook();
         if (!connected) { pad.Update(false, 0, 0, 0, 0, 0); return pad; }   // pulled: up, the cursor mode kept
         uint bits = 0;
         for (int key = GamePadKeys.DpadUp; key <= GamePadKeys.Select; key++)
@@ -42,14 +75,14 @@ public static class PadPoll
 
     static void OnJoyConnection(long device, bool on)
     {
-        if (device == 0) connected = on;
+        if (device == 0) { connected = on; kind = -1; }
     }
 
     static bool Down(int key)
     {
         if (key == GamePadKeys.L2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
         if (key == GamePadKeys.R2) return GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
-        int button = GamePadKeys.ButtonOfKey(key);
+        int button = GamePadKeys.ButtonOfKey(key, Kind);
         return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
     }
 }

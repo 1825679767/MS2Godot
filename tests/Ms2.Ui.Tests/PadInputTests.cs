@@ -223,6 +223,87 @@ public class PadInputTests
         Assert.That(k.GetKeyName(GamePadKeys.North), Is.EqualTo("Y"), "feature off: the name");
     }
 
+    // The pad icons are the art of a physical button: component_v1.gfx draws export_icon_key_xbox_{a,b,x,y} as the south / east /
+    // west / north face button and export_icon_key_dual_{a,b,x,y} as the DualShock's Square / Cross / Circle / Triangle. The SDL
+    // JoyButton index of the button each icon shows, per layout (Godot: 0 south, 1 east, 2 west, 3 north; the south one is the
+    // Cross, the east the Circle, the west the Square on a DualShock).
+    static int ButtonOfIcon(string layout, string icon) => (layout, icon) switch
+    {
+        ("xbox", "a") => 0, ("xbox", "b") => 1, ("xbox", "x") => 2, ("xbox", "y") => 3,
+        ("dual", "b") => 0, ("dual", "x") => 1, ("dual", "a") => 2, ("dual", "y") => 3,
+        (_, "back") => 4, (_, "start") => 6, (_, "fa") => 7, (_, "fb") => 8, (_, "lb") => 9, (_, "rb") => 10,
+        (_, "dup") => 11, (_, "ddown") => 12, (_, "dleft") => 13, (_, "dright") => 14,
+        (_, "lt" or "rt" or "lsleft" or "lsright" or "lsup" or "lsdown" or "rsleft" or "rsright" or "rsup" or "rsdown") => -1,   // axes
+        _ => -2,
+    };
+
+    static string[] IconsOf(string html)
+    {
+        var l = new System.Collections.Generic.List<string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, "export_icon_key_(?:xbox|dual)_([a-z]+)"))
+            l.Add(m.Groups[1].Value);
+        return l.ToArray();
+    }
+
+    // Every action with a pad row, both layouts: the button the key table reads for the row (ButtonOfKey) is the button its prompt
+    // draws (GetKeyName), for a single key and for each part of a combo
+    [TestCase(PadKinds.XInput, "xbox")]
+    [TestCase(PadKinds.Dual, "dual")]
+    [GameData]
+    public void EveryPadBindingsPromptDrawsTheButtonThatIsRead(int kind, string layout)
+    {
+        var k = new KeyTable(new PackSet(DataSets.Dir()), "en");
+        Assert.That(k.LoadDefaultPadKeys(kind), Is.True);
+        k.PadFeature = () => true;
+        k.PadKind = () => kind;
+        var bound = new System.Collections.Generic.List<int>();
+        k.GetBoundPadKeys(bound);
+        Assert.That(bound.Count, Is.GreaterThan(30), "the default pad table's rows");
+        var bad = new System.Collections.Generic.List<string>();
+        foreach (int key in bound)
+        {
+            var parts = key > 0xff
+                ? new[] { ((key >> 8) & 0xff) + 0x91, (key & 0xff) + 0x91 }
+                : new[] { key };
+            var icons = IconsOf(k.GetKeyName(key));
+            Assert.That(icons.Length, Is.EqualTo(parts.Length), $"icons of key {key:x}");
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int shown = ButtonOfIcon(layout, icons[i]);
+                int read = GamePadKeys.ButtonOfKey(parts[i], kind);
+                if (shown != read) bad.Add($"action {k.GetKeyAction(key)} key {key:x} part {parts[i]:x}: reads JoyButton {read}, prompt draws {icons[i]} (JoyButton {shown})");
+            }
+        }
+        Assert.That(bad, Is.Empty, layout);
+    }
+
+    // GitHub issue #128: on a PlayStation pad the interact prompt named the Circle while the Square did it
+    [Test]
+    [GameData]
+    public void DualShockInteractIsTheSquareAndItsPromptIsTheSquareArt()
+    {
+        var k = new KeyTable(new PackSet(DataSets.Dir()), "en");
+        Assert.That(k.LoadDefaultPadKeys(PadKinds.Dual), Is.True);
+        k.PadFeature = () => true;
+        k.PadKind = () => PadKinds.Dual;
+        int interact = k.FindKeyByActionAndPriority(ActionTooltipController.ActionKeyCode, 2);
+        Assert.That(GamePadKeys.ButtonOfKey(interact, PadKinds.Dual), Is.EqualTo(2), "SDL's west button is the Square");
+        Assert.That(GamePadKeys.KeyOfButton(2, PadKinds.Dual), Is.EqualTo(interact));
+        Assert.That(k.GetKeyName(interact), Does.StartWith("<Img Src='export_icon_key_dual_a'"), "the Square art");
+        int jump = k.FindKeyByActionAndPriority(0x493e1, 2), cancel = k.FindKeyByActionAndPriority(0x49409, 2);
+        Assert.That(GamePadKeys.ButtonOfKey(jump, PadKinds.Dual), Is.EqualTo(0), "jump: the Cross");
+        Assert.That(GamePadKeys.ButtonOfKey(cancel, PadKinds.Dual), Is.EqualTo(1), "cancel: the Circle");
+    }
+
+    [Test]
+    public void ButtonAndKeyMapsAreInversesInBothLayouts()
+    {
+        foreach (int kind in new[] { PadKinds.XInput, PadKinds.Dual })
+            for (int b = 0; b <= 14; b++)
+                if (GamePadKeys.KeyOfButton(b, kind) is var key and not 0)
+                    Assert.That(GamePadKeys.ButtonOfKey(key, kind), Is.EqualTo(b), $"kind {kind} button {b}");
+    }
+
     [Test]
     [GameData]
     public void DpadWithL2HeldGivesTheQuickSlotComboNotTheWindowKey()
