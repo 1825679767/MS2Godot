@@ -14,8 +14,8 @@ namespace Ms2.Ui.Hud;
 /// management (the invite, expel, grade and master change, the notice, the own memo, the propensity and the search flag), the grade edit (OnChangeGrade) and the rank buttons (the ranking dialog 0x4f24 and the web browser 0x4e6a are
 /// events: neither is in this client).
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
-/// STILL-OPEN: the other in-guild pages (House, Storage, Raid, ChampionShip,
-/// ChampionShipHistroy) and their callbacks (PvP, mail and house), the character card of the master and expel boxes
+/// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
+/// (CreateHousePage and the following). STILL-OPEN: the storage page's item grid (UpdateStoragePage), the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
 /// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the block check of OnClickCreateGuild (CBlockManager
 /// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the championship icon

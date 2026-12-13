@@ -14,7 +14,9 @@ namespace Ms2.Ui;
 /// <item>the camera mode refuses (CameraMgr::FUN_140aed3e0, the mode's vfunc_34).</item>
 /// </list>
 /// STILL-OPEN: what writes m_ready (+0x50) is not known; it is taken as 0, so a stun always closes the gate.
-/// STILL-OPEN: only LocalTargetCameraMode overrides vfunc_34 (its m_108.m_59); that mode has no port, so the camera passes.
+/// STILL-OPEN: only LocalTargetCameraMode overrides vfunc_34 (its m_108.m_59, the setup's CharacterMovable). The mode is ported
+/// (<see cref="LocalTargetCamera"/>) and its flag turns the pc toward the target (Field TurnsTowardTargetYaw), but the own
+/// gate is not asked it: the caller passes no cameraAllowsMove, so the camera passes.
 /// </summary>
 public static class MoveGate
 {
