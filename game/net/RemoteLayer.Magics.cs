@@ -291,6 +291,7 @@ public sealed partial class RemoteLayer
     void HookRideeSkill(Remote r, RemotePc ridee) => HookSkillState(r, ridee.States, ridee, ridee.Visual);
 
     string dashEffect;   // GetCommonResource()->m_strDashEffect, read once
+    string talkSuccessEffect, talkFailEffect;   // GetCommonResource() +0x290 / +0x298, read once
 
     /// <summary>A skill state's hooks for a cast record of the PC <paramref name="r"/>: its magics (by the PC's id), the cast's
     /// effects on <paramref name="actor"/>, the node of the state's owner <paramref name="owner"/>.</summary>
@@ -307,6 +308,8 @@ public sealed partial class RemoteLayer
         st.KeepEffect = fx => KeepOnRemote(owner, actor, fx);
         st.InsertEffect = fx => InsertOnRemote(owner, actor, fx);
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
+        st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";
+        st.TalkFailEffect = talkFailEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Fail") ?? "";
         st.StopEffect = FxTrace ? h => { GD.Print($"fx: remote stop {h} at {Time.GetTicksMsec()}"); StopKeptEffect(h); } : StopKeptEffect;
         st.ReleaseEffect = FxTrace ? h => { GD.Print($"fx: remote release {h} at {Time.GetTicksMsec()}"); ReleaseStateEffect(h); } : ReleaseStateEffect;
     }

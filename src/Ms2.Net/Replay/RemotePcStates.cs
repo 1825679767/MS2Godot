@@ -249,7 +249,8 @@ public struct HoldTarget
 /// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>, StateRope (9, statemanager.cpp:1222-1530):
 /// <see cref="RopeEnter"/>, StateLadder (8, stateladder.cpp:140-597): <see cref="LadderEnter"/>, StateJumpTo (7,
 /// statejumpto.cpp:52-117: without its data it goes to Idle at the first move), StatePush (0x15, statemanager.cpp:869-890:
-/// KNOCK_BACK), StateRevival (0x18, statedead.cpp:324-336: REVIVAL, its end to Idle).
+/// KNOCK_BACK), StateRevival (0x18, statedead.cpp:324-336: REVIVAL, its end to Idle), StateTalk (0x16,
+/// statetalk.cpp:101-247: IDLE held, the enchant result effect of subs 0x4a / 0x4b).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -268,7 +269,10 @@ public sealed class RemotePcStates
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
-        StatePush = 0x15, StateRevival = 0x18;
+        StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16;
+    /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
+    /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
+    public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
     /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
     /// taking hold, letting go.</summary>
     public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
@@ -560,6 +564,11 @@ public sealed class RemotePcStates
     /// <summary>GetCommonResource()-&gt;m_strDashEffect (+0x270, commonresource.cpp:156: the common resource key
     /// "jump_Dash"), the effect StateDash::vfunc_4 inserts on the PC (<see cref="InsertEffect"/>); empty for none.</summary>
     public string DashEffect = "";
+    /// <summary>GetCommonResource()-&gt;+0x290 and +0x298 (the common resource keys "enchant_Success" and "enchant_Fail"),
+    /// the effects StateTalk::vfunc_9 keeps on the PC for subs 0x4a and 0x4b (<see cref="KeepEffect"/>); empty for none.</summary>
+    public string TalkSuccessEffect = "", TalkFailEffect = "";
+    int talkShown, talkEffect;   // StateTalk m_n40 (the sub the frame last showed), m_n44 (its kept effect)
+    object talkEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
     public Action<string> EventSound;
@@ -1680,6 +1689,14 @@ public sealed class RemotePcStates
                 // REVIVAL at rate 1
                 pc.PlayAction(ActRevival, 1f, false);
                 break;
+            case StateTalk:
+                // StateTalk::vfunc_4 (@0x1417fc0a0, statetalk.cpp:101-136): the talk anims are MyPC's (FUN_1417b8560), so
+                // another PC takes sub 0x49 whatever the record's and plays IDLE (vfunc_123(0)) at rate 1 unforced; m_n40
+                // is the sub, so a record's 0x4a / 0x4b shows only when it comes after the enter
+                subs[s] = SubTalkNone;
+                pc.PlayAction(ActIdle, 1f, false);
+                talkShown = SubTalkNone;
+                break;
             case StateCrawl:
                 // StateCrawl::vfunc_4 (@0x1417befc0, state.cpp:1640-1646): the crawl sub whatever the record's, not
                 // crawling, the face rests
@@ -1857,6 +1874,11 @@ public sealed class RemotePcStates
                 subs[s] = 0x1c;
                 Speed = pc.RunSpeed;
                 break;
+            case StateTalk:
+                // StateTalk::vfunc_5 (@0x1417fc460, statetalk.cpp:140-147): the kept effect stops (the talk mode packet is
+                // MyPC's)
+                StopTalkEffect();
+                break;
             case StateDash:
                 Speed = pc.RunSpeed;                          // StateDash::vfunc_5 (@0x1417bfb70, state.cpp:1799-1804)
                 break;
@@ -2001,8 +2023,10 @@ public sealed class RemotePcStates
             case StateFallDamage:
             case StatePlayInstrument:
             case StateFishing:
-                // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing::vfunc_3
-                // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300): vfunc_68 with a zero move
+            case StateTalk:
+                // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk::vfunc_3
+                // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156): vfunc_68 with a
+                // zero move
                 MoveBy(Vector3.Zero, dt);
                 break;
             case StateMicroGameRps:
@@ -2162,6 +2186,7 @@ public sealed class RemotePcStates
             }
             case StateWalk: WalkFrame(); break;
             case StateCrawl: CrawlFrame(); break;
+            case StateTalk: TalkFrame(); break;
             case StateDash: DashFrame(); break;
             case StateSwimDash: SwimDashFrame(); break;
             case StateRope: RopeFrame(); break;
@@ -3082,6 +3107,31 @@ public sealed class RemotePcStates
         if (Cur != StateDash || subs[StateDash] != 0x1d) return;
         subs[StateDash] = 0x20;
         if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateTalk::vfunc_9 (@0x1417fc560, statetalk.cpp:160-197), another PC's part (the talk anims are MyPC's): a sub
+    /// changed since the last frame stops the kept effect (FUN_1411a6060), then 0x4a keeps the enchant success effect and
+    /// 0x4b the fail effect on the PC (FUN_1411a49c0, object 0, SetActor).</summary>
+    void TalkFrame()
+    {
+        int sub = subs[StateTalk];
+        if (talkShown == sub) return;
+        StopTalkEffect();
+        string fx = sub == SubTalkSuccess ? TalkSuccessEffect : sub == SubTalkFail ? TalkFailEffect : "";
+        if (fx.Length != 0)
+        {
+            talkEffect = KeepEffect?.Invoke(fx) ?? 0;
+            talkEffectScope = talkEffect != 0 ? StateEffectScope?.Invoke() : null;
+        }
+        talkShown = sub;
+    }
+
+    /// <summary>FUN_1411a6060(m_n44): the talk's kept effect stops, in the field it was kept in.</summary>
+    void StopTalkEffect()
+    {
+        if (talkEffect != 0 && ReferenceEquals(talkEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(talkEffect);
+        talkEffect = 0;
+        talkEffectScope = null;
     }
 
     /// <summary>NiActorManager's end of sequence (PCBase -> CStateManager::OnEndOfSequence -> the state's EndOfSequence).</summary>

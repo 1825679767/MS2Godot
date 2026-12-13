@@ -2780,6 +2780,43 @@ public class RemotePcStatesTests {
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
     }
 
+    [Test] public void TalkHoldsIdleAndKeepsTheEnchantResultEffectOfALaterSub() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 0) };
+        var sm = new RemotePcStates(b) { TalkSuccessEffect = "ok.xml", TalkFailEffect = "fail.xml" };
+        var kept = new List<string>();
+        var stops = new List<int>();
+        int next = 10;
+        object layer = new object();
+        sm.KeepEffect = fx => { kept.Add(fx); return ++next; };
+        sm.StopEffect = stops.Add;
+        sm.StateEffectScope = () => layer;
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+        Run(sm, 0.3f);
+        b.PlayLog.Clear();
+        // the enter takes sub 0x49 whatever the record's: the success sub of the entering record shows nothing
+        sm.Push(Rec(RemotePcStates.StateTalk, RemotePcStates.SubTalkSuccess, b.Position, Vector2.Zero, 0.4f, yaw: 90));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTalk));
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubTalkNone));
+        Assert.That(b.PlayLog, Does.Contain((RemotePcStates.ActIdle, 1f, false)));
+        Assert.That(kept, Is.Empty);
+        // a later record's sub: success kept, then fail stops it and keeps its own
+        sm.Push(Rec(RemotePcStates.StateTalk, RemotePcStates.SubTalkSuccess, b.Position, Vector2.Zero, 0.8f, yaw: 90));
+        Run(sm, 0.3f);
+        Assert.That(kept, Is.EqualTo(new[] { "ok.xml" }));
+        sm.Push(Rec(RemotePcStates.StateTalk, RemotePcStates.SubTalkFail, b.Position, Vector2.Zero, 1.2f, yaw: 90));
+        Run(sm, 0.3f);
+        Assert.That(kept, Is.EqualTo(new[] { "ok.xml", "fail.xml" }));
+        Assert.That(stops, Is.EqualTo(new[] { 11 }));
+        Assert.That(Vector3.Distance(b.Position, Vector3.Zero), Is.LessThan(0.01f), "the state does not move");
+        // leaving the state stops the kept effect
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 1.6f, yaw: 90));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(stops, Is.EqualTo(new[] { 11, 12 }));
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
