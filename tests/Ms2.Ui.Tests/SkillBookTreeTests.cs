@@ -515,7 +515,8 @@ public class SkillBookTreeTests
         };
         var applied = new List<int>();
         var boxes = new List<MessageBoxData>();
-        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add };
+        bool treeClosed = false;
+        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add, TreeClosed = () => treeClosed };
         var (rt, p) = OpenMovie(src, c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         var h = new UiHost(p, c, model);
@@ -541,6 +542,33 @@ public class SkillBookTreeTests
         boxes.Clear();
         c.OnCallback("onDistribute", new object[] { 3 });
         Assert.That(boxes, Is.Empty);
+    }
+
+    /// <summary>OnMessage @0x140ec4660 (uiskillbookautodistributedialog.cpp:236-237): the yes applies only while the skill window
+    /// is there and not closed (UIDialog::vfunc_55, m_68 &amp;&amp; m_c0 == 2); the window closes either way.</summary>
+    [Test]
+    [GameData]
+    public void TheAutoDistributeYesAppliesOnlyWhileTheSkillWindowIsOpen()
+    {
+        var model = new UiModel(Tables()) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f), HasLocalPlayer = true };
+        var presets = new[] { new AutoDistributePreset("s_skillbook_auto_distribute_kngiht_type_a_jobChange01", "", 0, new uint[] { 1 }, new uint[] { 1 }) };
+        foreach (bool? closed in new bool?[] { true, null, false })
+        {
+            var applied = new List<int>();
+            var boxes = new List<MessageBoxData>();
+            var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add };
+            if (closed is { } v) c.TreeClosed = () => v;
+            var (rt, p) = OpenMovie(src, c.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            var h = new UiHost(p, c, model);
+            Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 10; i++) p.Tick();
+            c.OnCallback("onDistribute", new object[] { 1 });
+            boxes.Single().Callback(0, boxes[0]);
+            Assert.That(applied, closed == false ? Is.EqualTo(new[] { 0 }) : Is.Empty, $"skill window closed={closed?.ToString() ?? "none"}");
+            for (int i = 0; i < 60; i++) p.Tick();
+            Assert.That(c.IsClosed, Is.True, "the window closes either way");
+        }
     }
 
     [Test]

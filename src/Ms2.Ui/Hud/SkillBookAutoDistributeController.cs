@@ -9,9 +9,8 @@ namespace Ms2.Ui.Hud;
 /// type name "SkillBookAutoDistributeDialog", movie uiskillbookautodistributedialog), opened by the skill window's auto distribute
 /// button with the presets its sub job can use. Up to three buttons (m_distribute1..3) show a preset's name and tooltip; a click
 /// (onDistribute, the button number) asks s_msg_skillbook_auto_distribute_msgbox, and its yes answer runs the skill window's
-/// ApplyDistribute and closes this window.
-/// <para>STILL-OPEN: the skill window's vfunc_55 test before ApplyDistribute (OnMessage @0x140ec4660, meaning not recovered; the
-/// window is taken as passing it), the BigData log "skll_auto_distribute", and the modal dialog's own blocking of the screen.</para>
+/// ApplyDistribute (only while the skill window is not closed: <see cref="TreeClosed"/>) and closes this window.
+/// <para>STILL-OPEN: the BigData log "skll_auto_distribute", and the modal dialog's own blocking of the screen.</para>
 /// </summary>
 public sealed class SkillBookAutoDistributeController : ModalDialogController
 {
@@ -29,6 +28,9 @@ public sealed class SkillBookAutoDistributeController : ModalDialogController
     public IReadOnlyList<AutoDistributePreset> Presets = Array.Empty<AutoDistributePreset>();
     /// <summary>The skill window's ApplyDistribute.</summary>
     public Action<int> ApplyDistribute;
+    /// <summary>The skill window's UIDialog::vfunc_55 (@0x1419247d0, uidialog.cpp:487: m_68 &amp;&amp; m_c0 == 2, the dialog closed
+    /// with its close tween done; <see cref="UiController.IsClosed"/>). Null: FUN_1409eb120(0x4f2d) finds no skill window.</summary>
+    public Func<bool> TreeClosed;
     /// <summary>The box is shown (ShowMessageBox).</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
 
@@ -82,12 +84,13 @@ public sealed class SkillBookAutoDistributeController : ModalDialogController
         return true;
     }
 
-    /// <summary>OnMessage @0x140ec4660 (:224), the box's answer: yes runs ApplyDistribute(m_nSelected) and closes this window; the
-    /// box closes either way (the layer takes the next one after the callback).</summary>
+    /// <summary>OnMessage @0x140ec4660 (:224), the box's answer: yes runs ApplyDistribute(m_nSelected) when the skill window is
+    /// there and not closed (:236-237, pTree->vfunc_55() == 0) and closes this window either way; the box closes either way (the
+    /// layer takes the next one after the callback).</summary>
     bool OnConfirm(int result, MessageBoxData box)
     {
         if (result != 0) return true;
-        ApplyDistribute?.Invoke(Selected);
+        if (TreeClosed?.Invoke() == false) ApplyDistribute?.Invoke(Selected);
         Close();
         return true;
     }
