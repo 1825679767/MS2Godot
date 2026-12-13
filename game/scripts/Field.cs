@@ -649,7 +649,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             steps.EffectFile = f => ground.Play(f, player.GlobalPosition, player.Visual?.GlobalRotation.Y ?? 0);
             steps.Ground = () => player.GroundMaterial;
             // PlayEffects' tests for MyPC (groundeffectdata.cpp:278-291): the job group's battle stance "run*" skip; MyPC passes
-            // the optimizer test; the first-person camera's hide flag (m_unk_b0) is not ported (no first-person camera)
+            // the optimizer test; the first-person camera's hide flag (m_unk_b0) stays off: that mode (CFPSCameraMode, camera mode
+            // 10) is not ported; its two entries are a camera function cube that no item installs (ObjectData.FunctionCube.Camera)
+            // and the developer camera keys' mode cycle (CameraMgr::FUN_140aea7f0, camera.cpp:1917-1918, 1952-1988: Ctrl+F6, every account in
+            // the KR region, account GM level 52 and up in the NA region), which is not ported with its other five modes
             steps.Allows = (action, g) => Ms2.Net.Replay.GroundEffectGate.Allows(true, Net.LiveSession.Instance?.Me.User?.JobCode ?? 0,
                 player.InBattle, action, g, false, true, true);
             player.StepKey += steps.Step;   // the body's run*/walk* keys (PCBase::TextKeyEvent)
