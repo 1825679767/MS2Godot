@@ -153,4 +153,23 @@ public class CutSceneCinematicMovieTests
         Assert.That(one, Is.LessThan(1835), "scale 1 leaves the movie short of the 1835 wide stage");
         Assert.That(scaled, Is.GreaterThanOrEqualTo(1835), "the factor makes the movie cover the whole stage");
     }
+
+    /// <summary>vfunc_43 (@0x141907b60, uicutscenecinematic.cpp:208-217): the entity is placed with vfunc_2(5, 1, 1), one unit in
+    /// from the stage's left edge (and top, until setStageSize places the y).</summary>
+    [Test]
+    [GameData]
+    public void TheCinematicSitsOneUnitInFromTheLeftEdge()
+    {
+        var pk = new PackSet(DataSets.Dir());
+        var ms = new MovieSource(k => pk.FindByFileName("Resource/Gfx", k + ".gfx") is { } e ? pk.Read("Resource/Gfx", e) : null);
+        var c = new CutSceneCinematicController(new CutSceneCinematic()) { ClientWidth = 1280, ClientHeight = 720, MovieScale = 1 };
+        var (rt, p) = ms.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var host = new UiHost(p, c, new UiModel(GameTables.Shared(pk, "en")) { HasLocalPlayer = true });
+        Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        c.Layout(1280, 720);
+        // the movie's setStageSize, called after the align (as the client does), sets the entity's y itself; the x stays the align's
+        Assert.That(System.Convert.ToDouble(host.Get(host.Entity, "x")), Is.EqualTo(1.0));
+    }
 }
