@@ -218,7 +218,7 @@ public partial class HudScene
                 Images = Net.BannerImageService.Images,
                 Language = ClientLanguageIndex,
                 ServerTime = () => live?.ServerTime ?? System.DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                OpenLink = WebBrowser.Navigate,
+                OpenLink = WebBrowser.OpenExternal,   // FUN_1418fe1c0: ShellExecute, no prefix expanded
                 ShowRequested = ShowBannerAdvertisingMovie,
                 HideRequested = CloseBannerAdvertisingMovie,
             };

@@ -176,6 +176,7 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string WEB_PAGES_LOG = "MS2_WEB_PAGES_LOG";
 #else
     public const string GC_GEN0SIZE = null;
     public const string ANIM_BAKE_WAIT = null;
@@ -314,6 +315,7 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string WEB_PAGES_LOG = null;
 #endif
 }
 

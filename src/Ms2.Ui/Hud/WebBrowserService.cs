@@ -4,8 +4,9 @@ using System.Text.RegularExpressions;
 namespace Ms2.Ui.Hud;
 
 /// <summary>
-/// CWebBrowserService (webbrowserservice.cpp), the parts that do not need a browser: the maview and web api addresses, the
-/// address prefixes they expand, and the allow list of addresses an in-game browser may show. The client keeps these in one
+/// CWebBrowserService (webbrowserservice.cpp): the maview and web api addresses, the address prefixes they expand, the allow
+/// list of addresses an in-game browser may show, and the browser manager half, which hands the browser calls to a page backend
+/// (<see cref="Pages"/>). The client keeps these in one
 /// singleton (g_strMaviewURL, g_strWebApiURL, m_aAllowedURLs); the host keeps one instance for the process.
 /// </summary>
 public sealed class WebBrowserService
@@ -108,6 +109,99 @@ public sealed class WebBrowserService
         }
         return null;
     }
+
+    /// <summary>CWebBrowserService::kMaxBrowsers (cwebbrowserservice.h:51): IsValidIndex (@0x141b79730) takes 0 to 6.</summary>
+    public const int MaxBrowsers = 7;
+
+    /// <summary>The page backend that draws the browsers (COffscreenWebBrowser); null when none is installed, and then no page
+    /// shows inside the client (the host sends addresses to the system browser instead).</summary>
+    public IWebPages Pages;
+
+    readonly Action<string>[] navigated = new Action<string>[MaxBrowsers];
+
+    static bool IsValidIndex(int id) => (uint)id < MaxBrowsers;
+
+    /// <summary>
+    /// OpenBrowser (@0x141b781e0): the page (the maview home when null), the login info (token, window type) and the browser
+    /// created or sent to the page, then focused. An index outside 0 to 6 does nothing. With no page and no maview address
+    /// from the server the browser opens blank (the client would load its unreachable start host).
+    /// </summary>
+    public void OpenBrowser(int id, string page, string token, int windowType)
+    {
+        if (!IsValidIndex(id)) return;
+        Pages?.Open(id, page ?? MaviewUrl, token ?? "", windowType);
+    }
+
+    /// <summary>Navigate (@0x141b786f0): the browser loads the address.</summary>
+    public void Navigate(int id, string url)
+    {
+        if (IsValidIndex(id)) Pages?.Navigate(id, url ?? "");
+    }
+
+    /// <summary>FUN_141b78760 (@0x141b78760), a browser button: 0 sends it to the maview home (the feature 0x5c test around it is
+    /// empty); else COffscreenWebBrowser::Navigate (offscreenwebbrowser.cpp:229): 1 forward, 2 back, 3 reload. Home does
+    /// nothing while the server has sent no maview address.</summary>
+    public void Command(int id, int kind)
+    {
+        if (!IsValidIndex(id)) return;
+        if (kind == 0) { if (MaviewUrl.Length > 0) Navigate(id, MaviewUrl); }
+        else Pages?.Command(id, kind);
+    }
+
+    /// <summary>ShowBrowser (@0x141b78840): the browser's focus follows the dialog's.</summary>
+    public void ShowBrowser(int id, bool show)
+    {
+        if (IsValidIndex(id)) Pages?.Show(id, show);
+    }
+
+    /// <summary>ResizeBrowser (@0x141b788b0): SetViewSize.</summary>
+    public void ResizeBrowser(int id, int width, int height)
+    {
+        if (IsValidIndex(id)) Pages?.Resize(id, width, height);
+    }
+
+    /// <summary>SetBrowserWindowType (@0x141b78af0): the window type the next requests carry.</summary>
+    public void SetBrowserWindowType(int id, int windowType)
+    {
+        if (IsValidIndex(id)) Pages?.SetWindowType(id, windowType);
+    }
+
+    /// <summary>CloseBrowser (@0x141b784f0): the load stopped, the focus dropped, the browser closed and its slot freed.</summary>
+    public void CloseBrowser(int id)
+    {
+        if (!IsValidIndex(id)) return;
+        navigated[id] = null;
+        Pages?.Close(id);
+    }
+
+    /// <summary>COffscreenWebBrowser::SetOnNavigate: who hears the addresses the browser goes to.</summary>
+    public void SetOnNavigate(int id, Action<string> onNavigate)
+    {
+        if (IsValidIndex(id)) navigated[id] = onNavigate;
+    }
+
+    /// <summary>The backend's report that browser <paramref name="id"/> went to <paramref name="url"/> (OnBeforeBrowse's
+    /// OnNavigate call).</summary>
+    public void OnNavigated(int id, string url)
+    {
+        if (IsValidIndex(id)) navigated[id]?.Invoke(url);
+    }
+}
+
+/// <summary>
+/// The in-client page renderer CWebBrowserService drives (COffscreenWebBrowser per browser id). Ids are 0 to 6; the window type
+/// is the one the requests carry (0 visitors book, 1 full size, 2 small size).
+/// </summary>
+public interface IWebPages
+{
+    void Open(int id, string page, string token, int windowType);
+    void Navigate(int id, string url);
+    /// <summary>1 forward, 2 back, 3 reload.</summary>
+    void Command(int id, int kind);
+    void SetWindowType(int id, int windowType);
+    void Show(int id, bool show);
+    void Resize(int id, int width, int height);
+    void Close(int id);
 }
 
 /// <summary>

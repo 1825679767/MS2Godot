@@ -97,6 +97,8 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Ready()
     {
         UiAudio.Ensure(this);   // the UI sounds' players outlive the field (the flow's when it runs, else the HUD's own)
+        WebBrowser.InClient = NavigateInClient;
+        WebBrowser.InstallTestPages();
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.HUDSHOT) shotDir = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
@@ -259,6 +261,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
+        if (WebBrowser.InClient == (System.Action<string>)NavigateInClient) WebBrowser.InClient = null;
         // the dialogs go with the scene without their hide (UiHost.Unload fires no Unloaded): the layers they hold are given
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
@@ -3957,6 +3960,8 @@ public partial class HudScene : Node, IUiStageHost
     NewsNotificationRouter MakeNewsRouterFor()
     {
         var r = newsRouter;
+        // UIWebBrowser::vfunc_89: the token opens the maview page in the open window
+        r.Register(NewsNotificationRouter.WebBrowser, token => { if (WebBrowserLoaded) webBrowser.OpenPage(token); });
         r.Register(NewsNotificationRouter.Notice, url => (notice?.Host.Controller as NoticeDialogController)?.OpenUrl(url));
         r.Register(NewsNotificationRouter.VisitorsBook, url => { if (VisitorsBookOpen) visitorsBook.OpenUrl(url); });
         return r;
