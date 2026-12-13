@@ -414,7 +414,11 @@ public sealed partial class FieldCubes : Node
     /// preset, a preset this library has no entity for or one whose model does not load. An actor preset (GetModelAsset's
     /// isActor, :331-333) is an MS2Actor: its KfmAsset's actor (<see cref="KfmNameOf"/>, as a placed preset function cube's),
     /// made at the origin with no rotation and scale 1 (FUN_1411ce7c0's ZERO, ZERO, 1.0f) and playing its InitialSequence;
-    /// null before the field's actor spawner is bound.
+    /// null before the field's actor spawner is bound. Either way the model comes back in godot space (Y-up), as an install
+    /// asset's guide (ModelBuilder.Build) and a spawned actor do: a mesh preset's parts are in file space (Z-up, which the
+    /// placed cubes get from the field's World), so they hang under the same Z-up to Y-up turn, below a root left at
+    /// identity for the holder; without it the held and lifted furnishing was tipped 90 degrees about its x axis (a bed
+    /// stood on end).
     /// </summary>
     public Node3D PresetGuideModel(int itemId)
     {
@@ -426,7 +430,10 @@ public sealed partial class FieldCubes : Node
         var e = new FieldEntity { Raw = raw, Flat = flat };
         if (flat.Mixins.Contains("Actor")) return PresetGuideActor(e, d);
         var me = fb.PlacedModel(e, d.InstallAsset);
-        return me == null ? null : Build(e, me, Transform3D.Identity, null, out _);
+        if (me == null || Build(e, me, FieldBuilder.ZupToYup, null, out _) is not { } parts) return null;
+        var model = new Node3D();   // the root stays the holder's to set (CarriedModel.OnPoint, the lift node's scale)
+        model.AddChild(parts);
+        return model;
     }
 
     /// <summary>CKfmCubeGuide::LoadAsset's MS2Actor (cubecraft_3.cpp:333-336): the preset's actor, out of its holder for the

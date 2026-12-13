@@ -28,6 +28,10 @@ public static class CarriedModel
     const string AttachName = "CubeGuide2_attach";
     static readonly NodePath SkeletonPath = "Model/" + ModelBuilder.SkeletonName;
 
+    /// <summary>The model's transform under <see cref="Point"/>: the body skeleton is in file space (Z-up), so the godot-space
+    /// model's Z-up to Y-up turn is undone, then the half scale.</summary>
+    public static Transform3D OnPoint => new(new Basis(Vector3.Right, -Mathf.Pi / 2).Inverse().Scaled(new Vector3(Scale, Scale, Scale)), Vector3.Zero);
+
     /// <summary>The model makers beside the install asset: the object data of an objCode (the doll test), the fitting doll
     /// of an item and a preset item's model, each unparented at the origin in godot space; a missing one builds nothing.</summary>
     public sealed class GuideModels
@@ -70,8 +74,7 @@ public static class CarriedModel
         root.Name = "CubeGuide2";
         var att = new BoneAttachment3D { Name = AttachName, BoneName = Point };
         skel.AddChild(att);
-        // the body skeleton is in file space (Z-up), so the built model's own Z-up turn is undone, then the half scale
-        root.Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi / 2).Inverse().Scaled(new Vector3(Scale, Scale, Scale)), Vector3.Zero);
+        root.Transform = OnPoint;
         att.AddChild(root);
         return true;
     }
