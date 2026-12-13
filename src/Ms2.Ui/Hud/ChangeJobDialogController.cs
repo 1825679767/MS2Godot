@@ -10,8 +10,8 @@ namespace Ms2.Ui.Hud;
 /// gameeventmanagercli.cpp:956-965). It shows the local player's sub job's changeJob.xml row: the changed job's name
 /// and icon, the texts, the two skill rows with their tooltips and the preview movie. Its change button closes it and
 /// starts the job's start quest's talk.
-/// <para>STILL-OPEN: ShowJobChangeNotice's talk (FindQuestTalk(quest, 100) through UITalkManager::BeginTalkWithoutNpc,
-/// uitalkcinematic.cpp:1798) has no counterpart here; <see cref="JobChangeNotice"/> is raised with the quest instead.</para>
+/// <para>ShowJobChangeNotice's talk (FindQuestTalk(quest, 100) through UITalkManager::BeginTalkWithoutNpc,
+/// uitalkcinematic.cpp:1798) is the host's: <see cref="JobChangeNotice"/> is raised with the start quest and the HUD begins the talk.</para>
 /// </summary>
 public sealed class ChangeJobDialogController : UiController
 {

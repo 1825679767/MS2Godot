@@ -120,7 +120,14 @@ public partial class HudScene
             // ASTooltip(local player, 0x10, 2).FUN_1409e1c50(id, 1, 1) (unit_140bd7e10_uichangejobdialog.cpp FUN_140bd8040)
             SkillTooltip = id => { tipPlayer.Level = hudModel.Player.Level; return Ms2.Ui.Skills.SkillTooltip.Build(hudModel.Tables, tipPlayer, id, 1, 0x10, true); },
         };
-        c.JobChangeNotice += quest => GD.Print($"change job: the start quest {quest}'s talk (BeginTalkWithoutNpc) is not ported");
+        // UIChangeJobDialog::ShowJobChangeNotice (@0x140bd89d0): GetQuestData(quest), FindQuestTalk(quest, 100), then
+        // BeginTalkWithoutNpc(script, the start npc m_2e8, 4, 0); no quest data or no talk 100 does nothing
+        c.JobChangeNotice += quest =>
+        {
+            if (World.NpcTalk.ClientQuests(assets.Packs).Quest(quest) is not { } qd) return;
+            bool begun = World.NpcTalk.Current?.BeginTalkWithoutNpc(quest, qd.StartNpc) == true;
+            GD.Print($"change job: start quest {quest}'s talk 100 {(begun ? "begun" : "not begun")} (npc {qd.StartNpc})");
+        };
         c.Unloaded += () => { changeJobMovie?.Host.Unload(); changeJobMovie?.QueueFree(); changeJobMovie = null; };
         var m = changeJobMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         // setData's moviepath: ChangeJobContent.setMovieAndPlay puts a VideoPlayer (m_moviePlayer) in m_movie.m_movie and
