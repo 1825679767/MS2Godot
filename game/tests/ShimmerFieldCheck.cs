@@ -196,6 +196,32 @@ public partial class ShimmerFieldCheck : Node
         ShimmerPass.NearTest = true; step = 10; wait = 0;
     }
 
+    /// <summary>Two shimmer meshes of one effect on screen and near, their wrappers dropped while the nodes are still in the
+    /// tree (EffectInstance.Released at predelete, FreeClone before the clone's QueueFree): the near test and the freeing
+    /// read no disposed wrapper, and both leave the on-screen list.</summary>
+    void DisposedProbe(Field f, Vector3 at)
+    {
+        int before = ShimmerPass.Seen;
+        var fx = new Node3D();
+        f.AddChild(fx);
+        fx.GlobalPosition = at;
+        var meshes = new[] { new MeshInstance3D(), new MeshInstance3D() };
+        foreach (var mi in meshes)
+        {
+            fx.AddChild(mi);
+            ShimmerPass.Watch(mi, new Aabb(Vector3.One * -1, Vector3.One * 2)).EmitSignal(VisibleOnScreenNotifier3D.SignalName.ScreenEntered);
+        }
+        ShimmerPass.Near(at, 600, 450);
+        foreach (var mi in meshes) mi.Dispose();
+        string err = null;
+        try { ShimmerPass.Near(at, 600, 450); }
+        catch (System.ObjectDisposedException e) { err = e.Message; }
+        bool drawn = f.Shimmer.Active;
+        fx.Free();   // the watchers' tree exits re-test each other (ShimmerPass.See)
+        if (err != null || f.Shimmer.Enabled && !drawn || ShimmerPass.Seen != before)
+            fails.Add($"shimmer meshes whose wrappers were dropped: near test {err ?? "ok"}, target drawn {drawn}, on screen after the free {ShimmerPass.Seen} (want {before})");
+    }
+
     /// <summary>Mode 1 (MS2ShimmerSortProcessor, unit_14150c5e0.cpp:100-136): the target is drawn only while a shimmer object
     /// on screen lies in the near box around the player (radius 600 across, height 450), so a haze on screen beyond it leaves
     /// the target and the scene depth off; the player moved within the box turns them on, above it off again. A field group
@@ -220,6 +246,7 @@ public partial class ShimmerFieldCheck : Node
         bool highDrawn = f.Shimmer.Active;
         hw.EmitSignal(VisibleOnScreenNotifier3D.SignalName.ScreenExited);
         hz.QueueFree();
+        DisposedProbe(f, at);
         if (on && (farDrawn || farDepth != dofFx || !nearDrawn || nearDepth != (f.Shimmer.Occlude || dofFx) || highDrawn))
             fails.Add($"mode 1: a haze on screen beyond the near box: target drawn {farDrawn}, scene depth {farDepth}; within it: drawn {nearDrawn}, depth {nearDepth}; above it: drawn {highDrawn}");
         // a field group: the instance farthest from the group's own origin
@@ -392,7 +419,7 @@ public partial class ShimmerFieldCheck : Node
 
     void VerdictStep(Field f)
     {
-        var m = verdictWatch.Drawn as MultiMeshInstance3D;
+        var m = verdictWatch.GetParent() as MultiMeshInstance3D;
         if (wait == 33)
         {
             // the player far above it: the target off and the verdict outside
