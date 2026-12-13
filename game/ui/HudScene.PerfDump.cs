@@ -124,7 +124,7 @@ public partial class HudScene
                 string fk = $"multimesh@{mp.GetParent()?.GetParent()?.Name}/{mp.Name}/{mm.Name}";
                 r[fk] = r.GetValueOrDefault(fk) + 1;
             }
-            for (int i = 0, k = n.GetChildCount(true); i < k; i++) stack.Push(n.GetChild(i, true));
+            for (int i = 0, c = n.GetChildCount(true); i < c; i++) stack.Push(n.GetChild(i, true));
         }
         return r;
     }
