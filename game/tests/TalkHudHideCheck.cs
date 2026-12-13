@@ -276,6 +276,10 @@ public partial class TalkHudHideDriver : Node
         if (!await TalkReady()) Fail("start: the talk did not begin");
         DuringTalk("start, Esc", before);
         await KeysDuringTalk("start, Esc");
+        // the pad's d-pad down on the open window: the pad walk (HudScene.PadKeyPressed) gives it to the talk window's focus
+        // (UITalkCinematic::vfunc_13, uitalkcinematic.cpp:243-270: WasKeyPressed(0x93) is the down key), which takes it
+        if (typeof(HudScene).GetMethod("PadKeyPressed", Private)?.Invoke(hud, new object[] { Ms2.Ui.Hud.TalkCinematicController.PadDownKey }) is not true)
+            Fail("start: the pad's d-pad down did not reach the talk window");
         Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true });
         Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false });
         await Frames(2);
