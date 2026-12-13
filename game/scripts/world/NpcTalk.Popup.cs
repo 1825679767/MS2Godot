@@ -24,8 +24,6 @@ namespace Ms2Godot.World;
 /// CQuestManager::UpdateQuestProgress (questmanager_2.cpp:1377, its listener dispatch at :1416), the client's local recount of the
 /// condition types the server does not count (3, 4, 0x49, 0xad), runs in the live session (LiveSession.QuestRecount.cs) and
 /// raises the quest book's ProgressUpdated, which the popup's slot 3 reads; its own STILL-OPEN items are listed there.
-/// STILL-OPEN: the talk key is Space (FieldContents' key handling), while the labels show the key table's binding of the
-/// talk action 0x493e2; a rebound talk key shows in the label but does not work.
 /// </summary>
 public sealed partial class NpcTalk
 {

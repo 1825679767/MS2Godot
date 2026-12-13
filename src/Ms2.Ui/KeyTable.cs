@@ -552,6 +552,31 @@ public sealed class KeyTable : IKeyTable
         return false;
     }
 
+    /// <summary>The move actions Unk_PCMove::GetMoveDirection asks for (guideentity moveUp .. ; GetMoveDirection reads
+    /// 0x30d41-0x30d48: up, down, left, right, then up-left, up-right, down-left, down-right), the jump (0x493e1), the walk hold
+    /// (walkPress 0x493ea) and the action key (interact, talk, portal: 0x493e2, FieldContents' action poll).</summary>
+    public const long MoveUpAction = 0x30d41, MoveDownAction = 0x30d42, MoveLeftAction = 0x30d43, MoveRightAction = 0x30d44,
+        MoveUpLeftAction = 0x30d45, MoveUpRightAction = 0x30d46, MoveDownLeftAction = 0x30d47, MoveDownRightAction = 0x30d48,
+        JumpAction = 0x493e1, WalkAction = 0x493ea, InteractAction = 0x493e2;
+
+    /// <summary>
+    /// Unk_PCMove::GetMoveDirection's key part (@0x141683290, unit_141682f80.cpp:313-338): the direction is the move actions'
+    /// keys down (Unk_PCMove::IsActionKeyDown, so whatever the key table binds: DefaultKey.xml's arrows, or W, A, S, D after
+    /// the input-mode dialog loads DefaultMouseControlKey.xml), left over right and up over down; a diagonal action's key then
+    /// sets both axes (no shipped table binds them, a rebind can). X is right, Y forward (the client's x is the other way:
+    /// 0x30d43 left is x = 1, so 0x30d45 up-left is x = 1, y = 1 there and (-1, 1) here).
+    /// </summary>
+    public static (int X, int Y) MoveDirection(Func<long, bool> actionDown)
+    {
+        int x = actionDown(MoveLeftAction) ? -1 : actionDown(MoveRightAction) ? 1 : 0;
+        int y = actionDown(MoveUpAction) ? 1 : actionDown(MoveDownAction) ? -1 : 0;
+        if (actionDown(MoveUpLeftAction)) return (-1, 1);
+        if (actionDown(MoveUpRightAction)) return (1, 1);
+        if (actionDown(MoveDownLeftAction)) return (-1, -1);
+        if (actionDown(MoveDownRightAction)) return (1, -1);
+        return (x, y);
+    }
+
     /// <summary>The held item action (CKeyTable::GetSkillIdByKey, keytable.cpp:1466).</summary>
     public const long HeldItemAction = 0x493e2;
 
