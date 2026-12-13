@@ -2763,6 +2763,23 @@ public class RemotePcStatesTests {
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StatePush));
     }
 
+    [Test] public void RevivalPlaysRevivalAtRateOneAndItsEndGoesToIdle() {
+        var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 0) };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+        Run(sm, 0.3f);
+        b.PlayLog.Clear();
+        sm.Push(Rec(RemotePcStates.StateRevival, 0, b.Position, Vector2.Zero, 0.4f, yaw: 90));
+        Run(sm, 0.5f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateRevival));
+        Assert.That(b.PlayLog, Does.Contain((RemotePcStates.ActRevival, 1f, false)));
+        sm.SequenceEnded(RemotePcStates.ActIdle);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateRevival), "only REVIVAL's end leaves the state");
+        sm.SequenceEnded(RemotePcStates.ActRevival);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
