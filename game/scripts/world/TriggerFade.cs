@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Godot;
+using Ms2.Formats.Model;
+using Ms2.Formats.World;
 
 namespace Ms2Godot.World;
 
@@ -18,7 +20,10 @@ namespace Ms2Godot.World;
 /// the duration, after setting that frame's alpha. Here a fading mesh's drawn instances leave their MultiMesh and draw
 /// alone with a blended copy of their material whose material alpha is the mesh's own times the fade (no vertex colour
 /// swap and no alpha test change, which SetNodeAlpha does not make); a finished hider leaves every instance hidden
-/// (zero basis), a finished shower puts every instance back. The node ticks only while a fade runs.
+/// (zero basis), a finished shower puts every instance back. A trigger object drawn as an animated prop (world/FieldProps,
+/// FieldTriggers.UseProps) fades the same way: each of its prop meshes draws with that blended copy as its material override
+/// while the fade runs, a shower shows the prop's node at its start and a finished hider hides it, as SetNodeAlpha walks
+/// the entity's scene graph whatever draws it. The node ticks only while a fade runs.
 /// STILL-OPEN: the start gates read property 0xa0b6b179 (set while the entity is out of its instancing) and the
 /// instancing's hidden state (0x23f9860e, HardwareInstancingService); here a hide starts only on a shown mesh and a show
 /// only on a hidden one, so a show of a shown mesh does not fade it in again from 0. The shadow of a fading mesh stays as
@@ -44,9 +49,25 @@ public sealed partial class TriggerFade : Node
         /// <summary>The entity's attached effects (FieldTriggers.BindAttached): children of its scene root, shown with it.</summary>
         public readonly List<Node3D> Attached = new();
         public bool Shown = true;
+        /// <summary>The prop draw of an object FieldProps draws (null: drawn by <see cref="All"/>): a switch shows or hides its
+        /// node, a fade overrides its meshes' materials.</summary>
+        public FieldProps Props;
+        public FieldEntity PropEntity;
     }
 
-    sealed class Part { public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; }
+    /// <summary>A fading draw: a MultiMesh instance's own copy (<see cref="Draw"/>), or a prop mesh whose material it overrides.</summary>
+    sealed class Part
+    {
+        public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; public ModelMesh Model;
+        public MeshInstance3D Prop; public Material Was;
+
+        /// <summary>The fade's draw goes: the copy is freed, or the prop mesh's override is put back (unless replaced since).</summary>
+        public void Free()
+        {
+            if (Node != null) Node.QueueFree();
+            else if (GodotObject.IsInstanceValid(Prop) && Prop.MaterialOverride == Mat) Prop.MaterialOverride = Was;
+        }
+    }
 
     sealed class Run
     {
@@ -87,6 +108,7 @@ public sealed partial class TriggerFade : Node
             if (show) set.Remove(i); else set.Add(i);
             Switched?.Invoke(mm, i);
         }
+        t.Props?.SetShown(t.PropEntity, show);
         foreach (var fx in t.Attached) FieldEffects.Show(fx, show);
         t.Shown = show;
     }
@@ -141,7 +163,7 @@ public sealed partial class TriggerFade : Node
         foreach (var (mm, i, xf) in t.All)
         {
             Part copy = null;
-            if (run != null) foreach (var p in run.Parts) if (p.Draw.Mm == mm && p.Draw.Index == i) { copy = p; break; }
+            if (run != null) foreach (var p in run.Parts) if (p.Draw != null && p.Draw.Mm == mm && p.Draw.Index == i) { copy = p; break; }
             if (copy != null) copy.Node.Multimesh.SetInstanceTransform(0, xf);
             InstanceRows.SetTransform(mm, i, t.Shown && copy == null ? xf : new Transform3D(Zero, xf.Origin));
         }
@@ -150,8 +172,8 @@ public sealed partial class TriggerFade : Node
     /// <summary>Drops any fade of the object and shows or hides it at once (a breakable's state change, world/FieldBreakables).</summary>
     public void Stop(int id, Target t, bool show)
     {
-        if (showers.Remove(id, out var a)) foreach (var p in a.Parts) p.Node.QueueFree();
-        if (hiders.Remove(id, out var b)) foreach (var p in b.Parts) p.Node.QueueFree();
+        if (showers.Remove(id, out var a)) foreach (var p in a.Parts) p.Free();
+        if (hiders.Remove(id, out var b)) foreach (var p in b.Parts) p.Free();
         Switch(t, show);
     }
 
@@ -175,15 +197,35 @@ public sealed partial class TriggerFade : Node
             d.Parent.AddChild(node, forceReadableName: true);   // the name stays findable beside its siblings
             InstanceRows.SetTransform(d.Mm, d.Index, new Transform3D(Zero, xf.Origin));
             Switched?.Invoke(d.Mm, d.Index);
-            var part = new Part { Draw = d, Node = node, Mat = mat };
+            var part = new Part { Draw = d, Node = node, Mat = mat, Model = d.Mesh };
             run.Parts.Add(part);
         }
+        if (run.Target.Props != null) BeginProp(run);
         SetAlpha(run);
+    }
+
+    /// <summary>
+    /// A prop-drawn target's meshes take the blended copy as their material override (as FieldFade fades a prop mesh), its
+    /// node shown first when the fade shows it. A prop not built yet has no meshes: its fade only switches at the end.
+    /// </summary>
+    static void BeginProp(Run run)
+    {
+        var t = run.Target;
+        if (run.To > 0f) t.Props.SetShown(t.PropEntity, true);
+        foreach (var pm in t.Props.MeshesOf(t.PropEntity))
+        {
+            if (!GodotObject.IsInstanceValid(pm.Node) || pm.Node.Mesh?.SurfaceGetMaterial(0) is not ShaderMaterial colour) continue;
+            if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;
+            var mat = ModelBuilder.FadeMaterial(colour, pm.Mesh);
+            mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
+            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = pm.Node.MaterialOverride });
+            pm.Node.MaterialOverride = mat;
+        }
     }
 
     static void SetAlpha(Run run)
     {
-        foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, p.Draw.Mesh.MaterialAlpha * run.Alpha);
+        foreach (var p in run.Parts) p.Mat.SetShaderParameter(ShaderParam.FadeAlpha, p.Model.MaterialAlpha * run.Alpha);
     }
 
     public override void _Process(double delta)
@@ -208,7 +250,7 @@ public sealed partial class TriggerFade : Node
         {
             runs.Remove(id, out var run);
             Switch(run.Target, show);
-            foreach (var p in run.Parts) p.Node.QueueFree();
+            foreach (var p in run.Parts) p.Free();
         }
     }
 }

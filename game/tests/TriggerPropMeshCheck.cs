@@ -21,6 +21,9 @@ namespace Ms2Godot.Tests;
 /// <item>Each of their meshes draws with an alpha above 0: the controller's held last key (ModelData.ReadAlphaHold), not
 /// the stored 0.</item>
 /// <item>A Trigger packet hiding them hides each prop node; showing them shows it again.</item>
+/// <item>A show and a hide with a fade of 10 (1 s) ramp the meshes' alpha (WorldService::FadeEntity, worldservice_1.cpp:8393-8424:
+/// CEntityShower / CEntityHider over the entity's scene graph): at the start a shown node at alpha 0, half way half its
+/// material alpha, at the end the own material back, shown or hidden. The fader is stepped by hand (0.5 s, then 0.6 s).</item>
 /// </list>
 /// MS2_CHECK_FIELD picks another field.
 /// </summary>
@@ -33,6 +36,7 @@ public partial class TriggerPropMeshCheck : Node
     readonly List<(int Id, FieldEntity E)> objects = new();
     readonly List<string> fails = new();
     int frame;
+    readonly Dictionary<MeshInstance3D, Material> baseline = new();
 
     public override void _Ready()
     {
@@ -103,18 +107,66 @@ public partial class TriggerPropMeshCheck : Node
         GD.Print($"trigger prop mesh check: {meshes} meshes, {drawn} drawn with an alpha above 0");
         if (drawn != meshes) fails.Add($"{meshes - drawn} of {meshes} meshes drawn with alpha 0");
 
-        // 2. hide, then show, every mesh object by a Trigger packet: the prop nodes follow
+        // 2. hide, then show, every mesh object by a Trigger packet with no fade: the prop nodes follow at the fader's next tick
         var ids = objects.Where(o => TriggerObjects.KindOf(o.E.HasMixin) == TriggerObjectKind.Mesh).Select(o => o.Id).Distinct().ToList();
-        triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(ids, false)));
-        int hid = objects.Count(o => props.NodeOf(o.E) is { Visible: false });
-        triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(ids, true)));
-        int shown = objects.Count(o => props.NodeOf(o.E) is { Visible: true });
-        GD.Print($"trigger prop mesh check: {ids.Count} mesh objects, hide event hid {hid}, show event showed {shown}");
-        if (hid != ids.Count) fails.Add($"hide event: {hid} of {ids.Count} prop nodes hidden");
-        if (shown != ids.Count) fails.Add($"show event: {shown} of {ids.Count} prop nodes shown");
+        var mobj = objects.Where(o => ids.Contains(o.Id) && props.NodeOf(o.E) != null).ToList();
+        Send(ids, false, 0); Step(0.016f); Step(0.016f);
+        int hid = mobj.Count(o => !props.NodeOf(o.E).Visible);
+        Send(ids, true, 0); Step(0.016f); Step(0.016f);
+        int shown = mobj.Count(o => props.NodeOf(o.E).Visible);
+        GD.Print($"trigger prop mesh check: {mobj.Count} mesh objects, hide event hid {hid}, show event showed {shown}");
+        if (hid != mobj.Count) fails.Add($"hide event: {hid} of {mobj.Count} prop nodes hidden");
+        if (shown != mobj.Count) fails.Add($"show event: {shown} of {mobj.Count} prop nodes shown");
+
+        // 3. a 1 s fade out, then a 1 s fade in: the alpha ramps over the prop's meshes
+        foreach (var (_, e) in mobj) foreach (var pm in props.MeshesOf(e)) baseline[pm.Node] = pm.Node.MaterialOverride;
+        Send(ids, false, 10);
+        Ramp("hide start", mobj, true, 1f);
+        Step(0.5f); Ramp("hide half", mobj, true, 0.5f);
+        Step(0.6f); Ramp("hide end", mobj, false, -1f);
+        Send(ids, true, 10);
+        Ramp("show start", mobj, true, 0f);
+        Step(0.5f); Ramp("show half", mobj, true, 0.5f);
+        Step(0.6f); Ramp("show end", mobj, true, -1f);
     }
 
-    static byte[] Packet(IEnumerable<int> ids, bool show)
+    void Send(List<int> ids, bool show, int fade) => triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(ids, show, fade)));
+
+    void Step(float dt)
+    {
+        if (triggers.Fader == null) { fails.Add("no trigger fader"); return; }
+        triggers.Fader._Process(dt);
+    }
+
+    /// <summary>Every mesh of the objects: the node's visibility, and the faded alpha its override draws with (a fraction of
+    /// its material alpha), or no fade override at all (<paramref name="frac"/> below 0).</summary>
+    void Ramp(string what, List<(int Id, FieldEntity E)> objs, bool visible, float frac)
+    {
+        int n = 0, ok = 0;
+        foreach (var (id, e) in objs)
+        {
+            var node = props.NodeOf(e);
+            foreach (var pm in props.MeshesOf(e))
+            {
+                n++;
+                string bad = null;
+                if (node.Visible != visible) bad = $"node visible {node.Visible}";
+                else if (frac < 0f) { if (pm.Node.MaterialOverride != baseline.GetValueOrDefault(pm.Node)) bad = "fade override left on"; }
+                else if (pm.Node.MaterialOverride is not ShaderMaterial fm) bad = "no fade override";
+                else
+                {
+                    float a = (float)fm.GetShaderParameter(ShaderParam.FadeAlpha), want = pm.Mesh.MaterialAlpha * frac;
+                    if (Math.Abs(a - want) > 0.02f) bad = $"fade alpha {a:0.###}, want {want:0.###}";
+                }
+                if (bad == null) ok++;
+                else if (fails.Count < 30) fails.Add($"{what}: {id} ({e.ModelName}) mesh {pm.Mesh.Name}: {bad}");
+            }
+        }
+        GD.Print($"trigger prop mesh check: {what}: {ok} of {n} meshes as expected");
+        if (ok != n && fails.Count >= 30) fails.Add($"{what}: {n - ok} of {n} meshes wrong");
+    }
+
+    static byte[] Packet(IEnumerable<int> ids, bool show, int fade)
     {
         // TriggerObjects.Read: type 2 (the field entry's states), count, then per mesh object id, show, flag, fade, model
         // name (empty), skin scale
@@ -128,7 +180,7 @@ public partial class TriggerPropMeshCheck : Node
             w.Write(id);
             w.Write(show);
             w.Write((byte)0);
-            w.Write(0);
+            w.Write(fade);
             w.Write((short)0);
             w.Write(1f);
         }
