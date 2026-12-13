@@ -52,6 +52,10 @@ public sealed partial class InventoryController
         {
             case "ResetAbilityCoolTime":
                 return ResetAbilityCoolTime(item);
+            case "QuestStart":          // @0x140d25eb0
+                return QuestStart(item);
+            case "QuestScroll":         // @0x140d21520
+                return QuestScroll(item);
             case "ChangeGuildName":
                 return ChangeGuildName(item);
             case "ChangeCharName":

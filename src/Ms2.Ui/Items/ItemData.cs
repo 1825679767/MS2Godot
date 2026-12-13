@@ -113,6 +113,11 @@ public sealed class ItemData
         catch (System.Xml.XmlException) { return false; }
     }
 
+    /// <summary>The function's xml values GetIntArray (CXmlData::GetIntArray, astooltip.cpp:5740): the attribute split at ',' with
+    /// each token read with atoi, empty tokens dropped; empty when the parameter has no such attribute.</summary>
+    public List<int> FunctionXmlInts(string name) => HasFunctionXmlKey(name)
+        ? FunctionXmlString(name).Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Atoi).ToList() : new List<int>();
+
     /// <summary>The function's xml values GetString(name, ""): "" when the parameter is no xml or has no such attribute.</summary>
     public string FunctionXmlString(string name)
     {

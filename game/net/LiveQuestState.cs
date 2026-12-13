@@ -51,6 +51,9 @@ public sealed class LiveQuestState : IQuestState, IQuestContext
 
     public bool CanStart(int questId) => rules.CanStart(questId) == true;
 
+    /// <summary>CQuestManagerCommon::CanAcceptQuest(id, 0); null when an input it reads is unknown.</summary>
+    public bool? CanAccept(int questId) => rules.CanAcceptQuest(questId);
+
     /// <summary>Reads the character's level when asked, for a state that is kept (an npc's mark is asked again every second);
     /// without it the level given to the constructor stays.</summary>
     public Func<int> LevelSource { get; init; }

@@ -5648,6 +5648,7 @@ public partial class HudScene : Node, IUiStageHost
         c.AddToQuickSlot = item => playerInfo?.AddItemFromBag(item);                           // InvenSlot::vfunc_14 case 7
         c.FindMyInfoDialog = () => myInfo is { IsClosed: false } ? myInfo : null;                // case 12: FindMyInfoDialog(0x2711)
         c.IsQuestRewarded = id => live?.Quests.Get(id)?.State == 2;
+        if (live != null) WireQuestItems(c, live);
         c.IsGuildMaster = () => hudModel.HasLocalPlayer && live?.Guilds is { } g && g.IsMaster(hudModel.Player.Name);
         c.GmLevel = () => ChatLog?.GmLevel() ?? 0;
         c.WeddingState = () => live?.Wedding.Proxy?.State ?? 0;           // ChangeGender: WeddingProxy m_nState
