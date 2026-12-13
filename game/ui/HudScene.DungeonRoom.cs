@@ -15,8 +15,8 @@ namespace Ms2Godot.Ui;
 /// STILL-OPEN: the bookmark of the dungeon category, the world map and minimap, the guild and event openers (uidungeoncategory.cpp:654,
 /// uiworldmapdialog.cpp:594, uiminimapentity.cpp:689, uiguilddialog.cpp:1230, gameeventcli.cpp:741) are not wired to it; the
 /// <see cref="DungeonRoomHooks"/> are all fed, with two left as they are for a written reason (the solo enter's debug title bit, which
-/// no server sends, and the VIP dialog, which is not in this HUD); the gear score is the one the
-/// character list block carried at login (the live value, FUN_14152ea50, has no source here).
+/// no server sends, and the VIP dialog, which is not in this HUD); the gear score is the live one
+/// (FUN_14152ea50: the own proxy's, MyCharacter.GearScore, which the 0x7E proxy packets set and update).
 /// </summary>
 public partial class HudScene
 {
