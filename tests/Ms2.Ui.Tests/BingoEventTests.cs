@@ -136,7 +136,7 @@ public class BingoEventTests
         public BingoEventDialogController C; public UiHost Host; public Runtime Rt; public Player P;
     }
 
-    static Opened Open(string set, Rig r)
+    static Opened Open(string set, Rig r, ICharacterFolder folder = null)
     {
         var (packs, src) = SetData();
         var tables = GameTables.Shared(packs, "en");
@@ -149,7 +149,7 @@ public class BingoEventTests
         }
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
         p.StageW = 1280; p.StageH = 720;
-        var host = new UiHost(p, c, model);
+        var host = new UiHost(p, c, model) { Folder = folder, ClientStageW = 1280, ClientStageH = 720 };
         Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         return new Opened { C = c, Host = host, Rt = rt, P = p };
@@ -367,5 +367,39 @@ public class BingoEventTests
         Assert.That(c.State, Is.EqualTo(0));
         Assert.That(c.MessageOpen, Is.False);
         Assert.That(o.Rt.Errors, Is.Empty);
+    }
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>vfunc_43 (@0x140bb0660, uibingoeventdialog.cpp:591-597): after UIDialog's layout the board is centred with
+    /// vfunc_2(0, 0, 0) on every layout, also when its settings file placed it elsewhere (UIDialog's layout keeps a saved place).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void The_board_is_centred_on_every_layout_a_saved_place_included(string set)
+    {
+        var saved = new DialogSettings("BingoEventDialog");
+        saved.Set("transform", "x", 10f);
+        saved.Set("transform", "y", 10f);
+        var folder = new MemoryFolder();
+        folder.Files["BingoEventDialog.xml"] = saved.ToString();
+        foreach (var f in new[] { null, folder })
+        {
+            var o = Open(set, new Rig(Event()), f);
+            if (o == null) Assert.Ignore(NoMovie);
+            foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+            {
+                o.P.StageW = w; o.P.StageH = h;
+                o.C.Layout(w, h);
+                double x = Rt.ToNumber(o.Host.Get(o.Host.Entity, "x")), y = Rt.ToNumber(o.Host.Get(o.Host.Entity, "y"));
+                int ew = (int)Rt.ToNumber(o.Host.Get(o.Host.Entity, "width")), eh = (int)Rt.ToNumber(o.Host.Get(o.Host.Entity, "height"));
+                TestContext.WriteLine($"{(f == null ? "no file" : "saved 10,10")} {w}x{h}: ({x}, {y}), size {ew}x{eh}");
+                Assert.That((x, y), Is.EqualTo(((double)(int)((w - ew) * 0.5f), (double)(int)((h - eh) * 0.5f))), $"{w}x{h}");
+            }
+        }
     }
 }
