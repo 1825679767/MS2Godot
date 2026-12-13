@@ -140,6 +140,7 @@ public sealed class GameStrings
             lock (set)
                 if (set.Rows.TryGetValue(key, out var had)) return had;   // read by the reader this one waited for
             var rows = Table(name, "name");
+            if (string.Equals(name, "mapname", StringComparison.OrdinalIgnoreCase)) rows = DesignLabField.WithMapName(rows);   // our own English for the Design Lab
             lock (set)
             {
                 if (set.Rows.TryGetValue(key, out var had)) return had;   // adopted meanwhile (Adopt takes no gate)

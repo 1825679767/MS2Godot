@@ -211,6 +211,13 @@ public sealed class FieldData
             if ((int?)fd.Attribute("id") is int id) ix.ById[id] = fd;
             ix.ByXBlock.TryAdd(xb, fd);
         }
+        // the Design Lab's room has no usable row in any data set (its feature is closed): our own named row, only where the data has none
+        if (!ix.ById.ContainsKey(DesignLabField.MapId))
+        {
+            var own = DesignLabField.Row();
+            ix.ById[DesignLabField.MapId] = own;
+            ix.ByXBlock.TryAdd(DesignLabField.XBlock, own);
+        }
         return ix;
     });
 
