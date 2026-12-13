@@ -44,10 +44,14 @@ public sealed class QuestDialogController : UiController
     /// (SendQuestMode19), onGotoFindParty / onGotoFindPartyCancel (FUN_1416cf980(id, 0 / 1)): the callback name and the quest.
     /// </summary>
     public event Action<string, int> Goto;
-    /// <summary>CanAdd: UIQuestGuideDialog(0x4e43)::CanAdd; null when the guide dialog is not open (the call is not handled).</summary>
-    public Func<bool?> CanAddToGuide = () => null;
-    /// <summary>ShowLimitMessage: FUN_141275260(0x5f1, 1, 1), a system message of common string 0x5f1.</summary>
-    public event Action ShowLimitMessage;
+    /// <summary>
+    /// The quest tracker dialog (UIQuestGuideDialog 0x4e43, Unk_SptGetUI), null while it is not open. CanAdd asks its CanAdd
+    /// (not handled without it).
+    /// </summary>
+    public Func<QuestGuideController> Guide = () => null;
+
+    /// <summary>FUN_141275260(id, 1, 1): the system notice of a common string id (ShowLimitMessage's 0x5f1).</summary>
+    public Action<int> Notice;
 
     /// <summary>OnLoadInit (uiquestdialog.cpp:314) and OnLoadComplete: the focus quest the log was opened on (m_188), else the
     /// tab and sub-tab it was last closed on (m_180 / m_184); the focus is cleared after its row is scrolled to.</summary>
@@ -95,11 +99,11 @@ public sealed class QuestDialogController : UiController
                 if (args.Length != 0) RegisterQuest?.Invoke((int)UInt(0), Bool(1));
                 return true;
             case "canadd":
-                if (CanAddToGuide() is not { } can) return false;
+                if (Guide()?.CanAddForLog() is not { } can) return false;
                 Host.ReturnValue = can;
                 return true;
             case "showlimitmessage":
-                ShowLimitMessage?.Invoke();
+                Notice?.Invoke(0x5f1);      // FUN_141275260(0x5f1, 1, 1), uiquestdialog.cpp:414: from the log itself, whether or not the tracker is open
                 return true;
             case "onselectproperlevel":
                 SetFilter(filterA, args);

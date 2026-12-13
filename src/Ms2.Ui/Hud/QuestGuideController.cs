@@ -407,6 +407,18 @@ public sealed class QuestGuideController : UiController
     /// <summary>CanAdd (@0x141aacd70): the movie's canAdd; false without the movie.</summary>
     bool CanAdd() => Loaded && Rt.ToBoolean(Host.Invoke("canAdd"));
 
+    /// <summary>
+    /// The quest log's CanAdd call (uiquestdialog.cpp:406): the tracker's CanAdd, or null when the tracker dialog (0x4e43) is
+    /// not open, which leaves the call unhandled.
+    /// </summary>
+    public bool? CanAddForLog() => Loaded ? CanAdd() : null;
+
+    /// <summary>Whether the tracker shows the quest: the page list (hasEntity) or the traced row in the top container
+    /// (getTracingEntity); null while the tracker is not loaded.</summary>
+    public bool? TrackerHasQuest(int id) => Loaded
+        ? Rt.ToBoolean(Host.Invoke("hasEntity", (uint)id)) || (Host.Invoke("getTracingEntity") is { } t && Rt.ToNumber(Host.Get(t, "id")) == id)
+        : null;
+
     /// <summary>RemoveQuestEntity (@0x141aac360): the movie's removeEntity with the id.</summary>
     void RemoveQuestEntity(int id)
     {

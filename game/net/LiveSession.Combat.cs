@@ -725,6 +725,22 @@ public partial class LiveSession
                 GD.Print($"live: combat rolloff: {FieldAudio.Instance?.DescribeRolloff() ?? "no field audio"}");
                 continue;
             }
+            if (step.StartsWith("box:"))      // box:<quest id>:<0|1>: the quest log row's check box ticked or unticked in the movie (CanAdd, onRegister), then until the server's echo; boxclose shuts the log
+            {
+                var parts = step[4..].Split(':');
+                int id = int.Parse(parts[0]);
+                bool on = parts[1] == "1";
+                var after = hud.QuestBoxScripted(id, on);
+                await frames(20);
+                Check($"quest {id} box {(on ? "ticked" : "unticked")} stays {after}", after == on);
+                await until(() => live.Quests.Get(id) is { } q && q.Tracked == on, 60 * 10); await frames(30);
+                Check($"quest {id} tracked {live.Quests.Get(id)?.Tracked} (wanted {on})", live.Quests.Get(id) is { } t && t.Tracked == on);
+                var inTracker = hud.QuestInTrackerScripted(id);
+                Check($"quest {id} in the HUD tracker: {inTracker} (wanted {on})", inTracker == on);
+                continue;
+            }
+            if (step == "closeall") { hud.CloseAllDialogsScripted(); await frames(30); continue; }
+            if (step == "boxclose") { hud.QuestLogCloseScripted(); await frames(30); continue; }
             if (step.StartsWith("star:"))      // star:<quest id>:<0|1>: the quest log's star clicked off or on (onRegister, the tracking packet), then until the server's echo
             {
                 var parts = step[5..].Split(':');

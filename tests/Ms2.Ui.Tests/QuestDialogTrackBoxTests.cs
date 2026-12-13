@@ -1,0 +1,200 @@
+using System.Xml.Linq;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
+using Ms2.Quest;
+using Ms2.Ui;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// The tracking check box of a quest log row (QuestListRenderer.onRegister, uiquestdialog movie): it asks the tracker
+/// dialog's CanAdd (uiquestdialog.cpp:406, UIQuestGuideDialog 0x4e43), and only when that answers true does it keep the
+/// tick and call onRegister (the tracking packet, questmanager_1.cpp). An unanswered CanAdd used to read as "full": the
+/// box cleared at once, the limit message was asked for and the packet was never sent (GitHub issue 127).
+/// </summary>
+[DataFixture]
+public class QuestDialogTrackBoxTests
+{
+    sealed class State : IQuestState
+    {
+        public readonly SortedDictionary<int, QuestRecord> ById = new();
+        public IReadOnlyList<QuestRecord> Records => ById.Values.ToList();
+        public QuestRecord Get(int questId) => ById.TryGetValue(questId, out var q) ? q : null;
+        public bool CanStart(int questId) => false;
+        public int PlayerLevel { get; set; } = 10;
+        public long CharacterId => 7;
+        public bool NpcFieldOpen(int npcId, int fieldId) => false;
+        public void Add(int id, int tracking = 0) => ById[id] = new QuestRecord(id, 1, id, 0, tracking, false, false, new long[] { 0 });
+    }
+
+    sealed class Folder : ICharacterFolder
+    {
+        public string Read(string file) => null;
+        public void Write(string file, string text) { }
+    }
+
+    // one quest of each kind of the journal's tabs: 0 epic, 1 sub, 2 event, 6 guild, 8 field, 9 alliance
+    static readonly int[] Kinds = { 0, 1, 2, 6, 8, 9 };
+    static int IdOf(int kind) => 100 + kind;
+
+    static QuestTable Table()
+    {
+        var t = new QuestTable("KR", _ => true);
+        string Q(int kind) =>
+            $@"<quest id=""{IdOf(kind)}""><basic chapterID=""{10 + kind}"" questType=""{kind}"" standardLevel=""1"" /><require quest="""" /><start npc=""0"" /></quest>";
+        t.AddQuests(XDocument.Parse("<ms2>" + string.Concat(Kinds.Select(Q)) + "</ms2>"));
+        t.BuildIndexes();
+        t.AddChapters(XDocument.Parse("<ms2>" + string.Concat(Kinds.Select(k => $@"<chapter id=""{10 + k}"" name=""Ch{k}"" />")) + "</ms2>"));
+        return t;
+    }
+
+    static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
+    static readonly PerDataSet<PackSet> packsBySet = new();
+    static MovieSource src { get => srcBySet.Value; set => srcBySet.Value = value; }
+    static readonly PerDataSet<MovieSource> srcBySet = new();
+    static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
+    static readonly PerDataSet<GameTables> tablesBySet = new();
+
+    static UiHost Open(UiController c, UiModel model = null)
+    {
+        if (packs == null)
+        {
+            var d = DataSets.Dir();
+            packs = TestData.Packs(d);
+            src = TestData.Movies(packs);
+            tables = GameTables.Shared(packs, "en");
+        }
+        var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
+        p.StageW = 1920; p.StageH = 1080;
+        var h = new UiHost(p, c, model ?? new UiModel(tables)) { Folder = new Folder(), ClientStageW = 1920, ClientStageH = 1080 };
+        Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 30; i++) p.Tick();
+        return h;
+    }
+
+    /// <summary>The journal over the tab and the tracker over the same records, with the CanAdd wiring HudScene makes.</summary>
+    static (QuestDialogController Log, QuestGuideController Guide, UiHost LogHost, State State, List<(int Id, bool On)> Sent, List<int> Notices) Setup(
+        int tab, int tracked = 0, int maxCount = 40, bool guideOpen = true)
+    {
+        var state = new State();
+        foreach (int k in Kinds) state.Add(IdOf(k));
+        for (int i = 0; i < tracked; i++) state.Add(500 + i, 1);
+        var table = Table();
+        var sent = new List<(int, bool)>();
+        var notices = new List<int>();
+        var guide = new QuestGuideController { Table = table, State = state, FieldId = 50, MaxCount = maxCount, Notice = notices.Add };
+        if (guideOpen) HudTests.Load(guide, HudTests.Model());
+        var log = new QuestDialogController { Log = new QuestLog(table, state), OpenTab = tab, OpenSubTab = 1, Notice = notices.Add };
+        if (guideOpen) log.Guide = () => guide;
+        // HudScene.RequestQuestTracking: the packet only when the state changes (QuestTrackingAsk), the server's echo sets it
+        log.RegisterQuest += (id, on) =>
+        {
+            if (!QuestTrackingAsk.Sends(table, state, id, on)) return;
+            sent.Add((id, on));
+            state.Add(id, on ? 1 : 0);
+        };
+        var h = Open(log);
+        return (log, guide, h, state, sent, notices);
+    }
+
+    /// <summary>The row of the quest in the list: the display object holding the m_checkBox of that data id.</summary>
+    static AsContainer Row(UiHost h, int id)
+    {
+        AsContainer found = null;
+        void Walk(AsContainer node)
+        {
+            foreach (var k in node.Children.OfType<AsContainer>())
+            {
+                if (found != null) return;
+                if (k.Children.OfType<AsDisplayObject>().Any(c => c.InstanceName == "m_checkBox")
+                    && h.Get(k, "data") is { } d && Rt.ToNumber(h.Get(d, "id")) == id) { found = k; return; }
+                Walk(k);
+            }
+        }
+        Walk((AsContainer)h.Player.Root);
+        return found;
+    }
+
+    static object Box(UiHost h, AsContainer row) => h.Child("m_checkBox", row);
+    static bool Ticked(UiHost h, AsContainer row) => Rt.ToBoolean(h.Get(Box(h, row), "selected"));
+
+    /// <summary>A user tick: the box flips and raises select (the CLIK selected setter), which the row's onRegister handles.</summary>
+    static void Toggle(UiHost h, AsContainer row)
+    {
+        var box = Box(h, row);
+        h.Set(box, "selected", !Rt.ToBoolean(h.Get(box, "selected")));
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+    }
+
+    [Test]
+    [GameData]
+    public void EveryQuestKindOfTheJournalTabsKeepsATickAndSendsTheTrackingPacket()
+    {
+        // tab 0 epic, 1 sub / event / guild, 2 world (questType 1), 3 alliance (field quests are forced: ticked and disabled, see ForcedFieldQuestRowIsTickedAndDisabled)
+        foreach (var (tab, kinds) in new[] { (0, new[] { 0 }), (1, new[] { 2, 6 }), (2, new[] { 1 }), (3, new[] { 9 }) })
+            foreach (int kind in kinds)
+            {
+                var (log, guide, h, state, sent, notices) = Setup(tab);
+                var row = Row(h, IdOf(kind));
+                Assert.That(row, Is.Not.Null, $"tab {tab}: the row of the type {kind} quest is listed");
+                Assert.That(Ticked(h, row), Is.False);
+                Toggle(h, row);
+                Assert.That(Ticked(h, row), Is.True, $"tab {tab} type {kind}: the tick stays");
+                Assert.That(sent, Is.EqualTo(new[] { (IdOf(kind), true) }), $"tab {tab} type {kind}: the tracking packet");
+                Assert.That(notices, Is.Empty);
+                Toggle(h, row);
+                Assert.That(Ticked(h, row), Is.False, $"tab {tab} type {kind}: untick");
+                Assert.That(sent[^1], Is.EqualTo((IdOf(kind), false)), $"tab {tab} type {kind}: the untrack packet");
+                Assert.That(h.RT.Errors, Is.Empty);
+            }
+    }
+
+    [Test]
+    [GameData]
+    public void AFullTrackerRefusesTheTickWithTheLimitNotice()
+    {
+        // the tracker lists non-forced quests up to its limit (canAdd): one slot, taken
+        var (log, guide, h, state, sent, notices) = Setup(0, tracked: 1, maxCount: 1);
+        var row = Row(h, IdOf(0));
+        Assert.That(row, Is.Not.Null);
+        Toggle(h, row);
+        Assert.That(Ticked(h, row), Is.False, "full: the box clears");
+        Assert.That(sent, Is.Empty, "full: no packet");
+        Assert.That(notices, Is.EqualTo(new[] { 0x5f1 }), "full: the limit notice");
+    }
+
+    [Test]
+    [GameData]
+    public void WithoutTheTrackerDialogTheCallIsNotHandled()
+    {
+        // pGuide == 0: the client returns 0 for CanAdd, nothing is answered; the movie reads that as full and calls
+        // ShowLimitMessage, which the log shows itself (uiquestdialog.cpp:414)
+        var (log, _, h, _, sent, notices) = Setup(0, guideOpen: false);
+        Assert.That(log.Guide(), Is.Null);
+        Assert.That(log.OnCallback("CanAdd", Array.Empty<object>()), Is.False);
+        notices.Clear();
+        var row = Row(h, IdOf(0));
+        Assert.That(row, Is.Not.Null);
+        Toggle(h, row);
+        Assert.That(Ticked(h, row), Is.False, "no tracker: the box clears");
+        Assert.That(sent, Is.Empty, "no tracker: no packet");
+        Assert.That(notices, Is.EqualTo(new[] { 0x5f1 }), "no tracker: the limit notice from the log");
+    }
+
+    [Test]
+    [GameData]
+    public void ForcedFieldQuestRowIsTickedAndDisabled()
+    {
+        // kind 8 (field) quests are forced (QuestTable.ForceRegist): the row is ticked and disabled, a toggle sends nothing
+        var (_, _, h, _, sent, notices) = Setup(3);
+        var row = Row(h, IdOf(8));
+        Assert.That(row, Is.Not.Null, "the field quest row is listed");
+        Assert.That(Ticked(h, row), Is.True, "forced: ticked");
+        Assert.That(Rt.ToBoolean(h.Get(Box(h, row), "enabled")), Is.False, "forced: disabled");
+        Toggle(h, row);
+        Assert.That(sent, Is.Empty, "forced: no tracking packet");
+    }
+}
