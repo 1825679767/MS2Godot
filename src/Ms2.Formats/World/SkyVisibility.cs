@@ -103,10 +103,11 @@ public sealed class SkyVisibility
 
     /// <summary>Bakes the probes over <paramref name="triangles"/> (nine floats each, the field's y-up), the cutout ones
     /// alpha tested by <paramref name="cuts"/> (as the ray traced structure tests them), with one bounce off them when
-    /// <paramref name="albedo"/> (one a triangle, 0..1) is given. Null with no triangles. Runs on the thread pool's workers,
-    /// <paramref name="threads"/> of them, else half the cores (the game's frames go on beside it);
-    /// <paramref name="cancel"/> stops it (then it throws).</summary>
-    public static SkyVisibility Bake(float[] triangles, CutoutMaps cuts = null, CancellationToken cancel = default, int threads = 0, float[] albedo = null)
+    /// <paramref name="albedo"/> (one a triangle, 0..1) is given. Null with no triangles. Runs on <paramref name="scheduler"/>'s
+    /// threads (the game's: <see cref="LowPriorityThreads.Shared"/>), else the thread pool's, <paramref name="threads"/> of
+    /// them, else half the cores (the game's frames go on beside it); <paramref name="cancel"/> stops it (then it throws).</summary>
+    public static SkyVisibility Bake(float[] triangles, CutoutMaps cuts = null, CancellationToken cancel = default, int threads = 0, float[] albedo = null,
+        TaskScheduler scheduler = null)
     {
         if (triangles == null || triangles.Length < 9) return null;
         float lx = float.MaxValue, ly = float.MaxValue, lz = float.MaxValue, hx = float.MinValue, hy = float.MinValue, hz = float.MinValue;
@@ -133,6 +134,7 @@ public sealed class SkyVisibility
         {
             CancellationToken = cancel,
             MaxDegreeOfParallelism = threads > 0 ? threads : Math.Max(1, Environment.ProcessorCount / 2),   // half the cores: the game's frames keep the rest
+            TaskScheduler = scheduler ?? TaskScheduler.Default,
         };
         Parallel.For(0, ny * nz, opt, row =>
         {

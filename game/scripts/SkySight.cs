@@ -43,7 +43,8 @@ public sealed class SkySight
     /// night is deep (the bake takes seconds on the workers), and never by day.</summary>
     internal static bool Bakes(float night) => night > 0f;
 
-    // the bake over the held casters, on the thread pool
+    // the bake over the held casters, on the low priority threads (LowPriorityThreads): on a loaded machine the pool's
+    // normal priority ones took the main thread's core for ~8 ms a frame while it ran
     void Begin()
     {
         var casters = this.casters;
@@ -51,11 +52,11 @@ public sealed class SkySight
         this.casters = null;
         this.decode = null;
         var token = cancel.Token;
-        bake = Task.Run(() =>
+        bake = Task.Factory.StartNew(() =>
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var (tris, cuts, albedo) = Triangles(casters, decode, token);
-            var sky = SkyVisibility.Bake(tris, cuts, token, albedo: albedo);
+            var sky = SkyVisibility.Bake(tris, cuts, token, albedo: albedo, scheduler: LowPriorityThreads.Shared);
             byte[][] halfSlices = sky == null ? null : HalfSlices(sky);
             BakeMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
             Cutouts = cuts.Cutouts;
@@ -63,7 +64,7 @@ public sealed class SkySight
             long n = tris.Length / 9;
             BakeBytes = tris.Length * 4L * 2 + n * 2 * 32 + n * 4 + cuts.Bytes + n * 28 + n * 4 + (sky?.Probes.Length ?? 0) * 8L;
             return (sky, halfSlices);
-        }, token);
+        }, token, TaskCreationOptions.DenyChildAttach, LowPriorityThreads.Shared);
     }
 
     // the probes as the texture's half float slices (a slice a height), on the worker so the frame that makes the texture
