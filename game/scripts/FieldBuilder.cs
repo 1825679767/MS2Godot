@@ -492,6 +492,7 @@ public sealed partial class FieldBuilder
         public EffectScene Particles;    // the model's emitting particle systems (ModelAsset.Particles); null: none
         public Vector3 SphereCenter;     // the model's NiBound in model space (ModelSphere)
         public float SphereRadius;
+        public (Vector3 Head, float Size, float[] Sight)? LampHead;   // a lamp model's head, light size and sight in its own space (LampCentre), once read
     }
 
     /// <summary>
@@ -577,32 +578,16 @@ public sealed partial class FieldBuilder
             {
                 // the process's model cache may hold it from a field without the cycle, read unmarked (same values again)
                 if (me.Data != null) NightGlow.Mark(archive, entry, me.Data, true);
-                Vector3 head = default;
-                int n = 0;
-                foreach (var (m, local) in me.Meshes)
-                {
-                    if (m.Bound == null || m.NightGlow == NightGlowForm.None && !NightGlow.SelfLit(m)) continue;
-                    head += local * new Vector3(m.Bound[0], m.Bound[1], m.Bound[2]);
-                    n++;
-                }
-                var local0 = n > 0 ? head / n : me.SphereCenter;
-                // the lit parts' radius around the head (model units): the path tracer's light is that size
-                float size = 0;
-                foreach (var (m, local) in me.Meshes)
-                {
-                    if (m.Bound == null || m.NightGlow == NightGlowForm.None && !NightGlow.SelfLit(m)) continue;
-                    var c = local * new Vector3(m.Bound[0], m.Bound[1], m.Bound[2]);
-                    size = MathF.Max(size, c.DistanceTo(local0) + m.Bound[3] * local.Basis.Scale.X);
-                }
+                // the lit parts' emission and surface: the path tracer's light, and the raster's lamp light (LampGrid)
+                Func<ModelMesh, bool> lit = m => m.NightGlow != NightGlowForm.None || NightGlow.SelfLit(m);
+                var (local0, size, localSight) = LampCentre(me, lit);
                 var w = xf * local0;
                 var at = new Vec3(w.X, w.Y, w.Z);
                 var lampLit = new List<ModelMesh>();
                 float surface = 0;
-                // the lit parts' emission and surface: the path tracer's light, and the raster's lamp light (LampGrid)
-                Func<ModelMesh, bool> lit = m => m.NightGlow != NightGlowForm.None || NightGlow.SelfLit(m);
                 var emit = PartsEmit(me, lit, (float)e.Scale, out surface, litParts: traced ? lampLit : null, mark: traced);
-                // the raster's lamp light is shut in where the lamp's own model stands around its head, as the tracer's is
-                var sight = traced ? null : LampGrid.Sight(at, Occluders(me, xf, lit));
+                // the raster's lamp light is shut in where the lamp's own model stands around its source, as the tracer's is
+                var sight = traced ? null : Turned(localSight, xf.Basis);
                 if (!traced) foreach (var (m, _) in me.Meshes) OwnShadowFree.Add(m);
                 var headLamp = new NightLamps.Lamp(at, NightLamps.RangeFor((float)(at.Z - e.Position.Z)), Size: size * (float)e.Scale, Emit: emit,
                     Surface: surface, Sight: sight, Drop: (float)(at.Z - e.Position.Z));
@@ -627,6 +612,51 @@ public sealed partial class FieldBuilder
         Lamps = lamps;
         NightLampMs = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         NightLampKB = bytes / 1024.0;
+    }
+
+    /// <summary>A lamp model's head and the size of its light (model units, <see cref="LampHead.Of"/>): the centre of what its
+    /// lit parts emit where the field shader lights their texture at night. A lamp painted in one mesh (fa_fi_prop_light_a01:
+    /// post, panes and trim) glows on its panes only; the middle of its bound stood at half the post's height, its size the
+    /// whole lamp. With them which ways its light leaves the model (LampGrid.Sight, the model's own space), looked out from
+    /// <see cref="SourcePoints"/> places across what it emits (LampHead.Points), each way from those on its side: a lantern's
+    /// glowing disc lying close over its solid plate lights the floor from its rim, not only from its middle. Read once per model (<see cref="ModelEntry.LampHead"/>,
+    /// each placement turns the sight, <see cref="Turned"/>); a model without lit bounds keeps its sphere's centre.</summary>
+    (Vector3 Head, float Size, float[] Sight) LampCentre(ModelEntry me, Func<ModelMesh, bool> lit)
+    {
+        if (me.LampHead is { } known) return known;
+        var parts = new List<(ModelMesh, Func<System.Numerics.Vector3, System.Numerics.Vector3>)>(me.Meshes.Count);
+        foreach (var (m, local) in me.Meshes)
+        {
+            var at = local;
+            parts.Add((m, v => { var r = at * new Vector3(v.X, v.Y, v.Z); return new(r.X, r.Y, r.Z); }));
+        }
+        var (head, size, light) = LampHead.Of(parts, lit, EmissionMap);
+        var centre = me.Meshes.Exists(p => p.mesh.Bound != null && lit(p.mesh)) ? new Vector3(head.X, head.Y, head.Z) : me.SphereCenter;
+        var from = new List<Vec3>(SourcePoints);
+        foreach (var p in light.Points(SourcePoints)) from.Add(new Vec3(p.X, p.Y, p.Z));
+        var found = (centre, size, LampGrid.Sight(new Vec3(centre.X, centre.Y, centre.Z), from, Occluders(me, Transform3D.Identity, lit)));
+        me.LampHead = found;
+        return found;
+    }
+
+    /// <summary>How many places across a lamp's light its sight looks out from (<see cref="LampCentre"/>).</summary>
+    const int SourcePoints = 8;
+
+    // a lamp's sight (LampGrid.Sight: the open share, then three times the mean open direction, y-up) read in its model's
+    // z-up space, turned as a placement (basis, z-up) turns the model; its scale shuts nothing more
+    static float[] Turned(float[] sight, Basis basis)
+    {
+        if (sight == null) return null;
+        var v = basis.Orthonormalized() * new Vector3(sight[1], -sight[3], sight[2]);
+        return new[] { sight[0], v.X, v.Z, -v.Y };
+    }
+
+    // a texture's emission map (GlowTexels.Map) for a lamp's head; read only once per lamp model (ModelEntry.LampHead)
+    (float[] Map, int W, int H)? EmissionMap(string fileName, bool alpha, float strength, float low, float high)
+    {
+        var (archive, entry) = builder.FindTexture(fileName);
+        return archive != null && GlowTexels.Map(packs.Read(archive, entry), alpha, strength, low, high, out int w, out int h) is { } map
+            ? (map, w, h) : null;
     }
 
     /// <summary>The main thread's time (ms) and allocations (KB) of <see cref="AddNightLamps"/>'s steps, its waits for the prep

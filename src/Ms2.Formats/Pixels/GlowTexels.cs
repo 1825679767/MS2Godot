@@ -38,7 +38,24 @@ public static class GlowTexels
         return new[] { (float)(acc.Er / acc.All), (float)(acc.Eg / acc.All), (float)(acc.Eb / acc.All) };
     }
 
-    // reads every sampled texel of dds into acc; false for a file this cannot read
+    /// <summary>Where on the texture a lamp part emits at full night (<see cref="Emitted"/>'s mask) and how bright it is there:
+    /// per sampled texel its own brightest linear channel (0 to 1, not raised by the strength, so a pane painted white stays
+    /// brighter than pale trim the mask lifts to the same glow; times its alpha when <paramref name="alpha"/>), 0 where the
+    /// mask is off, on a grid of <paramref name="w"/> by <paramref name="h"/> cells (row by row from the texture's top, as uv
+    /// v grows) covering the whole texture. Null for a file this cannot read. The lamp's head is the centre of this light on the model's surface
+    /// (World.LampHead).</summary>
+    public static float[] Map(byte[] dds, bool alpha, float strength, float low, float high, out int w, out int h)
+    {
+        var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high, Mapping = true };
+        w = h = 0;
+        if (!Scan(dds, ref acc) || acc.Map == null) return null;
+        w = acc.MapW;
+        h = acc.Map.Length / w;
+        return acc.Map;
+    }
+
+    // reads every sampled texel of dds into acc; false for a file this cannot read. With acc.Mapping, acc.Map gets each
+    // sampled texel's brightness where it emits at its grid cell (acc.Cell)
     static bool Scan(byte[] dds, ref Acc acc)
     {
         if (dds == null || dds.Length < 128 || dds[0] != 'D' || dds[1] != 'D' || dds[2] != 'S') return false;
@@ -47,10 +64,13 @@ public static class GlowTexels
             var rgba = DdsPixels.ToRgba(dds, out int w, out int h);
             if (rgba == null || w <= 0 || h <= 0) return false;
             int step = Math.Max(1, Math.Max(w, h) / (MaxBlocks * 4));
+            int gw = (w + step - 1) / step;
+            if (acc.Mapping) { acc.MapW = gw; acc.Map = new float[gw * ((h + step - 1) / step)]; }
             for (int y = 0; y < h; y += step)
                 for (int x = 0; x < w; x += step)
                 {
                     int i = (y * w + x) * 4;
+                    acc.Cell = y / step * gw + x / step;
                     acc.Add(rgba[i] / 255f, rgba[i + 1] / 255f, rgba[i + 2] / 255f, rgba[i + 3] / 255f);
                 }
             return true;
@@ -61,6 +81,8 @@ public static class GlowTexels
         if (size == 0 || wb <= 0 || hb <= 0 || 128L + (long)wb * hb * size > dds.Length) return false;
         Span<float> rgb = stackalloc float[48], alphas = stackalloc float[16];
         int sy = Math.Max(1, hb / MaxBlocks), sx = Math.Max(1, wb / MaxBlocks);
+        int bw = (wb + sx - 1) / sx * 4;
+        if (acc.Mapping) { acc.MapW = bw; acc.Map = new float[bw * ((hb + sy - 1) / sy * 4)]; }
         for (int by = 0; by < hb; by += sy)
             for (int bx = 0; bx < wb; bx += sx)
             {
@@ -71,7 +93,11 @@ public static class GlowTexels
                     if (four == 0x33545844) ExplicitAlpha(dds, at, alphas); else InterpolatedAlpha(dds, at, alphas);
                     Colour(dds, at + 8, rgb, alphas, false);
                 }
-                for (int t = 0; t < 16; t++) acc.Add(rgb[t * 3], rgb[t * 3 + 1], rgb[t * 3 + 2], alphas[t]);
+                for (int t = 0; t < 16; t++)
+                {
+                    acc.Cell = (by / sy * 4 + t / 4) * bw + bx / sx * 4 + (t & 3);
+                    acc.Add(rgb[t * 3], rgb[t * 3 + 1], rgb[t * 3 + 2], alphas[t]);
+                }
             }
         return true;
     }
@@ -85,6 +111,10 @@ public static class GlowTexels
         // the night glow's emission (Emitted): strength, mask and the linear sums
         public float Strength, Low, High;
         public double Er, Eg, Eb;
+        // Map: each emitting sampled texel's own brightest linear channel at its grid cell, rows MapW wide
+        public bool Mapping;
+        public float[] Map;
+        public int MapW, Cell;
         public void Add(float R, float G, float B, float A)
         {
             All++;
@@ -96,6 +126,7 @@ public static class GlowTexels
                 if (k > 0 && cover > 0)
                 {
                     Er += cover * Lin(R * k); Eg += cover * Lin(G * k); Eb += cover * Lin(B * k);
+                    if (Map != null) Map[Cell] = cover * (float)Lin(max);
                 }
             }
             if (Alpha && A < MinAlpha || max < MinBright) return;

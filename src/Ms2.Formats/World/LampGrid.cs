@@ -340,6 +340,41 @@ public sealed class LampGrid
         return new[] { (float)(v0 / SightRays), (float)(vx * k), (float)(vz * k), (float)(-vy * k) };
     }
 
+    /// <summary>
+    /// <see cref="Sight(Vec3, ReadOnlySpan{float})"/> of a wide source around <paramref name="head"/>: a direction the head
+    /// sees out along is open; one it does not is as open as the share of the places on the source facing that way
+    /// (<paramref name="from"/>, each holding an equal share of its light: LampHead.Points; those on that side of the head)
+    /// that see out. A lantern's glowing disc lying close over its solid plate lights the floor past the plate from its rim,
+    /// though its middle, the head, has the plate under it. Null when every direction is open.
+    /// </summary>
+    public static float[] Sight(Vec3 head, IReadOnlyList<Vec3> from, ReadOnlySpan<float> triangles)
+    {
+        if (from == null || from.Count == 0) return Sight(head, triangles);
+        if (triangles.Length < 9) return null;
+        double golden = Math.PI * (3 - Math.Sqrt(5));
+        double v0 = 0, vx = 0, vy = 0, vz = 0;
+        bool shut = false;
+        for (int i = 0; i < SightRays; i++)
+        {
+            double z = 1 - (2.0 * i + 1) / SightRays, r = Math.Sqrt(1 - z * z), phi = golden * i;
+            double x = r * Math.Cos(phi), y = r * Math.Sin(phi);
+            int n = 0, open = 0;
+            foreach (var p in from)
+            {
+                if ((p.X - head.X) * x + (p.Y - head.Y) * y + (p.Z - head.Z) * z < 0) continue;
+                n++;
+                if (!Hits(p, x, y, z, triangles)) open++;
+            }
+            double o = !Hits(head, x, y, z, triangles) ? 1 : n > 0 ? (double)open / n : 0;
+            if (o < 1) shut = true;
+            v0 += o; vx += o * x; vy += o * y; vz += o * z;
+        }
+        if (!shut) return null;
+        double k = 3.0 / SightRays;
+        // field (x, y, z) to Godot's y-up (x, z, -y), as YUp
+        return new[] { (float)(v0 / SightRays), (float)(vx * k), (float)(vz * k), (float)(-vy * k) };
+    }
+
     // whether the ray from o along (dx, dy, dz) meets one of the triangles (both sides) past a hair from o
     static bool Hits(Vec3 o, double dx, double dy, double dz, ReadOnlySpan<float> t)
     {
