@@ -737,6 +737,7 @@ public partial class LiveSession
                 Check($"quest {id} tracked {live.Quests.Get(id)?.Tracked} (wanted {on})", live.Quests.Get(id) is { } t && t.Tracked == on);
                 continue;
             }
+            if (step == "closeall") { hud.CloseAllDialogsScripted(); await frames(30); continue; }
             if (step == "boxclose") { hud.QuestLogCloseScripted(); await frames(30); continue; }
             if (step.StartsWith("star:"))      // star:<quest id>:<0|1>: the quest log's star clicked off or on (onRegister, the tracking packet), then until the server's echo
             {
