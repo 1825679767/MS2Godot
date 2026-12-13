@@ -60,6 +60,11 @@ public sealed class GuildBook
     public event Action ChampionGuildConfirmRequested;
     /// <summary>CGuildManager::FUN_1413c28e0 (:2399-2407): matched with TargetGuildId != 0 opens the timed modaless "guildArenaJoin" box.</summary>
     public event Action<Hud.MessageBoxData> ArenaJoinBoxRequested;
+    /// <summary>CGameRule::IsGuildChampionshipOpen (gamerule.cpp:2605): the GuildChampionship game event is running.</summary>
+    public Func<bool> GuildChampionshipOpen = () => false;
+    /// <summary>m_noticeAttendance: true from the constructor (guildmanager.cpp:200) until the first championship notice; nothing
+    /// sets it again.</summary>
+    bool noticeAttendance = true;
     /// <summary>GetServerTime (seconds).</summary>
     public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     /// <summary>CGuildXmlData::GetLevelByExp.</summary>
@@ -813,6 +818,12 @@ public sealed class GuildBook
                 Info = m.Info;
                 myRequests.Clear();
                 requests.Clear();
+                // the championship's attendance line, once (guildmanager.cpp:1540-1544)
+                if (InGuild && noticeAttendance && GuildChampionshipOpen())
+                {
+                    ChatLine?.Invoke(Common(0x3c3), 0xd);
+                    noticeAttendance = false;
+                }
                 nextRefreshTime = ServerTime();   // m_nextRefreshTime = GetServerTime() (:1546)
                 StorageHistoryReceived = false;   // m_400 = false after the Reset (guildmanager.cpp:253)
                 storageHistory.Clear();
@@ -1586,12 +1597,17 @@ public sealed class GuildBook
 
     /// <summary>FUN_1413b5e80 (@0x1413b5e80, guildmanager.cpp:218), run each world tick (worldservice_1.cpp:9830): in a guild,
     /// when IsNotRecentDayChange(m_nextRefreshTime) the game menu's guild count (FUN_1419381c0) and the guild dialog's
-    /// UpdateAttendBackground are drawn again and m_nextRefreshTime becomes the server time. Its m_noticeAttendance part waits
-    /// for IsGuildChampionshipOpen, which is never open here. The check runs once per server second (the same second gives
-    /// the same answer).</summary>
+    /// UpdateAttendBackground are drawn again and m_nextRefreshTime becomes the server time. First, while m_noticeAttendance holds
+    /// and IsGuildChampionshipOpen, the championship notice shows once (:220-225). The day check runs once per server second
+    /// (the same second gives the same answer).</summary>
     public void Update()
     {
         if (!InGuild) return;
+        if (noticeAttendance && GuildChampionshipOpen())
+        {
+            Notice?.Invoke(Common(0x3c4), 4, true);   // ShowSystemNotice(GetStringCommon(0x3c4), 4, 1)
+            noticeAttendance = false;
+        }
         long now = ServerTime();
         if (now == lastDayCheck) return;
         lastDayCheck = now;

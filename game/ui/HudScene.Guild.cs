@@ -17,6 +17,9 @@ public partial class HudScene
     bool guildWatched;
     Action unwatchGuild;
 
+    /// <summary>CGameRule::IsGuildChampionshipOpen: the GuildChampionship game event runs (GameEventStates), false offline.</summary>
+    static bool ChampionshipOpen() => Ms2Godot.Net.LiveSession.Instance?.EventStates.GuildChampionshipOpen == true;
+
     static long GuildServerTime() => Ms2Godot.Net.LiveSession.Instance?.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
     bool GuildOpen => guild != null && !guild.IsClosed;
@@ -48,6 +51,7 @@ public partial class HudScene
         book.Level = () => hudModel.HasLocalPlayer ? hudModel.Player.Level : null;
         book.PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
         book.ServerTime = GuildServerTime;
+        book.GuildChampionshipOpen = ChampionshipOpen;
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;
@@ -157,6 +161,7 @@ public partial class HudScene
                 NameLengthMax = t.GuildNameLengthMax,
                 PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
+                GuildChampionshipOpen = ChampionshipOpen,
                 OpenDungeonRoomDialog = type => OpenDungeonRoom(d => { d.SetGroupType(type); return true; }),   // uiguilddialog.cpp:1230
                 JobName = t.JobName,
                 MapName = id => t.MapName(id) ?? id.ToString(),

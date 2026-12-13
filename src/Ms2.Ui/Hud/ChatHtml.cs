@@ -29,6 +29,8 @@ public static class ChatHtml
         public Func<int, bool> FeatureEnabled = _ => false;
         /// <summary>CClubClientManager::GetClubName (@0x140b15150, texttohtml.cpp:571); wired to <see cref="ClubBook.GetClubName"/>.</summary>
         public Func<long, string> ClubName = _ => "";
+        /// <summary>FUN_14083bdc0(CMsTime(t), true, "/", ":"): the wedding line's date and time (the client language's order).</summary>
+        public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
     }
 
     static string F(Context c, int id, params object[] args) => ClientFormat.Format(c.Tables.Common(id), args);
@@ -130,6 +132,40 @@ public static class ChatHtml
             }
         }
         return ReplaceFontSize(size, result);
+    }
+
+    /// <summary>
+    /// FUN_141841180 (texttohtml.cpp:588-635), the wedding hall line (type 0x19): the super chat icon of the item
+    /// (<see cref="SuperChatIcon"/>, s_color6 / s_color18), 0x67c of its size, then 0x66e (megaphone6, the icon, the user link,
+    /// the name, the return icon, the home link, the text; no gender argument) with <see cref="FixColor"/>; then 0x680 of the
+    /// size and 0x67f (the icon, the 'event:moveToWeddingHall,id,package,hall,text1,text2' link, the two texts, the date of the
+    /// wedding time, the hall's map name) with FixColor appended. The map name is the package's hall field by day or night
+    /// (WeddingTable::FindPackage / FindHall, GetFieldId(IsNightTime)); "" when the package or the hall is not in the table.
+    /// All at the font size (ReplaceFontSize).
+    /// </summary>
+    public static string WeddingLine(Context c, ChatMessage m, WeddingChatHall wed, string text, uint size)
+    {
+        var t = c.Tables;
+        string name = m.Name ?? "";
+        bool me = c.LocalName != null && c.LocalName == name;                            // FUN_1418426b0
+        string linkName = PlayerText.Attribute(name);
+        name = PlayerText.Escape(name);
+        string user = $"'event:userSelect,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
+        string home = $"'event:moveToHome,{linkName},{(ulong)m.AccountId},{(ulong)m.CharacterId}'";
+        // the hall link's texts are the server's, kept as another player's text (PlayerText): they cannot end the href
+        string hall = $"'event:moveToWeddingHall,{(ulong)wed.Id},{wed.Hall},{wed.Room},{PlayerText.Attribute(wed.Text1 ?? "")},{PlayerText.Attribute(wed.Text2 ?? "")}'";
+        string img = HasImage(t, m) ? ClientFormat.Format(t.Common("s_html_chat_img"), IconReturn) : "";
+        uint a = OwnColor(t, m.Gm, me, t.ChatColor(6)), b = OwnColor(t, m.Gm, me, t.ChatColor(18));
+        SuperChatIcon(t, m.ItemId, out string icon, out uint iconSize, ref a, ref b);
+        string body = F(c, 0x67c, iconSize);
+        body = FixColor(F(c, 0x66e, body, IconMegaphone6, icon, user, a, size, name, img, home, IconMoveToHouse, b, size, text), b);
+        string date = "";
+        if (t.WeddingHalls.Find(wed.Hall, wed.Room) is { } h)
+            date = t.MapName(WeddingHallTable.IsNight(wed.Time) ? h.NightFieldId : h.FieldId) ?? "";
+        string body2 = F(c, 0x680, iconSize);
+        body2 = FixColor(F(c, 0x67f, body2, icon, hall, a, size, PlayerText.Escape(wed.Text1 ?? ""), PlayerText.Escape(wed.Text2 ?? ""), b, size,
+            c.DateText(wed.Time), date), b);
+        return ReplaceFontSize(size, body + body2);
     }
 
     static string UserLine(Context c, int id, string user, uint a, uint b, uint size, string name, string img, string text, bool fix)

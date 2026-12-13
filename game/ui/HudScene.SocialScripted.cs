@@ -54,6 +54,21 @@ public partial class HudScene
     /// <summary>Whether the mail send window is up.</summary>
     public bool MailSendOpenScripted => MailSendOpen;
 
+    /// <summary>The live run's talk ui step (LiveSession.TalkUiRuns.cs): whether the npc talk ui <paramref name="ui"/> is up.</summary>
+    internal bool TalkUiIsOpen(int ui) => ui switch
+    {
+        MailSendDialogController.UiId => MailSendOpen,
+        BlackMarketDialogController.UiId => BlackMarketOpen,
+        _ => false,
+    };
+
+    /// <summary>The live run's talk ui step: the dialog's own close (its vfunc_67).</summary>
+    internal void TalkUiCloseScripted(int ui)
+    {
+        if (ui == MailSendDialogController.UiId && MailSendOpen) mailSend.Close();
+        else if (ui == BlackMarketDialogController.UiId && BlackMarketOpen) blackMarket.Close();
+    }
+
     /// <summary>The mentoring invite window's C++ side while it is up.</summary>
     public InviteMentoringDialogController InviteMentoringScripted => InviteMentoringOpen ? inviteMentoring : null;
 

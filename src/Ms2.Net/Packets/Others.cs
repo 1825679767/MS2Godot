@@ -264,8 +264,10 @@ public sealed record UserChatRequest(int Kind, string Message, string Target, lo
 
 /// <summary>
 /// The wedding hall block after a type 0x19 chat line (reader FUN_1407a5960, unit_1407a4f20_packetserializers.cpp:205):
-/// i64, i32 hall, i32 room, i64 time, two unicode strings. vfunc_84 reads it only with feature 0x104 on. STILL-OPEN: what
-/// the first i64 and the strings are; the wedding line builder (FUN_141841180) needs the wedding table, not ported.
+/// i64, i32 hall, i32 room, i64 time, two unicode strings. vfunc_84 reads it only with feature 0x104 on; the wedding line
+/// (FUN_141841180, Ms2.Ui ChatHtml.WeddingLine) puts all six in its moveToWeddingHall link, the two strings and the time's date
+/// in the text, and the hall's map name (the hall is the wedding package, the room its hall). STILL-OPEN: what the first i64
+/// and the two strings stand for.
 /// </summary>
 public sealed record WeddingChatHall(long Id, int Hall, int Room, long Time, string Text1, string Text2) {
     public static WeddingChatHall Read(ByteReader r) =>

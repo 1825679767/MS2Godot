@@ -15,11 +15,10 @@ namespace Ms2.Ui.Hud;
 /// events: neither is in this client).
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
-/// (CreateHousePage and the following). STILL-OPEN: the storage page's item grid (UpdateStoragePage), the character card of the master and expel boxes
+/// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
 /// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the block check of OnClickCreateGuild (CBlockManager
-/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the championship icon
-/// (CGameRule::IsGuildChampionshipOpen), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// FindBlockedAction(7)), the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
@@ -259,7 +258,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             }
             else Book.Search(true);                             // SendGuildMode87(1)
             if (FeatureEnabled(ChampionshipFeature) && Host.Child("m_championshipIcon") is { } icon)
-                Host.SetVisible(icon, false);                   // IsGuildChampionshipOpen && IsInGuild; STILL-OPEN: never open
+                Host.SetVisible(icon, GuildChampionshipOpen() && Book.InGuild);   // IsGuildChampionshipOpen && IsInGuild (uiguilddialog.cpp:395)
         }
         OnRequestsForGuild();                                   // FUN_14196da70: setAcceptMemberCount(the requests' count)
     }
@@ -280,6 +279,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Book.NpcRefresh -= SetNpcInfo;
         Book.StorageRefresh -= UpdateStoragePage;
         Book.StorageHistoryRefresh -= UpdateStorageHistory;
+        DestroyStorageBag();
         Book.RaidRefresh -= UpdateRaid;
         Book.ChampionshipRatingRefresh -= UpdateChampionshipRating;
         Book.PvpHistoryRefresh -= UpdatePvpHistory;
@@ -322,7 +322,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
         // the session or the locale: a KMS server can run with GMS2 data and the reverse.
-        if (MovieTakesCategoryFlag) Host.Invoke(Host.Entity, "setupCategory", false);
+        if (MovieTakesCategoryFlag) Host.Invoke(Host.Entity, "setupCategory", GuildChampionshipOpen() && Book.InGuild);   // :1722-1727
         Host.Invoke(Host.Entity, "showGuildDialog", Book.InGuild ? 1 : 0); // ShowGuildDialog
         SetMasterInfo();
         SetGradeInfo();
@@ -441,13 +441,56 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>The Storage page (m_storagePage) once made.</summary>
     public object StoragePage => storagePage;
 
-    /// <summary>UpdateStoragePage (@0x141972520, uiguilddialog.cpp:2640): nothing without the page.
-    /// STILL-OPEN: the item slot bag. The client lists the storage's items (CItem of the id and rank, the count), destroys and creates the
-    /// ItemSlotBag of m_strStorageName (icon type 0xc15, flags 0x800, the slot callback UpdateStorageSlotCount) and calls the page's
-    /// initItemData with bagId; the port has no ItemSlotBag for a dialog, so the item grid is not filled.</summary>
+    /// <summary>m_strStorageName (the constructor, uiguilddialog.cpp:275): the storage's item slot bag.</summary>
+    public const string StorageBagId = "GuildDialog_storageItems";
+    /// <summary>The storage bag's slots' icon type and flags (ItemSlotBag::CreateParam: 0xc15, 0x800).</summary>
+    const int StorageIconType = 0xc15, StorageSlotFlags = 0x800;
+    readonly List<string> storageSlots = new();
+
+    /// <summary>The storage bag's slot names, in the grid's order.</summary>
+    public IReadOnlyList<string> StorageSlots => storageSlots;
+
+    /// <summary>UpdateStoragePage (@0x141972520, uiguilddialog.cpp:2640): nothing without the page. The storage's items in the order of
+    /// its map (CGuildStorage f18, keyed by (item id, rank)), each a CItem of the id and rank (FUN_14052b130; an id without item data
+    /// is left out) with the stored count (CItem::SetCount, not clamped); the bag m_strStorageName destroyed and made again over them
+    /// (icon type 0xc15, flags 0x800) with the slot callback UpdateStorageSlotCount (@0x141976420, :3163: SetItemCountValue of the item's
+    /// count), then the page's initItemData with its bagId.</summary>
     void UpdateStoragePage()
     {
         if (storagePage == null) return;
+        var items = new List<Ms2.Ui.Items.Item>();
+        if (Book.Info is { } info)
+        {
+            var sorted = new List<GuildStorageItem>(info.StorageItems);
+            sorted.Sort((a, b) => a.ItemId != b.ItemId ? a.ItemId.CompareTo(b.ItemId) : a.Rank.CompareTo(b.Rank));
+            foreach (var e in sorted)
+            {
+                if (Ms2.Ui.Items.Item.Create(Model.Tables.Items, e.ItemId, e.Rank) is not { } item) continue;
+                item.Count = (uint)e.Count;
+                items.Add(item);
+            }
+        }
+        DestroyStorageBag();
+        for (int i = 0; i < items.Count; i++)
+        {
+            string name = StorageBagId + "." + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            uint count = items[i].Count;
+            Model.ItemSlots[name] = new Ms2.Ui.Items.ItemInfoSlot(name, items[i], i, StorageIconType, StorageSlotFlags)
+            {
+                CountText = count > 0 ? count.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+            };
+            storageSlots.Add(name);
+        }
+        if (!NoMovie) Host.Invoke(storagePage, "initItemData", Host.Obj(("bagId", StorageBagId)));
+    }
+
+    public override IEnumerable<string> GetBagSlotBindings(string bag) => bag == StorageBagId ? storageSlots : base.GetBagSlotBindings(bag);
+
+    /// <summary>DestroyItemSlotBag(m_strStorageName): the bag's slots unregistered (also on the dialog's close, vfunc_26 @0x1419617e0).</summary>
+    void DestroyStorageBag()
+    {
+        foreach (var n in storageSlots) Model?.ItemSlots.Remove(n);
+        storageSlots.Clear();
     }
 
     /// <summary>The last history text handed to the page's text area, raised just before it is set.</summary>
@@ -535,7 +578,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CGameRule::IsGuildChampionshipOpen (@0x14047e880), the flag GameEventGuildChampionship::OnStart (@0x1403c6a10, gameevent.cpp:3109) sets
-    /// when feature 0x110 is on and vfunc_6 (@0x1403c6a50) clears. STILL-OPEN: the game event that raises it is not ported, so the host leaves it false.</summary>
+    /// when feature 0x110 is on and vfunc_6 (@0x1403c6a50) clears (GameEventStates.GuildChampionshipOpen); false until the host sets it.</summary>
     public Func<bool> GuildChampionshipOpen = () => false;
     /// <summary>The game option's etc flag m_n00 (CGameOption::GetEtc, the championship page's SetInformArena).</summary>
     public Func<bool> InformArena = () => false;

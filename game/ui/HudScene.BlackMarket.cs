@@ -7,7 +7,8 @@ namespace Ms2Godot.Ui;
 
 /// <summary>
 /// The black market: UIBlackMarketDialog (0x4e97, movie uiblackmarketdialog) over CBlackMarketMan's lists. Live only: the
-/// book is the session's (the BlackMarket packets, 0x98) and the server opens the dialog (mode 0x16, the NPC's talk). Its
+/// book is the session's (the BlackMarket packets, 0x98); a black market npc's talk opens the dialog (CNpc::OpenTalkUi), and so does
+/// the server's open (mode 9, the cash call item). Its
 /// sends go out through the session (BlackMarket 0x5F). The C++ side is kept between opens, as the client keeps the dialog.
 /// </summary>
 public partial class HudScene
@@ -52,6 +53,11 @@ public partial class HudScene
         book.Box += Box;
         book.Sound += Sound;
         book.OpenDialog += Open;
+        // a black market npc's talk without a script opens the dialog (CNpc::OpenTalkUi @0x141094200), ResetTalk closes it (CloseTalkUi)
+        void TalkOpen(int id) { if (id == BlackMarketDialogController.UiId) OpenBlackMarket(); }
+        void TalkClose(int id) { if (id == BlackMarketDialogController.UiId && BlackMarketOpen) blackMarket.Close(); }
+        live.TalkUiOpen += TalkOpen;
+        live.TalkUiClose += TalkClose;
         var meso = live.MesoMarket;
         meso.Common = t.Common;
         meso.CommonKey = t.Common;
@@ -67,6 +73,7 @@ public partial class HudScene
         unwatchBlackMarket = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.OpenDialog -= Open;
+            live.TalkUiOpen -= TalkOpen; live.TalkUiClose -= TalkClose;
             book.Dialog = () => null;
             meso.Notice -= Notice; meso.Box -= Box; meso.LackMeratAsk -= LackMerat; meso.LackTokenAsk -= LackToken;
             blackMarketWatched = false;
@@ -125,6 +132,7 @@ public partial class HudScene
                 LinkItem = ChatLog.LinkItem,              // a row's Shift+click links its item into the chat input
                 LinkItemRef = ChatLog.LinkItemRef,
                 OpenUrl = WebBrowser.OpenExternal,        // the meso detail button's MesoMarketTokenDetailUrl
+                SendNpcTalkEnd = live.EndTalkMode0,       // vfunc_67's SendNpcTalkMode0 (uiblackmarketdialog.cpp:147): nothing without a talk
             };
             c.Unloaded += () => { blackMarketMovie?.Host.Unload(); blackMarketMovie?.QueueFree(); blackMarketMovie = null; };
             blackMarket = c;

@@ -67,7 +67,7 @@ public partial class HudScene
             c.ShopShutdownCheck = () => live.ContentShutdown.IsShutdown(10);   // uishopdialog.cpp:2080
             c.BindLiveState(
                 () => live.Guilds, () => live.Achieves, () => achieveTexts, () => live.Me,
-                () => live.Items.All, () => live.PlayingScoreUid, hudModel.Tables.Items, itemUse.Error,
+                () => live.Items.All, PlayingScoreUid, hudModel.Tables.Items, itemUse.Error,
                 () => live.CharacterId, () => live.ServerTime, () => live.Fame, hudModel.Tables.Fame, hudModel.Tables.StringTableText);
             c.LevelCap = () => live.Factors.LevelCap;
             // PlotIndoorSize stays null: the plot's indoor size (FUN_1408a0d30) is not ported

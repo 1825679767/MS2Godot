@@ -1592,6 +1592,7 @@ public partial class HudScene : Node, IUiStageHost
             if (log) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice);
         };
         ChatLog.SystemSound = Ms2.Ui.UiSound.PlayName;      // PlaySystemSound (a whisper's, a megaphone's)
+        ChatLog.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());   // FUN_14083bdc0 with the client language (a wedding line's time)
         ChatLog.LocalCharacterId = () => live.CharacterId;
         ChatLog.AchieveTooltip = (id, grade) =>       // a trophy link's tooltip (SetAchieveTooltip over the session's trophies)
         {
@@ -5513,6 +5514,7 @@ public partial class HudScene : Node, IUiStageHost
             // the GMS2 client's tab list puts survival first on a mapType 15/16 field (@0x140d87010); the KMS2 client has no such tab
             Gms2SurvivalField = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA" ? () => CurrentFieldMapType() is 15 or 16 : null,
             AlignMode = () => Ms2Godot.Net.LiveSession.Instance?.InventoryAlignMode ?? 0,
+            PlayingScoreUid = PlayingScoreUid,       // the destroy and trade checks (invenslot.cpp:1428, :1697)
         };
         c.ToggleDialog += id =>
         {

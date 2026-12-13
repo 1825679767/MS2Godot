@@ -32,6 +32,16 @@ public class NpcTalkUiTests
         Assert.That(NpcTalkUi.UiIdOf(70, null), Is.EqualTo(0), "no fame table");
     }
 
+    /// <summary>Every dialog CNpc::GetTalkUiId can name is opened by CNpc::OpenTalkUi, so each one is ported (none ends the talk).</summary>
+    [Test]
+    public void EveryTalkUiOfAnNpcTypeIsPorted()
+    {
+        bool Officer(int k) => k == 70;
+        foreach (int type in new[] { 1, 2, 3, 0x56, 0x58, 70 })
+            Assert.That(NpcTalkUi.IsPorted(NpcTalkUi.UiIdOf(type, Officer)), Is.True, $"npc type {type}");
+        Assert.That(NpcTalkUi.IsPorted(0), Is.False, "no talk ui");
+    }
+
     [Test]
     public void ABankNotReadyIsOnlyAskedFor()
     {

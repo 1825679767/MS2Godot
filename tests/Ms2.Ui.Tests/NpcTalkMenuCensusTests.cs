@@ -14,7 +14,7 @@ namespace Ms2.Ui.Tests;
 /// shops, the black market, the birthday card, a job script) is offered to the client with talk flag 1 (the server's Dialog), and
 /// CSelectableTalkCinematicComponent::vfunc_5 lists its job choice first (after the quests, before the talk). The census checks
 /// that our menu has that choice, in that place, with a non-empty text, for each such npc, and lists the npcs whose choice leads to
-/// a talk ui that is not ported (their talk still ends where the client would open that ui).
+/// a talk ui that is not ported (their talk would end where the client opens that ui).
 /// </summary>
 [DataFixture]
 public class NpcTalkMenuCensusTests
@@ -70,6 +70,31 @@ public class NpcTalkMenuCensusTests
     [Test] [GameData("kms")] public void EveryFunctionNpcOffersItsJobChoiceFirst() => Census("MS2_DATA");
 
     [Test] [GameData("gms2")] public void EveryFunctionNpcOffersItsJobChoiceFirstOnGms2Data() => Census("MS2_GMS2_DATA");
+
+    /// <summary>
+    /// Every npc of the data whose type has a talk ui (CNpc::GetTalkUiId @0x141094170) gets that ui opened on a talk without a
+    /// script (CNpc::OpenTalkUi @0x141094200), so every such ui must be ported: none of them may end the talk instead.
+    /// </summary>
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    [GameData]
+    public void EveryNpcTalkUiOfTheDataIsPorted(string variable)
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var byUi = new SortedDictionary<int, List<int>>();
+        foreach (var row in Ms2.Formats.World.NpcTable.For(packs).Rows)
+        {
+            int ui = NpcTalkUi.UiIdOf(row.NpcType, k => tables.Fame.IsOfficerNpc(k));
+            if (ui == 0) continue;
+            if (!byUi.TryGetValue(ui, out var l)) byUi[ui] = l = new();
+            l.Add(row.Id);
+        }
+        foreach (var (ui, l) in byUi)
+            TestContext.WriteLine($"{variable}: talk ui 0x{ui:x}: {l.Count} npcs, ported {NpcTalkUi.IsPorted(ui)}, e.g. {string.Join(" ", l.Take(5))}");
+        Assert.That(byUi.Keys, Does.Contain(NpcTalkUi.BlackMarketId), "the data has black market npcs");
+        Assert.That(byUi.Keys.Where(ui => !NpcTalkUi.IsPorted(ui)).Select(ui => $"0x{ui:x}"), Is.Empty);
+    }
 
     [Test]
     public void TheSelectListOrdersTheQuestsTheJobAndTheTalk()

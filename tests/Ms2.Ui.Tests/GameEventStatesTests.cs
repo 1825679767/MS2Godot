@@ -33,6 +33,37 @@ public class GameEventStatesTests
         Assert.That(s.IsEnabled("Festival"), Is.False);
     }
 
+    /// <summary>CGameRule::IsGuildChampionshipOpen (gamerule.cpp:2605): GameEventGuildChampionship::OnStart (@0x1403c6a10,
+    /// gameevent.cpp:3109) opens it with feature 0x110 on, its vfunc_6 (@0x1403c6a50) closes it. Add starts (gameeventmanagercli.cpp:211),
+    /// Remove (:225) and Clear (:98) stop, Update (:238) stops the replaced event and starts the new one (GameEvent::vfunc_7,
+    /// gameeventbase.cpp:203).</summary>
+    [Test]
+    public void TheGuildChampionshipEventOpensTheChampionship()
+    {
+        var s = new GameEventStates { GuildChampionshipFeature = () => true };
+        Assert.That(s.GuildChampionshipOpen, Is.False);
+        s.Apply(M(0, new[] { (5, "Festival") }));
+        Assert.That(s.GuildChampionshipOpen, Is.False, "another event");
+        s.Apply(M(1, new[] { (7, "GuildChampionship") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "added");
+        s.Apply(M(2, Array.Empty<(int, string)>(), 7));
+        Assert.That(s.GuildChampionshipOpen, Is.False, "removed");
+        s.Apply(M(0, new[] { (7, "GuildChampionship") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "the bulk list adds too");
+        s.Apply(M(3, new[] { (7, "Festival") }));
+        Assert.That(s.GuildChampionshipOpen, Is.False, "the update replaces it with another event");
+        s.Apply(M(3, new[] { (8, "GuildChampionship") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "an update starts the new event");
+        s.Apply(M(3, new[] { (8, "GuildChampionship") }));
+        Assert.That(s.GuildChampionshipOpen, Is.True, "the replaced one stops, the new one starts");
+        s.Clear();
+        Assert.That(s.GuildChampionshipOpen, Is.False, "cleared");
+
+        var off = new GameEventStates { GuildChampionshipFeature = () => false };
+        off.Apply(M(1, new[] { (7, "GuildChampionship") }));
+        Assert.That((off.IsEnabled("GuildChampionship"), off.GuildChampionshipOpen), Is.EqualTo((true, false)), "feature 0x110 off: held, not open");
+    }
+
     [Test]
     public void HasAnswersForAHeldIdNotAName()
     {

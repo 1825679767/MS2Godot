@@ -202,4 +202,44 @@ public class ChatTestsClubHtml
         Assert.That(b.Logs, Has.Count.EqualTo(2));
         Assert.That(b.Logs.Last().Msg, Does.Not.Contain("StarClub"));
     }
+
+    /// <summary>
+    /// A type 0x19 line with feature 0x104 is the wedding line (FUN_141841180, texttohtml.cpp:588-635): the user/home links, the
+    /// megaphone and move-to-house icons, then the hall link with its id, package, hall and texts, the wedding time and the hall's
+    /// map name (KMS; the GMS2 data has no hall rows, so no name).
+    /// </summary>
+    [Test, GameData]
+    public void WeddingLineHasTheHallLinkTimeAndMap()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        int package = 0, hall = 0;
+        for (int pid = 1; pid < 500 && package == 0; pid++)
+            if (tables.WeddingHalls.HallsOf(pid).FirstOrDefault() is { Value.FieldId: > 0 } h) (package, hall) = (pid, h.Key);
+        var b = new MessengerBrowser
+        {
+            Model = new UiModel(tables) { HasLocalPlayer = true },
+            FeatureEnabled = id => id == MessengerBrowser.WeddingFeature,
+            DateText = unix => $"T{unix}",
+        };
+        const long noon = 1_780_000_000;
+        var wed = new WeddingChatHall(987654321, package, hall, noon, "Groom", "Bride");
+        b.OnUserChat(new ChatMessage(11, 22, "Alice", false, 0, "come", 0x19, false, 0, "", 0, 0, 0), () => wed);
+        string html = b.Logs.Single().Msg;
+        Assert.That(b.Logs.Single().Kind, Is.EqualTo(0x17));
+        Assert.That(html, Does.Contain("event:userSelect,Alice,11,22").And.Contain("event:moveToHome,Alice,11,22"));
+        Assert.That(html, Does.Contain(ChatHtml.IconMegaphone6).And.Contain(ChatHtml.IconMoveToHouse).And.Contain("come"));
+        if (tables.Common(0x67f).Length == 0)
+        {
+            // the GMS2 data has neither the hall line's format (s_html_chat_wedding) nor wedding halls: no hall part
+            Assert.That(html, Does.Not.Contain("moveToWeddingHall"));
+            Assert.That(tables.WeddingHalls.Count, Is.Zero);
+            return;
+        }
+        Assert.That(package, Is.Not.Zero);
+        Assert.That(html, Does.Contain($"event:moveToWeddingHall,987654321,{package},{hall},Groom,Bride"));
+        Assert.That(html, Does.Contain($"T{noon}").And.Contain("Groom"));
+        int field = tables.WeddingHalls.FieldId(package, hall, WeddingHallTable.IsNight(noon));
+        Assert.That(tables.MapName(field), Is.Not.Empty);
+        Assert.That(html, Does.Contain(tables.MapName(field)));
+    }
 }

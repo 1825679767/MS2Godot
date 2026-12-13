@@ -16,6 +16,14 @@ namespace Ms2Godot.Ui;
 public partial class HudScene
 {
     InstrumentManager instrumentManager;
+
+    /// <summary>
+    /// FUN_140c8dab0 (petmanager.cpp:141): CInstrumentManager +0x28 m_scoreUid, the uid of the score the local player plays
+    /// (<see cref="InstrumentManager.ScoreUid"/>; 0 before the manager is made). The bag's destroy and trade checks
+    /// (invenslot.cpp:1428, :1697), the pet bag's (petmanager.cpp:515), the storage deposit (store.cpp:595) and the shop sell
+    /// (uishopdialog.cpp:2100) refuse that score item.
+    /// </summary>
+    long PlayingScoreUid() => instrumentManager?.ScoreUid ?? 0;
     InstrumentAudio instrumentAudio;
     PlayInstrumentDialogController instrumentDialog;     // from open until the close
     MovieDialog instrumentMovie;                         // the movie, from open until the unload
@@ -270,4 +278,10 @@ public partial class HudScene
     internal bool InstrumentNote(int key) => InstrumentOpen && instrumentManager.NoteOn(instrumentDialog.NoteOf(key));
     internal bool InstrumentNoteOff(int key) => InstrumentOpen && instrumentManager.NoteOff(instrumentDialog.NoteOf(key));
     internal void InstrumentCloseScripted() { if (InstrumentOpen) instrumentDialog.RequestClose(); }
+    /// <summary>The play dialog's score play (CInstrumentManager::PlayScore) of the bag score <paramref name="scoreUid"/>.</summary>
+    internal bool InstrumentPlayScoreScripted(long scoreUid) => InstrumentOpen && instrumentManager.PlayScore(scoreUid);
+    internal long PlayingScoreUidScripted => PlayingScoreUid();
+    /// <summary>The bag's destroy check (InvenSlot::vfunc_26, <see cref="InventoryController.CanDragOut"/>) of the item <paramref name="uid"/>.</summary>
+    internal int BagCanDragOutScripted(long uid) =>
+        inventory != null && Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid) is { } e ? inventory.CanDragOut(InventoryController.ToItem(e, hudModel.Tables.Items)) : -1;
 }

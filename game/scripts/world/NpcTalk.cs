@@ -1007,8 +1007,10 @@ public sealed partial class NpcTalk : Node
                     if (script == null || page >= script.Contents.Count)
                     {
                         // FUN_141b1ff80 (uitalkcinematic.cpp:1456-1477) without a script opens the npc's talk ui
-                        // (CNpc::OpenTalkUi, NpcTalkUi.UiIdOf: kind 1 the shop 0x4e3b, kind 2 the bank 0x4e47). Closing
-                        // either sends SendNpcTalkMode0 (uishopdialog.cpp:711, UIStoreDialog::vfunc_67).
+                        // (CNpc::OpenTalkUi, NpcTalkUi.UiIdOf: the shop, the bank, the mail send, the black market, the
+                        // birthday card, the alliance quest). Closing the shop, the bank, the black market or the birthday
+                        // card sends SendNpcTalkMode0 (uishopdialog.cpp:711, UIStoreDialog::vfunc_67, uiblackmarketdialog.cpp:147,
+                        // uibirthdaycarddialog.cpp:82); the mail send's close does not (uimaillistdialog.cpp:1391).
                         int talkUi = TalkUiOf(npc);
                         if (IsPortedTalkUi(talkUi))
                         {
@@ -1016,7 +1018,7 @@ public sealed partial class NpcTalk : Node
                             live.RaiseTalkUiOpen(talkUi);
                             return;
                         }
-                        GD.Print($"talk: npc {npc.Row.Id} type {flags} script {o.ScriptId}: no talk script (its talk ui is not ported), NpcTalk 0 sent");
+                        GD.Print($"talk: npc {npc.Row.Id} type {flags} script {o.ScriptId}: no talk script and no talk ui, NpcTalk 0 sent");
                         liveTalking = null;
                         live.TalkNpcId = 0;
                         live.SendTalk(new NpcTalkEndRequest());
@@ -1064,11 +1066,12 @@ public sealed partial class NpcTalk : Node
             case NpcTalkMessage.SpecialNpc s:
                 // sub 1 (uitalkcinematic.cpp:1054-1062): FindNpcById is by the FIELD OBJECT id (worldservice_1.cpp:6176,
                 // keyed by GetObjectId at :3159), as mode 1's object id; its balloon kept, then the first content's line
-                // in it (PCBase::ShowChatBalloon); the other subs open the special npc's own talk page (m_nSpecialNpc),
-                // which is not ported
+                // in it (PCBase::ShowChatBalloon). The other subs (:1064-1075) show the packet's script as a special npc's
+                // talk page (flags 0x10, m_nSpecialNpc, FUN_141b200d0 or ShowCurrentPage); no retail recording (KMS or GMS2)
+                // has a mode 10 with another sub and the Maple2 server never sends one, so that page is left out
                 if (s.Sub != 1 || s.Script.Contents.Count == 0)
                 {
-                    GD.Print($"talk: mode 10 sub {s.Sub}: the special npc's talk page is not ported");
+                    GD.Print($"talk: mode 10 sub {s.Sub}: no talk page for a special npc's script");
                     return;
                 }
                 var special = LiveNpc(s.NpcId);
@@ -1097,7 +1100,7 @@ public sealed partial class NpcTalk : Node
     /// <summary>
     /// Modes 2 / 8 / 9 (FUN_141b204d0 @0x141b204d0, ReloadScript; only 8 and 9 open the window again, <paramref name="reload"/>): the quest list becomes the packet's id (mode 9 clears it), the
     /// script is found again and ShowCurrentPage (uitalkcinematic.cpp:1636-1663) shows its page. With no script it opens the npc's
-    /// talk ui (not ported, see OnLiveTalk) or returns 0, and the talk ends (SendNpcTalkMode0); a page past the script's end
+    /// talk ui (CNpc::OpenTalkUi, see OnLiveTalk) or returns 0, and the talk ends (SendNpcTalkMode0); a page past the script's end
     /// returns 1: nothing is shown and nothing is sent.
     /// </summary>
     void LivePage(int newFlags, int? quest, int scriptId, int newPage, int buttonSet, bool reload)

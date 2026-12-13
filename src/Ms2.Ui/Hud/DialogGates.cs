@@ -135,8 +135,7 @@ public static class DialogGates
 
     /// <summary>
     /// CUIService::CloseAllDialogs (uiservice.cpp:1018-1036): vfunc_67 on each dialog IsDialogClosable passes (not always
-    /// on, not closed, no flag 1, and not the play-instrument dialog 0x4eec: vfunc_48 == 0x4eec returns 0, uiservice.cpp:1011;
-    /// STILL-OPEN: the 0x4eec refusal is not here, so this closes the instrument window the client keeps open), then the group messenger windows
+    /// on, not closed, no flag 1, and not the play-instrument dialog 0x4eec: vfunc_48 == 0x4eec returns 0, uiservice.cpp:1011), then the group messenger windows
     /// minimized (UIGroupMessengerBrowser::MinimizeAllWindows, uigroupmessenger.cpp:1862: vfunc_69 on each one not
     /// minimized; the windows are the browser's, not the registry's). A dialog whose close already began is passed by: the
     /// HUD's own close list runs first, and the client's walk visits each dialog once. Walked from the end: a close can unload a movie now.
@@ -147,7 +146,7 @@ public static class DialogGates
         {
             if (i >= dialogs.Count) continue;
             var d = dialogs[i];
-            if (!d.IsDialogEntity || d.AlwaysOn || d.IsClosed || d.NotClosable || d.CloseAsked) continue;
+            if (!d.IsDialogEntity || d.AlwaysOn || d.IsClosed || d.NotClosable || d.CloseAsked || d is PlayInstrumentDialogController) continue;
             if (d is GroupMessengerController m) { if (!m.Minimized) m.EscapeClose(); }
             else d.Close();
         }

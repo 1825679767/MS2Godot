@@ -1694,11 +1694,6 @@ public partial class LiveSession : Node
     /// <summary>The npc shop's sends (Shop 0x28).</summary>
     public void SendShop(Ms2.Net.Wire.IOutPacket packet) { if (game != null) Send(packet); }
     public void SendBeauty(Ms2.Net.Wire.IOutPacket packet) { if (game != null) Send(packet); }
-    /// <summary>CInstrumentManager's currently playing score uid (FUN_140c8dab0, petmanager.cpp:141). STILL-OPEN: the instrument
-    /// manager (Ms2.Ui.Hud.InstrumentManager.ScoreUid) and its play packets are ported, but nothing sets this one, so it stays 0
-    /// and the shop, storage and pet bag checks that read it never see the playing score; the inventory's own delegate
-    /// (InventoryController.PlayingScoreUid, the destroy and trade checks) is not wired to it either.</summary>
-    public long PlayingScoreUid { get; private set; }
     /// <summary>CNpc::OpenTalkUi / CloseTalkUi (unit_14108e1e0_npcactorandvibrate.cpp:1350): talk UI dialog id (0x4e3b shop).</summary>
     public event Action<int> TalkUiOpen, TalkUiClose;
     public void RaiseTalkUiOpen(int dialogId) => TalkUiOpen?.Invoke(dialogId);
@@ -2890,6 +2885,7 @@ public partial class LiveSession : Node
         remote.PetAdded = OnFieldPetAdded;
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);
+        if (FieldCubeCells() is { } cubeCells) cubeCells.Functions.Sounds = new CubeStateSounds(this, remote);   // vfunc_11's state sounds
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
