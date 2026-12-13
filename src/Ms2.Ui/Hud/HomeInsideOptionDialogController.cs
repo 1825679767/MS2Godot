@@ -19,7 +19,8 @@ public interface IHomeInsideOptionHost
 /// UIHomeInsideOptionDialog (dialog 0x4f7a, movie uihomeinsideoptiondialog, uihomeinsideoptiondialog.cpp; ctor @0x140c27340): the home's
 /// background, light and camera combos (m_background, m_light, m_camera) and the m_apply button. The opener is
 /// <see cref="HomeMenuDialogController.OnHomeAttribute"/>.
-/// <para>STILL-OPEN: the three answers' effects (UgcHomeOptionData::ApplyBg / ApplyLight / ApplyCamera) are not ported.</para>
+/// The three answers (ResponseCube 0x33 / 0x34 / 0x36, scenestategame.cpp:10707-10743) run UgcHomeOptionData::ApplyBg / ApplyLight /
+/// ApplyCamera (ugchomebgdata.cpp:148-172) in the live session's home option handler (OnHomeOption, ApplyHomeSetting).
 /// </summary>
 public class HomeInsideOptionDialogController : UiController, IMessageBoxListener
 {
