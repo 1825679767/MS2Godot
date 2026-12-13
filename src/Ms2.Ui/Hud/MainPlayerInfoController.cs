@@ -104,6 +104,47 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         Host.Invoke("setModifiedKey", caption);
     }
 
+    /// <summary>The gamepad option's bShowSkillName (CGameOption's gamepad state, <c>m_bShowSkillName</c>).</summary>
+    public Func<bool> ShowSkillName = () => true;
+
+    /// <summary>
+    /// SkillSlot::GetDisplayName @0x14175fe60 (skillslot.cpp:1077) of slot <paramref name="i"/>: with no item found (vfunc_25) and an
+    /// item id, the item's name (string table 1); else, for a found item the quick slot data accepts (CItemData::FUN_14053e460), the
+    /// name of the slot's item id, else the skill's name (string table 4); a name still empty is the found item's own name
+    /// (CItem::FUN_140527b10), "" without an item. "" for an index outside the bag (GetSlot returns no slot).
+    /// </summary>
+    public string SlotDisplayName(int i)
+    {
+        if (i < 0 || i >= SlotCount) return "";
+        var e = Shown(i);
+        var w = World();
+        var item = new Skills.SkillSlotState(w, (uint)e.SkillId, e.ItemId, e.ItemUid).Item();
+        string str;
+        if (item == null && e.ItemId != 0) str = Model.Tables.ItemName(e.ItemId);
+        else if (item != null && w.ItemData(item.Id) is { IsQuickSlotUsable: true }) str = Model.Tables.ItemName(e.ItemId);
+        else str = Model.Tables.SkillName((uint)e.SkillId);
+        if (str.Length == 0 && item != null && InventoryController.ToItem(item, Model.Tables.Items) is { } it)
+            str = Items.ItemTooltip.FormatName(Model.Tables, it);
+        return str;
+    }
+
+    /// <summary>
+    /// UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f1da0 (uimainplayerinfo.cpp:1177-1198), which MS2InputService::WasKeyPressedGated
+    /// calls when the first held shoulder button changes (<see cref="PadInput.ModifiedKeySelect"/>): nothing before the movie loads;
+    /// else the combination's index is its key's action less 800001 (the actions 800001..800003 are L1, L2 and R2's quick slot
+    /// rows), and the movie's showModifiedKeySelect gets { index, bPress, showSkillName, slotNames }, the names of the eight slots
+    /// from index * 8 (<see cref="SlotDisplayName"/>, "" for a slot the bag lacks). The box, arrow and highlight are the movie's.
+    /// </summary>
+    public void ShowModifiedKeySelect(int key, bool press)
+    {
+        if (Host.Entity == null || Model.Keys is not { } keys) return;
+        int index = (int)(keys.GetKeyAction(key) - 800001);
+        int first = index * 8;
+        var names = new List<string>(8);
+        for (int k = 0; k < 8; k++) names.Add(SlotDisplayName(first + k));
+        Host.Invoke("showModifiedKeySelect", Host.Obj(("index", index), ("bPress", press ? 1 : 0), ("showSkillName", ShowSkillName()), ("slotNames", names)));
+    }
+
     /// <summary>ChangeSkillSlot (uimainplayerinfo.cpp:1121): m_30.changeSkillSlot(slot, showKey), then SyncSlotMode.</summary>
     void ChangeSkillSlot(int slot)
     {

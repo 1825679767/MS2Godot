@@ -47,6 +47,10 @@ public partial class HudScene
         PadHeldActions(pad);
     }
 
+    /// <summary>The held shoulder button changed (<see cref="PadInput.ModifiedKeySelect"/>): the main player info's box over the quick
+    /// slots (UIMainPlayerInfo::ShowModifiedKeySelect @0x1419f1da0).</summary>
+    void PadModifiedKeySelect(int key, bool on) => playerInfo?.ShowModifiedKeySelect(key, on);
+
     /// <summary>The ups of the clicks the cursor mode held when the pad went (pulled, the option off, the HUD's exit), at the
     /// mouse, so the control that got the down (a dragged window or slot) lets go.</summary>
     static void ReleasePadClicks(PadInput pad)
@@ -64,6 +68,7 @@ public partial class HudScene
     /// held click gets its up and the pad's held actions go from the live state.</summary>
     void ExitPad()
     {
+        PadInput.Shared.ModifiedKeySelect -= PadModifiedKeySelect;
         if (padCursorShown) ShowPadCursor(false);
         var pad = PadInput.Shared;
         pad.LetGoClicks();
