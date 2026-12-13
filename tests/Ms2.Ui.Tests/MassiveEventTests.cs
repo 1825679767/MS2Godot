@@ -73,7 +73,9 @@ public class MassiveEventTests
     public void AnIdlePaneFrameAllocatesNothing()
     {
         var g = Load();
-        for (int i = 0; i < 30; i++) g.P.Tick();
+        // the pane's one-time first-show work (clip and shape caches) finishes inside the first ~70 ticks (measured: ticks
+        // 30-70 still allocate once, then every later window reads 0), so warm past it and measure steady frames
+        for (int i = 0; i < 100; i++) g.P.Tick();
         long bytes = Alloc.Least(() => { for (int i = 0; i < 20; i++) g.P.Tick(); });
         TestContext.WriteLine($"20 idle frames: {bytes} B");
         Assert.That(g.RT.Errors, Is.Empty);

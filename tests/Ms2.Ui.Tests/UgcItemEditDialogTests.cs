@@ -825,38 +825,41 @@ public class UgcItemEditDialogTests
         r.C.OnCallback("onChangeModel", new object[] { 1 });
         r.C.Tick();   // the design list's updateDesignData frame
         r.C.Tick();   // warm the plain frame (first call only)
-        long a = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 120; i++) r.C.Tick();
-        long idle = GC.GetAllocatedBytesForCurrentThread() - a;
+        // every window is the least of 5 (Alloc.Least): a compile on the test thread shows in one, a per-frame allocation in all
+        long idle = Alloc.Least(() => { for (int i = 0; i < 120; i++) r.C.Tick(); });
 
         r.C.CaptureRenderTarget = (_, _, _, _, _) => true;
-        r.C.OnCallback("onStartCapture", new object[] { 10, 20, 100, 120 });
-        a = GC.GetAllocatedBytesForCurrentThread();
-        r.C.Tick();
-        long captureFirst = GC.GetAllocatedBytesForCurrentThread() - a;
-        r.C.Tick();
+        long captureFirst = Alloc.Least(() =>
+        {
+            r.C.OnCallback("onStartCapture", new object[] { 10, 20, 100, 120 });   // each window starts its own capture, outside the count
+            long a = GC.GetAllocatedBytesForCurrentThread();
+            r.C.Tick();
+            long first = GC.GetAllocatedBytesForCurrentThread() - a;
+            r.C.Tick();
+            return first;
+        });
 
         int count = r.Count;
         r.C.Model.Player.Mesos = 1_000_000_000;
         Assert.That(r.C.Send(100L * count, 0), Is.True);
         r.C.Tick();
-        a = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 120; i++) r.C.Tick();
-        long afterMake = GC.GetAllocatedBytesForCurrentThread() - a;
+        long afterMake = Alloc.Least(() => { for (int i = 0; i < 120; i++) r.C.Tick(); });
 
         var t = r.C.Model.Tables;
-        long zoom = 0;
+        var zooms = new AvatarZoom[5];
         for (int m = 0; m < 5; m++)
         {
             var (target, eye, closest, speed) = UgcItemEditDialogController.ResetCamera(t, m);
             float dx = eye.X - target.X, dy = eye.Y - target.Y, dz = eye.Z - target.Z;
-            var z = new AvatarZoom(MathF.Sqrt(dx * dx + dy * dy + dz * dz), 300f, closest, speed, 5);
-            z.Start(true);
-            z.Update(1f / 60f);
-            a = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 120; i++) { if (!z.Update(1f / 60f)) z.Start(i % 2 == 0); }
-            zoom += GC.GetAllocatedBytesForCurrentThread() - a;
+            zooms[m] = new AvatarZoom(MathF.Sqrt(dx * dx + dy * dy + dz * dz), 300f, closest, speed, 5);
+            zooms[m].Start(true);
+            zooms[m].Update(1f / 60f);
         }
+        long zoom = Alloc.Least(() =>
+        {
+            for (int m = 0; m < 5; m++)
+                for (int i = 0; i < 120; i++) { if (!zooms[m].Update(1f / 60f)) zooms[m].Start(i % 2 == 0); }
+        });
         Assert.That((idle, captureFirst, afterMake, zoom), Is.EqualTo((0L, 0L, 0L, 0L)), "idle, capture frame 1, after a make, zoom");
     }
 }
