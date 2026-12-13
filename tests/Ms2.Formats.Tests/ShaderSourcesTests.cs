@@ -48,4 +48,43 @@ public class ShaderSourcesTests
         Assert.That(ShaderSources.IsSource("scripts/ModelBuilder.cs", "code.IndexOf(\"shader_type\")"), Is.False, "a search for the word is no shader code");
         Assert.That(ShaderSources.IsSource("ui/HudScene.cs", "class H { }"), Is.False);
     }
+
+    const string Cs = "class P\n{\n    // the code is below\n    const string Code = \"shader_type spatial;\\nvoid fragment() { ALBEDO = vec3(1.0); }\\n\";\n" +
+                      "    const string Header = \"#define CULL 1\";\n    void Run() { GD.Print(\"warm-up start\"); Compile(Code); }\n}\n";
+
+    static string CsHash(string text) => ShaderSources.Hash(new[] { F("scripts/P.cs", text) });
+
+    [Test]
+    public void CsHashIgnoresWhatIsNotAShaderLiteral()
+    {
+        string h = CsHash(Cs);
+        Assert.That(CsHash(Cs.Replace("warm-up start", "warm-up begin")), Is.EqualTo(h), "a log line");
+        Assert.That(CsHash(Cs.Replace("// the code is below", "// the shader code is below, in text")), Is.EqualTo(h), "a comment");
+        Assert.That(CsHash(Cs.Replace("Compile(Code);", "Compile(Code); Other();")), Is.EqualTo(h), "normal code");
+        Assert.That(CsHash(Cs.Replace("\n", "\r\n")), Is.EqualTo(h), "line ends");
+        Assert.That(CsHash(Cs + "class Q { string S = \"plain text\"; char C = '\"'; }\n"), Is.EqualTo(h), "a short literal with no break and no marker");
+    }
+
+    [Test]
+    public void CsHashFollowsTheShaderLiterals()
+    {
+        string h = CsHash(Cs);
+        Assert.That(CsHash(Cs.Replace("vec3(1.0)", "vec3(0.5)")), Is.Not.EqualTo(h), "a shader literal edited");
+        Assert.That(CsHash(Cs.Replace("#define CULL 1", "#define CULL 2")), Is.Not.EqualTo(h), "a define edited");
+        Assert.That(CsHash(Cs + "class Q { const string Fog = \"uniform float f;\\n\"; }\n"), Is.Not.EqualTo(h), "a shader literal added");
+        Assert.That(CsHash(Cs + "class Q { const string Fog = @\"uniform float f;\nvoid fragment() {}\"; }\n"), Is.Not.EqualTo(h), "a verbatim literal added");
+        Assert.That(CsHash(Cs + "class Q { const string Fog = \"\"\"\n    void fragment() {}\n    \"\"\"; }\n"), Is.Not.EqualTo(h), "a raw literal added");
+        Assert.That(CsHash(Cs.Replace("{ GD.Print(\"warm-up start\"); Compile(Code); }", "{ }") + "// \"#define CULL 3\"\n"), Is.EqualTo(h),
+                    "a marker in a comment is no literal");
+    }
+
+    [Test]
+    public void LiteralsSkipCommentsAndCharsAndKeepEscapes()
+    {
+        Assert.That(ShaderSources.Literals("var a = \"x\\ny\"; var b = '\"'; var c = \"p\"; /* \"q\\n\" */ var d = \"\\\"#define\\n\";"),
+                    Is.EqualTo("x\\ny\n\0\\\"#define\\n"));
+        Assert.That(ShaderSources.Literals("var v = @\"a \"\"quoted\"\"\nline\";"), Is.EqualTo("a \"quoted\"\nline"));
+        Assert.That(ShaderSources.Literals("var v = $\"#define {x}\";"), Is.EqualTo("#define {x}"));
+        Assert.That(ShaderSources.Literals("class H { }"), Is.EqualTo(""));
+    }
 }

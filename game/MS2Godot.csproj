@@ -57,14 +57,27 @@
       <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)msbuild/ShaderSources.cs" />
     </Task>
   </UsingTask>
-  <Target Name="Ms2ShaderSourceHash" BeforeTargets="GetAssemblyAttributes">
+  <!-- Incremental: the hash is written to obj/ms2shaderhash.txt and made again only when a source, this project or the hash
+       rule is newer than it, so a no-op build skips the inline task (its Roslyn compile took most of ~700 ms). The attribute
+       target reads the file back whether the hash was just made or not. -->
+  <Target Name="_Ms2ShaderSourceItems">
     <ItemGroup>
       <_Ms2ShaderSource Include="shaders/**/*.gdshader;shaders/**/*.gdshaderinc;shaders/**/*.glsl" />
       <_Ms2ShaderSource Include="@(Compile)" Exclude="tests/**" />
     </ItemGroup>
+  </Target>
+  <Target Name="_Ms2ShaderSourceHashMake" DependsOnTargets="_Ms2ShaderSourceItems"
+          Inputs="@(_Ms2ShaderSource);$(MSBuildProjectFullPath);$(MSBuildThisFileDirectory)msbuild/ShaderSources.cs"
+          Outputs="$(IntermediateOutputPath)ms2shaderhash.txt">
     <Ms2ShaderSourceHash Files="@(_Ms2ShaderSource)" Root="$(MSBuildProjectDirectory)">
-      <Output TaskParameter="Hash" PropertyName="Ms2ShaderHash" />
+      <Output TaskParameter="Hash" PropertyName="_Ms2ShaderHashMade" />
     </Ms2ShaderSourceHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)ms2shaderhash.txt" Lines="$(_Ms2ShaderHashMade)" Overwrite="true" />
+  </Target>
+  <Target Name="Ms2ShaderSourceHash" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="_Ms2ShaderSourceHashMake">
+    <ReadLinesFromFile File="$(IntermediateOutputPath)ms2shaderhash.txt">
+      <Output TaskParameter="Lines" PropertyName="Ms2ShaderHash" />
+    </ReadLinesFromFile>
     <ItemGroup>
       <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
         <_Parameter1>Ms2ShaderSourceHash</_Parameter1>
