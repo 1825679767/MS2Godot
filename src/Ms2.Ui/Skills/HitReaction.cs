@@ -200,9 +200,9 @@ public sealed class StateHitData
 /// Ported elsewhere: the buffs' hit invoke effects (PlayInvokeEffectsByEvent, the remote layer's PlayHitInvokeEffects), the
 /// color boost (AddColorBoost pc.cpp:954, the session's HitFlash), the hit sound and the event voice (FUN_141653740,
 /// pc.cpp:1173; the remote layer's combat sounds).
-/// STILL-OPEN, not here: the state's vfunc_6 (pc.cpp:952). The DPS meter (CDPSMeterSystem) is not ported: only the
-/// developer DPS dialog starts the meter (StartRecord, UIDPSDialog, uidpsdialog.cpp:146), whose movie is absent from the
-/// retail KMS2 and GMS2 data.
+/// STILL-OPEN, not here: the state's vfunc_6 (pc.cpp:952). CDPSMeterSystem is developer-only, with nothing to port: only
+/// the developer DPS dialog starts that log (StartRecord, UIDPSDialog, uidpsdialog.cpp:146), whose movie ships only in
+/// GfxDebug.m2d, not in the retail KMS2 or GMS2 data; the retail damage meters (individual, party, chaos) are ported.
 /// </summary>
 public static class HitReaction
 {

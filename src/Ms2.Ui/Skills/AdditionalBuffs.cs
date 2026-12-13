@@ -555,8 +555,8 @@ public sealed class AdditionalBuffList
     /// its stats can lag the buffs; this reads the held effects at the call. The effect options (effectID / effectGroupID with
     /// the effects whose first level's &lt;Basic groupIDs&gt; is that group, SkillDataTableCli::GetAdditionalGroup,
     /// skilldatatablecli.cpp:333, :370-381; types of FUN_14081d8e0) go to CEquipment::m_effectStats, which only
-    /// CDPSMeterSystem reads (type 5, a dot record's rate, dpsmetersystem.cpp:1145); that meter is not ported, so they have
-    /// no reader here.
+    /// CDPSMeterSystem reads (type 5, a dot record's rate, dpsmetersystem.cpp:1145); that log is developer-only (only the
+    /// GfxDebug.m2d DPS dialog starts it, uidpsdialog.cpp:146), so they have no reader here.
     /// </summary>
     public int SkillInvokeOption(int type, uint skillId, uint skillGroupId, out float amount)
     {

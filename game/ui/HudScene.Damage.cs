@@ -14,7 +14,9 @@ public partial class HudScene
     /// target: an npc's number goes to <see cref="DamageText.OnNpc"/>, another player's to <see cref="DamageText.OnPc"/>,
     /// the own player's to <see cref="DamageText.OnPlayer"/>; the caster is the local player when it is the own object.
     /// The gains: OnExpUp's exp (an npc's at the end of its death sequence), a picked meso or type 3 item (CDropItem::SetState(3)) to DamageText's OnExp / OnMeso / OnItem.
-    /// STILL-OPEN: vfunc_111's DPS log (UIDPSDialog::AddDamage) is not ported.
+    /// vfunc_111's UIDPSDialog::AddDamage feeds only the developer DPS dialog (uidpsdialog.cpp; its movie ships only in
+    /// GfxDebug.m2d, not in the retail KMS2 or GMS2 data), so it has nothing to port; the retail damage meters (individual,
+    /// party, chaos: HudScene.IndividualDps.cs, HudScene.PartyDps.cs, HudScene.ChaosDps.cs) are ported.
     /// </summary>
     void WatchDamageNumbers()
     {
