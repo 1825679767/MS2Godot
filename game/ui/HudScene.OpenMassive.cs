@@ -9,5 +9,6 @@ public partial class HudScene
     {
         c.OpenMassiveWorld = live.OpenMassiveWorld;
         c.FieldName = id => hudModel.Tables.MapName(id);
+        c.ChangeBeautyWorld = live.ChangeBeautyWorld;
     }
 }

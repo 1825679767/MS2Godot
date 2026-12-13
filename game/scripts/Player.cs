@@ -171,6 +171,8 @@ public partial class Player : CharacterBody3D
     readonly Ms2.Ui.PlatformCarry carry = new();   // PCBase m_unk_ae0 / m_posAE8: the marker stood by last frame and its position then
     /// <summary>The field's breakable markers (the session's, or the offline dev ones), for the platform carry.</summary>
     public Ms2.Ui.BreakableObjects Platforms;
+    /// <summary>The report entity's breakable marker is live (CBreakableObject::FUN_140ae0700, m_nSyncA != 0): ItemChangeBeauty refuses on it.</summary>
+    public bool StandsOnLiveBreakable => hitBreakable != null && Platforms?.Find(hitBreakable) is { SyncA: not 0 };
     NxController nx;
     NxController.Hit nxHit;               // GameObjectController m_nCollisionFlags of the last move
     bool fallTimerRunning;                // GameObjectController m_kFallTimer is running (airTime is its elapsed time)
