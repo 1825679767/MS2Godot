@@ -250,7 +250,8 @@ public struct HoldTarget
 /// <see cref="RopeEnter"/>, StateLadder (8, stateladder.cpp:140-597): <see cref="LadderEnter"/>, StateJumpTo (7,
 /// statejumpto.cpp:52-117: without its data it goes to Idle at the first move), StatePush (0x15, statemanager.cpp:869-890:
 /// KNOCK_BACK), StateRevival (0x18, statedead.cpp:324-336: REVIVAL, its end to Idle), StateTalk (0x16,
-/// statetalk.cpp:101-247: IDLE held, the enchant result effect of subs 0x4a / 0x4b).
+/// statetalk.cpp:101-247: IDLE held, the enchant result effect of subs 0x4a / 0x4b), StateSpawn (0x11, statespawn.cpp:65-135:
+/// hidden for the seeded 100-399 ms, then Idle).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -269,7 +270,8 @@ public sealed class RemotePcStates
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
         StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
-        StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16;
+        StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
+        StateSpawn = 0x11;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -569,6 +571,13 @@ public sealed class RemotePcStates
     public string TalkSuccessEffect = "", TalkFailEffect = "";
     int talkShown, talkEffect;   // StateTalk m_n40 (the sub the frame last showed), m_n44 (its kept effect)
     object talkEffectScope;
+    /// <summary>GameObject::GetObjectId: the PC's object id, StateSpawn's random seed (statespawn.cpp:72).</summary>
+    public int ObjectId;
+    /// <summary>PCBase::AddHideReason / RemoveHideReason (pcbase.cpp): the reason bit set (true) or cleared.</summary>
+    public Action<int, bool> HideReason;
+    /// <summary>StateSpawn's hide reason (statespawn.cpp:71).</summary>
+    public const int HideReasonSpawn = 10;
+    float spawnWait, spawnElapsed;   // StateSpawn m_timer (s left), m_fElapsed
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
     public Action<string> EventSound;
@@ -1689,6 +1698,14 @@ public sealed class RemotePcStates
                 // REVIVAL at rate 1
                 pc.PlayAction(ActRevival, 1f, false);
                 break;
+            case StateSpawn:
+                // StateSpawn::vfunc_4 (@0x1417f6140, statespawn.cpp:65-76): the shadow off, hide reason 10, and the timer
+                // at Unk_Random(GetObjectId()).FUN_1407684c0() % 300 + 100 ms; a record carries no StateSpawnData
+                spawnElapsed = 0;
+                ShadowVisible?.Invoke(false);
+                HideReason?.Invoke(HideReasonSpawn, true);
+                spawnWait = (SeededNext(ObjectId) % 300 + 100) / 1000f;
+                break;
             case StateTalk:
                 // StateTalk::vfunc_4 (@0x1417fc0a0, statetalk.cpp:101-136): the talk anims are MyPC's (FUN_1417b8560), so
                 // another PC takes sub 0x49 whatever the record's and plays IDLE (vfunc_123(0)) at rate 1 unforced; m_n40
@@ -1874,6 +1891,13 @@ public sealed class RemotePcStates
                 subs[s] = 0x1c;
                 Speed = pc.RunSpeed;
                 break;
+            case StateSpawn:
+                // StateSpawn::vfunc_5 (@0x1417f6260, statespawn.cpp:79-90): hide reason 10 off, the shadow on (the mount id
+                // it reads is unused)
+                HideReason?.Invoke(HideReasonSpawn, false);
+                ShadowVisible?.Invoke(true);
+                spawnElapsed = 0;
+                break;
             case StateTalk:
                 // StateTalk::vfunc_5 (@0x1417fc460, statetalk.cpp:140-147): the kept effect stops (the talk mode packet is
                 // MyPC's)
@@ -2009,6 +2033,7 @@ public sealed class RemotePcStates
             case StateSwimDash: SwimDashMove(dt); break;
             case StateRope: RopeMove(dt); break;
             case StateLadder: LadderMove(); break;
+            case StateSpawn: SpawnMove(dt); break;
             case StateJumpTo:
                 // StateJumpTo::vfunc_3 (@0x1417d7090, statejumpto.cpp:99-117) with m_n10 0x29: a record carries no
                 // StateJumpToData (StateJumpTo has no vfunc_27, statejumpto.h:21-25; State::vfunc_27 returns null,
@@ -3124,6 +3149,33 @@ public sealed class RemotePcStates
             talkEffectScope = talkEffect != 0 ? StateEffectScope?.Invoke() : null;
         }
         talkShown = sub;
+    }
+
+    /// <summary>StateSpawn::vfunc_3 (@0x1417f62f0, statespawn.cpp:93-128): nothing while the timer runs; at the first move
+    /// after it hide reason 10 comes off (a record has no StateSpawnData, so no sequence and m_fDuration 0; the mount effect
+    /// is a CNpc owner's, FUN_1417b8480), then m_fElapsed += dt reaches the duration and the PC goes to Idle.</summary>
+    void SpawnMove(float dt)
+    {
+        if (spawnWait > 0) { spawnWait -= dt; if (spawnWait > 0) return; }
+        if (MathF.Abs(spawnElapsed) < 1e-6f) HideReason?.Invoke(HideReasonSpawn, false);
+        spawnElapsed += dt;
+        if (spawnElapsed >= 0) ChangeState(StateIdle);
+    }
+
+    /// <summary>Unk_Random(int nSeed) (@0x140768210, questmasktable.cpp:400-407) and its first FUN_1407684c0
+    /// (:451-460): three steps of the LCG x * 0x343fd + 0x269ec3 as the state (each or'ed with 0x100000, 0x1000, 0x10),
+    /// then one step of the three-part xorshift. The same generator as the drop motion's (Ms2.Formats has it; Ms2.Net does
+    /// not reference it).</summary>
+    static uint SeededNext(int seed)
+    {
+        uint a = unchecked((uint)seed); seed = unchecked(seed * 0x343fd + 0x269ec3);
+        uint b = unchecked((uint)seed); seed = unchecked(seed * 0x343fd + 0x269ec3);
+        uint c = unchecked((uint)seed);
+        uint s1 = a | 0x100000, s2 = b | 0x1000, s3 = c | 0x10;
+        s1 = (s1 & 0xfffffffe) << 12 ^ (s1 << 13 ^ s1) >> 19;
+        s2 = (s2 & 0xfffffff8) << 4 ^ (s2 << 2 ^ s2) >> 25;
+        s3 = (s3 & 0xfffffff0) << 17 ^ (s3 << 3 ^ s3) >> 11;
+        return s1 ^ s2 ^ s3;
     }
 
     /// <summary>FUN_1411a6060(m_n44): the talk's kept effect stops, in the field it was kept in.</summary>

@@ -84,6 +84,7 @@ public sealed partial class RemotePc : IRemotePc
         nx = new NxController(body, collision, faces) { ShapeHit = NoteHit };
         States = new RemotePcStates(this, (int)body.GetInstanceId(), mount != null);
         States.ShadowVisible = shown => FieldShadows.SetShadowVisible(body, shown);
+        States.HideReason = SetHideReason;
         WireEffectObjects();
         anim.AnimationFinished += OnAnimationFinished;
         WireHit();

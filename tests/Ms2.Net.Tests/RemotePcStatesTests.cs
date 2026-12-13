@@ -2817,6 +2817,35 @@ public class RemotePcStatesTests {
         Assert.That(stops, Is.EqualTo(new[] { 11, 12 }));
     }
 
+    [Test] public void SpawnHidesThePcForTheSeededDelayThenGoesIdle() {
+        // statespawn.cpp:65-128: shadow off + hide reason 10, Unk_Random(object id) % 300 + 100 ms hidden, then Idle
+        foreach (var (id, ms) in new[] { (12345, 254), (1000001, 191) }) {
+            var b = new Body { Position = Vector3.Zero };
+            var sm = new RemotePcStates(b) { ObjectId = id };
+            var hides = new List<(int, bool)>();
+            var shadow = new List<bool>();
+            sm.HideReason = (r, on) => hides.Add((r, on));
+            sm.ShadowVisible = shadow.Add;
+            sm.Spawn();
+            sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.3f);
+            shadow.Clear();
+            sm.Push(Rec(RemotePcStates.StateSpawn, 0, b.Position, Vector2.Zero, 0.4f));
+            float t = 0, entered = -1, shown = -1;
+            const float dt = 1 / 60f;
+            for (int i = 0; i < 120 && (entered < 0 || sm.Cur != RemotePcStates.StateIdle); i++) {
+                sm.Update(dt); t += dt;
+                if (entered < 0 && sm.Cur == RemotePcStates.StateSpawn) { entered = t; Assert.That(hides, Is.EqualTo(new[] { (RemotePcStates.HideReasonSpawn, true) })); Assert.That(shadow, Is.EqualTo(new[] { false })); }
+                if (shown < 0 && hides.Count > 1) shown = t;
+            }
+            Assert.That(entered, Is.GreaterThan(0f), "the spawn record entered");
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+            Assert.That((shown - entered) * 1000f, Is.EqualTo(ms).Within(20f), $"object {id} stays hidden for its seeded delay");
+            Assert.That(hides[^1], Is.EqualTo((RemotePcStates.HideReasonSpawn, false)));
+            Assert.That(shadow[^1], Is.True);
+        }
+    }
+
     [Test] public void DashRushesForwardThenSkidsToIdle() {
         var b = new Body { RotationZ = 90, Position = new Vector3(0, 0, 150) };
         b.PlayingKeys["stop"] = 0.167f;
