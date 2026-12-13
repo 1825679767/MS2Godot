@@ -135,6 +135,11 @@ public class GameOptionDialogTests
         public Func<int, string, bool> ResetAnswer;
         public void ResetMessageBox(string padArg, Func<int, string, bool> callback) { Log.Add("resetbox " + padArg); ResetAnswer = callback; }
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
+        public readonly List<(string Text, int Type, string Tag, OptionPage Listener)> TextBoxes = new();
+        public void PageTextBox(string text, int type, string tag, OptionPage listener) { TextBoxes.Add((text, type, tag, listener)); Log.Add($"textbox {type} {text}"); }
+        public long Now;
+        public long NowMs => Now;
+        public void BlockKeys(bool release) => Log.Add("keys " + (release ? "free" : "blocked"));
         public void ApplyCamera(GameOption.Camera c) => Log.Add("camera");
         public void ApplyInterface(GameOption.Interface s) => Log.Add("interface");
         public void SetMouseControl(bool on) => Log.Add("mouse " + on);
@@ -1242,5 +1247,215 @@ public class GameOptionDialogTests
         int applyVolumesCount = System.Text.RegularExpressions.Regex.Matches(hostSrc, @"FieldAudio\.ApplyVolumes\(").Count;
         Assert.That(applyVolumesCount, Is.EqualTo(1),
             "UpdateInstrumentVolume must not duplicate FieldAudio.ApplyVolumes (already called by SoundOptionPage.Save)");
+    }
+
+    // ---- the key edit (CGameOptionInputDefault BeginKeyEdit / vfunc_8) ----
+
+    /// <summary>A key table of two plain actions, a quick slot, a category 12 action and one pad shoulder action, the keys a
+    /// dictionary; the bind of a key frees its old action's slot as the real table does.</summary>
+    sealed class EditKeys : IKeyTable
+    {
+        public const long Jump = 200001, Sit = 200002, Slot = 200003, Free12 = 200004, Shoulder = 0xc3501;
+        public readonly Dictionary<int, (long Action, int Priority)> Bound = new() { [0x26] = (Jump, 0), [0x1f] = (Sit, 0), [0x2c] = (Slot, 0), [0x2d] = (Free12, 0) };
+        public readonly List<string> Binds = new();
+        public readonly HashSet<int> Fixed = new() { 0x01 };
+        public IReadOnlyList<KeySetting> GetSettingList(int c) => c == 9
+            ? new[] { new KeySetting(Jump, 2, 0, 0, 0), new KeySetting(Sit, 2, 0, 0, 0) } : null;
+        public KeySetting FindSettingParam(long a) => a is Jump or Sit or Slot or Free12 or Shoulder ? new KeySetting(a, 2, 0, 0, 0) : null;
+        public int FindKeyByActionAndPriority(long a, int p)
+        {
+            foreach (var (k, v) in Bound) if (v.Action == a && v.Priority == p) return k;
+            return 0;
+        }
+        public long GetKeyAction(int k) => Bound.TryGetValue(k, out var v) ? v.Action : 0;
+        public string GetKeyName(int k) => k == 0 ? "" : "k" + k;
+        public string ActionName(long a) => "a" + a;
+        public bool IsKeyRebindable(int k) => !Fixed.Contains(k);
+        public bool IsListedInCategory12(long a) => a == Free12;
+        public bool IsQuickSlotAction(long a) => a == Slot;
+        public bool IsPrefixOnlyAction(long a) => a == Shoulder;
+        public bool IsShoulderKey(int k) => k is >= 0x96 and <= 0x99;
+        public bool IsGamepadKey(long k) => k >= 0x91;
+        public bool IsShoulderPadCombo(int k) => k >= 0x1000;
+        public bool BindEdited(int key, int type, long action, int priority, int oldKey)
+        {
+            Binds.Add($"{key:x} {action} {priority}");
+            if (action == 0) { Bound.Remove(key); return true; }
+            Bound.Remove(key);
+            foreach (var (k, v) in Bound.ToArray()) if (v.Action == action && v.Priority == priority) Bound.Remove(k);
+            Bound[key] = (action, priority);
+            return true;
+        }
+    }
+
+    static (GameOptionDialog, FakeHost, InputOptionPage, EditKeys) OpenKeyEdit()
+    {
+        var keys = new EditKeys();
+        var h = new FakeHost { Keys = keys };
+        var (d, _) = Open(h);
+        d.Call("OnOpenTab", 8);
+        d.Call("OnTabInit", 8);
+        return (d, h, (InputOptionPage)d.GetPageByIndex(8), keys);
+    }
+
+    [Test]
+    public void FocusInUnbindsTheSlotAndBlocksTheKeys()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        Assert.That(page.IsEditing, Is.False);
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(d.IsEditingKey, Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.Zero, "the slot is unbound while it waits for a key");
+        Assert.That(h.Log, Does.Contain("keys blocked"));
+        Assert.That(h.Log, Does.Contain("apply True"));
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        d.Call("onFocusInPrimary", "0");
+        Assert.That(page.HasChanges(), Is.EqualTo(1), "an unknown action still marks the page changed");
+    }
+
+    [Test]
+    public void ACapturedKeyBindsTheSlotAndFreesTheKeysAfter300Ms()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        h.Now = 1000;
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x20), Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x20));
+        Assert.That(page.IsEditing, Is.False);
+        Assert.That(d.OnKeyId(0x21), Is.False, "no edit: the key goes on to the dialog");
+        h.Now = 1299;
+        d.Update();
+        Assert.That(h.Log, Does.Not.Contain("keys free"));
+        h.Now = 1300;
+        d.Update();
+        Assert.That(h.Log, Does.Contain("keys free"));
+        Assert.That(h.Log.Count(l => l == "keys free"), Is.EqualTo(1));
+    }
+
+    [Test]
+    public void AKeyOfAnotherActionAsksFirst()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x1f), Is.True);
+        Assert.That(h.TextBoxes.Select(b => (b.Text, b.Type, b.Tag)), Is.EqualTo(new[] { ("#84f:a200002", 1, "31") }));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.Zero, "not bound before the answer");
+        Assert.That(d.OnKeyId(0x22), Is.False, "the confirm box takes the keys");
+        page.OnMessage("31", 0);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x1f));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.Zero, "the other action loses the key");
+        Assert.That(h.Log, Does.Contain("next box"));
+        Assert.That(page.IsEditing, Is.False);
+    }
+
+    [Test]
+    public void ANoPutsTheOldKeyBack()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x1f);
+        page.OnMessage("31", 1);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x26));
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Sit, 0), Is.EqualTo(0x1f));
+        Assert.That(h.Log, Does.Contain("keys free"));
+    }
+
+    [Test]
+    public void AQuickSlotNameCarriesItsKeyAndCategory12ReplacesWithoutAsking()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x2c);
+        Assert.That(h.TextBoxes[^1].Text, Is.EqualTo("#84f:a200003[k44]"));
+        page.OnMessage("44", 1);
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x2d), Is.True);
+        Assert.That(h.TextBoxes, Has.Count.EqualTo(1), "an action of category 12 is replaced without the question");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x2d));
+    }
+
+    [Test]
+    public void AKeyThatCannotBeBoundGivesTheNoticeAndKeepsWaiting()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0x01), Is.True, "taken, so the dialog does not close on it");
+        Assert.That(h.Log, Does.Contain("notice 84c"));
+        Assert.That(page.IsEditing, Is.True);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.Zero);
+    }
+
+    [Test]
+    public void TheKeyKindMustFitTheSlot()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x92);   // a pad key into a keyboard slot
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#854"));
+        Assert.That(h.TextBoxes.Last().Type, Is.Zero);
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0x26), "the edit is cancelled: the old key is back");
+        page.OnMessage("", 0);
+        d.Call("onFocusInThirdly", "200001");
+        d.OnKeyId(0x20);   // a keyboard key into the pad slot
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#855"));
+        page.OnMessage("", 0);
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x97);   // a shoulder key into an ordinary action
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#854"));
+    }
+
+    [Test]
+    public void AShoulderActionTakesOnlyAShoulderKey()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "900009");   // an action the table has no setting for
+        Assert.That(page.IsEditing, Is.False, "no such action");
+        d.Call("onFocusInPrimary", EditKeys.Shoulder.ToString());
+        d.OnKeyId(0x20);
+        Assert.That(h.TextBoxes.Last().Text, Is.EqualTo("#853"));
+    }
+
+    [Test]
+    public void FocusOutCloseAndResetLeaveTheEdit()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.Call("onFocusOutPrimary", "200001");
+        Assert.That(page.IsEditing, Is.False);
+        Assert.That(h.Log, Does.Contain("keys free"));
+        d.Call("onFocusInPrimary", "200001");
+        d.Close();
+        Assert.That(page.IsEditing, Is.False);
+        d.Call("onFocusInPrimary", "200001");
+        page.Open(0);
+        Assert.That((page.IsEditing, page.HasChanges()), Is.EqualTo((false, 0)), "the open refresh clears the edit and the changed mark");
+    }
+
+    [Test]
+    public void ThePadsShoulderKeyBindsWhenLetGo()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInThirdly", "200001");
+        Assert.That(d.OnPadKeys(0x96, 0x96), Is.False, "the shoulder alone is held");
+        Assert.That(d.OnPadKeys(0x96, 0x1000), Is.False, "a combine key with it is waited out");
+        Assert.That(d.OnPadKeys(0, 0), Is.False, "nothing held and nothing remembered");
+        Assert.That(d.OnPadKeys(0x96, 0x96), Is.False);
+        Assert.That(d.OnPadKeys(0, 0), Is.True, "the shoulder let go is the key");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 2), Is.EqualTo(0x96));
+        d.Call("onFocusInThirdly", "200001");
+        Assert.That(d.OnPadKeys(0x96, 0x93), Is.True, "another key held with the shoulder key is the capture");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 2), Is.EqualTo(0x93));
+    }
+
+    [Test]
+    public void ASavedPageHasNoChanges()
+    {
+        var (d, h, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        d.OnKeyId(0x20);
+        Assert.That(page.HasChanges(), Is.EqualTo(1));
+        page.Save();
+        Assert.That(page.HasChanges(), Is.Zero);
     }
 }

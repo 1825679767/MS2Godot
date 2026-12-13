@@ -243,6 +243,7 @@ public partial class HudScene
             IsItemShown = id => live.Me.User != null
                 && ((live.Me.Equips?.Any(e => e.Id == id) ?? false) || (live.Me.Outfit2?.Any(e => e.Id == id) ?? false)),
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),   // EditItems::SelectId @0x140ccb680
+            PlayHairApplyEffect = () => PlayHairApply(live),
             // Customize::ApplyPalette @0x140cd3220 / Customize::SetColors @0x140cd32f0 on the edit item
             ApplyPalette = (palette, color) => BeautyColorEdit(cRef)?.ApplyPalette(palette, color),
             SetColors = (value, slot) => BeautyColorEdit(cRef)?.SetColors(value, slot),
@@ -390,6 +391,7 @@ public partial class HudScene
                 return true;
             },
             SelectId = id => (cRef.Customize as BeautyCustomize)?.SelectId(id),
+            PlayHairApplyEffect = () => PlayHairApply(live),
             ApplyCapPreview = show =>
             {
                 if (cRef.Customize is not BeautyCustomize cap) return;
@@ -405,6 +407,15 @@ public partial class HudScene
         c.ApplyTables(hudModel.Tables);
         c.NoticeText += (text, _) => SystemNoticeText(text);
         return c;
+    }
+
+    /// <summary>PlayHairApplyEffect (@0x140f01350): with a local player, state 0xe if it is not in it, PCBase::FUN_14166cc40(0x50) (the hair
+    /// sub-state), then the CommonResource +0x2e0 effect (<see cref="WaitingSelectState.CustomizingFinishEffectKey"/>) on it.</summary>
+    void PlayHairApply(Ms2Godot.Net.LiveSession live)
+    {
+        if (OwnPlayer() is not { } pc) return;
+        pc.EnsureWaitingSelectAndSub(WaitingSelectState.SubHair);
+        live.PlayOwnCommonEffect(WaitingSelectState.CustomizingFinishEffectKey);
     }
 
     void ShowBeautyStyle(BeautyStyleDialogController c)

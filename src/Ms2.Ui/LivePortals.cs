@@ -600,6 +600,10 @@ public sealed class PortalAction
         return true;
     }
 
+    /// <summary>MyPC::FUN_141529ae0(0, 0, 0, 0) (the game menu's beauty request): whether the lock test and the guide flush let the send go on
+    /// (a running lock shows box 0xb0c).</summary>
+    public bool MayStartMove() => CheckLock(0, 0, 0, 0);
+
     /// <summary>
     /// MyPC::SendRequestMoveFieldMode0(t, d, a, b, strA, strPwd): the lock of (field, a, b, 0), then u8 0, the current map,
     /// d, a, b, wstr strPwd, wstr strA. The target <paramref name="target"/> itself is not sent.

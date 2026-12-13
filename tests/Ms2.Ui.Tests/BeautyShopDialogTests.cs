@@ -344,6 +344,30 @@ public class BeautyShopDialogTests
         Assert.That((n.C.InputOff, n.C.Waiting, n.C.NewItemId), Is.EqualTo((true, true, 0)), "no movie attached");
     }
 
+    /// <summary>FUN_1418ca400 (:1876) runs the hair apply effect in each item event that has a Customize, after the slot is restored; the
+    /// early outs (no Customize, no movie) skip it.</summary>
+    [GameData]
+    [Test]
+    public void TheItemEventPlaysTheHairApplyEffectOnlyPastTheEarlyOuts()
+    {
+        var r = new Rig();
+        int effects = 0;
+        r.C.PlayHairApplyEffect = () => { effects++; Assert.That(r.Cu.Calls, Is.Not.Empty, "after the restore"); };
+        r.C.OnPacket(Rig.Open(BeautyShopDialogController.PageSpecial));
+        r.Cu.Calls.Clear();
+        r.C.OnItemEvent();
+        Assert.That(effects, Is.EqualTo(1));
+        r.C.OnItemEvent(777);
+        Assert.That(effects, Is.EqualTo(2), "every item event");
+        r.C.Customize = null;
+        r.C.OnItemEvent(501, ownEquip: true);
+        Assert.That(effects, Is.EqualTo(2), "m_1b8 == 0 returns before it");
+        var n = new Rig(load: false);
+        n.C.PlayHairApplyEffect = () => effects++;
+        n.C.OnItemEvent(501, ownEquip: true);
+        Assert.That(effects, Is.EqualTo(2), "no movie attached");
+    }
+
     /// <summary>An item event before any buy leaves the input on; m_2b8 stays when there is no local player (a null answer).</summary>
     [GameData]
     [Test]

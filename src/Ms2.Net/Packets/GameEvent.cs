@@ -54,6 +54,26 @@ public sealed record BingoEvent(int Id, IReadOnlyList<IReadOnlyList<GuildStorage
 /// (m_count) and its items (ItemEntity list).</summary>
 public sealed record RpsReward(int Count, IReadOnlyList<GuildStorageItem> Items);
 
+/// <summary>One GameEventEpicRestart (@0x1403c3f30, commonfiles/gameevent.cpp:2476-2540) as CGameRule::SetEpicRestart keeps it
+/// (@0x14047c020, gamerule.cpp:2029): the event id (m_18), the end time (m_20) and the fields the restart may not start from (m_58, the
+/// third text split at commas, <see cref="Split"/>). The first two texts are kept as read (only their first two numbers, m_78 and m_7c,
+/// are stored by the game rule and nothing in the menu reads them).</summary>
+public sealed record EpicRestartEvent(int Id, long EndTime, IReadOnlyList<uint> ExcludedFields, string First = "", string Second = "")
+{
+    /// <summary>CGameRule::FUN_14047c530 (@0x14047c530): the restart may start from the field when it is not one of the excluded ones.</summary>
+    public bool FieldAllowed(int fieldId) => !ExcludedFields.Contains((uint)fieldId);
+
+    /// <summary>XmlSplit(text, array, ","): the unsigned numbers of a comma separated text (blanks around a number ignored, an empty text gives none).</summary>
+    public static IReadOnlyList<uint> Split(string text)
+    {
+        var list = new List<uint>();
+        if (string.IsNullOrWhiteSpace(text)) return list;
+        foreach (var part in text.Split(','))
+            if (uint.TryParse(part.Trim(), out uint v)) list.Add(v);
+        return list;
+    }
+}
+
 /// <summary>One GameEventGallery (GalleryContext::Read @0x1403ff0a0, commonfiles/gameeventcontext.cpp:4831): the event id, the card quest ids (m_cards,
 /// u16 count), the board reward items (m_items, ItemEntity list), how many cards may be opened (m_60), the title (the illustration's name) and the end time.</summary>
 public sealed record GalleryEvent(int Id, IReadOnlyList<int> Cards, IReadOnlyList<GuildStorageItem> Items, int OpenLimit, string Title, long EndTime);
@@ -876,9 +896,14 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 for (uint i = 0; i < n; i++) { r.ReadShort(); r.ReadShort(); r.ReadInt(); }
                 return true;
             }
-            case "EpicRestart":         // :2523: id, L, 3 x ReadStringA (unicode)
-                r.ReadInt(); r.ReadLong(); W(r); W(r); W(r);
+            case "EpicRestart":         // :2523: id, L, 3 x ReadStringA (unicode); OnStart is SetEpicRestart(id, end, m_d0, m_e0, m_d8)
+            {
+                int id = r.ReadInt();
+                long end = r.ReadLong();
+                string first = r.ReadUnicodeString(), second = r.ReadUnicodeString(), excluded = r.ReadUnicodeString();
+                contexts?.Add(new EpicRestartEvent(id, end, EpicRestartEvent.Split(excluded), first, second));
                 return true;
+            }
             case "StampEvent": case "StampEventChar":     // :2733, StampEventContext::Read
             {
                 int id = r.ReadInt();

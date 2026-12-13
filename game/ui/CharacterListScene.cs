@@ -274,7 +274,36 @@ public partial class CharacterListScene : LobbyFieldScene
         dialog.View.Blocked = () => c.Host?.Entity != null && !c.InputOn;
         layer.AddChild(dialog);
         if (!popupPlays) dialog.Step(PopupFrames);
+        if (LoginNoticeRunning()) OpenLoginNotice();   // OnLoadComplete (uicharacterlistdialog.cpp:709-710)
         controller.ResumeGameStart();   // the preview came with the field (PreviewCharacter -> FUN_1418f1d00): a Start made meanwhile goes on
+    }
+
+    MovieDialog loginNotice;
+
+    /// <summary>IsBurningLevelupEventRunning (@0x1418ed650): the lobby holds the login notice event and the attend table's kind 900 is not true.</summary>
+    static bool LoginNoticeRunning() =>
+        Net.LiveSession.Instance is { } live
+        && live.LoginNotice.IsBurningLevelupEventRunning(() => live.UserValues.GetBool(0, Ms2.Ui.Hud.LoginNoticeController.AttendKind, 0));
+
+    /// <summary>CUIService::OpenDialog(0x4f2a): one notice at a time (an open dialog is not loaded again). Its create button opens the
+    /// character create (0x4eea) as the list's own Create does, and its load sends NoticeDialog to the login server.</summary>
+    void OpenLoginNotice()
+    {
+        if (loginNotice != null && IsInstanceValid(loginNotice)) return;
+        var c = new Ms2.Ui.Hud.LoginNoticeController { Send = pk => Net.LiveSession.Instance?.SendLobby(pk) };
+        c.OpenDialog += id =>
+        {
+            if (id == Ms2.Ui.Hud.LoginNoticeController.CreateDialogId) UiBridge.Raise(UICharacterListDialogContract.Movie, UICharacterListDialogContract.ToHost.OnCreatePC);
+        };
+        var m = new MovieDialog(assets, c, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), GetViewport().GetVisibleRect().Size);
+        c.Unloaded += () =>
+        {
+            m.Host.Unload();
+            m.QueueFree();
+            if (loginNotice == m) loginNotice = null;
+        };
+        loginNotice = m;
+        layer.AddChild(m);
     }
 
     FrontEndOptions options;

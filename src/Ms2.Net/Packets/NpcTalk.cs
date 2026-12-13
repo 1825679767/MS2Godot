@@ -360,6 +360,13 @@ public sealed record QuestSkyFortressRequest : IOutPacket {
     public void Write(ByteWriter w) => w.WriteByte(0xE);
 }
 
+/// <summary>Outbound 0x29 mode 0x11 (UIGameMenuDialog::SendQuest @0x14193da30, uigamemenudialog.cpp:2294): u8 0x11, no body. The epic restart
+/// entry's confirmed answer.</summary>
+public sealed record QuestEpicRestartRequest : IOutPacket {
+    public Outbound Op => Outbound.Quest;
+    public void Write(ByteWriter w) => w.WriteByte(0x11);
+}
+
 /// <summary>Outbound 0x29 mode 0xF (CQuestManager::SendQuestMode15 @0x1416d0c90, questmanager_2.cpp:1766-1784): u8 0xF, i32 field id.
 /// Moves to a sky-fortress mission-attack field when confirmed on the world map.</summary>
 public sealed record QuestMissionAttackRequest(int FieldId) : IOutPacket {

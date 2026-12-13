@@ -7,7 +7,9 @@ namespace Ms2Godot.Ui.Native;
 /// m_bar with the stage width (left and right margins kept) and keep m_point centred; setSize gives the status bar
 /// m_fullwidth = m_bg.width - 6; StatusBar.setValue sets the mask width to fullwidth * cur / max (at least 1); makeSplit
 /// puts expbar_status_split at 10 % .. 90 % of fullwidth (y 2). Rest exp: m_restBar / m_restPin / m_restBg show only with
-/// rest exp, none here. Not ported: the m_eff particle that plays on a gain (export_effect_particle1).
+/// rest exp, none here. Not drawn by this pilot: the m_eff particle that plays on a gain (export_effect_particle1). The HUD in play
+/// runs the uiexpbar movie itself (ExpBarController), and its setExp script plays m_eff: the AS runtime tool's expbar run shows the
+/// clip visible on frame 31 of 60 thirty ticks after setExp, so the movie route has no gap there.
 /// The node is anchored to the bottom of the stage over its full width; its height is m_bg's (21).
 /// </summary>
 public partial class NExpBar : Control

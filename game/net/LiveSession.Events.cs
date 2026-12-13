@@ -88,6 +88,8 @@ public partial class LiveSession
 
     /// <summary>The running gallery events (CGameRule::GetGallery), kept across fields.</summary>
     public readonly HeldEventContexts<GalleryEvent> Galleries = new(e => e.Id);
+    /// <summary>The running epic restart event (CGameRule m_b30: SetEpicRestart on start, ClearEpicRestart on end); the game menu's restart entry reads it.</summary>
+    public readonly HeldEventContexts<EpicRestartEvent> EpicRestarts = new(e => e.Id);
 
     /// <summary>CGameEventValueArcadeOpen (gameeventvalue.cpp:1771): running ArcadeOpen events, kept across fields.</summary>
     public readonly HeldEventContexts<ArcadeOpenEvent> ArcadeOpens = new(e => e.Id);

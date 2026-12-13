@@ -198,6 +198,9 @@ public partial class LiveSession : Node
     /// <summary>The last character list's EndList flag (m_1e8, OnCharacterListPacket mode 4): the game start checks the
     /// name first (<see cref="Ms2.Ui.InvalidNameRename"/>).</summary>
     public bool CheckNames;
+    /// <summary>The lobby's login notice flag (CGameRule::IsLoginNoticeOn): the GameEvent packets of the login connection, the ones before
+    /// the list's end (<see cref="LoginOutcome.GameEvents"/>) and the ones the lobby pump reads after it.</summary>
+    public readonly Ms2.Ui.LoginNoticeEvents LoginNotice = new();
     /// <summary>DAT_143ab2a30 (uicharacterlistdialog.cpp:900,1105,1113; storeslot.cpp:454,480): whether the account
     /// currently has character <paramref name="characterId"/> on the live character list. Returns true when the list is
     /// empty (offline or mid-return to character select) so a living alt is never falsely treated as deleted.</summary>
@@ -2079,6 +2082,9 @@ public partial class LiveSession : Node
             if (o.CharacterLimit > 0) CharacterLimit = o.CharacterLimit;
             if (o.CharacterRows > 0) CharacterRows = o.CharacterRows;
             CheckNames = o.CheckNames;
+            LoginNotice.Clear();
+            userValues?.Clear();   // the previous account's values (kind 900 attendance) must not decide this account's notice
+            foreach (var ge in o.GameEvents) LoginNotice.Apply(ge);
             GD.Print($"live: logged in, {o.Characters.Count} character(s): {string.Join(", ", o.Characters.Select(c => c.User.Name))}");
             return true;
         }
@@ -2506,6 +2512,7 @@ public partial class LiveSession : Node
         Rps.Clear();
         CollectItemGroups.Clear();
         Galleries.Clear();
+        EpicRestarts.Clear();
         ReactorRules.Clear();
         TreeWaterings.Clear();
         Vip.Reset();
@@ -4835,6 +4842,11 @@ public partial class LiveSession : Node
         if (Busy || login == null) return;
         while (login.Incoming.TryDequeue(out var p))
         {
+            if (login.Is(p, Inbound.GameEvent))
+            {
+                if (LoginClient.ReadGameEvent(p) is { } ge) LoginNotice.Apply(ge);   // GameEventLoginNotice::OnStart / vfunc_6
+                continue;
+            }
             if (!login.Is(p, Inbound.Ugc)) continue;
             try { if (UgcMessage.Read(p.Reader()) is UgcProfileImage pi) OnLobbyProfileImage(pi); }
             catch (Exception ex) { GD.PushWarning("live: lobby ugc: " + ex.Message); }
@@ -4876,6 +4888,9 @@ public partial class LiveSession : Node
         });
         if (!sent) { GD.Print("live: no upload base, the new character gets no picture"); SendLogin(new UgcUploadFailedRequest()); }
     }
+
+    /// <summary>UILoginNotice::SendNoticeDialog (@0x140ea64e0): the packet goes out on the login connection the lobby is on.</summary>
+    public void SendLobby(Ms2.Net.Wire.IOutPacket pk) => SendLogin(pk);
 
     void SendLogin(Ms2.Net.Wire.IOutPacket pk)
     {

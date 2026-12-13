@@ -115,6 +115,25 @@ public class LoginClientTests {
         l.Stop();
     }
 
+    // the login connection's GameEvent packets that come before the list's end are kept with the outcome (the lobby's login notice flag,
+    // GameEventLoginNotice::OnStart, gameeventlobbymap.cpp:115); the lobby pump reads the ones after it
+    [Test] public async Task TheGameEventsBeforeTheListEndComeWithTheOutcome() {
+        var (s, l, srv, t, login) = await Start();
+        using (t) {
+            await ReadFrame(s, srv);
+            await s.WriteAsync(srv.Frame(Inbound.RequestLogin));
+            await ReadFrame(s, srv);
+            await s.WriteAsync(LoginResultFrame(srv, 0));
+            await s.WriteAsync(srv.Frame(Inbound.GameEvent, w => { w.WriteByte(0); w.WriteInt(1); w.WriteUnicodeString("LoginNotice"); w.WriteInt(9); }));
+            await s.WriteAsync(srv.Frame((Inbound) 0x0C, w => w.WriteByte((byte) CharacterListCommand.StartList)));
+            await s.WriteAsync(srv.Frame((Inbound) 0x0C, w => { w.WriteByte((byte) CharacterListCommand.EndList); w.WriteByte(0); }));
+            var o = await login.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.That(o.GameEvents, Has.Count.EqualTo(1));
+            Assert.That(o.GameEvents[0].Names, Is.EqualTo(new[] { (9, "LoginNotice") }));
+        }
+        l.Stop();
+    }
+
     // the EndList flag (OnCharacterListPacket mode 4, m_1e8) comes back with the list; the forced rename (CharacterManagement 5)
     // is answered with CharacterList 7 and its code, or with the list again
     [Test] public async Task TheListsEndFlagAndTheRenameAnswers() {

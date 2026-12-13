@@ -73,19 +73,15 @@ public static class GameMenuBindings
         GameMenuActions.TogglePayback, GameMenuActions.OpenStampEvent, GameMenuActions.ToggleTimeRun, GameMenuActions.ToggleCashAttend,
         GameMenuActions.OpenLongTermAttendGift, GameMenuActions.ToggleRps, GameMenuActions.ToggleGallery,
         GameMenuActions.ToggleVip, GameMenuActions.ToggleCashShop, GameMenuActions.ReturnHome, GameMenuActions.ToggleCoupleDance,
+        GameMenuActions.BeautyHair, GameMenuActions.BeautySkin, GameMenuActions.BeautyItem, GameMenuActions.EpicRestart, GameMenuActions.SkyFortress,
     };
 
     /// <summary>Entries whose click does nothing yet, by entry id, with the client handler and the reason.</summary>
     public static readonly IReadOnlyDictionary<int, string> NotPorted = new Dictionary<int, string>
     {
         [14] = "maver (maview): the web browser 0x4e6a opens from a url, the entry's url source is not ported",
-        [30] = "beauty_hair: the goto-beauty-map box and its SendBeauty answer (FUN_14193e2e0) are not ported",
-        [31] = "beauty_item: the goto-beauty-map box and its SendBeauty answer (FUN_14193e2e0) are not ported",
-        [32] = "beauty_skin: the goto-beauty-map box and its SendBeauty answer (FUN_14193e2e0) are not ported",
-        [34] = "epic_restart: the epic restart event table and its SendQuest answer (FUN_14193c000) are not ported",
         [36] = "maver (adventurebar): the web browser 0x4e6a opens from a url, the entry's url source is not ported",
         [40] = "live: the platform's live cam handler (Unk_GmNet vfunc_66) has no counterpart",
-        [46] = "skyFortress: the sky fortress goto-map box and its answer (FUN_14193dab0) are not ported",
     };
 
     /// <summary>The dialogs a key row (ExecuteActionKey, <see cref="FieldShortcuts"/>) toggles without a game menu entry that the HUD

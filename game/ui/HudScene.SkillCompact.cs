@@ -84,7 +84,7 @@ public partial class HudScene
     /// <summary>The client key id of a key event: <see cref="IdOfGodotKey"/>, but the right Ctrl, Shift, Alt or Windows key
     /// (InputEventKey.Location Right) gives the right key's id, the higher one of its pair (NiInputKeyboard's KEY_RCONTROL,
     /// KEY_RSHIFT, KEY_RMENU, KEY_RWIN). A key with no side, or a platform that reports none, gives the left id.</summary>
-    static int IdOfKey(InputEventKey k)
+    internal static int IdOfKey(InputEventKey k)
     {
         int id = IdOfGodotKey(k.PhysicalKeycode);
         if (k.Location != KeyLocation.Right) return id;
@@ -103,7 +103,7 @@ public partial class HudScene
 
     /// <summary>The pad's held keys for the hot key capture: Godot's pad 0 buttons by their slot (<see cref="Ms2.Ui.GamePadKeys"/>),
     /// the triggers by the client's analog threshold.</summary>
-    static bool PadKeyDown(int key)
+    internal static bool PadKeyDown(int key)
     {
         if (key == Ms2.Ui.GamePadKeys.L2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerLeft));
         if (key == Ms2.Ui.GamePadKeys.R2) return Ms2.Ui.GamePadKeys.AnalogDown(Input.GetJoyAxis(0, JoyAxis.TriggerRight));
@@ -111,13 +111,28 @@ public partial class HudScene
         return button >= 0 && Input.IsJoyButtonPressed(0, (JoyButton)button);
     }
 
-    static readonly System.Func<int, bool> padKeyDown = PadKeyDown;
+    internal static readonly System.Func<int, bool> padKeyDown = PadKeyDown;
 
     /// <summary>vfunc_13 @0x140f9e700's pad side, each frame while the window's hot key field reads a key and the pad option is
     /// on (the pad is polled only then, SetGamePadEnabled): FindActiveComboPrefixKey(0) and FindActiveKey(0) over the pad's keys
     /// (<see cref="Ms2.Ui.Hud.SkillCompactControlController.OnPadKeys"/>). No allocation.</summary>
+    /// <summary>The options dialog's key edit takes the pressed key (CGameOptionInputDefault::vfunc_8): Escape is a key then too.</summary>
+    bool OptionKeys(InputEventKey k) =>
+        optionDialog is { IsEditingKey: true } d && IdOfKey(k) is var id and not 0 && d.OnKeyId(id);
+
+    /// <summary>The same polled on the pad: the shoulder key held (FindActiveComboPrefixKey) and the key held (FindActiveKey), while the
+    /// pad option is on; a shoulder key alone binds once it is let go. No allocation.</summary>
+    void OptionPadKeys()
+    {
+        if (optionDialog is not { IsEditingKey: true } d || !appFocused || !GameOptions.GamePad.Use) return;
+        var keys = hudModel?.Keys;
+        if (keys == null) return;
+        d.OnPadKeys(Ms2.Ui.KeyTable.FindActiveComboPrefixKey(padKeyDown), keys.FindActivePadKey(padKeyDown));
+    }
+
     void SkillCompactPadKeys()
     {
+        OptionPadKeys();
         if (!SkillCompactOpen) return;
         skillCompact.KeySet = GameOptions.GamePad.Use ? 2 : 0;   // CKeyTable::FUN_1414319f0
         // CKeyTable::FindActiveKey / FindActiveComboPrefixKey (keytable.cpp:1648, :1672) and MS2InputService::IsKeyDownGated
