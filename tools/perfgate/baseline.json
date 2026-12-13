@@ -33,7 +33,32 @@
     "open.options.install.jit_methods": 6,
     "open.options.session.jit_methods": 6,
     "field.session.jit_methods": 10,
-    "field.install.jit_methods": 10
+    "field.install.jit_methods": 10,
+    "open.inventory.install.atlas_main": 12,
+    "open.inventory.repeat.atlas_main": 12,
+    "open.inventory.session.atlas_main": 12,
+    "open.myinfo.install.atlas_main": 12,
+    "open.myinfo.repeat.atlas_main": 12,
+    "open.myinfo.session.atlas_main": 12,
+    "open.options.install.atlas_main": 12,
+    "open.options.repeat.atlas_main": 12,
+    "open.options.session.atlas_main": 12,
+    "open.quest.install.atlas_main": 12,
+    "open.quest.repeat.atlas_main": 12,
+    "open.quest.session.atlas_main": 12,
+    "open.shop.install.atlas_main": 12,
+    "open.shop.repeat.atlas_main": 12,
+    "open.shop.session.atlas_main": 12,
+    "open.skill.install.atlas_main": 12,
+    "open.skill.repeat.atlas_main": 12,
+    "open.skill.session.atlas_main": 12,
+    "open.worldmap.install.atlas_main": 12,
+    "open.worldmap.repeat.atlas_main": 12,
+    "open.worldmap.session.atlas_main": 12,
+    "remotes_spawn.install.atlas_main": 12,
+    "remotes_spawn.session.atlas_main": 12,
+    "field.install.total_bytes": 12,
+    "field.session.total_bytes": 12
   },
   "metrics": {
     "field.install.gc0": {
@@ -82,9 +107,9 @@
       "limit": 15046
     },
     "field.install.total_bytes": {
-      "min": 1481615072,
-      "max": 1487147936,
-      "limit": 1522423759
+      "min": 1495673736,
+      "max": 1504132848,
+      "limit": 1542674617
     },
     "field.session.gc0": {
       "min": 26,
@@ -132,9 +157,9 @@
       "limit": 15046
     },
     "field.session.total_bytes": {
-      "min": 1481462880,
-      "max": 1483738880,
-      "limit": 1515689658
+      "min": 1494325008,
+      "max": 1500374144,
+      "limit": 1536430763
     },
     "gpu.idle.buffer_mem_mb": {
       "min": 57.2,
@@ -1456,6 +1481,16 @@
       "max": 0.52,
       "limit": 1
     },
+    "open.inventory.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.inventory.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.inventory.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -1520,6 +1555,16 @@
       "min": 1772,
       "max": 1772,
       "limit": 1861
+    },
+    "open.inventory.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.inventory.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.inventory.repeat.gc0": {
       "min": 0,
@@ -1591,6 +1636,16 @@
       "max": 1,
       "limit": 65
     },
+    "open.inventory.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.inventory.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.inventory.session.gc0": {
       "min": 0,
       "max": 0,
@@ -1656,6 +1711,16 @@
       "max": 1772,
       "limit": 1861
     },
+    "open.myinfo.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.myinfo.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.myinfo.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -1720,6 +1785,16 @@
       "min": 1271,
       "max": 1271,
       "limit": 1335
+    },
+    "open.myinfo.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.myinfo.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.myinfo.repeat.gc0": {
       "min": 0,
@@ -1791,6 +1866,16 @@
       "max": 1,
       "limit": 65
     },
+    "open.myinfo.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.myinfo.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.myinfo.session.gc0": {
       "min": 0,
       "max": 0,
@@ -1856,6 +1941,16 @@
       "max": 1271,
       "limit": 1335
     },
+    "open.options.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.options.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.options.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -1920,6 +2015,16 @@
       "min": 546,
       "max": 546,
       "limit": 574
+    },
+    "open.options.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.options.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.options.repeat.gc0": {
       "min": 0,
@@ -1991,6 +2096,16 @@
       "max": 1,
       "limit": 65
     },
+    "open.options.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.options.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.options.session.gc0": {
       "min": 0,
       "max": 0,
@@ -2056,6 +2171,16 @@
       "max": 546,
       "limit": 574
     },
+    "open.quest.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.quest.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.quest.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -2120,6 +2245,16 @@
       "min": 402,
       "max": 402,
       "limit": 423
+    },
+    "open.quest.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.quest.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.quest.repeat.gc0": {
       "min": 0,
@@ -2191,6 +2326,16 @@
       "max": 3,
       "limit": 69
     },
+    "open.quest.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.quest.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.quest.session.gc0": {
       "min": 0,
       "max": 0,
@@ -2256,6 +2401,16 @@
       "max": 402,
       "limit": 423
     },
+    "open.shop.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.shop.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.shop.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -2320,6 +2475,16 @@
       "min": 3044,
       "max": 3044,
       "limit": 3197
+    },
+    "open.shop.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.shop.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.shop.repeat.gc0": {
       "min": 0,
@@ -2391,6 +2556,16 @@
       "max": 5,
       "limit": 72
     },
+    "open.shop.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.shop.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.shop.session.gc0": {
       "min": 0,
       "max": 0,
@@ -2456,6 +2631,16 @@
       "max": 3044,
       "limit": 3197
     },
+    "open.skill.install.atlas_main_reads": {
+      "min": 0,
+      "max": 2,
+      "limit": 6
+    },
+    "open.skill.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.skill.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -2520,6 +2705,16 @@
       "min": 1683,
       "max": 1683,
       "limit": 1768
+    },
+    "open.skill.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 1,
+      "limit": 4
+    },
+    "open.skill.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.skill.repeat.gc0": {
       "min": 0,
@@ -2591,6 +2786,16 @@
       "max": 1,
       "limit": 65
     },
+    "open.skill.session.atlas_main_reads": {
+      "min": 0,
+      "max": 1,
+      "limit": 4
+    },
+    "open.skill.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.skill.session.gc0": {
       "min": 0,
       "max": 0,
@@ -2656,6 +2861,16 @@
       "max": 1683,
       "limit": 1768
     },
+    "open.worldmap.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.worldmap.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "open.worldmap.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -2720,6 +2935,16 @@
       "min": 2060,
       "max": 2060,
       "limit": 2163
+    },
+    "open.worldmap.repeat.atlas_main_reads": {
+      "min": 0,
+      "max": 1,
+      "limit": 4
+    },
+    "open.worldmap.repeat.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.worldmap.repeat.gc0": {
       "min": 0,
@@ -2790,6 +3015,16 @@
       "min": 0,
       "max": 1,
       "limit": 66
+    },
+    "open.worldmap.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "open.worldmap.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "open.worldmap.session.gc0": {
       "min": 0,
@@ -3051,6 +3286,16 @@
       "max": 12.97,
       "limit": 14
     },
+    "remotes_spawn.install.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "remotes_spawn.install.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
     "remotes_spawn.install.gc0": {
       "median": 0,
       "median_max": 0,
@@ -3120,6 +3365,16 @@
       "min": 16484,
       "max": 16811,
       "limit": 17643
+    },
+    "remotes_spawn.session.atlas_main_reads": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
+    },
+    "remotes_spawn.session.atlas_main_unnamed": {
+      "min": 0,
+      "max": 0,
+      "limit": 2
     },
     "remotes_spawn.session.gc0": {
       "min": 0,
