@@ -12,7 +12,8 @@ namespace Ms2.Ui.Hud;
 /// uimaillistdialog. The list is the player's mails (<see cref="MailBook"/>, CUserMail): tab 1 the player mails (kinds 1..3),
 /// any other tab the system mails (kinds 100..0x70) and the ad mails (200), 14 rows a page. The mail sends (read, take,
 /// delete; SendOp::Mail 0x2D) go through <see cref="Send"/>.
-/// STILL-OPEN: CBlockManager's block check 0xb on send/reply, the ad bill item tooltip (FUN_1419e8b70),
+/// STILL-OPEN: CBlockManager's block check 0xb on onSendMail (the only one in the unit; the reply has none) waits on the
+/// block manager, which is not ported. Also open: the ad bill item tooltip (FUN_1419e8b70),
 /// the wedding ticket of kind 0x70 (WeddingManager::ReadTicketMail) and the token price text
 /// (FUN_1419e9400 = FUN_1418fec00(GetPayType(type))) are not ported; they are left out as noted below.
 /// </summary>

@@ -10,9 +10,13 @@ namespace Ms2.Ui.Hud;
 /// content, and the send. OnSend refuses an empty title (notice 0x247), an empty content (0x248), a title over 100 or a content
 /// over 2000 characters (0x244) and a title or content the ban checker refuses (its message), else it sends
 /// <see cref="MailSendRequest"/>. The reply data (SetReplyMail, SetReplyData) fills the three fields.
-/// <para>STILL-OPEN: the send draft of CUserMail (the attachments, the meso and the fee: ResetSendDraft, UpdateSendFee) and the
-/// block check (CBlockManager 0xb) before the dialog opens are not ported; CBanTextChecker::FilterReservedWords (the URL
-/// ban words) is a delegate with no default; FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
+/// <para>The send draft of CUserMail (five keeps, the meso, the fee) has no part in it: OnLoadComplete's ResetSendDraft(0) and
+/// UpdateSendFee (usermail.cpp:280, :379) only clear the draft and compute a fee nobody reads. The exe has no caller of
+/// SetSendKeepItem, SetSendKeepAttachment, SetSendMoney, GetSendFee or CreateSendMail, and the send (FUN_1401fc2a0) writes
+/// only the receiver, title and content.</para>
+/// <para>STILL-OPEN: the block check (CBlockManager::FindBlockedAction(0xb)) sits in the mail list's onSendMail and waits on
+/// the block manager, which is not ported (the AdminBlock packet, blockmanager.cpp:85). CBanTextChecker::FilterReservedWords
+/// (the URL ban words) is a delegate with no default. FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
 /// </summary>
 public sealed class MailSendDialogController : UiController
 {
@@ -65,7 +69,7 @@ public sealed class MailSendDialogController : UiController
     /// <summary>FormatStringId: StringFormat(GetStringCommon(id), args) for the reply ids 0x805 and 0x806.</summary>
     public Func<int, object[], string> FormatId = (_, _) => "";
 
-    /// <summary>OnLoadComplete: UIDialog's, then SetReplyData. (ResetSendDraft and UpdateSendFee: STILL-OPEN.)</summary>
+    /// <summary>OnLoadComplete: UIDialog's, then SetReplyData (ResetSendDraft and UpdateSendFee change nothing shown, see the class).</summary>
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
