@@ -5657,6 +5657,68 @@ public partial class LiveSession
                 Check("guidekey: no notice once the limit is off", again == 0);
                 continue;
             }
+            // slottween:<skill id>: the quick slot icon's use tween (BaseSlot.startIconTween) on a key press (UIMainPlayerInfo::
+            // FUN_1419f1c80 from MyPC::vfunc_104) and on a mouse click on the slot (SkillSlot::vfunc_13): the skill put on a key
+            // bound slot (skill id 0: the first key bound slot the bar shows a skill on), then each route once with the slot's icon
+            // scale read each frame and a shot every second frame
+            if (step.StartsWith("slottween:"))
+            {
+                uint sid = uint.Parse(step[10..]);
+                for (int s = 0; s < Ms2.Ui.Hud.MainPlayerInfoController.SlotCount && sid == 0; s++)
+                    if (hud.QuickSlotShownSkill(s) is > 0 and var shown && hud.SkillKeyScripted((uint)shown) != 0) sid = (uint)shown;
+                int dik = hud.SkillKeyScripted(sid);
+                if (dik == 0)
+                {
+                    bool open = hud.SkillBookOpenScripted();
+                    await until(() => hud.SkillBookTreeShown, 60 * 10); await frames(30);
+                    for (int s = 0; s < 8 && dik == 0; s++)
+                    {
+                        bool dropped = hud.SkillBookDragScripted(sid, s);
+                        await until(() => hud.QuickSlotOfSkill(sid) == s, 60 * 5); await frames(10);
+                        dik = hud.SkillKeyScripted(sid);
+                        GD.Print($"live: combat slottween: window {(open ? "open" : "refused")}, {sid} dropped on quick slot {s}: {dropped}, key 0x{dik:x}");
+                    }
+                    for (int e = 0; e < 3 && hud.SkillBookShown; e++) { hud.EscScripted(); await frames(60); }
+                }
+                int slot = hud.QuickSlotOfSkill(sid);
+                Check($"slottween: skill {sid} on a key bound quick slot ({slot}, key 0x{dik:x})", dik != 0 && slot >= 0);
+                if (dik == 0 || slot < 0) continue;
+                bool Cooling() => System.Text.RegularExpressions.Regex.IsMatch(hud.CooldownScripted(sid), @"(?<!not )shown \d");
+                foreach (string route in new[] { "key", "click" })
+                {
+                    await until(() => !Cooling(), 60 * 20);
+                    hud.CloseAllDialogsScripted(); await frames(30);   // a login window (the guide) over the bar takes the click
+                    var at = hud.QuickSlotPointScripted(slot);
+                    if (route == "click" && at is { } p0) { hud.SendMouseScripted(p0, null, false); await frames(2); }
+                    double rest = hud.QuickSlotIconScaleScripted(slot);
+                    Shot($"slottween_{route}_00.png");
+                    int sent0 = live.CastsSent;
+                    if (route == "key" && hud.GodotKeyScripted(dik) is { } gk)   // through Godot's input, as the player's key
+                    {
+                        Input.ParseInputEvent(new InputEventKey { Keycode = gk, PhysicalKeycode = gk, Pressed = true });
+                        await frames(1);
+                        Input.ParseInputEvent(new InputEventKey { Keycode = gk, PhysicalKeycode = gk, Pressed = false });
+                    }
+                    else if (at is { } p) { hud.SendMouseScripted(p, true, false); await frames(1); hud.SendMouseScripted(p, false, false); }
+                    var scales = new System.Collections.Generic.List<string>();
+                    double min = rest;
+                    for (int f = 1; f <= 20; f++)
+                    {
+                        await frames(1);
+                        double sc = hud.QuickSlotIconScaleScripted(slot);
+                        min = Math.Min(min, sc); scales.Add(sc.ToString("0.00"));
+                        if (f % 2 == 0 && f <= 16) Shot($"slottween_{route}_{f:00}.png");
+                    }
+                    await frames(20);
+                    double end = hud.QuickSlotIconScaleScripted(slot);
+                    if (route == "click" && at is { } p1) hud.SendMouseScripted(p1 + new Vector2(0, -200), null, false);
+                    Check($"slottween: the {route} on quick slot {slot} (key 0x{dik:x}{(route == "click" ? $", at {at?.ToString() ?? "none"}" : "")}): " +
+                          $"{live.CastsSent - sent0} sends, icon scale {rest:0.00} -> [{string.Join(" ", scales)}] -> {end:0.00}: shrinks and grows back",
+                        rest > 0.99 && min < 0.95 && end > 0.99);
+                    await until(() => live.OwnCurStateIdNow != 0x10, 60 * 6); await frames(30);
+                }
+                continue;
+            }
             if (step.StartsWith("climbcast:"))
             {
                 uint sid = uint.Parse(step[10..]);

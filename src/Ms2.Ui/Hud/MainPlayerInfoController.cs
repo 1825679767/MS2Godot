@@ -453,6 +453,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (slotObjects[i] is { } o) Host?.Invoke(o, "startIconTween");
     }
 
+    /// <summary>UIMainPlayerInfo::FUN_1419f1c80 @0x1419f1c80 (uimainplayerinfo.cpp:1093-1104), run first by MyPC::vfunc_104
+    /// (mypc.cpp:1679-1681): each quick slot whose action key (0x7a121 + i) was pressed this frame
+    /// (CKeyTable::IsActionKeyPressed over <paramref name="wasPressed"/>) starts its icon tween (<see cref="StartIconTween"/>),
+    /// as a click does. A short key and a key whose slot gives no skill still tween. 0 B.</summary>
+    public void StartPressedKeyTweens(Func<int, bool> wasPressed)
+    {
+        if (Model?.Keys is not { } keys) return;
+        for (int i = 0; i < SlotCount; i++)
+            if (keys.IsActionKeyPressed(KeyTable.FirstQuickSlotAction + i, wasPressed)) StartIconTween(i);
+    }
+
     /// <summary>
     /// SkillSlot::vfunc_8 @0x14175e9e0 (skillslot.cpp:793): the slot object a bound quick slot holds, for the current page's
     /// entry (CKeyTable::GetQuickSlotEntry, keytable.cpp:1574; all zero = an empty slot). The state comes from

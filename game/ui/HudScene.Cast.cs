@@ -74,7 +74,7 @@ public partial class HudScene
         for (int dik = 1; dik < Ms2.Ui.KeyboardKeys.Count; dik++)
         {
             if (GodotKeyOfId(dik) != k.PhysicalKeycode || (sided != 0 && dik != sided)) continue;
-            if (hudModel.Keys.IsShortKey(dik)) continue;   // a dialog's short key casts nothing (mypc.cpp:1799)
+            if (hudModel.Keys.IsShortKey(dik)) { TweenPressedSlots(dik); continue; }   // a dialog's short key casts nothing (mypc.cpp:1799)
             if (CastKey(dik) is { } r) return r;
         }
         return false;
@@ -85,6 +85,7 @@ public partial class HudScene
     /// the key gives no skill, true when it went to the request (<see cref="RequestOwn"/>, then <see cref="RouteOwn"/>).</summary>
     bool? CastKey(int dik)
     {
+        TweenPressedSlots(dik);
         if (TryExecuteUgcOxQuickSlotKey(dik)) return true;
         int k = KeyRequest(dik, out var r);
         if (k == 0) return null;
@@ -94,6 +95,21 @@ public partial class HudScene
         if (r != null) RouteOwn(r);
         return true;
     }
+
+    /// <summary>MyPC::vfunc_104's first step for a key just pressed (mypc.cpp:1672-1681): past the cube mode, state 0x2f and
+    /// a lift that skips vfunc_104 (as <see cref="KeyRequest"/>), UIMainPlayerInfo::FUN_1419f1c80 starts the icon tween of
+    /// each quick slot the key is bound to (<see cref="Ms2.Ui.Hud.MainPlayerInfoController.StartPressedKeyTweens"/>), before
+    /// and whatever the skill pick gives. Only presses come here, never the held keys' polls. 0 B (the key read is cached).</summary>
+    void TweenPressedSlots(int dik)
+    {
+        if (playerInfo == null || CubeModeHoldsPick() || OwnCurStateId() == 0x2f) return;
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is Player { PollsSkills: false }) return;
+        tweenKey = dik;
+        tweenKeyPressed ??= key => key == tweenKey;
+        playerInfo.StartPressedKeyTweens(tweenKeyPressed);
+    }
+    int tweenKey;
+    Func<int, bool> tweenKeyPressed;
 
     /// <summary>MyPC::vfunc_104 (mypc.cpp:1687-1729) for a key: 0 when it gives no skill, 1 when its quick slot item refuses,
     /// else 2 with the request's record in <paramref name="r"/> (null when the request refused).</summary>

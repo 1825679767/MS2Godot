@@ -92,7 +92,8 @@ public partial class HudScene
         if (Ms2Godot.World.NpcTalk.Current?.PadKey(id, keys) == true) return true;   // the open talk window's focus up and down
         bool actions = Ms2.Ui.InputBlock.ActionKeys && !observerActionKeysDisabled;   // FUN_141431fc0
         if (actions && MovieLayerHost.Layers.InFieldScene && FieldShortcutKeyId(id)) return true;
-        if (stateObserver.Active || Ms2.Ui.InputBlock.OwnKeysBlocked || keys.IsShortKey(id)) return false;
+        if (stateObserver.Active || Ms2.Ui.InputBlock.OwnKeysBlocked) return false;
+        if (keys.IsShortKey(id)) { TweenPressedSlots(id); return false; }   // the slot's tween comes before the short key check
         return CastKey(id) == true;
     }
 
