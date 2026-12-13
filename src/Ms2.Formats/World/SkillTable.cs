@@ -83,6 +83,50 @@ public sealed class SkillMotion
     /// <summary>SkillMotionData::m_strWeaponSequenceName ("weaponSequenceName", skillleveldata.cpp:1178; "" without it): the
     /// prefix PC::FUN_141658d20 (pc.cpp:1779-1797) returns while the PC is in a skill state (0x10) playing this motion.</summary>
     public string WeaponSequenceName = "";
+    /// <summary>The effect files of the motion's attacks that SkillDataTableCli::PreloadSkill (@0x140aae720,
+    /// skilldatatablecli.cpp:143-162) loads ahead, per &lt;attack&gt; in file order: its &lt;arrow&gt; "effect", "effectRemain",
+    /// "effectDestroy" and "targetKeepEffect" (SkillArrow::Load, skillattackdata.cpp:114-117) and its &lt;damage&gt; "effectHit" and
+    /// "effectRemain" (SkillDamage::Load, :263-264); the empty ones are left out.</summary>
+    public string[] AttackEffects = Array.Empty<string>();
+    /// <summary>The skills of the attacks' &lt;actionSkill&gt; rows (SkillAttackData::m_vSkill, skillattackdata.cpp:614-620;
+    /// SkillActionSkill::Load skillleveldata.cpp:293: "skillID" and "level" lists, pair by pair), which PreloadSkill queues for
+    /// their own preload (:163-174). The GMS2 per-skill files write them as &lt;conditionSkill splash="1"&gt;. INFERRED from the
+    /// data (the GMS2 exe's reader is not decompiled): on attacks, 7351 of 7362 splash 1 rows name a skill file, and the KMS
+    /// rows never have the element.</summary>
+    public (int Id, int Level)[] ActionSkills = Array.Empty<(int, int)>();
+    /// <summary>The additional effects of the attacks' &lt;actionAdditional&gt; rows (SkillAttackData::m_vAdditional,
+    /// skillattackdata.cpp:607-613; SkillActionAdditional::Load skillleveldata.cpp:342: "additionalID" and "level"), which
+    /// PreloadSkill hands to PreloadAdditional (:175-180). The GMS2 per-skill files write them as &lt;conditionSkill&gt; with
+    /// splash 0 and "skillID" (INFERRED as above: 13310 of 13545 splash 0 rows name an additionaleffect file).</summary>
+    public (int Id, int Level)[] ActionAdditionals = Array.Empty<(int, int)>();
+
+    /// <summary>The &lt;actionSkill&gt; pairs of <paramref name="attack"/> (KMS), then its &lt;conditionSkill splash="1"&gt; ones (GMS2).</summary>
+    internal static IEnumerable<(int Id, int Level)> ActionSkillRows(XElement attack)
+    {
+        foreach (var e in attack.Elements("actionSkill")) foreach (var p in Pairs(e, "skillID")) yield return p;
+        foreach (var e in attack.Elements("conditionSkill"))
+            if ((string)e.Attribute("splash") == "1") foreach (var p in Pairs(e, "skillID")) yield return p;
+    }
+
+    /// <summary>The &lt;actionAdditional&gt; rows of <paramref name="parent"/> (an attack or a level; KMS), then its
+    /// &lt;conditionSkill&gt; rows that are not splash 1 (GMS2).</summary>
+    internal static IEnumerable<(int Id, int Level)> ActionAdditionalRows(XElement parent)
+    {
+        foreach (var e in parent.Elements("actionAdditional")) foreach (var p in Pairs(e, "additionalID")) yield return p;
+        foreach (var e in parent.Elements("conditionSkill"))
+            if ((string)e.Attribute("splash") != "1") foreach (var p in Pairs(e, "skillID")) yield return p;
+    }
+
+    /// <summary>The ids of the comma list <paramref name="idName"/> with the same place of the "level" list (1 past its end),
+    /// as XmlSplit fills m_arrSkillID and m_arrLevel; 0 ids are left out.</summary>
+    static IEnumerable<(int Id, int Level)> Pairs(XElement e, string idName)
+    {
+        var ids = ((string)e.Attribute(idName) ?? "").Split(',');
+        var levels = ((string)e.Attribute("level") ?? "").Split(',');
+        for (int i = 0; i < ids.Length; i++)
+            if (int.TryParse(ids[i].Trim(), out int id) && id != 0)
+                yield return (id, i < levels.Length && int.TryParse(levels[i].Trim(), out int lv) ? lv : 1);
+    }
 
     /// <summary>Two motions with the same value in every field (lists and the tag map by their items, floats by their bits):
     /// the table keeps one object for them (a skill's levels mostly repeat their motions), which no reader changes.</summary>
@@ -110,7 +154,9 @@ public sealed class SkillMotion
             && x.EndEffect == y.EndEffect && x.LoopKeepEffect == y.LoopKeepEffect && x.LoopEndEffect == y.LoopEndEffect
             && F(x.PushCylinder.VelH, y.PushCylinder.VelH) && F(x.PushCylinder.VelV, y.PushCylinder.VelV) && F(x.PushCylinder.Outer, y.PushCylinder.Outer)
             && F(x.PushCylinder.Inner, y.PushCylinder.Inner) && F(x.PushCylinder.Height, y.PushCylinder.Height)
-            && x.HoldWeapon == y.HoldWeapon && x.FaceTarget == y.FaceTarget && x.WeaponSequenceName == y.WeaponSequenceName;
+            && x.HoldWeapon == y.HoldWeapon && x.FaceTarget == y.FaceTarget && x.WeaponSequenceName == y.WeaponSequenceName
+            && x.AttackEffects.AsSpan().SequenceEqual(y.AttackEffects) && x.ActionSkills.AsSpan().SequenceEqual(y.ActionSkills)
+            && x.ActionAdditionals.AsSpan().SequenceEqual(y.ActionAdditionals);
 
         public int GetHashCode(SkillMotion m) => HashCode.Combine(m.SequenceName, m.MotionEffect, m.LoopCount, m.MoveType,
             m.AttackPoints.Count, m.HitEffects.Count, BitConverter.SingleToInt32Bits(m.SequenceSpeed), m.WeaponSequenceName);
@@ -131,6 +177,10 @@ public sealed class SkillLevelRow
     /// level's own on a GMS2 row (<see cref="SkillTable.BlockParent"/>).</summary>
     public bool ChargingSkill;
     public List<SkillMotion> Motions = new();
+    /// <summary>The level's own &lt;actionAdditional&gt; rows (SkillLevelData::m_vAdditional, skillleveldata.cpp:944-949), which
+    /// PreloadSkill hands to PreloadAdditional after the motions (skilldatatablecli.cpp:184-185); GMS2: the level's
+    /// &lt;conditionSkill&gt; rows that are not splash 1 (<see cref="SkillMotion.ActionAdditionalRows"/>).</summary>
+    public (int Id, int Level)[] ActionAdditionals = Array.Empty<(int, int)>();
 }
 
 /// <summary>Skill rows from the Xml pack (skilldata/*.xml): id -> levels -> motions. Only what the replay needs.</summary>
@@ -345,13 +395,30 @@ public sealed class SkillTable
                 if (uint.TryParse((string)m.Attribute("ignoreCollisionGroups"), out uint ignore)) mo.IgnoreCollisionGroups = ignore;
                 mo.PushCylinder = new PushCylinder(Float(m, "pushCylinderVelH"), Float(m, "pushCylinderVelV"), Float(m, "pushCylinderOuter"),
                     Float(m, "pushCylinderInner"), Float(m, "pushCylinderHeight"));
-                foreach (var a in m.Elements("attack")) mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
+                List<string> attackEffects = null;
+                List<(int, int)> actionSkills = null, actionAdditionals = null;
+                foreach (var a in m.Elements("attack"))
+                {
+                    mo.AttackPoints.Add((string)a.Attribute("point") ?? "");
+                    var arrow = a.Element("arrow");
+                    var damage = a.Element("damage");
+                    foreach (var f in new[] { (string)arrow?.Attribute("effect"), (string)arrow?.Attribute("effectRemain"),
+                                 (string)arrow?.Attribute("effectDestroy"), (string)arrow?.Attribute("targetKeepEffect"),
+                                 (string)damage?.Attribute("effectHit"), (string)damage?.Attribute("effectRemain") })
+                        if (!string.IsNullOrEmpty(f)) (attackEffects ??= new()).Add(f);
+                    foreach (var p in SkillMotion.ActionSkillRows(a)) (actionSkills ??= new()).Add(p);
+                    foreach (var p in SkillMotion.ActionAdditionalRows(a)) (actionAdditionals ??= new()).Add(p);
+                }
+                if (attackEffects != null) mo.AttackEffects = attackEffects.ToArray();
+                if (actionSkills != null) mo.ActionSkills = actionSkills.ToArray();
+                if (actionAdditionals != null) mo.ActionAdditionals = actionAdditionals.ToArray();
                 foreach (var d in m.Descendants("damage"))
                     if ((string)d.Attribute("effectHit") is { Length: > 0 } eh) mo.HitEffects.Add(eh);
                 if (!motions.TryAdd(mo, mo)) mo = motions[mo];
                 row.Motions.Add(mo);
             }
             row.Motions.TrimExcess();
+            if (SkillMotion.ActionAdditionalRows(l).ToArray() is { Length: > 0 } levelAdditionals) row.ActionAdditionals = levelAdditionals;
             levels.Add(row);
         }
         levels.TrimExcess();
@@ -369,6 +436,16 @@ public sealed class SkillTable
     /// <summary>The motion count of the row <see cref="Motion"/> takes (SkillLevelData::GetMotionCount, which
     /// CSkillRecord::FUN_141759e40 @0x141759e40, skillrecord.cpp:315-323, compares the motion index with); 0 without a row.</summary>
     public int MotionCount(int skillId, int level) => Row(skillId, level)?.Motions.Count ?? 0;
+
+    /// <summary>The &lt;actionAdditional&gt; rows of the level <paramref name="level"/> itself (<see cref="SkillLevelRow.ActionAdditionals"/>;
+    /// SkillData::GetLevelData @0x1407e90a0, skilloverlapcompare.cpp:805-810, looks the level up exactly); empty without that level.</summary>
+    public (int Id, int Level)[] LevelAdditionals(int skillId, int level)
+    {
+        if (skills.TryGetValue(skillId, out var levels))
+            foreach (var r in levels)
+                if (r.Level == level) return r.ActionAdditionals;
+        return Array.Empty<(int, int)>();
+    }
 
     SkillLevelRow Row(int skillId, int level)
     {

@@ -19,8 +19,11 @@ namespace Ms2Godot.Tests;
 /// <item>after a field change (the first field's lease released, a new effect layer with its own model builder) the new
 /// layer plays the same effects from the scenes the first one parsed (the old per-layer parse fails here);</item>
 /// <item>repeated plays hold each scene once in the field's lease;</item>
-/// <item>the scenes follow the model cache's rules: held while a field's lease holds them; once released an npc's go after
-/// the lifetime, the own PC's (MySkill) never.</item>
+/// <item>the scenes follow the model cache's rules: held while a field's lease holds them; once released a played scene goes
+/// after the lifetime whoever cast it, since a play loads at DependTime (CNifEffect::FUN_14154d0d0, nifeffectparam.cpp:1268),
+/// the own PC's too; a scene the own PC's skill preload listed (MySkill) never, and a play of it keeps that class;</item>
+/// <item>a skill a field's preload listed for an npc first and then for the own PC (a skill the book gains in the field)
+/// ends at the own PC's class, whether the npc's listing had stepped already or not: its scenes stay without a hold.</item>
 /// </list>
 /// MS2_FXCACHE_SKILL names the skill whose effects play (default 300001). Needs MS2_DATA and MS2_NIFXML (or local.cfg).
 /// Quits with 0 when it holds, else 1.
@@ -153,14 +156,51 @@ public partial class EffectCacheCheck : Node
         NifCache.Sweep(Far());
         Check(!loadedNifs.Any(Kept), "an npc's effect scene stayed after its lifetime with no field holding it");
 
-        // the own PC's effects (MySkill) stay without a hold
+        // the own PC's plays load at DependTime: a scene only a play loaded goes 121 s after its last use once no field holds it
         var l3 = new NifCache.Lease();
         var c3 = Layer(l3);
         Play(c3, xmls, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         foreach (var f in loadedNifs) Scene(c3, f);
         l3.Dispose();
+        NifCache.Sweep(NifCache.Clock() + NifCache.LifetimeSec + 1);
+        int stayed = loadedNifs.Count(Kept);
+        Check(stayed == 0, $"{stayed} of {loadedNifs.Count} own PC effect scenes only a play loaded stayed 121 s idle with no field holding them");
+
+        // the same files listed by the own PC's skill preload (PreloadSkill, class MySkill) stay without a hold, plays too
+        var mbPre = new ModelBuilder(spec, packs);
+        foreach (var f in loadedNifs)
+            CombatLayer.SharedScene(packs, mbPre, f.Replace('\\', '/').ToLowerInvariant(), CombatLayer.ClassOf(Ms2.Audio.SoundMusicEffectState.CasterMyPc), null, "preload");
+        var l4 = new NifCache.Lease();
+        var c4 = Layer(l4);
+        Play(c4, xmls, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+        foreach (var f in loadedNifs) Scene(c4, f);
+        l4.Dispose();
+        NifCache.Sweep(NifCache.Clock() + NifCache.LifetimeSec + 1);
         NifCache.Sweep(Far());
-        Check(loadedNifs.All(Kept), "the own PC's effect scenes went in a sweep");
+        Check(loadedNifs.All(Kept), "the own PC's preloaded effect scenes went in a sweep after a play");
+
+        // a field's preload: the skill listed for an npc, then for the own PC (before or after the npc's steps)
+        var preType = typeof(CombatLayer).Assembly.GetType("Ms2Godot.Net.EffectPreload");
+        Check(preType != null, "no effect preload");
+        if (preType != null)
+            foreach (bool steppedFirst in new[] { false, true })
+            {
+                NifCache.Clear();
+                var l5 = new NifCache.Lease();
+                dynamic pre = Activator.CreateInstance(preType, packs, new ModelBuilder(spec, packs), l5);
+                AddChild(pre);
+                pre.AddSkill(skill, 1, Ms2.Audio.SoundMusicEffectState.CasterNpc);
+                if (steppedFirst) while (pre.Step()) { }
+                pre.AddSkill(skill, 1, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
+                while (pre.Step()) { }
+                l5.Dispose();
+                pre.Free();
+                NifCache.Sweep(NifCache.Clock() + NifCache.LifetimeSec + 1);
+                NifCache.Sweep(Far());
+                int went = loadedNifs.Count(n => !Kept(n));
+                Check(went == 0, $"{went} of {loadedNifs.Count} effect scenes the preload listed for an npc and then for the own PC "
+                    + $"({(steppedFirst ? "after" : "before")} the npc's steps) went in a sweep");
+            }
         NifCache.Clear();
     }
 }

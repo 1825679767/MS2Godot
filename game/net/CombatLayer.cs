@@ -28,8 +28,12 @@ public sealed class CombatLayer
     /// <summary>The field's hold on the effect scenes this layer plays (its NifCache lease); null holds nothing, so an unused
     /// scene goes after its class's lifetime.</summary>
     public NifCache.Lease Lease;
-    /// <summary>The cache class of the play in progress (<see cref="ClassOf"/>), for the scenes it loads.</summary>
-    NifCache.CacheClass playClass = NifCache.CacheClass.DependTime;
+    /// <summary>The cache class the scenes of a play load at: always DependTime, the class CNifEffect's runtime load asks for
+    /// (CNifEffect::FUN_14154d0d0 @0x14154d0d0, nifeffectparam.cpp:1268, through Load :2376-2382) whatever the caster is. A scene
+    /// a preload listed keeps its lower class (MySkill, OtherSkill, Npc; <see cref="ClassOf"/>), since a use only lowers an
+    /// entry's class (FindCachedNif); one no preload listed (an item's, an emotion's, a buff no skill names) goes 120 s after
+    /// its last use once no field holds it.</summary>
+    const NifCache.CacheClass playClass = NifCache.CacheClass.DependTime;
     public bool Particles = true;
     public int SceneEffects, ParticleSystemsRun, SceneFallbacks;
     public readonly HashSet<string> Unsupported = new();
@@ -154,7 +158,6 @@ void fragment() {
     void Play(string xmlPath, Godot.Vector3 at, Basis rotation, int casterKind, Node3D actor)
     {
         if (!ShowEffects || string.IsNullOrEmpty(xmlPath)) return;
-        playClass = ClassOf(casterKind);
         var parts = effects.Get(xmlPath);
         if (parts == null) { EffectsNoXml++; MissingEffects.Add(xmlPath); return; }
         var owner = EffectOwners.Of(casterKind, actor);
@@ -330,9 +333,9 @@ void fragment() {
     }
 
     /// <summary>
-    /// The cache class an effect's files load at, by its caster kind (the effect's m_unk_18): the own PC's as MySkill, another
-    /// PC's as OtherSkill, an npc's or boss's as Npc (the classes SkillDataTableCli::PreloadSkill asks for these casters),
-    /// anything else as DependTime.
+    /// The cache class a preload loads an effect's files at, by its caster kind: the own PC's as MySkill, another PC's as
+    /// OtherSkill (PC::PreloadComboSkill, pc.cpp:2903), an npc's or boss's as Npc (the npc preload, scenestategame.cpp:3572),
+    /// anything else as DependTime. A play loads at DependTime (<see cref="playClass"/>).
     /// </summary>
     internal static NifCache.CacheClass ClassOf(int casterKind) => casterKind switch
     {

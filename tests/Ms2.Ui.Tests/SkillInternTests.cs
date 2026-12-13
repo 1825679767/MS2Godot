@@ -36,7 +36,7 @@ public class SkillInternTests
     };
 
     /// <summary>Each settable field and property of <typeparamref name="T"/> alone, changed on one of two new values, makes them differ;
-    /// list fields get one more item. <paramref name="align"/> gives the second value the parts the comparer matches by reference.</summary>
+    /// list and array fields get one more item. <paramref name="align"/> gives the second value the parts the comparer matches by reference.</summary>
     static List<string> Blind<T>(IEqualityComparer<T> same, Action<T, T> align = null) where T : new()
     {
         var blind = new List<string>();
@@ -46,7 +46,16 @@ public class SkillInternTests
         foreach (var f in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Instance))
         {
             T x = new(), y = Pair(x);
-            if (typeof(IList).IsAssignableFrom(f.FieldType))
+            if (f.FieldType.IsArray)
+            {
+                var item = f.FieldType.GetElementType();
+                var old = (Array)f.GetValue(y);
+                var longer = Array.CreateInstance(item, old.Length + 1);
+                old.CopyTo(longer, 0);
+                if (item == typeof(string)) longer.SetValue("", old.Length);
+                f.SetValue(y, longer);
+            }
+            else if (typeof(IList).IsAssignableFrom(f.FieldType))
             {
                 var item = f.FieldType.GetGenericArguments()[0];
                 ((IList)f.GetValue(y)).Add(item == typeof(string) ? "" : Activator.CreateInstance(item));

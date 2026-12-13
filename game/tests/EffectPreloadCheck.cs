@@ -14,7 +14,10 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/effect_preload.tscn) that a field's skill effects are built before their first play:
 /// <list type="bullet">
 /// <item>the preload (Net.EffectPreload) takes a skill, the own PC's level-up effects and npcs (their own spawn, keep, regen, damage and dead effects,
-/// their row's skills, and the effects of the additional effects they have from their spawn) and works the list through one effect file per step;</item>
+/// their row's skills, and the effects of the additional effects they have from their spawn), each skill and additional effect with
+/// the skills and additional effects it hands on (the expected list is walked here from the client's PreloadSkill and
+/// PreloadAdditional; files reached only through an actionAdditional row must be listed), and works the list through one
+/// effect file per step;</item>
 /// <item>after it every nif part's scene is in the model cache and every drawn mesh of it is built (EffectInstance's mesh
 /// tables), so the first play neither parses nor builds: the model cache gains no entry and no mesh is built;</item>
 /// <item>the preload holds the scenes in the field's lease once each, at the caster's class;</item>
@@ -131,7 +134,8 @@ public partial class EffectPreloadCheck : Node
         var skills = SkillTable.For(packs);
         var table = EffectTable.For(packs);
         var npcTable = World.FieldContents.Npcs(packs);
-        var mine = EffectPreloadFiles(skills, skill, 1).ToList();
+        var buffs = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
+        var mine = Walk(skills, buffs, skill, 1).ToList();
         // the own PC's level-up and job change effects (OnLevelUp, OnPrestige kind 2, the Job packet mode 2: CommonResource
         // paths), which play without a skill
         var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
@@ -141,27 +145,29 @@ public partial class EffectPreloadCheck : Node
         var own = new List<string>();
         var theirs = new List<string>();
         var spawnBuffs = new List<string>();
-        var buffs = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).Additional;
+        var npcChainOnly = new List<string>();
         foreach (int npc in npcs)
         {
             var row = npcTable.Find(npc);
             Check(row != null, $"npc {npc} not in the npc table");
             if (row == null) continue;
             own.AddRange(new[] { row.KeepEffect, row.CreateEffect, row.RegenEffect, row.DamageEffect, row.DeadEffect }.Where(x => !string.IsNullOrEmpty(x)));
-            theirs.AddRange(row.SkillIds.SelectMany((id, i) => EffectPreloadFiles(skills, id, Math.Max(1, row.SkillLevel(i)))));
-            // the additional effects it has from its spawn: their start, keep, stop and invoke effects and overlap keep rows
-            for (int i = 0; i < row.BuffIds.Length; i++)
-                if (buffs.GetLevel((uint)row.BuffIds[i], (ushort)Math.Max(1, row.BuffLevel(i))) is { } lv)
-                    spawnBuffs.AddRange(new[] { lv.StartEffect, lv.KeepEffect, lv.StopEffect, lv.InvokeEffect }
-                        .Concat(lv.OverlapKeep is { } o ? new[] { o.Start, o.Keep, o.End }.Where(r => r != null).SelectMany(r => r.Select(e => e.Effect)) : Enumerable.Empty<string>())
-                        .Where(x => !string.IsNullOrEmpty(x)));
+            var rowSkills = row.SkillIds.Select((id, i) => (id, row.SkillLevel(i))).ToList();
+            theirs.AddRange(Walk(skills, buffs, rowSkills));
+            // the files its skills reach only through an additional effect (an attack's or the level's actionAdditional)
+            npcChainOnly.AddRange(Walk(skills, buffs, rowSkills).Except(Walk(skills, buffs, rowSkills, false), StringComparer.OrdinalIgnoreCase));
+            // the additional effects it has from its spawn, with what they hand on
+            spawnBuffs.AddRange(WalkBuffs(skills, buffs, row.BuffIds.Select((id, i) => (id, row.BuffLevel(i)))));
         }
+        npcChainOnly = npcChainOnly.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         own = own.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         spawnBuffs = spawnBuffs.Distinct(StringComparer.OrdinalIgnoreCase).Except(own.Concat(theirs), StringComparer.OrdinalIgnoreCase).ToList();
         theirs = own.Concat(theirs).Concat(spawnBuffs).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         GD.Print($"effect preload: npcs {string.Join(",", npcs)} have {spawnBuffs.Count} effect files of spawn additional effects alone");
         Check(spawnBuffs.Count > 0, $"npcs {string.Join(",", npcs)} have no effect file of a spawn additional effect (<additionalEffect>) the rest lacks");
         Check(mine.Count > 0, $"skill {skill} names no effect file");
+        GD.Print($"effect preload: npcs {string.Join(",", npcs)} reach {npcChainOnly.Count} effect files only through an actionAdditional row");
+        Check(mine.Count > 0 && npcChainOnly.Count > 0, "no file reached only through an actionAdditional row");
         Check(own.Count > 0, $"npcs {string.Join(",", npcs)} name no spawn, keep, regen, damage or dead effect");
         Check(theirs.Count > own.Count, $"npcs {string.Join(",", npcs)} name no skill effect file");
 
@@ -172,6 +178,9 @@ public partial class EffectPreloadCheck : Node
         pre.AddSkill(skill, 1, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         pre.AddOwnCommon(new Func<string, string>(tables.CommonResource));
         foreach (int npc in npcs) pre.AddNpc(npc);
+        var preListed = new HashSet<string>(((IEnumerable<string>)pre.OwnFiles).Concat((IEnumerable<string>)pre.NpcFiles), StringComparer.OrdinalIgnoreCase);
+        var unlisted = npcChainOnly.Where(x => !preListed.Contains(x)).ToList();
+        Check(unlisted.Count == 0, $"{unlisted.Count} files reached only through an actionAdditional row not listed: {string.Join(", ", unlisted.Take(5))}");
         int files = mine.Union(theirs, StringComparer.OrdinalIgnoreCase).Count();
         // the queued count the field's loading screen waits on (FieldContents' settle): every listed file until its step
         Check(QueuedAll() == files, $"{QueuedAll()} files counted queued for {files} listed");
@@ -286,18 +295,68 @@ public partial class EffectPreloadCheck : Node
         return c;
     }
 
-    static IEnumerable<string> EffectPreloadFiles(SkillTable skills, int id, int level)
+    /// <summary>
+    /// The effect files the client's preload loads for skills at their levels, written from SkillDataTableCli::PreloadSkill
+    /// (skilldatatablecli.cpp:102-190) and PreloadAdditional (:194-232), not from the preload it checks: per motion its
+    /// effects (with the loop keep and loop end effects the preload adds), tag effects, attack and hit effects; each
+    /// attack's actionSkill skills but the skill itself; with <paramref name="chains"/> each attack's and the level's
+    /// actionAdditional effects, and each additional effect's files, its Skill skills and its Additional effects but itself.
+    /// Each skill or effect and level once; empty files dropped, each file once.
+    /// </summary>
+    static List<string> Walk(SkillTable skills, Ms2.Ui.Skills.AdditionalTable buffs, IEnumerable<(int Id, int Level)> roots, bool chains = true)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0, n = skills.MotionCount(id, level); i < n; i++)
+        var into = new List<string>();
+        var seenSkills = new HashSet<(int, int)>();
+        var seenBuffs = new HashSet<(int, int)>();
+        foreach (var (id, level) in roots) WalkSkill(skills, buffs, id, level, into, seenSkills, seenBuffs, chains);
+        return into.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    static List<string> Walk(SkillTable skills, Ms2.Ui.Skills.AdditionalTable buffs, int id, int level) => Walk(skills, buffs, new[] { (id, level) });
+
+    /// <summary>The files of additional effects at their levels and what they hand on (<see cref="Walk"/>).</summary>
+    static List<string> WalkBuffs(SkillTable skills, Ms2.Ui.Skills.AdditionalTable buffs, IEnumerable<(int Id, int Level)> roots)
+    {
+        var into = new List<string>();
+        var seenSkills = new HashSet<(int, int)>();
+        var seenBuffs = new HashSet<(int, int)>();
+        foreach (var (id, level) in roots) WalkBuff(skills, buffs, id, level, into, seenSkills, seenBuffs);
+        return into.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    static void WalkSkill(SkillTable skills, Ms2.Ui.Skills.AdditionalTable buffs, int id, int level, List<string> into,
+        HashSet<(int, int)> seenSkills, HashSet<(int, int)> seenBuffs, bool chains)
+    {
+        int lv = Math.Max(1, level);
+        if (id <= 0 || !seenSkills.Add((id, lv))) return;
+        for (int i = 0, n = skills.MotionCount(id, lv); i < n; i++)
         {
-            var mo = skills.Motion(id, level, i);
-            if (mo == null) continue;
-            var files = new List<string> { mo.MotionEffect, mo.SplashInvokeEffect, mo.LoopEffect, mo.EndEffect, mo.SplashEndEffect,
-                mo.SplashDurationCastEffect, mo.LoopKeepEffect, mo.LoopEndEffect };
-            if (mo.TagEffects != null) files.AddRange(mo.TagEffects.Values);
-            files.AddRange(mo.HitEffects);
-            foreach (var f in files) if (!string.IsNullOrEmpty(f) && seen.Add(f)) yield return f;
+            if (skills.Motion(id, lv, i) is not { } mo) continue;
+            into.AddRange(new[] { mo.MotionEffect, mo.SplashInvokeEffect, mo.LoopEffect, mo.EndEffect, mo.SplashEndEffect,
+                mo.SplashDurationCastEffect, mo.LoopKeepEffect, mo.LoopEndEffect });
+            if (mo.TagEffects != null) into.AddRange(mo.TagEffects.Values);
+            into.AddRange(mo.AttackEffects);
+            into.AddRange(mo.HitEffects);
+            foreach (var (s, sl) in mo.ActionSkills)
+                if (s != id) WalkSkill(skills, buffs, s, sl, into, seenSkills, seenBuffs, chains);
+            if (chains)
+                foreach (var (b, bl) in mo.ActionAdditionals) WalkBuff(skills, buffs, b, bl, into, seenSkills, seenBuffs);
         }
+        if (chains)
+            foreach (var (b, bl) in skills.LevelAdditionals(id, lv)) WalkBuff(skills, buffs, b, bl, into, seenSkills, seenBuffs);
+    }
+
+    static void WalkBuff(SkillTable skills, Ms2.Ui.Skills.AdditionalTable buffs, int id, int level, List<string> into,
+        HashSet<(int, int)> seenSkills, HashSet<(int, int)> seenBuffs)
+    {
+        int lv = Math.Max(1, level);
+        if (id <= 0 || !seenBuffs.Add((id, lv)) || buffs.GetLevel((uint)id, (ushort)lv) is not { } data) return;
+        into.AddRange(new[] { data.StartEffect, data.KeepEffect, data.StopEffect, data.InvokeEffect });
+        if (data.OverlapKeep is { } o)
+            foreach (var rows in new[] { o.Start, o.Keep, o.End })
+                if (rows != null) into.AddRange(rows.Select(e => e.Effect));
+        foreach (var (s, sl) in data.Skills) WalkSkill(skills, buffs, (int)s, sl, into, seenSkills, seenBuffs, true);
+        foreach (var (b, bl) in data.Additionals)
+            if (b != (uint)id) WalkBuff(skills, buffs, (int)b, bl, into, seenSkills, seenBuffs);
     }
 }
