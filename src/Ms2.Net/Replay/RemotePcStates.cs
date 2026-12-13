@@ -288,7 +288,8 @@ public struct HoldTarget
 /// stateweddingemotiondata.cpp:116-253: the table row's animations in turn or the record's own, looped for the record's
 /// duration, then Idle), StateTriggerEmotion (0x35, stateemotionidle.cpp:384-461: a record carries no emotions, so the
 /// playing sequence goes on and its end goes to Idle), StateTriggerFollowNpc (0x46, :497-583: the npc's position,
-/// rotation and sequence each frame).
+/// rotation and sequence each frame), StateObserver (0x3f, stateobserver.cpp:268-317: the body and its shadow hidden,
+/// no move, shown again on the way out).
 /// STILL-OPEN: every other registered state (pc.cpp:668-721: the taxi call, interaction,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
@@ -310,7 +311,8 @@ public sealed class RemotePcStates
         StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
-        StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46;
+        StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
+        StateObserver = 0x3f;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -549,6 +551,14 @@ public sealed class RemotePcStates
     /// <summary>GameObject::SetShadowVisible: StateRide::vfunc_4 turns the PC's simple shadow off and vfunc_5 back on
     /// (statemanager.cpp:1095, :1103).</summary>
     public Action<bool> ShadowVisible;
+    /// <summary>PC::vfunc_23 (GameObject::vfunc_23, gameobject.cpp:532): the body shown (true) or hidden; StateObserver
+    /// hides it.</summary>
+    public Action<bool> BodyShown;
+    /// <summary>GameObject::FUN_14123c660: whether the body is shown (m_unk_b0 clear); StateObserver::vfunc_3 hides it
+    /// again when something showed it.</summary>
+    public Func<bool> BodyIsShown;
+    /// <summary>PC::vfunc_31 (GameObject::vfunc_31, gameobject.cpp:638): the shadow enabled or not.</summary>
+    public Action<bool> ShadowEnabled;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -1900,6 +1910,13 @@ public sealed class RemotePcStates
                 followAnim = 0;
                 if (FollowNpcPose?.Invoke(followNpc) == null) ChangeState(StateIdle);
                 break;
+            case StateObserver:
+                // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
+                // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
+                // goes (the HUD culls state 0x3f), vfunc_23(1) hides the body and vfunc_31(false) turns its shadow off
+                BodyShown?.Invoke(false);
+                ShadowEnabled?.Invoke(false);
+                break;
             case StateTriggerEmotion:
                 // StateTriggerEmotion::vfunc_4 (@0x1417c4500, stateemotionidle.cpp:384-415) on the record's default data: no
                 // emotion names, mode 0, flag 0, so nothing plays and the sequence playing goes on; vfunc_3 is State's (no
@@ -2098,6 +2115,17 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StateObserver:
+                // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
+                // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
+                // current state is 0x3f, and ChangeState runs vfunc_5 before m_nCur changes (statemanager.cpp:295-310),
+                // so the client leaves the shadow off until something else enables it. A visible bug: here it comes back.
+                if (next != StateObserver)
+                {
+                    BodyShown?.Invoke(true);
+                    ShadowEnabled?.Invoke(true);
+                }
+                break;
             case StateCrawl:
                 // StateCrawl::vfunc_5 (@0x1417bf020, state.cpp:1650-1656): the crawl sub, the row's run speed
                 subs[s] = 0x1c;
@@ -2260,6 +2288,16 @@ public sealed class RemotePcStates
             case StateClimb: ClimbMove(dt); break;
             case StateSpawn: SpawnMove(dt); break;
             case StateTriggerFollowNpc: FollowNpcMove(); break;
+            case StateObserver:
+                // StateObserver::vfunc_3 (@0x140ac3f50, stateobserver.cpp:304-317): no move (State::vfunc_3 is empty,
+                // state.cpp:594-596); a body shown again (FUN_14123c660() == 0) is hidden and its shadow turned off; the
+                // target follow and the camera are MyPC's
+                if (BodyIsShown?.Invoke() == true)
+                {
+                    BodyShown?.Invoke(false);
+                    ShadowEnabled?.Invoke(false);
+                }
+                break;
             case StateJumpTo:
                 // StateJumpTo::vfunc_3 (@0x1417d7090, statejumpto.cpp:99-117) with m_n10 0x29: a record carries no
                 // StateJumpToData (StateJumpTo has no vfunc_27, statejumpto.h:21-25; State::vfunc_27 returns null,

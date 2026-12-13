@@ -3676,6 +3676,63 @@ public class RemotePcStatesTests {
         Assert.That((rider.Cur, ridee.Cur, ridee.FollowedNpc, rb.Position), Is.EqualTo((RemotePcStates.StateRide, RemotePcStates.StateTriggerFollowNpc, 40, new Vector3(60, 60, 0))));
     }
 
+    // ---- StateObserver (0x3f) ----
+
+    /// <summary>A PC in Idle whose body and shadow calls are logged ("body+"/"body-", "shadow+"/"shadow-").</summary>
+    static (Body b, RemotePcStates sm, List<string> log, bool[] shown) OnObserver() {
+        var (b, sm, _) = OnIdle();
+        var log = new List<string>();
+        var shown = new[] { true };
+        sm.BodyShown = on => { shown[0] = on; log.Add(on ? "body+" : "body-"); };
+        sm.BodyIsShown = () => shown[0];
+        sm.ShadowEnabled = on => log.Add(on ? "shadow+" : "shadow-");
+        return (b, sm, log, shown);
+    }
+
+    [Test] public void ObserverHidesTheBodyAndShadowAndDoesNotMove() {
+        // StateObserver::vfunc_4 (stateobserver.cpp:268-291): vfunc_23(1) + vfunc_31(false); vfunc_3 (:304-317) moves
+        // nothing (State::vfunc_3 is empty) and calls nothing while the body stays hidden
+        var (b, sm, log, _) = OnObserver();
+        sm.Push(Rec(RemotePcStates.StateObserver, 0, new Vector3(200, 0, 0), new Vector2(1, 0), 0.3f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateObserver));
+        Assert.That(log, Is.EqualTo(new[] { "body-", "shadow-" }));
+        var at = b.Position;
+        Run(sm, 0.3f);
+        Assert.That(log, Is.EqualTo(new[] { "body-", "shadow-" }), "no calls while hidden");
+        Assert.That(b.Position, Is.EqualTo(at), "no move");
+    }
+
+    [Test] public void ObserverHidesABodyShownAgainEachFrame() {
+        // vfunc_3: FUN_14123c660() == 0 (something showed the body) -> vfunc_23(1) + vfunc_31(false) again
+        var (_, sm, log, shown) = OnObserver();
+        sm.Push(Rec(RemotePcStates.StateObserver, 0, Vector3.Zero, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        log.Clear();
+        shown[0] = true;
+        sm.Update(1 / 60f);
+        Assert.That(log, Is.EqualTo(new[] { "body-", "shadow-" }));
+        Assert.That(shown[0], Is.False);
+    }
+
+    [Test] public void LeavingObserverShowsTheBodyAndShadow() {
+        // vfunc_5 (stateobserver.cpp:293-302): another state shows the body and enables the shadow (the client's
+        // PC::vfunc_31 still reads 0x3f there and keeps it off: a visible bug, fixed here); a forced re-enter of 0x3f shows
+        // nothing (whole list: the re-enter and the way out)
+        var (_, sm, log, shown) = OnObserver();
+        sm.Push(Rec(RemotePcStates.StateObserver, 0, Vector3.Zero, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        log.Clear();
+        sm.ChangeState(RemotePcStates.StateObserver, 0, true);
+        Assert.That(log, Is.EqualTo(new[] { "body-", "shadow-" }), "re-enter hides only");
+        log.Clear();
+        sm.Push(Rec(1, 0, Vector3.Zero, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(log, Is.EqualTo(new[] { "body+", "shadow+" }));
+        Assert.That(shown[0], Is.True);
+    }
+
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
         // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
         var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };

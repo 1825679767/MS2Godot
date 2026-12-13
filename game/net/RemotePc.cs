@@ -85,6 +85,9 @@ public sealed partial class RemotePc : IRemotePc
         States = new RemotePcStates(this, (int)body.GetInstanceId(), mount != null);
         States.ShadowVisible = shown => FieldShadows.SetShadowVisible(body, shown);
         States.HideReason = SetHideReason;
+        States.BodyShown = SetBodyShown;
+        States.BodyIsShown = () => Visual.Visible;
+        States.ShadowEnabled = on => FieldShadows.SetShadowEnabled(body, on);
         WireEffectObjects();
         anim.AnimationFinished += OnAnimationFinished;
         WireHit();
