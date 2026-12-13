@@ -23,6 +23,7 @@ public partial class HudScene
     Dictionary<string, int> gateDumpNodes;
     double gateDumpRes, gateDumpOrphans;
     DateTime gateDumpFrom;
+    long[] gateDumpBakes;
     readonly List<(string Name, DateTime From, DateTime To, JsonObject Dump)> gateDumps = new();
 
     [DllImport("libc", EntryPoint = "gettid")] static extern int GateTid();
@@ -40,8 +41,17 @@ public partial class HudScene
         gateDumpNodes = GateNodeCensus(GetTree().Root);
         gateDumpRes = Performance.GetMonitor(Performance.Monitor.ObjectResourceCount);
         gateDumpOrphans = Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
+        gateDumpBakes = GateBakeCounters();
         gateDumpFrom = DateTime.UtcNow;
     }
+
+    /// <summary>The other players' pose bake counters (swaps on and off the bake, swap tries that waited, items converted):
+    /// a swap inside a window adds and frees body nodes there.</summary>
+    static long[] GateBakeCounters() => new long[]
+    {
+        Net.RemoteBakes.SwapsIn, Net.RemoteBakes.SwapsOut, Net.RemoteBakes.Retries, Net.RemoteBakes.ItemsConverted,
+        Net.RemoteBakes.ItemsWaited, Net.RemoteBakes.BodiesBaked,
+    };
 
     /// <summary>At the window's end mark: the time the JIT names are cut at.</summary>
     DateTime GateDumpMark() => GateDumpOn ? DateTime.UtcNow : default;
@@ -68,6 +78,11 @@ public partial class HudScene
                 orphans[k] = (orphans[k]?.GetValue<int>() ?? 0) + 1;
             }
         d["orphans"] = orphans;
+        var bakes = GateBakeCounters();
+        string[] bakeNames = { "swaps_in", "swaps_out", "retries", "items", "items_waited", "bodies" };
+        var b = new JsonObject();
+        for (int i = 0; i < bakes.Length; i++) b[bakeNames[i]] = bakes[i] - gateDumpBakes[i];
+        d["bakes"] = b;
         o["dump"] = d;
         gateDumps.Add((name, gateDumpFrom, to, d));
     }
@@ -97,7 +112,19 @@ public partial class HudScene
             var n = stack.Pop();
             string k = n.GetType() == typeof(Node) || n.GetType().Namespace == "Godot" ? n.GetClass() : $"{n.GetClass()}:{n.GetType().Name}";
             r[k] = r.GetValueOrDefault(k) + 1;
-            foreach (var c in n.GetChildren(true)) stack.Push(c);
+            // an effect's own key too: where it hangs (its parent) and its first part's name
+            if (n is Net.EffectInstance fx)
+            {
+                string first = fx.GetChildCount() > 0 && fx.GetChild(0).GetChildCount() > 0 ? fx.GetChild(0).GetChild(0).Name : fx.GetChildCount() > 0 ? fx.GetChild(0).Name : "-";
+                string fk = $"effect@{fx.GetParent()?.Name}/{first}";
+                r[fk] = r.GetValueOrDefault(fk) + 1;
+            }
+            else if (n is MultiMeshInstance3D mm && mm.GetParent() is { } mp)
+            {
+                string fk = $"multimesh@{mp.GetParent()?.GetParent()?.Name}/{mp.Name}/{mm.Name}";
+                r[fk] = r.GetValueOrDefault(fk) + 1;
+            }
+            for (int i = 0, k = n.GetChildCount(true); i < k; i++) stack.Push(n.GetChild(i, true));
         }
         return r;
     }
