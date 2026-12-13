@@ -253,6 +253,33 @@ class PackageCheckTest(unittest.TestCase):
         bad = self.run_check(export(os.path.join(self.root, "p"), pck_files={**GOOD_PCK, "bin/nvngx_dlssd.dll": PE}))
         self.assert_fails(bad, "nvngx_dlssd.dll: an NVIDIA SDK file")
 
+    def test_the_web_pages_folder_is_optional_but_whole(self):
+        webview = {f"{pc.WEBVIEW_DIR}/{n}": (ELF if n == "ms2-webhost" else b"our file\n") for n in pc.WEBVIEW}
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "a"), package=True), package=True))
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "b"), package=True, extra=webview), package=True))
+        part = {k: v for k, v in webview.items() if not k.endswith("cef-pin.txt")}
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "c"), package=True, extra=part), package=True),
+                          "webview/cef-pin.txt: missing")
+        bad = self.run_check(export(os.path.join(self.root, "d"), package=True,
+                                    extra={**webview, "webview/ms2-webhost": b"#!/bin/sh\n", "webview/x.txt": b"x"}), package=True)
+        self.assert_fails(bad, "webview/ms2-webhost: not an ELF image")
+        self.assert_fails(bad, "webview/x.txt: not on the allow-list")
+        # not in a Windows package, and not in an export folder
+        win = export(os.path.join(self.root, "w"), "windows", package=True, extra={"webview/cef-pin.txt": b"x"})
+        self.assert_fails(self.run_check(win, "windows", package=True), "webview/cef-pin.txt: not on the allow-list")
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "e"), extra={"webview/cef-pin.txt": b"x"})),
+                          "webview/cef-pin.txt: not on the allow-list")
+
+    def test_cef_files_fail_anywhere(self):
+        names = ["libcef.so", "chrome-sandbox", "chrome_100_percent.pak", "resources.pak", "v8_context_snapshot.bin",
+                 "icudtl.dat", "libvk_swiftshader.so", "vk_swiftshader_icd.json", "libvulkan.so.1", "libEGL.so", "libGLESv2.so"]
+        for n in names:
+            for where in (n, f"webview/{n}", f"webview/locales/{n}", f"{pc.DATA_DIR['linux']}/{n}"):
+                with self.subTest(where=where):
+                    root = os.path.join(self.root, where.replace("/", "_"))
+                    bad = self.run_check(export(root, package=True, extra={where: ELF}), package=True)
+                    self.assert_fails(bad, f"{where}: a CEF file")
+
     def test_the_real_package_files_pass(self):
         # package.py's list and package-check.py's list name the same files, and they exist in the repository
         spec = importlib.util.spec_from_file_location("package_py", os.path.join(os.path.dirname(__file__), "package.py"))
@@ -261,6 +288,9 @@ class PackageCheckTest(unittest.TestCase):
         self.assertEqual(sorted(pk.DENOISER_SETUP), sorted(pc.DENOISER_SETUP))
         for rel in pk.DENOISER_SETUP:
             self.assertTrue(os.path.isfile(os.path.join(pk.REPO, "engine", "denoiser", rel)), rel)
+        self.assertEqual(sorted(pk.WEBVIEW_SETUP + ["ms2-webhost"]), sorted(pc.WEBVIEW))
+        for rel in pk.WEBVIEW_SETUP:
+            self.assertTrue(os.path.isfile(os.path.join(pk.REPO, "engine", "webhost", rel)), rel)
 
     def test_archives(self):
         src = export(os.path.join(self.root, "src"), "linux", package=True)
