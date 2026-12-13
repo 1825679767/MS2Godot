@@ -48,7 +48,8 @@ public partial class HudScene
             m.QueueFree();
             if (cartoonMovie == m) cartoonMovie = null;
         };
-        uiRoot.AddChild(m);
+        // a book opened at layer 0x22 (PopupModal) goes over the modal message box; the rest load with the HUD's dialogs
+        ((CartoonBookState.OverModal ? cartoonOverModalLayer : null) ?? (Node)uiRoot).AddChild(m);
     }
 
     /// <summary>

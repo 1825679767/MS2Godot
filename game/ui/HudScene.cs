@@ -61,6 +61,7 @@ public partial class HudScene : Node, IUiStageHost
     public Ms2.Ui.Hud.CastingBarController CastingBar { get; private set; }
     MovieDialog guideEvent;                 // uiguideevent
     CanvasLayer guideEventLayer;            // CommonDepth.GuideEvent (35): over the dialogs, under the tooltip and the cursor
+    CanvasLayer cartoonOverModalLayer;      // CommonDepth.PopupModal (34): a story book over a modal box, under the guide
     readonly Ms2.Ui.KeptEffectHandle guideLoopEffect = new();   // UIGuideEvent's m_sound with the field effect service it is of
     /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (14).</summary>
     public const int GuideEventCanvasLayer = 13;
@@ -1312,6 +1313,12 @@ public partial class HudScene : Node, IUiStageHost
         // over the dialog layers (25, 26, 29) and the message box (34), under the system text (36), tooltip (37) and cursor
         // (39). Here that is its own canvas layer over the HUD (10), the dialogs (11), the message box and massive event (12),
         // under the tooltip (14); a movie in the HUD's layer drew under every dialog added after it.
+        // CommonDepth.PopupModal (34) for a story book opened over a modal box (the UGC terms guide's book, FUN_141900a90
+        // uicommon.cpp:1370-1380): the same canvas layer value as the guide, added first, so it draws over the message box
+        // (12, the box's depth 25) and under the guide (35); Godot orders same-value canvas layers by tree order
+        cartoonOverModalLayer = new CanvasLayer { Layer = GuideEventCanvasLayer, Offset = UiScale.MovieOrigin };
+        MovieLayerHost.Bind(cartoonOverModalLayer, Ms2.Ui.CommonDepth.PopupModal);
+        AddChild(cartoonOverModalLayer);
         guideEventLayer = new CanvasLayer { Layer = GuideEventCanvasLayer, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(guideEventLayer, Ms2.Ui.CommonDepth.GuideEvent);
         AddChild(guideEventLayer);

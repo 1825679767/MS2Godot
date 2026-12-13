@@ -53,6 +53,10 @@ public sealed class CartoonBook
     /// <summary>m_2c: the CommonDepth layer the next open loads into (<see cref="CommonDepth.Dialog"/> from the UIDialog ctor).</summary>
     public int Layer { get; private set; } = CommonDepth.Dialog;
 
+    /// <summary>The next open loads at <see cref="CommonDepth.PopupModal"/> or above: over a modal message box (depth 25),
+    /// as the UGC terms guide's book (layer 0x22, uicommon.cpp:1370-1380) is.</summary>
+    public bool OverModal => Layer >= CommonDepth.PopupModal;
+
     /// <summary>m_e0: the entity manager layer the next open joins (4 from the UIDialog ctor).</summary>
     public int EntityLayer { get; private set; } = 4;
 

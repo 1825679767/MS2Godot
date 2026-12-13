@@ -233,6 +233,24 @@ public class CartoonBookTests
         Assert.That((book.BookId, book.Page, book.Layer, book.EntityLayer), Is.EqualTo((0, 0, CommonDepth.Dialog, 4)));
     }
 
+    /// <summary>A book opened at 0x22 (the UGC terms guide's, FUN_141900a90) loads over the modal message box; a packet open,
+    /// an open at the dialog layer and the state after the close stay with the dialogs.</summary>
+    [Test]
+    public void OnlyABookOpenedAtThePopupModalLayerGoesOverTheModalBox()
+    {
+        var t = Table((1, "sketchbook", new[] { 1, 2 }));
+        var book = new CartoonBook(() => t);
+        Assert.That(book.OverModal, Is.False, "the ctor's layer 0x19");
+        book.OnPacket(1, null, () => { });
+        Assert.That(book.OverModal, Is.False, "the book packet keeps the layer");
+        book.OpenBook(1, CommonDepth.Dialog, 4, null, () => { });
+        Assert.That(book.OverModal, Is.False);
+        book.OpenBook(1, 0x22, 0, null, () => { });
+        Assert.That((book.Layer, book.OverModal), Is.EqualTo((CommonDepth.PopupModal, true)));
+        book.Reset();
+        Assert.That(book.OverModal, Is.False, "the close gives layer 0x19 back");
+    }
+
     /// <summary>The pack read of a page image (CPackFile::Read): the entry with the locale folder before the file name when the
     /// archive has it, else the entry as given, else none.</summary>
     [Test]
