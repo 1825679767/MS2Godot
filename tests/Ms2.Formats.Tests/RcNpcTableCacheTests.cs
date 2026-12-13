@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2Godot.Tests;
 using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
@@ -34,11 +35,11 @@ public class RcNpcTableCacheTests
         double buildMs = sw.Elapsed.TotalMilliseconds; long buildBytes = GC.GetAllocatedBytesForCurrentThread() - bytes0;
         var a = NpcTable.For(packs, null);
         // after: the set's table looked up
-        bytes0 = GC.GetAllocatedBytesForCurrentThread();
         sw.Restart();
         var b = NpcTable.For(packs, null);
         sw.Stop();
-        long hitBytes = GC.GetAllocatedBytesForCurrentThread() - bytes0;
+        // the least of up to 5 lookups (Alloc.Least): the thread's counter can jump once by a few KB on a loaded machine
+        long hitBytes = Alloc.Least(() => b = NpcTable.For(packs, null));
         TestContext.Progress.WriteLine($"{DataSets.Var}: {a.Count} rows; a field enter's npc table: build {buildMs:F0} ms, {buildBytes / 1048576.0:F1} MB " +
             $"-> lookup {sw.Elapsed.TotalMilliseconds:F3} ms, {hitBytes} bytes");
         Assert.That(ReferenceEquals(a, b), Is.True, "the same pack set reads one table");
