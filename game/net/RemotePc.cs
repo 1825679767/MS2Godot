@@ -13,8 +13,9 @@ namespace Ms2Godot.Net;
 /// (RemotePcFace.cs).
 /// The moving platform carry of PCBase::vfunc_68 (pcbase.cpp:1797-1817) runs here as in the local player (<see cref="Ms2.Ui.PlatformCarry"/>): every PCBase rides.
 /// The force zones of WorldService::FUN_141bc8420 push it in its move (<see cref="Move"/>), as they push the local player.
-/// STILL-OPEN: the world box slide of PCBase::vfunc_68 (WorldService::FUN_141bd36f0) and the TRANSDEST hold frame of a KFM blend
-/// (the local player's PlaySequence) are not ported for remote PCs. A hit's StateHit, lift and push are (RemotePcHit).
+/// The world box of PCBase::vfunc_68 (WorldService::FUN_141bd36f0) slides its move back as the local player's (<see cref="WorldBox"/>).
+/// STILL-OPEN: the TRANSDEST hold frame of a KFM blend (the local player's PlaySequence) is not ported for remote PCs.
+/// A hit's StateHit, lift and push are (RemotePcHit).
 /// </summary>
 public sealed partial class RemotePc : IRemotePc
 {
@@ -295,7 +296,35 @@ public sealed partial class RemotePc : IRemotePc
             if (Ms2.Ui.PlatformCarry.SetsAtOnce(c)) Body.GlobalPosition += g;
             else disp += g;
         }
-        if (disp != Vector3.Zero) ControllerMove(disp, dt, exclude);
+        if (disp != Vector3.Zero) MoveInBox(disp, dt, exclude);
+    }
+
+    /// <summary>WorldService's world box (m_boundsMin / m_boundsMax, field axes x, y, z up) every PC's move reads; null:
+    /// none (a PC made outside a layer).</summary>
+    public Func<(Vector3 Min, Vector3 Max)> WorldBox;
+
+    /// <summary>
+    /// PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1820-1866), as the local player's MoveStep: the controller's move, then the
+    /// world box. Feet left outside the box's x or y sides, or above its top, take the frame's move back on those axes
+    /// (WorldService::FUN_141bd36f0 @0x141bd36f0, worldservice_1.cpp:7072-7083: no test against the floor; the up/down part
+    /// is dropped while the move goes down) with one more controller move. Both moves leave out <paramref name="exclude"/>.
+    /// A ridee is a PCBase (ridee.h:39) and slides the same.
+    /// </summary>
+    void MoveInBox(Vector3 delta, float dt, uint exclude)
+    {
+        ControllerMove(delta, dt, exclude);
+        if (WorldBox == null) return;
+        var (min, max) = WorldBox();
+        var p = Body.GlobalPosition;                                                // field axes: x, -z, y
+        float fx = p.X, fy = -p.Z, fz = p.Y;
+        var mask = Vector3.Zero;
+        if (fx < min.X || !(fx <= max.X)) mask.X = 1;
+        if (fy < min.Y || !(fy <= max.Y)) mask.Z = 1;
+        if (!(fz <= max.Z)) mask.Y = 1;
+        if (mask.Y != 0 && delta.Y < 0) mask.Y = 0;
+        if (mask == Vector3.Zero) return;
+        var slide = -delta * mask;
+        if (slide != Vector3.Zero) ControllerMove(slide, 0, exclude);
     }
 
     /// <summary>

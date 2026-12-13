@@ -904,6 +904,13 @@ public sealed partial class RemoteLayer : Node3D
     Ms2.Ui.Skills.GlideDataTable glides;
     /// <summary>The field's bounds top (field z), the glide height limit's FUN_1417ca000.</summary>
     public Func<float> FieldBoundsMaxZ = () => float.MaxValue;
+    /// <summary>WorldService's world box (field axes x, y, z up): the local player's <see cref="Player.BoundsMin"/> /
+    /// <see cref="Player.BoundsMax"/>, which the field grows from its MS2Bounding entities. Every shown PC and ridee moves
+    /// in it (<see cref="RemotePc.WorldBox"/>); null (or a null result, no local player): an open box.</summary>
+    public Func<(Vector3 Min, Vector3 Max)?> FieldWorldBox;
+    static readonly (Vector3 Min, Vector3 Max) OpenBox = (new Vector3(-float.MaxValue, -float.MaxValue, -float.MaxValue),
+        new Vector3(float.MaxValue, float.MaxValue, float.MaxValue));
+    (Vector3 Min, Vector3 Max) WorldBoxNow() => FieldWorldBox?.Invoke() ?? OpenBox;
     /// <summary>The skill rows (SkillDataTableCli), kept after the first read: the per-hit super armor reads them with no
     /// allocation (GameTables.Shared makes its factory closure on every call).</summary>
     Ms2.Ui.Skills.SkillDataTable SkillRows => skillRows ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Skills.Skills;
@@ -1277,6 +1284,7 @@ public sealed partial class RemoteLayer : Node3D
         pc.States.ObjectId = u.ObjectId;       // GetObjectId: StateSpawn's random seed
         pc.Gender = gender;
         pc.Platforms = LiveSession.Instance?.Breakables;   // the ride on a moving marker (PCBase::vfunc_68)
+        pc.WorldBox = WorldBoxNow;                          // and the world box after its move (vfunc_68)
         pc.BattleStance = u.InBattle;
         pc.Effects = PlayGroundEffects;
         // the body's effect keys, on the PC with its object kind 3 (PCBase::TextKeyEvent, pcbase.cpp:1009-1031)
