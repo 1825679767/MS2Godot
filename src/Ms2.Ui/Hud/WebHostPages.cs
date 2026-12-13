@@ -251,6 +251,22 @@ public sealed class WebHostPages : IWebPages
         return Valid(id) && pages[id] is { Frame: { } f } && f.TryTake(dst, dstWidth, dstHeight, out width, out height);
     }
 
+    /// <summary>Whether browser <paramref name="id"/>'s page has a new frame, and its size (see <see cref="WebFrameFile.Peek"/>).</summary>
+    public bool PeekFrame(int id, out int width, out int height)
+    {
+        width = height = 0;
+        return Valid(id) && pages[id] is { Frame: { } f } && f.Peek(out width, out height);
+    }
+
+    /// <summary>The frame <see cref="PeekFrame"/> saw, packed into <paramref name="dst"/> (see <see cref="WebFrameFile.Take"/>).</summary>
+    public bool TakeFrame(int id, byte[] dst) => Valid(id) && pages[id] is { Frame: { } f } && f.Take(dst);
+
+    /// <summary>Whether browser <paramref name="id"/> is open and its dialog has the focus (ShowBrowser).</summary>
+    public bool IsFocused(int id) => Valid(id) && pages[id] != null && focused[id];
+
+    /// <summary>Whether browser <paramref name="id"/> takes keys (SetBrowserKeyboard).</summary>
+    public bool TakesKeys(int id) => Valid(id) && keyboard[id];
+
     // ---- events -------------------------------------------------------------------------------------------------------
 
     /// <summary>The renderer's events handled, on the game thread; a renderer that ended is cleaned up, and the next one starts

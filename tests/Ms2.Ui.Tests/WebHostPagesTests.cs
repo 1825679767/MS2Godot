@@ -252,6 +252,26 @@ public class WebHostPagesTests
         }
     }
 
+    [Test]
+    public void APackedTakeNeedsTheFramesSize()
+    {
+        pages.Open(0, "http://h/a", "", 1);
+        using var host = WebFrameFileForTest(Path.Combine(dir, "f1"));
+        var rgba = new byte[3 * 2 * 4];
+        for (int i = 0; i < rgba.Length; i++) rgba[i] = (byte)(i + 7);
+        host.Publish(rgba, 3, 2);
+        Assert.That(pages.PeekFrame(0, out int w, out int h), Is.True);
+        Assert.That((w, h), Is.EqualTo((3, 2)));
+        Assert.That(pages.TakeFrame(0, new byte[4 * 2 * 4]), Is.False, "a buffer of another size takes nothing");
+        Assert.That(pages.PeekFrame(0, out _, out _), Is.True, "still there");
+        var dst = new byte[rgba.Length];
+        Assert.That(pages.TakeFrame(0, dst), Is.True);
+        Assert.That(dst, Is.EqualTo(rgba));
+        Assert.That(pages.PeekFrame(0, out _, out _), Is.False);
+        host.Publish(rgba, 3, 2);
+        Assert.That(pages.PeekFrame(0, out _, out _), Is.True, "the next frame after a take");
+    }
+
     /// <summary>The renderer's side of a frame file the backend made: the same file mapped again.</summary>
     static HostFrame WebFrameFileForTest(string path) => new(path);
 

@@ -64,6 +64,30 @@ public sealed class WebFrameFile : IDisposable
         return true;
     }
 
+    /// <summary>Whether a frame was published since the last one taken, and its size.</summary>
+    public bool Peek(out int width, out int height)
+    {
+        width = height = 0;
+        uint published = view.ReadUInt32(PublishedAt);
+        Interlocked.MemoryBarrier();
+        if (published == view.ReadUInt32(ConsumedAt)) return false;
+        width = Math.Clamp(view.ReadInt32(WidthAt), 0, MaxWidth);
+        height = Math.Clamp(view.ReadInt32(HeightAt), 0, MaxHeight);
+        return true;
+    }
+
+    /// <summary>The frame <see cref="Peek"/> saw, copied packed (width * height * 4 bytes) into <paramref name="dst"/>, and
+    /// marked taken; false when nothing new came or <paramref name="dst"/> is not that size.</summary>
+    public bool Take(byte[] dst)
+    {
+        if (!Peek(out int width, out int height) || dst.Length != width * height * 4) return false;
+        uint published = view.ReadUInt32(PublishedAt);
+        view.ReadArray(HeaderBytes, dst, 0, dst.Length);
+        Interlocked.MemoryBarrier();
+        view.Write(ConsumedAt, published);
+        return true;
+    }
+
     /// <summary>The mapping closed and the file deleted.</summary>
     public void Dispose()
     {
