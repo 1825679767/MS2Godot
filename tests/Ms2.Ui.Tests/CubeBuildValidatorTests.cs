@@ -649,14 +649,15 @@ public class CubeBuildValidatorTests
             CubeBuildValidator.Check(c, (2, 2, 0), floor);
             CubeBuildValidator.Check(c, (4, 4, 1), obj);
         }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        Assert.That(Alloc.Least(() =>
         {
-            CubeBuildValidator.Check(c, (i % 10, 2, 1), obj);
-            CubeBuildValidator.Check(c, (i % 10, 3, 0), floor);
-            CubeBuildValidator.Check(c, (4, 4, 1), obj);
-        }
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            for (int i = 0; i < 100; i++)
+            {
+                CubeBuildValidator.Check(c, (i % 10, 2, 1), obj);
+                CubeBuildValidator.Check(c, (i % 10, 3, 0), floor);
+                CubeBuildValidator.Check(c, (4, 4, 1), obj);
+            }
+        }), Is.Zero);
     }
 
     // ---- the craft's guide: FUN_1410ae380 and CreateGuide ----
@@ -760,11 +761,7 @@ public class CubeBuildValidatorTests
         var pc = new Pc();
         var s = GuideCraft(pc, 0, Obj);
         for (int i = 0; i < 8; i++) { pc.RotZ = i % 4 * 90f; s.Update(); } // warm up
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++) { pc.RotZ = i % 4 * 90f; s.Update(); }
-        // Is.Zero, not Is.EqualTo(0): the JIT allocates the boxed 0 of Is.EqualTo(object) (24 bytes) before the
-        // second byte count is read in a Release build, inside the measured window
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 1000; i++) { pc.RotZ = i % 4 * 90f; s.Update(); } }), Is.Zero);
     }
 
     // ---- the drawn guide: CubeGuidePose ----
@@ -813,16 +810,17 @@ public class CubeBuildValidatorTests
         var start = pc.Point;
         int moves = 0;
         for (int i = 0; i < 8; i++) { pc.Point = start + new System.Numerics.Vector3(0f, i % 2 * 150f, 0f); s.Update(); pose.Follow(s.Current); } // warm up
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1000; i++)
+        long bytes = Alloc.Least(() =>
         {
-            pc.Point = start + new System.Numerics.Vector3(0f, i % 2 * 150f, 0f);
-            s.Update();
-            if ((pose.Follow(s.Current) & CubeGuidePose.Change.Place) != 0) moves++;
-        }
-        // Is.Zero, not Is.EqualTo(0): the JIT allocates the boxed 0 of Is.EqualTo(object) (24 bytes) before the
-        // second byte count is read in a Release build, inside the measured window
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            moves = 0;
+            for (int i = 0; i < 1000; i++)
+            {
+                pc.Point = start + new System.Numerics.Vector3(0f, i % 2 * 150f, 0f);
+                s.Update();
+                if ((pose.Follow(s.Current) & CubeGuidePose.Change.Place) != 0) moves++;
+            }
+        });
+        Assert.That(bytes, Is.Zero);
         Assert.That(moves, Is.EqualTo(1000), "each frame moved a cell");
     }
 }

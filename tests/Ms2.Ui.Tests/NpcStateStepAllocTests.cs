@@ -67,13 +67,29 @@ public class NpcStateStepAllocTests
             }
         }
         for (int f = 0; f < 60; f++) Frame(f * Dt);       // warm-up (the JIT's first calls)
-        int keysBefore = counter.N, attacksBefore = counter.Attacks;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int f = 60; f < 60 + Frames; f++) Frame(f * Dt);
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        // each window (Alloc.Least: the least of 5) casts the key-walked sequences anew at its first frame, outside the count, so
+        // that every window plays keys and fires attacks: a per-key allocation shows in all of them, and a window that played
+        // none would read 0 whatever the keys cost. The counters are read around the frames and checked after the last read.
+        int frame = 60;
+        long bytes = Alloc.Least(() =>
+        {
+            double t0 = frame * Dt;
+            for (int k = 1; k < Npcs; k += 2) loops[k].Begin(3, false, t0, 0f, 1f, 0.2f, 0.6f, Keys, 1.0, Tags, Points, counter, k);
+            int keysBefore = counter.N, attacksBefore = counter.Attacks;
+            // summed per frame: one read pair around the whole loop read a constant 24 B (one minimal object) under some JIT
+            // layouts while every frame's own pair read 0, so the loop's bookkeeping stays out of the count
+            long window = 0;
+            for (int end = frame + Frames; frame < end; frame++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Frame(frame * Dt);
+                window += GC.GetAllocatedBytesForCurrentThread() - before;
+            }
+            Assert.That(counter.N, Is.GreaterThan(keysBefore), "the walked casts played keys in the measured frames");
+            Assert.That(counter.Attacks, Is.GreaterThan(attacksBefore), "the walked casts fired attacks in the measured frames");
+            return window;
+        });
         TestContext.WriteLine($"npc state steps: {Npcs} npcs x {Frames} frames, {bytes} bytes ({sink}, {counter.N} key effects)");
-        Assert.That(counter.N, Is.GreaterThan(keysBefore), "the walked casts played keys in the measured frames");
-        Assert.That(counter.Attacks, Is.GreaterThan(attacksBefore), "the walked casts fired attacks in the measured frames");
         Assert.That(bytes, Is.Zero);
     }
 }

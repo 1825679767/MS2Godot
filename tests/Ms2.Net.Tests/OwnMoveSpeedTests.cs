@@ -78,9 +78,7 @@ public class OwnMoveSpeedTests {
         var row = Row(125, 110);
         float sum = 0;
         for (int i = 0; i < 100; i++) { s.Apply(row); sum += s.Speed(350, (i & 1) == 0, (i & 2) == 0, 0.1f); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100000; i++) { s.Apply(row); sum += s.Speed(350, (i & 1) == 0, (i & 2) == 0, 0.1f); }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 100000; i++) { s.Apply(row); sum += s.Speed(350, (i & 1) == 0, (i & 2) == 0, 0.1f); } });
         Assert.That(bytes, Is.Zero, $"{bytes} bytes (sum {sum})");
     }
 

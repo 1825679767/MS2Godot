@@ -126,9 +126,7 @@ public class ActionCameraPathTests
         // Warm up JIT
         for (int i = 0; i < 10; i++) _ = path.Sample(0f);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) _ = path.Sample(0f);
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        long alloc = Alloc.Least(() => { for (int i = 0; i < 100; i++) _ = path.Sample(0f); });
         Assert.That(alloc, Is.EqualTo(0), $"ActionCameraPath.Sample allocated {alloc} B across 100 calls");
     }
 

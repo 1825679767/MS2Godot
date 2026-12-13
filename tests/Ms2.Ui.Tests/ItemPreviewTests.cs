@@ -380,9 +380,7 @@ public class ItemPreviewTests
         // Warm up JIT before measuring allocations.
         zoom.Update(1f / 60f);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 120; i++) zoom.Update(1f / 60f);
-        long idleAndZoomBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long idleAndZoomBytes = Alloc.Least(() => { for (int i = 0; i < 120; i++) zoom.Update(1f / 60f); });
         Assert.That(idleAndZoomBytes, Is.EqualTo(0), "AvatarZoom.Update must allocate 0 bytes per frame");
 
         // Measure controller Open + Dress cost (warm).
@@ -511,9 +509,7 @@ public class ItemPreviewTests
 
         // Reset restores the framed 780f eye distance (never snaps back to DefaultEye 320f) with 0 B allocation.
         zoom.Reset();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        zoom.Reset();
-        long alloc = GC.GetAllocatedBytesForCurrentThread() - before;
+        long alloc = Alloc.Least(() => zoom.Reset());
         Assert.That(zoom.Distance, Is.EqualTo(780f).Within(1e-3f));
         Assert.That(alloc, Is.EqualTo(0));
     }

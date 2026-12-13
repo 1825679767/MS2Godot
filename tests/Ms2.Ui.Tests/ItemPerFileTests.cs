@@ -70,8 +70,6 @@ public class ItemPerFileTests
         var t = new ItemDataTable(packs);
         Assert.That(t.Get(11400016), Is.Not.Null);
         for (int i = 0; i < 3; i++) t.Get(11400016);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) t.Get(11400016);
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "bytes over 100 asks of a loaded item");
+        Assert.That(Alloc.Least(() => { for (int i = 0; i < 100; i++) t.Get(11400016); }), Is.Zero, "bytes over 100 asks of a loaded item");
     }
 }

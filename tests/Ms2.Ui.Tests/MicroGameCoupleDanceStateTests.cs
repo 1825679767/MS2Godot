@@ -138,13 +138,14 @@ public class MicroGameCoupleDanceStateTests
         st.Start(new ushort[] { 0, 1 }, ev, 1000, out _);
 
         st.Tick(1500, ev, out _);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        long bytes = Alloc.Least(() =>
         {
-            st.PartnerValid(MicroGameCoupleDanceState.StateId);
-            st.Tick(2000, ev, out _);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 100; i++)
+            {
+                st.PartnerValid(MicroGameCoupleDanceState.StateId);
+                st.Tick(2000, ev, out _);
+            }
+        });
         Assert.That(bytes, Is.Zero, "per-frame couple dance state tick must not allocate");
     }
 }

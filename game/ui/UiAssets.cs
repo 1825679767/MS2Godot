@@ -378,9 +378,9 @@ public sealed class UiAssets
             try
             {
                 double waited = 0;
-                var ahead = TakeAtlasRead(file, ref waited);
+                var ahead = TakeAtlasRead(file, ref waited, out bool named);
                 var entry = ahead?.Entry ?? Packs.FindByFileName("Resource/Gfx", file);
-                if (ahead == null && entry != null) AtlasMainReads++;
+                if (ahead == null && entry != null) { AtlasMainReads++; if (!named) AtlasMainUnnamed++; }
                 // the texture holds its own copy: the image's pixels are let go now, not at a later collection
                 if (entry != null && AtlasCache.Load(Packs, entry, ahead, waited) is { } img)
                     using (img) tex = ImageTexture.CreateFromImage(img);
@@ -421,8 +421,9 @@ public sealed class UiAssets
         public AtlasCache.Pixels Pixels;
     }
 
-    /// <summary>The atlases <see cref="Atlas"/> read on the main thread (none read ahead): the read-ahead check counts them.</summary>
-    public static int AtlasMainReads;
+    /// <summary>The atlases <see cref="Atlas"/> read on the main thread (none read ahead), and the ones of them no dialog had
+    /// named to read ahead (<see cref="AtlasMainUnnamed"/>): the read-ahead check and the perf gate count them.</summary>
+    public static int AtlasMainReads, AtlasMainUnnamed;
 
     /// <summary>The atlases named to read ahead, the ones of them read and no frame took (let go, their read wasted), and the
     /// most read at once: the read-ahead check counts them.</summary>
@@ -547,11 +548,13 @@ public sealed class UiAssets
     /// caller reads it, and the readers skip it), and lets the readers go on with the dialog's next queued atlas. Main
     /// thread, under the atlases' lock.
     /// </summary>
-    AtlasCache.Pixels TakeAtlasRead(string file, ref double waitedMs)
+    AtlasCache.Pixels TakeAtlasRead(string file, ref double waitedMs, out bool named)
     {
         lock (readGate)
         {
+            named = false;
             if (!pendingReads.TryGetValue(Packs, out var pending) || !pending.TryGetValue(file, out var r)) return null;
+            named = true;
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             while (r.State == 1) System.Threading.Monitor.Wait(readGate);
             waitedMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;

@@ -465,7 +465,9 @@ public sealed class OverlapKeepEffects
                 foreach (var o in list.Elements("overlap"))
                 {
                     uint count = o.Attribute("count") != null ? Xml.UInt(o, "count") : 1;
-                    if (!rows.Exists(r => r.Count == count)) rows.Add((count, (string)o.Attribute("effect") ?? ""));
+                    bool seen = false;
+                    for (int i = 0; i < rows.Count; i++) if (rows[i].Count == count) { seen = true; break; }
+                    if (!seen) rows.Add((count, (string)o.Attribute("effect") ?? ""));
                 }
             rows.Sort((a, b) => a.Count.CompareTo(b.Count));
             return rows.ToArray();

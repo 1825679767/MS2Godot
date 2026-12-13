@@ -259,12 +259,8 @@ public class EpProgressTests
     {
         var r = Entered();
         r.Frame(30);
-        static long Measure(Rig r, int n)
-        {
-            long a = GC.GetAllocatedBytesForCurrentThread();
-            r.Frame(n);
-            return (GC.GetAllocatedBytesForCurrentThread() - a) / n;
-        }
+        // the n frames run as 4 consecutive parts (the walk goes on across them): the least part is kept (Alloc.LeastOfParts)
+        static long Measure(Rig r, int n) => Alloc.LeastOfParts(4, _ => r.Frame(n / 4)) / (n / 4);
         long idle = Measure(r, 120);
         // the PC walks: vfunc_53 places the entity again on every frame (mode 1 keeps the gauge running after the field entry)
         r.Step = 0.5f;

@@ -381,9 +381,7 @@ public class ShopAvatarTests
         var model = NewModel();
         var (h, c) = LoadGacha(model, true);
         for (int i = 0; i < 30; i++) h.Player.Tick();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) { c.Process(); }
-        long per = (GC.GetAllocatedBytesForCurrentThread() - before) / 200;
+        long per = Alloc.Least(() => { for (int i = 0; i < 200; i++) { c.Process(); } }) / 200;
         Assert.That(per, Is.LessThanOrEqualTo(64), "the dialog's own per-frame work does not build the avatar again");
     }
 }

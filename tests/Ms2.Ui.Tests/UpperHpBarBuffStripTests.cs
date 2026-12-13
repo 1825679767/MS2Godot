@@ -213,9 +213,7 @@ public partial class HudTests
         tick += 1_000;
         var strip = c.StripOf(boss.ObjectId);
         for (int i = 0; i < 5; i++) strip.Update();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++) strip.Update();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        long bytes = Alloc.Least(() => { for (int i = 0; i < 200; i++) strip.Update(); });
         Assert.That(bytes, Is.LessThan(512), "200 frames of a strip of 6 ended effects");
     }
 }

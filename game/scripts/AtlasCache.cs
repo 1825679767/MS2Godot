@@ -94,14 +94,16 @@ public static class AtlasCache
         /// <summary>Why the file did not read (a damaged one is removed, so the next setup step builds it again), or null.</summary>
         public string Diff;
         internal ImageCache.Buffers Buffers;
+        /// <summary>The buffers are the main thread's own set (<see cref="MainSet"/>): they stay with it, not back to the spares.</summary>
+        internal bool Owned;
 
-        /// <summary>The buffers go back to the spares; the bytes are not read after this.</summary>
+        /// <summary>The buffers go back to the spares (an owned set stays with its owner); the bytes are not read after this.</summary>
         public void Release()
         {
             var b = Buffers;
             Buffers = null;
             Bytes = default;
-            ImageCache.Buffers.Return(b);
+            if (!Owned) ImageCache.Buffers.Return(b);
         }
     }
 
@@ -117,11 +119,22 @@ public static class AtlasCache
     /// <see cref="ReadsCache"/>, asked on the main thread before a worker reads). Not found: the buffers are back already
     /// and <see cref="Pixels.Diff"/> says why (null: no file).
     /// </summary>
-    public static Pixels ReadPixels(PackSet packs, string entry)
+    public static Pixels ReadPixels(PackSet packs, string entry) => ReadPixels(packs, entry, null);
+
+    /// <summary>
+    /// The buffers of the atlases the main thread reads itself (<see cref="Load"/> with no read ahead). The shared spares
+    /// are held weakly and every full collection clears them, so a main-thread read that found none free allocated a whole
+    /// buffer set (5 MB for a 1024x1280 atlas) and counted it in the open's main bytes by the load of the machine. This set is
+    /// held strongly and used by the main thread alone (UiAssets.Atlas, under the atlases' lock), so those reads allocate only
+    /// when an atlas is larger than the arrays it holds.
+    /// </summary>
+    static readonly ImageCache.Buffers MainSet = new();
+
+    static Pixels ReadPixels(PackSet packs, string entry, ImageCache.Buffers own)
     {
         if (!sets.TryGetValue(packs, out var s) || !s.Ready || s.Store == null || CacheStore.Mode is "off" or "check") return null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        var px = new Pixels { Entry = entry, Buffers = ImageCache.Buffers.Take() };
+        var px = new Pixels { Entry = entry, Buffers = own ?? ImageCache.Buffers.Take(), Owned = own != null };
         (ImageBlob.Kind kind, int w, int h, ArraySegment<byte> bytes)? c;
         // a damaged file's removal can throw past the read's own catch: the buffers still go back to the spares
         try { c = ImageCache.Read(s.Store, Piece(entry), KeyOf(entry, s.Config), px.Buffers, out px.Size, out px.ReadMs, out px.Diff); }
@@ -148,7 +161,7 @@ public static class AtlasCache
         {
             // the body and the pixels are read into the reused buffers (ImageCache.Buffers) and the image copies the pixels
             // out of them: no array of the body or of the pixels per atlas
-            var px = ahead ?? ReadPixels(packs, entry);
+            var px = ahead ?? ReadPixels(packs, entry, MainSet);
             diff = px?.Diff;
             if (px is { Found: true })
             {

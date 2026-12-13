@@ -8,32 +8,44 @@ namespace Ms2Godot.Tests;
 /// bytes (the 24 B a Release run reads) or, with other tests running in parallel, kilobytes (a FieldReactorsTests window
 /// of 100000 polls read 872, 7488 and 7944 B in 3 of 6 parallel Release runs, at the compile of its own loop, and 0 B
 /// alone). It happens once, so a window run again reads only the calls; a real per-call allocation shows up in every
-/// window. So the least of up to 5 windows is kept (a window of 0 ends early), and the counter is read inside, around the
-/// calls alone, never with a constraint or a message built between the reads.
+/// window. So up to 5 windows all run and the least is kept, and the counter is read inside, around the calls alone,
+/// never with a constraint or a message built between the reads. A window that reads 0 does not end the loop: a leak that
+/// grows a collection allocates only when it doubles, so some windows read 0 and others do not. Of the windows that read
+/// something while another read 0, at most <see cref="CompileWindows"/> are a compile (one or two of five); more than that is
+/// growth, and the greatest window is returned so the test fails.
 /// </summary>
 static class Alloc
 {
-    /// <summary>The least bytes <paramref name="calls"/> allocates over up to 5 windows (a window of 0 ends early).
+    /// <summary>Windows run.</summary>
+    public const int Windows = 5;
+
+    /// <summary>The windows that may read bytes while another reads 0: a one-time JIT compile or on-stack replacement.</summary>
+    public const int CompileWindows = 1;
+
+    /// <summary>The least bytes <paramref name="calls"/> allocates over 5 windows, all run; the greatest when the windows that
+    /// read bytes beside a window of 0 are more than <see cref="CompileWindows"/> (a collection growing in several of them).
     /// <paramref name="calls"/> must leave the state so that it can run again.</summary>
-    public static long Least(Action calls)
+    public static long Least(Action calls) => Least(() =>
     {
-        long least = long.MaxValue;
-        for (int i = 0; i < 5 && least > 0; i++)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            calls();
-            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-        return least;
-    }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        calls();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    });
 
     /// <summary><see cref="Least(Action)"/> for a window that measures itself and returns its bytes (one that must set
     /// something up outside the count each time).</summary>
     public static long Least(Func<long> window)
     {
-        long least = long.MaxValue;
-        for (int i = 0; i < 5 && least > 0; i++) least = Math.Min(least, window());
-        return least;
+        long least = long.MaxValue, most = 0;
+        int nonzero = 0;
+        for (int i = 0; i < Windows; i++)
+        {
+            long bytes = window();
+            least = Math.Min(least, bytes);
+            most = Math.Max(most, bytes);
+            if (bytes > 0) nonzero++;
+        }
+        return least == 0 && nonzero > CompileWindows ? most : least;
     }
 
     /// <summary>The least bytes of <paramref name="windows"/> windows that all run, the window's index given: for a run of

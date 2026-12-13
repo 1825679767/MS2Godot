@@ -206,14 +206,15 @@ public class BannerStateTests
         BannerState.CanJoinMicroGame(1, false, false, false);
         BannerState.FormatBannerId(BannerState.BannerRps);
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
+        long bytes = Alloc.Least(() =>
         {
-            _ = BannerState.CanJoinMicroGame(1, false, false, false);
-            _ = BannerState.FormatBannerId(BannerState.BannerCoupleDance);
-            _ = BannerState.FormatBannerId(BannerState.BannerRps);
-        }
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            for (int i = 0; i < 200; i++)
+            {
+                _ = BannerState.CanJoinMicroGame(1, false, false, false);
+                _ = BannerState.FormatBannerId(BannerState.BannerCoupleDance);
+                _ = BannerState.FormatBannerId(BannerState.BannerRps);
+            }
+        });
         Assert.That(bytes, Is.Zero, "per-frame banner sync checks must not allocate");
     }
 }

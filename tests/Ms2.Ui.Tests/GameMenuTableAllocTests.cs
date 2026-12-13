@@ -39,6 +39,6 @@ public partial class GameMenuTests
             return GC.GetAllocatedBytesForCurrentThread() - b;
         }
         Run();
-        Assert.That(Run(), Is.Zero, $"bytes over 100 frames of lookups ({any})");
+        Assert.That(Alloc.Least(Run), Is.Zero, $"bytes over 100 frames of lookups ({any})");
     }
 }

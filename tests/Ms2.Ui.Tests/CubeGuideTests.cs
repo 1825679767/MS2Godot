@@ -178,9 +178,7 @@ public class CubeGuideTests
             }
         }
         Run();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        Run();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+        Assert.That(Alloc.Least(Run), Is.Zero);
     }
 
     [TestCase(-1f, 0f)]
