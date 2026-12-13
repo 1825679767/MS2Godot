@@ -40,6 +40,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
+        "pt_effect_glow" => Settings.PtEffectGlow,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -57,6 +58,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
+            case "pt_effect_glow": Settings.PtEffectGlow = on; break;
         }
     }
 
@@ -83,6 +85,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "pt_ray_reconstruction" => PathTracer.EngineOn && Plugin() is { Status: PathTracer.DenoiserReady, RayReconstruction: true },
         "pt_rr_upscale" => PathTracer.EngineOn && Plugin() is { Status: PathTracer.DenoiserReady, RayReconstruction: true, Upscale: true },
+        "pt_effect_glow" => PathTracer.EngineOn,
         _ => true,
     };
 

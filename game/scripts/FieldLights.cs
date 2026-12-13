@@ -27,13 +27,10 @@ public static class FieldLights
     const int Rows = 6;
     /// <summary>The light mask is a float instance uniform: 24 bits are exact.</summary>
     const int MaxLights = 24;
-    /// <summary>The path tracer's light buffer: it lights from at most this many lights per frame (RT_LIGHTS_MAX,
-    /// render_raytracing.h), keeping the ones nearest the camera.</summary>
-    const int TracerLights = 64;
     /// <summary>How many lamp and glowing object lights the path tracer gets (<see cref="NightLamps.Traced"/>): what its
-    /// light buffer holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
+    /// light buffer (<see cref="EffectGlow.TracerLights"/>) holds besides the sun and the <see cref="MaxLights"/> field and effect lights, so it never drops one of
     /// those, nor a lamp's light as the camera moves.</summary>
-    internal const int TracedLampCap = TracerLights - 1 - MaxLights;
+    internal const int TracedLampCap = EffectGlow.TracerLights - 1 - MaxLights;
 
     static FieldLightSet current;
     /// <summary>The HDR light scale every light's dimmer is times (GraphicGates.LightDimmerScale).</summary>
@@ -502,7 +499,7 @@ public static class FieldLights
     /// <summary>Metres per field unit as the path tracer takes them (rendering/pathtracing/world_unit_scale, project.godot):
     /// its lights' energy is their brightness at one metre. An engine without that setting (no pt_world_unit_scale feature
     /// tag) takes the field unit as the metre, so 1 here keeps its lights as bright as they were.</summary>
-    static double WorldUnit => worldUnit ??= OS.HasFeature(WorldUnitFeature) && ProjectSettings.HasSetting(WorldUnitSetting)
+    internal static double WorldUnit => worldUnit ??= OS.HasFeature(WorldUnitFeature) && ProjectSettings.HasSetting(WorldUnitSetting)
         ? Math.Max(ProjectSettings.GetSetting(WorldUnitSetting).AsDouble(), 1e-6) : 1;
     static double? worldUnit;
     const string WorldUnitSetting = "rendering/pathtracing/world_unit_scale";

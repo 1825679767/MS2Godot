@@ -137,6 +137,11 @@ void sky() {
         Vector4[] lampShown, lampShownAt;
         // the lamps whose light follows their lit parts' alpha controllers (NightLamps.GlowCycle), set each frame
         int[] cycling;
+        // which lamp nodes are on, and how many lamp and light copy nodes are on (the effect glow lights' room; kept where
+        // they change: Mirror, Cycle, MirrorOwn)
+        bool[] lampOn;
+        int lightsOn;
+        bool ownOn;
         bool lit;
         int lightsVersion = -1;
         // the inputs the sun and sky were last fitted from
@@ -220,6 +225,7 @@ void sky() {
                 var from = Inputs();
                 if (from != litFrom || f.sunLight.LightEnergy != sunEnergy) Fit(from);
             }
+            if (glowOn && traced) GlowFrame(delta);   // effect glow lights (Field.PtGlow; off: never on)
             var env = f.environment;
             if (env.FogEnabled) env.FogEnabled = false;   // a fog change turns the environment's back on
             encode.Set(f.fogParams, f.fogColorShown, f.hfogShown, f.hfogColorShown, env.BackgroundColor.SrgbToLinear(),
@@ -255,6 +261,7 @@ void sky() {
                 lampShown ??= new Vector4[lamps.Count];
                 lampShownAt ??= new Vector4[lamps.Count];
                 FieldLights.MirrorLamps(lights, lamps, lampNodes, lampDims, lampShown, lampShownAt, FrameRateClock.ShaderTime, field.ptFreezeAt);
+                lampOn ??= new bool[lamps.Count];
                 if (cycling == null)
                 {
                     int n = 0;
@@ -267,6 +274,18 @@ void sky() {
                 }
             }
             lightsVersion = FieldLights.Version;
+            CountLights();
+        }
+
+        // the lamp and light copy nodes on now (after a Mirror: the rows or the night share changed, not each frame)
+        void CountLights()
+        {
+            int n = 0;
+            foreach (var c in lightCopies.Nodes) if (c != null && c.Visible) n++;
+            if (lampNodes != null)
+                for (int i = 0; i < lampNodes.Length; i++)
+                    if (lampOn[i] = lampNodes[i] != null && lampNodes[i].Visible) n++;
+            lightsOn = n;
         }
 
         /// <summary>The traced lights of the glowing objects whose lit parts fade on their alpha controllers (a signal's lenses,
@@ -276,7 +295,14 @@ void sky() {
             var lamps = field.ptLamps;
             float time = FrameRateClock.ShaderTime;
             foreach (int i in cycling)
+            {
+                var was = lampShown[i];
                 FieldLights.CycleLamp(lamps[i], lampNodes[i], lampDims[i], time, field.ptFreezeAt, ref lampShown[i], ref lampShownAt[i]);
+                // CycleLamp sets the node on (energy above 0) exactly when what it shows changed
+                if (lampNodes[i] == null || lampShown[i] == was) continue;
+                bool on = lampShown[i].X > 0;
+                if (on != lampOn[i]) { lampOn[i] = on; lightsOn += on ? 1 : -1; }
+            }
         }
 
         OmniLight3D own;
@@ -293,6 +319,7 @@ void sky() {
             if (v.W <= 0f || dim <= 0f)
             {
                 if (own != null) own.Visible = false;
+                ownOn = false;
                 return;
             }
             if (lights == null) field.AddChild(lights = new Node3D { Name = "PathTracedLights" });
@@ -304,6 +331,7 @@ void sky() {
             own.OmniRange = v.W;
             own.GlobalPosition = new Vector3(v.X, v.Y, v.Z);
             own.Visible = true;
+            ownOn = true;
         }
 
         /// <summary>The traced own light's energy per unit of its raster colour. The raster term adds its colour to a lit gamma
@@ -324,6 +352,7 @@ void sky() {
             env.AmbientLightSkyContribution = 1f;
             if (field.sunLight != null) Fit(Inputs());
             Mirror();
+            GlowStart();
         }
 
         /// <summary>The field leaves (a field change, the scene's end) with tracing on: the encode pass's GPU resources and
@@ -361,9 +390,11 @@ void sky() {
                 f.sunLight.LightAngularDistance = oldSunAngle;
                 f.sunLight.LightCullMask = oldSunMask;
             }
+            GlowStop();
             lights?.QueueFree();
             lights = null;
             own = null;
+            ownOn = false;
         }
     }
 }

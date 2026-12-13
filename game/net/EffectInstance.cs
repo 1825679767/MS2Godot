@@ -1445,6 +1445,7 @@ void fragment() {
     {
         inTree = true;
         groundHost = GetParent() as Node3D;
+        GlowEnter();   // a glowing effect's light under the path tracer (EffectInstance.Glow)
         // the mesh and particle shaders' culled side for the world the effect is placed in (RenderModes): checked on entering the tree,
         // as the placement is set after construction. Only here: every caller sets Transform and FileSpace before AddChild,
         // and the scene's own node keys scale by one float, so the sign cannot change later. A caller that turns a placed
@@ -1475,7 +1476,7 @@ void fragment() {
             if (!ps.Def.MeshParticles && ps.Def.Material.Mesh.Cull != FaceCull.None) ps.Mat.Shader = PartShader(ps.Def, mirrored);
     }
     bool mirrored;
-    public override void _ExitTree() { inTree = false; groundHost = null; }
+    public override void _ExitTree() { inTree = false; groundHost = null; GlowLeave(); }
 
     // The Godot objects this effect made (its nodes, materials, quad meshes, multimeshes, skins), each left with a tracked C#
     // wrapper; a wrapper keeps its resource alive and stays in GodotSharp's DisposablesTracker until a GC finalizes it, so an

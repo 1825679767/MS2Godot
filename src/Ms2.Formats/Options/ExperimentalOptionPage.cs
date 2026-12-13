@@ -72,6 +72,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Your plugin denoises the trace. Applies on the next map."),
             new Option("pt_rr_upscale", "m_ptRrUpscale", "Ray Reconstruction upscaling",
                 "Needs Ray Reconstruction on. Applies on the next map."),
+            new Option("pt_effect_glow", "m_ptEffectGlow", "Effect glow lights",
+                "Skill glows light the scene. Applies on the next map."),
         }),
     };
 
