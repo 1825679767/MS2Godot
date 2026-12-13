@@ -328,7 +328,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             if (dayNightHere || traced)
             {
                 foreach (var _ in fb.AddNightLamps(map.Entities, traced)) await Budget();
-                GD.Print($"MS2Godot night lamps: {fb.NightLampsAdded} of {fb.NightLampCandidates} ({fb.NightLampGlows} glowing objects, {fb.NightLampOwnLit} lit by the field, {fb.NightLampEffects} effects left to the effects), {fb.NightLampMs:0.0} ms {fb.NightLampKB:0} KB");
+                GD.Print($"MS2Godot night lamps: {fb.NightLampsAdded} of {fb.NightLampCandidates} ({fb.NightLampGlows} glowing objects, {fb.NightLampOwnLit} lit by the field, {fb.NightLampEffects} effect models left out), {fb.NightLampMs:0.0} ms {fb.NightLampKB:0} KB");
             }
             // the raster's lamp lights (the cycle's, not the tracer's: it lights the lamps itself): each pixel takes the lamps
             // nearest it (LampGrid), the field's draws none of the night lamp rows of the lamps it carries; set after the

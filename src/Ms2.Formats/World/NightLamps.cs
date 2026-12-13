@@ -376,7 +376,10 @@ public static class NightLamps
     /// (<see cref="FieldEntity.PlaysAsEffect"/>: the aurora, the light effects). The effects draw it, translucent, its alpha
     /// on its controllers and shown by the time of day, so it is not part of the traced field: the tracer has no surface of
     /// it to give its light off, and an emitter over its whole glowing area lit the field day and night (a 32 m aurora
-    /// 45 m from an arena, 4 of them, the arena's brightest light by day). An effect's own light is the effect runtime's.</summary>
+    /// 45 m from an arena, 4 of them, the arena's brightest light by day). Such a model gets no traced light of its own: a
+    /// placed effect registers no glow light (the effect runtime gives glow lights to skill and attack effects only). On the
+    /// day and night fields that place one, the raster's lamp grid still lights from it at night (15 fields in KMS and in
+    /// GMS2 data; NightLampsCensusTests).</summary>
     public static bool LightsTracer(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
 
     /// <summary>At most <paramref name="cap"/> of <paramref name="free"/> for the path tracer, picked as <see cref="Spread"/>
@@ -385,10 +388,7 @@ public static class NightLamps
     /// emission is not known. The brightest first, each next the one whose distance to those picked times its reach is the
     /// largest (the first in order on a tie): a bright lamp beside dim ones is kept and they go, where <see cref="Spread"/>
     /// would keep the first of them. Equal reaches pick as <see cref="Spread"/>.</summary>
-    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap) => SpreadByPower(free, cap, l => l.Emit);
-
-    /// <summary><see cref="SpreadByPower(List{Lamp}, int)"/> with each lamp's emission from <paramref name="emission"/>.</summary>
-    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap, Func<Lamp, float[]> emission)
+    public static List<Lamp> SpreadByPower(List<Lamp> free, int cap)
     {
         var picked = new List<Lamp>(Math.Min(cap, free.Count));
         if (free.Count == 0 || cap <= 0) return picked;
@@ -398,7 +398,7 @@ public static class NightLamps
         for (int i = 0; i < free.Count; i++)
         {
             var l = free[i];
-            if (emission(l) is not { Length: 3 } e) { reach[i] = double.NaN; continue; }
+            if (l.Emit is not { Length: 3 } e) { reach[i] = double.NaN; continue; }
             reach[i] = l.Size > 0 ? Math.Sqrt(Power(e, l.LitSurface, 1.0, 1f, TracedScale, colour)) : 0;
             known.Add(reach[i]);
         }

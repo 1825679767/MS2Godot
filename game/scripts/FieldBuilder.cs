@@ -524,7 +524,9 @@ public sealed partial class FieldBuilder
     /// reaching by their size. Loads those models into the field's cache, where the build finds them; a step per entity, so
     /// the loading screen keeps its frames. <see cref="NightLampsAdded"/> holds how many were added once it ends. Only for the
     /// path tracer (<paramref name="traced"/>) and with the cycle (the raster's lamp grid, LampGrid) are the lit parts' emission
-    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer.
+    /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. Under the path tracer
+    /// (<paramref name="traced"/>) a model the effect runtime plays is left out (<see cref="NightLamps.LightsTracer"/>) and
+    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it.
     /// </summary>
     internal IEnumerable<int> AddNightLamps(IEnumerable<FieldEntity> entities, bool traced)
     {
