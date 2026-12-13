@@ -184,6 +184,26 @@ public class BuffMotionEffectTests
         Assert.That(o.End, Is.Empty);
     }
 
+    [Test]
+    public void LoadingTheOverlapRowsMakesNoClosurePerRow()
+    {
+        var sb = new System.Text.StringBuilder("<OverlapKeepEffectProperty>");
+        foreach (var list in new[] { "start", "keep", "end" })
+        {
+            sb.Append('<').Append(list).Append('>');
+            for (int c = 1; c <= 20; c++) sb.Append("<overlap count='").Append(c).Append("' effect='e").Append(c).Append("'/>");
+            sb.Append("</").Append(list).Append('>');
+        }
+        var e = System.Xml.Linq.XElement.Parse(sb.Append("</OverlapKeepEffectProperty>").ToString());
+        OverlapKeepEffects.Load(e);
+        long bytes = Alloc.Least(() => OverlapKeepEffects.Load(e));
+        TestContext.Out.WriteLine($"Load of 3 lists x 20 rows: {bytes} B");
+        // the lists, their arrays and the attribute reads read 4528 B; the closure per row the loop replaced read 9808 B
+        Assert.That(bytes, Is.LessThan(LoadBudget));
+    }
+
+    const long LoadBudget = 6_000;
+
     [TestCase(false)]
     [TestCase(true)]
     public void TheFrameUpdateDoesNotAllocate(bool failing)
