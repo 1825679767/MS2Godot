@@ -17,7 +17,8 @@ namespace Ms2Godot.Look;
 /// on every dynamic actor. dt is taken as the PhysX scene's 1/60 step, the frame time the client's force goes with.</item>
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
 /// </list>
-/// STILL-OPEN: the wind skips a wearer whose state id is 3 (PC::GetCurStateId); not mirrored. The swing does not collide
+/// STILL-OPEN: the wind skips a crawling wearer (GetCurStateId 3, gosCrawl, equipmodelforceapplier.cpp:171); not mirrored,
+/// the port has no crawl state for a body yet (the crawl key is unbound, PlayerEmotion). The swing does not collide
 /// with the body (the client's bodies have hull shapes but the props' collision groups keep them off the character).
 /// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
 /// </summary>
@@ -65,9 +66,28 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     /// <summary>The simulation, for checks.</summary>
     public PhysXChainSim Sim => sim;
 
+#if MS2_TESTHOOKS
+    /// <summary>For the bench (ChainSwingCheck): the modifiers' runs, their time (Stopwatch ticks) and the managed bytes they
+    /// allocated, every swing together, on the main thread.</summary>
+    public static long Runs, Ticks, Bytes;
+#endif
+
     public override void _ProcessModificationWithDelta(double delta)
     {
         if (sim == null) return;
+#if MS2_TESTHOOKS
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp(), b0 = System.GC.GetAllocatedBytesForCurrentThread();
+        Swing(delta);
+        Bytes += System.GC.GetAllocatedBytesForCurrentThread() - b0;
+        Ticks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        Runs++;
+#else
+        Swing(delta);
+#endif
+    }
+
+    void Swing(double delta)
+    {
         var g = skeleton.GlobalTransform;
         float worldScale = g.Basis.X.Length();
         if (!(worldScale > 0)) return;
