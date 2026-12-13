@@ -933,12 +933,20 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     /// page), the skill put on the first free quick slot of the page (<see cref="MainPlayerInfoController.AddSkillFromBook"/>).</summary>
     public Action<int> RegisterShortcut;
 
-    /// <summary>ApplyAutoDistribute @0x140eca230 (:1318): CanApply, CheckApply(true), the presets of the player's job group (none: nothing), then the dialog with the ones for the sub job. STILL-OPEN: the
-    /// dialog's vfunc_55 test (meaning not recovered) that the client runs before it fills the dialog's names.</summary>
+    /// <summary>The auto distribute dialog's UIDialog::vfunc_55 (@0x1419247d0, uidialog.cpp:487: m_68 &amp;&amp; m_c0 == 2, closed
+    /// with its close tween done). A dialog not made yet counts as closed (UIDialog's ctor leaves m_68 1 and m_c0 2).</summary>
+    public Func<bool> AutoDistributeClosed = () => true;
+    /// <summary>The auto distribute dialog's vfunc_67 (Close).</summary>
+    public Action CloseAutoDistribute;
+
+    /// <summary>ApplyAutoDistribute @0x140eca230 (:1318): CanApply, CheckApply(true), the presets of the player's job group (none:
+    /// nothing), then UIDialog::FUN_1419246f0 (uidialog.cpp:455) on the dialog: a closed dialog (vfunc_55, :1336) takes the names of
+    /// the presets for the sub job and opens; an open one (or one still in its close tween) is closed, its names kept.</summary>
     void ApplyAutoDistribute()
     {
         if (!CanApply() || CheckApply(true) || Jobs == null) return;
         if (!AutoTable.HasPresets(Jobs.JobGroupId)) return;   // the client returns only on an empty list for the job group
+        if (!AutoDistributeClosed()) { CloseAutoDistribute?.Invoke(); return; }
         OpenAutoDistribute?.Invoke(AutoTable.For(Jobs.JobGroupId, Jobs.SubJob) ?? new List<AutoDistributePreset>());
     }
 

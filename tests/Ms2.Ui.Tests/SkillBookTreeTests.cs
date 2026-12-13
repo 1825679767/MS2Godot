@@ -464,6 +464,15 @@ public class SkillBookTreeTests
         c.OnLevelChanged(20);
         Assert.That(c.OnCallback("onAutoDistribute", Array.Empty<object>()), Is.True);
         Assert.That(opened!.Select(p => p.Name), Is.EqualTo(new[] { "s_a" }), "the preset of another sub job is left out");
+        // FUN_1419246f0 (uidialog.cpp:455): with the dialog open (not vfunc_55) the button closes it and fills no names
+        opened = null;
+        int closes = 0;
+        c.AutoDistributeClosed = () => false;
+        c.CloseAutoDistribute = () => closes++;
+        Assert.That(c.OnCallback("onAutoDistribute", Array.Empty<object>()), Is.True);
+        Assert.That(opened, Is.Null, "an open dialog is not refilled");
+        Assert.That(closes, Is.EqualTo(1));
+        c.AutoDistributeClosed = () => true;
         // no presets for the job group: nothing opens
         opened = null;
         c.AutoTable = AutoDistributeTable.Empty;
