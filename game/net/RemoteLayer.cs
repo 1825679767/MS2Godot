@@ -1402,6 +1402,8 @@ public sealed partial class RemoteLayer : Node3D
             return glideFx;
         };
         pc.States.GroundDistance = pc.GroundDistanceWithin;
+        // StateRope (and the ladder's) PC::FUN_141659b80 over the field's ladder and rope entities
+        pc.States.Climbs = climbs;
         pc.States.GlideNoFly = () => r.Buffs?.NoFly == true;
         // the PC's face emotion (PCBase m_spD10 / m_sp638, RemotePcFace.cs) and its effects, kept on the PC with its object kind 3
         // in this field's effect layer (FieldScopedEffects)

@@ -481,6 +481,26 @@ public sealed partial class RemotePc : IRemotePc
     }
     public bool StunPausedNow { get; private set; }
 
+    /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878), m_spAnimMgr-&gt;StopAnimation: the sequence held where it is (the
+    /// pose kept); the next play of it starts it from 0 (<see cref="PlayAction"/>).</summary>
+    public void StopAnimation()
+    {
+        if (Anim == null || currentName == null) return;
+        Anim.Pause();
+        stoppedSequence = true;
+    }
+    bool stoppedSequence;
+
+    /// <summary>GameObjectController::IsCapsuleOverlapping (gameobjectcontrollerphysxhelpers.cpp:538-558): the capsule at
+    /// <paramref name="feet"/> against groups 0x389, as the own player's rope and ladder test it.</summary>
+    public bool CapsuleOverlapsAt(System.Numerics.Vector3 feet)
+    {
+        if (!Body.IsInsideTree()) return false;
+        var at = Body.GlobalPosition + (G(feet) - Body.Position) + new Vector3(0, 2, 0);
+        return nx.OverlapsAt(new Transform3D(Basis.Identity, at), CapsuleOverlapGroups);
+    }
+    const uint CapsuleOverlapGroups = 0x389;
+
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
     /// on the player (a string to StringName conversion each call).</summary>
@@ -599,8 +619,11 @@ public sealed partial class RemotePc : IRemotePc
         PlayingSetSequence = setNameFirst && name != ActionKey(action);
         bool wasPlaying = Anim.IsPlaying();
         if (name == currentName && !restart && wasPlaying) { Anim.SpeedScale = rate; currentAct = action; return true; }
+        bool stopped = stoppedSequence && name == currentName;
+        stoppedSequence = false;
         PlayBlended(name);
         if (restart && name == currentName && wasPlaying) Anim.Seek(0, true);   // a forced play of the playing sequence reactivates it from 0 (animationmanager.cpp:274-284)
+        else if (stopped) Anim.Seek(0, true);     // a stopped sequence (StopAnimation) plays again from 0, not from where it was held
         Anim.SpeedScale = rate;
         currentAct = action; currentName = name; textKeys.Restart();
         SequenceBegun();

@@ -118,6 +118,23 @@ public class RemotePcStatesTests {
             || action == 0x21 && Current == -1 && Sequences.Count > 0 && Sequences[^1].StartsWith("Prostrate_Crawl", StringComparison.Ordinal);
         public readonly Dictionary<string, float> PlayingKeys = new();
         public float PlayingKeyTime(string key) => PlayingKeys.TryGetValue(key, out float t) ? t : -1f;
+        /// <summary>FUN_14166e0a0: the playing sequence stops, so the next PlayAnimationById of it plays it again.</summary>
+        public int Stops;
+        public void StopAnimation() { Stops++; Current = -1; }
+    }
+
+    /// <summary>One rope (index 0) at <see cref="At"/>: the take finds it (kind 3), the next segment up (kind 1) and down (kind 2)
+    /// as <see cref="Up"/> / <see cref="Down"/> say; no ladder.</summary>
+    sealed class Ropes : IRemoteClimbs {
+        public Vector3 At; public bool Usable = true, Up = true, Down = true, None;
+        public readonly List<(int kind, bool rope, float height)> Asked = new();
+        public int Find(Vector3 feet, int kind, bool rope, float height) {
+            Asked.Add((kind, rope, height));
+            if (None || !rope) return -1;
+            return kind == 3 || kind == 1 && Up || kind == 2 && Down ? 0 : -1;
+        }
+        public Vector3 Position(int climb) => At;
+        bool IRemoteClimbs.Usable(int climb) => Usable;
     }
 
     // the default field camera's Euler rotation (CameraMathTests: hangle 45, vangle 30), its flat view direction (1, 1)/sqrt 2
@@ -2812,5 +2829,121 @@ public class RemotePcStatesTests {
         int dash = sm.SwimTubes.DashEffect;
         sm.SwimTubes.Free();
         Assert.That(stopped, Does.Contain(dash));
+    }
+
+    // ---- StateRope (9) ----
+
+    static (Body b, RemotePcStates sm, Ropes r, List<bool> shadow) OnRope(Vector3 rope) {
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        var r = new Ropes { At = rope };
+        var shadow = new List<bool>();
+        sm.Climbs = r; sm.ShadowVisible = shadow.Add;
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(9, 0x38, b.Position, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        return (b, sm, r, shadow);
+    }
+
+    [Test] public void RopeTakeMovesToTheGripAndHoldsOn() {
+        // StateRope::vfunc_4 (statemanager.cpp:1222-1263): FUN_141659af0(3) asks a ladder, then a rope, 90 over the feet;
+        // the take sub, the shadow off; vfunc_3 (:1278-1300) moves to 50 over the base, 20 out at the facing's angle over
+        // 200 ms; vfunc_9 plays POLE_TAKE, then POLE_IDLE
+        var (b, sm, r, shadow) = OnRope(new Vector3(0, -30, 0));
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateRope, RemotePcStates.SubRopeTake)));
+        Assert.That(r.Asked.GetRange(0, 2), Is.EqualTo(new[] { (3, false, 90f), (3, true, 90f) }));
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActPoleTake));
+        Run(sm, 0.1f);
+        Assert.That(b.Position.Z, Is.InRange(15f, 40f));                   // the take's lerp, not a jump to the grip
+        Run(sm, 0.2f);
+        Assert.That(Vector3.Distance(b.Position, new Vector3(0, -10, 50)), Is.LessThan(0.01f));
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubRopeIdle));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActPoleIdle));
+    }
+
+    [Test] public void NoRopeUnderTheFeetGoesToIdle() {
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b) { Climbs = new Ropes { None = true } };
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(9, 0x38, b.Position, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void RopeClimbStepsAfterTheBeginKeyAndACycleEndRestartsTheSequence() {
+        // TextKeyEvent "begin" of POLE_UP (statemanager.cpp:1388-1396) starts the 400 ms step; FUN_1417e1e60 climbs 150 by its
+        // ratio; EndOfSequence (:1399-1416) is the cycle's end with the sequence stopped, so the next cycle plays it again
+        var (b, sm, _, _) = OnRope(new Vector3(0, -30, 0));
+        Run(sm, 0.3f);
+        sm.Push(Rec(9, 0x34, b.Position, new Vector2(0, 1), 0f));
+        Run(sm, 0.05f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubRopeUp, RemotePcStates.ActPoleUp)));
+        float z0 = b.Position.Z;
+        Run(sm, 0.1f);
+        Assert.That(b.Position.Z, Is.EqualTo(z0), "no step before the begin key");
+        sm.StateTextKey("begin");
+        Run(sm, 0.45f);
+        Assert.That(b.Position.Z - z0, Is.EqualTo(150f).Within(0.5f));
+        int plays = b.Played.FindAll(a => a == RemotePcStates.ActPoleUp).Count;
+        sm.SequenceEnded(RemotePcStates.ActPoleUp);
+        Assert.That((sm.Sub, b.Stops), Is.EqualTo((RemotePcStates.SubRopeCycleEnd, 1)));
+        sm.Update(1 / 60f);   // the held up input starts the next cycle, POLE_UP from the start
+        Assert.That(b.Played.FindAll(a => a == RemotePcStates.ActPoleUp).Count, Is.EqualTo(plays + 1));
+        // the cycle's end with no input and no step running is the idle
+        sm.SequenceEnded(RemotePcStates.ActPoleUp);
+        sm.Push(Rec(9, 0x36, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.05f);
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubRopeIdle, RemotePcStates.ActPoleIdle)));
+    }
+
+    [Test] public void RopeSideInputTurnsAroundTheRope() {
+        // vfunc_3: x > 0 turns the angle -2 rad/s with no up or down (POLE_TURN); MoveAlongRope (:1485-1515) puts the PC 20 out
+        // at the angle facing the rope
+        var (b, sm, _, _) = OnRope(new Vector3(0, -30, 0));
+        Run(sm, 0.3f);
+        sm.Push(Rec(9, 0x37, b.Position, new Vector2(1, 0), 0f));
+        Run(sm, 0.5f);
+        float a = -1f;   // 0.5 s at -2 rad/s from the facing's angle 0
+        Assert.That((sm.Sub, b.Current), Is.EqualTo((RemotePcStates.SubRopeTurn, RemotePcStates.ActPoleTurn)));
+        Assert.That(b.Position.X, Is.EqualTo(20f * MathF.Sin(a)).Within(0.3f));
+        Assert.That(b.Position.Y, Is.EqualTo(20f * MathF.Cos(a) - 30f).Within(0.3f));
+        Assert.That(b.RotationZ, Is.EqualTo(-a * 180f / MathF.PI).Within(1f));
+        sm.SequenceEnded(RemotePcStates.ActPoleTurn);
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubRopeIdle));
+    }
+
+    [Test] public void ClimbingDownPastTheBaseFallsAndAnUnclimbableRopeLetsGoOverGround() {
+        // FUN_1417e1e60: no rope under the feet and the step below the base -> StateFall; the exit shows the shadow again
+        var (b, sm, r, shadow) = OnRope(new Vector3(0, -30, 0));
+        Run(sm, 0.3f);
+        r.Down = false;
+        sm.Push(Rec(9, 0x35, b.Position, new Vector2(0, -1), 0f));
+        sm.Update(1 / 60f);
+        sm.StateTextKey("begin");
+        var states = new List<int>();
+        sm.StateChanged = states.Add;
+        Run(sm, 0.4f);
+        Assert.That(states[0], Is.EqualTo(RemotePcStates.StateFall), "the rope's next state (the fall lands on the fake's floor)");
+        Assert.That(shadow, Is.EqualTo(new[] { false, true }));
+        // the rope's Climbable flag off (:1438-1446): over ground, the let-go sub and StateFall
+        (b, sm, r, _) = OnRope(new Vector3(0, -30, 0));
+        Run(sm, 0.3f);
+        r.Usable = false;
+        sm.GroundDistance = _ => 40f;
+        states.Clear();
+        sm.StateChanged = states.Add;
+        sm.Update(1 / 60f);
+        Assert.That(states[0], Is.EqualTo(RemotePcStates.StateFall));
+    }
+
+    [Test] public void ARopeBehindTheFacingTurnsThePcToIt() {
+        // vfunc_4: NiPlane(forward, pos).Distance(rope) < 0 -> the angle from the PC to the rope, the PC turned to face it
+        // facing 0 looks down -Y (GetForwardDirection), so a rope at +Y is behind: yaw 180, the angle -pi, the grip at y 30 - 20
+        var (b, sm, _, _) = OnRope(new Vector3(0, 30, 0));
+        Assert.That(b.RotationZ, Is.EqualTo(180f).Within(0.01f));
+        Run(sm, 0.3f);
+        Assert.That(Vector3.Distance(b.Position, new Vector3(0, 10, 50)), Is.LessThan(0.01f));
+        Assert.That(b.RotationZ, Is.EqualTo(180f).Within(0.01f));
     }
 }

@@ -131,6 +131,25 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>GetPushControl()-&gt;m_pos18 != ZERO (FUN_1417dc4c0, statemanager.cpp:600): a push moves the PC, so a record
     /// does not correct its position.</summary>
     bool Pushed { get; }
+    /// <summary>GameObjectController::IsCapsuleOverlapping(<paramref name="feet"/>, extent.y * 0.5) (StateRope::vfunc_3 and MoveAlongRope,
+    /// statemanager.cpp:1297, :1512): the body's capsule at the feet position would overlap the world.</summary>
+    bool CapsuleOverlapsAt(Vector3 feet) => false;
+    /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878): m_spAnimMgr-&gt;StopAnimation, the sequence held where it is, so
+    /// the next play of it starts it from 0.</summary>
+    void StopAnimation() { }
+}
+
+/// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
+public interface IRemoteClimbs
+{
+    /// <summary>PC::FUN_141659b80 (@0x141659b80, pc.cpp:3168-3214) from <paramref name="feet"/>: kind 2 probes 75 under the feet
+    /// with a 70 reach, any other kind <paramref name="height"/> over them with a 50 reach; the entity of the model
+    /// (<paramref name="rope"/>: the rope, else the ladder) whose base the probe is within 150 over, usable. -1 for none.</summary>
+    int Find(Vector3 feet, int kind, bool rope, float height);
+    /// <summary>The entity's position (property 0xfd95ca52).</summary>
+    Vector3 Position(int climb);
+    /// <summary>The entity's climbable flag (property 0x4df0c0de).</summary>
+    bool Usable(int climb);
 }
 
 /// <summary>
@@ -219,8 +238,9 @@ public struct HoldTarget
 /// the held actor's node: <see cref="Hold"/>), StateGrabTarget (0x2b, on the grabber's node: <see cref="Release"/>), and
 /// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>,
 /// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>,
-/// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>.
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, rope, climb,
+/// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>, StateRope (9, statemanager.cpp:1222-1530):
+/// <see cref="RopeEnter"/>.
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: ladder, climb,
 /// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
 /// StateGrabTarget, StateGlide, StateSwimDash and the two emotion states only. The push
@@ -237,7 +257,11 @@ public sealed class RemotePcStates
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
         StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
-        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c;
+        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9;
+    /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
+    /// taking hold, letting go.</summary>
+    public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
+        SubRopeTake = 0x38, SubRopeLetGo = 0x39;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -368,7 +392,8 @@ public sealed class RemotePcStates
         ActWaterIdle = 0x30, ActWaterSwim = 0x31, ActHoldIdle = 0x3e, ActStun = 0x28, ActFallDamage = 0x3f,
         ActUgcCraftIdle = 0x36, ActCraftIdle = 0x37, ActCraftRun = 0x38, ActCraftWalk = 0x39, ActCraftJumpUp = 0x3a,
         ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c, ActJumpDashDown = 6, ActJumpDashLand = 7, ActCrawlIdle = 0x20,
-        ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32;
+        ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32, ActPoleUp = 0x22, ActPoleDown = 0x23, ActPoleIdle = 0x24,
+        ActPoleTurn = 0x25, ActPoleTake = 0x26;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -1639,6 +1664,9 @@ public sealed class RemotePcStates
             case StateSwimDash:
                 SwimDashEnter();
                 break;
+            case StateRope:
+                RopeEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -1898,6 +1926,12 @@ public sealed class RemotePcStates
             case StateGlide:
                 GlideExit();
                 break;
+            case StateRope:
+                // StateRope::vfunc_5 (@0x1417e1330, statemanager.cpp:1266-1275): the shadow back on, the target yaw the Z
+                // rotation. STILL-OPEN: PC::SetEntityId(the rope's entity id) is not ported.
+                ShadowVisible?.Invoke(true);
+                TargetYaw = pc.RotationZ;
+                break;
         }
     }
 
@@ -1909,6 +1943,7 @@ public sealed class RemotePcStates
             case StateCrawl: CrawlMove(dt); break;
             case StateDash: DashMove(dt); break;
             case StateSwimDash: SwimDashMove(dt); break;
+            case StateRope: RopeMove(dt); break;
             case StateIdle:
             case StateLand:
             case StateDead:
@@ -2078,6 +2113,7 @@ public sealed class RemotePcStates
             case StateCrawl: CrawlFrame(); break;
             case StateDash: DashFrame(); break;
             case StateSwimDash: SwimDashFrame(); break;
+            case StateRope: RopeFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -2267,6 +2303,228 @@ public sealed class RemotePcStates
         if (!pc.IsAction(key)) pc.PlayAction(key, 1f, false);
     }
 
+    // ---- StateRope (9) -----------------------------------------------------------------------------------------------
+
+    /// <summary>The field's ladders and ropes (null: none, so StateRope finds none and goes to StateIdle).</summary>
+    public IRemoteClimbs Climbs;
+    // m_pRope (-1 none), m_pos54 (the rope entity's position), m_pos48 (the position at the take), m_fAngle
+    int rope = -1;
+    Vector3 ropeBase, ropeFrom;
+    float ropeAngle;
+    // m_timer68 (the take) and m_timerA0 (a climb cycle's step), on the body clock
+    ClientTimer ropeTake, ropeStep;
+
+    /// <summary>Timer (timer.cpp:39-175) on <see cref="bodyTime"/>: Start, Reset, GetRatio, GetRatioDelta, IsRunning,
+    /// IsExpired. A reset timer is neither running nor expired, its ratio 0.</summary>
+    struct ClientTimer
+    {
+        double start;
+        int period;
+        float last;
+        public void Start(double now, int ms) { period = ms; last = 0f; start = now; }
+        public void Reset() { period = 0; last = 0f; }
+        readonly double Elapsed(double now) => period == 0 ? 0 : (now - start) * 1000.0;
+        public readonly bool Expired(double now) => period != 0 && Elapsed(now) >= period;
+        public readonly bool Running(double now) => period != 0 && Elapsed(now) < period;
+        public readonly float Ratio(double now) => Expired(now) ? 1f : (float)(Elapsed(now) / (period == 0 ? 1 : period));
+        public float RatioDelta(double now) { float d = Ratio(now) - last; last += d; return d; }
+    }
+
+    /// <summary>GameObject::GetForwardDirection (gameobject.cpp:662-676): -UNIT_Y turned by the Z rotation.</summary>
+    static Vector3 ForwardOf(float rotZ)
+    {
+        float a = rotZ * MathF.PI / 180f;
+        return new Vector3(MathF.Sin(a), -MathF.Cos(a), 0f);
+    }
+
+    /// <summary>The point 20 out from the rope at m_fAngle (FUN_1409f25a0 = sin for x, FUN_1409f2310 = cos for y,
+    /// autofindtaxistation.cpp:166-168), at <paramref name="z"/>.</summary>
+    Vector3 RopeGrip(float z) =>
+        new(20f * MathF.Sin(ropeAngle) + ropeBase.X, 20f * MathF.Cos(ropeAngle) + ropeBase.Y, z);
+
+    /// <summary>
+    /// StateRope::vfunc_4 (@0x1417e1170, statemanager.cpp:1222-1263): State::vfunc_4, StopJump, the take sub (0x38), the
+    /// step timer reset, the take timer 200 ms over the animation speed, the position kept, then the rope by
+    /// FUN_141659af0(3) (pc.cpp:3154-3165: a ladder, else a rope, 90 over the feet; none in cube mode). With one, its
+    /// position; a rope before the facing plane keeps the facing as the angle, one behind it turns the PC to it. Without
+    /// one, StateIdle. The shadow goes off (the input key timer m_time110 and the cube request are MyPC's vfunc_8).
+    /// The client turns the shadow off after the move to StateIdle too, so a PC that finds no rope stands in StateIdle
+    /// without a shadow until a state's exit shows it; here only a PC still on the rope hides it.
+    /// STILL-OPEN: IsInCubeMode (no rope in cube mode) is not read for another player.
+    /// </summary>
+    void RopeEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        pc.StopJump();
+        subs[StateRope] = SubRopeTake;
+        ropeStep.Reset();
+        ropeTake.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+        ropeFrom = pc.Position;
+        ropeBase = Vector3.Zero;
+        rope = -1;
+        if (Climbs != null)
+        {
+            rope = Climbs.Find(pc.Position, 3, false, 90f);
+            if (rope < 0) rope = Climbs.Find(pc.Position, 3, true, 90f);
+        }
+        if (rope < 0) { ChangeState(StateIdle); return; }
+        ropeBase = Climbs.Position(rope);
+        var forward = ForwardOf(pc.RotationZ);
+        // NiPlane(forward, pos).Distance(m_pos54) >= 0
+        if (Vector3.Dot(forward, ropeBase - pc.Position) >= 0f)
+            ropeAngle = -(pc.RotationZ * MathF.PI / 180f);    // DirectionToNegYawRadians(forward)
+        else
+        {
+            float yaw = RpsFacing(pc.Position, ropeBase);     // DirectionToYawDegrees(m_pos54 - pos)
+            ropeAngle = -(yaw * MathF.PI / 180f);
+            pc.RotationZ = yaw;
+        }
+        ShadowVisible?.Invoke(false);
+    }
+
+    /// <summary>
+    /// StateRope::vfunc_3 (@0x1417e1400, statemanager.cpp:1278-1339), on the record's move (vfunc_22): no rope does nothing.
+    /// The take moves from the kept position to 50 over the rope's base, 20 out at the angle, by the take timer's ratio
+    /// where the capsule fits, faces the rope and, at the timer's end, holds on (0x33). Holding on, up starts a climb up
+    /// from the idle or a cycle's end, down a climb down; a side input turns the angle 2 rad/s (left adds) and, with no
+    /// up or down, turns (0x37) with the step reset; a cycle's end with no input and no step left is the idle. Then the
+    /// step (<see cref="RopeStepLength"/>) along the rope (<see cref="RopeAlong"/>).
+    /// </summary>
+    void RopeMove(float dt)
+    {
+        if (rope < 0) return;
+        var input = MoveInput;
+        ref int sub = ref subs[StateRope];
+        if (sub == SubRopeTake)
+        {
+            var target = ropeFrom + (RopeGrip(ropeBase.Z + 50f) - ropeFrom) * ropeTake.Ratio(bodyTime);
+            if (!pc.CapsuleOverlapsAt(target)) pc.Position = target;
+            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+            if (ropeTake.Expired(bodyTime)) { ropeTake.Reset(); sub = SubRopeIdle; }
+        }
+        else
+        {
+            if (input.Y > 0f) { if (sub is SubRopeCycleEnd or SubRopeIdle) sub = SubRopeUp; }
+            else if (input.Y < 0f) sub = SubRopeDown;
+            if (input.X != 0f)
+            {
+                ropeAngle += input.X < 0f ? 2f * dt : -2f * dt;
+                if (MathF.Abs(input.Y) < 1e-6f) { sub = SubRopeTurn; ropeStep.Reset(); }   // IsNearlyEqual(y, 0)
+            }
+            if (sub == SubRopeCycleEnd && input == Vector2.Zero && !ropeStep.Running(bodyTime)) sub = SubRopeIdle;
+        }
+        RopeAlong(RopeStepLength(), input.X);
+    }
+
+    /// <summary>
+    /// StateRope::FUN_1417e1e60 (@0x1417e1e60, statemanager.cpp:1431-1482): a rope no longer climbable lets go (0x39) over
+    /// ground (GetGroundDistance unlimited). Climbing up, the step is 150 times the step timer's ratio since the last
+    /// frame; the next rope 150 over the feet is taken (SetRope: another one, its position), and without one the top
+    /// (50 over the base) ends the climb at the idle. Climbing down, the same with the rope 75 under the feet, and
+    /// without one the base drops the PC into StateFall.
+    /// </summary>
+    float RopeStepLength()
+    {
+        var pos = pc.Position;
+        ref int sub = ref subs[StateRope];
+        float step = 0f;
+        if (!Climbs.Usable(rope))
+        {
+            if (GroundDistance?.Invoke(0f) is float g && g != float.MaxValue) sub = SubRopeLetGo;
+        }
+        else if (sub == SubRopeUp)
+        {
+            step = 150f * ropeStep.RatioDelta(bodyTime);
+            int next = Climbs.Find(pos, 1, true, 150f);
+            if (next < 0)
+            {
+                if (pos.Z + step > ropeBase.Z + 50f) { sub = SubRopeIdle; ropeStep.Reset(); }
+            }
+            else SetRope(next);
+        }
+        else if (sub == SubRopeDown)
+        {
+            step = 150f * ropeStep.RatioDelta(bodyTime);
+            int next = Climbs.Find(pos, 2, true, 90f);
+            if (next < 0)
+            {
+                if (pos.Z - step < ropeBase.Z) { ChangeState(StateFall); return 0f; }
+            }
+            else SetRope(next);
+        }
+        return step;
+    }
+
+    /// <summary>StateRope::SetRope (@0x1417e1df0, statemanager.cpp:1419-1428): another rope than the held one, and its position.</summary>
+    void SetRope(int next)
+    {
+        if (rope >= 0 && rope != next) { rope = next; ropeBase = Climbs.Position(next); }
+    }
+
+    /// <summary>
+    /// StateRope::MoveAlongRope (@0x1417e20d0, statemanager.cpp:1485-1515): the step up or down; letting go steps down and
+    /// goes to StateFall; a side input puts the PC 20 out at the angle, facing the rope; the PC goes to the target where
+    /// the capsule fits.
+    /// </summary>
+    void RopeAlong(float dz, float turn)
+    {
+        var target = pc.Position;
+        int sub = subs[StateRope];
+        if (sub == SubRopeUp && dz != 0f) target.Z += dz;
+        else if (sub == SubRopeDown && dz != 0f) target.Z -= dz;
+        else if (sub == SubRopeLetGo)
+        {
+            target.Z -= dz;
+            ChangeState(StateFall);
+        }
+        if (turn != 0f)
+        {
+            var grip = RopeGrip(target.Z);
+            target.X = grip.X;
+            target.Y = grip.Y;
+            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+        }
+        if (pc.Position != target && !pc.CapsuleOverlapsAt(target)) pc.Position = target;
+    }
+
+    /// <summary>StateRope::vfunc_9 (@0x1417e1ba0, statemanager.cpp:1374-1385): PlayAnimationById of the sub's action: the
+    /// idle POLE_IDLE, up POLE_UP, down POLE_DOWN, the turn POLE_TURN, the take POLE_TAKE; a cycle's end and letting go
+    /// play nothing.</summary>
+    void RopeFrame()
+    {
+        int act = subs[StateRope] switch
+        {
+            SubRopeIdle => ActPoleIdle,
+            SubRopeUp => ActPoleUp,
+            SubRopeDown => ActPoleDown,
+            SubRopeTurn => ActPoleTurn,
+            SubRopeTake => ActPoleTake,
+            _ => -1,
+        };
+        if (act >= 0 && !pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateRope::TextKeyEvent (@0x1417e1c70, statemanager.cpp:1388-1396): the "begin" key of POLE_UP or POLE_DOWN
+    /// starts the step timer, 400 ms over the animation speed (FUN_1417e23c0, :1518-1521).</summary>
+    void RopeTextKey(string key)
+    {
+        if (key == "begin" && (pc.SequenceOfAction(ActPoleUp) || pc.SequenceOfAction(ActPoleDown)))
+            ropeStep.Start(bodyTime, (int)(400f / pc.AnimSpeed));
+    }
+
+    /// <summary>StateRope::EndOfSequence (@0x1417e1d00, statemanager.cpp:1399-1416): the end of a climb cycle (POLE_UP or
+    /// POLE_DOWN) is the cycle's end with the animation stopped (FUN_14166e0a0), so the next cycle starts from 0; the end
+    /// of the turn or the take is the idle.</summary>
+    void RopeEndOfSequence(int action)
+    {
+        if (action is ActPoleUp or ActPoleDown)
+        {
+            subs[StateRope] = SubRopeCycleEnd;
+            pc.StopAnimation();
+        }
+        else if (action is ActPoleTurn or ActPoleTake) subs[StateRope] = SubRopeIdle;
+    }
+
     // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
 
     /// <summary>
@@ -2367,6 +2625,7 @@ public sealed class RemotePcStates
     /// </summary>
     public void StateTextKey(string key)
     {
+        if (Cur == StateRope) { RopeTextKey(key); return; }
         if (Cur != StateCrawl || !pc.SequenceOfAction(ActCrawlCrawling)) return;
         if (key == "begin_crawling") crawling = true;
         else if (key == "end_crawling") crawling = false;
@@ -2476,6 +2735,7 @@ public sealed class RemotePcStates
     {
         // StateDash::EndOfSequence (@0x1417c0400, state.cpp:1891-1896): the end of JUMP_DASH_LAND goes to StateIdle
         if (Cur == StateDash && action == ActJumpDashLand) ChangeState(StateIdle);
+        if (Cur == StateRope) RopeEndOfSequence(action);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix

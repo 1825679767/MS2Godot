@@ -9,6 +9,9 @@ public sealed partial class RemoteLayer
     /// <summary>The field's region skill objects, FUN_141bc8420's first zones: the ones the field gave the own player
     /// (Player.ForceRegions); null without them.</summary>
     public Func<RegionSkillObjects> ForceRegionsOf = static () => LiveSession.Instance?.OwnPlayer?.ForceRegions;
+    /// <summary>The field's ladders and ropes, the own player's list (<see cref="Ms2Godot.Movement.Climbables"/>), for the
+    /// other players' climbing states.</summary>
+    readonly RemoteClimbs climbs = new(static () => LiveSession.Instance?.OwnPlayer?.Climbs);
 
     /// <summary>FUN_141bc8420's npc zones (<see cref="NpcLayer.ForceSources"/>), filled once a frame for every PC.</summary>
     readonly List<ForceZone.Source> forceNpcs = new();

@@ -86,10 +86,14 @@ public partial class Player
         if (sidePressed) ropeTurnT = 0;
         if (ropeTurnT >= 0) ropeTurnT += dt;
         if (ropeTurnT >= MoveConfig.RopeTurnDelay) input.X = rawInput.X < 0 ? -1 : rawInput.X > 0 ? 1 : 0;
+        // m_pos98 on a rope is this gated key input itself, x -1 = left (StateRope::vfunc_8), not the camera move buffer's
+        // x +1 = left: another client's rope state turns and climbs by it (statemanager.cpp:1297-1340)
+        moveDir = new Vector3(input.X, input.Y, 0f);
         if (jumpPressed)
         {
             var d = WorldDir(rawInput);
             if (rawInput.X == 0 && rawInput.Y > 0) d = Vector3.Zero;
+            moveDir = d == Vector3.Zero ? Vector3.Zero : MoveInputDir(rawInput);
             StartJump(d, d != Vector3.Zero, 0);
             return;
         }
