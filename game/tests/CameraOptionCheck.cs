@@ -139,6 +139,7 @@ public partial class CameraOptionCheck : Node
             Check(Near(cam.Fov, wantMouse), $"click-to-move on: fov {cam.Fov}, the mouse mode step {page.State.CameraFovStepMouseMode}'s {wantMouse}");
             field.SetMouseControl(false);
             Check(Near(cam.Fov, FieldFov * SetFov / 100f), $"click-to-move off: fov {cam.Fov}, step {SetFov}'s {FieldFov * SetFov / 100f}");
+            LockTakesMouseFov(field, wantMouse);
         }
         else GD.Print("camera option: (no player on this field: the mouse mode step not checked)");
 
@@ -161,6 +162,27 @@ public partial class CameraOptionCheck : Node
 
         host.SaveGameSettings();   // UIGameOptionDialog::FUN_141943ec0: the pages save, then the option file is written
         Check(GameOptions.Current.CameraOption.CameraFovStep == SetFov, $"stored fov step {GameOptions.Current.CameraOption.CameraFovStep}");
+    }
+
+    /// <summary>A running lock mode (CameraMgr::ChangeMode(4), camera.cpp:928-944) with its own fov takes the mouse-mode fov
+    /// change itself (FUN_140ad4ff0 -> CCameraMode::vfunc_11, cameramode.cpp:157-164), both ways, and the follow mode keeps it
+    /// for its return.</summary>
+    void LockTakesMouseFov(Field field, float wantMouse)
+    {
+        var tc = field.TriggerCamera;
+        if (tc == null) { Check(false, "lock mode: the field has no trigger camera"); return; }
+        tc.SetSetting(tc.Current);
+        tc.SetMode(World.TriggerCamera.Lock, false);
+        tc.SetActiveFov(33f);
+        Check(tc.RunsModeSetting && Near(tc.Current.Fov, 33f), $"lock mode: running {tc.RunsModeSetting}, fov {tc.Current.Fov} (want 33)");
+        field.SetMouseControl(true);
+        Check(Near(tc.Current.Fov, wantMouse) && Near(tc.Shown?.Fov ?? 0f, wantMouse),
+              $"lock mode, click-to-move on: the lock's fov {tc.Current.Fov}, shown {tc.Shown?.Fov} (want {wantMouse})");
+        field.SetMouseControl(false);
+        float back = FieldFov * SetFov / 100f;
+        Check(Near(tc.Current.Fov, back), $"lock mode, click-to-move off: the lock's fov {tc.Current.Fov} (want {back})");
+        tc.SetMode(World.TriggerCamera.Target, false);
+        Check(!tc.RunsModeSetting, "lock mode ended");
     }
 
     /// <summary>A field load on the stored block: fov step 70, speed step 20, transparency off.</summary>

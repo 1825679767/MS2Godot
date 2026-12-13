@@ -1274,17 +1274,26 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (CurrentModeFov != fov) SetCurrentModeFov(fov);
     }
 
-    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0), the local mode's while it runs.</summary>
-    float CurrentModeFov => TriggerCamera?.Local is { } local ? local.Fov : modeFov;
+    /// <summary>CameraMgr::FUN_140ad4b40: the current mode's fov (m_setting.m_0): the local mode's, or the lock, fly-by or
+    /// action mode's while it runs.</summary>
+    float CurrentModeFov => TriggerCamera switch
+    {
+        { Local: { } local } => local.Fov,
+        { RunsModeSetting: true } tc => tc.Current.Fov,
+        _ => modeFov,
+    };
 
     /// <summary>FUN_140ad4ff0 (@0x140ad4ff0, unit_140ad1860_mousecontroller.cpp:1104-1112): the current mode's vfunc_11.
     /// The follow mode keeps it as its fov and the camera takes it while that mode places the camera (CCameraMode
-    /// m_pOwner->FUN_140947940, cameramode.cpp:157-164). STILL-OPEN: a lock or fly-by mode as the current one (its
-    /// CCameraMode::vfunc_11) is not ported; the follow mode keeps the fov for when it shows again.</summary>
+    /// m_pOwner->FUN_140947940, cameramode.cpp:157-164). A running local, lock, fly-by or action mode takes it instead
+    /// (TriggerCamera.SetActiveFov), and the camera shows it on that mode's next frame.
+    /// Deviation: the client leaves the follow mode's fov as it was, so after such a mode the old mouse-mode fov comes back
+    /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov)
     {
         if (TriggerCamera?.Local is { } local) local.SetFov(fov);
-        else SetFollowFov(fov);
+        else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
+        SetFollowFov(fov);
     }
 
     // CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on the follow mode: m_setting.m_0, and the

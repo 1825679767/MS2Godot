@@ -373,11 +373,19 @@ public sealed class TriggerCamera
     /// <summary>FUN_140aed720 (camera.h:264): m_setting = setting.</summary>
     public void SetSetting(in CameraSetting s) => setting = s;
 
-    /// <summary>CCameraMode::vfunc_11 (@0x140ad4ff0) on an active lock or fly-by mode (e.g. beauty shop CameraEdit close).</summary>
+    /// <summary>The current mode is a lock, fly-by or action mode: its fov is its own m_setting.m_0 (<see cref="Current"/>),
+    /// set through <see cref="SetActiveFov"/>.</summary>
+    public bool RunsModeSetting => mode is Lock or FlyBy or Action;
+
+    /// <summary>FUN_140ad4ff0 (@0x140ad4ff0, unit_140ad1860_mousecontroller.cpp:1104-1112) on an active lock, fly-by or action
+    /// mode (the beauty shop's CameraEdit close, the mouse-mode fov). None of them overrides CCameraMode::vfunc_11
+    /// (cameramode.cpp:157-164): m_setting.m_0 takes the fov and the camera shows it. The fly-by's next frame takes its
+    /// interpolated fov again (CFlyByCameraMode::vfunc_8, flybycameramode.cpp:88); here the fly-by also ends on it, and the
+    /// action path's end gives back its saved fov (actioncameramode.cpp:84).</summary>
     public void SetActiveFov(float fov)
     {
-        if (mode == Lock) { modeSetting.Fov = fov; setting.Fov = fov; }
-        else if (mode == FlyBy) { fly.To.Fov = fov; }
+        if (mode is Lock or Action) { modeSetting.Fov = fov; if (mode == Lock) setting.Fov = fov; }
+        else if (mode == FlyBy) { modeSetting.Fov = fov; fly.To.Fov = fov; }
     }
 
     /// <summary>MakeFlyBy (@0x140aeb1a0, camera.cpp:1252-1270): kind 1, the duration, from the current mode's setting to <paramref name="to"/>.</summary>
