@@ -1,0 +1,116 @@
+using Godot;
+using Ms2.Formats.Model;
+using N = System.Numerics;
+
+namespace Ms2Godot.Look;
+
+/// <summary>
+/// A worn kfm model's NiPhysX chain (<see cref="PhysXChain"/>: a cape, a pony tail, a tail) swung on its skeleton after the
+/// model's animation: the kinematic bodies read their animated bones, <see cref="PhysXChainSim"/> moves the dynamic ones in
+/// world space, and their bones take the result. The client adds the prop to the field's PhysX scene when the kfm model
+/// loads (CKfmModel::vfunc_33, kfmmodel.cpp:430) and the PhysX dest writes the actors back to the nodes each frame.
+/// <list type="bullet">
+/// <item>Gravity is the field's scene gravity (MS2PhysXScene Gravity, <see cref="SceneGravity"/>), straight down.</item>
+/// <item>A cape (an item of ModelGroup type 7, MT) takes the wind of EquipModelWindApplier::OnTick (@0x141209940,
+/// equipmodelforceapplier.cpp:156-220): a gust s * dt * (1 - cos(2 pi e / period)) newtons, s 1500, a new period
+/// 0.7 + 0.4 * (rand - 0.5) s each time one ends, along (-sin z, cos z, 0) of the wearer's rotation z (the body model's +y),
+/// on every dynamic actor. dt is taken as the PhysX scene's 1/60 step, the frame time the client's force goes with.</item>
+/// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
+/// </list>
+/// STILL-OPEN: the wind skips a wearer whose state id is 3 (PC::GetCurStateId); not mirrored. The swing does not collide
+/// with the body (the client's bodies have hull shapes but the props' collision groups keep them off the character).
+/// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
+/// </summary>
+public sealed partial class ChainSwing : SkeletonModifier3D
+{
+    /// <summary>The field's scene gravity (units/s², negative), the MS2PhysXScene's; set by the field.</summary>
+    public static float SceneGravity = Movement.MoveConfig.SceneGravity;
+
+    // client constants 0x2ff8 (strength), 0x2fa0 (base period), 0x2f48 (variance) (unit_1402ab440_constantsblocks.cpp:867-869)
+    const float WindStrength = 1500f, WindPeriod = 0.7f, WindVariance = 0.4f;
+    const float PhysXStep = 1f / 60;
+    const float PhysXToWorld = 100f;   // NiPhysXProp PhysX to World Scale of every item prop
+
+    readonly PhysXChain chain;
+    readonly PhysXChainSim sim;
+    readonly Skeleton3D skeleton;
+    readonly Node3D windFrame;
+    readonly float rootScale;
+    readonly float[] boneScale;
+    float windElapsed, windPeriod;
+
+    /// <summary>For the engine's script instancing only; a swing is made with its chain.</summary>
+    public ChainSwing() { }
+
+    /// <param name="skeleton">The worn model's skeleton (this node's parent).</param>
+    /// <param name="windFrame">The wearer's body model node whose +y the wind blows along (a cape), else null.</param>
+    public ChainSwing(PhysXChain chain, ModelData md, Skeleton3D skeleton, Node3D windFrame)
+    {
+        Name = "ChainSwing";
+        this.chain = chain;
+        this.skeleton = skeleton;
+        this.windFrame = windFrame;
+        sim = new PhysXChainSim(chain);
+        // the PhysX scene is the model root's parent space; the skeleton is under the root (the Model node carries RootLocal)
+        rootScale = (float)md.RootLocal.S;
+        if (!(rootScale > 0)) rootScale = 1;
+        boneScale = new float[chain.Bodies.Length];
+        for (int i = 0; i < boneScale.Length; i++)
+        {
+            float s = (float)md.Bones[chain.Bodies[i].Bone].World.S;
+            boneScale[i] = s > 0 ? s : 1;
+        }
+    }
+
+    /// <summary>The simulation, for checks.</summary>
+    public PhysXChainSim Sim => sim;
+
+    public override void _ProcessModificationWithDelta(double delta)
+    {
+        if (sim == null) return;
+        var g = skeleton.GlobalTransform;
+        float worldScale = g.Basis.X.Length();
+        if (!(worldScale > 0)) return;
+        sim.Scale = worldScale / rootScale;
+        var gq = g.Basis.GetRotationQuaternion();
+        var b = chain.Bodies;
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (!b[i].Kinematic) continue;
+            var p = skeleton.GetBoneGlobalPose(b[i].Bone);
+            sim.SetKinematic(i, V(g * p.Origin), Q(gq * p.Basis.GetRotationQuaternion()));
+        }
+        sim.Simulate((float)delta, new N.Vector3(0, SceneGravity, 0), Wind((float)delta));
+        var gi = g.AffineInverse();
+        var gqi = gq.Inverse();
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (b[i].Kinematic) continue;
+            var rot = gqi * G(sim.NodeRotation(i));
+            float s = boneScale[i];
+            skeleton.SetBoneGlobalPose(b[i].Bone, new Transform3D(new Basis(rot).Scaled(new Vector3(s, s, s)), gi * G(sim.NodeOrigin(i))));
+        }
+    }
+
+    /// <summary>The cape wind's force this frame (kg·units/s²), zero without a wind frame.</summary>
+    N.Vector3 Wind(float dt)
+    {
+        if (windFrame == null) return N.Vector3.Zero;
+        if (!(windElapsed < windPeriod))
+        {
+            windPeriod = WindPeriod + WindVariance * (GD.Randf() - 0.5f);
+            windElapsed = 0;
+        }
+        float gust = WindStrength * PhysXStep * (1 - MathF.Cos(windElapsed / windPeriod * 2 * MathF.PI));
+        windElapsed += dt;
+        var dir = windFrame.GlobalTransform.Basis.Y;
+        dir.Y = 0;
+        float len = dir.Length();
+        return len > 1e-6f ? V(dir * (gust * PhysXToWorld / len)) : N.Vector3.Zero;
+    }
+
+    static N.Vector3 V(Vector3 v) => new(v.X, v.Y, v.Z);
+    static N.Quaternion Q(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+    static Vector3 G(N.Vector3 v) => new(v.X, v.Y, v.Z);
+    static Quaternion G(N.Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+}

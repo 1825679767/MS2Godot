@@ -19,7 +19,7 @@ namespace Ms2Godot.Net;
 /// dye colours of its meshes; the skin colour pair goes to every mesh drawn with the skin material, the body's and the items'
 /// (the client walks the whole character for that material).
 /// A worn makeup item (slot FD) is a decal on the face skin mesh (<see cref="ApplySkinDecal"/>).
-/// Not done: item animations, cape physics.
+/// Not done: item animations. Cape, pony tail and tail chains swing (<see cref="Look.ChainSwing"/>).
 /// </summary>
 public sealed class EquipApplier
 {
@@ -28,6 +28,8 @@ public sealed class EquipApplier
     readonly PackSet packs;
     readonly ModelBuilder mb;
     readonly Dictionary<string, ModelData> nifs = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>An item kfm model's PhysX chain by its nif entry; null when the nif has no jointed dynamic body.</summary>
+    readonly Dictionary<string, PhysXChain> chains = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<ModelMesh, ArrayMesh> meshes = new();
     public int Resolved, NoModelEntry, NoAsset, Loaded, Failed, MissingItemIds, NotAttached;
     public readonly HashSet<int> MissingIds = new();
@@ -170,6 +172,25 @@ public sealed class EquipApplier
         if (Array.IndexOf(mb.TextureArchives, archive) < 0 && packs.Exists(archive, entry)) mb.TextureArchives = [.. mb.TextureArchives, archive];
         md = packs.Exists(archive, entry) ? mb.LoadModel(archive, entry) : null;
         return nifs[key] = md;
+    }
+
+    /// <summary>The PhysX chain of an item nif read as <paramref name="md"/> (the same file), read once per entry: the nif is
+    /// parsed again only when it holds a D6 joint (every jointed item chain is a kfm model's nif; the census in
+    /// PhysXChainTests).</summary>
+    PhysXChain Chain(string entry, ModelData md)
+    {
+        if (chains.TryGetValue(entry, out var chain)) return chain;
+        chain = null;
+        if (packs.Exists(ItemArchive, entry))
+        {
+            var bytes = packs.Read(ItemArchive, entry);
+            if (bytes.AsSpan().IndexOf("NiPhysXD6JointDesc"u8) >= 0)
+            {
+                try { chain = PhysXChain.Read(NifFile.Load(mb.Spec, bytes), md); }
+                catch (Exception ex) { GD.PushWarning($"{entry} physx: {ex.Message}"); }
+            }
+        }
+        return chains[entry] = chain;
     }
 
     /// <summary>
@@ -1825,7 +1846,7 @@ public sealed class EquipApplier
     /// (CHairExtraData::vfunc_4 @0x14059aaa0; the client picks one custom at random, the hair items hold one) and the
     /// length from the slot's &lt;scale&gt; (the client picks at random between min and max; min here).</item>
     /// </list>
-    /// Not done: PhysX swing (the NiPhysX joints in the nif).
+    /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// STILL-OPEN: FUN_1411e99a0, the inner allow check the replace path calls, is not recovered; the gate itself is the asset's replace attribute
     /// (CKfmModel::vfunc_13), which is what is read here.
     /// </summary>
@@ -1836,11 +1857,13 @@ public sealed class EquipApplier
         if (kfmEntry == null) { NoAsset++; return null; }
         ModelData md;
         KfmFile kfmSeqs;
+        string nifEntry;
         try
         {
             var kfm = kfmSeqs = KfmFile.Load(packs, ItemArchive, kfmEntry);
             string nif = System.IO.Path.GetFileName(kfm.Nif.Replace('\\', '/')).ToLowerInvariant();
-            md = Nif(kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif);
+            nifEntry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + nif;
+            md = Nif(nifEntry);
         }
         catch (Exception ex) { Failed++; GD.PushWarning($"item {item.Id} kfm: {ex.Message}"); return null; }
         if (md == null) { NoAsset++; return null; }
@@ -1939,6 +1962,10 @@ public sealed class EquipApplier
             // one of the model's roots (GetRoots, equipmodel.cpp:906), as a self bone is; a pony part's takes the hair data's
             if (!pony) part.Roots.Add(sr);
         }
+        // the nif's NiPhysX chain swings on the model's skeleton (CKfmModel::vfunc_33, kfmmodel.cpp:430, adds the prop to the
+        // field's PhysX scene); a cape (ModelGroup type 7) takes the wind (CreateForceApplier @0x141209640)
+        if (Chain(nifEntry, md) is { } chain)
+            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null));
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self
         // bone pose placed above; the cap census does not test this (its one self-bone kfm cap, 11300709, wears its model by

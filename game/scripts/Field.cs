@@ -969,6 +969,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (!(z < 0f)) return true;
         float g = z * 100f;
         if (player != null) player.Gravity = g;
+        Look.ChainSwing.SceneGravity = g;
         if (Vibrates != null) Vibrates.Gravity = g;
         World.FieldContents.Current?.UgcBalls?.WakeAll();   // WorldService::FUN_141bca630 (worldservice_1.cpp:856-864)
         SceneGravitySet?.Invoke(g);
@@ -1195,6 +1196,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         player.Cubes.Cells.ItemDataOf = Net.LiveSession.ItemDataOf;
         Movement.MoveConfig.LoadConstants(packs);
         player.Gravity = Movement.MoveConfig.FieldGravity(map);
+        Look.ChainSwing.SceneGravity = player.Gravity;   // the worn PhysX chains fall in the same scene
         hasPhysXScene = map.OfModel("MS2PhysXScene").Any();
         var sp = map.Entities.FirstOrDefault(e => e.ModelName == "SpawnPointPC")
               ?? map.Entities.FirstOrDefault(e => e.ModelName.StartsWith("SpawnPointPC"));
