@@ -40,7 +40,7 @@ global uniform float ms2_lamp_dim;
 
 // The share of a side face a surface takes (LampGrid.SideShare).
 float ms2_lamp_side(float side, float y, float tilt) {
-	return max(side - y * min(tan(tilt * 1.5707964), 64.0), 0.0);
+	return max(side - y * min(tan(min(tilt, 0.996) * 1.5707964), 64.0), 0.0);
 }
 
 // One lamp's light at p for unit normal n (LampGrid.At).

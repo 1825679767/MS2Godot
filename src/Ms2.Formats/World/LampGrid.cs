@@ -825,8 +825,9 @@ public sealed class LampGrid
 
     /// <summary>The share of a side face a surface takes: its normal's part on that side less its y times the tangent of
     /// the face's lamps' angle (<paramref name="tilt"/>, 0..1 for level..straight under or over; the tangent at most 64),
-    /// never under 0. As ms2_lamps.gdshaderinc's ms2_lamp_side.</summary>
-    public static float SideShare(float side, float y, float tilt) => MathF.Max(side - y * MathF.Min(MathF.Tan(tilt * (MathF.PI / 2)), 64f), 0f);
+    /// never under 0. The angle stops short of straight (0.996, a tangent of ~159 the cap of 64 still decides): at 1 the
+    /// float tangent turns large and negative and would light the point. As ms2_lamps.gdshaderinc's ms2_lamp_side.</summary>
+    public static float SideShare(float side, float y, float tilt) => MathF.Max(side - y * MathF.Min(MathF.Tan(MathF.Min(tilt, 0.996f) * (MathF.PI / 2)), 64f), 0f);
 
     // Tilts' four bytes between the eight nearest points, as the shaders' sampler takes them (unorm)
     float[] TiltAt(uint[] at, double x, double y, double z)

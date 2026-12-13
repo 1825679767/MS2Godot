@@ -409,6 +409,7 @@ public class LampGridTests
         }
         int points = 0; double worstOver = 0, worstUnder = 0, worstTilted = 0, worstTiltedUp = 0;
         string overAt = "", underAt = "", tiltedAt = "", tiltedUpAt = "";
+        double worstNegative = 0; string negativeAt = "";
         for (int k = 0; k < g.Ny; k++)
         for (int gz = 0; gz < g.Wz; gz++)
         for (int gx = 0; gx < g.Wx; gx++)
@@ -422,6 +423,9 @@ public class LampGridTests
             {
                 var n = normals[ni];
                 double all = g.Lights.Sum(l => LampGrid.At(l, p, n).R), shown = g.Shown(cx, cz, p, n).R;
+                var rest = g.RestFacing(p, n);
+                double low = Math.Min(rest.R, Math.Min(rest.G, rest.B));
+                if (low < worstNegative) (worstNegative, negativeAt) = (low, $"{x},{y},{z} n {n} rest {rest}");
                 if (all <= 0 && shown <= 0) continue;
                 points++;
                 double over = LampGrid.Steps((float)shown, (float)all), under = LampGrid.Steps((float)all, (float)shown);
@@ -433,6 +437,8 @@ public class LampGridTests
         }
         TestContext.Out.WriteLine($"points {points} over {worstOver:0.00} at {overAt} | under {worstUnder:0.00} at {underAt} | tilted {worstTilted:0.00} at {tiltedAt} | tilted up {worstTiltedUp:0.00} at {tiltedUpAt}");
         Assert.That(points, Is.GreaterThan(1000));
+        // the up face's loss never takes more than the up face gives: the left-out light is never under none
+        Assert.That(worstNegative, Is.GreaterThanOrEqualTo(0), negativeAt);
         Assert.That(worstOver, Is.LessThan(1), overAt);
         // a surface tilted up loses from the up face the side faces it turns from (LampGrid.RestFacing): 35.0 steps at
         // worst, 50.5 without
@@ -787,6 +793,15 @@ public class LampGridTests
         Assert.That(withGrid & ~carriedRow, Is.EqualTo(at & ~carriedRow), "every other row as it was");
     }
 
+    [Test]
+    public void ALampStraightOverTakesTheWholeSide()
+    {
+        // a tilt byte of 255 decodes to 1: tan(pi/2) in floats is -2.29e7, which would light the point, not take none
+        Assert.That(LampGrid.SideShare(0.5f, 0.5f, 1f), Is.EqualTo(0f));
+        Assert.That(LampGrid.SideShare(0.5f, 0.5f, 254f / 255), Is.EqualTo(0f));
+        Assert.That(LampGrid.SideShare(0.5f, 0f, 1f), Is.EqualTo(0.5f));
+    }
+
     /// <summary>ms2_lamps.gdshaderinc's ms2_lamp_at is <see cref="LampGrid.At"/>, its globals are declared in project.godot,
     /// and field_lit adds the lamps' light: edit the shader and <see cref="LampGrid.At"/> together.</summary>
     [Test]
@@ -833,7 +848,7 @@ public class LampGridTests
             "global uniform sampler3D ms2_lamp_down : filter_linear;",
             "global uniform sampler3D ms2_lamp_tilt_under : filter_linear;",
             "global uniform sampler3D ms2_lamp_tilt_over : filter_linear;",
-            "return max(side - y * min(tan(tilt * 1.5707964), 64.0), 0.0);",
+            "return max(side - y * min(tan(min(tilt, 0.996) * 1.5707964), 64.0), 0.0);",
             "vec3 lsize = vec3(textureSize(ms2_lamp_rest, 0));",
             $"vec3 rest_at = vec3(g * {LampGrid.RestNodes - 1}.0, (p.y - ms2_lamp_rise.x) * ms2_lamp_rise.y);",
             "vec3 uvw = (rest_at + 0.5) / lsize;",
