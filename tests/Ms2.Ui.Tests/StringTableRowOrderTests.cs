@@ -49,7 +49,7 @@ public class StringTableRowOrderTests
     /// </summary>
     static string Expected(List<List<(string Id, string Text)>> perLanguage, string id, bool skipEmpty)
     {
-        string marker = null;
+        string marker = null, chosen = null;
         bool claimed = false;
         foreach (var rows in perLanguage)
         {
@@ -59,18 +59,25 @@ public class StringTableRowOrderTests
             if (own.Count > 0)
             {
                 var real = own.LastOrDefault(t => !GameStrings.IsUntranslated(t));
-                if (real != null) return real;
+                if (real != null)
+                {
+                    // Korean text of an earlier language gives way to a later language's real text without Hangul
+                    if (chosen == null || GameStrings.IsKorean(chosen) && !GameStrings.IsKorean(real)) chosen = real;
+                    if (!GameStrings.IsKorean(chosen)) return chosen;
+                    continue;
+                }
                 if (marker == null && !claimed) marker = own[^1];
             }
             if (skipEmpty && all.Any(string.IsNullOrEmpty)) claimed = true;
         }
+        if (chosen != null) return chosen;
         if (marker != null && skipEmpty && claimed && Placeholder.IsMatch(marker)) return null;
         return marker;
     }
 
     /// <summary>
     /// Whole list: every table of table/string.xml. Each id has the text of the last available row of the first language that
-    /// has one. Counts the ids with two available rows of different text (the ones the old first-row rule got wrong).
+    /// has one (Korean text of it gives way to a later language's real text without Hangul). Counts the ids with two available rows of different text (the ones the old first-row rule got wrong).
     /// </summary>
     [GameData]
     [DataCase("MS2_GMS2_DATA")]

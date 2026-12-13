@@ -83,7 +83,7 @@ public sealed class GameStrings
                     if (claimed != null && IsUntranslated(value) && claimed.Contains(id)) continue;   // the id stays "" as the client's own folder gives it
                     d[id] = value;
                 }
-                else if (IsUntranslated(had) && !IsUntranslated(value)) d[id] = value;
+                else if (Replaces(had, value)) d[id] = value;
             }
             if (empty != null) claimed.UnionWith(empty);
         }
@@ -378,6 +378,24 @@ public sealed class GameStrings
         foreach (var (key, text) in fallback)
             if (!map.ContainsKey(key) && !IsUntranslated(text) && !(skipHangul && HasHangul(text))) map[key] = text;
     }
+
+    static readonly System.Text.RegularExpressions.Regex ParticleToken = new(@"\$pp2?:[^$]*\$", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// A text in Korean: it holds Hangul outside the "$pp:a,b$" particle tokens (an English row keeps the token its Korean row
+    /// has, and the token's two particles are Hangul).
+    /// </summary>
+    public static bool IsKorean(string text) =>
+        !string.IsNullOrEmpty(text) && HasHangul(text.Contains("$pp", StringComparison.Ordinal) ? ParticleToken.Replace(text, "") : text);
+
+    /// <summary>
+    /// Whether <paramref name="later"/>, a later language's row of the same id, replaces <paramref name="had"/>: it is real
+    /// text, and <paramref name="had"/> is a localisation marker, or Korean text while <paramref name="later"/> is not. The en
+    /// folder of the KMS data holds some rows in Korean where the kr folder's patched row is English, and the English row wins
+    /// wherever one exists in any language. Korean text never replaces Korean text.
+    /// </summary>
+    public static bool Replaces(string had, string later) =>
+        !IsUntranslated(later) && (IsUntranslated(had) || !string.IsNullOrEmpty(later) && IsKorean(had) && !IsKorean(later));
 
     /// <summary>Whether a text holds a Hangul syllable or jamo (U+AC00-U+D7A3, U+1100-U+11FF, U+3130-U+318F).</summary>
     public static bool HasHangul(string text)
