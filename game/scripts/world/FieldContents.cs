@@ -788,7 +788,7 @@ public partial class FieldContents : Node3D
         if (shotWait > 0 && --shotWait == 0) { shotWait = -1; NextStep(true); }
     }
 
-    const long PadActionKey = 0x493e2;
+    const long PadActionKey = Ms2.Ui.KeyTable.InteractAction;
 
     public override void _PhysicsProcess(double delta)
     {
@@ -798,8 +798,11 @@ public partial class FieldContents : Node3D
         // the action key reads nothing while a text field has the focus: the key table runs no action key then
         // (CKeyTable::FUN_141431fc0) and the actions test the move gate themselves (Unk_PCMove::FUN_141683ef0 in
         // TaxiStationAction::vfunc_1 and HoldAction's, actionkeyobject.cpp:776, 2211, 2257, 2315)
-        // the pad's key for the action (DefaultXboxKey 300002, 0x493e2: the left face button), read as the keyboard's
-        bool action = Ms2.Ui.InputBlock.ActionKeys && (Input.IsKeyPressed(Key.Space) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey));
+        // the action key 0x493e2 is a key-table action (Unk_ActionKeyManager's key; cinematiccomponent.cpp:277, :427 name it through
+        // GetKeyTable()->GetActionKeyName): the keyboard's key is whatever the table binds (Space in DefaultKey.xml, F in
+        // DefaultMouseControlKey.xml, where Space jumps), read like the move keys; the pad's key for it (DefaultXboxKey 300002:
+        // the left face button) is read as the keyboard's
+        bool action = Ms2.Ui.InputBlock.ActionKeys && (Movement.MoveInput.ActionDown(PadActionKey) || Ms2.Ui.PadInput.Shared.IsActionKeyDown(PadActionKey));
         bool pressed = action && !actionHeld;
         actionHeld = action;
         if (!offline)

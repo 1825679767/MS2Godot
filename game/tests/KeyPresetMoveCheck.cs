@@ -1,0 +1,181 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using Godot;
+using Ms2.Ui;
+using Ms2Godot.Movement;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Headless check (res://tests/key_preset_move.tscn, game data) that the own pc's keys follow the HUD's key table
+/// (Unk_PCMove::IsActionKeyDown over CKeyTable::IsActionKeyDown; GetMoveDirection @0x141683290, unit_141682f80.cpp:313-342), through
+/// Godot's key events (Input.ParseInputEvent of InputEventKey) and the game's reader (<see cref="MoveInput"/>):
+/// - the HUD gives <see cref="MoveInput.ActionKeyDown"/> on enter and takes it back on exit;
+/// - the key table the input-mode dialog's mouse button loads (DefaultMouseControlKey.xml) walks on W, A, S, D (the arrows do
+///   nothing), jumps on Space only, reads the action key (0x493e2: interact, talk, portal) on F and not on Space; opposite keys held
+///   give left and up;
+/// - the keyboard button's table (DefaultKey.xml) walks on the arrows (W does nothing), jumps on C, and reads the action key on Space;
+/// - a reader that has no table answer (null) uses DefaultKey.xml's keys; a reader that maps W to up moves on W alone.
+/// Run with `-- --options-file &lt;file&gt;` like the other HUD checks (the HUD may write option files). Quits 0 when all hold, 1 on a
+/// failure, 2 without --options-file.
+/// </summary>
+public partial class KeyPresetMoveCheck : Node
+{
+    public override void _Ready()
+    {
+        bool optionsFile = false;
+        var args = OS.GetCmdlineUserArgs();
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--options-file") optionsFile = true;
+        if (!optionsFile)
+        {
+            GD.Print("key preset move: FAIL no --options-file after \"--\": the check would write the shared user option files");
+            GetTree().Quit(2);
+            return;
+        }
+        GetTree().Root.Size = new Vector2I(1280, 720);
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new KeyPresetMoveDriver());
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
+    }
+}
+
+public partial class KeyPresetMoveDriver : Node
+{
+    const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
+    readonly List<string> fails = new();
+    readonly HashSet<Key> held = new();
+    HudScene hud;
+    UiModel model;
+    Func<long, bool?> hudReader;
+    int ticks, step, wait;
+
+    void Check(bool ok, string what) { if (!ok) fails.Add(what); }
+
+    void Press(params Key[] keys)
+    {
+        foreach (var k in keys) { held.Add(k); Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = k, Keycode = k, Pressed = true }); }
+    }
+
+    void Release(params Key[] keys)
+    {
+        foreach (var k in keys) { held.Remove(k); Input.ParseInputEvent(new InputEventKey { PhysicalKeycode = k, Keycode = k, Pressed = false }); }
+    }
+
+    void ReleaseAll()
+    {
+        foreach (var k in new List<Key>(held)) Release(k);
+    }
+
+    static bool Down(long action) => MoveInput.ActionDown(action);
+
+    void Preset(bool mouse) => Check(model.Keys.LoadDefaultKeys(mouse ? KeyTable.DefaultMouseControlKeyPath : KeyTable.DefaultKeyPath, false),
+        "the preset file did not load");   // KeySettingSelectController.SelectMode's call
+
+    public override void _Process(double delta)
+    {
+        if (hud == null)
+        {
+            if (GetTree().CurrentScene is HudScene h && h.IsInsideTree() && Field.LoadComplete) { hud = h; wait = 30; }
+            else if (++ticks > 1200) { Check(false, "timed out waiting for HudScene"); Done(); }
+            return;
+        }
+        if (wait > 0) { wait--; return; }
+        wait = 3;   // the buffered key events reach Input's state in the next frame; the reads after
+        try { Step(); }
+        catch (Exception e) { Check(false, "exception: " + e); Done(); }
+    }
+
+    void Step()
+    {
+        var s = MoveInput.Read();
+        switch (step++)
+        {
+            case 0:
+                hudReader = MoveInput.ActionKeyDown;
+                Check(hudReader != null, "the HUD gave MoveInput no key table read");
+                model = (UiModel)typeof(HudScene).GetField("hudModel", Private)!.GetValue(hud);
+                Check(model?.Keys is { IsEmpty: false }, "the HUD model has no key table");
+                Preset(mouse: true);
+                Press(Key.W);
+                break;
+            case 1:
+                Check(s.Move == new Vector2(0, 1), $"mouse preset, W: move {s.Move}, want (0, 1)");
+                Release(Key.W); Press(Key.Up);
+                break;
+            case 2:
+                Check(s.Move == Vector2.Zero, $"mouse preset, Up: move {s.Move}, the arrows are unbound there");
+                Release(Key.Up); Press(Key.A, Key.D);
+                break;
+            case 3:
+                Check(s.Move == new Vector2(-1, 0), $"mouse preset, A and D: move {s.Move}, want left (-1, 0)");
+                Release(Key.A, Key.D); Press(Key.W, Key.S);
+                break;
+            case 4:
+                Check(s.Move == new Vector2(0, 1), $"mouse preset, W and S: move {s.Move}, want up (0, 1)");
+                Release(Key.W, Key.S); Press(Key.Space);
+                break;
+            case 5:
+                Check(s.Jump, "mouse preset, Space does not jump");
+                Check(!Down(KeyTable.InteractAction), "mouse preset, Space reads as the action key (it only jumps)");
+                Release(Key.Space); Press(Key.C);
+                break;
+            case 6:
+                Check(!s.Jump, "mouse preset, C jumps (Space is its jump key)");
+                Release(Key.C); Press(Key.F);
+                break;
+            case 7:
+                Check(Down(KeyTable.InteractAction), "mouse preset, F does not read as the action key");
+                Check(!s.Jump, "mouse preset, F jumps");
+                Release(Key.F);
+                Preset(mouse: false);
+                Press(Key.Up);
+                break;
+            case 8:
+                Check(s.Move == new Vector2(0, 1), $"keyboard preset, Up: move {s.Move}, want (0, 1)");
+                Release(Key.Up); Press(Key.W);
+                break;
+            case 9:
+                Check(s.Move == Vector2.Zero, $"keyboard preset, W: move {s.Move}, W is a skill key there");
+                Release(Key.W); Press(Key.C);
+                break;
+            case 10:
+                Check(s.Jump, "keyboard preset, C does not jump");
+                Release(Key.C); Press(Key.Space);
+                break;
+            case 11:
+                Check(Down(KeyTable.InteractAction), "keyboard preset, Space does not read as the action key");
+                Release(Key.Space);
+                // a reader with no table answer: DefaultKey.xml's keys
+                MoveInput.ActionKeyDown = _ => null;
+                Press(Key.Left);
+                break;
+            case 12:
+                Check(s.Move == new Vector2(-1, 0), $"no table answer, Left: move {s.Move}, want the default arrows' (-1, 0)");
+                Release(Key.Left);
+                // a reader that binds W to up
+                MoveInput.ActionKeyDown = a => a == KeyTable.MoveUpAction ? Input.IsPhysicalKeyPressed(Key.W) : false;
+                Press(Key.W, Key.Right);
+                break;
+            case 13:
+                Check(s.Move == new Vector2(0, 1), $"a reader with W for up: move {s.Move}, want (0, 1)");
+                ReleaseAll();
+                MoveInput.ActionKeyDown = hudReader;
+                hud.QueueFree();
+                break;
+            case 14:
+                Check(MoveInput.ActionKeyDown == null, "the HUD's exit left its key table read in MoveInput");
+                Done();
+                break;
+        }
+    }
+
+    void Done()
+    {
+        ReleaseAll();
+        foreach (var f in fails) GD.PrintErr("key preset move: " + f);
+        GD.Print(fails.Count == 0 ? "key preset move: PASS" : $"key preset move: FAIL ({fails.Count})");
+        SetProcess(false);
+        GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+}

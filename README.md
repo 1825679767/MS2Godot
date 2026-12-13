@@ -117,12 +117,16 @@ Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
 
 ## Controls
 
-| action | key |
-|---|---|
-| move | arrow keys |
-| jump | `C` or `Alt` |
-| walk (hold) | `,` |
-| climb | up at a ladder or rope |
+| action | key (keyboard mode) | key (mouse mode) |
+|---|---|---|
+| move | arrow keys | `W` `A` `S` `D` |
+| jump | `C` or `Alt` | `Space` or `Alt` |
+| walk (hold) | `,` | `,` |
+| interact / talk | `Space` | `F` |
+| climb | up at a ladder or rope | up at a ladder or rope |
+
+The input-mode button at the top of the HUD switches between the two key sets (the client's `DefaultKey.xml` and
+`DefaultMouseControlKey.xml`); movement follows whatever the key table binds.
 
 Click to move (`--mouse-move`) and gamepad (`--gamepad`) are off by default. Skills, quick slots and dialogs use the
 keys the client's own key table gives them. See [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).

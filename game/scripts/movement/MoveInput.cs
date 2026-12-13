@@ -5,10 +5,11 @@ namespace Ms2Godot.Movement;
 
 /// <summary>
 /// Keyboard state for the local player, by the client's key actions (guideentity: moveUp 0x30d41 ... jump 0x493e1,
-/// walkPress 0x493ea). Default keys from table/default/defaultkey.xml: arrows move, C and Alt jump, comma holds walk.
-/// Nothing else moves: in that table W, A, S and D are skill slot keys (500002, 500005, 500006, 500007) and Shift is
-/// action 300038, so a skill on one of them is not also a move (a move held in the skill's input window would cancel it at
-/// "combo", <see cref="Ms2.Ui.Skills.SkillSwingCancel"/>).
+/// walkPress 0x493ea), read through the key table (<see cref="ActionKeyDown"/>). With table/default/defaultkey.xml arrows
+/// move, C and Alt jump, comma holds walk, and W, A, S and D are skill slot keys (500002, 500005, 500006, 500007), so a
+/// skill on one of them is not also a move (a move held in the skill's input window would cancel it at "combo",
+/// <see cref="Ms2.Ui.Skills.SkillSwingCancel"/>). The upper HUD's input-mode dialog (UIKeySettingSelectDialog) loads
+/// table/default/defaultmousecontrolkey.xml instead: W, S, A, D move, Space and Alt jump, the arrows are unbound.
 /// </summary>
 public static class MoveInput
 {
@@ -30,6 +31,28 @@ public static class MoveInput
     /// <summary>The --gamepad switch: the pad is read as with the pad option (gamepad/bGamePadUse) on (<see cref="PadPoll"/>).</summary>
     public static bool GamePad;
 
+    /// <summary>Unk_PCMove::IsActionKeyDown: a key the key table binds to the action is down (CKeyTable::IsActionKeyDown over
+    /// NiInputKeyboard::KeyIsDown). The HUD sets it to its model's key table: null (no HUD) or a null result (the HUD has
+    /// no key table yet) reads DefaultKey.xml's keys.</summary>
+    public static Func<long, bool?> ActionKeyDown;
+
+    static bool DefaultKeyDown(long action)
+    {
+        static bool K(Key k) => Input.IsPhysicalKeyPressed(k);
+        return action switch
+        {
+            KeyTable.MoveUpAction => K(Key.Up), KeyTable.MoveDownAction => K(Key.Down),
+            KeyTable.MoveLeftAction => K(Key.Left), KeyTable.MoveRightAction => K(Key.Right),
+            KeyTable.JumpAction => K(Key.C) || K(Key.Alt), KeyTable.WalkAction => K(Key.Comma),
+            KeyTable.InteractAction => K(Key.Space),
+            _ => false,
+        };
+    }
+
+    /// <summary>A key the key table binds to the action is down (<see cref="ActionKeyDown"/>): the move, jump and walk reads here
+    /// and the action key's poll (FieldContents) read it, so a preset or rebind moves every one of them.</summary>
+    public static bool ActionDown(long action) => ActionKeyDown?.Invoke(action) ?? DefaultKeyDown(action);
+
     /// <summary>
     /// Unk_PCMove::GetMoveDirection (@0x141683290, unit_141682f80.cpp:313-317) gives no direction while the guide holds
     /// PlayerControl or PlayerMove (CGuideManager::IsRestricted 0x15 / 0x14): no key, pad or click move.
@@ -42,7 +65,7 @@ public static class MoveInput
     /// PlayerMove holds only the move actions.</summary>
     static bool GuideHoldsJump() => Ms2.Ui.Guide.GuideManager.Current?.IsSkillRestricted(JumpAction) == true;
 
-    const int JumpAction = 0x493e1;
+    const int JumpAction = (int)KeyTable.JumpAction;
 
     /// <summary>
     /// A move direction while the app has the focus (g_bAppActive) is a move action key down: Unk_PCMove::IsActionKeyDown (@0x141682fe0,
@@ -62,14 +85,10 @@ public static class MoveInput
         var s = new State();
         if (Blocked()) return s;
         if (PadPoll.Enabled && ReadPad(ref s)) return Hold(s);
-        static bool K(Key k) => Input.IsPhysicalKeyPressed(k);
-        // Unk_PCMove::GetMoveDirection: left wins over right, up over down
-        if (K(Key.Left)) s.Move.X = -1;
-        else if (K(Key.Right)) s.Move.X = 1;
-        if (K(Key.Up)) s.Move.Y = 1;
-        else if (K(Key.Down)) s.Move.Y = -1;
-        s.Jump = K(Key.C) || K(Key.Alt) || (PadPoll.Enabled && PadJump(PadInput.Shared));
-        s.Walk = K(Key.Comma);
+        var (x, y) = KeyTable.MoveDirection(ActionDown);   // Unk_PCMove::GetMoveDirection: left wins over right, up over down
+        s.Move = new Vector2(x, y);
+        s.Jump = ActionDown(JumpAction) || (PadPoll.Enabled && PadJump(PadInput.Shared));
+        s.Walk = ActionDown(KeyTable.WalkAction);
         return Hold(s);
     }
 
@@ -95,7 +114,7 @@ public static class MoveInput
         var pad = PadPoll.Poll();
         if (!pad.Present) return false;
         bool kept = pad.StickKeptSign();
-        bool keyJump = Input.IsPhysicalKeyPressed(Key.C) || Input.IsPhysicalKeyPressed(Key.Alt);
+        bool keyJump = ActionDown(JumpAction);
         if (pad.CursorMode)
         {
             if (!PadMoveKeyDown(pad)) return false;
@@ -105,7 +124,7 @@ public static class MoveInput
         if (!pad.LeftStickMoveDir(out float x, out float y)) return false;
         s.Move = kept ? new Vector2(x, y) : Vector2.Zero;
         int pct = Mathf.Max(Mathf.Abs(pad.LeftStickXPercent), Mathf.Abs(pad.LeftStickYPercent));
-        s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || Input.IsPhysicalKeyPressed(Key.Comma);
+        s.Walk = (StickWalks && pct <= GameOptions.GamePad.LStick) || ActionDown(KeyTable.WalkAction);
         s.Jump = keyJump || PadJump(pad);
         return true;
     }
