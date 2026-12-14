@@ -32,6 +32,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public float Extra;                           // a pc's m_f170 (the emotion states' offsetNameTag)
         public NpcRow Row; public bool Dead;          // npcs
         public long MaidUid; public bool TitleDirty;  // npcs with a maid: CNpc m_nE48 and the entity's dirty flag (m_48) until its next drawn frame
+        public int PetId, PetOwner;                   // pets: the pet id (CPet::SetPetId) and the owner's object id
         public Node3D Model; public string Dummy;     // npcs: the model the tag hangs from and its dummy (UINameTag::Entity m_28)
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
@@ -151,6 +152,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         {
             Root = root, Node = node, Offset = npcOffset, Row = row, Color = color, Model = model, Dummy = UiDummy,
             MaidUid = maidUid, TitleDirty = maidUid > 0,
+            PetId = pet?.NpcId ?? 0, PetOwner = pet?.OwnerId ?? 0,
             Anchor = () => DummyAnchor.Point(row.EffectDummies, UiDummy, model, "Scene Root") ?? root.GlobalPosition,
         });
     }
@@ -202,6 +204,12 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
 
     /// <summary>The title reads since the tag was built (the test's counter; zero in a steady state).</summary>
     public int TitleReads { get; private set; }
+    /// <summary>The owner's worn pet skin gem's pet id (PC::GetPetSkinGem), by the owner's object id; 0 for none.</summary>
+    public Func<int, int> PetSkinOf = owner => Ms2Godot.World.NpcEmoticons.Live?.WornPetSkinId(owner) ?? 0;
+
+    /// <summary>CPet::vfunc_89's row part (<see cref="Ms2.Ui.Items.PetActor.TagRowOffset"/>), read again each frame as the owner's
+    /// gem may change.</summary>
+    float PetRowOffset(Tag t) => Ms2.Ui.Items.PetActor.TagRowOffset(tables.Pets, t.PetId, t.PetOwner != 0 ? PetSkinOf(t.PetOwner) : 0);
 
     /// <summary>The npc's hidden flag (GameObject::FUN_14123c660, m_unk_b0): UIHudEntity::Entity::vfunc_8
     /// (uihudentity.cpp:200-210) hides the tag of a hidden actor that rides nothing.</summary>
@@ -526,7 +534,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             OnDrawn(t, wasOn);
             t.Node.Modulate = new Color(1, 1, 1, NpcPresence.TagAlpha(d));
             var p = camera.UnprojectPosition(head);
-            p.Y += (t.Offset + t.Extra + (t.Ride?.NameTagOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, head))) * u;
+            p.Y += (t.Offset + t.Extra + (t.PetId != 0 ? PetRowOffset(t) : 0) + (t.Ride?.NameTagOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, head))) * u;
             t.Node.Position = UiScale.StagePoint(p, u);
         }
         if (gone != null) foreach (var r in gone) if (tags.Remove(r, out var t)) t.Node.QueueFree();

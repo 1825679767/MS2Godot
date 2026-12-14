@@ -24,7 +24,8 @@ namespace Ms2.Ui.Hud;
 /// <para>
 /// The other gem types need nothing here: the damage font (2), tombstone (5) and swim (6) gems are read where they act, and
 /// the base CGemBase::vfunc_6 / vfunc_7 (itemgem.cpp @0x1405a3ad0 / @0x1405a3b10, "return 1") are all the buff (8), 9, pet skin (11) and 12
-/// gems have: a pet skin gem's pet id is only read by the pet's own look.
+/// gems have: a pet skin gem's pet id (<see cref="WornPetSkinId"/>) is only read by the owner's pet, for its name tag's offset
+/// (CPet::vfunc_89, <see cref="Ms2.Ui.Items.PetActor.TagRowOffset"/>); the pet's look is the npc the server sends.
 /// </para>
 /// </summary>
 public sealed class GemEquip
@@ -145,6 +146,10 @@ public sealed class GemEquip
 
     /// <summary>FUN_141270740(type) != 0: a gem of the type is worn and usable.</summary>
     public bool Worn(int type) => items.TryGetValue(type, out var g) && CanUse(g);
+
+    /// <summary>The worn pet skin gem's pet id (PC::GetPetSkinGem's CGemPetSkin m_nPetId, @0x14165df00; the feature test is the
+    /// caller's): 0 when no usable pet skin gem is worn.</summary>
+    public int WornPetSkinId() => items.TryGetValue(Ms2.Ui.Items.PetActor.PetSkinGemType, out var g) && CanUse(g) ? g.Record?.GemPetId ?? 0 : 0;
 
     /// <summary>FUN_141270740(type)'s gem id (CGemBase::GetGemId): 0 when no gem of the type is worn and usable.</summary>
     public int WornGemId(int type) => items.TryGetValue(type, out var g) && CanUse(g) ? g.GemId : 0;

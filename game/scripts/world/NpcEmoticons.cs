@@ -819,6 +819,16 @@ public sealed partial class NpcEmoticons : CanvasLayer
     /// PC (an npc caster).</summary>
     public int WornGemId(int objectId, int type) => pcs.TryGetValue(objectId, out var x) ? x.Gems.WornGemId(type) : 0;
 
+    int petSkinFeature = -1;
+
+    /// <summary>PC::GetPetSkinGem (@0x14165df00) of a PC of the field: the worn pet skin gem's pet id, 0 for none, for a feature
+    /// 0x6c off or no such PC. Read per frame by the pets' name tags: no allocation.</summary>
+    public int WornPetSkinId(int objectId)
+    {
+        if (petSkinFeature < 0) petSkinFeature = GameOptions.FeatureEnabled(Ms2.Ui.Items.PetActor.PetSkinFeature) ? 1 : 0;
+        return petSkinFeature == 1 && pcs.TryGetValue(objectId, out var x) ? x.Gems.WornPetSkinId() : 0;
+    }
+
     /// <summary><see cref="WornGemId"/> for a PC that may have come in since the last frame's sync (a PC that spawns already
     /// dead builds its tomb before the balloons' tick saw it): the field's PCs synced first when it is not known yet.</summary>
     public int WornGemIdSynced(int objectId, int type)

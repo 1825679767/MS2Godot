@@ -82,4 +82,22 @@ public static class PetActor
         string prefix = common(tamingPointMax ? "s_pet_tamingnpc_max_perfix_name" : "s_pet_tamingnpc_default_perfix_name");
         return ClientFormat.Format(common("s_pet_tamingnpc_name"), prefix, name);
     }
+
+    /// <summary>GEM_PETSKIN (itemgem.h): the pet skin gem, the type PC::GetPetSkinGem (@0x14165df00) asks the PC's gems for.</summary>
+    public const int PetSkinGemType = 11;
+    /// <summary>The feature PC::GetPetSkinGem tests before it looks at the gems (IsFeatureEnabled(0x6c)).</summary>
+    public const int PetSkinFeature = 0x6c;
+
+    /// <summary>
+    /// The pet row's part of the name tag offset, CPet::vfunc_89 (@0x140b0fca0, unit_140b0f4c0_petactor.cpp:307-325): the pet's own
+    /// row's nameTagOffsetY, or that of the row of the pet skin gem the owner wears (<paramref name="skinPetId"/>, the gem's pet id;
+    /// 0 for none) when the table has a row for it. The tag's offset is that plus the actor's two (OffsetNpcNametag and m_f170).
+    /// </summary>
+    public static float TagRowOffset(PetDataTable pets, int petId, int skinPetId)
+    {
+        float row = 0;
+        if (pets?.Find((uint)petId) is { } own) row = own.NameTagOffsetY;
+        if (skinPetId != 0 && pets?.Find((uint)skinPetId) is { } skin) row = skin.NameTagOffsetY;
+        return row;
+    }
 }
