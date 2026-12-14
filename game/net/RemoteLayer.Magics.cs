@@ -351,6 +351,9 @@ public sealed partial class RemoteLayer
             owner.TaxiCall = null;
             call?.LeaveState();
         };
+        // StateTaxiCall::vfunc_6 (statetaxicalldata.cpp:319-326): a hit sends a running call outside 0x69 to Idle, whose
+        // exit (TaxiCallLeft) shows the body
+        st.TaxiCallHurt = () => owner.TaxiCall is { Finished: false } call && call.Phase != Ms2.Ui.TaxiCallState.Leave;
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";

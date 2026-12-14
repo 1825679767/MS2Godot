@@ -580,6 +580,10 @@ public sealed class RemotePcStates
     public Action<float> TaxiCallFrame;
     /// <summary>StateTaxiCall::vfunc_5 (@0x1417fd600, :222-233): the body shown (vfunc_23(0)); the bar is MyPC's.</summary>
     public Action TaxiCallLeft;
+    /// <summary>StateTaxiCall::vfunc_6 (@0x1417fdae0, statetaxicalldata.cpp:319-326), the hit reaction: true when the owner's
+    /// call goes back to Idle (vfunc_59(1)) with its body shown (vfunc_23(0), which <see cref="TaxiCallLeft"/> does on the way
+    /// out), i.e. while a call runs outside phase 0x69.</summary>
+    public Func<bool> TaxiCallHurt;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -3671,10 +3675,17 @@ public sealed class RemotePcStates
     /// <summary>
     /// The current state's vfunc_6, which PC::vfunc_33 / vfunc_35 call after a hit of damage that changed no state
     /// (pc.cpp:925-952, :1048-1075: pState is the state before the reaction then). StateDash::vfunc_6 (@0x1417c0470,
-    /// state.cpp:1900-1909): in the rush the PC goes on hit (0x20) and plays HIT (0x35); State::vfunc_6 does nothing.
+    /// state.cpp:1900-1909): in the rush the PC goes on hit (0x20) and plays HIT (0x35). StateTaxiCall::vfunc_6
+    /// (@0x1417fdae0, statetaxicalldata.cpp:319-326): outside phase 0x69 the call goes to Idle (<see cref="TaxiCallHurt"/>).
+    /// State::vfunc_6 does nothing.
     /// </summary>
     public void Hurt()
     {
+        if (Cur == StateTaxiCall)
+        {
+            if (TaxiCallHurt?.Invoke() == true) ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateDash || subs[StateDash] != 0x1d) return;
         subs[StateDash] = 0x20;
         if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);

@@ -3799,6 +3799,32 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void TaxiCallHitGoesToIdleOutsideTheLeavePhase() {
+        // StateTaxiCall::vfunc_6 (statetaxicalldata.cpp:319-326): a hit sends the owner to Idle (vfunc_59(1)) and shows its
+        // body (vfunc_23(0), the exit's) unless the phase is 0x69, where the call goes on
+        foreach (bool leavePhase in new[] { false, true }) {
+            var (b, sm, states) = OnIdle();
+            var log = new List<string>();
+            sm.TaxiCallEntered = () => log.Add("enter");
+            sm.TaxiCallLeft = () => log.Add("left");
+            sm.TaxiCallHurt = () => !leavePhase;
+            sm.Push(Rec(RemotePcStates.StateTaxiCall, 0, b.Position, Vector2.Zero, 0f));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTaxiCall));
+            sm.Hurt();
+            if (leavePhase) {
+                Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateTaxiCall), "0x69 keeps the call");
+                Assert.That(log, Is.EqualTo(new[] { "enter" }));
+            }
+            else {
+                Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle), "a hit ends the call");
+                Assert.That(log, Is.EqualTo(new[] { "enter", "left" }), "the exit (body shown) runs once");
+                sm.Hurt();
+                Assert.That(log, Is.EqualTo(new[] { "enter", "left" }));
+            }
+        }
+    }
+
     [Test] public void TaxiCallCrawlDashAndWeddingEntersPlayAtRateOne() {
         // State::vfunc_4 (state.cpp:599-609) sets the rate to 1 (vfunc_10(..., 1.0f, 0)) at the top of StateTaxiCall::vfunc_4
         // (statetaxicalldata.cpp:170), StateCrawl::vfunc_4 (state.cpp:1642), StateDash::vfunc_4 (:1784) and
