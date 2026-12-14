@@ -4499,7 +4499,10 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateJump::vfunc_3 (statejump.cpp:175-214): while the controller jumps, a first direction after a jump from standing
     /// sets the speed to 1 m/s; the air velocity is the direction times the speed and the scale; once the jump has ended
-    /// the PC lands. STILL-OPEN: the jump-to target (FUN_14166dbb0, m_pos920).
+    /// the PC lands. The jump-to target branch (statejump.cpp:182-191: steer toward FUN_14166dbb0's m_pos920 when it is not
+    /// zero) never runs: m_pos920 is ZERO from the PCBase constructor (pcbase.cpp:786) and its only setter,
+    /// PCBase::FUN_14166d9d0 (@0x14166d9d0, pcbase.cpp:1455-1458), has no call or pointer in the exe (a rel32 call/jmp and
+    /// absolute-address scan of .text finds none; the getter's two calls are this vfunc_3's).
     /// </summary>
     void JumpMove(float dt)
     {
