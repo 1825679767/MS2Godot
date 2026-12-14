@@ -53,4 +53,32 @@ public class HitRecordGateTests
         Assert.That(HitRecordGate.Reached(Packet(5, 20, 10, 50), Anchors, scratch), Is.EqualTo(3));
         Assert.That(scratch.Count, Is.EqualTo(2));
     }
+
+    /// <summary>The early return comes before FUN_14146bc80 (scenestategame.cpp:7820), so the record consumers of vfunc_35
+    /// stop there too: no NotifyDamagedMyPC (MyPC::vfunc_113), no meter record (PCBase::vfunc_113, pc.cpp:1086 and
+    /// npcactorandvibrate.cpp:2001) and no taming miss (OnSplashDamageRecord / FUN_141671c20, npcactorandvibrate.cpp:1960-1963)
+    /// for the anchorless npc or the own player after it; the player before it keeps all three.</summary>
+    [Test]
+    public void TheRecordConsumersStopAtTheAnchorlessNpc()
+    {
+        // region 900's skill: 100 level 2, an attack with no damage of main type 0x12 (DamageNumbersTests.Damage)
+        var hits = new[] { new Hit(2, -20) };
+        var d = new SkillDamage { Mode = 5, OwnerId = 77, RegionId = 900 };
+        foreach (int id in new[] { 10, 30, 40 }) d.Targets.Add(new HitTarget(id, hits, default, default));
+        int reached = HitRecordGate.Reached(d, Anchors, new List<Vector3>());
+        Assert.That(reached, Is.EqualTo(1));
+
+        Assert.That(MasteryEvents.SelfRecords(d, 40, _ => true, _ => true, id => id == 900, reached), Is.Empty,
+            "the own player after the anchorless npc gets no NotifyDamagedMyPC");
+        Assert.That(MasteryEvents.SelfRecords(d, 10, _ => true, _ => true, id => id == 900, reached), Is.EqualTo(new long[] { -20 }),
+            "the target before it does");
+
+        Assert.That(Ms2.Net.Packets.BattleRecordManager.DamageRecords(d, _ => true, _ => true, id => id == 900, reached),
+            Is.EqualTo(new[] { (77, 10, hits) }), "only the target before it reaches the meters");
+
+        var into = new List<int>();
+        DamageNumbers.TamingMisses(d, DamageNumbersTests.Damage, skill => skill == 100 ? 0x12 : 0, _ => true, into,
+            rid => rid == 900 ? (100, (short)2) : null, reached);
+        Assert.That(into, Is.EqualTo(new[] { 10 }), "one taming miss, on the target before it");
+    }
 }

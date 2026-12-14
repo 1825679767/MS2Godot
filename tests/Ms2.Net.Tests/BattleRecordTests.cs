@@ -196,6 +196,21 @@ public class BattleRecordTests {
         Assert.That(m.GetRecord(1, 1000).Amount(BattleRecord.Dealt), Is.EqualTo(5), "one target in the field; mode 6 credits no one");
     }
 
+    /// <summary>OnRegionSkillDamage (scenestategame.cpp:7793-7820) returns at a target npc with property tag 0x1d and no
+    /// anchors, before FUN_14146bc80: the targets from there on reach no vfunc_113, so the meters take only the ones before.</summary>
+    [Test]
+    public void ARegionPacketEndedEarlyRecordsOnlyTheTargetsBefore() {
+        var hits = new[] { new Hit(0, -5) };
+        var d = new SkillDamage { Mode = 5, OwnerId = 10, RegionId = 900, Targets = { new HitTarget(31, hits, default, default), new HitTarget(32, hits, default, default) } };
+        Assert.That(BattleRecordManager.DamageRecords(d, _ => true, _ => true, id => id == 900, 1), Is.EqualTo(new[] { (10, 31, hits) }));
+        Assert.That(BattleRecordManager.DamageRecords(d, _ => true, _ => true, id => id == 900, 0), Is.Empty);
+        var m = Manager();
+        m.AddPartyMemberRecord(1000);
+        m.StartGroup(1);
+        m.Record(d, _ => true, _ => true, id => id == 900, 1);
+        Assert.That(m.GetRecord(1, 1000).Amount(BattleRecord.Dealt), Is.EqualTo(5), "the second target is past the end");
+    }
+
     [Test]
     public void ThePartyBookAddsAndRemovesTheMembersRecords() {
         var m = Manager();
