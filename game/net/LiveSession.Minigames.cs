@@ -18,6 +18,8 @@ public partial class LiveSession
     public event Action<CardReverseMessage> CardReverseReceived;
     /// <summary>CNetworkService::OnSpectateMushtopia (@0x14173d180): each read message.</summary>
     public event Action<SpectateMushtopiaMessage> SpectateMushtopiaReceived;
+    /// <summary>Our Design Lab project answer (Ugd 0x11D): each read reply, for the maker console.</summary>
+    public event Action<UgdReply> UgdReceived;
 
     /// <summary>The last minigame packet received and sent (for the live checks): the packet is kept, its text built only when read.</summary>
     object lastMinigameIn, lastMinigameOut;
@@ -35,6 +37,7 @@ public partial class LiveSession
     void OnMapleopoly(MapleopolyMessage m) { NoteMinigameIn(m); MapleopolyReceived?.Invoke(m); }
     void OnCardReverseGame(CardReverseMessage m) { NoteMinigameIn(m); CardReverseReceived?.Invoke(m); }
     void OnSpectateMushtopia(SpectateMushtopiaMessage m) { NoteMinigameIn(m); SpectateMushtopiaReceived?.Invoke(m); }
+    void OnUgd(UgdReply m) { NoteMinigameIn(m); UgdReceived?.Invoke(m); }
 
     /// <summary>An own minigame send (FUN_140710590). False offline.</summary>
     public bool SendMinigame(Ms2.Net.Wire.IOutPacket p)

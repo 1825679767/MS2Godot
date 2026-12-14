@@ -199,6 +199,7 @@ static class Gms2Opcodes {
         [Inbound.CardReverseGame] = 0xDC,       // upstream SendOp CardReverseGame
         [Inbound.Mapleopoly] = 0xE7,            // upstream SendOp Mapleopoly
         [Inbound.SpectateMushtopia] = 0x11C,    // upstream SendOp SpectateMushtopia
+        [Inbound.Ugd] = 0x11F,                  // the KMS 0x11D + 2 (the +2 band 0x11C..0x12B); our Design Lab answer, no upstream row
         [Inbound.ProxyGameObj] = 0x80,
         [Inbound.BadgeEquip] = 0x81,
         [Inbound.Taxi] = 0x82,

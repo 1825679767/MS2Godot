@@ -275,6 +275,7 @@ public enum Inbound : ushort {
     CardReverseGame = 0xDA,     // RecvOp CardReverseGame (commonfiles/opcodes.h:223): UICardReverseGameDialog::vfunc_79 @0x140f26e00 (uicardreversegamedialog.cpp); GMS2 0xDC
     Mapleopoly = 0xE5,          // RecvOp Mapleopoly (commonfiles/opcodes.h:233): UIBlueMarbleGameDialog (uibluemarblegamedialog.cpp); GMS2 0xE7
     SpectateMushtopia = 0x11A,  // RecvOp SpectateMushtopia (commonfiles/opcodes.h:281): CSceneStateGame::OnSpectateMushtopia @0x14173d180 (scenestategame.cpp:8719); GMS2 0x11C
+    Ugd = 0x11D,                // our Design Lab project answers (no retail handler: the stock client reads no Ugd reply); GMS2 0x11F, where no server sends it
     BonusGame = 0x7C,           // RecvOp BonusGame (commonfiles/opcodes.h:132): the roulette dialog (UIRouletteDialog, UI id 0x4e6d); GMS2 0x7E
     PlayInstrument = 0xC7,      // RecvOp PlayInstrument: CInstrumentManager::OnPacket @0x140d061b0 (instrumentmanager.cpp:334), routed by CSceneStateGame::OnPlayInstrument (scenestategame.cpp:3851); GMS2 0xC9
     UgcItemTitle = 0xFD,        // RecvOp UgcItemTitle: CSceneStateGame::OnUgcItemTitle @0x14173b220 (scenestategame.cpp:8524); GMS2 0xFF
