@@ -440,7 +440,7 @@ public partial class TextNode : Node2D
         if (root == null || Math.Abs(factor - 1) < 1e-9) return 0;
         int kept = 0;
         if (root is TextNode t) return t.RescaleBy(factor) ? 0 : 1;
-        foreach (var c in root.GetChildren()) kept += RescaleTree(c, factor);
+        for (int i = 0, n = root.GetChildCount(); i < n; i++) kept += RescaleTree(root.GetChild(i), factor);
         return kept;
     }
 
