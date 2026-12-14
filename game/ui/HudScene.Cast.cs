@@ -525,8 +525,10 @@ public partial class HudScene
     /// A record attached to an actor (m_nB0) also polls FUN_1417f0230 (:3003) after the keys, its record over theirs
     /// (<see cref="PollHoldAttack"/>, <see cref="HoldAttack.KeyPollRuns"/>).
     /// A press this frame that the request refused polls the auto change too (<see cref="SkillCast.AutoChangePoll.AfterPress"/>).
-    /// STILL-OPEN: a record a motion other than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
-    /// m_spNext).
+    /// A record accepted in a motion other than the last stays the next cast until that motion ends: the end casts the next
+    /// motion instead (FUN_1417ee120 :2965-2980, <see cref="OwnNextMotion"/>, m_spNext left), whose state enter drops it
+    /// (StateSkill::vfunc_2 :488 -> FUN_1417f0940 :2211 m_spNext = 0, <see cref="StartOwnAttacks"/>); a chain type started it
+    /// before (<see cref="TryChainOwn"/>).
     /// </summary>
     bool OwnPress(CastRecord r, bool log = true)
     {
@@ -1477,7 +1479,7 @@ public partial class HudScene
         Net.LiveSession.Instance?.HeldItem.EnterSkill(r.Skill.ReleaseObjectWeapon);
         ownQueued = null;                          // StateSkill::vfunc_4 (stateskill.cpp:416)
         ownChainType = 0;                          // :412
-        ownNext = null;                            // the enter clears m_spNext and the combo flags (:403-412)
+        ownNext = null;                            // the motion's start clears m_spNext (vfunc_2 :488 -> FUN_1417f0940 :2211)
         ownWindow = default;                       // m_b11c-m_b11e too (:413-415)
         ownSwing.Reset();                          // the motion's start (FUN_1417f0940 :2215-2216)
         ownAuto.Clear();
