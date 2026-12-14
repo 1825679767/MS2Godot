@@ -80,6 +80,18 @@ public sealed class EquipmentSlots
             if (items[slot, layer] is { } item && shown[slot, layer]) yield return item;
     }
 
+    /// <summary>
+    /// CEquipment::CollectShownItems (@0x1411e1b80, equipment.cpp:850-862): per slot in m_slots order, the item of each layer whose
+    /// shown flag is set (the client walks 6 layers; layers 3 to 5 are never loaded here, so these are 0 to 2). A worn item
+    /// answers once, by its first model group's slot.
+    /// </summary>
+    public IEnumerable<Item> Shown()
+    {
+        for (int slot = 0; slot < SlotCount; slot++)
+            for (int layer = 0; layer < LayerCount; layer++)
+                if (items[slot, layer] is { } item && shown[slot, layer]) yield return item;
+    }
+
     /// <summary>CEquipment::GetItemAt(slot, layer): the item in the slot at the layer, null when none.</summary>
     public Item At(int slot, int layer) =>
         slot >= 0 && slot < SlotCount && layer >= 0 && layer < LayerCount ? items[slot, layer] : null;

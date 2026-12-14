@@ -402,8 +402,10 @@ public sealed partial class InventoryController
     /// scene). MyPC::FUN_14152e7f0 (mypc.cpp:3940): a shown worn item that is not a fixed body part (CItem::HasAnyEquipSlotOf,
     /// item.cpp:1373: no model group of g_ItemFunctionFlags) and whose data gender (m_n13c) is not 2 is box BlockFormat(0x2f3).
     /// Else the <see cref="UseFunctionBox"/> of FormatStringId(0x2f2, the player's name), Enter not answering it. Returns 1
-    /// on every path; the yes sends the plain use. The worn items are the record's equips and its second outfit layer (CollectShownItems walks all 6 layers, equipment.cpp:850); which of them CollectShownItems
-    /// (equipment.cpp:850) skips as not shown is not modelled.
+    /// on every path; the yes sends the plain use. The worn items are CEquipment::CollectShownItems' (@0x1411e1b80,
+    /// equipment.cpp:850: every layer's slot items whose m_bShown is set, <see cref="EquipmentSlots.Shown"/>): the record's equips
+    /// and second outfit layer put in the slots as ApplyEquipItem does, so each worn item counts once by its first model group's
+    /// slot, and an item that has no slot there (no model group) or whose first slot a later item took is not counted.
     /// </summary>
     bool ChangeGender(Item item)
     {
@@ -412,10 +414,10 @@ public sealed partial class InventoryController
             ShowCommonBox(ChangeGenderWeddingKey);
             return true;
         }
-        bool BlocksGenderChange(Ms2.Net.Packets.EquipItem e) => Model.Tables.Items.Get(e.Id) is { } d && d.GenderLimit != 2
-            && !(Model.Tables.ItemModels.Get(d.ItemPreset) is { } m && MyInfoController.FixedPartGroups.Any(m.HasSlotType));
+        bool BlocksGenderChange(Item worn) => worn.Data.GenderLimit != 2
+            && !(Model.Tables.ItemModels.Get(worn.Data.ItemPreset) is { } m && MyInfoController.FixedPartGroups.Any(m.HasSlotType));
         var wearer = Wearer?.Invoke();
-        if (wearer != null && (wearer.Equips?.Any(BlocksGenderChange) == true || wearer.Outfit2?.Any(BlocksGenderChange) == true))
+        if (wearer != null && EquipmentSlots.Of(wearer, Model.Tables.Items, Model.Tables.ItemModels) is { } slots && slots.Shown().Any(BlocksGenderChange))
         {
             ShowBox(MessageBoxQueue.Create(0, ClientFormat.Format(Model.Tables.Common(0x2f3) ?? ""), null, ""));
             return true;

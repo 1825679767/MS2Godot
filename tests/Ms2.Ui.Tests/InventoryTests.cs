@@ -2644,7 +2644,7 @@ public partial class InventoryTests
         var t = model.Tables;
         bool Fixed(ItemData d) => t.ItemModels.Get(d.ItemPreset) is { } m && MyInfoController.FixedPartGroups.Any(m.HasSlotType);
         var ids = ItemFunctionSweepTests.ItemIds(Packs()).Distinct().OrderBy(i => i).Select(t.Items.Get).Where(d => d is { Type: 1 }).ToList();
-        var gendered = ids.First(d => d.GenderLimit != 2 && !Fixed(d) && t.ItemModels.Get(d.ItemPreset) != null);
+        var gendered = ids.First(d => d.GenderLimit != 2 && !Fixed(d) && t.ItemModels.Get(d.ItemPreset) is { SlotTypes.Count: > 0 } m && m.SlotTypes[0] is > 0 and < 19);
         var part = ids.First(d => d.GenderLimit != 2 && Fixed(d));
         var worn = new List<EquipItem> { new() { Id = part.Id, Uid = 2, Slot = EquipSlot.FA, Rarity = 1 } };
         c.Wearer = () => new PcInfo { Level = 50, JobGroup = 10, Equips = worn };
@@ -2686,6 +2686,26 @@ public partial class InventoryTests
         c.UseItem(item, true);
         Assert.That(boxes[^1].Type, Is.EqualTo(0x11), "state 5 (after a divorce) asks");
         Assert.That(sent.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    [GameData]
+    public void AGenderChangeIgnoresAWornItemTheEquipmentDoesNotShow()
+    {
+        // MyPC::FUN_14152e7f0 (mypc.cpp:3940) asks CEquipment::CollectShownItems (equipment.cpp:850), which only returns the items
+        // whose slot has m_bShown set (equipment.cpp:2191: the first model group's slot). A model whose first group is 0 (type 0 of
+        // FUN_141420990: no slot) never reaches a slot, so a worn gendered item of that kind blocks nothing.
+        var (c, model, item, sent, boxes, raised) = UseSetup("ChangeGender", 20300007);
+        model.Player.Name = "Tester";
+        var t = model.Tables;
+        bool Fixed(ItemData d) => t.ItemModels.Get(d.ItemPreset) is { } m && MyInfoController.FixedPartGroups.Any(m.HasSlotType);
+        var ids = ItemFunctionSweepTests.ItemIds(Packs()).Distinct().OrderBy(i => i).Select(t.Items.Get).Where(d => d is { Type: 1 }).ToList();
+        var slotless = ids.FirstOrDefault(d => d.GenderLimit != 2 && !Fixed(d) && t.ItemModels.Get(d.ItemPreset) is { SlotTypes.Count: > 0 } m && m.SlotTypes[0] == 0);
+        if (slotless == null) Assert.Ignore("the data has no gendered item whose model has no slot group");
+        c.Wearer = () => new PcInfo { Level = 50, JobGroup = 10, Equips = new List<EquipItem> { new() { Id = slotless.Id, Uid = 11, Slot = EquipSlot.CL, Rarity = 1 } } };
+        Assert.That(c.UseItem(item, true), Is.True);
+        Assert.That(boxes.Single().Type, Is.EqualTo(0x11), $"item {slotless.Id} has no slot group: not shown, the confirm box (not 0x2f3)");
+        Assert.That((sent.Count, raised.Count), Is.EqualTo((0, 0)));
     }
 
     [Test]
