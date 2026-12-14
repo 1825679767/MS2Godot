@@ -566,6 +566,7 @@ public partial class LiveSession
                     case Ms2.Ui.CubeCraftState.PlaceAnswer.BuildNotice: ShowBuildNotice(turned.Error); break;
                 }
                 bool done = FieldCubeCells()?.Apply(turned) ?? false;
+                if (done && selfObject != -1 && turned.CharacterId == selfObject) OwnCubesEdited?.Invoke();
                 if (LiveCheck) GD.Print($"live: ResponseCube 0xe error {turned.Error} cell 0x{turned.Cell:x} rotation {turned.Rotation}{(done ? ", cube turned" : "")}");
                 return;
             }
@@ -892,10 +893,11 @@ public partial class LiveSession
     /// <summary>A password cube's use reply (OpenSubKindDialog case 6, OpenHomePassword @0x1412282a0) with the cube's id; the HUD
     /// opens UIHomePasswordDialog.</summary>
     public event Action<string> HomePasswordRequested;
+    /// <summary>The own player's place, remove or rotate of a cube was applied (the Design Lab console's unsaved-cubes flag: a script's cubes carry another actor).</summary>
+    public event Action OwnCubesEdited;
+
     /// <summary>A cube of sub-kind 5 (BeautyMirror) asked for its sub scene (OpenSubKindDialog case 5, OpenCubeSubScene
     /// @0x141228200): the beauty shop scene with the cube's id.</summary>
-    /// <summary>The own player's place or remove of a cube was applied (the Design Lab console's unsaved-cubes flag: a script's cubes carry another actor).</summary>
-    public event Action OwnCubesEdited;
     public event Action<string> CubeSubSceneRequested;
 
     /// <summary>A summon cube's use reply (OpenSubKindDialog case 7, OpenHomeSummon @0x141228340) with the cube's id; the HUD opens
