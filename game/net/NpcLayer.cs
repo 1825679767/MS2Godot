@@ -174,6 +174,12 @@ public sealed partial class NpcLayer
         /// (vfunc_123(0)'s names, FUN_14166de90's key 0 list).</summary>
         public int ReviveTiredSeq = -2;
         public int[] ReviveIdleSeqs;
+        /// <summary>StateIdlePet's sub-state m_n10 (1, 0x10 after a skill use, 0x11 after the tomb hit).</summary>
+        public int PetSub = 1;
+        /// <summary>A pet voice line was given (its state is kept by <see cref="World.NpcEmoticons.PetVoiceLine"/>).</summary>
+        public bool PetVoiced;
+        /// <summary>The body's sequence ids of the SKILL action (0x43), read at the first skill sub-state.</summary>
+        public int[] PetSkillSeqs;
         public Ms2.Net.Replay.StunState Stun;     // StateStun (0x12), made at the first stun buff entry; kept across entries as the client's is
         public string StunAnimation;              // the list's m_motion.m_strStunAnimation (additionalcli_2.cpp:830), StateStun sub 0x46's
         public bool StunPaused;                   // GameObject::FUN_14123d7a0("stun", 1): the body's animation paused (sub 0x41)
@@ -2886,6 +2892,14 @@ public sealed partial class NpcLayer
 
     /// <summary>FUN_1410943b0(npc, kind): the npc's script line (<see cref="World.NpcEmoticons.ScriptLine"/>), by object id.</summary>
     public Action<int, int> ScriptLine = (id, kind) => World.NpcEmoticons.Live?.ScriptLine(id, kind);
+    /// <summary>StateIdlePet::PlayPetVoice(kind) on the pet of this object id (<see cref="World.NpcEmoticons.PetVoiceLine"/>): the
+    /// text the balloon shows, null for none.</summary>
+    public Func<int, int, string> PetVoiceLine = (id, kind) => World.NpcEmoticons.Live?.PetVoiceLine(id, kind);
+    /// <summary>StateIdlePet::EndOfSequence's voice part on the pet of this object id (<see cref="World.NpcEmoticons.PetSequenceEnded"/>):
+    /// true when m_nVoiced was set and no balloon shows (the sub-state goes back to 1).</summary>
+    public Func<int, bool> PetSequenceEnded = id => World.NpcEmoticons.Live?.PetSequenceEnded(id) ?? true;
+    /// <summary>The pet voice lines given (kind, text or null), for the checks.</summary>
+    public Action<int, int, string> PetVoiceGiven;
     /// <summary>The regen shows (StateRegen's delay over), for the checks.</summary>
     public int RegenShows { get; private set; }
 
@@ -3068,6 +3082,11 @@ public sealed partial class NpcLayer
 
     /// <summary>The npc's state (GetCurStateId), 0 when there is no npc of the id.</summary>
     public byte StateOf(int id) => inst.TryGetValue(id, out var i) ? i.State : (byte)0;
+
+    /// <summary>The pet's idle sub-state (StateIdlePet m_n10), whether it spoke in it (m_nVoiced), and whether the sequence playing
+    /// is the SKILL action's (for the checks).</summary>
+    public (int Sub, bool Voiced, bool SkillSeq, int SkillSeqs) PetSubOf(int id) =>
+        inst.TryGetValue(id, out var i) ? (i.PetSub, i.PetVoiced, i.PetSkillSeqs != null && Array.IndexOf(i.PetSkillSeqs, i.Sequence) >= 0, i.PetSkillSeqs?.Length ?? -1) : default;
 
     /// <summary>AdditionalCliList::FUN_1409713b0's owner checks (additionalcli_2.cpp:788-794) for an npc: its current health
     /// (FUN_141670a00(4)) and its state's vfunc_17 (<see cref="Ms2.Net.Replay.StunState.BuffMayEnter"/>; the riding holder test is a
@@ -3288,9 +3307,12 @@ public sealed partial class NpcLayer
     }
 
     /// <summary>The body's sequence ids of the IDLE action's names (FUN_14166de90's key 0 list: the names the body has).</summary>
-    int[] IdleSequences(Inst i)
+    int[] IdleSequences(Inst i) => ActionSequences(i, 0);
+
+    /// <summary>The body's sequence ids of the action's names (FUN_14166de90's list of the action: the names the body has).</summary>
+    int[] ActionSequences(Inst i, int action)
     {
-        if (!Actions().TryGetValue(Movement.ActionAnims.TypeName(0), out var names)) return Array.Empty<int>();
+        if (Movement.ActionAnims.TypeName(action) is not { } type || !Actions().TryGetValue(type, out var names)) return Array.Empty<int>();
         var ids = new List<int>(names.Length);
         foreach (var n in names)
             if (i.Model.Kfm.ByName(n) is { } seq) ids.Add(seq.Id);
@@ -3319,36 +3341,9 @@ public sealed partial class NpcLayer
         return false;
     }
 
-    /// <summary>
-    /// The pet part of OnSkillUse after the pet effect (scenestategame.cpp:3343-3347): pLinked->FUN_14166cc40(0x10) sets the
-    /// running state's sub (PCBase::FUN_14166cc40, pcbase.cpp:1207 → CStateManager::FUN_1417db230, statemanager.cpp:331 →
-    /// State::vfunc_2, state.cpp:580). Only StateIdlePet reads sub 0x10: its vfunc_9 (stateidle.cpp:832-873) runs the switch only
-    /// when CPet::FUN_140b10360 (unit_140b0f4c0_petactor.cpp:436, DynamicCast&lt;MyPC&gt; of the owner) finds the owner is the own
-    /// PC, and case 0x10 (FUN_1417d02e0, :961-969) plays the pet's action 0x43 ("SKILL", vfunc_123) unless a sequence of that action
-    /// already plays (FUN_14166de90(0x43, nSeq), pcbase.cpp:3515). The sub goes back to 1 at the sequence's end
-    /// (EndOfSequence :876-903, the voice taken), and the port's play queues Idle_A after it (<see cref="Play"/>).
-    /// Another PC's pet, a pet not in the idle state (1) and a dead pet play nothing. Returns whether a sequence started.
-    /// The owner dead with revival blocked plays Tired_A instead (:840-844); the own PC casts no skill then.
-    /// STILL-OPEN: the pet voice 0x5e (PlayPetVoice :994-1003 → CPet::FUN_140b114e0, :718-743, the pet's monologue balloon
-    /// and voice) is not ported, as for 0x60 (<see cref="PetTombHit"/>).
-    /// </summary>
-    public bool PetSkillReaction(int petObjectId)
-    {
-        if (petObjectId == 0 || !inst.TryGetValue(petObjectId, out var i) || !i.Pet || i.Dead || i.State != 1) return false;
-        if (i.PetOwner == 0 || i.PetOwner != SelfObjectId()) return false;
-        string type = Movement.ActionAnims.TypeName(PetSkillAction);
-        string cur = i.Sequence < 0 ? null : i.Model?.Kfm.ById(i.Sequence)?.Name;
-        if (cur != null && type != null && Actions().TryGetValue(type, out var names))
-            foreach (var n in names) if (string.Equals(n, cur, StringComparison.OrdinalIgnoreCase)) return false;
-        string name = ActionName(PetSkillAction);
-        if (string.IsNullOrEmpty(name) || !PlayNamed(i, name, 1f, false)) return false;
-        PetSkillReactions++;
-        return true;
-    }
-
     /// <summary>StateIdlePet sub 0x10's action (stateidle.cpp:963, vfunc_123(0x43)): "SKILL" in pcactiondata.</summary>
     const int PetSkillAction = 0x43;
-    /// <summary>The own pet's SKILL sequences <see cref="PetSkillReaction"/> started, for the checks.</summary>
+    /// <summary>The own pet's SKILL sequences <see cref="PetSkillSub"/> started, for the checks.</summary>
     public int PetSkillReactions { get; private set; }
 
     /// <summary>
@@ -3357,8 +3352,8 @@ public sealed partial class NpcLayer
     /// the timer): only a new 0x30 sync block enters it again and sends again (<see cref="PetReviveStep"/>). Returns the pet's object
     /// id (0: the pc has no pet here), for the pet's tomb sound (<see cref="Ms2.Ui.Items.PetActor.TombSoundPlays"/>).
     /// The idle sub 0x11 plays <see cref="Ms2.Ui.Items.PetActor.ReviveSequence"/> once (StateIdlePet::vfunc_9 case 0x11,
-    /// stateidle.cpp:865-867, without a restart); the sequence's end queues Idle_A (<see cref="Play"/>).
-    /// STILL-OPEN: the pet voice 0x60 (CPet::FUN_140b114e0, once per sub) that goes with it.
+    /// stateidle.cpp:865-867, without a restart); the sequence's end queues Idle_A (<see cref="Play"/>). Its voice is the pet
+    /// voice 0x60 (StateIdlePet::PlayReviveAnimation @0x1417d03b0, stateidle.cpp:971-980: PlayPetVoice, once per sub-state).
     /// </summary>
     public int PetTombHit(int ownerObjectId)
     {
@@ -3369,9 +3364,65 @@ public sealed partial class NpcLayer
             {
                 i.State = 1;   // leaves StateSummonRevive in the call (Inst.State)
                 PlayNamed(i, Ms2.Ui.Items.PetActor.ReviveSequence, 1f, false);
+                i.PetSub = 0x11;
+                PetVoice(i, Ms2.Ui.Items.PetVoice.Revive);
                 found = i.Talk.ObjectId;
             }
         return found;
+    }
+
+    /// <summary>
+    /// The pet's FUN_14166cc40(0x10) after OnSkillUse's PetEffectSkill (scenestategame.cpp:3343-3347): PCBase::FUN_14166cc40 (pcbase.cpp:1207-1210)
+    /// gives the sub-state to the state the pet is in (CStateManager::FUN_1417db230, State::vfunc_2 sets m_n10, state.cpp:580-583); only
+    /// the idle pet acts on it. StateIdlePet::vfunc_9 case 0x10 (stateidle.cpp:862-863) runs FUN_1417d02e0 (@0x1417d02e0, :960-969) each
+    /// frame: the SKILL action (0x43, vfunc_123) when the sequence playing is not one of its, and the pet voice 0x5e once
+    /// (PlayPetVoice). vfunc_9 (:832-873) runs the switch only when CPet::FUN_140b10360 (unit_140b0f4c0_petactor.cpp:436,
+    /// DynamicCast&lt;MyPC&gt; of the owner) finds the owner is the own PC: another PC's pet acts on nothing. False when the
+    /// object is no own pet in idle here. The owner dead with revival blocked plays Tired_A instead (:840-844); the own PC
+    /// casts no skill then.
+    /// </summary>
+    public bool PetSkillSub(int petObjectId)
+    {
+        if (!inst.TryGetValue(petObjectId, out var i) || !i.Pet || i.Dead || i.State != 1) return false;
+        if (i.PetOwner == 0 || i.PetOwner != SelfObjectId()) return false;
+        i.PetSub = 0x10;
+        PetSkillStep(i);
+        PetVoice(i, Ms2.Ui.Items.PetVoice.Skill);
+        return true;
+    }
+
+    /// <summary>FUN_1417d02e0's action: the SKILL action's sequence when the one playing is not of it (no work for a body without one).</summary>
+    void PetSkillStep(Inst i)
+    {
+        if (i.Model == null || i.Placeholder) return;
+        i.PetSkillSeqs ??= ActionSequences(i, PetSkillAction);
+        if (i.PetSkillSeqs.Length == 0 || Array.IndexOf(i.PetSkillSeqs, i.Sequence) >= 0) return;
+        string name = ActionName(PetSkillAction);
+        if (name.Length > 0 && PlayNamed(i, name, 1f, false)) PetSkillReactions++;
+    }
+
+    /// <summary>StateIdlePet::PlayPetVoice(kind) for the pet (<see cref="PetVoiceLine"/>): once per sub-state (m_nVoiced, stateidle.cpp:996-1002).</summary>
+    void PetVoice(Inst i, int kind)
+    {
+        if (i.PetVoiced) return;
+        i.PetVoiced = true;
+        string text = PetVoiceLine?.Invoke(i.Talk.ObjectId, kind);
+        PetVoiceGiven?.Invoke(kind, i.NpcId, text);
+        if (LiveSession.LiveCheck) GD.Print($"live: pet voice 0x{kind:x} pet {i.Talk.ObjectId} npc {i.NpcId}: {(text != null ? "\"" + text + "\"" : "no line")}");
+    }
+
+    /// <summary>
+    /// The idle pet's frame: the sub-state 0x10's action (<see cref="PetSkillStep"/>); at a sequence's end StateIdlePet::EndOfSequence
+    /// (@0x1417cfd60, stateidle.cpp:876-901): with no balloon shown m_nVoiced goes back to 0, and the sub-state to 1 when it was set
+    /// (<see cref="PetSequenceEnded"/>); the end of the revive sequence (action 0x44) ends the sub-state 0x11.
+    /// </summary>
+    void PetIdleStep(Inst i, float dt)
+    {
+        if (i.State != 1 || i.Dead) { i.PetSub = 1; return; }
+        if (i.PetSub == 0x10) PetSkillStep(i);
+        if (!i.PetVoiced && i.PetSub == 1 || !i.SeqEnd.Thrown(Now - dt, Now)) return;
+        if (i.PetVoiced && PetSequenceEnded(i.Talk.ObjectId)) { i.PetSub = 1; i.PetVoiced = false; }
+        if (i.PetSub == 0x11) i.PetSub = 1;
     }
 
     public void Process(float dt)
@@ -3452,7 +3503,7 @@ public sealed partial class NpcLayer
             if (i.DeadPassing) DeadStep(i);
             if (i.Pet)
             {
-                PetReviveStep(i, nowMs); PetOptionStep(i);
+                PetReviveStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
                 if (i.State == Ms2.Net.Replay.NpcStates.PetItemPickState && !i.Dead) PetItemPickFrame(i.Talk.ObjectId, i.PetOwner);
             }
             if (i.Stun != null)

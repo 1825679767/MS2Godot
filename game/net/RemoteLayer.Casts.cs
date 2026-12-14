@@ -49,8 +49,8 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// <summary>
     /// OnSkillUse's pet part (scenestategame.cpp:3343-3347): PCBase::FUN_141676a10 (pcbase.cpp:3255-3258) is the PC's
     /// summoned pet (DynamicCast&lt;CPet&gt; of the object m_unk_b70 names), and CPet::PlayEffect (unit_140b0f4c0_petactor.cpp:744-751)
-    /// plays the PetEffectSkill file on that pet actor, of the pet's caster kind (vfunc_58); then the pet's FUN_14166cc40(0x10)
-    /// (<see cref="NpcLayer.PetSkillReaction"/>: the own idle pet's SKILL sequence).
+    /// plays the PetEffectSkill file on that pet actor, of the pet's caster kind (vfunc_58), then gives the pet the sub-state
+    /// 0x10 (FUN_14166cc40(0x10), <see cref="NpcLayer.PetSkillSub"/>: the own idle pet's SKILL action and the pet voice 0x5e).
     /// </summary>
     void PlayPetSkillEffect(int actorId)
     {
@@ -58,7 +58,7 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         if (pet == 0 || npcs.PetOwnerOrNone(pet) < 0) return;
         petSkillEffect ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).PetEffectSkill;
         if (PlayEffectOnObject(petSkillEffect, pet, npcs.CasterKind(pet))) PetSkillEffects++;
-        npcs.PetSkillReaction(pet);
+        npcs.PetSkillSub(pet);
     }
 
     /// <summary>CPetManager::OnPetSummoned for another PC (FUN_141676a50, petmanager.cpp:797): its summoned pet's object id.</summary>

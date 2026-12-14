@@ -367,6 +367,9 @@ public sealed class NpcScriptTable
     /// <summary>GetNpcMonologues (s_npcAlt): the npc's available &lt;monologue&gt; scripts, null when it has none.</summary>
     public IReadOnlyList<Script> Monologues(int npcId) => monologues.GetValueOrDefault(npcId);
 
+    /// <summary>The npcs with &lt;monologue&gt; scripts (the s_npcAlt keys), for the data sweeps.</summary>
+    public IEnumerable<int> MonologueNpcIds => monologues.Keys;
+
     /// <summary>
     /// FUN_140856fa0 (talkscript.cpp:445): the npc's monologues of popup state <paramref name="state"/>, weighted by their
     /// popupProp. With total the weights' sum (none or 0: null), a roll of <paramref name="rand"/>() % 100 under total

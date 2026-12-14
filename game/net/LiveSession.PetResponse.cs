@@ -165,6 +165,11 @@ public partial class LiveSession
         if (PetOwnerAt(pet.OwnerId) is { } at && PetShown(pet.ObjectId, pet.OwnerId, own)) PlayPetSummonSound(at);
     }
 
+    /// <summary>CPet::vfunc_127 for the field pet of this object id (<see cref="PetShown(int, int, bool)"/>); false when it is no
+    /// pet here.</summary>
+    internal bool PetShown(int petObjectId) =>
+        remote?.PetOwnerOrNone(petObjectId) is >= 0 and var owner && PetShown(petObjectId, owner, owner != 0 && owner == selfObject);
+
     /// <summary>CPet::vfunc_127 (<see cref="Ms2.Ui.Items.PetActor.Shown"/>) for a pet with an owner.</summary>
     bool PetShown(int petObjectId, int ownerId, bool ownerIsMine) =>
         Ms2.Ui.Items.PetActor.Shown(PetOptionHides(ownerId, remote?.NpcHidden(petObjectId) ?? false, ownerIsMine), ownerIsMine,

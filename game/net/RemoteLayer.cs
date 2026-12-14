@@ -441,6 +441,18 @@ public sealed partial class RemoteLayer : Node3D
     public bool HasNpc(int objectId) => npcs.Placed(objectId) != null;
     /// <summary>The npc's or pet's state (GetCurStateId; 1 is the idle state), 0 when it is not here.</summary>
     public byte NpcState(int objectId) => npcs.StateOf(objectId);
+    /// <summary>The pet's owner object id (0 for none), -1 when the object is no pet here.</summary>
+    public int PetOwnerOrNone(int objectId) => npcs.PetOwnerOrNone(objectId);
+
+    /// <summary>The pet's sub-state 0x10 as OnSkillUse gives it (<see cref="NpcLayer.PetSkillSub"/>), for the live checks.</summary>
+    public bool PetSkillSub(int petObjectId) => npcs.PetSkillSub(petObjectId);
+
+    /// <summary>The pet's idle sub-state, its voice flag and the animation playing (<see cref="NpcLayer.PetSubOf"/>), for the live checks.</summary>
+    public (int Sub, bool Voiced, bool SkillSeq, int SkillSeqs, string Anim) PetSubOf(int petObjectId)
+    {
+        var s = npcs.PetSubOf(petObjectId);
+        return (s.Sub, s.Voiced, s.SkillSeq, s.SkillSeqs, npcs.CurrentAnimation(petObjectId));
+    }
     /// <summary>WorldService::FUN_141bd3ae0: every npc's quest mask again (the quest manager's dirty flag).</summary>
     public void UpdateNpcQuestVisibility() => npcs.UpdateQuestVisibility();
     /// <summary>A placed npc's or pet's position in Godot coordinates; null when it is not here. For the scripted live runs.</summary>
