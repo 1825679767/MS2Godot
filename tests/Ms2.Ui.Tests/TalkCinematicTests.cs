@@ -878,6 +878,57 @@ public class TalkCinematicTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>Button set 2 is CStopCinematicComponent (uitalkcinematic.cpp:709): the page stays up with the 0x958 button, and the next
+    /// does what the base does and nothing more (cinematiccomponent.cpp:1265-1270). Before, an unported set ended the talk.</summary>
+    [GameData]
+    [Test]
+    public void AStopPageStaysUpWithItsButtonAndSendsNothingOnNext()
+    {
+        var (h, c, _, rt) = Load(new() { Script = "Hold on." }, 2);
+        var sent = new List<int>();
+        c.SendNext += sent.Add;
+        Assert.That(c.Talking, Is.True, "the unported set ended the talk at once");
+        string label = GameTables.Shared(Packs(), "en").Common("s_itemenchant_cinematic_btn");
+        Assert.That(label, Is.Not.Empty);
+        // the movie puts the 0x958 text ("Quit:ESC", an end button) in its m_end slot
+        Assert.That(ButtonLabel(h, "m_end"), Is.EqualTo(label.Split('|')[0]));
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(sent, Is.Empty);
+        Assert.That(c.Talking, Is.True);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>Button set 12 is CUgcSignCinematicComponent (:715, :1017-1052): the 0x5d3 button; a next sends mode 2 and then, with
+    /// the plot known to the field, RequestCube 5 for the plot's owner, else 2 (a player with no home adds a random 0 to 2).</summary>
+    [GameData]
+    [TestCase(false, 7L, false, "5/7/0")]
+    [TestCase(false, 9L, false, "2/7/0")]
+    [TestCase(false, 9L, true, "2/7/2")]
+    [TestCase(true, 9L, false, "")]
+    [TestCase(false, 7L, null, "5/7/0")]
+    public void AnUgcSignNextSendsModeTwoThenTheOwnerOrPurchaseRequest(bool unknownPlot, long owner, bool? noHome, string expect)
+    {
+        var (h, c, _, rt) = Load(new() { Script = "A plot." }, 12, x =>
+        {
+            x.UgcSignPlot = () => 7;
+            x.UgcSignPlotKnown = plot => !unknownPlot && plot == 7;
+            x.UgcSignPlotOwner = _ => owner;
+            x.OwnAccount = () => 7;
+            x.HasNoHome = () => noHome == true;
+            x.UgcSignRandom = () => 2;
+        });
+        var sent = new List<int>(); var cube = new List<string>();
+        c.SendNext += sent.Add;
+        c.SendUgcSign += (sub, plot, value) => cube.Add($"{sub}/{plot}/{value}");
+        Assert.That(c.Talking, Is.True);
+        string accept = GameTables.Shared(Packs(), "en").Common("s_quest_talk_accept");
+        Assert.That(ButtonLabel(h, "m_next"), Is.EqualTo(accept.Split('|')[0]));
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(sent, Is.EqualTo(new[] { 0 }), "SendNpcTalkMode2(0) first");
+        Assert.That(string.Join(",", cube), Is.EqualTo(expect));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     // ---- the dialog's UI sounds (cinematiccomponent.cpp:45-47, uitalkcinematic.cpp:504) ----
 
     const string NextKey = "cinematic_nextkey", GetItem = "cinematic_getItem";

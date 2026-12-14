@@ -58,6 +58,13 @@ public sealed record HomeInsideOptionRequest(byte Mode, byte Index) : IOutPacket
     public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteByte(Index); }
 }
 
+/// <summary>CUgcSignCinematicComponent::vfunc_2 (cinematiccomponent.cpp:1034-1049): RequestCube u8 sub (5 from the plot's owner, 2 the
+/// purchase from anyone else), i32 plot, i32 value (0 for 5; 0 to 2 at random for 2 from a player with no home).</summary>
+public sealed record UgcSignRequest(byte Sub, int Plot, int Value) : IOutPacket {
+    public Outbound Op => Outbound.RequestCube;
+    public void Write(ByteWriter w) { w.WriteByte(Sub); w.WriteInt(Plot); w.WriteInt(Value); }
+}
+
 /// <summary>UIHomeMenuDialog::SendRequestCube (@0x140c2b3e0, uihomemenudialog.cpp:759): RequestCube u8 0x1f, nothing else (the home is demolished).</summary>
 public sealed record HomeDemolishRequest() : IOutPacket {
     public Outbound Op => Outbound.RequestCube;

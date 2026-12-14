@@ -249,6 +249,20 @@ public sealed class TalkCinematicController : UiController
     public event Action SendBonusSpin;
     /// <summary>CUIService::FUN_141adc9e0(0x4e6d) of CRouletteCinematicComponent (:1213): whether the roulette dialog is open.</summary>
     public Func<bool> RouletteDialogOpen = () => false;
+    /// <summary>MyPC::FUN_141529620 (m_n15d0, mypc.cpp:2818): the plot number CUgcSignCinematicComponent::vfunc_2 sends; 0x7fffffff
+    /// (the constructor's value, mypc.cpp:879) until something sets it. STILL-OPEN: no recovered code writes +0x15d0, so the host
+    /// leaves the default and the sign's next sends only mode 2, as the client does with no plot.</summary>
+    public Func<int> UgcSignPlot = () => int.MaxValue;
+    /// <summary>FUN_1408a0890 (field id, plot, out kind) of CUgcSignCinematicComponent::vfunc_2 (:1029): whether the field has the plot.</summary>
+    public Func<int, bool> UgcSignPlotKnown = _ => false;
+    /// <summary>CubeMapInformationService::GetOwnerId(plot, 0) (:1032): the plot's owner account, 0 for none.</summary>
+    public Func<int, long> UgcSignPlotOwner = _ => 0;
+    /// <summary>PC::GetAccountId of the local player (:1032).</summary>
+    public Func<long> OwnAccount = () => 0;
+    /// <summary>rand() % 3 (:1045): the value a player with no home sends with the purchase.</summary>
+    public Func<int> UgcSignRandom = () => Random.Shared.Next(3);
+    /// <summary>RequestCube sub, plot, value of CUgcSignCinematicComponent::vfunc_2 (:1034-1049): 5 (the owner's own plot, value 0) or 2 (the purchase).</summary>
+    public event Action<byte, int, int> SendUgcSign;
     /// <summary>The sell-ugc-map dialog (0x4e82) of CSellUGCMapCinematicComponent (:1190).</summary>
     public event Action ToggleSellUgcMapDialog;
     /// <summary>
@@ -661,6 +675,18 @@ public sealed class TalkCinematicController : UiController
         ResetTalk();
     }
 
+    /// <summary>CUgcSignCinematicComponent::vfunc_2 after the base (:1027-1050): mode 2, then with the plot known to the field
+    /// RequestCube 5 for the plot's owner, else 2 (a player with no home also sends a random 0 to 2). The boundary mark hide before it
+    /// (FUN_1410ccc00(plot, 0, 0), :1025) is the plot marks' own, not drawn here.</summary>
+    void UgcSignNext()
+    {
+        RequestNext(0);
+        int plot = UgcSignPlot();
+        if (!UgcSignPlotKnown(plot)) return;
+        if (UgcSignPlotOwner(plot) == OwnAccount()) SendUgcSign?.Invoke(5, plot, 0);
+        else SendUgcSign?.Invoke(2, plot, HasNoHome() ? UgcSignRandom() : 0);
+    }
+
     /// <summary>SendNpcTalkMode2 (:1666): one request until the answer shows its page (m_nPending).</summary>
     void RequestNext(int pick)
     {
@@ -732,8 +758,8 @@ public sealed class TalkCinematicController : UiController
     /// CreateComponent (:700): 6 CQuestAccept, 7 CQuestComplete, 8 CQuestProgress, 4 CNext, 3 CClose, 9
     /// CSelectableDistractor, 5 CSelectableTalk, 13 CPaneltyResolve (uitalkcinematic.cpp:716), 14 CTakeBoat (:718), 18 CHomeDoctor (:717),
     /// 1 CEmpty (:722), 10 CSelectableBeauty (:714, the distractor list), 17 CRouletteSkip (:721, CClose with its own button),
-    /// 19 CCustomSelectableDistractor (:711), 15 CSellUGCMap (:719), 16 CRoulette (:720) and 11 CChangeJob (:713) here. Not ported: 12 CUgcSign (its dialog and
-    /// the cube service) and 2 CStop; those, like an unknown set, end the talk (SendNpcTalkMode0).
+    /// 19 CCustomSelectableDistractor (:711), 15 CSellUGCMap (:719), 16 CRoulette (:720) and 11 CChangeJob (:713), 12 CUgcSign (:715) and 2 CStop (:709) here. An unknown
+    /// set ends the talk (SendNpcTalkMode0).
     /// </summary>
     Component CreateComponent(int set)
     {
@@ -756,6 +782,8 @@ public sealed class TalkCinematicController : UiController
             case 19: return new Component(this, Component.Kind.CustomSelectable);   // :711
             case 15: return new Component(this, Component.Kind.SellUgcMap);     // :719
             case 11: return new Component(this, Component.Kind.ChangeJob);      // :713
+            case 12: return new Component(this, Component.Kind.UgcSign);        // :715
+            case 2: return new Component(this, Component.Kind.Stop);            // :709
         }
         EndTalk();
         return null;
@@ -988,7 +1016,7 @@ public sealed class TalkCinematicController : UiController
 
     sealed class Component
     {
-        public enum Kind { Next, Close, SelectableDistractor, SelectableTalk, QuestAccept, QuestComplete, QuestProgress, TakeBoat, ResolvePenalty, HomeDoctor, Empty, RouletteSkip, Roulette, CustomSelectable, SellUgcMap, ChangeJob }
+        public enum Kind { Next, Close, SelectableDistractor, SelectableTalk, QuestAccept, QuestComplete, QuestProgress, TakeBoat, ResolvePenalty, HomeDoctor, Empty, RouletteSkip, Roulette, CustomSelectable, SellUgcMap, ChangeJob, UgcSign, Stop }
         readonly TalkCinematicController owner;
         readonly Kind kind;
         bool started;            // m_nStarted
@@ -1053,7 +1081,11 @@ public sealed class TalkCinematicController : UiController
                     h.Set(page, "button", owner.Button("s_changejob_accept"));
                     break;
                 case Kind.QuestAccept:          // :557, 0x5d3
+                case Kind.UgcSign:              // CUgcSignCinematicComponent::vfunc_5 @0x141080c20 (:1056-1060), the same 0x5d3
                     h.Set(page, "button", owner.Button("s_quest_talk_accept"));
+                    break;
+                case Kind.Stop:                 // CStopCinematicComponent::vfunc_5 @0x141081980 (:1274-1278), 0x958
+                    h.Set(page, "button", owner.Button("s_itemenchant_cinematic_btn"));
                     break;
                 case Kind.QuestComplete:        // :664
                     owner.FillQuestReward(page, c.QuestId);
@@ -1143,6 +1175,11 @@ public sealed class TalkCinematicController : UiController
                     if (reward) owner.PlaySystemSound?.Invoke(GetItemSound);    // :472
                     // :466: FUN_141b213c0 (the npc preview) is not a plain talk, so mode 2
                     owner.RequestNext(0);
+                    break;
+                case Kind.UgcSign:
+                    owner.UgcSignNext();
+                    break;
+                case Kind.Stop:                 // CStopCinematicComponent::vfunc_2 (:1265-1270): the base alone
                     break;
                 case Kind.QuestAccept:
                     owner.QuestAccept(owner.shown);

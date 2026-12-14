@@ -728,6 +728,10 @@ public sealed partial class NpcTalk : Node
             side.ToggleSellUgcMapDialog += live.RaiseHomeSellToggled;   // ToggleDialog(0x4e82)
             side.SendCustomSelect += pick => live.SendTalk(new NpcTalkDistractorRequest(obj, pick));
             side.HasNoHome = () => live.Home.HasNoHome;
+            side.OwnAccount = () => live.OwnAccountId;
+            side.UgcSignPlotKnown = plot => live.FieldPlots?.HasPlot(plot) == true;
+            side.UgcSignPlotOwner = plot => live.FieldPlots?.FindOwner(plot, 0)?.OwnerId ?? 0;
+            side.SendUgcSign += (sub, plot, value) => live.SendTalk(new UgcSignRequest(sub, plot, value));
             // CPaneltyResolveCinematicComponent::vfunc_2's reads: the RevivalConfirm count, level, meso and the field's shadow continent
             side.SendResolvePenalty += _ => live.SendTalk(new ResolvePenaltyRequest(obj));
             side.RevivalConfirmCount = () => live.Me.RevivalConfirmCount;
