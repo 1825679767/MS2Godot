@@ -1033,8 +1033,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public const string UseLevelKey = "s_err_not_enough_level";
 
     /// <summary>
-    /// InvenSlot::vfunc_13 (invenslot.cpp:765): no local player or an empty cell, nothing. A cube texture item (UGC edit) and a
-    /// music score item (the score dialogs) come first and are not ported: raised. An item with a function: FUN_140a661e0
+    /// InvenSlot::vfunc_13 (invenslot.cpp:765): no local player or an empty cell, nothing. A cube texture item (UGC edit,
+    /// <see cref="OpenUgcItemEdit"/>) and a music score item (<see cref="OpenMusicScore"/>) come first; an unset hook raises the slot use. An item with a function: FUN_140a661e0
     /// (always 1), FUN_14140dea0 (:2082) on the record: CItem::FUN_140528980 false (item.cpp:1717: expired, not a pet, no maid
     /// id): box 225 (0xe1) when expired; the level: ShowMessageBox(s_err_not_enough_level) (:2106, a box here: CanUseItem's
     /// notice comes after it); the job: s_item_err_disable_job; the gender: box 45. Then TryUseItem (:532) and

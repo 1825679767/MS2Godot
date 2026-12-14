@@ -22,8 +22,8 @@ public sealed record NearbyPlayer(long CharacterId, string Name, string Portrait
 /// (<see cref="OnHomeBlockAdded"/>, <see cref="OnHomeBlockMemo"/>, <see cref="OnHomeBlockRemoved"/>).
 /// The popups (0x4e39: PopUpMenuForBuddy, the proxy popup, PopUpMenuForHomeBlock) come out as <see cref="PopupRequested"/>;
 /// the home visit runs <see cref="HomeVisitGate.TryRequestVisit"/> with <see cref="Visit"/>.
-/// STILL-OPEN: the VIP page (FindWebBrowser(0x4e6a)) and the query dialog's open come out as events; FUN_1422dc3b0 of
-/// ChangeTab is left out.
+/// The VIP page (FindWebBrowser(0x4e6a)->Navigate) and the query dialog's open come out as events; the host navigates the
+/// in-game web browser (HudScene.WebBrowser.cs) to TencentWebURL. ChangeTab's FUN_1422dc3b0 is <see cref="KeysWhileTextFocused"/>.
 /// </summary>
 public sealed class CommunityController : UiController, IMessageBoxListener
 {
@@ -89,7 +89,7 @@ public sealed class CommunityController : UiController, IMessageBoxListener
     public Action<string> VisitNotice = _ => { };
     /// <summary>FUN_1418fd740: OnHomeVisitConfirm's move.</summary>
     public HomeVisitMove Visit = new();
-    /// <summary>OnVIPGMClick: FindWebBrowser(0x4e6a)->Navigate(the constant at +0x8838, true). STILL-OPEN.</summary>
+    /// <summary>OnVIPGMClick: FindWebBrowser(0x4e6a)->Navigate(the constant at +0x8838, true); the host opens the in-game web browser.</summary>
     public event Action VipPageRequested;
     /// <summary>HomeBlockManager: tab 4's list, its memo send (FUN_140a47c80) and the popup's FindById.</summary>
     public HomeBlockBook HomeBlocks = new();

@@ -385,4 +385,22 @@ public class CommunityTests
         Assert.That(c.OnCallback("onhomevisit", Array.Empty<object>()), Is.False);
         Assert.That(boxes, Has.Count.EqualTo(2));
     }
+
+    [Test]
+    public void TheVipButtonRaisesThePageAndSendsTheRewardRequestOnlyWithTheFeature()
+    {
+        // OnVIPGMClick (uibuddyeventlistener.cpp:657): IsFeatureEnabled(0x82) else nothing; the web browser 0x4e6a navigates to the
+        // constant at +0x8838 (TencentWebURL); then EventReward (5, 1)
+        var sent = new List<IOutPacket>();
+        int pages = 0;
+        bool enabled = false;
+        var c = new CommunityController(Book()) { Common = Text, Send = sent.Add, FeatureEnabled = id => enabled && id == CommunityController.VipFeature };
+        c.VipPageRequested += () => pages++;
+        Assert.That(c.OnCallback("OnVIPGMClick", Array.Empty<object>()), Is.True);
+        Assert.That((pages, sent.Count), Is.EqualTo((0, 0)), "the feature is off: nothing");
+        enabled = true;
+        Assert.That(c.OnCallback("OnVIPGMClick", Array.Empty<object>()), Is.True);
+        Assert.That(pages, Is.EqualTo(1));
+        Assert.That(sent.Single(), Is.EqualTo(new EventRewardRequest(5, 1)));
+    }
 }
