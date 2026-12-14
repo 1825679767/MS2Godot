@@ -312,11 +312,14 @@ public class FieldSightBandTests
             if (z.Count == 0) continue;
             bushFields++;
             cells += z.Count;
+            bool named = false;
             foreach (var e in map.Entities)
             {
                 if (!e.HasMixin("MS2MapProperties") || (int)e.Number("AutoHideGroupID") == 0) continue;
                 entities++;
                 var p = e.Position;
+                if (!named) TestContext.Out.WriteLine($"  {Path.GetFileNameWithoutExtension(x)}: {z.Count} cells, a bush at {p.X:0} {p.Y:0} {p.Z:0}");
+                named = true;
                 int cell = AutoHideZones.EntityCell(new Vector3((float)p.X, (float)p.Y, (float)p.Z));
                 if (z.ZoneAtCell(cell) == 0) groupless++;
             }
