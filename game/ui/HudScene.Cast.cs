@@ -1406,11 +1406,12 @@ public partial class HudScene
         // the motion effect on the player (SetActor): AnimActivated keeps it in the record once the state's sequence starts
         // (stateskill.cpp:750-761); a level without a sequence has PlayCastStartEffect insert it, kept by nothing (:1829-1838)
         // (the kept one's actor is the state's owner: the mount while riding, PCBase::vfunc_59 passing the state to the ridee;
-        // the inserted one's is the PC, pOwner, stateskill.cpp:1834)
+        // the inserted one's is the PC, pOwner, stateskill.cpp:1834); a state entered without a sequence never gets
+        // AnimActivated, so it keeps none (FUN_1417f0940's PlayAnimation of the empty name, :2206-2252)
         if (castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion)?.MotionEffect is { Length: > 0 } fx && live != null && me.Visual != null)
         {
             if (!r.Level.HasSequenceName) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
-            else if ((object)ownCast == r && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
+            else if ((object)ownCast == r && !ownNoSequence && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
                 ownTagIds.Motion = live.SpawnKeptEffect(fx, me.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} level {r.Level.Level} motion {r.Motion}{(waterHeld ? " held on water" : stateRefused ? " refused in state " + OwnCurStateId() : sent ? " sent" : " (offline, not sent)")}");
@@ -2051,7 +2052,9 @@ public partial class HudScene
             bool castable = held && !charging && CastGate.CanCast(OwnHoldWorld(), ownCast.Skill.Id);
             ownLoop.Hold(held, ownLoopStartKey >= 0 && ownLoopEndKey >= 0, charging, castable);
         }
-        if (ownCast.Level.Combo.ChargingSkill && !ownLoop.Loop)   // the release's own first test, before the key and length reads
+        // the release's own first test, before the key and length reads (:698 m_b111 && !m_bLoop); m_b111 is set only by
+        // AnimActivated (:766), which a state entered without a sequence never gets, so it has no release
+        if (!ownNoSequence && ownCast.Level.Combo.ChargingSkill && !ownLoop.Loop)
         {
             // FUN_141b6fe90 without the key: the sequence's length
             float chargingAttack = ownChargingAttackKey >= 0 ? ownChargingAttackKey : (float)(player.Anim?.CurrentAnimationLength ?? 0);

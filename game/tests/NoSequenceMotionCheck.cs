@@ -125,8 +125,35 @@ public partial class NoSequenceMotionDriver : Node
         }
         if (++frames < 120) return;
         Check(player.SkillSequenceHeld, "the body left the hold with nothing cancelling it");
+        ChargingRelease();
         GD.Print($"no sequence motion: record motion {entered?.Motion}, held {player.SkillSequenceHeld}, {(fails.Count == 0 ? "ok" : $"{fails.Count} FAIL")}");
         Done();
+    }
+
+    /// <summary>
+    /// A charging level held without a sequence: m_b111 comes only from AnimActivated (stateskill.cpp:766), which the state
+    /// never gets, so the key-up release (:698-714) does not run and the old body sequence is not sought. No level in the data
+    /// is such, so the entered level's combo is made charging for one tick and put back.
+    /// </summary>
+    void ChargingRelease()
+    {
+        var lv = entered.Level;
+        var field = typeof(SkillLevelData).GetField("combo", Private);
+        var saved = field.GetValue(lv);
+        var c = lv.Combo;
+        lv.Combo = new SkillCombo
+        {
+            InputSkill = c.InputSkill, OutputSkill = c.OutputSkill, ComboSkill = c.ComboSkill, ChargingSkill = true,
+            DisableChargingAttackSkipFrame = false, OriginSkill = c.OriginSkill,
+        };
+        var loop = Get<SkillLoop>("ownLoop");
+        bool before = loop.Loop;
+        typeof(HudScene).GetMethod("TickOwnSync", Private).Invoke(hud, null);
+        bool after = loop.Loop;
+        field.SetValue(lv, saved);
+        Check(!before && !after, $"a charging level held without a sequence took the key-up release (loop {before} -> {after})");
+        Check(player.SkillSequenceHeld, "the charging release let the body out of the hold");
+        GD.Print($"no sequence motion: charging release loop {before} -> {after}");
     }
 
     void Done()
