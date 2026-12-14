@@ -1480,7 +1480,8 @@ public sealed partial class RemoteLayer : Node3D
         // object kind (query.m_nObject 0, SetActor, bFlag31: stateglide.cpp:142-148, :236-258), the ground probe and the
         // no-fly buff of vfunc_3 (:165-183)
         pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
-            (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ());
+            (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ(),
+            () => LiveSession.PerMilleAbility(GlideVerticalAbility) ? RiderAbilityRate(r, GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
         // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
         pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.ViewerClickMoves = static () => Field.Active?.MouseMoving == true;   // StateClimb::FUN_1417be990 (state.cpp:1541-1567)

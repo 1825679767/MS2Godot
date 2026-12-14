@@ -4615,7 +4615,8 @@ public sealed class RemotePcStates
     /// set to the row's horizontal velocity, SetKVelocity of the horizontal move, vfunc_68 of the frame's move with
     /// bNoVelocity and group 0x10 left out); then with onGroundDisable the ground under the feet (FUN_141671a30, or
     /// GetGroundDistance within 200 under 100) lands, and a landing or the no-fly buff (FUN_140970a00) enters StateIdle.
-    /// STILL-OPEN: the class 0x6200044 test that never lands, and the PC's FUN_141662930(0x73) vertical bonus (taken as 0).
+    /// The vertical velocity takes the PC's FUN_141662930(0x73) bonus and the class 0x6200044 (AvatarPC) no-land test is
+    /// never met by another PC (see Ms2.Ui's RemoteGlide).
     /// </summary>
     void GlideMove(float dt)
     {

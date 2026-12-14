@@ -223,7 +223,8 @@ public partial class LiveSession
     Ms2.Ui.GameEventUserValues userValues;
     public readonly SpecialAbilityHotTimes HotTimes = new(PerMilleAbility);
     static Func<int, bool> perMilleAbility;
-    static bool PerMilleAbility(int type)
+    /// <summary>FUN_14081dcd0 (specialability.cpp:467) over the shared data: the special ability is a rate.</summary>
+    internal static bool PerMilleAbility(int type)
     {
         try { return (perMilleAbility ??= GameTables.SpecialAbilityPerMille(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)))(type); }
         catch (Exception e) { GD.PushWarning($"live: special ability table: {e.Message}"); return false; }

@@ -6,11 +6,15 @@ namespace Ms2.Ui.Skills;
 /// <summary>
 /// Another PC's StateGlide row and move (<see cref="IRemoteGlide"/>) on <see cref="GlideMotion"/>, the move the own glide
 /// runs: the glide rows (<paramref name="findGlide"/>, SkillDataTable::GetGlideData), the skill level rows
-/// (<paramref name="hasSkillLevel"/>, GetSkillLevelData) and the field's bounds top (<paramref name="boundsMaxZ"/>, the
-/// height limit's FUN_1417ca000).
+/// (<paramref name="hasSkillLevel"/>, GetSkillLevelData), the field's bounds top (<paramref name="boundsMaxZ"/>, the
+/// height limit's FUN_1417ca000) and the PC's PC::FUN_141662930(0x73) (<paramref name="verticalBonus"/>, pc.cpp:2179-2184:
+/// 0 unless special ability 0x73 is a rate, FUN_14081dcd0, else its CEquipment::GetAbilityRate), which GetVerticalVelocity
+/// (@0x1417c9ad0, stateglide.cpp:326-335) reads each frame; null reads 0.
+/// StateGlide::vfunc_3's no-land test for class 0x6200044 (stateglide.cpp:158-185) is AvatarPC's (avatarpc.h:91), the UI
+/// preview copy; another PC is always a PC (class 0x06200003, OnAddUser's new PC, scenestategame.cpp:11133), so it lands.
 /// </summary>
 public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Func<int, int, bool> hasSkillLevel,
-    System.Func<float> boundsMaxZ) : IRemoteGlide
+    System.Func<float> boundsMaxZ, System.Func<float> verticalBonus = null) : IRemoteGlide
 {
     readonly GlideMotion motion = new();
 
@@ -45,6 +49,7 @@ public sealed class RemoteGlide(System.Func<int, GlideData> findGlide, System.Fu
     public Vector3 Step(float dt, Vector3 dir, float z, out Vector3 velocity)
     {
         if (motion.Row == null) { velocity = Vector3.Zero; return Vector3.Zero; }
+        motion.VerticalBonus = verticalBonus?.Invoke() ?? 0f;
         return motion.Step(dt, dir, z, boundsMaxZ(), out velocity, out _);
     }
 
