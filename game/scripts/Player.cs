@@ -689,6 +689,8 @@ public partial class Player : CharacterBody3D
         prevRawInput = rawInput;
         skillHeldLastFrame = skill;
 
+        // StateSkill::vfunc_3 tests water before the attach and motion steps (stateskill.cpp:605-614, PlayerSkill.SkillWaterExit)
+        if (skill && SkillWaterExit()) skill = false;
         // a cast attached to an actor (a hold attack) stands on the actor's node instead of moving (StateSkill::FUN_1417efbe0)
         if (skill && SkillAttachPlace()) wallHit = false;
         // the couple state places the body itself (SyncWithPartner) and stands still otherwise; the follow npc state stands where its npc is;

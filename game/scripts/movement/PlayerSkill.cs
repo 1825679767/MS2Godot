@@ -232,6 +232,27 @@ public partial class Player : ISkillMotionOwner
         return d;
     }
 
+    /// <summary>StateSkill::vfunc_3 @0x1417e6820 (stateskill.cpp:605-614), first in the skill state's update, before the attach
+    /// step (FUN_1417efbe0) and the motion step (FUN_1417edc20): a body whose hit report is a water entity
+    /// (PCBase::FUN_141675ed0, pcbase.cpp:4328-4346: kind 8, the ridee's own when riding) sends SendSkillMode4 and leaves the
+    /// skill state for StateSwim (vfunc_7(0x1b)). The frame's text keys come first (pcbase.cpp:3730-3732). The HUD's
+    /// <see cref="SkillLeavesForWater"/> sends the mode 4 and ends its state; then the sequence stops and the body swims. True
+    /// when the state was left.</summary>
+    bool SkillWaterExit()
+    {
+        if (!OnWater) return false;
+        SkillKeysBeforeMove?.Invoke();
+        if (!SkillSequencePlaying()) return false;
+        SkillLeavesForWater?.Invoke();
+        CancelSkillSequence();
+        Enter(MoveState.Swim);
+        return true;
+    }
+
+    /// <summary>The HUD's part of <see cref="SkillWaterExit"/>: SendSkillMode4 of the running own cast and the skill state's
+    /// exit (vfunc_7(0x1b), stateskill.cpp:576-591, then vfunc_5).</summary>
+    public System.Action SkillLeavesForWater;
+
     /// <summary>StateSkill::TextKeyEvent's other keys (the HUD's attack points, combo and tag keys) for the sequence time
     /// the move keys are about to be read up to, asked in each physics step before <see cref="SkillMotionKeys"/> and the
     /// motion's step (the client throws a frame's keys before the state's move, pcbase.cpp:3730-3732).</summary>

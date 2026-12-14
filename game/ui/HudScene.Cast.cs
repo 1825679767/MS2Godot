@@ -1497,6 +1497,7 @@ public partial class HudScene
         ownPollWorld = null;
         me.SkillSequenceEnding = ownEndingStep ??= OwnSequenceEnding;
         me.SkillKeysBeforeMove = ownKeysBeforeMove ??= OwnKeysBeforeMove;
+        me.SkillLeavesForWater = ownLeavesForWater ??= OwnLeavesForWater;
         ownSync.Reset(new System.Numerics.Vector3(0, 0, me.FacingRotZ));   // vfunc_4 (:484-487): the owner's rotation
         ownAttack = 0;
         ownSequence = me.SkillSequence;
@@ -1618,6 +1619,19 @@ public partial class HudScene
     }
 
     System.Action ownKeysBeforeMove;
+    System.Action ownLeavesForWater;
+
+    /// <summary>StateSkill::vfunc_3's water exit (stateskill.cpp:605-614, <see cref="Player.SkillLeavesForWater"/>) for the own
+    /// cast: SendSkillMode4 of its id (<see cref="Net.LiveSession.SendSkillStop"/>), then vfunc_7(0x1b) and the state's exit
+    /// (<see cref="EndOwnState"/>: the held item, the cast's magics, its tag effects with notKeepEffect, the pause, the
+    /// casting bar). The held state after the sequence's end (m_b48) tests the water too.</summary>
+    void OwnLeavesForWater()
+    {
+        if (ownCast == null || player == null || (object)player.SkillSequence != ownSequence) return;
+        if (Net.LiveSession.LiveCheck) GD.Print($"cast: own {ownCast.Skill.Id} left for the swim on water, mode 4 {ownCast.CastId}");
+        Net.LiveSession.Instance?.SendSkillStop(ownCast.CastId);
+        EndOwnState();
+    }
     bool ownKeysStopped;   // a physics step's key read stopped the state's read this frame (OwnKeys' false)
     uint ownIdleMs;        // the tick of the HUD's last idle frame (TickOwnAttacks), the one the AnimationPlayer last moved in
 
