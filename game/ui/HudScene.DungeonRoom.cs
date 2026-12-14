@@ -12,10 +12,12 @@ namespace Ms2Godot.Ui;
 /// portal action does, actionkeyobject.cpp:1076-1190). Openers: the hotkey (action 400037, keytable.cpp:828), the portal types 8, 0xc, 0xe
 /// and 0x11 (<see cref="Ms2.Ui.PortalAction"/>), the level-up guide's dungeon rows and the party "dungeonRoom" chat link; the portal's
 /// leave closes it. Its 0x53 and 0x1A handlers are fed from the party book and the session.
-/// STILL-OPEN: the bookmark of the dungeon category, the world map and minimap, the guild and event openers (uidungeoncategory.cpp:654,
-/// uiworldmapdialog.cpp:594, uiminimapentity.cpp:689, uiguilddialog.cpp:1230, gameeventcli.cpp:741) are not wired to it; the
-/// <see cref="DungeonRoomHooks"/> are all fed, with two left as they are for a written reason (the solo enter's debug title bit, which
-/// no server sends, and the VIP dialog, which is not in this HUD); the gear score is the live one
+/// The other openers are wired too: the control center's bookmark button (OnBookmark, uidungeoncategory.cpp:654: <c>OpenBookmarkRoomDialog</c>
+/// in HudScene.DungeonControlCenter.cs), the world map's OnDungeon and tile and search icons (uiworldmapdialog.cpp:586-603, <see cref="WireWorldMapDungeons"/>),
+/// the minimap portal click (uiminimapentity.cpp:689, <see cref="WireMinimapDungeons"/>), the guild window's dungeon button (uiguilddialog.cpp:1230,
+/// HudScene.Guild.cs) and the dungeon extra reward event (gameeventcli.cpp:741, <c>extraReward</c> in <see cref="WatchDungeonRoom"/>). The
+/// <see cref="DungeonRoomHooks"/> are all fed (the VIP dialog by <c>ToggleVip</c>), with one left as it is for a written reason (the solo
+/// enter's debug title bit, which no server sends); the gear score is the live one
 /// (FUN_14152ea50: the own proxy's, MyCharacter.GearScore, which the 0x7E proxy packets set and update).
 /// </summary>
 public partial class HudScene
