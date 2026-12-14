@@ -30,22 +30,25 @@ public static class PcHpBarRules
     /// max shows; the rest goes to the base (<see cref="BaseHidden"/>).
     /// </summary>
     public static bool Hidden(bool hostile, bool buffHidden, bool rideHidesTag, bool hasPoint, bool inBattle, bool hurt, bool far,
-        bool culled = false)
+        bool culled = false, bool observer = false)
     {
         if (hostile && buffHidden) return true;
         if (rideHidesTag) return true;
         if (hasPoint) return buffHidden;
         if (inBattle || hurt) return false;
-        return BaseHidden(far, culled, buffHidden);
+        return BaseHidden(far, culled, buffHidden, observer);
     }
 
     /// <summary>
     /// UIHudEntity::Entity::vfunc_8 with n 0 (uihudentity.cpp:185-213), which a PC's and an npc's head bar reach when their
-    /// own branch has not decided: true hides. Past the distance (m_54); culled (GameObject::FUN_14123c660, the m_unk_b0
-    /// PCBase::ApplyHideReasons sets through vfunc_23 while any hide reason is, pcbase.cpp:1188-1203); hidden by its buffs
-    /// (PCBase::FUN_141674bc0). STILL-OPEN: the m_50 override and the state 0x3f test before them are not ported.
+    /// own branch has not decided: true hides. Past the distance (m_54); a PC in the observer state (action state 0x3f,
+    /// GetCurStateId, :195-198); culled (GameObject::FUN_14123c660, the m_unk_b0 PCBase::ApplyHideReasons sets through vfunc_23
+    /// while any hide reason is, pcbase.cpp:1188-1203); hidden by its buffs (PCBase::FUN_141674bc0). The m_50 test before them
+    /// (:187-188, "show") has no input here: m_50 is set only by FUN_140f48da0, whose one caller (uicutscenecinematic.cpp:454)
+    /// is the cutscene's chat balloon, whose own vfunc_8 never reaches this one (uichatballoon.cpp:198-210), and the PC and
+    /// npc bars never set it; the tombstone bar's m_50 test (uihpbar.cpp:489) reads the same never-set flag.
     /// </summary>
-    public static bool BaseHidden(bool far, bool culled, bool buffHidden) => far || culled || buffHidden;
+    public static bool BaseHidden(bool far, bool culled, bool buffHidden, bool observer = false) => far || observer || culled || buffHidden;
 
     /// <summary>FUN_141992680: the frame the bar opens at (vfunc_5 and the ctor only, so a change waits for the next open).</summary>
     public static int Rank(bool hasPoint) => hasPoint ? PvpRank : 1;

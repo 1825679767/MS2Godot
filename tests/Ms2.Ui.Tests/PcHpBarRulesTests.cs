@@ -67,6 +67,27 @@ public class PcHpBarRulesTests
     }
 
     [Test]
+    public void AnObserverPcsBarHidesInTheBaseAndNowhereElse()
+    {
+        // UIHudEntity::Entity::vfunc_8 (uihudentity.cpp:195-198): action state 0x3f hides in the base; the PC branch's earlier
+        // decisions (battle, hurt, a point) still show it first, as the client reads them. Every input combination:
+        int n = 0;
+        for (int bits = 0; bits < 1 << 8; bits++)
+        {
+            bool B(int i) => (bits & 1 << i) != 0;
+            bool hostile = B(0), buff = B(1), ride = B(2), point = B(3), battle = B(4), hurt = B(5), far = B(6), culled = B(7);
+            bool before = PcHpBarRules.Hidden(hostile, buff, ride, point, battle, hurt, far, culled, observer: false);
+            bool seen = PcHpBarRules.Hidden(hostile, buff, ride, point, battle, hurt, far, culled, observer: true);
+            bool reachesBase = !(hostile && buff) && !ride && !point && !(battle || hurt);
+            Assert.That(seen, Is.EqualTo(before || reachesBase), $"bits {bits}");
+            n++;
+        }
+        Assert.That(n, Is.EqualTo(256));
+        Assert.That(PcHpBarRules.BaseHidden(far: false, culled: false, buffHidden: false, observer: true), Is.True);
+        Assert.That(PcHpBarRules.Hidden(false, false, false, false, false, false, far: false), Is.False, "a PC out of the observer state at full HP");
+    }
+
+    [Test]
     public void ThePointPicksTheFrameAndTheRelationTheGauge()
     {
         Assert.That((PcHpBarRules.Rank(true), PcHpBarRules.Rank(false)), Is.EqualTo((100, 1)));

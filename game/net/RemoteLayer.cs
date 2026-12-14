@@ -823,6 +823,7 @@ public sealed partial class RemoteLayer : Node3D
             HasPvpPoint = id => users.TryGetValue(id, out var u) && u.Pvp.HasPoint,
             BuffHidden = id => users.TryGetValue(id, out var u) && (u.Buffs?.IsHidden ?? false),
             Culled = id => users.TryGetValue(id, out var u) && u.Pc is { BarCulled: true },
+            Observer = id => users.TryGetValue(id, out var u) && u.Pc is { } pc && pc.States.Cur == Ms2.Ui.FieldSightBand.StateObserver,
             NpcCulled = npcs.IsHidden,
             NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
         });
