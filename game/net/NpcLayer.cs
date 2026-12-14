@@ -783,8 +783,13 @@ public sealed partial class NpcLayer
     /// (<see cref="Ms2.Net.Replay.NpcSpawnFade"/>, unless the row turns the fade off) with its shadow casting off, and is
     /// freed once 0.5 s have passed (<see cref="Leave"/>). OnFieldDeadNpc (<paramref name="dead"/>, @0x1417197c0) is
     /// <see cref="Die"/>(1), the body stays until it is removed.
-    /// STILL-OPEN: the removed body's capsule is dropped at once (where the client's controller goes is not read), and its
-    /// animation runs on while it stays.
+    /// The removal (WorldService::FUN_141bbb7f0, worldservice_1.cpp:3202-3244) takes the npc out of the object maps, so the
+    /// frame's actor loop (:9692-9704, GameObject::FUN_14123bb30 to vfunc_53) no longer moves it or ticks its states; its
+    /// entity lives on until the timed list lets go of it (GameObject::vfunc_14 destroys it, gameobject.cpp:278-291), so the
+    /// animation service keeps playing its current sequence while it stays. Its controller (m_unk_150) stays in the physics
+    /// scene at the last place and group until ~PCBase deletes it (pcbase.cpp:825-829; ~GameObjectController releases the
+    /// NxController, unit_14123f5b0_gameobjectcontrollerphysxhelpers.cpp:55-71): a live npc's capsule still stops the player for
+    /// the stay, and goes with the body (<see cref="Leave"/>).
     /// </summary>
     public void Remove(int id, bool dead)
     {
@@ -805,7 +810,7 @@ public sealed partial class NpcLayer
         var row = i.Talk?.Row ?? i.Model?.Row;
         if (!i.Placeholder && row != null && Ms2.Net.Replay.NpcSpawnFade.Fades(row.SpawnAlphaAnimation)) StartFade(i, Ms2.Net.Replay.AlphaFade.Out(Now));
         if (!i.Placeholder) FieldShadows.CastersOff(i.Visual);   // FUN_1410932c0(false)
-        if (i.Capsule != null && GodotObject.IsInstanceValid(i.Capsule)) { i.Root.RemoveChild(i.Capsule); i.Capsule.QueueFree(); }
+        // the capsule stays with the body until its release: ~PCBase deletes the controller (pcbase.cpp:825-829)
         i.Root.Name = RemovedName;                  // a new npc of the id takes its name
         i.RemovedAt = Now;
         i.RemovedId = id;
