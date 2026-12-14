@@ -218,8 +218,9 @@ public sealed class GameMakerMainDialogController : UiController
         }
         btnSave = Button(GameMakerText.Save, 150, RowTop, sx, sy, Save);
         btnLoad = Button(GameMakerText.Load, 235, RowTop, sx, sy, ToggleList);
-        btnStart = Button(GameMakerText.Start, 320, RowTop, sx, sy, StartScript);
-        btnStop = Button(GameMakerText.Stop, 405, RowTop, sx, sy, () => Send(new UgdStopRequest()));
+        stateScaleX = sx; stateScaleY = sy;
+        btnStart = StateButton(GameMakerText.Start, 320, StartScript, false);
+        btnStop = StateButton(GameMakerText.Stop, 405, () => Send(new UgdStopRequest()), false);
         SetHeight(ClosedHeight);
     }
 
@@ -236,14 +237,30 @@ public sealed class GameMakerMainDialogController : UiController
 
     void RefreshState()
     {
-        Enable(btnStart, HeldId != 0);
-        Enable(btnStop, Running);
+        SetState(ref btnStart, HeldId != 0, ref startOn, GameMakerText.Start, 320, StartScript);
+        SetState(ref btnStop, Running, ref stopOn, GameMakerText.Stop, 405, () => Send(new UgdStopRequest()));
         UpdateTitle();
     }
 
-    void Enable(object b, bool on)
+    double stateScaleX = 0.755, stateScaleY = 0.81;
+    bool startOn, stopOn;
+
+    /// <summary>A row button that is greyed out until it applies: made with its label first, then switched off.</summary>
+    object StateButton(string label, double x, Action click, bool on)
     {
-        if (b != null) Host.Set(b, "enabled", on);
+        var b = Button(label, x, RowTop, stateScaleX, stateScaleY, click);
+        if (b != null && !on) Host.Set(b, "enabled", false);
+        return b;
+    }
+
+    /// <summary>Moves a state button to <paramref name="on"/>. The movie's button draws its label in the wrong place when it is
+    /// switched on after the label was set, so a change builds the button again instead of toggling it.</summary>
+    void SetState(ref object b, bool on, ref bool was, string label, double x, Action click)
+    {
+        if (b == null || was == on) return;
+        Host.Invoke(Host.Entity, "removeChild", b);
+        b = StateButton(label, x, click, on);
+        was = on;
     }
 
     /// <summary>The live run's hands: clicks the nth button of the row (the shut console's four, then each listed project's three) that
@@ -401,11 +418,11 @@ public sealed class GameMakerMainDialogController : UiController
                 }
                 foreach (var (text, x, act) in new (string, double, Action)[]
                 {
-                    (GameMakerText.Load, 300, () => LoadProject(info)),
-                    (GameMakerText.Rename, 365, () => RenameProject(info)),
-                    (GameMakerText.Delete, 430, () => DeleteProject(info)),
+                    (GameMakerText.Load, 270, () => LoadProject(info)),
+                    (GameMakerText.Rename, 340, () => RenameProject(info)),
+                    (GameMakerText.Delete, 410, () => DeleteProject(info)),
                 })
-                    if (Button(text, x, y, 0.5, 0.7, act) is { } b) listParts.Add(b);
+                    if (Button(text, x, y, 0.7, 0.7, act) is { } b) listParts.Add(b);
                 y += ListRowH;
             }
             if (projects.Count == 0 && New("export_label_title") is { } none)

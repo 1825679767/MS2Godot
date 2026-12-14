@@ -135,18 +135,19 @@ public class GameMakerProjectTests
     public void StartAndStopAreOffUntilTheRoomHoldsAProjectAndRuns(string set)
     {
         var rig = new Rig();
-        var start = rig.Button("Start"); var stop = rig.Button("Stop");
-        Assert.That(rig.Enabled(start), Is.False, "no project held");
-        Assert.That(rig.Enabled(stop), Is.False, "nothing running");
+        // a state change builds the button again, so each check looks it up by its label
+        bool StartOn() => rig.Enabled(rig.Button("Start")); bool StopOn() => rig.Enabled(rig.Button("Stop"));
+        Assert.That(StartOn(), Is.False, "no project held");
+        Assert.That(StopOn(), Is.False, "nothing running");
         rig.C.OnReply(List(7, false, Info(7, "Hall")));
-        Assert.That(rig.Enabled(start), Is.True);
-        Assert.That(rig.Enabled(stop), Is.False);
+        Assert.That(StartOn(), Is.True);
+        Assert.That(StopOn(), Is.False);
         rig.C.OnReply(Answer(UgdSub.Start, UgdCode.Ok, running: true));
-        Assert.That(rig.Enabled(stop), Is.True);
+        Assert.That(StopOn(), Is.True);
         rig.C.OnReply(Answer(UgdSub.Stop, UgdCode.Ok));
-        Assert.That(rig.Enabled(stop), Is.False);
+        Assert.That(StopOn(), Is.False);
         rig.C.OnReply(List(0, false));
-        Assert.That(rig.Enabled(start), Is.False, "the project was deleted");
+        Assert.That(StartOn(), Is.False, "the project was deleted");
     }
 
     [TestCaseSource(nameof(Sets))]
