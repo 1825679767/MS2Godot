@@ -1724,8 +1724,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
         player.CameraEuler = setting.Rotation;
         SetFogBias(DefaultFogBias);
-        var none = System.Numerics.Vector3.Zero;
-        Net.CameraShakes.Effects.Update(Net.CameraShakes.Now, ref none);   // STILL-OPEN: the mode's own vfunc_3 shake
+        // CToolCameraMode::vfunc_3 (toolcameramode.cpp:231) clamps the moved eye and sets it through CCameraMode::vfunc_3; the tool
+        // mode reads it back only when it moves the eye (:143, :172), which would keep the move as the lock mode would. Ours
+        // shows the shake as this frame's offset (the tool mode is a developer view, not a retail one).
+        Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
     }
 
     /// <summary>CHomeCameraMode::vfunc_8: <see cref="HomeCameraMode.Update"/> with the field's shown camera, as the follow mode does.</summary>
@@ -1751,7 +1753,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         homeCamera.Update(target, (float)dt, ZoomAxis(), this);
         zoomInput = 0;
         SetFogBias(homeCamera.Distance);
-        Shake();
+        // the home mode takes CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97; CHomeCameraMode has none): the shake moves
+        // m_setting.m_c only, and vfunc_37 sets it from m_dc again the next frame (homecameramode.cpp:557-559), so the shake is
+        // this frame's offset and the shown camera does not snap (no m_f0, unlike the follow mode's Shake)
+        Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
     }
 
     /// <summary>
@@ -2449,9 +2454,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 }
                 else
                 {
-                    // STILL-OPEN: a lock or fly-by mode takes the shake too (its own vfunc_3); here the shakes only run their time
-                    var none = System.Numerics.Vector3.Zero;
-                    Net.CameraShakes.Effects.Update(Net.CameraShakes.Now, ref none);
+                    // the shake moves the mode's eye through its vfunc_3 (CameraMgr::FUN_140af1de0, camera.cpp:1687-1706). The fly-by
+                    // and action modes take CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97) and set their eye again the next
+                    // frame (flybycameramode.cpp:79, actioncameramode.cpp:51); the look-center mode takes its own (@0x140a4dfd0,
+                    // targetlookcentercameramode.cpp:371) and its vfunc_39 sets the eye from m_c0 again (:365): for these the shake
+                    // is this frame's offset. The local mode inherits CTargetCameraMode::vfunc_3 (@0x14183bcd0), which also clears
+                    // m_f0, so its next vfunc_39 takes the placed camera. The lock mode takes CCameraMode::vfunc_3 as well, but its
+                    // vfunc_8 (@0x14144fde0, lockcameramode.cpp:27) is empty, so the client keeps every frame's move: the locked eye
+                    // walks off by the sum of the waves (a random walk that depends on the frame rate) and stays off after the shake.
+                    // Ours shakes around the locked eye and leaves it where the lock put it (a visible client bug, not kept).
+                    if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) TriggerCamera.Local?.PlaceNext();
                 }
             }
             else

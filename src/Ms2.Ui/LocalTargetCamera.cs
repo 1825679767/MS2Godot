@@ -320,6 +320,9 @@ public sealed class LocalTargetCamera
         prevSetting.Fov = fov;
         startFov = fov;
     }
+    /// <summary>m_f0 = 0, as the inherited CTargetCameraMode::vfunc_3 (@0x14183bcd0, targetcameramode.cpp:440-449) sets it when
+    /// a camera shake moved the eye: the next <see cref="ShowFrame"/> takes the placed camera at once.</summary>
+    public void PlaceNext() => eased = false;
     /// <summary>m_c0: the shown camera (vfunc_39 puts the owner's camera there).</summary>
     public CameraPose Shown => shown;
     /// <summary>m_d8: the placed camera.</summary>

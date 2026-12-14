@@ -158,4 +158,24 @@ public class WiringGuardTests
         Assert.That(f, Does.Contain("FieldLights.Clear();"), "a field's build drops the previous field's light set (tests/field_lights_swap.tscn)");
         Assert.That(f, Does.Contain("FieldLights.Clear(lightSet);"), "a leaving field drops its own light set");
     }
+    /// <summary>CameraMgr::FUN_140af1de0 (camera.cpp:1687-1706) hands the shaken eye to the running mode's vfunc_3: the trigger
+    /// camera's own modes and the home and tool modes show it, the local mode places its next camera at once, and the home mode
+    /// (CCameraMode::vfunc_3, no m_f0) does not snap the shown camera.</summary>
+    [Test]
+    public void EveryCameraModeTakesTheShake()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("the shakes only run their time"));
+        Assert.That(f, Does.Contain("if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) TriggerCamera.Local?.PlaceNext();"),
+            "the lock, fly-by, action, local and look-center modes show the shake; the local mode takes its placed camera next");
+        int home = f.IndexOf("void UpdateHomeCamera(double dt)", StringComparison.Ordinal);
+        Assert.That(home, Is.GreaterThan(-1));
+        int end = f.IndexOf("void Shake()", home, StringComparison.Ordinal);
+        string body = f.Substring(home, end - home);
+        Assert.That(body, Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the home mode shows the shake");
+        Assert.That(body, Does.Not.Contain("Shake();"), "the home mode's vfunc_3 clears no m_f0: no snap");
+        int free = f.IndexOf("void UpdateFreeCamera(", StringComparison.Ordinal);
+        Assert.That(free, Is.GreaterThan(-1));
+        Assert.That(f.Substring(free, home - free), Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the tool mode shows the shake");
+    }
 }
