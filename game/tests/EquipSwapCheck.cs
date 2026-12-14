@@ -31,10 +31,14 @@ public partial class EquipSwapCheck : Node
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 
+    /// <summary>The first <paramref name="n"/> item model ids of a prefix, from where the applier reads them (FindModel):
+    /// itemmodel/{prefix}.xml, or the data set's per-item presets when it has no such file (GMS2: itempreset/). Empty when
+    /// the data set has neither.</summary>
     static List<int> IdsOf(PackSet packs, int prefix, int n)
     {
         string entry = $"itemmodel/{prefix}.xml";
-        var x = PackXml.Parse(packs.Read("Xml", entry));
+        var x = packs.Exists("Xml", entry) ? PackXml.Parse(packs.Read("Xml", entry)) : Ms2.Formats.World.PerFileTable.ItemModels(packs, prefix);
+        if (x == null) return new List<int>();
         return x.Descendants("ItemModel").Select(e => (int)e.Attribute("id")).Take(n).ToList();
     }
 
