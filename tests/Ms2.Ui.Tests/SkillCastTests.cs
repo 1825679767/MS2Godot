@@ -109,11 +109,11 @@ public class SkillCastTests
     public void AClickedJobSkillTakesItsLevelsSequenceAsTheRemap()
     {
         var w = World(Skills(Attack, Instant));
-        Assert.That(QuickSlotEdit.ResolveSlotSkill(w, 100), Is.EqualTo(new QuickSlotEdit.SlotUseOutcome(QuickSlotEdit.SlotUseKind.JobSkill, 100, 0, true)));
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 100, out bool seqRemap) && seqRemap, Is.True);
         Assert.That(QuickSlotEdit.JobSkillUse(w, 400, out bool instantRemap) && !instantRemap, Is.True);
         Assert.That(QuickSlotEdit.JobSkillUse(w, 999, out _), Is.False, "no such skill");
         var c = new CastWorld();
-        Assert.That(SkillCast.OwnUse(w, c, new CastRequest(0, 0, 84, 5000), 100, QuickSlotEdit.ResolveSlotSkill(w, 100).HasSequence).Record, Is.Not.Null);
+        Assert.That(SkillCast.OwnUse(w, c, new CastRequest(0, 0, 84, 5000), 100, seqRemap).Record, Is.Not.Null);
     }
 
     // a potion skill (main type 3) listing recovery effects in order: 900 heals hp, 901 sp, 902 ep, 903 nothing

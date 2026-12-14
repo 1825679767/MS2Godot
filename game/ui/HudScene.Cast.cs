@@ -208,7 +208,7 @@ public partial class HudScene
     /// <summary>
     /// A clicked quick slot (SkillSlot::vfunc_13, skillslot.cpp:448): WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724)
     /// queues its key (<see cref="Ms2.Ui.ClickedKeyQueue"/>); a slot without a key gives FUN_14092f4e0's skill
-    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request.
+    /// (<see cref="QuickSlotEdit.UseSkillById"/>) to the cast request.
     /// </summary>
     void ClickedSlotKey(int dik) => clickedKeys.Queue(dik);
 
@@ -325,7 +325,7 @@ public partial class HudScene
 
     /// <summary>
     /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): after its checks
-    /// (<see cref="SkillSlotState.Click"/>) it calls FUN_14092f4e0(GetSkillId()) (skillslot.cpp:443), the same skill by id as
+    /// (<see cref="SkillSlotState.Click"/>) it calls FUN_14092f4e0(GetSkillId()) (skillslot.cpp:444), the same skill by id as
     /// <see cref="UseSkillById"/>: the bag item's skill through FUN_140a62d30 (no MyPC::FUN_141526c80 swap, unlike the
     /// double-clicked item's FUN_140a635f0), else the job skill. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
     /// the stun) is not asked: a held state flag does not refuse it; vfunc_102's FUN_141525580 (states 0x2b / 0x2f, the
@@ -384,8 +384,8 @@ public partial class HudScene
     /// the cooldown gate (<see cref="SkillCast.CooldownGate"/>), the mode 0 send, FUN_141766cc0's reuse record, the record's
     /// motion on the own body, the cast's cooldown (FUN_141525ff0) and the charge use (OnRechargeSkillUsed), then the motion
     /// effect.
-    /// STILL-OPEN, not fired here: the pet inventory lookup of a storage item record (:1173, m_bStorageItem, which nothing sets);
-    /// NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
+    /// The pet bag lookup of a storage item record (:1172-1174, m_bStorageItem) is <see cref="ItemSkillBind.Find"/>.
+    /// STILL-OPEN, not fired here: NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
     /// starts it), nothing to port; a level with a sequence while riding, and a level without one's
     /// ridee FUN_141706650 / FUN_141524a80 (:1220-1224); its StateSkill::FireFirstAttack (:1225) is
     /// <see cref="FireOwnAttack"/>.

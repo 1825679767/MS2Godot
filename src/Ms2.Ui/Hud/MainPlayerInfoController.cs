@@ -1235,7 +1235,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>A clicked slot's key press (WorldService::FUN_141bc9fd0: the key queued as pressed).</summary>
     public Action<int> PressKey = _ => { };
-    /// <summary>A clicked slot's skill without a key (FUN_14092f4e0, <see cref="Skills.QuickSlotEdit.UseSkill"/>).</summary>
+    /// <summary>A clicked slot's skill without a key (FUN_14092f4e0, <see cref="Skills.QuickSlotEdit.UseSkillById"/>).</summary>
     public Action<uint> UseSkill = _ => { };
     /// <summary>Keyless click fallback for a UGCMapOX quick-slot item (<c>keytable.cpp:991-996</c>, <c>FUN_140dffeb0</c>).</summary>
     public Action<Items.ItemData> UseUgcOxSlotItem;

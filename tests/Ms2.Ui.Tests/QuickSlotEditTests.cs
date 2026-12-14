@@ -224,6 +224,9 @@ public class QuickSlotEditTests
         var t = new SkillTables(JobTable.Empty, new SkillDataTable(() => new[] { doc }, Levels));
         var w = new SlotWorld { Tables = t, Jobs = new JobSystem(t), Inventory = Array.Empty<EquipItem>() };
         Assert.That(w.Jobs.IsLearned(101), Is.True);
-        Assert.That((QuickSlotEdit.UseSkill(w, 100), QuickSlotEdit.UseSkill(w, 101), QuickSlotEdit.UseSkill(w, 999)), Is.EqualTo((true, false, false)));
+        var jobs = new List<uint>();
+        bool Use(uint id) => QuickSlotEdit.UseSkillById(w, id, null, null, _ => true, _ => { jobs.Add(id); return true; });
+        Assert.That((Use(100), Use(101), Use(999)), Is.EqualTo((true, false, false)));
+        Assert.That(jobs, Is.EqualTo(new uint[] { 100 }), "only the learnt skill without the charging flag reaches the job cast");
     }
 }

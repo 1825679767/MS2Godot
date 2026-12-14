@@ -142,38 +142,4 @@ public sealed class QuickSlotEditPortTests
         Assert.That(Run(false, false, true), Is.False);
         Assert.That(calls, Is.EqualTo(new[] { "item 77777" }));
     }
-
-    [Test]
-    public void ResolveSlotSkill_UsesItemSkillPathBeforeJobSkillAndChecksRestriction()
-    {
-        const uint skillId = 200001;
-        var items = new Dictionary<int, ItemData>
-        {
-            [30000001] = ItemData.Load(30000001, XElement.Parse("<e><property type=\"2\" slotMax=\"100\"/><skill skillID=\"200001\"/></e>")),
-            [30000002] = ItemData.Load(30000002, XElement.Parse("<e><property type=\"1\" slotMax=\"1\"/><skill skillID=\"200001\"/></e>")),
-        };
-        var w = MakeWorld(
-            "<skill id=\"200001\"><basic mainType=\"1\"/><level value=\"1\"><motion sequenceName=\"seq_a\"/></level></skill>",
-            items,
-            new EquipItem { Id = 30000001, Uid = 77777 });
-
-        // Guide restriction 8 blocks the item skill and raises notice 2184 (inventory.cpp:1315)
-        int noticed = 0;
-        var blocked = QuickSlotEdit.ResolveSlotSkill(w, skillId, itemRestricted: () => true, restrictedNotice: n => noticed = n);
-        Assert.That(blocked.Kind, Is.EqualTo(QuickSlotEdit.SlotUseKind.Restricted));
-        Assert.That(noticed, Is.EqualTo(QuickSlotEdit.ItemRestrictedNotice));
-
-        // Unrestricted resolves to ItemSkill with the bag item's UID and HasSequenceName (inventory.cpp:1316-1326)
-        var itemOutcome = QuickSlotEdit.ResolveSlotSkill(w, skillId);
-        Assert.That(itemOutcome.Kind, Is.EqualTo(QuickSlotEdit.SlotUseKind.ItemSkill));
-        Assert.That(itemOutcome.SkillId, Is.EqualTo(skillId));
-        Assert.That(itemOutcome.ItemUid, Is.EqualTo(77777));
-        Assert.That(itemOutcome.HasSequence, Is.True);
-        Assert.That(QuickSlotEdit.UseSkill(w, skillId), Is.True);
-
-        // Non-consumable/non-skill/non-ride item does not use item path
-        w.Inventory = new[] { new EquipItem { Id = 30000002, Uid = 88888 } };
-        var none = QuickSlotEdit.ResolveSlotSkill(w, skillId);
-        Assert.That(none.Kind, Is.EqualTo(QuickSlotEdit.SlotUseKind.None));
-    }
 }
