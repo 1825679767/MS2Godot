@@ -10,6 +10,9 @@ namespace Ms2Godot;
 /// (instrumentmanager.cpp:1388) and motion events (stateplayinstrumentdata.cpp:591), and exits cleanly on close, fall,
 /// displacement &gt; 50 units, hit, death, field change, relogin, or server state change — always restoring animation
 /// speed to 1.0 and invoking <see cref="PlayInstrumentLeft"/> (StatePlayInstrument::vfunc_5 -> CInstrumentManager::Stop).
+/// STILL-OPEN: the state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row
+/// effects, <see cref="PlayInstrumentState.StateEffectKey"/>) are played by the item preview avatar only (AvatarView.PlayInstrument);
+/// here they are not played yet. Another feature (the field's instrument players), found beside the preview port.
 /// </summary>
 public partial class Player
 {

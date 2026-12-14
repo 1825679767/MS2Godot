@@ -17,9 +17,14 @@ namespace Ms2Godot.Look;
 /// CKfmCubeGuide (:497-501), else the install asset.
 /// A designed item's UGC look (:509-519) is asked for when its file is missing and put on the install model's look mesh once
 /// it is in (<see cref="CarriedLookWait"/>).
-/// STILL-OPEN: the doll's object id is the owner's (CreateDoll(1, m_pOwner-&gt;GetObjectId(), item)) and its model the asset
-/// kfm, here the body nif (<see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/>); the alpha and draw flags vfunc_12
-/// sets.
+/// The call that follows the attach, m_spGuide2->vfunc_12() (:513), does nothing a Godot node tree needs: CCubeGuideWrapper::vfunc_12
+/// (@0x1410b24a0, cubeguide.h) is an empty body, CFittingDollCubeGuide and CKfmCubeGuide do not override it, and CNifCubeGuide's
+/// (@0x1410b0530, cubecraft_3.cpp:235) is NiNode::UpdateProperties + UpdateEffects + Update(0, true), a scene-graph refresh of the
+/// model just hung (it sets no alpha or draw flag; the alpha is vfunc_8, which this path does not call). Godot nodes carry their
+/// state live, so there is nothing to port for it.
+/// STILL-OPEN: the carried doll's object id is the owner's (CreateDoll(1, m_pOwner-&gt;GetObjectId(), item)) and its model the asset
+/// kfm, here the body nif (<see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/>), as for the field's dolls: that
+/// is the fitting doll's own gap (the kfm of InitFromItem), shared with the field dolls, not this call.
 /// </summary>
 public static class CarriedModel
 {
