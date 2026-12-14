@@ -125,6 +125,11 @@ static JsonObject Summarize(List<JsonObject> sessions)
     {
         n++;
         string c = (string)s["case"];
+        // the remotes window waits for the other players' spawn to settle (HudScene.PerfGateRemotes.cs) and starts anyway
+        // at its cap: then it measured a spawn still running (a stuck bake, a preload that never drains), so none of the
+        // session's remotes rows can count, in limits or not
+        if (s["remotes"]?["settle"]?["capped"] is JsonValue capped && capped.GetValue<bool>())
+            throw new GateError($"session {n} ({c}): the remotes window started at the settle cap, the other players' spawn never settled");
         if (c == "gpu")
         {
             gpuN++;
