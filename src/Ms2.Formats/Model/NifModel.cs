@@ -130,6 +130,14 @@ public sealed class ModelMesh
     /// NiCollisionTraversals.cpp:2248-2330); the held <see cref="Positions"/> were moved to the scene root by the skin's
     /// first bone bind, so this is the mesh node relative to the scene root times the inverse of that move.</summary>
     public Xform PickToRoot = Xform.Identity;
+    /// <summary>The mesh's POSITION stream (index 0) is one PerformPick can read: an F_FLOAT32_3 component in a stream with
+    /// CPU_READ access (bit 0x01). FindIntersectionsMeshPosition (NiCollisionTraversals.cpp:2248-2330) locks it with LOCK_READ
+    /// and that format; without it the mesh gives no triangle hit. Restore data: no skinned mesh has one (their POSITION_BP
+    /// streams are GPU only, a software skin's POSITION is access 0x18), rigid meshes have 0x13 or 0x15 (readable) or 0x12.</summary>
+    public bool PositionReadable;
+    /// <summary>With <see cref="BoneBounds"/>: each entry's bone by its name in the file (FileName, else Name), the key an
+    /// item's skin binds to the body's bone of that name by (FUN_141421f30, itemugcmesh.cpp:271-290).</summary>
+    public string[] BoneBoundNames;
     public bool AlphaTest;                // has an NiAlphaProperty
     public float[] Ambient, Diffuse, Emissive;   // NiMaterialProperty colours (rgb), or null without a material
     public float[] Specular;              // NiMaterialProperty specular colour (rgb), or null
@@ -717,6 +725,31 @@ public sealed class ModelData
             }
         }
         return o;
+    }
+
+    /// <summary>
+    /// True when NiMesh <paramref name="mi"/>'s POSITION stream (index 0) has the F_FLOAT32_3 format (0x00030437) and CPU_READ
+    /// access (bit 0x01 of the stream type's access), as the pick's NiDataStreamElementLock asks
+    /// (FindIntersectionsMeshPosition, NiCollisionTraversals.cpp:2248-2330).
+    /// </summary>
+    public static bool PositionReadable(NifFile nif, int mi)
+    {
+        if (nif.BlockTypes.Count != nif.Blocks.Count) return false;
+        foreach (var r in nif.Blocks[mi].Structs("Datastreams"))
+        {
+            int si = (int)r.Int("Stream");
+            if ((uint)si >= (uint)nif.Blocks.Count) continue;
+            var sems = r.Structs("Component Semantics");
+            var fmts = nif.Blocks[si].Ints("Component Formats");
+            for (int k = 0; k < sems.Length && k < fmts.Length; k++)
+            {
+                if (nif.StrField(sems[k], "Name") != "POSITION" || sems[k].IntOr("Index", 0) != 0) continue;
+                if ((uint)fmts[k] != 0x00030437u) return false;
+                var parts = nif.BlockTypes[si].Split('\x01');
+                return parts.Length >= 3 && int.TryParse(parts[2], out int access) && (access & 1) != 0;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -1610,6 +1643,7 @@ public sealed class ModelData
                 Textures = TexturesOf(nif, i),
                 Maps = MapsOf(nif, i),
                 Bound = BoundOf(B[i]),
+                PositionReadable = PositionReadable(nif, i),
             };
             (mesh.NoShadow, mesh.NoFog, mesh.Shimmer) = SubtreeTags(nif, parent, root, i);
             mesh.Normals = Unit(nrm.v, nv);
@@ -1690,6 +1724,7 @@ public sealed class ModelData
                         if (boneOf.TryGetValue((int)skBones[p], out int bbp))
                             mesh.BoneBounds.Add((bbp, new[] { c.Float("x"), c.Float("y"), c.Float("z"), bb[p].Float("Radius") }));
                     }
+                    mesh.BoneBoundNames = mesh.BoneBounds.Select(e => md.Bones[e.Bone].FileName ?? md.Bones[e.Bone].Name).ToArray();
                     mesh.BoneBoundsToRoot = meshToRoot.Compose(XformOf(sk.Struct("Skeleton Transform"))).Compose(md.RootLocal);
                 }
                 if (bts.Length > 0 && boneOf.TryGetValue((int)skBones[0], out int b0))
