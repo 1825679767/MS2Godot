@@ -259,6 +259,16 @@ public class EffectCasterKindSiteTests
             "3: StateUseFurniture firstEffectStart on another PC (stateusefurnituredata.cpp:196-198)"),
         new("net/RemoteLayer.Furniture.cs", "ReleaseKeptEffect(SpawnKeptEffect(exit.EndEffect, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
             "3: StateUseFurniture firstEffectEnd on another PC, InsertEffect (stateusefurnituredata.cpp:329-331)"),
+        // a ridee's sequence keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031) carry the rider's kind
+        // (Ridee::vfunc_58, ridee.cpp:539-545)
+        new("net/LiveSession.Ride.cs", "p.MountEffectKeys.Spawn = path => p.Mount?.Visual is { } mv ? SpawnKeptEffect(path, mv, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
+            "1: an ani_eff_ key of the own mount's sequence, kept at the ridee (pcbase.cpp:1020-1031, ridee.cpp:539-545)"),
+        new("net/RemoteLayer.Ride.cs", "ridee.EffectKeys.Insert = fx => ReleaseKeptEffect(SpawnKeptEffect(fx, m.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
+            "3: an effect_ key of another PC's mount sequence, inserted at the ridee (pcbase.cpp:1009-1018, ridee.cpp:539-545)"),
+        new("net/RemoteLayer.Ride.cs", "ridee.EffectKeys.Spawn = fx => SpawnKeptEffect(fx, m.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
+            "3: an ani_eff_ key of another PC's mount sequence, kept at the ridee (pcbase.cpp:1020-1031, ridee.cpp:539-545)"),
+        new("ui/HudScene.Couple.cs", "me.InsertCoupleEffect = (fx, at) => live.ReleaseKeptEffect(live.SpawnKeptEffectAt(fx, at)", "RegionSkills.Spawn: CasterSystem",
+            "0: StateCoupleEmotion::vfunc_24's teleport effect at the warp position, m_nKind 0 (statecoupleemotion.cpp:607-616)"),
     };
 
     static readonly Regex Entry = new(
