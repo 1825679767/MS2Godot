@@ -147,6 +147,8 @@ public class EffectCasterKindSiteTests
         // tombs and field markers
         new("net/RemoteLayer.cs", "FieldAudio.Instance?.PlayHitSound(1, soundMaterial, 1, at,", "soundMaterial, 1, at",
             "1: FUN_140ade030(1, 1) for the local player's tag hit on a tomb or marker (breakableobject.cpp:233, worldservice_1.cpp:9367)"),
+        new("net/RemoteLayer.cs", "FieldAudio.Instance?.PlayHitSound(level, h.HitSound, 1, at,", "h.HitSound, 1, at",
+            "1: WorldService::FUN_141bc3560's hit sound for the local player's tag hit on a vibrate object (worldservice_1.cpp:9236-9245)"),
         new("scripts/movement/PlayerTombstone.cs", "FieldAudio.Instance?.PlayHitSound(hitter, State.HitSound, relation,", "relation",
             "Tombstone.PacketSounds' relation, FUN_140ade030's for the Tombstone packet (pc.cpp:3464, breakableobject.cpp:233)"),
         new("scripts/movement/PlayerTombstone.cs", "SpawnKeptEffect(fx[i], this, Ms2.Audio.SoundMusicEffectState.CasterMyPc)", "CasterMyPc",
