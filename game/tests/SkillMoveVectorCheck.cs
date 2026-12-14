@@ -14,7 +14,9 @@ namespace Ms2Godot.Tests;
 /// - the server's sync of the running cast sets it (OnSkillSync, scenestategame.cpp:3397: MyPC::vfunc_22, mypc.cpp:987-994,
 ///   <see cref="Player.SetMoveVector"/>) and a skill outside stateAttr moveType 2 / 3 keeps it, with the move keys held
 ///   (StateSkill::vfunc_8 writes the move input only for those, stateskill.cpp:642-647);
-/// - a moveType 2 skill takes the move input each frame over it.
+/// - a moveType 2 skill takes the move input each frame over it;
+/// - a skill chained straight from a moveType 2 one zeroes it again on its enter, and a sync that comes before the skill
+///   state's first step keeps its move (the enter's zero is done at the enter, not on a later step).
 /// Knight ShieldRush's sequence (10100091) plays both, its move record with moveType 0 and then 2.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -91,8 +93,25 @@ public partial class SkillMoveVectorCheck : Node3D
         Steps(1, keys);
         var input = pc.MoveVector;
         Expect(input == new Vector3(0, 1, 0), $"moveType 2: the move vector is {input}, not the move input (0, 1, 0)");
+
+        // a chain or next motion: the moveType 2 skill goes straight into a moveType 0 one (no idle frame between); that
+        // skill state's enter zeroes the move vector too
+        Expect(pc.PlaySkillSequence(Sequence, 1, Move(0), 0), $"{Sequence} (chained moveType 0) did not play");
+        Steps(2, keys);
+        var chained = pc.MoveVector;
+        Expect(chained == Vector3.Zero, $"chained moveType 0: the enter left the last skill's move vector {chained}");
         pc.CancelSkillSequence();
-        GD.Print($"skill move vector: moveType 0 kept {kept}, moveType 2 took {input}");
+        Steps(40, Vector2.Zero);
+
+        // the server's sync before the first step of the skill state: the enter's zero came first, the sync's move stays
+        Steps(2, keys);
+        Expect(pc.PlaySkillSequence(Sequence, 1, Move(0), 0), $"{Sequence} (early sync) did not play");
+        pc.SetMoveVector(server);
+        Steps(2, keys);
+        var early = pc.MoveVector;
+        Expect(early == server, $"early sync: the server's move became {early} on the skill state's first steps");
+        pc.CancelSkillSequence();
+        GD.Print($"skill move vector: moveType 0 kept {kept}, moveType 2 took {input}, chained {chained}, early sync {early}");
     }
 
     public override void _Process(double delta)

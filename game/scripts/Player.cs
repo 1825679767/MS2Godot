@@ -483,10 +483,15 @@ public partial class Player : CharacterBody3D
         // statefall.cpp:170), the camera-relative input (unit_141682f80.cpp:313-335: x +1 left, y +1 forward), not the world move
         var lastMoveDir = moveDir;     // m_pos98 as the last frame's vfunc_8 left it, what this frame's vfunc_3 moves by
         moveDir = MoveInputDir(input);
-        // the skill state's m_pos98: zero from its enter (vfunc_4, stateskill.cpp:438), the move input for a stateAttr
-        // moveType 2 / 3 skill (vfunc_8, stateskill.cpp:642-647), so a remote sees the cast's input move in the sync record;
-        // the other skills keep what is there, the server sync's move (SetMoveVector) included
-        if (skill) moveDir = skillMotion.ReadsMoveDirection ? MoveInputDir(skillInput) : skillHeldLastFrame ? lastMoveDir : Vector3.Zero;
+        // the skill state's m_pos98: zero from its enter (vfunc_4, stateskill.cpp:438; also a skill chained straight from
+        // another), the move input for a stateAttr moveType 2 / 3 skill (vfunc_8, stateskill.cpp:642-647), so a remote sees
+        // the cast's input move in the sync record; the other skills keep what is there, the server sync's move
+        // (SetMoveVector) included, also one set between the enter and this first step
+        if (skill)
+        {
+            moveDir = skillMotion.ReadsMoveDirection ? MoveInputDir(skillInput) : skillMoveEnter ? Vector3.Zero : lastMoveDir;
+            skillMoveEnter = false;
+        }
         bool hasInput = dir != Vector3.Zero;
         bool grounded = Grounded;
         ProbeGround();

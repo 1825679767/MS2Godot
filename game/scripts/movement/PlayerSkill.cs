@@ -148,7 +148,9 @@ public partial class Player : ISkillMotionOwner
         castSkill = skill;
         skillSpeed = speed;
         skillHeld = false;
-        // the state's enter, vfunc_4 (stateskill.cpp:438-449): the move direction (m_pos98) is cleared, not the controller's
+        skillMoveEnter = true;
+        // the state's enter, vfunc_4 (stateskill.cpp:438-449): the move direction (m_pos98) is cleared (skillMoveEnter: the
+        // next step zeroes it, so this frame's jump steer still reads the last one, unless a sync set it first), not the controller's
         // velocity, so a jump's drift goes on (Integrate keeps it while the body is jumping, PCBase::vfunc_68); the body
         // takes the record's rotation at once, its target yaw and its facing (SetTargetYaw, vfunc_21; camera mode 10's aim
         // is not ported), not at the turn rate
@@ -352,7 +354,11 @@ public partial class Player : ISkillMotionOwner
     /// its update writes the move input again, which only a stateAttr moveType 2 / 3 skill does (vfunc_8,
     /// stateskill.cpp:642-647). The moving flag MyPC keeps beside it (m_n15d8) has no reader.
     /// </summary>
-    public void SetMoveVector(Vector3 move) => moveDir = move;
+    public void SetMoveVector(Vector3 move) { moveDir = move; skillMoveEnter = false; }
+
+    /// <summary>A skill state was entered (PlaySkillSequence) and its vfunc_4's zero move vector (stateskill.cpp:438) is not
+    /// applied yet: the next step applies it, unless a move vector was set (<see cref="SetMoveVector"/>) after the enter.</summary>
+    bool skillMoveEnter;
 
     /// <summary>The own cast's sequence time in seconds (the kf's time, the one its text keys use), or -1 when it does not play.</summary>
     public double SkillSequencePosition =>
