@@ -29,6 +29,9 @@ public sealed class InventoryEquip
     public Action<int> SystemNoticeId = _ => { };
     /// <summary>PlaySystemSound for FUN_140a65e30 warning sounds (s_warningLevel/Gender/Class, inventory.cpp:1633-1643).</summary>
     public Action<string> WarningSound = _ => { };
+
+    /// <summary>The item's material sound (PlayItemSound), played after the equip request.</summary>
+    public Action<Item> ItemSound = _ => { };
     /// <summary>The message box layer's show.</summary>
     public Action<MessageBoxData> ShowBox = MessageBoxQueue.Show;
 
@@ -52,10 +55,11 @@ public sealed class InventoryEquip
     /// 1. Nothing is put on here: the server's equip packets do.
     /// GetItemRequirementError's PC bang test (error 6, box 226) before the gender and its VIP and wedding tests (error 7, the
     /// s_item_err_puton_vip box for both) after the level read <see cref="PlayerItemUse"/>'s states.
-    /// STILL-OPEN: the music score part of
-    /// FUN_140528980, CanEquipItem's cube texture block (see <see cref="CanEquipItem"/>), the warning sounds (s_warningLevel,
-    /// s_warningGender, s_warningClass) and the item sound. Without the wearer's record the requirement checks are skipped (the
-    /// client always has the player).
+    /// The music score part of FUN_140528980 (a score item needs an empty custom score or a use left, a custom-note score its music
+    /// block in state 0 or 1) is <see cref="ItemUse.IsUsable"/>, read above. The warning sounds (s_warningLevel, s_warningGender,
+    /// s_warningClass) play through <see cref="WarningSound"/> (FUN_140a65e30, inventory.cpp:1633-1643). The equip request is followed by the
+    /// item's material sound (<see cref="ItemSound"/>, inventory.cpp:1270-1274). Without the wearer's record the requirement
+    /// checks are skipped (the client always has the player).
     /// </summary>
     public int RequestEquipItem(Item item, int slot, int layer, bool skipBinding = false)
     {
@@ -99,6 +103,7 @@ public sealed class InventoryEquip
         }
         byte mode = layer switch { 1 => 1, 2 => Feature(142) ? (byte)2 : (byte)1, _ => 0 };
         view.RequestEquip?.Invoke(item.Uid, (byte)selected, mode);
+        ItemSound(item);      // "ms2sound/sound/item" + GetMaterialSoundName, inventory.cpp:1270-1274
         return 1;
     }
 
@@ -119,8 +124,10 @@ public sealed class InventoryEquip
     /// items, or a top-and-bottom outfit (FUN_14053d2b0, equip subtype 0x16) while CL and PA do, at the item's layer
     /// (CItem::FUN_14052a170: 1 with a skin type, 2 for a variant-2 outfit with 0x8e, else 0): system notice 0x43, false (the
     /// swap would need a free cell for the second item). Without the wearer's record the equipment checks see nothing worn.
-    /// Last, an item with a cube texture mesh while action 4 is blocked: ShowBlockNotice, false (:1555). STILL-OPEN: the
-    /// notice's system sound DAT_143ab78e8.
+    /// That notice plays the bag warning sound (PlaySystemSound(DAT_143ab78e8) = s_warningBag, :1540 and :1549) through
+    /// <see cref="WarningSound"/>.
+    /// Last, an item with a cube texture mesh while action 4 is blocked: ShowBlockNotice, false (:1555; the block notice has no
+    /// sound).
     /// </summary>
     public bool CanEquipItem(Item item, int slot, int layer)
     {
@@ -181,7 +188,7 @@ public sealed class InventoryEquip
             int pairLayer = codi && IsLayer2(record, item) ? 2 : d.HasSkinType ? 1 : 0;
             bool Split(int a, int b) => At(a, pairLayer) is { } x && At(b, pairLayer) is { } y && !ReferenceEquals(x, y);
             if (WornEquipment.IsTwoHanded(d, models) && Split(4, 5) || d.EquipSubtype == 0x16 && Split(8, 9))
-            { SystemNoticeId(BagFullNoticeId); return false; }
+            { SystemNoticeId(BagFullNoticeId); WarningSound(InventoryController.BagWarningSound); return false; }
         }
         if (d.HasCubeTextureMesh && Model()?.Blocks?.Blocked(CubeTextureAction) == true) return false;    // :1555
         return true;

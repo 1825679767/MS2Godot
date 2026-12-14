@@ -4825,6 +4825,7 @@ public partial class HudScene : Node, IUiStageHost
             .CheckTodayMemo(memo, out var refused) == 0 ? null : refused ?? "";
         c.SystemNotice += SystemNotice;
         c.ItemSound += item => PlayItemSound(item?.Data);
+        c.WarningSound = key => FieldAudio.Instance?.PlayUi(key);
         c.ToggleDialog += id =>
         {
             if (id == NametagSymbolSettingController.UiId) ToggleNametagSymbol();
