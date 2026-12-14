@@ -33,7 +33,8 @@ namespace Ms2Godot.Tests;
 /// (camera on them, no switch). Each window prints the median and 99th-percentile process ms, the mean draws and
 /// primitives, main-thread bytes per frame, and the instancings' steps and step µs per frame. MS2_IPC_OFF=1 builds the
 /// field without the instancings (every static particle entity not run, as before them), the baseline the "on" run is
-/// compared with.
+/// compared with. MS2_IPC_SHOT=&lt;png path&gt; saves the view at the end of the "on" window, with the camera
+/// MS2_IPC_SHOT_DIST units from the copies' centre (default as the perf windows).
 /// </para>
 /// </summary>
 public partial class InstancedParticlesCheck : Node
@@ -41,11 +42,13 @@ public partial class InstancedParticlesCheck : Node
     const int Window = 300, Warmup = 60;
     static readonly string Perf = System.Environment.GetEnvironmentVariable("MS2_IPC_PERF") ?? "";
     static readonly bool Off = System.Environment.GetEnvironmentVariable("MS2_IPC_OFF") == "1";
+    static readonly string Shot = System.Environment.GetEnvironmentVariable("MS2_IPC_SHOT") ?? "";
     static readonly int FieldId = Perf.Length > 0 ? int.Parse(Perf.Split(':')[0]) : 2000331;
     static readonly string Model = Perf.Length > 0 ? Perf.Split(':')[1] : "eff_light_footprint";
     readonly Dictionary<int, (byte[] show, byte[] hide)> packets = new();
     readonly List<FieldInstancedParticles> perfBatches = new();
     readonly float[] frameMs = new float[Window];
+    float shotDist;
     long bytesAt, ticksAt, drawsSum, primsSum; int stepsAt;
 
     FieldTriggers triggers;
@@ -103,6 +106,7 @@ public partial class InstancedParticlesCheck : Node
         centre = (lo + hi) * 0.5f;
         spread = (hi - lo).Length();
         spread = Math.Max(spread, 600f);
+        if (float.TryParse(System.Environment.GetEnvironmentVariable("MS2_IPC_SHOT_DIST"), System.Globalization.CultureInfo.InvariantCulture, out var dist)) shotDist = dist;
         foreach (int id in ids) packets[id] = (Packet(id, true), Packet(id, false));
         cam = new Camera3D { Far = 10000f };
         AddChild(cam);
@@ -113,6 +117,7 @@ public partial class InstancedParticlesCheck : Node
     // the camera above the footprints, looking down at them, or away from them, outside their bound
     void Look(bool at)
     {
+        if (at && shotDist > 0) { cam.LookAtFromPosition(centre + new Vector3(0, shotDist * 0.45f, shotDist * 0.9f), centre, Vector3.Up); return; }
         if (at) { cam.LookAtFromPosition(centre + new Vector3(0, spread * 0.5f, spread * 0.5f), centre, Vector3.Up); return; }
         var eye = centre + new Vector3(0, 10, spread + 50);
         cam.LookAtFromPosition(eye, eye + new Vector3(0, 0, 100), Vector3.Up);
@@ -230,6 +235,7 @@ public partial class InstancedParticlesCheck : Node
         }
         if (f < Window) return;
         WindowEnd(phase == 0 ? "on" : phase == 1 ? "away" : "quiet");
+        if (phase == 0 && Shot.Length > 0) GetViewport().GetTexture().GetImage().SavePng(Shot);
         phase++; phaseFrames = 0;
         if (phase == 1) Look(false);
         else if (phase == 2) Look(true);
