@@ -44,8 +44,10 @@ public partial class LiveSession : IOwnHitField
     /// the PC's hit reaction: PC::vfunc_33 for a skill hit (mode 1), vfunc_35 for a region (mode 5) or splash (mode 6) hit.
     /// A mode 1 record that reaches the PC ends the auto-find first (PC::vfunc_33, pc.cpp:895-896); vfunc_35 does not.
     /// The ground of GetPush is a map type of 9 or 3; the buffs' super armor counts as on map type 9 for type 9.
-    /// STILL-OPEN: the magic service's delivery time (FUN_14146b440) is taken as at once; an npc caster with property tag
-    /// 0x11 moves the record's position to the aimed one (needs FUN_14145e1a0). Mode 3 is PC::vfunc_34 (<see cref="ReactToDot"/>).
+    /// The magic service hands each record over at the packet (<see cref="HitRecordGate"/>: FUN_14146b440's callers pass
+    /// bTracked 1), and a cast record with no hits never reaches vfunc_33 (FUN_14146b440 returns on an empty m_arrB0,
+    /// magicdata.cpp:2738). STILL-OPEN: an npc caster with property tag 0x11 moves the record's position to the aimed one
+    /// (needs FUN_14145e1a0). Mode 3 is PC::vfunc_34 (<see cref="ReactToDot"/>).
     /// The super armor is GetSuperArmor's: the cast's (<see cref="Player.CastSuperArmor"/>) in StateSkill and the buffs'. The buffs' invoke effects of the hit
     /// (event 1, pc.cpp:891 and :1016) play in the remote layer (RemoteLayer.PlayHitInvokeEffects), not here.
     /// </summary>
@@ -57,6 +59,7 @@ public partial class LiveSession : IOwnHitField
             if (t.TargetId != selfObject) continue;
             if (d.Mode == 3) { ReactToDot(d, t); continue; }
             if (!OwnHitRecords.TryRecord(d, t, this, out var record)) return;
+            if (!HitRecordGate.Runs(d.Mode, t.Hits.Length)) continue;
             if (d.Mode == 1) autoFind?.CancelUnlessFound();   // PC::vfunc_33 (pc.cpp:895-896): a record on the own pc ends the auto-find
             long total = OwnHitRecords.Total(t);
             int mapType = HitMapType();
