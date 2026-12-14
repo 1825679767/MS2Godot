@@ -961,8 +961,13 @@ public sealed class EquipApplier
     /// put on an item the client creates itself, CItemExtraData::vfunc_4, never on a record the server sent). The parameters go
     /// on the mesh's own material copy (as the dye's, <see cref="SetColors"/>); FaceTexture carries them across an emotion frame.
     /// A decal file the data lacks draws nothing (GetTexture's miss is not in the decomp).
-    /// STILL-OPEN: the merged mesh (m_meshes68[0], used in place of FA_Skin when the client merges the character's meshes) is not
-    /// ported; the port does not merge.
+    /// The merged mesh ApplySkinDecal takes in place of FA_Skin (m_meshes68[0]) is never made in play, so FA_Skin is always the
+    /// one: CEquipment::MergeMeshes (equipment.cpp:2420-2446) returns unless m_bOptimize, which only SetMeshOptimize sets
+    /// (:1618), called only by CMakeupController::SetPreviewApply on the local player (makeupcontroller.cpp:473); its one caller
+    /// (:3072) also needs DAT_143ae2b50 (MeshMergeSkin), which COptimizer::LoadOptimization sets to 0 unless an Optimization.xml
+    /// in the user's option folder names it (optimizer.cpp:373-425, no install ships one) or the debug command "optimize
+    /// skin_merge 1" turns it on (usercommandcli.cpp:1421). FUN_141049240 then writes each merged mesh to
+    /// "D:\MergedMesh_N.nif" (charactermeshmerger.cpp:846-884): a developer tool. Nothing here merges.
     /// </summary>
     void ApplySkinDecal(BuiltLook look, List<EquipItem> shown)
     {
