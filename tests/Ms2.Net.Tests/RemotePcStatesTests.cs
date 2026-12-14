@@ -3799,6 +3799,30 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void TaxiCallCrawlDashAndWeddingEntersPlayAtRateOne() {
+        // State::vfunc_4 (state.cpp:599-609) sets the rate to 1 (vfunc_10(..., 1.0f, 0)) at the top of StateTaxiCall::vfunc_4
+        // (statetaxicalldata.cpp:170), StateCrawl::vfunc_4 (state.cpp:1642), StateDash::vfunc_4 (:1784) and
+        // StateWeddingEmotion::vfunc_4 (stateweddingemotiondata.cpp:118): a PC walking at 1.3 enters at 1
+        var cases = new (int state, int sub, string tail)[] {
+            (RemotePcStates.StateTaxiCall, 0, null), (RemotePcStates.StateCrawl, 0x1c, null),
+            (RemotePcStates.StateDash, 0x1d, null), (RemotePcStates.StateWeddingEmotion, 0, "wedding"),
+        };
+        Assert.Multiple(() => {
+        foreach (var (state, sub, tail) in cases) {
+            var (b, sm, _, _) = OnWedding();
+            b.AnimSpeed = 1.3f;
+            var rec = tail == null ? Rec(state, sub, b.Position, Vector2.Zero, 0.4f)
+                : Rec(state, sub, b.Position, Vector2.Zero, 0.4f, tail: StateSync.WeddingEmotionTail(true, false, 0, 3, false));
+            sm.Push(rec);
+            Run(sm, 0.5f);
+            Assert.That(sm.Cur, Is.EqualTo(state), $"state {state:x}");
+            Assert.That(b.AnimSpeed, Is.EqualTo(1f), $"state {state:x}: the enter's rate");
+            if (state == RemotePcStates.StateWeddingEmotion || state == RemotePcStates.StateCrawl)
+                Assert.That(b.NamedRates[^1], Is.EqualTo(1f), $"state {state:x}: the played rate");
+        }
+        });
+    }
+
     [Test] public void ClimbWithoutASkillLevelRowFallsBackToIdle() {
         // StateMoveSkill::vfunc_4: no level row of the record's skill -> the fallback, StateIdle (state.cpp:1008)
         var b = new Body { Position = new Vector3(0, 0, 300), WallAhead = (new Vector3(40, 10, 300), 180f) };

@@ -1941,6 +1941,7 @@ public sealed class RemotePcStates
                 NurturingEntered?.Invoke(subs[s], pc.Position);
                 break;
             case StateTaxiCall:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statetaxicalldata.cpp:170)
                 TaxiCallEntered?.Invoke();
                 break;
             case StateObserver:
@@ -1975,7 +1976,8 @@ public sealed class RemotePcStates
                 break;
             case StateCrawl:
                 // StateCrawl::vfunc_4 (@0x1417befc0, state.cpp:1640-1646): the crawl sub whatever the record's, not
-                // crawling, the face rests
+                // crawling, the face rests; State::vfunc_4 first sets the rate to 1 (State::vfunc_10)
+                pc.AnimSpeed = 1f;
                 subs[s] = 0x1c;
                 crawling = false;
                 Emotion?.FaceRest();                          // FUN_14166f8f0(0, 1)
@@ -3585,6 +3587,7 @@ public sealed class RemotePcStates
     /// </summary>
     void DashEnter()
     {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10 (state.cpp:1784)
         dashDist = 0f;
         dashLast = pc.Position;
         float z = pc.RotationZ * 3.1415927f / 180f;
@@ -3814,6 +3817,7 @@ public sealed class RemotePcStates
     /// </summary>
     void WeddingEnter()
     {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10 (stateweddingemotiondata.cpp:118)
         wedding = pendingWedding;
         weddingRecordAnim = pendingWeddingAnim;
         weddingStart = bodyTime;
