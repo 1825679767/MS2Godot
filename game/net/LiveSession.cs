@@ -3200,6 +3200,7 @@ public partial class LiveSession : Node
         // StateUseFurniture::vfunc_5 runs before the old field's effects are cleared (its end effect, its kept start effect)
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
+        ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;   // WorldService::LoadMap (worldservice_1.cpp:3324)
@@ -3573,6 +3574,7 @@ public partial class LiveSession : Node
                 {
                     AutoEquip.ResetAutoEquip();   // the new MyPC (scenestategame.cpp:11123)
                     OwnKept.Clear();              // its kept cast records (PCBase m_unk_8e8) start empty (:11119)
+                    ResetOwnGems();               // and wears no gem effect yet (the transparency slots, the tag skin)
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
                     selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load

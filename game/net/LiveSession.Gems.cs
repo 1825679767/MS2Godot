@@ -26,6 +26,19 @@ public partial class LiveSession
         return remote?.SetGemTransparency(objectId, slots) == true;
     }
 
+    /// <summary>
+    /// A new MyPC wears no gem effect: the transparency gem's hidden slots and the name tag gem's skin belong to the PC that wore
+    /// them (CGemTransparency / CGemNametag live on the PC's model and tag, itemgem.cpp:300-346, @0x1405a4ed0), so the field
+    /// leave and the own FieldAddUser start them empty again; the worn gem's own vfunc_6 puts them on once the equipment loads.
+    /// </summary>
+    void ResetOwnGems()
+    {
+        ownGemHidden.Clear();
+        if (OwnNameTagSkin.Length == 0) return;
+        OwnNameTagSkin = "";
+        OwnNameTagSkinChanged?.Invoke();
+    }
+
     /// <summary>The own name tag gem's skin id (empty for none); the HUD's tag shows it.</summary>
     public string OwnNameTagSkin { get; private set; } = "";
 

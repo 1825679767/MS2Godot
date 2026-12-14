@@ -11,6 +11,7 @@ public sealed partial class RemoteLayer
     /// </summary>
     public bool SetGemTransparency(int objectId, IReadOnlyCollection<EquipSlot> slots)
     {
+        CatchUp(objectId, npc: false);
         if (!users.TryGetValue(objectId, out var r)) return false;
         r.GemHidden = slots.Count == 0 ? null : new HashSet<EquipSlot>(slots);
         Redress(r);
