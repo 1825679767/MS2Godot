@@ -1051,10 +1051,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // and far by SCM_DEF_FOG_NEARFAR (CameraFrustum.ShaderFogRange): the block's own range when its far is above its near.
         var (fogNear, fogFar) = cameraPlanes.ShaderFogRange(ff.FogNear, ff.FogFar);
         Color fog = Unpacked(ff.FogColor);
-        // The clear colour the background shows where nothing is drawn: the fog colour, or this sky blue for a block
-        // without fog. STILL-OPEN: the client's game scene clears to black (CSceneStateGame::OnEnter,
-        // scenestategame.cpp:1297) behind its background movie; which of the two the fog colour stands in for is not checked.
-        Color clear = ff.Fog ? fog : new Color(199 / 255f, 237 / 255f, 1f);
+        // The clear colour the background shows where nothing is drawn: black on every field (FieldFog.Clear,
+        // CSceneStateGame::OnEnter scenestategame.cpp:1297, and the D3D9 Clear of the client's captures), behind its background
+        // movie's picture. The fog colour is only the depth fog's.
+        Color clear = Unpacked(Ms2.Ui.FieldFog.Clear(ff));
 
         loadedFog = ff;
         // mapxblock heightfog: colour, upper, lower, percentage (a standard height blend in field_lit)
