@@ -3172,7 +3172,10 @@ public sealed class RemotePcStates
     /// StateLand::vfunc_9 (stateland.cpp:127-162): the landing sequence (JUMP_LAND), or StateIdle when the body has none;
     /// StateLand::EndOfSequence (stateland.cpp:165-186) goes to StateIdle when it ends (<see cref="SequenceEnded"/>).
     /// Carrying a model in cube mode it is the craft landing (0x3c, stateland.cpp:138-143).
-    /// STILL-OPEN: StateLandData's own sequence name.
+    /// StateLandData's own sequence name (stateland.cpp:131-135, :170-172) never reaches another PC: its one maker is
+    /// StateJumpTo::vfunc_9 at an arc's landing ("Jump_Land_A", statejumpto.cpp:136-141), and a remote StateJumpTo has no
+    /// arc (no StateJumpToData, see the StateJumpTo enter); StateLand has no vfunc_27 (stateland.h:13-24), so a record
+    /// carries no StateLandData either.
     /// </summary>
     void LandFrame()
     {
