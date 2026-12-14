@@ -110,6 +110,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>The portal entities' effects, by entity; <see cref="PortalDraws"/> shows them by their CPortal's flag.</summary>
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
+    World.SpawnedPortalDraws spawnedPortals;
     /// <summary>The live check: whether a portal entity's effect is drawn; null when the entity has none.</summary>
     public bool? PortalDrawn(Ms2.Formats.World.FieldEntity e) =>
         e != null && portalEffects.TryGetValue(e, out var fx) && IsInstanceValid(fx) ? fx.Visible : null;
@@ -493,7 +494,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the portal entities' draws: live, the registered portals' shown flags (contents.Start attached them), then each change;
         // offline, the sandbox's list (its quest masks for a fresh character)
         portalDraws = new Ms2.Ui.PortalDraws((e, shown) => { if (portalEffects.TryGetValue(e, out var fx)) World.FieldEffects.Show(fx, shown); });
-        if (Net.LiveSession.Active) portalDraws.Bind(Net.LiveSession.Instance?.Portals);
+        if (Net.LiveSession.Active)
+        {
+            portalDraws.Bind(Net.LiveSession.Instance?.Portals);
+            // the portals the server spawns have no xblock entity: their template entity's model, drawn on its own
+            spawnedPortals = new World.SpawnedPortalDraws(packs, builder, flats, assets, this);
+            spawnedPortals.Bind(Net.LiveSession.Instance?.Portals);
+        }
         else if (contents.Portals != null)
             foreach (var p in contents.Portals.All)
                 if (portalEffects.TryGetValue(p.Entity, out var fx)) World.FieldEffects.Show(fx, p.Visible);
@@ -800,6 +807,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         RankingBoards?.Detach();
         LiftMarkers?.Detach();
         portalDraws?.Detach();
+        spawnedPortals?.Detach();
+        spawnedPortals = null;
         FieldLights.Clear(lightSet);
         LeaveDayNight();
         if (began && !IsLoaded) World.FieldContents.AbandonLoad(this, loadMove);
