@@ -1091,6 +1091,33 @@ public sealed class MessengerBrowser
     /// <summary>UIMessenger::vfunc_45 "moveToHome" (@0x141a0a900, uimessenger.cpp:4699-4713): (name, accountId, characterId);
     /// FUN_1418fd330 then FUN_1418fde20 kind 4 (the home visit confirm box; its yes is OnReportConfirm -> FUN_1418fd740).</summary>
     public Action<string, long, long> MoveToHome;
+    /// <summary>The wedding manager (TSingleton&lt;WeddingManager&gt;): CanStartWedding's own wedding id. Null = none (SendWeddingInvitation stops).</summary>
+    public WeddingManagerState Wedding;
+    /// <summary>The facts CanStartWedding reads (the local pc, its field, its state), the same snapshot as the home visit gate.</summary>
+    public Func<HomeVisitState> WeddingFacts;
+    /// <summary>WeddingManager::SendInvitation (@0x141b86750, weddingmanager.cpp:386): the wedding hall enter request of this id.</summary>
+    public Action<ulong> EnterWeddingHall;
+
+    /// <summary>
+    /// SendWeddingInvitation (@0x1418fdfd0, uicommon.cpp:650-663): feature 0x104 on, a local pc, the wedding manager,
+    /// <see cref="WeddingManagerState.CanStartWedding"/> (its refusal notices go through <see cref="Notice(int)"/>), then
+    /// <see cref="EnterWeddingHall"/>.
+    /// </summary>
+    public void SendWeddingInvitation(long key)
+    {
+        if (!Feature(WeddingFeature)) return;
+        var facts = WeddingFacts?.Invoke();
+        if (facts is not { HasLocalPlayer: true } f || Wedding == null) return;
+        if (!Wedding.CanStartWedding(key, f, Notice)) return;
+        EnterWeddingHall?.Invoke((ulong)key);
+    }
+
+    /// <summary>The wedding hall link's check before its confirm box: the same gates as <see cref="SendWeddingInvitation"/> without the send.</summary>
+    internal bool CanStartWedding(long key)
+    {
+        var facts = WeddingFacts?.Invoke();
+        return facts is { HasLocalPlayer: true } f && Wedding != null && Wedding.CanStartWedding(key, f, Notice);
+    }
     /// <summary>UIMessenger::vfunc_45 "billDialog" (uimessenger.cpp:4714-4720) -> FUN_141a16bb0 (:2338): the product id; the
     /// cash shop dialog's OpenBillDialog("OnUserBillDialog", {id}, false).</summary>
     public Action<int> OpenCashBill;

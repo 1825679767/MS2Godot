@@ -1648,6 +1648,9 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
         ChatLog.MoveToHome = RequestChatHomeVisit;
+        ChatLog.Wedding = live.Wedding;
+        ChatLog.WeddingFacts = BuildHomeVisitState;
+        ChatLog.EnterWeddingHall = WeddingEnterHall;
         ChatLog.OpenCashBill = OpenChatCashBill;
         ChatLog.SearchMeratMarket = SearchMeratMarketByKey;
         ChatLog.SendEnvelopeOpen = p => live.SendItemBillboard(p);
