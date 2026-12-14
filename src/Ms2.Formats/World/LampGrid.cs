@@ -525,9 +525,10 @@ public sealed class LampGrid
     public static float[] Turned(float[] sight, System.Numerics.Matrix4x4 basis)
     {
         if (sight == null) return null;
-        var x = new System.Numerics.Vector3(basis.M11, basis.M12, basis.M13);
-        var y = new System.Numerics.Vector3(basis.M21, basis.M22, basis.M23);
-        var z = new System.Numerics.Vector3(basis.M31, basis.M32, basis.M33);
+        System.Numerics.Vector3 Row(int r) => new(basis[r, 0], basis[r, 1], basis[r, 2]);
+        var x = Row(0);
+        var y = Row(1);
+        var z = Row(2);
         x = System.Numerics.Vector3.Normalize(x);
         y = System.Numerics.Vector3.Normalize(y - System.Numerics.Vector3.Dot(x, y) * x);
         z = System.Numerics.Vector3.Normalize(z - System.Numerics.Vector3.Dot(x, z) * x - System.Numerics.Vector3.Dot(y, z) * y);
