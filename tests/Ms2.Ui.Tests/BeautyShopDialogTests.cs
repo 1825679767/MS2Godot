@@ -57,7 +57,7 @@ public class BeautyShopDialogTests
         public List<MessageBoxData> Boxes = new();
         public List<string> Notices = new();
         public List<string> Setfee = new();
-        public int Left, Closed, NotEnoughCalls;
+        public int Left, Closed, NotEnoughCalls, UnavailableCalls;
         public long Wallet = 6000;
         public UiHost Host;
 
@@ -74,6 +74,7 @@ public class BeautyShopDialogTests
             C.CanPay = (_, amount) => amount <= Wallet;   // the amount decides: a wrong price passed on shows
             C.CommitSendsPorted = true; C.StyleSelectPorted = true;
             C.NotEnough = _ => NotEnoughCalls++;
+            C.Unavailable = () => UnavailableCalls++;
             C.FeePriceText = (f, a) => "p" + a;
             C.SlotOfKind = k => 40 + k;
             if (!load) { Model = model; return; }
@@ -181,6 +182,8 @@ public class BeautyShopDialogTests
         r.C.OnPacket(new BeautyShopPacket(8) { Result = BeautyResult.NotEnough });
         Assert.That(r.NotEnoughCalls, Is.EqualTo(1));
         Assert.That(r.Boxes, Is.Empty);
+        r.C.OnPacket(new BeautyShopPacket(8) { Result = BeautyResult.Unavailable });
+        Assert.That((r.UnavailableCalls, r.Boxes.Count), Is.EqualTo((1, 0)), "result 0x14: FUN_14134a120(4, 0, 0), no box");
         r.C.OnPacket(new BeautyShopPacket(8) { Result = BeautyResult.ColorError });
         r.C.OnPacket(new BeautyShopPacket(8) { Result = BeautyResult.SlotMax });
         Assert.That(r.Boxes, Has.Count.EqualTo(2));

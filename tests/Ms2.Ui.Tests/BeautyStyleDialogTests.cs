@@ -637,6 +637,19 @@ public class BeautyStyleDialogTests
         Assert.That(capCalls, Is.EqualTo(new[] { true }));
     }
 
+    /// <summary>Mode 0xe on a loaded movie shows the window (FUN_1422dc430 -> vfunc_8(1), :1220-1221).</summary>
+    [GameData]
+    [Test]
+    public void TheStyleListAnnouncementShowsTheLoadedWindow()
+    {
+        var r = new Rig();
+        r.Host.SetVisible(r.Host.Entity, false);
+        Assert.That(r.Host.Get(r.Host.Entity, "visible"), Is.EqualTo(false));
+        r.C.OnPacket(Rig.Shop(1));
+        r.C.OnPacket(new BeautyStylePacket(0xe) { ExpectedStyles = 1 });
+        Assert.That(r.Host.Get(r.Host.Entity, "visible"), Is.EqualTo(true));
+    }
+
     /// <summary>UIBeautyShopStyleDialog::OnLoadComplete (@0x140f03560, uibeautyshopstyledialog.cpp:811-819) and mode 0xe with 0 styles
     /// (live sequence: load -> mode 2 -> 0xd -> 0x14 -> 0xe with ExpectedStyles = 0, no 0xf sent): the movie's m_title is initialized
     /// away from placeholder "m_title" and m_items.dataProvider is populated as a CLIK DataProvider with open empty + locked slots.</summary>

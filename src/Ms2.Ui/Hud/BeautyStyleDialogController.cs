@@ -49,8 +49,8 @@ public sealed class BeautyStyleDialogController : UiController
     }
 
     /// <summary>FUN_140f08220 (uibeautyshopstyledialog.cpp:1591): nothing without a Customize; else the worn slot of the shop kind is
-    /// restored and the dialog ends. STILL-OPEN: the field's vfunc_149 and SetSubScene(0x620001d) of the same path are the host's
-    /// (<see cref="Closed"/>).</summary>
+    /// restored and the dialog ends. The field's vfunc_149 and SetSubScene(0x620001d) of the same path are the host's
+    /// <see cref="Closed"/> (LeaveBeautyScene of the scene host: the scene ends, the field's sub scene is back).</summary>
     public void Leave()
     {
         if (Customize == null) return;
@@ -66,12 +66,12 @@ public sealed class BeautyStyleDialogController : UiController
     public Func<long, EquipItem> CloneWorn = _ => null;
     /// <summary>The name of an item id (the string table's item name, FUN_141811980(1, id)).</summary>
     public Func<int, string> ItemName = _ => "";
-    /// <summary>FUN_1412752d0(key, type): a notice line and its type argument (1, or 3 for the apply, :1327). STILL-OPEN: what the
-    /// type changes in FUN_1412752d0 is not recovered; the host decides.</summary>
+    /// <summary>FUN_1412752d0(key, type) (@0x1412752d0 = ShowSystemNotice(text, type, 1): UISystemText::ShowMessage(text, type, 0) and the chat
+    /// log line): a notice line and its message type (1 = <see cref="SystemTextController.Warning"/>, or 3 = Info for the apply, :1327).</summary>
     public event Action<string, int> NoticeText;
     /// <summary>FUN_14134a2e0 (not recovered): the "not enough" box of the payment.</summary>
     public Action NotEnough;
-    /// <summary>FUN_14134a120(4, 0, 0) of result 0x14 (a purchase shortcut, not ported).</summary>
+    /// <summary>FUN_14134a120(4, 0, 0) of result 0x14 (:1342): ShowLackCurrency(shop kind 4, 0, 0), the lack notice of that currency.</summary>
     public Action Unavailable;
     /// <summary>PlayHairApplyEffect (@0x140f01350, mode 0x15): the own PC takes the wait-select state and its hair sub-state and the hair
     /// apply effect plays on it. Host-set.</summary>
@@ -216,7 +216,8 @@ public sealed class BeautyStyleDialogController : UiController
                 ListArrived = true;
                 DataReady = false;
                 if (Saved.Count == ExpectedStyles && Host?.Entity != null) InitData();
-                // FUN_1422dc430 -> vfunc_8(1): a window show, not ported (STILL-OPEN).
+                // FUN_1422dc430 (@0x1422dc430) reads the load-complete flag (+0x54): a loaded movie is shown, vfunc_8(1) (:1220-1221)
+                if (Host?.Entity != null) Host.SetVisible(Host.Entity, true);
                 break;
             case 0x14:
                 OnExtended(p);
@@ -293,6 +294,7 @@ public sealed class BeautyStyleDialogController : UiController
         Customize?.SelectSlot(SlotOfKind(ShopKind));   // :1394
         RefreshButtons();   // FUN_140f07cc0 (:1395)
         BuildItems();   // FUN_140f07e20 (:1396)
+        if (ListArrived) Host.SetVisible(Host.Entity, true);   // m_260: vfunc_8(1) (:1400-1401)
     }
 
     /// <summary>FUN_140f07e20 (@0x140f07e20, uibeautyshopstyledialog.cpp:1530): builds all MaxSlotCount slots (saved items,
@@ -577,8 +579,8 @@ public sealed class BeautyStyleDialogController : UiController
     }
 
     /// <summary>OnClickSave (:900-958): an unselected list is the error box; the selected saved style needs the player's gender; then the bill
-    /// (BuildBillRows @0x140f084e0, shop mode 4 only) goes to the bill dialog with shop kind 2. The selected index needs the list the page
-    /// builds (STILL-OPEN: buildItems, FUN_140f096f0), so without a selection nothing is billed.</summary>
+    /// (BuildBillRows @0x140f084e0, shop mode 4 only) goes to the bill dialog with shop kind 2. The selected index is the list the page
+    /// builds (<see cref="BuildItems"/>, FUN_140f096f0), so without a selection nothing is billed.</summary>
     public void ClickSave()
     {
         if (Customize == null) { }
