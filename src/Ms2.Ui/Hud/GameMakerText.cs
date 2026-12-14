@@ -81,7 +81,7 @@ public static class GameMakerText
     }
 
     /// <summary>The browse dialog's title and its column heads.</summary>
-    public const string BrowseTitle = "Published Projects", AuthorHead = "Author", ProjectHead = "Project";
+    public const string BrowseTitle = "Published Projects", AuthorHead = "Author", ProjectHead = "Project", RatingHead = "Rating";
     /// <summary>The sort tabs, in UgdBrowseSort order.</summary>
     public static readonly string[] Sorts = { "Newest", "Top Rated", "Friends", "Mine" };
     /// <summary>The report reasons, in UgdReportReason order (1-5).</summary>

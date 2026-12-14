@@ -104,17 +104,20 @@ public sealed class DesignLabBrowseController : UiController
             var dp = Host.Get(bar, "dataProvider");
             if (!Rt.IsNullish(dp)) Host.Invoke(dp, "cleanUp");
             foreach (var s in GameMakerText.Sorts) Host.Invoke(dp, "push", Host.Obj(("label", s)));
+            // the bar draws a tab only while its width is strictly past the tab's end plus the spacing (197 = two 97-wide mail
+            // tabs, 1 apart): widen it to hold every sort
+            Host.Set(bar, "width", GameMakerText.Sorts.Length * TabWidth + 1);
             Host.Invoke(bar, "invalidate");
             Host.Invoke(bar, "validateNow");
             Host.Set(bar, "selectedIndex", 0);
         }
-        // the two column heads are the movie's unnamed text fields over the list's head band (sender at x 33, title at x 166)
+        // the column heads are the movie's unnamed text fields over the list's head band (sender at x 33, title at x 166, time left at x 320)
         for (int i = 0, n = Rt.ToInt32(Host.Get(entity, "numChildren")); i < n; i++)
         {
             if (Host.Invoke(entity, "getChildAt", (double)i) is not AsDisplayObject ch || ch.Class.Name != "flash.text.TextField") continue;
             double x = Rt.ToNumber(Host.Get(ch, "x")), y = Rt.ToNumber(Host.Get(ch, "y"));
             if (y < 95 || y > 115) continue;
-            Host.Set(ch, "text", x < 100 ? GameMakerText.AuthorHead : GameMakerText.ProjectHead);
+            Host.Set(ch, "text", x < 100 ? GameMakerText.AuthorHead : x < 300 ? GameMakerText.ProjectHead : GameMakerText.RatingHead);
         }
         Hide(Child("m_checkAll"));
         Hide(Child("m_sendMail"));
@@ -136,7 +139,7 @@ public sealed class DesignLabBrowseController : UiController
         Button(entity, GameMakerText.Clear, 14 + SearchBoxWidth + 8 + 110, rowY, sx, sy, ClearSearch);
     }
 
-    const double SearchBoxWidth = 260;
+    const double SearchBoxWidth = 260, TabWidth = 98;
 
     void RunSearch()
     {

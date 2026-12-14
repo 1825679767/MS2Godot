@@ -81,6 +81,17 @@ public class DesignLabBrowseTests
         /// <summary>The labels of the visible buttons on the selected entry's page (its actions or choices).</summary>
         public List<string> Actions => Buttons(PageObj()).Select(b => Rt.ToString(H.Get(b, "label"))).ToList();
 
+        /// <summary>The visible texts on the list's head band, left to right.</summary>
+        public List<string> HeadTexts()
+        {
+            var heads = new List<(double X, string T)>();
+            for (int i = 0, n = Rt.ToInt32(H.Get(H.Entity, "numChildren")); i < n; i++)
+                if (H.Invoke(H.Entity, "getChildAt", (double)i) is AsDisplayObject ch && ch.Class.Name == "flash.text.TextField"
+                    && Rt.ToBoolean(H.Get(ch, "visible")) && Rt.ToNumber(H.Get(ch, "y")) is >= 95 and <= 115)
+                    heads.Add((Rt.ToNumber(H.Get(ch, "x")), Rt.ToString(H.Get(ch, "text"))));
+            return heads.OrderBy(t => t.X).Select(t => t.T).ToList();
+        }
+
         public object Button(string label) =>
             Buttons(H.Entity).Concat(Buttons(PageObj())).FirstOrDefault(b => Rt.ToString(H.Get(b, "label")) == label);
 
@@ -128,6 +139,15 @@ public class DesignLabBrowseTests
         Assert.That(Rt.ToString(h.Get(h.Child("m_title"), "text")), Is.EqualTo(GameMakerText.BrowseTitle));
         var dp = h.Get(h.Child("m_tab"), "dataProvider");
         Assert.That(Rt.ToInt32(h.Get(dp, "length")), Is.EqualTo(4), "four sort tabs");
+        var bar = h.Child("m_tab");
+        for (int i = 0; i < GameMakerText.Sorts.Length; i++)
+        {
+            var tab = h.Invoke(bar, "getButtonAt", (double)i);
+            Assert.That(tab, Is.Not.Null, $"tab button {i} drawn");
+            Assert.That(Rt.ToString(h.Get(tab, "label")), Is.EqualTo(GameMakerText.Sorts[i]), $"tab {i} label");
+            Assert.That(Rt.ToBoolean(h.Get(tab, "visible")), Is.True, $"tab {i} visible");
+        }
+        Assert.That(rig.HeadTexts(), Is.EqualTo(new[] { GameMakerText.AuthorHead, GameMakerText.ProjectHead, GameMakerText.RatingHead }), "column heads");
         Assert.That(rig.Button(GameMakerText.Search), Is.Not.Null);
         Assert.That(rig.Button(GameMakerText.Clear), Is.Not.Null);
         foreach (var hidden in new[] { "m_readAll", "m_receiveAll", "m_deleteAll", "m_sendMail", "m_checkAll" })
