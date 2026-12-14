@@ -2,7 +2,7 @@
 // Chromium runs only while a browser window of the game is open (CEF can be started once per process and never again after
 // it shuts down; a separate process starts with the first window and ends with the last one).
 //
-// The game (game/ui/CefPages.cs) starts it, writes commands to its stdin and reads events from its stdout, one tab-separated
+// The game (game/ui/WebHost.cs) starts it, writes commands to its stdin and reads events from its stdout, one tab-separated
 // line each. Pixels go through one shared file per browser (see FrameHeader). It is built against the official CEF binary
 // distribution (engine/webhost/build.sh); libcef itself is never part of this repository or of a release: the player's
 // setup script (engine/webhost/setup-webview.sh) fetches the pinned build (cef-pin.txt).
@@ -592,7 +592,8 @@ __attribute__((noinline)) int RunBrowser(int argc, char** argv, const CefMainArg
     s.multi_threaded_message_loop = false;
     s.persist_session_cookies = false;
     std::string log = Arg(argc, argv, "log-file"), lang = Arg(argc, argv, "lang");
-    // Chromium logs only into the file the game names (developer runs); players get none
+    // Chromium logs warnings and errors into the file the game names (the game always names one: logs/webview.log in its
+    // user folder, the previous run's kept beside it); without --log-file it logs nothing
     s.log_severity = log.empty() ? LOGSEVERITY_DISABLE : LOGSEVERITY_WARNING;
     s.background_color = CefColorSetARGB(255, 255, 255, 255);
     CefString(&s.browser_subprocess_path) = SelfPath();

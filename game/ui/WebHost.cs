@@ -118,6 +118,9 @@ public static class WebHost
 
         public static ProcessLink Start(string exe, string cefDir, string cache, string log)
         {
+            // one run per log file: the last run's is kept as webview.old.log, so the logs never grow past two runs
+            try { File.Move(log, Path.ChangeExtension(log, ".old.log"), true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             var info = new ProcessStartInfo(exe)
             {
                 WorkingDirectory = cefDir,

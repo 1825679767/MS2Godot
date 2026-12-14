@@ -46,6 +46,7 @@ public partial class WebHostNode : Node
         {
             if (textures[id] is not { } t) continue;
             if (!IsInstanceValid(t.View)) { t.Release(); textures[id] = null; continue; }
+            if (!pages.IsOpen(id)) { t.FreePixels(); continue; }   // a closed page keeps no pixels; a reopen makes them again
             if (pages.PeekFrame(id, out int w, out int h) && w > 0 && h > 0) t.Upload(pages, id, w, h);
         }
     }
@@ -234,10 +235,19 @@ public partial class PageTexture : Texture2D
     public void Release()
     {
         sprite = null;
+        FreePixels();
+    }
+
+    /// <summary>The page's pixels freed (the page closed): nothing is drawn until the next frame comes.</summary>
+    public void FreePixels()
+    {
+        if (page == null && image == null && pixels == null) return;
         image?.Dispose();
         image = null;
         page?.Dispose();
         page = null;
         pixels = null;
+        PageWidth = PageHeight = 0;
+        EmitChanged();
     }
 }
