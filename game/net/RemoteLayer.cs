@@ -904,6 +904,13 @@ public sealed partial class RemoteLayer : Node3D
     Ms2.Ui.Skills.GlideDataTable glides;
     /// <summary>The field's bounds top (field z), the glide height limit's FUN_1417ca000.</summary>
     public Func<float> FieldBoundsMaxZ = () => float.MaxValue;
+    /// <summary>WorldService's world box (field axes x, y, z up): the local player's <see cref="Player.BoundsMin"/> /
+    /// <see cref="Player.BoundsMax"/>, which the field grows from its MS2Bounding entities. Every shown PC and ridee moves
+    /// in it (<see cref="RemotePc.WorldBox"/>); null (or a null result, no local player): an open box.</summary>
+    public Func<(Vector3 Min, Vector3 Max)?> FieldWorldBox;
+    static readonly (Vector3 Min, Vector3 Max) OpenBox = (new Vector3(-float.MaxValue, -float.MaxValue, -float.MaxValue),
+        new Vector3(float.MaxValue, float.MaxValue, float.MaxValue));
+    (Vector3 Min, Vector3 Max) WorldBoxNow() => FieldWorldBox?.Invoke() ?? OpenBox;
     /// <summary>The skill rows (SkillDataTableCli), kept after the first read: the per-hit super armor reads them with no
     /// allocation (GameTables.Shared makes its factory closure on every call).</summary>
     Ms2.Ui.Skills.SkillDataTable SkillRows => skillRows ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Skills.Skills;
@@ -983,6 +990,7 @@ public sealed partial class RemoteLayer : Node3D
             if (change == Ms2.Ui.Skills.HitReaction.Change.Hit) r.Pc.EnterHit(remoteHitData, remoteHitData.Duration > 0f);
             else if (change == Ms2.Ui.Skills.HitReaction.Change.Idle) r.Pc.ReactIdle();
             else if (change == Ms2.Ui.Skills.HitReaction.Change.Grab) r.Pc.States.Grab(record.OwnerId, grabNode);
+            else if (total < 0) r.Pc.States.Hurt();   // pState->vfunc_6() on the state kept (pc.cpp:952, :1075)
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
     }
@@ -1197,6 +1205,20 @@ public sealed partial class RemoteLayer : Node3D
         bakes.ExpectPrefix(r.Gender, r.SetNames.Name);
     }
 
+    /// <summary>PCBase::SetEmotion (pcbase.cpp:1268-1273) and PC::vfunc_66 (pc.cpp:1236-1260): on a change, the battle
+    /// stance (vfunc_65, m_unk_160, PlayEffects' run test), the weapons in the hands and the hp bar.</summary>
+    void SetEmotion(Remote r, int emotion)
+    {
+        if (r.Emotion == emotion) return;
+        r.Emotion = emotion;
+        r.InBattle = emotion != 0;
+        r.Pc.BattleStance = r.InBattle;
+        RefreshWeapons(r);
+        EquipApplier.SetBattleStance(r.Visual, r.InBattle);   // CEquipment::FUN_1411e89d0 (pc.cpp:1251)
+        EnsureBar(r)?.Stance(r.InBattle, r.HpCur, r.HpMax);
+        BattleStanceChanged?.Invoke(r.ObjectId, r.Emotion);
+    }
+
     /// The remote's weapon hold, from its state machine: State::vfunc_15 of the current state, sub state and StateWalk's run flag.
     /// Called on a key change (RemotePcStates.WeaponKeyChanged) and on a battle-stance change, not per frame.
     static void RefreshWeapons(Remote r)
@@ -1259,7 +1281,10 @@ public sealed partial class RemoteLayer : Node3D
         PrefetchCasts(u, gender, body.anims);   // its first cast's sequences, effects and sounds, on the worker paths
         var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, SpawnPoint(G(u.Position)), u.Rotation.Z, faceGrids);
         pc.JobGroup = u.User.JobCode;          // the user block's job group (CharacterInfo maps JobGroup from it)
+        pc.States.ObjectId = u.ObjectId;       // GetObjectId: StateSpawn's random seed
+        pc.Gender = gender;
         pc.Platforms = LiveSession.Instance?.Breakables;   // the ride on a moving marker (PCBase::vfunc_68)
+        pc.WorldBox = WorldBoxNow;                          // and the world box after its move (vfunc_68)
         pc.BattleStance = u.InBattle;
         pc.Effects = PlayGroundEffects;
         // the body's effect keys, on the PC with its object kind 3 (PCBase::TextKeyEvent, pcbase.cpp:1009-1031)
@@ -1391,6 +1416,8 @@ public sealed partial class RemoteLayer : Node3D
         // no-fly buff of vfunc_3 (:165-183)
         pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
             (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ());
+        // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
+        pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.GlideEffect = fx =>
         {
             int glideFx = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterSystem);
@@ -1398,6 +1425,8 @@ public sealed partial class RemoteLayer : Node3D
             return glideFx;
         };
         pc.States.GroundDistance = pc.GroundDistanceWithin;
+        // StateRope (and the ladder's) PC::FUN_141659b80 over the field's ladder and rope entities
+        pc.States.Climbs = climbs;
         pc.States.GlideNoFly = () => r.Buffs?.NoFly == true;
         // the PC's face emotion (PCBase m_spD10 / m_sp638, RemotePcFace.cs) and its effects, kept on the PC with its object kind 3
         // in this field's effect layer (FieldScopedEffects)
@@ -1650,14 +1679,7 @@ public sealed partial class RemoteLayer : Node3D
                     // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. STILL-OPEN: the
                     // ridee's and the own target's emotion (spRidee / FUN_141bd3620) need ridees and pets.
                     if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
-                    if (sb.Pc.States.Cur == 0xe || sb.Emotion == bat.Emotion) break;
-                    sb.Emotion = bat.Emotion;
-                    sb.InBattle = bat.Emotion != 0;
-                    sb.Pc.BattleStance = sb.InBattle;   // vfunc_65 (m_unk_160), PlayEffects' run test
-                    RefreshWeapons(sb);
-                    EquipApplier.SetBattleStance(sb.Visual, sb.InBattle);   // CEquipment::FUN_1411e89d0 (pc.cpp:1251)
-                    EnsureBar(sb)?.Stance(sb.InBattle, sb.HpCur, sb.HpMax);
-                    BattleStanceChanged?.Invoke(bat.ObjectId, sb.Emotion);
+                    if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
                     break;
                 case UserStateEvent us:
                     // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12

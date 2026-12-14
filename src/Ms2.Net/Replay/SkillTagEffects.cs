@@ -30,7 +30,7 @@ public static class SkillTagEffects
         if (inLoop)
         {
             if (key < loopStart) return false;
-            if (key > loopEnd) return false;   // a missing "loopend" (below 0) too
+            if (key > loopEnd) return false;   // a missing "loopend" is the sequence's end (FUN_141b6fe90), below 0 only without one
             return !queued;
         }
         return !(loop && key < chargingAttack);

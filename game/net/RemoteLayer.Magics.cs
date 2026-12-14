@@ -23,6 +23,16 @@ public sealed partial class RemoteLayer
     MagicRayCast remoteMagicRayCast;
     // STILL-OPEN: the client's CRT rand (FUN_14109a9e0); Random.Shared gives the same range (0..32767) from another generator
     static readonly Func<int> magicRand = () => Random.Shared.Next(0x8000);
+
+    /// <summary>CReactorDataTable::GetReactorData and the sub's random animation (ReactorData::GetCreateAnimation /
+    /// GetReactAnimation, reactordata.cpp:223-238) for another PC's StateReact: null for an unknown reactor.</summary>
+    string ReactorAnimation(int reactorId, int sub)
+    {
+        var data = LiveSession.Instance?.Reactors?.DataOf(reactorId);
+        if (data == null) return null;
+        var list = sub == Ms2.Ui.ReactState.KindCreate ? data.CreateAnimations : sub == Ms2.Ui.ReactState.KindReact ? data.ReactAnimations : null;
+        return list != null && list.Count > 0 ? list[Random.Shared.Next(list.Count)] : "";
+    }
     static readonly StringName PlayerGroup = Player.Group;
     Player magicPlayer;
     System.Numerics.Vector3? magicPlayerPos;   // client space, FillMagicObjects; null without a local player
@@ -290,6 +300,9 @@ public sealed partial class RemoteLayer
     /// </summary>
     void HookRideeSkill(Remote r, RemotePc ridee) => HookSkillState(r, ridee.States, ridee, ridee.Visual);
 
+    string dashEffect;   // GetCommonResource()->m_strDashEffect, read once
+    string talkSuccessEffect, talkFailEffect;   // GetCommonResource() +0x290 / +0x298, read once
+
     /// <summary>A skill state's hooks for a cast record of the PC <paramref name="r"/>: its magics (by the PC's id), the cast's
     /// effects on <paramref name="actor"/>, the node of the state's owner <paramref name="owner"/>.</summary>
     void HookSkillState(Remote r, Ms2.Net.Replay.RemotePcStates st, RemotePc owner, Node3D actor)
@@ -304,6 +317,47 @@ public sealed partial class RemoteLayer
         st.TagEffect = (_, fx) => KeepOnRemote(owner, actor, fx);
         st.KeepEffect = fx => KeepOnRemote(owner, actor, fx);
         st.InsertEffect = fx => InsertOnRemote(owner, actor, fx);
+        // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
+        // the owner's
+        st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        st.SetEmotion = e => SetEmotion(r, e);   // StateWaitingSelect's poses
+        st.PvpTeam = () => r.Pvp.Team;   // StatePvPWinLose's MODEPVP entry
+        st.ReactorAnimation = ReactorAnimation;   // StateReact's animation
+        // StateWeddingEmotion's row: WeddingEmotionTable::FindByCode, read at the state's enter only
+        st.WeddingEmotionNames = code => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).WeddingEmotions?.FindByCode(unchecked((uint)code));
+        // StateTriggerFollowNpc's npc (FindNpcById) and the sequence of its key on the rider's body (a ridee's GetRider)
+        st.FollowNpcPose = npcs.FollowPoseOf;
+        st.FollowSequenceName = key => r.Pc?.Anims?.SequenceName(key);
+        // StateNurturing's sequence and the nearest nurturing cube's pet (m_spTarget, kept on the PC until the state ends)
+        st.NurturingAnimation = Ms2.Ui.NurturingState.ActionAnimation;
+        st.NurturingEntered = (sub, pos) => owner.NurturingTarget = LiveSession.Instance?.RemoteNurturingEntered(pos, sub);
+        st.NurturingExited = () =>
+        {
+            LiveSession.RemoteNurturingExited(owner.NurturingTarget);
+            owner.NurturingTarget = null;
+        };
+        // StateTaxiCall's phases (the own call's state with no bar, voice or request), by the player's level at the enter
+        st.TaxiCallEntered = () => owner.TaxiCall = LiveSession.Instance?.RemoteTaxiCall(st, owner, r.Level);
+        st.TaxiCallFrame = dt =>
+        {
+            var call = owner.TaxiCall;
+            if (call == null) return;
+            call.Tick(dt);
+            if (call.Finished && owner.TaxiCall == call) owner.TaxiCall = null;
+        };
+        st.TaxiCallLeft = () =>
+        {
+            var call = owner.TaxiCall;
+            owner.TaxiCall = null;
+            call?.LeaveState();
+        };
+        // StateTaxiCall::vfunc_6 (statetaxicalldata.cpp:319-326): a hit sends a running call outside 0x69 to Idle, whose
+        // exit (TaxiCallLeft) shows the body
+        st.TaxiCallHurt = () => owner.TaxiCall is { Finished: false } call && call.Phase != Ms2.Ui.TaxiCallState.Leave;
+        st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
+        st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
+        st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";
+        st.TalkFailEffect = talkFailEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Fail") ?? "";
         st.StopEffect = FxTrace ? h => { GD.Print($"fx: remote stop {h} at {Time.GetTicksMsec()}"); StopKeptEffect(h); } : StopKeptEffect;
         st.ReleaseEffect = FxTrace ? h => { GD.Print($"fx: remote release {h} at {Time.GetTicksMsec()}"); ReleaseStateEffect(h); } : ReleaseStateEffect;
     }

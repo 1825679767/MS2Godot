@@ -79,8 +79,10 @@ public partial class Player
             SkillRefused?.Invoke(7);
             return true;
         }
-        // vfunc_3: the move at the speed the owner has now (vfunc_95), then the dash speed set (Client::Constants
-        // SwimDashSpeed, m/s), so the first frame moves at the swim speed
+        // vfunc_3 (stateswimdash.cpp:111-127): kVel = dir * vfunc_95(), the speed the owner has now, then FUN_141671960 of
+        // Client::Constants SwimDashSpeed; so the first frame moves at the owner's current speed and the later frames at
+        // the swim dash speed set below (MoveConfig.SwimDashSpeed: the Define default 6.4 until table/constants.xml's 5.4
+        // is loaded)
         kVel = dir * RatedSpeed(baseSpeed);     // stateswimdash.cpp:122
         baseSpeed = MoveConfig.SwimDashSpeed * 100f;
         return false;

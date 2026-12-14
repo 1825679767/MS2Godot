@@ -849,7 +849,8 @@ public sealed partial class RemoteBakes : Node
 
     /// <summary>The bake takes the AnimationPlayer's clip, position, speed and play state; a blend of
     /// <paramref name="blend"/> seconds of the player's (its SpeedScale's time) into a new clip. False when the player
-    /// is on a clip the bake lacks or has none.</summary>
+    /// is on a clip the bake lacks or has none. STILL-OPEN: during a BLEND's hold the baked route freezes the source pose
+    /// instead of blending from a playing one (at most one blend time, 0.2 s or less).</summary>
     bool MirrorNow(Slot s, double now, float blend)
     {
         var p = s.Pc.Anim;
@@ -870,10 +871,12 @@ public sealed partial class RemoteBakes : Node
                 _ => AnimBake.LoopHold,
             };
         }
-        float rate = playing ? speed : (s.SeenSpeed != 0 ? s.SeenSpeed : 1f);
+        // a BLEND's held destination (RemotePc.PlayBlended) plays at speed 0: mirrored as held, at the SpeedScale's rate
+        bool held = playing && speed == 0 && scale != 0;
+        float rate = held ? scale : playing ? speed : (s.SeenSpeed != 0 ? s.SeenSpeed : 1f);
         // the player's blend runs on its SpeedScale's time; Mirror's fade on the clip's (it divides by the rate)
         float fade = blend <= 0 ? 0 : blend * Math.Abs(rate) / Math.Max(Math.Abs(scale), 1e-3f);
-        s.Player.Mirror(seq, p.CurrentAnimationPosition, rate, playing, now, fade, loop);
+        s.Player.Mirror(seq, p.CurrentAnimationPosition, rate, playing && !held, now, fade, loop);
         s.SeenSpeed = speed;
         s.NextResync = now + ResyncEvery;
         return true;
