@@ -14,6 +14,7 @@ namespace Ms2Godot.Tests;
 /// - on a Run_ sequence an npc 40 short of the block position stays put, and its velocity is scaled by the clamped catch-up ratio (1.2);
 /// - the Run_ animation plays at the row's anispeed times PCBase::vfunc_97 times the unclamped catch-up ratio; an npc made with the row's
 ///   model scale at 1.5 (no scale buff) plays it at 2 - 1/1.5, and vfunc_97's four branches give the client's rates;
+/// - a Run_ block entering the walk state plays at its speed, and the state's first frame plays it again at 1 (StateWalkNPC::vfunc_9);
 /// - a block speed of 0 on a one-shot sequence the model has is kept, not taken as 1 (a model without one fails); a death after it
 ///   plays at 1 and ends, so the exp is shown; the idle queued after a one-shot played at 2 starts at 1;
 /// - a jump sequence stops the velocity and keeps the yaw;
@@ -78,6 +79,18 @@ public partial class NpcMoveCheck : Node3D
             Block(0, 100, (short)run, obj: 2);
             float scaled = npcs.AnimSpeed(2);
             Check(Mathf.Abs(scaled - row.AniSpeed * (2f - 1f / 1.5f)) < 0.001f, $"the scale 1.5 npc's Run_ speed {scaled} is not anispeed {row.AniSpeed} x 1.333");
+
+            // the walk state (2) entered by a Run_ block: the block plays Run_ at its speed, the state's first frame plays it again at 1
+            // (StateWalkNPC::vfunc_9: the npc's move-speed rate 0.07 is not the entry's 1), and the next frame keeps it
+            int replays = npcs.WalkReplays;
+            npcs.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = 2, Position = new Vector3S(0, 0, 0), Velocity = new Vector3S(100, 0, 0),
+                Sequence = (short)run, AnimSpeed = 1, State = 2, Serial = 5 }));
+            Check(Mathf.Abs(npcs.AnimSpeed(2) - row.AniSpeed * (2f - 1f / 1.5f)) < 0.001f, $"the walk block's Run_ speed {npcs.AnimSpeed(2)} is not the block speed");
+            npcs.Process(0.016f);
+            Check(npcs.AnimSpeed(2) == 1f && npcs.WalkReplays == replays + 1, $"the walk state's first frame did not play Run_ again at 1: speed {npcs.AnimSpeed(2)}, replays {npcs.WalkReplays - replays}");
+            int first = npcs.WalkReplays;
+            npcs.Process(0.016f);
+            Check(npcs.WalkReplays == first, $"the walk state played Run_ again on its second frame: replays {npcs.WalkReplays - first}");
         }
         // the scale rate's branches (buff scale against model scale)
         foreach (var (buff, model, rateWant) in new[] { (1f, 1f, 1f), (1f, 3f, 1.5f), (1f, 1.5f, 2f - 1f / 1.5f), (1f, 0.5f, 0.5f), (1f, 0.8f, 1f - 0.2f / 1.6f), (1f, 0.4f, 0.5f) })

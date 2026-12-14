@@ -41,6 +41,9 @@ public sealed record RegionSkillRemovedEvent(double Time, int RegionId) : Replay
 public sealed record NpcHpEvent(double Time, int ObjectId, long Current, long Max, long Base = 0) : ReplayEvent(Time);
 /// <summary>An npc's current attack speed (stat 0xd) from a Stat packet (CNpc::vfunc_90), which its casts' speed reads.</summary>
 public sealed record NpcAttackSpeedEvent(double Time, int ObjectId, long Current) : ReplayEvent(Time);
+/// <summary>An npc's current movement speed (stat 0xe) from a Stat packet's one-stat form (CNpc::vfunc_90), which its
+/// move-speed rate (PCBase::vfunc_96) reads.</summary>
+public sealed record NpcMoveSpeedEvent(double Time, int ObjectId, long Current) : ReplayEvent(Time);
 /// <summary>A player's stat list (OnStat for a PC, scenestategame.cpp:9424): the health pair (4) is the head bar's.</summary>
 public sealed record UserStatEvent(double Time, PcStat Stat) : ReplayEvent(Time);
 /// <summary>OnUserBattle (0x2F): a player's battle stance, SetEmotion's byte (1 in battle, 0 out).</summary>
@@ -252,6 +255,7 @@ public sealed class FieldTracker {
                     var st = NpcStat.Read(p.Reader());
                     if (st.IsHealth) Events.Enqueue(new NpcHpEvent(Time, id, st.Current, st.Max, st.Values[1]));
                     if (st.AttackSpeeds is { } asp) Events.Enqueue(new NpcAttackSpeedEvent(Time, id, asp[2]));
+                    if (st.Stat == MoveSpeedRate.MovementSpeedStat) Events.Enqueue(new NpcMoveSpeedEvent(Time, id, st.Current));
                 } else if (isPc) {
                     try { Events.Enqueue(new UserStatEvent(Time, PcStat.Read(p.Reader()))); } catch (Exception e) { StatDrops++; LastStatDrop = Ms2.Net.Wire.InboundFault.Describe(p, Profile, e); }
                 }

@@ -326,6 +326,7 @@ public partial class ReplayField : Field
                 case SkillDamageEvent sd: OnDamage(sd.Damage); break;
                 case NpcHpEvent hp: npcs.SetHp(hp.ObjectId, hp.Current, hp.Max); break;
                 case NpcAttackSpeedEvent asp: npcs.SetAttackSpeed(asp.ObjectId, asp.Current); break;
+                case NpcMoveSpeedEvent ms: npcs.SetMoveSpeed(ms.ObjectId, ms.Current); break;
                 case NpcAddedEvent na: npcs.Add(na); break;
                 case NpcRemovedEvent nr: npcs.Remove(nr.ObjectId, nr.Dead); break;
                 case NpcMovedEvent nm: npcs.Move(nm); break;

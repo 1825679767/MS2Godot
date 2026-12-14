@@ -137,6 +137,8 @@ public sealed partial class NpcLayer
         public bool StatDeath;
         public long HpPrev;                       // the HP stat's current before its last change (FUN_141670a60(4), m_unk_508): 0 at spawn (pcbase.cpp:799)
         public long AttackSpeed;                  // the attack speed stat's current value (FUN_141670a00(0xd)): FieldAddNpc's, then the Stat packets'
+        public float MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(0);   // PCBase::vfunc_96: calc_msiR of the movement speed stat (0xe), 0 until a Stat packet sets it
+        public Ms2.Net.Replay.NpcWalkRate Walk;   // the walk state's kept rate pair (StateWalkNPC +0x40/+0x44)
         public string LastCastSequence;           // StateSkill m_strSequence: the last cast's sequence name (FUN_1417f0940 :2246)
         public float CastSpeed = 1f;              // StateSkill m_fSpeed: the cast's motion speed (GetMotionSpeedScale)
         public readonly Ms2.Ui.Skills.NpcCastLoop CastLoop = new();   // StateSkill m_nRepeat and the loop keys of the cast sequence
@@ -242,7 +244,7 @@ public sealed partial class NpcLayer
     readonly Dictionary<(int, string), Model> changedModels = new();   // NpcNotice mode 2's kfm models, by row id and kfm
     readonly Dictionary<int, Inst> inst = new();
     readonly Dictionary<int, int> lives = new();
-    public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing;
+    public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing, WalkReplays;
     public readonly HashSet<string> MissingModels = new();
     public int Count => inst.Count;
     /// <summary>Whether an npc of the object id is in the field.</summary>
@@ -613,6 +615,7 @@ public sealed partial class NpcLayer
             AttachOwnerEffect(i);
         }
         i.AttackSpeed = n.Stats[2].Spirit;         // CNpc::vfunc_90's second value of each row is stat 0xd
+        if (n.OneStat == Ms2.Net.Replay.MoveSpeedRate.MovementSpeedStat) i.MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(n.OneStatValues[2]);
         i.RideOwner = n.BossValue;                 // OnFieldAddNpc (scenestategame.cpp:3574): FUN_141095290, 0 for a non-boss npc
         i.AccumDamage = n.AccumulatedDamage;       // :3577, FUN_141095240, 0 without the tag
         i.Life = lives[n.ObjectId] = lives.GetValueOrDefault(n.ObjectId, -1) + 1;
@@ -1758,6 +1761,26 @@ public sealed partial class NpcLayer
         if (inst.TryGetValue(id, out var i)) i.AttackSpeed = current;
     }
 
+    /// <summary>A Stat packet's movement speed (stat 0xe) for the npc <paramref name="id"/> (CNpc::vfunc_90's SetStat): its
+    /// move-speed rate (PCBase::vfunc_96, calc_msiR), which the walk state compares each tick (<see cref="WalkStep"/>).</summary>
+    public void SetMoveSpeed(int id, long current)
+    {
+        if (inst.TryGetValue(id, out var i)) i.MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(current);
+    }
+
+    /// <summary>StateWalkNPC::vfunc_9 (@0x141800cb0, statewalk.cpp:451-463), each frame in the walk state: when the npc's
+    /// move-speed rate or scale rate (<see cref="ScaleRate"/> of the buff list's multiplier) is not the pair the state keeps, it keeps
+    /// them and plays the current sequence again from its start at m_f938, 1 for a CNpc (<see cref="Ms2.Net.Replay.NpcWalkRate"/>).
+    /// The entry sets the pair to 1 and 1 and an npc's move-speed rate is 0.07 without a movement speed stat, so the first frame
+    /// in the state plays the block's sequence again at 1.</summary>
+    void WalkStep(Inst i)
+    {
+        if (!i.Walk.Tick(i.MoveRate, ScaleRate(i.BuffA8, i.ScaleAc)) || i.Model == null || i.Sequence < 0) return;
+        Play(i, i.Sequence, Ms2.Net.Replay.NpcWalkRate.ReplaySpeed, true);
+        WalkReplays++;
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Talk.ObjectId} walk replay {i.Playing} at {Ms2.Net.Replay.NpcWalkRate.ReplaySpeed} (move rate {i.MoveRate:0.###}, scale rate {i.Walk.Scale:0.###})");
+    }
+
     /// <summary>PCBase::vfunc_112 on an npc (CNpc::vfunc_112 @0x141090740 returns early for a dead npc whose corpse is
     /// hittable): a hit sets the shown flag only while it is off, and only for the local player's. A dead npc's bar never
     /// draws either way.</summary>
@@ -2598,7 +2621,9 @@ public sealed partial class NpcLayer
     /// as from the block position, the ratio clamped to 0.8 - 1.2 scales the velocity so the npc catches up, unless that is within 3 % of 1.
     /// The animation plays at the block's speed, unclamped (CAnimationManager::PlayAnimation passes fScale through); a Run_ sequence at the
     /// row's anispeed times PCBase::vfunc_97 (<see cref="ScaleRate"/>), times the unclamped ratio while it catches up. As in
-    /// CAnimationManager::PlayAnimation the speed only takes when the sequence changes.
+    /// CAnimationManager::PlayAnimation the speed only takes when the sequence changes. A block that enters the walk state (2) has
+    /// its sequence played again at 1 on the state's first frame (<see cref="WalkStep"/>), so the Run_ speed holds only for a Run_
+    /// that starts while the npc already walks.
     /// STILL-OPEN: a block speed of 0 is no clean freeze in either client: Godot scales the cross-fade by SpeedScale too, and the
     /// client's frequency 0 gives a NaN or infinite sequence time (NiControllerSequence.cpp:755).
     /// A jump block (-2/-3) starts the arc mover m_unkDB0 (<see cref="Ms2.Net.Replay.NpcJumpArc"/>, :916-929). One without the arc data
@@ -3094,6 +3119,7 @@ public sealed partial class NpcLayer
         if (stunned && Ms2.Net.Replay.NpcStates.BlockEnters(state) && !Ms2.Net.Replay.NpcStates.BlockEnters(state, true)) StunBlockedStates++;
         if ((i.Pet ? Ms2.Net.Replay.NpcStates.BlockEntersPet(state, stunned) : Ms2.Net.Replay.NpcStates.BlockEnters(state, stunned)) && !i.Dead)
         {
+            if (Ms2.Net.Replay.NpcWalkRate.Enters(i.State, state)) i.Walk = Ms2.Net.Replay.NpcWalkRate.Enter();   // StateWalkNPC::vfunc_4
             i.State = state;
             if (state == Ms2.Net.Replay.NpcTalkFacing.TalkState) i.TalkPhase = Ms2.Net.Replay.NpcTalkFacing.EnterPhase(talking);
         }
@@ -3558,6 +3584,7 @@ public sealed partial class NpcLayer
             if (i.EffectUi != null) PlaceEffectUi(i);
             if (i.State == 0x10) { CastLoopStep(i); SkillEnd(i); }
             else if (i.State == 0xd) HitStep(i, dt);
+            else if (i.State == Ms2.Net.Replay.NpcWalkRate.State) WalkStep(i);
             if (i.DeadPassing) DeadStep(i);
             if (i.Pet)
             {
@@ -3595,7 +3622,10 @@ public sealed partial class NpcLayer
     /// multiplier <paramref name="buff"/> (m_fScaleA8) against the row's model scale <paramref name="model"/> (m_fScaleAC, set from
     /// m_model.m_fScale when the npc is made). 1 when they are equal; 1.5 below half the model scale, 2 - buff/model up to it,
     /// 1 - (buff - model)/(2 model) up to twice it, 0.5 above.
-    /// STILL-OPEN: the buff scale is not tracked, so the caller passes 1 (AdditionalCliList::GetScaleMultiplier without a scale buff).
+    /// The buff multiplier is the npc's own (<see cref="SetBuffScale"/>, each frame from AdditionalCliList::GetScaleMultiplier); the
+    /// Run_ play reads it (:932, <see cref="Move"/>), the walk state compares it each frame (<see cref="WalkStep"/>), and CNpc::vfunc_115
+    /// (:790-806), its other reader, is reached only through a state's vfunc_10 (StateWalkNPC::vfunc_10, statewalk.cpp:466-469), which
+    /// State::vfunc_4 does not call for a CNpc (state.cpp:603-608) and nothing else calls for one.
     /// </summary>
     public static float ScaleRate(float buff, float model)
     {
