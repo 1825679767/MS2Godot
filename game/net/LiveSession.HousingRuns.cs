@@ -16,7 +16,7 @@ namespace Ms2Godot.Net;
 ///              <c>side</c> cells to the right of the pc (2 and 0 by default; up while the cell is taken), the place
 ///              (ConfirmPlacement), the build mode off; the cell is kept for the item; checks: the cube is on the cell.
 /// useat:item   a walk to the item's cube (the cell placefree kept, else the first placed one of that item) and the action key;
-///              logs the own state, the trigger editor and the label heads.
+///              logs the own state, the own pc's sequence, the trigger editor and the label heads.
 /// removeat:item  the build mode, the guide on the item's cell, the remove (E, the confirm box's first button), the build mode
 ///              off; checks: the cell is empty.
 /// ownplot      the pc GM-placed (/coord) on its own plot's middle cell on this field; logs the point; checks: an own plot.
@@ -521,7 +521,7 @@ public partial class LiveSession
         GD.Print($"live: housing {step}: the action key's current action {fcn?.CurrentAction}, polled cube {functionCubeAction.CurrentId}, plot mode {CubeMap?.PlotMode}, own home {CubeMap?.Owner == OwnAccountId}");
         await PressActionKey(frames);
         await frames(90);
-        GD.Print($"live: housing {step}: after the action key state 0x{OwnCurStateIdNow:x}, trigger editor {(TriggerEditor.IsOpen ? $"open on {TriggerEditor.CubeId}" : "closed")}");
+        GD.Print($"live: housing {step}: after the action key state 0x{OwnCurStateIdNow:x}, pc sequence '{player.Anim?.CurrentAnimation}' playing {player.Anim?.IsPlaying()}, trigger editor {(TriggerEditor.IsOpen ? $"open on {TriggerEditor.CubeId}" : "closed")}");
         LogHouseState(step);
         shot($"useat_{itemId}.png");
     }
