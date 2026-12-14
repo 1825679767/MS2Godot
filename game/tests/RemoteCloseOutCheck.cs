@@ -63,6 +63,7 @@ public partial class RemoteCloseOutCheck : Node3D
         BodyEmoKeys(builder);
         GlyphRescale();
         PortraitBattle();
+        PortraitAllocation();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -380,5 +381,54 @@ public partial class RemoteCloseOutCheck : Node3D
         pv.SetBattle(false);
         Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
         GD.Print("remote close out: portrait battle on and off");
+    }
+
+    /// <summary>The 0 B/frame check of the portrait's per-frame work (godot-csharp-perf): after a warm-up, PortraitView._Process (the
+    /// camera and the emo_ key feed) and the face rest's _Process over 600 frames of the stand, at rest and in battle; the bytes the
+    /// calls allocate on this thread, average and worst frame.</summary>
+    void PortraitAllocation()
+    {
+        var pv = Ui.PortraitView.Create(packs, Settings.NifXml);
+        if (pv == null) return;
+        AddChild(pv);
+        var anim = (AnimationPlayer)typeof(Ui.PortraitView).GetField("anim", Private).GetValue(pv);
+        var rest = (Node)typeof(Ui.PortraitView).GetField("faceRest", Private).GetValue(pv);
+        Check(anim != null && rest != null, "portrait without its player or face rest");
+        if (anim == null || rest == null) return;
+        foreach (int mode in new[] { 0, 1, 2 })
+        {
+            bool battle = mode > 0;
+            pv.SetBattle(battle);
+            if (mode == 2)
+            {
+                // a stand that throws emo_ keys (the ballet weapon prefix's battle stand): the feed's pass runs each frame
+                var seqs = (ActionAnims)typeof(Ui.PortraitView).GetField("anims", Private).GetValue(pv);
+                string key = seqs.Sequence("ballet01_attack_idle_a");
+                Check(key != null, "no ballet01_attack_idle_a stand");
+                GD.Print("remote close out: ballet01_attack_idle_a keys " + string.Join(";", seqs.Kf[key].TextKeys.Select(k => $"{k.time:F2}={k.text}")));
+                typeof(Ui.PortraitView).GetMethod("PlayKey", Private).Invoke(pv, new object[] { key });
+            }
+            for (int i = 0; i < 120; i++) { anim.Advance(1 / 60.0); pv._Process(1 / 60.0); rest._Process(1 / 60.0); }
+            long total = 0, worst = 0; const int frames = 600;
+            for (int i = 0; i < frames; i++)
+            {
+                anim.Advance(1 / 60.0);
+                long a = GC.GetAllocatedBytesForCurrentThread();
+                pv._Process(1 / 60.0);
+                rest._Process(1 / 60.0);
+                long d = GC.GetAllocatedBytesForCurrentThread() - a;
+                total += d; if (d > worst) worst = d;
+            }
+            GD.Print($"remote close out: portrait {(mode == 0 ? "rest" : mode == 1 ? "battle" : "emo_ stand")} stance '{pv.Playing}' {total / (double)frames:F1} B/frame over {frames} frames, worst {worst} B");
+            if (mode == 2)
+            {
+                // the feed's read mark moved over the stand's keys; the face stays on its rest (the stand's emotion
+                // 'Ballet01_Attack_Idle_A' is not one FaceEmotion.Play finds on the portrait's face)
+                var read = (Ms2.Net.Replay.TextKeyReader)typeof(Ui.PortraitView).GetField("keyRead", Private).GetValue(pv);
+                Check(read.Mark > 0, "the emo_ stand's keys were not read by the portrait");
+            }
+            Check(total == 0, $"portrait {(mode == 0 ? "rest" : mode == 1 ? "battle" : "emo_ stand")}: {total} B over {frames} frames (worst frame {worst} B)");
+        }
+        pv.QueueFree();
     }
 }

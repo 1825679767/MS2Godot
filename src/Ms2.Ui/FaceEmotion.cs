@@ -156,8 +156,11 @@ public sealed class FaceEmotion
     public bool TextKey(string key, long nowMs)
     {
         if (!TextKeys || key == null || key.Length <= 4 || !key.StartsWith("emo_", StringComparison.Ordinal)) return false;
-        return Play(key[4..], false, nowMs);
+        // a body's keys are the same string objects each time the sequence loops: the name after "emo_" is cut once per key
+        if (!ReferenceEquals(key, lastKey)) { lastKey = key; lastName = key[4..]; }
+        return Play(lastName, false, nowMs);
     }
+    string lastKey, lastName;
 
     /// <summary>
     /// The trigger's Ui sub 9 (CTriggerService::FUN_1418641e0 @0x1418641e0, triggerservice.cpp:1052-1068) on this pc: a
