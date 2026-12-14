@@ -2937,6 +2937,10 @@ public partial class LiveSession : Node
         // WorldService::FUN_141bd1200 finds MyPC too: other players' StateHold on the own mount reads its seats
         remote.SelfPc = id => id == selfObject && player != null && IsInstanceValid(player) ? player : null;
         remote.SelfPassengers = OwnPassengers;
+        // the sight band's and the bushes' own pc (MyPC in m_0e8, UpdateZoneFading's first test): SetAlpha(a, false)
+        remote.OwnPlayer = () => player != null && IsInstanceValid(player) ? player : null;
+        remote.OwnBuffAlpha = () => OwnBuffList?.ComputeAlphaBlending() ?? 1f;
+        remote.OwnSetAlpha = a => { if (player != null && IsInstanceValid(player)) NodeFade.Set(player.Visual, a, false); ownTails?.Set.SetAlpha(a); };
         remote.PetAdded = OnFieldPetAdded;
         remote.Numbered = (n, npc, pc) => DamageNumbered?.Invoke(n, npc, pc);
         remote.BindLocalCamera(field);

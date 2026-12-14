@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Numerics;
 using Ms2.Formats;
+using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2Godot.Tests;
 using NUnit.Framework;
@@ -195,6 +196,19 @@ public class FieldSightBandTests
     }
 
     [Test]
+    public void BushFadeFollowsThePcsOwnZoneAndFlips()
+    {
+        // UpdateZoneFading (worldservice_1.cpp:8077-8134): the pc's own zone decides, whatever the viewer's bush
+        Assert.That(AutoHideZones.Fades(251, 0, false), Is.True, "in a bush");
+        Assert.That(AutoHideZones.Fades(0, 0, false), Is.False, "out of every bush");
+        Assert.That(AutoHideZones.Fades(251, AutoHideZones.StateNoFade, false), Is.False, "the state 0x10");
+        Assert.That(AutoHideZones.Fades(251, 0, true), Is.False, "hit within AutoHideGroupHitVisibleTick");
+        Assert.That(AutoHideZones.FadeAlpha(true, 1f, AutoHideZones.GroupAlphaDefault), Is.EqualTo(0.6f), "into the fade: the cap");
+        Assert.That(AutoHideZones.FadeAlpha(true, 0.3f, 0.6f), Is.EqualTo(0.3f), "into the fade: a lower buff alpha stays");
+        Assert.That(AutoHideZones.FadeAlpha(false, 0.8f, 0.6f), Is.EqualTo(0.8f), "out of it: the buff alpha");
+    }
+
+    [Test]
     public void ZoneLookupsDoNotAllocate()
     {
         var z = new AutoHideZones();
@@ -272,5 +286,43 @@ public class FieldSightBandTests
         TestContext.Out.WriteLine($"99999913: {map.Entities.Count} entities, {z.Count} bush cells");
         Assert.That(z.Count, Is.GreaterThan(0));
         Assert.That(z.ZoneAt(new Vector3(6750, 10200, 900)), Is.EqualTo(251));
+    }
+
+    /// <summary>The whole list the bush fade applies to: every field's bush cells (each MS2MapProperties entity with an
+    /// AutoHideGroupID, worldservice_1.cpp:10310-10320) and the two constants UpdateZoneFading reads (ClientConstants +0xe2b8,
+    /// +0xe310, unit_1402ab440_constantsblocks.cpp:1548-1549); a bush entity with no cell group would never fade.</summary>
+    [Test, GameData]
+    public void EveryBushFieldFillsItsCellsAndTheFadeConstantsRead()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var constants = FeatureElements.Constants(packs);
+        float alpha = constants.Float("AutoHideGroupAlpha", AutoHideZones.GroupAlphaDefault);
+        int tick = constants.Int("AutoHideGroupHitVisibleTick", 3000);
+        Assert.That(alpha, Is.GreaterThan(0f).And.LessThanOrEqualTo(1f), "AutoHideGroupAlpha");
+        Assert.That(tick, Is.GreaterThan(0), "AutoHideGroupHitVisibleTick");
+        var flats = new FlatLibrary(packs);
+        int fields = 0, bushFields = 0, entities = 0, cells = 0, groupless = 0;
+        var z = new AutoHideZones();
+        foreach (var x in packs.List(XBlock.Archive))
+        {
+            if (!x.StartsWith("xblock/", StringComparison.OrdinalIgnoreCase) || !x.EndsWith(".xblock", StringComparison.OrdinalIgnoreCase)) continue;
+            var map = FieldMap.Load(packs, flats, Path.GetFileNameWithoutExtension(x));
+            fields++;
+            z.Fill(map.Entities);
+            if (z.Count == 0) continue;
+            bushFields++;
+            cells += z.Count;
+            foreach (var e in map.Entities)
+            {
+                if (!e.HasMixin("MS2MapProperties") || (int)e.Number("AutoHideGroupID") == 0) continue;
+                entities++;
+                var p = e.Position;
+                int cell = AutoHideZones.EntityCell(new Vector3((float)p.X, (float)p.Y, (float)p.Z));
+                if (z.ZoneAtCell(cell) == 0) groupless++;
+            }
+        }
+        TestContext.Out.WriteLine($"{fields} fields, {bushFields} with bushes, {entities} bush entities in {cells} cells; alpha {alpha}, hit tick {tick}");
+        Assert.That(bushFields, Is.GreaterThan(0));
+        Assert.That(groupless, Is.Zero, "a bush entity whose cell has no group");
     }
 }

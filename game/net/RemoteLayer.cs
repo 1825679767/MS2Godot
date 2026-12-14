@@ -111,6 +111,8 @@ public sealed partial class RemoteLayer : Node3D
         public bool NoBoarding;
         /// <summary>PC m_n1200, the fade delay: the tick of its last damage record (PC::vfunc_113, pc.cpp:1943), 0 for none.</summary>
         public uint HitTick;
+        /// <summary>PC m_b1204, IsFaded: UpdateZoneFading put the pc's alpha under AutoHideGroupAlpha (it is in a bush).</summary>
+        public bool BushFaded;
     }
 
     /// <summary>CItem::FUN_140523c40's outcome for an item id: false when the item data has no such item (no function = true).</summary>
@@ -1863,12 +1865,14 @@ public sealed partial class RemoteLayer : Node3D
                                 // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
                                 hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
                             }
+                            else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
                             PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
                         }
                     }
                     // a dot's record has no targets: PC::vfunc_34 (pc.cpp:967-1006) reaches the target's vfunc_113 too
                     if (dmg.Damage.Mode == 3 && users.TryGetValue(dmg.Damage.TargetId, out var dotHit))
                         dotHit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
+                    else if (dmg.Damage.Mode == 3 && dmg.Damage.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());
                     // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
                     Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                     // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)

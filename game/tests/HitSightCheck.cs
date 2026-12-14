@@ -6,6 +6,7 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
+using Ms2.Ui;
 using Ms2.Ui.Skills;
 using Ms2Godot.Net;
 using Ms2Godot.Movement;
@@ -22,7 +23,9 @@ namespace Ms2Godot.Tests;
 /// - the sight band (UpdateNpcVisibility, worldservice_1.cpp:7839-7945): a player or npc outside it, on the ground plane or
 ///   by the up / down limits, is hidden; inside the edge band it is not; without the property every one shows again;
 /// - an npc whose buff list hides it (AdditionalCliList::IsHidden);
-/// - a player in another bush (UpdateZoneFading, :8064-8143), not when the own pc is in the same one, nor for 3 s after a hit;
+/// - a player in another bush (UpdateZoneFading, :8064-8146), not when the own pc is in the same one, nor for 3 s after a hit;
+/// - the bush fade: the own pc and any player in a bush at min(buff alpha, AutoHideGroupAlpha), back out of it, on a hit or
+///   in the state 0x10; the own pc's own band test (dead: hide reason 7; its own edge band);
 /// - the target lock's query (no flag 4) skips every hidden one; the hit fills' (flag 4) keep them (basecollision.cpp:797-805).
 /// The new hooks are set by name, so the check builds and fails without them. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -82,7 +85,43 @@ public partial class HitSightCheck : Node3D
         var bandHook = typeof(RemoteLayer).GetField("SightBand");
         Check(bandHook != null, "the layer has no sight band hook (RemoteLayer.SightBand)");
         bandHook?.SetValue(layer, (System.Func<FieldProperty.SightRange>)(() => band));
+        // the own pc in both passes: its state, buff alpha and unforced SetAlpha, as the live session wires them
+        self = pc;
+        layer.Tracker.Entered(Self);
+        layer.OwnStateId = () => ownState;
+        Hook("OwnPlayer", (System.Func<Player>)(() => self));
+        Hook("OwnBuffAlpha", (System.Func<float>)(() => 1f));
+        Hook("OwnSetAlpha", (System.Action<float>)(a => { ownAlpha = a; ownWrites++; NodeFade.Set(self.Visual, a, false); }));
         return packs;
+    }
+
+    Player self;
+    int ownState;
+    float ownAlpha = 1f;
+    int ownWrites;
+
+    void Hook(string name, object value)
+    {
+        var f = typeof(RemoteLayer).GetField(name);
+        Check(f != null, $"the layer has no own pc hook (RemoteLayer.{name})");
+        f?.SetValue(layer, value);
+    }
+
+    /// <summary>The body alpha a fade left on <paramref name="visual"/>'s meshes: the first faded mesh's, 1 with none faded.</summary>
+    static float BodyAlpha(Node visual)
+    {
+        var meshes = new List<MeshInstance3D>();
+        NodeFade.Collect(visual, meshes);
+        foreach (var mi in meshes)
+            if (NodeFade.Active(mi) && NodeFade.AlphaOf(mi) is { } a) return a;
+        return 1f;
+    }
+
+    float UserAlpha(int id)
+    {
+        var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
+        var r = users[id];
+        return BodyAlpha(r?.GetType().GetField("Visual")?.GetValue(r) as Node);
     }
 
     async System.Threading.Tasks.Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -255,6 +294,59 @@ public partial class HitSightCheck : Node3D
         await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = InBush, DotHit = new Hit(0, 10) });
         await Frame();
         Check(!Hidden().GetValueOrDefault(InBush), "bush: a dot on the player did not show it");
+
+
+        // ---- the bush fade (UpdateZoneFading, worldservice_1.cpp:8077-8134): any pc in a bush at min(buff, 0.6) ----
+        while (Time.GetTicksMsec() - dotAt < 6600) await Frame();   // the dot's 3 s are over
+        await Frame();
+        Check(System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f, $"bush fade: the player in a bush has alpha {UserAlpha(InBush)}, not 0.6");
+        Check(UserAlpha(Near) == 1f, $"bush fade: the player out of every bush has alpha {UserAlpha(Near)}");
+        own = new V3(1500, 0, 0);   // the own pc in the same bush: the other shows, still faded; the own pc fades too
+        await Frame();
+        Check(!Hidden().GetValueOrDefault(InBush) && System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f,
+            $"bush fade: in the own pc's bush the player is not shown at 0.6 ({UserAlpha(InBush)})");
+        Check(System.MathF.Abs(ownAlpha - 0.6f) < 1e-4f && System.MathF.Abs(BodyAlpha(self.Visual) - 0.6f) < 1e-4f,
+            $"bush fade: the own pc in a bush has alpha {ownAlpha} (body {BodyAlpha(self.Visual)}), not 0.6");
+        int writes = ownWrites;
+        await Frame();
+        Check(ownWrites == writes, "bush fade: the own pc's fade is written again on a frame with no change");
+        await Numbers(Cast(1, Self));   // a hit on the own pc: its fade delay (MyPC::vfunc_113)
+        await Frame();
+        Check(ownAlpha == 1f, $"bush fade: the own pc hit just now keeps alpha {ownAlpha}");
+        ownState = AutoHideZones.StateNoFade;
+        await Numbers(Cast(1, InBush));
+        await Frame();
+        Check(UserAlpha(InBush) == 1f, $"bush fade: the player hit just now keeps alpha {UserAlpha(InBush)}");
+        var hitAt = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - hitAt < 3200) await Frame();
+        Check(ownAlpha == 1f, $"bush fade: the own pc in the state 0x10 faded ({ownAlpha})");
+        Check(System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f, $"bush fade: 3 s after the hit the player has alpha {UserAlpha(InBush)}");
+        ownState = 0;
+        await Frame();
+        Check(System.MathF.Abs(ownAlpha - 0.6f) < 1e-4f, $"bush fade: the own pc out of the state 0x10 has alpha {ownAlpha}");
+        own = default;
+        await Frame();
+        Check(ownAlpha == 1f && BodyAlpha(self.Visual) == 1f, $"bush fade: the own pc out of the bush has alpha {ownAlpha}");
+
+        // ---- the own pc's own band test (UpdateNpcVisibility on MyPC, worldservice_1.cpp:7839-7945) ----
+        own = new V3(-3000, 0, 0);   // out of the other players' way
+        band = new FieldProperty.SightRange(450, 30000, 30000, 115, false, 100, false);
+        ownState = FieldSightBand.StateDead;
+        await Frame();
+        Check(self.HasHideReason(FieldSightBand.HideReason), "own band: the dead own pc has no hide reason 7");
+        ownState = 0;
+        await Frame();
+        Check(!self.HasHideReason(FieldSightBand.HideReason), "own band: the living own pc keeps the hide reason 7");
+        band = new FieldProperty.SightRange(450, 30000, 30, 115, false, 100, false);
+        ownState = 0x1b;   // the viewer 75 above the own pc: 45 past the down limit of 30, the edge band
+        await Frame();
+        float edge = 1f - 45f / 115f;
+        Check(System.MathF.Abs(ownAlpha - edge) < 1e-4f && !self.HasHideReason(FieldSightBand.HideReason),
+            $"own band: the own pc in its own edge band has alpha {ownAlpha}, not {edge}");
+        ownState = 0;
+        band = null;
+        await Frame();
+        Check(ownAlpha == 1f && !self.HasHideReason(FieldSightBand.HideReason), $"own band: the band gone leaves the own pc at {ownAlpha}");
 
         Done($"npc {npcId}, skill {skill}, bush player at {PcPos(InBush)}");
     }

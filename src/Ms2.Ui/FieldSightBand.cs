@@ -159,6 +159,9 @@ public sealed class AutoHideZones
         }
     }
 
+    /// <summary>The group a cell (<see cref="CellKey"/>) holds, 0 for none.</summary>
+    public int ZoneAtCell(int cell) => cells.TryGetValue(cell, out var g) ? g : 0;
+
     /// <summary>The bush group at a pc's position, 0 outside every bush.</summary>
     public int ZoneAt(Vector3 pcPos) => cells.TryGetValue(PcCell(pcPos), out var g) ? g : 0;
 
@@ -172,4 +175,19 @@ public sealed class AutoHideZones
         if (otherZone == 0 || rideDisablesHide || otherState == StateNoFade || recentlyHit) return false;
         return ownZone != otherZone;
     }
+
+    /// <summary>The ClientConstants AutoHideGroupAlpha default (+0xe2b8): a faded pc's alpha cap.</summary>
+    public const float GroupAlphaDefault = 0.6f;
+
+    /// <summary>
+    /// UpdateZoneFading's fade test of one pc (worldservice_1.cpp:8077-8090 for the own pc, :8118-8134 for another): a pc in
+    /// a bush (its own <paramref name="zone"/>, whatever bush the viewer is in) is faded unless it is in the state 0x10 or was
+    /// hit within AutoHideGroupHitVisibleTick. The client writes the alpha only when this differs from the pc's IsFaded flag
+    /// (<see cref="FadeAlpha"/>), then flips the flag.
+    /// </summary>
+    public static bool Fades(int zone, int state, bool recentlyHit) => zone != 0 && state != StateNoFade && !recentlyHit;
+
+    /// <summary>The alpha UpdateZoneFading writes on a flip: min(buff alpha, AutoHideGroupAlpha) into the fade, the buff
+    /// alpha (AdditionalCliList::ComputeAlphaBlending) out of it.</summary>
+    public static float FadeAlpha(bool faded, float buffAlpha, float groupAlpha) => faded ? MathF.Min(buffAlpha, groupAlpha) : buffAlpha;
 }

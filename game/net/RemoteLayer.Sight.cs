@@ -15,10 +15,27 @@ public partial class RemoteLayer
     /// <summary>The local player's height over its ground point (PCBase::FUN_141678710): 0 on the ground,
     /// <see cref="float.MaxValue"/> with no ground below.</summary>
     public Func<float> OwnGroundDistance = () => 0f;
+    /// <summary>The local player (MyPC: both passes walk it too, m_0e8 holds it and UpdateZoneFading tests it first), null when none.</summary>
+    public Func<Player> OwnPlayer = () => null;
+    /// <summary>The local player's AdditionalCliList::ComputeAlphaBlending, 1 without one.</summary>
+    public Func<float> OwnBuffAlpha = () => 1f;
+    /// <summary>The local player's SetAlpha(alpha, false) (GameObject::vfunc_42 / PC::vfunc_42 not forced): its visual and tails.</summary>
+    public Action<float> OwnSetAlpha;
 
     readonly AutoHideZones bushes;
     bool sightBandOn;
     uint hitVisibleTick;
+    float groupAlpha;
+    /// <summary>The local player the own state below belongs to; a new one (each field) starts from MyPC's constructed state.</summary>
+    Player ownOn;
+    /// <summary>The own pc's band memo (PCBase m_unk_c0c and the alpha pair, as <see cref="Remote.Sight"/>).</summary>
+    readonly SightMemo ownSight = new();
+    /// <summary>The own pc's IsFaded (PC m_b1204) and fade delay (m_n1200, MyPC::vfunc_113 calls PC::vfunc_113, pc.cpp:1943).</summary>
+    bool ownFaded;
+    uint ownHitTick;
+
+    /// <summary>A damage record on the own pc (the target or a dot's target is the own object): its bush fade delay.</summary>
+    void OwnHit(uint now) => ownHitTick = Math.Max(1u, now);
 
     /// <summary>UpdateNpcVisibility's SetAlpha on another player (worldservice_1.cpp:7897-7937, <see cref="FieldSightBand.Alpha"/>):
     /// the body and its tails take min(buff alpha, fade) in the edge band and min(buff alpha, 1) on the way in, walked only when
@@ -35,31 +52,60 @@ public partial class RemoteLayer
         r.Body?.Tails?.Set.SetAlpha(alpha);
     }
 
+    /// <summary>A bush write goes into the band memo too: the band's next edge-band write (every frame in the client) then
+    /// lands over it, as UpdateNpcVisibility's SetAlpha runs before UpdateZoneFading each frame (worldservice_1.cpp:9818-9819).</summary>
+    static void Remember(SightMemo m, float alpha, float buff) { m.Alpha = alpha; m.Buff = buff; }
+
     /// <summary>
     /// WorldService::FUN_141bd6810 (worldservice_1.cpp:7783, the world update at :9818) then UpdateZoneFading @0x141bd7390
-    /// (:8064-8143) for the other players and the npcs.
+    /// (:8064-8146) for the own pc, the other players and the npcs.
     /// The sight band: from the own pc's viewer point (<see cref="FieldSightBand.Viewer"/>) every player and npc outside the
-    /// band takes the hide reason 7 and every one inside loses it. The client leaves the reason set when the property goes
-    /// away (it returns before the loop, :7786-7792); here every object is shown again then.
+    /// band takes the hide reason 7 and every one inside loses it. The own pc is one of them: m_0e8 holds MyPC
+    /// (AddObject, :3149) and UpdateNpcVisibility skips only a ClonePC (FUN_1417dfaa0), so the own pc takes the hide reason
+    /// 7 when it is dead or observing (:7884-7929) and the edge fade when its own height off the viewer point leaves the band.
+    /// The client leaves the reason set when the property goes away (it returns before the loop, :7786-7792); here every
+    /// object is shown again then.
     /// The bushes: another player in a bush other than the own pc's (or in one while the own pc is in none) takes the hide
     /// reason 6, unless its mount disables it, it is in the state 0x10, or it was hit in the last AutoHideGroupHitVisibleTick
-    /// (3000 ms by default, ClientConstants +0xe310). Npcs never take it.
+    /// (3000 ms by default, ClientConstants +0xe310). Any pc in a bush, the own one included and whatever bush the own pc is
+    /// in, fades to min(buff alpha, AutoHideGroupAlpha) (0.6, +0xe2b8) on the frame it goes in and back to its buff alpha
+    /// on the frame it leaves (or is hit, or enters the state 0x10); the own pc unforced (SetAlpha(a, false), :8080/:8087),
+    /// the others forced (:8122/:8131). Npcs never fade or hide in a bush.
+    /// RemoveTracked (:8120/:8129) stops a tracked CAlphaAnimation of the faded pc; a pc only gets one from the local camera's
+    /// near fade (FUN_141bd9e60, vfunc_40, :8639), which is instant here (RemoteLayer.LocalCamera.cs), so nothing is tracked
+    /// to stop. Pets do not follow: m_118 holds only PCs (DynamicCast&lt;PC&gt;, :3152-3154) and CPet is a CNpc, and
+    /// PC::vfunc_42 sets the PC's own node and tails only (pc.cpp:4546-4568).
     /// The band's edge fade (the alpha of the other players and the npcs) is ported; the name highlight (SetEntityHighlight)
     /// is dead in the client: it needs WorldService m_a98, which only FUN_141bd7350 sets, and that has no caller in the
     /// recovered source (m_a98 is cleared at :7790 and :10138).
-    /// STILL-OPEN: the bush's AutoHideGroupAlpha fade on the own pc and on the others, the war fog, RemoveTracked of the faded pc's effects, the own pc's own band test, pets and the
-    /// m_unk_c48 state the client reads before the state machine has one (FUN_14123bea0).
+    /// STILL-OPEN: the war fog; the m_unk_c48 state the client reads before the state machine has one (FUN_14123bea0).
     /// </summary>
     void UpdateFieldHides(uint now)
     {
+        var p = OwnPlayer?.Invoke();
+        if (!ReferenceEquals(p, ownOn))
+        {
+            ownOn = p;
+            ownFaded = false;
+            ownSight.State = 0; ownSight.Alpha = 1f; ownSight.Buff = 1f;
+        }
         var own = npcs.OwnPosition();
         if (SightBand?.Invoke() is { } band && own is { } me)
         {
             sightBandOn = true;
             float above = OwnGroundDistance();
             var ground = above == float.MaxValue ? System.Numerics.Vector3.Zero : me - new System.Numerics.Vector3(0, 0, above);
-            var viewer = FieldSightBand.Viewer(me, ground, OwnStateId(), out bool close);
+            int ownState = OwnStateId();
+            var viewer = FieldSightBand.Viewer(me, ground, ownState, out bool close);
             float sight = FieldSightBand.Sight(band.Range, close);
+            if (p != null)
+            {
+                int state = FieldSightBand.State(viewer, me, sight, band.B, band.C, band.D, out float fade);
+                bool had = p.HasHideReason(FieldSightBand.HideReason);
+                p.SetHideReason(FieldSightBand.HideReason, FieldSightBand.HidesObject(state, ownState, false));
+                if (SightFade.Step(OwnBuffAlpha(), ownSight, state, had, ownState is FieldSightBand.StateDead or FieldSightBand.StateObserver, fade, out float a))
+                    OwnSetAlpha?.Invoke(a);
+            }
             foreach (var r in users.Values)
             {
                 if (r.Pc == null) continue;
@@ -74,26 +120,70 @@ public partial class RemoteLayer
         else if (sightBandOn)
         {
             sightBandOn = false;
+            if (p != null)
+            {
+                p.SetHideReason(FieldSightBand.HideReason, false);
+                float buff = OwnBuffAlpha();
+                if (SightFade.End(buff, ownSight, out float a))
+                {
+                    a = AutoHideZones.FadeAlpha(ownFaded, a, groupAlpha);   // a pc still in its bush keeps the bush cap
+                    OwnSetAlpha?.Invoke(a);
+                    if (ownFaded) Remember(ownSight, a, buff);
+                }
+            }
             foreach (var r in users.Values)
             {
                 if (r.Pc == null) continue;
                 r.Pc.SetHideReason(FieldSightBand.HideReason, false);
-                if (SightFade.End(r.Buffs?.ComputeAlphaBlending() ?? 1f, r.Sight, out float alpha)) SetBodyAlpha(r, alpha);   // the edge fade ends with the band
+                float buff = r.Buffs?.ComputeAlphaBlending() ?? 1f;
+                if (SightFade.End(buff, r.Sight, out float alpha))   // the edge fade ends with the band
+                {
+                    alpha = AutoHideZones.FadeAlpha(r.BushFaded, alpha, groupAlpha);
+                    SetBodyAlpha(r, alpha);
+                    if (r.BushFaded) Remember(r.Sight, alpha, buff);
+                }
             }
             npcs.ClearSightBand();
         }
 
         if (bushes == null || bushes.Count == 0 || own is not { } at) return;
         if (hitVisibleTick == 0)
-            hitVisibleTick = (uint)Math.Max(1, World.FieldContents.Constants(packs)?.Int("AutoHideGroupHitVisibleTick", 3000) ?? 3000);
+        {
+            var constants = World.FieldContents.Constants(packs);
+            hitVisibleTick = (uint)Math.Max(1, constants?.Int("AutoHideGroupHitVisibleTick", 3000) ?? 3000);
+            groupAlpha = constants?.Float("AutoHideGroupAlpha", AutoHideZones.GroupAlphaDefault) ?? AutoHideZones.GroupAlphaDefault;
+        }
         int zone = bushes.ZoneAt(at);
+        if (p != null)
+        {
+            bool recent = ownHitTick != 0 && unchecked(ownHitTick + hitVisibleTick) > now;
+            bool fades = AutoHideZones.Fades(zone, OwnStateId(), recent);
+            if (fades != ownFaded)
+            {
+                ownFaded = fades;
+                float buff = OwnBuffAlpha();
+                float a = AutoHideZones.FadeAlpha(fades, buff, groupAlpha);
+                OwnSetAlpha?.Invoke(a);
+                Remember(ownSight, a, buff);
+            }
+        }
         foreach (var r in users.Values)
         {
             if (r.Pc == null) continue;
             bool recent = r.HitTick != 0 && unchecked(r.HitTick + hitVisibleTick) > now;
             bool rideOff = r.Ridee?.Mount?.Data is { DisableHideOnBush: true };
-            r.Pc.SetHideReason(AutoHideZones.HideReason,
-                AutoHideZones.HidesOther(zone, bushes.ZoneAt(r.Pc.Position), rideOff, r.Pc.States.Cur, recent));
+            int otherZone = bushes.ZoneAt(r.Pc.Position);
+            int state = r.Pc.States.Cur;
+            bool fades = AutoHideZones.Fades(otherZone, state, recent);
+            if (fades != r.BushFaded)
+            {
+                r.BushFaded = fades;   // RemoveTracked first: nothing is tracked on a pc here (see above)
+                float buff = r.Buffs?.ComputeAlphaBlending() ?? 1f;
+                float a = AutoHideZones.FadeAlpha(fades, buff, groupAlpha);
+                SetBodyAlpha(r, a);
+                Remember(r.Sight, a, buff);
+            }
+            r.Pc.SetHideReason(AutoHideZones.HideReason, AutoHideZones.HidesOther(zone, otherZone, rideOff, state, recent));
         }
     }
 }
