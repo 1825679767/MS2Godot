@@ -1128,6 +1128,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         var model = upperHudModel = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         if (GatePath != null) model.ServerTime = () => GateClock;   // the perf gate: no minute change mid-run
+        else model.ServerTime = UiModel.ServerClock(() => Ms2Godot.Net.LiveSession.Instance?.ServerTime);
         model.Features.Clear();
         foreach (int id in new[] { Ms2.Ui.Feature.SearchTooltip, Ms2.Ui.Feature.InputMode, Ms2.Ui.Feature.GamePad, Ms2.Ui.Feature.VersionText, Ms2.Ui.Feature.Merat,
             Ms2.Ui.Feature.PvPRankingDuelMode, Ms2.Ui.Feature.ItemSocketSystem, Ms2.Ui.Feature.HabiToken, Ms2.Ui.Feature.ReverseRaid01,
