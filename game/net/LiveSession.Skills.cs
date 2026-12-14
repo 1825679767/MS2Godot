@@ -177,6 +177,7 @@ public partial class LiveSession
         public void Insert(string effect, int ownerId, int casterId, bool ownerHidden) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId, ownerHidden);
         public void Stop(int id) => s.remote?.BuffEffects.Stop(id);
         public bool OwnerShown(int ownerId) => s.remote?.BuffEffects.OwnerShown(ownerId) == true;
+        public bool OptimalHidden(int objectId) => s.remote?.OptimalHidden(objectId) == true;
     }
     /// <summary>A kept effect let go of, as an insert (<see cref="RemoteLayer.ReleaseKeptEffect"/>).</summary>
     public void ReleaseKeptEffect(int id) => remote?.ReleaseKeptEffect(id);

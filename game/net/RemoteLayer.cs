@@ -794,6 +794,7 @@ public sealed partial class RemoteLayer : Node3D
         npcs.Combat = combat;
         npcs.Preload = field.EffectPreloader;
         npcs.Optimizer = Optimizer;
+        Optimizer.SuppressedChanged = on => PlayerHide.SetSuppressed(on);   // AddSuppressor / RemoveSuppressor -> SetSuppressed
         optimizerEnabled = () => Optimizer.Enabled;
         remoteMagics.UpdateEnabled = npcMagics.UpdateEnabled = optimizerEnabled;
         npcs.BossTargeted = field.BossTargeted;   // CBossTargetCamera::FUN_140a38550 from CNpc
@@ -1683,9 +1684,10 @@ public sealed partial class RemoteLayer : Node3D
                 case UserAddedEvent add:
                     if (add.User.User.CharacterId == selfCharacter) break;
                     // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
-                    if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); users.Remove(add.User.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
+                    if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                     var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
+                    OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
                     added.PetObjectId = add.User.PetObjectId;
                     TargetBar()?.Track(added.ObjectId);
                     SyncTargetBar(added);
@@ -1707,6 +1709,7 @@ public sealed partial class RemoteLayer : Node3D
                         gone.Buffs?.ClearAll();                  // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
                         damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
                         users.Remove(rem.ObjectId);
+                        playerHide?.RemovePlayer(rem.ObjectId);   // PC::vfunc_14's RemoveSelectedPlayer
                         bakes?.Remove(gone.Baked);
                         ClearRemoteFurniture(rem.ObjectId);
                         gone.Invincible.End(null, RegionFx);   // ~PC, pc.cpp:764-768
@@ -2047,6 +2050,7 @@ public sealed partial class RemoteLayer : Node3D
             if (a.Invincible.Blink.Active && a.Invincible.Tick(now, a.Visual)) a.Invincible.End(a.Visual, RegionFx);
             a.Death.Revival.Expire(tick);
         }
+        TickOptimizer(dt);   // COptimizer::Update (optimizer.cpp:158), the world tick's
         TickBuffEffects(dt);
         TickRemoteMagics(now);
         LiveSession.Instance?.Vibrates.Update(tick);   // the world tick's vibrators (worldservice_1.cpp:9243-9250)

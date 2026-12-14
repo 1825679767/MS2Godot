@@ -894,11 +894,32 @@ public sealed partial class RemotePc : IRemotePc
         FieldShadows.SetShadowEnabled(Body, true);
     }
 
-    /// <summary>PC::vfunc_23(!shown): the character root hidden or shown (StateDead::vfunc_5 shows it, statedead.cpp:181).</summary>
+    /// <summary>PC::vfunc_23(!shown): the character root hidden or shown (StateDead::vfunc_5 shows it, statedead.cpp:181).
+    /// GameObject::vfunc_23 (gameobject.cpp:531-544) keeps m_unk_b0 and leaves the model hidden while the optimizer hides it
+    /// in mode 0 (<see cref="ApplyOptimal"/>).</summary>
     public void SetBodyShown(bool shown)
     {
-        if (Visual.Visible != shown) Visual.Visible = shown;
+        bodyShown = shown;
+        bool visible = shown && !(OptimalHidden && optimalModel);
+        if (Visual.Visible != visible) Visual.Visible = visible;
         BodyShownSet?.Invoke(shown);
+    }
+
+    // GameObject m_unk_b0 (the last vfunc_23, negated) and PC::vfunc_24's mode 0
+    bool bodyShown = true, optimalModel;
+    /// <summary>GameObject m_unk_40: the "optimalHide" option hides this PC (COptimizer, <see cref="Ms2.Ui.Hud.PlayerOptimizer"/>).</summary>
+    public bool OptimalHidden { get; private set; }
+
+    /// <summary>PC::vfunc_24's end (pc.cpp:2734-2752): m_unk_40 set; only in mode 0 (<paramref name="model"/>) the model
+    /// follows: a hidden PC's goes, a shown one's comes back unless the PC hides itself (m_unk_b0).
+    /// STILL-OPEN: the equipment's effects (FUN_1411e8eb0 / FUN_1411e9020) are not hidden with the model.</summary>
+    public void ApplyOptimal(bool hidden, bool model)
+    {
+        OptimalHidden = hidden;
+        optimalModel = model;
+        if (!model) return;
+        bool visible = bodyShown && !hidden;
+        if (Visual.Visible != visible) Visual.Visible = visible;
     }
 
     /// <summary>StateNurturing's m_spTarget: the nurturing cube whose pet the PC is tending, null outside the state.</summary>

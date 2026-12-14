@@ -54,8 +54,7 @@ public sealed partial class RemoteLayer
         : users.ContainsKey(id) ? Ms2.Audio.SoundMusicEffectState.CasterOtherPc : npcs.CasterKind(id);
 
     /// <summary>One frame of the link magics (CMagicModel::Update for m_n53C), then their beams by owner kind
-    /// (<see cref="MagicRayEffects"/>). The objects (<see cref="FillMagicObjects"/>) are this frame's.
-    /// STILL-OPEN: the owner's optimizer hide (COptimizer::FUN_14161ce60) is not ported; every owner counts as shown.</summary>
+    /// (<see cref="MagicRayEffects"/>). The objects (<see cref="FillMagicObjects"/>) are this frame's.</summary>
     void TickLinkMagics(FieldSight sight)
     {
         if (linkMagics.Any)
@@ -76,7 +75,7 @@ public sealed partial class RemoteLayer
             return new(true, LiveSession.Instance?.Me.Dead ?? false, OwnLinkNode(node) ?? pos, false, true);
         }
         if (users.TryGetValue(id, out var r))
-            return new(true, r.Pc.States.Dead, RemoteNodePosition(id, node), false, false);
+            return new(true, r.Pc.States.Dead, RemoteNodePosition(id, node), OptimalHidden(id), false);   // FUN_14161ce60
         if (npcs.NodePosition(id, node) is { } at)
             return new(true, npcs.IsDead(id), at, false, false);
         return default;
