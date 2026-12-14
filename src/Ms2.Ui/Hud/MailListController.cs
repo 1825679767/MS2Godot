@@ -343,8 +343,8 @@ public sealed class MailListController : UiController
     /// <summary>
     /// BindAttachmentTooltips (@0x1419e67a0): an ad mail's ads (an item of the ad's id and rarity, its count clamped) or the
     /// attachments not yet received, each as "MailListDialog.{n}" in order (CreateMailItemSlot, an ASSlot of icon type 0x15
-    /// in mailitemslot.cpp); the count bound. STILL-OPEN: the slot's tooltip value (m_nValue: the ad's m_n24, the
-    /// attachment's m_n20) and the slot flags, kept at ItemInfoSlot's defaults.
+    /// in mailitemslot.cpp); the count bound. Each slot keeps its value (m_nValue: the ad's m_n24, the attachment's m_n20) for
+    /// <see cref="GetSlotTooltip"/>, which reads it as minutes.
     /// </summary>
     int BindAttachmentTooltips(MailInfo m)
     {
@@ -366,9 +366,28 @@ public sealed class MailListController : UiController
                 item = a.Item != null ? InventoryController.ToItem(a.Item, table) : null;
             }
             string key = SlotName(n++);
-            Model.ItemSlots[key] = new ItemInfoSlot(key, item, i, 0x15, 0);
+            Model.ItemSlots[key] = new ItemInfoSlot(key, item, i, 0x15, SlotTooltipFlags);
+            slotValues[key] = IsAdMail(m) ? (uint)m.Ads[i].Value24 : (uint)m.Attachments[i].Value20;
         }
         return n;
+    }
+
+    /// <summary>The flags of the slot tooltip (MailItemSlot::vfunc_0 builds ASTooltip(player, 0x80, 2), mailitemslot.cpp:86).</summary>
+    const int SlotTooltipFlags = 0x80;
+
+    readonly Dictionary<string, uint> slotValues = new();           // MailItemSlot::m_nValue by slot name
+
+    /// <summary>MailItemSlot::vfunc_0 (@0x1414725d0, mailitemslot.cpp:84): FUN_1409e25e0 of the slot's item and value, then
+    /// SetEnablePuton(""); an empty tooltip when the item gives none, null for a name that is not a mail slot.</summary>
+    public override IDictionary<string, object> GetSlotTooltip(string name)
+    {
+        if (name == null || !slotValues.TryGetValue(name, out uint value) || !Model.ItemSlots.TryGetValue(name, out var slot))
+            return base.GetSlotTooltip(name);
+        if (slot.Item == null || !Model.HasLocalPlayer) return new AsTooltip();
+        var tip = new ItemTooltip(Model, SlotTooltipFlags);
+        if (!tip.FillMailSlot(slot.Item, value)) return new AsTooltip();
+        tip.SetEnablePuton("");
+        return tip.Data;
     }
 
     /// <summary>ClearAttachmentTooltips (@0x1419e6b70): RemoveMailItemSlot of the five slot names.</summary>
@@ -376,6 +395,7 @@ public sealed class MailListController : UiController
     {
         if (Host?.Model is not { } model) return;
         for (int i = 0; i < 5; i++) model.ItemSlots.Remove(SlotName(i));
+        slotValues.Clear();
     }
 
     /// <summary>FUN_1419e6c30: the movie's getMailID, atoi'd (0 when empty).</summary>

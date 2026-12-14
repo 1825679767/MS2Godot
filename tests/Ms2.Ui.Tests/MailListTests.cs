@@ -166,6 +166,34 @@ public class MailListTests
         Assert.That(Load(Book(other)).Item2.MailInfoMembers(4).Select(x => x.Item1), Does.Not.Contain("wedding"));
     }
 
+    /// <summary>MailItemSlot::vfunc_0 (mailitemslot.cpp:84): a slot of an ad or attachment shows its item's tooltip with the
+    /// slot's value (m_nValue) as the use period in minutes (FUN_1409cf010, string 0xc2 over 0xc5 / 0xc6 / 199) and an empty
+    /// "enablePuton"; a name that is not a mail slot has none.</summary>
+    [Test]
+    [GameData]
+    public void AnAdSlotTooltipShowsTheItemWithItsValueAsTheUsePeriod()
+    {
+        var m = M(200, 8, 5);
+        m.Ads[0] = new MailAd(15000001, 1, 1, 90, 0, 100, 80);        // 90 minutes: 1h 30m
+        m.Ads[1] = new MailAd(15000001, 1, 1, 1500, 0, 100, 80);      // 1 day 1 hour
+        var (h, c, _) = Load(Book(m));
+        if (tables.Items.Get(15000001) == null) { Assert.Ignore("no item 15000001 in this data"); return; }
+        h.Model.HasLocalPlayer = true;
+        Assert.That(c.MailInfoMembers(8).Single(x => x.Item1 == "binding").Item2, Is.EqualTo(2));
+        string one = Ms2.Quest.ClientFormat.Format(tables.Common(0xc2), Ms2.Quest.ClientFormat.Format(tables.Common(0xc6), 1)
+            + " " + Ms2.Quest.ClientFormat.Format(tables.Common(199), 30));
+        string two = Ms2.Quest.ClientFormat.Format(tables.Common(0xc2), Ms2.Quest.ClientFormat.Format(tables.Common(0xc5), 1)
+            + " " + Ms2.Quest.ClientFormat.Format(tables.Common(0xc6), 1));
+        var tip0 = c.GetSlotTooltip("MailListDialog.0");
+        var tip1 = c.GetSlotTooltip("MailListDialog.1");
+        Assert.That(tip0, Is.Not.Null);
+        Assert.That(tip0["itemUsePeriod"], Is.EqualTo(one));
+        Assert.That(tip1["itemUsePeriod"], Is.EqualTo(two));
+        Assert.That(tip0["enablePuton"], Is.EqualTo(""));
+        Assert.That(tip0.ContainsKey("name") || tip0.ContainsKey("itemName") || tip0.Count > 3, Is.True, "the item's own tooltip");
+        Assert.That(c.GetSlotTooltip("MailListDialog.4"), Is.Null);
+    }
+
     // ---- the movie ----
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
