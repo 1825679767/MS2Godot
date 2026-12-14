@@ -124,6 +124,25 @@ public class WebHostPagesTests
     }
 
     [Test]
+    public void OnlyHttpAndHttpsPagesReachTheRendererInEveryRegion()
+    {
+        service.Region = () => 2;   // every address is allowed here
+        pages.Open(0, "file:///etc/passwd", "", 1);
+        links[0].Ready();
+        pages.Poll();
+        pages.Navigate(0, "javascript:alert(1)");
+        pages.Navigate(0, "chrome://settings");
+        links[0].Events.Enqueue(L("blocked", 1, "data:text/html,x"));
+        links[0].Events.Enqueue(L("blocked", 1, "FILE:///home"));
+        pages.Poll();
+        pages.Navigate(0, "HTTPS://h/ok");
+        var sent = links[0].Sent;
+        Assert.That(sent.Single(s => s.StartsWith("open\t", StringComparison.Ordinal)), Does.EndWith("\tabout:blank"));
+        Assert.That(sent.Where(s => s.StartsWith("go\t", StringComparison.Ordinal)), Is.EqualTo(new[] { L("go", 1, "HTTPS://h/ok") }));
+        Assert.That(external, Is.SupersetOf(new[] { "file:///etc/passwd", "javascript:alert(1)", "chrome://settings" }));
+    }
+
+    [Test]
     public void NavigationReachesTheBrowsersListener()
     {
         string heard = null;

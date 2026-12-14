@@ -11,7 +11,7 @@
 //   header <id> <name> <value>      a request header for the pages of browser <id> (before open)
 //   token <id> <value>              X-ms2-token: sent on the first request after the open only
 //   open <id> <maxw> <maxh> <w> <h> <frame file> <url>
-//   go <id> <url>                   the game allows <url> and the browser goes there
+//   go <id> <url>                   the game allows <url> and the browser goes there (http, https or about:blank only)
 //   cmd <id> <1 forward|2 back|3 reload>
 //   show <id> <0|1>    size <id> <w> <h>    focus <id> <0|1>
 //   mouse <id> <x> <y> <mods>       leave <id> <x> <y> <mods>
@@ -117,6 +117,16 @@ std::string Origin(const std::string& url) {
     return o;
 }
 
+// an address a page window may show: http, https or the empty page (never file:, data:, javascript:, chrome:, ...)
+bool WebScheme(const std::string& url) {
+    if (url == "about:blank") return true;
+    CefURLParts p;
+    if (!CefParseURL(url, p)) return false;
+    std::string scheme = CefString(&p.scheme).ToString();
+    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return scheme == "http" || scheme == "https";
+}
+
 // Chromium's namespace sandbox: a child that can make a user namespace and, inside it, pid and network namespaces.
 bool SandboxAvailable() {
     pid_t pid = fork();
@@ -217,6 +227,7 @@ public:
     }
 
     void Allow(Page& p, const std::string& url) {
+        if (!WebScheme(url) || url == "about:blank") return;
         p.allowedUrls.insert(Canonical(url));
         std::string o = Origin(url);
         if (!o.empty()) p.allowedOrigins.insert(o);
@@ -326,7 +337,7 @@ public:
             Emit("error\t" + f[1] + "\tframe file");
             return;
         }
-        std::string url = f[7];
+        std::string url = WebScheme(f[7]) ? f[7] : "about:blank";
         Allow(p, url);
         CefWindowInfo wi;
         wi.SetAsWindowless(0);
@@ -338,7 +349,7 @@ public:
 
     void Go(const std::vector<std::string>& f) {
         Page* p = f.size() >= 3 ? Find(ToInt(f[1])) : nullptr;
-        if (!p) return;
+        if (!p || !WebScheme(f[2])) return;
         Allow(*p, f[2]);
         if (p->browser) p->browser->GetMainFrame()->LoadURL(f[2]);
     }

@@ -87,6 +87,13 @@ public sealed class WebHostPages : IWebPages
     }
 
     static bool Valid(int id) => (uint)id < WebBrowserService.MaxBrowsers;
+
+    /// <summary>An address the page renderer may show: http, https or the empty page. Any other scheme (file:, data:,
+    /// javascript:, chrome:, ...) never reaches it, in every region; the game hands such an address to the system browser,
+    /// which opens only http and https too.</summary>
+    public static bool WebScheme(string url) =>
+        string.Equals(url, "about:blank", StringComparison.OrdinalIgnoreCase)
+        || Uri.TryCreate(url, UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
     static string Clean(string s) => (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
     static string I(long v) => v.ToString(CultureInfo.InvariantCulture);
 
@@ -141,6 +148,11 @@ public sealed class WebHostPages : IWebPages
     {
         if (Failed || !Valid(id)) return;
         string url = string.IsNullOrEmpty(page) ? "about:blank" : page;
+        if (!WebScheme(url))
+        {
+            OpenExternal(url);
+            url = "about:blank";
+        }
         if (pages[id] is { } open)
         {
             SendLogin(open, token, windowType);
@@ -169,7 +181,9 @@ public sealed class WebHostPages : IWebPages
 
     public void Navigate(int id, string url)
     {
-        if (Valid(id) && pages[id] is { } p && !string.IsNullOrEmpty(url)) Send("go", p, url);
+        if (!Valid(id) || pages[id] is not { } p || string.IsNullOrEmpty(url)) return;
+        if (WebScheme(url)) Send("go", p, url);
+        else OpenExternal(url);
     }
 
     public void Command(int id, int kind)
@@ -348,7 +362,7 @@ public sealed class WebHostPages : IWebPages
                 return;
             case "blocked":
                 if (!live) return;
-                if (service.IsAllowedUrl(arg)) Send("go", p, arg);
+                if (WebScheme(arg) && service.IsAllowedUrl(arg)) Send("go", p, arg);
                 else OpenExternal(arg);
                 return;
             case "popup":
