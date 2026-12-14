@@ -286,6 +286,11 @@ public sealed partial class NpcEmoticons : CanvasLayer
             QuestState = m => byMonologue.TryGetValue(m, out var x) ? x.Actor.Quest.State : 4,     // m_questState, kept by RefreshQuestState
             TalkingObjectId = () => talk.TalkingNpc is { } t && npcs.TryGetValue(t, out var x) ? x.Actor.ObjectId : 0,
             Resolve = talk.ResolveText,
+            // an affinity npc (a maid uid and its CNpc::GetMaid record) asks kind 7 / 8 (UITalkManager::ShowNpcMonologue)
+            Kind = m => byMonologue.TryGetValue(m, out var x) && Ms2Godot.Net.LiveSession.Instance is { } s
+                ? NpcMonologue.KindOf(x.Placed.MaidUid, s.Maids.Find(x.Placed.MaidUid), s.ServerTime) : 9,
+            MaidWords = (m, t) => byMonologue.TryGetValue(m, out var x) && x.Placed.MaidUid > 0 && Ms2Godot.Net.LiveSession.Instance is { } s
+                ? MaidReservedWords.Replace(t, s.Maids.Find(x.Placed.MaidUid), x.Placed.Row.Name, tables.Common, id => tables.MaidDesc(id)?.OwnerName) : t,
             PlayVoice = (m, v) =>
             {
                 if (byMonologue.TryGetValue(m, out var x) && IsInstanceValid(x.Placed.Root)) NpcTalk.PlayVoiceAt(v, x.Placed.Root.GlobalPosition);

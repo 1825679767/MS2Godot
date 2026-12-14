@@ -16,8 +16,8 @@ namespace Ms2.Ui.Hud;
 /// held in ms (ParseTick, stringconversionhelpers.cpp:63).
 /// </para>
 /// <para>
-/// STILL-OPEN: the affinity npcs' kinds 7 (maid not expired) and 8 (expired) of ShowNpcMonologue (vfunc_128 and
-/// GetMaid) are not ported, every npc asks for kind 9.
+/// An affinity npc (a maid: CNpc::vfunc_128, m_nE48 above 0, with a CNpc::GetMaid record) asks ShowNpcMonologue for kind 7
+/// when its maid is not expired and kind 8 when it is (<see cref="KindOf"/>); every other npc asks for kind 9.
 /// </para>
 /// </summary>
 public sealed class NpcMonologue
@@ -53,6 +53,26 @@ public sealed class NpcMonologue
     /// questmasktable.cpp:381).
     /// </summary>
     public Func<uint> Rand;
+
+    /// <summary>
+    /// The kind ShowNpcMonologue asks of the npc's scripts (uitalkcinematic.cpp:1585-1593): 9, or 7/8 for a maid npc
+    /// (<see cref="KindOf"/>).
+    /// </summary>
+    public Func<Npc, int> Kind = _ => 9;
+
+    /// <summary>
+    /// FUN_1416fb400 for a maid npc's line (vfunc_128 true): the maid's reserved words in the text. FUN_1410943b0 only; the
+    /// monologue's own ShowNpcMonologue shows the text as written.
+    /// </summary>
+    public Func<Npc, string, string> MaidWords = (_, t) => t;
+
+    /// <summary>
+    /// ShowNpcMonologue's kind (uitalkcinematic.cpp:1585-1593): an npc with a maid uid (vfunc_128: m_nE48 above 0) whose
+    /// CNpc::GetMaid record exists is an affinity npc, 8 when CMaid::IsExpired (the expiry is before the server time) else 7;
+    /// every other npc 9. <paramref name="maid"/> is null for no record.
+    /// </summary>
+    public static int KindOf(long maidUid, Ms2.Net.Packets.MaidRecord maid, long serverTime) =>
+        maidUid > 0 && maid != null ? (maid.IsExpired(serverTime) ? 8 : 7) : 9;
 
     public NpcMonologue(ChatBalloonController balloons, NpcScriptTable scripts)
     {
@@ -123,8 +143,7 @@ public sealed class NpcMonologue
     {
         int talking = TalkingObjectId();
         if (talking == n.ObjectId) return;
-        const int kind = 9;
-        var script = scripts?.PickMonologue(n.NpcId, kind, Rand);
+        var script = scripts?.PickMonologue(n.NpcId, Kind(n), Rand);
         if (script == null || script.Contents.Count == 0) return;
         var content = script.Contents[0];
         ShowChatBalloon(n, content.Text);
@@ -134,8 +153,8 @@ public sealed class NpcMonologue
     /// <summary>
     /// FUN_1410943b0 (@0x1410943b0, npcactorandvibrate.cpp:1392-1410), the line a state shows (StateRegen's popup state 2):
     /// the <paramref name="kind"/> pick (FUN_140856fa0) of the npc's monologues; its first content's text, when not empty, in
-    /// the balloon (ShowChatBalloon) and its voice at the npc (PlayVoiceAt, whatever the talk); then the monologue timer
-    /// resets, picked or not. STILL-OPEN: a maid's reserved words (vfunc_128, FUN_1416fb400) are not filled in.
+    /// the balloon (ShowChatBalloon, a maid npc's text through <see cref="MaidWords"/> first) and its voice at the npc
+    /// (PlayVoiceAt, whatever the talk); then the monologue timer resets, picked or not.
     /// </summary>
     public void Line(Npc n, int kind)
     {
@@ -143,7 +162,7 @@ public sealed class NpcMonologue
         if (script != null && script.Contents.Count > 0)
         {
             var content = script.Contents[0];
-            if (!string.IsNullOrEmpty(content.Text)) ShowChatBalloon(n, content.Text);
+            if (!string.IsNullOrEmpty(content.Text)) ShowChatBalloon(n, MaidWords(n, content.Text));
             if (!string.IsNullOrEmpty(content.VoiceId)) PlayVoice(n, content.VoiceId);
         }
         ResetTimer(n);
