@@ -315,6 +315,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (!NoMovie) Host.Invoke(Host.Entity, "ClosePopup");
         base.Close();
         marksPending = false;       // vfunc_67 (:305)
+        lock (marksLock) { marksGeneration++; marks = new(); }   // a web answer still on its way is for a request that is gone
         Book.SearchRefresh -= OnSearchRefresh;
         Book.MyRequestsRefresh -= BuildSearchMy;
         Book.RequestsForGuildRefresh -= OnRequestsForGuild;
@@ -786,18 +787,21 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     readonly object marksLock = new();
     SortedSet<(ulong Id, string Mark)> marks = new();
     bool marksPending;
+    int marksGeneration;        // an answer of an earlier request (or one that came after Close) is not for the dialog's current one
 
     void RequestHistoryGuildMarks(SortedSet<long> guildIds)
     {
         string url = ExpandWebUrl("api:/data/guild?guilds=" + string.Join(",", guildIds.Select(i => ((ulong)i).ToString(System.Globalization.CultureInfo.InvariantCulture))));
         if (string.IsNullOrEmpty(url)) return;
+        int generation;
+        lock (marksLock) { generation = ++marksGeneration; marks = new(); }
         marksPending = true;
-        WebGet(url, OnGuildMarksAnswer);
+        WebGet(url, body => OnGuildMarksAnswer(body, generation));
     }
 
     /// <summary>FUN_141976e00 (@0x141976e00, :3262): the answer "&lt;guilds&gt;&lt;guild sn=".." mark=".."/&gt;..&lt;/guilds&gt;" replaces the held
     /// marks (a guild without the attributes is id 0 and an empty mark); an answer that does not parse leaves them.</summary>
-    void OnGuildMarksAnswer(string body)
+    void OnGuildMarksAnswer(string body, int generation)
     {
         var found = new SortedSet<(ulong, string)>();
         try
@@ -811,7 +815,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
             }
         }
         catch (System.Xml.XmlException) { return; }
-        lock (marksLock) marks = found;
+        lock (marksLock) { if (generation == marksGeneration) marks = found; }
     }
 
     /// <summary>The marks part of vfunc_72 (@0x1419614e0, :308-338): while a request is pending and an answer is held, each (guild, mark) goes to the

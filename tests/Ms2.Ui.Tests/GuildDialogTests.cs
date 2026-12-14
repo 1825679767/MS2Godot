@@ -1591,6 +1591,35 @@ public class GuildDialogTests
         Assert.That(marks, Is.Empty);
     }
 
+    /// <summary>An answer of a request from before the dialog was closed is not the answer of the reopened dialog's request: only the
+    /// answer of the current request reaches the page.</summary>
+    [Test]
+    [GameData]
+    public void ALateWebAnswerAfterCloseDoesNotReachTheReopenedDialog()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        var answers = new List<Action<string>>();
+        c.ExpandWebUrl = u => u.StartsWith("api:") ? "http://web" + u.Substring(4) : u;
+        c.WebGet = (url, done) => answers.Add(done);
+        var marks = new List<(long, string)>();
+        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code; };
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 90000) } });
+        Assert.That(answers, Has.Count.EqualTo(1));
+        c.Close();
+        c.OnLoadComplete();                                    // the reopened window: the book's events are wired again
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 80000) } });
+        Assert.That(answers, Has.Count.EqualTo(2), "the reopened dialog asks again");
+        marks.Clear();                                         // the own guild's mark shown by the reopened window is not the web's
+        answers[0]("<guilds><guild sn=\"7\" mark=\"old7\"/></guilds>");     // the first request's answer, late
+        c.Tick();
+        Assert.That(marks, Is.Empty, "the late answer is not applied");
+        answers[1]("<guilds><guild sn=\"7\" mark=\"new7\"/></guilds>");
+        c.Tick();
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "new7") }));
+    }
+
     [Test]
     [GameData]
     public void TheBattleHistoryAsksNothingWithoutAWebApiAddress()
