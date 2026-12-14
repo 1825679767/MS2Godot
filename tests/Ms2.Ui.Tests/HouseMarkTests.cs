@@ -238,7 +238,7 @@ public class HouseMarkTests
     /// the morph's start outline lerped to its end outline by the PlaceObject ratio (MorphCharacterDef::Read @0x14265f0b0,
     /// MorphInterpolator::ReadEdge @0x14262c600). The layout kept no outline for a morph shape, so the mask was empty for
     /// frames 1-18 and 29-44 and the whole line showed through the fading popup. Checked per frame: the mask's top on the
-    /// client's numbers, and the line top never above the popup's bottom while the popup is not yet opaque.
+    /// client's numbers, and the line top never above the popup's top while the popup is not yet opaque.
     /// </summary>
     [TestCaseSource(nameof(Sets))]
     [GameData]
@@ -292,7 +292,7 @@ public class HouseMarkTests
             // while the panel is not yet opaque; without its mask the full strip (top 0) rises above the panel's top
             var r = inner.getBounds(line);
             Assert.That(top, Is.GreaterThanOrEqualTo(r.y),
-                $"{at} frame {line.currentFrame}: line top {top:0.##} above the popup bottom {r.y + r.height:0.##} (alpha {inner.alpha:0.##})");
+                $"{at} frame {line.currentFrame}: line top {top:0.##} above the popup top {r.y:0.##} (alpha {inner.alpha:0.##})");
         }
         h.Invoke(m.Button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "rollOver" }));
         Assert.That((m.Popup, line.visible, line.currentFrameLabel), Is.EqualTo((true, true, "open")));

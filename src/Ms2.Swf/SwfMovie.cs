@@ -648,6 +648,9 @@ public sealed class SwfMovie
             }
             ReadRgba(r); ReadRgba(r);
         }
+        // MorphCharacterDef::Read (sfr_gfx_08s3.cpp:229-255): an end shape offset that points back into the styles gives
+        // two empty shapes; one past the tag cannot be read either. Only the bounds stay.
+        if (endAt < r.Position || endAt > r.End) return;
         var from = ReadMorphRecords(r);
         r.Seek(endAt);
         var to = ReadMorphRecords(r);
@@ -682,7 +685,14 @@ public sealed class SwfMovie
                 if (e.F1 >= 0) f1 = e.F1;
                 continue;
             }
-            while (j < to.Count && !to[j].Edge) j++;
+            // a new path on the end side alone ends the run on both sides (createMorphData, edge2 == Edge_EndPath,
+            // render/sfr_render_03d.cpp:364-382): the next run starts at the start side's pen and the end side's new
+            // point (e.X0, d.X0), with the start side's fills
+            if (j < to.Count && !to[j].Edge)
+            {
+                Flush();
+                while (j < to.Count && !to[j].Edge) j++;
+            }
             if (j >= to.Count) throw new InvalidDataException($"morph {c.Id}: the end shape has fewer edges");
             var d = to[j++];
             if (cur.Count == 0) { Pt(cur, e.X0, e.Y0); Pt(curTo, d.X0, d.Y0); a = (Key(e.X0, e.Y0), Key(d.X0, d.Y0)); }
