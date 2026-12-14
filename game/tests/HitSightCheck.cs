@@ -215,6 +215,13 @@ public partial class HitSightCheck : Node3D
             foreach (int t in targets) d.Targets.Add(new HitTarget(t, new[] { new Hit(0, 10) }, default, default));
             return d;
         }
+        // a dot as SkillDamage.Read makes it: its one target is the dot's target with the dot's hit
+        SkillDamage Dot(int target)
+        {
+            var d = new SkillDamage { Mode = 3, OwnerId = 99, TargetId = target, DotHit = new Hit(0, 10) };
+            d.Targets.Add(new HitTarget(target, new[] { d.DotHit }, default, default));
+            return d;
+        }
         async System.Threading.Tasks.Task<List<int>> Numbers(SkillDamage d)
         {
             // the records' numbers before the battle options' show test (the owner here is no one the options show)
@@ -236,7 +243,7 @@ public partial class HitSightCheck : Node3D
         }
         foreach (int t in new[] { NpcNear, NpcFar })
         {
-            var got = await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = t, DotHit = new Hit(0, 10) });
+            var got = await Numbers(Dot(t));
             Check(got.Contains(t) == (t == NpcNear), $"mode 3: a dot on npc {t} gave {got.Count} numbers");
         }
 
@@ -291,7 +298,7 @@ public partial class HitSightCheck : Node3D
         var dotAt = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - dotAt < 3200) await Frame();
         Check(Hidden().GetValueOrDefault(InBush), "bush: 3 s after the hit the player is still shown");
-        await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = InBush, DotHit = new Hit(0, 10) });
+        await Numbers(Dot(InBush));
         await Frame();
         Check(!Hidden().GetValueOrDefault(InBush), "bush: a dot on the player did not show it");
 
@@ -310,9 +317,18 @@ public partial class HitSightCheck : Node3D
         int writes = ownWrites;
         await Frame();
         Check(ownWrites == writes, "bush fade: the own pc's fade is written again on a frame with no change");
+        int ownHits = layer.OwnHitCount;
         await Numbers(Cast(1, Self));   // a hit on the own pc: its fade delay (MyPC::vfunc_113)
         await Frame();
         Check(ownAlpha == 1f, $"bush fade: the own pc hit just now keeps alpha {ownAlpha}");
+        // one vfunc_113 per record on the own pc: a cast's target and a dot's one target (SkillDamage.Read) each once
+        Check(layer.OwnHitCount - ownHits == 1, $"bush fade: a cast on the own pc ran its hit {layer.OwnHitCount - ownHits} times, not once");
+        ownHits = layer.OwnHitCount;
+        await Numbers(Dot(Self));
+        Check(layer.OwnHitCount - ownHits == 1, $"bush fade: a dot on the own pc ran its hit {layer.OwnHitCount - ownHits} times, not once");
+        ownHits = layer.OwnHitCount;
+        await Numbers(Dot(InBush));
+        Check(layer.OwnHitCount == ownHits, "bush fade: a dot on another player ran the own pc's hit");
         ownState = AutoHideZones.StateNoFade;
         await Numbers(Cast(1, InBush));
         await Frame();

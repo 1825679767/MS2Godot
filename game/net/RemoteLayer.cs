@@ -929,6 +929,10 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The attack's damage block by skill, level, motion and attack (CDamageRecord::GetAttackData then m_damage),
     /// which NpcHitSound.RecordAttack takes; made on the first hit, null when the attack has none.</summary>
     Func<int, int, int, int, Ms2.Ui.Skills.SkillAttackDamage> attackOf;
+    /// <summary><see cref="HasSkillLevel"/> as a delegate, made on the first hit.</summary>
+    Func<int, int, bool> hasLevel;
+    /// <summary>CDamageRecord::Init's test (skillrecord.cpp:465): the skill table has the skill's level.</summary>
+    bool HasSkillLevel(int skill, int level) => SkillDamage?.HasLevel(skill, level) ?? false;
 
     /// <summary>The skill and level of a region skill object of the field by its id (OnRegionSkill mode 0); null for none.</summary>
     public Func<int, (int Skill, short Level)?> RegionSkillOf;
@@ -1003,22 +1007,29 @@ public sealed partial class RemoteLayer : Node3D
     /// record's position and direction, the hit facing, the owner's pose, the ground of a map type of 9 or 3), then StateHit
     /// with the data (vfunc_59(0xd, data, 0, duration > 0), pc.cpp:943, :1059) or StateIdle (pc.cpp:946-950). The record
     /// needs the attack (CDamageRecord::Init; CSplashDamageRecord::Init, skillrecord.cpp:677-694; a mode 5 record also its
-    /// region skill object): a record that fails ends the handler for the packet's other targets (:5745, :7788). The hits'
-    /// count and HasDamage do not gate it.
+    /// region skill object): a record that fails ends the handler for the packet's other targets (:5745, :7788). HasDamage
+    /// does not gate it, nor a splash's hit count; a cast record with no hits never reaches vfunc_33 (CMagicService::
+    /// FUN_14146b440 returns on an empty m_arrB0, magicdata.cpp:2738; <see cref="Ms2.Ui.Skills.HitRecordGate.Runs"/>).
     /// Both reactions read the PC's own state the same way: its super armor (<see cref="SuperArmorOf"/>), its invincible time
     /// (PC::FUN_140976c10, m_n1058: <see cref="RemoteInvincible"/>) and its equipment's push resistance
     /// (CEquipment::FUN_1411e0f90, equipment.cpp:705-718: the special ability 0x27 total of its worn items, buffs and hot times).
-    /// STILL-OPEN: the magic service's delivery time (FUN_14146b440, FUN_14146bc80) is taken as at once; the record's invoke
-    /// effects and hit sound (pc.cpp:891-893, :955, :1016, :1079) are not played (the colour flash is, <see cref="Ms2.Ui.Skills.PcHitFeedback"/>); an npc target's part
-    /// anchor (property tag 0x1d, :7801-7817) only moves an npc's record, which no PC reaction reads.
+    /// The magic service hands every record over at the packet (<see cref="Ms2.Ui.Skills.HitRecordGate"/>: FUN_14146b440's
+    /// callers pass bTracked 1, FUN_14146bc80 has no wait). The record's invoke effects and hit sound (pc.cpp:891-893, :955,
+    /// :1016, :1079) play in the packet's target loop (PlayHitInvokeEffects, PlayRecordSounds); the colour flash here
+    /// (<see cref="Ms2.Ui.Skills.PcHitFeedback"/>). An npc target's part anchor (property tag 0x1d, :7804-7817) only moves an
+    /// npc's record, which no PC reaction reads; but a mode 5 target npc with that tag and no anchors ends the packet there
+    /// (:7802-7803), so the targets after it get no record (<see cref="RecordsReached"/>).
     /// </summary>
     void ReactToHits(SkillDamage d)
     {
-        foreach (var t in d.Targets)
+        int reached = RecordsReached(d);
+        for (int i = 0; i < reached; i++)
         {
+            var t = d.Targets[i];
             if (!users.TryGetValue(t.TargetId, out var r) || r.Pc == null) continue;
             if (d.Mode == 3) { ReactToDot(d, t, r); continue; }
             if (!Ms2.Ui.Skills.OwnHitRecords.TryRecord(d, t, this, out var record)) return;
+            if (!Ms2.Ui.Skills.HitRecordGate.Runs(d.Mode, t.Hits.Length)) continue;
             int mapType = HitMapType();
             bool ground = mapType is 9 or 3;
             uint armor = SuperArmorOf(r, mapType == 9);
@@ -1036,6 +1047,12 @@ public sealed partial class RemoteLayer : Node3D
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
     }
+
+    /// <summary>How many of the packet's targets get their record before the handler ends: all, but for a mode 5 packet
+    /// the ones before a target npc with property tag 0x1d and no collision anchors (<see cref="Ms2.Ui.Skills.HitRecordGate.Reached"/>,
+    /// <see cref="NpcLayer.CollisionAnchors"/>). The own PC's reaction (LiveSession.ReactToHits) reads it too.</summary>
+    internal int RecordsReached(SkillDamage d) =>
+        Ms2.Ui.Skills.HitRecordGate.Reached(d, hitAnchors ??= npcs.CollisionAnchors, anchorScratch);
 
     /// <summary>
     /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
@@ -1811,16 +1828,22 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case RegionSkillRemovedEvent regionGone: RegionSkillRemoved?.Invoke(regionGone.RegionId); break;
                 case SkillDamageEvent dmg:
-                    // FUN_141671c20 (pcbase.cpp:3922) calls vfunc_112 whenever the target has an entry, a miss (type 2) too
-                    // (AddDamage keeps every pair, skillrecord.cpp:554) and whatever the total, when the packet's attack
-                    // has damage (HasDamage, skillattackdata.cpp:384; an unknown skill or level fails CDamageRecord::Init).
-                    // A dot (mode 3, OnDotDamageRecord pcbase.cpp:3958) has no such gate. STILL-OPEN: modes 5 and 6
-                    // (OnSplashDamageRecord :3970 tests its region attack's HasDamage, not read here)
+                    // Each target's record runs its hit function at the packet (PC / CNpc vfunc_33 cast, vfunc_34 dot,
+                    // vfunc_35 splash: invoke effects, reaction, hit sound, vibrate, death, vfunc_113), whose damage part
+                    // (FUN_141671c20 pcbase.cpp:3922, OnDotDamageRecord :3958, OnSplashDamageRecord :3970: vfunc_112, the
+                    // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
                     bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
-                    // what the owner id finds (WorldService::FUN_141bd1200): the hit sound's attack material and relation.
-                    // STILL-OPEN: a field object that is neither a PC nor an npc (GetAttackMaterial takes its attack's
-                    // material, its own object kind) counts as nothing here
+                    // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
+                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602).
+                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39; CGuideObject;
+                    // CubeSpawnObject) takes its attack's material with no weapon fallback (GetAttackMaterial, skillrecord.cpp:
+                    // 586-602: neither cast matches, the attack's material stays), and a ridee's relation is its rider's kind,
+                    // else 3 (Ridee::vfunc_58, ridee.cpp:539-545). It counts as nothing here (material 1, kind 0): telling one
+                    // by its id needs the field's ridee object ids (the ride-on action's object id, RideOnAction.ObjectId,
+                    // is read but not kept) and the guide and cube spawn objects as field objects, which this port does not
+                    // have. No server we run sends one: every damage record's caster is a player or an npc actor (pets
+                    // included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
                     var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
@@ -1828,52 +1851,48 @@ public sealed partial class RemoteLayer : Node3D
                     if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                     if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
-                    if (dmg.Damage.Mode != 1 || Ms2.Ui.Hud.DamageNumbers.HasDamage(dmg.Damage, SkillDamage))
+                    int mode = dmg.Damage.Mode;
+                    if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
                     {
-                        foreach (var t in dmg.Damage.Targets)
+                        attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
+                        // the record's attack (GetAttackData): a dot's has none here (its sound is its buff's, PlayRecordSounds)
+                        var recordAttack = mode == 3 ? null : Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf);
+                        var kind = mode == 1 ? NpcHitKind.Cast : mode == 3 ? NpcHitKind.Dot : NpcHitKind.Splash;
+                        // a mode 5 target npc with property tag 0x1d and no anchors ends the packet (RecordsReached)
+                        int reached = RecordsReached(dmg.Damage);
+                        for (int ti = 0; ti < reached; ti++)
                         {
-                            if (t.Hits.Length == 0) continue;
-                            npcs.Damaged(t.TargetId, byLocal);
-                            attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
-                            PlayHitInvokeEffects(t.TargetId, dmg.Damage.Mode, dmg.Damage.Mode == 3 ? null
-                                : Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf));
-                            // CNpc::vfunc_33 for a cast's hit (mode 1), vfunc_34 for a dot's (3), vfunc_35 for a splash's (5, 6).
-                            // STILL-OPEN: the client runs a cast's when its magic model lands the record
-                            // (CMagicService::FUN_14146b440, scenestategame.cpp:5649), not when the packet comes in; and it
-                            // runs for every record whose skill and level are found (CDamageRecord::Init, skillrecord.cpp:483),
-                            // with no hits or without the attack's HasDamage too, which the gates above leave out
-                            bool cast = dmg.Damage.Mode == 1;
-                            var kind = cast ? NpcHitKind.Cast : dmg.Damage.Mode == 3 ? NpcHitKind.Dot : NpcHitKind.Splash;
-                            attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
-                            // vfunc_112's first part (pcbase.cpp:2870-2875), which FUN_141671c20 / OnDotDamageRecord /
-                            // OnSplashDamageRecord run before CNpc's death block: a record of the own PC hands the target to
-                            // the kill counter (UIKillCount::OnNpcKilled).
-                            if (KillCountOf?.Invoke() is { } killCount
-                                && npcs.KillTarget(t.TargetId, out long killPrev, out long killCur, out bool killDead, out int killLevel))
-                                killCount.OnHitRecord(dmg.Damage.OwnerId, Tracker.SelfObjectId, true, killPrev, killCur, killDead,
-                                    OwnLevel?.Invoke() ?? 0, killLevel);
+                            var t = dmg.Damage.Targets[ti];
+                            if (!Ms2.Ui.Skills.HitRecordGate.Runs(mode, t.Hits.Length)) continue;
+                            if (Ms2.Ui.Skills.HitRecordGate.Damages(mode, recordAttack, t.Hits.Length))
+                            {
+                                npcs.Damaged(t.TargetId, byLocal);
+                                // vfunc_112's first part (pcbase.cpp:2870-2875), which FUN_141671c20 / OnDotDamageRecord /
+                                // OnSplashDamageRecord run before CNpc's death block: a record of the own PC hands the target to
+                                // the kill counter (UIKillCount::OnNpcKilled).
+                                if (KillCountOf?.Invoke() is { } killCount
+                                    && npcs.KillTarget(t.TargetId, out long killPrev, out long killCur, out bool killDead, out int killLevel))
+                                    killCount.OnHitRecord(dmg.Damage.OwnerId, Tracker.SelfObjectId, true, killPrev, killCur, killDead,
+                                        OwnLevel?.Invoke() ?? 0, killLevel);
+                                // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
+                                TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
+                                // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
+                                if (users.TryGetValue(t.TargetId, out var barHit)) EnsureBar(barHit)?.Hit(byLocal);
+                            }
+                            // the hit function's invoke effects (PC::vfunc_33 pc.cpp:891-893, vfunc_35 :1016; CNpc's alike):
+                            // event 1 for a cast or splash whose attack has them, the dot's own for vfunc_34
+                            PlayHitInvokeEffects(t.TargetId, mode, recordAttack);
                             // the death push's record inputs (CNpc::vfunc_33 / vfunc_35); a dot (vfunc_34) has none
                             var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
                                 ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
                             npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
-                                Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf), push, ownerBoss, ownerWeapon);
-                            // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
-                            TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
-                            // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
-                            if (users.TryGetValue(t.TargetId, out var hit))
-                            {
-                                EnsureBar(hit)?.Hit(byLocal);
-                                // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
-                                hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
-                            }
+                                recordAttack, push, ownerBoss, ownerWeapon);
+                            // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
+                            if (users.TryGetValue(t.TargetId, out var hit)) hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
                             else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
                             PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
                         }
                     }
-                    // a dot's record has no targets: PC::vfunc_34 (pc.cpp:967-1006) reaches the target's vfunc_113 too
-                    if (dmg.Damage.Mode == 3 && users.TryGetValue(dmg.Damage.TargetId, out var dotHit))
-                        dotHit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
-                    else if (dmg.Damage.Mode == 3 && dmg.Damage.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());
                     // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
                     Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                     // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
@@ -1966,9 +1985,9 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// WorldService::FUN_141bc3560's vibrate objects' loop (worldservice_1.cpp:9181-9240), the first of the pass: the field's
-    /// vibrate objects (LiveSession.Vibrates, in field space), each hit sending the Vibrate request (0x26) with the local
-    /// player's position.
-    /// STILL-OPEN: PlayHitSound of the object's SoundMaterial.
+    /// vibrate objects (LiveSession.Vibrates, in field space; a map weapon cube's is skipped until its weapon's respawn tick,
+    /// :9194-9199), each hit sending the Vibrate request (0x26) with the local player's position, then PlayHitSound (:9236-9245) of the area's level (else the own weapon's), the object's
+    /// SoundMaterial, relation 1, at the object's current position (client space, z up), at VolumeMyPcToObject.
     /// </summary>
     void RunVibrateTags()
     {
@@ -1977,8 +1996,16 @@ public sealed partial class RemoteLayer : Node3D
         var own = live.OwnPlayer;
         if (own == null || !IsInstanceValid(own)) return;
         var g = own.GlobalPosition;
-        if (TombTags.RunVibrates(live.Vibrates, new System.Numerics.Vector3(g.X, -g.Z, g.Y), vibrateHits) == 0) return;
-        foreach (var h in vibrateHits) live.SendVibrate(h.Request);
+        if (TombTags.RunVibrates(live.Vibrates, new System.Numerics.Vector3(g.X, -g.Z, g.Y), vibrateHits, live.FieldCubeCells(), live.ServerTick) == 0) return;
+        float volume = Ms2.Ui.Hud.VibrateHit.Volume(World.FieldContents.Constants(packs));
+        foreach (var h in vibrateHits)
+        {
+            live.SendVibrate(h.Request);
+            int level = h.AttackMaterial(FieldAudio.OwnWeapon);
+            var at = new Vector3(h.Position.X, h.Position.Z, -h.Position.Y);
+            bool played = FieldAudio.Instance?.PlayHitSound(level, h.HitSound, 1, at, volume, ViewerPosition, HitSoundRand) ?? false;
+            if (LiveSession.LiveCheck) GD.Print($"vibrate tags: hit sound attack {level} defence {h.HitSound} relation 1 volume {volume:F2} played {played}");
+        }
     }
 
     /// <summary>

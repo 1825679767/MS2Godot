@@ -19,7 +19,8 @@ public sealed partial class RemoteLayer
         tamingMisses.Clear();
         isObject ??= Tracker.HasObject;
         mainTypeOf ??= id => Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Skills.GetSkillData((uint)id)?.MainType ?? 0;
-        Ms2.Ui.Hud.DamageNumbers.TamingMisses(d, SkillDamage, mainTypeOf, isObject, tamingMisses, RegionSkillOf);
+        // a mode 5 packet ends at a tag 0x1d npc with no anchors (scenestategame.cpp:7793-7820): no vfunc_35 from there on
+        Ms2.Ui.Hud.DamageNumbers.TamingMisses(d, SkillDamage, mainTypeOf, isObject, tamingMisses, RegionSkillOf, RecordsReached(d));
         if (tamingMisses.Count == 0) return;
         tamingMissEffect ??= Ms2.Ui.FeatureElements.Constants(packs).String(Ms2.Ui.Hud.DamageNumbers.TamingMissKey, Ms2.Ui.Hud.DamageNumbers.TamingMissDefault);
         foreach (int id in tamingMisses)

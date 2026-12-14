@@ -247,9 +247,11 @@ public static class DamageNumbers
     /// whose skill's main type is 0x12 inserts the miss effect on the target once per hit of type 2 (no sight test there).
     /// The records are the same as <see cref="Records"/>': mode 1's skill, level, motion and attack, mode 5's region skill,
     /// mode 6's skill at motion 0 and attack 0; a target that is no object of the field has none. Adds the target's id per effect.
+    /// Only the first <paramref name="maxTargets"/> targets run vfunc_35: a mode 5 packet ends at an npc with property tag 0x1d
+    /// and no collision anchors (OnRegionSkillDamage, scenestategame.cpp:7793-7820, returns before FUN_14146bc80).
     /// </summary>
     public static void TamingMisses(SkillDamage d, SkillDamageTable damage, System.Func<int, int> mainTypeOf, System.Func<int, bool> isObject,
-        List<int> into, System.Func<int, (int Skill, short Level)?> regionSkill = null)
+        List<int> into, System.Func<int, (int Skill, short Level)?> regionSkill = null, int maxTargets = int.MaxValue)
     {
         if (damage == null || mainTypeOf == null || isObject == null || d.Targets == null) return;
         int skill = d.SkillId, motion = d.Motion, attack = d.AttackPoint;
@@ -267,8 +269,9 @@ public static class DamageNumbers
         }
         else if (d.Mode != 1) return;
         if (damage.Get(skill, level, motion, attack) is not { HasDamage: false } || mainTypeOf(skill) != 0x12) return;
-        foreach (var t in d.Targets)
+        for (int i = 0, n = System.Math.Min(d.Targets.Count, maxTargets); i < n; i++)
         {
+            var t = d.Targets[i];
             if (t.Hits == null || !isObject(t.TargetId)) continue;
             foreach (var h in t.Hits)
                 if (h.Flag == 2) into.Add(t.TargetId);

@@ -43,9 +43,10 @@ public static class NpcHitSound
     /// The attack a damage record's GetAttackData() reads for its material: a cast's (mode 1) by the packet's skill, level,
     /// motion and attack; a region skill's (mode 5) by its region object's skill and level (CRegionSkillObject m_spSkill,
     /// <paramref name="region"/>), motion 0 and the packet's attack (OnRegionSkillDamage, scenestategame.cpp:7783-7785),
-    /// none when the region is unknown; none for the rest: a dot's sound comes from its buff level's material
-    /// (CombatVoice.NpcDotSound, RemoteLayer.PlayRecordSounds), and a splash's (mode 6) record has owner 0 (OnSplashDamage,
-    /// :5743), so its material is 1 without the attack.
+    /// none when the region is unknown; a splash's (mode 6) by the packet's skill and level, motion 0 and attack 0
+    /// (CSplashDamageRecord::Init(id, 0, uid, skill, level, 0, 0), OnSplashDamage :5743; its owner 0 still gives material 1,
+    /// <see cref="AttackMaterial"/>, while its invoke effects and vibrate ratio are the attack's); none for a dot, whose
+    /// sound comes from its buff level's material (CombatVoice.NpcDotSound, RemoteLayer.PlayRecordSounds).
     /// </summary>
     public static SkillAttackDamage RecordAttack(Ms2.Net.Packets.SkillDamage d, System.Func<int, (int Skill, short Level)?> region,
         System.Func<int, int, int, int, SkillAttackDamage> attackOf)
@@ -54,6 +55,7 @@ public static class NpcHitSound
         {
             case 1: return attackOf(d.SkillId, d.Level, d.Motion, d.AttackPoint);
             case 5: return region?.Invoke(d.RegionId) is { } r ? attackOf(r.Skill, r.Level, 0, d.AttackPoint) : null;
+            case 6: return attackOf(d.SkillId, d.Level, 0, 0);
             default: return null;
         }
     }

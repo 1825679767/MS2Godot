@@ -42,7 +42,17 @@ public partial class RemoteLayer
     PhysicsDirectSpaceState3D warFogSpace;
 
     /// <summary>A damage record on the own pc (the target or a dot's target is the own object): its bush fade delay.</summary>
-    void OwnHit(uint now) => ownHitTick = Math.Max(1u, now);
+    void OwnHit(uint now)
+    {
+        ownHitTick = Math.Max(1u, now);
+#if MS2_TESTHOOKS
+        OwnHitCount++;
+#endif
+    }
+#if MS2_TESTHOOKS
+    /// <summary>For checks: the own pc's hit function calls so far (one vfunc_113 per record on the own object).</summary>
+    internal int OwnHitCount;
+#endif
 
     /// <summary>UpdateNpcVisibility's SetAlpha on another player (worldservice_1.cpp:7897-7937, <see cref="FieldSightBand.Alpha"/>):
     /// the body and its tails take min(buff alpha, fade) in the edge band and min(buff alpha, 1) on the way in, walked only when

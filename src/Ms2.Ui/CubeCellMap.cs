@@ -826,10 +826,41 @@ public sealed class CubeCellMap : ICubeCells
     public const string RemoveEffectKey = "remove_Cube";
 
     /// <summary>OnResponseCube 0x11 with error 0 (scenestategame.cpp:10153-10158): the answer's cube, when GetCubeByKey finds it
-    /// and it has a weapon, goes away until the answer's value (the respawn tick), whichever pc lifted it. Run after the pc's
-    /// hold, which looks the same cube up. True when it went away.</summary>
-    public bool AwayOnHold(ResponseCubeHeldItem m, int serverTick) =>
-        m is { Mode: ResponseCubeHeldItem.ModeHold, Error: 0 } && IsWeaponCube(m.CubeKey) && SendAway(m.CubeKey, m.Value, serverTick);
+    /// and it has a weapon, takes the answer's value as its weapon's respawn tick (ObjectWeaponInfo +0x1c, :10159,
+    /// <see cref="WeaponRespawnTick"/>) and goes away until it, whichever pc lifted it. Run after the pc's hold, which looks
+    /// the same cube up. True when it went away.</summary>
+    public bool AwayOnHold(ResponseCubeHeldItem m, int serverTick)
+    {
+        if (m is not { Mode: ResponseCubeHeldItem.ModeHold, Error: 0 } || !IsWeaponCube(m.CubeKey)) return false;
+        weaponTicks[m.CubeKey] = m.Value;
+        return SendAway(m.CubeKey, m.Value, serverTick);
+    }
+
+    // ObjectWeaponInfo +0x1c of each weapon cube a 0x11 named (the ctor's 0 for the others, ugcmapoptions.cpp:330); the cube
+    // keeps it while away (FUN_1410caf20 leaves fa8 alone) and a new cube at the key starts again at 0
+    readonly Dictionary<int, int> weaponTicks = new();
+
+    /// <summary>The weapon's respawn tick of the map's weapon cube at the key (ObjectWeaponInfo +0x1c, set only by
+    /// ResponseCube 0x11, scenestategame.cpp:10159), away or not; null when the cube has no weapon (Cube::weapon is made only
+    /// for an IsObjectWeapon entity, cubemapinformationservice_3.cpp:4000-4003).</summary>
+    public int? WeaponRespawnTick(int key)
+    {
+        if (!IsMapCubeAt(key) || !mapTraits.TryGetValue(key, out var t) || !t.Weapon) return null;
+        return weaponTicks.TryGetValue(key, out int tick) ? tick : 0;
+    }
+
+    /// <summary>
+    /// WorldService::FUN_141bc3560's weapon test on a vibrate object (worldservice_1.cpp:9194-9199): FindCubeByEntityRef of
+    /// its entity (<see cref="RainCubeHeights.IsCubeEntity"/>, which sees an away cube too) has a weapon whose respawn tick is
+    /// past <paramref name="serverTick"/> (unsigned, as the u32 field reads), so the tag pass skips the object.
+    /// </summary>
+    public bool WeaponRespawning(FieldVibrates.Entry e, int serverTick)
+    {
+        // the cell's weapon tick first (dictionary reads); the entity test (mixin names) only for a cell whose weapon waits
+        var (x, y, z) = RainCubeHeights.Cell(e.Position);
+        return WeaponRespawnTick(CubeCell.Key(x, y, z)) is { } tick && unchecked((uint)tick) > unchecked((uint)serverTick)
+            && RainCubeHeights.IsCubeEntity(e, this);
+    }
 
     /// <summary>The cube keeps its collision while away: its field44 is ground (1), FUN_1410caf20 :3154 / FUN_1410c9db0 :3666.</summary>
     public bool AwayCollides(int key) => traits.TryGetValue(key, out var t) && t.Kind == 1;
@@ -1075,6 +1106,7 @@ public sealed class CubeCellMap : ICubeCells
         // touch it): at its end FUN_1410c9db0 reads f98[key] (:3646), a null cube or the next cube made at the key, and until
         // then GetCubeByKey and HasCubeAtKey miss that next cube. Ours drops the timer with the cube (a client fault, not kept)
         away.Remove(key);
+        weaponTicks.Remove(key);
         visibleSet.Remove(key); staticSet.Remove(key); transparencySet.Remove(key);
         bool map = ReferenceEquals(item, MapCubeItem);
         if (!map) rotations.Remove(key);

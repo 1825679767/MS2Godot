@@ -51,10 +51,12 @@ public static class MasteryEvents
     /// a mode 5 packet when the region skill object is gone (OnRegionSkillDamage: GetRegionSkillObject(nRegionId) == 0),
     /// and a mode 6 record whose own object (the record's id, the port's HitTarget) is not in the field (OnSplashDamage:
     /// FindObjectById(nOwnerId) == 0, a test per record); mode 1 has no such test. Mode 0 is a cast, not damage, and the
-    /// undecoded modes are dropped.
+    /// undecoded modes are dropped. Only the first <paramref name="maxTargets"/> targets have a record: a mode 5 packet ends at
+    /// an npc with property tag 0x1d and no collision anchors (OnRegionSkillDamage, scenestategame.cpp:7793-7820, returns
+    /// before FUN_14146bc80, so no vfunc_35 and no vfunc_113 for it or any target after it; HitRecordGate.Reached).
     /// </summary>
     public static List<long> SelfRecords(SkillDamage d, int selfObject, Func<int, bool> isPcBaseObject, Func<int, bool> objectExists,
-        Func<int, bool> isRegionSkill)
+        Func<int, bool> isRegionSkill, int maxTargets = int.MaxValue)
     {
         var totals = new List<long>();
         if (d == null || d.Raw != null || selfObject <= 0) return totals;
@@ -70,15 +72,15 @@ public static class MasteryEvents
                 break;
             case 6:
                 // one record per target: its own object is the record's id (the reader sets no owner for the mode)
-                foreach (var t in d.Targets)
-                    if (t.TargetId == selfObject && (objectExists == null || objectExists(t.TargetId)))
+                for (int i = 0, n = Math.Min(d.Targets.Count, maxTargets); i < n; i++)
+                    if (d.Targets[i] is var t && t.TargetId == selfObject && (objectExists == null || objectExists(t.TargetId)))
                         totals.Add(t.Hits.Sum(h => h.Damage));
                 return totals;
             default:
                 return totals;
         }
-        foreach (var t in d.Targets)
-            if (t.TargetId == selfObject)
+        for (int i = 0, n = Math.Min(d.Targets.Count, maxTargets); i < n; i++)
+            if (d.Targets[i] is var t && t.TargetId == selfObject)
                 totals.Add(t.Hits.Sum(h => h.Damage));
         return totals;
     }

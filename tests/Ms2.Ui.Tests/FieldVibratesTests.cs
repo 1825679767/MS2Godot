@@ -159,11 +159,79 @@ public class FieldVibratesTests
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "no area: no pass");
         pass.Register(tag, Box(Vector3.Zero));
         Assert.That(pass.RunVibrates(v, new Vector3(1, 2, 3), hits), Is.EqualTo(1));
-        Assert.That(hits[0], Is.EqualTo(new VibrateHit(new VibrateRequest("door", 9001, 10200001, 3, 2, 1, 4, new Vector3(1, 2, 3)), 7, new Vector3(0, -100, 0))));
+        Assert.That(hits[0], Is.EqualTo(new VibrateHit(new VibrateRequest("door", 9001, 10200001, 3, 2, 1, 4, new Vector3(1, 2, 3)), 7, new Vector3(0, -100, 0), 0)));
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "the record already entered it");
         pass.Register(new TagRecord { BrokenOffence = 99, Id = new TagIdentity(9002, 10200001, 3, 2, 1) }, Box(Vector3.Zero));
         v.Apply(Cast("door", 0), 99, 0);
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "a broken object is skipped");
+    }
+
+    [Test]
+    public void AHitSoundTakesTheAreasLevelElseTheWeaponsAtTheShakenPosition()
+    {
+        // worldservice_1.cpp:9236-9245: PlayHitSound(the area's level, else the worn weapon's tagLevel; the SoundMaterial;
+        // relation 1; the entity's Position property, the vibrator's offset included; VolumeMyPcToObject)
+        var log = new Log { Random = 0.25f };
+        var v = log.Field(Entity("door"));
+        var e = v.Find("door");
+        Assert.That(v.Apply(Cast("door", 1000), 50, 2000), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        v.Update(2100);
+        Assert.That(e.Offset, Is.Not.EqualTo(Vector3.Zero));
+        var pass = new TombTagPass();
+        var hits = new List<VibrateHit>();
+        pass.Register(new TagRecord { BrokenOffence = 99, AttackMaterial = 4, Id = new TagIdentity(9001, 10200001, 3, 2, 1) }, Box(Vector3.Zero));
+        Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.EqualTo(1));
+        Assert.That(hits[0].Position, Is.EqualTo(new Vector3(0, -100, 0) + e.Offset), "the current position, not the rest one");
+        Assert.That((hits[0].HitSound, hits[0].Level, hits[0].AttackMaterial(2)), Is.EqualTo((7, 4, 4)), "the area's level");
+        Assert.That(new VibrateHit(hits[0].Request, 7, Vector3.Zero, 0).AttackMaterial(2), Is.EqualTo(2), "no level: the weapon's");
+        Assert.That(VibrateHit.Volume(null), Is.EqualTo(0.1f));
+    }
+
+    [Test]
+    public void AWeaponCubeIsSkippedUntilItsWeaponsRespawnTick()
+    {
+        // worldservice_1.cpp:9194-9199: FindCubeByEntityRef of the object's entity; a cube whose ObjectWeaponInfo +0x1c (set by
+        // ResponseCube 0x11, scenestategame.cpp:10159) is past the server tick (unsigned) is skipped, away or not
+        static FieldEntity Cube(string id, int x, bool weapon)
+        {
+            var e = Entity(id, ("Position", $"{x}, 150, 0"));
+            e.Flat.Mixins.Add("MS2CubeProp");
+            if (weapon) e.Raw.Props["IsObjectWeapon"] = "True";
+            return e;
+        }
+        var weapon = Cube("w", 150, true);
+        var plain = Cube("p", 450, false);
+        var v = new Log().Field(weapon, plain);
+        var cells = new CubeCellMap();
+        foreach (var e in new[] { weapon, plain })
+        {
+            var at = new Vector3((float)e.Position.X, (float)e.Position.Y, (float)e.Position.Z);
+            Assert.That(cells.AddMapCube(RainCubeHeights.Cell(e.Position), at, CubeCellMap.MapTraits(e.Get)), Is.True);
+        }
+        int key = CubeCell.Key(1, 1, 0);
+        var hits = new List<VibrateHit>();
+        int Run(int serverTick, CubeCellMap cubes = null)
+        {
+            var pass = new TombTagPass();
+            pass.Register(new TagRecord { BrokenOffence = 99, Id = new TagIdentity(9001, 10200001, 3, 2, 1) }, Box(new Vector3(300, 150, 0)));
+            pass.RunVibrates(v, Vector3.One, hits, cubes ?? cells, serverTick);
+            return hits.Count(h => h.Request.Name == "w");
+        }
+
+        Assert.That((cells.WeaponRespawnTick(key), cells.WeaponRespawnTick(CubeCell.Key(3, 1, 0))), Is.EqualTo(((int?)0, (int?)null)));
+        Assert.That(Run(1000), Is.EqualTo(1), "no lift yet: the ctor's 0");
+        Assert.That(cells.AwayOnHold(new ResponseCubeHeldItem(ResponseCubeHeldItem.ModeHold, 0, 7, key, 15000001, 6000), 1000), Is.True);
+        Assert.That(cells.WeaponRespawnTick(key), Is.EqualTo(6000));
+        Assert.That(Run(5999), Is.Zero, "the weapon respawns at 6000");
+        Assert.That(hits.Count(h => h.Request.Name == "p"), Is.EqualTo(1), "a cube without a weapon is never skipped");
+        Assert.That(Run(6000), Is.EqualTo(1), "minTick > tick: not at the tick itself");
+        Assert.That(Run(5999, new CubeCellMap()), Is.EqualTo(1), "an entity with no cube is not skipped");
+
+        // the back from away keeps the value: a later server tick under it skips again (a tick read as unsigned)
+        cells.TickAway(6000);
+        Assert.That((cells.IsAway(key), cells.WeaponRespawnTick(key)), Is.EqualTo((false, (int?)6000)));
+        Assert.That(cells.AwayOnHold(new ResponseCubeHeldItem(ResponseCubeHeldItem.ModeHold, 0, 7, key, 15000001, -5), 7000), Is.True);
+        Assert.That(Run(7000), Is.Zero, "a negative tick is a large u32");
     }
 
     [Test]

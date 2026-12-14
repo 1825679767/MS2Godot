@@ -47,7 +47,48 @@ public class NpcHitSoundTests
         var cast = new Ms2.Net.Packets.SkillDamage { Mode = 1, SkillId = 10100161, Level = 2, Motion = 1, AttackPoint = 3 };
         Assert.That(NpcHitSound.RecordAttack(cast, Region, AttackOf), Is.Not.Null);
         Assert.That(asked, Is.EqualTo((10100161, 2, 1, 3)), "mode 1: the packet's skill, level, motion and attack");
-        Assert.That(NpcHitSound.RecordAttack(new Ms2.Net.Packets.SkillDamage { Mode = 6, SkillId = 1 }, Region, AttackOf), Is.Null, "mode 6: owner 0");
+        var splash = new Ms2.Net.Packets.SkillDamage { Mode = 6, SkillId = 10200041, Level = 4, Motion = 2, AttackPoint = 1 };
+        Assert.That(NpcHitSound.RecordAttack(splash, Region, AttackOf), Is.Not.Null, "mode 6: CSplashDamageRecord's attack");
+        Assert.That(asked, Is.EqualTo((10200041, 4, 0, 0)), "mode 6: the packet's skill and level, motion 0, attack 0");
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.None, NpcHitSound.RecordAttack(splash, Region, AttackOf)), Is.EqualTo(1),
+            "mode 6's owner 0 still gives material 1");
+        Assert.That(NpcHitSound.RecordAttack(new Ms2.Net.Packets.SkillDamage { Mode = 3, SkillId = 1 }, Region, AttackOf), Is.Null, "a dot: none");
+    }
+
+    [Test]
+    public void HitRecordGateRunsTheHitWithoutDamageButNotTheDamagePart()
+    {
+        var hurt = new SkillAttackDamage { Value = 10 };
+        var noDamage = new SkillAttackDamage();
+        // FUN_14146b440 returns on a cast record with no hits; FUN_14146bc20 / bc80 call vf34 / vf35 with none too
+        Assert.That(HitRecordGate.Runs(1, 0), Is.False, "a cast with no hits: no vfunc_33");
+        Assert.That(HitRecordGate.Runs(1, 1), Is.True);
+        Assert.That(HitRecordGate.Runs(5, 0), Is.True, "a region record with no hits still runs vfunc_35");
+        Assert.That(HitRecordGate.Runs(6, 0), Is.True, "a splash record with no hits still runs vfunc_35");
+        Assert.That(HitRecordGate.Runs(3, 1), Is.True);
+        // FUN_141671c20 / OnSplashDamageRecord: HasDamage and a hit before vfunc_112; OnDotDamageRecord has neither test
+        Assert.That(HitRecordGate.Damages(1, noDamage, 1), Is.False, "no HasDamage: the hit runs, its damage part does not");
+        Assert.That(HitRecordGate.Damages(1, hurt, 1), Is.True);
+        Assert.That(HitRecordGate.Damages(5, hurt, 0), Is.False, "no hits: no vfunc_112");
+        Assert.That(HitRecordGate.Damages(6, noDamage, 2), Is.False, "mode 6 tests its attack's HasDamage too");
+        Assert.That(HitRecordGate.Damages(6, null, 2), Is.False, "no attack row: nothing to test");
+        Assert.That(HitRecordGate.Damages(3, null, 1), Is.True, "a dot has no such gate");
+    }
+
+    [Test]
+    public void HitRecordGateBuildsTheRecordWhenTheSkillHasTheLevel()
+    {
+        bool HasLevel(int s, int l) => s == 10200041 && l == 4;
+        (int Skill, short Level)? Region(int id) => id == 40 ? (10200041, 4) : id == 41 ? (10200041, 5) : null;
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 1, SkillId = 10200041, Level = 4 }, Region, HasLevel), Is.True);
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 1, SkillId = 10200041, Level = 5 }, Region, HasLevel), Is.False,
+            "CDamageRecord::Init fails: the handler returns");
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 6, SkillId = 10200041, Level = 4 }, Region, HasLevel), Is.True);
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 5, RegionId = 40 }, Region, HasLevel), Is.True);
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 5, RegionId = 41 }, Region, HasLevel), Is.False, "the region's level is missing");
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 5, RegionId = 42 }, Region, HasLevel), Is.False, "no region object");
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 3 }, Region, HasLevel), Is.True, "a dot reads no table");
+        Assert.That(HitRecordGate.Built(new Ms2.Net.Packets.SkillDamage { Mode = 4 }, Region, HasLevel), Is.False, "no record for mode 4");
     }
 
     [Test]

@@ -162,11 +162,14 @@ public sealed class BattleRecordManager {
     /// field object. Mode 1 (FUN_14171cdf0): the packet's owner on each target. Mode 3 (OnDotDamage): the owner on the target,
     /// and only when the target is a PCBase (FUN_141bd1200). Mode 5 (scenestategame.cpp:7784): only with the region skill
     /// object. Mode 6 (OnSplashDamage): no owner (0), so only damage taken. Modes 0, 4, 7 and 8 carry no damage record.
+    /// Only the first <paramref name="maxTargets"/> targets reach vfunc_113: a mode 5 packet ends at an npc with property tag
+    /// 0x1d and no collision anchors (OnRegionSkillDamage, scenestategame.cpp:7793-7820, returns before FUN_14146bc80).
     /// </summary>
-    public void Record(SkillDamage d, Func<int, bool> objectExists, Func<int, bool> isPcBaseObject, Func<int, bool> isRegionSkill) {
+    public void Record(SkillDamage d, Func<int, bool> objectExists, Func<int, bool> isPcBaseObject, Func<int, bool> isRegionSkill,
+        int maxTargets = int.MaxValue) {
         if (!AnyGroupActive() || !RecordSource(d, isPcBaseObject, isRegionSkill, out int source)) return;
-        foreach (var t in d.Targets)
-            if (objectExists(t.TargetId)) RecordDamage(source, t.TargetId, t.Hits);
+        for (int i = 0, n = Math.Min(d.Targets.Count, maxTargets); i < n; i++)
+            if (d.Targets[i] is var t && objectExists(t.TargetId)) RecordDamage(source, t.TargetId, t.Hits);
     }
 
     /// <summary>The attacker of a packet's records by its mode; false when the mode feeds none.</summary>
@@ -184,11 +187,11 @@ public sealed class BattleRecordManager {
 
     /// <summary>The (attacker, object hit, hits) of each record <see cref="Record"/> feeds.</summary>
     public static List<(int Source, int Target, Hit[] Hits)> DamageRecords(SkillDamage d, Func<int, bool> objectExists,
-        Func<int, bool> isPcBaseObject, Func<int, bool> isRegionSkill) {
+        Func<int, bool> isPcBaseObject, Func<int, bool> isRegionSkill, int maxTargets = int.MaxValue) {
         var list = new List<(int, int, Hit[])>();
         if (!RecordSource(d, isPcBaseObject, isRegionSkill, out int source)) return list;
-        foreach (var t in d.Targets)
-            if (objectExists(t.TargetId)) list.Add((source, t.TargetId, t.Hits));
+        for (int i = 0, n = Math.Min(d.Targets.Count, maxTargets); i < n; i++)
+            if (d.Targets[i] is var t && objectExists(t.TargetId)) list.Add((source, t.TargetId, t.Hits));
         return list;
     }
 
