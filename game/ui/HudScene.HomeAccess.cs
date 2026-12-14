@@ -45,7 +45,7 @@ public partial class HudScene
             ItemName = id => tables.ItemName(id) ?? "",
             MapName = id => tables.MapName(id) ?? "",
             StringIdText = t => Notices?.Text(t) ?? t.Text ?? "",
-            Notice = HomeNotice,
+            Notice = SystemNoticeTyped,
             ChatLine = (text, kind) => ChatLog.AddSystemLine(text, kind),
             RefuseInvite = () => GameOptions.AccountCommunity.DisableHomeRequest,     // the community block's disableHomeRequest
             IsBlindBlocked = name => GameOptions.Blind.IsBlocked(0, name),  // scenestategame.cpp:8385
@@ -125,7 +125,7 @@ public partial class HudScene
     }
 
     /// <summary>ShowSystemNotice(text, type, 1): type 1 the warning line, 3 the info line, each with its chat copy.</summary>
-    void HomeNotice(string text, int type)
+    void SystemNoticeTyped(string text, int type)
     {
         if (type != 3) { SystemNoticeText(text); return; }
         if (string.IsNullOrEmpty(text) || SystemText == null) return;

@@ -168,6 +168,7 @@ public class WeddingDialogTests
         var sentQuests = new List<int>();
         var sentSkills = new List<int>();
         var notices = new List<string>();
+        var noticeTypes = new List<int>();
         int divorces = 0;
         var c = new WeddingDialogController
         {
@@ -176,7 +177,7 @@ public class WeddingDialogTests
         c.SendQuestReward += sentQuests.Add;
         c.SendSkillItem += sentSkills.Add;
         c.SendDivorce += () => divorces++;
-        c.NoticeText += (text, _) => notices.Add(text);
+        c.NoticeText += (text, type) => { notices.Add(text); noticeTypes.Add(type); };
         var (rt, player) = TestData.Movies(p).Open(c.Movie, r => r.Budget = 50_000_000);
         player.StageW = 1280; player.StageH = 720;
         var h = new UiHost(player, c, model);
@@ -244,6 +245,7 @@ public class WeddingDialogTests
             c.OnCallback("onReceive", new object[] { itemSkill.Id });
             Assert.That(sentSkills.Count, Is.EqualTo(1), "an item already in the bag is not asked for again");
             Assert.That(notices.Count, Is.EqualTo(1));
+            Assert.That(noticeTypes, Is.EqualTo(new[] { SystemTextController.Warning }), "uiweddingpage.cpp:305: FUN_1412752d0(text, 1)");
             bool known = model.Tables.Items.Get(itemSkill.ItemId) != null;
             TestContext.WriteLine($"item skill {itemSkill.Id}: item {itemSkill.ItemId} {(known ? "in" : "not in")} the item table");
             Assert.That(c.GetTooltip(new object[] { itemSkill.Id }) != null, Is.EqualTo(known), "the item skill's item tooltip (FillById needs the item)");
