@@ -79,7 +79,13 @@ public sealed class BanTextChecker
             }
             return strings.GetValueOrDefault(key);
         }
-        return new BanTextChecker(f => f == "banUrl.xml" ? Read("table/banurl.xml") : Read($"string/{lang}/{f}"), Common);
+        // GetXmlPath("Table", "banUrl.xml"): the locale folder's file (table/kr/ or table/na/), then the plain path
+        string banUrl = TablePath.Resolve(packs, "banUrl.xml");
+        return new BanTextChecker(f => f == "banUrl.xml" ? (banUrl == null ? null : Read(banUrl)) : Read($"string/{lang}/{f}"), Common)
+        {
+            // DAT_143ab0248: the service region of the data (0 KR, 2 NA); it picks the start-with pass and the name letters
+            ClientCountry = (Country)Ms2.Ui.LobbyFeatures.RegionOf(packs),
+        };
     }
 
     static IEnumerable<string> Names(string xml)

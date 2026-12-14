@@ -159,6 +159,8 @@ public class MailListTests
         Assert.That(w["hall"], Is.EqualTo(tables.MapName(halls.FieldId(package, hall, WeddingHallTable.IsNight(date)))));
         Assert.That((string)w["hall"], Is.Not.Empty);
         // a body that is not the ticket xml, or a mail of another kind, has none of it
+        m.Text68 = null;
+        Assert.That(c.ReadTicketMail(m), Is.Empty, "no body: the empty members, not an exception");
         m.Text68 = "no xml";
         Assert.That(c.ReadTicketMail(m), Is.Empty);
         Assert.That(c.MailInfoMembers(9)[0].Item1, Is.EqualTo("wedding"));

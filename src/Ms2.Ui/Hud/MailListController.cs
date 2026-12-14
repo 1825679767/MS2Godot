@@ -255,6 +255,7 @@ public sealed class MailListController : UiController
     public List<(string, object)> ReadTicketMail(MailInfo m)
     {
         var members = new List<(string, object)>();
+        if (string.IsNullOrEmpty(m?.Text68)) return members;      // LoadXmlFromString gives nothing for no text
         System.Xml.Linq.XElement node;
         try { node = System.Xml.Linq.XDocument.Parse(m.Text68).Root?.Element("wedding"); }
         catch (System.Xml.XmlException) { return members; }

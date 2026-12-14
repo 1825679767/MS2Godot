@@ -67,6 +67,7 @@ public class ChatBanFilterTests
         var checker = BanTextChecker.FromPacks(packs, "en");
         string word = Words(packs, "startwithword.xml").First();
         string masked = new('*', word.Length);
+        checker.ClientCountry = BanTextChecker.Country.Korea;           // the data's own region is tested in TheCheckersCountryIsTheDataRegion
         Assert.That(checker.FilterBanWords(word + " rest"), Does.StartWith(masked));
         checker.ClientCountry = BanTextChecker.Country.Region2;
         Assert.That(checker.FilterBanWords(word + " rest"), Does.Not.StartWith(masked));
@@ -118,5 +119,39 @@ public class ChatBanFilterTests
         Assert.That(b.TargetCheck(word), Is.Not.EqualTo(0));
         Assert.That(b.TargetCheck("Zqxv"), Is.EqualTo(0));
         Assert.That(new MessengerBrowser().TargetCheck(word), Is.EqualTo(0), "no checker: nothing refused");
+    }
+
+    /// <summary>GetXmlPath("Table", "banUrl.xml") finds the locale folder's file (table/kr/ on KMS, table/na/ on GMS2).</summary>
+    [Test, GameData]
+    public void TheBanUrlTableOfTheDataMasksItsEntriesAndAKnownSiteSurvives()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        string entry = TablePath.Resolve(packs, "banUrl.xml");
+        if (entry == null) { Assert.Ignore("the data has no banUrl.xml"); return; }
+        var keys = XDocument.Parse(PackXml.Text(packs.Read("Xml", entry))).Root.Elements("key")
+            .Select(k => ((string)k.Attribute("name") ?? "").ToLowerInvariant()).Where(n => n.Length >= 3 && n.All(c => char.IsAsciiLetter(c) || c == '.')).ToList();
+        if (keys.Count == 0) { Assert.Ignore("the data's banUrl.xml has no entries"); return; }
+        var checker = BanTextChecker.FromPacks(packs, "en");
+        string e = keys[0];
+        string masked = checker.FilterReservedWords("go x" + e + " now");
+        Assert.That(masked, Does.Not.Contain(e), "the table's entry is masked");
+        Assert.That(masked, Does.StartWith("go x").And.EndWith(" now"));
+        Assert.That(checker.FilterReservedWords("see www.qq.com now"), Is.EqualTo("see www.qq.com now"), "the hashed allow-list entry stays");
+    }
+
+    /// <summary>The checker's country is the data's region (DAT_143ab0248): KMS data 0 (the start-with words mask), GMS2 data 2 (they do
+    /// not, and a character name may hold the European letters).</summary>
+    [Test, GameData]
+    public void TheCheckersCountryIsTheDataRegion()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var checker = BanTextChecker.FromPacks(packs, "en");
+        Assert.That((int)checker.ClientCountry, Is.EqualTo(LobbyFeatures.RegionOf(packs)));
+        if (LobbyFeatures.RegionOf(packs) != 2) return;
+        string word = Words(packs, "startwithword.xml").First();
+        Assert.That(checker.FilterBanWords(word + " rest"), Does.Not.StartWith(new string('*', word.Length)), "no start-with pass on GMS2");
+        var b = new MessengerBrowser { Checker = checker };
+        Assert.That(b.TargetCheck("M\u00fcller"), Is.EqualTo(0));
+        Assert.That(b.TargetCheck("Jo\u00e3o"), Is.EqualTo(0));
     }
 }

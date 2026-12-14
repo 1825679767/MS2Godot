@@ -40,7 +40,7 @@ public sealed partial class ItemTooltip
                 remaining--;
                 if (lines.Length > 0) lines.Append(", ");
                 if (row.Kind == 0) lines.Append(ClientFormat.Format(label, StatValue(row.Id, row.Value)));
-                else lines.Append(ClientFormat.Format(label, SpecialValue(row.Id, row.Value, item.Data)));
+                else lines.Append(ClientFormat.Format(label, SpecialValue(row.Id, row.Value, null)));       // FUN_140631830(id, value, 0): no item limit on the jobs
             }
         }
         return CommonF("s_word_stat_max_color", lines.ToString());

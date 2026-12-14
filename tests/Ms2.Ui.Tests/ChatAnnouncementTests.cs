@@ -16,10 +16,12 @@ public class ChatAnnouncementTests
 
     static ChatMessage Msg(string text) => new(11, 22, "name", false, 0, text, 0xf, false, 0, "win", 0, 0, 0);
 
-    static (Ms2.Ui.Hud.MessengerBrowser b, UiModel m) Browser()
+    static (Ms2.Ui.Hud.MessengerBrowser b, UiModel m) Browser(Action<EquipItem> setup = null)
     {
         var (c, _, m, _, _) = HudTests.ChatWindow();
-        c.Browser.OnItemLinks(new ChatItemLinks(new[] { new EquipItem { Uid = Uid, Id = ItemId, Rarity = 1 } }));
+        var e = new EquipItem { Uid = Uid, Id = ItemId, Rarity = 1 };
+        setup?.Invoke(e);
+        c.Browser.OnItemLinks(new ChatItemLinks(new[] { e }));
         return (c.Browser, m);
     }
 
@@ -90,5 +92,68 @@ public class ChatAnnouncementTests
         var item = b.LinkedItem(Uid);
         Assert.That(tip.MaxStatLines(item, ""), Is.EqualTo(ClientFormat.Format(m.Tables.Common("s_word_stat_max_color"), "")));
         Assert.That(tip.MaxStatLines(null, "0_1"), Is.EqualTo(ClientFormat.Format(m.Tables.Common("s_word_stat_max_color"), "")));
+    }
+
+    /// <summary>The item's group 2 and group 4 options are read: a group 2 stat at the top of its roll range is a max line (FUN_140d2b8f0)
+    /// and a group 4 stat is the merge option's first line (FUN_140d2bff0); an item without options gives neither.</summary>
+    [Test, GameData]
+    public void AMaxRolledStatAndAMergeStatAreInTheAnnouncementText()
+    {
+        var (b0, m0) = Browser();
+        var (b, m) = Browser(e =>
+        {
+            e.Options ??= new ItemOptions();
+            var d = m0.Tables.Items.Get(ItemId);
+            e.Options.Stat[2][13] = m0.Tables.ItemOptions.RandomOptionRange(d, 1, 13, 0).Last;
+            e.Options.MergeId = ItemId;
+            e.Options.Stat[4][4] = 10;
+        });
+        var tip = new Ms2.Ui.Items.ItemTooltip(m, 0);
+        var item = b.LinkedItem(Uid);
+        string max = tip.MaxStatLines(item, "0_13");
+        string none = tip.MaxStatLines(b0.LinkedItem(Uid), "0_13");
+        Assert.That(max, Is.Not.EqualTo(none), "the max rolled stat is a line");
+        Assert.That(tip.MergeOptionFirstLine(item), Is.Not.Empty, "the first group 4 stat");
+        string link = Link(m, b);
+        Assert.That(b.Announce("3,77,2,Al:0_13"),
+            Is.EqualTo(ClientFormat.Format(m.Tables.Common(0x962), "Al", link, max)));
+        Assert.That(b.Announce("3,77,5,Al"),
+            Is.EqualTo(ClientFormat.Format(m.Tables.Common("s_item_merge_chat_maxoption"), "Al", link, tip.MergeOptionFirstLine(item))));
+    }
+
+    /// <summary>FUN_140631830 gets 0 for the item data from the max stat line (unit_140d2a7e0_chatlinkhelpers.cpp:380): a skill level-up
+    /// tier ability lists every offered job's skills, not just the jobs the item's limit allows.</summary>
+    [Test, GameData]
+    public void AMaxSpecialTierLineListsEveryJobWhateverTheItemLimit()
+    {
+        var (_, m0) = Browser();
+        var data = m0.Tables.Items.Get(ItemId);
+        var tip0 = new Ms2.Ui.Items.ItemTooltip(m0, 0);
+        int special = 0, value = 0;
+        for (int sp = 0x4d; sp <= 0x5a && special == 0; sp++)
+        {
+            value = m0.Tables.ItemOptions.RandomOptionRange(data, 1, -1, sp).Last;
+            if (tip0.SkillTierText(sp, value, null).Length > 0) special = sp;
+        }
+        if (special == 0) { Assert.Ignore("no tier ability lists a skill in this data"); return; }
+        var jobs = data.JobLimit.ToList();
+        var disabled = data.DisableJobLimit.ToList();
+        try
+        {
+            data.JobLimit.Clear(); data.JobLimit.Add(10);
+            data.DisableJobLimit.Clear();
+            string all = tip0.SkillTierText(special, value, null), limited = tip0.SkillTierText(special, value, data);
+            if (all == limited) { Assert.Ignore("the tier ability lists one job only"); return; }
+            var (b, m) = Browser(e => { e.Options ??= new ItemOptions(); e.Options.Special[2][special] = value; });
+            var tip = new Ms2.Ui.Items.ItemTooltip(m, 0);
+            Assert.That(tip.MaxStatLines(b.LinkedItem(Uid), "1_" + special),
+                Is.EqualTo(ClientFormat.Format(m.Tables.Common("s_word_stat_max_color"),
+                    ClientFormat.Format(m.Tables.Common("s_word_stat_max"), all))));
+        }
+        finally
+        {
+            data.JobLimit.Clear(); data.JobLimit.AddRange(jobs);
+            data.DisableJobLimit.Clear(); data.DisableJobLimit.AddRange(disabled);
+        }
     }
 }
