@@ -2168,26 +2168,42 @@ public sealed class EquipApplier
             // (NiControllerSequence.cpp:389-406), as the body's PlaySequence holds it. A CROSSFADE plays both.
             var tr = PlayingId < 0 ? null : kfm.GetTransition(PlayingId, s.Id);
             float blend = tr?.Duration ?? 0;
+            // a new play drops the hold of the one before: each BLEND ends at its own start plus its own duration
+            // (StartBlend activates the destination with fDuration, NiControllerSequence.cpp:1096-1117; its first update sets
+            // the end time to that update's time plus the duration, :366-370)
+            CancelHold();
             holding = tr?.Type == KfmFile.TransitionType.Blend && blend > 0 && Player.IsInsideTree();
             Player.Play(seq, blend, holding ? 0 : speed);
             Playing = seq; PlayingId = s.Id;
             if (!holding) return;
             holdSpeed = speed;
-            pendingHolds++;
-            Player.GetTree().CreateTimer(blend).Connect(SceneTreeTimer.SignalName.Timeout, endHold, (uint)GodotObject.ConnectFlags.OneShot);
+            holdTimer = Player.GetTree().CreateTimer(blend);
+            holdTimer.Connect(SceneTreeTimer.SignalName.Timeout, endHold, (uint)GodotObject.ConnectFlags.OneShot);
         }
 
-        // a BLEND's held destination: whether the last play holds, the speed it then plays at, and the hold timers not yet
-        // run out (a later play while one runs starts its own; only the last one to end starts the destination)
+        // a BLEND's held destination: whether the last play holds, the speed it then plays at, and the timer of that hold
+        // (the only one connected: a later play disconnects and releases it)
         bool holding;
         float holdSpeed;
-        int pendingHolds;
+        SceneTreeTimer holdTimer;
         readonly Callable endHold;
+
+        void CancelHold()
+        {
+            holding = false;
+            if (holdTimer == null) return;
+            if (GodotObject.IsInstanceValid(holdTimer) && holdTimer.IsConnected(SceneTreeTimer.SignalName.Timeout, endHold))
+                holdTimer.Disconnect(SceneTreeTimer.SignalName.Timeout, endHold);
+            holdTimer.Dispose();
+            holdTimer = null;
+        }
 
         /// <summary>The end of a BLEND: the held destination starts from its first frame at its rate.</summary>
         void EndHold()
         {
-            if (--pendingHolds > 0 || !holding || !GodotObject.IsInstanceValid(Player)) return;
+            holdTimer?.Dispose();
+            holdTimer = null;
+            if (!holding || !GodotObject.IsInstanceValid(Player)) return;
             holding = false;
             Player.Play(Playing, 0, holdSpeed);
             Player.Seek(0, true);

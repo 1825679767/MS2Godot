@@ -223,7 +223,56 @@ public partial class ItemAnimCheck : Node
         }
         GD.Print($"blend hold: {blends} BLEND changes held, {others} other changes; {bytes / Math.Max(1, follows)} managed bytes per follow");
         if (blends == 0) fails.Add("blend hold: the helmet's sequence changes had no BLEND transition");
+        await BlendOverlap(body, fails);
         v.Free();
+    }
+
+    /// <summary>
+    /// A BLEND cut short by another one: each ends at its own start plus its own duration (StartBlend activates the destination
+    /// with its fDuration, NiControllerSequence.cpp:1096-1117; the first update sets the end time, :366-370). The helmet's
+    /// pairs all use the kfm's default transition, so the default is made a 0.6 s BLEND for the first change and a 0.1 s BLEND
+    /// for the second, 0.05 s later. 0.3 s after the second, its destination must play from 0 at speed 1; past the end of the
+    /// first blend nothing may play it again. Before, the second waited for the first's timer (speed 0 at 0.3 s) and that
+    /// timer then played it again from 0.
+    /// </summary>
+    async System.Threading.Tasks.Task BlendOverlap(Node body, List<string> fails)
+    {
+        var states = EquipApplier.KfmStates(body).ToList();
+        var kfms = states.Select(s => s.Kfm).Distinct().ToList();
+        var saved = kfms.Select(k => k.DefaultNonSync).ToList();
+        try
+        {
+            EquipApplier.FollowKfms(body, "", "", "Idle_A", 1f);
+            await Frames(3);
+            foreach (var k in kfms) k.DefaultNonSync = new KfmFile.Transition(KfmFile.TransitionType.Blend, 0.6f);
+            EquipApplier.FollowKfms(body, "", "", "Attack_Idle_A", 1f);
+            await ToSignal(GetTree().CreateTimer(0.05), SceneTreeTimer.SignalName.Timeout);
+            foreach (var k in kfms) k.DefaultNonSync = new KfmFile.Transition(KfmFile.TransitionType.Blend, 0.1f);
+            EquipApplier.FollowKfms(body, "", "", "Equip_Change_Idle_A", 1f);
+            await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
+            foreach (var (p, _, _) in states)
+            {
+                double pos = p.CurrentAnimationPosition; float sp = p.GetPlayingSpeed();
+                GD.Print($"blend overlap: 0.3 s after the 0.1 s blend {p.CurrentAnimation} ({p.CurrentAnimationLength:0.###} s, loop {p.GetAnimation(p.CurrentAnimation).LoopMode}) at {pos:0.###} playing at {sp}");
+                if (p.CurrentAnimation != "Equip_Change_Idle_A" || pos <= 0.0001 || sp != 1)
+                    fails.Add($"blend overlap: 0.3 s after a 0.1 s blend cut into a 0.6 s one, {p.CurrentAnimation} is at {pos:0.###} playing at {sp}");
+            }
+            // the cut blend's own end (0.05 + 0.6 s after it began, 0.55 s after the second play) must do nothing: the
+            // destination is paused by hand 0.35 s after the second play and must still be paused past that end (its clip
+            // loops every 0.133 s, so a position alone cannot show a seek back to 0; the old hold end played and sought it)
+            foreach (var (p, _, _) in states) p.Pause();
+            await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+            foreach (var (p, _, _) in states)
+            {
+                GD.Print($"blend overlap: past the cut 0.6 s blend's end the paused destination is {(p.IsPlaying() ? "playing again" : "still paused")} at {p.CurrentAnimationPosition:0.###}");
+                if (p.IsPlaying()) fails.Add("blend overlap: the cut blend's end played the destination again");
+                p.Play();
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < kfms.Count; i++) kfms[i].DefaultNonSync = saved[i];
+        }
     }
 
     /// <summary>
