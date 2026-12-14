@@ -859,10 +859,12 @@ public sealed partial class RemoteBakes : Node
                 _ => AnimBake.LoopHold,
             };
         }
-        float rate = playing ? speed : (s.SeenSpeed != 0 ? s.SeenSpeed : 1f);
+        // a BLEND's held destination (RemotePc.PlayBlended) plays at speed 0: mirrored as held, at the SpeedScale's rate
+        bool held = playing && speed == 0 && scale != 0;
+        float rate = held ? scale : playing ? speed : (s.SeenSpeed != 0 ? s.SeenSpeed : 1f);
         // the player's blend runs on its SpeedScale's time; Mirror's fade on the clip's (it divides by the rate)
         float fade = blend <= 0 ? 0 : blend * Math.Abs(rate) / Math.Max(Math.Abs(scale), 1e-3f);
-        s.Player.Mirror(seq, p.CurrentAnimationPosition, rate, playing, now, fade, loop);
+        s.Player.Mirror(seq, p.CurrentAnimationPosition, rate, playing && !held, now, fade, loop);
         s.SeenSpeed = speed;
         s.NextResync = now + ResyncEvery;
         return true;

@@ -27,7 +27,7 @@ public partial class RemoteLoopPassCheck : Node3D
     int frame;
     const float Dt = 1f / 60f;
     string seqName, key, stunKey;
-    int lengthFrames, instStart, instEnds0, stunEnds0, stunAt;
+    int lengthFrames, instStart, instEnds0, stunEnds0, stunAt, holdFrames;
     bool stunHeld;
     InstrumentTable.Instrument row;
 
@@ -107,6 +107,11 @@ public partial class RemoteLoopPassCheck : Node3D
             if (stun.States.Cur != RemotePcStates.StateIdle || idle == null || idle.LoopMode != Animation.LoopModeEnum.Linear || idle.Length < 0.5f)
             { Done($"stun: state {stun.States.Cur}, playing '{stunKey}' ({idle?.LoopMode}, {idle?.Length:0.##} s), not a looping idle of 0.5 s or more"); return; }
             instStart = frame; instEnds0 = inst.InstrumentSequenceEnds;
+            // a BLEND into the sequence holds its first frame for the blend's length first (NiControllerSequence.cpp:389-406):
+            // its passes end that much later
+            float hold = (float)typeof(RemotePc).GetField("blendHold", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(inst);
+            holdFrames = hold > 0 ? (int)System.Math.Ceiling(hold / Dt) : 0;
+            GD.Print($"remote loop pass: instrument: the blend holds the first frame {holdFrames} frames");
             return;
         }
         // the stun: StateStun sub 0x41 pauses the body while the buff stuns it, from a frame with 0.3 s of the idle's pass left,
@@ -130,7 +135,7 @@ public partial class RemoteLoopPassCheck : Node3D
                 fails.Add($"stun: after the release state {stun.States.Cur}, playing '{stun.Anim.CurrentAnimation}' (playing {stun.Anim.IsPlaying()}); wants StateIdle on '{stunKey}'");
             GD.Print($"remote loop pass: stun release: {ends} EndOfSequence, wrapped {stun.SequenceWrapped}, state {stun.States.Cur}");
         }
-        int at1 = instStart + lengthFrames + 3, at2 = instStart + 2 * lengthFrames + 3;
+        int at1 = instStart + holdFrames + lengthFrames + 3, at2 = instStart + holdFrames + 2 * lengthFrames + 3;
         if (instStart > 0 && (frame == at1 || frame == at2))
         {
             int want = frame == at1 ? 1 : 2, got = inst.InstrumentSequenceEnds - instEnds0;

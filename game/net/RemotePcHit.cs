@@ -164,7 +164,7 @@ public sealed partial class RemotePc : IHitBody, IPushBody
         if (key == null) return;
         bool same = key == currentName;
         bool played = !same || restart || !Anim.IsPlaying();
-        if (played && same) Anim.Play(key, 0);
+        if (played && same) { Anim.Play(key, 0); EndBlendHold(); }
         else if (played) PlayBlended(key);
         if (restart) Anim.Seek(0, true);
         Anim.SpeedScale = speed;

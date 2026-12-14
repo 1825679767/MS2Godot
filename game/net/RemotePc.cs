@@ -14,7 +14,8 @@ namespace Ms2Godot.Net;
 /// The moving platform carry of PCBase::vfunc_68 (pcbase.cpp:1797-1817) runs here as in the local player (<see cref="Ms2.Ui.PlatformCarry"/>): every PCBase rides.
 /// The force zones of WorldService::FUN_141bc8420 push it in its move (<see cref="Move"/>), as they push the local player.
 /// The world box of PCBase::vfunc_68 (WorldService::FUN_141bd36f0) slides its move back as the local player's (<see cref="WorldBox"/>).
-/// STILL-OPEN: the TRANSDEST hold frame of a KFM blend (the local player's PlaySequence) is not ported for remote PCs.
+/// A KFM BLEND holds its destination's first frame while the source eases out, as the local player's PlaySequence
+/// (<see cref="PlayBlended"/>).
 /// A hit's StateHit, lift and push are (RemotePcHit).
 /// </summary>
 public sealed partial class RemotePc : IRemotePc
@@ -143,6 +144,7 @@ public sealed partial class RemotePc : IRemotePc
         DyeCycles?.Tick(Time.GetTicksMsec());         // PC::vfunc_53 -> CEquipment::FUN_1411e76c0 -> CEquipModel::FUN_1411ffee0
         TickFace();                                   // the face first (FUN_14166f940, pcbase.cpp:3729)
         ProbeGround();
+        TickBlendHold(dt);
         SequencePassTick();
         States.Update(dt);
         flash.Tick(gameTime);                         // UpdateBoosts (pcbase.cpp:3733)
@@ -509,7 +511,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (paused == StunPausedNow || Anim == null) return;
         StunPausedNow = paused;
-        if (paused) Anim.Pause();
+        if (paused) { Anim.Pause(); EndBlendHold(); }   // the resume plays on at its own speed
         else Anim.Play();
     }
     public bool StunPausedNow { get; private set; }
@@ -520,6 +522,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (Anim == null || currentName == null) return;
         Anim.Pause();
+        EndBlendHold();                          // held where it is, also a held destination
         stoppedSequence = true;
     }
     bool stoppedSequence;
@@ -608,11 +611,14 @@ public sealed partial class RemotePc : IRemotePc
 
     /// <summary>The blend into <paramref name="to"/>: NiActorManager's KFM transition from the current sequence (the local
     /// player's PlaySequence), or a mount's 0.15 s (<see cref="Mount.Play"/>).</summary>
-    double Blend(string to)
+    double Blend(string to, out bool holdsDest)
     {
+        holdsDest = false;
         if (currentName == null || to == currentName) return 0;
         if (Anims == null) return MountBlend;
-        return (Anims.Transition(currentName, to) ?? Anims.DefaultTransition)?.Duration ?? 0;
+        var tr = Anims.Transition(currentName, to) ?? Anims.DefaultTransition;
+        holdsDest = tr?.Type == Ms2.Formats.Model.KfmFile.TransitionType.Blend;
+        return tr?.Duration ?? 0;
     }
     const double MountBlend = 0.15;
 
@@ -661,6 +667,7 @@ public sealed partial class RemotePc : IRemotePc
 #endif
         bool again = name == currentName;
         Anim.Play(name, 0.05, speed);
+        EndBlendHold();
         playedBlend = 0.05f;
         if (again) Anim.Seek(0, true);           // the same sequence again (a forced re-entry): Play alone would go on
         Anim.SpeedScale = 1f;
@@ -689,6 +696,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (currentAct >= 0 || currentName == null) return;
         if (!Anim.IsPlaying() || Anim.CurrentAnimation != currentName) Anim.Play(currentName, 0, castSpeed);
+        EndBlendHold();
         Anim.Seek(Math.Max(time, 0f), true);
         textKeys.Restart();                      // the throw of this frame's pass is taken; the next frame throws from 0
         SequenceBegun();
@@ -968,13 +976,37 @@ public sealed partial class RemotePc : IRemotePc
     // the blend of the last play, for the baked route's follow of it (SequenceBegun)
     float playedBlend;
 
-    /// <summary>Plays <paramref name="key"/> with the transition from the current sequence (<see cref="Blend"/>).</summary>
+    /// <summary>
+    /// Plays <paramref name="key"/> with the transition from the current sequence (<see cref="Blend"/>). A BLEND holds the
+    /// destination on its first frame while the source eases out (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117:
+    /// TRANSDEST, m_bHoldDestFrame); it starts from that frame when the blend ends (NiControllerSequence.cpp:389-406,
+    /// <see cref="TickBlendHold"/>), as the local player's PlaySequence. The play speed is the SpeedScale's (custom speed 1).
+    /// </summary>
     void PlayBlended(string key)
     {
-        double b = Blend(key);
-        Anim.Play(key, b);
+        double b = Blend(key, out bool hold);
+        hold &= b > 0;
+        Anim.Play(key, b, hold ? 0f : 1f);
+        blendHold = hold ? (float)b : -1f;
         playedBlend = (float)b;
     }
+
+    // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none
+    float blendHold = -1f;
+
+    /// <summary>The end of a BLEND: the held destination starts from its first frame.</summary>
+    void TickBlendHold(float dt)
+    {
+        if (blendHold < 0 || StunPausedNow) return;
+        blendHold -= dt * Math.Abs((float)Anim.SpeedScale);
+        if (blendHold > 0) return;
+        blendHold = -1f;
+        Anim.Play(currentName, 0, 1f);
+        Anim.Seek(0, true);
+    }
+
+    /// <summary>A play or stop outside <see cref="PlayBlended"/> ends the hold (its own speed replaces it).</summary>
+    void EndBlendHold() => blendHold = -1f;
 
     /// <summary>A looping kf throws its "end" key once per pass (NiControllerSequence.cpp:542-589) and never finishes, so its
     /// EndOfSequence is read here, when its position wraps; a clamped one ends by <see cref="OnAnimationFinished"/>.</summary>
