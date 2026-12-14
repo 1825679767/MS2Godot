@@ -406,15 +406,15 @@ public partial class RemoteCloseOutCheck : Node3D
         if (pv == null) return;
         AddChild(pv);
         Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait at rest: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
-        pv.SetBattle(true);
         var kfField = typeof(Ui.PortraitView).GetField("playingKf", Private);
         Check(kfField.GetValue(pv) != null, "portrait at rest: the idle stand has no kf (idle_a.kf's keys are not read)");
+        pv.SetBattle(true);
         Check(pv.InBattle && pv.Playing.EndsWith("attack_idle_a", StringComparison.Ordinal), $"portrait in battle plays '{pv.Playing}'");
         Check(pv.WeaponsHeld, "portrait in battle: the weapons are not in the hands");
         Check(pv.FaceRestName == "defaultBattle", $"portrait in battle: the face rests on '{pv.FaceRestName}'");
         pv.SetBattle(false);
-        Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
         Check(kfField.GetValue(pv) != null, "portrait out of battle: the idle stand has no kf (idle_a.kf's keys are not read)");
+        Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
         GD.Print("remote close out: portrait battle on and off");
     }
 
