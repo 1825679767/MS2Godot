@@ -324,17 +324,21 @@ public sealed class ModelBuilder
         finally { effectNifDir = was; }
     }
 
-    /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it).</summary>
+    /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it). Main thread
+    /// only: the main-thread loads (<see cref="Texture"/>, <see cref="FrameImage"/>, <see cref="FlipArray"/>) hand it to the
+    /// lookup; a worker's lookup (<see cref="FindQuiet"/>) never reads it, so a field texture a worker resolves while the
+    /// main thread builds an effect is not taken from that effect's folder.</summary>
     string effectNifDir;
     const string EffectArchive = "Resource/Model/Effect", EffectTextureFolder = "textures/";
 
     /// <summary>A texture cache key: an effect nif's names resolve by its folder (<see cref="BuildEffect"/>), so they are
     /// kept apart from the builder's own.</summary>
-    string TextureCacheKey(string fileName) => effectNifDir == null ? fileName : "fx:" + effectNifDir + "|" + fileName;
+    static string TextureCacheKey(string fileName, string effectDir) => effectDir == null ? fileName : "fx:" + effectDir + "|" + fileName;
 
     /// <summary>The effect archive entry an effect nif's texture name resolves to (FindTexturePath: its own folder, then the
-    /// effect textures folder; the .dds of the same name after each, as <see cref="FindTexture"/>); null when neither has it.</summary>
-    string EffectTextureEntry(string fileName)
+    /// effect textures table; the .dds of the same name after each, as <see cref="FindTexture"/>); null when neither has it.
+    /// <paramref name="effectDir"/> is the nif's folder (<see cref="effectNifDir"/>), passed in by the caller.</summary>
+    string EffectTextureEntry(string fileName, string effectDir)
     {
         string n = fileName.Trim().Replace('\\', '/');
         // a name that starts with '.' drops up to its first '/' (filesystem.cpp:712-715)
@@ -343,11 +347,27 @@ public sealed class ModelBuilder
         string dds = n.EndsWith(".dds", StringComparison.Ordinal) ? null : System.IO.Path.ChangeExtension(n, ".dds");
         // the table is keyed by file name (filesystem.cpp:1360-1361), so a name with a folder in it finds nothing there
         string file = n[(n.LastIndexOf('/') + 1)..];
-        foreach (var c in new[] { effectNifDir + n, dds == null ? null : effectNifDir + dds,
-                                  file == n ? EffectTextureFolder + n : null, file == n && dds != null ? EffectTextureFolder + dds : null })
-            if (c != null && packs.Exists(EffectArchive, c)) return c;
-        return null;
+        if (packs.Exists(EffectArchive, effectDir + n)) return effectDir + n;
+        if (dds != null && packs.Exists(EffectArchive, effectDir + dds)) return effectDir + dds;
+        if (file != n) return null;
+        var table = EffectTextureTable();
+        return table.TryGetValue(n, out var e) ? e : dds != null && table.TryGetValue(dds, out e) ? e : null;
     }
+
+    static readonly PackCache<Dictionary<string, string>> effectTextures = new();
+
+    /// <summary>The effect textures table (texturePaths[0]): every file under the effect folder's textures/, at any depth,
+    /// by its file name, the first one listed winning. CFileSystem::FUN_14039ee50 (filesystem.cpp:1351-1378) walks each
+    /// archive's texture paths and inserts (file name, path) for each one under effectDirectory + "textures/" (std::map
+    /// insert, so a later path of the same name is dropped): the seagull fishing rod's 19000069_fishingrod069_s.dds is
+    /// textures/bg/'s, not the model textures' bg_map file of that name. Made once per pack set.</summary>
+    Dictionary<string, string> EffectTextureTable() => effectTextures.GetValue(packs, static p =>
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in p.List(EffectArchive))
+            if (e.StartsWith(EffectTextureFolder, StringComparison.OrdinalIgnoreCase)) map.TryAdd(e[(e.LastIndexOf('/') + 1)..], e);
+        return map;
+    });
 
     public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes)
     {
@@ -1891,7 +1911,8 @@ public sealed class ModelBuilder
     /// <summary>A flipbook's frames as one texture array, or null when a frame is missing or the sizes differ.</summary>
     Texture2DArray FlipArray(string[] frames)
     {
-        string key = (effectNifDir == null ? "" : "fx:" + effectNifDir + "|") + string.Join("|", frames);
+        string dir = effectNifDir;
+        string key = (dir == null ? "" : "fx:" + dir + "|") + string.Join("|", frames);
         keep?.Use("flip:" + key);
         if (flipArrays.TryGetValue(key, out var arr)) return arr;
         // the decoded frames are let go once the array is made (CreateFromImages copies their pixels to the texture), not left
@@ -1903,7 +1924,7 @@ public sealed class ModelBuilder
             bool whole = true;
             foreach (var f in frames)
             {
-                var img = FrameImage(f);
+                var img = FrameImage(f, dir);
                 if (img == null) { whole = false; break; }
                 list.Add(img);
                 if (img.GetSize() != list[0].GetSize() || img.GetFormat() != list[0].GetFormat() || img.HasMipmaps() != list[0].HasMipmaps())
@@ -1935,10 +1956,11 @@ public sealed class ModelBuilder
 
     public Texture2D Texture(string fileName)
     {
-        string key = TextureCacheKey(fileName);
+        string dir = effectNifDir;
+        string key = TextureCacheKey(fileName, dir);
         keep?.Use("tex:" + key.ToLowerInvariant());
         if (textures.TryGetValue(key, out var t)) return t;
-        var (archive, entry) = Find(fileName);
+        var (archive, entry) = FindTexture(fileName, true, dir);
         // the process's texture cache (NifCache, the client's CNifLoadingService): a texture a field, an effect or
         // a character view loaded before is not read and decoded again; class 5 (DependTime) as the field's
         // palette textures and the item and effect texture loads take it
@@ -1952,9 +1974,9 @@ public sealed class ModelBuilder
     /// GetImage: that reads the texture back from the GPU through the rendering server, a wait on the render thread (with a
     /// separate render thread, until it has drawn the frame before) and a readback per frame, on an effect's first play.
     /// </summary>
-    Image FrameImage(string fileName)
+    Image FrameImage(string fileName, string effectDir)
     {
-        var (archive, entry) = Find(fileName);
+        var (archive, entry) = FindTexture(fileName, true, effectDir);
         if (entry == null) return null;
         // pixels a worker decoded for the frame (Stage) go to the array as they are
         if (staged.Remove(TextureKey(archive, entry), out var img)) return img;
@@ -1962,17 +1984,12 @@ public sealed class ModelBuilder
         return Decode(archive, entry);
     }
 
-    /// <summary>The archive entry of a NIF's texture name (a warning when no archive has it).</summary>
-    (string Archive, string Entry) Find(string fileName, bool warn = true)
-    {
-        return FindTexture(fileName, warn);
-    }
-
     /// <summary>The archive entry of a NIF's texture name in <see cref="TextureArchives"/> (null archive and entry when none
-    /// has it; a warning then when <paramref name="warn"/>).</summary>
-    internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false)
+    /// has it; a warning then when <paramref name="warn"/>). An effect nif's name (<paramref name="effectDir"/> its folder, see
+    /// <see cref="BuildEffect"/>) is looked up as the client looks it up first. Reads no builder state, so any thread may call it.</summary>
+    internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false, string effectDir = null)
     {
-        if (effectNifDir != null && EffectTextureEntry(fileName) is { } fx) return (EffectArchive, fx);
+        if (effectDir != null && EffectTextureEntry(fileName, effectDir) is { } fx) return (EffectArchive, fx);
         var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
         if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
         return (archive, entry);
@@ -2059,7 +2076,7 @@ public sealed class ModelBuilder
 
     /// <summary>The archive entry of a NIF's texture name, for a worker: <see cref="Texture"/>'s lookup without its warning
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
-    internal (string Archive, string Entry) FindQuiet(string fileName) => Find(fileName, false);
+    internal (string Archive, string Entry) FindQuiet(string fileName) => FindTexture(fileName, false, null);
 
     /// <summary>A NIF texture name's pixels decoded on a worker (<see cref="FindQuiet"/> then <see cref="DecodeOffThread"/>);
     /// null when the packs do not hold it.</summary>

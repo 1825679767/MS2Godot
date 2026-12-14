@@ -128,6 +128,7 @@ public partial class ItemIdleCheck : Node
         v.Free(); early.Free();
         await Anchors(packs, mb, md, fails);
         await EffectTextureSources(packs, mb, md, fails);
+        WorkerLookupKeepsOutOfEffectBuilds(packs, mb, fails);
     }
 
     /// <summary>
@@ -244,36 +245,89 @@ public partial class ItemIdleCheck : Node
     /// mantle's slot 1 wing effect draws its additive planes with 11850083_c_mtfloriafairy_s.dds from the effect textures
     /// (DXT5, with alpha), not the item's own file of that name (item_mantle, DXT1 without alpha), which drew a white quad.
     /// Before, the builder's archive order (the item archive first, the effect archive last) took the item's file.
+    /// The textures table holds the files at any depth under textures/ (FUN_14039ee50): the seagull fishing rod's effect
+    /// draws textures/bg/19000069_fishingrod069_s.dds, not the model textures' bg_map file of that name (other bytes). Before,
+    /// only textures/ itself was looked in, so the name fell back to the archive order and took the bg_map file.
+    /// A row with an item id hangs that item's effect; a row with id 0 builds the effect nif <c>Nif</c> itself (as EffectNif
+    /// does) and looks at every mesh of it (<c>Mesh</c> null).
     /// </summary>
-    static readonly (int Id, EquipSlot Slot, string Mesh, string Entry, string NotEntry)[] EffectTextures =
+    static readonly (int Id, EquipSlot Slot, string Nif, string Mesh, string Entry, string NotEntry)[] EffectTextures =
     {
-        (11850083, EquipSlot.MT, "Plane02", "textures/11850083_c_mtfloriafairy_s.dds", "item_mantle/11850083_c_mtfloriafairy_s.dds"),
+        (11850083, EquipSlot.MT, null, "Plane02", "textures/11850083_c_mtfloriafairy_s.dds", "item_mantle/11850083_c_mtfloriafairy_s.dds"),
+        (0, default, "item/fishingrod/eff_fishingrod_seagull_rod.nif", null, "textures/bg/19000069_fishingrod069_s.dds", "bg_map/19000069_fishingrod069_s.dds"),
     };
+    const string EffectArchive = "Resource/Model/Effect", ItemTextures = "Resource/Model/Textures";
 
     async System.Threading.Tasks.Task EffectTextureSources(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
     {
-        const string EffectArchive = "Resource/Model/Effect", ItemTextures = "Resource/Model/Textures";
-        foreach (var (id, slot, meshName, entry, notEntry) in EffectTextures)
+        if (!mb.TextureArchives.Contains(EffectArchive)) mb.TextureArchives = mb.TextureArchives.Append(EffectArchive).ToArray();
+        foreach (var (id, slot, nif, meshName, entry, notEntry) in EffectTextures)
         {
-            if (!packs.Exists(EffectArchive, entry)) { GD.Print($"effect texture {id}: no {entry} in this data, skipped"); continue; }
-            var v = mb.Build(md, "Male"); AddChild(v);
-            new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = slot } });
-            await Settle();
+            string what = id != 0 ? $"effect texture {id}" : $"effect texture {nif}";
+            if (!packs.Exists(EffectArchive, entry) || nif != null && !packs.Exists(EffectArchive, nif)) { GD.Print($"{what}: no {entry} in this data, skipped"); continue; }
+            Node3D v;
+            List<MeshInstance3D> meshes;
+            if (id != 0)
+            {
+                v = mb.Build(md, "Male"); AddChild(v);
+                new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = slot } });
+                await Settle();
+                meshes = v.FindChildren($"itemfx_{id}_*", "", true, false).SelectMany(n => n.FindChildren(meshName, "MeshInstance3D", true, false))
+                    .Concat(v.FindChildren($"itemfx_{id}_*", "MeshInstance3D", true, false).Where(n => n.Name == meshName))
+                    .OfType<MeshInstance3D>().Distinct().ToList();
+            }
+            else
+            {
+                var fmd = ModelBuilder.Read(Ms2.Formats.Nif.NifFile.Load(mb.Spec, packs.Read(EffectArchive, nif)), EffectArchive + "/" + nif);
+                v = mb.BuildEffect(fmd, System.IO.Path.GetFileNameWithoutExtension(nif), nif); AddChild(v);
+                await Settle();
+                meshes = v.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>().ToList();
+            }
             var want = mb.TextureEntry(EffectArchive, entry);
             var notWant = mb.TextureEntry(ItemTextures, notEntry);
-            var meshes = v.FindChildren($"itemfx_{id}_*", "", true, false).SelectMany(n => n.FindChildren(meshName, "MeshInstance3D", true, false))
-                .Concat(v.FindChildren($"itemfx_{id}_*", "MeshInstance3D", true, false).Where(n => n.Name == meshName))
-                .OfType<MeshInstance3D>().Distinct().ToList();
-            if (meshes.Count == 0) fails.Add($"effect texture {id}: no effect mesh {meshName}");
+            if (meshes.Count == 0) fails.Add($"{what}: no effect mesh {meshName}");
+            int drawn = 0;
             foreach (var mi in meshes)
             {
                 var used = Textures(mi);
-                GD.Print($"effect texture {id} {mi.Name}: {used.Count} textures, the effect file {(used.Contains(want) ? "used" : "not used")}, the item file {(notWant != null && used.Contains(notWant) ? "used" : "not used")}");
-                if (want == null || !used.Contains(want)) fails.Add($"effect texture {id} {mi.Name}: does not draw {EffectArchive}/{entry}");
-                if (notWant != null && used.Contains(notWant)) fails.Add($"effect texture {id} {mi.Name}: draws the item's {notEntry}");
+                bool has = want != null && used.Contains(want);
+                if (has) drawn++;
+                GD.Print($"{what} {mi.Name}: {used.Count} textures, the effect file {(has ? "used" : "not used")}, the other file {(notWant != null && used.Contains(notWant) ? "used" : "not used")}");
+                if (meshName != null && !has) fails.Add($"{what} {mi.Name}: does not draw {EffectArchive}/{entry}");
+                if (notWant != null && used.Contains(notWant)) fails.Add($"{what} {mi.Name}: draws {ItemTextures}/{notEntry}");
             }
+            if (meshName == null && meshes.Count > 0 && drawn == 0) fails.Add($"{what}: no mesh draws {EffectArchive}/{entry}");
             v.Free();
         }
+    }
+
+    /// <summary>
+    /// A worker's texture lookup (<see cref="ModelBuilder.FindQuiet"/>, the field and npc preps on the shared builder) never
+    /// takes an effect nif's folder while the main thread builds that effect: the floria fairy texture name resolves to the
+    /// effect folder's file inside the effect's build and to another file outside it, and a worker asks for it the whole
+    /// time. Before, the effect folder was builder state FindQuiet read, so a worker's lookup during a build took it.
+    /// </summary>
+    static void WorkerLookupKeepsOutOfEffectBuilds(PackSet packs, ModelBuilder mb, List<string> fails)
+    {
+        const string Nif = "item/specialskin/floriafairy/eff_floriafairy_mantle_idle_01.nif", Name = "11850083_c_mtfloriafairy_s.dds";
+        if (!packs.Exists(EffectArchive, Nif)) { GD.Print("worker lookup: no floria fairy effect in this data, skipped"); return; }
+        if (!mb.TextureArchives.Contains(EffectArchive)) mb.TextureArchives = mb.TextureArchives.Append(EffectArchive).ToArray();
+        var plain = mb.FindQuiet(Name);
+        if (mb.FindTexture(Name, false, "item/specialskin/floriafairy/") == plain) { GD.Print("worker lookup: the name resolves the same in the effect, skipped"); return; }
+        var fmd = ModelBuilder.Read(Ms2.Formats.Nif.NifFile.Load(mb.Spec, packs.Read(EffectArchive, Nif)), EffectArchive + "/" + Nif);
+        var state = new int[3];     // started, done, wrong
+        var worker = System.Threading.Tasks.Task.Run(() =>
+        {
+            System.Threading.Volatile.Write(ref state[0], 1);
+            while (System.Threading.Volatile.Read(ref state[1]) == 0)
+                if (mb.FindQuiet(Name) != plain) System.Threading.Interlocked.Increment(ref state[2]);
+        });
+        while (System.Threading.Volatile.Read(ref state[0]) == 0) System.Threading.Thread.Yield();
+        for (int i = 0; i < 40; i++) mb.BuildEffect(fmd, "race", Nif).Free();
+        System.Threading.Volatile.Write(ref state[1], 1);
+        worker.Wait();
+        GD.Print($"worker lookup: {state[2]} lookups took the effect's folder during 40 effect builds");
+        if (state[2] > 0) fails.Add($"worker lookup: {state[2]} FindQuiet calls during effect builds took the effect nif's folder");
     }
 
     /// <summary>The textures a mesh's materials hold (every texture parameter of a shader material, a standard one's maps).</summary>
