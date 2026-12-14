@@ -890,7 +890,10 @@ public static class SkillCast
     /// StateSkillData entry (vfunc_59(0x1c)) and the glide's StateGlideData entry (vfunc_59(0x1e)) are the caller's
     /// (Player.StartSwimDash, Player.StartGlide), as are kind 0x1e's glide-off toggle (same skill and glide item while gliding:
     /// FUN_1417df370, no send, Player.GlideToggles) and an item uid that names no glide item (no send).
-    /// STILL-OPEN: the StateSkillData entry (vfunc_59) of the kinds other than 0x1c, 0x1d and 0x1e.
+    /// The StateSkillData entry (vfunc_59, :2053-2059) of the kinds left: 0x26 takes none (the ride / pet branch), and the
+    /// hold's 0x20 row (20000031, the one in the data) is granted by no job, so no slot casts it; StateHold takes its entry
+    /// from the hold action's StateHoldData, and a bare StateSkillData leaves it at once (stateholddata.cpp:165-169).
+    /// SkillActionKindSweepTests.EveryStateSkillKindIsEnteredOrNeverGranted holds the list on both data sets.
     /// </summary>
     public static StateSkillRequest UseState(CastRecord r, int elapsed) => r.Skill.ActionKind switch
     {

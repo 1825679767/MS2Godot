@@ -46,6 +46,30 @@ public class SkillActionKindSweepTests
         Assert.That(mismatches, Is.Empty, string.Join("\n", mismatches.Take(40)));
     }
 
+    /// <summary>
+    /// UseStateSkill's state entry (stateskill.cpp:2053-2071) on every kind the data has: 0x1c, 0x1d and 0x1e enter their
+    /// states (the HUD's StartSwimDash, StartClimbSkill, StartGlide), 0x26 takes the ride / pet item and no state (:2009-2021).
+    /// The one 0x20 row (the hold, 20000031) no job grants, so no slot holds it: the hold is entered by the hold action
+    /// (HoldAction, StateHoldData) and a bare StateSkillData would leave StateHold at once (stateholddata.cpp:165-169).
+    /// </summary>
+    [Test, GameData("kms")]
+    public void EveryStateSkillKindIsEnteredOrNeverGranted()
+    {
+        foreach (var (dir, name) in new[] { (RcGap.KmsData(), "KMS"), (DataSets.DirOf("MS2_GMS2_DATA"), "GMS2") })
+        {
+            var t = GameTables.Shared(TestData.Packs(dir), "en").Skills;
+            var byKind = t.Skills.Values.Where(v => v.ActionKind != 0).GroupBy(v => v.ActionKind)
+                .ToDictionary(g => g.Key, g => g.Select(v => v.Id).OrderBy(i => i).ToList());
+            TestContext.WriteLine($"{name}: " + string.Join(", ", byKind.OrderBy(k => k.Key).Select(k => $"{k.Key:x} {k.Value.Count}")));
+            Assert.That(byKind.Keys, Is.SubsetOf(new[] { SkillCast.SwimDashState, SkillCast.ClimbState, SkillCast.GlideState,
+                SkillCast.HoldState, SkillCast.SummonState }), name);
+            Assert.That(byKind[SkillCast.HoldState], Is.EqualTo(new uint[] { 20000031 }), name + ": the hold's one row");
+            Assert.That(t.Jobs.GetJobGroupBySkill(20000031), Is.EqualTo(0), name + ": no job grants the hold");
+            Assert.That(t.Jobs.GetJobGroupBySkill(10200001u), Is.Not.EqualTo(0), name + ": the job table is read (a knight skill)");
+            Assert.That(t.Skills.GetSkillData(20000031).IsItemKind, Is.False, name + ": no item carries the hold");
+        }
+    }
+
     /// <summary>The five rows of the review: the swim dash is the only (type 0, subType 6) row that dashes.</summary>
     [Test, GameData("gms2")]
     public void OnlyTheSwimDashRowIsTheSwimDash()
