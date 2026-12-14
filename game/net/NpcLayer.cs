@@ -945,8 +945,9 @@ public sealed partial class NpcLayer
     /// nif under Model/ loaded, scaled when the scale is not 1, turned about z by the degrees when they are not 0, and attached
     /// to the Eff_UI node. The npc's Eff_UI node is its row's dummy (DummyWorld), so the nif is placed at the dummy each time the
     /// model moves (<see cref="PlaceEffectUi"/>), under the body, so it hides with it.
-    /// STILL-OPEN: the outline (bOutline: FUN_141b70cb0 on every render object, width 3, colour (1, 0.95, 0.5058)) is not drawn;
-    /// a pc's Eff_UI (the server names npcs only) is not looked up.
+    /// The outline (bOutline: FUN_141b70cb0 on every render object, width 3, colour (1, 0.95, 0.5058)) is a back-face copy of each
+    /// mesh pushed out in clip space (<see cref="AddOutline"/>, npc_outline.gdshader).
+    /// STILL-OPEN: a pc's Eff_UI (the server names npcs only) is not looked up.
     /// </summary>
     public void AttachEffectNif(int objectId, TriggerEffectNif e)
     {
@@ -959,9 +960,44 @@ public sealed partial class NpcLayer
         // the nif root's own transform goes into the place (SetScale / SetRotate replace its scale and rotation), so the Model
         // node keeps only the turn to y-up
         node.GetNode<Node3D>(ModelPath).Transform = ClientToGodot;
+        if (e.Outline) AddOutline(node);
         i.Visual.AddChild(node);
         i.EffectUi = node; i.EffectUiOf = e; i.EffectUiAt = default; i.EffectUiRoot = md.RootLocal;
         PlaceEffectUi(i);
+    }
+
+    static Shader outlineShader;
+    static ShaderMaterial outlineMaterial;
+
+    /// <summary>
+    /// The outline of an effect nif (<see cref="NpcEffectOutline"/>): each mesh under <paramref name="root"/> gets a child copy of
+    /// the same mesh and skin drawn with npc_outline.gdshader (MS2RenderListProcessor::RenderOutlines draws the back faces first).
+    /// One material shared by all, built once; the copies are made when the nif is attached.
+    /// </summary>
+    static void AddOutline(Node root)
+    {
+        if (outlineMaterial == null)
+        {
+            outlineShader ??= GD.Load<Shader>("res://shaders/npc_outline.gdshader");
+            outlineMaterial = new ShaderMaterial { Shader = outlineShader };
+            outlineMaterial.SetShaderParameter(ShaderParam.OutlineWidth, Ms2.Ui.NpcEffectOutline.Width);
+            outlineMaterial.SetShaderParameter(ShaderParam.OutlineColour, new Godot.Vector3(Ms2.Ui.NpcEffectOutline.Red, Ms2.Ui.NpcEffectOutline.Green, Ms2.Ui.NpcEffectOutline.Blue));
+        }
+        var found = new List<MeshInstance3D>();
+        CollectMeshes(root, found);
+        foreach (var mi in found)
+        {
+            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = outlineMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            mi.AddChild(copy);
+            if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
+        }
+    }
+
+    static void CollectMeshes(Node n, List<MeshInstance3D> found)
+    {
+        if (n is MeshInstance3D mi && mi.Mesh != null && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+            && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0) found.Add(mi);   // the glow and shimmer twins are not drawn meshes
+        foreach (var c in n.GetChildren()) CollectMeshes(c, found);
     }
 
     /// <summary>PCBase::DetachEffectUiNode (@0x141678f50, pcbase.cpp:4317): the npc's effect nif taken off, m_spC40 cleared.</summary>

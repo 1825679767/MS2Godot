@@ -6,6 +6,7 @@ namespace Ms2Godot;
 static class ShaderParam
 {
     public static readonly StringName
+        OutlineWidth = "outline_width", OutlineColour = "outline_colour",
         AlphaRef = "alpha_ref",
         AlphaTest = "alpha_test",
         AlphaClip = "alpha_clip",
