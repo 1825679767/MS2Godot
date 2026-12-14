@@ -92,8 +92,9 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>The trade count of a trade-limited item, or null when the item is not trade limited. STILL-OPEN: the client's
     /// test and count are not ported; null always takes the plain buy text 0x947.</summary>
     public Func<Item, int?> TradeCount = _ => null;
-    /// <summary>A unix time as local time (the period text of the own rows).</summary>
-    public Func<long, DateTime> LocalTime = t => DateTimeOffset.FromUnixTimeSeconds(t).LocalDateTime;
+    /// <summary>A unix time as the client shows it (the period text of the own rows): CMsTime, the server's zone, not the
+    /// PC's (uiblackmarketpage.cpp:1720-1722 CMsTime tEnd(m_nExpire); mesomarketproductcli.cpp:93 -> util.cpp:1099-1108).</summary>
+    public Func<long, DateTime> LocalTime = Ms2.Net.MsTime.LocalTm;
 
     // ---- the dialog -------------------------------------------------------------------------------------------------
 

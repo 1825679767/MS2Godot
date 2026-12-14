@@ -335,10 +335,76 @@ public class UgcItemEditDialogTests
         Assert.That(r.Terms, Has.Count.EqualTo(1));
         var box = r.Terms[0];
         Assert.That(box.ArgLong(0, -1), Is.EqualTo(100L * count));
+        // uiugcitemeditdialog.cpp:1809: FUN_1418fec00(design price type 1, price, false) puts the meso icon by the number
+        Assert.That(box.Title, Does.Contain("export_common_icon_meso_h21").And.Contain((100L * count).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)));
         Assert.That(r.Sent, Is.Empty, "nothing before the answer");
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Is.EqualTo(new[] { (1, count, "", 100L * count, 0) }));
         Assert.That(r.Sounds, Is.EqualTo(1));
+    }
+
+    /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
+    /// blueprint and merat market register fees (GitHub issue #140): the number with the currency's icon, meso 1, merat 3, and
+    /// pay type 10 the red merat icon only with feature 0x43.</summary>
+    [GameData]
+    [Test] public void ThePriceTextCarriesTheCurrencyIcon() {
+        Packs();
+        var model = new UiModel(GameTables.Shared(packs, "en"));
+        Assert.That(model.Tables.Common("s_common_payment"), Does.Contain("<img").IgnoreCase, "s_common_payment is the img markup");
+        string merat = UgcItemEditDialogController.FormatPrice(model, 3, 1500);
+        Assert.That(merat, Does.Contain("export_common_icon_merat").And.Contain("1,500"));
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 1, 20000), Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 10, 5), Does.Contain("export_common_icon_merat"));
+        model.Features.Add(Feature.RedMerat);
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 10, 5), Does.Contain("export_common_icon_rbmerat"));
+    }
+
+    /// <summary>SetDesignPrice (uiugcitemeditdialog.cpp:1000-1016), a design row of the list: the list price only when it is not
+    /// the sale price, the sale price with its currency's icon; nothing of the price while an item is edited.</summary>
+    [GameData]
+    [Test] public void ADesignRowCarriesItsPriceAndSalePrice() {
+        var r = new Rig();
+        int id = r.DesignId();
+        var merat = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
+        Assert.That(merat, Is.Not.Null);
+        Assert.That(merat["price"], Is.EqualTo("1,000"));
+        Assert.That((string)merat["salePrice"], Does.Contain("export_common_icon_merat").And.Contain("500"));
+        var meso = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 1, 20000, Price: 20000));
+        Assert.That(meso["price"], Is.EqualTo(""));
+        Assert.That((string)meso["salePrice"], Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
+        r.C.EditItemUid = 5;
+        var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
+        Assert.That(edit.ContainsKey("price") || edit.ContainsKey("salePrice") || edit.ContainsKey("eventSale"), Is.False);
+    }
+
+    /// <summary>SetSaleTag (unit_141347b10.cpp:640-653) from SetDesignPrice (uiugcitemeditdialog.cpp:1015): every design row carries
+    /// its saleTag; a discount tag (4) below the list price adds s_common_saletag_sale with the whole percent off; no "n% off" for
+    /// another tag, a sale price not below the list price or a percent that rounds to 0; nothing while an item is edited. The
+    /// table's saleTag reaches the row through the design info.</summary>
+    [GameData]
+    [Test] public void ADesignRowCarriesItsSaleTag() {
+        var r = new Rig();
+        int id = r.DesignId();
+        string fmt = r.C.Model.Tables.Common("s_common_saletag_sale");
+        Assert.That(fmt, Is.Not.Null.And.Not.Empty, "s_common_saletag_sale in the string table");
+        var off = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
+        Assert.That(off["saleTag"], Is.EqualTo(4));
+        Assert.That(off["saleTagText"], Is.EqualTo(Ms2.Quest.ClientFormat.Format(fmt, 25)));
+        var tag1 = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 1));
+        Assert.That(tag1["saleTag"], Is.EqualTo(1));
+        Assert.That(tag1.ContainsKey("saleTagText"), Is.False);
+        var full = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 1000, Price: 1000, SaleTag: 4));
+        Assert.That(full["saleTag"], Is.EqualTo(4));
+        Assert.That(full.ContainsKey("saleTagText"), Is.False, "no discount");
+        var tiny = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 999, Price: 1000, SaleTag: 4));
+        Assert.That(tiny.ContainsKey("saleTagText"), Is.False, "0% off");
+        var none = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000));
+        Assert.That(none["saleTag"], Is.EqualTo(0));
+        var t = r.C.Model.Tables.UgcDesigns.Get(id);
+        Assert.That(t.Info.SaleTag, Is.EqualTo(t.SaleTag));
+        r.C.EditItemUid = 5;
+        var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
+        Assert.That(edit.ContainsKey("saleTag") || edit.ContainsKey("saleTagText"), Is.False);
     }
 
     [GameData]

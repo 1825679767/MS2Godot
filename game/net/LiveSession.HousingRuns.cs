@@ -40,7 +40,10 @@ namespace Ms2Godot.Net;
 ///              moves the guide its way, the pc stays, the camera's target is the guide while it is out and the pc after.
 /// bannerreserve[:hour]  in the open banner dialog: a small png put in the image folder, the file list read, the first file
 ///              picked, tomorrow's hour picked, the upload asked and the terms box agreed (0x13); waits for the dialog to
-///              close (the 0x14 answer starts the upload, its result closes it).
+///              close (the 0x14 answer starts the upload, its result closes it); checks: no error notice, the done box, the hour listed as the own pc's.
+/// bannerprice[:hour]  in the open banner dialog: tomorrow's hour (default 15) picked, its fee label checked for the pay type's
+///              icon, the mouse over that hour's slot until its tooltip shows, the tooltip's text checked for the icon; a shot.
+/// bannerlist[:days]  in the open banner dialog: the given days ahead (default 1), the hour list logged and shot.
 /// </summary>
 public partial class LiveSession
 {
@@ -66,6 +69,8 @@ public partial class LiveSession
         if (step.StartsWith("cubeface:", StringComparison.Ordinal)) { await CubeFaceStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerkey") { await BannerKeyStep(hud, frames, until, shot, check); return true; }
         if (step == "bannerreserve" || step.StartsWith("bannerreserve:", StringComparison.Ordinal)) { await BannerReserveStep(step, hud, frames, until, shot, check); return true; }
+        if (step == "bannerprice" || step.StartsWith("bannerprice:", StringComparison.Ordinal)) { await BannerPriceStep(step, hud, frames, until, shot, check); return true; }
+        if (step == "bannerlist" || step.StartsWith("bannerlist:", StringComparison.Ordinal)) { await BannerListStep(step, hud, frames, shot, check); return true; }
         return false;
     }
 
@@ -664,11 +669,11 @@ public partial class LiveSession
 
     async Task BannerReserveStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
     {
-        // bannerreserve:now asks for the current UTC hour of today (the server takes an hour that has not ended), so a
-        // second client can see the banner in the same run; an hour number asks for that hour of the next day.
+        // bannerreserve:now asks for the current hour of today in the server's zone (the server takes an hour that has not
+        // ended), so a second client can see the banner in the same run; an hour number asks for that hour of the next day.
         string arg = step.Length > "bannerreserve:".Length ? step["bannerreserve:".Length..] : "12";
         bool thisHour = arg == "now";
-        int hour = thisHour ? DateTime.UtcNow.Hour : int.Parse(arg);
+        int hour = thisHour ? Ms2.Net.MsTime.LocalTm(ServerTime).Hour : int.Parse(arg);
         var dlg = hud.BannerDialog;
         if (dlg == null) { check($"{step}: the banner dialog is open", false); return; }
         string dir = ProjectSettings.GlobalizePath("user://ugc/image/");
@@ -683,6 +688,9 @@ public partial class LiveSession
         if (!thisHour) dlg.MoveDay(1);
         dlg.SetHourPicked(hour, true);
         await frames(30);
+        int date = dlg.SelectedDate.Date, bannerId = dlg.BannerId;
+        var ugc = dlg.Manager;
+        int notices0 = hud.SystemNoticesScripted.Count;
         GD.Print($"live: housing {step}: banner {dlg.BannerId}, files {dlg.Manager.FileCount}, picked {string.Join(",", dlg.PickedHours)}, price {dlg.TotalPrice()} (pay {dlg.PayType()})");
         shot("bannerreserve_dialog.png");
         bool asked = dlg.UploadFile(0);
@@ -696,9 +704,74 @@ public partial class LiveSession
         check($"{step}: the reserve went out", asked && sent);
         await until(() => hud.BannerDialog == null, 60 * 30); await frames(60);
         var after = hud.ShownBoxScripted();
-        GD.Print($"live: housing {step}: dialog {(hud.BannerDialog == null ? "closed" : "still open")}, box {(after == null ? "none" : $"0x{after.Id:x}")}");
+        GD.Print($"live: housing {step}: dialog {(hud.BannerDialog == null ? "closed" : "still open")}, box {(after == null ? "none" : $"0x{after.Id:x} \"{after.Msg}\"")}");
         check($"{step}: the upload ran and closed the dialog", hud.BannerDialog == null);
+        var (notices, lastNotice) = hud.SystemNoticesScripted;
+        GD.Print($"live: housing {step}: notices since the reserve {notices - notices0}{(notices > notices0 ? $", last \"{lastNotice}\"" : "")}");
+        check($"{step}: no error notice", notices == notices0);
+        check($"{step}: the done box (common 0x468) shows", after != null && after.Msg == Ms2.Ui.Hud.MessageBoxData.Common(0x468));
         shot("bannerreserve_done.png");
+        if (after != null) { hud.BagBoxAnswerScripted(after, 0, ""); await frames(15); }
+        await until(() => ugc.GetReserveBannerHours(bannerId, date).ContainsKey(hour), 60 * 10);
+        var listed = ugc.GetReserveBannerHours(bannerId, date);
+        GD.Print($"live: housing {step}: banner {bannerId} day {date} reserved hours {string.Join(",", listed.Select(kv => $"{kv.Key}:{kv.Value.Name}/{kv.Value.State}"))}");
+        check($"{step}: the banner lists hour {hour} of {date} as {Me.User?.Name}", listed.TryGetValue(hour, out var mine) && mine.Name == Me.User?.Name);
+    }
+
+    /// <summary>bannerprice:&lt;hour&gt;  in the open banner dialog (GitHub issue #140): the fee label and the hour tooltip carry the
+    /// pay type's icon (FUN_1418fec00's s_common_payment img, uicommon.cpp:912-926).</summary>
+    async Task BannerPriceStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    {
+        var dlg = hud.BannerDialog;
+        if (dlg == null) { check($"{step}: the banner dialog is open", false); return; }
+        int hour = step.Length > "bannerprice:".Length ? int.Parse(step["bannerprice:".Length..]) : 15;
+        dlg.MoveDay(1);
+        dlg.SetHourPicked(hour, true);
+        await frames(30);
+        string icon = dlg.PayType() == 10 ? "export_common_icon_rbmerat" : "export_common_icon_merat";
+        string fee = hud.BannerFeeTextScripted() ?? "";
+        GD.Print($"live: housing {step}: banner {dlg.BannerId} picked {string.Join(",", dlg.PickedHours)}, price {dlg.TotalPrice()} (pay {dlg.PayType()}), fee label \"{fee}\"");
+        check($"{step}: the fee label carries {icon}", fee.Contains(icon, StringComparison.OrdinalIgnoreCase));
+        string tipText = (dlg.GetTooltip(new object[] { "m_timeSlot" + hour }) as Ms2.Ui.AsTooltip)?["text"] as string ?? "";
+        GD.Print($"live: housing {step}: hour {hour} tooltip text \"{tipText}\"");
+        check($"{step}: the hour tooltip text carries {icon}", tipText.Contains(icon, StringComparison.OrdinalIgnoreCase));
+        Vector2? at = hud.BannerHourPointScripted(hour);
+        GD.Print($"live: housing {step}: hour {hour} slot point {(at is { } a ? a.ToString() : "none")}");
+        if (at == null)
+        {
+            // no named row to hover: the movie's own tooltip route for the same type string (getTooltip "m_timeSlot<hour>")
+            GD.Print($"live: housing {step}: pinned {hud.PinBannerHourTipScripted(hour)}");
+            await frames(40);
+            check($"{step}: the hour {hour} tooltip shows", Ui.HudScene.OpenTooltipsScripted() > 0);
+        }
+        else if (at is { } pt)
+        {
+            Input.WarpMouse(new Vector2(20, 20)); await frames(10);
+            Input.WarpMouse(pt);
+            Input.ParseInputEvent(new InputEventMouseMotion { Position = pt, GlobalPosition = pt });
+            await until(() => Ui.HudScene.OpenTooltipsScripted() > 0, 60 * 5); await frames(40);
+            GD.Print($"live: housing {step}: slot at {pt}, tooltips open {Ui.HudScene.OpenTooltipsScripted()}");
+            check($"{step}: the hour {hour} tooltip shows on hover", Ui.HudScene.OpenTooltipsScripted() > 0);
+        }
+        shot("bannerprice.png");
+        dlg.SetHourPicked(hour, false);
+        dlg.MoveDay(-1);
+        await frames(15);
+    }
+
+    /// <summary>bannerlist:&lt;days&gt;  in the open banner dialog: moves the given days ahead and shoots the hour list (the reserved hours
+    /// drawn with their owner's name).</summary>
+    async Task BannerListStep(string step, Ui.HudScene hud, Func<int, Task> frames, Action<string> shot, Action<string, bool> check)
+    {
+        var dlg = hud.BannerDialog;
+        if (dlg == null) { check($"{step}: the banner dialog is open", false); return; }
+        int days = step.Length > "bannerlist:".Length ? int.Parse(step["bannerlist:".Length..]) : 1;
+        if (days != 0) dlg.MoveDay(days);
+        await frames(60);
+        var listed = dlg.Manager.GetReserveBannerHours(dlg.BannerId, dlg.SelectedDate.Date);
+        GD.Print($"live: housing {step}: banner {dlg.BannerId} day {dlg.SelectedDate.Date} reserved hours {string.Join(",", listed.Select(kv => $"{kv.Key}:{kv.Value.Name}/{kv.Value.State}"))}");
+        check($"{step}: the dialog lists a reserved hour", listed.Count > 0);
+        shot("bannerlist.png");
     }
 }
 #endif

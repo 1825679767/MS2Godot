@@ -219,12 +219,16 @@ public readonly record struct UgcReserveDate(long UnixSeconds, int Date, int Hou
 
     public ulong PackedKey => PackKey(Date, Hour);
 
-    /// <summary>FUN_14088dfa0 / FUN_14088e170 (@0x14088dfa0, @0x14088e170): builds parts from unix seconds + hour offset.</summary>
+    /// <summary>FUN_14088dfa0 / FUN_14088e170 (@0x14088dfa0, @0x14088e170): builds parts from unix seconds + hour offset.
+    /// The parts come from CMsTime (GetYear .. GetMinute, all through CMsTime::GetLocalTm, mstime.cpp:238): the zone
+    /// the server gave the client, not the PC's own zone. The server reads the date and hour of a reservation in that
+    /// zone, so a PC in another zone picked hours the server took as already over and left out of its reply
+    /// (FUN_141b35540 then fails with 0x2b, GitHub issue #137).</summary>
     public static UgcReserveDate FromUnixSeconds(long unixSeconds, int hourOffset = 0)
     {
         long t = unixSeconds + (long)hourOffset * 3600L;
         if (t <= 0) return new UgcReserveDate(0, 0, 0, 0, 0, 0, 0, 0);
-        var dt = DateTimeOffset.FromUnixTimeSeconds(t).ToLocalTime();
+        var dt = Ms2.Net.MsTime.LocalTm(t);
         int date = dt.Year * 10000 + dt.Month * 100 + dt.Day;
         return new UgcReserveDate(t, date, dt.Hour, dt.Year, dt.Month, dt.Day, (int)dt.DayOfWeek, dt.Minute);
     }

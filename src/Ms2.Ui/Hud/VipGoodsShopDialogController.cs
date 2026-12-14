@@ -327,7 +327,7 @@ public sealed class VipGoodsShopDialogController : UiController
             long window = limitDays * 86400L;
             if (end - now > window)
             {
-                var until = DateTimeOffset.FromUnixTimeSeconds(end - window).UtcDateTime;
+                var until = Ms2.Net.MsTime.LocalTm(end - window);   // CMsTime: the server's zone (uivipgoodsshopdialog.cpp:425-431)
                 string timeText = ClientFormat.Format(
                     Model.Tables.Common("s_vip_dialog_goods_buy_limit_time_string") ?? "",
                     until.Year, until.Month, until.Day, until.Hour, until.Minute);

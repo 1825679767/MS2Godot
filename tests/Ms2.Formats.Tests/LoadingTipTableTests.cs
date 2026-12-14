@@ -29,4 +29,14 @@ public class LoadingTipTableTests
             Assert.That(left, Is.Empty);
         }
     }
+
+    /// <summary>The tip periods are held against the time the caller gives (the PC's clock in the server's zone), not the PC's
+    /// own zone: a one-day tip shows on its day only.</summary>
+    [Test]
+    public void PeriodTipsUseTheGivenTime()
+    {
+        var t = new LoadingTipTable(new[] { ("2026-12-8-0-0-0", "2026-12-8-23-59-59", "event") });
+        Assert.That(t.Pick(new Random(1), new DateTime(2026, 12, 8, 5, 4, 5)), Is.EqualTo("event"));
+        Assert.That(t.Pick(new Random(1), new DateTime(2026, 12, 7, 14, 4, 5)), Is.EqualTo(""));
+    }
 }

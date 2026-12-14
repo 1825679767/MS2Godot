@@ -133,7 +133,8 @@ public static class MessageBoxQueue
 
     // ---- the terms boxes (unit_140d74b20_termsagreementmessagebox.cpp) -----------------------------------------------
 
-    /// <summary>g_143ac2fb8 (Unk_BitSet11): the terms the player agreed to, by bit, for this run (memory only).</summary>
+    /// <summary>g_143ac2fb8 (Unk_BitSet11): the terms the player agreed to, by bit, for this run (memory only). One set for
+    /// the process, so every read and write takes its lock (tests open terms boxes from parallel threads).</summary>
     static readonly HashSet<int> agreedTerms = new();
 
     /// <summary>g_1439f5a0c: the bit of the terms box shown last.</summary>
@@ -151,7 +152,7 @@ public static class MessageBoxQueue
         box.Title = MessageBoxData.Common(titleId);
         box.SetCheckbox0(MessageBoxData.Common(0x9d0), true);
         termsBit = bit;
-        box.SetAgreement(agreedTerms.Contains(bit));
+        box.SetAgreement(IsAgreed(bit));
         Show(box);
         return box;
     }
@@ -168,17 +169,17 @@ public static class MessageBoxQueue
         box.SetButtonPreset(1);
         box.Title = title ?? "";
         box.SetCheckbox0(MessageBoxData.Common(0x9d0), true);
-        box.SetAgreement(agreedTerms.Contains(bit));
+        box.SetAgreement(IsAgreed(bit));
         box.Callback = callback;
         Show(box);
         return box;
     }
 
     /// <summary>FUN_140d74e50: mark terms bit <paramref name="bit"/> agreed.</summary>
-    public static void Agree(int bit) => agreedTerms.Add(bit);
+    public static void Agree(int bit) { lock (agreedTerms) agreedTerms.Add(bit); }
 
     /// <summary>Whether terms bit <paramref name="bit"/> is agreed (the bit set's FUN_140d750f0).</summary>
-    public static bool IsAgreed(int bit) => agreedTerms.Contains(bit);
+    public static bool IsAgreed(int bit) { lock (agreedTerms) return agreedTerms.Contains(bit); }
 
     /// <summary>
     /// FUN_140d74e80: the answer of a terms box from its click tag (MessageBoxTerms.getExtraData: the tag, then
@@ -190,7 +191,8 @@ public static class MessageBoxQueue
         if (tag == null || !tag.StartsWith("terms", StringComparison.Ordinal)) return false;
         var parts = tag.Split(',');
         if (parts.Length < 2) return false;
-        if (termsBit != 8) agreedTerms.Add(termsBit);
+        int bit = termsBit;
+        if (bit != 8) Agree(bit);
         return parts[1].Contains("true", StringComparison.Ordinal);
     }
 }

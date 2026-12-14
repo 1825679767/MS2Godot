@@ -36,6 +36,12 @@ public sealed class LoadingTipTable
             }
     }
 
+    /// <summary>Tips given as (startTime, endTime, text) rows in the data's "yyyy-M-d-H-m-s" form (made-up rows, for tests).</summary>
+    public LoadingTipTable(IEnumerable<(string Start, string End, string Text)> rows)
+    {
+        foreach (var (start, end, text) in rows) tips.Add((Time(start), Time(end), text));
+    }
+
     static string Resolve(string s, ReservedWords words) => words == null ? s : words.ReplaceObjectWords(s);
 
     static DateTime? Time(string s)
@@ -50,9 +56,11 @@ public sealed class LoadingTipTable
     public IEnumerable<string> Candidates(DateTime now) =>
         tips.Where(t => (t.start == null || now >= t.start) && (t.end == null || now <= t.end)).Select(t => t.text);
 
-    public string Pick(Random rng)
+    /// <summary>GetRandomTip: <paramref name="now"/> is CMsTime now(_time64(0)) (loadingdescription.cpp:134-150), the PC's
+    /// clock read in the server's zone, which the caller gives (this assembly has no zone); null = the PC's clock and zone.</summary>
+    public string Pick(Random rng, DateTime? now = null)
     {
-        var c = Candidates(DateTime.Now).ToList();
+        var c = Candidates(now ?? DateTime.Now).ToList();
         return c.Count == 0 ? "" : c[rng.Next(c.Count)];
     }
 }

@@ -94,10 +94,12 @@ public sealed class LoadingImageTable
     /// <summary>The candidate pictures for a map (entries in <see cref="ImageArchive"/>), at the given time.</summary>
     public List<string> Candidates(int mapCode, DateTime now) => Collect(mapCode, true, now).Select(r => r.File).ToList();
 
-    /// <summary>A random picture for the map, or null when the data has none (GetImageFile(map, 1)).</summary>
-    public string Pick(int mapCode, Random rng)
+    /// <summary>A random picture for the map, or null when the data has none (GetImageFile(map, 1)). <paramref name="now"/> is
+    /// CMsTime now(GetServerTime()) (loadingimagetable.cpp:115-131): the server's time in the server's zone, which the caller
+    /// gives (this assembly has no server clock); null = the PC's clock, for tools.</summary>
+    public string Pick(int mapCode, Random rng, DateTime? now = null)
     {
-        var c = Candidates(mapCode, DateTime.Now);
+        var c = Candidates(mapCode, now ?? DateTime.Now);
         return c.Count == 0 ? null : c[rng.Next(c.Count)];
     }
 
@@ -149,12 +151,14 @@ public sealed class LoadingImageTable
     /// world's (WorldService FUN_141bbc580 runs StartProgress before the next map is set, worldservice_1.cpp:10019 and :3316), and
     /// GetMapId is the map of the last StopProgress, the same field, so both arguments are <paramref name="fromMap"/>.
     /// </summary>
-    public string PickForMove(int toMap, int fromMap, Random rng, bool pendingScene = false, Func<int, bool> visited = null)
+    /// <remarks><paramref name="at"/>: as for <see cref="Pick"/>, the server's time in the server's zone.</remarks>
+    public string PickForMove(int toMap, int fromMap, Random rng, bool pendingScene = false, Func<int, bool> visited = null,
+        DateTime? at = null)
     {
-        var now = DateTime.Now;
+        var now = at ?? DateTime.Now;
         if (Collect(toMap, true, now).Count == 0) return null;
         if (pendingScene || MovieFile(fromMap, fromMap, visited).Length != 0) return null;
         if (SameImages(toMap, fromMap, now)) return null;
-        return Pick(toMap, rng);
+        return Pick(toMap, rng, now);
     }
 }

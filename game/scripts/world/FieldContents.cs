@@ -552,10 +552,15 @@ public partial class FieldContents : Node3D
                 var text = new GameStrings(packs, GameOptions.StringLanguage);
                 tipTable = new LoadingTipTable(packs, text, new ReservedWords(text, null), Ms2.Ui.LobbyFeatures.LocaleOf(packs));
             }
-            return tipTable.Pick(new Random()) ?? "";
+            // GetRandomTip's CMsTime now(_time64(0)): the PC's clock in the server's zone (loadingdescription.cpp:134-150)
+            return tipTable.Pick(new Random(), Ms2.Net.MsTime.LocalTm(DateTimeOffset.UtcNow.ToUnixTimeSeconds())) ?? "";
         }
         catch { return ""; }
     }
+
+    /// <summary>CLoadingImageTable's now: CMsTime now(GetServerTime()) (loadingimagetable.cpp:115-131), the server's time in the
+    /// zone the server gave, not the PC's clock or zone.</summary>
+    static DateTime LoadingImageNow() => Ms2.Ui.UiModel.ServerClock(() => Ms2Godot.Net.LiveSession.Instance?.ServerTime)();
 
     /// <summary>PortalAction::vfunc_2 + the server's answer: cover the screen with the target map's loading picture, then load it.</summary>
     public bool Enter(FieldPortals.Portal p)
@@ -609,7 +614,7 @@ public partial class FieldContents : Node3D
         Ms2.Ui.FieldMoveCover.Raise();      // the field and MyPC go at the move (FUN_141bbc580): no input reaches them from now
         talk?.End();
         // UILoadingProgress::GetLoadingImagePath: a picture of the target map, or a screenshot of this field (see PickForMove)
-        Travel.LoadingImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()));
+        Travel.LoadingImage = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow());
         Travel.LoadingTip = PickTip();
         GD.Print($"field move -> {target}, loading picture {Travel.LoadingImage ?? "(screenshot)"}");
         // the loading screen comes up at once at 0%; the load starts once a frame with it has been drawn. The client has no
@@ -682,7 +687,7 @@ public partial class FieldContents : Node3D
         moving = true;
         Travel.ProgressMap = target;
         talk?.End();
-        string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()));
+        string image = new LoadingImageTable(packs, Ms2.Ui.LobbyFeatures.LocaleOf(packs)).PickForMove(target, fieldId, new Random(), PendingSceneMovie, VisitedLookup(GetTree()), LoadingImageNow());
         string tip = PickTip();
         GD.Print($"field left for the login server, loading picture {image ?? "(screenshot)"}");
         if (image != null) ShowLoading(image, tip);

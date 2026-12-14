@@ -118,8 +118,15 @@ public sealed class UiModel
     public readonly Skills.SkillTierOptionManager SkillTiers = new();
     /// <summary>The client's feature switches (CFeatureManager::IsFeatureEnabled id) the HUD code tests.</summary>
     public readonly HashSet<int> Features = new() { Feature.SearchTooltip, Feature.InputMode, Feature.GamePad };
-    /// <summary>The server clock the upper HUD shows (GetServerTime); null = local time.</summary>
+    /// <summary>The server clock the upper HUD shows (GetServerTime); null = local time. A live HUD sets
+    /// <see cref="ServerClock"/> of the server's Unix time.</summary>
     public Func<DateTime> ServerTime;
+
+    /// <summary>CMsTime(GetServerTime()) as UIUpperHudDialog::UpdateClock reads it (uiupperhuddialog.cpp:694): the server's
+    /// Unix time in the zone the server gave (<see cref="Ms2.Net.MsTime.LocalTm"/>), not the PC's zone; local time while
+    /// there is no server (null).</summary>
+    public static Func<DateTime> ServerClock(Func<long?> serverUnixTime) =>
+        () => serverUnixTime() is long t ? Ms2.Net.MsTime.LocalTm(t) : DateTime.Now;
     /// <summary>A label the host shows when the values are not from a live character (fixture data); null = live.</summary>
     public string FixtureLabel;
     /// <summary>GetBlockManager(): the session's account blocks (CBlockManager); null = nothing blocked.</summary>

@@ -1794,6 +1794,26 @@ public partial class HudTests
         Assert.That(Text(h, "mesoText"), Is.EqualTo("7"));
     }
 
+    /// <summary>The live clock is CMsTime(GetServerTime()) (uiupperhuddialog.cpp:694): the server zone's hour on every PC.</summary>
+    [Test]
+    [GameData]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void UpperHudClockShowsTheServerZone()
+    {
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            var m = Model();
+            long unix = new DateTimeOffset(2026, 1, 1, 0, 5, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            m.ServerTime = UiModel.ServerClock(() => unix);
+            Assert.That(UiModel.ServerClock(() => null)().Kind, Is.EqualTo(DateTimeKind.Local), "no server: the PC clock");
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);   // KST
+            var h = Load(new UpperHudController(), m);
+            Assert.That(Text(h, "timeText"), Is.EqualTo("09:05"));
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
+    }
+
     [Test]
     [GameData]
     public void UpperHudMeratFeatureAndTick()

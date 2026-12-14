@@ -559,8 +559,10 @@ public sealed class UgcManager
     /// <summary>FUN_1418ff110(payType, amount, true) (uicommon.cpp:1160): whether the player can afford the banner price; a
     /// shortfall shows the lack message itself (merat: ShowLackMeratAsk).</summary>
     public Func<int, long, bool> CanPay = (_, _) => true;
-    /// <summary>FUN_1418fec00(payType, amount, false): formats a banner price as HTML/text.</summary>
-    public Func<int, long, string> FormatPrice = (_, amount) => amount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>FUN_1418fec00(payType, amount, false) (uicommon.cpp:926): the banner price as the number with the currency's icon
+    /// (FUN_1418fec90's s_common_payment, uicommon.cpp:912-922); pay type 10 shows the red merat icon only with feature 0x43.</summary>
+    public string FormatPrice(int payType, long amount) =>
+        Ms2.Ui.Shop.ShopController.FormatCurrencyPrice(Tables, FeatureEnabled(Feature.RedMerat), payType, amount);
     /// <summary>Local player's character name (PCBase::vfunc_77, ugcmanager_4.cpp:2584).</summary>
     public Func<string> PlayerName = () => "";
     /// <summary>Feature flag check (CFeatureManager::IsFeatureEnabled; feature 99 = RedMeratUGCBanner).</summary>

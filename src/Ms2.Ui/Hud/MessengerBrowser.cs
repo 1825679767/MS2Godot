@@ -1153,7 +1153,7 @@ public sealed class MessengerBrowser
             var (t, raw) = timedLogs[i];
             string stripped = Ms2.Formats.World.ReservedWords.StripTags(raw ?? "");
             if (sb.Length + stripped.Length > 2000) break;
-            var dt = DateTimeOffset.FromUnixTimeSeconds(t).LocalDateTime;
+            var dt = Ms2.Net.MsTime.LocalTm(t);   // CMsTime: the server's zone, not the PC's (uimessenger.cpp:3412-3415)
             sb.AppendFormat(CultureInfo.InvariantCulture, "[{0,2}:{1,2}:{2,2}] {3}\n", dt.Hour, dt.Minute, dt.Second, stripped);
         }
         return sb.ToString();
