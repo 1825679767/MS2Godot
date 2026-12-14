@@ -42,9 +42,14 @@ public sealed class ItemPreviewHudMode
 /// itempreview.cpp:229-247), and gems including pet-skin gems (FUN_141b494f0 @0x141b494f0, uiugcitemeditdialog.cpp:2487),
 /// drives the 3D avatar control (<see cref="AvatarControl"/> / <see cref="PetAvatar"/>), and builds the preview equipment
 /// list (<see cref="Dress"/>) for the host's 3D render target (<see cref="AvatarKind"/>: Pc, Cube, Pet).
-/// STILL-OPEN: ItemPreview::SetupCameraForItem camera presets per slot (FUN_141b48480 table has no recovered body),
-/// action/skill/emotion animation triggers on the preview PC avatar (FUN_1418bced0 / FUN_1418bce80 / FUN_1418bcfc0),
-/// and the top-most layer flag.
+/// Camera presets: <see cref="ItemPreviewCamera"/> (SetupCameraForItem's angle per item kind and the PC camera's steps done).
+/// Animation triggers of ApplyItemToAvatar (itempreview.cpp:604-612): an emotion item plays its emotion skill (<see cref="EmotionSkill"/>,
+/// FUN_1418bce80), an instrument item its instrument's solo score (<see cref="InstrumentRow"/>, FUN_1418bcfc0 -> AvatarPC::PlayInstrument).
+/// The top-most layer (UIItemPreviewDialog::vfunc_65, uiitempreviewdialog.cpp:97: SetTopMostLayer on a dialog that is already open) comes
+/// of the host: it closes the open window and builds a new movie, which is added last and so is on top.
+/// STILL-OPEN: the skill item's glide trigger (FUN_1418bced0 -> AvatarPC::FUN_1409f42a0, state 0x1e): StateGlide needs a world to fall and
+/// drift through and the preview avatar has no state machine host; what retail shows of it needs a client capture. And the music-note
+/// effect StatePlayInstrument spawns on the actor for the solo score (FUN_140ddfc00): the effect service has no actor in the preview.
 /// </summary>
 public sealed class ItemPreviewController : UiController
 {
@@ -104,6 +109,15 @@ public sealed class ItemPreviewController : UiController
     public AvatarKind Avatar { get; private set; }
     /// <summary>Avatar drag/zoom state for Pc and Cube views (zero per-frame allocations).</summary>
     public AvatarControl AvatarControl { get; private set; }
+    /// <summary>The PC camera's m_nStepsDone for the shown item (<see cref="ItemPreviewCamera.StepsDone"/>).</summary>
+    public int StepsDone { get; private set; }
+    /// <summary>ApplyItemToAvatar's emotion branch (itempreview.cpp:606-607): the emotion item's skill row, which FUN_1418bce80 enters on the
+    /// PC avatar as an emotion state (PCBase::FUN_14166ed70, pcbase.cpp:3674); null for any other item.</summary>
+    public Ms2.Ui.Skills.SkillData EmotionSkill { get; private set; }
+    /// <summary>An instrument item's (type 0x17) instrument row and item id, for AvatarPC::PlayInstrument (FUN_1418bcfc0): the
+    /// preview PC enters StatePlayInstrument; null for any other item or an instrument without a row.</summary>
+    public InstrumentTable.Instrument? InstrumentRow { get; private set; }
+    public int InstrumentItemId { get; private set; }
     /// <summary>Pet preview state for Pet views (reuses PetAvatarView).</summary>
     public PetPreviewAvatar PetAvatar { get; private set; }
     /// <summary>The message the window shows (m_message), "" before the movie is up.</summary>
@@ -151,6 +165,10 @@ public sealed class ItemPreviewController : UiController
         ShowPlayerEquip = true;
         AvatarControl = null;
         PetAvatar = null;
+        EmotionSkill = null;
+        InstrumentRow = null;
+        InstrumentItemId = 0;
+        StepsDone = 0;
 
         if (IsPackageItem(itemData))
         {
@@ -178,11 +196,21 @@ public sealed class ItemPreviewController : UiController
             if (!UseDefaultAvatar && resolvedData.IsEquip && (!resolvedData.IsGenderAllowed(playerGender) || !resolvedData.IsJobAllowed(playerJob)))
                 UseDefaultAvatar = true;
             AvatarGender = resolvedData.IsGenderAllowed(playerGender) ? playerGender : (playerGender == 1 ? 0 : 1);
-            AvatarControl = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0f, 360f), 0f, 0f, 0f);
+            // a copy of the player is made facing PlayerStartZ (FUN_1418b9e40); SetupCameraForItem then turns it (vfunc_19)
+            AvatarControl = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0f, 360f), 0f, 0f, AvatarControl.PlayerStartZ);
+            if (ItemPreviewCamera.Angle(resolvedData, model.Tables) is { } angle) AvatarControl.Face(angle);
+            StepsDone = ItemPreviewCamera.StepsDone(resolvedData);
+            if (resolvedData.IsEmotionItem) EmotionSkill = model.Tables.Skills.GetSkillData((uint)resolvedData.SkillId);
+            if (ItemPreviewCamera.IsInstrumentItem(resolvedData) && resolvedData.InstrumentId > 0)
+            {
+                InstrumentRow = model.Tables.Instruments.FindInstrument(resolvedData.InstrumentId);
+                InstrumentItemId = resolvedData.Id;
+            }
         }
         else if (Avatar == AvatarKind.Cube)
         {
             AvatarControl = new AvatarControl(new AvatarRotateLimit(0f, 360f), 0f, 0f, 0f);
+            if (ItemPreviewCamera.Angle(resolvedData, model.Tables) is { } angle) AvatarControl.Face(angle);
         }
         else if (Avatar == AvatarKind.Pet)
         {
@@ -276,7 +304,7 @@ public sealed class ItemPreviewController : UiController
         {
             var d = others[i];
             if (d == null || d.DoNotPreview != 0) continue;
-            if (d.Type == 0x18 || d.IsRideItem || d.Type == 0x17 || d.IsSkillItem) return d;
+            if (d.IsEmotionItem || d.IsRideItem || d.Type == 0x17 || d.IsSkillItem) return d;
             if (!skipPet && d.IsPetItem) return d;
         }
         return null;
@@ -388,7 +416,7 @@ public sealed class ItemPreviewController : UiController
     /// coupon whose package has items.</summary>
     static bool WearsOnPc(ItemData d, GameTables tables)
     {
-        if (d.IsEquip || d.Type == 0x18 || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem || d.GemSubtype is 5 or 8 or 6)
+        if (d.IsEquip || d.IsEmotionItem || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem || d.GemSubtype is 5 or 8 or 6)
             return true;
         if (d.FunctionName == "ItemChangeBeauty" && tables != null && d.FunctionArgs.Count > 0)
         {
@@ -399,7 +427,7 @@ public sealed class ItemPreviewController : UiController
     }
 
     /// <summary>FUN_141b48710 (uiugcitemeditdialog.cpp:2300): type 0x18, a skill item, type 0x17 or a ride item.</summary>
-    static bool IsActionItem(ItemData d) => d.Type == 0x18 || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem;
+    static bool IsActionItem(ItemData d) => d.IsEmotionItem || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem;
 
     /// <summary>FUN_141b487f0 (uiugcitemeditdialog.cpp:2311): no action list for FUN_141b48710's kinds or a gem of subtype 5, 8
     /// or 6; true for anything else.</summary>
@@ -509,6 +537,10 @@ public sealed class ItemPreviewController : UiController
         packageItems.Clear();
         AvatarControl = null;
         PetAvatar = null;
+        EmotionSkill = null;
+        InstrumentRow = null;
+        InstrumentItemId = 0;
+        StepsDone = 0;
         base.Close();
         Closed?.Invoke();
     }

@@ -160,7 +160,7 @@ public sealed partial class AvatarView : Node
         (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, dress, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null;
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit();
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -298,6 +298,47 @@ public sealed partial class AvatarView : Node
         emotion.Enter(row);
     }
 
+    readonly Ms2.Net.Replay.PlayInstrumentState instrument = new();
+
+    /// <summary>
+    /// AvatarPC::PlayInstrument (@0x1409f4620, avatarpc.cpp:544-559, from UIAvatarPC::FUN_1418bcfc0 of an instrument item's preview):
+    /// StatePlayInstrument at its idle sub 0x7d (its ready sequence), then FUN_14166cc40(0x7f) = vfunc_2(0x7f), the solo score
+    /// sub: the instrument row's play-idle sequence, and at every end of it PlayStateAnimation's random level (mastery grade 1, as
+    /// a remote PC's). The same entry again does nothing (the state already plays this instrument).
+    /// </summary>
+    public void PlayInstrument(int itemId, Ms2.Ui.InstrumentTable.Instrument? row)
+    {
+        if (copy == null || anim == null || row is not { } d) return;
+        if (instrument.Active && instrument.InstrumentId == d.Id) return;
+        anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
+        EnsureFace(false);
+        string first = instrument.Enter(itemId, d.Id,
+            new Ms2.Net.Replay.InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4),
+            System.Numerics.Vector3.Zero);
+        string sub = instrument.SetSub(Ms2.Net.Replay.PlayInstrumentState.SubScore);
+        PlaySequence(string.IsNullOrEmpty(sub) ? first : sub, true);
+    }
+
+    static readonly Func<int, int, int> InstrumentLevel = static (range, baseValue) => baseValue + (range <= 0 ? 0 : Random.Shared.Next(range));
+    bool playingLoops;
+    double playingLength;
+
+    /// <summary>StatePlayInstrument::EndOfSequence (stateplayinstrumentdata.cpp:457-461): the next sequence once the playing one
+    /// stopped or went into its next pass.</summary>
+    void TickInstrument()
+    {
+        if (!instrument.Active || anim == null || anims == null) return;
+        bool ended = !anim.IsPlaying();
+        double pos = anim.CurrentAnimationPosition;
+        if (!ended && playingLoops) ended = pos + 1e-4 < instrumentPos && instrumentPos <= playingLength + 1e-4;   // a looping pass wrapped
+        instrumentPos = pos;
+        if (!ended) return;
+        string next = instrument.OnEndOfSequence(1, InstrumentLevel);
+        if (!string.IsNullOrEmpty(next)) PlaySequence(next, false);
+    }
+
+    double instrumentPos;
+
     EmotionGroup faceGroup;
 
     /// <summary>The face item's emotion part, made with the dress (<see cref="Dress"/>): the rest face of the stance
@@ -381,7 +422,11 @@ public sealed partial class AvatarView : Node
         playing = key;
         keyRead.Restart();
         anims.Kf.TryGetValue(key, out var kf);
-        return (anim.GetAnimation(key).Length, kf?.Cycle ?? 0);
+        var played = anim.GetAnimation(key);
+        playingLoops = played.LoopMode == Godot.Animation.LoopModeEnum.Linear;
+        playingLength = played.Length;
+        instrumentPos = 0;
+        return (played.Length, kf?.Cycle ?? 0);
     }
 
     /// <summary>The keys the played sequence passed since the last frame, to the face (PCBase::TextKeyEvent's emo_ branch,
@@ -406,11 +451,12 @@ public sealed partial class AvatarView : Node
     {
         if (camera != null && zoom.Update((float)delta)) Place();
         TickSkinPreview();
-        if (emotion == null && face == null) return;
+        if (emotion == null && face == null && !instrument.Active) return;
         clock += delta * 1000;
         face?.Tick(Ms);                // the face before the states, as PCBase::vfunc_53
         emotion?.Tick(delta);
         FaceKeys();
+        TickInstrument();
     }
 
     public override void _ExitTree()

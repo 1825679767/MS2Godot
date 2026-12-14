@@ -9,7 +9,7 @@ namespace Ms2Godot.Ui;
 /// loadRenderTarget loads "img://&lt;movie&gt;:avatar/&lt;w&gt;/&lt;h&gt;"; the view is the character window's paper doll
 /// (<see cref="AvatarView"/>) with the dialog's zoom (<see cref="SkillPreviewController.CameraMinDistance"/>, two steps out from the eye), and the
 /// emotion plays on it (<see cref="AvatarView.PlayEmotion"/>). Escape closes it through the dialog key walk
-/// (DialogGates.EscapeKey). STILL-OPEN: the list on the controller.
+/// (DialogGates.EscapeKey).
 /// </summary>
 public partial class HudScene
 {
@@ -25,6 +25,7 @@ public partial class HudScene
     void PreviewSkillAction(uint action)
     {
         if (!SkillPreviewOpen) OpenSkillPreview();
+        else skillPreview.Open();    // vfunc_65 on an open dialog: SetTopMostLayer, the kept action cleared, the avatar kept
         skillPreview?.Preview(action, 0);
     }
 
