@@ -182,6 +182,7 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
             if (life <= 0) { Leave(); QueueFree(); return; }
         }
         if (!z.IsInsideTree()) return;
+        StepHold(dt);
         var w = YUp * z.GlobalTransform;
         var q = w.Basis.Orthonormalized().GetRotationQuaternion();
         obj.Update(dt, new System.Numerics.Vector3(w.Origin.X, w.Origin.Y, w.Origin.Z), new System.Numerics.Quaternion(q.X, q.Y, q.Z, q.W));
@@ -222,12 +223,34 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
 
     KfAnimation IEffectObjectClips.Kf(int id) => model.ClipOf(packs, mb, id)?.Kf;
 
-    void IEffectObjectClips.Play(int id, float blend, float speed)
+    void IEffectObjectClips.Play(int id, float blend, float speed, bool hold)
     {
         if (player == null || lib == null || model.ClipOf(packs, mb, id) is not { Anim: not null } c) return;
         if (!lib.HasAnimation(c.Name)) lib.AddAnimation(c.Name, c.Anim);
-        player.Play(c.Name, blend, speed);
+        // a new play drops the hold of the one before (each BLEND ends at its own start plus its own duration)
+        holdLeft = hold ? blend : 0;
+        holdSpeed = speed;
+        holdName = c.Name;
+        player.Play(c.Name, blend, hold ? 0 : speed);
     }
+
+    // a kfm BLEND's held destination: the seconds left of its hold and the speed it then plays at
+    float holdLeft, holdSpeed;
+    StringName holdName;
+
+    /// <summary>The end of a BLEND (NiControllerSequence.cpp:389-406): the held destination plays from its first frame.</summary>
+    void StepHold(float dt)
+    {
+        if (holdLeft <= 0) return;
+        holdLeft -= dt;
+        if (holdLeft > 0 || player == null) return;
+        holdLeft = 0;
+        player.Play(holdName, 0, holdSpeed);
+        player.Seek(0, true);
+    }
+
+    /// <summary>Whether a kfm BLEND holds the playing sequence on its first frame; for checks.</summary>
+    public bool Holding => holdLeft > 0;
 
     void IEffectObjectClips.Seek(double time) => player?.Seek(time, true);
 }
