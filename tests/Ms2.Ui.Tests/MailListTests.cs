@@ -194,6 +194,41 @@ public class MailListTests
         Assert.That(c.GetSlotTooltip("MailListDialog.4"), Is.Null);
     }
 
+    /// <summary>UIMailListDialog::FUN_1419e8b70 (@0x1419e8b70, uimaillistdialog.cpp:769): the ad bill dialog's tooltip callback
+    /// gives the item tooltip (ASTooltip flags 0x20, FUN_1409e1770 of item id and rank) of the ad in the hovered row's slot,
+    /// and nothing for a missing row, a nullish object or a mail that is gone.</summary>
+    [Test]
+    [GameData]
+    public void TheAdBillRowTooltipIsTheTooltipOfThatRowsAd()
+    {
+        var adMail = new MailInfo { Kind = 200, Id = 56, Sender = "shop", Title = "ad", SentTime = 10, ExpireTime = 100_000, AdName = "Bundle", AdEnd = 5000 };
+        var book = Book(adMail);
+        var (h, c, _) = Load(book);
+        var ids = ItemFunctionSweepTests.ItemIds(packs).Where(id => tables.Items.Get(id) != null).Take(2).ToList();
+        adMail.Ads[1] = new MailAd(ids[0], 1, 1, 0, 0, 300, 250);       // slot 0 is empty: the rows are slots 1 and 3
+        adMail.Ads[3] = new MailAd(ids[1], 1, 2, 0, 0, 300, 250);
+        c.ServerTime = () => 1000;
+        c.HasMerat = _ => true;
+        h.Model.HasLocalPlayer = true;
+        var bills = new List<MarketBillParam>();
+        c.OpenMarketBill += bills.Add;
+        c.OnCallback("onBuyAd", new object[] { "56" });
+        var param = bills.Single();
+        Assert.That(param.Tooltip, Is.Not.Null);
+        var obj = new object();
+
+        var row0 = param.Tooltip(new object[] { obj, 0.0 }, param);
+        var row1 = param.Tooltip(new object[] { obj, 1.0 }, param);
+        Assert.That(row0, Is.Not.Null);
+        Assert.That(row0["itemName"], Is.EqualTo(tables.ItemName(ids[0])));
+        Assert.That(row1["itemName"], Is.EqualTo(tables.ItemName(ids[1])));
+        Assert.That(row1["itemGrade"], Is.EqualTo(2));
+        Assert.That(param.Tooltip(new object[] { obj, 2.0 }, param), Is.Null);
+        Assert.That(param.Tooltip(new object[] { null, 0.0 }, param), Is.Null);
+        book.Remove(56, true);
+        Assert.That(param.Tooltip(new object[] { obj, 0.0 }, param), Is.Null);
+    }
+
     // ---- the movie ----
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }

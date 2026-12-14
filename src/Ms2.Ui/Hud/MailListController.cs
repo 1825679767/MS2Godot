@@ -12,7 +12,6 @@ namespace Ms2.Ui.Hud;
 /// uimaillistdialog. The list is the player's mails (<see cref="MailBook"/>, CUserMail): tab 1 the player mails (kinds 1..3),
 /// any other tab the system mails (kinds 100..0x70) and the ad mails (200), 14 rows a page. The mail sends (read, take,
 /// delete; SendOp::Mail 0x2D) go through <see cref="Send"/>.
-/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70) is not ported; it is left out as noted below.
 /// </summary>
 public sealed class MailListController : UiController
 {
@@ -781,10 +780,13 @@ public sealed class MailListController : UiController
             Buy = (_, _) => ConfirmBuyAd(mailId),
         };
         var items = Model?.Tables?.Items;
+        var rowSlots = new List<int>();                                // ASMailAdBillData::SetSlot(i) by bill index
+        param.Tooltip = (args, _) => BuildBillTooltip(args, mailId, rowSlots);
         for (int i = 0; i < 5; i++)
         {
             if (mail.Ads[i] is not { } ad) continue;
             if (items?.Get(ad.ItemId) is not { } data) continue;
+            rowSlots.Add(i);
             // ASBillData::SetIconFromItem (@0x1409ab990, asbilldata.cpp:141-149): iconPath + itemGrade
             var icon = new List<(string, object)> { ("iconPath", data.IconPath), ("itemGrade", ad.Rarity) };
             param.Rows.Add(new MarketBillRow
@@ -799,6 +801,23 @@ public sealed class MailListController : UiController
         }
         OpenMarketBill?.Invoke(param);
         return true;
+    }
+
+    /// <summary>
+    /// UIMailListDialog::FUN_1419e8b70 (@0x1419e8b70, uimaillistdialog.cpp:769-801): the bill dialog's m_dgTooltip. Nothing while
+    /// the dialog is closed or the argument object is nullish; nothing when the mail is gone or the bill index has no row;
+    /// otherwise ASTooltip(local player, 0x20, 2).FUN_1409e1770(item id, rank) of the ad in that row's slot.
+    /// </summary>
+    IDictionary<string, object> BuildBillTooltip(object[] args, long mailId, List<int> rowSlots)
+    {
+        if (IsClosed || Host?.Entity == null || args == null || args.Length < 2) return null;
+        if (Rt.IsNullish(args[0])) return null;
+        if (Book.Find(mailId) is not { } mail) return null;
+        int row = (int)Rt.ToNumber(args[1]);
+        if (row < 0 || row >= rowSlots.Count) return null;
+        if (mail.Ads[rowSlots[row]] is not { } ad) return null;
+        if (Model is not { HasLocalPlayer: true }) return null;
+        return ItemTooltip.ById(Model, 0x20, ad.ItemId, ad.Rarity);
     }
 
     /// <summary>
