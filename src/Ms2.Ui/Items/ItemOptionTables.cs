@@ -17,24 +17,28 @@ public sealed class ItemOptionTables
     sealed record Def(string Name, int ValueType, string ValueText);
 
     /// <summary>ItemOptionValueRandom (itemoptiondata_2.cpp:1378): the stat (-1 when none) or special (0 when none), its
-    /// "statID" (the KMS variation row), and on a GMS2 manual "min,max" row (<see cref="Gms2Randoms"/>) the row's explicit
-    /// <paramref name="Min"/>..<paramref name="Max"/> roll range (<paramref name="HasRange"/> true).</summary>
-    sealed record RandomValue(int Stat, int Special, int StatId, bool HasRange = false, int Min = 0, int Max = 0);
+    /// "statID" (the KMS variation row), its "weight" (default 1), and on a GMS2 manual "min,max" row
+    /// (<see cref="Gms2Randoms"/>) the row's explicit <paramref name="Min"/>..<paramref name="Max"/> roll range
+    /// (<paramref name="HasRange"/> true).</summary>
+    sealed record RandomValue(int Stat, int Special, int StatId, int Weight = 1, bool HasRange = false, int Min = 0, int Max = 0);
 
-    /// <summary>ItemOptionRandom (itemoptiondata_2.cpp:1737): "pickCount", "isRarePickOne" and the values. A GMS2 option
-    /// (<see cref="Gms2Randoms"/>) gives its pick count per grade in <paramref name="PickByGrade"/> instead.</summary>
-    sealed record Random(int PickCount, bool RarePickOne, List<RandomValue> Values, Dictionary<int, int> PickByGrade = null)
+    /// <summary>ItemOptionRandom (itemoptiondata_2.cpp:1737): "pickCount", "isRarePickOne", "statGroup" and the values.
+    /// A GMS2 option (<see cref="Gms2Randoms"/>) gives its pick count per grade in <paramref name="PickByGrade"/> instead.</summary>
+    sealed record Random(int PickCount, bool RarePickOne, List<RandomValue> Values, Dictionary<int, int> PickByGrade = null, int StatGroup = 0)
     {
         /// <summary>GMS2 only: each grade's &lt;option multiply_factor&gt; (1 when the row has none) and values.</summary>
         public Dictionary<int, (double Factor, List<RandomValue> Values)> Grades;
     }
 
-    /// <summary>ItemOptionVariationData (itemoptiondata_2.cpp:1633): "highStat" and the &lt;v stat&gt; values in file order.</summary>
-    sealed record Variation(int HighStat, List<int> Stats);
+    /// <summary>ItemOptionVariationData (itemoptiondata_2.cpp:1633): "highStat" and the &lt;v stat weight&gt; entries in file order.</summary>
+    sealed record Variation(int HighStat, List<int> Stats, List<(uint CumWeight, int Stat)> Weighted, uint TotalWeight);
+
+    /// <summary>A constant option row: either a fixed value (ItemOptionValue) or a formula-computed stat (ItemOptionValueRef, createType 3).</summary>
+    sealed record ConstantValue(int Stat, int Special, int Value, uint LuaIndex = 0, bool IsRef = false);
 
     /// <summary>ItemOptionConstant (itemoptiondata_2.cpp:1493): its "grade" and the &lt;v&gt; values (a stat, or -1 and a
-    /// special); Values is null for a createType 3 rank (LoadLuaValues, not ported).</summary>
-    sealed record Constant(int Grade, List<(int Stat, int Special, int Value)> Values);
+    /// special).</summary>
+    sealed record Constant(int Grade, List<ConstantValue> Values);
 
     /// <summary>EnchantLimit (itemenchantlimittable.cpp:150): "minLv", "maxLv", "maxGrade".</summary>
     sealed record EnchantLimit(int MinLv, int MaxLv, int MaxGrade);
@@ -249,12 +253,13 @@ public sealed class ItemOptionTables
                 string name = (string)v.Attribute("name") ?? "";
                 if (name.Length == 0) continue;
                 int statId = Int(v, "statID");
+                int weight = v.Attribute("weight") != null ? Int(v, "weight") : 1;
                 int stat = FindStatByName(name);
-                if (stat != -1) { values.Add(new RandomValue(stat, 0, statId)); continue; }
+                if (stat != -1) { values.Add(new RandomValue(stat, 0, statId, weight)); continue; }
                 int special = FindSpecialByName(name);
-                if (special != 0) values.Add(new RandomValue(-1, special, statId));
+                if (special != 0) values.Add(new RandomValue(-1, special, statId, weight));
             }
-            randoms[code] = new Random(Int(e, "pickCount"), Int(e, "isRarePickOne") != 0, values);
+            randoms[code] = new Random(Int(e, "pickCount"), Int(e, "isRarePickOne") != 0, values, StatGroup: Int(e, "statGroup"));
         }
         return randoms;
     }
@@ -395,7 +400,17 @@ public sealed class ItemOptionTables
         {
             int id = Int(e, "id");
             if (variations.ContainsKey(id)) continue;
-            variations[id] = new Variation(Int(e, "highStat"), e.Elements("v").Select(v => Int(v, "stat")).ToList());
+            var stats = new List<int>();
+            var weighted = new List<(uint CumWeight, int Stat)>();
+            uint total = 0;
+            foreach (var v in e.Elements("v"))
+            {
+                int stat = Int(v, "stat");
+                uint weight = v.Attribute("weight") != null ? (uint)Int(v, "weight") : 1u;
+                stats.Add(stat);
+                if (weight >= 1) { total += weight; weighted.Add((total, stat)); }
+            }
+            variations[id] = new Variation(Int(e, "highStat"), stats, weighted, total);
         }
         return variations;
     }
@@ -464,6 +479,137 @@ public sealed class ItemOptionTables
 
     static readonly int[] ExclusiveStats = { 0x17, 0x18, 0, 2, 3, 1, 0xf, 0xd, 0x1f };
     static readonly int[] ExclusiveSpecials = { 0x1b, 0x1a, 9, 0xb, 0xc, 0x23 };
+    /// <summary>g_mapSAAbilityList (specialability.cpp:117-164, FUN_14081d830 :327): the 12 special abilities that share one random-roll slot.</summary>
+    static readonly HashSet<int> SpecialAbilityGroup = new() { 0x18, 0x19, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 7, 9, 0xb, 0xc };
+
+    /// <summary>Unk_ItemOptionPicker&lt;T&gt; (itemoptiondata.h:178, itemoptiondata_2.cpp:2812-2852): weighted choice keyed by cumulative weight.</summary>
+    struct WeightedPicker<T>
+    {
+        List<(uint Cum, uint Weight, T Value)> entries;
+        public uint Total;
+        public bool IsValid => Total != 0;
+
+        public void Register(uint weight, T value)
+        {
+            if (weight < 1) return;
+            entries ??= new();
+            Total += weight;
+            entries.Add((Total, weight, value));
+        }
+
+        public bool Pick(ref DropRandom rng, out T value)
+        {
+            if (Total == 0 || entries == null) { value = default; return false; }
+            uint roll = rng.Next() % Total + 1;
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i].Cum >= roll) { value = entries[i].Value; return true; }
+            value = default;
+            return false;
+        }
+
+        public bool PickN(List<T> output, int count, ref DropRandom rng)
+        {
+            if (Total == 0 || entries == null || entries.Count < count) return false;
+            var remain = new List<(uint Cum, uint Weight, T Value)>(entries);
+            uint total = Total;
+            while (count > 0 && total != 0)
+            {
+                uint roll = rng.Next() % total + 1;
+                int hit = -1;
+                for (int i = 0; i < remain.Count; i++)
+                    if (remain[i].Cum >= roll) { hit = i; break; }
+                if (hit < 0) return false;
+                output.Add(remain[hit].Value);
+                remain.RemoveAt(hit);
+                total = 0;
+                for (int i = 0; i < remain.Count; i++)
+                {
+                    total += remain[i].Weight;
+                    remain[i] = (total, remain[i].Weight, remain[i].Value);
+                }
+                count--;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>CItemOptionTable::RollVariation (@0x1405f6190, itemoptiondata_3.cpp:522; ItemOptionVariationData::FUN_1405d3a90, itemoptiondata_2.cpp:1667).</summary>
+    int RollVariation(int statId, ref DropRandom rng)
+    {
+        if (!Variations().TryGetValue(statId, out var v) || v.TotalWeight == 0) return 0;
+        uint roll = rng.Next() % v.TotalWeight + 1;
+        for (int i = 0; i < v.Weighted.Count; i++)
+            if (v.Weighted[i].CumWeight >= roll) return v.Weighted[i].Stat;
+        return 0;
+    }
+
+    bool HasExclusiveOption(Dictionary<int, int> stats, Dictionary<int, int> specials, string name)
+    {
+        if (!IsExclusiveOptionName(name)) return false;
+        foreach (int s in ExclusiveStats) if (stats.ContainsKey(s)) return true;
+        foreach (int s in ExclusiveSpecials) if (specials.ContainsKey(s)) return true;
+        return false;
+    }
+
+    static bool HasSpecialAbilityInGroup(Dictionary<int, int> specials, int special)
+    {
+        if (!SpecialAbilityGroup.Contains(special)) return false;
+        foreach (int s in SpecialAbilityGroup) if (specials.ContainsKey(s)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// CItemStatus::GenerateOptions (@0x1406306f0, itemsocketsystemutil.cpp:2031) -> CItemOptionTable::CreateOption
+    /// (@0x1405f4ff0, itemoptiondata_3.cpp:342) -> ItemOptionRandom::RollOptions (@0x1405d3f70, itemoptiondata_2.cpp:1760):
+    /// seeds Unk_Random(<paramref name="seed"/>), picks the random option rows (FUN_1405d7bf0, :2283) with at most one
+    /// exclusive armor option (statGroup == 2) and one special ability group entry, and rolls each variation value
+    /// (AddRandomValue, :2649) for option group 2. Empty on GMS2 data (no KMS variation table / statID).
+    /// </summary>
+    public (Dictionary<int, int> Stat, Dictionary<int, int> Special) RollRandomOptions(ItemData d, int rank, int seed = 0)
+    {
+        var stat = new Dictionary<int, int>();
+        var special = new Dictionary<int, int>();
+        if (d == null || !TryGetRandom(d, rank, out var r) || gms2Randoms) return (stat, special);
+        int count = r.RarePickOne ? (rank == 2 ? 1 : rank == 1 ? 0 : r.PickCount) : r.PickCount;
+        if (count <= 0) return (stat, special);
+        var picker = new WeightedPicker<RandomValue>();
+        var pickerArmor = new WeightedPicker<RandomValue>();
+        var pickerSpecial = new WeightedPicker<RandomValue>();
+        foreach (var v in r.Values)
+        {
+            string name = v.Stat != -1 ? StatOptionName(v.Stat) : SpecialOption(v.Special);
+            uint w = (uint)v.Weight;
+            if (r.StatGroup == 2 && IsExclusiveOptionName(name)) { pickerArmor.Register(w, v); continue; }
+            if (v.Stat == -1 && SpecialAbilityGroup.Contains(v.Special)) { pickerSpecial.Register(w, v); continue; }
+            picker.Register(w, v);
+        }
+        var rng = DropRandom.Seeded(seed);
+        if (pickerArmor.IsValid && pickerArmor.Pick(ref rng, out var armorVal))
+            picker.Register(pickerArmor.Total, armorVal);
+        if (pickerSpecial.IsValid && pickerSpecial.Pick(ref rng, out var specialVal))
+            picker.Register(pickerSpecial.Total, specialVal);
+        var picked = new List<RandomValue>(count);
+        if (!picker.PickN(picked, count, ref rng) || picked.Count == 0) return (stat, special);
+        foreach (var pv in picked)
+        {
+            if (count <= 0) break;
+            string name = pv.Stat != -1 ? StatOptionName(pv.Stat) : SpecialOption(pv.Special);
+            if (pv.Stat != -1)
+            {
+                if (r.StatGroup == 2 && HasExclusiveOption(stat, special, name)) continue;
+                int val = RollVariation(pv.StatId, ref rng);
+                if (val != 0) { stat[pv.Stat] = val; count--; }
+            }
+            else
+            {
+                if (HasSpecialAbilityInGroup(special, pv.Special)) continue;
+                if (r.StatGroup == 2 && HasExclusiveOption(stat, special, name)) continue;
+                int val = RollVariation(pv.StatId, ref rng);
+                if (val != 0) { special[pv.Special] = val; count--; }
+            }
+        }
+        return (stat, special);
+    }
     /// <summary>CItemOptionTable::FindOptionNameList (@0x1405f6e40, itemoptiondata_3.cpp:667) is not null: the name is in the one
     /// exclusive group FUN_1405f78f0 (:817) builds, the names of the stats 0x17, 0x18, 0, 2, 3, 1, 0xf, 0xd, 0x1f and of the
     /// specials 0x1b, 0x1a, 9, 0xb, 0xc, 0x23 (a CString map, so the case counts).</summary>
@@ -685,7 +831,7 @@ public sealed class ItemOptionTables
     /// on (FUN_14028f5d0), by "code" (code 0 is dropped); each of its &lt;rank&gt; children that pass the same filter is one
     /// ItemOptionConstant of the code (a multimap, the ranks in file order; the client loads the options in parallel, so the
     /// order of two options with one code is not fixed). ItemOptionConstant::Load (itemoptiondata_2.cpp:1493): "grade",
-    /// then for createType 3 the Lua values (LoadLuaValues, STILL-OPEN: not ported), else the &lt;v&gt; children that pass
+    /// then for createType 3 the formula-computed rows (LoadLuaValues, itemoptiondata_2.cpp:1594), else the &lt;v&gt; children that pass
     /// the filter: an empty name is skipped, a stat name (FindStatByName) or else a special name (FUN_14081d260) keeps its
     /// "value" when it is not 0.
     /// </summary>
@@ -741,7 +887,7 @@ public sealed class ItemOptionTables
             {
                 if (!FeatureOn(e)) continue;
                 int code = Int(e, "code");
-                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e)));
+                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e).Select(v => new ConstantValue(v.Stat, v.Special, v.Value)).ToList()));
             }
             return constants;
         }
@@ -754,8 +900,25 @@ public sealed class ItemOptionTables
             {
                 if (!FeatureOn(r)) continue;
                 int grade = Int(r, "grade");
-                if (Int(r, "createType") == 3) { Add(code, new Constant(grade, null)); continue; }
-                var values = new List<(int, int, int)>();
+                if (Int(r, "createType") == 3)
+                {
+                    // ItemOptionConstant::LoadLuaValues (@0x1405d3490, itemoptiondata_2.cpp:1594): stat rows are
+                    // ItemOptionValueRef (kept even when value is 0); special rows are plain ItemOptionValue (value != 0).
+                    var refValues = new List<ConstantValue>();
+                    foreach (var v in r.Elements("v"))
+                    {
+                        if (!FeatureOn(v)) continue;
+                        string name = (string)v.Attribute("name") ?? "";
+                        int value = Int(v, "value");
+                        int stat = FindStatByName(name);
+                        if (stat != -1) { refValues.Add(new ConstantValue(stat, 0, value, (uint)Int(v, "luaIndex"), IsRef: true)); continue; }
+                        int special = FindSpecialByName(name);
+                        if (special != 0 && value != 0) refValues.Add(new ConstantValue(-1, special, value));
+                    }
+                    Add(code, new Constant(grade, refValues));
+                    continue;
+                }
+                var values = new List<ConstantValue>();
                 foreach (var v in r.Elements("v"))
                 {
                     if (!FeatureOn(v)) continue;
@@ -763,9 +926,9 @@ public sealed class ItemOptionTables
                     if (name.Length == 0) continue;
                     int value = Int(v, "value");
                     int stat = FindStatByName(name);
-                    if (stat != -1) { if (value != 0) values.Add((stat, 0, value)); continue; }
+                    if (stat != -1) { if (value != 0) values.Add(new ConstantValue(stat, 0, value)); continue; }
                     int special = FindSpecialByName(name);
-                    if (special != 0 && value != 0) values.Add((-1, special, value));
+                    if (special != 0 && value != 0) values.Add(new ConstantValue(-1, special, value));
                 }
                 Add(code, new Constant(grade, values));
             }
@@ -783,7 +946,7 @@ public sealed class ItemOptionTables
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
     /// the item's constantId at <paramref name="rank"/>, the last rank of the code whose grade is not above it, as
     /// FUN_1405d2e70 (itemoptiondata_2.cpp:1536) sets them in option group 0: a value above 0, the last of a stat or
-    /// special winning (SetAt). Empty without a rank; null for a Lua rank (STILL-OPEN).
+    /// special winning (SetAt). Empty without a rank.
     /// </summary>
     public (Dictionary<int, int> Stat, Dictionary<int, int> Special)? ConstantOptions(ItemData d, int rank)
     {
@@ -795,11 +958,11 @@ public sealed class ItemOptionTables
         foreach (var c in list)
             if (rank >= c.Grade && rank >= best) { pick = c; best = c.Grade; }
         if (pick == null) return (stat, special);
-        if (pick.Values == null) return null;
-        foreach (var (s, sp, v) in pick.Values)
+        foreach (var cv in pick.Values)
         {
-            if (v <= 0) continue;                           // vfunc_1: the base ItemOptionValue returns its value
-            if (s != -1) stat[s] = v; else special[sp] = v;
+            int v = cv.IsRef ? ItemOptionConstantFormula.ResolveValue(d, cv.Stat, cv.LuaIndex, cv.Value, rank) : cv.Value;
+            if (v <= 0) continue;                           // vfunc_1: FUN_1405d2e70 skips values <= 0
+            if (cv.Stat != -1) stat[cv.Stat] = v; else special[cv.Special] = v;
         }
         return (stat, special);
     }

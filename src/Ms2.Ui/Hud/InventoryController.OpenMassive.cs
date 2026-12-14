@@ -32,7 +32,8 @@ public sealed partial class InventoryController
         int fieldId = item.Data.FunctionXmlInt("fieldID");
         uint ms = (uint)(item.Data.HasFunctionXmlKey("portalDurationTick") ? item.Data.FunctionXmlInt("portalDurationTick") : 60000);
         int max = item.Data.HasFunctionXmlKey("maxCount") ? item.Data.FunctionXmlInt("maxCount") : 1;
-        string text = ClientFormat.Format(Model.Tables.Common(wedding ? OpenMassiveCheck.OpenWeddingKey : OpenMassiveCheck.OpenKey) ?? "",
+        // unit_140d1ae30_itemfunctiondispatch.cpp:1849 (with retail deviation in OpenMassiveCheck.OpenBoxFormat when the wedding key is empty).
+        string text = ClientFormat.Format(OpenMassiveCheck.OpenBoxFormat(wedding, Model.Tables.Common),
                                           FieldName(fieldId) ?? "", max, CharacterListController.TimeSpanText(ms / 1000, false));
         var box = MessageBoxQueue.Create(5, text, null, OpenMassiveTag);
         box.ItemUid = item.Uid;
