@@ -240,17 +240,41 @@ public class PadKindTests
         Assert.That(k.SnapshotBindings(), Is.EqualTo(before));
     }
 
-    // A pad table the player changed is theirs: one pad key moved off the Xbox file keeps every row
+    // A face row the player changed is theirs: a layout row (the face buttons and their shoulder combos) that holds neither file's
+    // row keeps every row
     [Test]
     [GameData]
-    public void ChangedXboxTableIsLeftWithAPlayStationPad()
+    public void ChangedFaceRowIsLeftWithAPlayStationPad()
+    {
+        var k = SavedAndLoggedInAgain(PadKinds.None);
+        Assert.That(k.TryGetBinding(GamePadKeys.South, out var b), Is.True);
+        k.SetBinding(GamePadKeys.South, b.Type, Triangle300033, b.Slot, b.Priority);
+        var before = k.SnapshotBindings();
+        var lines = new List<string>();
+        k.PadCheckLog = lines.Add;
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.False);
+        Assert.That(k.SnapshotBindings(), Is.EqualTo(before));
+        Assert.That(lines, Is.EqualTo(new[] { "pad keys: pad kind 2 (dual), rows changed by the player, kept" }));
+    }
+
+    // GitHub issue #128: the Xbox rows with another pad key the player changed (North) still get the PlayStation face rows with a
+    // PlayStation pad, and the change stays (the whole-table check before left every row, so Cross cancelled and Square jumped)
+    [Test]
+    [GameData]
+    public void XboxFaceRowsMoveWhileAnotherChangedPadKeyStays()
     {
         var k = SavedAndLoggedInAgain(PadKinds.None);
         Assert.That(k.TryGetBinding(GamePadKeys.North, out var b), Is.True);
         k.SetBinding(GamePadKeys.North, b.Type, Interact, b.Slot, b.Priority);
-        var before = k.SnapshotBindings();
-        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.False);
-        Assert.That(k.SnapshotBindings(), Is.EqualTo(before));
+        var lines = new List<string>();
+        k.PadCheckLog = lines.Add;
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.True, "the face rows load");
+        Assert.That(lines, Is.EqualTo(new[] { "pad keys: pad kind 2 (dual), rows xbox layout (other keys changed), the pad file's rows loaded" }));
+        Assert.That(k.GetKeyAction(GamePadKeys.North), Is.EqualTo(Interact), "the player's North stays");
+        Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(0, PadKinds.Dual)), Is.EqualTo(Jump), "Cross jumps");
+        Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(2, PadKinds.Dual)), Is.EqualTo(Interact), "Square interacts");
+        Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(1, PadKinds.Dual)), Is.EqualTo(Cancel), "Circle cancels");
+        Assert.That(k.PadLayoutKind(), Is.EqualTo(PadKinds.Dual), "every layout row, the shoulder combos too");
     }
 
     // The face buttons after the login default load of each kind: SDL JoyButton (0 south, 1 east, 2 west, 3 north) -> key slot ->
