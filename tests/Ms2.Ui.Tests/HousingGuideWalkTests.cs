@@ -123,8 +123,11 @@ public class HousingGuideWalkTests
     /// Each housing quest's arrow events up to the step that waits on the quest itself: 90000660 the home menu's craft button
     /// (60960), the palette's cube type tab (60962, cubeType childIndex 1), its search box (60970) and the build help (60980);
     /// 90000661 the craft button (60990), the type tab (60991) and the search box (61000); 90000670 the craft button (61040),
-    /// the housing point help (61050) and the search box (61070). The build-mode ones open on CubeHolderSelectItem not="1".
-    /// The arrows go by their action's entityId, which the data shares between quests: 60990's is 60960, 61070's is 61000.
+    /// the housing point help (61050) and the search box (61070); 90000760 the craft button (61310), the cube type tab (61311,
+    /// cubeType childIndex 2) and the search box (61320); 90000690 the craft button (61100) and the type tab (61101, cubeType
+    /// childIndex 2). The build-mode ones open on CubeHolderSelectItem not="1".
+    /// The arrows go by their action's entityId, which the data shares between quests: 60990's is 60960, 61070's is 61000,
+    /// 61101's is 61110.
     /// </summary>
     [DataCase("MS2_DATA", 90000660, new[] { 60960, 60962, 60970, 60980 }, new[] { 60960, 60962, 60970, 60980 })]
     [DataCase("MS2_GMS2_DATA", 90000660, new[] { 60960, 60962, 60970, 60980 }, new[] { 60960, 60962, 60970, 60980 })]
@@ -132,6 +135,10 @@ public class HousingGuideWalkTests
     [DataCase("MS2_GMS2_DATA", 90000661, new[] { 60990, 60991, 61000 }, new[] { 60960, 60991, 61000 })]
     [DataCase("MS2_DATA", 90000670, new[] { 61040, 61050, 61070 }, new[] { 61040, 61050, 61000 })]
     [DataCase("MS2_GMS2_DATA", 90000670, new[] { 61040, 61050, 61070 }, new[] { 61040, 61050, 61000 })]
+    [DataCase("MS2_DATA", 90000760, new[] { 61310, 61311, 61320 }, new[] { 61310, 61311, 61320 })]
+    [DataCase("MS2_GMS2_DATA", 90000760, new[] { 61310, 61311, 61320 }, new[] { 61310, 61311, 61320 })]
+    [DataCase("MS2_DATA", 90000690, new[] { 61100, 61101 }, new[] { 61100, 61110 })]
+    [DataCase("MS2_GMS2_DATA", 90000690, new[] { 61100, 61101 }, new[] { 61100, 61110 })]
     [GameData]
     public void BuildModeArrowsShowBeforeTheCubeIsPicked(string set, int quest, int[] events, int[] arrows)
     {
