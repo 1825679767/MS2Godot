@@ -151,6 +151,8 @@ public partial class HudScene
     /// FUN_1412c72d0 = <see cref="HomeInfoDialogController.Fill"/>) and the housing point fold button (0x4f28) refresh.</summary>
     void ApplyCubePaletteSwap(bool paletteOpen)
     {
+        // CloseDialog(0x4e28) at :2510, OpenDialog(0x4e28) at :2500: the movie stays loaded, hidden and read closed by the guide
+        if (gameMenu != null) gameMenu.SwappedClosed = paletteOpen;
         if (gameMenuMovie != null && Godot.GodotObject.IsInstanceValid(gameMenuMovie)) gameMenuMovie.Visible = !paletteOpen;
         playerInfo?.SetHideReason(1, !paletteOpen);
         if (HomeMenuOpen) homeMenu.Refresh(paletteOpen);

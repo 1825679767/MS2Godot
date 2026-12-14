@@ -302,9 +302,10 @@ public sealed class GameMenuController : UiController
     }
 
     /// <summary>IsMenuExpanded @0x141938a00 (uigamemenudialog.cpp:1304): the entry's m_button isExpand(); false
-    /// without the movie or the entry. The guide's MenuExpand asks it.</summary>
+    /// without the movie or the entry, and while the build palette has it closed (<see cref="UiController.SwappedClosed"/>:
+    /// the client's closed menu has no script, so FindMenuItem finds nothing). The guide's MenuExpand asks it.</summary>
     public bool IsMenuExpanded(string name) =>
-        Host?.Entity != null && MenuItem(name) is { } b && Rt.ToBoolean(Host.Invoke(b, "isExpand"));
+        Host?.Entity != null && !SwappedClosed && MenuItem(name) is { } b && Rt.ToBoolean(Host.Invoke(b, "isExpand"));
 
     /// <summary>FindMenuItem @0x14193b180: m_menus' entry of that name, its m_button (the SystemDropdown).</summary>
     object MenuItem(string name)

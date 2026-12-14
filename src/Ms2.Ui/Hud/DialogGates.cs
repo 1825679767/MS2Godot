@@ -50,7 +50,7 @@ public static class DialogGates
     /// <summary>Whether a loaded controller is the one the client's FindObjectByName(<paramref name="typeName"/>) reaches
     /// (<see cref="FindOpen"/>'s rules, apart from the movie being loaded).</summary>
     internal static bool Answers(UiController d, string typeName) =>
-        (!d.IsDialogEntity || !d.IsClosed) && d is not HomeMenuDialogController
+        (!d.IsDialogEntity || !d.IsClosed) && !d.SwappedClosed && d is not HomeMenuDialogController
         && string.Equals(d.TypeName, typeName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>

@@ -26,8 +26,8 @@ public sealed class GuideControllerDialog : GuideDialog
     public override string TypeName => controller?.TypeName;
 
     /// <summary>vfunc_55 (uidialog.cpp:487): closed, the close finished (a HUD movie that is not loaded reads closed
-    /// too, as the client's unloaded dialog does).</summary>
-    public override bool Hidden => controller == null || (controller.IsDialogEntity && controller.IsClosed);
+    /// too, as the client's unloaded dialog does, and so does one swapped closed, <see cref="UiController.SwappedClosed"/>).</summary>
+    public override bool Hidden => controller == null || controller.SwappedClosed || (controller.IsDialogEntity && controller.IsClosed);
 
     /// <summary>UIDialog::vfunc_82 (@0x141925bf0, uidialog.cpp:914): the controller's sub index (-1 by default).</summary>
     public override int SubIndex => controller?.GuideSubIndex ?? -1;

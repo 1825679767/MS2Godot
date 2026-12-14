@@ -994,6 +994,88 @@ public class GuideEventTests
         Assert.That(Rt.ToNumber(h.Get(group, "x")), Is.GreaterThan(0));
     }
 
+    sealed class MenuWorld(Func<string, GuideDialog> open, GameMenuController menu) : GuideWorld
+    {
+        public override GuideDialog FindDialog(string name) => GuideDialogLookup.Resolve(name, open);
+        public override bool? MenuExpanded(string name) => menu.IsMenuExpanded(name);
+    }
+
+    [Test]
+    [GameData]
+    public void BuildModeClosesTheGameMenuForTheGuide()
+    {
+        // FUN_140ef4330 (uiugccubepalettedialog.cpp:2510): the build palette's open closes the game menu (CloseDialog(0x4e28),
+        // its script unloaded), so GetGameMenuPathPosition (uiguideeventarrow.cpp:902-906) finds no root and the menu's
+        // arrows hide (here one at the character group, as the "Mouse over and open the menu" lessons), the dialog condition reads it
+        // closed (vfunc_55) and IsMenuExpanded finds no entry; the palette's close opens it again (:2500)
+        Model();
+        var menu = new GameMenuController { Table = GameMenuTable.Load(packs, Model().IsFeatureEnabled) };
+        var (rt, menuPlayer) = src.Open(menu.Movie, r => r.Budget = 20_000_000);
+        menuPlayer.StageW = 1280; menuPlayer.StageH = 720;
+        var menuHost = new UiHost(menuPlayer, menu, Model());
+        Assert.That(menuHost.Load(), Is.True, "game menu load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) menuPlayer.Tick();
+        UiController[] registry = { menu };
+        GuideDialog Open(string n) => GuideControllerDialog.Of(DialogGates.FindOpen(registry, n));
+        var c = new GuideEventController
+        {
+            Strings = GuideStrings.Parse(packs, "en"),
+            DialogOfName = Open,
+            GameMenuChildPos = (element, clip) => GameMenuController.MenuChildPos(menu.Table, element, clip),
+        };
+        var h = Load(c);
+        var g = new GuideManager(new MenuWorld(Open, menu));
+        var isOpen = new DialogCondition { DialogName = "GameMenuDialog", IsOpen = 1 };
+        var isClosed = new DialogCondition { DialogName = "GameMenuDialog", IsOpen = 0 };
+
+        // the pointer over the character group opens its dropdown: the menu reads expanded
+        var charGroup = ((Ms2.Avm2.Flash.AsContainer)menuHost.Entity).Children
+            .SelectMany(k => k is Ms2.Avm2.Flash.AsContainer mc ? mc.Children : Enumerable.Empty<Ms2.Avm2.Flash.AsDisplayObject>())
+            .First(k => k.InstanceName == "charactergroup");
+        var groupButton = ((Ms2.Avm2.Flash.AsContainer)charGroup).Children.First(k => k.InstanceName == "m_button");
+        var gb = charGroup.GetBounds(null);
+        bool hit = false; double gx = 0, gy = 0;
+        for (double y = gb.Y; !hit && y < gb.Y + gb.H; y += 2)
+            for (double x = gb.X; !hit && x < gb.X + gb.W; x += 2)
+                for (var t = menuPlayer.MouseTarget(x, y); t != null; t = t.Parent)
+                    if (t == groupButton) { gx = x; gy = y; hit = true; break; }
+        Assert.That(hit, Is.True, "the group button takes the pointer");
+        menuPlayer.MouseMove(gx + 1, gy + 1);
+        for (int i = 0; i < 10; i++) menuPlayer.Tick();
+
+        c.AddArrow(new GuideDialogArrow(10012, new(-20, 0, 0), 2, 1, 5, 0, "GameMenuDialog", -1,
+            new[] { "m_menus", "charactergroup" }, Array.Empty<string>(), "", 0));
+        var panel = ((Ms2.Avm2.Flash.AsContainer)h.Entity).Children
+            .FirstOrDefault(k => string.IsNullOrEmpty(k.InstanceName)) as Ms2.Avm2.Flash.AsContainer;
+        c.Process();
+        var arrow = panel.Children.Single();
+        Assert.That(Rt.ToBoolean(h.Get(arrow, "visible")), Is.True, "outside build mode the arrow shows at the menu");
+        Assert.That(isOpen.Check(g), Is.EqualTo(1));
+        Assert.That(menu.IsMenuExpanded("charactergroup"), Is.True, "the hovered group is expanded");
+        Assert.That(new MenuExpandCondition { MenuName = "charactergroup" }.Check(g), Is.EqualTo(1));
+
+        // build mode: the palette swaps the menu closed
+        menu.SwappedClosed = true;
+        c.Process();
+        Assert.That(DialogGates.FindOpen(registry, "GameMenuDialog"), Is.Null, "the arrows' lookup finds no game menu");
+        Assert.That(GuideControllerDialog.Of(menu).Hidden, Is.True);
+        Assert.That(GuideDialogLookup.Resolve("GameMenuDialog", Open), Is.Not.Null.And.Property("Hidden").True,
+            "the closed stand-in");
+        Assert.That(Rt.ToBoolean(h.Get(arrow, "visible")), Is.False, "the arrow hides in build mode");
+        Assert.That(c.ArrowPosition(10012), Is.Null);
+        Assert.That(isOpen.Check(g), Is.EqualTo(0), "isOpen=1 answers closed");
+        Assert.That(isClosed.Check(g), Is.EqualTo(1), "isOpen=0 answers closed");
+        Assert.That(menu.IsMenuExpanded("charactergroup"), Is.False, "no entry while closed");
+        Assert.That(new MenuExpandCondition { MenuName = "charactergroup" }.Check(g), Is.EqualTo(0));
+
+        // the palette's close opens it again
+        menu.SwappedClosed = false;
+        c.Process();
+        Assert.That(DialogGates.FindOpen(registry, "GameMenuDialog"), Is.SameAs(menu));
+        Assert.That(Rt.ToBoolean(h.Get(arrow, "visible")), Is.True, "the arrow shows again after build mode");
+        Assert.That(isOpen.Check(g), Is.EqualTo(1));
+    }
+
     [Test]
     [GameData]
     public void TheGameMenuWalkAddsTheLastPlainElementsHalfWidth()

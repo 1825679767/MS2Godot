@@ -298,6 +298,25 @@ public abstract class UiController
     /// <summary>vfunc_55 (uidialog.cpp:487): closed (m_68) with the close finished (m_c0 2), not while the close tween runs.</summary>
     public bool IsClosed => closed && closeState == 2;
 
+    /// <summary>
+    /// Closed by a swap the port does without unloading the movie: FUN_140ef4330 (uiugccubepalettedialog.cpp:2510) closes
+    /// the always-on game menu (CloseDialog(0x4e28), which unloads its script) while the build palette is open and opens it
+    /// again at :2500. The HUD keeps the movie loaded and hidden; while this is set the guide's lookups read the dialog as
+    /// the client's closed one (vfunc_55 1, GetScript() 0): no arrow finds it and its dialog conditions answer closed.
+    /// A change queues the guide's dialog event, as the close (uidialog.cpp:380) and the open (:585) do.
+    /// </summary>
+    public bool SwappedClosed
+    {
+        get => swappedClosed;
+        set
+        {
+            if (swappedClosed == value) return;
+            swappedClosed = value;
+            Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0);
+        }
+    }
+    bool swappedClosed;
+
     /// <summary>vfunc_52 (uidialog.cpp:220): the dialog has a m_dragBar child. Dialogs whose drag bar sits deeper override
     /// it (UIShopDialog returns 1).</summary>
     protected virtual bool HasDragBar => Host.Child("m_dragBar") != null;
