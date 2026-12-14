@@ -32,6 +32,11 @@ public static class SpecialNpcTalk
         return npcOnField ? Action.Start : Action.None;
     }
 
+    /// <summary>The npc the talk's sounds play at (CNpc::PlayStartSound, PlayEndSound, ShowPage's PlayVoiceAt at GetTalkNpc): the
+    /// talk's own npc, else the npc a mode 10 packet named (FUN_141b200d0 sets m_nNpcId although the talk is one without an npc:
+    /// its window shows the script's npc, FUN_141b213c0). Null: the voice plays at the local player.</summary>
+    public static T SoundNpc<T>(T talking, T packetNpc) where T : class => talking ?? packetNpc;
+
     /// <summary>The packet's CTalkScript as the client's own script type, so the window runs it as any talk: a kind-0 content is a
     /// cinematic page (its choices go to the pages their goto lists), a kind-1 content is a balloon line shown as a page.</summary>
     public static NpcScriptTable.Script ToScript(NpcTalkMessage.NpcTalkScript p)

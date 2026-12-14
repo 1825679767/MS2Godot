@@ -103,6 +103,10 @@ public sealed partial class NpcTalk : Node
     MovieDialog window;
     TalkCinematicController side;
     FieldNpcs.Placed talking;
+    /// <summary>The npc a mode 10 packet named (FUN_141b200d0's m_nNpcId): the talk is one without an npc (its window shows the
+    /// script's npc, <see cref="specialNpc"/>), but the start sound, the end sound and the page voice are the packet npc's
+    /// (<see cref="SpecialNpcTalk.SoundNpc"/>). Null for every other talk.</summary>
+    FieldNpcs.Placed packetNpc;
     /// <summary>m_nSpecialNpc: the npc id a talk without an npc shows (<see cref="BeginTalkWithoutNpc"/>), 0 otherwise.</summary>
     int specialNpc;
     /// <summary>The talk's 0x10 flag (SetTalkState(nFlags | 0x10)): a talk without an npc, whatever m_nSpecialNpc is;
@@ -796,7 +800,7 @@ public sealed partial class NpcTalk : Node
         wasScripted = player.ScriptDriven;
         player.ScriptDriven = true;
         player.Input2 = Vector2.Zero;
-        if (npc != null) Sound(npc.Row.SoundStart, npc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80: only with the npc found)
+        if (SpecialNpcTalk.SoundNpc(npc, packetNpc) is { } soundNpc) Sound(soundNpc.Row.SoundStart, soundNpc.Position);   // CNpc::PlayStartSound (FUN_141b1ff80, FUN_141b200d0: only with the npc found)
         var model = new UiModel(tables);
         model.Player.Level = PlayerLevel();
         model.Player.JobGroup = PlayerStats().JobGroup;     // the complete talk's reward items (FUN_140748050)
@@ -955,7 +959,7 @@ public sealed partial class NpcTalk : Node
         => talking == null ? null : find == null ? talking : find(talking.ObjectId);
 
     /// <summary>UITalkManager::GetTalkNpc (uitalkcinematic.cpp:1778): the talk's npc found again by its id, null when it has left.</summary>
-    FieldNpcs.Placed TalkNpcNow() => ResetTalkNpc(talking, live == null ? null : LiveNpc);
+    FieldNpcs.Placed TalkNpcNow() => ResetTalkNpc(SpecialNpcTalk.SoundNpc(talking, packetNpc), live == null ? null : LiveNpc);
 
     FieldNpcs.Placed LiveNpc(int objectId) => live.TalkNpcs.FirstOrDefault(x => x.ObjectId == objectId);
 
@@ -1089,6 +1093,10 @@ public sealed partial class NpcTalk : Node
                             script = SpecialNpcTalk.ToScript(s.Script);
                             flags = 0x10; questId = 0; page = 0;
                             talkQuests.Clear();
+                            // FUN_141b200d0 (:1479-1500): m_nNpcId is the packet's npc, whose start sound plays and which end sound and
+                            // page voice follow (packetNpc). The client's PC/npc vfunc_94 turn is the server's talk state here, as in
+                            // mode 1; m_nTalking stays the talk-without-npc's (live.TalkNpcId 0): its end sends nothing
+                            packetNpc = special;
                             OpenWindow(null, ButtonsWithoutNpc(), talkQuests);
                             return;
                         case SpecialNpcTalk.Action.ShowPage:
@@ -1318,7 +1326,7 @@ public sealed partial class NpcTalk : Node
         layer?.QueueFree();
         // a talk without an npc whose window went without its ResetTalk (TalkReset above) still closes the talk's dialogs
         bool endsNoNpcTalk = withoutNpc && !keepTalkingAfterTeardown && !noNpcTalkOver;
-        layer = null; window = null; side = null; talking = null; script = null; specialNpc = 0; withoutNpc = false;
+        layer = null; window = null; side = null; talking = null; packetNpc = null; script = null; specialNpc = 0; withoutNpc = false;
         if (!keepTalkingAfterTeardown) liveTalking = null;      // a talk ui opened from the window keeps the talk until its close
         keepTalkingAfterTeardown = false;
         noNpcTalkOver = false;

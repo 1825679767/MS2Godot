@@ -21,6 +21,16 @@ public class SpecialNpcTalkTests
         Assert.That(SpecialNpcTalk.Decide(sub, contents, talking, npcOnField), Is.EqualTo(expected));
 
     [Test]
+    public void ThePacketNpcIsWhereTheTalkSoundsPlayWhenTheTalkHasNoNpcOfItsOwn()
+    {
+        var talkNpc = new object();
+        var packetNpc = new object();
+        Assert.That(SpecialNpcTalk.SoundNpc(null, packetNpc), Is.SameAs(packetNpc), "a mode 10 talk: start sound, end sound and voice at the packet's npc");
+        Assert.That(SpecialNpcTalk.SoundNpc(talkNpc, packetNpc), Is.SameAs(talkNpc), "a talk with its own npc keeps it");
+        Assert.That(SpecialNpcTalk.SoundNpc<object>(null, null), Is.Null, "no npc at all: the voice falls back to the player");
+    }
+
+    [Test]
     public void ThePacketScriptRunsAsTheClientsOwnScript()
     {
         var p = new NpcTalkMessage.NpcTalkScript { NpcId = 11000012, PopupState = 3, PopupProp = 40, RandomPick = true };
