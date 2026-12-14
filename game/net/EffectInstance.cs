@@ -246,6 +246,8 @@ public sealed partial class EffectInstance : Node3D
     // draws the same vertices with its own material (MaterialOverride), and nothing here changes a built mesh, so a
     // footstep or cast effect replayed by each player shares it instead of building the arrays (and a surface material) again.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EffectMesh, ArrayMesh> builtMeshes = new();
+    /// <summary>The line meshes built (ModelBuilder.BuildLineMesh), one per line list mesh of a loaded scene.</summary>
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelMesh, ArrayMesh> builtLines = new();
     // the same with their bone indices and weights, for the skinned meshes drawn on their bones (FollowBones)
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EffectMesh, ArrayMesh> builtSkinMeshes = new();
     readonly Dictionary<FlipAnim, (Texture2D[] T, Variant[] V)> flips = new();   // each flipbook's frames and their Variants (SetupFlips)
@@ -1055,6 +1057,15 @@ void fragment() {
             else z.AddChild(ms.Node);
             GlowTwin(ms);
             meshes.Add(ms);
+        }
+        // a line list mesh (EffectScene.Lines: the spotlight proxy's outline) draws as the field draws one
+        // (ModelBuilder.BuildLineMesh), at its node's rest place. STILL-OPEN: a line mesh under a keyed, billboard or
+        // culled node keeps that rest place; the one placed (the spotlight proxy) has none
+        foreach (var (lm, node) in scene.Lines)
+        {
+            var w = Transform3D.Identity;
+            for (int k = node; k >= 0; k = scene.Nodes[k].Parent) w = rest[k] * w;
+            z.AddChild(Own(new MeshInstance3D { Mesh = builtLines.GetValue(lm, ModelBuilder.BuildLineMesh), Transform = w, Name = NodeName(lm.Name ?? "lines", "_lines"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }));
         }
         foreach (var d in scene.Systems)
         {

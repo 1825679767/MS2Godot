@@ -96,8 +96,24 @@ public class NifPrimitiveCensusTests
         Assert.That(l.Emissive, Is.EqualTo(new float[] { 0, 0, 0 }));
     }
 
+    /// <summary>The portal plays the spotlight proxy as a field effect (OnlyOnePortalPlacesALineModel), so the effect scene
+    /// carries its line mesh (EffectScene.Lines) beside its shell, on a node with no keys, billboard or culling: the effect draws
+    /// it at its rest place.</summary>
+    [Test, GameData]
+    public void SpotlightEffectSceneKeepsItsLines()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var sc = EffectScene.Load(NifFile.Load(new NifSpec(NifEnv.NifXml()), packs.Read("Resource/Model/Tool", "spotlight.nif")));
+        Assert.That(sc.Meshes, Has.Count.EqualTo(1));
+        Assert.That(sc.Lines, Has.Count.EqualTo(1));
+        Assert.That(sc.Lines[0].Mesh.Indices, Has.Length.EqualTo(184));
+        for (int k = sc.Lines[0].Node; k >= 0; k = sc.Nodes[k].Parent)
+            Assert.That(sc.Nodes[k].Anim == null && !sc.Nodes[k].Billboard && !sc.Nodes[k].Culled && sc.Nodes[k].Vis == null, $"node {k}");
+    }
+
     /// <summary>The fields that draw a model with line meshes: only the portal to 03000014 on 02000146_bf, whose model is the
-    /// spotlight proxy (a Portal_cube entity, IsVisible on), in both sets.</summary>
+    /// spotlight proxy (a Portal_cube entity, IsVisible on), in both sets. It plays as a field effect (a portal whose model is
+    /// an effect model, FieldBuilder), so its lines are drawn by the effect (EffectScene.Lines).</summary>
     [Test, GameData]
     public void OnlyOnePortalPlacesALineModel()
     {
@@ -118,9 +134,12 @@ public class NifPrimitiveCensusTests
                 if (llid == null || !llid.StartsWith("urn:llid:", StringComparison.Ordinal)) continue;
                 var (archive, entry) = assets.Resolve(llid);
                 if (archive != null && entry != null && LineNifs.ContainsKey($"{archive}/{entry}".Replace('\\', '/')))
-                    placed.Add($"{field}\t{e.Name}\t{archive}/{entry}\t{e.ModelName}\t{e.Bool("IsVisible", true)}");
+                {
+                    var md = ModelData.Load(NifFile.Load(new NifSpec(NifEnv.NifXml()), packs.Read(archive, entry)));
+                    placed.Add($"{field}\t{e.Name}\t{archive}/{entry}\t{e.ModelName}\t{e.Bool("IsVisible", true)}\t{e.HasMixin("Portal") && e.IsEffectModel(archive, md)}");
+                }
             }
         }
-        Assert.That(placed, Is.EqualTo(new[] { "02000146_bf\t99_to_03000014\tResource/Model/Tool/spotlight.nif\tPortal_cube\tTrue" }));
+        Assert.That(placed, Is.EqualTo(new[] { "02000146_bf\t99_to_03000014\tResource/Model/Tool/spotlight.nif\tPortal_cube\tTrue\tTrue" }));
     }
 }
