@@ -47,6 +47,7 @@ public sealed class FieldInteractDraws
     readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target)> meshes = new();
     readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target)> reactables = new();   // asset B's instances
     FieldProps props;
+    readonly HashSet<FieldEntity> outlineProps = new();                                         // no-state interact objects drawn by FieldProps
     readonly HashSet<FieldEntity> ownProps = new();                                             // own model drawn by FieldProps
     IReadOnlyDictionary<FieldEntity, FieldEntity> reactableProps = new Dictionary<FieldEntity, FieldEntity>();   // asset B's FieldProps twin
     readonly Dictionary<LiveInteractObject, StaticBody3D> boxes = new();
@@ -82,6 +83,9 @@ public sealed class FieldInteractDraws
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> BannerDraws { get; set; }
     /// <summary>A field lift's drawn instances (world/FieldLiftables.DrawsOf) by lift name; null for none.</summary>
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> LiftDraws { get; set; }
+    /// <summary>The drawn instances of the interact objects that have no state draws (FieldBuilder.InteractOutlineDraws: telescopes,
+    /// UI objects, ranking boards, guild posters), which only the highlight outlines.</summary>
+    public IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index, Transform3D Xf)>> OutlineOnlyDraws { get; set; }
 
     /// <summary>The outline copies drawn now (the player's included); none while nothing is highlighted.</summary>
     public int OutlineCopies
@@ -149,7 +153,11 @@ public sealed class FieldInteractDraws
     {
         props = fieldProps;
         if (props == null) return;
-        foreach (var e in drawnByProps) if (e.HasMixin("MS2InteractMesh")) ownProps.Add(e);
+        foreach (var e in drawnByProps)
+        {
+            if (e.HasMixin("MS2InteractMesh")) ownProps.Add(e);
+            else if (FieldBuilder.OutlineOnlyInteract(e)) outlineProps.Add(e);
+        }
         reactableProps = reactableTwins ?? reactableProps;
         foreach (var twin in reactableProps.Values) props.SetShown(twin, false);
     }
@@ -426,7 +434,9 @@ public sealed class FieldInteractDraws
         outlineColour ??= OutlineMaterial(new Color(0, 1, 0));   // colour index 1: the green channel
         if (meshes.TryGetValue(o.Entity, out var t) && t.Target.Shown) CopyInstances(t.Target, copies);
         if (reactables.TryGetValue(o.Entity, out var b) && b.Target.Shown) CopyInstances(b.Target, copies);
+        if (OutlineOnlyDraws != null && OutlineOnlyDraws.TryGetValue(o.Entity, out var plain)) copies.AddRange(InstanceOutline(plain));
         if (props != null && ownProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
+        if (props != null && outlineProps.Contains(o.Entity)) CopyMeshes(props.NodeOf(o.Entity), outlineColour, copies);
         if (ReactableProp(o.Entity) is { } twin) CopyMeshes(props.NodeOf(twin), outlineColour, copies);
         if (spawnedMeshes.TryGetValue(o, out var sm))
         {
