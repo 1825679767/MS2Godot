@@ -506,6 +506,7 @@ public sealed partial class AvatarView : Node
     {
         if (me != null) { me.Changed -= Redress; me = null; }
         EndSkinPreview();
+        instrument.Exit(); StopInstrumentEffects();   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;
         control.Zoom -= StartZoom;

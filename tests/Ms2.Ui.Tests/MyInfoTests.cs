@@ -1628,8 +1628,8 @@ public partial class MyInfoTests
 
         book.Apply(new Ms2.Net.Packets.ItemMessage.Add(new Ms2.Net.Packets.EquipItem { Id = 15000002, Uid = 900, InventorySlot = 0, Amount = 1 }));
         book.Apply(new Ms2.Net.Packets.ItemMessage.Add(new Ms2.Net.Packets.EquipItem { Id = 15000003, Uid = 901, InventorySlot = 1, Amount = 1 }));
-        c.OnCallback("notifySlotUse", new object[] { Slot(5), 1 });
         itemSounds.Clear();
+        c.OnCallback("notifySlotUse", new object[] { Slot(5), 1 });
         Assert.That((sent.Count, notices.Single()), Is.EqualTo((0, MyInfoController.InventoryFullKey)), "no empty cell in the item's tab: notice 67");
         Assert.That((itemSounds.Count, warnings.Single()), Is.EqualTo((0, InventoryController.BagWarningSound)), "the bag warning, no item sound");
         var w = c.WornSlot(Slot(4));
