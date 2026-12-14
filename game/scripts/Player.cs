@@ -604,7 +604,7 @@ public partial class Player : CharacterBody3D
                 break;
 
             case MoveState.Ladder:
-                LadderUpdate(input, jumpPressed, dt);
+                LadderUpdate(rawInput, jumpPressed, dt);
                 break;
 
             case MoveState.Rope:
@@ -1261,12 +1261,17 @@ public partial class Player : CharacterBody3D
     /// </summary>
     bool LadderOff => ladder != null && !ladder.Usable;
 
-    void LadderUpdate(Vector2 input, bool jumpPressed, float dt)
+    void LadderUpdate(Vector2 rawInput, bool jumpPressed, float dt)
     {
         if (jumpPressed)
         {
-            // StateLadder::vfunc_8: jump off
-            var d = WorldDir(input);
+            // StateLadder::vfunc_8 (stateladder.cpp:253-262): jump off with the live key direction (GetMoveDirection, no
+            // diagonal hold), cleared (m_pos98 too) when only the up key is down (FUN_1416749c0, neither side key, up down), as
+            // the rope's and the climb's jump off (state.cpp:1097-1099). The jump is then one without input:
+            // StateJump::FUN_1417d6620 takes no ladder from a held up key while it rises
+            var d = WorldDir(rawInput);
+            if (rawInput.X == 0 && rawInput.Y > 0) d = Vector3.Zero;
+            moveDir = d == Vector3.Zero ? Vector3.Zero : MoveInputDir(rawInput);
             StartJump(d, d != Vector3.Zero, 0x21);
             return;
         }
@@ -1300,7 +1305,7 @@ public partial class Player : CharacterBody3D
         // StateLadder::vfunc_3: a climb cycle per up / down key; 75 units over 200 ms from the sequence's "begin" key
         if (lsub == Ladder.Idle)
         {
-            if (input.Y > 0)
+            if (rawInput.Y > 0)
             {
                 // vfunc_3 sets 0x2b (stateladder.cpp:236-237) and UpdateClimb puts 0x2a back in the same update when the top
                 // holds the pc (:404-405, :419), so vfunc_9 plays the idle (0xc), never a climb cycle. With the Climbable flag
@@ -1308,7 +1313,7 @@ public partial class Player : CharacterBody3D
                 if (!LadderOff && Climbs.Find(pos, 1, ladder) == null && TopHold(pos, 0, out _) == LadderTop.HoldIdle) return;
                 lsub = Ladder.Up; stepRunning = false; stepBegan = false;
             }
-            else if (input.Y < 0) { lsub = Ladder.Down; stepRunning = false; stepBegan = false; }
+            else if (rawInput.Y < 0) { lsub = Ladder.Down; stepRunning = false; stepBegan = false; }
             else return;
             PlayAct(lsub == Ladder.Up ? (upFlip ? Act.LadderLUp : Act.LadderRUp) : (downFlip ? Act.LadderLDown : Act.LadderRDown), restart: true);
         }
