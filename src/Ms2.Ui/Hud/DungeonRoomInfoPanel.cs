@@ -696,6 +696,9 @@ public sealed class DungeonRoomInfoPanel
         Show(addExtra, false);
     }
 
+    /// <summary>The tooltip of a reward preview slot (the binder's ItemInfoSlot, through NotifyDragSlot::GetSlotTooltip); null for another name.</summary>
+    public IDictionary<string, object> SlotTooltip(string name) => slotBinder?.SlotTooltip(name);
+
     /// <summary>
     /// UIDungeonRoomInfo::RefreshRewardPreview (@0x1412b2250, uidungeonroomdialog.cpp:966-1054): clears the binder; with a local player
     /// and a room, takes the room's preview row (RewardPreview_dungeon.xml, <see cref="RewardPreviewTable.GetDungeon"/>) filtered by the

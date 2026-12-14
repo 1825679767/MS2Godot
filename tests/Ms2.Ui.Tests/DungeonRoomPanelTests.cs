@@ -982,6 +982,31 @@ public class DungeonRoomPanelTests
         Assert.That(RewardSlots(e).Select(s => s.Item.ItemId), Is.EqualTo(expected.Select(x => x.ItemId)));
     }
 
+    /// <summary>The dialog's own item tooltip (NotifyDragSlot::GetSlotTooltip): every reward slot of every room answers with its item's lines, an empty slot with none.</summary>
+    [Test]
+    [GameData]
+    public void EveryRewardSlotOfEveryRoomAnswersItsItemsTooltip()
+    {
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0 && r.RewardDropBoxIds.Count > 0).ToList();
+        if (rooms.Count == 0) Assert.Ignore("no rooms with reward boxes");
+        var e = Make(rooms[0], before: x => x.Model.HasLocalPlayer = true);
+        int checkedSlots = 0;
+        foreach (var r in rooms)
+        {
+            e.Panel.SetRoom(r);
+            e.Panel.Refresh();
+            foreach (var kv in e.Model.ItemSlots.Where(k => k.Key.StartsWith("DungeonRoomDialog_", StringComparison.Ordinal)).ToList())
+            {
+                var tip = e.C.GetSlotTooltip(kv.Key);
+                Assert.That(tip, Is.Not.Null, $"room {r.Id} {kv.Key}");
+                Assert.That(tip.Count, Is.GreaterThan(0), $"room {r.Id} {kv.Key} item {kv.Value.Item?.ItemId}");
+                checkedSlots++;
+            }
+        }
+        Assert.That(checkedSlots, Is.GreaterThan(0));
+        TestContext.Out.WriteLine($"{rooms.Count} rooms, {checkedSlots} reward slots answered");
+    }
+
     [Test]
     [GameData]
     public void TheRewardGridFollowsTheRoomItIsRefreshedFor()

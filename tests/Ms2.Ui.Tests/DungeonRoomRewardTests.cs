@@ -369,4 +369,36 @@ public class DungeonRoomRewardTests
         TestContext.Out.WriteLine($"made items listed by the rooms: {items}, counted transfer types: {counted}, tradable entries: {tradable}");
         if (items == 0) Assert.Ignore("this data lists no items");
     }
+
+    /// <summary>
+    /// A reward preview slot's tooltip (the binder's ItemInfoSlot through NotifyDragSlot::GetSlotTooltip): every item the rooms list gives
+    /// an item tooltip through its bound slot name; another name gives none. Before, the dialogs answered no slot name, so hovering a reward
+    /// showed nothing.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryPreviewSlotAnswersItsItemsTooltip()
+    {
+        var t = Tables();
+        var model = new UiModel(t) { HasLocalPlayer = true };
+        var binder = new ItemSlotBinder(model, "DungeonRoomDialog") { IconType = 0x403 };
+        int items = 0;
+        var seen = new HashSet<int>();
+        foreach (var room in t.DungeonRooms.RoomList)
+            foreach (var entry in DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60))
+            {
+                if (!seen.Add(entry.ItemId)) continue;
+                var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
+                if (item == null) continue;
+                string name = binder.BindItem(item);
+                var tip = binder.SlotTooltip(name);
+                Assert.That(tip, Is.Not.Null, name);
+                Assert.That(tip.Count, Is.GreaterThan(0), "item " + entry.ItemId + " has a tooltip body");
+                items++;
+            }
+        Assert.That(binder.SlotTooltip("Other_1"), Is.Null, "a name the binder did not bind");
+        binder.Clear();
+        TestContext.Out.WriteLine("preview items with a slot tooltip: " + items);
+        if (items == 0) Assert.Ignore("this data lists no items");
+    }
 }

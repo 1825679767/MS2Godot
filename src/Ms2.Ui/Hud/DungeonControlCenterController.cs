@@ -82,6 +82,9 @@ public sealed class DungeonControlCenterController : UiController
         base.Close();
     }
 
+    /// <summary>The weekly reward slot's tooltip ("DungeonControlCenter_n", m_binder): the item's tooltip.</summary>
+    public override IDictionary<string, object> GetSlotTooltip(string name) => binder?.SlotTooltip(name);
+
     /// <summary>The packets the find component sends (FUN_140710590).</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>ToggleDialog(0x4eda): the party search window.</summary>
