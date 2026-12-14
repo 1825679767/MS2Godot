@@ -128,6 +128,9 @@ public interface IRemotePc : ISkillMotionOwner
     /// SetOffset: the cast's sequence again from <paramref name="time"/> (s); the next frame throws its text keys from 0
     /// to the new time.</summary>
     void SeekCast(float time);
+    /// <summary>The cast sequence's length (s, NiSequenceData::GetDuration), -1 without a sequence: what FUN_141b6fe90 gives
+    /// for a key the sequence lacks (FUN_141b6fee0, util.cpp:806-807); see <see cref="RemotePcStates.CastKeyOrLength"/>.</summary>
+    float CastLength => -1f;
     /// <summary>GetPushControl()-&gt;m_pos18 != ZERO (FUN_1417dc4c0, statemanager.cpp:600): a push moves the PC, so a record
     /// does not correct its position.</summary>
     bool Pushed { get; }
@@ -1173,7 +1176,7 @@ public sealed class RemotePcStates
     {
         if (Cur != StateSkill) return;
         if (castTags != null && castTags.TryGetValue(key, out var fx) && SkillTagEffects.Plays(pc.CastKeyTime(key), castInLoop,
-                false, castLoop, pc.CastKeyTime("loopstart"), pc.CastKeyTime("loopend"), pc.CastKeyTime("charging_attack")))
+                false, castLoop, CastKeyOrLength("loopstart"), CastKeyOrLength("loopend"), CastKeyOrLength("charging_attack")))
             castTagIds.Set(key, TagEffect?.Invoke(key, fx) ?? 0);   // the record's m_n9c stays 0 for this PC
         if (SkillTagEffects.IsEventSoundKey(key)) EventSound?.Invoke(key);   // :834-841, the PC's event voice
         if (key == "loopstart") castInLoop = true;   // :844, before the m_bLoop test
@@ -1277,14 +1280,25 @@ public sealed class RemotePcStates
         }
         else if (!castLoop && start)
         {
-            float at = pc.CastKeyTime("charging_attack");
-            if (at < 0) return;       // STILL-OPEN: FUN_141b6fe90 gives -FLT_MAX for a missing key, SetOffset far before 0
+            // FUN_141b6fe90: the key's time, the sequence's length without the key (util.cpp:806-807); below 0 only
+            // without a sequence, where the client returns before (GetActiveSequence null, :1467-1469)
+            float at = CastKeyOrLength("charging_attack");
+            if (at < 0) return;
             pc.SeekCast(at);
             castLoop = true;
             castCharging = false;
             castRepeat = 0;
             castLoopStart = at;
         }
+    }
+
+    /// <summary>FUN_141b6fe90(m_pSequence, <paramref name="key"/>, 1.0f) (@0x141b6fe90, util.cpp:793-808): the key's time
+    /// in the cast's sequence, else FUN_141b6fee0's GetDuration (:806-807), so a missing key is the sequence's end; -1 (the
+    /// client's -FLT_MAX) only without a sequence.</summary>
+    float CastKeyOrLength(string key)
+    {
+        float t = pc.CastKeyTime(key);
+        return t >= 0f ? t : pc.CastLength;
     }
 
     /// <summary>

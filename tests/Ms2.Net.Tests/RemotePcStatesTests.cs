@@ -110,6 +110,7 @@ public class RemotePcStatesTests {
         }
         public readonly Dictionary<string, float> CastKeys = new();
         public float CastKeyTime(string key) => CastKeys.TryGetValue(key, out float t) ? t : -1f;
+        public float CastLength { get; set; } = -1f;
         public readonly List<float> Seeks = new();
         public void SeekCast(float time) => Seeks.Add(time);
         public bool Ledge;
@@ -1226,6 +1227,32 @@ public class RemotePcStatesTests {
         sm.CastTextKey("e0", 0.1f);
         sm.CastTextKey("e1", 0.6f);
         Assert.That(played, Is.EqualTo(new[] { "e0", "e1" }));
+    }
+
+    [Test] public void AReleaseWithoutAChargingAttackKeyPlaysFromTheSequencesEnd() {
+        // FUN_1417ec630 (stateskill.cpp:1470-1477) reads "charging_attack" through FUN_141b6fe90, which gives the sequence's
+        // length for a missing key (util.cpp:806-807): the release seeks to the end and ends the loop; the tag test
+        // (TextKeyEvent :812-818) then holds back every key before that end
+        var b = new Body { CastLength = 1.5f };
+        b.CastKeys["e0"] = 0.4f;
+        var sm = new RemotePcStates(b);
+        var played = new List<string>();
+        sm.TagEffect = (k, _) => { played.Add(k); return 0; };
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Cast(10200001, true, Vector3.Zero, 0f, tagEffects: new Dictionary<string, string> { ["e0"] = "a" });
+        Assert.That(sm.CastRepeat, Is.EqualTo(20));
+        sm.SkillSync(0f, Vector2.Zero, false, true);
+        Assert.That((sm.CastRepeat, b.Seeks.Count), Is.EqualTo((0, 1)));
+        Assert.That(b.Seeks[0], Is.EqualTo(1.5f));
+        sm.CastTextKey("e0", 0.4f);
+        Assert.That(played, Is.Empty);
+        // without a sequence (no length either) the release does nothing, as the client's GetActiveSequence null return
+        var b2 = new Body();
+        var sm2 = new RemotePcStates(b2);
+        sm2.Spawn(); Run(sm2, 0.5f);
+        sm2.Cast(10200001, true, Vector3.Zero, 0f);
+        sm2.SkillSync(0f, Vector2.Zero, false, true);
+        Assert.That((sm2.CastRepeat, b2.Seeks.Count), Is.EqualTo((20, 0)));
     }
 
     [Test] public void TheCastsKeptTagEffectsEndWithItsSkillState() {

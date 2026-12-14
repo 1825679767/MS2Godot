@@ -683,6 +683,11 @@ public sealed partial class RemotePc : IRemotePc
     public float CastKeyTime(string key) => Mount != null ? Mount.TextKeyTime(currentAct < 0 ? currentName : null, key)
         : Anims?.TextKey(currentAct < 0 ? currentName : null, key) ?? -1f;
 
+    /// <summary>The cast sequence's length (NiSequenceData::GetDuration), -1 without one (<see cref="IRemotePc.CastLength"/>).</summary>
+    public float CastLength => currentAct >= 0 || currentName == null ? -1f
+        : Mount != null ? (Mount.Length(currentName) is var l && l > 0 ? (float)l : -1f)
+        : Anims != null && Anims.Kf.TryGetValue(currentName, out var kf) ? (float)kf.Duration : -1f;
+
     /// <summary>The body a cast of this PC plays on (<see cref="RemotePcStates.CastOwner"/>): its ridee while it rides, else
     /// itself. <see cref="PlaySkill"/> is called on it, with a sequence key of its own model.</summary>
     public RemotePc CastBody => Ridee != null && States.CastOwner == Ridee.States ? Ridee : this;
