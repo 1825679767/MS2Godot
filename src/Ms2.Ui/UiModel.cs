@@ -191,15 +191,15 @@ public sealed class UiModel
 
     public void Notify(StatusEvent e) => Notify(e, 0);
 
-    long statusDelta;
+    long? statusDelta;
     /// <summary>The amount the status event being delivered carries (NotifyStatusChanged(0xb, nDelta), scenestategame.cpp:7050:
     /// the merat change; NotifyChangedTokenMoney's amount at +0x28): 0 for an event without one. Valid inside a listener.</summary>
-    public long StatusDelta => localPlayerOf != null && statusDelta == 0 ? localPlayerOf.StatusDelta : statusDelta;
+    public long StatusDelta => statusDelta ?? localPlayerOf?.StatusDelta ?? 0;
 
     /// <summary>NotifyStatusChanged(e, delta): the listeners hear the event with <see cref="StatusDelta"/> set to <paramref name="delta"/>.</summary>
     public void Notify(StatusEvent e, long delta)
     {
-        long was = statusDelta;
+        long? was = statusDelta;
         statusDelta = delta;
         try { changed?.Invoke(e); }
         finally { statusDelta = was; }

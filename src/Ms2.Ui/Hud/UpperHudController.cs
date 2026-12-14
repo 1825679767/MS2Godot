@@ -373,7 +373,8 @@ public sealed class UpperHudController : UiController
     {
         if (clip is not AsDisplayObject) return;
         if (Rt.ToString(Host.Get(clip, "name")).Length == 0) return;                    // GetName().IsEmpty()
-        Host.Invoke(clip, "gotoAndPlay", 1.0);
+        if (clip is AsMovieClip) Host.Invoke(clip, "gotoAndPlay", 1.0);
+        if (!Host.Has(clip, "numChildren") || !Host.Has(clip, "getChildAt")) return;   // FUN_140d00050 (gfxutilwrappers.cpp:289)
         int n = Rt.ToInt32(Host.Get(clip, "numChildren"));
         for (int i = 0; i < n; i++) PlayFromStart(Host.Invoke(clip, "getChildAt", (double)i));
     }

@@ -18,6 +18,21 @@ public partial class HudTests
 
     static bool Visible(UiHost h, string name) => ((AsDisplayObject)h.FindNamed(name)).visible;
 
+    /// <summary>A child model's own Notify(e, 0) inside a parent's dispatch of a gain says 0, not the parent's amount.</summary>
+    [Test]
+    public void AChildModelsZeroDeltaIsNotTheParentsDelta()
+    {
+        var parent = Model();
+        var child = new UiModel(parent.Tables, parent);
+        var seen = new System.Collections.Generic.List<long>();
+        bool nested = false;
+        child.Changed += _ => seen.Add(child.StatusDelta);
+        parent.Changed += _ => { if (nested) return; nested = true; child.Notify(StatusEvent.Merat, 0); };
+        parent.Notify(StatusEvent.Merat, 1000);
+        Assert.That(seen, Does.Contain(0L), "the nested zero-delta event reads 0");
+        Assert.That(seen, Does.Contain(1000L), "the parent's event reads its own amount");
+    }
+
     [Test]
     [GameData]
     public void EveryUpperHudCurrencyEffectPlaysOnAGainAndNotOtherwise()

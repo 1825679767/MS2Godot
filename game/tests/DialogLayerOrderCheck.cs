@@ -126,7 +126,7 @@ public partial class DialogLayerOrderDriver : Node
 
     /// <summary>The quest navigation's slot (its markers and the player's distance text follow world points) must come before every
     /// window under the same parent: GitHub issue #151, the distance drew over the inventory. The client's own layer for it
-    /// (0x1f, uiquestnavigation.cpp:502) is over the windows (0x19); ours is the upper HUD's layer, under them.</summary>
+    /// (0x1f, uiquestnavigation.cpp:502) is over the windows (0x19); ours is the action guide's layer (9), under them.</summary>
     void NavigationUnderWindows(string step, Node parent, params MovieDialog[] windows)
     {
         var slot = parent.GetNodeOrNull("uiquestnavigation");

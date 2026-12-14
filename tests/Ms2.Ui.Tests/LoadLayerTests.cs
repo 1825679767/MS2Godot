@@ -33,7 +33,7 @@ public class LoadLayerTests
         (typeof(EmoticonController), CommonDepth.Emoticon),                 // uiservice.cpp:948
         (typeof(BuffBalloonController), CommonDepth.HpBar),                 // uiservice.cpp:950
         (typeof(ActionTooltipController), CommonDepth.ActionGuide),         // uiactiontooltip.cpp:86
-        (typeof(QuestNavigationController), CommonDepth.UpperHud),          // client 0x1f (uiquestnavigation.cpp:502); under the windows, GitHub issue #151
+        (typeof(QuestNavigationController), CommonDepth.ActionGuide),        // client 0x1f (uiquestnavigation.cpp:502); under the windows, GitHub issue #151
         (typeof(RewardNotifyController), CommonDepth.HeadUpDisplay),        // uirewardnotify.cpp:155
         (typeof(FameContentsNotifyController), CommonDepth.HeadUpDisplay),  // uirewardnotify.cpp:691
         (typeof(SystemTextController), CommonDepth.SystemText),             // uisystemtext.cpp:140
@@ -74,6 +74,27 @@ public class LoadLayerTests
             if (c.LoadLayer != layer) wrong.Add($"{type.Name}: {c.LoadLayer}, want {layer}");
         }
         Assert.That(wrong, Is.Empty);
+    }
+
+    /// <summary>The quest navigation is under the windows (GitHub issue #151) in a layer the client's 0x1f layer's switches also drive:
+    /// the beauty shop and the mini games show layer 0xb again (uiservice.cpp:831,848) but keep 0x1f hidden.</summary>
+    [Test]
+    public void QuestNavigationMatchesHeadUpDisplayHideSwitches()
+    {
+        int nav = LayerOf<QuestNavigationController>();
+        Assert.That(nav, Is.LessThan(CommonDepth.Dialog));
+        void Check(string what, Action<MovieLayers> step)
+        {
+            var layers = new MovieLayers();
+            step(layers);
+            Assert.That(layers.IsVisible(nav), Is.EqualTo(layers.IsVisible(CommonDepth.HeadUpDisplay)), what);
+        }
+        Check("beauty shop", l => l.EnterSubScene(SubSceneId.BeautyShop));
+        Check("mini game", l => l.EnterSubScene(SubSceneId.MiniGame));
+        Check("talk", l => l.EnterTalk());
+        Check("cut scene", l => l.EnterCutScene());
+        Check("ui hidden", l => l.EnterUiHidden());
+        for (int s = 0; s <= 3; s++) { int step = s; Check($"step {step}", l => l.SetVisibleStep(step)); }
     }
 
     [Test]

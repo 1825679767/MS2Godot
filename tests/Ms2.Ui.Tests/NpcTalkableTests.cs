@@ -238,6 +238,19 @@ public class NpcTalkableTests
     /// talks to it exactly with a quest mark, a function kind or a &lt;script&gt; talk; the pick on a quest-less npc exactly with a kind or
     /// a &lt;script&gt; talk.
     /// </summary>
+    /// <summary>HasNpcTalks runs every frame near a friendly npc and per npc on each mouse pick: no allocation.</summary>
+    [Test]
+    [GameData]
+    public void HasNpcTalksAllocatesNothing()
+    {
+        var d = Load("MS2_DATA", "KR");
+        int npcId = d.Scripts.AllNpcs().First(n => n.Scripts.Count > 0).Id;
+        d.Scripts.HasNpcTalks(npcId);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) d.Scripts.HasNpcTalks(npcId);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0));
+    }
+
     [DataCase("MS2_DATA", "KR")]
     [DataCase("MS2_GMS2_DATA", "NA")]
     [GameData]
