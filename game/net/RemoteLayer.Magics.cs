@@ -481,7 +481,7 @@ public sealed partial class RemoteLayer
         if (!filled) FillMagicObjects();   // HitPushOf filled them for this packet (positions and facings unchanged since)
         damageHitEffects.Clear();
         DamageHitEffects.Records(d, attack, data?.ArrowRecord ?? false, data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject,
-            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints);
+            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches());
         foreach (var fx in damageHitEffects)
         {
             PlayDamageHitEffect(fx);
@@ -541,13 +541,19 @@ public sealed partial class RemoteLayer
         FillMagicObjects();
         damageHitEffects.Clear();
         DamageHitEffects.SplashRecords(d, attack, findHitObject ??= FindHitObject, hitEffects, (uint)Time.GetTicksMsec(),
-            damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight());
+            damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight(), HitSwitches());
         foreach (var fx in damageHitEffects)
         {
             PlayDamageHitEffect(fx);
         }
         damageHitEffects.Clear();
     }
+
+    /// <summary>The hit effects' switches (<see cref="HitEffectSwitches"/>): CContentShutdown 0x73 from the server's flags.
+    /// The update is on and no owner is hidden: COptimizer's update flags are not ported (see RemotePc.PlayEffects) and the
+    /// "optimalHide" game option is not applied (<see cref="Ms2.Ui.Skills.IBuffMotionEffects.OptimalHidden"/>).</summary>
+    static HitEffectSwitches HitSwitches() =>
+        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true);
 
     /// <summary>
     /// What one record gives an npc target's death push (CNpc::vfunc_33 :1873-1890 for a cast, vfunc_35 :1983-1984 for a
@@ -598,7 +604,8 @@ public sealed partial class RemoteLayer
             float half = (c.Body.MaxZ - c.Body.MinZ) * 0.5f;
             var extent = c.Kind == HitKind.Npc ? DamageHitEffects.NpcExtent(c.CollisionOffset, rot, half, c.BoundOffset)
                 : new System.Numerics.Vector3(0, 0, half);
-            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss), c.FixedBig);
+            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss), c.FixedBig,
+                c.Kind == HitKind.Pc && c.Dead);
             return true;
         }
         o = default;
