@@ -848,6 +848,29 @@ public sealed partial class RemotePc : IRemotePc
         string name = Anims?.EntryName((Act)action, index);
         return name != null && PlayNamed(name, rate);
     }
+    /// <summary>The body's clock (s), the <see cref="Tick"/> time.</summary>
+    public double Clock => gameTime;
+    /// <summary>The transition the last started sequence took from the one before (s), 0 with none.</summary>
+    public double StartedBlend => startedBlend;
+    /// <summary>A BLEND's held destination still waits for the blend's end.</summary>
+    public bool BlendHolds => blendHold >= 0;
+    /// <summary>The playing sequence's own kf name (NiActorManager's AnimActivated name), null on a mount or before the
+    /// first.</summary>
+    public string PlayingSequenceName => Mount == null && currentName != null ? Anims?.SequenceName(currentName) : null;
+    /// <summary>
+    /// CAnimationManager::SetAnimationOffset (animationmanager.cpp:310-319) from StateUseFurniture::vfunc_3's sync
+    /// (stateusefurnituredata.cpp:212-229): the playing sequence's time becomes <paramref name="seconds"/>, wrapped for a
+    /// looping kf, clamped for a clamped one. Under a BLEND's held destination nothing changes: the blend's end sets the
+    /// offset again from its first frame (NiControllerSequence.cpp:398-406, <see cref="TickBlendHold"/>). On a mount the
+    /// rider's body is not the sequence played. No allocation beyond the clip's wrapper.
+    /// </summary>
+    public void SyncSequenceTime(double seconds)
+    {
+        if (Mount != null || blendHold >= 0 || Anim == null || currentName == null || Anim.CurrentAnimation != currentName) return;
+        double len = Anim.CurrentAnimationLength;
+        bool loop = len > 0 && Anim.GetAnimation(currentName) is { } a && a.LoopMode != Godot.Animation.LoopModeEnum.None;
+        Anim.Seek(Ms2.Ui.UseFurnitureState.SequenceTimeAt(seconds, len, loop), true);
+    }
     /// <summary>The sequence playing is the one <see cref="PlayNamed"/> plays for <paramref name="name"/>.</summary>
     public bool IsNamed(string name) => currentName != null && Mount == null && Anims?.Played(name, WeaponPrefix) == currentName;
     /// <summary>FUN_14166de90(action, current): the sequence playing is the action's, or one of its names under the weapon
@@ -1100,6 +1123,8 @@ public sealed partial class RemotePc : IRemotePc
     internal RemoteBakes.Slot Baked;
     // the blend of the last play, for the baked route's follow of it (SequenceBegun)
     float playedBlend;
+    // the same blend kept past SequenceBegun, for StateUseFurniture's activation time (StartedBlend)
+    float startedBlend;
 
     /// <summary>
     /// Plays <paramref name="key"/> with the transition from the current sequence (<see cref="Blend"/>). A BLEND holds the
@@ -1121,6 +1146,7 @@ public sealed partial class RemotePc : IRemotePc
         Anim.Play(key, b, hold ? 0f : 1f);
         blendHold = hold ? (float)b : -1f;
         playedBlend = (float)b;
+        startedBlend = (float)b;
     }
 
     // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none.

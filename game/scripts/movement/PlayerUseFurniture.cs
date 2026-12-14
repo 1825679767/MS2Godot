@@ -29,6 +29,10 @@ public partial class Player
     /// from the field's cube layer; <see cref="UseFurnitureState.BoneFind.NoNode"/> for a cube the layer does not draw.</summary>
     public UseFurnitureState.BoneLookup FurnitureBone;
 
+    /// <summary>The cube entity's active sequence time (vfunc_3, :216-222), from the field's cube layer; false for a cube
+    /// with no actor.</summary>
+    public UseFurnitureState.SequenceTimeLookup FurnitureCubeTime;
+
     /// <summary>
     /// vfunc_59(0x29) with the cube key (StateUseFurnitureData, FunctionCube mode 6 flag 1, functioncubeobject.cpp:2453):
     /// CStateManager::ChangeState (statemanager.cpp:297) is not forced, so a PC already in 0x29 stays as it is; then
@@ -46,10 +50,56 @@ public partial class Player
         if (!string.IsNullOrEmpty(enter.EmotionId))
             PlayFace(enter.EmotionId, true);
         if (!string.IsNullOrEmpty(enter.Animation))
-            PlaySequence(enter.Animation, 1f, true);
+            PlayFurnitureAnimation(enter.Animation);
         if (!string.IsNullOrEmpty(enter.StartEffect) && StartFurnitureEffect != null)
             Furniture.ActiveEffectHandle = StartFurnitureEffect(enter.StartEffect);
         return true;
+    }
+
+    /// <summary>
+    /// <c>PlayAnimation(m_strModel /*firstAnimation*/, 1.0f, false, false)</c> (stateusefurnituredata.cpp:188-190):
+    /// PCBase::PlayAnimation (@0x14166dd20, pcbase.cpp:1521) to CAnimationManager::PlayAnimation (animationmanager.cpp:238-290),
+    /// which takes the weapon prefix plus the name first, else the bare name, and returns false without a play for the
+    /// sequence already the target (bForce false, :274-275). The body's clips are keyed by the lower-case kf name and loaded
+    /// on first use (<see cref="ActionAnims.Played"/>), so the data's mixed-case name is resolved, not played as given. A
+    /// sequence that starts activates when its transition from the sequence before ends (NiActorManager's AnimActivated,
+    /// StateUseFurniture::AnimActivated :361-375), which arms the sync to the cube's time. Returns the key, null when the
+    /// body lacks the name (the client's false: the pose stays).
+    /// </summary>
+    public string PlayFurnitureAnimation(string name)
+    {
+        if (Anims == null || Anim == null) return null;
+        string key = Anims.Played(name, WeaponPrefix);
+        if (key == null) return null;
+        if (key == CurrentAnim && Anim.IsPlaying()) return key;
+        // PlaySequence's transition: none for the first sequence or the same one
+        var tr = string.IsNullOrEmpty(CurrentAnim) || key == CurrentAnim ? null : Anims.Transition(CurrentAnim, key) ?? Anims.DefaultTransition;
+        PlaySequence(key, 1f, restart: false);
+        Furniture.AnimationStarted(Anims.SequenceName(key), gameTime, tr?.Duration ?? 0);
+        return key;
+    }
+
+    /// <summary>
+    /// StateUseFurniture::vfunc_3's head (stateusefurnituredata.cpp:212-229), once after the furniture sequence activated:
+    /// the PC's active sequence takes the cube entity's sequence time (PCBase::FUN_14166de50 ->
+    /// CAnimationManager::SetAnimationOffset, animationmanager.cpp:310-319, NiControllerSequence::SetOffset), so the body
+    /// and the cube play in phase. The sequence activates when its transition ends (a BLEND's held first frame,
+    /// NiControllerSequence.cpp:398-406, then AnimActivated, NiActorManager.cpp:498-507), so the sync follows the hold. A
+    /// sync taken under a new held blend changes nothing (that blend's end sets the offset again). Nothing allocated; the time is the
+    /// cube clip's position in its cycle (STILL-OPEN: the client's offset is the cube sequence's whole run; the two agree
+    /// while the cube's cycle is the PC sequence's).
+    /// </summary>
+    void SyncFurniturePhase()
+    {
+        // a stopped clip keeps the sync pending (nothing to offset yet)
+        if (Anim != null && Anim.IsPlaying() && Furniture.TakePhaseSync(FurnitureCubeTime, out double seconds) && blendHold < 0 && !string.IsNullOrEmpty(CurrentAnim))
+        {
+            double len = Anim.CurrentAnimationLength;
+            bool loop = len > 0 && Anim.GetAnimation(CurrentAnim) is { } a && a.LoopMode != Animation.LoopModeEnum.None;
+            Anim.Seek(UseFurnitureState.SequenceTimeAt(seconds, len, loop), true);
+        }
+        // the activation after the sync: the client's actor manager raises it after the state's frame, the sync is the next
+        if (Furniture.ActivationPending) Furniture.TickActivation(gameTime, Anims?.SequenceName(CurrentAnim), blendHold >= 0);
     }
 
     /// <summary>vfunc_59(1) from StateUseFurniture: the server's flag 0 for the own PC (functioncubeobject.cpp:2453-2456), the
@@ -97,6 +147,7 @@ public partial class Player
     /// </summary>
     void UseFurniturePose()
     {
+        SyncFurniturePhase();
         if (!Furniture.HasCube || !Furniture.UsePcMove) return;
         var cube = Cubes?.Cells?.Functions.Find(Furniture.FurnitureKey);
         if (cube == null) { Enter(MoveState.Idle); return; }
@@ -148,7 +199,8 @@ public partial class Player
 
     /// <summary>StateUseFurniture::vfunc_5 (@0x141284050, stateusefurnituredata.cpp:318-358): the kept start effect stops,
     /// the end effect plays once; with the cube the own PC sends mode 5 and goes back to the saved position; then upright
-    /// with its current yaw (SetRotationAndTargetYaw((0, 0, vfunc_20().z))).</summary>
+    /// with its current yaw (SetRotationAndTargetYaw((0, 0, vfunc_20().z))). The face is not rested here: the furniture's
+    /// emotion stays until StateIdle's entry rests it (FUN_14166f8f0(0, 1), stateidle.cpp:190) or its timer ends.</summary>
     void UseFurnitureExit()
     {
         var r = Furniture.Exit(isOwnPc: true);
@@ -159,6 +211,5 @@ public partial class Player
         if (r.HadCube)
             GlobalPosition = new Vector3(r.RestorePosition.X, r.RestorePosition.Z, -r.RestorePosition.Y);
         FaceRotZ(yawDeg);
-        RestFace();
     }
 }

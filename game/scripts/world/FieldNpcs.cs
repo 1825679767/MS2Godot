@@ -216,6 +216,16 @@ public sealed class FieldNpcs
         /// EndOfSequence time), 0 before the first.</summary>
         public double SequenceLength { get; private set; }
 
+        /// <summary>The active sequence's time (s) in its cycle (the sequence's m_fOffset-shifted local time that
+        /// StateUseFurniture::vfunc_3 reads, stateusefurnituredata.cpp:216-222); false with no sequence playing.</summary>
+        public bool SequenceTime(out double seconds)
+        {
+            seconds = 0;
+            if (player == null || !GodotObject.IsInstanceValid(player) || Sequence == null || !player.IsPlaying()) return false;
+            seconds = player.CurrentAnimationPosition;
+            return true;
+        }
+
         readonly Node3D body;   // Place's "Body": the entity's z rotation turns it
         float yaw = float.NaN;  // the turn Pose last gave the body (radians)
 

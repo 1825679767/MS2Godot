@@ -18,6 +18,9 @@ public partial class RemoteLayer
     /// cube layer; <see cref="UseFurnitureState.BoneFind.NoNode"/> for a cube the layer does not draw.</summary>
     public UseFurnitureState.BoneLookup FurnitureBone;
 
+    /// <summary>The cube entity's active sequence time (vfunc_3, :212-229), from the field's cube layer.</summary>
+    public UseFurnitureState.SequenceTimeLookup FurnitureCubeTime;
+
     void OnRemoteFurnitureEntered(Remote r, string key)
     {
         if (r?.Pc == null) return;
@@ -30,18 +33,26 @@ public partial class RemoteLayer
         if (!string.IsNullOrEmpty(enter.EmotionId))
             r.Pc.Face(enter.EmotionId);
         if (!string.IsNullOrEmpty(enter.Animation))
-            r.Pc.PlaySequence(enter.Animation, 1f);
+        {
+            // the sequence already playing is not played again (animationmanager.cpp:274-275): no AnimActivated
+            bool starts = !r.Pc.IsNamed(enter.Animation) || r.Pc.Anim?.IsPlaying() != true;
+            if (r.Pc.PlayNamed(enter.Animation, 1f) && starts) st.AnimationStarted(r.Pc.PlayingSequenceName, r.Pc.Clock, r.Pc.StartedBlend);
+        }
         if (!string.IsNullOrEmpty(enter.StartEffect) && r.Visual != null)
             st.ActiveEffectHandle = SpawnKeptEffect(enter.StartEffect, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
         RemoteFurnitureFrame(r);
     }
 
-    /// <summary>StateUseFurniture::vfunc_3 for a remote PC, each frame: with the cube and <c>firstUsePCMove</c> the PC on the
-    /// bone; the cube gone from the field leaves to StateIdle (:278-283); a node without the bone does nothing.</summary>
+    /// <summary>StateUseFurniture::vfunc_3 for a remote PC, each frame: once after the furniture sequence activated, its
+    /// time from the cube's sequence (:212-229); with the cube and <c>firstUsePCMove</c> the PC on the bone; the cube gone
+    /// from the field leaves to StateIdle (:278-283); a node without the bone does nothing.</summary>
     void RemoteFurnitureFrame(Remote r)
     {
         if (r?.Pc == null || !remoteFurniture.TryGetValue(r.ObjectId, out var st)) return;
-        if (!st.Active || !st.HasCube || !st.UsePcMove) return;
+        if (!st.Active || !st.HasCube) return;
+        if (st.TakePhaseSync(FurnitureCubeTime, out double cubeTime)) r.Pc.SyncSequenceTime(cubeTime);
+        if (st.ActivationPending) st.TickActivation(r.Pc.Clock, r.Pc.PlayingSequenceName, r.Pc.BlendHolds);
+        if (!st.UsePcMove) return;
         var cube = LiveSession.Instance?.FieldCubeCells()?.Functions?.Find(st.FurnitureKey);
         if (cube == null) { r.Pc.States.ChangeState(Ms2.Net.Replay.RemotePcStates.StateIdle); return; }
         System.Numerics.Vector3 bonePos = default;
@@ -72,7 +83,7 @@ public partial class RemoteLayer
         float yaw = r.Pc.RotationZ;
         r.Pc.RotationZ = yaw;   // the setter puts the visual back to the yaw alone
         r.Pc.States.TargetYaw = yaw;
-        r.Pc.FaceRest(true);
+        // the face is not rested here (vfunc_5 has no rest): StateIdle's entry rests it (stateidle.cpp:190)
     }
 
     void ClearRemoteFurniture(int objectId)
