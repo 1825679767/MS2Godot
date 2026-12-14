@@ -208,6 +208,15 @@ public sealed class GameClient {
     public static string HostOf(IPAddress packet, string fallback) =>
         packet == null || packet.Equals(IPAddress.Any) ? fallback ?? IPAddress.Loopback.ToString() : packet.ToString();
 
+    /// <summary>
+    /// The host a server-list entry (ServerList 0x0B) connects to: its address text, or <paramref name="fallback"/>
+    /// (the login host) when the entry carries no address ("0.0.0.0" / empty) - the same 0.0.0.0 rule as
+    /// <see cref="HostOf(IPAddress,string)"/>, so UIServerListDialog::ConnectToServer's ConnectTo reaches the login
+    /// host when the list leaves the world address wildcard (a server bound to 0.0.0.0).
+    /// </summary>
+    public static string HostOf(string address, string fallback) =>
+        string.IsNullOrEmpty(address) || address == IPAddress.Any.ToString() ? fallback ?? IPAddress.Loopback.ToString() : address;
+
     /// <summary>"ip:port" for the connect log line and the error messages.</summary>
     public static string EndpointText(string host, int port) => host.Contains(':') ? $"[{host}]:{port}" : $"{host}:{port}";
 
