@@ -1897,6 +1897,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (hp.Max > 0 && hp.Current <= 0) LiveSession.Instance?.InteractNpcs?.SetDead(hp.ObjectId, true);
                     break;
                 case NpcAttackSpeedEvent asp: npcs.SetAttackSpeed(asp.ObjectId, asp.Current); break;
+                case NpcMoveSpeedEvent ms: npcs.SetMoveSpeed(ms.ObjectId, ms.Current); break;
                 case NpcStanceEvent st:
                     npcs.Stance(st.ObjectId, st.Battle);
                     if (LiveSession.LiveCheck) GD.Print($"live: npc {st.ObjectId} emotion {(st.Battle ? 1 : 0)}");

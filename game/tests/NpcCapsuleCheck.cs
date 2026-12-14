@@ -22,6 +22,8 @@ namespace Ms2Godot.Tests;
 /// - A blob shadow over a live npc lies on the floor under it: the shadow's ground ray takes groups 0x389 (PCBase::vfunc_93).
 /// - A standing npc, and a corpse eased onto its block, keep their root unwritten through NpcLayer's frame (CNpc::vfunc_53
 ///   adds the velocity 0): a write moves the capsule body in the physics server and the npc's model nodes.
+/// - A live npc removed from the field keeps its capsule at its place and group for the body's stay (the runner stops at it),
+///   and the capsule goes with the body (~PCBase, pcbase.cpp:825-829).
 /// Quits with 0 when all hold, else 1.
 /// MS2_NPC_CAPSULE_PERF=N (a measurement, not a check): after the checks, N live npcs run NpcLayer's frame with the
 /// runner stepping among them, 300 frames each standing and walking a circle, with their capsule bodies and then with the
@@ -173,6 +175,25 @@ public partial class NpcCapsuleCheck : Node3D
         npcs.Remove(5, false);
     }
 
+    // A live npc removed from the field (not dead): its controller stays in the scene at its place and group until the body
+    // is released (~PCBase deletes it, pcbase.cpp:825-829), so the runner still stops at it during the stay; the body and the
+    // capsule go together once the stay is over.
+    void RemovedStays()
+    {
+        npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 6, NpcId = table0 }));
+        var npc = GetNode<Node3D>("Npc6");
+        Place(npc, new Vector3(0, 4, 0));
+        float live = Rush(0);
+        npcs.Remove(6, false);
+        var body = npc.GetNodeOrNull<StaticBody3D>("Capsule");
+        Check(body != null && body.CollisionLayer == 1u << 4, $"the removed npc's capsule is {(body == null ? "gone" : $"layer {body.CollisionLayer:x}")}, not kept in group 4");
+        float removed = Rush(0);
+        Check(removed < 0 && Mathf.Abs(removed - live) < 0.01f, $"the runner passes the removed npc's place (x {removed:0}, at the live npc {live:0})");
+        for (int f = 0; f < 60; f++) npcs.Process(1f / 60);
+        Check(!GodotObject.IsInstanceValid(npc) || npc.IsQueuedForDeletion(), "the removed body is not freed after its stay");
+        GD.Print($"npc capsule check: the runner stops at x {removed:0} at a removed npc during its stay (live {live:0})");
+    }
+
     // The click to move ray and its forward probe pass a live npc (FUN_140ad3740 picks block models only; FUN_140ad2830's
     // probe is groups 0x201): a click down onto the npc picks the floor under it, the probe at the npc has no hit, and the
     // probe still hits a group 0 wall. An all-layers ray (what both cast before) hits the capsule.
@@ -266,6 +287,7 @@ public partial class NpcCapsuleCheck : Node3D
             GD.Print($"npc capsule check: plain move ends at x {plain:0}, the ignore-20 move at {ignored:0}, past the dead npc at {dead:0}");
             Pressed();
             SolidChest();
+            RemovedStays();
         }
         foreach (var f in fails) GD.Print($"npc capsule check: FAIL {f}");
         GD.Print($"npc capsule check: {(fails.Count == 0 ? "OK" : "FAIL")}");

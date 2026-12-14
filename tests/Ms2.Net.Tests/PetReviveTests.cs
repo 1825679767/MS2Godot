@@ -26,7 +26,7 @@ public class PetReviveTests
         Assert.That(NpcStates.BlockEntersPet(0x30, false), Is.True);
         Assert.That(NpcStates.BlockEntersPet(0x30, true), Is.False, "a stunned pet takes no state change but the four branches'");
         for (int s = 0; s < 256; s++)
-            if (s != 0x30 && s != 0x32)
+            if (s != 0x30 && s != 0x31 && s != 0x32)
                 foreach (bool stunned in new[] { false, true })
                     Assert.That(NpcStates.BlockEntersPet((byte)s, stunned), Is.EqualTo(NpcStates.BlockEnters((byte)s, stunned)), $"state 0x{s:x}");
     }
@@ -46,7 +46,7 @@ public class PetReviveTests
         Assert.That(NpcStates.BlockEnters(0x32), Is.False, "a plain npc has no StateSummonItemPick");
         Assert.That(NpcStates.BlockEntersPet(0x32, false), Is.True);
         Assert.That(NpcStates.BlockEntersPet(0x32, true), Is.False, "a stunned pet takes no state change but the four branches'");
-        Assert.That(NpcStates.BlockEntersPet(0x31, false), Is.False, "StateSummonExpire (0x31) is NOT PORTED (pet voice needs a pet balloon actor)");
+        Assert.That(NpcStates.BlockEntersPet(0x31, false), Is.True, "StateSummonExpire (0x31) is a pet state");
     }
 
     [Test]

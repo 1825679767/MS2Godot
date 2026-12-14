@@ -77,6 +77,8 @@ public sealed partial class NpcLayer
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
+        /// <summary>The npc row's model scale (m_spNpcData's m_model.m_fScale), the base of a pet's scale rate (<see cref="ScaleRateOf"/>).</summary>
+        public float RowScale = 1f;
         public Godot.Vector3 Target; public float TargetYaw; public int Sequence = -1; public string Playing = "";
         public short AnimKey;                     // m_nDE8: the last sync block's sequence key, 0 until one came (CNpc ctor, :509)
         public string OwnerEffect = "";           // m_strEC8: the owner effect (NpcNotice mode 1)
@@ -86,6 +88,8 @@ public sealed partial class NpcLayer
         public Node3D ModelNode;                  // the body's Model node (the hp bar's Eff_UI anchor), null on a placeholder
         public StaticBody3D TerrainBox;           // CNpc m_pD68: the terrain_physx body box, released at the death and the removal
         public StaticBody3D Capsule;              // m_unk_150: the controller capsule, group 4 alive, 5 dead or capsule-ignored
+        public int CapsuleGroup = -1;             // the capsule's group as vfunc_126 last set it (Ms2.Ui.NpcControllerGroup)
+        public bool CapsuleIgnore;                // the row's capsule ignore, a solid prop or a pet: vfunc_126 never gives group 4
         public string Kfm;                        // m_strED8: the kfm the actor loads (the row's, or NpcNotice mode 2's)
         public int RideOwner;                     // m_nF20: the actor the npc rides on (NpcRide mode 1, a boss's FieldAddNpc), 0 for none
         public long AccumDamage;                  // m_nEE0: the accumulated damage (NpcRide mode 0, FieldAddNpc's damaged hp bar tag)
@@ -100,7 +104,7 @@ public sealed partial class NpcLayer
         public Func<string, float> SequenceLength;                   // GetAnimationDuration on this body, made on the first spawn
         public float RowAniSpeed = 1f, BuffA8 = 1f, BuffRatio = 1f;   // the row's anispeed; the buff list's scale multiplier (m_fScaleA8) and the eased scale ratio
         public readonly Ms2.Ui.Skills.NpcRegenState Regen = new();   // StateRegen (0x17): the hide, Regen_A, the regen effect and line, then idle
-        public float AniSpeed = 1f, TurnCap;      // the Run_ speed (the row's anispeed times ScaleRate) and rotationSpeed (the turn cap, degrees per second)
+        public float AniSpeed = 1f, TurnCap;      // the Run_ speed (the row's anispeed times ScaleRateOf) and rotationSpeed (the turn cap, degrees per second)
         public bool Placeholder, Dead;
         public bool QuestMasked;                  // m_nEB8: the field's quest mask table has a mask for the npc (CNpc init, :2106)
         public bool OptionHidden;                 // CPet::vfunc_53 (:293-297): FUN_140b10150 held at the last once-a-second check (the pet options)
@@ -135,6 +139,8 @@ public sealed partial class NpcLayer
         public bool StatDeath;
         public long HpPrev;                       // the HP stat's current before its last change (FUN_141670a60(4), m_unk_508): 0 at spawn (pcbase.cpp:799)
         public long AttackSpeed;                  // the attack speed stat's current value (FUN_141670a00(0xd)): FieldAddNpc's, then the Stat packets'
+        public float MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(0);   // PCBase::vfunc_96: calc_msiR of the movement speed stat (0xe), 0 until a Stat packet sets it
+        public Ms2.Net.Replay.NpcWalkRate Walk;   // the walk state's kept rate pair (StateWalkNPC +0x40/+0x44)
         public string LastCastSequence;           // StateSkill m_strSequence: the last cast's sequence name (FUN_1417f0940 :2246)
         public float CastSpeed = 1f;              // StateSkill m_fSpeed: the cast's motion speed (GetMotionSpeedScale)
         public readonly Ms2.Ui.Skills.NpcCastLoop CastLoop = new();   // StateSkill m_nRepeat and the loop keys of the cast sequence
@@ -166,7 +172,12 @@ public sealed partial class NpcLayer
         public byte State
         {
             get => state;
-            set { if (value != Ms2.Net.Replay.PetReviveState.StateId) Revive.LeaveNow(); state = value; }
+            set
+            {
+                if (value != Ms2.Net.Replay.PetReviveState.StateId) Revive.LeaveNow();
+                if (value != Ms2.Net.Replay.PetExpireState.StateId) Expire.LeaveNow();
+                state = value;
+            }
         }
         /// <summary>A pet (FieldAddPet, a CPet): it also has StateSummonRevive (<see cref="Ms2.Net.Replay.NpcStates.BlockEntersPet"/>).</summary>
         public bool Pet;
@@ -176,6 +187,8 @@ public sealed partial class NpcLayer
         public bool TamingMax;                       // CPet IsTamingPointMax: the tag carries the tamed prefix
         /// <summary>The pet's StateSummonRevive timer, and whether the state was entered (<see cref="PetReviveStep"/>).</summary>
         public readonly Ms2.Net.Replay.PetReviveState Revive = new();
+        /// <summary>The pet's StateSummonExpire timer (<see cref="PetExpireStep"/>).</summary>
+        public readonly Ms2.Net.Replay.PetExpireState Expire = new();
         /// <summary>StateSummonRevive::vfunc_9's sequences, found on its first frame: Tired_A's id (-1: none) and the IDLE action's
         /// (vfunc_123(0)'s names, FUN_14166de90's key 0 list).</summary>
         public int ReviveTiredSeq = -2;
@@ -240,7 +253,7 @@ public sealed partial class NpcLayer
     readonly Dictionary<(int, string), Model> changedModels = new();   // NpcNotice mode 2's kfm models, by row id and kfm
     readonly Dictionary<int, Inst> inst = new();
     readonly Dictionary<int, int> lives = new();
-    public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing;
+    public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing, WalkReplays;
     public readonly HashSet<string> MissingModels = new();
     public int Count => inst.Count;
     /// <summary>Whether an npc of the object id is in the field.</summary>
@@ -537,7 +550,8 @@ public sealed partial class NpcLayer
         var model = ModelFor(row, kfm);
         var root = new Node3D { Name = $"Npc{n.ObjectId}" };
         float scaleAc = e.Pet?.ScaleAc(row.Scale) ?? row.Scale;
-        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, AniSpeed = row.AniSpeed * ScaleRate(1f, scaleAc), RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
+        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, RowScale = row.Scale, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
+        i.AniSpeed = row.AniSpeed * ScaleRateOf(i, 1f);
         i.DeadAction = row.RandomDeadDefaultAction(crtRand);
         i.Level = n.Level == 0 ? row.Level : (ushort)n.Level;
         if (model != null)
@@ -560,19 +574,20 @@ public sealed partial class NpcLayer
         i.VisualBase = i.Visual.Position;
         i.HeightBase = row.CapsuleHeight * i.ScaleAc;
         i.Height = i.HeightBase * i.BuffRatio;
-        // CNpc's load makes the controller (FUN_141670d50, unit_14108e1e0_npcactorandvibrate.cpp:2101); the spawn's
-        // vfunc_126(m_unk_15c == 0, 0) (:541) puts it in group 4, or 5 with the row's capsule ignore. The PC's sweep
-        // (0x399) stops at group 4 unless the move leaves it out (a skill motion's ignoreCollisionGroups).
-        // STILL-OPEN: vfunc_126 returns first for an npc with a quest mask when b is 0 (m_nEB8, QuestMaskTable::HasNpcMask
-        // at the load, :2106; the return at :849), so such an npc keeps the controller's group from its creation; that
-        // group and the quest mask table are not ported, so it gets 4 or 5 here as well
-        i.Capsule = World.NpcPresence.CapsuleBody(row, World.NpcPresence.ControllerGroup(true, row));
+        // CNpc's load makes the controller (PCBase::vfunc_10, pcbase.cpp:914-917) and keeps whether the field's quest mask
+        // table has the npc (m_nEB8, unit_14108e1e0_npcactorandvibrate.cpp:2106); the spawn's vfunc_126(m_unk_15c == 0, 0)
+        // (:541) puts it in group 4, or 5 with the row's capsule ignore, and returns first for a masked npc, whose group
+        // UpdateQuestVisibility (:542) sets right after it (Ms2.Ui.NpcControllerGroup). The PC's sweep (0x399) stops at
+        // group 4 unless the move leaves it out (a skill motion's ignoreCollisionGroups).
+        i.QuestMasked = QuestMasks?.Invoke() is { } qm && qm.HasMask(n.NpcId);
+        // a pet's vfunc_126 (CPet, unit_140b0f4c0_petactor.cpp:250-253) always sets group 5
+        i.CapsuleIgnore = i.Pet || World.NpcPresence.ControllerGroup(true, row) != World.NpcPresence.NpcGroup;
+        i.CapsuleGroup = Ms2.Ui.NpcControllerGroup.Spawn(i.QuestMasked, i.CapsuleIgnore) ?? World.NpcPresence.NpcGroup;
+        i.Capsule = World.NpcPresence.CapsuleBody(row, i.CapsuleGroup);
         root.AddChild(i.Capsule);
         parent.AddChild(root);
         root.Position = i.Target;
         Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet);
-        // CNpc init (:2106) keeps whether the field's quest mask table has the npc; CNpc::vfunc_10 (:542) runs the mask once
-        i.QuestMasked = QuestMasks?.Invoke() is { } qm && qm.HasMask(n.NpcId);
         UpdateQuestVisibility(i);
         if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
         // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688): the spawn's pose, in the field beside the npc
@@ -610,6 +625,7 @@ public sealed partial class NpcLayer
             AttachOwnerEffect(i);
         }
         i.AttackSpeed = n.Stats[2].Spirit;         // CNpc::vfunc_90's second value of each row is stat 0xd
+        if (n.OneStat == Ms2.Net.Replay.MoveSpeedRate.MovementSpeedStat) i.MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(n.OneStatValues[2]);
         i.RideOwner = n.BossValue;                 // OnFieldAddNpc (scenestategame.cpp:3574): FUN_141095290, 0 for a non-boss npc
         i.AccumDamage = n.AccumulatedDamage;       // :3577, FUN_141095240, 0 without the tag
         i.Life = lives[n.ObjectId] = lives.GetValueOrDefault(n.ObjectId, -1) + 1;
@@ -777,8 +793,13 @@ public sealed partial class NpcLayer
     /// (<see cref="Ms2.Net.Replay.NpcSpawnFade"/>, unless the row turns the fade off) with its shadow casting off, and is
     /// freed once 0.5 s have passed (<see cref="Leave"/>). OnFieldDeadNpc (<paramref name="dead"/>, @0x1417197c0) is
     /// <see cref="Die"/>(1), the body stays until it is removed.
-    /// STILL-OPEN: the removed body's capsule is dropped at once (where the client's controller goes is not read), and its
-    /// animation runs on while it stays.
+    /// The removal (WorldService::FUN_141bbb7f0, worldservice_1.cpp:3202-3244) takes the npc out of the object maps, so the
+    /// frame's actor loop (:9692-9704, GameObject::FUN_14123bb30 to vfunc_53) no longer moves it or ticks its states; its
+    /// entity lives on until the timed list lets go of it (GameObject::vfunc_14 destroys it, gameobject.cpp:278-291), so the
+    /// animation service keeps playing its current sequence while it stays. Its controller (m_unk_150) stays in the physics
+    /// scene at the last place and group until ~PCBase deletes it (pcbase.cpp:825-829; ~GameObjectController releases the
+    /// NxController, unit_14123f5b0_gameobjectcontrollerphysxhelpers.cpp:55-71): a live npc's capsule still stops the player for
+    /// the stay, and goes with the body (<see cref="Leave"/>).
     /// </summary>
     public void Remove(int id, bool dead)
     {
@@ -799,7 +820,7 @@ public sealed partial class NpcLayer
         var row = i.Talk?.Row ?? i.Model?.Row;
         if (!i.Placeholder && row != null && Ms2.Net.Replay.NpcSpawnFade.Fades(row.SpawnAlphaAnimation)) StartFade(i, Ms2.Net.Replay.AlphaFade.Out(Now));
         if (!i.Placeholder) FieldShadows.CastersOff(i.Visual);   // FUN_1410932c0(false)
-        if (i.Capsule != null && GodotObject.IsInstanceValid(i.Capsule)) { i.Root.RemoveChild(i.Capsule); i.Capsule.QueueFree(); }
+        // the capsule stays with the body until its release: ~PCBase deletes the controller (pcbase.cpp:825-829)
         i.Root.Name = RemovedName;                  // a new npc of the id takes its name
         i.RemovedAt = Now;
         i.RemovedId = id;
@@ -1382,7 +1403,7 @@ public sealed partial class NpcLayer
         var a = Anim(i.Model, seqId, i.Baked != null);
         // the play sets the height off the ground from the name first (animationmanager.cpp:266-271), 0 for one the body lacks
         i.LiftDropped = a == null;
-        if (a == null) { SequencesMissing++; return; }
+        if (a == null) { SequencesMissing++; LiftSet(i); return; }
         var (name, key) = SeqName(seqId);
         if (force || i.Playing != name)
             i.SeqEnd = i.Model.Ends.TryGetValue(seqId, out var end)
@@ -1399,6 +1420,7 @@ public sealed partial class NpcLayer
         i.PlayedAt = Now; i.PlaySpeed = speed;
         Widen(i, seqId, a);
         i.Playing = name; i.Sequence = seqId; SequencesPlayed++;
+        LiftSet(i);
         // kept once per play, so the skill state's end (SkillEnd) reads no animation state each frame; from the player's
         // position, since a Play of the animation already playing goes on from where it is rather than from its start.
         // A looping kf's "end" key is thrown once per pass (NiControllerSequence.cpp:542-589), so its first pass ends there too
@@ -1713,7 +1735,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id);
         return i.Sequence == seq.Id ? i.Playing : null;
     }
@@ -1735,7 +1757,7 @@ public sealed partial class NpcLayer
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
         i.LastCastSequence = name;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id, i.CastSpeed, force);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {id} cast {name} at speed {i.CastSpeed:0.###} (attack speed {i.AttackSpeed}, sequenceSpeed {motion.SequenceSpeed}){(force ? ", from its start" : "")}");
         return i.Sequence == seq.Id ? i.Playing : null;
@@ -1752,6 +1774,26 @@ public sealed partial class NpcLayer
     public void SetAttackSpeed(int id, long current)
     {
         if (inst.TryGetValue(id, out var i)) i.AttackSpeed = current;
+    }
+
+    /// <summary>A Stat packet's movement speed (stat 0xe) for the npc <paramref name="id"/> (CNpc::vfunc_90's SetStat): its
+    /// move-speed rate (PCBase::vfunc_96, calc_msiR), which the walk state compares each tick (<see cref="WalkStep"/>).</summary>
+    public void SetMoveSpeed(int id, long current)
+    {
+        if (inst.TryGetValue(id, out var i)) i.MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(current);
+    }
+
+    /// <summary>StateWalkNPC::vfunc_9 (@0x141800cb0, statewalk.cpp:451-463), each frame in the walk state: when the npc's
+    /// move-speed rate or scale rate (<see cref="ScaleRate"/> of the buff list's multiplier) is not the pair the state keeps, it keeps
+    /// them and plays the current sequence again from its start at m_f938, 1 for a CNpc (<see cref="Ms2.Net.Replay.NpcWalkRate"/>).
+    /// The entry sets the pair to 1 and 1 and an npc's move-speed rate is 0.07 without a movement speed stat, so the first frame
+    /// in the state plays the block's sequence again at 1.</summary>
+    void WalkStep(Inst i)
+    {
+        if (!i.Walk.Tick(i.MoveRate, ScaleRateOf(i, i.BuffA8)) || i.Model == null || i.Sequence < 0) return;
+        Play(i, i.Sequence, Ms2.Net.Replay.NpcWalkRate.ReplaySpeed, true);
+        WalkReplays++;
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Talk.ObjectId} walk replay {i.Playing} at {Ms2.Net.Replay.NpcWalkRate.ReplaySpeed} (move rate {i.MoveRate:0.###}, scale rate {i.Walk.Scale:0.###})");
     }
 
     /// <summary>PCBase::vfunc_112 on an npc (CNpc::vfunc_112 @0x141090740 returns early for a dead npc whose corpse is
@@ -1852,9 +1894,9 @@ public sealed partial class NpcLayer
         var seq = i.Model.Kfm.ByName(name);
         // PlayAnimation of a sequence the model lacks plays nothing, but it has set the height off the ground for that name
         // first (animationmanager.cpp:267-271: GetHeightFromGround of a name with no item is 0)
-        if (seq == null) { i.LiftDropped = true; return; }
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return; }
         var a = Anim(i.Model, seq.Id, i.Baked != null);
-        if (a == null) { SequencesMissing++; i.LiftDropped = true; return; }
+        if (a == null) { SequencesMissing++; i.LiftDropped = true; LiftSet(i); return; }
         Play(i, seq.Id, 1f, force: true, hold: true);
         i.LiftDropped = false;
         CorpseHits++;
@@ -2130,7 +2172,7 @@ public sealed partial class NpcLayer
     public void SetBuffScale(int id, float a8, float dt)
     {
         if (!inst.TryGetValue(id, out var i) || i.Visual == null || i.Placeholder) return;
-        if (a8 != i.BuffA8) { i.BuffA8 = a8; i.AniSpeed = i.RowAniSpeed * ScaleRate(a8, i.ScaleAc); }
+        if (a8 != i.BuffA8) { i.BuffA8 = a8; i.AniSpeed = i.RowAniSpeed * ScaleRateOf(i, a8); }
         if (i.BuffRatio == a8) return;
         i.BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(i.BuffRatio, a8, dt);
         i.Visual.Scale = Godot.Vector3.One * (i.ScaleAc * i.BuffRatio);
@@ -2534,7 +2576,7 @@ public sealed partial class NpcLayer
         if (!string.IsNullOrEmpty(dead)) FieldAudio.Instance?.PlayEventAt(dead, i.Root.GlobalPosition);
         BossGone(id, i);
         if (i.HpMat != null) { i.HpBarNode?.QueueFree(); i.HpMat = null; i.HpBarNode = null; }
-        if (i.Capsule != null) World.NpcPresence.SetGroup(i.Capsule, World.NpcPresence.DeadGroup);
+        SetCapsuleGroup(i, World.NpcPresence.DeadGroup);   // StateDeadNPC::vfunc_4 (statedead.cpp:248)
         ReleaseTerrainBox(i);                       // CNpc::vfunc_125 (:2126): FUN_141099ab0
         i.DeadAnim = row?.DeadSequence(show, i.DeadAction);   // StateDeadNPC::vfunc_4: m_strAnim
         i.DeadFinished = false;
@@ -2563,6 +2605,7 @@ public sealed partial class NpcLayer
         i.Player.SpeedScale = 1f;      // StateDeadNPC::vfunc_4 plays it at 1.0 (statedead.cpp:250), whatever the last block's speed
         SyncBaked(i, 0.1f);
         i.Playing = name; i.Sequence = seq.Id;
+        LiftSet(i);
         // EndOfSequence of the death sequence (statedead.cpp:291-309) at the end of its first pass, looping kf or not
         // (DeadStep); a body without a death sequence never gets there
         i.DeadPass.Start();
@@ -2593,7 +2636,9 @@ public sealed partial class NpcLayer
     /// as from the block position, the ratio clamped to 0.8 - 1.2 scales the velocity so the npc catches up, unless that is within 3 % of 1.
     /// The animation plays at the block's speed, unclamped (CAnimationManager::PlayAnimation passes fScale through); a Run_ sequence at the
     /// row's anispeed times PCBase::vfunc_97 (<see cref="ScaleRate"/>), times the unclamped ratio while it catches up. As in
-    /// CAnimationManager::PlayAnimation the speed only takes when the sequence changes.
+    /// CAnimationManager::PlayAnimation the speed only takes when the sequence changes. A block that enters the walk state (2) has
+    /// its sequence played again at 1 on the state's first frame (<see cref="WalkStep"/>), so the Run_ speed holds only for a Run_
+    /// that starts while the npc already walks.
     /// STILL-OPEN: a block speed of 0 is no clean freeze in either client: Godot scales the cross-fade by SpeedScale too, and the
     /// client's frequency 0 gives a NaN or infinite sequence time (NiControllerSequence.cpp:755).
     /// A jump block (-2/-3) starts the arc mover m_unkDB0 (<see cref="Ms2.Net.Replay.NpcJumpArc"/>, :916-929). One without the arc data
@@ -2728,7 +2773,24 @@ public sealed partial class NpcLayer
     void UpdateQuestVisibility(Inst i)
     {
         if (!i.QuestMasked || QuestMasks?.Invoke() is not { } qm) return;
-        SetHideReason(i, Ms2.Ui.NpcQuestVisibility.HideReasonQuest, !qm.Shows(i.NpcId));
+        bool shows = qm.Shows(i.NpcId);
+        SetHideReason(i, Ms2.Ui.NpcQuestVisibility.HideReasonQuest, !shows);
+        SetCapsuleGroup(i, Ms2.Ui.NpcControllerGroup.Quest(true, shows, i.Dead, i.CapsuleIgnore));
+    }
+
+    /// <summary>CNpc::vfunc_43 (@0x1410945c0, unit_14108e1e0_npcactorandvibrate.cpp:1414-1423) after a PlayAnimation set the
+    /// height off the ground (<see cref="SequenceLift"/>): the controller leaves group 4 while the sequence lifts the npc
+    /// (<see cref="Ms2.Ui.NpcControllerGroup.Lift"/>); a masked npc keeps its group.</summary>
+    void LiftSet(Inst i) => SetCapsuleGroup(i, Ms2.Ui.NpcControllerGroup.Lift(i.QuestMasked, SequenceLift(i), i.Dead, i.CapsuleIgnore));
+
+    /// <summary>GameObjectController::SetCollisionGroup on the npc's capsule; nothing for vfunc_126's early return (null)
+    /// or the group it already has.</summary>
+    void SetCapsuleGroup(Inst i, int? group)
+    {
+        if (group is not { } g || g == i.CapsuleGroup) return;
+        i.CapsuleGroup = g;
+        if (i.Capsule != null) World.NpcPresence.SetGroup(i.Capsule, g);
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} controller group {g}");
     }
 
     /// <summary>WorldService::FUN_141bd3ae0 (worldservice_1.cpp:7152-7158): every npc's quest mask again, on the quest
@@ -2901,6 +2963,11 @@ public sealed partial class NpcLayer
     /// <summary>StateIdlePet::PlayPetVoice(kind) on the pet of this object id (<see cref="World.NpcEmoticons.PetVoiceLine"/>): the
     /// text the balloon shows, null for none.</summary>
     public Func<int, int, string> PetVoiceLine = (id, kind) => World.NpcEmoticons.Live?.PetVoiceLine(id, kind);
+    /// <summary>CPet::FUN_140b114e0(kind) on the pet of this object id (<see cref="World.NpcEmoticons.PetSayLine"/>), the call
+    /// StateSummonExpire makes: the text the balloon shows, null for none.</summary>
+    public Func<int, int, string> PetSayLine = (id, kind) => World.NpcEmoticons.Live?.PetSayLine(id, kind);
+    /// <summary>PetTiredTime in ms (<see cref="World.NpcEmoticons.PetTiredTimeMs"/>).</summary>
+    public Func<uint> PetTiredTimeMs = () => World.NpcEmoticons.Live?.PetTiredTimeMs ?? Ms2.Net.Replay.PetExpireState.DefaultTiredTimeMs;
     /// <summary>StateIdlePet::EndOfSequence's voice part on the pet of this object id (<see cref="World.NpcEmoticons.PetSequenceEnded"/>):
     /// true when m_nVoiced was set and no balloon shows (the sub-state goes back to 1).</summary>
     public Func<int, bool> PetSequenceEnded = id => World.NpcEmoticons.Live?.PetSequenceEnded(id) ?? true;
@@ -2914,7 +2981,7 @@ public sealed partial class NpcLayer
     bool PlayNamed(Inst i, string name, float speed, bool force)
     {
         var seq = i.Model?.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = i.Model != null; return false; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = i.Model != null; LiftSet(i); return false; }   // animationmanager.cpp:266-271: the height is 0 first
         if (!force && seq.Id == i.Sequence) return false;
         int before = SequencesPlayed;
         Play(i, seq.Id, speed, force);
@@ -3072,6 +3139,7 @@ public sealed partial class NpcLayer
         if (stunned && Ms2.Net.Replay.NpcStates.BlockEnters(state) && !Ms2.Net.Replay.NpcStates.BlockEnters(state, true)) StunBlockedStates++;
         if ((i.Pet ? Ms2.Net.Replay.NpcStates.BlockEntersPet(state, stunned) : Ms2.Net.Replay.NpcStates.BlockEnters(state, stunned)) && !i.Dead)
         {
+            if (Ms2.Net.Replay.NpcWalkRate.Enters(i.State, state)) i.Walk = Ms2.Net.Replay.NpcWalkRate.Enter();   // StateWalkNPC::vfunc_4
             i.State = state;
             if (state == Ms2.Net.Replay.NpcTalkFacing.TalkState) i.TalkPhase = Ms2.Net.Replay.NpcTalkFacing.EnterPhase(talking);
         }
@@ -3112,8 +3180,9 @@ public sealed partial class NpcLayer
     /// sync block takes (<see cref="Move"/>), so the npc does not turn toward it at its rotationSpeed (<see cref="Turn"/>)
     /// during the wind-up. Null leaves the facing as it is (checks that drive the state without a record rotation).
     /// A rotation of exactly zero snaps to the current target yaw (the latest sync block's) instead: some servers leave the npc
-    /// cast rotation unset. In the retail recordings a zero cast whose previous sync yaw was more than 1 degree off 0 is 1 of
-    /// 9873 npc casts (KMS2) and 24 of 60587 (GMS2), so a zero there means "unset", not a turn to yaw 0.
+    /// cast rotation unset. In the retail recordings (bosses included) a zero cast whose previous sync yaw was more than 1 degree
+    /// off 0 is 1 of 10748 npc casts (KMS2) and 24 of 65562 (GMS2), as NpcCastRotationCensusTests asserts, so a zero there means
+    /// "unset", not a turn to yaw 0.
     /// <paramref name="battle"/> is the skill's stateAttr battle (SkillData m_bBattle, <see cref="Ms2.Formats.World.SkillTable.Battle"/>):
     /// the entry sets the npc's battle emotion (<see cref="SetEmotion"/>).
     /// </summary>
@@ -3421,6 +3490,22 @@ public sealed partial class NpcLayer
         if (name.Length > 0 && PlayNamed(i, name, 1f, false)) PetSkillReactions++;
     }
 
+    /// <summary>
+    /// A pet in StateSummonExpire (0x31), once a frame: the entry sets the timer anew (vfunc_4 @0x1417f98c0) and the update
+    /// (vfunc_3 @0x1417f9900, statesummon.cpp:862-875) of a pet with its pet row says the tired line (CPet::FUN_140b114e0(0x5b),
+    /// <see cref="PetSayLine"/>) at once and then each PetTiredTime (<see cref="Ms2.Net.Replay.PetExpireState.Update"/>).
+    /// The state plays no sequence of its own.
+    /// </summary>
+    void PetExpireStep(Inst i, long nowMs)
+    {
+        if (!i.Expire.Sync(i.State == Ms2.Net.Replay.PetExpireState.StateId && !i.Dead) || i.PetAdd == null) return;
+        if (!i.Expire.Update(nowMs, PetTiredTimeMs())) return;
+        int kind = Ms2.Net.Replay.PetExpireState.TiredVoice;
+        string text = PetSayLine?.Invoke(i.Talk.ObjectId, kind);
+        PetVoiceGiven?.Invoke(kind, i.NpcId, text);
+        if (LiveSession.LiveCheck) GD.Print($"live: pet voice 0x{kind:x} pet {i.Talk.ObjectId} npc {i.NpcId}: {(text != null ? "\"" + text + "\"" : "no line")}");
+    }
+
     /// <summary>StateIdlePet::PlayPetVoice(kind) for the pet (<see cref="PetVoiceLine"/>): once per sub-state (m_nVoiced, stateidle.cpp:996-1002).</summary>
     void PetVoice(Inst i, int kind)
     {
@@ -3536,10 +3621,11 @@ public sealed partial class NpcLayer
             if (i.EffectUi != null) PlaceEffectUi(i);
             if (i.State == 0x10) { CastLoopStep(i); SkillEnd(i); }
             else if (i.State == 0xd) HitStep(i, dt);
+            else if (i.State == Ms2.Net.Replay.NpcWalkRate.State) WalkStep(i);
             if (i.DeadPassing) DeadStep(i);
             if (i.Pet)
             {
-                PetReviveStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
+                PetReviveStep(i, nowMs); PetExpireStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
                 if (i.State == Ms2.Net.Replay.NpcStates.PetItemPickState && !i.Dead) PetItemPickFrame(i.Talk.ObjectId, i.PetOwner);
             }
             if (i.Stun != null)
@@ -3573,16 +3659,20 @@ public sealed partial class NpcLayer
     /// multiplier <paramref name="buff"/> (m_fScaleA8) against the row's model scale <paramref name="model"/> (m_fScaleAC, set from
     /// m_model.m_fScale when the npc is made). 1 when they are equal; 1.5 below half the model scale, 2 - buff/model up to it,
     /// 1 - (buff - model)/(2 model) up to twice it, 0.5 above.
-    /// STILL-OPEN: the buff scale is not tracked, so the caller passes 1 (AdditionalCliList::GetScaleMultiplier without a scale buff).
+    /// The buff multiplier is the npc's own (<see cref="SetBuffScale"/>, each frame from AdditionalCliList::GetScaleMultiplier); the
+    /// Run_ play reads it (:932, <see cref="Move"/>), the walk state compares it each frame (<see cref="WalkStep"/>), and CNpc::vfunc_115
+    /// (:790-806), its other reader, is reached only through a state's vfunc_10 (StateWalkNPC::vfunc_10, statewalk.cpp:466-469), which
+    /// State::vfunc_4 does not call for a CNpc (state.cpp:603-608) and nothing else calls for one.
     /// </summary>
-    public static float ScaleRate(float buff, float model)
-    {
-        if (buff == model) return 1f;
-        if (model / 2f > buff) return 1.5f;
-        if (buff < model) return 2f - buff / model;
-        if (model * 2f < buff) return 0.5f;
-        return 1f - (buff - model) / (model * 2f);
-    }
+    public static float ScaleRate(float buff, float model) => Ms2.Net.Replay.NpcScaleRate.Pc(buff, model);
+
+    /// <summary>
+    /// The npc's vfunc_97 at the buff multiplier <paramref name="a8"/>: PCBase's (<see cref="ScaleRate"/>) for an npc, CPet's
+    /// (@0x140b0f9d0, unit_140b0f4c0_petactor.cpp:263-284, <see cref="Ms2.Net.Replay.NpcScaleRate.Pet"/>) for a pet, whose base is
+    /// its row's model scale and whose current scale is its own unless a scale buff is on.
+    /// </summary>
+    static float ScaleRateOf(Inst i, float a8) =>
+        i.Pet ? Ms2.Net.Replay.NpcScaleRate.Pet(a8, i.ScaleAc, i.RowScale) : Ms2.Net.Replay.NpcScaleRate.Pc(a8, i.ScaleAc);
 
     /// <summary>
     /// CNpc::TurnTowardTargetYaw (@0x141099170): the yaw turns toward the target at the rate that would close the gap in 0.1 s, capped by the

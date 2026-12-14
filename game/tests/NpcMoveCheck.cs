@@ -14,6 +14,7 @@ namespace Ms2Godot.Tests;
 /// - on a Run_ sequence an npc 40 short of the block position stays put, and its velocity is scaled by the clamped catch-up ratio (1.2);
 /// - the Run_ animation plays at the row's anispeed times PCBase::vfunc_97 times the unclamped catch-up ratio; an npc made with the row's
 ///   model scale at 1.5 (no scale buff) plays it at 2 - 1/1.5, and vfunc_97's four branches give the client's rates;
+/// - a Run_ block entering the walk state plays at its speed, and the state's first frame plays it again at 1 (StateWalkNPC::vfunc_9);
 /// - a block speed of 0 on a one-shot sequence the model has is kept, not taken as 1 (a model without one fails); a death after it
 ///   plays at 1 and ends, so the exp is shown; the idle queued after a one-shot played at 2 starts at 1;
 /// - a jump sequence stops the velocity and keeps the yaw;
@@ -78,6 +79,33 @@ public partial class NpcMoveCheck : Node3D
             Block(0, 100, (short)run, obj: 2);
             float scaled = npcs.AnimSpeed(2);
             Check(Mathf.Abs(scaled - row.AniSpeed * (2f - 1f / 1.5f)) < 0.001f, $"the scale 1.5 npc's Run_ speed {scaled} is not anispeed {row.AniSpeed} x 1.333");
+
+            // the walk state (2) entered by a Run_ block: the block plays Run_ at its speed, the state's first frame plays it again at 1
+            // (StateWalkNPC::vfunc_9: the npc's move-speed rate 0.07 is not the entry's 1), and the next frame keeps it
+            int replays = npcs.WalkReplays;
+            npcs.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = 2, Position = new Vector3S(0, 0, 0), Velocity = new Vector3S(100, 0, 0),
+                Sequence = (short)run, AnimSpeed = 1, State = 2, Serial = 5 }));
+            Check(Mathf.Abs(npcs.AnimSpeed(2) - row.AniSpeed * (2f - 1f / 1.5f)) < 0.001f, $"the walk block's Run_ speed {npcs.AnimSpeed(2)} is not the block speed");
+            npcs.Process(0.016f);
+            Check(npcs.AnimSpeed(2) == 1f && npcs.WalkReplays == replays + 1, $"the walk state's first frame did not play Run_ again at 1: speed {npcs.AnimSpeed(2)}, replays {npcs.WalkReplays - replays}");
+            int first = npcs.WalkReplays;
+            npcs.Process(0.016f);
+            Check(npcs.WalkReplays == first, $"the walk state played Run_ again on its second frame: replays {npcs.WalkReplays - first}");
+
+            // a pet takes CPet::vfunc_97 (petactor.cpp:263-284): its own scale against its row's model scale, so a pet of row scale
+            // 0.45 added at scale 1 (the row's) runs Run_ at the row's anispeed, where PCBase's rate (1 against 0.45) gave 0.5; one
+            // added at 0.9, twice its row's, runs at 0.5 (PCBase's: 1 against 0.9, 0.944)
+            foreach (var (obj, petScale, rateWant) in new[] { (3, 1f, 1f), (4, 0.9f, 0.5f) })
+            {
+                row.Scale = 0.45f;
+                var pet = new FieldAddPet(obj, npcId, npcId, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, petScale, 9000 + obj);
+                npcs.Add(new NpcAddedEvent(0, pet.AsNpc()) { Pet = pet });
+                row.Scale = scale0;
+                Block(0, 0, obj: obj);
+                Block(0, 100, (short)run, obj: obj);
+                Check(Mathf.Abs(npcs.AnimSpeed(obj) - row.AniSpeed * rateWant) < 0.001f,
+                    $"the pet of row scale 0.45 at scale {petScale} runs Run_ at {npcs.AnimSpeed(obj)}, want anispeed {row.AniSpeed} x {rateWant}");
+            }
         }
         // the scale rate's branches (buff scale against model scale)
         foreach (var (buff, model, rateWant) in new[] { (1f, 1f, 1f), (1f, 3f, 1.5f), (1f, 1.5f, 2f - 1f / 1.5f), (1f, 0.5f, 0.5f), (1f, 0.8f, 1f - 0.2f / 1.6f), (1f, 0.4f, 0.5f) })

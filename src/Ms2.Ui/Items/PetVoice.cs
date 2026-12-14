@@ -25,6 +25,9 @@ public sealed class PetVoice
         Skill = 0x5e,                   // FUN_1417d02e0 (:968): sub 0x10, action 0x43; OnSkillUse (scenestategame.cpp:3343-3347)
         Revive = 0x60,                  // PlayReviveAnimation (:979): sub 0x11, Revive_A; OnTombstone's pet part
         Sub13 = 0x61;                   // FUN_1417d0470 (:990): sub 0x13, action 0x45
+    /// <summary>The tired kind StateSummonExpire gives (statesummon.cpp:874), each PetTiredTime through <see cref="Say"/>
+    /// (Ms2.Net.Replay.PetExpireState).</summary>
+    public const int Tired = 0x5b;
 
     /// <summary>One pet's voice state (CPet m_nTargetId / m_nIdleMs, StateIdlePet m_nVoiced).</summary>
     public sealed class Pet
