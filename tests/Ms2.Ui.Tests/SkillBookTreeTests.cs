@@ -1401,6 +1401,50 @@ public class SkillBookTreeTests
 
     [Test]
     [GameData]
+    public void PaidAddTabPaysWithRedMeratOnlyForAGmWithTheFeatureAndShowsTheRainbowIcon()
+    {
+        // HasMoney (vfunc_41 @0x140c75c80): feature 0x43, GM level 52 and up, red merat balance >= price; the icon of currency 10
+        // with feature 0x43 (FUN_14036d6d0), else of 3
+        var (h, c, _) = Load();
+        h.Model.Player.Level = 20;
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        var boxes = new List<MessageBoxData>();
+        c.Send = Sink(sent);
+        c.ShowBox = boxes.Add;
+        c.OnSkillBookTree(NoTabs());
+        c.OnLevelChanged(20);
+        var byName = h.Model.FeatureEnabledByName;
+        h.Model.FeatureEnabledByName = f => f != "RedMerat" && byName(f);
+        c.TabPrice = () => 1000;
+        c.CheckboxChecked = (b, n) => false;
+        c.CanPayTab = _ => false;
+        int shorts = 0;
+        c.PaymentShort += () => shorts++;
+        c.GmLevel = () => 52;
+        c.RedMeratBalance = () => 1000;
+        c.OnCallback("onAddTab", Array.Empty<object>());
+        var box = boxes.Last();
+        Assert.That(box.Msg, Does.Contain("Src='export_common_icon_merat'").IgnoreCase);
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((1, 0)), "without the feature the red merat is not read");
+        h.Model.FeatureEnabledByName = f => f == "RedMerat" || byName(f);
+        c.OnCallback("onAddTab", Array.Empty<object>());
+        box = boxes.Last();
+        Assert.That(box.Msg, Does.Contain("Src='export_common_icon_rbmerat'").IgnoreCase);
+        c.GmLevel = () => 51;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((2, 0)), "below GM level 52");
+        c.GmLevel = () => 52;
+        c.RedMeratBalance = () => 999;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((3, 0)), "short by one");
+        c.RedMeratBalance = () => 1000;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.OfType<SkillBookTreeAddPaid>().Count(), c.WaitServer), Is.EqualTo((3, 1, true)));
+    }
+
+    [Test]
+    [GameData]
     public void PaidAddTabShowsThePriceAndTheNoMoneyBoxCallsThePlatform()
     {
         var (c, sent, boxes) = OpenForClose();

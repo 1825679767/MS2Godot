@@ -87,11 +87,14 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
     public Func<int> PlatformBusyValue = () => 0;
     /// <summary>The paid tab's price: the constant SkillBookTreeAddTabFeeMerat (+0x8bb8, 1000 unless the tables set it).</summary>
     public Func<uint> TabPrice = () => 1000;
-    /// <summary>OnAddTabPayConfirm's HasMoney(price) || HasMeret(price) (slots +0x148 / +0x140). On the KMS platform HasMeret is
+    /// <summary>OnAddTabPayConfirm's HasMeret(price) (slot +0x140). On the KMS platform HasMeret is
     /// CClientPlatformBase::vfunc_40 @0x140c75bf0: GetMeratBalance() (DAT_143ab2978, the four merat wallet kinds summed) covers the
-    /// price; the host answers with that sum. STILL-OPEN: HasMoney (vfunc_41 @0x140c75c80, the red merat for an admin level of
-    /// 52 and up with the feature) is not read, the port has no admin level.</summary>
+    /// price; the host answers with that sum. HasMoney, asked first, is <see cref="HasRedMeratFor"/>.</summary>
     public Func<uint, bool> CanPayTab = _ => false;
+    /// <summary>DAT_143ab2914: the account's GM level.</summary>
+    public Func<int> GmLevel = () => 0;
+    /// <summary>GetRedMeratBalance(): the red merat wallet.</summary>
+    public Func<long> RedMeratBalance = () => 0;
     /// <summary>The platform merat payment box (CUIService FUN_141add1f0) for a short balance: raised instead of the AddPaid request,
     /// so nothing is sent. The host opens the purchase dialog; where it is not ported it only logs.</summary>
     public event Action PaymentShort;
@@ -758,8 +761,15 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         return false;
     }
 
+    string TabPriceIcon()
+    {
+        bool rainbow = Feature(0x43);
+        return Shop.ShopController.CurrencyIcon(rainbow ? 10 : 3, 0, rainbow).Icon;
+    }
+
     /// <summary>onAddTab (:2242): three tabs at most; below the tab limit the name box, else the paid-tab box (price from the
-    /// constant, the merat icon; the feature variant of the icon, FUN_14036d6d0, is STILL-OPEN) with the coupon checkbox.</summary>
+    /// constant; the icon FUN_1418fe870 of currency 10 with feature 0x43 (FUN_14036d6d0), the rainbow merat, else of 3, the
+    /// merat) with the coupon checkbox.</summary>
     bool AddTabClicked()
     {
         if (tabs.Count >= 3) return false;
@@ -768,7 +778,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
             PromptAddTab();
             return true;
         }
-        var box = MessageBoxQueue.CreateWithCallback(Common("s_skillbook_tree_config_payment_add_tab", TabPrice(), "export_common_icon_merat"), 0x19, OnAddTabPayConfirm);
+        var box = MessageBoxQueue.CreateWithCallback(Common("s_skillbook_tree_config_payment_add_tab", TabPrice(), TabPriceIcon()), 0x19, OnAddTabPayConfirm);
         box.SetButtonPreset(1);
         bool coupon = HasTabCoupon();
         box.SetCheckbox0(Common("s_skillbook_tree_config_payment_add_tab_coupon"), coupon);
@@ -807,15 +817,20 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         return true;
     }
 
-    /// <summary>OnAddTabPayConfirm @0x140ec8f60: with the coupon (item tag 0x76 held) or the price payable, mode 4 and wait for the
-    /// server; else the platform payment box (FUN_141add1f0).</summary>
+    /// <summary>HasMoney: CClientPlatformBase::vfunc_41 @0x140c75c80 (ms2clientplatformbase.cpp:328): only with feature 0x43
+    /// (RedMerat, FUN_14036d650) and a GM level of 52 and up, the red merat balance covers the price.</summary>
+    bool HasRedMeratFor(uint price) => Feature(0x43) && GmLevel() >= 52 && RedMeratBalance() - price >= 0;
+
+    /// <summary>OnAddTabPayConfirm @0x140ec8f60: with the coupon (item tag 0x76 held) or the price payable (HasMoney, then
+    /// HasMeret), mode 4 and wait for the server; else the platform payment box (FUN_141add1f0).</summary>
     bool OnAddTabPayConfirm(int result, MessageBoxData box)
     {
         if (result != 0) return true;
         if (tabs.Count >= 3) return false;
         bool coupon = CheckboxChecked(box, 0);
         bool hasCoupon = coupon && HasTabCoupon();
-        if (!hasCoupon && !CanPayTab(TabPrice())) { PaymentShort?.Invoke(); return true; }
+        uint price = TabPrice();
+        if (!hasCoupon && !HasRedMeratFor(price) && !CanPayTab(price)) { PaymentShort?.Invoke(); return true; }
         if (TrySend(new SkillBookTreeAddPaid(coupon))) WaitServer = true;
         return true;
     }

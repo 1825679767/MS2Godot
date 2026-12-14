@@ -6158,6 +6158,8 @@ public partial class HudScene : Node, IUiStageHost
             IsQuestRewarded = id => live?.Quests.Get((int)id)?.State == 2,
             TabPrice = () => (uint)Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("SkillBookTreeAddTabFeeMerat", 1000),
             CanPayTab = price => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= price,   // HasMeret: GetMeratBalance, the wallet sum
+            GmLevel = () => ChatLog?.GmLevel() ?? 0,
+            RedMeratBalance = () => hudModel.Player.RedMerat,                                    // HasMoney: GetRedMeratBalance
             HasTabCoupon = () => BagHasUsableTag(SkillTabCouponTag),
             CheckEntryName = name => CommunityChecker().CheckAutoDistributeEntryName(name, out var msg) != 0 ? msg : null,
             FieldLimitsSkillSet = () => live?.FieldHasLimitContent(0x10) ?? false,   // uiskillbookautodistributedialog.cpp:625
