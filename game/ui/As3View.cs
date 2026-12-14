@@ -1254,6 +1254,10 @@ public partial class MaskShape : Node2D
 
     readonly List<Vector2[]> scratch = new(), spare = new();
 
+    /// <summary>The scale-9 contexts the mask's shapes are mapped through, one per object of the mask and of the grid sprites
+    /// above it, kept while their values hold: a refresh with the same grids makes none.</summary>
+    readonly Dictionary<AsDisplayObject, NineCtx> nines = new();
+
     /// <summary>
     /// <see cref="Set"/> with the mask's polygons built into this node's own scratch arrays: the per-frame check allocates
     /// nothing while the polygons are unchanged (arrays are reused by length; a changed set keeps its own arrays).
@@ -1261,7 +1265,7 @@ public partial class MaskShape : Node2D
     public bool Refresh(AsDisplayObject mask, Mat toSpace)
     {
         scratch.Clear();
-        Collect(mask, toSpace, scratch, true, spare);
+        Collect(mask, toSpace, scratch, true, spare, NineAbove(mask, nines), nines);
         if (!Same(scratch))
         {
             spare.AddRange(polys);          // the replaced polygons' arrays are the next frame's scratch
@@ -1358,7 +1362,8 @@ public partial class MaskShape : Node2D
     public static List<Vector2[]> Polygons(AsDisplayObject mask, Mat toSpace)
     {
         var list = new List<Vector2[]>();
-        Collect(mask, toSpace, list, true, null);
+        var kept = new Dictionary<AsDisplayObject, NineCtx>();
+        Collect(mask, toSpace, list, true, null, NineAbove(mask, kept), kept);
         return list;
     }
 
@@ -1367,12 +1372,88 @@ public partial class MaskShape : Node2D
     /// <summary>A layout path's point list as numbers, read once per path.</summary>
     static double[] Points(JsonArray a) => points.GetValue(a, x => x.Select(v => (double)v).ToArray());
 
-    static void Collect(AsDisplayObject o, Mat parentToSpace, List<Vector2[]> list, bool root, List<Vector2[]> spare)
+    /// <summary>
+    /// The scale-9 context the children of <paramref name="o"/> are drawn through, the way SyncObject makes it: a container
+    /// whose symbol has a grid and a scale other than 1 starts one (a grid at scale 1 maps nothing, but ends the outer grid's
+    /// reach), any other container hands its parent's on with its own matrix chained in. <paramref name="outer"/> is the
+    /// context of <paramref name="o"/>'s own space (null outside a grid). Contexts are kept per object.
+    /// </summary>
+    static NineCtx NineFor(AsDisplayObject o, NineCtx outer, Dictionary<AsDisplayObject, NineCtx> kept)
+    {
+        if (o is not AsContainer) return null;
+        NineCtx made;
+        if (o.Symbol?["scale9"] is JsonObject g9)
+        {
+            var m = o.Matrix;
+            double sx = Math.Sqrt(m.A * m.A + m.B * m.B), sy = Math.Sqrt(m.C * m.C + m.D * m.D);
+            if (Math.Abs(sx - 1) <= 1e-3 && Math.Abs(sy - 1) <= 1e-3) return null;
+            // a collapsed axis has no grid to map through: the matrix itself flattens the shape to finite zero-area geometry
+            // (sfr03fSetInverse sfr_render_03f.cpp:675 keeps a zero determinant off the divide), where the grid's division by the scale would give NaN
+            if (sx <= 1e-6 || sy <= 1e-6) return null;
+            Rect2 grid = UiBuilder.Rc(g9), bounds = UiBuilder.Rc(o.Symbol["bounds"]);
+            kept.TryGetValue(o, out var k);
+            made = k != null && k.Is(grid, bounds, (float)sx, (float)sy, Transform2D.Identity) ? k
+                : new NineCtx { Grid = grid, Bounds = bounds, Sx = (float)sx, Sy = (float)sy, Chain = Transform2D.Identity };
+        }
+        else if (outer == null) return null;
+        else
+        {
+            var ch = o.Matrix.Then(FromXf(outer.Chain.Value));
+            if (Singular(ch)) return null;
+            kept.TryGetValue(o, out var k);
+            made = outer.With(Xf(ch), k);
+        }
+        kept[o] = made;
+        return made;
+    }
+
+    /// <summary>The context of the space <paramref name="o"/> sits in: through the grid sprites above it, outermost first.</summary>
+    static NineCtx NineAbove(AsDisplayObject o, Dictionary<AsDisplayObject, NineCtx> kept)
+    {
+        if (o.Parent == null) return null;
+        NineCtx n = NineAbove(o.Parent, kept);
+        return NineFor(o.Parent, n, kept);
+    }
+
+    static Transform2D Xf(Mat m) => new(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty));
+    static Mat FromXf(Transform2D t) => new(t.X.X, t.X.Y, t.Y.X, t.Y.Y, t.Origin.X, t.Origin.Y);
+
+    /// <summary>A chain that flattens the plane has no inverse to take a mapped point back through.</summary>
+    static bool Singular(Mat m) => !(Math.Abs(m.A * m.D - m.B * m.C) > 1e-12);
+
+    /// <summary>
+    /// <paramref name="nine"/> is the grid context of <paramref name="o"/>'s own space (null outside a grid). Shapes under a
+    /// grid sprite keep their matrices and only their meshes go through the grid (TreeShape::NodeData::updateCache
+    /// sfr_render_03f.cpp:183, Scale9GridInfo::Transform sfr_render_05e.cpp:162): their outline points are mapped the same
+    /// way, or a mask's rounded corner stretched with the pane (GitHub issue #156: the minimap's m_mask, a 15 px chamfer
+    /// drawn 23 x 85).
+    /// </summary>
+    static void Collect(AsDisplayObject o, Mat parentToSpace, List<Vector2[]> list, bool root, List<Vector2[]> spare, NineCtx nine, Dictionary<AsDisplayObject, NineCtx> kept)
     {
         if (!root && !o.IsVisible) return;
         var m = o.Matrix.Then(parentToSpace);
         Vector2 P(double x, double y) { var (gx, gy) = m.Apply(x, y); return new Vector2((float)gx, (float)gy); }
-        Vector2[] Box(RectD r) { var b = Arr(spare, 4); b[0] = P(r.X, r.Y); b[1] = P(r.X + r.W, r.Y); b[2] = P(r.X + r.W, r.Y + r.H); b[3] = P(r.X, r.Y + r.H); return b; }
+        // the shape's own context: its matrix chained up to the grid sprite (null when the object is no shape or outside a grid)
+        NineCtx sn = null;
+        if (nine != null && o is AsShape or AsMorphShape && o.Symbol != null)
+        {
+            var ch = o.Matrix.Then(FromXf(nine.Chain.Value));
+            if (!Singular(ch))
+            {
+                kept.TryGetValue(o, out var k);
+                sn = nine.With(Xf(ch), k);
+                kept[o] = sn;
+            }
+        }
+        Vector2 Q(double x, double y)
+        {
+            if (sn == null) return P(x, y);
+            var v = sn.MapPoint(new Vector2((float)x, (float)y));
+            return P(v.X, v.Y);
+        }
+        Vector2[] Box(RectD r) { var b = Arr(spare, 4); b[0] = Q(r.X, r.Y); b[1] = Q(r.X + r.W, r.Y); b[2] = Q(r.X + r.W, r.Y + r.H); b[3] = Q(r.X, r.Y + r.H); return b; }
+        // a runtime drawing's fills are not run through the grid (GraphicsNode draws them plain): its boxes and triangles both take the matrix only
+        Vector2[] PlainBox(RectD r) { var b = Arr(spare, 4); b[0] = P(r.X, r.Y); b[1] = P(r.X + r.W, r.Y); b[2] = P(r.X + r.W, r.Y + r.H); b[3] = P(r.X, r.Y + r.H); return b; }
         bool drew = false;
         // a morph shape's outline at the timeline's ratio: each start point lerped to its paired end point
         // (MorphInterpolator::ReadEdge @0x14262c600, render/sfr_render_03d.cpp); GitHub issue #138: without it the house
@@ -1385,10 +1466,10 @@ public partial class MaskShape : Node2D
                 var d = Points(a);
                 var e = ratio != 0 && p["to"] is JsonArray ta && ta.Count == a.Count ? Points(ta) : null;
                 var pts = Arr(spare, d.Length / 2);
-                if (e == null) for (int i = 0; i < pts.Length; i++) pts[i] = P(d[2 * i], d[2 * i + 1]);
+                if (e == null) for (int i = 0; i < pts.Length; i++) pts[i] = Q(d[2 * i], d[2 * i + 1]);
                 else
                     for (int i = 0; i < pts.Length; i++)
-                        pts[i] = P(d[2 * i] + (e[2 * i] - d[2 * i]) * ratio, d[2 * i + 1] + (e[2 * i + 1] - d[2 * i + 1]) * ratio);
+                        pts[i] = Q(d[2 * i] + (e[2 * i] - d[2 * i]) * ratio, d[2 * i + 1] + (e[2 * i + 1] - d[2 * i + 1]) * ratio);
                 list.Add(pts);
                 drew = true;
             }
@@ -1406,7 +1487,7 @@ public partial class MaskShape : Node2D
             foreach (var part in mesh.Parts)
             {
                 if (part.Stroke || (part.Argb >> 24) == 0) continue;
-                if (part.Count == 6 && MeshBox(q, part.First) is { } r) { list.Add(Box(r)); continue; }
+                if (part.Count == 6 && MeshBox(q, part.First) is { } r) { list.Add(PlainBox(r)); continue; }
                 for (int t = part.First; t + 2 < part.First + part.Count; t += 3)
                 {
                     var tri = Arr(spare, 3);
@@ -1416,7 +1497,10 @@ public partial class MaskShape : Node2D
             }
         }
         if (o is AsContainer c)
-            foreach (var k in c.Children) Collect(k, m, list, false, spare);
+        {
+            var kn = NineFor(o, nine, kept);
+            foreach (var k in c.Children) Collect(k, m, list, false, spare, kn, kept);
+        }
     }
 
     // six points (two triangles) that are the corners of one axis-aligned box with a size
