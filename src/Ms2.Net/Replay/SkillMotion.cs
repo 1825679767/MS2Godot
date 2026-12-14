@@ -232,7 +232,11 @@ public sealed class SkillMotion
     /// both when set); the direction is the record's m_kStart when both movedistance and the target distance are 0, else the
     /// record rotation's forward (GameObject::RotationToDirection) turned by moveangle about Z and, for a positive angle,
     /// tilted by it about forward x Z.
-    /// STILL-OPEN: IsDashModel's equipment speed (FUN_1411e0f50) and the FUN_141489940 == 10 euler base are not ported.
+    /// A PC playing a "Dash" animation (PCBase::IsDashModel, pcbase.cpp:2522-2528) adds its special ability 4 total
+    /// (dashDistance, CEquipment::FUN_1411e0f50, equipment.cpp:698-700) to m_fSpeed; no data grants that ability (no additional
+    /// effect, item option, set item or table row on either data set, DashDistanceSweepTests), so it adds 0 and is left out.
+    /// The FUN_141489940 == 10 euler base is camera mode 10, which only the developer keys and camera cubes enter; no item
+    /// installs a camera cube (FunctionCubesTests' install sweep), so the record rotation is the base.
     /// </summary>
     void MotionBase(float dt)
     {
