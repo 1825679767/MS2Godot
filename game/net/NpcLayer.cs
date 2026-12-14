@@ -65,6 +65,8 @@ public sealed partial class NpcLayer
     {
         public Node3D Root, Visual; public AnimationPlayer Player; public Model Model;
         public int NpcId, Life, Moves;
+        /// <summary>The sight band's last result for the npc (PCBase m_unk_c0c) and the alpha it set (1 when it set none).</summary>
+        public int SightState; public float SightAlpha = 1f, SightBuff = 1f;
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
@@ -1454,11 +1456,19 @@ public sealed partial class NpcLayer
     /// <summary>PCBase::FUN_14166cb00: the hide reason's bit is set.</summary>
     static bool HasHideReason(Inst i, int reason) => (i.HideReasons & (1 << reason)) != 0;
 
+    /// <summary>The npc's buff list alpha (AdditionalCliList::ComputeAlphaBlending), 1 without a list; the remote layer keeps the lists.</summary>
+    public Func<int, float> BuffAlpha = _ => 1f;
+
     /// <summary>
     /// WorldService::UpdateNpcVisibility (@0x141bd6c40, worldservice_1.cpp:7839-7945) on every npc: the hide reason 7 by the
-    /// field's sight band from <paramref name="viewer"/> (<see cref="Ms2.Ui.FieldSightBand"/>). A dead npc is in the state 0xc;
-    /// as an npc it stays shown inside the band. STILL-OPEN: the edge band's alpha fade (SetAlpha with min(buff alpha, fade))
-    /// and the name highlight (SetEntityHighlight) are not ported.
+    /// field's sight band from <paramref name="viewer"/> (<see cref="Ms2.Ui.FieldSightBand"/>), and the body alpha: in the
+    /// edge band min(buff alpha, fade) on every frame, inside it min(buff alpha, 1) on the way in
+    /// (<see cref="Ms2.Ui.FieldSightBand.Alpha"/>). A dead npc is in the state 0xc, which the client leaves alone; as an npc it
+    /// stays shown inside the band. The alpha is walked over the model only when its value changed (the client's SetAlpha is
+    /// per frame; the buff list's own alpha change in the same frame is read here, so the value is the same).
+    /// The name highlight (SetEntityHighlight, :7889-7892, :7931-7932) is dead in the client: it needs WorldService m_a98, which
+    /// only FUN_141bd7350 sets and that has no caller in the recovered source (m_a98 is cleared at :7790 and :10138); it is the
+    /// model outline material, not drawn here.
     /// </summary>
     public void ApplySightBand(System.Numerics.Vector3 viewer, float sight, float up, float down, float edge)
     {
@@ -1466,9 +1476,18 @@ public sealed partial class NpcLayer
         {
             if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
             var g = i.Root.GlobalPosition;
-            int state = Ms2.Ui.FieldSightBand.State(viewer, new System.Numerics.Vector3(g.X, -g.Z, g.Y), sight, up, down, edge, out _);
+            int state = Ms2.Ui.FieldSightBand.State(viewer, new System.Numerics.Vector3(g.X, -g.Z, g.Y), sight, up, down, edge, out float fade);
             int objState = i.Dead ? Ms2.Ui.FieldSightBand.StateDead : 0;
+            bool special = objState is Ms2.Ui.FieldSightBand.StateDead or Ms2.Ui.FieldSightBand.StateObserver;
+            bool had = HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason);
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, Ms2.Ui.FieldSightBand.HidesObject(state, objState, true));
+            float buff = BuffAlpha(i.NpcId);
+            if (Ms2.Ui.FieldSightBand.Alpha(state, i.SightState, had, special, fade, buff, out float alpha) && (alpha != i.SightAlpha || buff != i.SightBuff))
+            {
+                i.SightAlpha = alpha; i.SightBuff = buff;   // the buff list's own SetAlpha on a change of it is put right again
+                NodeFade.Set(i.Root, alpha, true);
+            }
+            i.SightState = state;   // FUN_141679090 (:7938)
         }
     }
 
@@ -1477,7 +1496,12 @@ public sealed partial class NpcLayer
     public void ClearSightBand()
     {
         foreach (var i in inst.Values)
-            if (i.Root != null && GodotObject.IsInstanceValid(i.Root)) SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
+        {
+            if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
+            SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
+            i.SightState = 0;
+            if (i.SightAlpha != 1f) { i.SightAlpha = 1f; NodeFade.Set(i.Root, BuffAlpha(i.NpcId), true); }   // the edge fade ends with the band
+        }
     }
 
     /// <summary>WorldService::FindNearestNpc for the talk key's poll (<see cref="World.NpcTalk.NearerTalkNpc"/>) over the live

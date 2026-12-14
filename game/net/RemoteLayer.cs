@@ -87,6 +87,8 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>The PC's AdditionalCliList (FUN_1416749a0): FieldAddUser's list (DecodeListPacket, additionalcli_2.cpp:721,
         /// each one an add) and its OnBuff packets. Only what the target filter reads of it is used.</summary>
         public Ms2.Ui.Skills.AdditionalBuffList Buffs;
+        /// <summary>The sight band's last result for the pc (PCBase m_unk_c0c) and the alpha and buff alpha it last set.</summary>
+        public int SightState; public float SightAlpha = 1f, SightBuff = 1f;
         /// <summary>The revival flag and count, the tomb and its bar.</summary>
         public readonly RemoteDeath Death = new();
         /// <summary>The pc's cube mode and craft (m_nCubeModeFFC, m_pCubeCraft): only the mode and the craft's record, the
@@ -739,6 +741,7 @@ public sealed partial class RemoteLayer : Node3D
         {
             TargetBar = TargetBar,
             BuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
+            BuffAlpha = id => npcBuffs.TryGetValue(id, out var b) ? b.ComputeAlphaBlending() : 1f,
             BuffStunned = id => npcBuffs.TryGetValue(id, out var b) && b.IsStunned,
             SpawnAnimation = id => field.SpawnPoints?.Find(id),
             QuestMasks = () => LiveSession.Instance?.NpcQuestMasks,

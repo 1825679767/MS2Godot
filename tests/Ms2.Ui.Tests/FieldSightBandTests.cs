@@ -41,6 +41,59 @@ public class FieldSightBandTests
         Assert.That(fade, Is.EqualTo(0.5f).Within(1e-4f));
     }
 
+    static (bool Set, float Alpha) Alpha(int state, int last, bool hadReason = false, bool special = false, float fade = 1f, float buff = 1f)
+    {
+        bool set = FieldSightBand.Alpha(state, last, hadReason, special, fade, buff, out float a);
+        return (set, a);
+    }
+
+    [Test]
+    public void TheEdgeBandSetsTheBodyAlphaToTheSmallerOfBuffAndFadeEveryFrame()
+    {
+        // UpdateNpcVisibility case 2 (worldservice_1.cpp:7913-7916): min(ComputeAlphaBlending, fade), no change test
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Fading, fade: 0.25f), Is.EqualTo((true, 0.25f)));
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Shown, fade: 0.75f, buff: 0.5f), Is.EqualTo((true, 0.5f)));
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Hidden, true, fade: 0.9f), Is.EqualTo((true, 0.9f)));
+    }
+
+    [Test]
+    public void InsideTheBandTheAlphaIsSetOnceOnTheWayIn()
+    {
+        // case 1 sets min(buff, 1) when the reason 7 was set or the last state was not 1 (:7898-7908), else nothing
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Shown), Is.EqualTo((false, 1f)));
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Fading, buff: 0.5f), Is.EqualTo((true, 0.5f)), "back from the edge band");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Hidden, true, buff: 2f), Is.EqualTo((true, 1f)), "back from hidden");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Shown, true, buff: 0.4f), Is.EqualTo((true, 0.4f)), "the reason alone");
+    }
+
+    [Test]
+    public void AHiddenOrSpecialObjectKeepsItsAlpha()
+    {
+        Assert.That(Alpha(FieldSightBand.Hidden, FieldSightBand.Shown).Set, Is.False);
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Fading, special: true, fade: 0.3f).Set, Is.False, "dead or observer");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Hidden, true, special: true).Set, Is.False);
+    }
+
+    [Test]
+    public void TheFadeRampRunsFromOneAtTheRangeToZeroAtTheEdge()
+    {
+        // the whole band along one axis: the alpha falls with the distance past the range, then the object is hidden
+        var me = Vector3.Zero;
+        float last = 2f;
+        for (int past = 0; past < (int)Edge; past += 5)
+        {
+            int s = FieldSightBand.State(me, new Vector3(Range + past, 0, 0), Range, Up, Down, Edge, out float fade);
+            Assert.That(s, Is.EqualTo(past == 0 ? FieldSightBand.Shown : FieldSightBand.Fading));
+            Assert.That(FieldSightBand.Alpha(s, FieldSightBand.Fading, false, false, fade, 1f, out float a) || s == FieldSightBand.Shown);
+            if (s == FieldSightBand.Fading)
+            {
+                Assert.That(a, Is.LessThan(last));
+                last = a;
+            }
+        }
+        Assert.That(State(me, new Vector3(Range + Edge, 0, 0)), Is.EqualTo(FieldSightBand.Hidden));
+    }
+
     [Test]
     public void TheRangeIsOnTheGroundPlaneOnly()
     {

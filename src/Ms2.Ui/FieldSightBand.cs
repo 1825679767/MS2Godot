@@ -78,6 +78,26 @@ public static class FieldSightBand
     /// </summary>
     public static bool HidesObject(int state, int objState, bool isNpc) =>
         state == Hidden || (objState is StateDead or StateObserver && !isNpc);
+
+    /// <summary>
+    /// UpdateNpcVisibility's alpha step (:7897-7937) for an object the band shows. <paramref name="state"/> is this frame's
+    /// <see cref="State"/> result, <paramref name="lastState"/> the one the object kept from the frame before
+    /// (PCBase m_unk_c0c, FUN_141679090 stores it every frame, 0 at the start), <paramref name="hadReason"/> whether the hide
+    /// reason 7 was set before this frame and <paramref name="special"/> a dead or observer object (<see cref="StateDead"/>,
+    /// <see cref="StateObserver"/>), which the client leaves alone. In the edge band (<see cref="Fading"/>) the body alpha is
+    /// min(<paramref name="buffAlpha"/>, <paramref name="fade"/>) on every frame; inside the band (<see cref="Shown"/>) it is
+    /// min(buffAlpha, 1) once, on the frame the object comes in (the reason was set, or the last state was not Shown).
+    /// True when SetAlpha is called, with the value in <paramref name="alpha"/>.
+    /// </summary>
+    public static bool Alpha(int state, int lastState, bool hadReason, bool special, float fade, float buffAlpha, out float alpha)
+    {
+        alpha = 1f;
+        if (special || state == Hidden) return false;
+        if (state == Fading) { alpha = MathF.Min(buffAlpha, fade); return true; }
+        if (!hadReason && lastState == Shown) return false;
+        alpha = MathF.Min(buffAlpha, 1f);
+        return true;
+    }
 }
 
 /// <summary>
