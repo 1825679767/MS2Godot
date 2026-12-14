@@ -242,6 +242,11 @@ public class PoolThreadEngineCallTests
             "the shader compile check scene's SHADERCHECK_INJECT=show hook (a test of the check itself): logs a made-up error from a pool thread into the scene's error log and waits for it; no engine call"),
         new("tests/ShaderCompileCheck.cs", "Task.Run(() => capture.Record(\"injected error (late)\"))", null,
             "the shader compile check scene's SHADERCHECK_INJECT=late hook: the same, after the batch was judged; no engine call"),
+        new("tests/ItemIdleCheck.cs", "if (mb.FindQuiet(Name) != plain)", null,
+            "the item idle check's worker lookup scene (WorkerLookupKeepsOutOfEffectBuilds): the worker only calls ModelBuilder.FindQuiet " +
+            "(FindTexture with no effect folder and no warning, then the static FindTexture over PackSet.FindByFileName under the " +
+            "pack set's lock, Ms2.Formats: no GD, ProjectSettings, OS, server, deferred call or new engine object) and counts with " +
+            "Interlocked/Volatile on a plain int array; the scene sets its stop flag and waits for the task before it goes on"),
         new("tests/OptionsThreadsCheck.cs", "new Thread(() =>", null,
             "the options-threads check scene: reads the options from 8 threads on purpose and joins them before it quits"),
     };
