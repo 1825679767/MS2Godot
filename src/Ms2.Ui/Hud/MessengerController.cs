@@ -958,7 +958,7 @@ public sealed class MessengerController : UiController
 
     /// <summary>
     /// SubmitLine (@0x141a0f1d0, :1223): a line with links is sent as its html. A line starting with "/" is a command
-    /// (<see cref="RunCommand"/>); else the selected target's type (FUN_141a144a0) unless FUN_141a12380 asks first, sent
+    /// (<see cref="RunCommand"/>); else the selected target's type (FUN_141a144a0) unless <see cref="AskBeforeSend"/> (FUN_141a12380) asks first, sent
     /// through FUN_141a12e40 (SendChat with no target). With bHistory (Return, FUN_141a11e30; the emoticon line passes 0)
     /// a used command (its text) or a sent line (the html when it has links) goes to the browser's history
     /// (<see cref="MessengerBrowser.RecordHistory"/>) with the links the input holds.
@@ -973,9 +973,79 @@ public sealed class MessengerController : UiController
             return;
         }
         int type = SelectedType();
-        if (Browser.ConfirmSend(type, send)) return;
+        if (AskBeforeSend(type, send)) return;
         SendChat(type, send, "", 0);
         if (history) Browser.RecordHistory(send, inputLinks);
+    }
+
+    /// <summary>
+    /// FUN_141a12380 (@0x141a12380, uimessenger.cpp:4449-4500): with the account's confirm switch of the type set (m_b0 super 0x10,
+    /// m_b1 world 0xb, m_b2 channel 0xc), the line is held in a yes / no box with a "do not ask again" check box (off in the
+    /// JP region) and true is returned; no switch, no box (a super line also needs the local player and the bag's selected
+    /// super chat item, and the factory's box) = false, the line goes out at once. The super box (type 0x1a, string 0xaa1)
+    /// shows that item; the world / channel boxes (type 0x19, 0xaa2 / 0xaa3) the price (GetWorldChatMeratCost,
+    /// GetChannelChatMeratCost). The line is the box's first argument.
+    /// </summary>
+    public bool AskBeforeSend(int type, string text)
+    {
+        var community = Browser.Community?.Invoke();
+        if (community == null || Browser.ShowBox == null) return false;
+        MessageBoxData box;
+        Func<int, MessageBoxData, bool> answer;
+        if (type == Super && community.DisplayChatComfirmSuper)
+        {
+            if (!Model.HasLocalPlayer || Browser.SuperChatBagItem?.Invoke() is not { } item) return false;
+            box = MessageBoxQueue.Create(0x1a, MessageBoxData.Common(0xaa1), null, "");
+            box.ItemUid = item.Uid;
+            box.SetItemEntry(item, new ItemTooltip(Model, 0).Name(item), 1, 1, 1, -1, 1, Model.Tables.Items.TextColor);
+            answer = (button, b) => ConfirmAsked(button, b, Super, c => c.DisplayChatComfirmSuper = false);
+        }
+        else if (type == World && community.DisplayChatComfirmWorld)
+        {
+            uint cost = Price(Model.Tables.MeratConsumeWorldChat, WorldChatRate);
+            box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa2), cost), null, "");
+            answer = (button, b) => ConfirmAsked(button, b, World, c => c.DisplayChatComfirmWorld = false);
+        }
+        else if (type == Channel && community.DisplayChatComfirmChannel)
+        {
+            uint cost = Price(Model.Tables.MeratConsumeChannelChat, ChannelChatRate);
+            box = MessageBoxQueue.Create(0x19, Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xaa3), cost), null, "");
+            answer = (button, b) => ConfirmAsked(button, b, Channel, c => c.DisplayChatComfirmChannel = false);
+        }
+        else return false;
+        box.AddStringArg(text);
+        box.SetButtonPreset(1);
+        box.Check0Enabled = !Browser.RegionJp();
+        box.SetCheckbox0(MessageBoxData.Common(0xaa4), false);
+        box.Callback = answer;
+        Browser.ShowBox(box);
+        return true;
+    }
+
+    /// <summary>
+    /// OnSuperChatConfirm / OnWorldChatConfirm / OnChannelChatConfirm (@0x141a0f9d0 / @0x141a0fb40 / @0x141a0fcb0,
+    /// uimessenger.cpp:1353-1415): yes (button 0) turns the type's confirm switch off when the check box is checked (then
+    /// SaveGameSettings), sends the box's line (FUN_141a12e40, with history) and clears and validates the input; any other
+    /// button does nothing. The box is always closed (true).
+    /// </summary>
+    bool ConfirmAsked(int button, MessageBoxData box, int type, Action<Ms2.Formats.Options.GameOption.AccountCommunity> turnOff)
+    {
+        if (button != 0) return true;
+        bool ticked = MessageBoxQueue.Layer != null ? MessageBoxQueue.Layer.CheckboxChecked(box, 0) : box.Check0Selected;
+        if (ticked && Browser.Community?.Invoke() is { } community)
+        {
+            turnOff(community);
+            Browser.SaveCommunity?.Invoke();
+        }
+        string line = box.ArgString(0, "");
+        SendChat(type, line, "", 0);
+        Browser.RecordHistory(line, inputLinks);
+        if (textInput != null)
+        {
+            Host.Set(textInput, "htmlText", "");
+            Validate(textInput);
+        }
+        return true;
     }
 
     /// <summary>FUN_141a144a0 (:1896): the type of the target list's selected row, else the first type.</summary>

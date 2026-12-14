@@ -724,12 +724,18 @@ public sealed class MessengerBrowser
         }
         return false;
     }
-    /// <summary>
-    /// FUN_141a12380 (:4450): with the community options m_b0 / m_b1 / m_b2 set, a super / world / channel line asks in a
-    /// message box first (sent from its OnSuperChatConfirm / OnWorldChatConfirm / OnChannelChatConfirm); true = asked.
-    /// STILL-OPEN: the game options and those boxes are not ported, so it never asks.
-    /// </summary>
-    public Func<int, string, bool> ConfirmSend = (_, _) => false;
+    /// <summary>The account file's community block, whose first three switches (m_b0 / m_b1 / m_b2, displayChatComfirmSuper /
+    /// World / Channel, default on; gameoptionstruct.cpp:1752-1756) make a super / world / channel line ask first
+    /// (<see cref="MessengerController.AskBeforeSend"/>); null = none, so no box.</summary>
+    public Func<Ms2.Formats.Options.GameOption.AccountCommunity> Community = () => null;
+    /// <summary>CGameOption::SaveGameSettings, after a box's "do not ask again" turned a switch off.</summary>
+    public Action SaveCommunity;
+    /// <summary>FUN_140d73c60: shows a message box (the message box queue); null shows nothing, so the line is not held back.</summary>
+    public Action<MessageBoxData> ShowBox;
+    /// <summary>MyPC FUN_1416639e0, then g_143ab2a90.FUN_140a5e2e0: the bag's selected super chat item; null = the bag holds none.</summary>
+    public Func<Ms2.Ui.Items.Item> SuperChatBagItem = () => null;
+    /// <summary>CFeatureManager::IsRegionJP: the boxes' "do not ask again" check box is off there.</summary>
+    public Func<bool> RegionJp = () => false;
     /// <summary>CUIService::OpenDialog(0x4f58), the super chat pick dialog (UISelectSuperWorldChatDialog); the HUD opens it, null does nothing.</summary>
     public Action OpenSuperChatDialog;
     /// <summary>CUIService::ToggleDialog(0x4e7a), the dynamic action dialog (uimessenger.cpp:4052-4055); null does nothing.</summary>
