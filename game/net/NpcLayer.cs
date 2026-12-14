@@ -1383,11 +1383,17 @@ public sealed partial class NpcLayer
                 CorpseHit = corpse, Dead = i.Dead, DefenceMaterial = row.DefenceMaterial, Boss = row.IsBoss, FixedBig = row.FixedBigMonster,
                 CollisionOffset = new System.Numerics.Vector3(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset),
                 BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,
+                Lift = SequenceLift(i),
                 Parts = row.NodeCollisions.Length != 0,
                 Hidden = BuffHidden(id) || HasHideReason(i, Ms2.Ui.AutoHideZones.HideReason) || HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason),
             });
         }
     }
+
+    /// <summary>GameObject m_unk_108 of the npc: the playing sequence's height off the ground (vfunc_43 from
+    /// AnimationManager's play, animationmanager.cpp:267-269), 0 once a played sequence was missing from the model.</summary>
+    static float SequenceLift(Inst i) =>
+        !i.LiftDropped && i.Model != null && i.Model.Lift.TryGetValue(i.Sequence, out var l) ? l : 0;
 
     /// <summary>
     /// The box a hittable corpse is hit by (CNpc::vfunc_125 :2136-2143 puts it in place of the body box; CNpc::vfunc_50
@@ -1398,8 +1404,7 @@ public sealed partial class NpcLayer
     /// </summary>
     static bool CorpseBox(NpcRow row, Inst i, System.Numerics.Vector3 p, out Ms2.Ui.Skills.HitBox box)
     {
-        float lift = !i.LiftDropped && i.Model != null && i.Model.Lift.TryGetValue(i.Sequence, out var l) ? l : 0;
-        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.TargetYaw, lift);
+        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.TargetYaw, SequenceLift(i));
         box = placed.GetValueOrDefault();
         return placed.HasValue;
     }

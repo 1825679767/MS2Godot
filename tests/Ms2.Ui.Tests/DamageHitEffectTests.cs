@@ -115,6 +115,25 @@ public class DamageHitEffectTests
     }
 
     [Test]
+    public void TheExtentTakesTheSequenceHeightAndARidersRideeBox()
+    {
+        // GameObject::vfunc_51 is (0, 0, m_unk_108) (gameobject.cpp:1044-1049); CNpc::vfunc_51 adds m_unk_108 to the height
+        // offset (:2231) but not to a bound npc's owner offset (:2217-2222)
+        Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 0f, 40f, null, 25f), Is.EqualTo(new Vector3(0, 0, 65)), "no offset: the lift");
+        Assert.That(DamageHitEffects.NpcExtent(new Vector3(10, 0, 30), 0f, 40f, null, 25f).Z, Is.EqualTo(95f), "offset z plus the lift");
+        Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 0f, 40f, new Vector3(1, 2, 3), 25f), Is.EqualTo(new Vector3(1, 2, 43)), "bound: no lift");
+        // PCBase::vfunc_37 (pcbase.cpp:958-965): vfunc_51 plus half of vfunc_26's box, a rider's being its ridee's (vfunc_26)
+        var pc = new HitCandidate { Kind = HitKind.Pc, Body = SkillHit.PlayerBody(Vector3.Zero, 0), Lift = 12f };
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 87)), "a PC: its lift plus half of 150");
+        pc.Riding = true; pc.RideeHeight = 220f;
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 122)), "a rider: half the ridee's box");
+        pc.RideeHeight = 0f;
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 12)), "a ridee without a box adds no half");
+        var npc = new HitCandidate { Kind = HitKind.Npc, Body = SkillHit.NpcBody(60, 60, 80, Vector3.Zero, 0), Lift = 30f };
+        Assert.That(DamageHitEffects.Extent(npc, 0f), Is.EqualTo(new Vector3(0, 0, 70)), "an npc: its lift plus half its box");
+    }
+
+    [Test]
     public void AnNpcsExtentTurnsItsCollisionOffset()
     {
         Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 90f, 40f), Is.EqualTo(new Vector3(0, 0, 40)), "no offset: GameObject's");

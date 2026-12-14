@@ -1084,7 +1084,8 @@ public sealed partial class RemoteLayer : Node3D
             PvpOnOff = r.Buffs.IsPvpOnOff,
             ForceApplyTarget = r.Buffs.ForceApplyTarget,
             Hidden = r.Buffs.IsHidden || r.Pc.HasHideReason(Ms2.Ui.AutoHideZones.HideReason) || r.Pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason),
-            StateId = r.Pc.States.Cur, Invincible = r.Buffs.Invincible, Dead = r.Pc.States.Dead };
+            StateId = r.Pc.States.Cur, Invincible = r.Buffs.Invincible, Dead = r.Pc.States.Dead,
+            Lift = r.Pc.SequenceLift, Riding = r.Ridee != null, RideeHeight = r.Ridee?.Mount?.Data?.Height ?? 0f };
     }
 
     /// <summary>Another player of the field as <see cref="HitCandidates"/> has it (WorldService::FUN_141bd1200 finding a PC);

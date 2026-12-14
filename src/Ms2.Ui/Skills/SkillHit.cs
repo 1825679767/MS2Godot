@@ -483,6 +483,16 @@ public struct HitCandidate
     /// <summary>An npc bound to an owner (CNpc m_nF20, NpcRide mode 1): CNpc::vfunc_51's offset is then the owner's position
     /// minus the npc's, unturned (unit_14108e1e0_npcactorandvibrate.cpp:2217-2222); null when not bound or the owner is not here.</summary>
     public Vector3? BoundOffset;
+    /// <summary>GameObject m_unk_108, set by vfunc_43 from the playing sequence's height off the ground
+    /// (<see cref="HeightFromGround"/>, animationmanager.cpp:267-269): GameObject::vfunc_51's z (gameobject.cpp:1044-1049) and
+    /// added to an npc's height offset (CNpc::vfunc_51, unit_14108e1e0_npcactorandvibrate.cpp:2231); an npc's or a PC's.</summary>
+    public float Lift;
+    /// <summary>A PC on a mount (PCBase::IsRiding): its vfunc_26 is then the ridee's box (PCBase::vfunc_26 @0x14166bd70), whose height
+    /// is <see cref="RideeHeight"/>.</summary>
+    public bool Riding;
+    /// <summary>The ridee's box height (Ridee::vfunc_10, ridee.cpp:456-458: the riding row's &lt;collision&gt; height,
+    /// CBoxCollision::vfunc_6); 0 while the mount's row is not loaded (no box, so no half height is added).</summary>
+    public float RideeHeight;
     /// <summary>vfunc_27's collision parts are there: an npc with &lt;nodeCollisions&gt; rows (CNpc::BuildCollision's m_arrE68);
     /// a magic's target point is then its nearest part (CMagic::FUN_141467100), else its position plus extent.</summary>
     public bool Parts;

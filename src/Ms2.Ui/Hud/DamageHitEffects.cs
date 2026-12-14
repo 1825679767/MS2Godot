@@ -273,14 +273,29 @@ public static class DamageHitEffects
     /// height offset) turned by MakeZRotation(DirectionToNegYawRadians(forward) + pi), counter-clockwise by rotZ - 180 degrees;
     /// then plus <paramref name="halfBox"/> (half the box's height) in z. An npc bound to an owner whose actor is here
     /// (m_nF20, :2217-2222) has <paramref name="bound"/>, the owner's position minus its own, as the offset, unturned.
-    /// STILL-OPEN: vfunc_43's height.
+    /// <paramref name="lift"/> is vfunc_43's height (m_unk_108, <see cref="HitCandidate.Lift"/>): GameObject::vfunc_51's z
+    /// (gameobject.cpp:1044-1049) and added to the height offset (:2231); the bound offset does not take it.
     /// </summary>
-    public static Vector3 NpcExtent(Vector3 offset, float rotZ, float halfBox, Vector3? bound = null)
+    public static Vector3 NpcExtent(Vector3 offset, float rotZ, float halfBox, Vector3? bound = null, float lift = 0f)
     {
         if (bound is { } b) return new Vector3(b.X, b.Y, b.Z + halfBox);
-        if (offset == Vector3.Zero) return new Vector3(0, 0, halfBox);
+        if (offset == Vector3.Zero) return new Vector3(0, 0, lift + halfBox);
         float a = (rotZ - 180f) * 3.1415927f / 180f, s = MathF.Sin(a), c = MathF.Cos(a);
-        return new Vector3(c * offset.X - s * offset.Y, s * offset.X + c * offset.Y, offset.Z + halfBox);
+        return new Vector3(c * offset.X - s * offset.Y, s * offset.X + c * offset.Y, offset.Z + lift + halfBox);
+    }
+
+    /// <summary>
+    /// vfunc_37 of a hit candidate (GameObject's zero; PCBase::vfunc_37 @0x14166bcc0, pcbase.cpp:958-965, which CNpc keeps):
+    /// vfunc_51's offset plus half the height of vfunc_26's box. An npc's offset is <see cref="NpcExtent"/>'s at
+    /// <paramref name="rotZ"/>; a PC's is (0, 0, m_unk_108). A riding PC's vfunc_26 is its ridee's box (PCBase::vfunc_26
+    /// @0x14166bd70), so the half height is the ridee's (<see cref="HitCandidate.RideeHeight"/>), and none while the ridee
+    /// has no box.
+    /// </summary>
+    public static Vector3 Extent(in HitCandidate o, float rotZ)
+    {
+        float half = (o.Riding ? o.RideeHeight : o.Body.MaxZ - o.Body.MinZ) * 0.5f;
+        if (o.Kind != HitKind.Npc) return new Vector3(0, 0, o.Lift + half);
+        return NpcExtent(o.CollisionOffset, rotZ, half, o.BoundOffset, o.Lift);
     }
 
     /// <summary>efd::Point3::UnitCross: the cross product, unit (zero stays zero).</summary>

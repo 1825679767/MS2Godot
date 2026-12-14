@@ -593,7 +593,7 @@ public sealed partial class RemoteLayer
     /// <summary>WorldService::FindObjectById over <see cref="magicObjects"/>: the position, the facing (the local player's or
     /// <see cref="PoseOf"/>), vfunc_37's extent (half the body box's height, an npc's collision offset turned,
     /// <see cref="DamageHitEffects.NpcExtent"/>) and the object kind (<see cref="DamageHitEffects.KindOf"/>).
-    /// STILL-OPEN: vfunc_43's height and a riding PC's ridee box are not added.</summary>
+    /// With vfunc_43's height (<see cref="HitCandidate.Lift"/>) and a riding PC's ridee box (<see cref="DamageHitEffects.Extent"/>).</summary>
     bool FindHitObject(int id, out DamageHitObject o)
     {
         foreach (var c in magicObjects)
@@ -601,9 +601,7 @@ public sealed partial class RemoteLayer
             if (c.Id != id) continue;
             bool self = id == Tracker.SelfObjectId;
             float rot = self ? magicPlayer.FacingRotZ : PoseOf(id)?.RotZ ?? 0f;
-            float half = (c.Body.MaxZ - c.Body.MinZ) * 0.5f;
-            var extent = c.Kind == HitKind.Npc ? DamageHitEffects.NpcExtent(c.CollisionOffset, rot, half, c.BoundOffset)
-                : new System.Numerics.Vector3(0, 0, half);
+            var extent = DamageHitEffects.Extent(c, rot);
             o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss, c.PetOfSelf), c.FixedBig,
                 c.Kind == HitKind.Pc && c.Dead);
             return true;
@@ -629,7 +627,8 @@ public sealed partial class RemoteLayer
         float above = OwnGroundDistance();
         var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = SkillHit.PlayerBody(pos, magicPlayer.FacingRotZ),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
-            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName };
+            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+            Lift = magicPlayer.SequenceLift, Riding = magicPlayer.Riding, RideeHeight = magicPlayer.Mount?.Data?.Height ?? 0f };
         var stat = Ms2Godot.Ui.StubHudData.Instance.Player;   // the own Stat's hp pair (LiveSession.ApplyStat)
         SkillHit.OwnPcStats(ref me, stat.HpCurrent, stat.HpMax, live?.OwnBuffList, live?.OwnCurStateIdNow ?? 0, live?.Me.Dead ?? false);
         magicObjects.Add(me);
