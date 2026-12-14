@@ -380,6 +380,9 @@ public partial class HitSightCheck : Node3D
             band = new FieldProperty.SightRange(450, 30000, 30000, 115, true, 45, true);
             await Frame();   // after a physics frame this one's process_frame comes before the layer's _Process
             await Frame();
+            // the build sets m_nTick (:191): the first refit comes more than 10 ms later
+            await ToSignal(GetTree().CreateTimer(0.03), SceneTreeTimer.SignalName.Timeout);
+            await Frame();
             mat = fog.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
             var p0 = fog.Ring.Positions[0];
             var p1 = fog.Ring.Positions[1];

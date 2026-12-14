@@ -5,7 +5,7 @@ namespace Ms2Godot.Net;
 
 /// <summary>
 /// The sight range's war fog mesh (CWarFogEffect, warfogeffect.cpp): <see cref="WarFogRing"/>'s 192 vertices and 252
-/// triangles as one surface. BuildMesh (:136-185) makes it black with the vertex alpha (NiVertexColorProperty SOURCE_EMISSIVE,
+/// triangles as one surface. BuildMesh (:136-192) makes it black with the vertex alpha (NiVertexColorProperty SOURCE_EMISSIVE,
 /// LIGHTING_E: the vertex color is the whole color), alpha blended without the alpha test, and without the depth test or
 /// write unless the ring is fitted (a NiZBufferProperty only then, :169-174; the effect root has none, so a fitted ring keeps
 /// Gamebryo's default test and write). The client's triangles wind counter-clockwise seen from above, the side its default

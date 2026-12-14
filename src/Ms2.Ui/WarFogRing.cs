@@ -51,7 +51,7 @@ public sealed class WarFogRing
     public bool Fitted { get; private set; }
     /// <summary>The smoothed center height (m_fZ).</summary>
     public float Z { get; private set; }
-    /// <summary>The last refit's tick (m_nTick).</summary>
+    /// <summary>The last build's or refit's tick (m_nTick).</summary>
     public uint Tick { get; private set; }
     /// <summary>Whether the mesh exists (m_spMesh != NULL).</summary>
     public bool Built { get; private set; }
@@ -69,8 +69,9 @@ public sealed class WarFogRing
         return false;
     }
 
-    /// <summary>BuildMesh @0x141b73ab0 (:136-185): the round ring at the new range and alpha. m_fZ and m_nTick stay.</summary>
-    public void Build(float range, bool flag24, float alpha, bool fitted)
+    /// <summary>BuildMesh @0x141b73ab0 (:136-192): the round ring at the new range and alpha; it ends with
+    /// m_nTick = GetTickCountMs2() (:191), so a fitted ring is first refit more than 10 ms after its build. m_fZ stays.</summary>
+    public void Build(float range, bool flag24, float alpha, bool fitted, uint now)
     {
         Radius = range;
         Fitted = fitted;
@@ -88,6 +89,7 @@ public sealed class WarFogRing
             Alphas[i * 3 + 2] = Alpha;
         }
         Built = true;
+        Tick = now;
     }
 
     /// <summary>
@@ -99,7 +101,7 @@ public sealed class WarFogRing
         int changed = 0;
         if (NeedsRebuild(range, flag24, alpha, fitted))
         {
-            Build(range, flag24, alpha, fitted);
+            Build(range, flag24, alpha, fitted, now);
             changed = 2;
         }
         var center = viewer;
