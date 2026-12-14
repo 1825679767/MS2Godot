@@ -272,7 +272,8 @@ public partial class RemoteCloseOutCheck : Node3D
     /// the first window's rasters were not the new window's (so the compare is not empty). The head bar clip has no text.
     /// </summary>
     /// <summary>The npc's tag takes the maid's title the field holds when the tag is first drawn (UIHudEntity::vfunc_15 -> vfunc_5,
-    /// setData with CNpc::GetTitle), and keeps its text when the maid changes after that (no dirty mark follows a maid packet).</summary>
+    /// setData with CNpc::GetTitle); a maid change after that shows only once the entity is dirty again: UserMaid mode 4 for the npc
+    /// (maidmanager.cpp:162-178, FUN_140f48d80) or coming back into range and view (uihudentity.cpp:126-134, 380-399).</summary>
     void MaidTagRetitle()
     {
         var tags = new LiveNameTags(packs);
@@ -294,9 +295,21 @@ public partial class RemoteCloseOutCheck : Node3D
         Check(tags.ShownGuild(a) == "first", $"the tag built with '{tags.ShownGuild(a)}', want the title the maid had when it was added");
         tags.TitleOnShow(a);
         Check(tags.ShownGuild(a) == "second", $"the first drawn frame shows '{tags.ShownGuild(a)}', want the maid's title then");
-        title = "third";   // a maid packet after the first drawn frame: no dirty mark
-        tags.TitleOnShow(a);
-        Check(tags.ShownGuild(a) == "second", $"a maid change after the first drawn frame retitled the tag to '{tags.ShownGuild(a)}'");
+        title = "third";   // the maid's record changed after the first drawn frame, no dirty mark yet
+        int reads = tags.TitleReads;
+        for (int f = 0; f < 3; f++) tags.OnDrawn(a, true);
+        Check(tags.TitleReads == reads, $"{tags.TitleReads - reads} title read(s) over 3 drawn frames of a clean tag, want none");
+        Check(tags.ShownGuild(a) == "second", $"a clean tag retitled to '{tags.ShownGuild(a)}'");
+        tags.MarkNpcDirty(a);   // UserMaid mode 4 for the npc
+        tags.OnDrawn(a, true);
+        Check(tags.ShownGuild(a) == "third", $"after UserMaid mode 4 the tag shows '{tags.ShownGuild(a)}', want 'third'");
+        Check(tags.TitleReads == reads + 1, $"{tags.TitleReads - reads} title read(s) for one dirty mark, want 1");
+        title = "fourth";
+        tags.OnDrawn(a, false);   // back into range / view after being out of it
+        Check(tags.ShownGuild(a) == "fourth", $"coming back into view shows '{tags.ShownGuild(a)}', want 'fourth'");
+        tags.MarkNpcDirty(plain);
+        tags.OnDrawn(plain, false);
+        Check(tags.TitleReads == reads + 2, "an npc with no maid read a title");
         tags.TitleOnShow(plain);
         Check(tags.ShownGuild(plain) == "Fn", $"an npc with no maid shows '{tags.ShownGuild(plain)}', want its function name");
         var all = (IDictionary)typeof(LiveNameTags).GetField("tags", Private).GetValue(tags);

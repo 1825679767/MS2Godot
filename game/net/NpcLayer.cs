@@ -252,6 +252,12 @@ public sealed partial class NpcLayer
     readonly Dictionary<int, Model> models = new();
     readonly Dictionary<(int, string), Model> changedModels = new();   // NpcNotice mode 2's kfm models, by row id and kfm
     readonly Dictionary<int, Inst> inst = new();
+
+    /// <summary>UserMaid mode 4 for this npc: its name tag is dirty (UIHudEntity::Entity::FUN_140f48d80, maidmanager.cpp:171-177).</summary>
+    public void MarkTagDirty(int objectId)
+    {
+        if (inst.TryGetValue(objectId, out var i) && i.Root != null) Tags?.MarkNpcDirty(i.Root);
+    }
     readonly Dictionary<int, int> lives = new();
     public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing, WalkReplays;
     public readonly HashSet<string> MissingModels = new();

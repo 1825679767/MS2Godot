@@ -195,6 +195,9 @@ public sealed partial class RemoteLayer : Node3D
         if (users.TryGetValue(objectId, out var r)) r.Pc?.OnPlayInstrumentMotionLevel(level);
     }
     public int NpcCount => npcs.Count;
+
+    /// <summary>UserMaid mode 4: the npc's name tag reads its maid title again (maidmanager.cpp:162-178).</summary>
+    public void MarkNpcTagDirty(int objectId) => npcs.MarkTagDirty(objectId);
     /// <summary><see cref="NpcLayer.PendingBakes"/>.</summary>
     public int NpcPendingBakes => npcs.PendingBakes;
     public int NpcModelsQueued => npcs.ModelsQueued;
