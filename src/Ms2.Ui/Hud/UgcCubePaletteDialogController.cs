@@ -36,6 +36,9 @@ public sealed class UgcCubePaletteDialogController : UiController
     public override string Movie => "uiugccubepalettedialog";
     protected override string EntityMethod => "previewCube";
     public override string TypeName => Name;
+    /// <summary>The ctor's SetFlag(0, 1) (uiugccubepalettedialog.cpp:728): always on, so the palette never holds the guide's
+    /// open-dialog gate, the field Esc's test or CloseAllDialogs, and plays no dialog sound.</summary>
+    public override bool AlwaysOn => true;
 
     public CubePaletteContext Ctx;
     public CubeHolder Holder;

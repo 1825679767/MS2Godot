@@ -513,6 +513,22 @@ public class UgcCubePaletteDialogTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    /// <summary>The ctor's SetFlag(0, 1) (uiugccubepalettedialog.cpp:728): the open palette is an always-on dialog, so the
+    /// guide's open-dialog gate (FUN_141adcbb0), the field Esc's test (FUN_141274df0) and CloseAllDialogs pass it by.</summary>
+    [Test]
+    [GameData]
+    public void TheOpenPaletteIsAlwaysOnForTheDialogGates()
+    {
+        var r = Open();
+        var registry = new UiController[] { r.C };
+        Assert.That(r.C.AlwaysOn, Is.True);
+        Assert.That(r.C.IsClosed, Is.False);
+        Assert.That(DialogGates.AnyDialogShown(registry), Is.False, "the guide's gate");
+        Assert.That(DialogGates.AnyClosable(registry), Is.False, "the field Esc's test");
+        DialogGates.CloseAll(registry);
+        Assert.That(r.C.IsClosed, Is.False, "CloseAllDialogs leaves it open");
+    }
+
     /// <summary>
     /// The client has one CubeHolderManager (ms2.cpp:1918, dropped at :2171), so GetSelectedItemId
     /// (cubemapinformationservice_2.cpp:169-172), which the guide's CubeHolderSelectItem reads, has one answer: a palette's
