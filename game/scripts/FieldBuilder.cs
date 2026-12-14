@@ -627,6 +627,8 @@ public sealed partial class FieldBuilder
     /// raster read; each placement turns it, LampGrid.Turned); a model without lit bounds keeps its sphere's centre.</summary>
     (Vector3 Head, float Size, float[] Sight) LampCentre(ModelEntry me, Func<ModelMesh, bool> lit, bool traced)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool read = me.LampHead is not { } || (!traced && me.LampHead.Value.Light != null);
         if (me.LampHead is not { } known)
         {
             var parts = new List<(ModelMesh, Func<System.Numerics.Vector3, System.Numerics.Vector3>)>(me.Meshes.Count);
@@ -656,8 +658,18 @@ public sealed partial class FieldBuilder
             known = (c, known.Size, LampGrid.HeadSight(new Vec3(c.X, c.Y, c.Z), from, under, tris), null);
         }
         me.LampHead = known;
+        if (read)
+        {
+            NightLampHeadReads++;
+            NightLampHeadMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        }
         return (known.Head, known.Size, known.Sight);
     }
+
+    /// <summary>The lamp models whose head and sight <see cref="LampCentre"/> read in this field (a model the process read
+    /// before keeps its own, <see cref="ModelEntry.LampHead"/>) and the time they took (ms, part of <see cref="NightLampMs"/>).</summary>
+    internal int NightLampHeadReads;
+    internal double NightLampHeadMs;
 
     /// <summary>How many places across a lamp's light its sight looks out from (<see cref="LampCentre"/>).</summary>
     const int SourcePoints = 8;
