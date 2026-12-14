@@ -159,6 +159,8 @@ public sealed class GameMakerMainDialogController : UiController
 
     /// <summary>The project the room holds (0: none), whether its script runs, and the last list the server sent.</summary>
     public long HeldId { get; private set; }
+    /// <summary>Whether the room holds a project Start can run: an own project, or a played published entry (whose copy has no id).</summary>
+    public bool HoldsProject => HeldId != 0 || playing;
     public bool Running { get; private set; }
     public IReadOnlyList<UgdProjectInfo> Projects => projects;
     /// <summary>Whether the project list is shown under the buttons.</summary>
@@ -166,6 +168,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     readonly List<UgdProjectInfo> projects = new();
     string heldName = "", defaultTitle = "";
+    bool playing;   // the room holds a played published entry: the server's list gives its copy no id (0), so HeldId stays 0
     int quietLists;   // list requests of ours whose answer shows no refusal notice
     (double W, double H) stage;
     object bg, nameBox, btnSave, btnLoad, btnStart, btnStop;
@@ -174,8 +177,8 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>The title text: the held project's name (running or not), else the picked file, else the movie's own "No Project".</summary>
     string TitleText()
     {
-        string t = HeldId != 0 && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
-        return HeldId != 0 && Running ? $"{t} (running)" : t;
+        string t = HoldsProject && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
+        return HoldsProject && Running ? $"{t} (running)" : t;
     }
 
     void UpdateTitle()
@@ -259,7 +262,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     void RefreshState()
     {
-        SetState(ref btnStart, HeldId != 0, ref startOn, GameMakerText.Start, 320, StartScript);
+        SetState(ref btnStart, HoldsProject, ref startOn, GameMakerText.Start, 320, StartScript);
         SetState(ref btnStop, Running, ref stopOn, GameMakerText.Stop, 405, () => Send(new UgdStopRequest()));
         UpdateTitle();
     }
@@ -384,7 +387,7 @@ public sealed class GameMakerMainDialogController : UiController
     string pendingName = "";
 
     /// <summary>The held project's name (empty when none).</summary>
-    public string HeldName => HeldId != 0 ? heldName : "";
+    public string HeldName => HoldsProject ? heldName : "";
 
     /// <summary>The script editor's Save: the typed script into the held project, under its name (the console's save path, so the
     /// answer names it as a Save from here would). False, with a system line, when no project is held or the script is too long.</summary>
@@ -406,9 +409,10 @@ public sealed class GameMakerMainDialogController : UiController
     string playedName = "";
 
     /// <summary>The browse dialog's Play went through (Ugd 0x29 Ok): the room now holds that published entry, its cubes put and its
-    /// script stopped. The title takes the entry's name and the list answer brings the held id, so Start runs it.</summary>
+    /// script stopped. The title takes the entry's name and Start runs it; the list answer that follows holds the copy as id 0.</summary>
     public void OnPlayed(string name)
     {
+        playing = true;
         playedName = name ?? "";
         heldName = playedName;
         Running = false;
@@ -419,7 +423,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     void StartScript()
     {
-        if (HeldId == 0) return;
+        if (!HoldsProject) return;
         if (!CubesUnsaved) { Send(new UgdStartRequest()); return; }
         Confirm(GameMakerText.StartDropsCubes, yes => { if (yes) Send(new UgdStartRequest()); });
     }
@@ -454,9 +458,11 @@ public sealed class GameMakerMainDialogController : UiController
             if (quiet) quietLists--;
             if (!r.Ok) { if (!quiet) SystemMessage(GameMakerText.For(r)); return; }
             projects.Clear(); projects.AddRange(r.Projects);
-            HeldId = r.HeldId; Running = r.Running && r.HeldId != 0;
-            // a played published project is held under its author's project id, which is not in our list: it keeps the entry's name
-            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? (HeldId != 0 ? playedName : "");
+            HeldId = r.HeldId;
+            if (HeldId != 0) playing = false;
+            Running = r.Running && HoldsProject;
+            // a played published entry's copy is held as id 0 (not in our list): it keeps the entry's name
+            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? (HoldsProject ? playedName : "");
             RefreshState();
             Rebuild();
             return;
@@ -467,7 +473,7 @@ public sealed class GameMakerMainDialogController : UiController
         {
             case UgdSub.Save:
             case UgdSub.Load:
-                HeldId = r.Id; CubesUnsaved = false;
+                HeldId = r.Id; CubesUnsaved = false; playing = false;
                 if (r.Sub == UgdSub.Save && pendingName.Length > 0) heldName = pendingName;
                 else heldName = projects.FirstOrDefault(p => p.Id == r.Id)?.Name ?? heldName;
                 if (r.Sub == UgdSub.Load) Running = false;   // only a load stops the script; a save leaves it running

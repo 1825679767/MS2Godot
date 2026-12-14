@@ -532,7 +532,7 @@ public partial class HudScene
     internal string LabStateScripted()
     {
         var sb = new System.Text.StringBuilder();
-        sb.Append($"console={GameMakerOpen} held={(gameMaker?.HeldId ?? 0)}:'{gameMaker?.HeldName}' ");
+        sb.Append($"console={GameMakerOpen} held={(gameMaker?.HeldId ?? 0)}:'{gameMaker?.HeldName}' holds={gameMaker?.HoldsProject == true} ");
         if (LabBrowseOpen)
         {
             sb.Append($"browse sort={labBrowse.Sort} page={labBrowse.Page + 1}/{labBrowse.Pages} search='{labBrowse.SearchText}' selected={labBrowse.Selected} rows=[");

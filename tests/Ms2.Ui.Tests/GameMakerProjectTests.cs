@@ -585,12 +585,24 @@ public class GameMakerProjectTests
         rig.C.OnReply(List(7, false, Info(7, "Hall")));
         rig.C.OnPlayed("Maze Run");
         Assert.That(rig.Sent.OfType<UgdListRequest>().Count(), Is.EqualTo(1), "the list brings the held id");
-        rig.C.OnReply(List(55, false, Info(7, "Hall")));   // the author's project id, not ours
+        rig.C.OnReply(List(0, false, Info(7, "Hall")));   // the room holds the entry's copy, which has no project id
         Assert.That(rig.Title, Is.EqualTo("Maze Run"));
-        Assert.That(rig.C.HeldId, Is.EqualTo(55));
+        Assert.That(rig.C.HeldId, Is.EqualTo(0));
+        Assert.That(rig.C.HoldsProject, Is.True);
         rig.Sent.Clear();
         rig.Click(rig.Button("Start"));
         Assert.That(rig.Sent.OfType<UgdStartRequest>().Count(), Is.EqualTo(1));
+        rig.C.OnReply(Answer(UgdSub.Start, UgdCode.Ok, running: true));
+        Assert.That(rig.Title, Is.EqualTo("Maze Run (running)"));
+        rig.C.OnReply(List(0, true, Info(7, "Hall")));
+        Assert.That(rig.C.Running, Is.True, "a list keeps the played entry's run");
+        // loading an own project ends the play: an empty list then holds nothing
+        rig.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 7));
+        rig.C.OnReply(List(0, false, Info(7, "Hall")));
+        Assert.That(rig.C.HoldsProject, Is.False);
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Start"));
+        Assert.That(rig.Sent.OfType<UgdStartRequest>(), Is.Empty);
     }
 
     [TestCaseSource(nameof(Sets))]
