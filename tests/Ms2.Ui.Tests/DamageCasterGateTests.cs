@@ -81,14 +81,35 @@ public class DamageCasterGateTests
     }
 
     [Test]
-    public void ADotNeedsItsAttackerInTheField()
+    public void ADotNeedsOnlyTheObjectHitInTheField()
     {
+        // OnDotDamage (scenestategame.cpp:5668-5677) tests the second id, the object hit (FUN_141bd1200, the record's
+        // m_nCasterId), and FUN_14146bc20 runs that object's vf34_Cast; the attacker (m_nOwnerId) is only the caster
         var d = new SkillDamage { Mode = 3, OwnerId = 10, TargetId = 31, DotHit = new Hit(1, 50) };
         var list = new List<DamageNumber>();
         DamageNumbers.Records(d, list, id => id == 31, DamageNumbersTests.Damage);
-        Assert.That(list, Is.Empty, "the attacker is none: OnDotDamage returns");
+        Assert.That(list, Is.EqualTo(new[] { new DamageNumber(31, 50, 1, 10) }), "an attacker gone from the field still numbers");
+        list.Clear();
         DamageNumbers.Records(d, list, id => id is 10 or 31, DamageNumbersTests.Damage);
         Assert.That(list, Is.EqualTo(new[] { new DamageNumber(31, 50, 1, 10) }));
+        list.Clear();
+        DamageNumbers.Records(d, list, id => id == 10, DamageNumbersTests.Damage);
+        Assert.That(list, Is.Empty, "the object hit is none: the handler returns");
+    }
+
+    [Test]
+    public void ACastHitNumbersOnlyATargetThatIsAnObject()
+    {
+        // FUN_14171cdf0 (scenestategame.cpp:5633) hands a record to the magic service only when FindObjectById finds the
+        // target; FUN_14146b440 (magicdata.cpp:2738-2742) also needs it, and runs vf33_Hit at once (bTracked 1)
+        var d = new SkillDamage { Mode = 1, OwnerId = 10, SkillId = 100, Level = 1 };
+        d.Targets.Add(new HitTarget(31, new[] { new Hit(0, 50) }, default, default));
+        d.Targets.Add(new HitTarget(32, new[] { new Hit(0, 60) }, default, default));
+        d.Targets.Add(new HitTarget(33, new[] { new Hit(1, 70) }, default, default));
+        var list = new List<DamageNumber>();
+        DamageNumbers.Records(d, list, id => id is 31 or 33, DamageNumbersTests.Damage);
+        Assert.That(list, Is.EqualTo(new[] { new DamageNumber(31, 50, 0, 10), new DamageNumber(33, 70, 1, 10) }),
+            "a target the field does not have gives none; the ones after it still do; the caster need not be an object");
     }
 
     sealed class Inserts : IBuffMotionEffects
