@@ -61,7 +61,7 @@ public class GamepadPromptTests
 
     /// <summary>The talk window on button set 4 (a next page, s_quest_talk_progress, cinematiccomponent.cpp:457); the
     /// movie's next button label.</summary>
-    static string NextLabel(KeyTable keys)
+    static string NextLabel(KeyTable keys, bool ownModelKeys = true)
     {
         Packs();
         var c = new TalkCinematicController
@@ -72,7 +72,8 @@ public class GamepadPromptTests
         };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1837; p.StageH = 1034;
-        var model = new UiModel(GameTables.Shared(Packs(), "en")) { Keys = keys };
+        var model = new UiModel(GameTables.Shared(Packs(), "en"));
+        if (ownModelKeys) model.Keys = keys;
         var h = new UiHost(p, c, model);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 60 && !c.IsLoaded; i++) p.Tick();
@@ -100,6 +101,21 @@ public class GamepadPromptTests
         string onPad = NextLabel(keys);
         Assert.That(onPad, Does.Not.Contain(space), "pad: the keyboard key's name is gone");
         Assert.That(onPad, Does.Contain(padNext), "pad: the pad's next key (GetActionKeyName(0x493e2, 2))");
+    }
+
+    [Test]
+    [GameData]
+    public void TheTalkWindowsOwnModelReadsTheGameKeyTable()
+    {
+        // the live talk window builds its own model (an empty key table); the button reads GetKeyTable(), the game's
+        var keys = PadKeys();
+        KeyTable.Game = keys;
+        string padNext = keys.GetActionKeyName(KeyTable.InteractAction, 2);
+        string keyboard = NextLabel(keys, ownModelKeys: false);
+        Assert.That(keyboard, Does.Contain(keys.GetKeyName(0x39)), "keyboard: Space");
+        pad = true;
+        string onPad = NextLabel(keys, ownModelKeys: false);
+        Assert.That(onPad, Does.Contain(padNext).And.Not.Contain(keys.GetKeyName(0x39)), "pad: the game table's pad next key");
     }
 
     [Test]

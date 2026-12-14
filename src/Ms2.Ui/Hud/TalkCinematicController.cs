@@ -991,12 +991,15 @@ public sealed class TalkCinematicController : UiController
     /// key names put in (ReplaceValueWords), then the keys it names swapped for the key table's bindings. With the game pad
     /// option on (GetGamepadState, <see cref="KeyTable.PromptPriority"/> 2) the name of Esc (key 1) becomes the pad's cancel
     /// key (GetActionKeyName(0x49409, 2)); the name of Space (key 0x39) becomes the next key's binding at that priority
-    /// (GetActionKeyName(0x493e2, 0 or 2)), so a rebound next key or the mouse preset's shows too.
+    /// (GetActionKeyName(0x493e2, 0 or 2)), so a rebound next key or the mouse preset's shows too. The table is the game's
+    /// (GetKeyTable(), <see cref="KeyTable.Game"/>): the talk window's own model holds an empty one; a test's model table
+    /// stands in when no game table is set.
     /// </summary>
     string Button(string key)
     {
         string text = Common(key);
-        if (text.Length == 0 || Model.Keys is not { } keys) return text;
+        var keys = KeyTable.Game ?? Model.Keys;
+        if (text.Length == 0) return text;
         int priority = KeyTable.PromptPriority;
         string confirm = keys.GetKeyName(1), next = keys.GetKeyName(0x39);
         if (priority == 2 && confirm.Length != 0) text = text.Replace(confirm, keys.GetActionKeyName(KeyTable.CancelAction, 2));
