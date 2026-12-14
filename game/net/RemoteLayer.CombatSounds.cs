@@ -37,8 +37,11 @@ public partial class RemoteLayer
     /// writes those amounts positive is read as health taken on the GMS2 profile (SkillDamage.Read), so its hits play it too.
     /// A record that pushed the PC out of the grab state (bPush, noted by the reaction off the state before its change,
     /// <see cref="TakeGrabPush"/>) plays it whatever its total.
-    /// STILL-OPEN: the dead flag is the one the dead user / user state packets set, and the server sends the killing record
-    /// before its DeadUser, so the killing record finds the PC alive and plays no death voice.
+    /// The dead flag is the client's: PCBase::IsDead (@0x14166ce30, pcbase.cpp:1256) reads m_unk_15c, which only
+    /// PC::vfunc_137 (pc.cpp:4600; called by OnDeadUser scenestategame.cpp:6542 and OnUserState state 12 :5768) and
+    /// OnAddUser (:11186) set and OnRevival (:7397) clears; the record's damage part (FUN_141671c20) does not. So a killing
+    /// record read before its DeadUser finds the PC alive in the client too and plays no death voice (PC::vfunc_33
+    /// pc.cpp:960-961), and one read after it plays the voice.
     /// </summary>
     void PlayRecordSounds(Ms2.Net.Packets.SkillDamage d, Ms2.Net.Packets.HitTarget t, HitOwner owner, bool byLocal, bool ownerBoss, int ownerWeapon = -1)
     {
