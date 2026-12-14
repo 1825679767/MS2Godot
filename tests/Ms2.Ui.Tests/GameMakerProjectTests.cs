@@ -321,16 +321,34 @@ public class GameMakerProjectTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
-    public void EachOkAnswerSaysWhatHappenedAndTheListAnswerSaysNothing(string set)
+    public void OkAnswersAddNoNoticeWhereTheServerSendsItsOwnAndStartKeepsOurs(string set)
     {
-        var rig = new Rig();
+        // the server's own notice (with the details) comes for these; a second line from the client would double it
+        foreach (short sub in new[] { UgdSub.Save, UgdSub.Load, UgdSub.Stop, UgdSub.Rename, UgdSub.Delete })
+        {
+            var rig = new Rig();
+            rig.C.OnReply(Answer(sub, UgdCode.Ok, 7));
+            Assert.That(rig.Chat, Is.Empty, $"sub {sub:x}");
+        }
+        // a start has no server notice, so ours says it ran
+        var start = new Rig();
+        start.C.OnReply(Answer(UgdSub.Start, UgdCode.Ok, 7, running: true));
+        Assert.That(start.Chat, Is.EqualTo(new[] { "Script started." }));
+        start.Chat.Clear();
+        start.C.OnReply(List(0, false));
+        Assert.That(start.Chat, Is.Empty, "a list only refreshes the rows");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void RefusalsStillShowOurTextEvenThoughTheServerAddsItsOwn(string set)
+    {
         foreach (short sub in new[] { UgdSub.Save, UgdSub.Load, UgdSub.Start, UgdSub.Stop, UgdSub.Rename, UgdSub.Delete })
-            rig.C.OnReply(Answer(sub, UgdCode.Ok, 7, sub == UgdSub.Start));
-        Assert.That(rig.Chat, Has.Count.EqualTo(6));
-        Assert.That(rig.Chat.Distinct().Count(), Is.EqualTo(6));
-        rig.Chat.Clear();
-        rig.C.OnReply(List(0, false));
-        Assert.That(rig.Chat, Is.Empty);
+        {
+            var rig = new Rig();
+            rig.C.OnReply(Answer(sub, UgdCode.Full));
+            Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.For(Answer(sub, UgdCode.Full)) }), $"sub {sub:x}");
+        }
     }
 
     [TestCaseSource(nameof(Sets))]
@@ -351,23 +369,55 @@ public class GameMakerProjectTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
-    public void TheOpenListGrowsDownwardAndTheTopStaysClearOfTheMinimap(string set)
+    public void TheOpenListGrowsUpwardAndNeverCoversTheQuestGuideOrReachesTheMinimap(string set)
     {
         var rig = new Rig();
         rig.C.Layout(1280, 720);
         var shut = ((AsDisplayObject)rig.H.Entity).GetBounds(null);
         Assert.That(shut.X + shut.W, Is.EqualTo(1280 - 5).Within(1.5));
         Assert.That(shut.Y + shut.H, Is.EqualTo(QuestGuideController.TopOffset - 5).Within(1.5), "the shut console ends 5 above the quest guide");
-        Assert.That(shut.Y, Is.GreaterThan(120), "under the minimized minimap's bar and the Navigator box beside it");
+        var five = new[] { Info(7, "Hall"), Info(8, "Cave"), Info(9, "Bay"), Info(10, "Dock"), Info(11, "Mill") };
+        for (int n = 0; n <= five.Length; n++)
+        {
+            var r = new Rig();
+            r.C.Layout(1280, 720);
+            r.C.OnReply(List(7, false, five.Take(n).ToArray()));
+            r.Click(r.Button("Load"));
+            r.C.Layout(1280, 720);
+            var open = ((AsDisplayObject)r.H.Entity).GetBounds(null);
+            Assert.That(open.X + open.W, Is.EqualTo(1280 - 5).Within(1.5), $"{n} projects");
+            Assert.That(open.Y + open.H, Is.EqualTo(QuestGuideController.TopOffset - 5).Within(1.5), $"{n} projects: the bottom stays above the quest guide");
+            Assert.That(open.Y, Is.GreaterThanOrEqualTo(GameMakerMainDialogController.MinTop - 1.5), $"{n} projects: under the minimap's bar");
+            if (n > 0) Assert.That(open.H, Is.GreaterThan(shut.H + 20), $"{n} projects: rows more");
+            Assert.That(r.H.RT.Errors, Is.Empty);
+        }
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void MoreProjectsThanFitGetAPagerThatReachesEveryOne(string set)
+    {
+        var rig = new Rig();
         rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave"), Info(9, "Bay"), Info(10, "Dock"), Info(11, "Mill")));
         rig.Click(rig.Button("Load"));
-        rig.C.Layout(1280, 720);
-        var open = ((AsDisplayObject)rig.H.Entity).GetBounds(null);
-        Assert.That(open.Y, Is.EqualTo(shut.Y).Within(1.5), "the top does not move when the list opens");
-        Assert.That(open.X + open.W, Is.EqualTo(1280 - 5).Within(1.5));
-        Assert.That(open.H, Is.GreaterThan(shut.H + 100), "five rows more");
-        Assert.That(open.Y + open.H, Is.LessThan(720), "inside the 720p stage with the five projects the server keeps at most");
-        Assert.That(rig.H.RT.Errors, Is.Empty);
+        Assert.That(rig.Button("Next"), Is.Not.Null);
+        Assert.That(rig.Button("Prev"), Is.Null, "the first page has nothing before it");
+        Assert.That(rig.Button("Delete", 1), Is.Not.Null);
+        Assert.That(rig.Button("Delete", 2), Is.Null, "the page holds 2 rows");
+        rig.Click(rig.Button("Next"));
+        rig.Click(rig.Button("Next"));
+        Assert.That(rig.Button("Next"), Is.Null, "the last page has nothing after it");
+        Assert.That(rig.Button("Prev"), Is.Not.Null);
+        Assert.That(rig.Button("Delete", 1), Is.Null, "the last page holds the fifth project alone");
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Load", 1));
+        Assert.That(rig.Sent.OfType<UgdLoadRequest>().Single().Id, Is.EqualTo(11), "the only row of page 3 is the 5th project");
+        rig.Click(rig.Button("Prev"));
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Load", 1));
+        Assert.That(rig.Sent.OfType<UgdLoadRequest>().Single().Id, Is.EqualTo(9), "the first row of page 2 is the 3rd project");
+        Assert.That(GameMakerMainDialogController.RowsPerPage(3), Is.EqualTo(3), "three fit without a pager");
+        Assert.That(GameMakerMainDialogController.RowsPerPage(4), Is.EqualTo(2), "four do not");
     }
 
     /// <summary>The console opens only for the room the server marks as a lab (instance type 5, or the lab id with no type given): a

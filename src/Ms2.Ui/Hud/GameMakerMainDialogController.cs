@@ -103,7 +103,8 @@ public sealed class GameMakerMainDialogController : UiController
     }
 
     /// <summary>
-    /// Top right (6), 5 in from the edge, its bottom 5 above the quest guide (<see cref="QuestGuideController.TopOffset"/>) while the list is shut. The
+    /// Top right (6), 5 in from the edge, its bottom 5 above the quest guide (<see cref="QuestGuideController.TopOffset"/>), also while the list
+    /// is open: the list grows upward, and holds as many rows as fit under <see cref="MinTop"/> (a pager takes the rest). The
     /// client's own vfunc_43 (@0x140c19a30, uigamemakermaindialog.cpp:111-117) aligns the console at ASDialog::vfunc_2(8, -5, -5),
     /// on the game menu, which the retail client never showed beside it: it had no opener for the console. The Design Lab (our own
     /// feature) shows the HUD's bottom block, the game menu's tutorial balloons over it (HighlightGameMenuController, 0x24 over
@@ -115,9 +116,8 @@ public sealed class GameMakerMainDialogController : UiController
     {
         if (Host?.Entity == null) return;
         stage = (stageW, stageH);
-        // by the console's own height with the list shut (the clip's height property is not the grown frame's): an open list
-        // grows downward over the quest guide, so the top does not climb into the minimap's bar
-        Host.Align(Host.Entity, 6, -5, QuestGuideController.TopOffset - 5 - (int)(HasRow ? ClosedHeight : Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "height"))));
+        // by the console's own height (the clip's height property is not the grown frame's): the bottom stays above the quest guide
+        Host.Align(Host.Entity, 6, -5, QuestGuideController.TopOffset - 5 - (int)(HasRow ? frameHeight : Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "height"))));
     }
 
     // ---- our project row -----------------------------------------------------------------------------------------
@@ -126,6 +126,14 @@ public sealed class GameMakerMainDialogController : UiController
     public const int MaxNameChars = 30;
     /// <summary>The y of the first row under the movie's own parts, and the gap between rows.</summary>
     const double RowTop = 134, RowH = 34, ListRowH = 30, Pad = 8, NameBoxWidth = 125;
+    /// <summary>The highest the open console reaches: under the minimized minimap's bar (33 high).</summary>
+    public const double MinTop = 40;
+    /// <summary>The room the list has between the console's shut frame and <see cref="MinTop"/>.</summary>
+    const double ListRoom = QuestGuideController.TopOffset - 5 - MinTop - ClosedHeight;
+    /// <summary>How many project rows one page of the list shows: all when they fit, else what fits beside the pager row.</summary>
+    public static int RowsPerPage(int count) => count * ListRowH <= ListRoom ? Math.Max(count, 1) : (int)((ListRoom - ListRowH) / ListRowH);
+    int page;
+    double frameHeight = ClosedHeight;
     /// <summary>The console's height with the list shut: the movie's own parts and the row of the name box and the four buttons.</summary>
     const double ClosedHeight = RowTop + RowH + Pad;
     /// <summary>The movie's console height (the background's bounds): the extra rows grow it from here.</summary>
@@ -231,6 +239,7 @@ public sealed class GameMakerMainDialogController : UiController
         double scale = Ms2.Avm2.Rt.ToNumber(Host.Get(bg, "scaleY"));
         if (scaleY0 == 0) scaleY0 = scale;
         Host.Set(bg, "scaleY", scaleY0 * h / baseHeight);
+        frameHeight = h;
         if (stage.W > 0) Layout(stage.W, stage.H);
     }
     double scaleY0;
@@ -301,6 +310,7 @@ public sealed class GameMakerMainDialogController : UiController
     {
         if (ListOpen) { ListOpen = false; Rebuild(); return; }
         ListOpen = true;
+        page = 0;
         RequestList(quiet: false);
         Rebuild();
     }
@@ -405,7 +415,9 @@ public sealed class GameMakerMainDialogController : UiController
         double y = ClosedHeight;
         if (ListOpen)
         {
-            foreach (var p in projects)
+            int per = RowsPerPage(projects.Count), pages = Math.Max(1, (projects.Count + per - 1) / per);
+            page = Math.Clamp(page, 0, pages - 1);
+            foreach (var p in projects.Skip(page * per).Take(per))
             {
                 var info = p;
                 if (New("export_label_title") is { } label)
@@ -432,6 +444,25 @@ public sealed class GameMakerMainDialogController : UiController
                 Host.Set(none, "text", GameMakerText.NoProjects);
                 Host.Invoke(Host.Entity, "addChild", none);
                 listParts.Add(none);
+                y += ListRowH;
+            }
+            if (pages > 1)
+            {
+                if (New("export_label_title") is { } pager)
+                {
+                    Host.Set(pager, "x", 15); Host.Set(pager, "y", y + 2);
+                    Host.Set(pager, "scaleX", 0.8); Host.Set(pager, "scaleY", 0.8);
+                    Host.Set(pager, "text", GameMakerText.Page(page + 1, pages));
+                    Host.Invoke(Host.Entity, "addChild", pager);
+                    listParts.Add(pager);
+                }
+                // only the buttons that lead somewhere (a disabled button of this class draws wrongly)
+                foreach (var (text, x, to) in new (string, double, int)[] { (GameMakerText.PagePrev, 340, page - 1), (GameMakerText.PageNext, 410, page + 1) })
+                {
+                    int target = to;
+                    if (target < 0 || target >= pages) continue;
+                    if (Button(text, x, y, 0.7, 0.7, () => { page = target; Rebuild(); }) is { } b) listParts.Add(b);
+                }
                 y += ListRowH;
             }
         }

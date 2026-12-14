@@ -37,22 +37,19 @@ public static class GameMakerText
         [UgdCode.TooSoon] = "Wait a moment, then try again.",
     };
 
+    /// <summary>The pager under a list of more projects than one page holds.</summary>
+    public const string PagePrev = "Prev", PageNext = "Next";
+    public static string Page(int page, int pages) => $"Page {page} of {pages}";
+
     /// <summary>The notice for an answer that came with no known code (a newer server).</summary>
     public static string Unknown(byte code) => $"The Design Lab answered with an unknown result ({code}).";
 
-    /// <summary>The notice an answer shows: null when it shows none (a list that only refreshes the rows).</summary>
+    /// <summary>The notice an answer shows: null when it shows none. A list only refreshes the rows. The server already puts a notice of its
+    /// own, with the details, in the chat for a saved, loaded, stopped, renamed or deleted project, so an Ok for those shows nothing here;
+    /// an Ok for a start has no server notice, so it keeps ours. A refusal always shows our text.</summary>
     public static string For(UgdReply r)
     {
-        if (r.Ok) return r.Sub switch
-        {
-            UgdSub.Save => "Project saved.",
-            UgdSub.Load => "Project loaded. Start runs it.",
-            UgdSub.Start => "Script started.",
-            UgdSub.Stop => "Script stopped.",
-            UgdSub.Rename => "Project renamed.",
-            UgdSub.Delete => "Project deleted.",
-            _ => null,
-        };
+        if (r.Ok) return r.Sub == UgdSub.Start ? "Script started." : null;
         return refusals.TryGetValue((UgdCode)r.Code, out var text) ? text : Unknown(r.Code);
     }
 
