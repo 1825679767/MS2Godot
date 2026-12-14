@@ -295,6 +295,16 @@ public sealed class KeyTable : IKeyTable
         BackupKeys();
     }
 
+    /// <summary>OnKeyTable mode 0 in the game scene, at its build and for every later KeyTable packet alike: <see cref="Apply"/>, then
+    /// with the pad option on (<paramref name="scenePadKind"/> not null) the scene's pad check, <see cref="LoadDefaultPadKeysIfUnset"/>
+    /// with the pad kind of that moment. A later packet re-applies the saved rows, so without the check the Xbox rows of a table saved
+    /// while no pad was found came back on a PlayStation pad (GitHub issue #128).</summary>
+    public void ApplyInScene(ServerKeyTable t, Func<int> defaultsKind, Func<int> scenePadKind)
+    {
+        Apply(t, defaultsKind);
+        if (scenePadKind != null && t != null && t.Loaded) LoadDefaultPadKeysIfUnset(scenePadKind());
+    }
+
     /// <summary>The action the game pad's own keys carry (FindKeyByActionAndPriority(0x30d41, 2) == 0 means no pad key is set,
     /// SetGamePadEnabled @0x140d8b900, ms2inputservice.cpp:615).</summary>
     public const long PadMarkerAction = 0x30d41;

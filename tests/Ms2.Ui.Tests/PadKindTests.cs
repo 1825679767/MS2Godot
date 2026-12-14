@@ -144,13 +144,19 @@ public class PadKindTests
 
     // The first login's default load (OnKeyTable mode 0) took the pad kind of that moment; the table went to the server (mode 2) and
     // comes back with the next login's KeyTable packet
-    static KeyTable SavedAndLoggedInAgain(int kindAtFirstLogin)
+    static Ms2.Net.Packets.ServerKeyTable SavedTable(int kindAtFirstLogin)
     {
         var first = Keys();
         first.Apply(UiFixture.NewCharacterKeyTable(), () => kindAtFirstLogin);
         var saved = new Ms2.Net.Packets.ServerKeyTable();
         saved.Apply(new Maple2.PacketLib.Tools.ByteReader(Ms2.Net.Packets.ServerKeyTable.Write(0, false, first.SnapshotBindings(), 0,
             System.Array.Empty<System.Collections.Generic.IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
+        return saved;
+    }
+
+    static KeyTable SavedAndLoggedInAgain(int kindAtFirstLogin)
+    {
+        var saved = SavedTable(kindAtFirstLogin);
         var next = Keys();
         next.Apply(saved, () => kindAtFirstLogin);
         Assert.That(next.FindKeyByActionAndPriority(KeyTable.PadMarkerAction, 2), Is.Not.EqualTo(0), "the saved table has pad rows");
@@ -177,6 +183,32 @@ public class PadKindTests
         k.PadKind = () => PadKinds.Dual;
         AssertFace(k, PadKinds.Dual, "dual", Jump, Cancel, Interact, Triangle300033);
         Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.False, "the PlayStation rows are kept");
+    }
+
+    // A KeyTable packet in the game scene (OnKeyTable mode 0 after the build, the HUD's key table watch) applies the saved rows again;
+    // the scene's pad check follows it as at the build: with a PlayStation pad and the pad option on, the Xbox rows of a table saved
+    // while no pad was found give the PlayStation file; with the pad option off the saved rows stay as they came
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void LateKeyTableInTheSceneGetsTheScenesPadCheck(bool padOn)
+    {
+        var saved = SavedTable(PadKinds.None);
+        var k = Keys();
+        int sent = 0; k.KeysSentToServer += _ => sent++;
+        k.ApplyInScene(saved, () => PadKinds.Dual, padOn ? () => PadKinds.Dual : null);
+        k.PadFeature = () => true;
+        k.PadKind = () => PadKinds.Dual;
+        if (padOn)
+        {
+            Assert.That(sent, Is.EqualTo(1), "the PlayStation file goes to the server");
+            AssertFace(k, PadKinds.Dual, "dual", Jump, Cancel, Interact, Triangle300033);
+        }
+        else
+        {
+            Assert.That(sent, Is.EqualTo(0), "pad option off: nothing loads");
+            Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(2, PadKinds.Dual)), Is.EqualTo(Jump), "the saved Xbox rows stay");
+        }
     }
 
     // The mirror case: PlayStation rows saved, an Xbox pad on afterwards takes the Xbox file (its face rows on the Xbox layout)
