@@ -2797,7 +2797,10 @@ public sealed class RemotePcStates
     /// Both moves leave out the motion's ignoreCollisionGroups (nIgnoreGroups, :2862-2865).
     /// The hit pause (feature 0xca: m_f80 grows and nothing moves) never runs here: only SkillTargetRecord::FUN_1417591b0
     /// (skillrecord.cpp:143-156) arms it, for MyPC in StateSkill, so another PC's cast neither holds nor shakes.
-    /// STILL-OPEN: the vfunc_6 flags for vfunc_68 and the lift test of the linear and move controllers are not ported.
+    /// The controller's vfunc_6 handed to vfunc_68 is its m_nType (motioncontroller.cpp:168-171), bNoVelocity
+    /// (<see cref="SkillMotion.NoVelocity"/>); the IsLift term of the linear and move controllers' blocked test is never
+    /// set inside StateSkill (StateHit alone lifts and its exit ends the lift, statehit.cpp:87-92, 136-145; see
+    /// SkillMotion's LinearStep).
     /// </summary>
     void SkillMotion(float dt)
     {
