@@ -531,6 +531,11 @@ public sealed partial class RemoteLayer
             remoteMagicRayCast ??= RemoteMagicRayCast;
             TickNpcMagics(now, MagicSight());
         }
+        if (linkMagics.Any || linkRayEffects.Count != 0)
+        {
+            if (!filled && linkMagics.Any) { FillMagicObjects(); filled = true; }
+            TickLinkMagics(MagicSight());
+        }
         if (!remoteMagics.Any)
         {
             if (remoteSceneEffects.Count != 0) remoteSceneEffects.Sync(RegionFx);   // the last ones went

@@ -1808,6 +1808,7 @@ public sealed partial class RemoteLayer : Node3D
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
                     if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
+                    if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
                     if (dmg.Damage.Mode != 1 || Ms2.Ui.Hud.DamageNumbers.HasDamage(dmg.Damage, SkillDamage))
                     {
                         foreach (var t in dmg.Damage.Targets)

@@ -332,6 +332,10 @@ public sealed class SkillAttackData
     /// +0x1a0): an own magic hit's attack material for its hit sound, 0 taking the worn weapon's (CMagic::PlayHitEffects,
     /// magicdata.cpp:1704).</summary>
     public int AttackMaterial;
+    /// <summary>&lt;chain effect&gt; (SkillChain::Load @0x1407e1220, skillattackdata.cpp:464-471; the attack row's m_chain +0x270):
+    /// the effect a link magic (SkillDamage mode 8, <see cref="Ms2.Ui.Hud.LinkMagics"/>) lays between its owner and its caster
+    /// (CMagic::FUN_141463960, magicdata.cpp:1630). Empty without the element.</summary>
+    public string ChainEffect = "";
     SkillRange range;
     SkillArrow arrow;
     /// <summary>The attack's &lt;range&gt;; a table's rows share one object per value (<see cref="SkillIntern"/>), which no reader changes.</summary>
@@ -347,6 +351,7 @@ public sealed class SkillAttackData
     {
         var a = new SkillAttackData { Gms2Row = gms2Row, Point = (string)e.Attribute("point") ?? "", TargetCount = Xml.Int(e, "targetCount"), AttackMethodType = Xml.Int(e, "attackMethodType"), BrokenOffence = Xml.Int(e, "brokenOffence"), BrokenForce = Xml.Float(e, "brokenForce"), MagicPathId = Xml.UInt(e, "magicPathID"), PointGroupId = Xml.UInt(e, "pointGroupID"), CubeMagicPathId = Xml.Int(e, "cubeMagicPathID") };
         if (e.Attribute("direction") != null) a.Direction = Xml.Int(e, "direction");
+        if (e.Element("chain") is { } chain) a.ChainEffect = (string)chain.Attribute("effect") ?? "";
         if (e.Element("damage") is { } damage) { a.StateHitIgnore = Xml.Int(damage, "stateHitIgnore"); a.EffectHit = (string)damage.Attribute("effectHit") ?? ""; a.AttackMaterial = Xml.Int(damage, "attackMaterial"); }
         var r = new SkillRange();
         r.LoadElement(e);
@@ -1095,7 +1100,7 @@ public sealed class SkillIntern
             && x.Point == y.Point && x.TargetCount == y.TargetCount && x.Direction == y.Direction && x.AttackMethodType == y.AttackMethodType
             && x.Gms2Row == y.Gms2Row && x.BrokenOffence == y.BrokenOffence && F(x.BrokenForce, y.BrokenForce) && x.MagicPathId == y.MagicPathId
             && x.PointGroupId == y.PointGroupId && x.CubeMagicPathId == y.CubeMagicPathId && x.StateHitIgnore == y.StateHitIgnore
-            && x.EffectHit == y.EffectHit && x.AttackMaterial == y.AttackMaterial && ReferenceEquals(x.Range, y.Range) && ReferenceEquals(x.Arrow, y.Arrow)
+            && x.EffectHit == y.EffectHit && x.AttackMaterial == y.AttackMaterial && x.ChainEffect == y.ChainEffect && ReferenceEquals(x.Range, y.Range) && ReferenceEquals(x.Arrow, y.Arrow)
             && F(x.Pause.Duration, y.Pause.Duration) && F(x.Pause.ShakeDuration, y.Pause.ShakeDuration) && F(x.Pause.Amp, y.Pause.Amp);
         public int GetHashCode(SkillAttackData a) => HashCode.Combine(a.Point, a.TargetCount, a.MagicPathId, a.PointGroupId, a.EffectHit,
             System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(a.Range), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(a.Arrow));

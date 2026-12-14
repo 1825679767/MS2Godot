@@ -42,8 +42,7 @@ public sealed class SkillDamage {
     // (RemotePcStates.Release)
     public List<int> Released;
     // mode 8 (FUN_14171e9a0 @0x14171e9a0, :7149): the tag (CastUid), create or destroy, and when created the skill, level,
-    // owner and caster. STILL-OPEN: the CMagicModel create by the tag (SkillTargetRecord::Init, start tick by the owner's
-    // object kind, FindModel / new CMagicModel) and DestroyModel(tag, 0) (:7161-7177) belong to the cast side; decoded only
+    // owner and caster: the link magic made or destroyed by the tag (Ms2.Ui.Hud.LinkMagics, RemoteLayer.OnLinkMagic)
     public bool Create; public int CasterId;
     public byte[] Raw;
 

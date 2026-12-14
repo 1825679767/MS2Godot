@@ -437,6 +437,7 @@ public partial class LiveSession
             if (await live.TalkUiStep(step, hud, frames, until, Shot, Check)) continue;     // an npc's talk ui (LiveSession.TalkUiRuns.cs)
             if (await live.ScoreStep(step, hud, frames, until, Shot, Check)) continue;     // a played score's checks (LiveSession.ScoreRuns.cs)
             if (await live.CharacterStep(step, hud, frames, until, Shot, Check)) continue;    // the title step (LiveSession.CharacterRuns.cs)
+            if (await live.LinkMagicStep(step, hud, frames, until, Shot, Check)) continue;    // the injected link magics (LiveSession.LinkMagicRuns.cs)
             if (await live.HomeCameraStep(step, hud, frames, until, Shot, Check)) continue;     // the home camera steps (LiveSession.HomeCameraRuns.cs)
             if (await live.TalkWalkStep(step, frames, until, Shot, Check)) continue;     // a talk with a walking npc (LiveSession.TalkWalk.cs)
             if (await live.TalkFarStep(step, frames, until, Shot, Check)) continue;     // a talk the pc walks far from (LiveSession.TalkFar.cs)
