@@ -86,6 +86,8 @@ public partial class HudScene
                 OpenMastery();
             },
             CloseMastery = () => { if (MasteryOpen) mastery.Close(); },
+            // AddTrigger(0x1b HousePointReward, 1 / 2, 0) (uiugchousingpointdialog.cpp:276, :361)
+            GuideTrigger = (type, arg) => Ms2.Ui.Guide.GuideManager.Current?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)type, arg, 0),
         };
         Action<CubeChange> onCubes = _ => { housingCategoryCounts = null; if (HousingPointOpen) housingPoint.OnCubesChanged(); };
         var cells = player?.Cubes?.Cells;

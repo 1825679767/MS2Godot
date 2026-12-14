@@ -252,11 +252,13 @@ public class HousingPointDialogTests
         Assert.That(interiors?.BonusCategories, Is.Not.Empty, "bonus categories");
         int top = interiors.BonusCategories[0];
         var sent = new List<IOutPacket>();
+        var triggers = new List<(int, int)>();
         var c = new HousingPointDialogController
         {
             Grade = () => 1, Exp = () => 10, TakenToday = () => false, Mastery = () => mastery, Interiors = () => interiors,
             CategoryCount = cat => cat == top ? 999 : 0, PlaceCount = m => (m, 10), OwnsHouse = () => true,
             CategoryName = tables.UgcCubeCategoryName, Send = sent.Add, Area = () => 1, Height = () => 1,
+            GuideTrigger = (t, a) => triggers.Add((t, a)),
         };
         var model = new UiModel(tables) { HasLocalPlayer = true };
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 40_000_000);
@@ -270,8 +272,12 @@ public class HousingPointDialogTests
         c.OnCubesChanged();
         for (int i = 0; i < 10; i++) p.Tick();
         Assert.That(rt.Errors, Is.Empty, "the three builds run without an error");
+        // RefreshInfo's AddTrigger(0x1b, 1) with a reward to take (uiugchousingpointdialog.cpp:275-276)
+        Assert.That(triggers, Is.Not.Empty.And.All.EqualTo((HousingPointDialogController.GuideTriggerType, 1)));
+        triggers.Clear();
         Assert.That(c.OnCallback("OnRewardItem", []), Is.True);
         Assert.That(sent.Single(), Is.EqualTo(new HousingRewardRequest()));
+        Assert.That(triggers, Is.EqualTo(new[] { (HousingPointDialogController.GuideTriggerType, 2) }), "OnRewardItem's (:361)");
         Assert.That(c.OnCallback("OnOpenLeisureGroup", []), Is.True);
     }
 

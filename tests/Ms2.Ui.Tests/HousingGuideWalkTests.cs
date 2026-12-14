@@ -157,4 +157,47 @@ public class HousingGuideWalkTests
         Assert.That(new CubeHolderSelectItemCondition { Value = 50200094, Not = true }.Check(g), Is.EqualTo(1));
         Assert.That(new CubeHolderSelectItemCondition { Value = 50200094 }.Check(g), Is.EqualTo(0));
     }
+
+    static void CollectHousePointReward(List<GuideCondition> list, List<TriggerCondition> found)
+    {
+        foreach (var c in list)
+        {
+            if (c is TriggerCondition { Trigger: GuideTrigger.HousePointReward } t) found.Add(t);
+            else if (c is AllOfCondition all) CollectHousePointReward(all.Children, found);
+            else if (c is AnyOneCondition any) CollectHousePointReward(any.Children, found);
+        }
+    }
+
+    /// <summary>
+    /// The housing point dialog adds AddTrigger(0x1b, 1) when its reward can be taken and AddTrigger(0x1b, 2) on the claim
+    /// (uiugchousingpointdialog.cpp:276, :361). 0x1b is HousePointReward (g_guideTriggerNames), the trigger the general home
+    /// events 40020 / 40021 read: each of their HousePointReward conditions holds after the dialog's value is added.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheHousingPointDialogsTriggerMeetsTheHomeEvents()
+    {
+        Assert.That((GuideTrigger)Ms2.Ui.Hud.HousingPointDialogController.GuideTriggerType, Is.EqualTo(GuideTrigger.HousePointReward));
+        var table = GuideTable.Load(new PackSet(DataSets.Dir()));
+        var events = new GuideManager(new GuideWorld());
+        events.Load(table);
+        var found = new List<TriggerCondition>();
+        foreach (int id in new[] { 40020, 40021 })
+        {
+            var e = events.FindEntity(id);
+            Assert.That(e, Is.Not.Null, id.ToString());
+            foreach (var list in new[] { e.TriggerConditions, e.OpenConditions, e.CloseConditions, e.CancelConditions })
+                CollectHousePointReward(list, found);
+        }
+        TestContext.Out.WriteLine("HousePointReward values: " + string.Join(" ", found.Select(c => (c.Not ? "not " : "") + (c.TriggerValue?.ToString() ?? "any"))));
+        Assert.That(found, Is.Not.Empty, "the home events read HousePointReward");
+        foreach (var c in found)
+        {
+            Assert.That(c.TriggerValue, Is.Null.Or.EqualTo(1).Or.EqualTo(2), "a value the dialog adds");
+            var g = new GuideManager(new GuideWorld());
+            Assert.That(c.Check(g), Is.EqualTo(c.Not ? 1 : 0), "no trigger yet");
+            g.AddTrigger((GuideTrigger)Ms2.Ui.Hud.HousingPointDialogController.GuideTriggerType, c.TriggerValue ?? 1, 0);
+            Assert.That(c.Check(g), Is.EqualTo(c.Not ? 0 : 1), "after the dialog's trigger");
+        }
+    }
 }
