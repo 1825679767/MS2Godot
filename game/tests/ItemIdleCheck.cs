@@ -17,6 +17,9 @@ namespace Ms2Godot.Tests;
 /// <item>a cape whose two names are the same keeps the running effect nodes across the stance;</item>
 /// <item>the stance set before the look is built, and a look built again in the stance, start the battle effect;</item>
 /// <item>20 stance toggles leave the engine's node count where it was.</item>
+/// <item>slot 0 (idle / battleIdle) hangs on the model's attach node, its parentNode looked up in the item's self nodes only
+/// (FUN_141203570 / FUN_141203660, equipmodel.cpp:1241-1280; AttachToModelNode, nifeffectparam.cpp:1079-1112), and slot 1 finds
+/// a node of an item's own skeleton (<see cref="Anchors"/>).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -123,6 +126,171 @@ public partial class ItemIdleCheck : Node
         if (nodes1 != nodes0) fails.Add($"20 stance toggles: node count {nodes0} -> {nodes1}");
         GD.Print($"item idle: idle [{idleNames}] battle [{battleNames}], kept capes {kept}, nodes {nodes0} -> {nodes1}");
         v.Free(); early.Free();
+        await Anchors(packs, mb, md, fails);
+        await EffectTextureSources(packs, mb, md, fails);
+    }
+
+    /// <summary>
+    /// Where an item's effect hangs, items of both data sets: its slot (0: idle / battleIdle, prefix itemfx_{id}_i_; 1:
+    /// characterIdle, itemfx_{id}_c_), the node it hangs on (null: the model's attach node, {prefix}host; else the
+    /// {prefix}node_{name} made for the item's node of that name), whether that node is a bone of the item's own skeleton (a
+    /// kfm), a mesh of the weapon it must hang under (the effect follows the weapon to the hand), the body bone it must be near
+    /// (within <see cref="NearDistance"/>; null: not checked), and whether it plays out of the stance and in it. Before slot 0 was hung, no row of
+    /// slot 0 had a node; the slot 1 wing row and the attach type 2 row were counted open (IdleEffectsOpen) and hung nothing.
+    /// </summary>
+    static readonly (int Id, EquipSlot Slot, int Fx, string Node, bool OwnBone, bool UnderWeapon, string Near, bool Out, bool In)[] Rows =
+    {
+        // the frozen hat: parentNode "Bip01 Head" is a body bone, not under the attach node, so the attach node at the head
+        (11301534, EquipSlot.CP, 0, null, false, false, "Bip01 Head", true, true),
+        // the flame sword: battleIdle only; parentNode its kfm's name, outside its self node Move_Point01: the attach node
+        (15000013, EquipSlot.RH, 0, null, false, false, "Weapon_Back_R_Point", false, true),
+        // the khanjar (kfm): its self node Point01, a bone of its own skeleton
+        (13100013, EquipSlot.RH, 0, "Point01", true, false, null, true, true),
+        // the dark lama staff (rigid, self node the nif's root): Effect_Dummy01 under it, on the weapon's mesh
+        (15200010, EquipSlot.RH, 0, "Effect_Dummy01", false, true, null, true, true),
+        // the balrog shield (rigid): its self node Point01, on the shield's mesh
+        (14100134, EquipSlot.LH, 0, "Point01", false, true, null, true, true),
+        // the dark fantasy mantle (kfm): the wings' end bones of its own skeleton
+        (11850257, EquipSlot.MT, 0, "MT_Wing_R06", true, false, null, true, true),
+        (11850257, EquipSlot.MT, 0, "MT_Wing_L06", true, false, null, true, true),
+        // slot 1 on the owner's graph: the floria fairy mantle's wing bones, its own skeleton's
+        (11850083, EquipSlot.MT, 1, "Wing_Bone01", true, false, null, true, false),
+        // attach type 2 (attachType "Mesh"): the pumpkin hat's slot 1 effect at its mesh CP, on the mesh's parent at the
+        // mesh's own transform, the part's own transform dropped (<see cref="MeshAnchor"/>). No body bone: CP is a skinned
+        // mesh, so its node sits at the model's origin (80.5 under the head bone), not at the head
+        (11300942, EquipSlot.CP, 1, MeshPrefix + "CP", false, false, null, true, true),
+    };
+    /// <summary>A row node of an attach type 2 part: the mesh it sits at (the anchor {prefix}mesh_{name}).</summary>
+    const string MeshPrefix = "mesh:";
+    const float NearDistance = 45;
+    /// <summary>The frozen hat: its idle and battleIdle are the same file, so the stance keeps the running effect (bKeep, m_bFlagA).</summary>
+    const int SameIdleNames = 11301534;
+
+    async System.Threading.Tasks.Task Anchors(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
+    {
+        foreach (var row in Rows)
+        {
+            var v = mb.Build(md, "Male"); AddChild(v);
+            var applier = new EquipApplier(packs, mb);
+            applier.Apply(v, md, 0, new[] { new EquipItem { Id = row.Id, Uid = row.Id, Slot = row.Slot } });
+            await Settle();
+            string what = $"{row.Id} slot {row.Fx} {row.Node ?? "attach node"}";
+            string outcome = Anchor(v, row, out var outNodes);
+            if (row.Out && outcome != null) fails.Add($"{what} out of the stance: {outcome}");
+            if (!row.Out && outNodes.Count > 0) fails.Add($"{what}: {outNodes.Count} effect nodes out of the stance, it has a battle effect only");
+            EquipApplier.SetBattleStance(v, true);
+            await Settle();
+            string inStance = Anchor(v, row, out var inNodes);
+            if (row.In && inStance != null) fails.Add($"{what} in the stance: {inStance}");
+            if (row.Id == SameIdleNames && !outNodes.All(n => GodotObject.IsInstanceValid(n) && !n.IsQueuedForDeletion()))
+                fails.Add($"{what}: the stance started the same effect again");
+            GD.Print($"{what}: out {outcome ?? "ok"} ({outNodes.Count} nodes), in {inStance ?? "ok"} ({inNodes.Count} nodes), open {applier.IdleEffectsOpen}");
+            v.Free();
+        }
+    }
+
+    /// <summary>Null when the row's effect hangs where it must, else what is wrong; <paramref name="nodes"/> the slot's nodes.</summary>
+    static string Anchor(Node3D v, (int Id, EquipSlot Slot, int Fx, string Node, bool OwnBone, bool UnderWeapon, string Near, bool Out, bool In) row, out List<Node> nodes)
+    {
+        string prefix = $"itemfx_{row.Id}_{(row.Fx == 0 ? "i" : "c")}_";
+        nodes = v.FindChildren(prefix + "*", "", true, false).ToList();
+        string mesh = row.Node != null && row.Node.StartsWith(MeshPrefix, StringComparison.Ordinal) ? row.Node[MeshPrefix.Length..] : null;
+        string anchorName = row.Node == null ? prefix + "host"
+            : mesh != null ? (prefix + "mesh_" + mesh).ValidateNodeName() : (prefix + "node_" + row.Node).ValidateNodeName();
+        var anchor = nodes.OfType<Node3D>().FirstOrDefault(n => n.Name == anchorName);
+        if (anchor == null) return $"no {anchorName} ({nodes.Count} nodes: {Names(nodes)})";
+        // the effect: a child of the anchor that is not another anchor (a separate node holds one)
+        if (!anchor.GetChildren().Any(c => !((string)c.Name).StartsWith(prefix + "node_", StringComparison.Ordinal)))
+            return $"{anchorName} holds no effect";
+        var body = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        if (mesh != null && MeshAnchor(v, row.Id, mesh, anchor) is { } wrong) return wrong;
+        if (row.OwnBone && !(anchor is BoneAttachment3D ba && ba.GetParent() is Skeleton3D own && own != body && ba.BoneName == row.Node))
+            return $"{anchorName} is not on the item's own bone {row.Node} ({anchor.GetType().Name} under {anchor.GetParent()?.Name})";
+        if (row.UnderWeapon)
+        {
+            Node up = anchor.GetParent();
+            while (up != null && !(up is MeshInstance3D && ((string)up.Name).StartsWith($"eq{row.Id}_", StringComparison.Ordinal))) up = up.GetParent();
+            if (up == null) return $"{anchorName} is not under the weapon's mesh";
+        }
+        if (row.Near != null)
+        {
+            int nb = ModelBuilder.FindBone(body, row.Near);
+            if (nb < 0) return $"the body has no {row.Near}";
+            var at = (body.GlobalTransform * body.GetBoneGlobalPose(nb)).Origin;
+            float d = anchor.GlobalPosition.DistanceTo(at);
+            if (d > NearDistance) return $"{anchorName} is {d:0.#} from {row.Near} (more than {NearDistance})";
+        }
+        return null;
+    }
+
+    /// <summary>Null when an attach type 2 anchor sits where the item's mesh <paramref name="mesh"/> is (same parent, same
+    /// local transform) and its effect has no transform of its own (only the Z-up turn every effect nif root carries).</summary>
+    static string MeshAnchor(Node3D v, int id, string mesh, Node3D anchor)
+    {
+        var mi = v.FindChildren($"eq{id}_*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+            .FirstOrDefault(m => m.HasMeta("mesh") && (string)m.GetMeta("mesh") == mesh);
+        if (mi == null) return $"the item has no mesh {mesh}";
+        if (anchor.GetParent() != mi.GetParent()) return $"{anchor.Name} is under {anchor.GetParent()?.Name}, the mesh {mesh} under {mi.GetParent()?.Name}";
+        if (!anchor.Transform.IsEqualApprox(mi.Transform)) return $"{anchor.Name} is at {anchor.Transform}, the mesh {mesh} at {mi.Transform}";
+        var fx = anchor.GetChildren().OfType<Node3D>().FirstOrDefault();
+        var own = Ms2Godot.Ui.EffectNif.ZUp.AffineInverse();
+        if (fx == null || !fx.Transform.IsEqualApprox(own)) return $"{anchor.Name}'s effect keeps a transform of its own ({fx?.Transform})";
+        return null;
+    }
+
+    /// <summary>
+    /// An effect nif's texture names resolve as the client resolves them (CFileSystem::FindTexturePath, filesystem.cpp:708-747:
+    /// the nif's folder, then the effect folder's textures/, FUN_14039ee50, filesystem.cpp:1351-1378): the floria fairy
+    /// mantle's slot 1 wing effect draws its additive planes with 11850083_c_mtfloriafairy_s.dds from the effect textures
+    /// (DXT5, with alpha), not the item's own file of that name (item_mantle, DXT1 without alpha), which drew a white quad.
+    /// Before, the builder's archive order (the item archive first, the effect archive last) took the item's file.
+    /// </summary>
+    static readonly (int Id, EquipSlot Slot, string Mesh, string Entry, string NotEntry)[] EffectTextures =
+    {
+        (11850083, EquipSlot.MT, "Plane02", "textures/11850083_c_mtfloriafairy_s.dds", "item_mantle/11850083_c_mtfloriafairy_s.dds"),
+    };
+
+    async System.Threading.Tasks.Task EffectTextureSources(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
+    {
+        const string EffectArchive = "Resource/Model/Effect", ItemTextures = "Resource/Model/Textures";
+        foreach (var (id, slot, meshName, entry, notEntry) in EffectTextures)
+        {
+            if (!packs.Exists(EffectArchive, entry)) { GD.Print($"effect texture {id}: no {entry} in this data, skipped"); continue; }
+            var v = mb.Build(md, "Male"); AddChild(v);
+            new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = slot } });
+            await Settle();
+            var want = mb.TextureEntry(EffectArchive, entry);
+            var notWant = mb.TextureEntry(ItemTextures, notEntry);
+            var meshes = v.FindChildren($"itemfx_{id}_*", "", true, false).SelectMany(n => n.FindChildren(meshName, "MeshInstance3D", true, false))
+                .Concat(v.FindChildren($"itemfx_{id}_*", "MeshInstance3D", true, false).Where(n => n.Name == meshName))
+                .OfType<MeshInstance3D>().Distinct().ToList();
+            if (meshes.Count == 0) fails.Add($"effect texture {id}: no effect mesh {meshName}");
+            foreach (var mi in meshes)
+            {
+                var used = Textures(mi);
+                GD.Print($"effect texture {id} {mi.Name}: {used.Count} textures, the effect file {(used.Contains(want) ? "used" : "not used")}, the item file {(notWant != null && used.Contains(notWant) ? "used" : "not used")}");
+                if (want == null || !used.Contains(want)) fails.Add($"effect texture {id} {mi.Name}: does not draw {EffectArchive}/{entry}");
+                if (notWant != null && used.Contains(notWant)) fails.Add($"effect texture {id} {mi.Name}: draws the item's {notEntry}");
+            }
+            v.Free();
+        }
+    }
+
+    /// <summary>The textures a mesh's materials hold (every texture parameter of a shader material, a standard one's maps).</summary>
+    static HashSet<Texture2D> Textures(MeshInstance3D mi)
+    {
+        var set = new HashSet<Texture2D>();
+        var mats = new List<Material> { mi.MaterialOverride };
+        for (int i = 0; i < mi.GetSurfaceOverrideMaterialCount(); i++) mats.Add(mi.GetSurfaceOverrideMaterial(i));
+        if (mi.Mesh != null) for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++) mats.Add(mi.Mesh.SurfaceGetMaterial(i));
+        foreach (var m in mats)
+        {
+            if (m is ShaderMaterial sm && sm.Shader != null)
+                foreach (var u in sm.Shader.GetShaderUniformList())
+                    if (sm.GetShaderParameter((string)u.AsGodotDictionary()["name"]).Obj is Texture2D t) set.Add(t);
+            if (m is BaseMaterial3D bm && bm.AlbedoTexture is { } a) set.Add(a);
+        }
+        return set;
     }
 
     async System.Threading.Tasks.Task Settle()

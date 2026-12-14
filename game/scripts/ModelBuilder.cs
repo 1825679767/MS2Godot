@@ -305,6 +305,50 @@ public sealed class ModelBuilder
     /// are then shared by every body of the model: a body that changes a material value takes its own copy first (a surface
     /// override: NpcLayer.GatherBoostMaterials, EquipApplier's dyes, NodeFade) or sets an instance value.
     /// </summary>
+    /// <summary>
+    /// <see cref="Build"/> for an effect nif read from <paramref name="nifEntry"/> in the effect archive: its texture names
+    /// resolve as the client resolves them. CFileSystem::FindTexturePath (filesystem.cpp:708-747) tries the nif's own folder
+    /// with the lower-cased name first, then the table of its kind: a nif under the effect folder takes table 0, which
+    /// FUN_14039ee50 (filesystem.cpp:1351-1378) fills with the files under the effect folder's textures/ only
+    /// (MS2SearchTexturePath::GetNextSearchPath, ms2searchtexturepath.cpp:37-48, asks it with the nif's folder,
+    /// nifeffectparam.cpp:1525-1540). An item's archive or the model textures can hold another file of the same name (the
+    /// floria fairy mantle's 11850083_c_mtfloriafairy_s.dds: DXT5 with alpha in the effect textures, DXT1 without in
+    /// item_mantle), so the builder's archive order alone could take the wrong one. A name in neither falls back to that order.
+    /// </summary>
+    public Node3D BuildEffect(ModelData md, string name, string nifEntry)
+    {
+        var was = effectNifDir;
+        int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
+        effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
+        try { return Build(md, name); }
+        finally { effectNifDir = was; }
+    }
+
+    /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it).</summary>
+    string effectNifDir;
+    const string EffectArchive = "Resource/Model/Effect", EffectTextureFolder = "textures/";
+
+    /// <summary>A texture cache key: an effect nif's names resolve by its folder (<see cref="BuildEffect"/>), so they are
+    /// kept apart from the builder's own.</summary>
+    string TextureCacheKey(string fileName) => effectNifDir == null ? fileName : "fx:" + effectNifDir + "|" + fileName;
+
+    /// <summary>The effect archive entry an effect nif's texture name resolves to (FindTexturePath: its own folder, then the
+    /// effect textures folder; the .dds of the same name after each, as <see cref="FindTexture"/>); null when neither has it.</summary>
+    string EffectTextureEntry(string fileName)
+    {
+        string n = fileName.Trim().Replace('\\', '/');
+        // a name that starts with '.' drops up to its first '/' (filesystem.cpp:712-715)
+        if (n.StartsWith('.') && n.IndexOf('/') is var s and >= 0) n = n[(s + 1)..];
+        n = n.ToLowerInvariant();
+        string dds = n.EndsWith(".dds", StringComparison.Ordinal) ? null : System.IO.Path.ChangeExtension(n, ".dds");
+        // the table is keyed by file name (filesystem.cpp:1360-1361), so a name with a folder in it finds nothing there
+        string file = n[(n.LastIndexOf('/') + 1)..];
+        foreach (var c in new[] { effectNifDir + n, dds == null ? null : effectNifDir + dds,
+                                  file == n ? EffectTextureFolder + n : null, file == n && dds != null ? EffectTextureFolder + dds : null })
+            if (c != null && packs.Exists(EffectArchive, c)) return c;
+        return null;
+    }
+
     public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes)
     {
         var was = buildMeshes;
@@ -1847,7 +1891,7 @@ public sealed class ModelBuilder
     /// <summary>A flipbook's frames as one texture array, or null when a frame is missing or the sizes differ.</summary>
     Texture2DArray FlipArray(string[] frames)
     {
-        string key = string.Join("|", frames);
+        string key = (effectNifDir == null ? "" : "fx:" + effectNifDir + "|") + string.Join("|", frames);
         keep?.Use("flip:" + key);
         if (flipArrays.TryGetValue(key, out var arr)) return arr;
         // the decoded frames are let go once the array is made (CreateFromImages copies their pixels to the texture), not left
@@ -1891,14 +1935,15 @@ public sealed class ModelBuilder
 
     public Texture2D Texture(string fileName)
     {
-        keep?.Use("tex:" + fileName.ToLowerInvariant());
-        if (textures.TryGetValue(fileName, out var t)) return t;
+        string key = TextureCacheKey(fileName);
+        keep?.Use("tex:" + key.ToLowerInvariant());
+        if (textures.TryGetValue(key, out var t)) return t;
         var (archive, entry) = Find(fileName);
         // the process's texture cache (NifCache, the client's CNifLoadingService): a texture a field, an effect or
         // a character view loaded before is not read and decoded again; class 5 (DependTime) as the field's
         // palette textures and the item and effect texture loads take it
         var tex = entry == null ? null : Dds(archive, entry);
-        textures[fileName] = tex;
+        textures[key] = tex;
         return tex;
     }
 
@@ -1927,6 +1972,7 @@ public sealed class ModelBuilder
     /// has it; a warning then when <paramref name="warn"/>).</summary>
     internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false)
     {
+        if (effectNifDir != null && EffectTextureEntry(fileName) is { } fx) return (EffectArchive, fx);
         var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
         if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
         return (archive, entry);

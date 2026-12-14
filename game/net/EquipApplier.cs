@@ -79,6 +79,8 @@ public sealed class EquipApplier
             CharacterIdle.Length > 0 && CharacterIdle.Equals(CharacterBattleIdle, StringComparison.OrdinalIgnoreCase);
         /// <summary>Slot 1's effect in the stance (FUN_141202bd0, equipmodel.cpp:1123-1129).</summary>
         public string Character(bool inBattle) => inBattle ? CharacterBattleIdle : CharacterIdle;
+        /// <summary>Slot 0's effect in the stance (FUN_141202bd0, equipmodel.cpp:1123-1127).</summary>
+        public string Slot0(bool inBattle) => inBattle ? BattleIdle : Idle;
     }
     Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
@@ -270,6 +272,12 @@ public sealed class EquipApplier
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
+        // the model's attach node (CreateAttachNode @0x141202ea0, equipmodel.cpp:1165-1210, m_spNode), which slot 0's idle
+        // effect binds (FUN_141203570, equipmodel.cpp:1241): the node it is on and its place there (FxAttach), made when an
+        // effect needs it (SlotHost); the first model's file, self node and own skeleton (null for a rigid nif), so the
+        // effect's parentNode is looked up in the self nodes' subtree (SlotNode)
+        public Node3D FxParent; public Transform3D FxAttach;
+        public ModelData FxModel; public string FxSelf; public Skeleton3D FxBones;
     }
 
     /// <summary>
@@ -434,7 +442,7 @@ public sealed class EquipApplier
             var names = NodeNamesOf(look);
             if (!names.SetEquals(namesBefore)) PlayIdleEffects(visual, look, list);     // an unchanged item's parentNode may have come or gone
             else foreach (var slot in slots)
-                if (list.FirstOrDefault(i => i.Slot == slot) is { } it) IdleEffectsOf(model, look.Skel, it, names, InBattleStance(visual));
+                if (list.FirstOrDefault(i => i.Slot == slot) is { } it) IdleEffectsOf(model, look, it, names, InBattleStance(visual));
         }
         SaveRig(visual, look);
         ApplySkinDecal(look, list);
@@ -1018,11 +1026,19 @@ public sealed class EquipApplier
     /// graph (effectservice.cpp:288). A nif part with attachToNode="true" (attach type 1) goes to AttachToModelNode
     /// (nifeffectparam.cpp:1079-1112): GetObjectByName(parentNode) over that graph, the graph root when there is none.
     /// FUN_14154c580 (1158-1164) wraps it in a SeparateNode when its update bits are not all set.
+    /// Slot 0 is started with the model's attach node (bWorld 0: FUN_141203570, equipmodel.cpp:1241, NODE(self) = m_spNode,
+    /// equipmodel.cpp:253), so its parentNode is looked up in the attach node's subtree, the item's self nodes and what
+    /// hangs under them, and the effect sits on the attach node when there is no such node (<see cref="SlotEffectOf"/>).
     /// A loop effect stays; another one goes after its duration (CEffect::vfunc_9).
-    /// Not done:
-    /// - slot 0 (idle / battleIdle);
-    /// - parent nodes that only an item model has (wings, kfm bodies): counted in IdleEffectsOpen;
-    /// - attachType "Mesh" and attach type 0, applyNodeTransform="false", and the non-nif kinds (swoosh, sound).
+    /// A part with attachType "Mesh" (attach type 2) sits at a worn item's node of its parentNode (<see cref="HangOnMesh"/>):
+    /// the effect's NoticeMessage keeps m_n38 0 and m_nMode48 6 (NoticeMessage(), noticemessageaccessors.cpp:21-26), so
+    /// FUN_14154d410 (nifeffectparam.cpp:1280-1316) walks the bound node's graph for a node of that name of any worn item, and
+    /// with none the part hangs on the bound node (FUN_14154c260, :1130-1134).
+    /// The item data has no nif part of attach type 0 or with applyNodeTransform="false" in either slot, and no sound part
+    /// (a census of every item's four idle names, both data sets); such a part is counted open (IdleEffectsOpen).
+    /// STILL-OPEN: the swoosh parts (restore data: 10 in slot 0, 35 in slot 1) and chaoslight parts (4 in slot 1) are not made: their
+    /// makers (SwooshEffect.Make, ChaosLightEffect.Make) take the effect service's step, the owner's kind and the effect scene
+    /// cache, which the combat layer holds and this applier does not.
     /// </summary>
     void PlayIdleEffects(Node3D visual, BuiltLook look, IEnumerable<EquipItem> items)
     {
@@ -1032,7 +1048,7 @@ public sealed class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Visible(items)) IdleEffectsOf(model, look.Skel, item, names, inBattle);
+        foreach (var item in Visible(items)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
@@ -1042,15 +1058,116 @@ public sealed class EquipApplier
     /// <summary>The node name prefix of an item's slot 1 effect (characterIdle / characterBattleIdle).</summary>
     static string CharacterPrefix(int itemId) => $"itemfx_{itemId}_c_";
 
-    /// <summary>One item's idle effects (PlayIdleEffects), for the stance.</summary>
-    void IdleEffectsOf(Node3D model, Skeleton3D skel, EquipItem item, HashSet<string> itemNodes, bool inBattle)
+    /// <summary>The node name prefix of an item's slot 0 effect (idle / battleIdle).</summary>
+    static string SlotPrefix(int itemId) => $"itemfx_{itemId}_i_";
+
+    /// <summary>One item's idle effects (PlayIdleEffects), for the stance: slot 0, then slot 1 (FUN_141202bd0).</summary>
+    void IdleEffectsOf(Node3D model, BuiltLook look, EquipItem item, HashSet<string> itemNodes, bool inBattle)
     {
-        if (IdleNamesOf(item.Id, out var names)) CharacterEffectOf(model, skel, item, names.Character(inBattle), itemNodes);
+        if (!IdleNamesOf(item.Id, out var names)) return;
+        SlotEffectOf(look, item, names.Slot0(inBattle));
+        CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
     }
 
-    /// <summary>One item's slot 1 effect <paramref name="xml"/> hung on the character (none when empty).</summary>
-    void CharacterEffectOf(Node3D model, Skeleton3D skel, EquipItem item, string xml, HashSet<string> itemNodes)
+    /// <summary>
+    /// One item's slot 0 effect <paramref name="xml"/> (idle / battleIdle) on its model (none when empty). FUN_141203660
+    /// (equipmodel.cpp:1252-1280) binds it to the model's attach node (NoticeMessage m_spNode = pNode); AttachToModelNode
+    /// (nifeffectparam.cpp:1079-1112) looks the part's parentNode up under that node with GetObjectByName, so only the item's
+    /// self nodes and their subtree can match (the frozen hat's "Bip01 Head", a body bone, does not), and with no match the
+    /// part hangs on the attach node itself.
+    /// </summary>
+    void SlotEffectOf(BuiltLook look, EquipItem item, string xml)
     {
+        if (string.IsNullOrEmpty(xml)) return;
+        effects ??= new Ms2.Formats.World.EffectTable(packs);
+        string prefix = SlotPrefix(item.Id);
+        var owner = look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id ? p : null;
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+        {
+            if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
+            bool mesh = part.AttachKind == 2;
+            if (!mesh && (!part.AttachToNode || !part.ApplyNodeTransform) || mesh && !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
+            // no attach node: a model that did not load or hang (the client defers the slot until it loads, m_b111)
+            if (owner?.FxParent == null || !GodotObject.IsInstanceValid(owner.FxParent)) { IdleEffectsOpen++; continue; }
+            var found = SlotNode(owner, part.ParentNode ?? "", prefix);
+            var fx = mesh && found != null ? HangOnMesh(found, part.ParentNode, part, prefix, $"item {item.Id} idle effect")
+                : HangPart(found ?? SlotHost(owner, prefix), part, prefix, $"item {item.Id} idle effect");
+            if (fx != null) IdleEffects++;
+        }
+    }
+
+    /// <summary>The attach node of a part's model, an empty node at its place made on first use and named with the effect's
+    /// prefix (freed with the effect).</summary>
+    static Node3D SlotHost(Part p, string prefix)
+    {
+        string name = prefix + "host";
+        if (p.FxParent.FindChild(name, false, false) is Node3D made) return made;
+        var n = new Node3D { Name = name, Transform = p.FxAttach };
+        p.FxParent.AddChild(n);
+        return n;
+    }
+
+    /// <summary>
+    /// The node named <paramref name="name"/> in the subtree of a part's self nodes (GetObjectByName under the attach node):
+    /// a rigid mesh of the model; a bone of its own skeleton (a kfm's wing, a model kept whole); a node of a rigid nif, as an
+    /// empty node at its place on the attach node (the self node's own transform there and the node relative to it, as the
+    /// meshes are placed, SelfRootOf). Null when the self nodes hold no such node.
+    /// STILL-OPEN: the empty node of a rigid nif's node does not move with the nif's controllers (as SelfNodes).
+    /// </summary>
+    static Node3D SlotNode(Part p, string name, string prefix)
+    {
+        var md = p.FxModel;
+        if (md == null || name.Length == 0 || p.FxParent == null) return null;
+        string self = p.FxSelf;
+        bool whole = self != null && self == md.RootName;
+        bool Self(int b) => self != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(self, StringComparison.Ordinal);
+        int Top(int b) { int t = -1; for (int u = b; u >= 0; u = md.Bones[u].Parent) if (Self(u)) t = u; return t; }
+        foreach (var mi in p.Meshes)
+        {
+            if (mi.Skin != null || !GodotObject.IsInstanceValid(mi) || !mi.HasMeta("mesh") || (string)mi.GetMeta("mesh") != name) continue;
+            var m = md.Meshes.FirstOrDefault(x => (x.FileName ?? x.Name) == name);
+            if (m != null && (whole || self != null && m.FileName != null && m.FileName.StartsWith(self, StringComparison.Ordinal)
+                    || m.ParentBone >= 0 && Top(m.ParentBone) >= 0)) return mi;
+        }
+        int bone = md.Bones.FindIndex(x => (x.FileName ?? x.Name) == name);
+        int top = bone >= 0 ? Top(bone) : -1;
+        string key = (prefix + "node_" + name).ValidateNodeName();
+        if (bone >= 0 && (whole || top >= 0))
+        {
+            if (p.FxBones != null)
+            {
+                if (!GodotObject.IsInstanceValid(p.FxBones)) return null;
+                int sb = ModelBuilder.FindBone(p.FxBones, md.Bones[bone].FileName ?? md.Bones[bone].Name);
+                if (sb < 0) return null;
+                if (p.FxBones.FindChild(key, false, false) is Node3D on) return on;
+                var ba = new BoneAttachment3D { Name = key, BoneName = p.FxBones.GetBoneName(sb) };
+                p.FxBones.AddChild(ba);
+                return ba;
+            }
+            var world = ModelBuilder.ToGodot(md.Bones[bone].World);
+            return Marker(p, prefix, key, whole ? ModelBuilder.ToGodot(md.RootLocal) * world
+                : ModelBuilder.ToGodot(md.Bones[top].Rest) * ModelBuilder.ToGodot(md.Bones[top].World).AffineInverse() * world);
+        }
+        if (whole && name == md.RootName) return Marker(p, prefix, key, ModelBuilder.ToGodot(md.RootLocal));
+        return null;
+    }
+
+    /// <summary>An empty node at <paramref name="onAttach"/> on a part's attach node, made on first use.</summary>
+    static Node3D Marker(Part p, string prefix, string key, Transform3D onAttach)
+    {
+        var host = SlotHost(p, prefix);
+        if (host.FindChild(key, false, false) is Node3D made) return made;
+        var n = new Node3D { Name = key, Transform = onAttach };
+        host.AddChild(n);
+        return n;
+    }
+
+    /// <summary>One item's slot 1 effect <paramref name="xml"/> hung on the character (none when empty). The owner's graph
+    /// holds the items' self nodes too: a parentNode that is no body bone is looked up in each item's self nodes
+    /// (<see cref="SlotNode"/>; the dark fantasy mantle's wing bones), the graph root when none has it.</summary>
+    void CharacterEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml, HashSet<string> itemNodes)
+    {
+        var skel = look.Skel;
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         string prefix = CharacterPrefix(item.Id);
@@ -1058,9 +1175,18 @@ public sealed class EquipApplier
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
+            string name = part.ParentNode ?? "";
+            if (part.AttachKind == 2 && part.ApplyNodeTransform)
+            {
+                // attach type 2 (FUN_14154c260): a worn item's node of that name (FUN_14154d410), else the graph root
+                var found = name.Length > 0 && itemNodes.Contains(name) ? ItemNode(look, name, prefix) : null;
+                var mfx = found != null ? HangOnMesh(found, name, part, prefix, $"item {item.Id} idle effect")
+                    : HangPart(model, part, prefix, $"item {item.Id} idle effect");
+                if (mfx != null) IdleEffects++;
+                continue;
+            }
             if (!part.AttachToNode || !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
             Node3D parent;
-            string name = part.ParentNode ?? "";
             int bone = ModelBuilder.FindBone(skel, name);
             if (bone >= 0)
             {
@@ -1068,10 +1194,57 @@ public sealed class EquipApplier
                 skel.AddChild(att);
                 parent = att;
             }
-            else if (itemNodes.Contains(name)) { IdleEffectsOpen++; continue; }
+            else if (itemNodes.Contains(name) && ItemNode(look, name, prefix) is { } on) parent = on;
             else parent = model;    // no node of that name anywhere: the graph root
             if (HangPart(parent, part, prefix, $"item {item.Id} idle effect") != null) IdleEffects++;
         }
+    }
+
+    /// <summary>
+    /// An attach type 2 ("Mesh") part hung at a worn item's node <paramref name="node"/>, named <paramref name="name"/> (a mesh, a bone of the item's own
+    /// skeleton, or a rigid nif node's marker, <see cref="SlotNode"/>). CNifEffect::FUN_14154c260 (nifeffectparam.cpp:1118-1140)
+    /// takes the node's parent as the target and, after FUN_14154c580, sets the effect root's local transform to the node's
+    /// local transform: the part sits where the node is, without its own transform. With a SeparateNode the root is that
+    /// node, whose world ignores its local (separatenode.cpp:56-70), so the part keeps its own transform on the parent, as
+    /// <see cref="EffectAttach.Hang"/> does for skill effects. A bone's local is read once, as the client sets it once.
+    /// </summary>
+    Node3D HangOnMesh(Node3D node, string name, Ms2.Formats.World.EffectPart part, string prefix, string what)
+    {
+        Node3D target;
+        Transform3D local;
+        if (node is BoneAttachment3D ba && ba.GetParent() is Skeleton3D sk && sk.FindBone(ba.BoneName) is int b and >= 0)
+        {
+            int up = sk.GetBoneParent(b);
+            local = sk.GetBonePose(b);
+            if (up < 0) target = sk;
+            else
+            {
+                string key = (prefix + "up_" + sk.GetBoneName(up)).ValidateNodeName();
+                if (sk.FindChild(key, false, false) is Node3D on) target = on;
+                else { var att = new BoneAttachment3D { Name = key, BoneName = sk.GetBoneName(up) }; sk.AddChild(att); target = att; }
+            }
+        }
+        else
+        {
+            target = node.GetParentOrNull<Node3D>();
+            local = node.Transform;
+        }
+        if (target == null) return null;
+        bool separate = !(part.UpdateTranslate && part.UpdateRotation && part.UpdateScale);
+        if (separate) return HangPart(target, part, prefix, what);
+        var at = new Node3D { Name = (prefix + "mesh_" + name).ValidateNodeName(), Transform = local };
+        target.AddChild(at);
+        var fx = HangPart(at, part, prefix, what);
+        if (fx != null) fx.Transform = Ui.EffectNif.ZUp.AffineInverse();    // the node's local in place of the part's own
+        return fx;
+    }
+
+    /// <summary>A node of that name in a worn item's self nodes (<see cref="SlotNode"/>), the first item's; null when none.</summary>
+    static Node3D ItemNode(BuiltLook look, string name, string prefix)
+    {
+        foreach (var q in look.Parts.Values)
+            if (q.FxParent != null && GodotObject.IsInstanceValid(q.FxParent) && SlotNode(q, name, prefix) is { } n) return n;
+        return null;
     }
 
     /// <summary>A character's battle stance as its equip models read it (PC vfunc_65, PCBase m_unk_160, pcbase.cpp:1284) and
@@ -1085,9 +1258,9 @@ public sealed class EquipApplier
     /// <summary>
     /// A character's battle stance put on its equip models: the stance change (PCBase::SetEmotion, pcbase.cpp:1264-1279; PC
     /// pc.cpp:1251) runs CEquipment::FUN_1411e89d0 (equipment.cpp:1814-1828) to CEquipModel::vfunc_32 (equipmodel.cpp:847), which
-    /// runs FUN_141202bd0 again (equipmodel.cpp:1113-1131): each item's slot 1 effect goes to characterBattleIdle in the stance
-    /// and back to characterIdle out of it. FUN_141202d20 keeps the running effect when the two names are the same
-    /// (sameCharacterBattleIdle) and the slot holds one; otherwise FUN_141203660 (equipmodel.cpp:1252-1280) releases the slot
+    /// runs FUN_141202bd0 again (equipmodel.cpp:1113-1131): each item's slot 0 effect goes to battleIdle in the stance and back
+    /// to idle out of it, its slot 1 effect to characterBattleIdle and back to characterIdle. FUN_141202d20 keeps the running
+    /// effect when the slot's two names are the same (sameBattleIdle, sameCharacterBattleIdle) and the slot holds one; otherwise FUN_141203660 (equipmodel.cpp:1252-1280) releases the slot
     /// and starts the new name, none when it is empty. The stance is kept for a look built later.
     /// </summary>
     public static void SetBattleStance(Node3D visual, bool inBattle)
@@ -1108,12 +1281,19 @@ public sealed class EquipApplier
         foreach (var item in look.Shown)
         {
             if (!IdleNamesOf(item.Id, out var names)) continue;
+            // slot 0 the same way (keep flag sameBattleIdle, FUN_141202bd0 equipmodel.cpp:1124, :1127)
+            var running0 = model.FindChildren(SlotPrefix(item.Id) + "*", "", true, false);
+            if (!(names.SameBattleIdle && running0.Count > 0))
+            {
+                foreach (var fx in running0) { fx.Name = "old_" + fx.Name; fx.QueueFree(); }
+                SlotEffectOf(look, item, names.Slot0(inBattle));
+            }
             string prefix = CharacterPrefix(item.Id);
             var running = model.FindChildren(prefix + "*", "", true, false);
             if (names.SameCharacterBattleIdle && running.Count > 0) continue;
             foreach (var fx in running) { fx.Name = "old_" + fx.Name; fx.QueueFree(); }
             itemNodes ??= NodeNamesOf(look);
-            CharacterEffectOf(model, look.Skel, item, names.Character(inBattle), itemNodes);
+            CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
         }
     }
 
@@ -1486,6 +1666,14 @@ public sealed class EquipApplier
                 }
                 else att.AddChild(mi);
                 placed.Transform = targetLocal * dummy * baseLocal;
+                // the attach node: on the target node for a worn item; a weapon's moves with the stance (the rig moves the
+                // weapon's mesh, WeaponHook), so it is the mesh's frame with the mesh's place on the attach node undone
+                if (part.FxParent == null)
+                {
+                    part.FxParent = weaponHooks != null ? mi : att;
+                    part.FxAttach = weaponHooks != null ? baseLocal.AffineInverse() : targetLocal * dummy;
+                    part.FxModel = md; part.FxSelf = selfName;
+                }
                 // the carrier, when there is one, is what the cap placement moves (the motion rides on it)
                 if (root is { } ro) part.Roots.Add(new SelfRoot { Key = ro.Key, Node = placed, Prefix = targetLocal * dummy, Local = ro.Local, Rel = ro.Rel });
                 if (!selfNodesMade && rel != null)
@@ -1586,6 +1774,11 @@ public sealed class EquipApplier
         var sr = new SelfRoot { Key = "root", Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
         SetLocal(sr, sr.Prefix * sr.Local * sr.Rel);
         part.Roots.Add(sr);
+        if (part.FxParent == null)
+        {
+            part.FxParent = att; part.FxAttach = targetLocal * dummy;
+            part.FxModel = md; part.FxSelf = md.RootName; part.FxBones = root.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        }
         if (ModelBuilder.ControllersOf(md) is { } kf)
         {
             try
@@ -2186,6 +2379,11 @@ public sealed class EquipApplier
         if (!pony && item.Slot is EquipSlot.RH or EquipSlot.LH)
             kfmWeapons.GetOrCreateValue(skel)[item.Slot] = ps;
         string selfName = (string)asset.Attribute("selfnode");
+        if (!pony && part.FxParent == null)
+        {
+            part.FxParent = att; part.FxAttach = targetLocal * DummyOf(asset, gender);
+            part.FxModel = md; part.FxSelf = selfName; part.FxBones = ps;
+        }
         // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
         // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
         // 1146-1154), so each angle is the negated counter-clockwise turn
