@@ -2710,7 +2710,9 @@ void fragment() {
         ps.MM.Buffer = dst;
         if (ps.HasBox)
         {
-            var reach = ps.Box.Position.Abs().Max((ps.Box.Position + ps.Box.Size).Abs()).Length() * copyScale;
+            // the farthest corner of the source's quads from its origin, at the largest copy scale
+            Vector3 lo = ps.Box.Position.Abs(), hi = ps.Box.End.Abs();
+            var reach = new Vector3(MathF.Max(lo.X, hi.X), MathF.Max(lo.Y, hi.Y), MathF.Max(lo.Z, hi.Z)).Length() * copyScale;
             ps.MM.CustomAabb = ps.CopyBox = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
             ps.HasCopyBox = true;
         }
