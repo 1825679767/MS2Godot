@@ -73,6 +73,8 @@ public partial class ActorPickCheck : Node3D
         Directory.CreateDirectory(dir);
         NpcBakes.StoreDir = dir;
         NpcBakes.Blocking = true;
+        // the checks compare full picks: no budget (FrameBench and BudgetBox set it)
+        ActorPick.FrameBudgetMs = double.PositiveInfinity;
         Settings.BakedNpcAnimation = true;
         Settings.BakedRemoteAnimation = true;
         packs = PackSet.Shared(Settings.DataDir);
@@ -294,6 +296,8 @@ public partial class ActorPickCheck : Node3D
         Probe("Black Bean", BlackBean);
         Probe("pet", Pet);
 
+        await CullSame();
+        await BudgetBox();
         await Bench();
         await FrameBench();
         Done($"skill {skill}");
@@ -317,6 +321,112 @@ public partial class ActorPickCheck : Node3D
             }
         }
         GD.Print(sb.ToString());
+    }
+
+    /// <summary>The cull (a baked skeleton's bounds the ray cannot reach over the clip are not posed) changes no pick: over 40
+    /// frames of the actors' clips, rays at heights 0..600 and across -150..150 from 8 sides give the same point and record
+    /// count with the cull and without.</summary>
+    async System.Threading.Tasks.Task CullSame()
+    {
+        var ids = new List<int> { BlackBean, Self, Remote, Rider };
+        if (NodeOf(BlueRook) != null) ids.Add(BlueRook);
+        if (NodeOf(Pet) != null) ids.Add(Pet);
+        for (int i = 0; i < Crowd; i++) if (NodeOf(CrowdBase + i) != null) ids.Add(CrowdBase + i);
+        long picks = 0, hits = 0, differ = 0, culled = 0;
+        string first = null;
+        for (int f = 0; f < 40; f++)
+        {
+            foreach (int id in ids)
+            {
+                var node = NodeOf(id);
+                if (node == null || !find(id, out var t)) continue;
+                for (int side = 0; side < 8; side++)
+                {
+                    float a = side * MathF.PI / 4 + f * 0.1f;
+                    var dir = new V3(MathF.Cos(a), MathF.Sin(a), (side % 3 - 1) * 0.2f);
+                    var across = V3.Normalize(new V3(-dir.Y, dir.X, 0));
+                    for (int h = 0; h <= 600; h += 50)
+                        for (int x = -150; x <= 150; x += 50)
+                        {
+                            var at = t.Position + new V3(0, 0, h) + across * x;
+                            ActorPick.Cull = false;
+                            var off = ActorPick.Trace(node, dir, at, 2000f);
+                            int rOff = ActorPick.LastRecords;
+                            ActorPick.Cull = true;
+                            long c0 = ActorPick.BoundsCulled;
+                            var on = ActorPick.Trace(node, dir, at, 2000f);
+                            culled += ActorPick.BoundsCulled - c0;
+                            picks++;
+                            if (rOff > 0) hits++;
+                            if (on != off || ActorPick.LastRecords != rOff)
+                            {
+                                differ++;
+                                first ??= $"actor {id} frame {f} dir {dir} at {at}: {off} ({rOff}) without, {on} ({ActorPick.LastRecords}) with";
+                            }
+                        }
+                }
+            }
+            await Frame();
+        }
+        ActorPick.Cull = true;
+        GD.Print($"actor pick: cull: {picks} picks on {ids.Count} actors over 40 frames, {hits} with records, {differ} differ, {culled} bounds culled"
+            + (first != null ? $"; first: {first}" : ""));
+        Check(differ == 0 && hits > picks / 50 && culled > 0, $"cull: {differ} of {picks} picks differ ({hits} hit, {culled} culled); {first}");
+    }
+
+    /// <summary>Past the budget a pick reads no node and gives where the ray enters the actor's box from its last full pick:
+    /// over the CullSame rays (one frame), every full record's point lies on or behind the box point along the ray; box
+    /// points allocate nothing.</summary>
+    async System.Threading.Tasks.Task BudgetBox()
+    {
+        await Frame();
+        var ids = new List<int> { BlackBean, Self, Remote, Rider };
+        if (NodeOf(BlueRook) != null) ids.Add(BlueRook);
+        if (NodeOf(Pet) != null) ids.Add(Pet);
+        for (int i = 0; i < Crowd; i++) if (NodeOf(CrowdBase + i) != null) ids.Add(CrowdBase + i);
+        long picks = 0, hits = 0, boxed = 0, behind = 0;
+        string first = null;
+        foreach (int id in ids)
+        {
+            var node = NodeOf(id);
+            if (node == null || !find(id, out var t)) continue;
+            for (int side = 0; side < 8; side++)
+            {
+                float a = side * MathF.PI / 4;
+                var dir = new V3(MathF.Cos(a), MathF.Sin(a), (side % 3 - 1) * 0.2f);
+                var across = V3.Normalize(new V3(-dir.Y, dir.X, 0));
+                for (int h = 0; h <= 600; h += 50)
+                    for (int x = -150; x <= 150; x += 50)
+                    {
+                        var at = t.Position + new V3(0, 0, h) + across * x;
+                        var start = at - dir * 2000f;
+                        ActorPick.FrameBudgetMs = double.PositiveInfinity;
+                        var full = ActorPick.Trace(node, dir, at, 2000f);
+                        int rec = ActorPick.LastRecords;
+                        ActorPick.FrameBudgetMs = 0;
+                        long n0 = ActorPick.NodesVisited;
+                        var box = ActorPick.Trace(node, dir, at, 2000f);
+                        picks++;
+                        Check(ActorPick.LastBoxed && ActorPick.NodesVisited == n0, $"budget: actor {id} pick past the budget read nodes");
+                        if (ActorPick.LastRecords > 0) boxed++;
+                        if (rec == 0) continue;
+                        hits++;
+                        // the full record is the one nearest the point among those in range: it lies on or past the box entry
+                        float tf = V3.Dot(full - start, dir) / dir.LengthSquared(), tb = V3.Dot(box - start, dir) / dir.LengthSquared();
+                        if (ActorPick.LastRecords > 0 && tb <= tf + 1e-2f) behind++;
+                        else first ??= $"actor {id} dir {dir} at {at}: full {full}, box {box} ({ActorPick.LastRecords})";
+                    }
+            }
+        }
+        var bn = NodeOf(BlackBean);
+        find(BlackBean, out var bt);
+        ActorPick.FrameBudgetMs = 0;
+        long bb = CheckAlloc.Least(() => { for (int i = 0; i < 200; i++) ActorPick.Trace(bn, V3.UnitX, bt.Position + new V3(0, 0, 50), 2000f); });
+        Check(bb == 0, $"budget: 200 box points allocated {bb} B");
+        ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        GD.Print($"actor pick: budget: {picks} picks on {ids.Count} actors, {hits} full records, {behind} on or behind the box point, {boxed} box points"
+            + (first != null ? $"; first: {first}" : ""));
+        Check(hits > 0 && behind == hits, $"budget: {hits - behind} of {hits} full records before the box point or without one; {first}");
     }
 
     /// <summary>Per target: a pick's ns when the actor's bone poses are made (the first pick on it in a frame, median over 60
@@ -397,9 +507,13 @@ public partial class ActorPickCheck : Node3D
         var d = new SkillDamage { Mode = 1, OwnerId = Self, SkillId = skill, Level = 1, Motion = 0, AttackPoint = 0 };
         var hit = new[] { new Hit(0, 10) };
         foreach (var (setName, ids) in sets)
-            foreach (bool traced in new[] { false, true, false, true })
+            foreach (int mode in new[] { 0, 1, 2, 3, 0, 1, 2, 3 })
             {
+                bool traced = mode > 0;
+                ActorPick.Cull = mode != 1;
+                ActorPick.FrameBudgetMs = mode == 3 ? ActorPick.DefaultBudgetMs : double.PositiveInfinity;
                 var ms = new List<double>(600);
+                ActorPick.ResetCounts();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
                 int k = 0;
                 for (int f = 0; f < 600; f++)
@@ -418,9 +532,13 @@ public partial class ActorPickCheck : Node3D
                     await Frame();
                 }
                 ms.Sort();
-                GD.Print($"actor pick frames: {setName}: trace {(traced ? "on " : "off")}: 20 records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work; "
-                    + $"{(GC.GetAllocatedBytesForCurrentThread() - bytes0) / 600.0:F0} B a frame (the records' list adds and the frame awaits included)");
+                long bytes = GC.GetAllocatedBytesForCurrentThread() - bytes0;
+                GD.Print($"actor pick frames: {setName}: trace {(mode == 0 ? "off" : mode == 1 ? "on, no cull" : mode == 2 ? "on, cull" : $"on, cull, budget {ActorPick.DefaultBudgetMs} ms")}: 20 records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work; "
+                    + $"{bytes / 600.0:F0} B a frame (the records' list adds and the frame awaits included); "
+                    + $"a record: {ActorPick.Decodes / 12000.0:F1} bone poses made, {ActorPick.BoundsTested / 12000.0:F1} bounds tested, {ActorPick.BoundsCulled / 12000.0:F1} culled, {ActorPick.NodesVisited / 12000.0:F1} nodes, {ActorPick.Boxed / 12000.0:F2} box points");
             }
+        ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        ActorPick.Cull = true;
     }
 
     void Done(string head)
