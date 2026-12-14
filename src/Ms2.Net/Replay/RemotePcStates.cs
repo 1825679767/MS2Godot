@@ -4586,7 +4586,11 @@ public sealed class RemotePcStates
     /// StateFall (5); StateGlide then finds no row and enters StateIdle. With the rows: the clock and start height from the
     /// stand cell, StopJump, the idle effect kept on the PC, the name tag and hp bar offsets, AniIdle at the anim rate
     /// (FUN_1416713c0). The MyPC block (the capsule overlap, SendRequestCube, the push reset, :134-139) is the own PC's.
-    /// STILL-OPEN: vfunc_47(false) (unknown; the own glide skips it too).
+    /// vfunc_47(false) (GameObject::vfunc_47 @0x14123db10, gameobject.cpp:968-973) switches the body's mesh update gate off
+    /// (CMeshUpdateGate, unit_14176f2a0: FUN_14176f680 puts the entity back in the per-frame scene graph update, and
+    /// vfunc_55 / vfunc_56 stop throttling it to the client constant's update rate while m_bUnk138 is 0); MyPC::vfunc_47
+    /// only clears m_bUnk138, as the own PC is never throttled. A remote body here is updated every frame and has no
+    /// such gate, which is the state the glide asks for, so there is nothing to port.
     /// </summary>
     void GlideEnter()
     {
@@ -4649,7 +4653,8 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateGlide::vfunc_5 (@0x1417c9110, stateglide.cpp:188-207): StateMoveSkill::vfunc_5 (the speed back to the run
     /// speed), StopJump, the offsets 0, the kept effect stopped (FUN_1411a6060), the row cleared, the rest face
-    /// (FUN_14166f8f0(0, 1)). The MyPC FUN_141676060 is the own PC's. STILL-OPEN: vfunc_47(true).
+    /// (FUN_14166f8f0(0, 1)). The MyPC FUN_141676060 is the own PC's. vfunc_47(true) lets the mesh update gate throttle the
+    /// body again (see <see cref="GlideEnter"/>); the remote body has no gate, so it stays updated every frame.
     /// </summary>
     void GlideExit()
     {
