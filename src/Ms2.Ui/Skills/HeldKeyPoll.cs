@@ -30,10 +30,13 @@ public sealed class HeldKeyPoll
     /// pressed, any other while down, and of those the one that went down last wins (the largest tick), else the first.
     /// <paramref name="skillOf"/> gives a key's skill row (GetSkillIdByKey, then the skill table), null for none. 0 when
     /// no key is picked. <paramref name="isShortKey"/> is CKeyTable::IsShortKey; a short key is skipped in every loop (it
-    /// neither enters nor leaves the map and is never picked). Null = no short keys.
+    /// neither enters nor leaves the map and is never picked). Null = no short keys. <paramref name="autoSkillOf"/> is the
+    /// auto loop's row (:1820-1829): with feature 0xca the key's skill goes through MyPC::FUN_141526c80 at GetSkillLevel
+    /// before the row is read (<see cref="SkillCast.AutoPickSkill"/>); null = <paramref name="skillOf"/>.
     /// </summary>
     public int Pick(List<int> bound, bool anyKeyDown, Func<int, bool> isDown, Func<int, bool> wasPressed,
-                    Func<int, SkillData> skillOf, bool auto, uint tickCount, Func<int, bool> isShortKey = null)
+                    Func<int, SkillData> skillOf, bool auto, uint tickCount, Func<int, bool> isShortKey = null,
+                    Func<int, SkillData> autoSkillOf = null)
     {
         if (anyKeyDown)
         {
@@ -52,6 +55,7 @@ public sealed class HeldKeyPoll
             if (wasPressed(bound[i]) && skillOf(bound[i]) != null) return bound[i];
         }
         if (!auto) return 0;
+        autoSkillOf ??= skillOf;
         int slot = 0;
         uint longest = 0;
         for (int i = 0; i < bound.Count; i++)
@@ -59,7 +63,7 @@ public sealed class HeldKeyPoll
             int k = bound[i];
             if (isShortKey != null && isShortKey(k)) continue;   // :1819
             if (!isDown(k) && !wasPressed(k)) continue;   // neither counts (the order of the reads does not change the pick)
-            var s = skillOf(k);
+            var s = autoSkillOf(k);
             if (s == null) continue;
             bool press = s.IsItemKind || s.RechargeMaxCount != 0 || s.ImmediateActive != 0;
             bool down = press && !s.KeyIsDown ? wasPressed(k) : isDown(k);

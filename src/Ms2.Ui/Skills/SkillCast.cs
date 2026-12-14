@@ -225,9 +225,10 @@ public static class SkillCast
     /// charging skill and has a combo output, Unk_SkillBlockA4::FUN_140803040) the first change skill the running skill's combo
     /// turns into another (GetOutputSkill) is taken; else the first change skill whose effect check is on
     /// (<see cref="SlotWorld.HasEffect"/> with the check's compare sign). True when the id or level was set.
-    /// Ported callers: the own press (MyPC::vfunc_104, mypc.cpp:1728, <see cref="OwnSkill"/>) and the compact pick
-    /// (skillslot.cpp:2488). STILL-OPEN, callers not ported: MyPC::FUN_141526730 (mypc.cpp:1827), FUN_141525480
-    /// (mypc.cpp:2382) and Unk_Inventory::FUN_140a635f0 (inventory.cpp:1390, the item skill). The skill state's auto change
+    /// Callers: the own press (MyPC::vfunc_104, mypc.cpp:1728, <see cref="OwnSkill"/>), the compact pick (skillslot.cpp:2488),
+    /// the held-key auto pick with feature 0xca (MyPC::FUN_141526730, mypc.cpp:1824-1828, <see cref="AutoPickSkill"/>), the
+    /// emotion and action casts (MyPC::FUN_141525480, mypc.cpp:2382, through the own press's request) and the bag item's
+    /// skill (Unk_Inventory::FUN_140a635f0, inventory.cpp:1390, <see cref="ItemRequest"/>). The skill state's auto change
     /// (StateSkill::FUN_1417f0570, stateskill.cpp:2188) and its veto (FUN_1417ef4a0, :3162) are <see cref="AutoChangePoll"/>
     /// and <see cref="AutoChangeVetoes"/>.
     /// </summary>
@@ -259,6 +260,24 @@ public static class SkillCast
             return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// MyPC::FUN_141526730's auto loop (mypc.cpp:1820-1829): the key's skill (GetSkillIdByKey, 0 = none) and, with feature
+    /// 0xca, its <see cref="ChangeSkill"/> swap at MyPC::GetSkillLevel (:1824-1828); the swapped skill's row, which the loop
+    /// reads for the press or key-down kind (:1831-1840). Only the auto loop swaps; the press loop reads the key's own row
+    /// (:1803-1806). Null for no skill or no row. 0 B.
+    /// </summary>
+    public static SkillData AutoPickSkill(SlotWorld w, int skillId)
+    {
+        if (skillId == 0) return null;
+        uint id = (uint)skillId;
+        if (w.IsFeatureEnabled(0xca))
+        {
+            ushort level = w.Jobs?.SkillLevel(id) ?? 1;
+            ChangeSkill(w, ref id, ref level);
+        }
+        return w.Tables.GetSkillData(id);
     }
 
     /// <summary>

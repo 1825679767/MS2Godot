@@ -598,7 +598,7 @@ public partial class HudScene
     readonly HeldKeyPoll heldKeys = new();          // MyPC m_map17c0, m_n15ec / m_n15f0
     readonly System.Collections.Generic.List<int> boundKeys = new();
     Func<int, bool> pollKeyDown, pollNoPress, pollShortKey;
-    Func<int, SkillData> pollKeySkill;
+    Func<int, SkillData> pollKeySkill, pollAutoKeySkill;
     /// <summary>
     /// The own hands changed: a held item taken or let go (PC::FUN_14165f1f0, pc.cpp:3447, :3457) or a worn item put on or off
     /// (PC::vfunc_127 / vfunc_128, pc.cpp:1400-1427, whose FUN_141656710 runs UpdateWeaponAction at once, :1454-1459). The
@@ -670,18 +670,32 @@ public partial class HudScene
         pollKeyDown ??= CastKeyDown;
         pollNoPress ??= _ => false;
         pollKeySkill ??= OwnKeySkill;
+        pollAutoKeySkill ??= OwnAutoKeySkill;
         pollShortKey ??= k => hudModel?.Keys?.IsShortKey(k) == true;   // CKeyTable::IsShortKey (mypc.cpp:1779/1799/1819)
-        return heldKeys.Pick(boundKeys, true, pollKeyDown, pollNoPress, pollKeySkill, true, (uint)Time.GetTicksMsec(), pollShortKey);
+        return heldKeys.Pick(boundKeys, true, pollKeyDown, pollNoPress, pollKeySkill, true, (uint)Time.GetTicksMsec(), pollShortKey,
+            pollAutoKeySkill);
     }
 
-    /// <summary>GetSkillIdByKey and the skill table's row (FUN_141526730 :1820-1829), null for none.</summary>
+    /// <summary>GetSkillIdByKey and the skill table's row (FUN_141526730 :1803-1806), null for none.</summary>
     SkillData OwnKeySkill(int dik)
     {
-        if (hudModel?.Keys is not { } keys || ownPollWorld == null) return null;
+        int id = OwnKeySkillId(dik);
+        return id == 0 ? null : ownPollWorld.Tables.GetSkillData((uint)id);
+    }
+
+    /// <summary>The auto loop's row (FUN_141526730 :1820-1829): <see cref="SkillCast.AutoPickSkill"/> of the key's skill.</summary>
+    SkillData OwnAutoKeySkill(int dik)
+    {
+        int id = OwnKeySkillId(dik);
+        return id == 0 ? null : SkillCast.AutoPickSkill(ownPollWorld, id);
+    }
+
+    int OwnKeySkillId(int dik)
+    {
+        if (hudModel?.Keys is not { } keys || ownPollWorld == null) return 0;
         castKeyWorld = ownPollWorld;
         castKeyHeld = ownPollHeld;
-        int id = keys.GetSkillIdByKey(dik, ownPollWorld.HasPc, CastAttackSkill, CastHeldItemSkill, hudModel.ServerKeys, null, false);
-        return id == 0 ? null : ownPollWorld.Tables.GetSkillData((uint)id);
+        return keys.GetSkillIdByKey(dik, ownPollWorld.HasPc, CastAttackSkill, CastHeldItemSkill, hudModel.ServerKeys, null, false);
     }
 
     /// <summary>
