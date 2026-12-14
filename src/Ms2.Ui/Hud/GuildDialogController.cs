@@ -1043,8 +1043,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public event Action<IReadOnlyList<object>> EventRowsBuilt;
 
     /// <summary>FUN_141970f00 (@0x141970f00, uiguilddialog.cpp:2429): the vs game part's title, user count, description (feature 0x78 on, else the
-    /// closed text) and its image; m_eventInfo goes right of the title. STILL-OPEN: GetIconUrl's body (FUN_140d011c0 @0x140d011c0 loads the url it
-    /// returns; "img://icon:" and the path is assumed).</summary>
+    /// closed text) and its image; m_eventInfo goes right of the title. The image: FUN_140d011c0 (@0x140d011c0, gfxutilwrappers.cpp:515) is
+    /// unloadAndStop(true) and a load of GetIconUrl(path) (@0x1422e5b80, asurlrequest.cpp:37) = "img://icon:" + the path.</summary>
     void SetVsGame()
     {
         if (eventVsGame == null) return;
@@ -1058,7 +1058,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         SetChildText(eventVsGame, "m_eventDesc", CommonByKey(FeatureEnabled(VsGameFeature) ? "s_guild_ui_vsGame_description" : "s_guild_ui_vsGame_description_close"));
         if (eventLoader != null)
         {
-            // ASSUMED (FUN_140d011c0 body not read): unloadAndStop, then a load of "img://icon:" + path
+            // FUN_140d011c0: UnloadAndStop(true), Load(ASURLRequest(GetIconUrl(path), 2))
             Host.Invoke(eventLoader, "unloadAndStop", true);
             var req = Host.RT.GetClass("flash.net.URLRequest");
             if (req != null)
