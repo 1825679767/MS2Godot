@@ -512,4 +512,67 @@ public class UgcCubePaletteDialogTests
         Assert.That(placed, Is.EqualTo(1), "Space acts on the already-held cube without another ResponseCube 0x1");
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>The ctor's SetFlag(0, 1) (uiugccubepalettedialog.cpp:728): the open palette is an always-on dialog, so the
+    /// guide's open-dialog gate (FUN_141adcbb0), the field Esc's test (FUN_141274df0) and CloseAllDialogs pass it by.</summary>
+    [Test]
+    [GameData]
+    public void TheOpenPaletteIsAlwaysOnForTheDialogGates()
+    {
+        var r = Open();
+        var registry = new UiController[] { r.C };
+        Assert.That(r.C.AlwaysOn, Is.True);
+        Assert.That(r.C.IsClosed, Is.False);
+        Assert.That(DialogGates.AnyDialogShown(registry), Is.False, "the guide's gate");
+        Assert.That(DialogGates.AnyClosable(registry), Is.False, "the field Esc's test");
+        DialogGates.CloseAll(registry);
+        Assert.That(r.C.IsClosed, Is.False, "CloseAllDialogs leaves it open");
+    }
+
+    /// <summary>
+    /// The client has one CubeHolderManager (ms2.cpp:1918, dropped at :2171), so GetSelectedItemId
+    /// (cubemapinformationservice_2.cpp:169-172), which the guide's CubeHolderSelectItem reads, has one answer: a palette's
+    /// open does not drop it to 0 before the palette's first selection, and its close keeps the last pick
+    /// (uiugccubepalettedialog.cpp:802-810) rather than going back to the build entry's first cube.
+    /// </summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void OneSelectionAcrossThePalettesOpenAndClose(string set)
+    {
+        var r = Open();
+        r.Craft.Owner = new FakeCraftOwner(isLocal: true);
+        var entry = new CubeHolder(r.Ctx);
+        var sel = new CubeSelection(() => entry);
+        sel.Track(entry);
+        r.Craft.CurrentItemSelected += sel.CraftItemSelected;
+
+        // the build entry: FUN_1410b50d0 selects the first cube the space allows
+        var first = entry.SelectFirstAllowed();
+        Assert.That(first, Is.Not.Null);
+        Assert.That(sel.ItemId, Is.EqualTo(first.ItemId));
+
+        // the palette opens with a new holder that selects nothing: no 0 before its first selection
+        sel.Attach(r.C.Holder);
+        Assert.That(r.C.Holder.SelectedItemId, Is.EqualTo(0), "the palette's holder starts empty");
+        Assert.That(sel.ItemId, Is.EqualTo(first.ItemId), "the open keeps the selection");
+        r.C.Tick();
+        Assert.That(sel.ItemId, Is.EqualTo(first.ItemId), "and so does its first refresh");
+
+        // ResponseCube 0x1 for another cube: SetCurrentItem selects it in the palette's holder (cubecraft_2.cpp:720-722)
+        var other = r.C.Holder.Cubes.First(x => x.ItemId != first.ItemId && x.Info.InstanceId == 0);
+        Assert.That(r.Craft.SetCraftItem(other.Info), Is.True);
+        Assert.That(sel.ItemId, Is.EqualTo(other.ItemId));
+        Assert.That(entry.SelectedItemId, Is.EqualTo(first.ItemId), "the build entry's holder was not told");
+
+        // the palette closes (a lift, the build mode's end): the pick stays
+        r.C.Close();
+        sel.Detach();
+        Assert.That(sel.ItemId, Is.EqualTo(other.ItemId), "the close keeps the manager's selection");
+
+        // without a palette the craft's next item goes to the build entry's holder
+        var third = entry.Cubes.First(x => x.ItemId != first.ItemId && x.ItemId != other.ItemId && x.Info.InstanceId == 0);
+        Assert.That(r.Craft.SetCraftItem(third.Info), Is.True);
+        Assert.That(entry.SelectedItemId, Is.EqualTo(third.ItemId));
+        Assert.That(sel.ItemId, Is.EqualTo(third.ItemId));
+    }
 }

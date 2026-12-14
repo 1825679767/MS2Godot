@@ -690,7 +690,15 @@ public sealed class CubeHolder
     readonly CubePaletteContext ctx;
     public readonly CubePalette Palette;
     readonly List<UgcCube> cubes = new();
-    public UgcCube Selected { get; private set; }
+    UgcCube selected;
+    public UgcCube Selected
+    {
+        get => selected;
+        private set { selected = value; SelectionChanged?.Invoke(value?.Info.ItemId ?? 0); }
+    }
+    /// <summary>Told each selection's item id (0 for none), as <see cref="SelectedItemId"/> reads it; set by
+    /// <see cref="CubeSelection"/>.</summary>
+    public Action<int> SelectionChanged;
     /// <summary>SelectPaletteRow (@0x1410b6340): the dialog's FUN_140eef560 for a row.</summary>
     public Action<int> SelectRow;
 
@@ -836,4 +844,58 @@ public sealed class CubeHolder
         if (field != null && (d.InstallSpace & field.IndoorMask) != field.IndoorMask) return 3;
         return 0;
     }
+}
+
+/// <summary>
+/// The client's one CubeHolderManager (made at start-up, ms2.cpp:1918, dropped at exit, :2171) as the guide reads it:
+/// GetUGCCubePalette()->GetSelectedItemId() (cubemapinformationservice_2.cpp:169-172), 0 until a cube is selected. The port
+/// keeps the build entry's holder and a new holder for each opened palette; both report their selections here, so a palette's
+/// open (its new holder selects nothing until its first refresh) leaves the answer as it was, and its close (a lift, the build
+/// mode's end) keeps the last selection, as the client's close leaves the manager's (uiugccubepalettedialog.cpp:802-810).
+/// </summary>
+public sealed class CubeSelection
+{
+    readonly Func<CubeHolder> entry;
+    CubeHolder palette;
+
+    /// <param name="entry">The build entry's holder (made on first use).</param>
+    public CubeSelection(Func<CubeHolder> entry) => this.entry = entry;
+
+    /// <summary>The selected cube's item id, 0 for none.</summary>
+    public int ItemId { get; private set; }
+
+    /// <summary>Whether an opened palette's holder is attached.</summary>
+    public bool PaletteAttached => palette != null;
+
+    /// <summary>Reports a holder's selections (the build entry's holder, when made); returns it.</summary>
+    public CubeHolder Track(CubeHolder holder)
+    {
+        holder.SelectionChanged = Note;
+        return holder;
+    }
+
+    /// <summary>An opened palette's holder: its selections report here until <see cref="Detach"/>.</summary>
+    public void Attach(CubeHolder holder)
+    {
+        Detach();
+        palette = holder;
+        holder.SelectionChanged = Note;
+    }
+
+    /// <summary>The palette's close: its holder stops reporting, the selection stays.</summary>
+    public void Detach()
+    {
+        if (palette != null) palette.SelectionChanged = null;
+        palette = null;
+    }
+
+    /// <summary>Unk_PCCubeCraft::SetCurrentItem (cubecraft_2.cpp:720-722) selects the local craft's new item in the manager:
+    /// an open palette does it in its own holder (<see cref="UgcCubePaletteDialogController"/>'s OnCraftItemSelected), without
+    /// one the build entry's holder takes it.</summary>
+    public void CraftItemSelected(CubeItemInfo info)
+    {
+        if (palette == null) entry()?.SelectCube(info);
+    }
+
+    void Note(int itemId) => ItemId = itemId;
 }

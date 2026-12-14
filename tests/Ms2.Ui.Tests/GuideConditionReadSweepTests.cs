@@ -31,7 +31,6 @@ public class GuideConditionReadSweepTests
         ["ChatEmoticonFlag"] = "the chat emoticon dialog's (0x4f80) flag: what the client reads is not recovered",
         ["ConstructionCell"] = "PC::GetConstructionGuide is not ported (CubeCraft.ConfirmPlacement holds it as none too), so the craft's "
             + "cell is never used; null is the client's answer without a guide",
-        ["CubePaletteSelection"] = "GetUGCCubePalette (CubeHolderManager::GetSelectedItemId): the UGC cube palette is not ported",
         ["EarliestSaleEnd"] = "the merat market's sale list is not ported",
         ["GuildPvpSeason"] = "the guild PvP season test is not ported",      // FUN_1404c6160
         ["InstrumentHasScore"] = "the instrument dialog (0x4eec) is not ported",
@@ -73,7 +72,7 @@ public class GuideConditionReadSweepTests
         public override int? InstrumentTab { get { R("InstrumentTab"); return 1; } }
         public override bool? EnchantHasItem { get { R("EnchantHasItem"); return true; } }
         public override bool UgcManagementShown { get { R("UgcManagementShown"); return false; } }
-        public override int? CubePaletteSelection { get { R("CubePaletteSelection"); return 1; } }
+        public override int CubePaletteSelection { get { R("CubePaletteSelection"); return 1; } }
         public override bool HasPlayer { get { R("HasPlayer"); return true; } }
         public override Vector3 PlayerPosition { get { R("PlayerPosition"); return default; } }
         public override Vector3? ConstructionCell { get { R("ConstructionCell"); return System.Numerics.Vector3.Zero; } }

@@ -309,6 +309,8 @@ public partial class LiveSession
         public override bool Migrating => s.Migrating;
         /// <summary>PC::IsCubeMode1 (pc.cpp:1848), ConstructMode's read (unit_1413a7bc0.cpp:258): cube mode 1, building.</summary>
         public override bool CubeMode => s.CubeCraft.CubeMode == 1;
+        /// <summary>GetUGCCubePalette()->GetSelectedItemId(): the session's one selection (<see cref="CubeSelection"/>).</summary>
+        public override int CubePaletteSelection => s.CubeSelection.ItemId;
         /// <summary>EquipSkill (unit_1413a8370.cpp:130): CKeyTable::FindQuickSlotBySkillAndItemUid(skill, 0) on the current page.</summary>
         public override int FindQuickSlotBySkill(int skillId) => s.KeyTable.FindQuickSlotBySkillAndItemUid(skillId, 0);
         /// <summary>ExistShortcut (unit_1413a9df0.cpp:361): CKeyTable::GetQuickSlotSkillId (keytable.cpp:1478), the skill in

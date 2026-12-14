@@ -1075,6 +1075,11 @@ public partial class LiveSession
 
     Ms2.Ui.Hud.CubeHolder craftHolder;
 
+    /// <summary>The client's one CubeHolderManager selection, the guide's GetSelectedItemId: the build entry's holder
+    /// (<see cref="CraftHolder"/>) and each opened palette's holder report to it; with no palette open the craft's new item
+    /// (SetCurrentItem, cubecraft_2.cpp:720-722) goes to the build entry's holder.</summary>
+    internal readonly Ms2.Ui.Hud.CubeSelection CubeSelection;
+
     /// <summary>
     /// CubeHolderManager's holder for the build mode entry: the default palette list of the current field (the storage stacks,
     /// the stock, then the table's install items, sorted), whose first cube IsItemAllowedInCurrentSpace allows FUN_1410b50d0
@@ -1082,7 +1087,7 @@ public partial class LiveSession
     /// keeps its own holder and filter; this one loads the default list for each entry, the list the client's holder has
     /// before the palette first opens. Made once per session.
     /// </summary>
-    Ms2.Ui.Hud.CubeHolder CraftHolder => craftHolder ??= new Ms2.Ui.Hud.CubeHolder(new Ms2.Ui.Hud.CubePaletteContext
+    Ms2.Ui.Hud.CubeHolder CraftHolder => craftHolder ??= CubeSelection.Track(new Ms2.Ui.Hud.CubeHolder(new Ms2.Ui.Hud.CubePaletteContext
     {
         Tables = Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage),
         Stock = Furnishing,
@@ -1097,7 +1102,7 @@ public partial class LiveSession
         AchieveLocks = id => Achieves.Find(id) is { Data.Locking: not 0 },
         CraftMode = () => CubeCraft.Current?.Mode ?? 0,
         InOwnersHouse = () => Housing.InOwnersHouse,
-    });
+    }));
 
     /// <summary>FUN_1410cd440 for the field's cube map (<see cref="Ms2.Ui.CubeCellMap.RebuildBuildCells"/>).</summary>
     void RebuildBuildCells(Ms2.Ui.CubeCellMap cells) => cells?.RebuildBuildCells(accountId, craftOwnerPass, CubeMap?.MapId ?? 0,
