@@ -23,7 +23,7 @@ public sealed class CastRequest
     public bool HasSequence = true;
     /// <summary>m_b39: skip the aim (CreateSkillRecord calls PCBase::vfunc_100 only when clear).</summary>
     public bool NoAim;
-    /// <summary>m_b3a: copied to the record's +0xae, sent as the payload's flag.</summary>
+    /// <summary>m_b3a (Unk_InventorySkillRequest itemUse): copied to the record's +0xae, sent as the payload's flag.</summary>
     public bool Flag;
     /// <summary>m_n40: the quick slot item's uid.</summary>
     public long ItemUid;
@@ -46,7 +46,7 @@ public sealed class CastRecord
     /// <summary>+0x74: the auto target's distance (PCBase::vfunc_101), or the packet's speed of a server cast's record
     /// (<see cref="SkillCast.FromServer"/>); 0 otherwise.</summary>
     public float TargetDistance;
-    /// <summary>m_bAE (request b3a), m_bAD (request b38).</summary>
+    /// <summary>m_bAE (request b3a; m_bStorageItem: vfunc_102 also looks for the item in the pet bag), m_bAD (request b38).</summary>
     public bool Flag, HasSequence;
     /// <summary>m_nAttack (+0x90, 0 or 1): CSkillRecord::FUN_141759fc0 sets it when the skill state is done with the motion
     /// (StateSkill::FUN_1417ee120 after the sequence's end, stateskill.cpp:2895; a chained next cast with a sequence,
@@ -460,6 +460,27 @@ public static class SkillCast
         req.SkillId = skillId;
         req.Level = level;
         req.HasSequence = data.HasSequenceName;
+        req.ItemUid = itemUid;
+        return CreateRecord(w, c, req);
+    }
+
+    /// <summary>
+    /// The record of a consumable's use by id: CPetInventory::UseItemSkill @0x140c88f70 (petmanager.cpp:644-667) for a pet bag
+    /// item and Unk_Inventory::FUN_140a63000 (inventory.cpp:1333-1352) for a bag item, past their guide limit test. The item
+    /// must be a consumable (FUN_14053d270) whose skill has a level 1 row (none: nothing); the request is that skill at level 1
+    /// (no MyPC::FUN_141526c80 swap) with m_b38 from the row, itemUse (m_b3a, the record's m_bStorageItem) set and the item uid.
+    /// <paramref name="req"/> brings the cast id, tick and aim.
+    /// </summary>
+    public static Result ConsumableRequest(SlotWorld w, CastWorld c, CastRequest req, Ms2.Ui.Items.ItemData data, long itemUid)
+    {
+        if (data == null || !data.IsConsumable) return new(null, 0, null);
+        uint skillId = (uint)data.SkillId;
+        var row = w.Tables.Skills.GetSkillLevelData(skillId, 1);
+        if (row == null) return new(null, 0, null);
+        req.SkillId = skillId;
+        req.Level = 1;
+        req.HasSequence = row.HasSequenceName;
+        req.Flag = true;
         req.ItemUid = itemUid;
         return CreateRecord(w, c, req);
     }

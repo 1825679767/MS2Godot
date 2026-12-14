@@ -59,4 +59,10 @@ public static class PetAutoPotion
         var (id, level) = additional[0];
         return isOn(id, level) && id != 0;
     }
+
+    /// <summary>CPetManager::UseItemById (petmanager.cpp:675-680): the pet bag's usable item of the id
+    /// (CPetInventory::UseItemById: FindUsableItemById then UseItemSkill), and when that gives 0 the bag's
+    /// (Unk_Inventory::FUN_140a63000); <paramref name="use"/> is either one's record and vfunc_102. True when one was used.</summary>
+    public static bool Use(Item petBagItem, Item bagItem, Func<Item, bool> use) =>
+        (petBagItem != null && use(petBagItem)) || (bagItem != null && use(bagItem));
 }

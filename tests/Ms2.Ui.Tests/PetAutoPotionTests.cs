@@ -107,4 +107,28 @@ public class PetAutoPotionTests
         Assert.That(withLevel, Is.EqualTo(consumables), "every item skill's level row (a missing skillLevel reads 1)");
         Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
     }
+
+    /// <summary>CPetManager::UseItemById (petmanager.cpp:675-680): the pet bag's item first; the bag's only when that one is
+    /// missing or its use gives 0; true when either was used.</summary>
+    [Test]
+    public void UseTriesThePetBagThenTheBag()
+    {
+        var pet = Item.Create(new ItemData { Type = 2 }, 1);
+        pet.Uid = 1;
+        var bag = Item.Create(new ItemData { Type = 2 }, 1);
+        bag.Uid = 2;
+        var tried = new List<long>();
+        Func<long, Func<Item, bool>> usesOnly = ok => i => { tried.Add(i.Uid); return i.Uid == ok; };
+        Assert.That(PetAutoPotion.Use(pet, bag, usesOnly(1)), Is.True);
+        Assert.That(tried, Is.EqualTo(new long[] { 1 }), "the pet bag's use done: the bag is not tried");
+        tried.Clear();
+        Assert.That(PetAutoPotion.Use(pet, bag, usesOnly(2)), Is.True);
+        Assert.That(tried, Is.EqualTo(new long[] { 1, 2 }), "the pet bag's use gave 0: the bag's");
+        tried.Clear();
+        Assert.That(PetAutoPotion.Use(null, bag, usesOnly(2)), Is.True);
+        Assert.That(tried, Is.EqualTo(new long[] { 2 }));
+        tried.Clear();
+        Assert.That(PetAutoPotion.Use(pet, null, usesOnly(0)), Is.False, "neither used");
+        Assert.That(PetAutoPotion.Use(null, null, usesOnly(0)), Is.False);
+    }
 }

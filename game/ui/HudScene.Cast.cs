@@ -264,6 +264,10 @@ public partial class HudScene
     /// no local player, false; the yes uses the item confirmed (false when the bag has none); else true.</summary>
     bool ConfirmBagBindPet(long uid, int button) => hudModel is { HasLocalPlayer: true } && (button != 0 || UseBagPet(uid, true));
 
+    /// <summary>
+    /// Unk_Inventory::FUN_140a635f0 (inventory.cpp:1379-1400), a used bag item's skill: its record goes to MyPC::vfunc_102
+    /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs (not StateSkill::FUN_1417eeb10's press).
+    /// </summary>
     void CastItemSkill(Ms2.Ui.Items.Item item)
     {
         if (item == null) return;
@@ -277,7 +281,7 @@ public partial class HudScene
         var req = OwnCastRequest(me, 0, 1, 0);
         FillCastWorld(w, me, false);   // the bag's use runs outside any state's input step: the ctor's flags
         var res = SkillCast.ItemRequest(w, castWorld, req, (uint)skill, item.Uid);
-        if (res.Record is { } r) RouteOwn(r);
+        if (res.Record is { } r) UseOwnRecord(me, r);
         else
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skill} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
@@ -1200,6 +1204,10 @@ public partial class HudScene
     Ms2.Ui.Items.Item OwnItemByUid(long uid) =>
         Net.LiveSession.Instance?.Inventory?.FindByUid(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null;
 
+    /// <summary>CPetInventory::GetItemByUid (the summoned pet's bag): the pet bag item of the uid, null when it is not there.</summary>
+    Ms2.Ui.Items.Item OwnPetItemByUid(long uid) =>
+        Net.LiveSession.Instance?.Pets.Inventory?.ItemByUid(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null;
+
     /// <summary>
     /// MyPC::vfunc_121 case 1 (mypc.cpp:3374-3390): after riding off for a skill, tries g_143ab2a90.FUN_140a62d30(skillId)
     /// (inventory.cpp:1310-1329, skill/ride/glide item with that skill), else builds the skill request with the queued
@@ -1307,11 +1315,11 @@ public partial class HudScene
             }
         }
         // :1168-1193: an item kind skill needs its item; an item that binds on use asks first (the yes casts it again, unchecked)
-        switch (ItemSkillBind.Check(r, OwnItemByUid))
+        switch (ItemSkillBind.Check(r, OwnItemByUid, OwnPetItemByUid))
         {
             case ItemSkillBind.Step.Refused: return false;
             case ItemSkillBind.Step.Ask:
-                Ms2.Ui.Hud.MessageBoxQueue.Show(ItemSkillBind.Box(hudModel, OwnItemByUid(r.ItemUid), r.Skill.Id));
+                Ms2.Ui.Hud.MessageBoxQueue.Show(ItemSkillBind.Box(hudModel, ItemSkillBind.Find(r, OwnItemByUid, OwnPetItemByUid), r.Skill.Id));
                 return true;
         }
         // :1197-1203: the running skill state's elapsed time (StateSkill m_nElapsed, FUN_14028d280: ms to seconds)

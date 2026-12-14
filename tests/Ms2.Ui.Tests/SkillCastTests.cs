@@ -59,6 +59,26 @@ public class SkillCastTests
         Assert.That(SkillCast.ItemRequest(w, c, new CastRequest(0, 0, 80, 5000), 999, 0x99).Record, Is.Null, "no level 1 row");
     }
 
+    /// <summary>The pet's auto potion's record (CPetInventory::UseItemSkill, petmanager.cpp:644-667; Unk_Inventory::FUN_140a63000,
+    /// inventory.cpp:1333-1352): a consumable's item skill at level 1 with the row's sequence flag, the item uid and itemUse set
+    /// (the record's m_bStorageItem, so vfunc_102 finds a pet bag item), no skill swap; a non-consumable or a skill with no level 1
+    /// row gives nothing.</summary>
+    [Test]
+    public void AConsumablesUseByIdSetsItemUseOnItsLevel1Record()
+    {
+        var w = World(Skills(Attack, JumpAttack));
+        var c = new CastWorld();
+        var potion = new Ms2.Ui.Items.ItemData { Type = 2, SkillId = 100, SkillLevel = 3 };
+        var r = SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 81, 5000), potion, 0x77).Record;
+        Assert.That(r, Is.Not.Null);
+        Assert.That((r.Skill.Id, r.Level.Level, r.ItemUid, r.Flag, r.HasSequence), Is.EqualTo((100u, (ushort)1, 0x77L, true, true)));
+        Assert.That(SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 83, 5000), new Ms2.Ui.Items.ItemData { Type = 5, SkillId = 100 }, 0x77).Record,
+            Is.Null, "not a consumable (FUN_14053d270)");
+        Assert.That(SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 84, 5000), new Ms2.Ui.Items.ItemData { Type = 2, SkillId = 999 }, 0x77).Record,
+            Is.Null, "no level 1 row");
+        Assert.That(SkillCast.ItemRequest(w, c, new CastRequest(0, 0, 85, 5000), 100, 0x77).Record?.Flag, Is.False, "a double-clicked bag item's record has no itemUse");
+    }
+
     /// <summary>MyPC::FUN_141525480 (mypc.cpp:2379-2388), the emotion and action windows' cast, is CreateSkillRecord only, with
     /// the caller's remap as m_b38: with remap 0 a level with a sequence name is refused by FUN_141769b70's first test
     /// (skillslot.cpp:3011-3012) where the quick slot chain's request casts it, and a refusal has no useDefaultSkill fallback
