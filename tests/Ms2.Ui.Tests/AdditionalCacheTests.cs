@@ -52,7 +52,7 @@ public class AdditionalCacheTests
                     && n.IndexOf('/', AdditionalTable.Gms2Folder.Length) < 0 && n.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
                     if (uint.TryParse(Path.GetFileNameWithoutExtension(n), out var id)) ids.Add(id);
             Assert.That(ids.Count, Is.GreaterThan(1000));
-            int category9 = 0, shields = 0, shieldUis = 0, levels = 0, balloons = 0, specials = 0, armors = 0, stuns = 0, overlaps = 0, keeps = 0, overlapKeeps = 0, dotSounds = 0, confusions = 0, noFlies = 0, silences = 0, slotDisables = 0, fixedZ = 0, tails = 0, chains = 0;
+            int category9 = 0, shields = 0, shieldUis = 0, levels = 0, balloons = 0, specials = 0, armors = 0, stuns = 0, overlaps = 0, keeps = 0, overlapKeeps = 0, dotSounds = 0, confusions = 0, noFlies = 0, silences = 0, slotDisables = 0, fixedZ = 0, tails = 0, chains = 0, hitImmuneBreaks = 0;
             foreach (var id in ids.Append(0u).Append(99999999u))
             {
                 var a = xml.Additional.GetAdditional(id);
@@ -96,6 +96,8 @@ public class AdditionalCacheTests
                     Assert.That((lb.StartEffect, lb.KeepEffect, lb.StopEffect, lb.InvokeEffect, lb.IgnoreOptimalHideStartEffect, lb.InvokeEvent),
                         Is.EqualTo((la.StartEffect, la.KeepEffect, la.StopEffect, la.InvokeEffect, la.IgnoreOptimalHideStartEffect, la.InvokeEvent)), $"effect {id} level {lv} motion effects");
                     Assert.That(lb.DotSoundMaterial, Is.EqualTo(la.DotSoundMaterial), $"effect {id} level {lv} dot sound material");
+                    Assert.That(lb.HitImmuneBreak, Is.EqualTo(la.HitImmuneBreak), $"effect {id} level {lv} hit immune break");
+                    if (la.HitImmuneBreak != 0) hitImmuneBreaks++;
                     Assert.That((lb.RecoveryHpValue, lb.RecoveryHpRate, lb.RecoverySpValue, lb.RecoverySpRate, lb.RecoveryEpValue, lb.RecoveryEpRate),
                         Is.EqualTo((la.RecoveryHpValue, la.RecoveryHpRate, la.RecoverySpValue, la.RecoverySpRate, la.RecoveryEpValue, la.RecoveryEpRate)), $"effect {id} level {lv} recovery");
                     Assert.That((lb.RecoveryShowUiText, lb.RecoveryRate, lb.RecoveryDisableCriticalRecovery, lb.IntervalTick, lb.DotCondition, lb.IsRecovery),
@@ -141,6 +143,7 @@ public class AdditionalCacheTests
             TestContext.Progress.WriteLine($"additional cache: {fixedZ} levels with a fixed z rotation");
             Assert.That(fixedZ, Is.GreaterThan(0), "levels with a fixed z rotation");
             Assert.That(dotSounds, Is.GreaterThan(0), "levels with a dot sound material");
+            Assert.That(hitImmuneBreaks, Is.GreaterThan(0), "levels with a hitImmuneBreak");
             TestContext.Progress.WriteLine($"additional cache: {category9} effects of category 9");
             Assert.That(category9, Is.GreaterThan(0), "effects of category 9 (an npc's effect on the target bar)");
             TestContext.Progress.WriteLine($"additional cache: {shields} shield levels");

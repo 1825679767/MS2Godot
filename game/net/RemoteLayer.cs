@@ -986,6 +986,7 @@ public sealed partial class RemoteLayer : Node3D
         foreach (var t in d.Targets)
         {
             if (!users.TryGetValue(t.TargetId, out var r) || r.Pc == null) continue;
+            if (d.Mode == 3) { ReactToDot(d, t, r); continue; }
             if (!Ms2.Ui.Skills.OwnHitRecords.TryRecord(d, t, this, out var record)) return;
             int mapType = HitMapType();
             bool ground = mapType is 9 or 3;
@@ -1003,6 +1004,19 @@ public sealed partial class RemoteLayer : Node3D
             else if (total < 0) r.Pc.States.Hurt();   // pState->vfunc_6() on the state kept (pc.cpp:952, :1075)
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
+    }
+
+    /// <summary>
+    /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
+    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes.
+    /// </summary>
+    void ReactToDot(SkillDamage d, HitTarget t, Remote r)
+    {
+        long total = Ms2.Ui.Skills.OwnHitRecords.Total(t);
+        uint armor = SuperArmorOf(r, HitMapType() == 9);
+        int hib = Ms2.Ui.Skills.HitReaction.DotHitImmuneBreak(r.Buffs.Find(d.BuffId));
+        if (Ms2.Ui.Skills.HitReaction.DotEntersHit(total, armor, r.Pc.StateTakesHits, hib)) r.Pc.EnterHit(null, false);
+        r.Pc.HitFlash();
     }
 
     /// <summary>
@@ -1744,7 +1758,7 @@ public sealed partial class RemoteLayer : Node3D
                     var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
-                    if (dmg.Damage.Mode is 1 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_35 (pc.cpp:1010)
+                    if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                     if (dmg.Damage.Mode != 1 || Ms2.Ui.Hud.DamageNumbers.HasDamage(dmg.Damage, SkillDamage))
                     {

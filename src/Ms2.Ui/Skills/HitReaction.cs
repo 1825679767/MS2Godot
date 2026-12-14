@@ -426,10 +426,17 @@ public static class HitReaction
     /// PC::vfunc_34 (pc.cpp:972-984), a dot's state change: a dot of damage (a total below 0) enters StateHit (0xd) with no
     /// data when no super armor is on (GetSuperArmor 0), the state takes hits and the record's vfunc_1 is above 0.
     /// </summary>
-    /// <param name="dotHitImmuneBreak">CDotDamageRecord::vfunc_1 (skillrecord.cpp:650): from the caster's buff of the record's
-    /// effect. STILL-OPEN: the caster's buff list is not read, so the callers pass 0.</param>
+    /// <param name="dotHitImmuneBreak">CDotDamageRecord::vfunc_1 (skillrecord.cpp:650-659): <see cref="DotHitImmuneBreak"/>
+    /// of the buff the packet names.</param>
     public static bool DotEntersHit(long totalDamage, uint armor, bool stateTakesHits, int dotHitImmuneBreak) =>
         totalDamage < 0 && armor == 0 && stateTakesHits && dotHitImmuneBreak > 0;
+
+    /// <summary>
+    /// CDotDamageRecord::vfunc_1 (skillrecord.cpp:650-659): the record's m_nCasterId is the object hit (OnDotDamage's
+    /// int1, scenestategame.cpp:5663-5676), so the buff is found in the hit PC's own list (FUN_14096fc80) by the packet's
+    /// buff key, and its level's m_nHitImmuneBreak (+0x298, &lt;Offensive hitImmuneBreak&gt;) is the value; 0 for no buff.
+    /// </summary>
+    public static int DotHitImmuneBreak(AdditionalBuff buffOfKey) => buffOfKey?.LevelData?.HitImmuneBreak ?? 0;
 }
 
 /// <summary>What a hit reaction reads of the body it lands on (the own PC).</summary>
