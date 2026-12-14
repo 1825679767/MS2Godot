@@ -20,7 +20,9 @@ namespace Ms2Godot.Net;
 /// (the client walks the whole character for that material).
 /// A worn makeup item (slot FD) is a decal on the face skin mesh (<see cref="ApplySkinDecal"/>).
 /// Item animations: a rigid item mesh a nif controller moves plays it on a carrier node (<see cref="MotionKeys"/>); a worn kfm
-/// item model plays its own sequences (<c>KfmFollow</c>) and follows the wearer. Cape, pony tail and tail chains swing
+/// item model plays its own sequences (<c>KfmFollow</c>) and follows the wearer; a nif asset with ani unset whose skin is on its
+/// own bones keeps its own skeleton and plays its controllers on it (<see cref="OwnSkeleton"/>, <see cref="AttachOwn"/>). Cape,
+/// pony tail and tail chains swing
 /// (<see cref="Look.ChainSwing"/>).
 /// </summary>
 public sealed class EquipApplier
@@ -815,7 +817,11 @@ public sealed class EquipApplier
             {
                 List<WeaponHook> hooks = null;
                 int rootsBefore = part.Roots.Count;
-                var made = isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1);
+                var own = isNif ? OwnSkeleton(md, skel, asset) : Own.No;
+                var made = own == Own.Missing ? new List<MeshInstance3D>()
+                    : own == Own.Root ? AttachOwn(part, skel, body, md, asset, item, gender, subtype)
+                    : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1);
+                if (own == Own.Missing) NotAttached++;
                 if (made == null) { MissingIds.Add(item.Id); continue; }
                 for (int ri = rootsBefore; ri < part.Roots.Count; ri++)
                 {
@@ -1503,6 +1509,99 @@ public sealed class EquipApplier
             var player = new AnimationPlayer { Name = "motion", RootNode = "../..", Autoplay = MotionClip };
             player.AddAnimationLibrary(DefaultLibrary, lib);
             motionHost.AddChild(player);
+        }
+        return made;
+    }
+
+    enum Own { No, Root, Missing }
+
+    /// <summary>
+    /// Whether a nif asset keeps its own skeleton: the client swaps an item skin's root and bones for the wearer's nodes of
+    /// the same names only when the asset's ani is set (CNifModel::vfunc_12 @0x141565eb0, nifmodel.cpp:254-255, calls
+    /// FUN_141566b60, nifmodel.cpp:392-410, when ModelPart+0x34 is set; FUN_141421f30, itemugcmesh.cpp:271-290, keeps a bone
+    /// the owner lacks). With ani unset the skin stays on the item's own nodes, which move with the self nodes. Only an asset
+    /// with ani unset whose skin is weighted to a bone the body lacks differs from the body-bone path (a skin on body bones
+    /// binds the same either way, as the 8 GMS2 clothes with ani unset do). <see cref="Own.Root"/>: the self node is the
+    /// nif's root (the hats, MT wings and clouds, the halloween spellbook). <see cref="Own.Missing"/>: no node is named like
+    /// the self node (cphalloween04's CP), so FUN_141422110 (itemugcmesh.cpp:293-318) collects nothing and vfunc_12 hangs
+    /// nothing. STILL-OPEN: a self node below the root (the MT tails and fairies' Point01, whose skinned MT mesh sits beside
+    /// it, not under it) keeps the body-bone path.
+    /// </summary>
+    static Own OwnSkeleton(ModelData md, Skeleton3D skel, XElement asset)
+    {
+        if ((string)asset.Attribute("ani") == "1") return Own.No;
+        bool own = false;
+        foreach (var m in md.Meshes)
+        {
+            if (!m.Skinned) continue;
+            int binds = ModelBuilder.SkinBindCount(md, m);
+            for (int k = 0; k < binds && !own; k++)
+            {
+                int i = ModelBuilder.SkinBindBone(md, m, k);
+                own = ModelBuilder.FindBone(skel, md.Bones[i].FileName ?? md.Bones[i].Name) < 0;
+            }
+            if (own) break;
+        }
+        if (!own) return Own.No;
+        string selfName = (string)asset.Attribute("selfnode");
+        if (string.IsNullOrEmpty(selfName)) return Own.No;
+        if (md.RootName == selfName) return Own.Root;
+        bool Named(string n) => n != null && n.StartsWith(selfName, StringComparison.Ordinal);
+        foreach (var b in md.Bones) if (Named(b.Name) || Named(b.FileName)) return Own.No;
+        foreach (var m in md.Meshes) if (Named(m.Name) || Named(m.FileName)) return Own.No;
+        return Own.Missing;
+    }
+
+    /// <summary>
+    /// A nif asset that keeps its own skeleton and whose self node is the nif's root (<see cref="OwnSkeleton"/>): the whole
+    /// model hangs under the attach node on the target node and keeps its root's local transform (CNifModel::vfunc_12,
+    /// nifmodel.cpp:232-257, AttachChild of each self node; FUN_141422110's GetObjectByName finds the root itself), the
+    /// attach node turned and moved by the asset's dummy. Its skins draw on its own bones, and the nif's controllers play on
+    /// them with the scene graph (NiNode::UpdateDownwardPass, NiNode.cpp:194-203): the rabbit ears flap, the snake sways.
+    /// The model is one root of the part, as a rigid self node is, so the cap placement moves it.
+    /// STILL-OPEN: a weapon worn this way (the halloween spellbook, LH) stays on its sheathed node; the stance rig moves
+    /// rigid weapon meshes only.
+    /// </summary>
+    List<MeshInstance3D> AttachOwn(Part part, Skeleton3D skel, ModelData body, ModelData md, XElement asset, EquipItem item, int gender, int subtype)
+    {
+        string target = SheathedTarget(asset, item.Slot, subtype) ?? "Bip01 Head";
+        string bone = target;
+        var targetLocal = Transform3D.Identity;     // the target node relative to its bone
+        if (ModelBuilder.FindBone(skel, bone) is int targetBone and >= 0)
+            bone = skel.GetBoneName(targetBone);
+        else
+        {
+            var bodyMesh = body.Meshes.FirstOrDefault(x => x.FileName == target && x.ParentBone >= 0);
+            bone = bodyMesh != null ? body.Bones[bodyMesh.ParentBone].SkeletonName : "Bip01 Head";
+            if (bodyMesh != null) targetLocal = ModelBuilder.ToGodot(bodyMesh.Local);
+        }
+        var dummy = DummyOf(asset, gender, target);
+        var att = new BoneAttachment3D { Name = $"eq{item.Id}_{item.Slot}_own_attach", BoneName = bone };
+        skel.AddChild(att);
+        var root = mb.Build(md, $"eq{item.Id}_{item.Slot}_own");
+        att.AddChild(root);
+        // the built root draws its Model node at the file's Z-up turn times the root's local; on the body skeleton (file
+        // space) the root is to sit at the attach node times the dummy times the root's local, so the turn is undone
+        var model = root.GetNode<Node3D>("Model");
+        var sr = new SelfRoot { Key = "root", Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
+        SetLocal(sr, sr.Prefix * sr.Local * sr.Rel);
+        part.Roots.Add(sr);
+        if (ModelBuilder.ControllersOf(md) is { } kf)
+        {
+            try
+            {
+                var player = root.GetNode<AnimationPlayer>(ModelPlayerPath);
+                player.GetAnimationLibrary(DefaultLibrary).AddAnimation(MotionClip, ClipCache.Build(kf, md));
+                player.Play(MotionClip);
+            }
+            catch (Exception ex) { GD.PushWarning($"item {item.Id} controllers: {ex.Message}"); }
+        }
+        var made = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
+        foreach (var mi in made)
+        {
+            int k = mi.HasMeta(ModelBuilder.MeshIndexMeta) ? (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) : -1;
+            mi.SetMeta("mesh", k >= 0 && k < md.Meshes.Count ? md.Meshes[k].FileName ?? md.Meshes[k].Name : mi.Name.ToString());
+            if (k >= 0 && k < md.Meshes.Count) part.Picks.Add((mi, md.Meshes[k]));
         }
         return made;
     }

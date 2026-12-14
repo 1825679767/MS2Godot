@@ -14,18 +14,29 @@ namespace Ms2Godot.Tests;
 /// scene graph, NiNode::UpdateDownwardPass, NiNode.cpp:194-203). Each item is worn on a male body; its meshes' box corners in
 /// the world are read twice, 0.3 s apart. An animated item's moving node (the propeller's blade under CP01, saturn's ring under
 /// CP_Titan, the rain cloud under CP) must move; a still item (a book) must not. Before the item clip, no worn item mesh
-/// moved, so the moving rows failed.
+/// moved, so the moving rows failed. An item whose asset leaves ani unset and whose skin is weighted to its own bones keeps
+/// them (the bunny ears, the dancing snake, the halloween spellbook): its meshes must sit near their target node and move;
+/// before, they were bound to the body's bone 0. An item whose self node is not in its nif (cphalloween04) hangs nothing.
 /// </summary>
 public partial class ItemAnimCheck : Node
 {
-    /// <summary>An item, its slot, and the mesh (its node name past "eq{id}_") that must move, null when nothing of it may move.</summary>
-    static readonly (int Id, EquipSlot Slot, string Moves)[] Items =
+    /// <summary>An item, its slot, the mesh that must move (its node name past "eq{id}_", or its file name for a model that
+    /// keeps its own skeleton; "*" any mesh; null when nothing of it may move; "-" when nothing of it is drawn), and the body
+    /// node its meshes' middle must be near (null: not checked), or, for headwear that reaches up (Up), above: within
+    /// <see cref="NearDistance"/> of it sideways and up to <see cref="UpDistance"/> over it.</summary>
+    static readonly (int Id, EquipSlot Slot, string Moves, string Near, bool Up)[] Items =
     {
-        (11300229, EquipSlot.CP, "Editable Mesh"),      // cp propeller: the blade under CP01 spins (0.5 s loop)
-        (11300208, EquipSlot.CP, "Editable Mesh"),      // cp saturn: the ring under CP_Titan turns (3.17 s loop)
-        (11300350, EquipSlot.CP, "Cloud"),              // cp rain cloud: CP itself bobs (3.33 s loop)
-        (14000001, EquipSlot.LH, null),                 // a book with no controller
+        (11300229, EquipSlot.CP, "Editable Mesh", null, false),       // cp propeller: the blade under CP01 spins (0.5 s loop)
+        (11300208, EquipSlot.CP, "Editable Mesh", null, false),       // cp saturn: the ring under CP_Titan turns (3.17 s loop)
+        (11300350, EquipSlot.CP, "Cloud", null, false),               // cp rain cloud: CP itself bobs (3.33 s loop)
+        (14000001, EquipSlot.LH, null, null, false),                  // a book with no controller
+        // ani unset, skins on their own bones, self node the nif's root: the ears flap, the snake sways, the book's pages turn
+        (11300326, EquipSlot.CP, "CP", "Bip01 Head", true),           // black bunny ears (1.33 s loop): CP is 42.6 up the head bone, the ears 28.6 more
+        (11300506, EquipSlot.CP, "*", "Bip01 Head", false),           // dancing snake (1.33 s loop)
+        (14000107, EquipSlot.LH, "*", "Weapon_Back_B_Point", false),  // halloween spellbook (2 s loop), on its sheathed node
+        (11304810, EquipSlot.CP, "-", null, false),                   // cphalloween04: no node named like its self node CP, nothing hung
     };
+    const float NearDistance = 45, UpDistance = 100;
 
     public override async void _Ready()
     {
@@ -41,26 +52,43 @@ public partial class ItemAnimCheck : Node
         var packs = PackSet.Shared(Settings.DataDir);
         var mb = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         var md = mb.LoadModel("male/m_body.nif");
-        foreach (var (id, slot, moves) in Items)
+        foreach (var (id, slot, moves, near, up) in Items)
         {
             var v = mb.Build(md, "Male"); AddChild(v);
             new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = slot } });
             await Frames(2);
-            var meshes = v.FindChildren($"eq{id}_*", "MeshInstance3D", true, false).Cast<MeshInstance3D>()
-                .Where(m => !m.Name.ToString().EndsWith("_shadow")).ToList();
+            var meshes = Worn(v, id);
+            GD.Print($"{id}: {meshes.Count} meshes worn: {string.Join(", ", meshes.Select(Id))}");
+            if (moves == "-") { if (meshes.Count > 0) fails.Add($"{id}: {meshes.Count} meshes worn, the client hangs none"); v.Free(); continue; }
             if (meshes.Count == 0) { fails.Add($"{id}: no mesh worn"); v.Free(); continue; }
+            if (near != null)
+            {
+                var sk = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+                int nb = ModelBuilder.FindBone(sk, near);
+                var at = (sk.GlobalTransform * sk.GetBoneGlobalPose(nb)).Origin;
+                var mid = meshes.SelectMany(Corners).Aggregate(Vector3.Zero, (x, y) => x + y) / (meshes.Count * 8);
+                float dist = mid.DistanceTo(at), side = new Vector2(mid.X - at.X, mid.Z - at.Z).Length(), over = mid.Y - at.Y;
+                GD.Print($"{id}: the meshes' middle {mid} is {dist:0.#} from {near} {at} ({side:0.#} sideways, {over:0.#} over it)");
+                if (nb < 0) fails.Add($"{id}: the body has no {near}");
+                else if (!up && dist > NearDistance) fails.Add($"{id}: the meshes' middle is {dist:0.#} from {near} (more than {NearDistance})");
+                else if (up && (side > NearDistance || over <= 0 || over > UpDistance))
+                    fails.Add($"{id}: the meshes' middle is {side:0.#} sideways of {near} and {over:0.#} over it (want at most {NearDistance} sideways, 0 to {UpDistance} over)");
+            }
             var a = meshes.Select(Corners).ToList();
             await ToSignal(GetTree().CreateTimer(0.3), SceneTreeTimer.SignalName.Timeout);
             var b = meshes.Select(Corners).ToList();
+            bool anyMoved = false;
             for (int i = 0; i < meshes.Count; i++)
             {
-                string name = meshes[i].Name.ToString()[$"eq{id}_".Length..];
+                string name = Id(meshes[i]);
                 float d = Moved(a[i], b[i]);
                 GD.Print($"{id} {name}: corner 0 {a[i][0]} -> {b[i][0]}, the farthest corner moved {d:0.###}");
                 if (moves == name && d < 0.5f) fails.Add($"{id}: {name} did not move ({d:0.###})");
+                if (moves == "*") anyMoved |= d >= 0.5f;
                 if (moves == null && d > 0.01f) fails.Add($"{id}: {name} moved {d:0.###} with no controller");
             }
-            if (moves != null && !meshes.Any(m => m.Name == $"eq{id}_{moves}")) fails.Add($"{id}: no mesh {moves}");
+            if (moves == "*" && !anyMoved) fails.Add($"{id}: no mesh moved");
+            if (moves is not (null or "*") && !meshes.Any(m => Id(m) == moves)) fails.Add($"{id}: no mesh {moves}");
             v.Free();
         }
         await Cost(packs, mb, md, fails);
@@ -114,6 +142,27 @@ public partial class ItemAnimCheck : Node
             for (int k = 0; k < n; k++) sum += sk.GlobalTransform * sk.GetBoneGlobalPose(mi.Skin.GetBindBone(k)) * mi.Skin.GetBindPose(k) * p;
             return sum / n;
         }).ToArray();
+    }
+
+    /// <summary>The meshes worn for item <paramref name="id"/>: those named eq{id}_..., and those under a node so named (a
+    /// model that keeps its own skeleton), shadows left out.</summary>
+    static List<MeshInstance3D> Worn(Node v, int id)
+    {
+        var list = new List<MeshInstance3D>();
+        foreach (var n in v.FindChildren($"eq{id}_*", "", true, false))
+        {
+            if (n is MeshInstance3D mi) list.Add(mi);
+            else if (n.Name.ToString().EndsWith("_own")) list.AddRange(n.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>());
+        }
+        return list.Where(m => !m.Name.ToString().EndsWith("_shadow")).Distinct().ToList();
+    }
+
+    /// <summary>A worn mesh's name for the table: its node name past "eq{id}_", or its file name under an own-skeleton model.</summary>
+    static string Id(MeshInstance3D mi)
+    {
+        string n = mi.Name.ToString();
+        int at = n.StartsWith("eq", StringComparison.Ordinal) ? n.IndexOf('_') : -1;
+        return at > 0 ? n[(at + 1)..] : mi.HasMeta("mesh") ? (string)mi.GetMeta("mesh") : n;
     }
 
     /// <summary>How far the farthest corner moved.</summary>
