@@ -360,6 +360,26 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         e.Visible = show;
     }
 
+    /// <summary>
+    /// The bar unloaded (CUIService::FUN_141add0b0 -> UIUpperHpBar::vfunc_3, UIHeadUpDisplay::vfunc_3 m_68 = 0 and the movie's
+    /// unload; vfunc_26, uiupperhpbar.cpp:261): each entity is Reset (its buff displays taken out, clip and gauge dropped, the
+    /// pending and per-actor strips emptied) and m_current is 0, so the shown target is gone when the bar loads again
+    /// (vfunc_2, a fresh movie whose entity clips come up hidden). Here the movie stays and the clips are hidden. The npc duel
+    /// bar (OnNpcDuelHpBar, triggerservice.cpp:740) and hide and seek (scenestategame.cpp:5271) unload it.
+    /// </summary>
+    public void Unloaded()
+    {
+        current = null;
+        if (Host?.Entity == null) return;
+        foreach (var e in entities)
+        {
+            RemoveBuffDisplays(e);
+            e.Buffs.Clear();
+            e.Pending.Clear();
+            SetVisible(e, false);
+        }
+    }
+
     /// <summary>vfunc_o70_2 (:221): an actor left the field; its slot's destroyEntity when it shows that actor.</summary>
     public void Remove(Actor a)
     {

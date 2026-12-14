@@ -6,9 +6,9 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The npc duel bar (UINpcDuelHPBarDialog, 0x4f62, uinpcduelhpbardialog.cpp): the Trigger type 0x15 packet opens and closes
 /// it (CTriggerService::OnNpcDuelHpBar, triggerservice.cpp:726-747), its movie loads on the open and goes with the close.
-/// STILL-OPEN: the client unloads the upper hp bar (0x4e3d, its vfunc_3) while the duel shows and loads it again after
-/// (vfunc_2), so its shown target is gone after a duel; here its movie is hidden and shown again and keeps its state. The
-/// npc's level is its table row's (CNpcData m_nLevel; the client reads CNpc vfunc_78).
+/// The client unloads the upper hp bar (0x4e3d, its vfunc_3) while the duel shows and loads it again after (vfunc_2), so its
+/// shown target is gone after a duel: <see cref="UpperHpBarController.Unloaded"/> drops it, and the movie is hidden and shown
+/// again. The npc's level is its table row's (CNpcData m_nLevel; the client reads CNpc vfunc_78).
 /// </summary>
 public partial class HudScene
 {
@@ -75,9 +75,11 @@ public partial class HudScene
         duelBarMovie = null;
     }
 
-    /// <summary>CUIService::FUN_141add040 / FUN_141add0b0 on the upper hp bar (0x4e3d): see the STILL-OPEN above.</summary>
+    /// <summary>CUIService::FUN_141add040 (load) / FUN_141add0b0 (unload) on the upper hp bar (0x4e3d): an unload drops its
+    /// shown target and strips (<see cref="UpperHpBarController.Unloaded"/>).</summary>
     void UpperHpBarLoaded(bool loaded)
     {
+        if (!loaded) TargetBar?.Unloaded();
         if (targetBar != null && IsInstanceValid(targetBar)) targetBar.Visible = loaded;
     }
 
