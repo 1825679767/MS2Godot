@@ -135,6 +135,28 @@ public class DungeonRoomDialogTests
         Assert.That(c3.OpenRoom(uint.MaxValue), Is.False, "an unknown room opens nothing");
     }
 
+    /// <summary>The list redrawing on its own (an invalidate and a layout pass, with no scroll) clears the renderers' labels in the movie;
+    /// the next tick gives them their rows again, and a tick with nothing changed gives none.</summary>
+    [Test]
+    [GameData]
+    public void AListRedrawWithoutAScrollKeepsTheRowTexts()
+    {
+        int type = TypeWithRooms();
+        var e = Make(c => c.SetGroupType(type));
+        var list = e.Host.Child("m_dungeonList");
+        e.C.Tick();
+        var before = Enumerable.Range(1, DungeonRoomDialogController.ItemCount).Select(i => Item(e, i)).ToList();
+        int passes = e.C.ItemPasses;
+        for (int i = 0; i < 3; i++) { e.P.Tick(); e.C.Tick(); }
+        Assert.That(e.C.ItemPasses, Is.EqualTo(passes), "nothing changed: no pass");
+        e.Host.Invoke(list, "invalidate");
+        e.Host.Invoke(list, "validateNow");
+        for (int i = 0; i < 3; i++) { e.P.Tick(); e.C.Tick(); }
+        var after = Enumerable.Range(1, DungeonRoomDialogController.ItemCount).Select(i => Item(e, i)).ToList();
+        Assert.That(after, Is.EqualTo(before));
+        Assert.That(e.C.ItemPasses, Is.GreaterThan(passes), "the redraw was followed");
+    }
+
     [Test]
     [GameData]
     public void OpeningAGroupTypeListsItsRoomsInTheRenderers()
