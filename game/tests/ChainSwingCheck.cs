@@ -17,7 +17,7 @@ namespace Ms2Godot.Tests;
 /// <item>set off forward at a run's 350 units/s for half a second, the strand ends swing back off their drape and stay on the
 /// body, and the kinematic bones keep their place on it.</item>
 /// </list>
-/// Then a pony hair at a customized scale (<see cref="Pony"/>). Then the bench, and a town crowd timed with its swings on
+/// Then a pony hair at a customized scale (<see cref="Pony"/>), and a crawling wearer's cape without wind (<see cref="CrawlWind"/>). Then the bench, and a town crowd timed with its swings on
 /// and off (each body with the pony hair and a cape or the fox tail). The bench: <see cref="BenchCount"/> dressed bodies,
 /// each with the cape, walking for <see cref="BenchFrames"/> frames:
 /// the swings' own time per character (in-modifier Stopwatch) and the managed bytes they allocate per frame (must be 0).
@@ -186,6 +186,7 @@ public partial class ChainSwingCheck : Node3D
         await Frames(2);
 
         await Pony(builder, packs, fails);
+        await CrawlWind(fails, equip, at => Dressed(at));
 
         // ---- the bench ----
         Engine.MaxFps = 0;
@@ -334,6 +335,54 @@ public partial class ChainSwingCheck : Node3D
         if (gap > 0.5f) fails.Add($"pony hair {PonyHair} at scale {PonyScale}: a dynamic bone is {gap:F2} off its joint on the parent");
         if (ratioOff > 0.01f) fails.Add($"pony hair {PonyHair} at scale {PonyScale}: a dynamic bone draws {ratioOff:F3} off the part's scale");
         v.QueueFree();
+        await Frames(2);
+    }
+
+    /// <summary>
+    /// EquipModelWindApplier::OnTick (equipmodelforceapplier.cpp:171) gives a crawling wearer's cape no gust: two caped bodies
+    /// stand for 2.5 s, one of them crawling (<see cref="EquipApplier.SetWindStill"/>); over the next second the crawler's
+    /// dynamic bones settle (gravity only) while the other's keep swaying in the wind. Fails when the crawler sways as much.
+    /// </summary>
+    async System.Threading.Tasks.Task CrawlWind(List<string> fails, EquipApplier equip, Func<Vector3, Node3D> dressed)
+    {
+        var crawler = dressed(new Vector3(-600, 0, 0));
+        var stander = dressed(new Vector3(-900, 0, 0));
+        bool crawling = true;
+        equip.SetWindStill(crawler, () => crawling);
+        await Frames(3);
+        float[] sway = new float[2];
+        bool measure = false;
+        int k = 0;
+        foreach (var v in new[] { crawler, stander })
+        {
+            var sws = new List<Look.ChainSwing>();
+            Collect(v, sws);
+            if (sws.Count == 0) { fails.Add("crawl wind: no cape swing"); crawler.QueueFree(); stander.QueueFree(); return; }
+            var skel = (Skeleton3D)sws[0].GetParent();
+            var sim = sws[0].Sim;
+            var dyn = Enumerable.Range(0, sim.Count).Where(i => !sim.Body(i).Kinematic).ToArray();
+            var last = new Vector3[dyn.Length];
+            int which = k++;
+            skel.SkeletonUpdated += () =>
+            {
+                if (!GodotObject.IsInstanceValid(skel)) return;
+                for (int j = 0; j < dyn.Length; j++)
+                {
+                    var now = skel.GetBoneGlobalPose(sim.Body(dyn[j]).Bone).Origin;
+                    if (measure) sway[which] = Math.Max(sway[which], now.DistanceTo(last[j]));
+                    last[j] = now;
+                }
+            };
+        }
+        await Frames(150);
+        measure = true;
+        await Frames(60);
+        measure = false;
+        GD.Print($"chain swing: crawl wind, most a dynamic bone moved in a frame: crawling {sway[0]:F4}, standing {sway[1]:F4}");
+        if (!(sway[1] > 0.01f)) fails.Add($"crawl wind: the standing wearer's cape does not sway ({sway[1]:F4})");
+        if (!(sway[0] < sway[1] * 0.2f)) fails.Add($"crawl wind: the crawling wearer's cape sways {sway[0]:F4} a frame, the standing one's {sway[1]:F4} (the wind blows on a crawler)");
+        crawler.QueueFree();
+        stander.QueueFree();
         await Frames(2);
     }
 

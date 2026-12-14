@@ -298,6 +298,7 @@ public sealed class EquipApplier
         public bool LinksLh;                                // an RH item whose model also has an LH group (bows, cannons, knuckles)    // node names of its models (a parent node of an idle effect can be one of these)
         public readonly List<SelfRoot> Roots = new();       // the nodes its self nodes place (GetRoots, equipmodel.cpp:906)
         public readonly List<(MeshInstance3D Node, ModelMesh Mesh)> Picks = new();   // its meshes with their file triangles (the cap pick)
+        public Look.WindGate Wind;                          // the look's wind gate (a cape swing's crawl skip)
         public float? CapScale;                             // the first model part's capscale (ModelPart +0x40, itemdatastruct.cpp:311)
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
@@ -385,8 +386,18 @@ public sealed class EquipApplier
         public readonly List<Node3D> GlowNodes = new();
         /// <summary>The glow file each slot's glow was made from by the last <see cref="PlayEnchantGlows"/> (none while off).</summary>
         public readonly Dictionary<EquipSlot, string> GlowNifs = new();
+        /// <summary>The wearer's wind gate the look's cape swings read (<see cref="SetWindStill"/>), kept across applies.</summary>
+        public Look.WindGate Wind;
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, BuiltLook> looks = new();
+
+    /// <summary>EquipModelWindApplier::OnTick (equipmodelforceapplier.cpp:171) gives no gust while the wearer's state is
+    /// StateCrawl (GetCurStateId 3): <paramref name="still"/> tells the look's cape swings so (a remote PC's state machine).
+    /// Call after <see cref="Apply"/>; later applies of the same visual keep it.</summary>
+    public void SetWindStill(Node3D visual, Func<bool> still)
+    {
+        if (looks.TryGetValue(visual, out var l)) l.Wind.Still = still;
+    }
 
     /// <summary>Models hung on a character (and their idle effects) that the last Apply / Reapply left: for the leak checks.</summary>
     public int HungNodes(Node3D visual) => looks.TryGetValue(visual, out var l) ? l.Parts.Values.Sum(p => p.Meshes.Count) : 0;
@@ -409,6 +420,7 @@ public sealed class EquipApplier
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
             BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
+        look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
@@ -817,7 +829,7 @@ public sealed class EquipApplier
         var skel = look.Skel; var body = look.Body; int gender = look.Gender;
         if (item.Slot == EquipSlot.SK || item.Slot == EquipSlot.FD) return;     // skin (the body) and face decals
         var im = FindItem(item.Id);
-        var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id) };
+        var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id), Wind = look.Wind };
         look.Parts[item.Slot] = part;
         if (im == null) { NoModelEntry++; MissingIds.Add(item.Id); return; }
         part.Cycle = BuildCycle(item, im);
@@ -2688,7 +2700,7 @@ public sealed class EquipApplier
                 double restScale = self >= 0 ? md.Bones[self].Rest.S : 1;
                 if (allUnder && restScale > 0) partScale = (float)(scale / restScale);
             }
-            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale));
+            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind));
         }
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self

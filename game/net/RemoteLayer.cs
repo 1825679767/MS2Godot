@@ -1327,6 +1327,7 @@ public sealed partial class RemoteLayer : Node3D
         }
         PrefetchCasts(u, gender, body.anims);   // its first cast's sequences, effects and sounds, on the worker paths
         var pc = RemotePc.Create($"Pc{u.ObjectId}", visual, anim, body.anims, gravity, SpawnPoint(G(u.Position)), u.Rotation.Z, faceGrids);
+        equip.SetWindStill(visual, () => pc.States.Cur == RemotePcStates.StateCrawl);   // the cape wind skips a crawler
         pc.JobGroup = u.User.JobCode;          // the user block's job group (CharacterInfo maps JobGroup from it)
         pc.States.ObjectId = u.ObjectId;       // GetObjectId: StateSpawn's random seed
         pc.Gender = gender;

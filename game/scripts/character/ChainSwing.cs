@@ -14,22 +14,27 @@ namespace Ms2Godot.Look;
 /// <item>A cape (an item of ModelGroup type 7, MT) takes the wind of EquipModelWindApplier::OnTick (@0x141209940,
 /// equipmodelforceapplier.cpp:156-220): a gust s * dt * (1 - cos(2 pi e / period)) newtons, s 1500, a new period
 /// 0.7 + 0.4 * (rand - 0.5) s each time one ends, along (-sin z, cos z, 0) of the wearer's rotation z (the body model's +y),
-/// on every dynamic actor. dt is taken as the PhysX scene's 1/60 step, the frame time the client's force goes with.</item>
+/// on every dynamic actor. dt is taken as the PhysX scene's 1/60 step, the frame time the client's force goes with. A
+/// crawling wearer (GetCurStateId 3, :171) gets none and its gust clock stands (<see cref="WindGate"/>; a remote PC's
+/// StateCrawl; the own PC has no crawl state, the crawl key is unbound, PlayerEmotion).</item>
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
 /// </list>
 /// A pony hair's chain takes the hair's joint rows first (<see cref="PhysXChain.WithPonyJoints"/>, CKfmModel::vfunc_31
 /// @0x14143fe10, kfmmodel.cpp:777-788, with the kfm config's physics flag at +0xb8) and the part's scale (partScale).
 /// STILL-OPEN:
 /// <list type="bullet">
-/// <item>the wind skips a crawling wearer (GetCurStateId 3, gosCrawl, equipmodelforceapplier.cpp:171); not mirrored, the
-/// port has no crawl state for a body yet (the crawl key is unbound, PlayerEmotion);</item>
-/// <item>the swing does not collide with the body (the client's bodies have hull shapes but the props' collision groups keep
-/// them off the character);</item>
+/// <item>the swing does not collide with the wearer. The only shape the client's scene has for a PC is its controller
+/// (collision group 2, groups 0x399, pc.cpp:804-805); the client sets no group pairs (no setGroupCollisionFlag call in the
+/// client or a caller of egfPhysX SetGroupCollisionFlag), a pony hair's actors get group 0 and a zero groups mask
+/// (CKfmModel::vfunc_31, kfmmodel.cpp:783-785, CPhysXHelper::FUN_141689d00, physxhelper.cpp:327-350) and a cape keeps the
+/// nif's actor groups. Whether the scene's filter lets those touch the controller needs a run of the client;</item>
 /// <item>a running wearer's trail is approximate: <see cref="PhysXChainSim"/> is a damped point per body inside the swing
-/// cone, not PhysX's rigid bodies, so the lag and the settle look alike but are not stepped as PhysX steps them;</item>
+/// cone, not PhysX 2.8's rigid bodies and joint solve (a port of that solver is its own job), so the lag and the settle look
+/// alike but are not stepped as PhysX steps them;</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too;</item>
-/// <item>NPC kfm chains (11000041_warrior, 4 bodies) are not swung: only worn items build a swing (EquipApplier).</item>
+/// <item>NPC kfm chains (11000041_warrior, 4 bodies) are not swung: only worn items build a swing (EquipApplier); the NPC
+/// model is built by NpcLayer, which another change is reworking now.</item>
 /// </list>
 /// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
 /// </summary>
@@ -47,6 +52,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     readonly PhysXChainSim sim;
     readonly Skeleton3D skeleton;
     readonly Node3D windFrame;
+    readonly WindGate gate;
     readonly float rootScale, partScale;
     readonly float[] boneScale;
     float windElapsed, windPeriod;
@@ -60,8 +66,9 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     /// self node takes, EquipApplier.AttachKfm), when every body of the chain hangs under that node; else 1. The client
     /// scales the joints' anchors by the model scale (CKfmModel::vfunc_21, ponytailphysxhelper.cpp:1131-1146), so the sim
     /// and the swung bones take it.</param>
-    public ChainSwing(PhysXChain chain, ModelData md, Skeleton3D skeleton, Node3D windFrame, float partScale = 1)
+    public ChainSwing(PhysXChain chain, ModelData md, Skeleton3D skeleton, Node3D windFrame, float partScale = 1, WindGate gate = null)
     {
+        this.gate = gate;
         Name = "ChainSwing";
         this.chain = chain;
         this.skeleton = skeleton;
@@ -133,6 +140,7 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     N.Vector3 Wind(float dt)
     {
         if (windFrame == null) return N.Vector3.Zero;
+        if (gate?.Still?.Invoke() == true) return N.Vector3.Zero;   // a crawling wearer: no gust, the clock stands (OnTick returns first)
         if (!(windElapsed < windPeriod))
         {
             windPeriod = WindPeriod + WindVariance * (GD.Randf() - 0.5f);
@@ -150,4 +158,11 @@ public sealed partial class ChainSwing : SkeletonModifier3D
     static N.Quaternion Q(Quaternion q) => new(q.X, q.Y, q.Z, q.W);
     static Vector3 G(N.Vector3 v) => new(v.X, v.Y, v.Z);
     static Quaternion G(N.Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+}
+
+/// <summary>Whether a wearer's capes take no wind now (EquipModelWindApplier::OnTick returns on GetCurStateId 3, StateCrawl,
+/// equipmodelforceapplier.cpp:171); one per look, set by the wearer's owner (EquipApplier.SetWindStill).</summary>
+public sealed class WindGate
+{
+    public System.Func<bool> Still;
 }
