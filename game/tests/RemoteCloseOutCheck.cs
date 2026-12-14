@@ -21,6 +21,8 @@ namespace Ms2Godot.Tests;
 ///   the weapons in the hands, the face on its battle rest and plays Attack_Idle_A.
 /// - the ride off's field object anchor (pcbase.cpp:3367-3376): a ridee stood on a marker puts the rider on the marker's top + 10
 ///   (when it was on the ground) and hands it its moving platform anchor.
+/// - a PvP death (StateDead::vfunc_4, statedead.cpp:113-171): with a PvP point the PC revives in place (body shown, no tomb,
+///   MODEPVP_DEAD of its team); without one, on a field with no auto revival, DEAD and the tomb.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -51,7 +53,7 @@ public partial class RemoteCloseOutCheck : Node3D
         var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
-        if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); }
+        if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); PvpDeath(); }
         PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
@@ -214,6 +216,36 @@ public partial class RemoteCloseOutCheck : Node3D
         layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
         Check(rider.Carry.Id == first.Name, $"after the ride off the rider's anchor is '{rider.Carry.Id}', not '{first.Name}'");
         GD.Print($"remote close out: ride off anchor over {n} marker(s) of {xblock}, ground and air");
+    }
+
+    /// <summary>StateDead::vfunc_4 (statedead.cpp:113-171) on a remote PC: with a PvP point the PC revives in place, the body stays
+    /// shown, no tomb is made and MODEPVP_DEAD plays the entry of its PvP team; with no point on a field that has no auto revival the
+    /// body hides, DEAD plays and the tomb stands.</summary>
+    void PvpDeath()
+    {
+        var pc = Field<RemotePc>("Pc");
+        var enter = typeof(RemoteLayer).GetMethod("EnterDead", Private, null, new[] { rec.GetType() }, null);
+        var pvp = rec.GetType().GetField("Pvp");
+        var death = Field<RemoteDeath>("Death");
+        Check(enter != null && pvp != null, "RemoteLayer.EnterDead or Remote.Pvp is missing");
+        if (enter == null || pvp == null || pc == null) return;
+        int seen = 0;
+        foreach (int team in new[] { 1, 2, 3 })
+        {
+            pvp.SetValue(rec, new Ms2.Ui.Skills.PvpInfo(10, (byte)team, 1));
+            pc.SetBodyShown(true);
+            enter.Invoke(layer, new[] { rec });
+            Check(pc.Visual.Visible, $"team {team}: the body is hidden by a PvP death");
+            Check(death.Tomb == null, $"team {team}: a PvP death made a tomb");
+            var want = pc.Anims?.NameAt(ActionAnims.Act.ModePvpDead, team);
+            Check(want == null || pc.Anim.CurrentAnimation == want, $"team {team}: plays '{pc.Anim.CurrentAnimation}', wanted '{want}'");
+            if (want != null) seen++;
+        }
+        pvp.SetValue(rec, new Ms2.Ui.Skills.PvpInfo(0, 1, 1));
+        enter.Invoke(layer, new[] { rec });
+        Check(!pc.Visual.Visible, "a death with no PvP point and no auto revival field left the body shown");
+        Check(death.Tomb != null && GodotObject.IsInstanceValid(death.Tomb), "a death with no PvP point made no tomb");
+        GD.Print($"remote close out: pvp death entries resolved for {seen}/3 teams");
     }
 
     /// <summary>The own target of OnUserBattle (the portrait PC): battle on puts the weapons in the hands, the face on its battle

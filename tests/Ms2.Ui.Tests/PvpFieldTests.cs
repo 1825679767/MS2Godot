@@ -33,6 +33,28 @@ public class PvpFieldTests
     }
 
     [Test]
+    public void DeathRevivesInPlaceByPointOrFieldWithTheRightEntry()
+    {
+        // StateDead::vfunc_4 (statedead.cpp:113-127): a PvP point -> in place, entry = the PvP team; else a HasAutoRevivalType1 field
+        // -> in place, entry = the constant; else the tomb.
+        int cases = 0;
+        foreach (int point in new[] { -1, 0, 1, 5, 101 })
+            for (int team = 0; team < 256; team += 51)
+                foreach (bool field in new[] { false, true })
+                    foreach (int constant in new[] { 1, 2, 3 })
+                    {
+                        var pvp = new PvpInfo(point, (byte)team, 1);
+                        bool inPlace = pvp.DiesInPlace(field, constant, out int entry);
+                        string at = $"point {point} team {team} field {field} constant {constant}";
+                        Assert.That(inPlace, Is.EqualTo(point > 0 || field), at);
+                        if (point > 0) Assert.That(entry, Is.EqualTo(team), at + ": the PvP team is the entry");
+                        else if (field) Assert.That(entry, Is.EqualTo(constant), at + ": the field constant is the entry");
+                        cases++;
+                    }
+        Assert.That(cases, Is.EqualTo(5 * 6 * 2 * 3));
+    }
+
+    [Test]
     public void PvpPointIsTheTeamWhenSet()
     {
         Assert.That((new PvpInfo(0, 3, 1).HasPoint, new PvpInfo(0, 3, 1).PcTeam), Is.EqualTo((false, 1)), "no point: team 1");

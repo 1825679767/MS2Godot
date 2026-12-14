@@ -1569,16 +1569,16 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// StateDead::vfunc_4 for another PC (<see cref="RemoteDeath.Enter"/>): the revive in place is the field's
-    /// HasAutoRevivalType1 with MODEPVP_DEAD entry ShadowWorldAutoReviveDeadAction. STILL-OPEN: the PvP point case (the team
-    /// as the entry).
+    /// HasAutoRevivalType1 with MODEPVP_DEAD entry ShadowWorldAutoReviveDeadAction, and a PC with a PvP point revives in place
+    /// with its team as the entry (<see cref="Ms2.Ui.Skills.PvpInfo.DiesInPlace"/>).
     /// </summary>
     void EnterDead(Remote r)
     {
         bool inPlace = false; int anim = 1;
         try
         {
-            if (LiveSession.Instance?.FieldId is int id) inPlace = FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
-            if (inPlace) anim = Ms2Godot.World.FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1);
+            bool field = LiveSession.Instance?.FieldId is int id && FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
+            inPlace = r.Pvp.DiesInPlace(field, field ? Ms2Godot.World.FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1) : 1, out anim);
         }
         catch (Exception ex) { GD.PushWarning($"remote death state: {ex.Message}"); }
         r.Death.Enter(this, packs, builder, r.Pc, r.Anchor, inPlace, anim, () => PcHostileToOwn(r),

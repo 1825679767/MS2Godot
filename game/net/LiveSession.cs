@@ -86,7 +86,8 @@ public partial class LiveSession : Node
     /// <summary>
     /// MyPC::vfunc_137's vfunc_59(0xc) on the body (<see cref="Player.EnterDead"/>): StateDead::vfunc_4's revive-in-place case
     /// for a field with HasAutoRevivalType1 plays MODEPVP_DEAD entry ShadowWorldAutoReviveDeadAction (clientconstants +0xd248,
-    /// default 1). STILL-OPEN: the PvP point case (the team as the entry) is not fed, no PvP info is kept.
+    /// default 1); a PvP point (<see cref="OwnPvp"/>) revives in place too, with the team as the entry
+    /// (<see cref="Ms2.Ui.Skills.PvpInfo.DiesInPlace"/>).
     /// </summary>
     void OwnDeathState()
     {
@@ -95,8 +96,8 @@ public partial class LiveSession : Node
         try
         {
             var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
-            if (FieldId is int id) inPlace = FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
-            if (inPlace) anim = FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1);
+            bool field = FieldId is int id && FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
+            inPlace = OwnPvp.DiesInPlace(field, field ? FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1) : 1, out anim);
         }
         catch (Exception ex) { GD.PushWarning($"death state: {ex.Message}"); }
         bool entering = player.State != Player.MoveState.Dead;
