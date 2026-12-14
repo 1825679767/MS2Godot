@@ -114,13 +114,14 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public const string Group = "live_name_tags";
 
     /// <summary>
-    /// <see cref="IMovieLayer"/>: the new viewport scale for the built tags and the ones to come.
-    /// STILL-OPEN: the built clips keep the glyphs they were built with and are only scaled.
+    /// <see cref="IMovieLayer"/>: the new viewport scale for the built tags and the ones to come; the built tags' glyphs are
+    /// drawn again at it (<see cref="TextNode.RescaleTree"/>).
     /// </summary>
     public void Resize(Vector2 window)
     {
+        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags.Values) t.Node.Scale = new Vector2(u, u);
+        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
     }
 
     /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls

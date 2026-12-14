@@ -93,8 +93,8 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     }
 
     /// <summary>
-    /// <see cref="IMovieLayer"/>: the new viewport scale for the built bars and the ones to come.
-    /// STILL-OPEN: the built clips keep the glyphs they were built with and are only scaled.
+    /// <see cref="IMovieLayer"/>: the new viewport scale for the built bars and the ones to come. The bar clip holds no text
+    /// (RemoteCloseOutCheck.GlyphRescale), so nothing needs its glyphs drawn again.
     /// </summary>
     public void Resize(Vector2 window)
     {

@@ -54,6 +54,7 @@ public partial class RemoteCloseOutCheck : Node3D
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
         if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); PvpDeath(); }
+        GlyphRescale();
         PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
@@ -250,6 +251,56 @@ public partial class RemoteCloseOutCheck : Node3D
 
     /// <summary>The own target of OnUserBattle (the portrait PC): battle on puts the weapons in the hands, the face on its battle
     /// rest and plays Attack_Idle_A; battle off sheathes them, rests the face on "default" and plays Idle_A again.</summary>
+    static void TextNodes(Node n, List<Ui.TextNode> into)
+    {
+        if (n is Ui.TextNode t) { into.Add(t); return; }
+        foreach (var c in n.GetChildren()) TextNodes(c, into);
+    }
+
+    /// <summary>
+    /// A viewport scale change redraws the built glyphs (GFxManager::ResizeMovies, GFxMovie::vfunc_7, gfxmovie.cpp:146: the glyph
+    /// cache takes every glyph at the new screen size): an own name tag built at one window and resized to another has the
+    /// glyph rasters (font size, label scale, shadow) of a tag built at that window; the round trip returns to the first;
+    /// the first window's rasters were not the new window's (so the compare is not empty). The head bar clip has no text.
+    /// </summary>
+    void GlyphRescale()
+    {
+        var constants = Ms2.Ui.FeatureElements.Constants(packs);
+        var ui = new Ui.UiAssets(packs);
+        (string, int, float, float, bool)[] Look(Ui.PlayerNameTag tag)
+        {
+            var list = new List<Ui.TextNode>();
+            TextNodes(tag, list);
+            return list.Select(t => (t.Label.Text, t.Label.LabelSettings.FontSize, t.Label.Scale.X, t.ScreenScale, t.Shadow != null)).ToArray();
+        }
+        Ui.PlayerNameTag Make(Vector2 window)
+        {
+            var tag = new Ui.PlayerNameTag(ui, constants, "Me Name", window);
+            AddChild(tag);
+            tag.SetGuild("Guild");
+            return tag;
+        }
+        var w1 = new Vector2(1280, 720);
+        var small = Make(w1);
+        var before = Look(small);
+        Check(before.Length >= 2, $"the own tag has {before.Length} text fields");
+        foreach (var w in new[] { new Vector2(1920, 1080), new Vector2(3840, 2160), new Vector2(1000, 560) })
+        {
+            var fresh = Look(Make(w));
+            small.Resize(w);
+            var now = Look(small);
+            Check(now.SequenceEqual(fresh), $"resized to {w}: {string.Join(" | ", now)}  vs built there: {string.Join(" | ", fresh)}");
+            Check(!before.SequenceEqual(fresh) || w == w1, $"the rasters at {w} are the same as at {w1}: the check proves nothing");
+        }
+        small.Resize(w1);
+        Check(Look(small).SequenceEqual(before), "a round trip does not return to the first window's rasters");
+        var bar = new Ui.UiMovie(ui, "uihpbar").BuildClass("hpbar_entity_HPBar", 1);
+        var barText = new List<Ui.TextNode>();
+        if (bar != null) TextNodes(bar, barText);
+        Check(bar != null && barText.Count == 0, $"the head bar clip has {barText.Count} text fields (a bar would need its glyphs redrawn)");
+        GD.Print($"remote close out: glyph redraw, {before.Length} text fields, 3 windows");
+    }
+
     void PortraitBattle()
     {
         var pv = Ui.PortraitView.Create(packs, Settings.NifXml);

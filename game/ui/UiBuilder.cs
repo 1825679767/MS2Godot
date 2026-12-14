@@ -414,6 +414,36 @@ public partial class TextNode : Node2D
         return true;
     }
 
+    JsonArray appliedFilters;
+    float appliedFilterScale;
+
+    /// <summary>
+    /// The viewport scale changed by <paramref name="factor"/> over the whole tree the field sits in: <see cref="Rescale"/> at the
+    /// accumulated scale it was built (or last drawn) for times the factor, and the filters again at their scale times it. The
+    /// client's Scaleform takes each glyph from the cache at the new screen size (ramp step, shadow blur and offset in screen
+    /// pixels) when a movie's viewport scale changes. False when the node cannot take the new raster in place (see
+    /// <see cref="Rescale"/>): it stays as it was and only scaled.
+    /// </summary>
+    public bool RescaleBy(double factor)
+    {
+        if (!Rescale(placeScale.X * factor, placeScale.Y * factor)) return false;
+        if (appliedFilters != null) ApplyFilters(appliedFilters, (float)(appliedFilterScale * factor));
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="RescaleBy"/> for every text field under <paramref name="root"/> (a clip built at one viewport scale, taken to
+    /// another); the number of fields that could not take it.
+    /// </summary>
+    public static int RescaleTree(Node root, double factor)
+    {
+        if (root == null || Math.Abs(factor - 1) < 1e-9) return 0;
+        int kept = 0;
+        if (root is TextNode t) return t.RescaleBy(factor) ? 0 : 1;
+        foreach (var c in root.GetChildren()) kept += RescaleTree(c, factor);
+        return kept;
+    }
+
     // the label's font size as built or last rescaled: a node whose size was lowered since (ShrinkToFit) is built again
     int builtRamp;
 
@@ -1117,6 +1147,7 @@ public partial class TextNode : Node2D
     public void ApplyFilters(JsonNode filters, float scale)
     {
         if (filters is not JsonArray fa) return;
+        appliedFilters = fa; appliedFilterScale = scale;
         JsonNode shadow = null;
         foreach (var f in fa)
         {
