@@ -353,6 +353,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         pvpHistoryPage = null;
         loadingSeasons = false;
         acceptRequestPage = null;
+        // the rest of vfunc_26 (@0x1419617e0, uiguilddialog.cpp:340-367): m_1b0, m_1c0, m_requests and the skill and event pointers
+        activeSkills.Clear();
+        personalActive.Clear();
+        lastPersonalRemain.Clear();
+        requests.Clear();
+        skillPage = null;
+        skillPage2 = null;
+        eventPage = null;
+        eventVsGame = null;
+        eventLoader = null;
+        eventImageArea = null;
+        eventRegisterButton = null;
+        eventUnregisterButton = null;
     }
 
     /// <summary>The loaded movie's setupCategory takes the championship flag (the KMS movie, whose client calls it). The GMS2

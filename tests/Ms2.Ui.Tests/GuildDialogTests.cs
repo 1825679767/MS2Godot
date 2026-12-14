@@ -279,6 +279,33 @@ public class GuildDialogTests
         Assert.That(c.Host.Get(c.Host.Child("m_guildFund", c.SkillPage2), "text")?.ToString(), Is.EqualTo("g4242"));
     }
 
+    /// <summary>vfunc_26 (@0x1419617e0, uiguilddialog.cpp:340-367): the dialog drops every page it made, the skill pages and the event page
+    /// among them, with the lists of the skills in use (m_1b0, m_1c0): the controller outlives its movie, so a page it kept would be
+    /// the old movie's and the next open would show nothing.</summary>
+    [Test]
+    [GameData]
+    public void ClosingTheDialogDropsTheSkillAndEventPages()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(SkillBoxXml));
+        b.Info.Skills.Add(new GuildSkillState(1, 1, 0));
+        b.Mesos = () => 4242;
+        b.Level = () => 50;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.OpenCategoryPage("Skill");
+        c.OpenCategoryPage("MemberSkill");
+        c.OpenCategoryPage("Event");
+        Assert.That(c.SkillPage, Is.Not.Null);
+        Assert.That(c.SkillPage2, Is.Not.Null);
+        Assert.That(c.EventPage, Is.Not.Null);
+        c.Close();
+        Assert.That(c.SkillPage, Is.Null, "m_skillPage");
+        Assert.That(c.SkillPage2, Is.Null, "m_skillPage2");
+        Assert.That(c.EventPage, Is.Null, "m_eventPage");
+        Assert.That(c.PersonalActiveSkills, Is.Empty, "m_1c0");
+    }
+
     /// <summary>FUN_14196f830 / FUN_141975c80 (@0x14196f830, @0x141975c80): a personal skill whose own effect still runs
     /// (AdditionalCli::GetRemainTicks / 1000 of the first record of its effect id and level) is in use, is kept in m_1c0 and is
     /// pushed once a second; the first one that ran out rebuilds the page.</summary>
