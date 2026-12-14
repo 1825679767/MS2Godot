@@ -1264,8 +1264,11 @@ public partial class Player : CharacterBody3D
     {
         if (jumpPressed)
         {
-            // StateLadder::vfunc_8: jump off
+            // StateLadder::vfunc_8 (stateladder.cpp:253-262): jump off with the move direction, cleared when only the up key is
+            // down (FUN_1416749c0, neither side key, up down), as the rope's and the climb's jump off (state.cpp:1097-1099). The
+            // jump is then one without input: StateJump::FUN_1417d6620 takes no ladder from a held up key while it rises
             var d = WorldDir(input);
+            if (input.X == 0 && input.Y > 0) d = Vector3.Zero;
             StartJump(d, d != Vector3.Zero, 0x21);
             return;
         }
