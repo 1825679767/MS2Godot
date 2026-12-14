@@ -1745,6 +1745,21 @@ public class RemotePcStatesTests {
         Assert.That(sm.Release(4242), Is.False);                          // not in 0x2b any more
     }
 
+    [Test] public void FastAtan2IsTheEnginesPolynomial() {
+        // efd::FastATan2 (EEMath.cpp:20-87): within 1e-5 of atan2, (0, 0) = 0, (0, -1) = +pi even for -0
+        for (int i = 0; i < 720; i++)
+        {
+            float a = i * MathF.PI / 360f;
+            float y = MathF.Sin(a) * 3f, x = MathF.Cos(a) * 3f;
+            Assert.That(RemotePcStates.FastAtan2(y, x), Is.EqualTo(MathF.Atan2(y, x)).Within(2e-5f).Or.EqualTo(MathF.Atan2(y, x) + 2 * MathF.PI).Within(2e-5f), $"angle {i}");
+        }
+        Assert.That(RemotePcStates.FastAtan2(0f, 0f), Is.EqualTo(0f));
+        Assert.That(RemotePcStates.FastAtan2(-0f, -1f), Is.EqualTo(MathF.PI));
+        Assert.That(RemotePcStates.FastAtan2(0.5f, 0.5f), Is.EqualTo(0.9998660f - 0.3302995f + 0.1801410f - 0.0851330f + 0.0208351f).Within(1e-6f), "z = 1: the polynomial's own value");
+        Assert.That(RemotePcStates.EulerXYZ(new Vector3(0, 0, -1), new Vector3(0, 1, 0), new Vector3(1, 0, 0), out var edge), Is.False);
+        Assert.That(edge.Z, Is.EqualTo(0f));
+    }
+
     [TestCase("gone"), TestCase("dead"), TestCase("stunned")]
     public void GrabberGoneDeadOrStunnedDropsThePc(string why) {
         // StateGrabTarget::vfunc_3: FUN_141bd1200 finds no grabber, IsDead, or FUN_1409709b0 (m_nStun) -> vfunc_59(5)
@@ -1909,10 +1924,10 @@ public class RemotePcStatesTests {
         var edge = GbRot(0.4f, MathF.PI / 2, 0.3f);
         Assert.That(RemotePcStates.EulerXYZ(edge.Item1, edge.Item2, edge.Item3, out var e), Is.False);
         Assert.That(e.Z, Is.EqualTo(0f));
-        Assert.That(e.X, Is.EqualTo(MathF.Atan2(edge.Item2.X, edge.Item2.Y)).Within(1e-6), "y = -asin(m[0][2]) = +pi/2: the outer else");
+        Assert.That(e.X, Is.EqualTo(RemotePcStates.FastAtan2(edge.Item2.X, edge.Item2.Y)).Within(1e-6), "y = -asin(m[0][2]) = +pi/2: the outer else");
         var low = GbRot(0.4f, -MathF.PI / 2, 0.3f);
         Assert.That(RemotePcStates.EulerXYZ(low.Item1, low.Item2, low.Item3, out var l), Is.False);
-        Assert.That(l.X, Is.EqualTo(-MathF.Atan2(low.Item2.X, low.Item2.Y)).Within(1e-6), "y = -pi/2: the inner else negates");
+        Assert.That(l.X, Is.EqualTo(-RemotePcStates.FastAtan2(low.Item2.X, low.Item2.Y)).Within(1e-6), "y = -pi/2: the inner else negates");
     }
 
     [Test] public void HoldOnAPcWithoutASeatStaysPut() {

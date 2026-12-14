@@ -1847,7 +1847,6 @@ public sealed class RemotePcStates
     /// unique or not), a PC target without one leaves it; else the fallback state (StateMoveSkill m_nFallbackState 6,
     /// m_nFallbackSub 0x22: StateJump). No vfunc_68 runs: no gravity, no turn. vfunc_21 gets all three angles
     /// (<see cref="TurnByNode"/>; ridee.cpp:1275-1290 for the seat, FUN_140a0b1f0 beameffect.cpp:223-229).
-    /// STILL-OPEN: efd::FastATan2 is taken as the exact atan2.
     /// </summary>
     void HoldMove()
     {
@@ -1887,18 +1886,19 @@ public sealed class RemotePcStates
     }
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-973), radians: y = -asin(m[0][2]); inside
-    /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = atan2(m[1][2], m[2][2]), z = atan2(m[0][1], m[0][0]) and true; past
-    /// +pi/2 x = atan2(m[1][0], m[1][1]), past -pi/2 x = -atan2(m[1][0], m[1][1]), z = 0 and false (not unique).</summary>
+    /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = FastATan2(m[1][2], m[2][2]), z = FastATan2(m[0][1], m[0][0]) and true;
+    /// past +pi/2 x = FastATan2(m[1][0], m[1][1]), past -pi/2 x = -FastATan2(m[1][0], m[1][1]), z = 0 and false (not
+    /// unique). <see cref="FastAtan2"/>.</summary>
     public static bool EulerXYZ(Vector3 row0, Vector3 row1, Vector3 row2, out Vector3 angles)
     {
         float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
         const float Edge = MathF.PI / 2 - 1e-3f;     // EE_HALF_PI - EE_RIGHT_ANGLE_EPSILON
         if (y < Edge && y > -Edge)
         {
-            angles = new Vector3(MathF.Atan2(row1.Z, row2.Z), y, MathF.Atan2(row0.Y, row0.X));
+            angles = new Vector3(FastAtan2(row1.Z, row2.Z), y, FastAtan2(row0.Y, row0.X));
             return true;
         }
-        float x = MathF.Atan2(row1.X, row1.Y);
+        float x = FastAtan2(row1.X, row1.Y);
         angles = new Vector3(y > -Edge ? x : -x, y, 0f);   // +x past +pi/2, -x past -pi/2
         return false;
     }
@@ -1919,14 +1919,45 @@ public sealed class RemotePcStates
     }
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-951) from row 0: y = -asin(m[0][2]), and when y is
-    /// inside (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON, z = atan2(m[0][1], m[0][0]) and true.</summary>
+    /// inside (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON, z = FastATan2(m[0][1], m[0][0]) and true.</summary>
     public static bool EulerZ(Vector3 row0, out float z)
     {
         float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
         const float Edge = MathF.PI / 2 - 1e-3f;     // EE_HALF_PI - EE_RIGHT_ANGLE_EPSILON
         bool unique = y < Edge && y > -Edge;
-        z = unique ? MathF.Atan2(row0.Y, row0.X) : 0f;
+        z = unique ? FastAtan2(row0.Y, row0.X) : 0f;
         return unique;
+    }
+
+    /// <summary>efd::FastATan2 (EEMath.cpp:20-87): the degree 9 polynomial (within 1e-5 of atan) on |z| &lt;= 1, the 1/z
+    /// identity past it, and the quadrant fix; (0, 0) gives 0, (0, x &lt; 0) gives +pi.</summary>
+    public static float FastAtan2(float y, float x)
+    {
+        if (x == 0f && y == 0f) return 0f;
+        float offset = 0f, z;
+        if (MathF.Abs(y) > MathF.Abs(x))
+        {
+            z = x / y;
+            if (z > 0f) offset = MathF.PI / 2;
+            else if (z < 0f) offset = -MathF.PI / 2;
+            else return y > 0f ? MathF.PI / 2 : -MathF.PI / 2;
+        }
+        else
+        {
+            z = y / x;
+            if (z == 0f) return x > 0f ? 0f : MathF.PI;
+        }
+        float z2 = z * z;
+        float r = 0.0208351f;
+        r *= z2; r -= 0.0851330f;
+        r *= z2; r += 0.1801410f;
+        r *= z2; r -= 0.3302995f;
+        r *= z2; r += 0.9998660f;
+        r *= z;
+        if (offset != 0f) r = offset - r;
+        if (y < 0f && x < 0f) r -= MathF.PI;
+        if (y > 0f && x < 0f) r += MathF.PI;
+        return r;
     }
 
     /// <summary>
