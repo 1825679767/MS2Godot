@@ -54,7 +54,9 @@ public sealed class WeddingDialogController : UiController
     public event Action<int> SendSkillItem;
     /// <summary>UIWeddingPageMission::SendQuest (@0x140fe8e50): Quest mode 0x27 with the complete wedding quest.</summary>
     public event Action<int> SendQuestReward;
-    /// <summary>FUN_1412752d0(text, type): a notice line. STILL-OPEN: what the type changes is not recovered; the host decides.</summary>
+    /// <summary>FUN_1412752d0(key, type) (@0x1412752d0): the string by key, and with a text ShowSystemNotice(text, type, 1): the type is
+    /// the UISystemText message type (<see cref="SystemTextController.Warning"/> 1, <see cref="SystemTextController.Info"/> 3, ...), the
+    /// line also goes to the chat log. The page raises it with the text and 1 (uiweddingpage.cpp:305).</summary>
     public event Action<string, int> NoticeText;
     /// <summary>onInfo: CUIService::ToggleDialog(0x4f95), the affinity info window.</summary>
     public event Action ToggleAffinityInfo;

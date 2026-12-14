@@ -1008,7 +1008,11 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
             case ShutdownInteractObjectName:  // :4306-4317
                 shutdowns.Add(ReadShutdown(r));
                 return true;
-            case "ChatFiltering":       // :4675: id, i32 n x W
+            // :4675-4701: id, i32 n x W. The client keeps the words per event id (CBanTextChecker::SetBanWords) and MaskBannedWords
+            // masks them with "*"; BanTextChecker.SetBanWords / RemoveBanWords are that store. Unreachable on both servers: the event's
+            // name on the wire is the server's GameEventType name and that enum has no ChatFiltering member (no event row can carry
+            // it), so the words are read and dropped.
+            case "ChatFiltering":
             {
                 r.ReadInt();
                 uint n = (uint)r.ReadInt();

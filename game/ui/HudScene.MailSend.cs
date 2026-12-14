@@ -44,6 +44,7 @@ public partial class HudScene
             },
             CheckTitle = t => checker.CheckMailTitleText(t, out var msg) != 0 ? msg : null,
             CheckContent = t => checker.CheckContentText(t, out var msg) != 0 ? msg : null,
+            FilterText = t => checker.FilterReservedWords(t, ChatLog.GmLevel(), live?.ContentShutdown.IsShutdown(0x3a) ?? false),
             DateText = t => Ms2.Ui.MailTexts.DateString(t, ClientLanguageIndex()),
             FormatId = (id, args) => texts.CommonF(id, args),   // ids 0x805/0x806 are in MailTexts.CommonKeys
             Names = () => MailReceiverNames(live),

@@ -61,7 +61,7 @@ public partial class HudScene
         {
             if (Ms2Godot.Net.LiveSession.Instance is { } s) s.SendTalk(new QuestWeddingRewardRequest(id));
         };
-        weddingSide.NoticeText += (text, _) => SystemNoticeText(text);
+        weddingSide.NoticeText += SystemNoticeTyped;
         weddingSide.ToggleAffinityInfo += ToggleWeddingAffinity;
         weddingSide.ProfileUpload += () => Ugc().OpenWeddingProfileUpload();
         weddingSide.Unloaded += () =>

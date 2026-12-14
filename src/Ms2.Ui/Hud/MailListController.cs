@@ -12,9 +12,6 @@ namespace Ms2.Ui.Hud;
 /// uimaillistdialog. The list is the player's mails (<see cref="MailBook"/>, CUserMail): tab 1 the player mails (kinds 1..3),
 /// any other tab the system mails (kinds 100..0x70) and the ad mails (200), 14 rows a page. The mail sends (read, take,
 /// delete; SendOp::Mail 0x2D) go through <see cref="Send"/>.
-/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70),
-/// the wedding ticket of kind 0x70 (WeddingManager::ReadTicketMail) and the token price text
-/// (FUN_1419e9400 = FUN_1418fec00(GetPayType(type))) are not ported; they are left out as noted below.
 /// </summary>
 public sealed class MailListController : UiController
 {
@@ -43,11 +40,10 @@ public sealed class MailListController : UiController
     public Func<long> Milliseconds = () => Environment.TickCount64;
     /// <summary>The client language GetDateString reads (MailTexts.DateString).</summary>
     public Func<int> Language = () => 0;
-    /// <summary>FUN_1422dc430, the test SendMailMode0 makes before it sends. STILL-OPEN: what it tests; true here.</summary>
-    public Func<bool> CanRequest = () => true;
-    /// <summary>FUN_1419e9400(type, amount): a benefit's price text. STILL-OPEN (FUN_1418fec00 and GetPayType are not
-    /// ported): with null the "token{n}" members are left out.</summary>
-    public Func<int, long, string> PriceText;
+    /// <summary>FUN_1419e9400(type, amount) (uimaillistdialog.cpp:254): a benefit amount as price text, FUN_1418fec00(GetPayType(type),
+    /// amount, false) (uicommon.cpp:905-945), the shop's currency price text.</summary>
+    public string PriceText(int type, long amount) =>
+        ShopController.FormatCurrencyPrice(Model.Tables, Model.IsFeatureEnabled(Feature.RedMerat), TokenCurrency.PayType(type), amount);
     /// <summary>FUN_140710590: the send.</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>FUN_14151f150 (FUN_140d73c60 and ShowMessageBox): show a message box.</summary>
@@ -186,13 +182,19 @@ public sealed class MailListController : UiController
     /// <summary>
     /// SetMailInfo (@0x1419e5a10): the movie's setMailInfo with the mail's view (an empty object when not found). The
     /// system kinds' (100..0x70) sender, title and content go through ReplaceObjectAndValueWords; a player's (see
-    /// <see cref="IsPlayerText"/>) three texts are escaped, so only the server's own text can carry a link. Not ported: kind 0x70's "wedding"
-    /// member (ReadTicketMail, STILL-OPEN) and the "token{n}" members without <see cref="PriceText"/>.
+    /// <see cref="IsPlayerText"/>) three texts are escaped, so only the server's own text can carry a link. Kind 0x70 adds the ticket's "wedding"
+    /// member (<see cref="ReadTicketMail"/>) first.
     /// </summary>
     public void SetMailInfo(long id)
     {
         ClearAttachmentTooltips();
         if (Host?.Entity == null) return;
+        Host.Invoke("setMailInfo", Host.Obj(MailInfoMembers(id).ToArray()));
+    }
+
+    /// <summary>The members SetMailInfo hands the movie, in the client's order (none when the mail is not found).</summary>
+    public List<(string, object)> MailInfoMembers(long id)
+    {
         var info = new List<(string, object)>();
         if (Book.Find(id) is { } m)
         {
@@ -213,6 +215,7 @@ public sealed class MailListController : UiController
                 title = MessengerController.Escape(title);
                 content = MessengerController.Escape(content);
             }
+            if (m.Kind == 0x70) info.Add(("wedding", Host.Obj(ReadTicketMail(m).ToArray())));
             info.Add(("sender", sender));
             info.Add(("title", title));
             info.Add(("content", content));
@@ -241,8 +244,43 @@ public sealed class MailListController : UiController
                     break;
             }
         }
-        Host.Invoke("setMailInfo", Host.Obj(info.ToArray()));
+        return info;
     }
+
+    /// <summary>WeddingManager::ReadTicketMail (@0x141b873c0, weddingmanager.cpp:1094) for a kind 0x70 ticket mail: the mail's
+    /// xml (CMailInfo::FUN_141b8ecc0, m_str68) is &lt;ms2&gt;&lt;wedding groom bride date package hall cancelMail/&gt;&lt;/ms2&gt;; the members are the
+    /// two names, the date as s_common_year_month_day_hour, the hall's map name (GetHallFieldId for the package, hall and
+    /// whether the date is at night) and the cancelMail flag. A body that does not parse, or has no such node, gives no
+    /// members (the client's empty ASObj).</summary>
+    public List<(string, object)> ReadTicketMail(MailInfo m)
+    {
+        var members = new List<(string, object)>();
+        if (string.IsNullOrEmpty(m?.Text68)) return members;      // LoadXmlFromString gives nothing for no text
+        System.Xml.Linq.XElement node;
+        try { node = System.Xml.Linq.XDocument.Parse(m.Text68).Root?.Element("wedding"); }
+        catch (System.Xml.XmlException) { return members; }
+        if (node == null || node.Parent.Name.LocalName != "ms2") return members;
+        long time = AttrNumber(node, "date");
+        int package = (int)AttrNumber(node, "package"), hall = (int)AttrNumber(node, "hall");
+        string groom = (string)node.Attribute("groom") ?? "", bride = (string)node.Attribute("bride") ?? "";
+        bool cancelMail = AttrBool(node, "cancelMail");
+        var tables = Model.Tables;
+        int field = tables.WeddingHalls.FieldId(package, hall, WeddingHallTable.IsNight(time));
+        var tm = Ms2.Net.MsTime.LocalTm(time);
+        members.Add(("groom", groom));
+        members.Add(("bride", bride));
+        members.Add(("date", Ms2.Quest.ClientFormat.Format(tables.Common("s_common_year_month_day_hour") ?? "", tm.Year, tm.Month, tm.Day, tm.Hour)));
+        members.Add(("hall", tables.MapName(field) ?? ""));
+        members.Add(("cancelMail", cancelMail));
+        return members;
+    }
+
+    static long AttrNumber(System.Xml.Linq.XElement e, string name) =>
+        long.TryParse((string)e.Attribute(name), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long v) ? v : 0;
+
+    /// <summary>XmlGetAttr(bool) (FUN_1408730a0): ParseBoolW, not empty and holding one of "1oOtT".</summary>
+    static bool AttrBool(System.Xml.Linq.XElement e, string name) =>
+        (string)e.Attribute(name) is { Length: > 0 } v && v.IndexOfAny("1oOtT".ToCharArray()) >= 0;
 
     /// <summary>GetMesoAmount (@0x1419e9160): the unclaimed meso range (a begin other than 0, no claim: not IsUnclaimed's
     /// begin above 0) plus the meso benefit (type 0, sub 0).</summary>
@@ -265,7 +303,6 @@ public sealed class MailListController : UiController
     /// negative one shows) as "token1".."tokenN".</summary>
     void AddTokens(MailInfo m, List<(string, object)> info)
     {
-        if (PriceText == null) return;
         int n = 1;
         foreach (var b in m.Benefits)
         {
@@ -306,8 +343,8 @@ public sealed class MailListController : UiController
     /// <summary>
     /// BindAttachmentTooltips (@0x1419e67a0): an ad mail's ads (an item of the ad's id and rarity, its count clamped) or the
     /// attachments not yet received, each as "MailListDialog.{n}" in order (CreateMailItemSlot, an ASSlot of icon type 0x15
-    /// in mailitemslot.cpp); the count bound. STILL-OPEN: the slot's tooltip value (m_nValue: the ad's m_n24, the
-    /// attachment's m_n20) and the slot flags, kept at ItemInfoSlot's defaults.
+    /// in mailitemslot.cpp); the count bound. Each slot keeps its value (m_nValue: the ad's m_n24, the attachment's m_n20) for
+    /// <see cref="GetSlotTooltip"/>, which reads it as minutes.
     /// </summary>
     int BindAttachmentTooltips(MailInfo m)
     {
@@ -329,9 +366,28 @@ public sealed class MailListController : UiController
                 item = a.Item != null ? InventoryController.ToItem(a.Item, table) : null;
             }
             string key = SlotName(n++);
-            Model.ItemSlots[key] = new ItemInfoSlot(key, item, i, 0x15, 0);
+            Model.ItemSlots[key] = new ItemInfoSlot(key, item, i, 0x15, SlotTooltipFlags);
+            slotValues[key] = IsAdMail(m) ? (uint)m.Ads[i].Value24 : (uint)m.Attachments[i].Value20;
         }
         return n;
+    }
+
+    /// <summary>The flags of the slot tooltip (MailItemSlot::vfunc_0 builds ASTooltip(player, 0x80, 2), mailitemslot.cpp:86).</summary>
+    const int SlotTooltipFlags = 0x80;
+
+    readonly Dictionary<string, uint> slotValues = new();           // MailItemSlot::m_nValue by slot name
+
+    /// <summary>MailItemSlot::vfunc_0 (@0x1414725d0, mailitemslot.cpp:84): FUN_1409e25e0 of the slot's item and value, then
+    /// SetEnablePuton(""); an empty tooltip when the item gives none, null for a name that is not a mail slot.</summary>
+    public override IDictionary<string, object> GetSlotTooltip(string name)
+    {
+        if (name == null || !slotValues.TryGetValue(name, out uint value) || !Model.ItemSlots.TryGetValue(name, out var slot))
+            return base.GetSlotTooltip(name);
+        if (slot.Item == null || !Model.HasLocalPlayer) return new AsTooltip();
+        var tip = new ItemTooltip(Model, SlotTooltipFlags);
+        if (!tip.FillMailSlot(slot.Item, value)) return new AsTooltip();
+        tip.SetEnablePuton("");
+        return tip.Data;
     }
 
     /// <summary>ClearAttachmentTooltips (@0x1419e6b70): RemoveMailItemSlot of the five slot names.</summary>
@@ -339,6 +395,7 @@ public sealed class MailListController : UiController
     {
         if (Host?.Model is not { } model) return;
         for (int i = 0; i < 5; i++) model.ItemSlots.Remove(SlotName(i));
+        slotValues.Clear();
     }
 
     /// <summary>FUN_1419e6c30: the movie's getMailID, atoi'd (0 when empty).</summary>
@@ -455,10 +512,13 @@ public sealed class MailListController : UiController
         if (Child("m_checkAll") is { } all) Host.Set(all, "selected", false);
     }
 
-    /// <summary>SendMailMode0 (@0x1419e90d0): the list request (u8 0) while the movie is there, and no refresh due.</summary>
+    /// <summary>SendMailMode0 (@0x1419e90d0): the list request (u8 0) while the movie is there, and no refresh due. Its second
+    /// test, FUN_1422dc430, is UISwfEntity's "movie loaded" flag (m_54): set in UISwfEntityManager just before OnLoadComplete
+    /// (uiswfentitymanager.cpp:552) and cleared by Unload (uiswfentity.cpp:249). Both callers (OnLoadComplete and the refresh timer) run only
+    /// while the movie is loaded, so it is always true there and the entity check is the whole test.</summary>
     void SendListRequest()
     {
-        if (Host?.Entity == null || !CanRequest()) return;
+        if (Host?.Entity == null) return;
         Send(new MailListRequest());
         refresh = false;
     }
@@ -721,10 +781,13 @@ public sealed class MailListController : UiController
             Buy = (_, _) => ConfirmBuyAd(mailId),
         };
         var items = Model?.Tables?.Items;
+        var rowSlots = new List<int>();                                // ASMailAdBillData::SetSlot(i) by bill index
+        param.Tooltip = (args, _) => BuildBillTooltip(args, mailId, rowSlots);
         for (int i = 0; i < 5; i++)
         {
             if (mail.Ads[i] is not { } ad) continue;
             if (items?.Get(ad.ItemId) is not { } data) continue;
+            rowSlots.Add(i);
             // ASBillData::SetIconFromItem (@0x1409ab990, asbilldata.cpp:141-149): iconPath + itemGrade
             var icon = new List<(string, object)> { ("iconPath", data.IconPath), ("itemGrade", ad.Rarity) };
             param.Rows.Add(new MarketBillRow
@@ -739,6 +802,23 @@ public sealed class MailListController : UiController
         }
         OpenMarketBill?.Invoke(param);
         return true;
+    }
+
+    /// <summary>
+    /// UIMailListDialog::FUN_1419e8b70 (@0x1419e8b70, uimaillistdialog.cpp:769-801): the bill dialog's m_dgTooltip. Nothing while
+    /// the dialog is closed or the argument object is nullish; nothing when the mail is gone or the bill index has no row;
+    /// otherwise ASTooltip(local player, 0x20, 2).FUN_1409e1770(item id, rank) of the ad in that row's slot.
+    /// </summary>
+    IDictionary<string, object> BuildBillTooltip(object[] args, long mailId, List<int> rowSlots)
+    {
+        if (IsClosed || Host?.Entity == null || args == null || args.Length < 2) return null;
+        if (Rt.IsNullish(args[0])) return null;
+        if (Book.Find(mailId) is not { } mail) return null;
+        int row = (int)Rt.ToNumber(args[1]);
+        if (row < 0 || row >= rowSlots.Count) return null;
+        if (mail.Ads[rowSlots[row]] is not { } ad) return null;
+        if (Model is not { HasLocalPlayer: true }) return null;
+        return ItemTooltip.ById(Model, 0x20, ad.ItemId, ad.Rarity);
     }
 
     /// <summary>

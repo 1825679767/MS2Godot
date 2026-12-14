@@ -15,7 +15,8 @@ namespace Ms2.Ui.Hud;
 /// SetSendKeepItem, SetSendKeepAttachment, SetSendMoney, GetSendFee or CreateSendMail, and the send (FUN_1401fc2a0) writes
 /// only the receiver, title and content.</para>
 /// <para>The block check (CBlockManager::FindBlockedAction(0xb)) is the mail list's onSendMail, see MailListController.
-/// STILL-OPEN: CBanTextChecker::FilterReservedWords (the URL ban words) is a delegate with no default. FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
+/// The title and the content go through CBanTextChecker::FilterReservedWords (the URL ban words, GetTitleText / GetContentText
+/// @0x1419ed4e0 / @0x1419ed6b0) in <see cref="FilterText"/>, which the HUD wires to the checker. FUN_1419ed010 (the m_buddys menu) has no child in this movie.</para>
 /// </summary>
 public sealed class MailSendDialogController : UiController
 {
@@ -43,7 +44,7 @@ public sealed class MailSendDialogController : UiController
     public Func<string, string> CheckTitle = _ => null;
     /// <summary>CheckContentText: the refusal message of a content, null when it passes.</summary>
     public Func<string, string> CheckContent = _ => null;
-    /// <summary>CBanTextChecker::FilterReservedWords (STILL-OPEN: not ported): the text as the send reads it.</summary>
+    /// <summary>CBanTextChecker::FilterReservedWords: the text as the send reads it (GetTitleText, GetContentText); the HUD wires the checker's.</summary>
     public Func<string, string> FilterText = s => s;
     /// <summary>FUN_1419ed7f0: the names the receiver completes (the buddies, then the guild members but the player).</summary>
     public Func<IEnumerable<string>> Names = () => Array.Empty<string>();

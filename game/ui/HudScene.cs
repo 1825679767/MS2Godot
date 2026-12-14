@@ -1564,7 +1564,7 @@ public partial class HudScene : Node, IUiStageHost
             live.MessengerBrowserStamped += onStamp;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -1617,6 +1617,7 @@ public partial class HudScene : Node, IUiStageHost
             if (log) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice);
         };
         ChatLog.SystemSound = Ms2.Ui.UiSound.PlayName;      // PlaySystemSound (a whisper's, a megaphone's)
+        ChatLog.FieldStringNotice = () => SmartPushNotices.ShowLackMeratAsk();   // a type 0xd / 0xe line of string id 0x35: CUIService::FUN_141add1f0
         ChatLog.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());   // FUN_14083bdc0 with the client language (a wedding line's time)
         ChatLog.LocalCharacterId = () => live.CharacterId;
         ChatLog.AchieveTooltip = (id, grade) =>       // a trophy link's tooltip (SetAchieveTooltip over the session's trophies)
@@ -1642,6 +1643,8 @@ public partial class HudScene : Node, IUiStageHost
         };
         ChatLog.IsInParty = () => live.Party.IsInParty;
         ChatLog.BindClubs(live.Clubs);
+        ChatLog.BindGuild(live.Guilds);
+        ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
         live.MasteryTable = hudModel.Tables.MasteryRecipes;   // OnMastery's grade of an exp value
@@ -2439,6 +2442,7 @@ public partial class HudScene : Node, IUiStageHost
         if (messengers.Count == 0)
         {
             ChatLog.Model = hudModel;
+            ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = offlineChat = OfflineChat;
             HookChatEmoticon();
             var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());

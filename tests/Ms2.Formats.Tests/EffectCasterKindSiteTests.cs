@@ -333,6 +333,7 @@ public class EffectCasterKindSiteTests
     [TestCase("audio/FieldAudio.cs", "public bool PlayHitSound(", "EffectSkipTable.SoundEventVolume(effectSkip, kind,")]
     [TestCase("audio/FieldAudio.cs", "public bool PlaySoundEvent(", "EffectSkipTable.SoundEventVolume(effectSkip, kind,")]
     [TestCase("audio/FieldAudio.cs", "public string PlayEventVoice(", "EffectSkipTable.SoundEventVolume(effectSkip, objectKind,")]
+    [TestCase("audio/FieldAudio.cs", "public bool PlaySoundEventNoPlace(", "EffectSkipTable.SoundEventVolume(null, kind,")]
     public void EveryEffectEntryPointRunsTheClientsViewTest(string file, string signature, string test)
     {
         var text = File.ReadAllText(Path.Combine(GameDir(), file)).Replace("\r\n", "\n");

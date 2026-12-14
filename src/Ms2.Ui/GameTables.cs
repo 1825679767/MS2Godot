@@ -575,6 +575,17 @@ public sealed partial class GameTables
         if (!itemNameWords.TryGetValue(key, out var w)) itemNameWords[key] = w = ReservedWords.ReplaceObjectWords(n);
         return w;
     }
+    /// <summary>GetItemDisplayName (@0x141425950, itemugcmesh.cpp:1014): the item name, but for a pet item (type 0xb) the name of its
+    /// pet id (string table 1) as common 0xcd6 s_word_battle_pet for a type 1 pet of CPetDataTable, 0xcd5 s_word_pet for another
+    /// one, and unformatted when the pet has no row; an id without item data keeps its name.</summary>
+    public string ItemDisplayName(int id)
+    {
+        if (Items.Get(id) is not { IsPetItem: true } d) return ItemName(id);
+        string pet = ItemName(d.PetId);
+        string format = Pets.TypeOf((uint)d.PetId) switch { 1 => Common(0xcd6), int => Common(0xcd5), null => null };
+        return format == null ? pet : format.Replace("{0}", pet);
+    }
+
     IReadOnlyList<int> itemNameIds;
     /// <summary>CItemDataTable::LoadItemNameIds (itemdatatable.cpp:927): the item name file's ids in file order, read on first
     /// use (the GM item create window's OnLoadInit).</summary>

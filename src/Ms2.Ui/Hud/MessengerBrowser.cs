@@ -505,8 +505,8 @@ public sealed class MessengerBrowser
     /// FUN_140d2e2b0 (:716): the href 'event:itemTooltip,{uid},3,{uid},{id},{grade}' (CHATLINK_ITEM_UID; the uid and
     /// the id formatted unsigned), the grade's colour (CItemDataTable::GetTextColorString, itemdatatable.cpp:408:
     /// "#{0:x}" of GetTextColor) and the held item's name (CItem::FUN_140527b10, <see cref="ItemTooltip.Name"/>), else
-    /// GetItemDisplayName(id). STILL-OPEN: GetItemDisplayName's pet-item form (itemugcmesh.cpp:1014, type 0xb: common
-    /// 0xcd5 / 0xcd6 of the pet's name) is not ported, so an item not held gives its string table name.
+    /// <see cref="GameTables.ItemDisplayName"/> (GetItemDisplayName @0x141425950, itemugcmesh.cpp:1014, with its pet-item form:
+    /// common 0xcd5 / 0xcd6 of the pet's name).
     /// </summary>
     public string ItemLink(int id, int grade, long uid)
     {
@@ -515,7 +515,7 @@ public sealed class MessengerBrowser
             + grade.ToString(CultureInfo.InvariantCulture) + "'";
         string color = "#" + Tables.Items.TextColor(grade).ToString("x", CultureInfo.InvariantCulture);
         var held = FindHeldItem?.Invoke(uid);
-        string name = held != null && Model != null ? new ItemTooltip(Model, 0).Name(held) : Tables.ItemName(id);
+        string name = held != null && Model != null ? new ItemTooltip(Model, 0).Name(held) : Tables.ItemDisplayName(id);
         return LinkMarkup(href, color, name);
     }
 
@@ -652,10 +652,19 @@ public sealed class MessengerBrowser
     public Func<bool> IsInParty = () => false;
     /// <summary>HandlePartyLink's world (the party manager, the dungeon table and the sends); null = the links do nothing.</summary>
     public PartyLinks PartyLinks;
-    /// <summary>CGuildManager::IsInGuild. STILL-OPEN: the guild manager is not ported, so not in a guild.</summary>
+    /// <summary>CGuildManager::IsInGuild (@0x1413b6160); <see cref="BindGuild"/> wires it to the guild book, false without one.</summary>
     public Func<bool> IsInGuild = () => false;
-    /// <summary>CGuildManager::HasMemberPermission(name, permission). STILL-OPEN: not ported, so none.</summary>
+    /// <summary>CGuildManager::HasMemberPermission(name, permission) (@0x1404d06a0); <see cref="BindGuild"/> wires it, false without a guild book.</summary>
     public Func<string, int, bool> HasGuildPermission = (_, _) => false;
+    /// <summary>
+    /// Wires the guild chat gates (the guild line and the guild megaphone in FUN_141a11e30's send, uimessenger.cpp) to
+    /// the guild book, the CGuildManager of the client; null resets them to "not in a guild".
+    /// </summary>
+    public void BindGuild(GuildBook guild)
+    {
+        IsInGuild = guild != null ? () => guild.InGuild : () => false;
+        HasGuildPermission = guild != null ? guild.HasMemberPermission : (_, _) => false;
+    }
     /// <summary>CClubClientManager::GetClubIdByName (@0x140b14fc0, uimessenger.cpp:4400); 0 = no such established club.</summary>
     public Func<string, long> ClubIdByName = _ => 0;
     /// <summary>CClubClientManager::GetClub(id) is not null (@0x140b14d80, uimessenger.cpp:4341).</summary>
@@ -715,12 +724,18 @@ public sealed class MessengerBrowser
         }
         return false;
     }
-    /// <summary>
-    /// FUN_141a12380 (:4450): with the community options m_b0 / m_b1 / m_b2 set, a super / world / channel line asks in a
-    /// message box first (sent from its OnSuperChatConfirm / OnWorldChatConfirm / OnChannelChatConfirm); true = asked.
-    /// STILL-OPEN: the game options and those boxes are not ported, so it never asks.
-    /// </summary>
-    public Func<int, string, bool> ConfirmSend = (_, _) => false;
+    /// <summary>The account file's community block, whose first three switches (m_b0 / m_b1 / m_b2, displayChatComfirmSuper /
+    /// World / Channel, default on; gameoptionstruct.cpp:1752-1756) make a super / world / channel line ask first
+    /// (<see cref="MessengerController.AskBeforeSend"/>); null = none, so no box.</summary>
+    public Func<Ms2.Formats.Options.GameOption.AccountCommunity> Community = () => null;
+    /// <summary>CGameOption::SaveGameSettings, after a box's "do not ask again" turned a switch off.</summary>
+    public Action SaveCommunity;
+    /// <summary>FUN_140d73c60: shows a message box (the message box queue); null shows nothing, so the line is not held back.</summary>
+    public Action<MessageBoxData> ShowBox;
+    /// <summary>MyPC FUN_1416639e0, then g_143ab2a90.FUN_140a5e2e0: the bag's selected super chat item; null = the bag holds none.</summary>
+    public Func<Ms2.Ui.Items.Item> SuperChatBagItem = () => null;
+    /// <summary>CFeatureManager::IsRegionJP: the boxes' "do not ask again" check box is off there.</summary>
+    public Func<bool> RegionJp = () => false;
     /// <summary>CUIService::OpenDialog(0x4f58), the super chat pick dialog (UISelectSuperWorldChatDialog); the HUD opens it, null does nothing.</summary>
     public Action OpenSuperChatDialog;
     /// <summary>CUIService::ToggleDialog(0x4e7a), the dynamic action dialog (uimessenger.cpp:4052-4055); null does nothing.</summary>
@@ -729,9 +744,26 @@ public sealed class MessengerBrowser
     public ChatEmoticons.ChatEmoticonState ChatEmoticons;
     /// <summary>WorldService::ResetIdleTimer.</summary>
     public Action ResetIdleTimer;
-    /// <summary>FUN_141276e00 (:882)'s CBanTextChecker FUN_140225210 of a whisper target; nonzero = refused. STILL-OPEN:
-    /// the checker is not ported, so 0.</summary>
-    public Func<string, int> TargetCheck = _ => 0;
+    /// <summary>The ban word checker (CommonString::GetChecker); null = none, as the client's null checks skip every filter.</summary>
+    public Ms2.Formats.Text.BanTextChecker Checker;
+    /// <summary>CContentShutdown::Get(0x3a), the content whose shutdown turns the URL filter off (FilterReservedWords, commonstringtable.cpp:1233).</summary>
+    public Func<bool> UrlFilterShutdown = () => false;
+
+    /// <summary>
+    /// The line the client sends or shows: MaskBannedWords then FilterReservedWords of the checker (uimessenger.cpp:4214-4217 in
+    /// SendChat, :2837-2841 in vfunc_84), both skipped from GM level 0x32. The same text instance without a checker or a hit.
+    /// </summary>
+    public string FilterChatText(string text)
+    {
+        if (Checker == null) return text;
+        int gm = GmLevel();
+        return Checker.FilterReservedWords(Checker.MaskBannedWords(text, gm), gm, UrlFilterShutdown());
+    }
+
+    /// <summary>FUN_141276e00 (:882)'s CBanTextChecker FUN_140225210 of a whisper target (the character name check, long form: 2 to
+    /// 24 letters, every table but the UGC one); nonzero = refused, 0 without a checker.</summary>
+    public int TargetCheck(string target) => Checker?.CheckCharacterName(target ?? "", out _, false) ?? 0;
+
     /// <summary>CBlockManager::FindBlockedAction(2), a chat penalty: its kind and, for other kinds than 2, the
     /// FUN_140a2fcd0 span line; null = none.</summary>
     public Func<(int Kind, string Remaining)?> ChatPenalty = () => null;
@@ -795,7 +827,7 @@ public sealed class MessengerBrowser
     /// <summary>ShowSystemNotice(text, type, bLog) (@0x1412751f0, unit_141274d10_uihelpers.cpp:255): UISystemText 0x4e41's
     /// ShowMessage(text, type, 0), and with bLog a system line of kind 0x14; nothing without the system text.</summary>
     public Action<string, int, bool> ShowSystemNotice;
-    /// <summary>PlaySystemSound(name, "") (@0x141276180). STILL-OPEN: no system sound player; null plays nothing.</summary>
+    /// <summary>PlaySystemSound(name, "") (@0x141276180): the game's UI sound player (<see cref="UiSound.PlayName"/>); null plays nothing.</summary>
     public Action<string> SystemSound;
     /// <summary>The local player's character id (MyPC FUN_141656a80); 0 without one.</summary>
     public Func<long> LocalCharacterId = () => 0;
@@ -812,11 +844,82 @@ public sealed class MessengerBrowser
     /// <summary>UIWhisperNotifyDialog (0x4e5e) AddWhisper(character id, text, the line's string: the sender's profile picture
     /// key, which the dialog shows); null without the dialog.</summary>
     public Action<long, string, string> WhisperNotify;
-    /// <summary>CUIService FUN_141add1f0, a type 0xd / 0xe line with string id 0x35. STILL-OPEN: not identified.</summary>
+    /// <summary>CUIService::FUN_141add1f0 = ShowLackMeratAsk (uiservice.cpp:1100), a type 0xd / 0xe line with string id 0x35 (the
+    /// lack-merat box instead of a system line); null shows nothing.</summary>
     public Action FieldStringNotice;
-    /// <summary>FUN_140d2ab10 (unit_140d2a7e0_chatlinkhelpers.cpp:227), a type 0xf announcement: the text made the line
-    /// its link kind stands for, null when unusable. STILL-OPEN: not ported, so every type 0xf line is dropped.</summary>
-    public Func<string, string> Announcement = _ => null;
+
+    // ---- type 0xf: FUN_140d2ab10 (unit_140d2a7e0_chatlinkhelpers.cpp:227) ---------------------------------------------
+
+    /// <summary>FUN_14053f8c0 (itemdata.cpp:1889): the item ids that stand for meso in an announcement.</summary>
+    static bool IsMesoAnnounceId(uint id) => id is 0x55d4a81 or 0x55d4a82 or 0x55d4a83;
+    /// <summary>FUN_14053f940 (itemdata.cpp:1918): the item ids that stand for merat in an announcement.</summary>
+    static bool IsMeratAnnounceId(uint id) => id is 0x55d4a84 or 0x55d4a8b or 0x55d4a8f or 0x55d4a90;
+
+    /// <summary>
+    /// FUN_140d2ab10: a type 0xf line "source,uid,kind,args" (fields split by "," like CStringW::Tokenize) made the announcement
+    /// its kind stands for; null when the line is unusable (fewer than 4 fields, a source other than 2 / 3, or a linked item that
+    /// was never sent). Source 2 with a currency id (FUN_14053f8c0 / FUN_14053f940) keeps the line (kind 3: the open-box
+    /// announcement of "name:item id:count" in meso or merat), source 2 otherwise and source 3 look the item up by uid
+    /// (<see cref="LinkedItem"/>) and give <see cref="AnnouncementText"/>.
+    /// </summary>
+    public string Announce(string line)
+    {
+        var parts = ItemTooltip.SplitTokens(line ?? "", ',');
+        if (parts.Count < 4) return null;
+        int source = ItemTooltip.ParseInt(parts[0]);
+        _ = ulong.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out ulong uid);
+        int kind = ItemTooltip.ParseInt(parts[2]);
+        string args = parts[3];
+        if (Tables == null) return null;
+        if (source == 2 && (IsMesoAnnounceId((uint)uid) || IsMeratAnnounceId((uint)uid)))
+        {
+            if (kind != 3) return line;
+            var fields = ItemTooltip.SplitTokens(args, ':');
+            if (fields.Count != 3) return line;
+            string name = fields[0], item = Tables.ItemDisplayName(ItemTooltip.ParseInt(fields[1]));
+            string count = NumberText.Group(ItemTooltip.ParseInt(fields[2]).ToString());          // FUN_140763e10
+            return ClientFormat.Format(Tables.Common(IsMesoAnnounceId((uint)uid) ? "s_msg_item_open_item_announce_to_world_meso" : "s_msg_item_open_item_announce_to_world_merat"), name, item, count);
+        }
+        if (source is not (2 or 3) || LinkedItem((long)uid) is not { } linked) return null;
+        return AnnouncementText(args, linked, kind);
+    }
+
+    /// <summary>
+    /// FUN_140d2b190 (:285): the announcement text of a linked item by what it came from. Kind 1 s_..0x960 of the args and the
+    /// item's link; 2 "name:filter" in 0x962 with the item's max stat lines (<see cref="ItemTooltip.MaxStatLines"/>); 3 and 6
+    /// "name:item id" in s_msg_item_open_item_announce_to_world / s_msg_item_identified_item_announce_to_world; 4 0xc42; 5
+    /// s_item_merge_chat_maxoption with the merge option's first line; another kind "". A kind 2 / 3 / 6 whose fields do not fit
+    /// gives "".
+    /// </summary>
+    public string AnnouncementText(string args, Item item, int kind)
+    {
+        var tip = new ItemTooltip(Model, 0);
+        string link = LinkMarkup("'event:itemTooltip," + ((ulong)item.Uid).ToString(CultureInfo.InvariantCulture) + ",3,"
+            + ((ulong)item.Uid).ToString(CultureInfo.InvariantCulture) + "," + ((uint)item.ItemId).ToString(CultureInfo.InvariantCulture) + ","
+            + item.Rarity.ToString(CultureInfo.InvariantCulture) + "'",
+            "#" + Tables.Items.TextColor(item.Rarity).ToString("x", CultureInfo.InvariantCulture), tip.Name(item));       // FUN_140d2e6f0
+        var t = Tables;
+        switch (kind)
+        {
+            case 1: return ClientFormat.Format(t.Common(0x960), args, link);
+            case 2:
+            {
+                var fields = ItemTooltip.SplitTokens(args, ':');
+                string first = fields.Count > 0 ? fields[0] : "", second = fields.Count > 1 ? fields[1] : "";
+                return ClientFormat.Format(t.Common(0x962), first, link, tip.MaxStatLines(item, second));
+            }
+            case 3 or 6:
+            {
+                var fields = ItemTooltip.SplitTokens(args, ':');
+                if (fields.Count != 2) return "";
+                return ClientFormat.Format(t.Common(kind == 3 ? "s_msg_item_open_item_announce_to_world" : "s_msg_item_identified_item_announce_to_world"),
+                    fields[0], t.ItemDisplayName(ItemTooltip.ParseInt(fields[1])), link);
+            }
+            case 4: return ClientFormat.Format(t.Common(0xc42), args, link);
+            case 5: return ClientFormat.Format(t.Common("s_item_merge_chat_maxoption"), args, link, tip.MergeOptionFirstLine(item));
+        }
+        return "";
+    }
     /// <summary>CUserCommandCli::ExecuteInternal(text), a type 10 line (<see cref="UserCommands.ExecuteInternal"/>).</summary>
     public Action<string> UserCommand;
     /// <summary>ShowChatBalloon(name, text, type), the speech balloon over the speaker (<see cref="ChatSpeakerBalloon.Show"/>).</summary>
@@ -838,9 +941,7 @@ public sealed class MessengerBrowser
 
     /// <summary>
     /// vfunc_84 (:2829). The text (the reader's: a common string id's GetStringCommon, else the packet's) loses its P, BR,
-    /// TEXTFORMAT and FONT tags (FUN_140d2c650 / <see cref="RemoveHtmlTag"/>). STILL-OPEN: CBanTextChecker's
-    /// MaskBannedWords and FilterReservedWords and CDynamicBanWordManager::FilterText are not ported, so the text is not
-    /// masked. An empty text or a blinded name ends it; then by type: 5 the common string 0x4d as the text and as a system
+    /// TEXTFORMAT and FONT tags (FUN_140d2c650 / <see cref="RemoveHtmlTag"/>), then masked (<see cref="FilterChatText"/>). An empty text or a blinded name ends it; then by type: 5 the common string 0x4d as the text and as a system
     /// notice; 6 FormatStringId(0x8cd, name) as a notice; 3 a whisper (the block reply, else each window's
     /// <see cref="MessengerController.WhisperFrom"/>, the notify dialog and the whisper sound); 0x11 and 0x1a the text as a
     /// logged notice; 0xd / 0xe the same, or FUN_141add1f0 for string id 0x35; 0xf only when the announcement is usable;
@@ -860,6 +961,10 @@ public sealed class MessengerBrowser
         int type = m.Type;
         long charId = m.CharacterId;
         text = RemoveChatTags(text);
+        // MaskBannedWords + FilterReservedWords (uimessenger.cpp:2837-2841). CDynamicBanWordManager::FilterText (:2842-2851) is
+        // unreachable: it returns 0 until a list arrives in recv op 0x000E (CDynamicBanWordManager::Read @0x14034a2c0), and
+        // neither server writes that packet (no writer for it in the Maple2 fork or MapleServer2).
+        text = FilterChatText(text);
         // another player's line is shown as typed, except for client-built item links / emoticons (PlayerText.Chat)
         // and party/chaos DPS meter notices on party chat (type 7: UIPartyDPSDialog / UIChaosDPSDialog onNotice,
         // uipartydialog.cpp:1342-1368, uichaosdpsdialog.cpp:238-264), whose template <b> tags render bold as in retail
@@ -892,7 +997,7 @@ public sealed class MessengerBrowser
                 else ShowSystemNotice?.Invoke(text, 1, true);
                 break;
             case 0xf:
-                if (Announcement(text) is not { } line) return;
+                if (Announce(text) is not { } line) return;
                 text = line;
                 break;
             case 0x10 or 0x19:

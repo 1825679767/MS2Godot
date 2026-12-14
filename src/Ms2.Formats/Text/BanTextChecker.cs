@@ -31,20 +31,24 @@ public sealed class BanTextChecker
         public readonly Dictionary<char, Node> Children = new();
         public int Depth;
         public bool WordEnd;
+        /// <summary>The table's "word,replacement" text; empty when the entry has none (the filters then mask with '*').</summary>
+        public string Replacement = "";
     }
 
-    readonly Node banWord = new(), banWordAll = new(), reserveWord = new(), reserveIdAny = new(), ugcBanWord = new(), startWith = new();
+    readonly Node banUrl = new(), banWord = new(), banWordAll = new(), reserveWord = new(), reserveIdAny = new(), ugcBanWord = new(), startWith = new();
     readonly HashSet<string> reserveIdAll = new(StringComparer.Ordinal);
     readonly Dictionary<int, int> charClass = new();
     readonly Func<string, string> commonString;
 
     public Country ClientCountry = Country.Korea;
 
-    /// <param name="readTable">Returns a table file's xml text by file name (for example "banWord.xml"), or null.</param>
+    /// <param name="readTable">Returns a table file's xml text by file name (for example "banWord.xml"), or null. "banUrl.xml" is the
+    /// Table folder's file (CBanTextChecker::LoadTables @0x140224b20), the others the locale's string folder.</param>
     /// <param name="commonString">Looks up a common string by its key (for example "s_ban_check_err_min_length"), or null.</param>
     public BanTextChecker(Func<string, string> readTable, Func<string, string> commonString = null)
     {
         this.commonString = commonString;
+        LoadWords(readTable("banUrl.xml"), banUrl);
         LoadWords(readTable("banWord.xml"), banWord);
         LoadWords(readTable("reserveWord.xml"), reserveWord);
         foreach (var name in Names(readTable("reserveIDAll.xml"))) reserveIdAll.Add(name);
@@ -75,7 +79,13 @@ public sealed class BanTextChecker
             }
             return strings.GetValueOrDefault(key);
         }
-        return new BanTextChecker(f => Read($"string/{lang}/{f}"), Common);
+        // GetXmlPath("Table", "banUrl.xml"): the locale folder's file (table/kr/ or table/na/), then the plain path
+        string banUrl = TablePath.Resolve(packs, "banUrl.xml");
+        return new BanTextChecker(f => f == "banUrl.xml" ? (banUrl == null ? null : Read(banUrl)) : Read($"string/{lang}/{f}"), Common)
+        {
+            // DAT_143ab0248: the service region of the data (0 KR, 2 NA); it picks the start-with pass and the name letters
+            ClientCountry = (Country)Ms2.Ui.LobbyFeatures.RegionOf(packs),
+        };
     }
 
     static IEnumerable<string> Names(string xml)
@@ -95,11 +105,11 @@ public sealed class BanTextChecker
         foreach (var name in Names(xml))
         {
             var parts = name.Split(',', StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length is 1 or 2) Insert(trie, parts[0]);
+            if (parts.Length is 1 or 2) Insert(trie, parts[0], parts.Length == 2 ? parts[1] : "");
         }
     }
 
-    static void Insert(Node trie, string word)
+    static void Insert(Node trie, string word, string replacement)
     {
         var n = trie;
         foreach (char ch in word)
@@ -108,6 +118,7 @@ public sealed class BanTextChecker
             n = c;
         }
         n.WordEnd = true;
+        n.Replacement = replacement;
     }
 
     /// <summary>TextFilterUnit::Find: the first position at or after <paramref name="start"/> where a word matches (longest word there).</summary>
@@ -191,6 +202,130 @@ public sealed class BanTextChecker
             start++;
         }
         return false;
+    }
+
+    /// <summary>The client's GM grade from which the word filters let the text through (DAT_143ab2914 >= 0x32, commonstringtable.cpp:1230).</summary>
+    public const int FilterExemptGrade = 0x32;
+
+    /// <summary>The "//qq.com" and "www.qq.com" addresses the URL filter shields: the text is hashed over them and back (BuildUrlHashes
+    /// @0x140228740 formats GetUrlHash, a x33 + char sum, with "%d" of the unsigned value read as the 32-bit result).</summary>
+    static readonly (string Url, string Hash)[] UrlHashes = { ("//qq.com", UrlHash("//qq.com")), ("www.qq.com", UrlHash("www.qq.com")) };
+
+    static string UrlHash(string url)
+    {
+        uint h = 0;
+        foreach (char ch in url) h = (h << 5) + h + ch;
+        return ((int)h).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    readonly Dictionary<uint, string[]> serverWords = new();
+
+    /// <summary>CBanTextChecker::SetBanWords (@0x1402271a0): a chat filtering game event's words, masked to "*" by <see cref="MaskBannedWords"/>
+    /// until <see cref="RemoveBanWords"/> of the same key.</summary>
+    public void SetBanWords(uint key, IEnumerable<string> words) { lock (serverWords) serverWords[key] = words.ToArray(); }
+
+    /// <summary>CBanTextChecker::RemoveBanWords (@0x140227280).</summary>
+    public void RemoveBanWords(uint key) { lock (serverWords) serverWords.Remove(key); }
+
+    static string ReplacementAt(Node trie, string s, int pos, int len)
+    {
+        var n = trie;
+        for (int k = 0; k < len; k++) n = n.Children[char.ToLowerInvariant(s[pos + k])];
+        return n.Replacement.Length > 0 ? n.Replacement : new string('*', len);
+    }
+
+    static string Splice(string s, int pos, int len, string replacement) => string.Concat(s.AsSpan(0, pos), replacement, s.AsSpan(pos + len));
+
+    /// <summary>One CAtlString::Tokenize(" ") step from <paramref name="start"/>: the token's length, and the next start (-1 at the end).</summary>
+    static int NextToken(string s, ref int start)
+    {
+        if (start >= 0 && start < s.Length)
+        {
+            int from = start;
+            while (from < s.Length && s[from] == ' ') from++;
+            if (from < s.Length)
+            {
+                int end = from;
+                while (end < s.Length && s[end] != ' ') end++;
+                start = end + 1;
+                return end - from;
+            }
+        }
+        start = -1;
+        return 0;
+    }
+
+    /// <summary>CBanTextChecker::FilterBanWords (@0x140226cd0): banWord entries replaced by their text (or '*' x length), startWithWord
+    /// entries (not for the country 2), then banWordAll entries that are a whole space-separated word. A grade of 0x32 or more is not filtered.
+    /// Returns <paramref name="text"/> itself when nothing matches, with no allocation.</summary>
+    public string FilterBanWords(string text, int gmGrade = 0)
+    {
+        if (string.IsNullOrEmpty(text) || gmGrade >= FilterExemptGrade) return text;
+        bool startWithOn = ClientCountry != Country.Region2;
+        int start = 0;
+        while (Find(banWord, text, start, out int pos, out int len))
+        {
+            var rep = ReplacementAt(banWord, text, pos, len);
+            text = Splice(text, pos, len, rep);
+            start = pos + rep.Length;
+        }
+        start = 0;
+        while (startWithOn && Find(startWith, text, start, out int pos, out int len))
+        {
+            text = Splice(text, pos, len, ReplacementAt(startWith, text, pos, len));
+            start = text.IndexOf(' ', pos);
+            if (start < 0) break;
+            start++;
+        }
+        start = 0;
+        while (Find(banWordAll, text, start, out int pos, out int len))
+        {
+            int tok = start, tokLen = 0;
+            while (tok >= 0 && tok <= pos) tokLen = NextToken(text, ref tok);
+            if (tokLen == len) text = Splice(text, pos, len, ReplacementAt(banWordAll, text, pos, len));
+            start = text.IndexOf(' ', pos);
+            if (start < 0) break;
+            start++;
+        }
+        return text;
+    }
+
+    /// <summary>CBanTextChecker::MaskBannedWords (@0x140226980): <see cref="FilterBanWords"/>, then CR and LF become '*', "&amp;#" becomes "**" and
+    /// every word a chat filtering event set (<see cref="SetBanWords"/>) becomes "*". Returns the text itself when it needs none.</summary>
+    public string MaskBannedWords(string text, int gmGrade = 0)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        text = FilterBanWords(text, gmGrade);
+        if (text.AsSpan().IndexOfAny('\r', '\n') >= 0) text = text.Replace('\r', '*').Replace('\n', '*');
+        if (text.Contains("&#", StringComparison.Ordinal)) text = text.Replace("&#", "**", StringComparison.Ordinal);
+        if (serverWords.Count > 0)
+            lock (serverWords)
+                foreach (var words in serverWords.Values)
+                    foreach (var w in words)
+                        if (w.Length > 0) text = text.Replace(w, "*", StringComparison.Ordinal);
+        return text;
+    }
+
+    /// <summary>CBanTextChecker::FilterReservedWords (@0x140226b10): the banUrl.xml entries replaced by their text (or '*' x length), with the
+    /// qq.com addresses hashed out of the way and back. Not for a grade of 0x32 or more, nor while content 0x3a is shut down
+    /// (<paramref name="urlContentShutdown"/>). Returns the text itself when nothing matches, with no allocation.</summary>
+    public string FilterReservedWords(string text, int gmGrade = 0, bool urlContentShutdown = false)
+    {
+        if (string.IsNullOrEmpty(text) || gmGrade >= FilterExemptGrade || urlContentShutdown || banUrl.Children.Count == 0) return text;
+        bool hashed = false;
+        foreach (var (url, hash) in UrlHashes)
+            if (text.Contains(url, StringComparison.Ordinal)) { text = text.Replace(url, hash, StringComparison.Ordinal); hashed = true; }
+        int start = 0;
+        while (Find(banUrl, text, start, out int pos, out int len))
+        {
+            var rep = ReplacementAt(banUrl, text, pos, len);
+            text = Splice(text, pos, len, rep);
+            start = pos + rep.Length;
+        }
+        if (hashed)
+            foreach (var (url, hash) in UrlHashes)
+                text = text.Replace(hash, url, StringComparison.Ordinal);
+        return text;
     }
 
     /// <summary>ScanLimit: 0 fits, 1 too short (or spaces only), 2 too long, 3 a character the limit does not allow.</summary>

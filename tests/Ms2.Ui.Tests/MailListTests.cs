@@ -108,6 +108,129 @@ public class MailListTests
         Assert.That(u.HasClaimed(), Is.True);
     }
 
+    /// <summary>FUN_1419e9460 (uimaillistdialog.cpp:263): a benefit other than the merat kinds (2, 8) becomes a "token{n}"
+    /// member holding FUN_1419e9400's price text, FUN_1418fec00(GetPayType(type), amount, false).</summary>
+    [Test]
+    [GameData]
+    public void ABenefitIsATokenMemberWithItsPriceText()
+    {
+        var m = M(101, 7, 5);
+        m.Benefits.Add(new MailBenefit { Type = 0, Sub = 0, Amount = 12345 });
+        m.Benefits.Add(new MailBenefit { Type = 2, Sub = 0, Amount = 9 });    // merat: its own member, no token
+        m.Benefits.Add(new MailBenefit { Type = 3, Sub = 0, Amount = 40 });
+        m.Benefits.Add(new MailBenefit { Type = 4, Sub = 1, Amount = 5 });    // sub other than 0: skipped
+        m.Benefits.Add(new MailBenefit { Type = 5, Sub = 0, Amount = 6, UsedTime = 1 });    // used: no amount, skipped
+        var book = Book(m);
+        var (_, c, _) = Load(book);
+        var info = c.MailInfoMembers(7).ToDictionary(x => x.Item1, x => x.Item2);
+        string first = (string)info["token1"], second = (string)info["token2"];
+        Assert.That(info.Keys.Where(k => k.StartsWith("token")), Is.EqualTo(new[] { "token1", "token2" }));
+        Assert.That(first, Does.Contain("12,345"));
+        Assert.That(second, Does.Contain("40"));
+        Assert.That(first, Is.EqualTo(c.PriceText(0, 12345)));
+        Assert.That(second, Is.EqualTo(c.PriceText(3, 40)));
+        Assert.That(first, Is.Not.EqualTo(second.Replace("40", "12,345")), "each pay type has its own icon");
+    }
+
+    /// <summary>WeddingManager::ReadTicketMail (weddingmanager.cpp:1094): a kind 0x70 mail's xml becomes the nested "wedding"
+    /// member, set before the sender (uimaillistdialog.cpp:508-512).</summary>
+    [Test]
+    [GameData]
+    public void ATicketMailCarriesItsWeddingMember()
+    {
+        var m = M(0x70, 9, 5);
+        var (_, c, _) = Load(Book(m));
+        var halls = tables.WeddingHalls;
+        int package = 0, hall = 0;
+        for (int p = 1; p < 20 && hall == 0; p++)
+            for (int h = 1; h < 20; h++)
+                if (halls.FieldId(p, h, false) != 0) { package = p; hall = h; break; }
+        if (hall == 0) { Assert.Ignore("no wedding hall in this data"); return; }
+        long date = 1_700_000_000;
+        m.Text68 = $"<ms2><wedding groom=\"Ann\" bride=\"Bo\" date=\"{date}\" package=\"{package}\" hall=\"{hall}\" cancelMail=\"1\"/></ms2>";
+        var info = c.MailInfoMembers(9);
+        Assert.That(info[0].Item1, Is.EqualTo("wedding"), "set before the sender");
+        var w = c.ReadTicketMail(m).ToDictionary(x => x.Item1, x => x.Item2);
+        var tm = Ms2.Net.MsTime.LocalTm(date);
+        Assert.That(w["groom"], Is.EqualTo("Ann"));
+        Assert.That(w["bride"], Is.EqualTo("Bo"));
+        Assert.That(w["cancelMail"], Is.EqualTo(true));
+        Assert.That(w["date"], Is.EqualTo(Ms2.Quest.ClientFormat.Format(tables.Common("s_common_year_month_day_hour"), tm.Year, tm.Month, tm.Day, tm.Hour)));
+        Assert.That(w["hall"], Is.EqualTo(tables.MapName(halls.FieldId(package, hall, WeddingHallTable.IsNight(date)))));
+        Assert.That((string)w["hall"], Is.Not.Empty);
+        // a body that is not the ticket xml, or a mail of another kind, has none of it
+        m.Text68 = null;
+        Assert.That(c.ReadTicketMail(m), Is.Empty, "no body: the empty members, not an exception");
+        m.Text68 = "no xml";
+        Assert.That(c.ReadTicketMail(m), Is.Empty);
+        Assert.That(c.MailInfoMembers(9)[0].Item1, Is.EqualTo("wedding"));
+        var other = M(101, 4, 5);
+        Assert.That(Load(Book(other)).Item2.MailInfoMembers(4).Select(x => x.Item1), Does.Not.Contain("wedding"));
+    }
+
+    /// <summary>MailItemSlot::vfunc_0 (mailitemslot.cpp:84): a slot of an ad or attachment shows its item's tooltip with the
+    /// slot's value (m_nValue) as the use period in minutes (FUN_1409cf010, string 0xc2 over 0xc5 / 0xc6 / 199) and an empty
+    /// "enablePuton"; a name that is not a mail slot has none.</summary>
+    [Test]
+    [GameData]
+    public void AnAdSlotTooltipShowsTheItemWithItsValueAsTheUsePeriod()
+    {
+        var m = M(200, 8, 5);
+        m.Ads[0] = new MailAd(15000001, 1, 1, 90, 0, 100, 80);        // 90 minutes: 1h 30m
+        m.Ads[1] = new MailAd(15000001, 1, 1, 1500, 0, 100, 80);      // 1 day 1 hour
+        var (h, c, _) = Load(Book(m));
+        if (tables.Items.Get(15000001) == null) { Assert.Ignore("no item 15000001 in this data"); return; }
+        h.Model.HasLocalPlayer = true;
+        Assert.That(c.MailInfoMembers(8).Single(x => x.Item1 == "binding").Item2, Is.EqualTo(2));
+        string one = Ms2.Quest.ClientFormat.Format(tables.Common(0xc2), Ms2.Quest.ClientFormat.Format(tables.Common(0xc6), 1)
+            + " " + Ms2.Quest.ClientFormat.Format(tables.Common(199), 30));
+        string two = Ms2.Quest.ClientFormat.Format(tables.Common(0xc2), Ms2.Quest.ClientFormat.Format(tables.Common(0xc5), 1)
+            + " " + Ms2.Quest.ClientFormat.Format(tables.Common(0xc6), 1));
+        var tip0 = c.GetSlotTooltip("MailListDialog.0");
+        var tip1 = c.GetSlotTooltip("MailListDialog.1");
+        Assert.That(tip0, Is.Not.Null);
+        Assert.That(tip0["itemUsePeriod"], Is.EqualTo(one));
+        Assert.That(tip1["itemUsePeriod"], Is.EqualTo(two));
+        Assert.That(tip0["enablePuton"], Is.EqualTo(""));
+        Assert.That(tip0.ContainsKey("name") || tip0.ContainsKey("itemName") || tip0.Count > 3, Is.True, "the item's own tooltip");
+        Assert.That(c.GetSlotTooltip("MailListDialog.4"), Is.Null);
+    }
+
+    /// <summary>UIMailListDialog::FUN_1419e8b70 (@0x1419e8b70, uimaillistdialog.cpp:769): the ad bill dialog's tooltip callback
+    /// gives the item tooltip (ASTooltip flags 0x20, FUN_1409e1770 of item id and rank) of the ad in the hovered row's slot,
+    /// and nothing for a missing row, a nullish object or a mail that is gone.</summary>
+    [Test]
+    [GameData]
+    public void TheAdBillRowTooltipIsTheTooltipOfThatRowsAd()
+    {
+        var adMail = new MailInfo { Kind = 200, Id = 56, Sender = "shop", Title = "ad", SentTime = 10, ExpireTime = 100_000, AdName = "Bundle", AdEnd = 5000 };
+        var book = Book(adMail);
+        var (h, c, _) = Load(book);
+        var ids = ItemFunctionSweepTests.ItemIds(packs).Where(id => tables.Items.Get(id) != null).Take(2).ToList();
+        adMail.Ads[1] = new MailAd(ids[0], 1, 1, 0, 0, 300, 250);       // slot 0 is empty: the rows are slots 1 and 3
+        adMail.Ads[3] = new MailAd(ids[1], 1, 2, 0, 0, 300, 250);
+        c.ServerTime = () => 1000;
+        c.HasMerat = _ => true;
+        h.Model.HasLocalPlayer = true;
+        var bills = new List<MarketBillParam>();
+        c.OpenMarketBill += bills.Add;
+        c.OnCallback("onBuyAd", new object[] { "56" });
+        var param = bills.Single();
+        Assert.That(param.Tooltip, Is.Not.Null);
+        var obj = new object();
+
+        var row0 = param.Tooltip(new object[] { obj, 0.0 }, param);
+        var row1 = param.Tooltip(new object[] { obj, 1.0 }, param);
+        Assert.That(row0, Is.Not.Null);
+        Assert.That(row0["itemName"], Is.EqualTo(tables.ItemName(ids[0])));
+        Assert.That(row1["itemName"], Is.EqualTo(tables.ItemName(ids[1])));
+        Assert.That(row1["itemGrade"], Is.EqualTo(2));
+        Assert.That(param.Tooltip(new object[] { obj, 2.0 }, param), Is.Null);
+        Assert.That(param.Tooltip(new object[] { null, 0.0 }, param), Is.Null);
+        book.Remove(56, true);
+        Assert.That(param.Tooltip(new object[] { obj, 0.0 }, param), Is.Null);
+    }
+
     // ---- the movie ----
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
