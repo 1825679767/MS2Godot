@@ -4,8 +4,8 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// No place in game/ writes an engine clip's loop mode but the one build of a clip from its kf (ModelBuilder.BuildAnimation,
-/// which takes it from the kf's cycle type through ClipCache.LoopMode): CAnimationManager::PlayAnimation
+/// No place in game/ writes an engine clip's loop mode but the one build of a clip from its kf (ModelBuilder.NewClip, which
+/// takes it from the kf's cycle type through ClipCache.LoopMode; a body's sequence and a worn item's controllers start there): CAnimationManager::PlayAnimation
 /// (animationmanager.cpp:238-290) plays a sequence without touching its cycle, and a clip is shared by every body that plays
 /// it, so a write at a play would change it for all of them (and clear their players' track caches). A play that wants a
 /// sequence once or held reads its first pass (SequencePass) instead. The scene checks under game/tests/ are not scanned;
@@ -15,7 +15,7 @@ public class ClipLoopModeWriteSiteTests
 {
     static readonly Regex Write = new(@"\bLoopMode\s*=(?!=)|SetLoopMode\s*\(|PropertyName\.LoopMode\b|""loop_mode""|\bset_loop_mode\b");
 
-    /// <summary>The one reviewed write: the clip's build sets the mode of its kf's cycle.</summary>
+    /// <summary>The one reviewed write: the clip's build (NewClip) sets the mode of its kf's cycle.</summary>
     const string BuildFile = "scripts/ModelBuilder.cs";
     const string BuildText = "LoopMode = ClipCache.LoopMode(kf.Cycle)";
 

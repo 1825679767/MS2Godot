@@ -202,7 +202,7 @@ public sealed class ModelBuilder
     public static Animation BuildAnimation(ClipSamples samples, ModelData md, double fps = 30.0)
     {
         var kf = samples.Kf;
-        var anim = new Animation { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+        var anim = NewClip(kf);
         // the engine copies the path, the property name and the packed keys: each wrapper is let go here, not left to the
         // finalizer, and a bone's tracks (consecutive) share one path
         string last = null;
@@ -260,10 +260,23 @@ public sealed class ModelBuilder
             catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
+        // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
+        for (int i = 0; i < nif.Blocks.Count; i++)
+        {
+            if (nif.Blocks[i].Type != "NiTransformController") continue;
+            try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
+            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
+            break;
+        }
         return md;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, KfAnimation> controllers = new();
+
+    /// <summary>The transform controllers of a model this builder read (<see cref="KfAnimation.FromControllers"/>, a looping
+    /// clip when any controller loops), null when its nif has none that moves a node.</summary>
+    public static KfAnimation ControllersOf(ModelData md) => md != null && controllers.TryGetValue(md, out var c) ? c : null;
 
     /// <summary>The NiPhysX chain (<see cref="PhysXChain"/>) of a model this builder read, null when its nif has no D6 joint
     /// (every jointed item chain is a kfm model's nif; the census in PhysXChainTests).</summary>
@@ -292,6 +305,70 @@ public sealed class ModelBuilder
     /// are then shared by every body of the model: a body that changes a material value takes its own copy first (a surface
     /// override: NpcLayer.GatherBoostMaterials, EquipApplier's dyes, NodeFade) or sets an instance value.
     /// </summary>
+    /// <summary>
+    /// <see cref="Build"/> for an effect nif read from <paramref name="nifEntry"/> in the effect archive: its texture names
+    /// resolve as the client resolves them. CFileSystem::FindTexturePath (filesystem.cpp:708-747) tries the nif's own folder
+    /// with the lower-cased name first, then the table of its kind: a nif under the effect folder takes table 0, which
+    /// FUN_14039ee50 (filesystem.cpp:1351-1378) fills with the files under the effect folder's textures/ only
+    /// (MS2SearchTexturePath::GetNextSearchPath, ms2searchtexturepath.cpp:37-48, asks it with the nif's folder,
+    /// nifeffectparam.cpp:1525-1540). An item's archive or the model textures can hold another file of the same name (the
+    /// floria fairy mantle's 11850083_c_mtfloriafairy_s.dds: DXT5 with alpha in the effect textures, DXT1 without in
+    /// item_mantle), so the builder's archive order alone could take the wrong one. A name in neither falls back to that order.
+    /// </summary>
+    public Node3D BuildEffect(ModelData md, string name, string nifEntry)
+    {
+        var was = effectNifDir;
+        int slash = nifEntry.Replace('\\', '/').LastIndexOf('/');
+        effectNifDir = slash < 0 ? "" : nifEntry[..(slash + 1)].Replace('\\', '/').ToLowerInvariant();
+        try { return Build(md, name); }
+        finally { effectNifDir = was; }
+    }
+
+    /// <summary>The effect archive folder of the effect nif <see cref="BuildEffect"/> builds (null outside it). Main thread
+    /// only: the main-thread loads (<see cref="Texture"/>, <see cref="FrameImage"/>, <see cref="FlipArray"/>) hand it to the
+    /// lookup; a worker's lookup (<see cref="FindQuiet"/>) never reads it, so a field texture a worker resolves while the
+    /// main thread builds an effect is not taken from that effect's folder.</summary>
+    string effectNifDir;
+    const string EffectArchive = "Resource/Model/Effect", EffectTextureFolder = "textures/";
+
+    /// <summary>A texture cache key: an effect nif's names resolve by its folder (<see cref="BuildEffect"/>), so they are
+    /// kept apart from the builder's own.</summary>
+    static string TextureCacheKey(string fileName, string effectDir) => effectDir == null ? fileName : "fx:" + effectDir + "|" + fileName;
+
+    /// <summary>The effect archive entry an effect nif's texture name resolves to (FindTexturePath: its own folder, then the
+    /// effect textures table; the .dds of the same name after each, as <see cref="FindTexture"/>); null when neither has it.
+    /// <paramref name="effectDir"/> is the nif's folder (<see cref="effectNifDir"/>), passed in by the caller.</summary>
+    string EffectTextureEntry(string fileName, string effectDir)
+    {
+        string n = fileName.Trim().Replace('\\', '/');
+        // a name that starts with '.' drops up to its first '/' (filesystem.cpp:712-715)
+        if (n.StartsWith('.') && n.IndexOf('/') is var s and >= 0) n = n[(s + 1)..];
+        n = n.ToLowerInvariant();
+        string dds = n.EndsWith(".dds", StringComparison.Ordinal) ? null : System.IO.Path.ChangeExtension(n, ".dds");
+        // the table is keyed by file name (filesystem.cpp:1360-1361), so a name with a folder in it finds nothing there
+        string file = n[(n.LastIndexOf('/') + 1)..];
+        if (packs.Exists(EffectArchive, effectDir + n)) return effectDir + n;
+        if (dds != null && packs.Exists(EffectArchive, effectDir + dds)) return effectDir + dds;
+        if (file != n) return null;
+        var table = EffectTextureTable();
+        return table.TryGetValue(n, out var e) ? e : dds != null && table.TryGetValue(dds, out e) ? e : null;
+    }
+
+    static readonly PackCache<Dictionary<string, string>> effectTextures = new();
+
+    /// <summary>The effect textures table (texturePaths[0]): every file under the effect folder's textures/, at any depth,
+    /// by its file name, the first one listed winning. CFileSystem::FUN_14039ee50 (filesystem.cpp:1351-1378) walks each
+    /// archive's texture paths and inserts (file name, path) for each one under effectDirectory + "textures/" (std::map
+    /// insert, so a later path of the same name is dropped): the seagull fishing rod's 19000069_fishingrod069_s.dds is
+    /// textures/bg/'s, not the model textures' bg_map file of that name. Made once per pack set.</summary>
+    Dictionary<string, string> EffectTextureTable() => effectTextures.GetValue(packs, static p =>
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in p.List(EffectArchive))
+            if (e.StartsWith(EffectTextureFolder, StringComparison.OrdinalIgnoreCase)) map.TryAdd(e[(e.LastIndexOf('/') + 1)..], e);
+        return map;
+    });
+
     public Node3D Build(ModelData md, string name, Dictionary<ModelMesh, ArrayMesh> meshes)
     {
         var was = buildMeshes;
@@ -1834,7 +1911,8 @@ public sealed class ModelBuilder
     /// <summary>A flipbook's frames as one texture array, or null when a frame is missing or the sizes differ.</summary>
     Texture2DArray FlipArray(string[] frames)
     {
-        string key = string.Join("|", frames);
+        string dir = effectNifDir;
+        string key = (dir == null ? "" : "fx:" + dir + "|") + string.Join("|", frames);
         keep?.Use("flip:" + key);
         if (flipArrays.TryGetValue(key, out var arr)) return arr;
         // the decoded frames are let go once the array is made (CreateFromImages copies their pixels to the texture), not left
@@ -1846,7 +1924,7 @@ public sealed class ModelBuilder
             bool whole = true;
             foreach (var f in frames)
             {
-                var img = FrameImage(f);
+                var img = FrameImage(f, dir);
                 if (img == null) { whole = false; break; }
                 list.Add(img);
                 if (img.GetSize() != list[0].GetSize() || img.GetFormat() != list[0].GetFormat() || img.HasMipmaps() != list[0].HasMipmaps())
@@ -1878,14 +1956,16 @@ public sealed class ModelBuilder
 
     public Texture2D Texture(string fileName)
     {
-        keep?.Use("tex:" + fileName.ToLowerInvariant());
-        if (textures.TryGetValue(fileName, out var t)) return t;
-        var (archive, entry) = Find(fileName);
+        string dir = effectNifDir;
+        string key = TextureCacheKey(fileName, dir);
+        keep?.Use("tex:" + key.ToLowerInvariant());
+        if (textures.TryGetValue(key, out var t)) return t;
+        var (archive, entry) = FindTexture(fileName, true, dir);
         // the process's texture cache (NifCache, the client's CNifLoadingService): a texture a field, an effect or
         // a character view loaded before is not read and decoded again; class 5 (DependTime) as the field's
         // palette textures and the item and effect texture loads take it
         var tex = entry == null ? null : Dds(archive, entry);
-        textures[fileName] = tex;
+        textures[key] = tex;
         return tex;
     }
 
@@ -1894,9 +1974,9 @@ public sealed class ModelBuilder
     /// GetImage: that reads the texture back from the GPU through the rendering server, a wait on the render thread (with a
     /// separate render thread, until it has drawn the frame before) and a readback per frame, on an effect's first play.
     /// </summary>
-    Image FrameImage(string fileName)
+    Image FrameImage(string fileName, string effectDir)
     {
-        var (archive, entry) = Find(fileName);
+        var (archive, entry) = FindTexture(fileName, true, effectDir);
         if (entry == null) return null;
         // pixels a worker decoded for the frame (Stage) go to the array as they are
         if (staged.Remove(TextureKey(archive, entry), out var img)) return img;
@@ -1904,16 +1984,12 @@ public sealed class ModelBuilder
         return Decode(archive, entry);
     }
 
-    /// <summary>The archive entry of a NIF's texture name (a warning when no archive has it).</summary>
-    (string Archive, string Entry) Find(string fileName, bool warn = true)
-    {
-        return FindTexture(fileName, warn);
-    }
-
     /// <summary>The archive entry of a NIF's texture name in <see cref="TextureArchives"/> (null archive and entry when none
-    /// has it; a warning then when <paramref name="warn"/>).</summary>
-    internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false)
+    /// has it; a warning then when <paramref name="warn"/>). An effect nif's name (<paramref name="effectDir"/> its folder, see
+    /// <see cref="BuildEffect"/>) is looked up as the client looks it up first. Reads no builder state, so any thread may call it.</summary>
+    internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false, string effectDir = null)
     {
+        if (effectDir != null && EffectTextureEntry(fileName, effectDir) is { } fx) return (EffectArchive, fx);
         var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
         if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
         return (archive, entry);
@@ -2000,7 +2076,7 @@ public sealed class ModelBuilder
 
     /// <summary>The archive entry of a NIF's texture name, for a worker: <see cref="Texture"/>'s lookup without its warning
     /// (the main thread's load of the name warns); PackSet's lookups take its lock.</summary>
-    internal (string Archive, string Entry) FindQuiet(string fileName) => Find(fileName, false);
+    internal (string Archive, string Entry) FindQuiet(string fileName) => FindTexture(fileName, false, null);
 
     /// <summary>A NIF texture name's pixels decoded on a worker (<see cref="FindQuiet"/> then <see cref="DecodeOffThread"/>);
     /// null when the packs do not hold it.</summary>
@@ -2073,13 +2149,18 @@ public sealed class ModelBuilder
     /// a key lands within 2 ms of the evaluator's own (the flip keys are steps, 0.05 s apart on the firepots).</summary>
     const double FlipStep = 1.0 / 600.0;
 
+    /// <summary>An empty clip of kf <paramref name="kf"/>'s length that runs by its cycle type (<see cref="ClipCache.LoopMode"/>):
+    /// the one place a clip's loop mode is written; every clip built from a kf (a body's sequence, a worn item's own
+    /// controllers) starts here and its mode is never written again.</summary>
+    public static Animation NewClip(KfAnimation kf) => new() { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+
     /// <summary>Samples a KF sequence into a Godot animation on the model's skeleton bones, and the material
     /// alpha it drives (<see cref="KfAnimation.MaterialAlpha"/>) as a value track on each mesh of that name.
     /// <paramref name="bones"/> false: the alpha tracks only, no bone is sampled (a baked body: the bake draws the pose).
     /// The clip runs by the kf's cycle type (<see cref="ClipCache.LoopMode"/>), set here and never written again.</summary>
     public static Animation BuildAnimation(KfAnimation kf, ModelData md, double fps = 30.0, bool bones = true)
     {
-        var anim = new Animation { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+        var anim = NewClip(kf);
         int nfr = FrameCount(kf, fps);
         var bad = new bool[nfr];
         if (bones)

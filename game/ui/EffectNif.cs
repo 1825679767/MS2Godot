@@ -54,7 +54,8 @@ public static class EffectNif
         string entry = part.FilePath.Replace('\\', '/').ToLowerInvariant();
         var nif = NifFile.Load(builder.Spec, packs.Read(EffectArchive, entry));
         var md = ModelBuilder.Read(nif, EffectArchive + "/" + entry);
-        var root = builder.Build(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath));
+        // its texture names by the client's effect texture lookup (ModelBuilder.BuildEffect)
+        var root = builder.BuildEffect(md, System.IO.Path.GetFileNameWithoutExtension(part.FilePath), entry);
         var kf = KfAnimation.FromControllers(nif);
         AddLodCull(root, nif, md, part);
         if (kf != null)
