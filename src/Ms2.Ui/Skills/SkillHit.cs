@@ -1026,8 +1026,9 @@ public static class SkillHit
     {
         const string Prefix = "HeightFromGround_";
         if (keys == null) return 0;
-        foreach (var (_, text) in keys)
+        for (int i = 0; i < keys.Count; i++)   // by index: a foreach over the interface boxes the list's enumerator per call
         {
+            string text = keys[i].text;
             if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) continue;
             float h = Atof(text.AsSpan(Prefix.Length));
             if (Math.Abs(h) > 1e-6f) return h;   // IsNearlyEqual(m_fHeight, 0) holds until one sets it
