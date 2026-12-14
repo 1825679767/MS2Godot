@@ -202,7 +202,7 @@ public sealed class ModelBuilder
     public static Animation BuildAnimation(ClipSamples samples, ModelData md, double fps = 30.0)
     {
         var kf = samples.Kf;
-        var anim = new Animation { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+        var anim = NewClip(kf);
         // the engine copies the path, the property name and the packed keys: each wrapper is let go here, not left to the
         // finalizer, and a bone's tracks (consecutive) share one path
         string last = null;
@@ -2132,13 +2132,18 @@ public sealed class ModelBuilder
     /// a key lands within 2 ms of the evaluator's own (the flip keys are steps, 0.05 s apart on the firepots).</summary>
     const double FlipStep = 1.0 / 600.0;
 
+    /// <summary>An empty clip of kf <paramref name="kf"/>'s length that runs by its cycle type (<see cref="ClipCache.LoopMode"/>):
+    /// the one place a clip's loop mode is written; every clip built from a kf (a body's sequence, a worn item's own
+    /// controllers) starts here and its mode is never written again.</summary>
+    public static Animation NewClip(KfAnimation kf) => new() { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+
     /// <summary>Samples a KF sequence into a Godot animation on the model's skeleton bones, and the material
     /// alpha it drives (<see cref="KfAnimation.MaterialAlpha"/>) as a value track on each mesh of that name.
     /// <paramref name="bones"/> false: the alpha tracks only, no bone is sampled (a baked body: the bake draws the pose).
     /// The clip runs by the kf's cycle type (<see cref="ClipCache.LoopMode"/>), set here and never written again.</summary>
     public static Animation BuildAnimation(KfAnimation kf, ModelData md, double fps = 30.0, bool bones = true)
     {
-        var anim = new Animation { Length = (float)kf.Duration, LoopMode = ClipCache.LoopMode(kf.Cycle) };
+        var anim = NewClip(kf);
         int nfr = FrameCount(kf, fps);
         var bad = new bool[nfr];
         if (bones)

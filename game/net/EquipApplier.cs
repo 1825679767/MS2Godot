@@ -1660,7 +1660,7 @@ public sealed class EquipApplier
                     placed = new Node3D { Name = mi.Name + "_motion" };
                     att.AddChild(placed);
                     placed.AddChild(mi);
-                    motionClip ??= new Animation { Length = (float)controllers.Duration, LoopMode = ClipCache.LoopMode(controllers.Cycle) };
+                    motionClip ??= ModelBuilder.NewClip(controllers);
                     motionHost ??= att;
                     AddMotionTracks(motionClip, new NodePath($"{att.Name}/{placed.Name}/{mi.Name}"), keys, controllers.Duration);
                 }
