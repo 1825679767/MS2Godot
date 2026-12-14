@@ -160,4 +160,58 @@ public class SelfNodeSweepTests
         Assert.That(onNode, Is.GreaterThan(0), "item effects hang on nif nodes (the caps' CP nodes)");
         Assert.That(moved, Is.Empty, string.Join("\n", moved.Take(20)));
     }
+
+    /// <summary>
+    /// The weapons (an asset in an RH or LH group) that keep their own skeleton with the nif's root as their self node
+    /// (EquipApplier.OwnSkeleton's Own.Root: ani unset, a skin weighted to a bone the body lacks, selfnode = the root's
+    /// name), both data sets. The client moves a weapon between its sheathed and hand nodes by re-parenting its attach node
+    /// (FUN_141201d50, equipmodel.cpp:931-965), whatever the model under it, so each of these takes the stance as a rigid
+    /// weapon does (EquipApplier.AttachOwn binds its model root into the weapon rig). The kfm weapons take it the same way
+    /// (EquipApplier.AttachKfm): per set 28 hang on a back or side node and move to the hand; the ones whose hook node is
+    /// already the hand node, or the scene root (restore 99, GMS2 98), stay put as the client's same-name check does.
+    /// </summary>
+    [Test, GameData]
+    public void EveryWeaponThatKeepsItsOwnSkeletonIsListed()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var spec = new NifSpec(NifEnv.NifXml());
+        var items = new EffectAttachSweepTests.ItemModels(packs, spec);
+        var body = ModelData.Load(NifFile.Load(spec, packs.Read("Resource/Model/Character", "male/m_body.nif")))
+            .Bones.Select(b => b.FileName ?? b.Name).ToHashSet(StringComparer.Ordinal);
+        var bySlot = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var weapons = new SortedSet<string>(StringComparer.Ordinal);
+        var kfmTargets = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var kfmFirst = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (id, slot, a, md) in items.Assets())
+        {
+            string asset = ((string)a.Attribute("name") ?? "").Trim();
+            if (slot is "RH" or "LH" && !asset.EndsWith(".nif", StringComparison.OrdinalIgnoreCase) && asset.Length > 0)
+            {
+                string k = $"{slot} {(string)a.Attribute("targetnode")} -> {(string)a.Attribute("attachnode")}";
+                kfmTargets[k] = kfmTargets.GetValueOrDefault(k) + 1;
+                kfmFirst.TryAdd(k, id);
+            }
+            if (md == null || !asset.EndsWith(".nif", StringComparison.OrdinalIgnoreCase) || (string)a.Attribute("ani") == "1") continue;
+            string self = (string)a.Attribute("selfnode") ?? "";
+            if (self.Length == 0 || md.RootName != self) continue;
+            bool own = false;
+            foreach (var m in md.Meshes.Where(m => m.Skinned))
+            {
+                var used = m.SkinJoints?.Used ?? Enumerable.Range(0, md.Bones.Count).ToArray();
+                own = used.Any(i => !body.Contains(md.Bones[i].FileName ?? md.Bones[i].Name ?? ""));
+                if (own) break;
+            }
+            if (!own) continue;
+            bySlot[slot ?? ""] = bySlot.GetValueOrDefault(slot ?? "") + 1;
+            if (slot is "RH" or "LH") weapons.Add($"{id} {slot} {asset[(asset.LastIndexOfAny(new[] { '/', '\\' }) + 1)..]}");
+        }
+        TestContext.Out.WriteLine($"{DataSets.Var}: own-skeleton root assets by slot: {string.Join(", ", bySlot.Select(kv => $"{kv.Key} {kv.Value}"))}");
+        TestContext.Out.WriteLine($"{DataSets.Var}: kfm weapon assets by target -> attach node: {string.Join(", ", kfmTargets.Select(kv => $"{kv.Key} {kv.Value} (first {kfmFirst[kv.Key]})"))}");
+        foreach (var w in weapons) TestContext.Out.WriteLine($"{DataSets.Var}: weapon {w}");
+        Assert.That(bySlot.Values.Sum(), Is.GreaterThan(0), "caps keep their own skeleton (the bunny ears)");
+        Assert.That(weapons, Is.EquivalentTo(DataSets.Var == "MS2_GMS2_DATA" ? OwnWeaponsGms2 : OwnWeapons));
+    }
+
+    static readonly string[] OwnWeapons = { "14000107 LH 14000107_Halloween_Spellbook.nif" };
+    static readonly string[] OwnWeaponsGms2 = { "14000107 LH 14000107_Halloween_Spellbook.nif" };
 }

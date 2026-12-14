@@ -91,7 +91,85 @@ public partial class ItemAnimCheck : Node
             if (moves is not (null or "*") && !meshes.Any(m => Id(m) == moves)) fails.Add($"{id}: no mesh {moves}");
             v.Free();
         }
+        await Stance(packs, mb, md, fails);
         await Cost(packs, mb, md, fails);
+    }
+
+    /// <summary>
+    /// Weapons that are a model of their own move with the stance: the client re-parents the whole attach node onto the hand
+    /// node (FUN_141201d50, equipmodel.cpp:931-965), whatever model hangs under it. The halloween spellbook (LH, keeps its own
+    /// skeleton) is worn with a right hand weapon its pair is allowed with; a two-handed sword (kfm, on Weapon_Back_R_Point) and
+    /// a bow (kfm, its left hand model on Weapon_Back_B_Point) alone. Each one's attach node must follow its sheathed node out of battle
+    /// and its hand node in battle stance, its meshes moving with it, then come back. Before, only rigid meshes were bound into the rig: these
+    /// stayed on the back (the spellbook and bow) or hung on no rig at all.
+    /// </summary>
+    async System.Threading.Tasks.Task Stance(PackSet packs, ModelBuilder mb, ModelData md, List<string> fails)
+    {
+        var table = Ms2.Ui.Skills.WeaponActionTable.Load(packs);
+        var probe = new EquipApplier(packs, mb);
+        int book = 14000107, bookType = probe.WeaponSubtype(book);
+        int rh = new[] { 13200220, 13000029, 13100001, 13300001, 13400001 }
+            .FirstOrDefault(r => probe.WeaponSubtype(r) is int t && t != 0 && table.IsAllowed(t, bookType));
+        if (rh == 0) { fails.Add($"stance: no right hand weapon here takes the spellbook (type {bookType}) in its left hand"); return; }
+        var cases = new (string Name, EquipItem[] Wear, int Id, string Sheathed, string Held)[]
+        {
+            ("spellbook", new[] { new EquipItem { Id = rh, Uid = rh, Slot = EquipSlot.RH }, new EquipItem { Id = book, Uid = book, Slot = EquipSlot.LH } },
+                book, "Weapon_Back_B_Point", "Weapon_Hand_L_Point"),
+            ("two-handed sword", new[] { new EquipItem { Id = 15000013, Uid = 15000013, Slot = EquipSlot.RH } }, 15000013, "Weapon_Back_R_Point", "Weapon_Hand_R_Point"),
+            ("bow", new[] { new EquipItem { Id = 15300001, Uid = 15300001, Slot = EquipSlot.RH } }, 15300001, "Weapon_Back_B_Point", "Weapon_Hand_L_Point"),
+        };
+        foreach (var (name, wear, id, sheathed, held) in cases)
+        {
+            var v = mb.Build(md, "Male"); AddChild(v);
+            new EquipApplier(packs, mb).Apply(v, md, 0, wear);
+            await Frames(2);
+            var sk = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+            var meshes = v.FindChildren($"eq{id}_*attach", "", true, false)
+                .SelectMany(n => n.FindChildren("*", "MeshInstance3D", true, false)).Cast<MeshInstance3D>()
+                .Where(m => !m.Name.ToString().EndsWith("_shadow")).Distinct().ToList();
+            var rig = EquipApplier.RigOf(v);
+            if (meshes.Count == 0 || rig == null) { fails.Add($"stance {name} {id}: {meshes.Count} meshes, rig {(rig == null ? "none" : "set")}"); v.Free(); continue; }
+            // the bone the meshes' attach node follows, and the meshes' middle in the world
+            var att = meshes[0].FindParent($"eq{id}_*attach") as BoneAttachment3D;
+            string On() => att?.BoneName ?? "";
+            Vector3 Mid() => meshes.SelectMany(Corners).Aggregate(Vector3.Zero, (x, y) => x + y) / (meshes.Count * 8);
+            string Bone(string node) => ModelBuilder.FindBone(sk, node) is int nb and >= 0 ? sk.GetBoneName(nb) : node;
+            string on0 = On(); var mid0 = Mid();
+            rig.SetState(true, true, force: true);
+            await Frames(2);
+            string on1 = On(); var mid1 = Mid();
+            rig.SetState(false, true);
+            await Frames(2);
+            string on2 = On(); var mid2 = Mid();
+            float moved = mid0.DistanceTo(mid1), back = mid0.DistanceTo(mid2);
+            GD.Print($"stance {name} {id} ({meshes.Count} meshes): on {on0} -> battle on {on1}, the middle moved {moved:0.#} -> back on {on2}, {back:0.#} from where it was");
+            if (on0 != Bone(sheathed)) fails.Add($"stance {name} {id}: out of battle on {on0}, not {sheathed}");
+            if (on1 != Bone(held)) fails.Add($"stance {name} {id}: in battle stance on {on1}, not {held}");
+            if (moved < 10) fails.Add($"stance {name} {id}: the meshes moved {moved:0.#} into battle stance");
+            if (on2 != on0 || back > 0.5f) fails.Add($"stance {name} {id}: out of battle again on {on2}, {back:0.#} from where it was");
+            v.Free();
+        }
+        // the equip cost on a 4-player crowd wearing the three cases, and the stance toggles' managed bytes
+        var crowd = new List<Node3D>();
+        for (int i = 0; i < 4; i++) { var v = mb.Build(md, $"Stance{i}"); AddChild(v); v.Position = new Vector3(i * 80, 0, 0); crowd.Add(v); }
+        var applier = new EquipApplier(packs, mb);
+        for (int w = 0; w < 3; w++) foreach (var v in crowd) applier.Apply(v, md, 0, cases[w % cases.Length].Wear);
+        long eb0 = GC.GetAllocatedBytesForCurrentThread(), et0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        const int rounds = 5;
+        for (int r = 0; r < rounds; r++)
+            for (int i = 0; i < crowd.Count; i++) applier.Apply(crowd[i], md, 0, cases[(i + r) % cases.Length].Wear);
+        var etook = System.Diagnostics.Stopwatch.GetElapsedTime(et0);
+        long ebytes = GC.GetAllocatedBytesForCurrentThread() - eb0;
+        GD.Print($"stance cost: equip {etook.TotalMilliseconds / (rounds * crowd.Count):0.00} ms and {ebytes / 1024.0 / (rounds * crowd.Count):0.0} KB per player");
+        await Frames(2);
+        var rigs = crowd.Select(EquipApplier.RigOf).Where(r => r != null).ToList();
+        for (int k = 0; k < 4; k++) foreach (var r in rigs) r.SetState(k % 2 == 0, true);
+        long sb0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int k = 0; k < 100; k++) foreach (var r in rigs) r.SetState(k % 2 == 0, true);
+        long sbytes = GC.GetAllocatedBytesForCurrentThread() - sb0;
+        GD.Print($"stance cost: {rigs.Count} rigs toggled 100 times, {sbytes} managed bytes");
+        if (sbytes > 0) fails.Add($"stance: toggling the stance allocates {sbytes} managed bytes");
+        foreach (var v in crowd) v.Free();
     }
 
     /// <summary>

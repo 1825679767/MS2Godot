@@ -838,8 +838,8 @@ public sealed class EquipApplier
                 int rootsBefore = part.Roots.Count;
                 var own = isNif ? OwnSkeleton(md, skel, asset) : Own.No;
                 var made = own == Own.Missing ? new List<MeshInstance3D>()
-                    : own == Own.Root ? AttachOwn(part, skel, body, md, asset, item, gender, subtype)
-                    : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1);
+                    : own == Own.Root ? AttachOwn(part, skel, body, md, asset, item, gender, subtype, out hooks)
+                    : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1, out hooks);
                 if (own == Own.Missing) NotAttached++;
                 if (made == null) { MissingIds.Add(item.Id); continue; }
                 for (int ri = rootsBefore; ri < part.Roots.Count; ri++)
@@ -868,7 +868,7 @@ public sealed class EquipApplier
                          && ForGender(a, gender)))
             {
                 int ponyRootsBefore = part.Roots.Count;
-                var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++);
+                var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++, out _);
                 if (p == null) continue;
                 for (int ri = ponyRootsBefore; ri < part.Roots.Count; ri++)
                 {
@@ -1869,11 +1869,12 @@ public sealed class EquipApplier
     /// nifmodel.cpp:232-257, AttachChild of each self node; FUN_141422110's GetObjectByName finds the root itself), the
     /// attach node turned and moved by the asset's dummy. Its skins draw on its own bones, and the nif's controllers play on
     /// them with the scene graph (NiNode::UpdateDownwardPass, NiNode.cpp:194-203): the rabbit ears flap, the snake sways.
-    /// The model is one root of the part, as a rigid self node is, so the cap placement moves it.
-    /// STILL-OPEN: a weapon worn this way (the halloween spellbook, LH) stays on its sheathed node; the stance rig moves
-    /// rigid weapon meshes only.
+    /// The model is one root of the part, as a rigid self node is, so the cap placement moves it. A weapon worn this way (the
+    /// halloween spellbook 14000107, LH, the one such weapon of both data sets) hangs on a carrier the weapon rig moves
+    /// (<see cref="StanceCarrier"/>).
     /// </summary>
-    List<MeshInstance3D> AttachOwn(Part part, Skeleton3D skel, ModelData body, ModelData md, XElement asset, EquipItem item, int gender, int subtype)
+    List<MeshInstance3D> AttachOwn(Part part, Skeleton3D skel, ModelData body, ModelData md, XElement asset, EquipItem item, int gender,
+        int subtype, out List<WeaponHook> hooks)
     {
         string target = SheathedTarget(asset, item.Slot, subtype) ?? "Bip01 Head";
         string bone = target;
@@ -1889,17 +1890,19 @@ public sealed class EquipApplier
         var dummy = DummyOf(asset, gender, target);
         var att = new BoneAttachment3D { Name = $"eq{item.Id}_{item.Slot}_own_attach", BoneName = bone };
         skel.AddChild(att);
+        var (host, place) = StanceCarrier(att, item, target, bone, targetLocal * dummy, out hooks);
         var root = mb.Build(md, $"eq{item.Id}_{item.Slot}_own");
-        att.AddChild(root);
+        host.AddChild(root);
         // the built root draws its Model node at the file's Z-up turn times the root's local; on the body skeleton (file
         // space) the root is to sit at the attach node times the dummy times the root's local, so the turn is undone
         var model = root.GetNode<Node3D>(ModelPath);
-        var sr = new SelfRoot { Key = "root", Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
+        var sr = new SelfRoot { Key = "root", Node = root, Prefix = place, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
         SetLocal(sr, sr.Prefix * sr.Local * sr.Rel);
         part.Roots.Add(sr);
+        if (hooks != null) kfmWeapons.GetOrCreateValue(skel)[item.Slot] = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         if (part.FxParent == null)
         {
-            part.FxParent = att; part.FxAttach = targetLocal * dummy;
+            part.FxParent = host; part.FxAttach = place;
             part.FxModel = md; part.FxSelf = md.RootName; part.FxBones = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         }
         if (ModelBuilder.ControllersOf(md) is { } kf)
@@ -1923,6 +1926,26 @@ public sealed class EquipApplier
     }
 
     static readonly StringName MotionClip = "controllers";
+
+    /// <summary>
+    /// Where a model that is no rigid mesh (a kfm asset, a nif that keeps its own skeleton) hangs under its attach node
+    /// <paramref name="att"/>. A worn item's hangs on the attach node itself, at <paramref name="onAttach"/> (the target node
+    /// times the dummy) put into its own placement. A weapon's (RH / LH) hangs on a carrier at <paramref name="onAttach"/>, its
+    /// own placement then relative to the carrier: the client moves a weapon to its hand node by re-parenting the attach node
+    /// and setting the dummy for the new node (FUN_141201d50, equipmodel.cpp:931-965; FUN_141200390, :563-604), whatever model
+    /// hangs under it, and the weapon rig does that with the carrier (a <see cref="WeaponHook"/> with no base local: the held
+    /// place is the hand target times the hand dummy).
+    /// </summary>
+    static (Node3D Host, Transform3D Place) StanceCarrier(BoneAttachment3D att, EquipItem item, string target, string bone, Transform3D onAttach,
+        out List<WeaponHook> hooks)
+    {
+        hooks = null;
+        if (item.Slot is not (EquipSlot.RH or EquipSlot.LH)) return (att, onAttach);
+        var carrier = new Node3D { Name = att.Name + "_stance", Transform = onAttach };
+        att.AddChild(carrier);
+        hooks = new List<WeaponHook> { new WeaponHook(att, carrier, bone, Transform3D.Identity, Transform3D.Identity, null, target ?? "") };
+        return (carrier, Transform3D.Identity);
+    }
 
     /// <summary>
     /// The motion a nif's controllers <paramref name="kf"/> give the rigid mesh <paramref name="m"/> relative to its placement
@@ -2194,7 +2217,8 @@ public sealed class EquipApplier
     }
 
     /// <summary>
-    /// The Point01 node of a kfm weapon (an orb: no rigid mesh, so not on the <see cref="WeaponRig"/>) worn in
+    /// The Point01 node of a kfm weapon or one that keeps its own skeleton (an orb, the halloween spellbook: on the
+    /// <see cref="WeaponRig"/> by a carrier with no Point01 of its own) worn in
     /// <paramref name="slot"/> on the body skeleton <paramref name="body"/>: a bone of the weapon model's own skeleton
     /// (CEquipItem::FindPoint01Node, equipitem.cpp:604-613, asks every model of the item). False when none is worn there.
     /// </summary>
@@ -2210,25 +2234,31 @@ public sealed class EquipApplier
     /// <summary>The weapon stance rig built for a character visual during <see cref="Apply"/>; null when it wears no weapon.</summary>
     public static WeaponRig RigOf(Node3D visual) => visual != null && rigs.TryGetValue(visual, out var r) ? r : null;
 
-    /// <summary>One rigid weapon mesh attached during Attach; a class so the list shares the canonical generic code.</summary>
+    /// <summary>One rigid weapon mesh attached during Attach, or the carrier of a weapon model that is no rigid mesh
+    /// (<see cref="StanceCarrier"/>); a class so the list shares the canonical generic code.</summary>
     sealed class WeaponHook
     {
         public readonly BoneAttachment3D Att;
-        public readonly MeshInstance3D Mesh;
+        public readonly Node3D Mesh;
         public readonly string SheathedBone;
         public readonly Transform3D SheathedTargetLocal, BaseLocal;
         /// <summary>The item's Point01 node relative to this mesh; null when the item has none.</summary>
         public readonly Transform3D? Point01;
+        /// <summary>A carrier's sheathed target node name: the client does not move the attach node when the hand node has
+        /// that name (FUN_141201d50, equipmodel.cpp:943-944); null for a rigid mesh.</summary>
+        public readonly string SheathedTarget;
 
-        public WeaponHook(BoneAttachment3D att, MeshInstance3D mesh, string sheathedBone, Transform3D sheathedTargetLocal, Transform3D baseLocal, Transform3D? point01)
+        public WeaponHook(BoneAttachment3D att, Node3D mesh, string sheathedBone, Transform3D sheathedTargetLocal, Transform3D baseLocal, Transform3D? point01,
+            string sheathedTarget = null)
         {
             Att = att; Mesh = mesh; SheathedBone = sheathedBone; SheathedTargetLocal = sheathedTargetLocal; BaseLocal = baseLocal; Point01 = point01;
+            SheathedTarget = sheathedTarget;
         }
     }
 
     internal sealed record WeaponBinding(
         BoneAttachment3D Attach,
-        MeshInstance3D Mesh,
+        Node3D Mesh,
         EquipSlot EffectiveSlot,
         bool HasWorldDummy,
         int Subtype,
@@ -2284,6 +2314,7 @@ public sealed class EquipApplier
         bool hasWorldDummy = Ms2.Ui.Items.ItemModelTable.ParseAsset(0, "", asset).HasWorldDummy(gender);
         foreach (var h in hooks)
         {
+            if (h.SheathedTarget == heldTarget) continue;     // the hand node is the node it hangs on (the 99 Scene Root kfm weapons)
             list.Add(new WeaponBinding(
                 h.Att,
                 h.Mesh,
@@ -2319,6 +2350,7 @@ public sealed class EquipApplier
     public sealed class WeaponRig
     {
         readonly WeaponBinding[] bindings;
+        readonly string[] boneNow;     // the bone Apply last set on each binding's attach (null: not set yet)
         readonly Ms2.Ui.Skills.WeaponActionTable table;
         readonly int rhSubtype, lhSubtype;
         // the worn hand types while an item is held (PC::FUN_141658150 with the held item in both hands), else null
@@ -2335,6 +2367,7 @@ public sealed class EquipApplier
             (int Rh, int Lh)? worn)
         {
             this.bindings = bindings;
+            boneNow = new string[bindings.Length];
             this.table = table;
             this.rhSubtype = rhSubtype;
             this.lhSubtype = lhSubtype;
@@ -2365,16 +2398,16 @@ public sealed class EquipApplier
             EquipSlot seen = default; bool any = false;
             foreach (var b in bindings)
             {
-                if (b.ItemSlot != slot || b.Point01 is not { } p || !GodotObject.IsInstanceValid(b.Mesh)) continue;
+                if (b.ItemSlot != slot || b.Point01 is not { } p || b.Mesh is not MeshInstance3D mi || !GodotObject.IsInstanceValid(mi)) continue;
                 if (any && (b.EffectiveSlot == seen || into.Count >= 2)) continue;
-                into.Add((b.Mesh, p)); seen = b.EffectiveSlot; any = true;
+                into.Add((mi, p)); seen = b.EffectiveSlot; any = true;
             }
         }
 
         public bool WeaponPoint(EquipSlot slot, out MeshInstance3D mesh, out Transform3D point)
         {
             foreach (var b in bindings)
-                if (b.ItemSlot == slot && b.Point01 is { } p && GodotObject.IsInstanceValid(b.Mesh)) { mesh = b.Mesh; point = p; return true; }
+                if (b.ItemSlot == slot && b.Point01 is { } p && b.Mesh is MeshInstance3D mi && GodotObject.IsInstanceValid(mi)) { mesh = mi; point = p; return true; }
             mesh = null; point = default;
             return false;
         }
@@ -2409,7 +2442,8 @@ public sealed class EquipApplier
                 bool toHand = Ms2.Ui.Items.WeaponStance.UsesHandNode(primary, b.EffectiveSlot == EquipSlot.LH, b.HasWorldDummy,
                     b.EffectiveSlot != EquipSlot.LH || (worn is { } w ? table.IsAllowed(w.Rh, w.Lh) : table.IsAllowed(rhSubtype, b.Subtype)));
                 string bone = toHand ? b.HeldBone : b.SheathedBone;
-                if (b.Attach.BoneName != bone) { b.Attach.BoneName = bone; ActorPick.AttachmentsChanged++; }
+                // the bone each attach was last given, compared by reference: reading BoneName back makes a new string
+                if (!ReferenceEquals(boneNow[i], bone)) { b.Attach.BoneName = bone; boneNow[i] = bone; ActorPick.AttachmentsChanged++; }
                 b.Mesh.Transform = toHand ? b.HeldTransform : b.SheathedTransform;
             }
         }
@@ -2439,8 +2473,10 @@ public sealed class EquipApplier
     /// STILL-OPEN: FUN_1411e99a0, the inner allow check the replace path calls, is not recovered; the gate itself is the asset's replace attribute
     /// (CKfmModel::vfunc_13), which is what is read here.
     /// </summary>
-    List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index)
+    List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index,
+        out List<WeaponHook> hooks)
     {
+        hooks = null;
         string name = ((string)asset.Attribute("name") ?? "").Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
         string kfmEntry = packs.FindByFileName(ItemArchive, name.ToLowerInvariant() + ".kfm");
         if (kfmEntry == null) { NoAsset++; return null; }
@@ -2494,23 +2530,27 @@ public sealed class EquipApplier
         string tag = pony ? $"pony{index}" : "kfm";
         var att = new BoneAttachment3D { Name = $"eq{item.Id}_{tag}_attach", BoneName = bone };
         skel.AddChild(att);
+        var dummy = pony ? Transform3D.Identity : DummyOf(asset, gender);
+        // a weapon hangs on a carrier the weapon rig moves (StanceCarrier); its self nodes are then placed relative to it
+        Node3D host = att;
+        var place = targetLocal * dummy;
+        if (!pony) (host, place) = StanceCarrier(att, item, target, bone, place, out hooks);
         var root = mb.Build(md, $"eq{item.Id}_{tag}");
         // the body skeleton is in file space (Z-up), so the built model's own Z-up turn is undone
         root.Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero).AffineInverse();
-        att.AddChild(root);
+        host.AddChild(root);
         var ps = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         if (!pony && item.Slot is EquipSlot.RH or EquipSlot.LH)
             kfmWeapons.GetOrCreateValue(skel)[item.Slot] = ps;
         string selfName = (string)asset.Attribute("selfnode");
         if (!pony && part.FxParent == null)
         {
-            part.FxParent = att; part.FxAttach = targetLocal * DummyOf(asset, gender);
+            part.FxParent = host; part.FxAttach = place;
             part.FxModel = md; part.FxSelf = selfName; part.FxBones = ps;
         }
         // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
         // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
         // 1146-1154), so each angle is the negated counter-clockwise turn
-        var dummy = pony ? Transform3D.Identity : DummyOf(asset, gender);
         Transform3D? xf = pony ? ModelBuilder.ToGodot(new Xform(new Vec3(pos[0], pos[1], pos[2]), DummyWorld.EulerXyz(rot[0], rot[1], rot[2]), scale)) : null;
         // the self nodes: the outermost nodes whose name starts with selfnode (Point01, not its child "Point01 NonAccum")
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
@@ -2522,9 +2562,9 @@ public sealed class EquipApplier
             selfBones++;
             // the self node hangs under the attach node (CKfmModel::vfunc_12, kfmmodel.cpp:518-544) keeping its local
             // transform, or takes the hair data's (pony, FUN_141440bc0)
-            var x = targetLocal * dummy * (xf ?? ModelBuilder.ToGodot(md.Bones[b].Rest));
+            var x = place * (xf ?? ModelBuilder.ToGodot(md.Bones[b].Rest));
             ps.SetBoneParent(b, -1);
-            var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
+            var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = place, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
             SetLocal(sr, x);
             // the self node is one of the model's roots (GetRoots, equipmodel.cpp:906), which the cap placement moves
             // (FUN_1411e5c10, equipment.cpp:2794-2917); a pony part's node takes the hair data's transform instead
@@ -2547,7 +2587,7 @@ public sealed class EquipApplier
             var model = root.GetNode<Node3D>(ModelPath);
             var sr = new SelfRoot
             {
-                Key = "mesh:" + selfMesh.Name, Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(selfMesh.SkinMeshLocal),
+                Key = "mesh:" + selfMesh.Name, Node = root, Prefix = place, Local = ModelBuilder.ToGodot(selfMesh.SkinMeshLocal),
                 Rel = ModelBuilder.ToGodot(selfMesh.SkinTransform) * model.Transform.AffineInverse(), Mesh = selfMesh,
                 Drawn = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>()
                     .FirstOrDefault(mi => mi.HasMeta(ModelBuilder.MeshIndexMeta) && (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) == md.Meshes.IndexOf(selfMesh)),
