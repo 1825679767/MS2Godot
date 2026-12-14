@@ -50,12 +50,16 @@ public partial class LiveSession : IOwnHitField
     /// (needs FUN_14145e1a0). Mode 3 is PC::vfunc_34 (<see cref="ReactToDot"/>).
     /// The super armor is GetSuperArmor's: the cast's (<see cref="Player.CastSuperArmor"/>) in StateSkill and the buffs'. The buffs' invoke effects of the hit
     /// (event 1, pc.cpp:891 and :1016) play in the remote layer (RemoteLayer.PlayHitInvokeEffects), not here.
+    /// A mode 5 packet ends at a target npc with property tag 0x1d and no collision anchors (RemoteLayer.RecordsReached).
     /// </summary>
     void ReactToHits(SkillDamage d)
     {
         if (player == null || remote == null) return;
-        foreach (var t in d.Targets)
+        // a mode 5 target npc with property tag 0x1d and no anchors ends the packet (scenestategame.cpp:7802-7803)
+        int reached = remote.RecordsReached(d);
+        for (int i = 0; i < reached; i++)
         {
+            var t = d.Targets[i];
             if (t.TargetId != selfObject) continue;
             if (d.Mode == 3) { ReactToDot(d, t); continue; }
             if (!OwnHitRecords.TryRecord(d, t, this, out var record)) return;

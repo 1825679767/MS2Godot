@@ -6,7 +6,8 @@ namespace Ms2.Ui.Skills;
 /// - the record is built (<see cref="Built"/>): CDamageRecord::Init (@0x14175a610, skillrecord.cpp:465) and
 ///   CSplashDamageRecord::Init (@0x14175b1c0, :677) fail for a skill or level the table lacks, and a mode 5 packet needs its
 ///   region skill object (OnRegionSkillDamage, scenestategame.cpp:7783-7785); a failed one ends the handler for the packet
-///   (:5624-5626, :5743, :7784);
+///   (:5624-5626, :5743, :7784), and a mode 5 target npc with property tag 0x1d and no collision anchors ends it there
+///   (<see cref="Reached"/>, :7802-7803);
 /// - the target's hit function runs (<see cref="Runs"/>): CMagicService::FUN_14146b440 (@0x14146b440, magicdata.cpp:2736)
 ///   returns before vf33_Hit when the cast record has no hits (m_arrB0, filled by AddDamage); FUN_14146bc20 (dot, :2834)
 ///   and FUN_14146bc80 (splash, :2844) call vf34 / vf35 with no such test. PC::vfunc_33 / 34 / 35 (pc.cpp:885-1088) and
@@ -37,6 +38,26 @@ public static class HitRecordGate
             case 5: return region?.Invoke(d.RegionId) is { } r && hasLevel(r.Skill, r.Level);
             default: return false;
         }
+    }
+
+    /// <summary>
+    /// How many of the packet's targets, in order, get their record handed to the magic service before the handler ends.
+    /// Mode 5 (OnRegionSkillDamage, scenestategame.cpp:7793-7820): a target that is an npc with property tag 0x1d (the
+    /// <paramref name="anchors"/> test, which fills <paramref name="scratch"/> with its collision anchors) and has none
+    /// returns from the handler (:7802-7803) before its record reaches FUN_14146bc80 (:7820), so neither it nor any target
+    /// after it gets its hit function (vfunc_35: invoke effects, reaction, hit sound, vibrate, death). The test comes after
+    /// FindObjectById (:7793), so a target that is no npc of the field never ends it. Every other mode reaches all targets
+    /// (a record that fails Init is <see cref="Built"/>'s).
+    /// </summary>
+    public static int Reached(Ms2.Net.Packets.SkillDamage d, Ms2.Ui.Hud.DamageHitAnchors anchors,
+        System.Collections.Generic.List<System.Numerics.Vector3> scratch)
+    {
+        var targets = d.Targets;
+        if (targets == null) return 0;
+        if (d.Mode != 5 || anchors == null) return targets.Count;
+        for (int i = 0; i < targets.Count; i++)
+            if (anchors(targets[i].TargetId, scratch) && scratch.Count == 0) return i;
+        return targets.Count;
     }
 
     /// <summary>Whether the target's hit function (vfunc_33 / 34 / 35) runs for a record with <paramref name="hits"/> hits:

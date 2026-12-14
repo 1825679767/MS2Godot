@@ -1016,13 +1016,16 @@ public sealed partial class RemoteLayer : Node3D
     /// The magic service hands every record over at the packet (<see cref="Ms2.Ui.Skills.HitRecordGate"/>: FUN_14146b440's
     /// callers pass bTracked 1, FUN_14146bc80 has no wait). The record's invoke effects and hit sound (pc.cpp:891-893, :955,
     /// :1016, :1079) play in the packet's target loop (PlayHitInvokeEffects, PlayRecordSounds); the colour flash here
-    /// (<see cref="Ms2.Ui.Skills.PcHitFeedback"/>). An npc target's part anchor (property tag 0x1d, :7801-7817) only moves an
-    /// npc's record, which no PC reaction reads.
+    /// (<see cref="Ms2.Ui.Skills.PcHitFeedback"/>). An npc target's part anchor (property tag 0x1d, :7804-7817) only moves an
+    /// npc's record, which no PC reaction reads; but a mode 5 target npc with that tag and no anchors ends the packet there
+    /// (:7802-7803), so the targets after it get no record (<see cref="RecordsReached"/>).
     /// </summary>
     void ReactToHits(SkillDamage d)
     {
-        foreach (var t in d.Targets)
+        int reached = RecordsReached(d);
+        for (int i = 0; i < reached; i++)
         {
+            var t = d.Targets[i];
             if (!users.TryGetValue(t.TargetId, out var r) || r.Pc == null) continue;
             if (d.Mode == 3) { ReactToDot(d, t, r); continue; }
             if (!Ms2.Ui.Skills.OwnHitRecords.TryRecord(d, t, this, out var record)) return;
@@ -1044,6 +1047,12 @@ public sealed partial class RemoteLayer : Node3D
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
     }
+
+    /// <summary>How many of the packet's targets get their record before the handler ends: all, but for a mode 5 packet
+    /// the ones before a target npc with property tag 0x1d and no collision anchors (<see cref="Ms2.Ui.Skills.HitRecordGate.Reached"/>,
+    /// <see cref="NpcLayer.CollisionAnchors"/>). The own PC's reaction (LiveSession.ReactToHits) reads it too.</summary>
+    internal int RecordsReached(SkillDamage d) =>
+        Ms2.Ui.Skills.HitRecordGate.Reached(d, hitAnchors ??= npcs.CollisionAnchors, anchorScratch);
 
     /// <summary>
     /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
@@ -1845,8 +1854,11 @@ public sealed partial class RemoteLayer : Node3D
                         // the record's attack (GetAttackData): a dot's has none here (its sound is its buff's, PlayRecordSounds)
                         var recordAttack = mode == 3 ? null : Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf);
                         var kind = mode == 1 ? NpcHitKind.Cast : mode == 3 ? NpcHitKind.Dot : NpcHitKind.Splash;
-                        foreach (var t in dmg.Damage.Targets)
+                        // a mode 5 target npc with property tag 0x1d and no anchors ends the packet (RecordsReached)
+                        int reached = RecordsReached(dmg.Damage);
+                        for (int ti = 0; ti < reached; ti++)
                         {
+                            var t = dmg.Damage.Targets[ti];
                             if (!Ms2.Ui.Skills.HitRecordGate.Runs(mode, t.Hits.Length)) continue;
                             if (Ms2.Ui.Skills.HitRecordGate.Damages(mode, recordAttack, t.Hits.Length))
                             {
