@@ -5567,13 +5567,7 @@ public partial class HudScene : Node, IUiStageHost
             c.CanOpenShop = () => !GuideRefusesOpen("ShopDialog");
             c.CloseShop = () => { if (ShopOpen) shop.RequestClose(); };   // RequestCloseDialog(0x4e3b): vfunc_67 only
             // the own player's PC bang grade, premium time, wedding state and character id: the item requirements (invenslot.cpp:2090-2120)
-            var usePc = new Ms2.Ui.Hud.PcItemUse.Pc { ServerTime = () => live.ServerTime };
-            c.UsePc = () =>
-            {
-                usePc.PcBangGrade = live.Me.User?.PcBangGrade ?? 0; usePc.PremiumTime = live.Me.PremiumTime;
-                usePc.Manager = live.Wedding; usePc.CharacterId = live.CharacterId;
-                return usePc;
-            };
+            c.UsePc = live.OwnItemUsePc;
         }
         // Unk_Inventory::SendEmotion: the own skill system's emotions, Emote mode 1
         c.Emotions = live?.Emotions;
@@ -6011,6 +6005,9 @@ public partial class HudScene : Node, IUiStageHost
             Inventory = live != null ? live.Items.All : (OfflineInventory() != null ? offlineBook.All : Array.Empty<Ms2.Net.Packets.EquipItem>()), TabOf = slotKinds.TabOf,
             Field = slotField,
             SkillSetActive = hudModel.SkillSets.Current != null,                 // FUN_140930d70
+            // MyPC::CanUseItem = PC::CanUseItem (pc.cpp:4683) on the own player: the PC bang grade, the premium time, the wedding
+            // manager and the character id, as the bag reads them (offline the record-only default)
+            CanUseItem = live?.CanUseOwnItem,
         };
         SetSlotWorldRide(world);
         slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
