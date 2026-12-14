@@ -909,15 +909,19 @@ public sealed partial class RemoteLayer : Node3D
     }
 
     /// <summary>Another PC as the target bar reads it (PC / PCBase): the name (PC::vfunc_77), the level (vfunc_79), the sub job
-    /// (its job name and job code), the HP stat and death. STILL-OPEN: PC::vfunc_77's ridee name (a ride whose data shows its
-    /// name tag, pc.cpp:1527-1535) is not followed; the PC's own name shows.</summary>
+    /// (its job name and job code), the HP stat and death. The name is PC::vfunc_77's (<see cref="TargetNameOf"/>), kept on a ride on and off too.</summary>
     void SyncTargetBar(Remote r)
     {
         if (TargetBar()?.Tracked(r.ObjectId) is not { } a) return;
-        a.IsPc = true; a.IsNpc = false; a.Name = r.Name ?? ""; a.Level = r.Level; a.SubJob = r.Job;
+        a.IsPc = true; a.IsNpc = false; a.Name = TargetNameOf(r.Name, r.Ridee?.Mount?.Data, Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage)); a.Level = r.Level; a.SubJob = r.Job;
         a.Hp = r.HpCur; a.MaxHp = r.HpMax; a.PrevHp = r.HpPrev;
         a.Dead = r.Pc?.States.Dead ?? false;
     }
+
+    /// <summary>PC::vfunc_77 (pc.cpp:1527-1535): the mount's name (string table 0x31 of its id) while the PC rides a row with
+    /// showRideeNameTag, else the PC's own name.</summary>
+    internal static string TargetNameOf(string own, Movement.RideData ride, Ms2.Ui.GameTables tables) =>
+        ride is { ShowRideeNameTag: true } ? tables.StringTableText(0x31, ride.Id) : own ?? "";
 
     /// <summary>The PC's battle stance (vfunc_65, m_unk_160); false for an object not shown.</summary>
     public bool InBattle(int objectId) => users.TryGetValue(objectId, out var r) && r.InBattle;

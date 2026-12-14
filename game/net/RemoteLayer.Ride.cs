@@ -90,6 +90,7 @@ public sealed partial class RemoteLayer
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
+        SyncTargetBar(r);                 // PC::vfunc_77: the mount's name for a row with showRideeNameTag
         FeedHud(r);                       // a rider is culled only with its ridee (uihudentity.cpp:200-209)
         r.NoBoarding = a.Flag;            // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
         // Ridee::vfunc_12 (ridee.cpp:527-534), from the ridee's spawn: the row's loopEffect at the ridee, kept as m_nIdleFx
@@ -112,6 +113,7 @@ public sealed partial class RemoteLayer
         FreeRidee(r);
         tags.Ride(r.Root, null);
         bars.Ride(r.Root, null);
+        SyncTargetBar(r);
         FeedHud(r);
         PlayRideEffect(r, CommonPath(ref rideOffPath, LiveSession.RideOffEffectKey));   // pcbase.cpp:3416-3422
         PlayRideEffect(r, skillEffect);                                                  // :3423-3429

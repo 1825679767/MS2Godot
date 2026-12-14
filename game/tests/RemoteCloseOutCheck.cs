@@ -5,6 +5,7 @@ using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
 using Ms2Godot.Net;
+using Ms2Godot.Movement;
 using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
@@ -44,7 +45,7 @@ public partial class RemoteCloseOutCheck : Node3D
         var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
-        if (rec != null) { Popup(); RideEffects(); }
+        if (rec != null) { Popup(); RideEffects(); TargetBarName(); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -104,5 +105,41 @@ public partial class RemoteCloseOutCheck : Node3D
         int off = PartsOn(visual).Count - partsBeforeOff;
         Check(off > 0, $"the ride-off effect made no part on the rider ({off})");
         GD.Print($"remote close out: ride off parts on the rider {off}");
+    }
+
+    /// <summary>PC::vfunc_77 (pc.cpp:1527-1535) for the target bar: every riding row of the data set, the mount's name (string
+    /// table 0x31 of the row id) when it shows its name tag, else the PC's own; then the layer's bar on the first such row,
+    /// kept through the ride on and the ride off.</summary>
+    void TargetBarName()
+    {
+        var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        int rows = 0, shown = 0, first = 0;
+        foreach (var e in packs.List("Xml").Where(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal))
+        {
+            if (!int.TryParse(Path.GetFileNameWithoutExtension(e), out int id)) continue;
+            RideData row;
+            try { row = RideData.Load(packs, id); } catch (Exception) { continue; }
+            rows++;
+            string got = RemoteLayer.TargetNameOf("Own", row, tables);
+            if (row.ShowRideeNameTag) { shown++; if (first == 0) first = id; Check(got == tables.StringTableText(0x31, id), $"riding {id}: name '{got}' is not its string table name"); }
+            else Check(got == "Own", $"riding {id} (no name tag): name '{got}'");
+        }
+        GD.Print($"remote close out: target bar name over {rows} riding row(s), {shown} showing the mount's name");
+        Check(rows > 0 && shown > 0, $"no riding row with a ridee name tag among {rows}");
+        if (first == 0) return;
+        var bar = new Ms2.Ui.Hud.UpperHpBarController();
+        layer.TargetBarOf = () => bar;
+        var a = bar.Track(User);
+        const int Other = 77;
+        var u = new FieldAddUser { ObjectId = Other, User = new UserBlock { Name = "Rider", CharacterId = 177, Gender = 1 } };
+        u.Stats[0].Health = 100; u.Stats[2].Health = 100;
+        layer.Tracker.Events.Enqueue(new UserAddedEvent(0, u, false));
+        layer._Process(0);
+        var b = bar.Track(Other);
+        layer.OnRide(new ResponseRide(0, Other, new RideOnAction(0, first, 5077, false, 0, 0, 0, 0), null, 0, 0, 0, 0, false));
+        Check(b.Name == tables.StringTableText(0x31, first), $"riding {first}: the bar shows '{b.Name}'");
+        layer.OnRide(new ResponseRide(1, Other, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        Check(b.Name == "Rider", $"after the ride off the bar shows '{b.Name}'");
+        GD.Print($"remote close out: bar name on {first}: '{tables.StringTableText(0x31, first)}'");
     }
 }
