@@ -129,6 +129,7 @@ public partial class HudScene
             AdventureLevel = () => hudModel.IsFeatureEnabled(StageMargins.AdventureLevelFeature),
         };
         holder.SelectRow = c.SelectRow;
+        live.CubeSelection.Attach(holder);   // the session's one selection (CubeHolderManager)
         cubePaletteLive = live;
         live.Furnishing.Added += OnCubePaletteAdded;
         live.Furnishing.Removed += OnCubePaletteRemoved;
@@ -173,6 +174,7 @@ public partial class HudScene
     void UnhookCubePalette()
     {
         if (cubePaletteLive is not { } live) return;
+        live.CubeSelection.Detach();
         live.Furnishing.Added -= OnCubePaletteAdded;
         live.Furnishing.Removed -= OnCubePaletteRemoved;
         live.Furnishing.Changed -= OnCubePaletteCountChanged;
