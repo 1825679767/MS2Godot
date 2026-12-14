@@ -505,8 +505,8 @@ public sealed class MessengerBrowser
     /// FUN_140d2e2b0 (:716): the href 'event:itemTooltip,{uid},3,{uid},{id},{grade}' (CHATLINK_ITEM_UID; the uid and
     /// the id formatted unsigned), the grade's colour (CItemDataTable::GetTextColorString, itemdatatable.cpp:408:
     /// "#{0:x}" of GetTextColor) and the held item's name (CItem::FUN_140527b10, <see cref="ItemTooltip.Name"/>), else
-    /// GetItemDisplayName(id). STILL-OPEN: GetItemDisplayName's pet-item form (itemugcmesh.cpp:1014, type 0xb: common
-    /// 0xcd5 / 0xcd6 of the pet's name) is not ported, so an item not held gives its string table name.
+    /// <see cref="GameTables.ItemDisplayName"/> (GetItemDisplayName @0x141425950, itemugcmesh.cpp:1014, with its pet-item form:
+    /// common 0xcd5 / 0xcd6 of the pet's name).
     /// </summary>
     public string ItemLink(int id, int grade, long uid)
     {
@@ -515,7 +515,7 @@ public sealed class MessengerBrowser
             + grade.ToString(CultureInfo.InvariantCulture) + "'";
         string color = "#" + Tables.Items.TextColor(grade).ToString("x", CultureInfo.InvariantCulture);
         var held = FindHeldItem?.Invoke(uid);
-        string name = held != null && Model != null ? new ItemTooltip(Model, 0).Name(held) : Tables.ItemName(id);
+        string name = held != null && Model != null ? new ItemTooltip(Model, 0).Name(held) : Tables.ItemDisplayName(id);
         return LinkMarkup(href, color, name);
     }
 
