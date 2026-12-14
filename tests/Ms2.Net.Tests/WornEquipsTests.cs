@@ -83,4 +83,59 @@ public class WornEquipsTests {
         Assert.That(WornEquips.Replaces("CL", "PA_Skin"), Is.False);
         Assert.That(WornEquips.Replaces("cl", "CL_Bra"), Is.True);
     }
+    // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH),
+    // 131xxxxx daggers and 134xxxxx throwing stars one OH group (itemmodel/131.xml, 134.xml), 180-183xxxxx held objects RH+LH
+    static IReadOnlyList<EquipSlot> Groups(EquipItem it) =>
+        it.Id / 100000 == 122 ? new[] { EquipSlot.CL, EquipSlot.PA }
+        : it.Id / 100000 is 131 or 134 ? new[] { EquipSlot.OH }
+        : it.Uid == 9 || it.Id / 100000 is >= 180 and <= 183 ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot };
+    static List<long> DrawnUids(long now, params EquipItem[] look) =>
+        WornEquips.Drawn(look, Groups, it => !WornEquips.Expired(it, now)).Select(e => e.Uid).ToList();
+
+    [Test] public void AnOutfitOverallHidesTheGearPantsUnderIt() {
+        // gear top and pants, then the outfit overall: both gear items are under it in one of its slots (Lower)
+        Assert.That(DrawnUids(0, It(11400001, 1, EquipSlot.CL), It(11500001, 2, EquipSlot.PA), It(12200001, 3, EquipSlot.CL), It(11100001, 4, EquipSlot.SH)),
+            Is.EqualTo(new long[] { 3, 4 }));
+    }
+
+    [Test] public void OutfitPantsOverAGearOverallHideTheWholeOverall() {
+        // the overall is under the pants in PA, so its CL group is hidden too and CL draws nothing
+        Assert.That(DrawnUids(0, It(12200001, 1, EquipSlot.CL), It(11500001, 2, EquipSlot.PA)), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test] public void AnExpiredTopItemLetsTheUsableOneUnderItShow() {
+        var gear = It(11300001, 1, EquipSlot.CP);
+        var outfit = new EquipItem { Id = 11300000, Uid = 2, Slot = EquipSlot.CP, ExpiryTime = 500 };
+        Assert.That(DrawnUids(1000, gear, outfit), Is.EqualTo(new long[] { 1 }));
+        Assert.That(DrawnUids(400, gear, outfit), Is.EqualTo(new long[] { 2 }));
+        Assert.That(DrawnUids(0, gear, outfit), Is.EqualTo(new long[] { 2 }), "no server time: nothing expires");
+        gear.ExpiryTime = 600;
+        Assert.That(DrawnUids(1000, gear, outfit), Is.Empty, "every item of the slot expired: the slot draws none");
+        // an expired overall does not cover the pants under it
+        var overall = new EquipItem { Id = 12200001, Uid = 3, Slot = EquipSlot.CL, ExpiryTime = 500 };
+        Assert.That(DrawnUids(1000, It(11500001, 4, EquipSlot.PA), overall), Is.EqualTo(new long[] { 4 }));
+    }
+
+    [Test] public void TheLastItemOfASlotIsDrawnInTheOrderItsSlotFirstAppears() {
+        Assert.That(DrawnUids(0, It(11400001, 1, EquipSlot.CL), It(11100001, 2, EquipSlot.SH), It(11400002, 3, EquipSlot.CL)),
+            Is.EqualTo(new long[] { 3, 2 }));
+        // a two-hander (RH+LH) put on over a shield: the shield is under it in LH
+        Assert.That(DrawnUids(0, It(14000001, 5, EquipSlot.LH), It(15000001, 9, EquipSlot.RH)), Is.EqualTo(new long[] { 9 }));
+    }
+
+    [Test] public void DualWieldOhWeaponsInRhAndLhBothDraw() {
+        // an OH group is the item's own hand (FUN_141420990): daggers in both hands draw, stars too
+        Assert.That(DrawnUids(0, It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH)), Is.EqualTo(new long[] { 10, 11 }));
+        Assert.That(DrawnUids(0, It(13400001, 10, EquipSlot.RH), It(13400002, 11, EquipSlot.LH)), Is.EqualTo(new long[] { 10, 11 }));
+        // an LH dagger skin (listed after the gear) covers only the LH gear dagger; the RH one stays
+        Assert.That(DrawnUids(0, It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH), It(13100003, 12, EquipSlot.LH)),
+            Is.EqualTo(new long[] { 10, 12 }));
+    }
+
+    [Test] public void AHeldObjectCoversTheWornLeftHandItem() {
+        // the held object (RH+LH, layer 5, listed last by WithHeld) tags the worn items of both hands Lower (FUN_1411e46b0)
+        var look = WornEquips.WithHeld(new[] { It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH), It(11100001, 2, EquipSlot.SH) },
+            It(18100005, 20, EquipSlot.RH)).ToList();
+        Assert.That(WornEquips.Drawn(look, Groups, _ => true).Select(e => e.Uid), Is.EqualTo(new long[] { 20, 2 }));
+    }
 }

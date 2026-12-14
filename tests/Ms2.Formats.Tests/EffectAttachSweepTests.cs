@@ -213,7 +213,7 @@ public class EffectAttachSweepTests
     /// rows (GMS2: one item/... file per item), the tool itemPreset redirect, &lt;effect characterIdle&gt;, and the ItemModel's
     /// slot assets (itemmodel/{id / 100000}.xml, GMS2 itempreset/...) in the Item pack.
     /// </summary>
-    sealed class ItemModels
+    internal sealed class ItemModels
     {
         const string ItemArchive = "Resource/Model/Item";
         readonly PackSet packs;
@@ -262,23 +262,26 @@ public class EffectAttachSweepTests
             return byId.GetValueOrDefault(id);
         }
 
-        /// <summary>A nif asset, or a kfm asset's nif (its name is not a .nif: the kfm of that name in the Item pack, whose nif
-        /// sits beside it, as EquipApplier.AttachKfm reads it).</summary>
-        ModelData Nif(string asset)
+        /// <summary>The Item pack entry of a nif asset, or of a kfm asset's nif (its name is not a .nif: the kfm of that name in
+        /// the Item pack, whose nif sits beside it, as EquipApplier.AttachKfm reads it); null when the kfm is missing or
+        /// unreadable.</summary>
+        public string Entry(string asset)
         {
             const string prefix = "Data/Resource/Model/Item/";
             string name = asset.Trim();
-            string entry;
             if (name.EndsWith(".nif", StringComparison.OrdinalIgnoreCase))
-                entry = (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name).ToLowerInvariant();
-            else
-            {
-                string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
-                string kfmEntry = kfmName.Length > 0 ? packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm") : null;
-                if (kfmEntry == null) return null;
-                try { entry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant(); }
-                catch (Exception) { return null; }    // an unreadable kfm has no model
-            }
+                return (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name).ToLowerInvariant();
+            string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
+            string kfmEntry = kfmName.Length > 0 ? packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm") : null;
+            if (kfmEntry == null) return null;
+            try { return kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant(); }
+            catch (Exception) { return null; }    // an unreadable kfm has no model
+        }
+
+        /// <summary>The loaded model of <see cref="Entry"/>, or null.</summary>
+        ModelData Nif(string asset)
+        {
+            if (Entry(asset) is not { } entry) return null;
             if (nifs.TryGetValue(entry, out var md)) return md;
             md = null;
             if (packs.Exists(ItemArchive, entry))
@@ -294,6 +297,27 @@ public class EffectAttachSweepTests
             {
                 string name = (string)a.Attribute("name") ?? "";
                 if (Nif(name) is { } md) yield return (md, !name.Trim().EndsWith(".nif", StringComparison.OrdinalIgnoreCase), (string)a.Attribute("selfnode"));
+            }
+        }
+
+        /// <summary>An item's model assets (all genders) with their loaded nif (null when it has none).</summary>
+        public IEnumerable<(XElement Asset, ModelData Model)> AssetsOf(int id)
+        {
+            var im = Model(preset.GetValueOrDefault(id, id));
+            foreach (var a in im?.Element("slots")?.Elements("slot").SelectMany(s => s.Elements("asset")) ?? Enumerable.Empty<XElement>())
+                yield return (a, Nif((string)a.Attribute("name") ?? ""));
+        }
+
+        /// <summary>Every item model's slot assets with their loaded nif (null when it has none), by item model id.</summary>
+        public IEnumerable<(int Id, string Slot, XElement Asset, ModelData Model)> Assets()
+        {
+            for (int prefix = 100; prefix < 1000; prefix++)
+            {
+                Model(prefix * 100000);
+                foreach (var (id, im) in models[prefix].OrderBy(kv => kv.Key))
+                    foreach (var slot in im.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
+                        foreach (var a in slot.Elements("asset"))
+                            yield return (id, (string)slot.Attribute("name"), a, Nif((string)a.Attribute("name") ?? ""));
             }
         }
 

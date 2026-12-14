@@ -24,6 +24,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
     readonly SwooshTrail trail;
     readonly EffectStripParam param;
     readonly Node3D actor;
+    readonly IReadOnlyList<Node3D> within;
     readonly ImmediateMesh mesh = new();
     readonly Material material;
     float delay, life;
@@ -38,11 +39,13 @@ public sealed partial class SwooshEffect : MeshInstance3D
     }
     TrailNode trail1, trail2;
     public static int Made, NodesMissing, Laid;
+    /// <summary>Both trail nodes were found when the swoosh started (for the checks).</summary>
+    public bool Tracking => tracking;
     static readonly bool FxTrace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
-    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, Material material, float delay, float life)
+    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material, float delay, float life)
     {
-        this.param = param; this.trail = trail; this.actor = actor; this.material = material; this.delay = delay; this.life = life;
+        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material; this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
         Mesh = mesh;
@@ -52,8 +55,11 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     /// <summary>The swoosh of <paramref name="part"/> on <paramref name="actor"/>, null when the client makes none: no actor, a
     /// step that makes no swoosh, a nif with no mesh. <paramref name="ownerKind"/> is the effect's kind (m_unk_18, the
-    /// target's m_nKind). A loop part lives until the actor goes.</summary>
-    public static SwooshEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int ownerKind, ModelBuilder mb, System.Func<string, EffectScene> scene)
+    /// target's m_nKind). A loop part lives until the actor goes. <paramref name="within"/>: the nodes whose subtrees hold
+    /// the target's node when it is not the actor's whole graph (an item's slot 0 idle effect binds the item's attach node,
+    /// FUN_141203570, equipmodel.cpp:1241), searched in order in place of the actor.</summary>
+    public static SwooshEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int ownerKind, ModelBuilder mb, System.Func<string, EffectScene> scene,
+        IReadOnlyList<Node3D> within = null)
     {
         var p = part.Strip;
         // CreateEffectParam: no loop and no duration makes no param (CEffectParam::vfunc_2, effectservice.cpp:667-685)
@@ -78,7 +84,7 @@ public sealed partial class SwooshEffect : MeshInstance3D
         else mat = MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath)), p.AlphaMode, 1f);
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
-        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, mat, part.StartDelay, life));
+        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat, part.StartDelay, life));
     }
 
     /// <summary>The graphic option's effect step (CEffectService m_unk_188, FUN_1411a8880 clamps it to 1..3; 3 from the service's
@@ -158,13 +164,14 @@ void fragment() {
         if (trail.Sample(now, N(a), N(b))) Lay();
     }
 
-    /// <summary>vfunc_4: the two trail nodes by name under the actor; one not found stops the trail. One walk over the actor
+    /// <summary>vfunc_4: the two trail nodes by name under the actor (or the scope's nodes); one not found stops the trail. One walk over the actor
     /// takes its skeletons' bones and its effect instances' nodes; a named node is the engine's own search.</summary>
     void Start()
     {
         string n1 = param.Node1, n2 = param.Node2;
         TrailNode b1 = default, b2 = default;
-        Walk(actor, n1, n2, ref b1, ref b2);
+        if (within == null) Walk(actor, n1, n2, ref b1, ref b2);
+        else for (int i = 0; i < within.Count; i++) if (IsInstanceValid(within[i])) Walk(within[i], n1, n2, ref b1, ref b2);
         trail1 = Pick(b1, n1);
         trail2 = Pick(b2, n2);
         if (!trail1.Found && FxTrace) GD.Print($"CSwooshEffect can't find TrailNode1 [{n1}]");
@@ -178,7 +185,12 @@ void fragment() {
     TrailNode Pick(TrailNode walked, string name)
     {
         if (walked.Sk != null) return new TrailNode { Sk = walked.Sk, Bone = walked.Bone };
-        if (!string.IsNullOrEmpty(name) && actor.FindChild(name, true, false) is Node3D n) return new TrailNode { Node = n };
+        if (!string.IsNullOrEmpty(name))
+        {
+            if (within == null) { if (actor.FindChild(name, true, false) is Node3D n) return new TrailNode { Node = n }; }
+            else for (int i = 0; i < within.Count; i++)
+                if (IsInstanceValid(within[i]) && (within[i].Name == name ? within[i] : within[i].FindChild(name, true, false)) is Node3D n) return new TrailNode { Node = n };
+        }
         return walked.Fx != null ? new TrailNode { Fx = walked.Fx, FxNode = walked.FxNode } : default;
     }
 

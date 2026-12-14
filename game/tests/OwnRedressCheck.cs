@@ -135,7 +135,10 @@ public partial class OwnRedressCheck : Node3D
         await Settle();
         if (!Nodes(visual).Any(n => n.StartsWith($"eq{id}_"))) fails.Add($"hold: no eq{id} node under the skeleton ({Describe(visual)})");
         if (rh != null && Nodes(visual).Any(n => n.StartsWith($"eq{rh.Id}_"))) fails.Add($"hold: the worn right hand {rh.Id} still hangs");
-        if (lh != null && !Nodes(visual).Any(n => n.StartsWith($"eq{lh.Id}_"))) fails.Add($"hold: the worn left hand {lh.Id} is gone");
+        // an object weapon's model (itemmodel/180-183) has RH and LH groups: held, it is stored in every group's slot over the
+        // worn items (FUN_1411ec190, equipment.cpp:2182-2193), which are tagged Lower (FUN_1411e46b0, :1309-1323), so the worn
+        // left hand item draws nothing until it is let go
+        if (lh != null && Nodes(visual).Any(n => n.StartsWith($"eq{lh.Id}_"))) fails.Add($"hold: the worn left hand {lh.Id} still hangs under the held object");
         string want = $"ObjectWeapon_Type{(char)('A' + id / 100000 - 180)}_";
         if (pc.Weapons != EquipApplier.RigOf(visual)) fails.Add("hold: the player keeps the old weapon rig");
         if (pc.Weapons?.Prefix != want) fails.Add($"hold: prefix '{pc.Weapons?.Prefix}', want {want}");

@@ -40,6 +40,24 @@ public static class CapPlacementMath
     public static float MorphWeight(float[] appearance) =>
         appearance != null && appearance.Length >= 13 ? appearance[12] : 0f;
 
+    /// <summary>
+    /// The positions of a cap's "Editable Mesh" after SetMorphWeight(spRoot, "Editable Mesh", <paramref name="weight"/>)
+    /// (unit_1411673f0_equipmodelpartscenehelpers.cpp:135-156): UpdateValue gives every interpolator index the weight
+    /// (NiMorphWeightsController.cpp:192-250, target 0 kept at 1 with relative targets), so the mesh is target 0 plus each
+    /// target times the weight, a weight under 0.001 skipped (NiMorphingKernel.cpp:30-40). The write is what is drawn: the
+    /// controller's next Update returns early while its scaled time stays the same (NiTimeController::DontDoUpdate,
+    /// NiTimeController.inl:152-168), and every such morph in the data is CLAMP on app time, whose first update already
+    /// holds the stop time (ComputeScaledTime, NiTimeController.cpp:97-230; CapMorphSweepTests).
+    /// </summary>
+    public static float[] MorphedPositions(MorphAnim morph, float weight)
+    {
+        var pos = (float[])morph.Base.Clone();
+        if (MathF.Abs(weight) < 0.001f) return pos;
+        foreach (var d in morph.Deltas)
+            for (int q = 0; q < pos.Length; q++) pos[q] += weight * d[q];
+        return pos;
+    }
+
     /// <summary>Applies kDelta on the right (spRoot->GetLocalTransform() * kDelta, equipment.cpp:2478) and multiplies
     /// scale by hairCapScale (vfunc_22, equipment.cpp:2827).</summary>
     public static Xform ApplyToRoot(Xform rootLocal, Xform delta, float hairCapScale)

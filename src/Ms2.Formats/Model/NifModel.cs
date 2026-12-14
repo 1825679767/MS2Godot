@@ -329,6 +329,18 @@ public sealed class ModelMesh
     /// one whose <see cref="MorphAnim.Base"/> holds target 0 (Positions then have the fixed weights baked). The effect
     /// runtime weighs the targets on the CPU, so it takes every one of these.</summary>
     public MorphAnim AnyMorph;
+    /// <summary>A morph with fixed weights alone (Positions have them baked) on a mesh named "Editable Mesh"
+    /// (<see cref="CapPlacementMath.MorphMeshName"/>), its target 0 in <see cref="MorphAnim.Base"/>: a cap without capAttach
+    /// sets every target weight to CCapExtraData m_f58 (<see cref="CapPlacementMath.MorphedPositions"/>), or null.</summary>
+    public MorphAnim CapMorph;
+    /// <summary>A copy of this mesh drawing <paramref name="positions"/> (its other arrays shared, no <see cref="CapMorph"/>).</summary>
+    public ModelMesh WithPositions(float[] positions)
+    {
+        var c = (ModelMesh)MemberwiseClone();
+        c.Positions = positions;
+        c.CapMorph = null;
+        return c;
+    }
     public string Material;               // active Gamebryo material name (MS2CharacterSkinMaterial, ...), or null
     /// <summary>The client swaps this mesh to MS2AlphaBoostMaterial when the model of a Mesh or Actor entity loads
     /// (<see cref="ModelData.AlphaBoost"/>; FUN_141567000 @0x141567000, unit_141567000.cpp:112-124): field statics and
@@ -549,6 +561,46 @@ public sealed class ModelData
     }
 
     public int BoneIndex(string name) => Bones.FindIndex(b => b.Name == name);
+
+    /// <summary>
+    /// Which meshes an attached nif asset draws: the client attaches only the objects FUN_141422110 (@0x141422110,
+    /// itemugcmesh.cpp:293-318) collects for the self node <paramref name="prefix"/> (CNifModel::vfunc_12 and the replace path
+    /// vfunc_13, nifmodel.cpp:232-290); the asset's own root is in no scene (vfunc_14 = m_unk_f0, cached or cloned only by
+    /// CNifLoadingService::Load, nifeffectparam.cpp:2376-2420), so a mesh that is not collected and has no collected ancestor
+    /// is never drawn. Collected: GetObjectByName(prefix), the first object of that exact name; then a walk from the root
+    /// (Unk_NodeQueue, alphaanimation.cpp:344-388, the root included) that stops at every name starting with the prefix,
+    /// collecting it unless the name is the prefix itself. A root starting with the prefix, or an empty prefix, collects the
+    /// root: everything draws, and null is returned. Otherwise one flag per <see cref="Meshes"/> entry. The exact-name pick
+    /// takes the first node in the depth-first order <see cref="Bones"/> keeps, then the first mesh; GetObjectByName visits a
+    /// node's mesh children in the file's child order among its nodes, which differs only with two objects of that name.
+    /// </summary>
+    public bool[] SelfCollected(string prefix)
+    {
+        if (string.IsNullOrEmpty(prefix) || (RootName ?? "").StartsWith(prefix, StringComparison.Ordinal)) return null;
+        int pickBone = Bones.FindIndex(b => b.FileName == prefix);
+        int pickMesh = pickBone < 0 ? Meshes.FindIndex(m => m.FileName == prefix) : -1;
+        var boneOfBlock = new Dictionary<int, int>(Bones.Count);
+        for (int i = 0; i < Bones.Count; i++) boneOfBlock[Bones[i].Block] = i;
+        // per bone: 1 = collected (or under a collected node), 0 = walked into, not collected, -1 = not reached by the walk
+        var state = new sbyte[Bones.Count];
+        for (int i = 0; i < Bones.Count; i++)   // Bones is depth-first: a parent comes before its children
+        {
+            int p = Bones[i].Parent;
+            sbyte up = p < 0 ? (sbyte)0 : state[p];
+            state[i] = i == pickBone ? (sbyte)1 : up != 0 ? up : Stop(Bones[i].FileName);
+        }
+        var drawn = new bool[Meshes.Count];
+        for (int k = 0; k < Meshes.Count; k++)
+        {
+            var m = Meshes[k];
+            sbyte up = boneOfBlock.TryGetValue(m.NodeParent, out int b) ? state[b] : (sbyte)0;
+            drawn[k] = k == pickMesh || up == 1 || (up == 0 && Stop(m.FileName) == 1);
+        }
+        return drawn;
+
+        // a walked object: its name starting with the prefix collects it (1) or, equal to it, stops the walk uncollected (-1)
+        sbyte Stop(string name) => !(name ?? "").StartsWith(prefix, StringComparison.Ordinal) ? (sbyte)0 : name == prefix ? (sbyte)-1 : (sbyte)1;
+    }
 
     /// <summary>
     /// FUN_141422f30 (@0x141422f30, itemugcmesh.cpp:455), the test behind CNifModel::vfunc_15 (@0x1415664f0, nifmodel.cpp:293) and
@@ -1144,8 +1196,11 @@ public sealed class ModelData
             pos[q] = (float)v;
         }
         mesh.Positions = pos;
-        if (!keyed) return;
+        // CEquipment::FUN_1411e5c10 (equipment.cpp:2829-2834) rewrites the weights of a cap's "Editable Mesh" (CapMorph)
+        bool cap = !keyed && mesh.FileName == CapPlacementMath.MorphMeshName;
+        if (!keyed && !cap) return;
         for (int t = 1; t < nt; t++) anim.Deltas[t - 1] = targets[t].Select(x => (float)x).ToArray();
+        if (cap) { anim.Base = targets[0].Select(x => (float)x).ToArray(); mesh.CapMorph = anim; return; }
         if (!gpu) anim.Base = targets[0].Select(x => (float)x).ToArray();
         else mesh.Morph = anim;
         mesh.AnyMorph = anim;

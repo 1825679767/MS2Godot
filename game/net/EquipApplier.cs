@@ -33,6 +33,7 @@ public sealed class EquipApplier
     readonly ModelBuilder mb;
     readonly Dictionary<string, ModelData> nifs = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<ModelMesh, ArrayMesh> meshes = new();
+    readonly Dictionary<(ModelMesh, float), ArrayMesh> capMorphMeshes = new();
     public int Resolved, NoModelEntry, NoAsset, Loaded, Failed, MissingItemIds, NotAttached;
     public readonly HashSet<int> MissingIds = new();
 
@@ -85,6 +86,14 @@ public sealed class EquipApplier
     Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
     public int IdleEffects, IdleEffectsOpen;
+    /// <summary>Swoosh and chaoslight parts of item idle effects made since start (<see cref="StripOrLight"/>).</summary>
+    public int IdleSwooshes, IdleChaosLights;
+    /// <summary>The object kind of the characters this applier builds, which their item effects carry (FUN_141203660,
+    /// equipmodel.cpp:1271: the owner's vfunc_58, MyPC 1 at mypc.cpp:1247, PCBase 3 at pcbase.cpp:1092); a swoosh reads
+    /// it for the frame-rate step drop (<see cref="SwooshEffect.Make"/>).</summary>
+    public int OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterMyPc;
+    // the effect nif scenes a swoosh part's nifPath names, from the process's model cache
+    readonly Dictionary<string, EffectScene> fxScenes = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The item model of an item: itemdata/{id / 100000}.xml can name another item's model (tool itemPreset, as the
@@ -241,14 +250,36 @@ public sealed class EquipApplier
 
     ArrayMesh Mesh(ModelMesh m) => meshes.TryGetValue(m, out var am) ? am : meshes[m] = mb.SharedMesh(m);
 
+    /// <summary>A cap "Editable Mesh" drawn with its morph weight <paramref name="w"/> (CapPlacementMath.MorphedPositions),
+    /// one mesh per weight.</summary>
+    ArrayMesh MorphMesh(ModelMesh m, float w) => capMorphMeshes.TryGetValue((m, w), out var am) ? am
+        : capMorphMeshes[(m, w)] = mb.SharedMesh(m.WithPositions(CapPlacementMath.MorphedPositions(m.CapMorph, w)));
+
     static bool ForGender(XElement asset, int gender) => AssetGender.Matches((string)asset.Attribute("gender"), gender);
 
-    /// <summary>The visible item per slot: the last one listed for each slot.</summary>
-    public static List<EquipItem> Visible(IEnumerable<EquipItem> items)
+    /// <summary>The server time (seconds) a worn item's expiry is checked against (CItem::IsExpired); 0 checks none.</summary>
+    public Func<long> ServerNow = () => LiveSession.Instance?.ServerTime ?? 0;
+
+    /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
+    /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
+    /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
+    /// is not usable (CanUseItem).</summary>
+    List<EquipItem> Drawn(IEnumerable<EquipItem> items)
     {
-        var bySlot = new Dictionary<EquipSlot, EquipItem>();
-        foreach (var it in items) bySlot[it.Slot] = it;
-        return bySlot.Values.ToList();
+        long now = ServerNow?.Invoke() ?? 0;
+        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
+    }
+
+    readonly Dictionary<int, EquipSlot[]> groupSlots = new();
+
+    /// <summary>The slots of an item model's groups (CItem::GetEquipSlot: each group's type), read once per item.</summary>
+    EquipSlot[] GroupSlots(int id)
+    {
+        if (groupSlots.TryGetValue(id, out var g)) return g;
+        var l = new List<EquipSlot>(2);
+        foreach (var slot in FindItem(id)?.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
+            if (Enum.TryParse<EquipSlot>((string)slot.Attribute("name"), true, out var s) && !l.Contains(s)) l.Add(s);
+        return groupSlots[id] = l.ToArray();
     }
 
     public Look.ColorPalettes Palettes;   // optional: default dye of items whose record has no colour
@@ -266,9 +297,11 @@ public sealed class EquipApplier
         public bool LinksLh;                                // an RH item whose model also has an LH group (bows, cannons, knuckles)    // node names of its models (a parent node of an idle effect can be one of these)
         public readonly List<SelfRoot> Roots = new();       // the nodes its self nodes place (GetRoots, equipmodel.cpp:906)
         public readonly List<(MeshInstance3D Node, ModelMesh Mesh)> Picks = new();   // its meshes with their file triangles (the cap pick)
+        public Look.WindGate Wind;                          // the look's wind gate (a cape swing's crawl skip)
         public float? CapScale;                             // the first model part's capscale (ModelPart +0x40, itemdatastruct.cpp:311)
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
+        public float CapMorphWeight = float.NaN;            // last SetMorphWeight m_f58 drawn on its "Editable Mesh" (NaN: the file's)
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
@@ -352,8 +385,18 @@ public sealed class EquipApplier
         public readonly List<Node3D> GlowNodes = new();
         /// <summary>The glow file each slot's glow was made from by the last <see cref="PlayEnchantGlows"/> (none while off).</summary>
         public readonly Dictionary<EquipSlot, string> GlowNifs = new();
+        /// <summary>The wearer's wind gate the look's cape swings read (<see cref="SetWindStill"/>), kept across applies.</summary>
+        public Look.WindGate Wind;
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, BuiltLook> looks = new();
+
+    /// <summary>EquipModelWindApplier::OnTick (equipmodelforceapplier.cpp:171) gives no gust while the wearer's state is
+    /// StateCrawl (GetCurStateId 3): <paramref name="still"/> tells the look's cape swings so (a remote PC's state machine).
+    /// Call after <see cref="Apply"/>; later applies of the same visual keep it.</summary>
+    public void SetWindStill(Node3D visual, Func<bool> still)
+    {
+        if (looks.TryGetValue(visual, out var l)) l.Wind.Still = still;
+    }
 
     /// <summary>Models hung on a character (and their idle effects) that the last Apply / Reapply left: for the leak checks.</summary>
     public int HungNodes(Node3D visual) => looks.TryGetValue(visual, out var l) ? l.Parts.Values.Sum(p => p.Meshes.Count) : 0;
@@ -376,11 +419,12 @@ public sealed class EquipApplier
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
             BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
+        look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
-        var list = Visible(items);
+        var list = Drawn(items);
         look.Shown = list;
         foreach (var item in list) AddPart(look, item);
         Hide(look);
@@ -405,7 +449,7 @@ public sealed class EquipApplier
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
-        var list = Visible(items);
+        var list = Drawn(items);
         var now = WornEquips.Shown(list);
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
@@ -463,8 +507,8 @@ public sealed class EquipApplier
     ///   roots on the right by kDelta from CCapExtraData m_kCapPos[0] / m_kCapRot[0] (Appearance[6..11]) relative to the
     ///   previously applied pos/rot, and applies hair capscale (vfunc_22) on KFM roots only (CKfmModel::vfunc_22 sets the
     ///   entity scale property 0x2d7cad2d, kfmmodel.cpp:696-701; CEquipModel::vfunc_22 on NIF models only stores m_fScale44,
-    ///   equipmodel.cpp:468-471). STILL-OPEN: SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) (equipment.cpp:2833,
-    ///   equipmodelpartscenehelpers.cpp:135-156) drives NiMorphWeightsController, which ModelBuilder does not import yet.
+    ///   equipmodel.cpp:468-471). SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) on every root of every cap model
+    ///   (equipment.cpp:2829-2834) draws the "Editable Mesh" morph at weight m_f58 (CapPlacementMath.MorphedPositions).
     /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes.
     /// </summary>
     void PlaceCap(BuiltLook look)
@@ -504,6 +548,14 @@ public sealed class EquipApplier
                         SetLocal(r, r.Prefix * (cur * scaleXform) * r.Rel);
                     }
                 cap.AppliedCapScale = fScale;
+            }
+            // SetMorphWeight (equipment.cpp:2833): every cap mesh named "Editable Mesh" with a fixed-weight morph (ModelMesh.CapMorph)
+            float w = CapPlacementMath.MorphWeight(cap.Item.Appearance);
+            if (!w.Equals(cap.CapMorphWeight))
+            {
+                foreach (var (mi, m) in cap.Picks)
+                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) mi.Mesh = MorphMesh(m, w);
+                cap.CapMorphWeight = w;
             }
             look.Cap = new CapPlacement { Roots = roots.Count };
             return;
@@ -676,7 +728,7 @@ public sealed class EquipApplier
     }
 
     /// <summary>The worn items with the held item on layer 5 on top (WornEquips.WithHeld, PC::vfunc_127): its RH entry is
-    /// the one drawn (with every group of its model), the worn left hand item stays. Keeps the held item and the worn hand
+    /// the one drawn (with every group of its model), and its LH group hides the worn left hand item (Drawn). Keeps the held item and the worn hand
     /// types: PC::FUN_141655ee0 (pc.cpp) takes the hand's item of layer 0, else 1, else 2, the first listed here (the gear
     /// is listed by layer, the outfits after it); an empty left hand holds the right hand item whose model has an LH
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
@@ -745,11 +797,11 @@ public sealed class EquipApplier
     ///   Expired, PCBang, VIP, Customize; the port tags no cap).
     /// - The ear item and the face (FUN_1411eacf0, :2300-2350): the "_D" model when the ears fold, when packed. The client
     ///   folds the face only with an ear item worn and swaps neither while the fold has not changed from 0 (its m_00).
-    /// STILL-OPEN: the cap, hair and ear come from <see cref="Visible"/>, the last item per primary slot. The client takes
-    /// FUN_1411e1860(slot, 6, 0) (equipment.cpp:816: the top layer item that passes CanUseItem, a multi-slot item's group
-    /// slot included) and FUN_1411dc670 (equipitem.cpp:234) skips models a hide tag covers (Lower, Expired, ...;
-    /// equipment.cpp:1283-1320), so a multi-slot outfit over CP or an expired cap can pick another cap than the client
-    /// (multi-slot groups: WornEquips.cs).
+    /// The cap, hair and ear are the drawn ones (<see cref="Drawn"/>): FUN_1411e1860(slot, 6, 0) (equipment.cpp:816) takes the
+    /// top layer item of the slot that passes CanUseItem, which is the drawn one, as no item model groups CP, HR, ER or FA with
+    /// another slot (ItemSlotPickSweepTests), and the hair asks FUN_1411dc670 (no hide tag) of it too.
+    /// STILL-OPEN: a cap hidden by Customize::Equipment::HideSlot is left out of the look (<see cref="WornEquips.Look"/>), while
+    /// the client's ear fold (FUN_1411eacf0, no FUN_1411dc670 check) still reads that cap's fold.
     /// </summary>
     string VariantName(BuiltLook look, EquipItem item, string name)
     {
@@ -776,7 +828,7 @@ public sealed class EquipApplier
         var skel = look.Skel; var body = look.Body; int gender = look.Gender;
         if (item.Slot == EquipSlot.SK || item.Slot == EquipSlot.FD) return;     // skin (the body) and face decals
         var im = FindItem(item.Id);
-        var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id) };
+        var part = new Part { Item = item, Subtype = WeaponSubtype(item.Id), Wind = look.Wind };
         look.Parts[item.Slot] = part;
         if (im == null) { NoModelEntry++; MissingIds.Add(item.Id); return; }
         part.Cycle = BuildCycle(item, im);
@@ -830,8 +882,8 @@ public sealed class EquipApplier
                 int rootsBefore = part.Roots.Count;
                 var own = isNif ? OwnSkeleton(md, skel, asset) : Own.No;
                 var made = own == Own.Missing ? new List<MeshInstance3D>()
-                    : own == Own.Root ? AttachOwn(part, skel, body, md, asset, item, gender, subtype)
-                    : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1);
+                    : own == Own.Root ? AttachOwn(part, skel, body, md, asset, item, gender, subtype, out hooks)
+                    : isNif ? Attach(part, skel, body, md, asset, item, gender, subtype, out hooks) : AttachKfm(part, skel, body, asset, item, gender, -1, out hooks);
                 if (own == Own.Missing) NotAttached++;
                 if (made == null) { MissingIds.Add(item.Id); continue; }
                 for (int ri = rootsBefore; ri < part.Roots.Count; ri++)
@@ -860,7 +912,7 @@ public sealed class EquipApplier
                          && ForGender(a, gender)))
             {
                 int ponyRootsBefore = part.Roots.Count;
-                var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++);
+                var p = AttachKfm(part, skel, body, pony, item, gender, ponyIndex++, out _);
                 if (p == null) continue;
                 for (int ri = ponyRootsBefore; ri < part.Roots.Count; ri++)
                 {
@@ -920,8 +972,13 @@ public sealed class EquipApplier
     /// put on an item the client creates itself, CItemExtraData::vfunc_4, never on a record the server sent). The parameters go
     /// on the mesh's own material copy (as the dye's, <see cref="SetColors"/>); FaceTexture carries them across an emotion frame.
     /// A decal file the data lacks draws nothing (GetTexture's miss is not in the decomp).
-    /// STILL-OPEN: the merged mesh (m_meshes68[0], used in place of FA_Skin when the client merges the character's meshes) is not
-    /// ported; the port does not merge.
+    /// The merged mesh ApplySkinDecal takes in place of FA_Skin (m_meshes68[0]) is never made in play, so FA_Skin is always the
+    /// one: CEquipment::MergeMeshes (equipment.cpp:2420-2446) returns unless m_bOptimize, which only SetMeshOptimize sets
+    /// (:1618), called only by CMakeupController::SetPreviewApply on the local player (makeupcontroller.cpp:473); its one caller
+    /// (:3072) also needs DAT_143ae2b50 (MeshMergeSkin), which COptimizer::LoadOptimization sets to 0 unless an Optimization.xml
+    /// in the user's option folder names it (optimizer.cpp:373-425, no install ships one) or the debug command "optimize
+    /// skin_merge 1" turns it on (usercommandcli.cpp:1421). FUN_141049240 then writes each merged mesh to
+    /// "D:\MergedMesh_N.nif" (charactermeshmerger.cpp:846-884): a developer tool. Nothing here merges.
     /// </summary>
     void ApplySkinDecal(BuiltLook look, List<EquipItem> shown)
     {
@@ -1039,9 +1096,8 @@ public sealed class EquipApplier
     /// with none the part hangs on the bound node (FUN_14154c260, :1130-1134).
     /// The item data has no nif part of attach type 0 or with applyNodeTransform="false" in either slot, and no sound part
     /// (a census of every item's four idle names, both data sets); such a part is counted open (IdleEffectsOpen).
-    /// STILL-OPEN: the swoosh parts (restore data: 10 in slot 0, 35 in slot 1) and chaoslight parts (4 in slot 1) are not made: their
-    /// makers (SwooshEffect.Make, ChaosLightEffect.Make) take the effect service's step, the owner's kind and the effect scene
-    /// cache, which the combat layer holds and this applier does not.
+    /// The swoosh parts (the seahorse and rudolph hats, the moon rabbit and valentine capes, the khanjar daggers) and the
+    /// chaoslight parts (four guide weapons' battle stance) are made as for any target (<see cref="StripOrLight"/>).
     /// </summary>
     void PlayIdleEffects(Node3D visual, BuiltLook look, IEnumerable<EquipItem> items)
     {
@@ -1051,7 +1107,7 @@ public sealed class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Visible(items)) IdleEffectsOf(model, look, item, names, inBattle);
+        foreach (var item in Drawn(items)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
@@ -1084,7 +1140,7 @@ public sealed class EquipApplier
     {
         if (look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id && p.FxOwnerGraph)
             CharacterEffectOf(model, look, item, xml, itemNodes, SlotPrefix(item.Id));
-        else SlotEffectOf(look, item, xml);
+        else SlotEffectOf(model, look, item, xml);
     }
 
     /// <summary>
@@ -1094,14 +1150,26 @@ public sealed class EquipApplier
     /// self nodes and their subtree can match (the frozen hat's "Bip01 Head", a body bone, does not), and with no match the
     /// part hangs on the attach node itself.
     /// </summary>
-    void SlotEffectOf(BuiltLook look, EquipItem item, string xml)
+    void SlotEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml)
     {
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         string prefix = SlotPrefix(item.Id);
         var owner = look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id ? p : null;
-        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+        var all = effects.Get(xml);
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
+            if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
+            {
+                // no attach node: no target (the client defers the slot until the model loads)
+                if (owner?.FxParent == null || !GodotObject.IsInstanceValid(owner.FxParent)) { IdleEffectsOpen++; continue; }
+                var host = SlotHost(owner, prefix);
+                Node3D[] within = owner.FxBones != null && GodotObject.IsInstanceValid(owner.FxBones)
+                    ? new Node3D[] { owner.FxBones, owner.FxBone == null ? owner.FxParent : host }
+                    : new Node3D[] { owner.FxBone == null ? owner.FxParent : host };
+                StripOrLight(all, part, model, host, within, prefix);
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
             bool mesh = part.AttachKind == 2;
             if (!mesh && (!part.AttachToNode || !part.ApplyNodeTransform) || mesh && !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
@@ -1138,7 +1206,8 @@ public sealed class EquipApplier
     /// a rigid mesh of the model; a bone of its own skeleton (a kfm's wing, a model kept whole); a node of a rigid nif, as an
     /// empty node at its place on the attach node (the self node's own transform there and the node relative to it, as the
     /// meshes are placed, SelfRootOf). Null when the self nodes hold no such node.
-    /// STILL-OPEN: the empty node of a rigid nif's node does not move with the nif's controllers (as SelfNodes).
+    /// The empty node stays at its rest place; the client's node moves with the nif's controllers, but no item effect names a
+    /// node in a self subtree of a nif with controllers, both data sets (SelfNodeSweepTests: restore 34 such names, GMS2 32).
     /// </summary>
     static Node3D SlotNode(Part p, string name, string prefix)
     {
@@ -1197,9 +1266,16 @@ public sealed class EquipApplier
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         prefix ??= CharacterPrefix(item.Id);
+        var all = effects.Get(xml);
         // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
-        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
+            if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
+            {
+                // bound to the owner's graph: the trail nodes are looked up in all of it
+                StripOrLight(all, part, model, model, null, prefix);
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
             string name = part.ParentNode ?? "";
             if (part.AttachKind == 2 && part.ApplyNodeTransform)
@@ -1322,6 +1398,43 @@ public sealed class EquipApplier
             itemNodes ??= NodeNamesOf(look);
             CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
         }
+    }
+
+    /// <summary>
+    /// A swoosh or chaoslight part of an item idle effect, made as the effect service makes it for any target (CreateEffect,
+    /// effectservice.cpp:288-345: CSwooshEffect::vfunc_3, swoosheffectparam.cpp:284-345; ChaosLightEffect::vfunc_3,
+    /// uichaoslightdialog.cpp:349) with the owner's kind (<see cref="OwnerKind"/>). The swoosh's two trail nodes are looked up
+    /// by name under the bound node (GetObjectByName): <paramref name="within"/> for slot 0 (the item's attach node: its own
+    /// skeleton and what hangs on its self nodes), the character's whole graph for slot 1. The chaoslight lights the owner's
+    /// character meshes whatever the bound node is (its vfunc_3 takes the owner's nodes). The node is put under
+    /// <paramref name="under"/> named with the effect's prefix, so the slot's release frees it with the nif parts.
+    /// STILL-OPEN: CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is not run for item idle
+    /// parts, as it is not for their nif parts: the applier has no eye; a swoosh made out of view keeps drawing.
+    /// </summary>
+    void StripOrLight(IReadOnlyList<Ms2.Formats.World.EffectPart> all, Ms2.Formats.World.EffectPart part, Node3D model, Node3D under, IReadOnlyList<Node3D> within, string prefix)
+    {
+        Node3D made;
+        if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
+        {
+            made = SwooshEffect.Make(all, part, model, OwnerKind, mb, Scene, within);
+            if (made != null) IdleSwooshes++;
+        }
+        else
+        {
+            made = ChaosLightEffect.Make(part, model.GetParentOrNull<Node3D>() ?? model);
+            if (made != null) IdleChaosLights++;
+        }
+        if (made == null) return;
+        made.Name = (prefix + made.Name + under.GetChildCount()).ValidateNodeName();
+        under.AddChild(made);
+    }
+
+    /// <summary>An effect nif's scene (a swoosh's nifPath), shared through the process's model cache.</summary>
+    EffectScene Scene(string nifPath)
+    {
+        string entry = nifPath.Replace('\\', '/').ToLowerInvariant();
+        if (fxScenes.TryGetValue(entry, out var sc)) return sc;
+        return fxScenes[entry] = CombatLayer.SharedScene(packs, mb, entry, NifCache.CacheClass.DependTime, null, "item idle effect scene");
     }
 
     /// <summary>One nif part of an item effect built and hung under <paramref name="parent"/> (in a SeparateNode when its
@@ -1601,7 +1714,8 @@ public sealed class EquipApplier
         // A replace item whose target is not a body node (hair on "HR") hangs on Bip01 Head instead. Observed rule, not
         // the client's: CNifModel::vfunc_13 (nifmodel.cpp:260-283) attaches the self nodes of any replace="1" asset to
         // Bip01 Head (to the NIF root when the asset's ani is set) when CEquipment::FUN_1411e99a0 allows it; it does not
-        // test whether the target is a body node.
+        // test whether the target is a body node. FUN_1411e99a0 (equipment.cpp:2492-2533) returns 0 only when the wearer
+        // has no actor manager or NIF root, so the replace attribute is the whole gate.
         string selfName = (string)asset.Attribute("selfnode");
         bool replace = (string)asset.Attribute("replace") == "1";
         Transform3D? selfInv = null;
@@ -1623,12 +1737,25 @@ public sealed class EquipApplier
         // update runs their controllers (NiNode::UpdateDownwardPass calls UpdateObjectControllers, NiNode.cpp:194-203), so a
         // self node keeps playing its controllers under the attach node. A rigid self mesh a controller moves gets a carrier node at its placement and draws at the
         // carrier times its motion (MotionKeys), sampled into one clip per item. No worn rigid weapon has a controller (the census).
-        // STILL-OPEN: the empty nodes SelfNodes makes for effect parts do not move with their controllers.
+        // The empty nodes SelfNodes makes for effect parts keep their rest place: no item effect names a self node of a nif with
+        // controllers (SelfNodeSweepTests.NoItemEffectNodeOfARigidItemIsMovedByAController).
         var controllers = weaponHooks == null ? ModelBuilder.ControllersOf(md) : null;
         Animation motionClip = null;
         Node motionHost = null;
-        foreach (var m in md.Meshes)
+        // only the objects FUN_141422110 collects are attached (CNifModel::vfunc_12 / vfunc_13, nifmodel.cpp:232-290); the
+        // nif's root is in no scene, so the rest never draws (ModelData.SelfCollected): the PA meshes in a CL asset's file
+        // (the PA asset of the same item draws them), the Biped Object helpers of gloves and shoes, the skinned MT mesh beside
+        // a tail's Point01
+        var collected = md.SelfCollected(selfName);
+        // STILL-OPEN: an asset whose self node collects no mesh at all draws nothing on the client (the halloween tail 11800371,
+        // MT_Point01 empty with its skins on the root; the GMS2 tiger tails and fairies, Point01 empty or missing), but no client
+        // capture shows it and the GMS2 files were remade with the skin on the root, so such an asset keeps drawing its whole
+        // file as before (SelfNodeSweepTests lists them per data set)
+        if (collected != null && Array.IndexOf(collected, true) < 0) collected = null;
+        for (int mk = 0; mk < md.Meshes.Count; mk++)
         {
+            if (collected != null && !collected[mk]) continue;
+            var m = md.Meshes[mk];
             string meshName = $"eq{item.Id}_{m.Name}";
             if (skel.GetNodeOrNull(meshName) != null || skel.GetNodeOrNull(meshName + "_attach") != null)
                 meshName = $"eq{item.Id}_{item.Slot}_{m.Name}";
@@ -1664,8 +1791,8 @@ public sealed class EquipApplier
                 var att = new BoneAttachment3D { Name = mi.Name + "_attach", BoneName = bone };
                 skel.AddChild(att);
                 var parentWorld = m.ParentBone >= 0 ? ModelBuilder.ToGodot(md.Bones[m.ParentBone].World) : Transform3D.Identity;
-                // a mesh outside the self nodes keeps the earlier placement: on the self node's frame, or on its own parent
-                // node when the declared self node is not in the item; no selfnode keeps identity
+                // a drawn mesh with no self root (no selfnode, or a root whose name only starts with the selfnode): on the
+                // self node's frame, or on its own parent node; no selfnode keeps identity
                 var selfFallback = selfName != null ? parentWorld.AffineInverse() : Transform3D.Identity;
                 var baseLocal = rel is { } r ? r : (selfInv ?? selfFallback) * parentWorld * ModelBuilder.ToGodot(m.Local);
                 Node3D placed = mi;
@@ -1756,8 +1883,10 @@ public sealed class EquipApplier
     /// binds the same either way, as the 8 GMS2 clothes with ani unset do). <see cref="Own.Root"/>: the self node is the
     /// nif's root (the hats, MT wings and clouds, the halloween spellbook). <see cref="Own.Missing"/>: no node is named like
     /// the self node (cphalloween04's CP), so FUN_141422110 (itemugcmesh.cpp:293-318) collects nothing and vfunc_12 hangs
-    /// nothing. STILL-OPEN: a self node below the root (the MT tails and fairies' Point01, whose skinned MT mesh sits beside
-    /// it, not under it) keeps the body-bone path.
+    /// nothing. A self node below the root (the MT tails and fairies' Point01) keeps the body-bone path: Attach draws only the
+    /// collected objects (<see cref="ModelData.SelfCollected"/>), so the skinned MT mesh beside such a Point01, not under it,
+    /// is not drawn, as in the client (vfunc_12 attaches the collected nodes only; the nif's root is in no scene, its kfm
+    /// counterpart is: CKfmModel is its own entity, kfmmodel.cpp:356-418, so a kfm asset draws its whole file).
     /// </summary>
     static Own OwnSkeleton(ModelData md, Skeleton3D skel, XElement asset)
     {
@@ -1790,11 +1919,12 @@ public sealed class EquipApplier
     /// nifmodel.cpp:232-257, AttachChild of each self node; FUN_141422110's GetObjectByName finds the root itself), the
     /// attach node turned and moved by the asset's dummy. Its skins draw on its own bones, and the nif's controllers play on
     /// them with the scene graph (NiNode::UpdateDownwardPass, NiNode.cpp:194-203): the rabbit ears flap, the snake sways.
-    /// The model is one root of the part, as a rigid self node is, so the cap placement moves it.
-    /// STILL-OPEN: a weapon worn this way (the halloween spellbook, LH) stays on its sheathed node; the stance rig moves
-    /// rigid weapon meshes only.
+    /// The model is one root of the part, as a rigid self node is, so the cap placement moves it. A weapon worn this way (the
+    /// halloween spellbook 14000107, LH, the one such weapon of both data sets) hangs on a carrier the weapon rig moves
+    /// (<see cref="StanceCarrier"/>).
     /// </summary>
-    List<MeshInstance3D> AttachOwn(Part part, Skeleton3D skel, ModelData body, ModelData md, XElement asset, EquipItem item, int gender, int subtype)
+    List<MeshInstance3D> AttachOwn(Part part, Skeleton3D skel, ModelData body, ModelData md, XElement asset, EquipItem item, int gender,
+        int subtype, out List<WeaponHook> hooks)
     {
         string target = SheathedTarget(asset, item.Slot, subtype) ?? "Bip01 Head";
         string bone = target;
@@ -1810,17 +1940,19 @@ public sealed class EquipApplier
         var dummy = DummyOf(asset, gender, target);
         var att = new BoneAttachment3D { Name = $"eq{item.Id}_{item.Slot}_own_attach", BoneName = bone };
         skel.AddChild(att);
+        var (host, place) = StanceCarrier(att, item, target, bone, targetLocal * dummy, out hooks);
         var root = mb.Build(md, $"eq{item.Id}_{item.Slot}_own");
-        att.AddChild(root);
+        host.AddChild(root);
         // the built root draws its Model node at the file's Z-up turn times the root's local; on the body skeleton (file
         // space) the root is to sit at the attach node times the dummy times the root's local, so the turn is undone
         var model = root.GetNode<Node3D>(ModelPath);
-        var sr = new SelfRoot { Key = "root", Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
+        var sr = new SelfRoot { Key = "root", Node = root, Prefix = place, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
         SetLocal(sr, sr.Prefix * sr.Local * sr.Rel);
         part.Roots.Add(sr);
+        if (hooks != null) kfmWeapons.GetOrCreateValue(skel)[item.Slot] = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         if (part.FxParent == null)
         {
-            part.FxParent = att; part.FxAttach = targetLocal * dummy;
+            part.FxParent = host; part.FxAttach = place;
             part.FxModel = md; part.FxSelf = md.RootName; part.FxBones = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         }
         if (ModelBuilder.ControllersOf(md) is { } kf)
@@ -1844,6 +1976,26 @@ public sealed class EquipApplier
     }
 
     static readonly StringName MotionClip = "controllers";
+
+    /// <summary>
+    /// Where a model that is no rigid mesh (a kfm asset, a nif that keeps its own skeleton) hangs under its attach node
+    /// <paramref name="att"/>. A worn item's hangs on the attach node itself, at <paramref name="onAttach"/> (the target node
+    /// times the dummy) put into its own placement. A weapon's (RH / LH) hangs on a carrier at <paramref name="onAttach"/>, its
+    /// own placement then relative to the carrier: the client moves a weapon to its hand node by re-parenting the attach node
+    /// and setting the dummy for the new node (FUN_141201d50, equipmodel.cpp:931-965; FUN_141200390, :563-604), whatever model
+    /// hangs under it, and the weapon rig does that with the carrier (a <see cref="WeaponHook"/> with no base local: the held
+    /// place is the hand target times the hand dummy).
+    /// </summary>
+    static (Node3D Host, Transform3D Place) StanceCarrier(BoneAttachment3D att, EquipItem item, string target, string bone, Transform3D onAttach,
+        out List<WeaponHook> hooks)
+    {
+        hooks = null;
+        if (item.Slot is not (EquipSlot.RH or EquipSlot.LH)) return (att, onAttach);
+        var carrier = new Node3D { Name = att.Name + "_stance", Transform = onAttach };
+        att.AddChild(carrier);
+        hooks = new List<WeaponHook> { new WeaponHook(att, carrier, bone, Transform3D.Identity, Transform3D.Identity, null, target ?? "") };
+        return (carrier, Transform3D.Identity);
+    }
 
     /// <summary>
     /// The motion a nif's controllers <paramref name="kf"/> give the rigid mesh <paramref name="m"/> relative to its placement
@@ -1956,6 +2108,14 @@ public sealed class EquipApplier
             if (GodotObject.IsInstanceValid(f.Player)) yield return (f.Player, f.Playing);
     }
 
+    /// <summary>The kfm file and the sequence id each kfm model worn on <paramref name="bodyModel"/> plays; for checks.</summary>
+    internal static IEnumerable<(AnimationPlayer Player, KfmFile Kfm, int PlayingId)> KfmStates(Node bodyModel)
+    {
+        if (bodyModel == null || !kfmFollows.TryGetValue(bodyModel, out var list)) yield break;
+        foreach (var f in list)
+            if (GodotObject.IsInstanceValid(f.Player)) yield return (f.Player, f.Kfm, f.PlayingId);
+    }
+
     /// <summary>
     /// A worn kfm model (CKfmModel) and its sequences by the name its actor manager gives them: NiSequenceData::GetName of
     /// each sequence it loaded (AnimationService::CacheSequenceNames, AnimationService.cpp:1785-1820). A kfm row with a
@@ -1970,6 +2130,7 @@ public sealed class EquipApplier
         public string Playing;
         public int PlayingId = -1;
         readonly KfmFile kfm;
+        public KfmFile Kfm => kfm;
         readonly ModelData md;
         readonly Func<KfmFile.Sequence, KfAnimation> load;
         readonly string what;
@@ -1980,6 +2141,7 @@ public sealed class EquipApplier
         {
             Player = player; this.kfm = kfm; this.md = md; this.load = load; this.what = what;
             has = n => names.ContainsKey(n);
+            endHold = Callable.From(EndHold);
         }
 
         public void Follow(string weaponSequence, string prefix, string name, float speed)
@@ -2000,11 +2162,51 @@ public sealed class EquipApplier
                 lib.AddAnimation(seq, anim);
                 names[seq] = (s, null);
             }
-            // the kfm's transition from the sequence it plays (NiKFMTool::GetTransition); STILL-OPEN: a BLEND is crossfaded
-            // here, not held on the destination's first frame as the body's PlaySequence does
-            float blend = PlayingId < 0 ? 0 : kfm.GetTransition(PlayingId, s.Id)?.Duration ?? 0;
-            Player.Play(seq, blend, speed);
+            // the kfm's transition from the sequence it plays (NiKFMTool::GetTransition, NiActorManager.cpp:624). A BLEND
+            // starts the destination as TRANSDEST on its first frame while the source eases out (NiControllerSequence::
+            // StartBlend, NiControllerSequence.cpp:1096-1117); it plays from that frame when the blend ends
+            // (NiControllerSequence.cpp:389-406), as the body's PlaySequence holds it. A CROSSFADE plays both.
+            var tr = PlayingId < 0 ? null : kfm.GetTransition(PlayingId, s.Id);
+            float blend = tr?.Duration ?? 0;
+            // a new play drops the hold of the one before: each BLEND ends at its own start plus its own duration
+            // (StartBlend activates the destination with fDuration, NiControllerSequence.cpp:1096-1117; its first update sets
+            // the end time to that update's time plus the duration, :366-370)
+            CancelHold();
+            holding = tr?.Type == KfmFile.TransitionType.Blend && blend > 0 && Player.IsInsideTree();
+            Player.Play(seq, blend, holding ? 0 : speed);
             Playing = seq; PlayingId = s.Id;
+            if (!holding) return;
+            holdSpeed = speed;
+            holdTimer = Player.GetTree().CreateTimer(blend);
+            holdTimer.Connect(SceneTreeTimer.SignalName.Timeout, endHold, (uint)GodotObject.ConnectFlags.OneShot);
+        }
+
+        // a BLEND's held destination: whether the last play holds, the speed it then plays at, and the timer of that hold
+        // (the only one connected: a later play disconnects and releases it)
+        bool holding;
+        float holdSpeed;
+        SceneTreeTimer holdTimer;
+        readonly Callable endHold;
+
+        void CancelHold()
+        {
+            holding = false;
+            if (holdTimer == null) return;
+            if (GodotObject.IsInstanceValid(holdTimer) && holdTimer.IsConnected(SceneTreeTimer.SignalName.Timeout, endHold))
+                holdTimer.Disconnect(SceneTreeTimer.SignalName.Timeout, endHold);
+            holdTimer.Dispose();
+            holdTimer = null;
+        }
+
+        /// <summary>The end of a BLEND: the held destination starts from its first frame at its rate.</summary>
+        void EndHold()
+        {
+            holdTimer?.Dispose();
+            holdTimer = null;
+            if (!holding || !GodotObject.IsInstanceValid(Player)) return;
+            holding = false;
+            Player.Play(Playing, 0, holdSpeed);
+            Player.Seek(0, true);
         }
 
         Dictionary<string, (KfmFile.Sequence, KfAnimation)> Names()
@@ -2115,7 +2317,8 @@ public sealed class EquipApplier
     }
 
     /// <summary>
-    /// The Point01 node of a kfm weapon (an orb: no rigid mesh, so not on the <see cref="WeaponRig"/>) worn in
+    /// The Point01 node of a kfm weapon or one that keeps its own skeleton (an orb, the halloween spellbook: on the
+    /// <see cref="WeaponRig"/> by a carrier with no Point01 of its own) worn in
     /// <paramref name="slot"/> on the body skeleton <paramref name="body"/>: a bone of the weapon model's own skeleton
     /// (CEquipItem::FindPoint01Node, equipitem.cpp:604-613, asks every model of the item). False when none is worn there.
     /// </summary>
@@ -2131,25 +2334,31 @@ public sealed class EquipApplier
     /// <summary>The weapon stance rig built for a character visual during <see cref="Apply"/>; null when it wears no weapon.</summary>
     public static WeaponRig RigOf(Node3D visual) => visual != null && rigs.TryGetValue(visual, out var r) ? r : null;
 
-    /// <summary>One rigid weapon mesh attached during Attach; a class so the list shares the canonical generic code.</summary>
+    /// <summary>One rigid weapon mesh attached during Attach, or the carrier of a weapon model that is no rigid mesh
+    /// (<see cref="StanceCarrier"/>); a class so the list shares the canonical generic code.</summary>
     sealed class WeaponHook
     {
         public readonly BoneAttachment3D Att;
-        public readonly MeshInstance3D Mesh;
+        public readonly Node3D Mesh;
         public readonly string SheathedBone;
         public readonly Transform3D SheathedTargetLocal, BaseLocal;
         /// <summary>The item's Point01 node relative to this mesh; null when the item has none.</summary>
         public readonly Transform3D? Point01;
+        /// <summary>A carrier's sheathed target node name: the client does not move the attach node when the hand node has
+        /// that name (FUN_141201d50, equipmodel.cpp:943-944); null for a rigid mesh.</summary>
+        public readonly string SheathedTarget;
 
-        public WeaponHook(BoneAttachment3D att, MeshInstance3D mesh, string sheathedBone, Transform3D sheathedTargetLocal, Transform3D baseLocal, Transform3D? point01)
+        public WeaponHook(BoneAttachment3D att, Node3D mesh, string sheathedBone, Transform3D sheathedTargetLocal, Transform3D baseLocal, Transform3D? point01,
+            string sheathedTarget = null)
         {
             Att = att; Mesh = mesh; SheathedBone = sheathedBone; SheathedTargetLocal = sheathedTargetLocal; BaseLocal = baseLocal; Point01 = point01;
+            SheathedTarget = sheathedTarget;
         }
     }
 
     internal sealed record WeaponBinding(
         BoneAttachment3D Attach,
-        MeshInstance3D Mesh,
+        Node3D Mesh,
         EquipSlot EffectiveSlot,
         bool HasWorldDummy,
         int Subtype,
@@ -2205,6 +2414,7 @@ public sealed class EquipApplier
         bool hasWorldDummy = Ms2.Ui.Items.ItemModelTable.ParseAsset(0, "", asset).HasWorldDummy(gender);
         foreach (var h in hooks)
         {
+            if (h.SheathedTarget == heldTarget) continue;     // the hand node is the node it hangs on (the 99 Scene Root kfm weapons)
             list.Add(new WeaponBinding(
                 h.Att,
                 h.Mesh,
@@ -2240,6 +2450,7 @@ public sealed class EquipApplier
     public sealed class WeaponRig
     {
         readonly WeaponBinding[] bindings;
+        readonly string[] boneNow;     // the bone Apply last set on each binding's attach (null: not set yet)
         readonly Ms2.Ui.Skills.WeaponActionTable table;
         readonly int rhSubtype, lhSubtype;
         // the worn hand types while an item is held (PC::FUN_141658150 with the held item in both hands), else null
@@ -2256,6 +2467,7 @@ public sealed class EquipApplier
             (int Rh, int Lh)? worn)
         {
             this.bindings = bindings;
+            boneNow = new string[bindings.Length];
             this.table = table;
             this.rhSubtype = rhSubtype;
             this.lhSubtype = lhSubtype;
@@ -2286,16 +2498,16 @@ public sealed class EquipApplier
             EquipSlot seen = default; bool any = false;
             foreach (var b in bindings)
             {
-                if (b.ItemSlot != slot || b.Point01 is not { } p || !GodotObject.IsInstanceValid(b.Mesh)) continue;
+                if (b.ItemSlot != slot || b.Point01 is not { } p || b.Mesh is not MeshInstance3D mi || !GodotObject.IsInstanceValid(mi)) continue;
                 if (any && (b.EffectiveSlot == seen || into.Count >= 2)) continue;
-                into.Add((b.Mesh, p)); seen = b.EffectiveSlot; any = true;
+                into.Add((mi, p)); seen = b.EffectiveSlot; any = true;
             }
         }
 
         public bool WeaponPoint(EquipSlot slot, out MeshInstance3D mesh, out Transform3D point)
         {
             foreach (var b in bindings)
-                if (b.ItemSlot == slot && b.Point01 is { } p && GodotObject.IsInstanceValid(b.Mesh)) { mesh = b.Mesh; point = p; return true; }
+                if (b.ItemSlot == slot && b.Point01 is { } p && b.Mesh is MeshInstance3D mi && GodotObject.IsInstanceValid(mi)) { mesh = mi; point = p; return true; }
             mesh = null; point = default;
             return false;
         }
@@ -2330,7 +2542,8 @@ public sealed class EquipApplier
                 bool toHand = Ms2.Ui.Items.WeaponStance.UsesHandNode(primary, b.EffectiveSlot == EquipSlot.LH, b.HasWorldDummy,
                     b.EffectiveSlot != EquipSlot.LH || (worn is { } w ? table.IsAllowed(w.Rh, w.Lh) : table.IsAllowed(rhSubtype, b.Subtype)));
                 string bone = toHand ? b.HeldBone : b.SheathedBone;
-                if (b.Attach.BoneName != bone) { b.Attach.BoneName = bone; ActorPick.AttachmentsChanged++; }
+                // the bone each attach was last given, compared by value (reading BoneName back makes a new string each time)
+                if (!string.Equals(boneNow[i], bone, StringComparison.Ordinal)) { b.Attach.BoneName = bone; boneNow[i] = bone; ActorPick.AttachmentsChanged++; }
                 b.Mesh.Transform = toHand ? b.HeldTransform : b.SheathedTransform;
             }
         }
@@ -2357,11 +2570,22 @@ public sealed class EquipApplier
     /// length from the slot's &lt;scale&gt; (the client picks at random between min and max; min here).</item>
     /// </list>
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
-    /// STILL-OPEN: FUN_1411e99a0, the inner allow check the replace path calls, is not recovered; the gate itself is the asset's replace attribute
-    /// (CKfmModel::vfunc_13), which is what is read here.
+    /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
+    /// is read here: its allow check CEquipment::FUN_1411e99a0 (equipment.cpp:2492-2533) returns 1 whenever the wearer has an
+    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name + "", ":0" to ":3" into
+    /// the slot's replaced list (the only place that list is filled; FUN_1411e9fa0 puts them back when the model goes,
+    /// FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a usable item, equipment.cpp:1779-1802),
+    /// but only for a hair (slot 1), or for an item of equip subtype 0x16 (CItemData::FUN_14053d2b0, itemdata.cpp:848)
+    /// whose part name's slot holds no usable item; any other item returns early because it sits in its own slot
+    /// (FUN_1411e1860 with layer 6, which skips none of layers 0-5).
+    /// STILL-OPEN: the body hide here is the slot-name rule of <see cref="WornEquips.Replaces"/> (CL hides CL_Skin, an
+    /// observed rule), not that detach; moving to it needs the body nifs' "&lt;part&gt;:N" mesh names swept against what
+    /// the rule hides now, and a capture of a replace item that is not hair.
     /// </summary>
-    List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index)
+    List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index,
+        out List<WeaponHook> hooks)
     {
+        hooks = null;
         string name = ((string)asset.Attribute("name") ?? "").Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
         string kfmEntry = packs.FindByFileName(ItemArchive, name.ToLowerInvariant() + ".kfm");
         if (kfmEntry == null) { NoAsset++; return null; }
@@ -2415,23 +2639,27 @@ public sealed class EquipApplier
         string tag = pony ? $"pony{index}" : "kfm";
         var att = new BoneAttachment3D { Name = $"eq{item.Id}_{tag}_attach", BoneName = bone };
         skel.AddChild(att);
+        var dummy = pony ? Transform3D.Identity : DummyOf(asset, gender);
+        // a weapon hangs on a carrier the weapon rig moves (StanceCarrier); its self nodes are then placed relative to it
+        Node3D host = att;
+        var place = targetLocal * dummy;
+        if (!pony) (host, place) = StanceCarrier(att, item, target, bone, place, out hooks);
         var root = mb.Build(md, $"eq{item.Id}_{tag}");
         // the body skeleton is in file space (Z-up), so the built model's own Z-up turn is undone
         root.Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero).AffineInverse();
-        att.AddChild(root);
+        host.AddChild(root);
         var ps = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         if (!pony && item.Slot is EquipSlot.RH or EquipSlot.LH)
             kfmWeapons.GetOrCreateValue(skel)[item.Slot] = ps;
         string selfName = (string)asset.Attribute("selfnode");
         if (!pony && part.FxParent == null)
         {
-            part.FxParent = att; part.FxAttach = targetLocal * DummyOf(asset, gender);
+            part.FxParent = host; part.FxAttach = place;
             part.FxModel = md; part.FxSelf = selfName; part.FxBones = ps;
         }
         // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
         // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
         // 1146-1154), so each angle is the negated counter-clockwise turn
-        var dummy = pony ? Transform3D.Identity : DummyOf(asset, gender);
         Transform3D? xf = pony ? ModelBuilder.ToGodot(new Xform(new Vec3(pos[0], pos[1], pos[2]), DummyWorld.EulerXyz(rot[0], rot[1], rot[2]), scale)) : null;
         // the self nodes: the outermost nodes whose name starts with selfnode (Point01, not its child "Point01 NonAccum")
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
@@ -2443,9 +2671,9 @@ public sealed class EquipApplier
             selfBones++;
             // the self node hangs under the attach node (CKfmModel::vfunc_12, kfmmodel.cpp:518-544) keeping its local
             // transform, or takes the hair data's (pony, FUN_141440bc0)
-            var x = targetLocal * dummy * (xf ?? ModelBuilder.ToGodot(md.Bones[b].Rest));
+            var x = place * (xf ?? ModelBuilder.ToGodot(md.Bones[b].Rest));
             ps.SetBoneParent(b, -1);
-            var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
+            var sr = new SelfRoot { Key = "bone:" + md.Bones[b].Name, Node = ps, Bones = ps, Bone = b, Prefix = place, Local = ModelBuilder.ToGodot(md.Bones[b].Rest), Rel = Transform3D.Identity };
             SetLocal(sr, x);
             // the self node is one of the model's roots (GetRoots, equipmodel.cpp:906), which the cap placement moves
             // (FUN_1411e5c10, equipment.cpp:2794-2917); a pony part's node takes the hair data's transform instead
@@ -2468,7 +2696,7 @@ public sealed class EquipApplier
             var model = root.GetNode<Node3D>(ModelPath);
             var sr = new SelfRoot
             {
-                Key = "mesh:" + selfMesh.Name, Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(selfMesh.SkinMeshLocal),
+                Key = "mesh:" + selfMesh.Name, Node = root, Prefix = place, Local = ModelBuilder.ToGodot(selfMesh.SkinMeshLocal),
                 Rel = ModelBuilder.ToGodot(selfMesh.SkinTransform) * model.Transform.AffineInverse(), Mesh = selfMesh,
                 Drawn = root.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>()
                     .FirstOrDefault(mi => mi.HasMeta(ModelBuilder.MeshIndexMeta) && (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) == md.Meshes.IndexOf(selfMesh)),
@@ -2497,7 +2725,7 @@ public sealed class EquipApplier
                 double restScale = self >= 0 ? md.Bones[self].Rest.S : 1;
                 if (allUnder && restScale > 0) partScale = (float)(scale / restScale);
             }
-            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale));
+            ps.AddChild(new Look.ChainSwing(chain, md, ps, item.Slot == EquipSlot.MT ? skel : null, partScale, part.Wind));
         }
         // CKfmModel::vfunc_6 (kfmmodel.cpp:403-408) plays the model's Idle_A once it has loaded
         // STILL-OPEN: the clip is built with no accum-root filter, so an Idle_A that keys a self bone would override the self

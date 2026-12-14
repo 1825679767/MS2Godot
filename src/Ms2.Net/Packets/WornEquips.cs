@@ -64,7 +64,7 @@ public static class WornEquips
     public static bool IsWorn(IReadOnlyList<EquipItem> equips, IReadOnlyList<EquipItem> outfit2, long uid) =>
         (equips ?? Array.Empty<EquipItem>()).Concat(outfit2 ?? Array.Empty<EquipItem>()).Any(e => e.Uid == uid);
 
-    /// <summary>The look's items in order: gear, then outfits, so the last one of a slot is the one shown. Layer 2 (the
+    /// <summary>The look's items in order: gear, then outfits, in the order the layers stack (<see cref="Drawn"/> picks the ones drawn). Layer 2 (the
     /// outfits) is left out while the layer switch is off (<see cref="OutfitShown"/>): the client's top-layer lookup then
     /// falls back to layers 1 and 0 (FUN_1411ef780, equipment.cpp:1655). Slots in <paramref name="hiddenSlots"/>
     /// (Customize::Equipment::HideSlot, CEquipItem::AddTag("Customize")) are omitted from the 3D look while staying worn.</summary>
@@ -77,10 +77,63 @@ public static class WornEquips
 
     /// <summary>The look with the held item (HeldItem.WornEquip, layer 5) on top: CEquipment::FUN_1411e2e40
     /// (equipment.cpp:970-985) draws per slot the item of the top layer, from 5 down, that is shown, so the held item's
-    /// first group (RH, the only one FUN_1411ec190 shows, equipment.cpp:2174-2196) replaces the worn right hand item
-    /// while the worn left hand item stays. Without a held item the look is unchanged.</summary>
+    /// first group (RH, the only one FUN_1411ec190 shows, equipment.cpp:2174-2196) replaces the worn right hand item. Its
+    /// other groups (the LH of every held object model) cover the worn items under it too: FUN_1411ec190 stores it in LH at
+    /// layer 5, not shown, and FUN_1411e46b0 tags every lower item of each of its groups Lower, so LH draws nothing while it
+    /// is held (<see cref="Drawn"/> with the held item's group slots). Without a held item the look is unchanged.</summary>
     public static IEnumerable<EquipItem> WithHeld(IEnumerable<EquipItem> look, EquipItem held) =>
         held == null ? look : look.Append(held);
+
+    /// <summary>
+    /// The items a look draws, the client's own rule. CEquipment::FUN_1411ec190 stores a worn item in the slot of every group
+    /// of its model at its layer; FUN_1411e46b0 (equipment.cpp:1290-1320) then walks each of those slots from layer 5 down and
+    /// tags every item below the first one PC::CanUseItem passes (pc.cpp:4683: not expired, CItem::FUN_140528980 and
+    /// IsExpired, item.cpp:1303/1717; the outfit layer active) "Lower", and an item that fails it "Expired" or "Invalid". A tag
+    /// on an item hides all its models (CEquipItem::AddTag, equipitem.cpp:410; FUN_1411dc670 / CEquipModel::vfunc_20, a model
+    /// is shown while its tag list is empty, equipmodel.cpp:456), and FUN_1411e2e40 (equipment.cpp:970-985) draws per slot the
+    /// top layer item that is shown. So an item is drawn when it is usable and is the top usable item of every slot it is in:
+    /// an outfit overall (CL+PA) hides the gear pants under it, an outfit pants over a gear overall hides the whole overall, and
+    /// an expired top item lets the usable one under it show.
+    /// <paramref name="look"/> is in layer order (<see cref="Look"/>, the held item last); <paramref name="slotsOf"/> gives an
+    /// item's group slots (its own slot is always counted, as the put-on keeps it). The result keeps the order in which each
+    /// item's own slot first appears in the look, one item per slot.
+    /// STILL-OPEN: CanUseItem's PC bang, VIP, vfunc_146 and owner bind checks are not known for a worn item here (usable gets
+    /// the expiry only), and the "Customize" tag of a hidden slot is the look leaving the slot out (<see cref="Look"/>).
+    /// </summary>
+    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable)
+    {
+        var top = new Dictionary<EquipSlot, int>();
+        for (int k = look.Count - 1; k >= 0; k--)
+        {
+            var it = look[k];
+            if (!usable(it)) continue;
+            top.TryAdd(it.Slot, k);
+            foreach (var s in slotsOf(it)) top.TryAdd(GroupSlot(it, s), k);
+        }
+        var bySlot = new Dictionary<EquipSlot, EquipItem>();
+        for (int k = 0; k < look.Count; k++)
+        {
+            var it = look[k];
+            bySlot.TryAdd(it.Slot, null);
+            if (!usable(it) || top[it.Slot] != k) continue;
+            bool lower = false;
+            foreach (var s in slotsOf(it)) if (top[GroupSlot(it, s)] != k) { lower = true; break; }
+            if (!lower) bySlot[it.Slot] = it;
+        }
+        var drawn = new List<EquipItem>(bySlot.Count);
+        foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);
+        return drawn;
+    }
+
+    /// <summary>The slot a group of an item's model stands for: group type OH (0x13, the dual-wield daggers and throwing stars)
+    /// is the hand the item is worn in, RH or LH (FUN_141420990, itemservice.cpp:568-588, gives the item's own slot m_68;
+    /// CItem::GetEquipSlot, item.cpp:1972-1976, returns m_68 for those subtypes), so two of them worn in both hands never share
+    /// a slot. Every other group type is its own slot.</summary>
+    public static EquipSlot GroupSlot(EquipItem item, EquipSlot group) => group == EquipSlot.OH ? item.Slot : group;
+
+    /// <summary>CItem::IsExpired (item.cpp:1303): an expiry time (m_80) above 0 that the server time has reached. A server
+    /// time of 0 (no session) expires nothing.</summary>
+    public static bool Expired(EquipItem item, long serverTime) => serverTime > 0 && item.ExpiryTime > 0 && item.ExpiryTime <= serverTime;
 
     /// <summary>CEquipmentSlotLayerInfo::IsActive after SetLayerPeriod (FUN_1411df910, equipment.cpp:401-459): the layer is
     /// off when feature 0x8e is on (FUN_1411df7d0) and the period never started (start 0) or has ended (end above 0 and the
