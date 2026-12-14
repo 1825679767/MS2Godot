@@ -21,6 +21,12 @@ public static class HomeMenuEntry
     public static int EntryMapType(int fieldId, int mapType)
         => fieldId == Ms2.Formats.World.DesignLabField.MapId ? 0 : mapType;
 
+    /// <summary>Whether the interior build dialog (the UGC map package item's box) works in a field: a home, and the Design Lab's room
+    /// (our own feature: its cube layer is the build mode, and a field data of map type 3 is what makes it one). It is the one test that
+    /// takes the room in; <see cref="EntryMapType"/> keeps the home menus and the home info shut there, and homes read the same as before.</summary>
+    public static bool AllowsInteriorBuild(int fieldId, int mapType)
+        => EntryMapType(fieldId, mapType) == HomeMapType || (fieldId == Ms2.Formats.World.DesignLabField.MapId && mapType == HomeMapType);
+
     /// <summary>Whether the entry opens the menu. <paramref name="mapType"/> null = no field data; <paramref name="hasLocalPlayer"/> is
     /// GetLocalPlayer() != 0 (:760-763); <paramref name="menuOpen"/> = the dialog is already open (a second queued open does nothing).</summary>
     public static bool Decide(int? mapType, bool hasLocalPlayer, bool menuOpen)

@@ -14,6 +14,20 @@ public class HomeMenuEntryTests
     [Test] public void AlreadyOpenIsNotReopened() => Assert.That(HomeMenuEntry.Decide(3, true, true), Is.False);
     [Test] public void NoLocalPlayerDoesNot() => Assert.That(HomeMenuEntry.Decide(3, false, false), Is.False);
 
+    // the interior build dialog also works in the Design Lab room; homes and every other field read as before
+    const int Lab = Ms2.Formats.World.DesignLabField.MapId;
+    [Test] public void AHomeAllowsTheInteriorBuild() => Assert.That(HomeMenuEntry.AllowsInteriorBuild(2000064, 3), Is.True);
+    [Test] public void TheLabRoomAllowsTheInteriorBuild() => Assert.That(HomeMenuEntry.AllowsInteriorBuild(Lab, 3), Is.True);
+    [TestCase(0)] [TestCase(1)] [TestCase(2)] [TestCase(4)]
+    public void OtherFieldsDoNotAllowTheInteriorBuild(int type) => Assert.That(HomeMenuEntry.AllowsInteriorBuild(2000064, type), Is.False);
+    [TestCase(0)] [TestCase(1)] [TestCase(2)] [TestCase(4)]
+    public void TheLabIdWithoutTheHomeMapTypeDoesNotAllowIt(int type) => Assert.That(HomeMenuEntry.AllowsInteriorBuild(Lab, type), Is.False);
+    [Test] public void TheLabRoomStillOpensNoHomeMenu()
+    {
+        Assert.That(HomeMenuEntry.EntryMapType(Lab, 3), Is.EqualTo(0));
+        Assert.That(HomeMenuEntry.Decide(HomeMenuEntry.EntryMapType(Lab, 3), true, false), Is.False);
+    }
+
     // uiservice.cpp:766-769: 0x4f7f follows 0x4f7c only in plot mode 2 (bTab2)
     [Test] public void PlotModeTwoOpensTheBlueprintMarket() => Assert.That(HomeMenuEntry.OpensBlueprintMarket(3, true, 2, false), Is.True);
     [TestCase(0)] [TestCase(1)] [TestCase(3)]
