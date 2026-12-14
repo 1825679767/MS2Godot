@@ -1564,7 +1564,7 @@ public partial class HudScene : Node, IUiStageHost
             live.MessengerBrowserStamped += onStamp;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.Wedding = null; ChatLog.WeddingFacts = null; ChatLog.EnterWeddingHall = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -1648,6 +1648,9 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
         ChatLog.MoveToHome = RequestChatHomeVisit;
+        ChatLog.Wedding = live.Wedding;
+        ChatLog.WeddingFacts = BuildHomeVisitState;
+        ChatLog.EnterWeddingHall = WeddingEnterHall;
         ChatLog.OpenCashBill = OpenChatCashBill;
         ChatLog.SearchMeratMarket = SearchMeratMarketByKey;
         ChatLog.SendEnvelopeOpen = p => live.SendItemBillboard(p);

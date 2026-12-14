@@ -122,6 +122,22 @@ public class HudTeardownCensusTests
         Assert.That(body, Does.Contain("state.FigureAddressPageUrl ="), "unwatchCashShop must reset FigureAddressPageUrl to its default");
     }
 
+    /// <summary>ChatLog is static and outlives every HudScene: the wedding hooks WireUserChat sets (Wedding, WeddingFacts and
+    /// EnterWeddingHall capture the scene and the session) must go with the other chat hooks in unwatchChat.</summary>
+    [Test]
+    public void ChatUnwatchDropsTheWeddingHooks()
+    {
+        string text = File.ReadAllText(Path.Combine(UiDir(), "HudScene.cs"));
+        int start = text.IndexOf("unwatchChat = () =>", StringComparison.Ordinal);
+        Assert.That(start, Is.GreaterThanOrEqualTo(0), "unwatchChat teardown handler must exist");
+        int end = text.IndexOf('\n', start);
+        string body = text[start..end];
+        foreach (string hook in new[] { "ChatLog.Wedding = null", "ChatLog.WeddingFacts = null", "ChatLog.EnterWeddingHall = null" })
+            Assert.That(body, Does.Contain(hook), "unwatchChat must clear " + hook);
+        foreach (string hook in new[] { "ChatLog.Wedding = ", "ChatLog.WeddingFacts = ", "ChatLog.EnterWeddingHall = " })
+            Assert.That(text, Does.Contain(hook), "WireUserChat sets " + hook);
+    }
+
     static string UiDir()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)

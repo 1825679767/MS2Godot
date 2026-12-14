@@ -22,7 +22,8 @@ namespace Ms2.Ui.Hud;
 /// The extra components (m_2e0 / m_2f0, "export_input_textarea_for_scroll" / "export_scroll") are the slash command popup that
 /// vfunc_74 (@0x141a0cab0, :4107) fills from s_debugCommands; those come only from ./Data/XmlDebug/DebugChatCommand.xml
 /// (LoadDebugChatCommand :902), and the XmlDebug pack is an empty file in every install (the dev build included), so the list
-/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable.
+/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable
+/// (MessengerSlashCommandPopupTests: no archive of the KMS, KMS2_DEV, restored or GMS2 data holds DebugChatCommand.xml).
 /// </summary>
 public sealed class MessengerController : UiController
 {
@@ -1313,7 +1314,10 @@ public sealed class MessengerController : UiController
     /// <see cref="MessengerBrowser.SearchMeratMarket"/>. "itemSelect" (:4731): the link's comma list ("itemSelect,HongBao,id");
     /// with "HongBao" and an id the red envelope request <see cref="Ms2.Net.Packets.ItemBillboardRequest.Envelope"/>, any
     /// other list nothing. "hyperLinkRight" (:4762) hands the list to FUN_141a16b90, whose body is empty (nothing).
-    /// STILL-OPEN: "moveToWeddingHall" (:4791) needs the wedding manager (not ported); it answers nothing.
+    /// "moveToWeddingHall" (:4791-4821): only with feature 0x104. Id (_wtoi64), two unused ints, groom and bride; the box text is
+    /// common 0xbfb with groom and bride. Without the wedding manager or <see cref="MessengerBrowser.CanStartWedding"/> (its refusal
+    /// notices) nothing opens; else a type 1 box (button preset 1, the id appended) whose first button is OnBlockConfirm (:1342):
+    /// <see cref="MessengerBrowser.SendWeddingInvitation"/> with the id.
     /// </summary>
     static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
 
@@ -1345,6 +1349,26 @@ public sealed class MessengerController : UiController
             long account = accountText.Length > 0 ? NumberText.ParseInt64W(accountText) : 0;
             long charId = charText.Length > 0 ? NumberText.ParseInt64W(charText) : 0;
             Browser.MoveToHome?.Invoke(who, account, charId);
+            return null;
+        }
+        if (string.Equals(name, "moveToWeddingHall", StringComparison.OrdinalIgnoreCase))   // :4791-4821
+        {
+            if (!Browser.IsFeatureEnabled(MessengerBrowser.WeddingFeature)) return null;
+            string idText = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            string groom = args.Length > 3 ? Rt.ToString(args[3]) ?? "" : "";
+            string bride = args.Length > 4 ? Rt.ToString(args[4]) ?? "" : "";
+            long weddingId = idText.Length > 0 ? NumberText.ParseInt64W(idText) : 0;
+            string text = Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xbfb), groom, bride);
+            if (Browser.Wedding == null || !Browser.CanStartWedding(weddingId)) return null;
+            var box = MessageBoxQueue.Create(1, text, null, "");
+            box.SetButtonPreset(1);
+            box.Append(weddingId);
+            box.Callback = (button, b) =>   // OnBlockConfirm :1342
+            {
+                if (button == 0) Browser.SendWeddingInvitation(b.ArgLong(0, 0));
+                return true;
+            };
+            Browser.ShowBox?.Invoke(box);
             return null;
         }
         if (string.Equals(name, "billDialog", StringComparison.OrdinalIgnoreCase))    // :4714-4720 -> FUN_141a16bb0

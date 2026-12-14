@@ -108,6 +108,38 @@ public sealed class WeddingManagerState
         return invited.Contains((first, second)) ? 0x28 : 0;
     }
 
+    /// <summary>The common string "cannot do that now" of CanStartWedding: a held lift or a state that refuses the wedding state.</summary>
+    public const int StartNoticeBusy = 0xbfc;
+    /// <summary>CanStartWedding's notice for a dead pc.</summary>
+    public const int StartNoticeDead = 0xbfd;
+    /// <summary>CanStartWedding's notice when the id is the pc's own wedding (the proxy's first field).</summary>
+    public const int StartNoticeOwnWedding = 0xc00;
+    /// <summary>CanStartWedding's notice when the field does not allow a wedding hall move.</summary>
+    public const int StartNoticeField = 0xc01;
+    /// <summary>The state id MyPC::FUN_141527160 is asked for by CanStartWedding.</summary>
+    public const int StartStateId = 0x27;
+
+    /// <summary>
+    /// WeddingManager::CanStartWedding (@0x141b867e0, weddingmanager.cpp:1196-1230; the legacy spellings Unk_MsgWedding and
+    /// Unk_UcSlotMgr forward to it): no local player is false without a notice. The id of the own wedding (the proxy's first field,
+    /// 0 before a proxy packet) gives the notice 0xc00, a dead pc 0xbfd. The field must allow it: a home field that is not in plot
+    /// mode 1 (CubeMapInformationService FUN_1410d2f10 and not FUN_1410c35c0), else the field data's m_5c (homeReturnable); else
+    /// 0xc01. A held lift (PC::FUN_141659690) and a state MyPC::FUN_141527160(0x27) refuses (<see cref="OwnPcState.CanEnterCall"/>:
+    /// only idle, emotion, emotion idle, ride and couple emotion pass) both give 0xbfc. Each refusal shows its common string
+    /// (FUN_141275260(id, 1, 0)) through <paramref name="notice"/>.
+    /// </summary>
+    public bool CanStartWedding(long partnerId, HomeVisitState s, Action<int> notice)
+    {
+        if (!s.HasLocalPlayer) return false;
+        if ((Proxy?.N18 ?? 0) == partnerId) { notice?.Invoke(StartNoticeOwnWedding); return false; }
+        if (s.IsDead) { notice?.Invoke(StartNoticeDead); return false; }
+        bool allowed = (s.InHomeField && !s.IsPlotMode1) || s.FieldHomeReturnable;
+        if (!allowed) { notice?.Invoke(StartNoticeField); return false; }
+        if (s.HoldsLift) { notice?.Invoke(StartNoticeBusy); return false; }
+        if (!OwnPcState.CanEnterCall(StartStateId, s.CurStateId, s.CurSubState)) { notice?.Invoke(StartNoticeBusy); return false; }
+        return true;
+    }
+
     /// <summary>m_strTarget: the name the last propose or a notice names.</summary>
     public string Target { get; set; } = "";
 
