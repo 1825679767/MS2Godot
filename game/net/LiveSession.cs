@@ -1064,13 +1064,14 @@ public partial class LiveSession : Node
         if (equips == null) return null;
         var outfit = WornEquips.OutfitShown(CodiFeature(), Me.CodiStart, Me.CodiEnd, ServerTime) ? Me.Outfit2 : null;
         var hidden = Me.HiddenSlots;
-        bool hasHidden = hidden is { Count: > 0 };
+        var gemHidden = ownGemHidden;
+        bool hasHidden = hidden is { Count: > 0 }, hasGem = gemHidden.Count > 0;
         var result = new List<EquipItem>(equips.Count + (outfit?.Count ?? 0));
         for (int i = 0; i < equips.Count; i++)
-            if (!hasHidden || !hidden.Contains(equips[i].Slot)) result.Add(equips[i]);
+            if ((!hasHidden || !hidden.Contains(equips[i].Slot)) && (!hasGem || !gemHidden.Contains(equips[i].Slot))) result.Add(equips[i]);
         if (outfit != null)
             for (int i = 0; i < outfit.Count; i++)
-                if (!hasHidden || !hidden.Contains(outfit[i].Slot)) result.Add(outfit[i]);
+                if ((!hasHidden || !hidden.Contains(outfit[i].Slot)) && (!hasGem || !gemHidden.Contains(outfit[i].Slot))) result.Add(outfit[i]);
         return result;
     }
 

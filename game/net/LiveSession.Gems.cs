@@ -1,0 +1,28 @@
+using System.Collections.Generic;
+using Ms2.Net.Packets;
+
+namespace Ms2Godot.Net;
+
+// The worn gems' part of a player's look: the transparency gem's slots (GemEquip.TransparentSlots) left out of the 3D look.
+public partial class LiveSession
+{
+    /// <summary>The own transparency gem's hidden slots; <see cref="OwnLook"/> leaves them out.</summary>
+    readonly HashSet<EquipSlot> ownGemHidden = new();
+
+    /// <summary>
+    /// CGemTransparency::vfunc_6 / vfunc_7 on a player's model (itemgem.cpp:300-346: the slot's layer 3 transparent item put on,
+    /// PC::vfunc_127, or taken off, vfunc_128): the player's look without the gem's slots, the model dressed again. False when
+    /// the player is not here.
+    /// </summary>
+    public bool SetGemTransparency(int objectId, IReadOnlyCollection<EquipSlot> slots)
+    {
+        if (objectId != 0 && objectId == SelfObjectId)
+        {
+            ownGemHidden.Clear();
+            foreach (var s in slots) ownGemHidden.Add(s);
+            RedressOwn();
+            return true;
+        }
+        return remote?.SetGemTransparency(objectId, slots) == true;
+    }
+}

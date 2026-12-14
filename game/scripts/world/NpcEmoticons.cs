@@ -120,6 +120,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
     }
 
     CoupleWorld coupleWorld;
+    EffectGems effectGems;
 
     readonly UiAssets assets;
     readonly ClientConstants constants;
@@ -602,6 +603,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             // system's SetEffectMode(1)); the kept badge effects go with the PC's model
             MyPc()?.Couple?.UserRemoved(gone);
             pcs[gone].Gems.CharEffect?.Remove();
+            pcs[gone].Gems.ReleaseEffects();
             balloons.RemovePc(pcs[gone].Balloon);
             profiles?.Remove(pcs[gone].Profile);      // FUN_141a8fbd0 (pcbase.cpp:895)
             s.PcHud.Detach(gone);
@@ -616,7 +618,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             {
                 if (x != null)
                 {
-                    x.Gems.CharEffect?.Remove(); balloons.RemovePc(x.Balloon); byPcBalloon.Remove(x.Balloon); profiles?.Remove(x.Profile);
+                    x.Gems.CharEffect?.Remove(); x.Gems.ReleaseEffects(); balloons.RemovePc(x.Balloon); byPcBalloon.Remove(x.Balloon); profiles?.Remove(x.Profile);
                     if (x.Emo != null) controller?.Release(id);
                 }
                 var b = new ChatBalloonController.Actor
@@ -641,6 +643,13 @@ public sealed partial class NpcEmoticons : CanvasLayer
                 // CGemCharEffect::vfunc_6 sets the query's m_nObject to 0 (itemgem.cpp:803): the system kind, not the PC's
                 x.Gems.CharEffect = new CharEffectGem(coupleWorld, x.Couple,
                     e => s.SpawnKeptEffect(e, root, Ms2.Audio.SoundMusicEffectState.CasterSystem), s.StopKeptEffect);
+                // CGemEffect (type 10): its effect kept on the PC (PCGemEquip::FUN_141271090, m_nObject 0 as the badge's)
+                var gems = x.Gems;
+                gems.Effects = effectGems ??= EffectGems.Load(assets.Packs);
+                gems.SpawnEffect = g => s.SpawnKeptEffect(g, root, Ms2.Audio.SoundMusicEffectState.CasterSystem);
+                gems.StopEffect = s.StopKeptEffect;
+                // CGemTransparency (type 1): the hidden slots out of the PC's look
+                gems.TransparencyChanged += () => s.SetGemTransparency(id, gems.TransparentSlots);
                 byPcBalloon[b] = x;
                 // PC::CanUseItem of this player (pc.cpp:4683, PcItemUse) on each gem's packet record
                 var use = new PcItemUse.Pc

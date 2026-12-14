@@ -22,6 +22,8 @@ public sealed partial class RemoteLayer : Node3D
     sealed class Remote
     {
         public RemotePc Pc; public Node3D Root, Visual;
+        /// <summary>The slots its transparency gem hides (<see cref="GemEquip.TransparentSlots"/>); null without any.</summary>
+        public HashSet<Ms2.Net.Packets.EquipSlot> GemHidden;
         /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>) and the face texture it takes off and puts
         /// back around a move between the routes.</summary>
         public RemoteBakes.Slot Baked;
@@ -1221,7 +1223,7 @@ public sealed partial class RemoteLayer : Node3D
     System.Collections.Generic.IEnumerable<Ms2.Net.Packets.EquipItem> LookOf(Remote r)
     {
         r.CodiShown = OutfitShown(r.CodiStart, r.CodiEnd);
-        return Ms2.Net.Packets.WornEquips.Look(r.Equips, r.Outfit2, r.CodiShown);
+        return Ms2.Net.Packets.WornEquips.Look(r.Equips, r.Outfit2, r.CodiShown, r.GemHidden);
     }
 
     // The client re-checks the layer period on a timer (CEquipment::FUN_1411ebde0 -> FUN_1411df910) and rebuilds the model
