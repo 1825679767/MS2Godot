@@ -72,13 +72,29 @@ public class SkillAutoChangeTests
         Assert.That(t.GetSkillData(43).Change.AutoChange, Is.EqualTo(0));
     }
 
-    /// <summary>FUN_1417eeb10 (stateskill.cpp:3006-3010): a key pressed this frame whose request was refused (vfunc_104 gives
-    /// null) runs the auto change; a press that gave a record does not.</summary>
+    /// <summary>FUN_1417eeb10 (stateskill.cpp:3006-3010) through the HUD's key step (<see cref="SkillCast.AutoChangePoll.AfterPress"/>):
+    /// a key pressed this frame whose request was refused (vfunc_104 gives null) runs the auto change FUN_1417f0570(0) of the
+    /// running autoChange 1 skill; a press that gave a record does not, and makes no request (no cast id taken).</summary>
     [Test]
     public void ARefusedPressThisFramePollsTheAutoChange()
     {
-        Assert.That(SkillFollow.PressPollsAuto(null), Is.True);
-        Assert.That(SkillFollow.PressPollsAuto(Running(40)), Is.False);
+        Buff900();
+        var run = Running(40);
+        var press = Running(43);
+
+        var poll = new SkillCast.AutoChangePoll();
+        var win = new SkillFollow.Window { AutoChangeOn = true };
+        Assert.That(poll.AfterPress(press, w, c, run, ref win, NextId, () => 7000), Is.Null, "the press gave a record");
+        Assert.That((castIdCalls, win.AutoChanged), Is.EqualTo((0, false)), "no auto change request");
+
+        var r = poll.AfterPress(null, w, c, run, ref win, NextId, () => 7000);
+        Assert.That(r, Is.Not.Null, "the refused press runs the auto change");
+        Assert.That((r.Skill.Id, r.Level.Level, r.Key, r.CastId), Is.EqualTo((42u, (ushort)1, 0, 1001L)));
+        Assert.That((castIdCalls, win.AutoChanged), Is.EqualTo((1, true)));
+
+        var closed = new SkillFollow.Window();
+        Assert.That(new SkillCast.AutoChangePoll().AfterPress(null, w, c, run, ref closed, NextId, () => 7000), Is.Null,
+            "the refused press with the auto change window closed changes nothing");
     }
 
     [Test]

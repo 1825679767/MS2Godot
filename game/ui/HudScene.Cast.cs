@@ -451,23 +451,26 @@ public partial class HudScene
     /// <summary>
     /// StateSkill::FUN_1417f0570 @0x1417f0570 (stateskill.cpp:2161) for the own skill state: the running record's auto change
     /// (<see cref="SkillCast.AutoChangePoll"/>), which sets the window's m_b11d / m_b11e; null for none. 0 B for a running
-    /// skill without an autoChange or with its window closed.
+    /// skill without an autoChange or with its window closed. With <paramref name="afterPress"/>, the key step after a press
+    /// this frame (<see cref="SkillCast.AutoChangePoll.AfterPress"/> of <see cref="framePress"/>).
     /// </summary>
-    CastRecord OwnAutoChange(int kind)
+    CastRecord OwnAutoChange(int kind, bool afterPress = false)
     {
         if (ownCast == null || player == null || !SkillFollow.AutoChangeWanted(ownCast, kind, ownWindow)) return null;
         var w = OwnPollWorld();
         FillCastWorld(w, player, true);   // FUN_1417f0570 runs in the skill state's key step and end poll
         ownAutoCastId ??= Net.LiveSession.NewCastId;
         ownAutoTick ??= Net.LiveSession.CastTick;
-        return ownAuto.Get(w, castWorld, ownCast, kind, ref ownWindow, ownAutoCastId, ownAutoTick);
+        return afterPress
+            ? ownAuto.AfterPress(framePress, w, castWorld, ownCast, ref ownWindow, ownAutoCastId, ownAutoTick)
+            : ownAuto.Get(w, castWorld, ownCast, kind, ref ownWindow, ownAutoCastId, ownAutoTick);
     }
 
     /// <summary>FUN_1417eeb10 (stateskill.cpp:3008-3015) with no record polled: the auto change FUN_1417f0570(0) as the
     /// press would go (<see cref="OwnPress"/>). The same record queued again is left as it is (the per-frame chain runs).</summary>
-    void OwnAutoPress()
+    void OwnAutoPress(bool afterPress = false)
     {
-        var r = OwnAutoChange(0);
+        var r = OwnAutoChange(0, afterPress);
         if (r == null || r == ownNext) return;
         OwnPress(r, false);
     }
@@ -503,7 +506,7 @@ public partial class HudScene
     /// With no record polled the auto change goes instead (<see cref="OwnAutoPress"/>, :3009).
     /// A record attached to an actor (m_nB0) also polls FUN_1417f0230 (:3003) after the keys, its record over theirs
     /// (<see cref="PollHoldAttack"/>, <see cref="HoldAttack.KeyPollRuns"/>).
-    /// A press this frame that the request refused polls the auto change too (<see cref="SkillFollow.PressPollsAuto"/>).
+    /// A press this frame that the request refused polls the auto change too (<see cref="SkillCast.AutoChangePoll.AfterPress"/>).
     /// STILL-OPEN: a record a motion other than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
     /// m_spNext).
     /// </summary>
@@ -570,7 +573,7 @@ public partial class HudScene
         int dik = PollOwnKey(out bool pressed);
         if (pressed)
         {
-            if (SkillFollow.PressPollsAuto(framePress)) OwnAutoPress();   // a press the request refused (stateskill.cpp:3009)
+            OwnAutoPress(afterPress: true);   // a press the request refused (stateskill.cpp:3009)
             return;
         }
         if (dik == 0) { OwnAutoPress(); return; }

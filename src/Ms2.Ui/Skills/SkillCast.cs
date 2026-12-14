@@ -340,6 +340,15 @@ public static class SkillCast
             return record;
         }
 
+        /// <summary>
+        /// StateSkill::FUN_1417eeb10 (stateskill.cpp:3006-3010) for a key pressed this frame: <paramref name="press"/> is
+        /// MyPC::vfunc_104's record for it (null when the request refused it); a null record runs the auto change
+        /// FUN_1417f0570(0) (<see cref="Get"/> with kind 0), a press that gave a record does not (no request is made).
+        /// </summary>
+        public CastRecord AfterPress(CastRecord press, SlotWorld w, CastWorld c, CastRecord run, ref SkillFollow.Window win,
+            Func<long> castId, Func<int> tick) =>
+            SkillFollow.PressPollsAuto(press) ? Get(w, c, run, 0, ref win, castId, tick) : null;
+
         void Make(SlotWorld w, CastWorld c, Func<long> castId, Func<int> tick)
         {
             var res = CreateRecord(w, c, new CastRequest(skillId, level, castId(), tick()));
