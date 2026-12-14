@@ -133,6 +133,20 @@ public struct ActionKeyPoll
         return true;
     }
 
+    /// <summary>
+    /// The change of the current action as Unk_ActionKeyManager::Update (@0x140952ef0, actionkeyobject.cpp:572-586) does it: the
+    /// current action's vfunc_3 runs first (<paramref name="leaveOld"/>, given the current and the polled target), and only then
+    /// the polled action's vfunc_4 may refuse (<see cref="Offer"/>). The old action's vfunc_3 runs whether or not the new one
+    /// accepts, so a refused portal still ends the interact pick of the display image the player just left. The target is
+    /// not the client's key (the interact target stands for several keys), so the handler is called at every poll and tells the
+    /// keys apart itself. True when the current action changed.
+    /// </summary>
+    public bool Update(ActionKeyTarget polled, System.Func<bool> acceptPortal, System.Action<ActionKeyTarget, ActionKeyTarget> leaveOld)
+    {
+        leaveOld?.Invoke(Current, polled);
+        return Offer(polled, acceptPortal);
+    }
+
     /// <summary>ActivateCurrentAction (:612-614): the current action runs only if the active map has its key, so an action
     /// picked before the cube mode changed (until the next poll) does nothing. Portal and talk are in both maps; put down
     /// liftable only in the cube-mode one.</summary>

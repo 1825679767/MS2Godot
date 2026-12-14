@@ -823,15 +823,18 @@ public partial class FieldContents : Node3D
             if (actionKeys.Due((uint)Time.GetTicksMsec()))
             {
                 var wasCurrent = actionKeys.Current;
+                // ActionKeyTarget.Interact stands for the keys 4, 6, 8, 0xd, 0x11 and 0x12: read its key before the poll moves its flags
+                leaveWasCode = wasCurrent is Ms2.Ui.ActionKeyTarget.Interact or Ms2.Ui.ActionKeyTarget.BillBoard
+                    && Ms2Godot.Net.LiveSession.Instance is { } wls ? wls.ActionKeyCode(wasCurrent) : -1;
                 if (cubeMode)
                 {
                     bool onPutDown = LivePutDownPoll(playerMs2);
-                    actionKeys.Offer(Ms2.Ui.ActionKeyPoll.PickCubeMode(onPutDown, !onPutDown && LivePortalPoll(), false), acceptPortal ??= LivePortalAccept);
+                    actionKeys.Update(Ms2.Ui.ActionKeyPoll.PickCubeMode(onPutDown, !onPutDown && LivePortalPoll(), false), acceptPortal ??= LivePortalAccept, leaveOldAction ??= LeaveOldAction);
                 }
                 else if (Ms2Godot.Net.LiveSession.Instance is { Fishing.Fishing: true } fls)
                 {
                     // the fishing map (GetActiveActionMap): FishingAction (5) only
-                    actionKeys.Offer(Ms2.Ui.ActionKeyPoll.PickFishing(fls.PollFishingCast()), acceptPortal ??= LivePortalAccept);
+                    actionKeys.Update(Ms2.Ui.ActionKeyPoll.PickFishing(fls.PollFishingCast()), acceptPortal ??= LivePortalAccept, leaveOldAction ??= LeaveOldAction);
                 }
                 else
                 {
@@ -866,15 +869,8 @@ public partial class FieldContents : Node3D
                         && Ms2.Ui.ActionKeyPoll.RegistUgcReached(polled, ubls.ActionKeyCode(polled))
                         && ubls.PollUgcBanner(playerMs2))
                         polled = Ms2.Ui.ActionKeyTarget.RegistUgc;
-                    actionKeys.Offer(polled, acceptPortal ??= LivePortalAccept);
+                    actionKeys.Update(polled, acceptPortal ??= LivePortalAccept, leaveOldAction ??= LeaveOldAction);
                 }
-                // the current action changed: the old one's vfunc_3 (actionkeyobject.cpp:577); a portal's closes the dungeon room dialog
-                if (wasCurrent == Ms2.Ui.ActionKeyTarget.Portal && actionKeys.Current != wasCurrent)
-                    Ms2Godot.Net.LiveSession.Instance?.LeavePortal();
-                else if (wasCurrent == Ms2.Ui.ActionKeyTarget.FunctionCube && actionKeys.Current != wasCurrent)
-                    Ms2Godot.Net.LiveSession.Instance?.ClearFunctionCubePoll();
-                else if (wasCurrent == Ms2.Ui.ActionKeyTarget.RegistUgc && actionKeys.Current != wasCurrent)
-                    Ms2Godot.Net.LiveSession.Instance?.LeaveUgcBanner();   // RegistUgcAction::vfunc_3 (:1756-1760)
                 RefreshActionTooltip();
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);
@@ -953,6 +949,24 @@ public partial class FieldContents : Node3D
             case Ms2.Ui.ActionKeyTarget.Fishing: if (Ms2Godot.Net.LiveSession.Instance is { } fs) fs.UseFishingCast(); break;
             case Ms2.Ui.ActionKeyTarget.FittingDoll: if (Ms2Godot.Net.LiveSession.Instance is { } fds) fds.UseFittingDoll(); break;
         }
+    }
+
+    System.Action<Ms2.Ui.ActionKeyTarget, Ms2.Ui.ActionKeyTarget> leaveOldAction;
+    int leaveWasCode;
+
+    /// <summary>
+    /// The old action's vfunc_3 of Unk_ActionKeyManager::Update (actionkeyobject.cpp:575-577), which runs before the polled action's
+    /// vfunc_4 can refuse (<see cref="Ms2.Ui.ActionKeyPoll.Update"/>): a portal's closes the dungeon room dialog, the function cube's
+    /// and the banner's (RegistUgcAction::vfunc_3, :1756-1760) end their polls, the interact and billboard actions
+    /// (InteractAction::vfunc_3, :1501-1509) forget their pick.
+    /// </summary>
+    void LeaveOldAction(Ms2.Ui.ActionKeyTarget was, Ms2.Ui.ActionKeyTarget polled)
+    {
+        var ls = Ms2Godot.Net.LiveSession.Instance;
+        if (was == Ms2.Ui.ActionKeyTarget.Portal && polled != was) ls?.LeavePortal();
+        else if (was == Ms2.Ui.ActionKeyTarget.FunctionCube && polled != was) ls?.ClearFunctionCubePoll();
+        else if (was == Ms2.Ui.ActionKeyTarget.RegistUgc && polled != was) ls?.LeaveUgcBanner();
+        else if (leaveWasCode >= 0) ls?.LeaveActionKey(leaveWasCode, polled);
     }
 
     /// <summary>Live: the action key's poll at the player's point; true when the player stands in a portal the key goes to.</summary>

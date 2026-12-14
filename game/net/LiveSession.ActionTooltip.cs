@@ -36,6 +36,15 @@ public partial class LiveSession
         _ => Ms2.Ui.Hud.ActionTooltipController.NoAction,
     };
 
+    /// <summary>The action key manager's vfunc_3 for the interact (0x12) and billboard (0x18) actions when the current action changed
+    /// from <paramref name="wasCode"/> to <paramref name="now"/> (Unk_ActionKeyManager::Update, actionkeyobject.cpp:575-588;
+    /// <see cref="LiveInteractObjects.LeaveAction"/>). Other keys have their own handlers in the poll.</summary>
+    public void LeaveActionKey(int wasCode, ActionKeyTarget now)
+    {
+        if ((wasCode != 0x12 && wasCode != 0x18) || ActionKeyCode(now) == wasCode) return;
+        InteractObjects?.LeaveAction(wasCode == 0x18);
+    }
+
     /// <summary>
     /// The current action's vfunc_6 for the tooltip, by key: gathering 4 (the counted names), hold 6, taxi 8, put down 0xc, interact npc
     /// 0x11, interact 0x12, portal 0x13, lift 0x15, billboard 0x18, reactor 0x1a, hold pc 0x1b; each kept while what it

@@ -201,6 +201,204 @@ public class GuildFlagTooltipTests
         Assert.That(arena.GetGradeOfRating(int.MaxValue).Id, Is.EqualTo(7));
     }
 
+    /// <summary>One action key manager and tooltip around a single display image: the poll every 100 ms (three frames at 30 fps)
+    /// with the player at <c>near</c> or <c>far</c>, the manager's vfunc_3 when the interact action stops being current
+    /// (Unk_ActionKeyManager::Update, actionkeyobject.cpp:575-588), the tooltip's frames in between (Process places it, the
+    /// movie's hide runs to OnEndHide).</summary>
+    sealed class WalkRig
+    {
+        public readonly GuildFlagTooltipController C;
+        public readonly LiveInteractObjects Live;
+        public int Hides, Shows;
+        ActionKeyPoll keys;
+        readonly Action<ActionKeyTarget, ActionKeyTarget> leaveOld;
+        /// <summary>PortalAction::vfunc_4 (the polled portal's accept): true unless the test refuses it.</summary>
+        public Func<bool> AcceptPortal = () => true;
+        readonly Vec3 near = new(0, 0, 0), far;
+
+        public WalkRig(GuildFlagTooltipController c, InteractObjectRow row, Dictionary<string, LiveInteractObject> props)
+        {
+            C = c;
+            far = new Vec3(Math.Max(5000, 10 + row.InteractionDistance + 500), 0, 0);   // out of the row's own range
+            var host = new LiveInteractObjectsTests.Host
+            {
+                FlagHidden = () => { Hides++; C.HideTooltip(); },
+                FlagShown = n => { Shows++; C.ShowTooltip(n); },
+            };
+            Live = new LiveInteractObjects(host, LiveInteractObjectsTests.MakeTable(row));
+            Live.Attach(new[] { LiveInteractObjectsTests.XblockEntity("flag", row.Id, new Vec3(10, 0, 0)) });
+            Live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeAllState, State = 1 });
+            var o = Live.ByName("flag");
+            var d = o.Display;
+            d.GuildName = "Guild"; d.GuildRank = 3; d.GuildTrophy = 1200; d.GuildScore = 4500;
+            d.CharName = "Char"; d.CharRank = 7; d.CharTrophy = 800; d.CharBuildPoint = 950; d.CharScore = 2100;
+            props["flag"] = o;
+            // InteractAction::vfunc_3 through the manager's change of the current action
+            leaveOld = (was, now) => { if (was == ActionKeyTarget.Interact && now != ActionKeyTarget.Interact) Live.LeaveAction(billBoard: false); };
+        }
+
+        /// <summary>One 100 ms poll and its three frames; <paramref name="inPortal"/>: the player stands in a portal when no
+        /// interact object is in range (the manager offers it, and <see cref="AcceptPortal"/> may refuse it).</summary>
+        public void Poll(bool atFlag, bool inPortal = false)
+        {
+            bool onInteract = Live.PollInteractAction(atFlag ? near : far);
+            keys.Update(onInteract ? ActionKeyTarget.Interact : inPortal ? ActionKeyTarget.Portal : ActionKeyTarget.None, AcceptPortal, leaveOld);
+            for (int i = 0; i < 3; i++) { C.Host.Player.Tick(); C.Process(); }
+        }
+
+        public void Polls(bool atFlag, int n) { for (int i = 0; i < n; i++) Poll(atFlag); }
+    }
+
+    /// <summary>GitHub issue #147: walking away from a display image hid its tooltip at every poll, which restarted the movie's hide
+    /// before it ended, so the panel never took itself down. The first poll that loses the pick hides once, the hide runs to its
+    /// OnEndHide (the state clears), the walk back shows it again, and a quick out and in ends shown, not stuck.</summary>
+    [Test, GameData]
+    public void WalkingAwayHidesOnceAndTheHideEnds()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        var rig = new WalkRig(c, new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 1 }, props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+
+        rig.Polls(atFlag: true, 12);
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "at the flag");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 30);   // 3 s away
+        Assert.That(rig.Hides, Is.EqualTo(1), "one hide for the walk away");
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((false, false, "")), "the hide ran to OnEndHide");
+
+        rig.Polls(atFlag: true, 12);   // the walk back
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "shown again");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 1);   // out and in again at once
+        rig.Polls(atFlag: true, 20);
+        Assert.That(rig.Hides, Is.EqualTo(1));
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "fast out and in ends shown");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 1);   // fast in and out: the hide of the first poll is the only one
+        rig.Polls(atFlag: true, 1);
+        rig.Polls(atFlag: false, 30);
+        Assert.That(rig.Hides, Is.EqualTo(2), "one hide for each of the two walks away");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void AVanishedBillBoardPickDoesNotRepeatTheFlagTooltipHide()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, _) = Open(props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        int hides = 0;
+        var host = new LiveInteractObjectsTests.Host
+        {
+            FlagHidden = () => { hides++; c.HideTooltip(); },
+            FlagShown = n => c.ShowTooltip(n),
+        };
+        var tbl = LiveInteractObjectsTests.MakeTable(
+            new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 2 },
+            new InteractObjectRow { Id = 2, Type = InteractObjectMessage.KindBillBoard, InteractionDistance = 200 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[]
+        {
+            LiveInteractObjectsTests.XblockEntity("flag", 1, new Vec3(10, 0, 0)),
+            LiveInteractObjectsTests.XblockEntity("board", 2, new Vec3(1000, 0, 0)),
+        });
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeAllState, State = 1 });
+        var flagObj = live.ByName("flag");
+        flagObj.Display.CharName = "Char"; flagObj.Display.CharRank = 1; flagObj.Display.CharTrophy = 111;
+        props["flag"] = flagObj;
+        props["board"] = live.ByName("board");
+
+        // 1. Approach billboard -> boardPick = board (key 0x18)
+        Assert.That(live.PollInteractAction(new Vec3(1000, 0, 0)), Is.False);
+        Assert.That(live.PollBillBoard(new Vec3(1000, 0, 0)), Is.True);
+
+        // 2. Billboard despawns (ModeRemove); next poll loses 0x18 and calls LeaveAction(billBoard: true)
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeRemove, Name = "board" });
+        props.Remove("board");
+        Assert.That(live.PollBillBoard(new Vec3(1000, 0, 0)), Is.False);
+        live.LeaveAction(billBoard: true);
+
+        // 3. Walk to personal trophy display image -> tooltip shows (key 0x12)
+        for (int i = 0; i < 6; i++)
+        {
+            Assert.That(live.PollInteractAction(new Vec3(0, 0, 0)), Is.True);
+            for (int f = 0; f < 3; f++) { c.Host.Player.Tick(); c.Process(); }
+        }
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((true, true)));
+
+        // 4. Walk away from display image: PollInteractAction (0x12) -> false, then PollBillBoard (0x18) -> false, LeaveAction(false)
+        hides = 0;
+        bool wasInteract = true;
+        for (int i = 0; i < 30; i++)
+        {
+            bool onInteract = live.PollInteractAction(new Vec3(5000, 0, 0));
+            if (!onInteract) live.PollBillBoard(new Vec3(5000, 0, 0));
+            if (wasInteract && !onInteract) live.LeaveAction(billBoard: false);
+            wasInteract = onInteract;
+            for (int f = 0; f < 3; f++) { c.Host.Player.Tick(); c.Process(); }
+        }
+        Assert.That(hides, Is.EqualTo(1), "stale removed billboard must not re-fire HideFlagTooltip");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)), "hide must complete to OnEndHide");
+    }
+
+    /// <summary>Unk_ActionKeyManager::Update (actionkeyobject.cpp:572-586) runs the old action's vfunc_3 before the polled action's
+    /// vfunc_4, so a portal that refuses (PortalAction::vfunc_4 returns 0, the current action stays) still ends the interact pick of
+    /// the display image the player walked off: one hide, not one at every poll while the player stands in the refused portal.</summary>
+    [Test, GameData]
+    public void StepOffToARefusedPortalHidesOnce()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        var rig = new WalkRig(c, new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 2 }, props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        rig.AcceptPortal = () => false;
+
+        rig.Polls(atFlag: true, 12);
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((true, true)));
+        rig.Hides = 0;
+        for (int i = 0; i < 30; i++) rig.Poll(atFlag: false, inPortal: true);
+        Assert.That(rig.Hides, Is.EqualTo(1), "one hide while the refused portal is polled");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)), "the hide ran to OnEndHide");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The same walk for every display image row of the data set (the personal trophy ranking, the guild trophy and arena
+    /// banners and the others, displayURL types 1..5): shown at the flag, one hide on the walk away that ends hidden, shown again on
+    /// the walk back.</summary>
+    [Test, GameData]
+    public void EveryDisplayImageRowShowsAndHidesOnce()
+    {
+        Setup();
+        var rows = InteractObjectTable.Load(packs).Rows
+            .Where(r => r.Type == InteractObjectMessage.KindDisplayImage && r.DisplayUrlType is >= 1 and <= 5).ToList();
+        Assert.That(rows, Is.Not.Empty);
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        var bad = new List<string>();
+        foreach (var row in rows)
+        {
+            var rig = new WalkRig(c, row, props);   // the table's own row, with its interaction distance
+            rig.Polls(atFlag: true, 8);
+            bool shown = c.Showing && c.ObjectName == "flag";
+            rig.Hides = 0;
+            rig.Polls(atFlag: false, 25);
+            bool hid = rig.Hides == 1 && !c.Showing && !Visible(c);
+            rig.Polls(atFlag: true, 8);
+            bool again = c.Showing && Visible(c);
+            rig.Polls(atFlag: false, 25);
+            if (!(shown && hid && again && !c.Showing)) bad.Add($"{row.Id} type {row.DisplayUrlType}: shown {shown} hid {hid} again {again}");
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {rows.Count} display image rows ({string.Join(" ", rows.GroupBy(r => r.DisplayUrlType).OrderBy(g => g.Key).Select(g => $"{g.Key}:{g.Count()}"))}), {bad.Count} failing");
+        Assert.That(bad, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     /// <summary>GetGradeOfRating (@0x140769000) on a table: the first grade above the rating less one, grade 1 at the bottom,
     /// grade 7 at the top; a table without every grade is not loaded.</summary>
     [Test]
