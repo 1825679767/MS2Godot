@@ -1897,6 +1897,134 @@ public partial class MeratMarketDialogTests
     }
 
     [Test, GameData]
+    public void SearchByKeyHoldsTheKeyAndExactFlagAsMarketSnAndIsUgc()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (h, errs, _) = Load(c, model);
+        c.CloseAtOnce();
+
+        // SearchByKey (@0x14130f9e0, uimeratmarketdialog.cpp:6539): the sort key is marketSN, the exact flag isUgc, tab 8, index 0.
+        c.SearchByKey("30004567", true, "", 40600);
+        var q = c.BuildQueryObject();
+        Assert.That(Ms2.Avm2.Rt.ToString(h.Get(q, "marketSN")), Is.EqualTo("30004567"));
+        Assert.That(Ms2.Avm2.Rt.ToBoolean(h.Get(q, "isUgc")), Is.True);
+        Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedTab")), Is.EqualTo(8));
+        Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedCategoryIndex")), Is.EqualTo(0));
+        Assert.That(Ms2.Avm2.Rt.IsNullish(h.Get(q, "searchText")), Is.True, "category 0: no searchText (:1681)");
+    }
+
+    [Test, GameData]
+    public void SearchByKeyOnALoadedMarketSendsThePremiumSearch()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        sent.Clear();
+
+        c.SearchByKey("30004567,30004568", false, "", 1);
+        tick();
+        c.Tick();
+
+        // The movie's searchFromItemLink answers onSearchItemLink once per step (the same two calls reach OnSearchItemLink for
+        // a text search too, see the .Last() above), so the request is read as "at least one, every one the same ids".
+        var reqs = sent.OfType<MeretMarketPremiumIdsRequest>().ToList();
+        Assert.That(reqs, Is.Not.Empty);
+        Assert.That(reqs.Select(r => r.Ids), Is.All.EqualTo(new[] { 30004567, 30004568 }));
+        Assert.That(sent.OfType<MeretMarketUgcIdsRequest>(), Is.Empty, "exact false = premium ids, not the UGC list");
+    }
+
+    /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5216-5242) keeps m_query after sending searchFromItemLink (it clears
+    /// only when BuildQuery fails, which it never does); ShowSearchPage (@0x14130d390, :6101) reads m_query.IsActive() for the
+    /// item-link flag and the empty-result notice (0xa12 / 0xa11), then clears it. A chat link search that finds nothing shows both.</summary>
+    [Test, GameData]
+    public void AChatLinkSearchWithNoResultShowsTheNoticeAndTheItemLinkFlag()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByKey("", false, "NoSuchProduct", 1);          // searchFromMeratmarket with a name
+        tick();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.True, "m_query.IsActive() when the result arrives");
+        Assert.That(c.LastSearchPage.Notice, Is.Not.Null.And.Not.Empty, "the empty-result notice");
+        Assert.That(errs, Is.Empty);
+
+        // the query is spent by its page: the next result (a search the player typed) is not an item link
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+    }
+
+    static MeretMarketBrowse EmptySearchPage() => new() { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() };
+
+    /// <summary>RequestPending (@0x14130fba0, uimeratmarketdialog.cpp:6576-6581) clears m_query for every search the player starts
+    /// (ApplySearchAll :6723, ApplySearch :6660, OnChangePageRequest :3568): an unspent link query does not reach the next page.</summary>
+    [Test, GameData]
+    public void APlainSearchAfterAnUnspentLinkQueryIsNotAnItemLink()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (h, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByKey("", false, "OldLink", 1);
+        tick();
+        h.Set(h.Child("m_inputSearchAll"), "text", "Sword");
+        c.OnCallback("onClickSearchAll", new object[] { h.Obj() });
+        tick();
+        c.Tick();
+        c.Held.Apply(EmptySearchPage());
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+        Assert.That(c.LastSearchPage.Notice, Does.Contain("Sword").And.Not.Contain("OldLink"));
+        Assert.That(errs, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ACategoryBrowseAfterALinkQueryIsNotAnItemLink()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByCategory(1, 40600);                          // the movie answers with onChangeCategory -> ChangeList -> RequestPending
+        tick();
+        c.Tick();
+        c.Held.Apply(EmptySearchPage());
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+        Assert.That(c.LastSearchPage.Notice, Is.Null);
+        Assert.That(errs, Is.Empty);
+    }
+
+    /// <summary>OnLoadComplete (@0x1412ec0b0, uimeratmarketdialog.cpp:614-685) never calls RunQuery: a query held before the open
+    /// reaches the movie once, as LoadTab's searchItemLinkData.</summary>
+    [Test, GameData]
+    public void AQueryHeldBeforeTheOpenSendsOneSearch()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        c.SearchByText("Alliance Ticket");
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Tick();
+
+        Assert.That(sent.OfType<MeretMarketSortedSearchRequest>().Count(), Is.EqualTo(1));
+        Assert.That(errs, Is.Empty);
+    }
+
+    [Test, GameData]
     public void MarketControllersIdleTickAllocatesZeroBytes()
     {
         var (_, model) = Tables();

@@ -19,7 +19,10 @@ namespace Ms2.Ui.Hud;
 /// The window saves itself to the character folder (<see cref="SaveTransform"/>, vfunc_4 :638) where the client does, and
 /// <see cref="MessengerBrowser.SavedWindows"/> reads the saved windows back (LoadWindows :3689, FUN_141a27570); the tab
 /// settings dialog (0x4e62) is <see cref="TalkPanelSettingController"/>.
-/// Not ported yet: the extra components (m_2e0 / m_2f0).
+/// The extra components (m_2e0 / m_2f0, "export_input_textarea_for_scroll" / "export_scroll") are the slash command popup that
+/// vfunc_74 (@0x141a0cab0, :4107) fills from s_debugCommands; those come only from ./Data/XmlDebug/DebugChatCommand.xml
+/// (LoadDebugChatCommand :902), and the XmlDebug pack is an empty file in every install (the dev build included), so the list
+/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable.
 /// </summary>
 public sealed class MessengerController : UiController
 {
@@ -742,8 +745,11 @@ public sealed class MessengerController : UiController
     /// vfunc_13 (:834), Space (0x39) while a text field has the focus: FUN_141a14600 (:1922) acts on the type of the
     /// slash command typed so far (<see cref="InputChatType"/>): a type of the target list selects it (SelectSubject, which
     /// takes the command word off the line), a whisper (4) starts "whisper command + last target", a talk (0x14) the same
-    /// with the club command; other types do nothing. The key is used either way. STILL-OPEN: the client's test is
-    /// CUIService::IsTextFieldFocused (any field); here this window's input has to be focused.
+    /// with the club command; other types do nothing. The key is used either way. The client's test is
+    /// CUIService::IsTextFieldFocused (any field, <see cref="InputBlock.TextFieldFocused"/>), here this window's input being
+    /// focused: the same answer, because <see cref="OnKey"/>'s gate (FUN_141a12f30, :1604) already turns the key away when the
+    /// input is not focused and a field is, so an unfocused input only gets here with no field focused, where the client
+    /// answers no as well. The types are the client's own (0, 7, 8, 0xb, 0xc, 0x10, 0x12; whisper 4; talk 0x14).
     /// </summary>
     bool SpaceKey()
     {
@@ -761,7 +767,8 @@ public sealed class MessengerController : UiController
 
     /// <summary>
     /// GetInputChatType (@0x141a14250, :1969): the trimmed input text under 2 characters, or not starting with "/", is 0x1b
-    /// (the debug-mode emoticon alias, 0x18, is not modelled); a slash command gives its chat type, the first shown
+    /// (the emoticon alias line ":name:", 0x18, needs CInputKeyHandler::IsDebugMode, a developer switch: retail never returns it,
+    /// so no port); a slash command gives its chat type, the first shown
     /// type (FUN_141a14500) when that one is hidden.
     /// </summary>
     int InputChatType()
@@ -775,7 +782,9 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// vfunc_13 (:810), Tab (0xf) after Return, Escape, Up and Down: with the input not focused it is not used. With it
     /// focused, the client first completes the slash command popup's first match (m_strLastWhisper, set by vfunc_74 :4116 /
-    /// :4177 from the debug command table); that popup is not ported, so the string is always empty here, and Tab goes on to
+    /// :4177 from the debug command table); the popup is built from the command table s_debugCommands, which LoadDebugChatCommand fills
+    /// from the XmlDebug pack's DebugChatCommand.xml (unit_14071a5b0_datapathbuilders.cpp:35), and that pack is empty in the
+    /// game data, so the string is always empty (the same reason the popup is unreachable, see the class doc), and Tab goes on to
     /// FUN_141a14760 (:1958): the next target.
     /// </summary>
     bool TabKey()
@@ -833,8 +842,8 @@ public sealed class MessengerController : UiController
     /// (<see cref="RemoveUnlistedLinks"/>), the text with "&lt;" / "&gt;" escaped (FUN_141842320) and the html text
     /// without its P, BR, TEXTFORMAT and FONT tags (FUN_140d2c650); the trimmed text, unless empty, goes to
     /// <see cref="SubmitLine"/>; then the input is released (FUN_141a12260). The IME composition string the client
-    /// appends (GetImeCompositionString(2)) is not kept here. Not focused (after vfunc_78,
-    /// the extra components, not ported): after a whisper (the browser's last channel 4) the input starts a whisper to
+    /// appends (GetImeCompositionString(2)) is not kept here. Not focused (after vfunc_78, UIDialog's
+    /// BringToFront, <see cref="UiController.BringToFront"/>): after a whisper (the browser's last channel 4) the input starts a whisper to
     /// its target, after a club line (0x1a) a talk to its club, else it takes the focus with the caret after its text.
     /// </summary>
     void Submit()
@@ -849,6 +858,7 @@ public sealed class MessengerController : UiController
             Release();
             return;
         }
+        BringToFront();
         if (Browser.LastChannel == 4) { SetFocused(textInput, 1); BeginWhisper(Browser.WhisperTarget); return; }
         if (Browser.LastChannel == 0x1a) { SetFocused(textInput, 1); BeginTalk(Browser.TalkTarget); return; }
         int length = Rt.ToString(Host.Get(textInput, "text")).Length;
@@ -866,7 +876,7 @@ public sealed class MessengerController : UiController
     /// UIMessenger::AppendToInput (@0x141a0ec30, :1164): nothing when the input's text is already maxChars long (GetMaxChars)
     /// or the html with the link and a space would be longer without its tags (FUN_141a14ce0, :2046); else that html is
     /// set and validated, the caret goes after the text (FocusAndSetSelection) when there is text, and the link is kept.
-    /// STILL-OPEN: the vfunc_78 call before the caret (the extra components) is not ported.
+    /// The vfunc_78 before the caret (:1180) is UIDialog's BringToFront (<see cref="UiController.BringToFront"/>).
     /// </summary>
     public void AppendToInput(string link)
     {
@@ -878,7 +888,7 @@ public sealed class MessengerController : UiController
         Host.Set(textInput, "htmlText", html);
         Validate(textInput);
         int length = Rt.ToString(Host.Get(textInput, "text")).Length;
-        if (length > 0) FocusAndSetSelection(length, length);
+        if (length > 0) { BringToFront(); FocusAndSetSelection(length, length); }
         Validate(textInput);
         inputLinks.Add(link);
     }
@@ -1214,8 +1224,10 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// vfunc_93 (:2171), the target changed (also eventChangeTalkTarget): a line starting with "/" loses its first word
     /// and the space after it (the whole html without a space), the input gets the html back with the caret at the end,
-    /// and the selected row becomes the saved target. STILL-OPEN: for a super, world or channel target the client then
-    /// calls GetClientPlatform()->vfunc_43(2, false, 1000), not identified.
+    /// and the selected row becomes the saved target. For a shown super (0x10), world (0xb) or channel (0xc) target the client then
+    /// calls GetClientPlatform()->vfunc_43(2, false, 1000): the platform's notice sender. Only the Tencent platform overrides it
+    /// (CClientPlatformTencent::vfunc_43, ms2clientplatformtencent.cpp:238, kind 2 = the chat notice); the base platform the
+    /// Korean build runs returns false (ms2clientplatformbase.cpp:340), so nothing happens here.
     /// </summary>
     void SubjectChanged()
     {
@@ -1295,9 +1307,16 @@ public sealed class MessengerController : UiController
     /// "whisper": a whisper to the argument's name (FUN_141a14bb0, <see cref="WhisperTo"/>), nothing returned.
     /// "hyperLinkLeft": a click on a party link, <see cref="PartyLinks.Handle(string)"/> (nothing without the browser's links).
     /// "getAchieve": a click on a trophy link, <see cref="Achieve"/>.
-    /// STILL-OPEN: "menu", "moveToHome", "billDialog", "searchFromMeratmarket", "itemSelect" and the rest are not ported
-    /// and answer nothing.
+    /// "moveToHome" (:4699): name, account and character (_wtoi64) to <see cref="MessengerBrowser.MoveToHome"/>, the home
+    /// visit gate and confirm box. "billDialog" (:4714): the product id (the first, unsigned) to
+    /// <see cref="MessengerBrowser.OpenCashBill"/>. "searchFromMeratmarket" (:4721): key, exact flag, text and value to
+    /// <see cref="MessengerBrowser.SearchMeratMarket"/>. "itemSelect" (:4731): the link's comma list ("itemSelect,HongBao,id");
+    /// with "HongBao" and an id the red envelope request <see cref="Ms2.Net.Packets.ItemBillboardRequest.Envelope"/>, any
+    /// other list nothing. "hyperLinkRight" (:4762) hands the list to FUN_141a16b90, whose body is empty (nothing).
+    /// STILL-OPEN: "moveToWeddingHall" (:4791) needs the wedding manager (not ported); it answers nothing.
     /// </summary>
+    static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
+
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
         if (Model?.HasLocalPlayer != true) return null;
@@ -1318,6 +1337,40 @@ public sealed class MessengerController : UiController
             Browser.PartyLinks?.Handle(args.Length > 0 ? Rt.ToString(args[0]) : "");
             return null;
         }
+        if (string.Equals(name, "moveToHome", StringComparison.OrdinalIgnoreCase))     // :4699-4713
+        {
+            string who = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            string accountText = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
+            string charText = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
+            long account = accountText.Length > 0 ? NumberText.ParseInt64W(accountText) : 0;
+            long charId = charText.Length > 0 ? NumberText.ParseInt64W(charText) : 0;
+            Browser.MoveToHome?.Invoke(who, account, charId);
+            return null;
+        }
+        if (string.Equals(name, "billDialog", StringComparison.OrdinalIgnoreCase))    // :4714-4720 -> FUN_141a16bb0
+        {
+            int product = (int)(uint)NumberText.ParseInt64W(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            Browser.OpenCashBill?.Invoke(product);
+            return null;
+        }
+        if (string.Equals(name, "searchFromMeratmarket", StringComparison.OrdinalIgnoreCase))   // :4721-4730
+        {
+            string key = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            string exactText = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
+            bool exact = exactText.IndexOfAny(ExactTrueChars) >= 0;   // FUN_140718390 (packetlogger.cpp:180): any of 1 o O t T
+            string text = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
+            int value = (int)(uint)NumberText.ParseInt64W(args.Length > 3 ? Rt.ToString(args[3]) : "");
+            Browser.SearchMeratMarket?.Invoke(key, exact, text, value);
+            return null;
+        }
+        if (string.Equals(name, "itemSelect", StringComparison.OrdinalIgnoreCase))    // :4731-4750
+        {
+            var parts = (args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "").Split(',', StringSplitOptions.RemoveEmptyEntries);   // FUN_14025a680 tokenizes: empty tokens are skipped
+            if (parts.Length > 2 && parts[1] == "HongBao")
+                Browser.SendEnvelopeOpen?.Invoke(Ms2.Net.Packets.ItemBillboardRequest.Envelope(Formats.World.ReservedWords.Atoi(parts[2])));
+            return null;
+        }
+        if (string.Equals(name, "hyperLinkRight", StringComparison.OrdinalIgnoreCase)) return null;   // :4762, FUN_141a16b90 is empty
         if (string.Equals(name, "joinUGCEvent", StringComparison.OrdinalIgnoreCase))   // :4771-4790
         {
             string hostName = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
@@ -1437,8 +1490,8 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// TypeEmoticon (@0x141a10010, :1440): the emoticon's img tag line is submitted. When the input holds a slash command of
     /// the whisper chat type (4) with a target, the line starts with "command target "; without such a prefix the target
-    /// of <paramref name="type"/> is selected first. STILL-OPEN: FUN_140988d60 (the split) is read as a split at spaces
-    /// without empty parts, as the command line parser here does.
+    /// of <paramref name="type"/> is selected first. FUN_140988d60 (@0x140988d60) is a CStringW::Tokenize loop that stops at the
+    /// first empty token, so a split at spaces without empty parts, as <see cref="UserCommands.Tokenize"/> does.
     /// </summary>
     public void TypeEmoticon(int type, uint id)
     {

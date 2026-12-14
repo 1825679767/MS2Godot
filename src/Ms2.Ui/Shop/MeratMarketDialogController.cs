@@ -144,8 +144,8 @@ public sealed partial class MeratMarketDialogController : UiController
     }
     /// <summary>m_2f3: the dialog was opened on a query (<see cref="SearchByCategory"/>, <see cref="SearchByText"/>).</summary>
     bool queryOpened;
-    /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): pending text search on tab 8.</summary>
-    public string PendingSearchText => queryActive && queryKind == 4 ? queryText : null;
+    /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): text search on tab 8, held while the movie is not loaded (once it is, the query is sent and kept only until its result page).</summary>
+    public string PendingSearchText => queryActive && queryKind == 4 && !loadDone ? queryText : null;
     /// <summary>OnClickPreview (@0x141301710): GetInteriorPreviewDialog(0x4ee3)->FUN_140f4cd90(item id).</summary>
     public Action<int> OpenInteriorPreview;
 
@@ -224,8 +224,7 @@ public sealed partial class MeratMarketDialogController : UiController
         Host.Invoke(Host.Entity, "initData", Host.Obj(data.ToArray()));
         InitAvatars();
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
-        loadDone = true;
-        if (queryActive) RunQuery();
+        loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
     }
 
     /// <summary>UIMeratMarketDialog::vfunc_oa0_14 (@0x1412ecf10, blue merat) and vfunc_oa0_15 (@0x1412ecfc0, red merat)
@@ -283,6 +282,27 @@ public sealed partial class MeratMarketDialogController : UiController
         queryCategory = 1;
         queryText = text ?? "";
         queryOpened = true;
+        OpenTab = 8;
+        RunQuery();
+    }
+
+    /// <summary>
+    /// SearchByKey (@0x14130f9e0, uimeratmarketdialog.cpp:6539-6548), the chat's 'event:searchFromMeratmarket' link
+    /// (UIMessenger::vfunc_45 :4719-4729): no Clear (the earlier query's other fields stay), category 0, the sort key (the
+    /// market serial list, movie field marketSN), the text, the value (m_30, which makes the query active), tab 8 and the
+    /// exact flag (movie field isUgc), then RunQuery (:5216); a text lifts it to value 1 and sets m_2f3 (:5218-5223).
+    /// Held for the first load when the movie is not ready.
+    /// </summary>
+    public void SearchByKey(string key, bool exact, string text, int value)
+    {
+        queryKind = 0;
+        queryMarketSn = key ?? "";
+        queryText = text ?? "";
+        queryCategory = value;
+        queryTab = 8;
+        queryIsUgc = exact;
+        if (queryText.Length > 0) { queryTab = 8; queryCategory = 1; queryOpened = true; }
+        queryActive = queryCategory != 0;
         OpenTab = 8;
         RunQuery();
     }
@@ -926,8 +946,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 AddGenderJob(data, true);
                 if (queryActive && queryTab == tab)
                 {
-                    data.Add(("searchItemLinkData", BuildQueryObject()));
-                    ClearQuery();
+                    data.Add(("searchItemLinkData", BuildQueryObject()));   // m_query stays held for ShowSearchPage (:1395-1399, :1416-1420)
                 }
                 data.Add(("bestPageClsName", shop == 0 ? "UIMeratMarketDialog_shop_bestpage" : "UIMeratMarketDialog_shop_bestpage_2"));
                 break;
@@ -936,8 +955,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 AddGenderJob(data, false);
                 if (queryActive && queryTab == 8)
                 {
-                    data.Add(("searchItemLinkData", BuildQueryObject()));
-                    ClearQuery();
+                    data.Add(("searchItemLinkData", BuildQueryObject()));   // m_query stays held for ShowSearchPage (:1395-1399, :1416-1420)
                 }
                 break;
         }
@@ -1042,6 +1060,7 @@ public sealed partial class MeratMarketDialogController : UiController
         SearchPage = 1;
         SearchCategory = 1;
         SendPending = SearchPending = true;
+        ClearQuery();   // RequestPending (@0x14130fba0, uimeratmarketdialog.cpp:6576-6581): m_query.Clear()
     }
 
     /// <summary>OnChangeList (@0x1412f9490): the page's own search (a category list), a refresh when asked.</summary>
@@ -1057,6 +1076,7 @@ public sealed partial class MeratMarketDialogController : UiController
         SearchText = "";
         SearchReset = refresh;
         SendPending = true; SearchPending = false;
+        ClearQuery();   // RequestPending (:6660)
         return true;
     }
 
@@ -1155,6 +1175,7 @@ public sealed partial class MeratMarketDialogController : UiController
                     SearchBack = Rt.ToNumber(args[1]) < 0;
                     SearchReset = false;
                     SendPending = true; SearchPending = Tab == 8;
+                    ClearQuery();   // RequestPending (:3568)
                 }
                 return true;
             case "onclickrefresh":

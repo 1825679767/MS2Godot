@@ -1564,7 +1564,7 @@ public partial class HudScene : Node, IUiStageHost
             live.MessengerBrowserStamped += onStamp;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.MoveToHome = null; ChatLog.OpenCashBill = null; ChatLog.SearchMeratMarket = null; ChatLog.SendEnvelopeOpen = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -1647,6 +1647,10 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
+        ChatLog.MoveToHome = RequestChatHomeVisit;
+        ChatLog.OpenCashBill = OpenChatCashBill;
+        ChatLog.SearchMeratMarket = SearchMeratMarketByKey;
+        ChatLog.SendEnvelopeOpen = p => live.SendItemBillboard(p);
         live.MasteryTable = hudModel.Tables.MasteryRecipes;   // OnMastery's grade of an exp value
         // FUN_140d2e2b0's held containers: the bag (g_143ab2a90.FindItemByUid)
         ChatLog.FindHeldItem = uid => live.Inventory?.FindByUid(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null;
@@ -5352,6 +5356,17 @@ public partial class HudScene : Node, IUiStageHost
             return cells[i].Uid;
         }
         return 0;
+    }
+
+    /// <summary>
+    /// The messenger movie's getUserData callback for a chat link kind (what the movie calls after a click on the link),
+    /// answered by the first chat window. For the log: the kind and the answer's keys.
+    /// </summary>
+    public string ChatUserDataScripted(string kind, params string[] args)
+    {
+        if (messengers.Count == 0) return "no chat window";
+        var answer = messengers[0].Side.GetUserData(kind, args);
+        return kind + " " + string.Join(",", args) + " -> " + (answer == null ? "nothing" : string.Join(",", answer.Keys));
     }
 
     /// <summary>

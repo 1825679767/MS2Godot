@@ -79,6 +79,21 @@ public partial class HudScene
         OpenCashShop();
     }
 
+    /// <summary>
+    /// UIMessenger::FUN_141a16bb0 (@0x141a16bb0, uimessenger.cpp:2338), a chat 'billDialog' link: UICashShopDialog::OpenBillDialog
+    /// ("OnUserBillDialog", {product}, false). The client's cash shop object always exists; here its controller exists while
+    /// the shop is open, so a closed shop is opened first (nothing while the cash shop is off).
+    /// </summary>
+    void OpenChatCashBill(int productId)
+    {
+        if (!CashShopOpen)
+        {
+            if (!ActiveCashMarket.Enabled) return;
+            OpenCashShop();
+        }
+        cashShop?.OpenProductBill(productId);
+    }
+
     public void OpenCashShop()
     {
         if (GuideRefusesOpen("CashShopDialog")) return;

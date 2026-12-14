@@ -158,6 +158,28 @@ public class CashShopBuyFlowTests
             new CashSaleProduct(9, 100, Data(item))));
 
     [Test, GameData]
+    public void AChatBillLinkWaitsForTheFirstSaleList()
+    {
+        Run((r, item) =>
+        {
+            // FUN_141a16bb0 on a shop that has just been opened: the SaleProducts reply is not in yet, so no empty bill opens.
+            Assert.That(r.C.OpenProductBill(7), Is.True);
+            Assert.That(r.Bills, Is.Empty);
+
+            r.State.Apply(SaleList(new CashSaleProduct(7, 200, Data(item)), new CashSaleProduct(8, 100, Data(item))));
+            Assert.That(r.Bills, Has.Count.EqualTo(1), "the list opens the waiting bill once");
+            Assert.That(r.Bills[0].Rows.Select(x => x.SerialId), Is.EqualTo(new long[] { 7 }));
+
+            r.State.Apply(SaleList(new CashSaleProduct(7, 200, Data(item))));
+            Assert.That(r.Bills, Has.Count.EqualTo(1), "a later list opens nothing more");
+
+            // With the catalog already in, the bill opens at once.
+            Assert.That(r.C.OpenProductBill(8), Is.True);
+            Assert.That(r.Bills, Has.Count.EqualTo(2));
+        });
+    }
+
+    [Test, GameData]
     public void OnlyOneBuyIsInFlightUntilItsResult()
     {
         Run((r, item) =>
