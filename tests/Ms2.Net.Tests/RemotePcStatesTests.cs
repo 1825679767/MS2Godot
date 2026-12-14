@@ -96,7 +96,7 @@ public class RemotePcStatesTests {
         public float JumpHeight => 100f;
         public float AirSpeedScale => 1f;
         public float TurnSpeed => 1800f;
-        public bool BattleStance => false;
+        public bool BattleStance { get; set; }
         public bool CarriesGuide2 { get; set; }
         public HoldTarget Hold;
         public (int id, string node) HoldAsked;
@@ -110,7 +110,10 @@ public class RemotePcStatesTests {
         /// <see cref="EntryAction"/> until another sequence plays.</summary>
         public readonly List<(int action, int index, float rate)> Entries = new();
         public int EntryAction = -1;
+        /// <summary>The (action, index) entries the body lacks: PlayActionEntry plays nothing for them (false).</summary>
+        public readonly HashSet<(int, int)> MissingEntries = new();
         public bool PlayActionEntry(int action, int index, float rate) {
+            if (MissingEntries.Contains((action, index))) return false;
             PlaySequence($"entry_{action:x}_{index}", rate); Entries.Add((action, index, rate)); EntryAction = action; return true;
         }
         public readonly Dictionary<string, float> CastKeys = new();
@@ -3276,6 +3279,88 @@ public class RemotePcStatesTests {
         o.PlayNamed("Emotion_Other_A", 1f);
         so.NamedSequenceEnded();
         Assert.That(so.Cur, Is.EqualTo(RemotePcStates.StatePvpWinLose));
+    }
+
+    [Test] public void IdleBoreSubsPlayTheirBoreEntryAndTheEndStandsAgain() {
+        // StateIdle::FUN_1417ce820 (stateidle.cpp:533-543): unless a BORE sequence plays, FUN_141679170(0x27, sub - 2) at
+        // FUN_1416713c0, entry 0 when the body lacks it; EndOfSequence (:458-482): a BORE sequence's end is sub 1 and the stand
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 4, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.5f);
+        Assert.That(b.Entries, Is.EqualTo(new[] { (RemotePcStates.ActBore, 2, 1f) }), "sub 4 plays BORE entry 2 once");
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Sub, Is.EqualTo(1));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActIdle), "the bore's end plays the stand");
+        // a sub whose entry the body lacks plays entry 0
+        b.MissingEntries.Add((RemotePcStates.ActBore, 3));
+        b.Entries.Clear();
+        sm.Push(Rec(1, 5, b.Position, Vector2.Zero, 1f));
+        Run(sm, 0.3f);
+        Assert.That(b.Entries, Is.EqualTo(new[] { (RemotePcStates.ActBore, 0, 1f) }));
+    }
+
+    [Test] public void IdleEquipPoseAndStuntSubsPlayAndThePoseEndGoesToTheStand() {
+        // stateidle.cpp:351-356 (0xc: vfunc_123(STUNT_IDLE) at rate 1), :432-453 (the equip poses by name at rate 1),
+        // :475-481 (an equip pose's end is sub 1)
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 0xc, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.3f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActStuntIdle));
+        foreach (var (sub, pose) in new[] { (0x4c, "Equip_Change_Cap_A"), (0x4e, "Equip_Change_Body_A"), (0x51, "Equip_Change_Glove_A"),
+                     (0x52, "Equip_Change_Mantle_A"), (0x53, "Equip_Change_Shoes_A") }) {
+            sm.Push(Rec(1, sub, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.2f);
+            Assert.That(b.Sequences[^1], Is.EqualTo(pose));
+            sm.NamedSequenceEnded();
+            Assert.That(sm.Sub, Is.EqualTo(1), $"0x{sub:x}'s end goes to sub 1");
+            Run(sm, 0.1f);
+            Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActIdle));
+        }
+    }
+
+    [Test] public void IdleFittingSubsRestTheEmotionInTheBattleStanceAndTheFaceOnce() {
+        // stateidle.cpp:404-431: 0xa FITTING_IDLE, 0xb "FittingDoll_Idle_A", 0x16 "Emotion_MusicStart_A", each after
+        // SetEmotion(0) in the battle stance, FUN_14166f8f0(0, 1) when PlayAnimation starts it (false while it plays);
+        // 0x14 / 0x15 the character select bore and its idle, whose end (:466-472) is 0x15
+        var emotions = new List<int>();
+        var b = new Body { Position = Vector3.Zero, BattleStance = true };
+        var face = new Emo();
+        var sm = new RemotePcStates(b) { SetEmotion = emotions.Add, Emotion = face };
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 0xa, b.Position, Vector2.Zero, 0.4f));
+        int rests = face.Rests;
+        Run(sm, 0.5f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActFittingIdle));
+        Assert.That(face.Rests - rests, Is.EqualTo(1), "the face rests as the fitting idle starts, not each frame");
+        Assert.That(emotions, Is.Not.Empty.And.All.EqualTo(0));
+        foreach (var (sub, name) in new[] { (0xb, "FittingDoll_Idle_A"), (0x16, "Emotion_MusicStart_A") }) {
+            sm.Push(Rec(1, sub, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.2f);
+            Assert.That(b.Sequences[^1], Is.EqualTo(name));
+        }
+        sm.Push(Rec(1, 0x14, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.2f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActCharacterSelectBore));
+        sm.SequenceEnded(RemotePcStates.ActCharacterSelectBore);
+        Assert.That(sm.Sub, Is.EqualTo(0x15));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActCharacterSelectBoreIdle));
+        // 0xd / 0xe play only on MyPC: nothing here, and the end of what played goes to 0x15
+        b.Played.Clear();
+        sm.Push(Rec(1, 0xd, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.2f);
+        Assert.That(b.Played, Is.Empty);
+        sm.SequenceEnded(RemotePcStates.ActCharacterSelectBoreIdle);
+        Assert.That(sm.Sub, Is.EqualTo(0x15));
     }
 
     [Test] public void ReactPlaysTheRecordsReactorAnimationAndEachRecordEntersAgain() {

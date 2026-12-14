@@ -531,7 +531,8 @@ public sealed class RemotePcStates
         ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33,
         ActModePvpDead = 0x40, ActModePvpWin = 0x41, ActClimbIdle = 0x11, ActClimbLUp = 0x12, ActClimbLCenter = 0x13,
         ActClimbLDown = 0x14, ActClimbRUp = 0x15, ActClimbRCenter = 0x16, ActClimbRDown = 0x17, ActClimbUpLand = 0x18,
-        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b;
+        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b, ActStuntIdle = 0x1e, ActBore = 0x27,
+        ActFittingIdle = 0x3d, ActCharacterSelectBore = 0x49, ActCharacterSelectBoreIdle = 0x4a;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -2891,7 +2892,19 @@ public sealed class RemotePcStates
     /// MyPC's branch only, so a remote keeps the sub it entered with or a record gave. Sub 1 plays the stand (the battle
     /// idle in the battle stance), 7 the water idle, 6 the talk idle, 8 the held lift's idle (0x37, FUN_1417ceca0,
     /// stateidle.cpp:600-608) and 9 the cube mode idle (0x36, FUN_1417ced70, :610-618).
-    /// STILL-OPEN: the bore subs 2-5 (FUN_141679170), 0xa-0x16 and the equip-change subs.
+    /// The rest of the switch (:351-454): 0xc STUNT_IDLE (vfunc_123(0x1e), a ridee's IdleXMotion, at rate 1); 2-5 a BORE
+    /// entry (FUN_1417ce820, :533-543): unless a BORE sequence plays, FUN_141679170(0x27, sub - 2), entry 0 when the body
+    /// lacks it; 0xa FITTING_IDLE (0x3d), 0xb "FittingDoll_Idle_A" and 0x16 "Emotion_MusicStart_A", each after
+    /// SetEmotion(0) in the battle stance (vfunc_65), the face resting when it starts; 0x14 CHARACTER_SELECT_BORE (0x49,
+    /// FUN_1417cee40, :620-624) and 0x15 CHARACTER_SELECT_BORE_IDLE (0x4a, FUN_1417cee90, :626-634) unless playing; the
+    /// equip poses 0x4c, 0x4e, 0x51-0x53 their "Equip_Change_*_A" at rate 1. 0xd and 0xe play 0x49 only on MyPC
+    /// (FUN_1417ce970 / FUN_1417ce9b0, :545-553: FUN_1417b84b0), nothing on a remote PC. The ends are
+    /// <see cref="IdleEndOfSequence"/>.
+    /// Who sends which: MyPC's UpdateIdleTimers (@0x1417cef60) sets the bore subs and UIInventoryDialog::vfunc_26
+    /// (uiinventorydialog.cpp:662-686) the equip poses on a standing PC, so other players see both through the record's
+    /// sub; 0xd / 0xe come from the character list (uicharacterlistdialog.cpp:1693-1700) and 0xa only on an AvatarPC
+    /// (avatarpc.cpp:800, uiavatarbase.cpp:1416-1430); no client code sets 0xb, 0x14 or 0x16 on a PC (every
+    /// FUN_14166cc40 / FUN_1417db230 caller), so a retail record never carries them.
     /// </summary>
     void IdleFrame()
     {
@@ -2930,7 +2943,72 @@ public sealed class RemotePcStates
             case 9:
                 if (!pc.IsAction(ActUgcCraftIdle)) pc.PlayAction(ActUgcCraftIdle, pc.AnimSpeed, false);
                 break;
+            case 0xc:
+                if (!pc.IsAction(ActStuntIdle)) pc.PlayAction(ActStuntIdle, 1f, false);
+                break;
+            case 2: case 3: case 4: case 5:
+                if (!pc.SequenceOfAction(ActBore) && !pc.PlayActionEntry(ActBore, subs[StateIdle] - 2, pc.AnimSpeed))
+                    pc.PlayActionEntry(ActBore, 0, pc.AnimSpeed);
+                break;
+            case 0xa:
+                if (pc.BattleStance) SetEmotion?.Invoke(0);
+                // PlayAnimationById (pcbase.cpp:1531-1534) at FUN_1416713c0; PlayAnimation is false when the sequence plays already
+                // (animationmanager.cpp:273-274), so the face rests once, as it starts
+                if (!pc.IsAction(ActFittingIdle) && pc.PlayAction(ActFittingIdle, pc.AnimSpeed, false)) Emotion?.FaceRest();
+                break;
+            case 0xb:
+            case 0x16:
+            {
+                if (pc.BattleStance) SetEmotion?.Invoke(0);
+                string name = subs[StateIdle] == 0xb ? "FittingDoll_Idle_A" : "Emotion_MusicStart_A";
+                if (!pc.IsNamed(name) && pc.PlayNamed(name, 1f)) Emotion?.FaceRest();
+                break;
+            }
+            case 0x14:
+                if (!pc.SequenceOfAction(ActCharacterSelectBore)) pc.PlayAction(ActCharacterSelectBore, pc.AnimSpeed, false);
+                break;
+            case 0x15:
+                if (!pc.SequenceOfAction(ActCharacterSelectBoreIdle)) pc.PlayAction(ActCharacterSelectBoreIdle, pc.AnimSpeed, false);
+                break;
+            case SubEquipCap: case 0x4e: case 0x51: case 0x52: case SubEquipShoes:
+                pc.PlayNamed(IdleEquipPose(subs[StateIdle]), 1f);
+                break;
         }
+    }
+
+    /// <summary>StateIdle::vfunc_9's equip poses (stateidle.cpp:432-453); 0x4f and 0x50 have none here.</summary>
+    static string IdleEquipPose(int sub) => sub switch
+    {
+        SubEquipCap => "Equip_Change_Cap_A",
+        0x4e => "Equip_Change_Body_A",
+        0x51 => "Equip_Change_Glove_A",
+        0x52 => "Equip_Change_Mantle_A",
+        _ => "Equip_Change_Shoes_A",
+    };
+
+    /// <summary>
+    /// StateIdle::EndOfSequence (@0x1417ce460, stateidle.cpp:458-482), with the ended sequence still the current one: a BORE
+    /// sequence's end is sub 1 and the stand (PlayStandAnimation); CHARACTER_SELECT_BORE's is sub 0x15 and its idle
+    /// (FUN_1417cee90). Then an equip pose's sub goes to 1 and 0xd / 0xe to 0x15. The job sound FUN_1417cf360 plays at
+    /// CHARACTER_SELECT_BORE's end is not played: that sequence plays only in sub 0x14 and MyPC's 0xd / 0xe, and no client
+    /// code sets 0x14 on a PC (see <see cref="IdleFrame"/>), so a remote PC never ends one from a retail record.
+    /// </summary>
+    void IdleEndOfSequence()
+    {
+        if (pc.SequenceOfAction(ActBore))
+        {
+            subs[StateIdle] = 1;
+            int key = pc.BattleStance ? ActBattleIdle : ActIdle;
+            if (!pc.IsAction(key)) { pc.PlayAction(key, pc.AnimSpeed, false); Emotion?.FaceRest(); }
+        }
+        else if (pc.SequenceOfAction(ActCharacterSelectBore))
+        {
+            subs[StateIdle] = 0x15;
+            pc.PlayAction(ActCharacterSelectBoreIdle, pc.AnimSpeed, false);
+        }
+        int sub = subs[StateIdle];
+        if (sub is SubEquipCap or 0x4e or 0x51 or 0x52 or SubEquipShoes) subs[StateIdle] = 1;
+        else if (sub is 0xd or 0xe) subs[StateIdle] = 0x15;
     }
 
     /// <summary>StateWalk's speed by its sub (statewalk.cpp:171-204): 0x19 walk, 0x18 run (a ridee's GetRunSpeed), 0x17 the
@@ -4136,9 +4214,14 @@ public sealed class RemotePcStates
     /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
     /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle;
     /// StatePvPWinLose::EndOfSequence (@0x1412826f0, statepvpwinlose.cpp:64-70) goes to Idle when the sequence is one of
-    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90).</summary>
+    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90); StateIdle's is <see cref="IdleEndOfSequence"/>.</summary>
     public void NamedSequenceEnded()
     {
+        if (Cur == StateIdle)
+        {
+            IdleEndOfSequence();
+            return;
+        }
         // StateWaitingSelect::EndOfSequence (@0x1417ff470, statewaitingselect.cpp:191-208): a pose's end (0x4c, 0x4e..0x53)
         // goes back to the idle pose
         if (Cur == StateWaitingSelect)
@@ -4383,6 +4466,7 @@ public sealed class RemotePcStates
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix
         // (FUN_14166de90), so then the PC stays until a record moves it
         if (Cur == StateFallDamage && action == ActFallDamage && !pc.PlayingSetSequence) ChangeState(StateIdle);
+        if (Cur == StateIdle) IdleEndOfSequence();
     }
 
     /// <summary>
