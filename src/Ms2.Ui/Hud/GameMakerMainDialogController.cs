@@ -383,6 +383,26 @@ public sealed class GameMakerMainDialogController : UiController
     }
     string pendingName = "";
 
+    /// <summary>The held project's name (empty when none).</summary>
+    public string HeldName => HeldId != 0 ? heldName : "";
+
+    /// <summary>The script editor's Save: the typed script into the held project, under its name (the console's save path, so the
+    /// answer names it as a Save from here would). False, with a system line, when no project is held or the script is too long.</summary>
+    public bool SaveScript(byte[] script)
+    {
+        if (HeldId == 0 || heldName.Length == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return false; }
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
+        pendingName = heldName;
+        return Send(new UgdSaveRequest(HeldId, heldName, script));
+    }
+
+    /// <summary>The script editor's Run: the typed script through the console's script path (Ugd 0x1e, as Play sends a file).</summary>
+    public bool RunScript(byte[] script)
+    {
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
+        return Send(new UgdScriptRequest(script));
+    }
+
     string playedName = "";
 
     /// <summary>The browse dialog's Play went through (Ugd 0x29 Ok): the room now holds that published entry, its cubes put and its

@@ -595,6 +595,38 @@ public class GameMakerProjectTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void TheEditorsSaveGoesIntoTheHeldProjectAndNeedsOne(string set)
+    {
+        var rig = new Rig();
+        Assert.That(rig.C.SaveScript("print(1)"u8.ToArray()), Is.False);
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.EditorNeedsProject }));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty);
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        Assert.That(rig.C.HeldName, Is.EqualTo("Hall"));
+        Assert.That(rig.C.SaveScript("print(2)"u8.ToArray()), Is.True);
+        var s = rig.Sent.OfType<UgdSaveRequest>().Single();
+        Assert.That((s.Id, s.Name, s.Script), Is.EqualTo((7L, "Hall", "print(2)"u8.ToArray())));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheEditorsRunGoesThroughTheScriptPathAndNoScriptOverTheCapIsSent(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.Sent.Clear();
+        Assert.That(rig.C.RunScript("a=1"u8.ToArray()), Is.True);
+        Assert.That(rig.Sent.OfType<UgdScriptRequest>().Single().Script, Is.EqualTo("a=1"u8.ToArray()));
+        var big = new byte[GameMakerMainDialogController.MaxScriptBytes + 1];
+        Array.Fill(big, (byte)'a');
+        Assert.That(rig.C.RunScript(big), Is.False);
+        Assert.That(rig.C.SaveScript(big), Is.False);
+        Assert.That(rig.Sent.Count, Is.EqualTo(1));
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText, GameMakerMainDialogController.TooLongText }));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void AnUnreadableAnswerSaysSo(string set)
     {
         var rig = new Rig();

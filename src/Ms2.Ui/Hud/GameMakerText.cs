@@ -132,6 +132,8 @@ public static class GameMakerText
     public const string EditorNeedsProject = "Save or load a project in the console first, then open the script.";
     /// <summary>The editor's Save and Open file buttons.</summary>
     public const string OpenFile = "Open file";
+    /// <summary>The editor's button that runs the typed script now (the console's script path).</summary>
+    public const string Run = "Run";
 
     /// <summary>The pager under a list of more projects than one page holds.</summary>
     public const string PagePrev = "Prev", PageNext = "Next";
