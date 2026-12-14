@@ -35,7 +35,7 @@ public partial class RemoteLayer
         if (!string.IsNullOrEmpty(enter.Animation))
         {
             // the sequence already playing is not played again (animationmanager.cpp:274-275): no AnimActivated
-            bool starts = !r.Pc.IsNamed(enter.Animation) || !r.Pc.Anim.IsPlaying();
+            bool starts = !r.Pc.IsNamed(enter.Animation) || r.Pc.Anim?.IsPlaying() != true;
             if (r.Pc.PlayNamed(enter.Animation, 1f) && starts) st.AnimationStarted(r.Pc.PlayingSequenceName, r.Pc.Clock, r.Pc.StartedBlend);
         }
         if (!string.IsNullOrEmpty(enter.StartEffect) && r.Visual != null)

@@ -846,14 +846,14 @@ public sealed partial class RemotePc : IRemotePc
         string name = Anims?.EntryName((Act)action, index);
         return name != null && PlayNamed(name, rate);
     }
-    /// <summary>The playing sequence's own kf name (NiActorManager's AnimActivated name), null on a mount or before the
-    /// first.</summary>
     /// <summary>The body's clock (s), the <see cref="Tick"/> time.</summary>
     public double Clock => gameTime;
     /// <summary>The transition the last started sequence took from the one before (s), 0 with none.</summary>
     public double StartedBlend => startedBlend;
     /// <summary>A BLEND's held destination still waits for the blend's end.</summary>
     public bool BlendHolds => blendHold >= 0;
+    /// <summary>The playing sequence's own kf name (NiActorManager's AnimActivated name), null on a mount or before the
+    /// first.</summary>
     public string PlayingSequenceName => Mount == null && currentName != null ? Anims?.SequenceName(currentName) : null;
     /// <summary>
     /// CAnimationManager::SetAnimationOffset (animationmanager.cpp:310-319) from StateUseFurniture::vfunc_3's sync

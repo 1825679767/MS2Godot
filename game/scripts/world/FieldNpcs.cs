@@ -221,7 +221,7 @@ public sealed class FieldNpcs
         public bool SequenceTime(out double seconds)
         {
             seconds = 0;
-            if (player == null || Sequence == null || !player.IsPlaying()) return false;
+            if (player == null || !GodotObject.IsInstanceValid(player) || Sequence == null || !player.IsPlaying()) return false;
             seconds = player.CurrentAnimationPosition;
             return true;
         }

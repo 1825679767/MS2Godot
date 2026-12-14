@@ -91,7 +91,8 @@ public partial class Player
     /// </summary>
     void SyncFurniturePhase()
     {
-        if (Furniture.TakePhaseSync(FurnitureCubeTime, out double seconds) && blendHold < 0 && Anim != null && !string.IsNullOrEmpty(CurrentAnim))
+        // a stopped clip keeps the sync pending (nothing to offset yet)
+        if (Anim != null && Anim.IsPlaying() && Furniture.TakePhaseSync(FurnitureCubeTime, out double seconds) && blendHold < 0 && !string.IsNullOrEmpty(CurrentAnim))
         {
             double len = Anim.CurrentAnimationLength;
             bool loop = len > 0 && Anim.GetAnimation(CurrentAnim) is { } a && a.LoopMode != Animation.LoopModeEnum.None;
