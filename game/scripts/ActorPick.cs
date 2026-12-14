@@ -33,7 +33,11 @@ namespace Ms2Godot;
 /// <para>
 /// Cost (ours, not the client's): on a baked skeleton with no fade a bound whose box over the clip (its bone's
 /// <see cref="AnimBake.PickBounds"/> grown by the bound's reach) the ray misses is not posed, and a mesh whose union of those
-/// boxes the ray misses reads no bone (the same records: the boxes hold every pose of the clip). A frame's picks share a time
+/// boxes the ray misses reads no bone (the same records: the boxes hold every pose of the clip). A bound whose box the ray
+/// meets is posed only when the ray also passes the ball that holds it between the two rows drawn now (<see cref="BoundBall"/>,
+/// from the bake's rows decoded once and kept across frames and actors), and a rigid mesh's triangles are read only when the
+/// ray meets its own box. Each actor root's drawn meshes and skeletons are kept from pick to pick (<see cref="Plans"/>; made
+/// again after a node under it is added, removed, hidden or shown, or a mesh set). A frame's picks share a time
 /// budget (<see cref="FrameBudgetMs"/>): a record past it waits for a later frame's budget (<see cref="PickCarry{T}"/>), and
 /// only one that waited <see cref="PickCarry{T}.MaxFrames"/> frames takes where the ray enters the actor's box from its last
 /// full pick (<see cref="BoxPoint"/>): a point on the box's front face, ahead of the body by at most the clip's swing. Picks
@@ -73,6 +77,10 @@ public static class ActorPick
         public AnimBake Bake;
         public int[] Entries;
         public float[] Reach;
+        // per bound its centre under its entry (inverse bind * centre) and radius per unit of the entry's scale (the
+        // inverse bind's scale * radius)
+        public Vector3[] Under;
+        public float[] UnderRadii;
         // skinned: the clip the part's box (the union of its bounds' boxes over that clip) was made for; rigid: the mesh's
         // own box (HasBox once made)
         public AnimBake.Clip BoxClip;
@@ -93,15 +101,74 @@ public static class ActorPick
         public Transform3D[] Pose;
     }
 
+    /// <summary>A bake's entries at its rows as the texture holds them (decoded once, kept across frames and shared by every
+    /// actor drawn from the bake: a row's values never change): <see cref="Slots"/> rows at most, the oldest dropped.</summary>
+    sealed class Rows
+    {
+        public const int Slots = 96;
+        public readonly int Entries;
+        public readonly int[] SlotOf;           // per row its slot, or -1
+        public readonly int[] RowOf = new int[Slots];
+        public readonly Transform3D[] Entry;    // per slot and entry
+        public readonly float[] Scale;
+        public readonly bool[] Read;
+        int next;
+
+        public Rows(AnimBake bake)
+        {
+            Entries = bake.Entries.Count;
+            SlotOf = new int[Math.Max(1, bake.Rows)];
+            Array.Fill(SlotOf, -1);
+            Array.Fill(RowOf, -1);
+            Entry = new Transform3D[Slots * Entries];
+            Scale = new float[Slots * Entries];
+            Read = new bool[Slots * Entries];
+        }
+
+        /// <summary>The row's slot, taken (from the oldest row other than <paramref name="keep"/>'s slot) if it has none.</summary>
+        public int Of(int row, int keep)
+        {
+            if ((uint)row >= (uint)SlotOf.Length) return -1;
+            int s = SlotOf[row];
+            if (s >= 0) return s;
+            s = next;
+            if (s == keep) s = (s + 1) % Slots;
+            next = (s + 1) % Slots;
+            if (RowOf[s] >= 0) SlotOf[RowOf[s]] = -1;
+            RowOf[s] = row;
+            SlotOf[row] = s;
+            Array.Clear(Read, s * Entries, Entries);
+            return s;
+        }
+
+        /// <summary>The entry at the slot's row (and its scale), decoded on first use.</summary>
+        public ref readonly Transform3D At(AnimBake bake, int slot, int e, out float scale)
+        {
+            int i = slot * Entries + e;
+            if (!Read[i])
+            {
+                Entry[i] = bake.EntryFromTexture(RowOf[slot], e);
+                Scale[i] = Entry[i].Basis.Column0.Length();
+                Read[i] = true;
+            }
+            scale = Scale[i];
+            return ref Entry[i];
+        }
+    }
+
+    static readonly ConditionalWeakTable<AnimBake, Rows> rows = new();
+
     static readonly ConditionalWeakTable<Skeleton3D, Poses> poses = new();
 
     /// <summary>Pick data made (for the checks: it is made once per mesh node and mesh).</summary>
     public static long PartsMade;
     /// <summary>Meshes tested and records taken by the last <see cref="Trace"/> (for the checks).</summary>
     public static int LastMeshes, LastRecords;
-    /// <summary>Bone poses made and bone bounds tested by the picks since the last <see cref="ResetCounts"/> (for the checks).</summary>
-    public static long NodesVisited, Decodes, BoundsTested, BoundsCulled, Boxed, Shared, Full;
-    public static void ResetCounts() => NodesVisited = Decodes = BoundsTested = BoundsCulled = Boxed = Shared = Full = 0;
+    /// <summary>Bone poses made and bone bounds tested by the picks since the last <see cref="ResetCounts"/> (for the checks);
+    /// of the bounds culled, RowCulled passed the clip's box but not the ball between the rows drawn now; RigidCulled counts
+    /// rigid meshes whose own box the ray misses.</summary>
+    public static long NodesVisited, Decodes, BoundsTested, BoundsCulled, RowCulled, RigidCulled, Boxed, Shared, Full;
+    public static void ResetCounts() => NodesVisited = Decodes = BoundsTested = BoundsCulled = RowCulled = RigidCulled = Boxed = Shared = Full = 0;
     /// <summary>Off: every bound's bone is posed and tested (the checks compare the picks with the cull and without).</summary>
     public static bool Cull = true;
 
@@ -131,7 +198,9 @@ public static class ActorPick
         boxInv = rootGlobal.AffineInverse();
         boxLo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
         boxHi = -boxLo;
-        Visit(root, ref ctx, ref choice);
+        if (Plans) RunPlan(PlanOf(root), ref ctx, ref choice);
+        else Visit(root, ref ctx, ref choice);
+        FlushGrow();
         if (boxLo.X <= boxHi.X)
         {
             if (!boxes.TryGetValue(root, out var box)) { box = new RootBox(); boxes.AddOrUpdate(root, box); }
@@ -148,7 +217,7 @@ public static class ActorPick
     /// <summary>The full picks' time a frame (ms): past it, <see cref="OverBudget"/> (the checks that compare picks set it
     /// to infinity).</summary>
     public static double FrameBudgetMs = DefaultBudgetMs;
-    public const double DefaultBudgetMs = 0.12;
+    public const double DefaultBudgetMs = 0.16;
     /// <summary>This frame's full picks took the budget: a record's pick waits (<see cref="PickCarry{T}"/>).</summary>
     public static bool OverBudget
     {
@@ -266,6 +335,28 @@ public static class ActorPick
         }
     }
 
+    // a skeleton's parts' boxes (its space), grown into the walk's box once per skeleton (FlushGrow)
+    static Skeleton3D growSkel;
+    static Transform3D growAt;
+    static Vector3 growLo, growHi;
+
+    /// <summary>Takes the box <paramref name="lo"/>..<paramref name="hi"/> in skeleton <paramref name="sk"/>'s space (at
+    /// <paramref name="t"/>) into the skeleton's pending box.</summary>
+    static void GrowSkel(Skeleton3D sk, in Transform3D t, Vector3 lo, Vector3 hi)
+    {
+        if (ReferenceEquals(growSkel, sk) && growAt == t) { growLo = growLo.Min(lo); growHi = growHi.Max(hi); return; }
+        FlushGrow();
+        growSkel = sk; growAt = t; growLo = lo; growHi = hi;
+    }
+
+    /// <summary>Grows the walk's box by the pending skeleton box.</summary>
+    static void FlushGrow()
+    {
+        if (growSkel == null) return;
+        Grow(growAt, growLo, growHi);
+        growSkel = null;
+    }
+
     /// <summary>A rigid part's own box from its mesh's positions (made once per part).</summary>
     static void MeshBox(Part p, ModelMesh m)
     {
@@ -292,7 +383,12 @@ public static class ActorPick
         public Transform3D SkelGlobal;
         // a baked skeleton's clip with no fade (else null: nothing is culled), the ray in the skeleton's space
         public AnimBake.Clip Clip;
-        public Vector3 SkelStart, SkelInvDir;
+        public Vector3 SkelStart, SkelDir, SkelInvDir;
+        // with Clip: the rows drawn now and the fraction between them (BakedPlayer.FramesAt)
+        public int RowA, RowB;
+        public float RowF;
+        // with Clip: the bake's decoded rows
+        public Rows Rows;
         public bool InBone;           // under a bone attachment: Bone is its bone, Local the chain below it
         public int Bone;
         public Transform3D Local;
@@ -306,44 +402,227 @@ public static class ActorPick
             NodesVisited++;
             if (n.GetChild(i) is not Node3D c || !c.Visible || IsEffect(c)) continue;
             var saved = w;
-            if (c is Skeleton3D sk)
-            {
-                w.Skel = sk;
-                w.Baked = BakedPlayer.Of(sk);
-                w.SkelGlobal = sk.GlobalTransform;
-                w.Poses = PosesOf(sk, w.Now, w.Frame);
-                w.InBone = false;
-                w.Clip = null;
-                if (Cull && w.Baked != null && w.Baked.Current != null && !w.Baked.Fading(w.Now))
-                {
-                    var inv = w.SkelGlobal.AffineInverse();
-                    w.SkelStart = inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z);
-                    var d = inv.Basis * new Vector3(w.Dir.X, w.Dir.Y, w.Dir.Z);
-                    w.SkelInvDir = new Vector3(1f / d.X, 1f / d.Y, 1f / d.Z);
-                    w.Clip = w.Baked.Current;
-                }
-            }
+            if (c is Skeleton3D sk) Enter(ref w, sk, sk.GetBoneCount());
             else if (c is BoneAttachment3D att && w.Skel != null && ReferenceEquals(att.GetParent(), w.Skel))
             {
                 int b = att.BoneIdx;
                 if (b >= 0) { w.InBone = true; w.Bone = b; w.Local = Transform3D.Identity; }
             }
             else if (w.InBone) w.Local *= c.Transform;
-            if (c is MeshInstance3D mi) Test(mi, ref w, ref into);
+            if (c is MeshInstance3D mi && Drawn(mi)) Test(mi, mi.Mesh, ref w, ref into);
             if (c.GetChildCount() > 0) Visit(c, ref w, ref into);
             w = saved;
+        }
+    }
+
+    /// <summary>A mesh node the pick reads: not a shadow-only or glow twin.</summary>
+    static bool Drawn(MeshInstance3D mi) =>
+        mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && mi.Layers != GlowPass.Bit;
+
+    /// <summary>Off: every pick walks the root's nodes (the checks compare the picks with the plan and without).</summary>
+    public static bool Plans = true;
+    /// <summary>Plans made (a root's first pick, and its first pick after a change under it).</summary>
+    public static long PlansMade;
+    /// <summary>Counts meshes set on existing nodes under actors (AnimBake.Apply swaps a node's mesh for its baked copy, the
+    /// only place that does): a plan made before the last such set reads its nodes' meshes again.</summary>
+    public static int MeshesSet;
+
+    /// <summary>
+    /// What a pick on a root reads, kept from pick to pick (only the poses and transforms change): the mesh nodes
+    /// <see cref="Visit"/> would test, in its order, each with its skeleton, its bone attachment's bone and the nodes below the
+    /// attachment, and the skeletons. A node added under or removed from a node of the plan (effects aside, which the pick
+    /// leaves out), a change of a node's visibility or of a skeleton's bones marks it stale, and the next pick makes it again;
+    /// the nodes' meshes are kept too and read again after any mesh swap (<see cref="MeshesSet"/>); the transforms are
+    /// read at each pick.
+    /// </summary>
+    sealed class Plan
+    {
+        public bool Stale = true;
+        public int MeshesAt;           // MeshesSet when the meshes were read
+        public Item[] Items = new Item[8];
+        public int Count;
+        public Skel[] Skels = new Skel[2];
+        public int SkelCount;
+        public Node3D[] Chain = new Node3D[8];
+        public int ChainCount;
+        public readonly Callable OnChild, OnVisibility;
+
+        public Plan()
+        {
+            OnChild = Callable.From<Node>(n => { if (n is Node3D c && !IsEffect(c)) Stale = true; });
+            OnVisibility = Callable.From(() => Stale = true);
+        }
+    }
+
+    struct Item
+    {
+        public MeshInstance3D Mesh;
+        public Mesh Drawn;            // its mesh when the plan read it
+        public Part Part;             // its part, read at its first pick
+        public int Skel;              // index in the plan's skeletons, -1 for none
+        public int Bone;              // under a bone attachment: its bone, else -1
+        public int ChainStart, ChainLength;   // the nodes from below the attachment down to the mesh node
+    }
+
+    struct Skel
+    {
+        public Skeleton3D Node;
+        public int Bones;
+    }
+
+    static readonly ConditionalWeakTable<Node3D, Plan> plans = new();
+    static Walk[] skelWalks = new Walk[4];
+
+    static Plan PlanOf(Node3D root)
+    {
+        if (!plans.TryGetValue(root, out var plan)) { plan = new Plan(); plans.AddOrUpdate(root, plan); }
+        if (!plan.Stale)
+        {
+            if (plan.MeshesAt != MeshesSet)
+            {
+                plan.MeshesAt = MeshesSet;
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    plan.Items[i].Drawn = plan.Items[i].Mesh.Mesh;
+                    plan.Items[i].Part = null;
+                }
+            }
+            return plan;
+        }
+        plan.Stale = false;
+        PlansMade++;
+        Array.Clear(plan.Items, 0, plan.Count);
+        Array.Clear(plan.Skels, 0, plan.SkelCount);
+        Array.Clear(plan.Chain, 0, plan.ChainCount);
+        plan.Count = plan.SkelCount = plan.ChainCount = 0;
+        Watch(plan, root);
+        plan.MeshesAt = MeshesSet;
+        Build(plan, root, -1, null, -1, 0);
+        Array.Clear(path);
+        return plan;
+    }
+
+    /// <summary>Marks the plan stale on a node added under or removed from <paramref name="n"/>, a change of its visibility,
+    /// or (a skeleton) a change of its bones.</summary>
+    static void Watch(Plan plan, Node3D n)
+    {
+        if (!n.IsConnected(Node.SignalName.ChildEnteredTree, plan.OnChild)) n.Connect(Node.SignalName.ChildEnteredTree, plan.OnChild);
+        if (!n.IsConnected(Node.SignalName.ChildExitingTree, plan.OnChild)) n.Connect(Node.SignalName.ChildExitingTree, plan.OnChild);
+        if (!n.IsConnected(Node3D.SignalName.VisibilityChanged, plan.OnVisibility)) n.Connect(Node3D.SignalName.VisibilityChanged, plan.OnVisibility);
+        if (n is Skeleton3D && !n.IsConnected(Skeleton3D.SignalName.BoneListChanged, plan.OnVisibility))
+            n.Connect(Skeleton3D.SignalName.BoneListChanged, plan.OnVisibility);
+    }
+
+    // the nodes below the bone attachment on the branch being built
+    static Node3D[] path = new Node3D[8];
+
+    /// <summary><see cref="Visit"/>'s walk, noting the meshes instead of testing them.</summary>
+    static void Build(Plan plan, Node n, int skel, Skeleton3D skelNode, int bone, int pathLength)
+    {
+        int count = n.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            NodesVisited++;
+            if (n.GetChild(i) is not Node3D c || IsEffect(c)) continue;
+            Watch(plan, c);
+            if (!c.Visible) continue;
+            int s = skel, b = bone, pl = pathLength;
+            var sn = skelNode;
+            if (c is Skeleton3D sk)
+            {
+                if (plan.SkelCount == plan.Skels.Length) Array.Resize(ref plan.Skels, plan.SkelCount * 2);
+                plan.Skels[plan.SkelCount] = new Skel { Node = sk, Bones = sk.GetBoneCount() };
+                s = plan.SkelCount++;
+                sn = sk;
+                b = -1;
+                pl = 0;
+            }
+            else if (c is BoneAttachment3D att && sn != null && ReferenceEquals(att.GetParent(), sn))
+            {
+                int ab = att.BoneIdx;
+                if (ab >= 0) { b = ab; pl = 0; }
+            }
+            else if (b >= 0)
+            {
+                if (pl == path.Length) Array.Resize(ref path, pl * 2);
+                path[pl++] = c;
+            }
+            if (c is MeshInstance3D mi && Drawn(mi))
+            {
+                if (plan.Count == plan.Items.Length) Array.Resize(ref plan.Items, plan.Count * 2);
+                int len = b >= 0 ? pl : 0;
+                while (plan.ChainCount + len > plan.Chain.Length) Array.Resize(ref plan.Chain, plan.Chain.Length * 2);
+                Array.Copy(path, 0, plan.Chain, plan.ChainCount, len);
+                plan.Items[plan.Count++] = new Item { Mesh = mi, Drawn = mi.Mesh, Skel = s, Bone = b, ChainStart = plan.ChainCount, ChainLength = len };
+                plan.ChainCount += len;
+            }
+            if (c.GetChildCount() > 0) Build(plan, c, s, sn, b, pl);
+        }
+    }
+
+    /// <summary>The plan's picks: each skeleton's pose and ray once, then each mesh as <see cref="Visit"/> tests it.</summary>
+    static void RunPlan(Plan plan, ref Walk w, ref PickChoice into)
+    {
+        if (skelWalks.Length < plan.SkelCount) skelWalks = new Walk[Math.Max(plan.SkelCount, skelWalks.Length * 2)];
+        for (int k = 0; k < plan.SkelCount; k++)
+        {
+            ref var sw = ref skelWalks[k];
+            sw = w;
+            Enter(ref sw, plan.Skels[k].Node, plan.Skels[k].Bones);
+        }
+        for (int i = 0; i < plan.Count; i++)
+        {
+            ref var it = ref plan.Items[i];
+            if (it.Skel < 0)
+            {
+                if (it.Drawn != null) Test(it.Mesh, it.Part ??= PartOf(it.Mesh, it.Drawn, w.Skel), ref w, ref into);
+                continue;
+            }
+            ref var sw = ref skelWalks[it.Skel];
+            sw.InBone = it.Bone >= 0;
+            sw.Bone = it.Bone;
+            sw.Local = Transform3D.Identity;
+            if (sw.InBone)
+                for (int k = 0; k < it.ChainLength; k++) sw.Local *= plan.Chain[it.ChainStart + k].Transform;
+            if (it.Drawn != null) Test(it.Mesh, it.Part ??= PartOf(it.Mesh, it.Drawn, sw.Skel), ref sw, ref into);
+        }
+        for (int k = 0; k < plan.SkelCount; k++) skelWalks[k] = default;
+    }
+
+    /// <summary>The walk enters skeleton <paramref name="sk"/> (<paramref name="bones"/> bones): its transform, its bake
+    /// and the ray in its space.</summary>
+    static void Enter(ref Walk w, Skeleton3D sk, int bones)
+    {
+        w.Skel = sk;
+        w.Baked = BakedPlayer.Of(sk);
+        w.SkelGlobal = sk.GlobalTransform;
+        w.Poses = PosesOf(sk, bones, w.Now, w.Frame);
+        w.InBone = false;
+        w.Clip = null;
+        if (Cull && w.Baked != null && w.Baked.Current != null && !w.Baked.Fading(w.Now))
+        {
+            var inv = w.SkelGlobal.AffineInverse();
+            w.SkelStart = inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z);
+            var d = inv.Basis * new Vector3(w.Dir.X, w.Dir.Y, w.Dir.Z);
+            w.SkelDir = d;
+            w.SkelInvDir = new Vector3(1f / d.X, 1f / d.Y, 1f / d.Z);
+            w.Clip = w.Baked.Current;
+            (w.RowA, w.RowB, w.RowF) = w.Baked.FramesAt(w.Now);
+            w.Rows = rows.GetValue(w.Baked.Bake, static b => new Rows(b));
         }
     }
 
     static bool IsEffect(Node3D c) =>
         c is EffectInstance or EffectObjectNode or EffectDummyNode3D or ChaosLightEffect or TextureOverrideEffect;
 
-    static void Test(MeshInstance3D mi, ref Walk w, ref PickChoice into)
+    static void Test(MeshInstance3D mi, Mesh mesh, ref Walk w, ref PickChoice into)
     {
-        if (mi.CastShadow == GeometryInstance3D.ShadowCastingSetting.ShadowsOnly || mi.Layers == GlowPass.Bit) return;
-        var mesh = mi.Mesh;
         if (mesh == null) return;
-        var part = PartOf(mi, mesh, w.Skel);
+        Test(mi, PartOf(mi, mesh, w.Skel), ref w, ref into);
+    }
+
+    static void Test(MeshInstance3D mi, Part part, ref Walk w, ref PickChoice into)
+    {
         var m = part.Source;
         if (m == null) return;
         LastMeshes++;
@@ -359,35 +638,51 @@ public static class ActorPick
             {
                 var r = CullData(part, w.Baked.Bake);
                 if (!ReferenceEquals(part.BoxClip, clip)) PartBox(part, w.Baked.Bake.PickBounds(clip), clip);
-                if (part.BoxLo.X > -float.MaxValue && part.BoxLo.X <= part.BoxHi.X) Grow(w.SkelGlobal, part.BoxLo, part.BoxHi);
+                if (part.BoxLo.X > -float.MaxValue && part.BoxLo.X <= part.BoxHi.X) GrowSkel(w.Skel, w.SkelGlobal, part.BoxLo, part.BoxHi);
                 if (w.Clip != null)
                 {
                     reach = r;
                     if (!RayBox(w.SkelStart, w.SkelInvDir, part.BoxLo, part.BoxHi)) { BoundsCulled += part.Bones.Length; return; }
                 }
             }
-            var cb = reach != null ? w.Clip.PickBound : null;
+            bool bounded = reach != null && part.BoxLo.X > -float.MaxValue;
             float best = float.MaxValue;
-            for (int k = 0; k < part.Bones.Length; k++)
+            var bones = part.Bones;
+            if (reach != null)
             {
-                int b = part.Bones[k];
-                if (b < 0) continue;
-                if (reach != null && part.Entries[k] >= 0)
+                // this part's two rows (another actor's pick may have taken their slots since the last part)
+                var rc = w.Rows;
+                int sa = rc.Of(w.RowA, -1), sb = rc.Of(w.RowB, sa);
+                if (sa >= 0 && sb >= 0)
                 {
-                    int at = part.Entries[k] * AnimBake.PickBoundStride;
-                    float g = cb[at + 6] * reach[k];
-                    if (!RayBox(w.SkelStart, w.SkelInvDir, new Vector3(cb[at] - g, cb[at + 1] - g, cb[at + 2] - g),
-                            new Vector3(cb[at + 3] + g, cb[at + 4] + g, cb[at + 5] + g))) { BoundsCulled++; continue; }
+                    var cb = w.Clip.PickBound;
+                    var entries = part.Entries;
+                    var under = part.Under;
+                    var underRadii = part.UnderRadii;
+                    var bake = w.Baked.Bake;
+                    Vector3 o = w.SkelStart, oi = w.SkelInvDir;
+                    for (int k = 0; k < bones.Length; k++)
+                    {
+                        int b = bones[k], e = entries[k];
+                        if (b < 0) continue;
+                        if (e >= 0)
+                        {
+                            int at = e * AnimBake.PickBoundStride;
+                            float g = cb[at + 6] * reach[k];
+                            if (!RayBox(o, oi, new Vector3(cb[at] - g, cb[at + 1] - g, cb[at + 2] - g),
+                                    new Vector3(cb[at + 3] + g, cb[at + 4] + g, cb[at + 5] + g))) { BoundsCulled++; continue; }
+                            // where the bound can be between the two rows drawn now: its bone is posed only when the ray meets that
+                            if (!RayBall(o, w.SkelDir, BoundBall(rc, bake, sa, sb, e, under[k], underRadii[k], out float br), br))
+                            { BoundsCulled++; RowCulled++; continue; }
+                        }
+                        TestBound(part, k, b, bounded, ref w, ref best);
+                    }
+                    if (best < float.MaxValue) into.Add(w.Start + w.Dir * best, best);
+                    return;
                 }
-                BoundsTested++;
-                var bone = BoneWorld(ref w, b);
-                var c = bone * new Vector3(part.Centres[k].X, part.Centres[k].Y, part.Centres[k].Z);
-                float rad = bone.Basis.Scale.X * part.Radii[k];
-                var cr = boxInv * c;
-                boxLo = boxLo.Min(cr - new Vector3(rad, rad, rad));
-                boxHi = boxHi.Max(cr + new Vector3(rad, rad, rad));
-                if (ModelPick.Sphere(w.Start, w.Dir, new N.Vector3(c.X, c.Y, c.Z), rad, out float t) && t < best) best = t;
             }
+            for (int k = 0; k < bones.Length; k++)
+                if (bones[k] >= 0) TestBound(part, k, bones[k], bounded, ref w, ref best);
             if (best < float.MaxValue) into.Add(w.Start + w.Dir * best, best);
             return;
         }
@@ -398,9 +693,57 @@ public static class ActorPick
             world = (m.ParentBone >= 0 ? BoneWorld(ref w, m.ParentBone) : w.SkelGlobal) * ModelBuilder.ToGodot(m.Local);
         else if (w.InBone) world = BoneWorld(ref w, w.Bone) * w.Local;
         else world = mi.GlobalTransform;
-        ModelPick.Triangles(m, ToMatrix(world), world.Basis.Scale.X, w.Start, w.Dir, ref into);
         if (!part.HasBox) MeshBox(part, m);
-        if (part.BoxLo.X <= part.BoxHi.X) Grow(world, part.BoxLo, part.BoxHi);
+        if (part.BoxLo.X > part.BoxHi.X) return;
+        Grow(world, part.BoxLo, part.BoxHi);
+        // the ray in the mesh's space must meet the mesh's own box (grown by a hair) before its triangles are read
+        var inv = world.AffineInverse();
+        var ld = inv.Basis * new Vector3(w.Dir.X, w.Dir.Y, w.Dir.Z);
+        var pad = (part.BoxHi - part.BoxLo) * 1e-3f + new Vector3(1e-3f, 1e-3f, 1e-3f);
+        if (!RayBox(inv * new Vector3(w.Start.X, w.Start.Y, w.Start.Z), new Vector3(1f / ld.X, 1f / ld.Y, 1f / ld.Z),
+                part.BoxLo - pad, part.BoxHi + pad))
+        {
+            RigidCulled++;
+            return;
+        }
+        ModelPick.Triangles(m, ToMatrix(world), world.Basis.Scale.X, w.Start, w.Dir, ref into);
+    }
+
+    /// <summary>
+    /// Where a bound (a ball of radius <paramref name="radius"/> per unit of the entry's scale about point <paramref name="u"/>
+    /// under entry <paramref name="e"/>) can be at any fraction between the two rows drawn now: within <paramref name="reach"/>
+    /// of the returned point, in the skeleton's space. The blend (AnimBake.Blend) moves a point under the entry on a screw (a
+    /// helix about one axis, under half a turn: off its chord by at most half the chord) with the scale linear: about the
+    /// middle of the two rows' points, the chord, three times the scale's change times |u| (the scale's share of the chord
+    /// and of the middle, and its move off the screw), the larger scale times the radius, and the decoding's rounding.
+    /// </summary>
+    static Vector3 BoundBall(Rows rc, AnimBake bake, int slotA, int slotB, int e, Vector3 u, float radius, out float reach)
+    {
+        var pa = rc.At(bake, slotA, e, out float sa) * u;
+        float sb = sa;
+        var pb = slotB == slotA ? pa : rc.At(bake, slotB, e, out sb) * u;
+        var mid = (pa + pb) * 0.5f;
+        float ds = Math.Abs(sb - sa);
+        reach = pa.DistanceTo(pb) + (ds > 0f ? 3f * ds * u.Length() : 0f) + Math.Max(sa, sb) * radius + 1e-2f + 1e-4f * mid.Length();
+        return mid;
+    }
+
+    /// <summary>Bound <paramref name="k"/> of a skinned part at its bone's pose drawn now: the nearest hit so far in
+    /// <paramref name="best"/>; an unbounded part's box grows by the sphere.</summary>
+    static void TestBound(Part part, int k, int b, bool bounded, ref Walk w, ref float best)
+    {
+        BoundsTested++;
+        var bone = BoneWorld(ref w, b);
+        var c = bone * new Vector3(part.Centres[k].X, part.Centres[k].Y, part.Centres[k].Z);
+        float rad = bone.Basis.Scale.X * part.Radii[k];
+        // a bounded part's box over the clip holds its spheres (grown above)
+        if (!bounded)
+        {
+            var cr = boxInv * c;
+            boxLo = boxLo.Min(cr - new Vector3(rad, rad, rad));
+            boxHi = boxHi.Max(cr + new Vector3(rad, rad, rad));
+        }
+        if (ModelPick.Sphere(w.Start, w.Dir, new N.Vector3(c.X, c.Y, c.Z), rad, out float t) && t < best) best = t;
     }
 
     /// <summary>The bone's world transform drawn now: the skeleton's times the bone's pose, the bake's at the clock for a
@@ -413,16 +756,18 @@ public static class ActorPick
         if (p.Stamp[bone] != p.Gen)
         {
             Decodes++;
-            p.Pose[bone] = w.Baked != null && w.Baked.CanPoseBone(bone) ? w.Baked.BoneGlobal(bone, w.Now) : w.Skel.GetBoneGlobalPose(bone);
+            // with no fade the rows drawn now were read once for the skeleton (BoneGlobal's value, its fade test and frame
+            // pair not made per bone)
+            p.Pose[bone] = w.Clip != null && bone < w.Baked.Bake.BoneEntry.Length ? w.Baked.Bake.BoneAt(bone, w.RowA, w.RowB, w.RowF)
+                : w.Baked != null && w.Baked.CanPoseBone(bone) ? w.Baked.BoneGlobal(bone, w.Now) : w.Skel.GetBoneGlobalPose(bone);
             p.Stamp[bone] = p.Gen;
         }
         return w.SkelGlobal * p.Pose[bone];
     }
 
     /// <summary>The skeleton's pose cache for this frame and clock (a new frame or clock empties it).</summary>
-    static Poses PosesOf(Skeleton3D sk, double now, ulong frame)
+    static Poses PosesOf(Skeleton3D sk, int n, double now, ulong frame)
     {
-        int n = sk.GetBoneCount();
         if (!poses.TryGetValue(sk, out var p) || p.Stamp.Length != n)
         {
             p = new Poses { Stamp = new int[n], Pose = new Transform3D[n] };
@@ -477,6 +822,8 @@ public static class ActorPick
         int n = p.Bones.Length;
         p.Entries ??= new int[n];
         p.Reach ??= new float[n];
+        p.Under ??= new Vector3[n];
+        p.UnderRadii ??= new float[n];
         for (int k = 0; k < n; k++)
         {
             int b = p.Bones[k];
@@ -487,6 +834,8 @@ public static class ActorPick
             float s = Math.Max(ib.Basis.X.Length(), Math.Max(ib.Basis.Y.Length(), ib.Basis.Z.Length()));
             p.Entries[k] = e;
             p.Reach[k] = u.Length() + s * p.Radii[k] + 1e-3f;
+            p.Under[k] = u;
+            p.UnderRadii[k] = s * p.Radii[k];
         }
         p.Bake = bake;
         p.BoxClip = null;
@@ -509,6 +858,15 @@ public static class ActorPick
             hi = hi.Max(new Vector3(cb[at + 3] + g, cb[at + 4] + g, cb[at + 5] + g));
         }
         p.BoxLo = lo; p.BoxHi = hi; p.BoxClip = clip;
+    }
+
+    /// <summary>The ray from <paramref name="o"/> along <paramref name="d"/> (any length) passes within <paramref name="r"/>
+    /// of <paramref name="c"/> at a parameter &gt;= 0.</summary>
+    static bool RayBall(Vector3 o, Vector3 d, Vector3 c, float r)
+    {
+        var oc = c - o;
+        float t = Math.Max(0f, oc.Dot(d) / d.Dot(d));
+        return (oc - d * t).LengthSquared() <= r * r;
     }
 
     /// <summary>The ray from <paramref name="o"/> (direction given by its reciprocal) meets the box at a parameter &gt;= 0

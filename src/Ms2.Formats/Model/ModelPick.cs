@@ -55,7 +55,9 @@ public static class ModelPick
     /// <summary>
     /// NiCollisionUtils::FindRaySphereIntersectHelper (NiCollisionUtils.cpp:96-165): the ray's first point on the sphere at
     /// o + <paramref name="t"/> * d; an origin inside the sphere is the hit itself (t 0). False when the sphere is behind the
-    /// origin or the ray passes it.
+    /// origin or the ray passes it. The discriminant is taken as a r^2 - |d x diff|^2 (the client's b^2 - a c, its two
+    /// terms each about |diff|^2: far down the ray, a few thousand units, their float difference is off by about one, a
+    /// small sphere a unit off the ray read as hit).
     /// </summary>
     public static bool Sphere(Vector3 o, Vector3 d, Vector3 center, float radius, out float t)
     {
@@ -66,7 +68,7 @@ public static class ModelPick
         float b = Vector3.Dot(diff, d);
         if (b >= 0f) return false;
         float a = Vector3.Dot(d, d);
-        float discr = b * b - c * a;
+        float discr = a * radius * radius - Vector3.Cross(d, diff).LengthSquared();
         if (discr < 0f) return false;
         t = (-b - MathF.Sqrt(discr)) / a;
         if (t < 0f) t = 0f;

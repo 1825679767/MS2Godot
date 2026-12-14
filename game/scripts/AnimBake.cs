@@ -878,6 +878,7 @@ public sealed class AnimBake
         {
             if (g.Mesh == null || !index.TryGetValue(g.Mesh, out int i) || (uint)i >= (uint)Meshes.Length || Meshes[i] == null) continue;
             g.Mesh = Meshes[i];
+            ActorPick.MeshesSet++;
             g.Skin = null;
             g.Skeleton = NoSkeleton;
             if (g.MaterialOverride != null) g.MaterialOverride = BakedCopy(g.MaterialOverride) ?? g.MaterialOverride;

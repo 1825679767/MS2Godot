@@ -76,6 +76,7 @@ public partial class ActorPickCheck : Node3D
         // the checks compare full picks: no budget, no shared picks (SharedSame, BudgetBox and FrameBench set them)
         ActorPick.FrameBudgetMs = double.PositiveInfinity;
         ActorPick.Share = false;
+        ActorPick.Plans = true;
         Settings.BakedNpcAnimation = true;
         Settings.BakedRemoteAnimation = true;
         packs = PackSet.Shared(Settings.DataDir);
@@ -298,6 +299,7 @@ public partial class ActorPickCheck : Node3D
         Probe("pet", Pet);
 
         await CullSame();
+        await PlanSame();
         await BudgetBox();
         await SharedSame();
         await Bench();
@@ -374,6 +376,93 @@ public partial class ActorPickCheck : Node3D
         GD.Print($"actor pick: cull: {picks} picks on {ids.Count} actors over 40 frames, {hits} with records, {differ} differ, {culled} bounds culled"
             + (first != null ? $"; first: {first}" : ""));
         Check(differ == 0 && hits > picks / 50 && culled > 0, $"cull: {differ} of {picks} picks differ ({hits} hit, {culled} culled); {first}");
+    }
+
+    /// <summary>The plan (a root's mesh nodes kept from pick to pick) changes no pick: over 20 frames of the actors' clips, rays
+    /// at heights 0..600 and across -150..150 from 8 sides give the same point and record count with the plan and with a
+    /// walk of the nodes; repeat picks make no plan; a node added under an actor, a mesh hidden and shown and the node removed
+    /// each make the plan again once, and the picks after each still match.</summary>
+    async System.Threading.Tasks.Task PlanSame()
+    {
+        var ids = new List<int> { BlackBean, Self, Remote, Rider };
+        if (NodeOf(BlueRook) != null) ids.Add(BlueRook);
+        if (NodeOf(Pet) != null) ids.Add(Pet);
+        for (int i = 0; i < Crowd; i += 7) if (NodeOf(CrowdBase + i) != null) ids.Add(CrowdBase + i);
+        long picks = 0, hits = 0, differ = 0;
+        string first = null;
+        void Compare(int id, int f)
+        {
+            var node = NodeOf(id);
+            if (node == null || !find(id, out var t)) return;
+            for (int side = 0; side < 8; side++)
+            {
+                float a = side * MathF.PI / 4 + f * 0.1f;
+                var dir = new V3(MathF.Cos(a), MathF.Sin(a), (side % 3 - 1) * 0.2f);
+                var across = V3.Normalize(new V3(-dir.Y, dir.X, 0));
+                for (int h = 0; h <= 600; h += 100)
+                    for (int x = -150; x <= 150; x += 75)
+                    {
+                        var at = t.Position + new V3(0, 0, h) + across * x;
+                        ActorPick.Plans = false;
+                        var off = ActorPick.Trace(node, dir, at, 2000f);
+                        int rOff = ActorPick.LastRecords;
+                        ActorPick.Plans = true;
+                        var on = ActorPick.Trace(node, dir, at, 2000f);
+                        picks++;
+                        if (rOff > 0) hits++;
+                        if (on != off || ActorPick.LastRecords != rOff)
+                        {
+                            differ++;
+                            first ??= $"actor {id} frame {f} dir {dir} at {at}: {off} ({rOff}) walked, {on} ({ActorPick.LastRecords}) planned";
+                        }
+                    }
+            }
+        }
+        for (int f = 0; f < 20; f++)
+        {
+            foreach (int id in ids) Compare(id, f);
+            await Frame();
+        }
+        // repeat picks reuse the plans
+        long made0 = ActorPick.PlansMade;
+        for (int f = 20; f < 23; f++) { foreach (int id in ids) Compare(id, f); await Frame(); }
+        long repeatMade = ActorPick.PlansMade - made0;
+
+        // changes under one actor (another player: body parts, equipment on bones)
+        var root = NodeOf(Remote);
+        var steps = new List<string>();
+        MeshInstance3D shown = null;
+        if (root != null)
+        {
+            foreach (var n in root.FindChildren("*", "MeshInstance3D", true, false))
+                if (n is MeshInstance3D m && m.Visible && m.Mesh != null) { shown = m; break; }
+            long Step(string what, Action change)
+            {
+                long m0 = ActorPick.PlansMade;
+                change();
+                Compare(Remote, 30);
+                long m1 = ActorPick.PlansMade;
+                Compare(Remote, 31);
+                steps.Add($"{what} {m1 - m0}/{ActorPick.PlansMade - m1}");
+                return (m1 - m0) * 10 + (ActorPick.PlansMade - m1);
+            }
+            var added = new Node3D { Name = "pick_check_added" };
+            var ok = new List<bool>
+            {
+                Step("added", () => root.AddChild(added)) == 10,
+                shown == null || Step("hidden", () => shown.Visible = false) == 10,
+                shown == null || Step("shown", () => shown.Visible = true) == 10,
+                Step("removed", () => root.RemoveChild(added)) == 10,
+            };
+            added.Free();
+            Check(ok.All(x => x), $"plan: changes under the other player each make the plan once (made on the first pick / the next): {string.Join(", ", steps)}");
+        }
+        ActorPick.Plans = true;
+        GD.Print($"actor pick: plan: {picks} picks on {ids.Count} actors over 20 frames and the changes, {hits} with records, {differ} differ; "
+            + $"{repeatMade} plans made by repeat picks; changes (made on the first pick / the next): {string.Join(", ", steps)}"
+            + (first != null ? $"; first: {first}" : ""));
+        Check(differ == 0 && hits > picks / 50 && repeatMade == 0 && shown != null,
+            $"plan: {differ} of {picks} picks differ ({hits} hit), {repeatMade} plans made by repeat picks, mesh to hide {shown != null}; {first}");
     }
 
     /// <summary>Past the budget a pick reads no node and gives where the ray enters the actor's box from its last full pick:
@@ -563,7 +652,8 @@ public partial class ActorPickCheck : Node3D
             Check(ActorPick.PartsMade == made, $"bench {name}: repeat picks made pick data ({ActorPick.PartsMade - made})");
             GD.Print($"actor pick bench: {name}: {cold[30]:F0} ns first pick in a frame (median of 60), {best:F0} ns a repeat pick, {ActorPick.LastMeshes} mesh(es), {ActorPick.LastRecords} record(s), {bytes} B per 200");
         }
-        await CrowdCold();
+        await CrowdCold(false);
+        await CrowdCold(true);
         // a whole record with the trace, as the layer runs it
         var d = new SkillDamage { Mode = 1, OwnerId = Self, SkillId = skill, Level = 1, Motion = 0, AttackPoint = 0 };
         d.Targets.Add(new HitTarget(BlackBean, new[] { new Hit(0, 10) }, default, default));
@@ -592,8 +682,9 @@ public partial class ActorPickCheck : Node3D
     /// <summary>The crowd's case (an area skill's hits on many actors in one frame): each crowd actor picked once a frame for
     /// 60 frames, every pick the first on its actor that frame; the µs per pick (median, p95), its nodes visited and bone
     /// poses made, and its bytes.</summary>
-    async System.Threading.Tasks.Task CrowdCold()
+    async System.Threading.Tasks.Task CrowdCold(bool planned)
     {
+        ActorPick.Plans = planned;
         var picks = new List<(Node3D Node, V3 Dir, V3 Pos)>();
         for (int i = 0; i < Crowd; i++)
         {
@@ -606,6 +697,7 @@ public partial class ActorPickCheck : Node3D
         var us = new List<double>(60 * picks.Count);
         long bytes = 0, records = 0;
         ActorPick.ResetCounts();
+        long made0 = ActorPick.PlansMade;
         for (int f = 0; f < 60; f++)
         {
             await Frame();
@@ -621,16 +713,25 @@ public partial class ActorPickCheck : Node3D
         }
         us.Sort();
         int n = us.Count;
-        Check(bytes == 0, $"crowd cold: {n} picks allocated {bytes} B");
-        GD.Print($"actor pick bench: crowd, each of {picks.Count} actors once a frame: {us[n / 2]:F1} µs a pick (median), p95 {us[n * 95 / 100]:F1} µs, "
+        long made = ActorPick.PlansMade - made0;
+        ActorPick.Plans = true;
+        Check(bytes == 0, $"crowd cold ({(planned ? "plan" : "walk")}): {n} picks allocated {bytes} B");
+        Check(!planned || made == 0, $"crowd cold: {made} plans made by picks after the first");
+        GD.Print($"actor pick bench: crowd ({(planned ? "plan" : "node walk")}, {made} plans made), each of {picks.Count} actors once a frame: {us[n / 2]:F1} µs a pick (median), p95 {us[n * 95 / 100]:F1} µs, "
             + $"{ActorPick.NodesVisited / (double)n:F1} nodes visited, {ActorPick.Decodes / (double)n:F1} bone poses made, {ActorPick.BoundsTested / (double)n:F1} bounds tested, "
-            + $"{ActorPick.BoundsCulled / (double)n:F1} culled, {records / (double)n:F2} records a pick, {bytes} B");
+            + $"{ActorPick.BoundsCulled / (double)n:F1} culled ({ActorPick.RowCulled / (double)n:F1} at the rows drawn, {ActorPick.RigidCulled / (double)n:F1} rigid meshes past their box), {records / (double)n:F2} records a pick, {bytes} B");
     }
+
+    /// <summary>Frames between the bursts of <see cref="FrameBench"/>.</summary>
+    const int BurstEvery = 15;
 
     /// <summary>600 frames with 20 records a frame (and 2, 5, 10 with the carry) on Black Bean alone, on Blue Rook alone and over the bosses and the crowd
     /// in turn (each record a different actor): without the trace, with full picks, and with the budget's carry and shared
     /// picks (the records' random height fixed, as one skill's hits, then drawn per record): the frame times' median and p95,
-    /// the picks that took the box point or another pick's result, and the frames the records waited.</summary>
+    /// the picks that took the box point or another pick's result, and the frames the records waited. Over the crowd also
+    /// the node walk, and an area skill's case: 20 records in one frame every <see cref="BurstEvery"/> frames (the medians
+    /// of the burst frame and the frames its records may wait).</summary>
+
     async System.Threading.Tasks.Task FrameBench()
     {
         var crowd = new List<int> { BlackBean };
@@ -655,16 +756,21 @@ public partial class ActorPickCheck : Node3D
         }
         var carry = new PickCarry<int>((id, late) => Record(id));
         foreach (var (setName, ids) in sets)
-            foreach (var (mode, rate) in new[] { (0, 20), (2, 20), (3, 20), (4, 20), (0, 20), (2, 20), (3, 20), (4, 20), (4, 2), (4, 5), (4, 10) })
+            foreach (var (mode, rate) in new[] { (0, 20), (2, 20), (3, 20), (4, 20), (0, 20), (2, 20), (3, 20), (4, 20), (4, 2), (4, 5), (4, 10), (5, 20), (5, 10), (6, 20) })
             {
+                if ((mode == 5 || mode == 6) && ids.Count < 3) continue;
+                // a burst: one area skill's records on 20 actors in one frame, every BurstEvery frames
+                bool burst = mode == 6;
                 traced = mode > 0;
                 bool carried = mode >= 3;
-                rand = mode == 4 ? drawnRand : fixedRand;
+                rand = mode >= 4 ? drawnRand : fixedRand;
+                ActorPick.Plans = mode != 5;
                 ActorPick.FrameBudgetMs = carried ? ActorPick.DefaultBudgetMs : double.PositiveInfinity;
                 ActorPick.Share = carried;
                 carry.Clear();
                 carry.ResetDelays();
                 var ms = new List<double>(600);
+                var burstMs = new List<double>(160);
                 ActorPick.ResetCounts();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
                 int k = 0;
@@ -675,22 +781,28 @@ public partial class ActorPickCheck : Node3D
                     if (carried)
                     {
                         carry.Pump();
-                        for (int h = 0; h < rate; h++) carry.Add(ids[k++ % ids.Count]);
+                        if (!burst || f % BurstEvery == 0)
+                            for (int h = 0; h < rate; h++) carry.Add(ids[k++ % ids.Count]);
                     }
                     else
                         for (int h = 0; h < rate; h++) Record(ids[k++ % ids.Count]);
                     ms.Add((Stopwatch.GetTimestamp() - t0) * 1e3 / Stopwatch.Frequency);
+                    if (burst && f % BurstEvery <= PickCarry<int>.MaxFrames) burstMs.Add(ms[^1]);
                     await Frame();
                 }
                 ms.Sort();
+                burstMs.Sort();
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - bytes0;
                 long picks = Math.Max(1, ActorPick.Full + ActorPick.Boxed + ActorPick.Shared);
                 long runs = Math.Max(1, carry.Delays.Sum());
                 string how = mode == 0 ? "off" : mode == 2 ? "on, cull, every pick made"
-                    : $"on, cull, budget {ActorPick.DefaultBudgetMs} ms with the carry and shared picks, height {(mode == 3 ? "fixed" : "drawn")}";
-                GD.Print($"actor pick frames: {setName}: trace {how}: {rate} records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work; "
+                    : $"on, cull, budget {ActorPick.FrameBudgetMs} ms with the carry and shared picks, height {(mode == 3 ? "fixed" : "drawn")}{(mode == 5 ? ", node walk (no plan)" : "")}";
+                string load = burst
+                    ? $"{rate} records in one frame every {BurstEvery} frames: the burst frame and the {PickCarry<int>.MaxFrames} after it: median {burstMs[burstMs.Count / 2]:F3} ms, max {burstMs[^1]:F3} ms of the records' work"
+                    : $"{rate} records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work";
+                GD.Print($"actor pick frames: {setName}: trace {how}: {load}; "
                     + $"{bytes / 600.0:F0} B a frame (the records' list adds and the frame awaits included); "
-                    + $"a record: {ActorPick.Decodes / (600.0 * rate):F1} bone poses made, {ActorPick.BoundsTested / (600.0 * rate):F1} bounds tested, {ActorPick.BoundsCulled / (600.0 * rate):F1} culled, {ActorPick.NodesVisited / (600.0 * rate):F1} nodes"
+                    + $"a record: {ActorPick.Decodes / (double)picks:F1} bone poses made, {ActorPick.BoundsTested / (double)picks:F1} bounds tested, {ActorPick.BoundsCulled / (double)picks:F1} culled, {ActorPick.NodesVisited / (double)picks:F1} nodes"
                     + (traced ? $"; picks {ActorPick.Full + ActorPick.Boxed + ActorPick.Shared}: {100.0 * ActorPick.Full / picks:F1}% made, {100.0 * ActorPick.Shared / picks:F1}% shared, {100.0 * ActorPick.Boxed / picks:F1}% box point" : "")
                     + (carried ? $"; records run after 0/1/2/3 frames: {string.Join(" / ", carry.Delays.Select(x => $"{100.0 * x / runs:F1}%"))}, {carry.Count} still waiting at the end" : ""));
             }
@@ -698,6 +810,7 @@ public partial class ActorPickCheck : Node3D
         ActorPick.FrameBudgetMs = double.PositiveInfinity;
         ActorPick.Share = false;
         ActorPick.Cull = true;
+        ActorPick.Plans = true;
     }
 
     void Done(string head)

@@ -46,6 +46,22 @@ public class ModelPickTests
         Assert.That(ModelPick.Bound(new Vector3(1, 0, 10), -Vector3.UnitZ, Vector3.Zero, 2), Is.True);
     }
 
+    /// <summary>A sphere about two thousand units down the ray: one a few hundredths of a unit across and 0.65 off the ray
+    /// is missed (a bone scaled to nothing: read as hit through b^2 - a c in floats), one of radius 0.7 is hit.</summary>
+    [Test]
+    public void SphereFarDownTheRay()
+    {
+        var o = new Vector3(-425.91714f, 1954.1224f, -299.9999f);
+        var d = new Vector3(0.20882307f, -0.9580874f, 0.1961161f);
+        var c = new Vector3(0.8490378f, -5.152642f, 101.64578f);
+        float along = Vector3.Dot(c - o, d) / d.LengthSquared();
+        double off = (c - (o + d * along)).Length();
+        Assert.That(off, Is.EqualTo(0.649).Within(0.01));
+        Assert.That(ModelPick.Sphere(o, d, c, 0.0018f, out _), Is.False);
+        Assert.That(ModelPick.Sphere(o, d, c, 0.7f, out float t), Is.True);
+        Assert.That(t, Is.EqualTo(along).Within(1f));
+    }
+
     /// <summary>vfunc_38 (gameobject.cpp:800-836): no record leaves the point; the records within the range of the start pick
     /// the one nearest the point; with none within the range (range 0, the fixed big monster's), the first record by distance.</summary>
     [Test]
