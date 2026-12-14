@@ -1192,10 +1192,13 @@ public sealed class LiveInteractObjects : ICastingEventListener
             obj = FindNearest(playerPos, skipDisabled: true);
             if (obj != null && !(CheckHomePrivilege(obj) && CheckArenaTeam(obj) && CheckQuestMask(obj))) obj = null;
         }
-        if (pick != null && pick != obj)
+        // InteractAction::vfunc_1 (@0x140958120, actionkeyobject.cpp:1458-1465): the previous pick counts only while
+        // WorldService::FindProp still finds it, so a pick whose object left the field neither hides the tooltip nor is unlit
+        var old = pick != null && ByName(pick.Name) == pick ? pick : null;
+        if (old != null && old != obj)
         {
             host.HideFlagTooltip();
-            SetVisible(pick, false);
+            SetVisible(old, false);
         }
         if (obj == null) return false;
         bool accepts = billBoard

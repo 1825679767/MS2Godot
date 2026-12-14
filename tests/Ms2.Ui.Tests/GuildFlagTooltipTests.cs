@@ -280,6 +280,66 @@ public class GuildFlagTooltipTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    [Test, GameData]
+    public void AVanishedBillBoardPickDoesNotRepeatTheFlagTooltipHide()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, _) = Open(props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        int hides = 0;
+        var host = new LiveInteractObjectsTests.Host
+        {
+            FlagHidden = () => { hides++; c.HideTooltip(); },
+            FlagShown = n => c.ShowTooltip(n),
+        };
+        var tbl = LiveInteractObjectsTests.MakeTable(
+            new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 2 },
+            new InteractObjectRow { Id = 2, Type = InteractObjectMessage.KindBillBoard, InteractionDistance = 200 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[]
+        {
+            LiveInteractObjectsTests.XblockEntity("flag", 1, new Vec3(10, 0, 0)),
+            LiveInteractObjectsTests.XblockEntity("board", 2, new Vec3(1000, 0, 0)),
+        });
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeAllState, State = 1 });
+        var flagObj = live.ByName("flag");
+        flagObj.Display.CharName = "Char"; flagObj.Display.CharRank = 1; flagObj.Display.CharTrophy = 111;
+        props["flag"] = flagObj;
+        props["board"] = live.ByName("board");
+
+        // 1. Approach billboard -> boardPick = board (key 0x18)
+        Assert.That(live.PollInteractAction(new Vec3(1000, 0, 0)), Is.False);
+        Assert.That(live.PollBillBoard(new Vec3(1000, 0, 0)), Is.True);
+
+        // 2. Billboard despawns (ModeRemove); next poll loses 0x18 and calls LeaveAction(billBoard: true)
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeRemove, Name = "board" });
+        props.Remove("board");
+        Assert.That(live.PollBillBoard(new Vec3(1000, 0, 0)), Is.False);
+        live.LeaveAction(billBoard: true);
+
+        // 3. Walk to personal trophy display image -> tooltip shows (key 0x12)
+        for (int i = 0; i < 6; i++)
+        {
+            Assert.That(live.PollInteractAction(new Vec3(0, 0, 0)), Is.True);
+            for (int f = 0; f < 3; f++) { c.Host.Player.Tick(); c.Process(); }
+        }
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((true, true)));
+
+        // 4. Walk away from display image: PollInteractAction (0x12) -> false, then PollBillBoard (0x18) -> false, LeaveAction(false)
+        hides = 0;
+        bool wasInteract = true;
+        for (int i = 0; i < 30; i++)
+        {
+            bool onInteract = live.PollInteractAction(new Vec3(5000, 0, 0));
+            if (!onInteract) live.PollBillBoard(new Vec3(5000, 0, 0));
+            if (wasInteract && !onInteract) live.LeaveAction(billBoard: false);
+            wasInteract = onInteract;
+            for (int f = 0; f < 3; f++) { c.Host.Player.Tick(); c.Process(); }
+        }
+        Assert.That(hides, Is.EqualTo(1), "stale removed billboard must not re-fire HideFlagTooltip");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)), "hide must complete to OnEndHide");
+    }
+
     /// <summary>The same walk for every display image row of the data set (the personal trophy ranking, the guild trophy and arena
     /// banners and the others, displayURL types 1..5): shown at the flag, one hide on the walk away that ends hidden, shown again on
     /// the walk back.</summary>
