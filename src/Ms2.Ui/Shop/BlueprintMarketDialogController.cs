@@ -36,6 +36,10 @@ public sealed class BlueprintMarketDialogController : UiController
     protected override string EntityMethod => "";
     const string EntityClass = "scaleform.ms2.controls.dialog.BlueprintMarketDialog";
     public override string TypeName => "BlueprintMarketDialog";
+    /// <summary>The ctor's SetFlag(0, 1) (uiblueprintmarketdialog.cpp:184): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
 
     /// <summary>DAT_1439f8ccc / DAT_1439f8cd0: the exp bar's and the adventure bar's heights.</summary>
     public int BottomBarHeight = 21, AdventureBarHeight = 21;

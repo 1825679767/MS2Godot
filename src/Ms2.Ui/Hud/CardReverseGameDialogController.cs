@@ -31,6 +31,10 @@ public sealed class CardReverseGameDialogController : UiController
     public override int LoadLayer => CommonDepth.Scene;
     protected override string EntityMethod => "updateItem";
     public override string TypeName => "CardReverseGameDialog";
+    /// <summary>The ctor's SetFlag(0, 1) (uicardreversegamedialog.cpp:106): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
     /// <summary>The ctor: SetTweenEnabled(1).</summary>
     protected override bool TweenEnabled => true;
 

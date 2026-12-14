@@ -30,6 +30,10 @@ public class CameraModeHelpDialogController : UiController
         return Host.Player.Root == null ? null : Walk(Host.Player.Root);
     }
     public override string TypeName => "CameraModeHelpDialog";
+    /// <summary>The ctor's SetFlag(0, 1) (uicameramodehelpdialog.cpp:24): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
 
     /// <summary>vfunc_43 (@0x140e05360): UIDialog's layout, then with the movie entity vfunc_2(6, -300, 0).</summary>
     public override void Layout(double stageW, double stageH)

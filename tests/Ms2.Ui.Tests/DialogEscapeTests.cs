@@ -436,6 +436,106 @@ public class DialogEscapeTests
         Assert.That(wrong, Is.Empty, "flag-1 dialogs that Esc or CloseAllDialogs would close");
     }
 
+    /// <summary>Every client dialog whose ctor (or base ctor) sets flag 0 (SetFlag(0, 1)): always on (UIDialog::vfunc_56,
+    /// uidialog.cpp:494), so the Esc key (UIDialog::vfunc_13, uidialog.cpp:846), the field Esc's open-dialog test
+    /// (FUN_141274df0) and CloseAllDialogs (CUIService::IsDialogClosable, uiservice.cpp:1005) pass it by. The client list is
+    /// all 60 ctor calls; the ones with no controller are UIBeautyShopDevDialog, UIDebugPacketDialog,
+    /// UIDungeonExpenseRewardDialog, UIGameModeSelectDialog, UIRegionListDialog, UITutorialSkipDialog, the login scene's
+    /// UICharacterCreateDialog (uicameraeditdialog.cpp:1249) and UIMessengerBrowser (uimessenger.cpp:2695, the chat browser
+    /// is not a dialog here). The housing point window and the home info panel are GitHub issue #144: Esc closed them on ours
+    /// and opened the game menu on the client.</summary>
+    static readonly (string Client, Type Ours)[] FlagZeroDialogs =
+    {
+        ("UIAdPushDialog", typeof(AdPushDialogController)),                               // unit_140e3efd0_uiadpushdialog.cpp:207
+        ("UIBeautyShopDialog", typeof(BeautyShopDialogController)),                       // uibeautyshopdialog.cpp:512
+        ("UIBeautyShopStyleDialog", typeof(BeautyStyleDialogController)),                 // uibeautyshopstyledialog.cpp:786
+        ("UIBlueMarbleGameDialog", typeof(BlueMarbleGameDialogController)),               // uibluemarblegamedialog.cpp:141
+        ("UIBlueprintMarketDialog", typeof(Ms2.Ui.Shop.BlueprintMarketDialogController)), // uiblueprintmarketdialog.cpp:184
+        ("UIGameMenuDialog", typeof(GameMenuController)),                                 // UIBuiltInDialog, uibuiltindialog.cpp:24
+        ("UIMainPlayerInfo", typeof(MainPlayerInfoController)),                           // UIBuiltInDialog, uibuiltindialog.cpp:24
+        ("UIRecallScrollNotifyDialog", typeof(RecallScrollNotifyController)),             // UIBuiltInDialog, uibuiltindialog.cpp:24
+        ("UICameraEditDialog", typeof(CameraEditDialogController)),                       // uicameraeditdialog.cpp:226
+        ("UICameraModeHelpDialog", typeof(CameraModeHelpDialogController)),               // uicameramodehelpdialog.cpp:24
+        ("UICardReverseGameDialog", typeof(CardReverseGameDialogController)),             // uicardreversegamedialog.cpp:106
+        ("UIChaosDPSDialog", typeof(ChaosDpsController)),                                 // uichaosdpsdialog.cpp:98
+        ("UICharacterListDialog", typeof(Ms2.Ui.CharacterListController)),                // uicharacterlistdialog.cpp:556
+        ("UIConstructHelpDialog", typeof(ConstructHelpDialogController)),                 // uiconstructhelpdialog.cpp:57
+        ("UIDTAttendPopup", typeof(DtAttendPopupController)),                             // uidtattendpopup.cpp:48
+        ("UIDTEventDialog", typeof(DtEventDialogController)),                             // uidteventdialog.cpp:185
+        ("UIDungeonLobby", typeof(DungeonLobbyController)),                               // uidungeonlobby.cpp:50
+        ("UIEnterEventFieldDialog", typeof(EnterEventFieldDialogController)),             // uientereventfielddialog.cpp:67
+        ("UILevelUpPackageWidgetDialog", typeof(LevelUpPackageWidgetController)),         // UIEventWidgetDialog, uileveluppackagewidgetdialog.cpp:159
+        ("UIBurningEventWidgetDialog", typeof(BurningEventWidgetController)),             // UIEventWidgetDialog, uileveluppackagewidgetdialog.cpp:159
+        ("UIGlobalPortalDialog", typeof(GlobalPortalController)),                         // uiglobalportaldialog.cpp:79
+        ("UIGroupMessengerBrowser", typeof(GroupMessengerBrowserController)),             // uigroupmessenger.cpp:1439
+        ("UIHighlightGameMenu", typeof(HighlightGameMenuController)),                     // uihighlightgamemenu.cpp:407
+        ("UIHomeInfoDialog", typeof(HomeInfoDialogController)),                           // uihomeinfodialog.cpp:205
+        ("UIHomeMenuDialog", typeof(HomeMenuDialogController)),                           // uihomemenudialog.cpp:225
+        ("UIHomeResizeDialog", typeof(HomeResizeDialogController)),                       // uihomeresizedialog.cpp:73
+        ("UIUGCHousingPointDialog", typeof(HousingPointDialogController)),                // UIHomeResizeDialog, uihomeresizedialog.cpp:73
+        ("UIHouseDemolishDialog", typeof(HouseDemolishDialogController)),                 // unit_14134fc90.cpp:98
+        ("UIIndividualDPSDialog", typeof(IndividualDpsController)),                       // uiindividualdpsdialog.cpp:55
+        ("UIItemColoringDialog", typeof(ItemColoringDialogController)),                   // uiitemcoloringdialog.cpp:257
+        ("UIItemEditDialog", typeof(ItemEditDialogController)),                           // uiitemeditdialog.cpp:209
+        ("UILoginDialog", typeof(Ms2.Ui.LoginDialogController)),                          // uilogindialog.cpp:171
+        ("UIMessenger", typeof(MessengerController)),                                     // uimessenger.cpp:595
+        ("UIMinimapDialog", typeof(MinimapController)),                                   // uiminimapentity.cpp:1082
+        ("UINoticeDialog", typeof(NoticeDialogController)),                               // uinoticedialog.cpp:86
+        ("UINpcDuelHPBarDialog", typeof(NpcDuelHpBarController)),                         // uinpcduelhpbardialog.cpp:64
+        ("UIOxQuizDialog", typeof(OxQuizDialogController)),                               // uioxquizdialog.cpp:36
+        ("UIPartyDialog", typeof(PartyController)),                                       // uipartydialog.cpp:401
+        ("UIPartyDPSDialog", typeof(PartyDpsController)),                                 // uipartydialog.cpp:1203
+        ("UIPerformanceDialog", typeof(PerformanceDialogController)),                     // uipartydialog.cpp:1429
+        ("UIPhotoStudioMenuDialog", typeof(PhotoStudioMenuDialogController)),             // uiphotostudiomenudialog.cpp:45
+        ("UIPvPGuildTeamDialog", typeof(PvPGuildTeamDialogController)),                   // uipvpguildteamdialog.cpp:147
+        ("UIPvPObserverDialog", typeof(PvPObserverDialogController)),                     // uipvpobserverdialog.cpp:76
+        ("UIQuestGuideDialog", typeof(QuestGuideController)),                             // uiquesteventlistener.cpp:338
+        ("UIQuizDialog", typeof(QuizDialogController)),                                   // uiquizdialog.cpp:72
+        ("UIRevivalDialog", typeof(RevivalDialogController)),                             // uirevivaldialog.cpp:163
+        ("UIServerListDialog", typeof(Ms2.Ui.ServerListDialogController)),                // uiserverlistdialog.cpp:250
+        ("UISmartRecommendNotifyDialog", typeof(SmartRecommendNotifyDialogController)),         // uismartrecommendbillingdialog.cpp:271
+        ("UISnowmanEventDialog", typeof(SnowmanEventDialogController)),                   // uisnowmaneventdialog.cpp:88
+        ("UISystemMailNotifyDialog", typeof(SystemMailNotifyDialogController)),           // uisystemmailnotifydialog.cpp:229
+        ("UISystemShopDialog", typeof(Ms2.Ui.Shop.SystemShopController)),                             // uisystemshopdialog.cpp:201
+        ("UITimerDialog", typeof(TimerDialogController)),                                 // uitimerdialog.cpp:40
+        ("UITimerGaugeDialog", typeof(TimerGaugeDialogController)),                       // uitimergaugedialog.cpp:47
+        ("UITriggerTimerDialog", typeof(TriggerTimerDialogController)),                   // uitriggertimerdialog.cpp:51
+        ("UIUGCCubePaletteDialog", typeof(UgcCubePaletteDialogController)),               // uiugccubepalettedialog.cpp:728
+        ("UIWhisperNotifyDialog", typeof(WhisperNotifyController)),                       // uiwhispernotifydialog.cpp:161
+    };
+
+    [Test]
+    public void EveryFlagZeroDialogIsAlwaysOn()
+    {
+        var wrong = new List<string>();
+        foreach (var (client, ours) in FlagZeroDialogs)
+        {
+            // AlwaysOn is a constant per class: the ctor's arguments do not matter for it
+            var c = (UiController)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(ours);
+            if (!c.AlwaysOn) wrong.Add(client + " -> " + ours.Name);
+        }
+        Assert.That(wrong, Is.Empty, "flag-0 dialogs that Esc, the field Esc's test or CloseAllDialogs would count as closable");
+    }
+
+    /// <summary>GitHub issue #144: with only the housing point window and the home info panel shown, Esc goes past both
+    /// (no dialog takes it, none counts as open for the field Esc, so the game menu opens) and CloseAllDialogs leaves them.</summary>
+    [Test]
+    [GameData]
+    public void EscAndCloseAllPassTheHousingPanels()
+    {
+        var point = new HousingPointDialogController();
+        var info = new HomeInfoDialogController(new HomeInfoDialogTests.Env());
+        Load(point); Load(info);
+        Settle(point, info);
+        Assert.That(point.EntityShown && info.EntityShown, Is.True, "both shown");
+        UiController[] registry = { point, info };
+        Assert.That(DialogGates.EscapeKey(registry), Is.False, "no dialog takes Esc");
+        Assert.That(DialogGates.AnyClosable(registry), Is.False, "the field Esc sees no closable dialog: the game menu opens");
+        DialogGates.CloseAll(registry);
+        Settle(registry);
+        Assert.That(point.IsClosed || info.IsClosed, Is.False, "CloseAllDialogs passes both");
+    }
+
     [Test]
     [GameData]
     public void EscPassesTheConcertWindowAndLeavesItOpen()

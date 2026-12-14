@@ -22,6 +22,10 @@ public class HomeResizeDialogController : UiController
     public override string Movie => "uihomeresizedialog";
     protected override string EntityMethod => "buildInteriorExtension";
     public override string TypeName => "HomeResizeDialog";
+    /// <summary>The ctor's SetFlag(0, 1) (uihomeresizedialog.cpp:73): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005). The housing point window (UIUGCHousingPointDialog) is one of these and keeps it.</summary>
+    public override bool AlwaysOn => true;
 
     /// <summary>WorldService::GetLocalPlayer is there.</summary>
     public Func<bool> HasPlayer = () => true;

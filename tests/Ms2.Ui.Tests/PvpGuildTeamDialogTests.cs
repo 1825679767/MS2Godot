@@ -161,7 +161,7 @@ public class PvpGuildTeamDialogTests
         c.Update();
         c.ShowRound(Round(0, 1, 2));
         Assert.That(c.SlotIds, Is.Empty, "no end time: no slots");
-        Assert.That((c.NotClosable, rt.Errors), Is.EqualTo((true, new List<string>())));
+        Assert.That((c.AlwaysOn, c.NotClosable, rt.Errors), Is.EqualTo((true, false, new List<string>())), "flag 0 (uipvpguildteamdialog.cpp:147), not flag 1");
     }
 
     /// <summary>onObserve watches a fighter and selects its button; the same name again stops; MyPC's stop clears the name; while

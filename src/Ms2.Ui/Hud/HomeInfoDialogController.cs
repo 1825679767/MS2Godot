@@ -84,6 +84,10 @@ public class HomeInfoDialogController : UiController
     public override string Movie => "uihomeinfodialog";
     protected override string EntityMethod => "setMyHome";
     public override string TypeName => "HomeInfoDialog";
+    /// <summary>The ctor's SetFlag(0, 1) (uihomeinfodialog.cpp:205): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
 
     /// <summary>CUIService::FUN_141ad9e50 (@0x141ad9e50, uiservice.cpp:724-730): the game scene's entry opens 0x4ed8 only
     /// once WorldService::GetLocalPlayer is present (worldservice_1.cpp:3140-3144), in a home field (outside one
