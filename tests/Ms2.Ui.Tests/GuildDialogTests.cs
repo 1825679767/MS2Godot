@@ -1279,18 +1279,20 @@ public class GuildDialogTests
     public void TheUnreadModesRedrawTheOpenDialog()
     {
         var b = InGuild();
+        b.Info.Code = "own";
         b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
         b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(SkillBoxXml));
         b.Mesos = () => 0;
         b.Level = () => 50;
         b.Info.Skills.Add(new GuildSkillState(1, 1, 0));
-        var c = Load(b);
         var marks = new List<(long, string)>();
-        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code + ".png"; };
+        var c = Load(b, before: d => d.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code + ".png"; });
         c.EffectIcon = (_, _) => "icon.png";
         int built = 0;
         c.EffectText = (_, _, _) => { built++; return "n"; };
         c.OpenCategoryPage("Info");
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "own") }), "CreateInfoPage draws the guild's own mark (SetGuildMark(f48, 1))");
+        marks.Clear();
         string Text(string child, object page) => c.Host.Get(c.Host.Child(child, page), "text")?.ToString();
 
         b.Apply(new GuildMessage((byte) 0x22) { Name = "Renamed" });

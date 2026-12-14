@@ -336,7 +336,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>UpdateAttendBackground (@0x141973a70, :2163): m_attendBG shown while CGuildManager::CanAttend. Also after the own
-    /// type 0x24 (<see cref="OnAttendRefresh"/>). STILL-OPEN: the client also calls it on a day change (FUN_1413b5e80).</summary>
+    /// type 0x24 (<see cref="OnAttendRefresh"/>) and on a day change: GuildBook.Update (FUN_1413b5e80 @0x1413b5e80, guildmanager.cpp:218-235) raises AttendRefresh.</summary>
     void UpdateAttendBackground()
     {
         if (Host.Child("m_attendBG") is { } attend) Host.SetVisible(attend, Book.CanAttend);
@@ -397,11 +397,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CreateInfoPage (@0x141969f60): made now, UpdateGuildInfo, SetMasterInfo, UpdateGuildExp, the fund and the
-    /// player's rights. STILL-OPEN: SetGuildMark of the guild's own mark.</summary>
+    /// player's rights; SetGuildMark of the guild's own mark follows UpdateGuildInfo (uiguilddialog.cpp:1571).</summary>
     void CreateInfoPage()
     {
         if (!EnsurePageCreated("guild_info_page", ref infoPage)) return;
         UpdateGuildInfo();
+        SetOwnGuildMark();                       // SetGuildMark(FUN_14016a730(FUN_1404ccdb0(), 0), 1)
         SetMasterInfo();
         UpdateGuildExp();
         SetGuildFund();
@@ -589,7 +590,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>OnChangedInformArenaMatching (:1073): the etc flag m_n00 set, then CGameOption::SaveCharacterSettings.</summary>
     public Action<bool> SetInformArena = _ => { };
     /// <summary>Unk_GdConfig m_flags.Get(CContentShutdown 0x19): the championship content is shut down (notice 0x2f7).
-    /// STILL-OPEN: there is no content shutdown store, so the host leaves it false.</summary>
+    /// The host reads it from ContentShutdown.IsShutdown(0x19) (uiguilddialog.cpp:1021).</summary>
     public Func<bool> PvpShutdown = () => false;
     /// <summary>OnRegistPVP keeps its member count: the GMS2 client (@0x140d68645) does, the KMS exe overwrites it with 10
     /// (uiguilddialog.cpp:1040). The host sets it from the session's protocol profile.</summary>
