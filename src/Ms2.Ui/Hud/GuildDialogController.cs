@@ -15,8 +15,7 @@ namespace Ms2.Ui.Hud;
 /// events: neither is in this client).
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
-/// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
-/// (CMsgBoxData::SetCharacterInfo), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// (CreateHousePage and the following). STILL-OPEN: the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
@@ -79,6 +78,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
     /// <summary>CStringTable::FUN_141811980(6, job): the job name; (3, map): the map name.</summary>
+    /// <summary>FUN_141028be0(character id, code, 1, ""): the member's profile picture, the card of the master and expel boxes.</summary>
+    public Func<long, string, string> ProfileImagePath = (_, _) => "";
     public Func<int, string> JobName = id => id.ToString(), MapName = id => id.ToString();
     /// <summary>GetServerTime (seconds).</summary>
     public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -139,6 +140,14 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// then opens a fresh one with the group type set.
     /// </summary>
     public Action<int> OpenDungeonRoomDialog;
+
+    /// <summary>CMsgBoxData::SetCharacterInfo (@0x141a022a0) with the member's record (uiguilddialog.cpp:868, :910): the name, the
+    /// detail text of string 0xaa0 (level, job name) and the profile picture of the character id and picture code.</summary>
+    void SetCharacterCard(MessageBoxData box, GuildMember m)
+    {
+        if (box == null || m == null) return;
+        box.SetCharacterInfo(m.Name, ClientFormat.Format(Common(0xaa0), m.Level, JobName(m.JobCode)), ProfileImagePath(m.CharId, m.Code));
+    }
 
     /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342): the popup 0x4e39 at (x, y) for the master's name
     /// (Unk_PopupMenuInfo(x, y, 3, 0x3f3fe), then FUN_141a7f090 with type 0xd). The search result of that master name
@@ -1921,7 +1930,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 string target = Str(0);
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 masterTarget = target;
-                ShowBox(MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster"));
+                var masterBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster");
+                SetCharacterCard(masterBox, Book.FindMemberByName(target));       // :858
+                ShowBox(masterBox);
                 return true;
             }
             case "onchangemembergrade":
@@ -1935,7 +1946,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 string target = Str(0);
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 expelTarget = target;
-                ShowBox(MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember"));
+                var expelBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember");
+                SetCharacterCard(expelBox, Book.FindMemberByName(target));        // :910
+                ShowBox(expelBox);
                 return true;
             }
             case "onclickopenmayview": return OpenRanks(1, RankUrl);

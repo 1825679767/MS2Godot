@@ -74,6 +74,20 @@ public sealed class MessageBoxData
         BuffExtra = extra ?? "";
     }
 
+    /// <summary>m_strCharName / m_strCharDetail / m_strProfile (+0x1d8 / +0x1e0 / +0x1e8; SetCharacterInfo @0x141a022a0): the
+    /// character card of a profile box (type 0x14); FillCharProfileObj writes them as charName, charDetail and profile.</summary>
+    public string CharName = "", CharDetail = "", Profile = "";
+
+    /// <summary>CMsgBoxData::SetCharacterInfo (@0x141a022a0, unit_141a00db0.cpp:282-287): the name, the detail text (string 0xaa0 with
+    /// the level and the job name) and the profile image path (FUN_141028be0(character id, code, 1), widened by FUN_14016a730);
+    /// the caller makes the last two, which need the string tables and the profile image folder.</summary>
+    public void SetCharacterInfo(string name, string detail, string profile)
+    {
+        CharName = name ?? "";
+        CharDetail = detail ?? "";
+        Profile = profile ?? "";
+    }
+
     /// <summary>m_args (a CAtlArray&lt;CStringW&gt;): the arguments a tag handler reads back, kept as text.</summary>
     public readonly List<string> Args = new();
     /// <summary>m_30 (SetItemUid @0x141a01600): the item a tag handler finds again (FindItemByUid).</summary>
@@ -415,6 +429,12 @@ public sealed class MessageBoxData
                     o["itemPrice"] = e.Price;
                 }
             }
+        }
+        if (Type == 0x14)                               // FillCharProfileObj (@0x141a05380, uimessageboxdata.cpp:451-456)
+        {
+            o["charName"] = CharName;
+            o["charDetail"] = CharDetail;
+            o["profile"] = Profile;
         }
         if (Type == 0x23 && model != null) o["requireItems"] = FillRequireItems(model);
         if (Type == 0x25 && model != null) o["dropdownList"] = FillClubBuffList(model);   // FUN_141a05f30, then FillBuffObj

@@ -209,6 +209,7 @@ public partial class HudScene
                 PvpShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x19) == true,   // uiguilddialog.cpp:1021
                 RegistCountsMembers = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile.IsGms2 == true,   // the GMS2 OnRegistPVP's member count
             };
+            c.ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true);   // FUN_141028be0(id, code, 1)
             c.MemberPopupRequested += (x, y, member) => EnsurePopupMenu().OpenForGuildMember(x, y, member);   // PopUpMenuFromGuildMember
             c.RequestPopupRequested += (x, y, id, name) =>   // OnAcceptGuildMemeberPopupMenu: FUN_141a7f090 on the 0x4e39 menu
                 EnsurePopupMenu().OpenForGuildRequest(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null);

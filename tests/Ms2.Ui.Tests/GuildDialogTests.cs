@@ -843,7 +843,7 @@ public class GuildDialogTests
         var sent = new List<IOutPacket>(); var notices = new List<string>();
         b.Send = sent.Add;
         b.Notice += (t, _, _) => notices.Add(t);
-        var c = Load(b);
+        var c = Load(b, before: d => { d.ProfileImagePath = (id, code) => $"pic/{id}/{code}"; d.JobName = j => $"job{j}"; });
         var boxes = new List<MessageBoxData>();
         c.ShowBox = boxes.Add;
         var t = tables;
@@ -855,11 +855,15 @@ public class GuildDialogTests
 
         c.OnCallback("onExpelMember", new object[] { "Bo" });          // m_strDesc, the box 0x14 of FormatStringId(0x3e3)
         Assert.That((boxes[0].Type, boxes[0].Msg), Is.EqualTo((0x14, ClientFormat.Format(t.Common(0x3e3), "Bo"))));
+        var card = boxes[0].FillObj(false);               // FillCharProfileObj: the member's character card
+        Assert.That((card["charName"], card["charDetail"], card["profile"]),
+            Is.EqualTo(("Bo", ClientFormat.Format(t.Common(0xaa0), 20, "job0"), "pic/13/" + b.Info.Members[1].Code)));
         c.OnMessageBox(null, 0, "expelMember");
         Assert.That(sent.Single(), Is.EqualTo(new GuildExpelRequest("Bo")));
 
         c.OnCallback("onChangeMaster", new object[] { "Bo" });
         Assert.That(boxes[1].Msg, Is.EqualTo(ClientFormat.Format(t.Common(0x3e2), "Bo")));
+        Assert.That((boxes[1].CharName, boxes[1].CharDetail), Is.EqualTo(("Bo", ClientFormat.Format(t.Common(0xaa0), 20, "job0"))));
         c.OnMessageBox(null, 0, "changeMaster");
         Assert.That(sent.Last(), Is.EqualTo(new GuildChangeMasterRequest("Bo")));
 
