@@ -78,6 +78,23 @@ public class SkillLoopTests
     }
 
     [Test]
+    public void TheSequencesEndTurnsTheLoopOnUnlessItHoldsTheEnd()
+    {
+        // EndOfSequence (stateskill.cpp:1054-1070): m_bCharging or m_nRepeat > 0 returns first (:1056-1060), else m_bLoop on (:1066)
+        var l = new SkillLoop();
+        Assert.That(l.Loop, Is.False);
+        l.StartSequence(1);
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((false, false)), "a repeat left");
+        l.Reset();
+        l.Charging = true;
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((false, false)), "charging");
+        l.Charging = false;
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((true, true)));
+        l.Reset();
+        Assert.That(l.Loop, Is.False, "the next enter clears it");
+    }
+
+    [Test]
     public void TheLateTimeCountsAfterTheFirst16MsUpTo50()
     {
         // ClampedElapsedAfter16ms @0x1417f1a10 (:1611)

@@ -3103,7 +3103,7 @@ public sealed partial class NpcLayer
         if (i.CastEnded < 0)
         {
             if (i.CastSeq >= 0 && i.Sequence == i.CastSeq && Now < i.PlayEnds) return;
-            if (i.CastLoop.HoldsEnd) return;   // EndOfSequence returns while a repeat is left (:1056-1060)
+            if (!i.CastLoop.EndOfSequence()) return;   // EndOfSequence returns while a repeat is left (:1056-1060)
             i.CastEnded = Now;
         }
         if (i.CastLast && i.Cast.DoesPlayIdleOnSkillEnd || Now > i.CastEnded + 5.0) i.State = 1;

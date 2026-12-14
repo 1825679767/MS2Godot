@@ -686,7 +686,8 @@ public partial class HudScene
 
     /// <summary>
     /// The own sequence reached its end (<see cref="Player.SkillSequenceEnding"/>, before any movement frame): the text keys
-    /// left up to the end, EndOfSequence @0x1417e9130 (stateskill.cpp:1062-1070: m_b48, m_b49, m_b112, m_b116, m_fStartTime),
+    /// left up to the end, EndOfSequence @0x1417e9130 (stateskill.cpp:1062-1070: m_b48, m_b49, m_b112, m_b116, m_bLoop,
+    /// m_nAttack 0, m_fStartTime),
     /// then FUN_1417ee120's end step (<see cref="OwnEndStep"/>) while still in the skill state. True when the state goes on.
     /// While charging or with a repeat left (<see cref="SkillLoop.HoldsEnd"/>: a loopCount motion without loopstart / loopend
     /// keys) EndOfSequence returns before any of that (:1056-1060), so m_b48 stays clear and FUN_1417ee120 only chains
@@ -698,8 +699,9 @@ public partial class HudScene
     {
         if (ownCast == null || ownEnded || player == null || (object)player.SkillSequence != ownSequence) return false;
         if (!OwnKeys(Math.Max(ownKeyPos, ownSequenceLength))) return ownCast != null;
-        if (ownLoop.HoldsEnd) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
+        if (!ownLoop.EndOfSequence()) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
         ownWindow.EndOfSequence();
+        ownAttack = 0;   // :1067
         ownEnded = true;
         ownEndMs = Time.GetTicksMsec();
         if (OwnEndStep()) return true;
