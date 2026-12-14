@@ -1947,9 +1947,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             _ => null,
         };
         if (root == null || !IsInstanceValid(root)) return false;
+        // FUN_141b6efc0's model root (the skeleton's parent, in the nif's Z-up frame); a target with no built model has none,
+        // and the client returns with attachToNode (:2230-2233), so no path starts.
+        var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>();
+        if (model == null) return false;
         if (!cameraMovePaths.TryGetValue(p.FilePath, out var path))
             cameraMovePaths[p.FilePath] = path = Ms2.Formats.World.ActionCameraPath.Load(packs, new Ms2.Formats.World.ActionCameraData("", p.FilePath, false, 0f), cameraMoveSpec);
-        var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root;
         return TriggerCamera.StartMove(p, startDelay, path, model);
     }
 

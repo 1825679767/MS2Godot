@@ -31,10 +31,10 @@ public partial class RemoteLayer
         return null;
     }
 
-    /// <summary>FUN_141b6efc0 of WorldService::FUN_141bd1200's object: the npc's or remote PC's drawn model, null without one.</summary>
+    /// <summary>FUN_141b6efc0 of WorldService::FUN_141bd1200's object: the npc's or remote PC's drawn model, null without one (a placeholder npc, drawn when its model failed to load, has none).</summary>
     public Node3D ModelOf(int objectId)
     {
-        if (npcs.ModelOf(objectId) is { Body: { } npc } && GodotObject.IsInstanceValid(npc)) return npc;
+        if (npcs.ModelOf(objectId) is { Placeholder: false, Body: { } npc } && GodotObject.IsInstanceValid(npc)) return npc;
         return users.TryGetValue(objectId, out var u) && u.Pc?.Visual is { } v && GodotObject.IsInstanceValid(v) ? v : null;
     }
 

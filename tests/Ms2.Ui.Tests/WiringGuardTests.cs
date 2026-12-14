@@ -179,8 +179,6 @@ public class WiringGuardTests
         Assert.That(f.Substring(free, home - free), Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the tool mode shows the shake");
     }
 
-    /// <summary>The changeCameraAngle key (uiscenegame.cpp:1455-1461, camera.cpp:1241-1248) flips the toggle, and the follow,
-    /// home and local modes' vfunc_11 (targetcameramode.cpp:402-408, homecameramode.cpp:355-360) take m_ac / m_a4 while it is on.</summary>
     /// <summary>The home camera copies the mode left's farthest zoom (cameramode.cpp:84-88, :285): the free or trigger camera's after
     /// a guide Focus under it (OtherModeFarthest), cleared when the follow or home mode is current.</summary>
     [Test]
@@ -216,13 +214,19 @@ public class WiringGuardTests
         Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Of(cameraTargetNone, npcId, cameraTargetOther != null) switch"));
         Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Npc => ObjectModel?.Invoke(npcId),"));
         Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Other => cameraTargetOther.Model?.Invoke(),"));
-        Assert.That(f, Does.Contain("var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root;"));
+        // camera.cpp:2230-2233: a target with no model root starts no path (no fallback to the Y-up node, the path is Z-up).
+        Assert.That(f, Does.Contain("var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>();"));
+        Assert.That(f, Does.Not.Contain("SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root"));
+        Assert.That(f, Does.Contain("if (model == null) return false;"));
+        Assert.That(Source("game/net/RemoteLayer.LocalCamera.cs"), Does.Contain("is { Placeholder: false, Body: { } npc }"), "a placeholder npc has no model");
         Assert.That(Source("game/net/RemoteLayer.LocalCamera.cs"), Does.Contain("field.ObjectModel = ModelOf;"));
         Assert.That(Source("game/ui/HudScene.Observe.cs"), Does.Contain("Model = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id)?.Visual"));
         Assert.That(Source("game/net/LiveSession.Ride.cs"), Does.Contain("Model = () => remote?.RideeOf(ownerId)?.Visual"));
         Assert.That(Source("game/net/LiveSession.CubeLift.cs"), Does.Contain("Model = () => constructionGuides?.RootOf(g)"));
     }
 
+    /// <summary>The changeCameraAngle key (uiscenegame.cpp:1455-1461, camera.cpp:1241-1248) flips the toggle, and the follow,
+    /// home and local modes' vfunc_11 (targetcameramode.cpp:402-408, homecameramode.cpp:355-360) take m_ac / m_a4 while it is on.</summary>
     [Test]
     public void TheChangeCameraAngleKeyFlipsTheToggleAndTheModesTakeItsFov()
     {
