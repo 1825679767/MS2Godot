@@ -155,6 +155,15 @@ public static class RideItemUse
 
     /// <summary>ClientConstants SummonRideeDuration's default (constantsblocks.cpp:880).</summary>
     public const int DefaultSummonDuration = 5000;
+
+    /// <summary>
+    /// StateSkill::UseStateSkill's kind 0x26 for MyPC's class (stateskill.cpp:2009-2021): the record's item (FindItemByUid) is a
+    /// ride item first (MyPC::UseRideeItem), else a pet item (MyPC::FUN_14152aa90(item, 0)); any other item or none does nothing.
+    /// A keyed quick slot's press puts its item's uid on the record with no type test (mypc.cpp:1688-1700,
+    /// CSkillSystem::FUN_141764e30 skillslot.cpp:2092-2104), so a pet item on a slot comes here.
+    /// </summary>
+    public static SummonItemKind StateSkillItemKind(Items.ItemData data) =>
+        data == null ? SummonItemKind.None : data.IsRideItem ? SummonItemKind.Ride : data.IsPetItem ? SummonItemKind.Pet : SummonItemKind.None;
 }
 
 /// <summary>The kind of item a StateSummon summons: FindItemByUid's item, IsPetItem first, then GetData()->IsRideItem.</summary>

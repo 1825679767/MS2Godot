@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 
@@ -241,6 +242,24 @@ public partial class HudScene
     /// the quick slot chain (CSkillSystem::FUN_141764e30), then the record to the state (<see cref="RouteOwn"/>, the port's
     /// MyPC::vfunc_102); a ride item's record reaches the ride item use.
     /// </summary>
+    /// <summary>UseStateSkill kind 0x26's pet branch (stateskill.cpp:2018-2019): MyPC::FUN_14152aa90(item, 0) for the record's
+    /// bag item (a pet item on a keyed quick slot, <see cref="RideItemUse.StateSkillItemKind"/>).</summary>
+    void StateSkillPet(long uid) => UseBagPet(uid, false);
+
+    /// <summary>MyPC::FUN_14152aa90(item, bConfirmed) for the bag item <paramref name="uid"/> (FindItemByUid) through the
+    /// session (InventoryController.UsePetItem, the bag dialog's use), its bind box on the box layer. False when the bag has no such item.</summary>
+    bool UseBagPet(long uid, bool confirmed)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || hudModel == null) return false;
+        if (live.Items.Get(uid) is not { } e || InventoryController.ToItem(e, hudModel.Tables.Items) is not { } item) return false;
+        InventoryController.UsePetItem(hudModel, item, confirmed, (i, c, b) => live.UsePetItem(i.Uid, c, b), MessageBoxQueue.Show);
+        return true;
+    }
+
+    /// <summary>UIMessageBox::HandleSummonBindPetButton (uimessagebox.cpp:1669-1686) past the record test, with the bag's item:
+    /// no local player, false; the yes uses the item confirmed (false when the bag has none); else true.</summary>
+    bool ConfirmBagBindPet(long uid, int button) => hudModel is { HasLocalPlayer: true } && (button != 0 || UseBagPet(uid, true));
+
     void CastItemSkill(Ms2.Ui.Items.Item item)
     {
         if (item == null) return;

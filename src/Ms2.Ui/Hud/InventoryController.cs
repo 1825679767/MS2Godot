@@ -1442,8 +1442,19 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     void UsePetItem(Item item, bool confirmed)
     {
         if (UsePet == null) { Button?.Invoke("notifySlotUse"); return; }
-        if (UsePet(item, confirmed, NeedsBindConfirm(item)) == PetItemUse.Outcome.BindConfirm)
-            ShowBox(BindBox(item, PetItemUse.BindKey, PetItemUse.BindBoxTag));
+        UsePetItem(Model, item, confirmed, UsePet, ShowBox);
+    }
+
+    /// <summary>MyPC::FUN_14152aa90(item, bConfirmed) through <paramref name="use"/> (the session's outcomes), with whether the
+    /// use binds the item (<see cref="NeedsBindConfirm"/>); the bind box (:3755-3768) goes to <paramref name="show"/>. The
+    /// inventory's use and UseStateSkill's kind 0x26 pet branch (stateskill.cpp:2018-2019, <see cref="RideItemUse.StateSkillItemKind"/>)
+    /// both come here.</summary>
+    public static PetItemUse.Outcome UsePetItem(UiModel model, Item item, bool confirmed, Func<Item, bool, bool, PetItemUse.Outcome> use,
+        Action<MessageBoxData> show)
+    {
+        var outcome = use(item, confirmed, NeedsBindConfirm(item));
+        if (outcome == PetItemUse.Outcome.BindConfirm) show(InventoryEquip.BindBox(model, item, PetItemUse.BindKey, PetItemUse.BindBoxTag));
+        return outcome;
     }
 
     /// <summary>UIMessageBox::HandleSummonBindPetButton @0x1419fd130 (uimessagebox.cpp:1669-1686) past the record test: no

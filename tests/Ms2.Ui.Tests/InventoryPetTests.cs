@@ -67,6 +67,38 @@ public partial class InventoryTests
 
     [Test]
     [GameData]
+    public void AKeyedSlotsPetItemTakesThePetUseNotTheRideUse()
+    {
+        // UseStateSkill kind 0x26 (stateskill.cpp:2009-2021): the record's item is a ride item first (UseRideeItem), else a pet
+        // item (MyPC::FUN_14152aa90(item, 0)); a keyed slot's press puts any slot item's uid on the record (mypc.cpp:1688-1700)
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(PetItemId) is not { IsPetItem: true } pet) { Assert.Ignore($"no pet item {PetItemId} in this data"); return; }
+        Assert.That(model.Tables.Skills.GetSkillData((uint)new Skills.SlotWorld().SummonPetSkill)?.ActionKind, Is.EqualTo(0x26),
+            "a pet item's slot skill (SummonPetSkillID, FUN_141769320) is kind 0x26");
+        Assert.That(RideItemUse.StateSkillItemKind(pet), Is.EqualTo(SummonItemKind.Pet), "the pet summon, not UseRideeItem");
+        Assert.That(RideItemUse.StateSkillItemKind(new Ms2.Ui.Items.ItemData { Type = 9 }), Is.EqualTo(SummonItemKind.Ride));
+        Assert.That(RideItemUse.StateSkillItemKind(new Ms2.Ui.Items.ItemData { Type = 2 }), Is.EqualTo(SummonItemKind.None), "a consumable: nothing");
+        Assert.That(RideItemUse.StateSkillItemKind(null), Is.EqualTo(SummonItemKind.None), "FindItemByUid null: nothing");
+
+        // FUN_14152aa90(item, 0) outside the bag dialog: the item's bind rule is passed and its bind box shown (mypc.cpp:3755-3768)
+        var item = Ms2.Ui.Items.Item.Create(model.Tables.Items, PetItemId, 1);
+        item.Uid = 40;
+        item.Record = new EquipItem { Id = PetItemId, Uid = 40, Amount = 1, Rarity = 1, Transfer = new ItemTransfer { Rule = 8 } };
+        var used = new List<(long, bool, bool)>();
+        var shown = new List<MessageBoxData>();
+        var answer = PetItemUse.Outcome.BindConfirm;
+        Func<Ms2.Ui.Items.Item, bool, bool, PetItemUse.Outcome> use = (i, confirmed, binds) => { used.Add((i.Uid, confirmed, binds)); return answer; };
+        Assert.That(InventoryController.UsePetItem(model, item, false, use, shown.Add), Is.EqualTo(PetItemUse.Outcome.BindConfirm));
+        Assert.That(used, Is.EqualTo(new[] { (40L, false, true) }));
+        Assert.That((shown.Single().Extra, shown.Single().ItemUid), Is.EqualTo((PetItemUse.BindBoxTag, 40L)), "the summonBindPet box");
+        answer = PetItemUse.Outcome.Summon;
+        InventoryController.UsePetItem(model, item, true, use, shown.Add);
+        Assert.That((used[^1], shown.Count), Is.EqualTo(((40L, true, true), 1)), "the yes: used confirmed, no second box");
+    }
+
+    [Test]
+    [GameData]
     public void WithThePetDialogAtTheHeadARightClickUsesThePetItem()
     {
         Packs();

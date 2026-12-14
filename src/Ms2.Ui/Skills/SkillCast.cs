@@ -883,9 +883,9 @@ public static class SkillCast
     /// <summary>
     /// StateSkill::UseStateSkill @0x1417eb3a0 (stateskill.cpp:1999-2073)'s send, SendOp::StateSkill 0x21 mode 0: the record's
     /// cast id and its tick as recorded (no fresh tick, unlike the mode 0 cast), the action kind as the state, the client's
-    /// elapsed time and the record's item uid. Null (no send) where the client's checks are not ported but end without one:
-    /// kind 0x26 (MyPC's class takes the UseRideeItem / pet summon branch, :2009-2021) and kind 0x1e without an item uid (the
-    /// glide item lookup fails, :2024-2026).
+    /// elapsed time and the record's item uid. Null (no send) where the client ends without one: kind 0x26 (MyPC's class takes
+    /// the UseRideeItem / pet summon branch, :2009-2021, routed by <see cref="RideItemUse.StateSkillItemKind"/> in the live
+    /// session's cast send) and kind 0x1e without an item uid (the glide item lookup fails, :2024-2026).
     /// MyPC::FUN_141527650(state) comes first (<see cref="StateSkillAllowed"/>, no send when it fails); the swim dash's
     /// StateSkillData entry (vfunc_59(0x1c)) and the glide's StateGlideData entry (vfunc_59(0x1e)) are the caller's
     /// (Player.StartSwimDash, Player.StartGlide), as are kind 0x1e's glide-off toggle (same skill and glide item while gliding:
