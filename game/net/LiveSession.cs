@@ -5638,6 +5638,7 @@ public partial class LiveSession : Node
                 case "accept":
                 {
                     await Until(() => Instance?.Guilds.RequestsForGuild.Count > 0, 60 * 20); await Frames(120);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                     await Frames(180);
                     Shot("guild_accept_list.png");
@@ -5672,6 +5673,7 @@ public partial class LiveSession : Node
                     Shot("menu_before.png");
                     if (step == "menuaccept")
                     {
+                        if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                         guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                         await Frames(180);
                         GD.Print($"live: guild accept row {(guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:0", "m_accept") ? "clicked" : "not there")}");
@@ -5695,6 +5697,7 @@ public partial class LiveSession : Node
                 case "look":
                 {
                     await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10); await Frames(60);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     Shot("guild_info.png");
                     guildHud.GuildDialog.OpenCategoryPage("Member");
                     await Frames(180);
@@ -5706,6 +5709,7 @@ public partial class LiveSession : Node
                     // the root's m_attendButton (onClickAttend, SendGuildMode15); the server answers with the exp and the
                     // fund (modes 0x32 / 0x33), which redraw the Info page's level gauge and fund and the Skill page's fund
                     await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("Info");
                     await Frames(180);
                     var gi = Instance?.Guilds.Info;
