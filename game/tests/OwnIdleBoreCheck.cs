@@ -14,6 +14,7 @@ namespace Ms2Godot.Tests;
 ///   picks no bore, and its end is a new StateIdle::vfunc_4 (stateidle.cpp:166-190) whose timer needs a full wait again;
 /// - the bore sequence's end (StateIdle::EndOfSequence, stateidle.cpp:458-464) plays the stand through PlayStandAnimation,
 ///   whose FUN_14166f8f0(0, 1) (stateidle.cpp:529) rests the face;
+/// - the idle frame (IdleTick) and an equip pose's held frame (IdleHeldAnimation) allocate 0 B.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OwnIdleBoreCheck : Node3D
@@ -38,7 +39,7 @@ public partial class OwnIdleBoreCheck : Node3D
     {
         if (++frames != 3) return;
         SetProcess(false);
-        try { Setup(); ServerState(); BoreEnd(); }
+        try { Setup(); ServerState(); BoreEnd(); Allocations(); }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "own idle bore: ok" : $"own idle bore: {fails.Count} FAILED");
@@ -105,5 +106,32 @@ public partial class OwnIdleBoreCheck : Node3D
             return;
         }
         fails.Add($"bore end: {seq} did not end in 30 s");
+    }
+
+    /// <summary>0 B for the idle frame and for a held equip pose's frame.</summary>
+    void Allocations()
+    {
+        Steps(10);
+        var tick = typeof(Player).GetMethod("IdleTick", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Action>(pc);
+        for (int i = 0; i < 3; i++) tick();
+        long a = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 200; i++) tick();
+        long tickBytes = GC.GetAllocatedBytesForCurrentThread() - a;
+        Expect(tickBytes == 0, $"IdleTick: {tickBytes} B over 200 frames (want 0)");
+
+        // an equip pose (cap) held mid-sequence: Idle_A first, then the pose's sequence plays
+        for (int i = 0; i < 60 && pc.CurrentAnim != pc.Anims.Sequence("Idle_A"); i++) StepOnce();
+        if (!pc.OwnEquipPose(0xd)) { fails.Add($"pose: OwnEquipPose(cap) refused ({pc.CurrentAnim})"); return; }
+        StepOnce();
+        if (Held != Ms2.Ui.OwnIdleSub.PoseCap) { fails.Add($"pose: sub {Held} after the cap pose (body lacks its sequence?)"); return; }
+        var held = typeof(Player).GetMethod("IdleHeldAnimation", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Func<bool>>(pc);
+        for (int i = 0; i < 3; i++) held();
+        a = GC.GetAllocatedBytesForCurrentThread();
+        bool playing = true;
+        for (int i = 0; i < 200; i++) playing &= held();
+        long poseBytes = GC.GetAllocatedBytesForCurrentThread() - a;
+        Expect(playing, "pose: IdleHeldAnimation stopped holding mid-sequence");
+        Expect(poseBytes == 0, $"IdleHeldAnimation (pose): {poseBytes} B over 200 frames (want 0)");
+        GD.Print($"own idle bore: IdleTick {tickBytes} B, pose frame {poseBytes} B over 200 calls");
     }
 }

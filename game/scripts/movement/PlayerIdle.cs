@@ -16,6 +16,7 @@ public partial class Player
     readonly OwnIdleSub idle = new();
     SequencePass idleSeqPass;
     string boreKey;     // the BORE entry's sequence this bore sub started
+    Func<int> boreIndex;    // BoreIndex, made once: a method group passed per frame allocates its delegate
 
     /// <summary>GFxSceneService::FUN_1422b9ea0 (a cutscene / game cinematic sub scene) or GFxManager::FUN_1422ae940
     /// (UICutSceneMovie's flag): no bore pick while true.</summary>
@@ -45,7 +46,7 @@ public partial class Player
         }
         idle.Frame(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift);
         if (OnWater || Mount != null) return;
-        idle.UpdateTimers((long)(gameTime * 1000), InBattle, IdleBusy?.Invoke() == true, false, BoreWaitingTickMs, BoreIndex);
+        idle.UpdateTimers((long)(gameTime * 1000), InBattle, IdleBusy?.Invoke() == true, false, BoreWaitingTickMs, boreIndex ??= BoreIndex);
     }
 
     int BoreIndex()
@@ -84,7 +85,7 @@ public partial class Player
         if (idle.IsPose)
         {
             string key = Anims.Played(OwnIdleSub.PoseName(idle.Sub), WeaponPrefix);
-            if (key == null || !Anim.HasAnimation(key)) { idle.SequenceEnded(false); return false; }
+            if (key == null) { idle.SequenceEnded(false); return false; }   // Played is null without the kf in the library
             if (key == CurrentAnim)
             {
                 if (!idleSeqPass.Ended(Anim)) return true;
@@ -99,11 +100,8 @@ public partial class Player
         return false;
     }
 
-    string BoreKey(int index)
-    {
-        string key = Anims.Played(Anims.EntryName(ActionAnims.Act.Bore, index), WeaponPrefix);
-        return key != null && Anim.HasAnimation(key) ? key : null;
-    }
+    /// <summary>The BORE entry's played key, null when the body lacks it (<see cref="ActionAnims.Played"/>).</summary>
+    string BoreKey(int index) => Anims.Played(Anims.EntryName(ActionAnims.Act.Bore, index), WeaponPrefix);
 
     /// <summary>
     /// UIInventoryDialog::vfunc_26 for a put-on item with an ItemPreset (MyPC::vfunc_127): only in the own StateIdle
