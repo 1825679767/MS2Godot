@@ -2675,6 +2675,9 @@ void fragment() {
     /// <summary>Steps the effect by <paramref name="dt"/> seconds now, for one whose owner runs it (process disabled).</summary>
     public void StepBy(float dt) => Tick(dt);
 
+    /// <summary>Culling boxes written by <see cref="DrawCopies"/> so far (checks).</summary>
+    public static long CopyBoxWrites;
+
     /// <summary>
     /// The quads of the last step (ps.Buf, ps.Count) written once per copy, each composed with the copy's transform, with a
     /// culling box over every copy's: the copies' origins grown by the system's box reach, scaled by the largest copy
@@ -2732,8 +2735,9 @@ void fragment() {
             // the farthest corner of the source's quads from its origin, at the largest copy scale
             Vector3 lo = ps.Box.Position.Abs(), hi = ps.Box.End.Abs();
             var reach = new Vector3(MathF.Max(lo.X, hi.X), MathF.Max(lo.Y, hi.Y), MathF.Max(lo.Z, hi.Z)).Length() * copyScale;
-            ps.MM.CustomAabb = ps.CopyBox = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
-            ps.HasCopyBox = true;
+            var box = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
+            // set only when it changes (the box grows only and the copies change on a switch), as Step sets ps.Box
+            if (!ps.HasCopyBox || box != ps.CopyBox) { ps.MM.CustomAabb = ps.CopyBox = box; ps.HasCopyBox = true; CopyBoxWrites++; }
         }
         if (ps.Keyed && ps.HasKey) CopyKey(ps);
         if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
