@@ -368,4 +368,26 @@ public class GameMakerProjectTests
         Assert.That(open.Y + open.H, Is.LessThan(720), "inside the 720p stage with the five projects the server keeps at most");
         Assert.That(rig.H.RT.Errors, Is.Empty);
     }
+
+    /// <summary>The console opens only for the room the server marks as a lab (instance type 5, or the lab id with no type given): a
+    /// server that has no lab (the upstream one) never sends either, and an ordinary field of the data set does not open it.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheConsoleStaysShutOnTheOrdinaryFieldsOfTheDataSet(string set)
+    {
+        var (packs, _) = Data();
+        foreach (int id in new[] { 2000001, 2000062, 2000064, 2000023 })
+        {
+            Assert.That(Ms2.Formats.World.DesignLabField.IsDesignLab(id, null), Is.False, id.ToString());
+            Assert.That(GameMakerEntry.Decide(id, 0, true, false), Is.False, id.ToString());
+            Assert.That(GameMakerEntry.Decide(id, null, true, false), Is.False, id.ToString());
+            if (Ms2.Formats.World.FieldData.FindById(packs, id) is { } fd)
+                Assert.That(HomeMenuEntry.AllowsInteriorBuild(fd.Id, fd.MapType), Is.EqualTo(fd.MapType == 3), $"{id}: only homes build");
+        }
+        if (Ms2.Formats.World.FieldData.FindById(packs, Ms2.Formats.World.DesignLabField.MapId) is { } lab)
+        {
+            Assert.That(HomeMenuEntry.AllowsInteriorBuild(lab.Id, lab.MapType), Is.EqualTo(lab.MapType == 3), "the lab builds when its data says map type 3");
+            Assert.That(HomeMenuEntry.EntryMapType(lab.Id, lab.MapType), Is.EqualTo(0), "and opens no home menu");
+        }
+    }
 }
