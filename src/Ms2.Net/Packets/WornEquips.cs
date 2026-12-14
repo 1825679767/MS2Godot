@@ -77,8 +77,10 @@ public static class WornEquips
 
     /// <summary>The look with the held item (HeldItem.WornEquip, layer 5) on top: CEquipment::FUN_1411e2e40
     /// (equipment.cpp:970-985) draws per slot the item of the top layer, from 5 down, that is shown, so the held item's
-    /// first group (RH, the only one FUN_1411ec190 shows, equipment.cpp:2174-2196) replaces the worn right hand item
-    /// while the worn left hand item stays. Without a held item the look is unchanged.</summary>
+    /// first group (RH, the only one FUN_1411ec190 shows, equipment.cpp:2174-2196) replaces the worn right hand item. Its
+    /// other groups (the LH of every held object model) cover the worn items under it too: FUN_1411ec190 stores it in LH at
+    /// layer 5, not shown, and FUN_1411e46b0 tags every lower item of each of its groups Lower, so LH draws nothing while it
+    /// is held (<see cref="Drawn"/> with the held item's group slots). Without a held item the look is unchanged.</summary>
     public static IEnumerable<EquipItem> WithHeld(IEnumerable<EquipItem> look, EquipItem held) =>
         held == null ? look : look.Append(held);
 

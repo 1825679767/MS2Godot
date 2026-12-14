@@ -132,4 +132,10 @@ public class WornEquipsTests {
             Is.EqualTo(new long[] { 10, 12 }));
     }
 
+    [Test] public void AHeldObjectCoversTheWornLeftHandItem() {
+        // the held object (RH+LH, layer 5, listed last by WithHeld) tags the worn items of both hands Lower (FUN_1411e46b0)
+        var look = WornEquips.WithHeld(new[] { It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH), It(11100001, 2, EquipSlot.SH) },
+            It(18100005, 20, EquipSlot.RH)).ToList();
+        Assert.That(WornEquips.Drawn(look, Groups, _ => true).Select(e => e.Uid), Is.EqualTo(new long[] { 20, 2 }));
+    }
 }

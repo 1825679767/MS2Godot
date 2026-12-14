@@ -23,7 +23,8 @@ namespace Ms2Godot.Tests;
 /// <item>the horn caps without capAttach (11300050, 11300349) draw their "Editable Mesh" morph at CCapExtraData m_f58
 /// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph).</item>
 /// <item>the items drawn follow the client's Lower and Expired tags: an outfit overall hides the gear top and pants, outfit
-/// pants hide a gear overall, an expired cap lets the hat under it show, daggers draw in both hands (CheckLayerPick).</item>
+/// pants hide a gear overall, an expired cap lets the hat under it show, daggers draw in both hands and a held object
+/// hides the worn left hand item (CheckLayerPick).</item>
 /// </list>
 /// Positions are the drawn vertices in the skeleton's space (skinned ones through the Godot skin and pose).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
@@ -42,6 +43,7 @@ public partial class CapPlaceCheck : Node3D
     const int Crown = 11300000;
     const int NonCapAttachHat = 11300001;
     const int Dagger = 13100001;            // itemmodel/131.xml: one group, slot OH
+    const int HeldObject = 18100005;        // itemmodel/181.xml: RH and LH groups
 
     async System.Threading.Tasks.Task Run(List<string> fails)
     {
@@ -211,6 +213,19 @@ public partial class CapPlaceCheck : Node3D
         int rhId = equip.BuiltItem(v, EquipSlot.RH), lhId = equip.BuiltItem(v, EquipSlot.LH);
         GD.Print($"cap place layer pick: dagger {Dagger} in both hands: RH {rhId}, LH {lhId}");
         if (rhId != Dagger || lhId != Dagger) fails.Add($"layer pick: daggers {Dagger} in both hands draw RH {rhId}, LH {lhId}");
+
+        // a held object (RH+LH groups, layer 5) covers the worn left hand dagger too (FUN_1411e46b0 over every group)
+        var held = new EquipItem { Id = HeldObject, Uid = 9509, Slot = EquipSlot.RH, Amount = 1 };
+        equip.Reapply(v, hands, held: held);
+        await Settle();
+        rhId = equip.BuiltItem(v, EquipSlot.RH); lhId = equip.BuiltItem(v, EquipSlot.LH);
+        GD.Print($"cap place layer pick: holding {HeldObject} over the daggers: RH {rhId}, LH {lhId}");
+        if (rhId != HeldObject) fails.Add($"layer pick: the held {HeldObject} is not drawn in RH ({rhId})");
+        if (lhId != 0) fails.Add($"layer pick: the worn left hand dagger is drawn under the held {HeldObject} (LH {lhId})");
+        equip.Reapply(v, hands);
+        await Settle();
+        lhId = equip.BuiltItem(v, EquipSlot.LH);
+        if (lhId != Dagger) fails.Add($"layer pick: let go of {HeldObject}: the left hand dagger is not back (LH {lhId})");
         v.Free();
     }
 

@@ -261,16 +261,15 @@ public sealed class EquipApplier
     public Func<long> ServerNow = () => LiveSession.Instance?.ServerTime ?? 0;
 
     /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
-    /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons); the held item counts in RH only
-    /// (FUN_1411ec190 shows its first group alone, WornEquips.WithHeld). An expired item is not usable (CanUseItem).</summary>
-    List<EquipItem> Drawn(BuiltLook look, IEnumerable<EquipItem> items)
+    /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
+    /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
+    /// is not usable (CanUseItem).</summary>
+    List<EquipItem> Drawn(IEnumerable<EquipItem> items)
     {
         long now = ServerNow?.Invoke() ?? 0;
-        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(),
-            it => ReferenceEquals(it, look.Held) ? HeldSlots : GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
+        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
     }
 
-    static readonly EquipSlot[] HeldSlots = { EquipSlot.RH };
     readonly Dictionary<int, EquipSlot[]> groupSlots = new();
 
     /// <summary>The slots of an item model's groups (CItem::GetEquipSlot: each group's type), read once per item.</summary>
@@ -425,7 +424,7 @@ public sealed class EquipApplier
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
-        var list = Drawn(look, items);
+        var list = Drawn(items);
         look.Shown = list;
         foreach (var item in list) AddPart(look, item);
         Hide(look);
@@ -450,7 +449,7 @@ public sealed class EquipApplier
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
-        var list = Drawn(look, items);
+        var list = Drawn(items);
         var now = WornEquips.Shown(list);
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
@@ -729,7 +728,7 @@ public sealed class EquipApplier
     }
 
     /// <summary>The worn items with the held item on layer 5 on top (WornEquips.WithHeld, PC::vfunc_127): its RH entry is
-    /// the one drawn (with every group of its model), the worn left hand item stays. Keeps the held item and the worn hand
+    /// the one drawn (with every group of its model), and its LH group hides the worn left hand item (Drawn). Keeps the held item and the worn hand
     /// types: PC::FUN_141655ee0 (pc.cpp) takes the hand's item of layer 0, else 1, else 2, the first listed here (the gear
     /// is listed by layer, the outfits after it); an empty left hand holds the right hand item whose model has an LH
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
@@ -1108,7 +1107,7 @@ public sealed class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Drawn(look, items)) IdleEffectsOf(model, look, item, names, inBattle);
+        foreach (var item in Drawn(items)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
