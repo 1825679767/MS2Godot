@@ -68,6 +68,7 @@ public partial class HudScene
         me.CouplePartner = id => live.CouplePartnerOf(id);
         me.CoupleMaxDistance = World.FieldContents.Constants(assets.Packs).Int("CoupleEmotionMaxDistance", CoupleEmotionCast.DefaultMaxDistance);
         me.CouplePathLoader = LoadCouplePath;
+        me.InsertCoupleEffect = (fx, at) => live.ReleaseKeptEffect(live.SpawnKeptEffectAt(fx, at));
         Net.RemoteLayer.CouplePathLoader ??= LoadCouplePath;
         me.CoupleStop += notify => { if (CoupleReady(live) is { } h) CoupleEmotionInbound.Stop(notify, h, me.Couple); };
     }

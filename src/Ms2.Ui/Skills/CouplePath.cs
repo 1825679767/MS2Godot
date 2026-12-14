@@ -194,6 +194,19 @@ public sealed class CouplePath
     }
 
     /// <summary>
+    /// vfunc_24's angles (statecoupleemotion.cpp:581-595): the parent's world transform times the owner's local transform
+    /// as the path stands (no UpdateNif first), its rotation to angles (FUN_140a0b1f0: ToEulerAnglesXYZ times -57.2957764,
+    /// kept at a pole too) plus the end angles (m_posEnd).
+    /// </summary>
+    public Vector3 TeleportAngles(Vector3 posEnd)
+    {
+        var local = LocalAt(scene.Nodes[owner], time, localR);
+        Mul(world[parent].R, local.R, poseR);
+        ToAngles(poseR, out var a);
+        return posEnd + a;
+    }
+
+    /// <summary>
     /// FindPlacement @0x140b82230 (statecoupleemotion.cpp:818-897): from the owner's angles, turning z one degree a step
     /// for 360 steps, the owner, parent and peer world transforms moved so the owner is at the origin, the owner turned to
     /// the angles and put before the other two; the peer's and the owner's points (posStart plus their translations) must

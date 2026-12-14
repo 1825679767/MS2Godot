@@ -14,9 +14,13 @@ public readonly record struct CouplePartnerView(System.Numerics.Vector3 Position
 /// 0x95 or 0x96 it plays (0x96): the row's animations one after another, the body put each frame where the path nif's
 /// own node is (SyncWithPartner). The stop (<see cref="CoupleStop"/>, StateCoupleEmotion::Stop) is the HUD's: it sends
 /// mode 6 and the notice.
+/// The own warp (MyPC::FUN_141528e50, mypc.cpp:2789-2790) ends in the state's vfunc_24 (<see cref="CoupleTeleport"/>).
+/// Another PC's warp (PC::FUN_1416629d0, pc.cpp:3313-3354, from CSceneStateGame::OnUserMoveByPortal for a non-MyPC object)
+/// is not ported: the server sends UserMoveByPortal only to the moved player's own session, so no other PC is warped
+/// that way and nothing differs on screen.
 /// STILL-OPEN: the loop effects on the path's centre node (the text keys loopstart_effect_ / loopend_effect_ /
-/// loopreset_effect_, AddEffect / RemoveEffect), the teleport effect and the ground drop of vfunc_24 (whose caller is not
-/// found), SendRequestCube with a held item on the enter, and the base cast poll (FUN_1417b9460) in vfunc_8.
+/// loopreset_effect_, AddEffect / RemoveEffect), SendRequestCube with a held item on the enter, and the base cast poll
+/// (FUN_1417b9460) in vfunc_8.
 /// </summary>
 public partial class Player
 {
@@ -35,6 +39,8 @@ public partial class Player
     /// <summary>CoupleEmotionAnimInfo::Load: the path nif of an animation index (Data/Resource/Model/Path/...), null when
     /// it fails to load or lacks the owner / peer node.</summary>
     public Func<string, string, string, CouplePath> CouplePathLoader;
+    /// <summary>CEffectService::InsertEffect of a one-shot effect at a field point (MS2 axes), target kind 0.</summary>
+    public Action<string, System.Numerics.Vector3> InsertCoupleEffect;
     /// <summary>CoupleEmotionMaxDistance.</summary>
     public int CoupleMaxDistance = CoupleEmotionCast.DefaultMaxDistance;
 
@@ -212,5 +218,29 @@ public partial class Player
         var (pos, angles) = couplePath.OwnerPose(Couple.PosStart, Couple.PosEnd);
         GlobalPosition = new Vector3(pos.X, pos.Z, -pos.Y);
         if (angles is { } a) { yawDeg = targetYawDeg = a.Z; Visual.Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0); }
+    }
+    /// <summary>
+    /// StateCoupleEmotion::vfunc_24 (@0x140b811d0, statecoupleemotion.cpp:560-618) at the end of the own warp: the feet
+    /// dropped (<see cref="CoupleTeleport.DropZ"/>: GetGroundDistance(feet, 50), else the partner's height), the body turned
+    /// to the path's owner node plus the end angles (SetRotationAndTargetYaw; with no path the facing stays), and the row's
+    /// teleport effect at the feet. Any other state's vfunc_24 is State's empty one (state.cpp:745).
+    /// </summary>
+    void CoupleTeleport()
+    {
+        if (State != MoveState.CoupleEmotion) return;
+        var g = GlobalPosition;
+        float? dist = Ray(g, Vector3.Down, Ms2.Ui.Skills.CoupleTeleport.GroundReach, GroundGroups) is var (hit, _) ? g.Y - hit.Y : null;
+        float? partnerZ = CouplePartner?.Invoke(Couple.PartnerId) is { } p ? p.Position.Z : null;
+        g.Y = Ms2.Ui.Skills.CoupleTeleport.DropZ(g.Y, dist, partnerZ);
+        GlobalPosition = g;
+        if (couplePath != null)
+        {
+            var a = couplePath.TeleportAngles(Couple.PosEnd);
+            yawDeg = targetYawDeg = a.Z;
+            Visual.Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
+        }
+        if (coupleInfo == null) return;                                             // the m_pAnimInfo assert (:597)
+        if (!string.IsNullOrEmpty(coupleInfo.TeleportEffect))
+            InsertCoupleEffect?.Invoke(coupleInfo.TeleportEffect, new System.Numerics.Vector3(g.X, -g.Z, g.Y));
     }
 }

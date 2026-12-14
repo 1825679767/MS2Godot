@@ -620,6 +620,7 @@ public partial class Player
         fallTimerRunning = false;
         ClearHitReport();                                                           // GetHitReport()->FUN_140cfaf30()
         Push.Reset();                                                               // m_pushControl.Reset() (mypc.cpp:2758)
+        CoupleTeleport();                                                           // FUN_14166ccb0()->vfunc_24() (mypc.cpp:2789-2790)
         // CSceneStateGame::OnUserMoveByPortal (@0x141721a30, scenestategame.cpp:5789-5794) ->
         // UISceneGameBeautyShop::FUN_141ac9270 (@0x141ac9270, uiscenegame.cpp:690-696):
         // a portal warp inside the BeautyShop sub-scene (0x620001f) re-enters StateWaitingSelect (0xe).
