@@ -2091,7 +2091,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             return CanTradeItem(item, out _) ? 1 : hint ? 0 : 1;
         if (head == Ms2.Ui.Shop.ShopController.UiId)
             return ItemTradeRules.CanSellToShop(item, GemData, Now) ? 2 : hint ? 0 : 2;
-        if (head == StoreDialogController.UiId)
+        if (head == StoreDialogController.UiId || head == ObjectStoreDialogController.UiId)     // 0x4e47 and 0x4e78 (invenslot.cpp:1974)
             return BankAllowed(item) ? 3 : hint ? 0 : 3;
         if (head == FittingDollDialogController.UiId)
             return 4;
