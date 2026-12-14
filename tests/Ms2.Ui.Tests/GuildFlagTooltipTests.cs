@@ -214,11 +214,12 @@ public class GuildFlagTooltipTests
         readonly Action<ActionKeyTarget, ActionKeyTarget> leaveOld;
         /// <summary>PortalAction::vfunc_4 (the polled portal's accept): true unless the test refuses it.</summary>
         public Func<bool> AcceptPortal = () => true;
-        readonly Vec3 near = new(0, 0, 0), far = new(5000, 0, 0);
+        readonly Vec3 near = new(0, 0, 0), far;
 
         public WalkRig(GuildFlagTooltipController c, InteractObjectRow row, Dictionary<string, LiveInteractObject> props)
         {
             C = c;
+            far = new Vec3(Math.Max(5000, 10 + row.InteractionDistance + 500), 0, 0);   // out of the row's own range
             var host = new LiveInteractObjectsTests.Host
             {
                 FlagHidden = () => { Hides++; C.HideTooltip(); },
@@ -382,8 +383,7 @@ public class GuildFlagTooltipTests
         var bad = new List<string>();
         foreach (var row in rows)
         {
-            var near = new InteractObjectRow { Id = row.Id, Type = row.Type, InteractionDistance = 200, DisplayUrlType = row.DisplayUrlType };
-            var rig = new WalkRig(c, near, props);
+            var rig = new WalkRig(c, row, props);   // the table's own row, with its interaction distance
             rig.Polls(atFlag: true, 8);
             bool shown = c.Showing && c.ObjectName == "flag";
             rig.Hides = 0;

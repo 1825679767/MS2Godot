@@ -823,7 +823,7 @@ public partial class FieldContents : Node3D
             if (actionKeys.Due((uint)Time.GetTicksMsec()))
             {
                 var wasCurrent = actionKeys.Current;
-                // the interact and billboard keys share ActionKeyTarget values with others: read the key before the poll moves its flags
+                // ActionKeyTarget.Interact stands for the keys 4, 6, 8, 0xd, 0x11 and 0x12: read its key before the poll moves its flags
                 leaveWasCode = wasCurrent is Ms2.Ui.ActionKeyTarget.Interact or Ms2.Ui.ActionKeyTarget.BillBoard
                     && Ms2Godot.Net.LiveSession.Instance is { } wls ? wls.ActionKeyCode(wasCurrent) : -1;
                 if (cubeMode)
