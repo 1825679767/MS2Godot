@@ -382,9 +382,16 @@ public class AsDisplayObject : AsEventDispatcher
 
     RectD BoundsInParent() { var lb = LocalBounds(); return lb.IsEmpty ? lb : Matrix.Apply(lb); }
 
+    /// <summary>A size as Scaleform answers it: DisplayObjectBase::GetWidth / GetHeight (@0x1425f2a40 / @0x1425f1f60,
+    /// sfr_gfx_06.cpp:634-638 / :466-470) take the float bounds in twips, floor their size and turn it into pixels; the AS3
+    /// getters (sfr_as3_07.cpp:957 widthGet, :891 heightGet) hand that on. A scaled symbol's size can be a fraction of a twip
+    /// over a whole one (a 60 px frame at scale 1.567 = 94.02 px, 94 px in Scaleform), which CLIK lists measure their cells
+    /// with. The float cast is the client's RectF: a size a hair under a whole twip from double rounding stays whole.</summary>
+    internal static double WholeTwips(double px) => Math.Floor((double)(float)(px * 20.0)) / 20.0;
+
     [As] public double width
     {
-        get { var r = BoundsInParent(); return r.IsEmpty ? 0 : r.W; }
+        get { var r = BoundsInParent(); return r.IsEmpty ? 0 : WholeTwips(r.W); }
         set
         {
             var lb = LocalBounds(); if (lb.IsEmpty || lb.W == 0 || double.IsNaN(value)) return;
@@ -396,7 +403,7 @@ public class AsDisplayObject : AsEventDispatcher
     }
     [As] public double height
     {
-        get { var r = BoundsInParent(); return r.IsEmpty ? 0 : r.H; }
+        get { var r = BoundsInParent(); return r.IsEmpty ? 0 : WholeTwips(r.H); }
         set { var lb = LocalBounds(); if (lb.IsEmpty || lb.H == 0 || double.IsNaN(value)) return; scaleY = value / lb.H; }
     }
 

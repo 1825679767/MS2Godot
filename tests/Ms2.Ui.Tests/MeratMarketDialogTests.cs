@@ -97,6 +97,23 @@ public partial class MeratMarketDialogTests
         Assert.That(sent.OfType<MeretMarketSearchRequest>().Single().Cond.Page, Is.EqualTo(2), "a step back moves the page by four");
     }
 
+    /// <summary>m_itemList (a CLIK TileList that measures its cell from the first renderer, 184.02 px exact) fits one row of
+    /// eight in its 184 px: Scaleform's sizes are whole twips (DisplayObjectBase::GetHeight, sfr_gfx_06.cpp:466-470), so
+    /// the cell is 184 px in the client; the exact size fit no row at all.</summary>
+    [Test, GameData]
+    public void TheBlueprintListShowsOneRowOfEight()
+    {
+        var (_, model) = Tables();
+        var c = new BlueprintMarketDialogController { Send = _ => { } };
+        var (host, _, _) = Load(c, model);
+        c.Tick();
+        var list = host.Child("m_itemList");
+        Assert.That(Rt.IsNullish(list), Is.False, "m_itemList");
+        host.Invoke(list, "validateNow");
+        Assert.That((Rt.ToNumber(host.Get(list, "rowCount")), Rt.ToNumber(host.Get(list, "columnCount")), Rt.ToNumber(host.Get(list, "rowHeight"))),
+            Is.EqualTo((1.0, 8.0, 184.0)));
+    }
+
     [Test, GameData]
     public void ABannedSearchTextSendsNothing()
     {
