@@ -149,6 +149,41 @@ public class GuildPacketTests {
         Assert.That(g.Skills.Single(), Is.EqualTo(new GuildSkillState(3, 2, 0)));
     }
 
+    /// <summary>The string records of the guild info (CGuildInfo::FUN_1404cf1e0 f170.SetAt): the poster keys of the guild house.
+    /// A record of a key already there replaces it. The GMS2 info packet kept none before.</summary>
+    [Test]
+    public void TheInfoPacketKeepsItsPosterRecordsOnBothProfiles() {
+        Action<ByteWriter> records = w => {
+            w.WriteInt(3);
+            w.WriteInt(1); w.WriteUnicodeString("s/a/b/c/d/e"); w.WriteLong(5); w.WriteUnicodeString("x");
+            w.WriteInt(2); w.WriteUnicodeString("s/f/g/h/i/j"); w.WriteLong(6); w.WriteUnicodeString("");
+            w.WriteInt(1); w.WriteUnicodeString("s/k/l/m/n/o"); w.WriteLong(7); w.WriteUnicodeString("y");
+        };
+        var gms2 = GuildInfo.Read(R(w => {
+            w.WriteLong(7); w.WriteUnicodeString("Gd"); w.WriteUnicodeString("mark"); w.WriteByte(50);
+            w.WriteUnicodeString("tag"); w.WriteUnicodeString("hello"); w.WriteLong(11); w.WriteLong(12); w.WriteUnicodeString("Ma"); w.WriteLong(1000);
+            w.WriteByte(0); w.WriteInt(1000); for (int i = 0; i < 7; i++) w.WriteInt(i);
+            w.WriteByte(0); w.WriteInt(0); w.WriteInt(600); w.WriteInt(70); w.WriteBool(false); w.WriteInt(0);
+            w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);   // members, grades, skills, events
+            w.WriteInt(1); w.WriteInt(1); records(w);
+            w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+            w.WriteInt(0); w.WriteUnicodeString(""); w.WriteLong(0); w.WriteLong(0); for (int i = 0; i < 7; i++) w.WriteInt(0);
+        }), ProtocolProfile.Gms2);
+        Assert.That(gms2.Records.Select(x => (x.Key, x.Text, x.Value)), Is.EqualTo(new[] { (1, "s/k/l/m/n/o", 7L), (2, "s/f/g/h/i/j", 6L) }));
+        Assert.That((gms2.RecordText(1), gms2.RecordText(2), gms2.RecordText(3)), Is.EqualTo(("s/k/l/m/n/o", "s/f/g/h/i/j", "")));
+
+        var kms = GuildInfo.Read(R(w => {
+            w.WriteLong(7); w.WriteUnicodeString("Gd"); w.WriteUnicodeString("mark"); w.WriteByte(50);
+            w.WriteUnicodeString("tag"); w.WriteUnicodeString("hello"); w.WriteLong(11); w.WriteLong(12); w.WriteUnicodeString("Ma"); w.WriteLong(1000);
+            w.WriteByte(0); for (int i = 0; i < 8; i++) w.WriteInt(i);
+            w.WriteByte(0); w.WriteInt(0); w.WriteInt(600); w.WriteInt(70); w.WriteInt(8); w.WriteBool(false); w.WriteInt(0);
+            w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);
+            w.WriteByte(0); w.WriteInt(1); w.WriteInt(1); records(w);
+            w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+        }), ProtocolProfile.Kms2525);
+        Assert.That(kms.Records.Select(x => (x.Key, x.Text, x.Value)), Is.EqualTo(new[] { (1, "s/k/l/m/n/o", 7L), (2, "s/f/g/h/i/j", 6L) }));
+    }
+
     [Test]
     public void TheMemberSendsWriteTheirModeAndFields() {
         // guildmanager.cpp FUN_1413b71c0 (u8 3), SendGuildMode8 (8), SendGuildMode10 (10, u8 grade), SendGuildMode63 (0x3f),

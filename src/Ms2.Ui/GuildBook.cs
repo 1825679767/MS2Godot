@@ -597,6 +597,20 @@ public sealed class GuildBook
         return true;
     }
 
+    /// <summary>CGuildManager::UpdateGuildPoster(poster id, show) (@0x1413baef0, guildmanager.cpp:997): with feature 0x5b, every
+    /// guild poster object of the field with this house poster id draws its poster (<see cref="GuildPosterObjects"/>).</summary>
+    public event Action<int, bool> PosterChanged;
+
+    /// <summary>UpdateGuildPoster (@0x1413baef0): nothing without feature 0x5b.</summary>
+    public void UpdateGuildPoster(int posterId, bool show)
+    {
+        if (!FeatureEnabled(HouseFeature)) return;
+        PosterChanged?.Invoke(posterId, show);
+    }
+
+    /// <summary>CGuildInfo::FUN_1404d2220: the poster key the guild keeps for a house poster id ("" for none).</summary>
+    public string PosterKey(int posterId) => Info?.RecordText(posterId) ?? "";
+
     /// <summary>CFeatureManager::IsFeatureEnabled, for the house sends (feature 0x5b); off when unset.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
 
@@ -1560,10 +1574,13 @@ public sealed class GuildBook
                     ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_gain_contribution"), m.Value), 0xd);
                 break;
             case 0x3a:
-                // FUN_1413c3c40 (:2576): i64 the character, the user, i32 the poster, the text; vfunc_2 keeps them and
-                // UpdateGuildPoster(poster, 1) draws the guild house's poster (both STILL-OPEN: no guild house poster in the
-                // port). A named user is the line s_guild_notify_change_poster, kind 0xd. No in-guild check.
+                // FUN_1413c3c40 (:2576): i64 the character, the user, i32 the poster, the text; vfunc_2 (@0x1404d2150) keeps
+                // them (the text is the poster's file key, the character the value, the user the second string), a named user
+                // is the line s_guild_notify_change_poster, kind 0xd, and UpdateGuildPoster(poster, 1) draws the guild house's
+                // poster (PosterChanged). No in-guild check.
+                Info?.SetRecord(m.Value, m.Text, m.GuildId, m.Name);
                 if (m.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_change_poster"), m.Name), 0xd);
+                UpdateGuildPoster(m.Value, true);
                 break;
             case 0x23:
                 // OnPacketMemberAchievement (:2303): the line 0x3b6 / 0x3b7 with FUN_140d2d8a0(achieve, grade, text, date),

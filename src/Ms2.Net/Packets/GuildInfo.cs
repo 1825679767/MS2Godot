@@ -90,6 +90,24 @@ public sealed class GuildInfo {
     public int HouseLevel = 1, HouseTheme = 1;
     /// <summary>The string records of FUN_1404cf1e0: i32 key, unicode string, i64, unicode string (FUN_1404d4060).</summary>
     public List<(int Key, string Text, long Value, string Text2)> Records = new();
+
+    /// <summary>f170.SetAt(key, record) (CGuildInfo::FUN_1404cf1e0 @0x1404cf1e0 and vfunc_2 @0x1404d2150): the key's record is
+    /// replaced, else added.</summary>
+    public void SetRecord(int key, string text, long value, string text2)
+    {
+        for (int i = 0; i < Records.Count; i++)
+            if (Records[i].Key == key) { Records[i] = (key, text, value, text2); return; }
+        Records.Add((key, text, value, text2));
+    }
+
+    /// <summary>CGuildInfo::FUN_1404d2220 (@0x1404d2220, guilddef_1.cpp:2002): the key's first string, "" without a record. For a
+    /// guild house poster id that is the poster's file key.</summary>
+    public string RecordText(int key)
+    {
+        for (int i = 0; i < Records.Count; i++)
+            if (Records[i].Key == key) return Records[i].Text ?? "";
+        return "";
+    }
     /// <summary>CGuildNpc (ReadNpcs @0x1404cf490): i32 kind, i32 level.</summary>
     public List<(int Kind, int Level)> Npcs = new();
     /// <summary>CGuildNpcShopMgr::Read (@0x1404d8e80) shops: u16 id, i64 time, products (i32 item, u8 rank, i32 price, i32 count).</summary>
@@ -125,7 +143,7 @@ public sealed class GuildInfo {
         n = r.ReadByte(); for (int i = 0; i < n; i++) g.Skills.Add(GuildSkillState.Read(r));
         n = r.ReadByte(); for (int i = 0; i < n; i++) g.CustomEvents.Add((r.ReadInt(), r.ReadInt()));
         g.HouseLevel = r.ReadInt(); g.HouseTheme = r.ReadInt();
-        n = r.ReadInt(); for (int i = 0; i < n; i++) { r.ReadInt(); r.ReadUnicodeString(); r.ReadLong(); r.ReadUnicodeString(); }
+        n = r.ReadInt(); for (int i = 0; i < n; i++) g.SetRecord(r.ReadInt(), r.ReadUnicodeString(), r.ReadLong(), r.ReadUnicodeString());
         n = r.ReadByte(); for (int i = 0; i < n; i++) g.Npcs.Add((r.ReadInt(), r.ReadInt()));
         if (r.ReadBool()) ReadShops(r, g);
         g.StorageCount = r.ReadInt();
@@ -170,7 +188,7 @@ public sealed class GuildInfo {
     static void ReadTail(ByteReader r, GuildInfo g) {
         int n = r.ReadByte(); for (int i = 0; i < n; i++) g.CustomEvents.Add((r.ReadInt(), r.ReadInt()));
         g.HouseLevel = r.ReadInt(); g.HouseTheme = r.ReadInt();
-        n = r.ReadInt(); for (int i = 0; i < n; i++) g.Records.Add((r.ReadInt(), r.ReadUnicodeString(), r.ReadLong(), r.ReadUnicodeString()));
+        n = r.ReadInt(); for (int i = 0; i < n; i++) g.SetRecord(r.ReadInt(), r.ReadUnicodeString(), r.ReadLong(), r.ReadUnicodeString());
         n = r.ReadByte(); for (int i = 0; i < n; i++) g.Npcs.Add((r.ReadInt(), r.ReadInt()));
         if (r.ReadBool()) ReadShops(r, g);
         g.StorageCount = r.ReadInt();

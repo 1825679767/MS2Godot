@@ -19,6 +19,7 @@ public sealed class FieldRankingBoards
 {
     readonly IReadOnlyDictionary<FieldEntity, MultiMeshInstance3D> decals;
     InteractDisplayRanking ranking;
+    GuildPosterObjects posters;
 
     /// <summary>The boards whose picture is drawn now.</summary>
     public int Drawn { get; private set; }
@@ -40,20 +41,45 @@ public sealed class FieldRankingBoards
             if (objects[i].Display is { Picture.Length: > 0 } d) Show(objects[i], d.Picture);
     }
 
+    /// <summary>Draws the guild house posters (CInteractGuildPosterObject::UpdatePoster, <see cref="GuildPosterObjects"/>): each
+    /// poster that updates, and the ones the field's register updates now (vfunc_1).</summary>
+    public void BindPosters(GuildPosterObjects fill, IReadOnlyList<LiveInteractObject> objects)
+    {
+        if (fill == null || decals.Count == 0) return;
+        posters = fill;
+        posters.PictureChanged += Show;
+        posters.Start(objects);
+    }
+
     public void Detach()
     {
         if (ranking != null) ranking.PictureChanged -= Show;
         ranking = null;
+        if (posters != null) posters.PictureChanged -= Show;
+        posters = null;
         pictures.Clear();
     }
 
     void Show(LiveInteractObject o, string path)
     {
         if (o?.Entity == null || !decals.TryGetValue(o.Entity, out var node) || !GodotObject.IsInstanceValid(node)) return;
+        if (path.Length == 0)
+        {
+            // a blocked poster: the client sets its default texture; the mesh shows its own decal again
+            if (node.MaterialOverride != null) { node.MaterialOverride = null; Drawn--; }
+            return;
+        }
         // _waccess fails, or the file is decoding off the main thread: the mesh keeps its own decal until it is cached
-        if (pictures.Picture(path, () => { if (ranking != null && o.Display?.Picture == path) Show(o, path); }) is not { } tex) return;
+        if (pictures.Picture(path, () => Redraw(o, path)) is not { } tex) return;
         if (node.MaterialOverride == null) Drawn++;
         CubeLookDraw.Apply(node, tex);
+    }
+
+    // the file is cached now: a board shows its picture if it is still the board's, a poster asks its own file again
+    void Redraw(LiveInteractObject o, string path)
+    {
+        if (o.Kind == GuildPosterObjects.PosterKind) posters?.UpdatePoster(o, true);
+        else if (ranking != null && o.Display?.Picture == path) Show(o, path);
     }
 
     /// <summary>The picture at a board's path: a profile picture's or a guild mark's file, from the texture cache; a file only on
@@ -62,6 +88,8 @@ public sealed class FieldRankingBoards
     {
         Cached = (mark, file) => Net.ProfileImageService.TryCached(Dir(mark), file, out var t) ? t : null,
         Warm = (mark, file, done) => Net.ProfileImageService.Warm(Dir(mark), file, done),
+        CachedPoster = file => Net.ProfileImageService.TryCached(Net.ProfileImageService.PosterDir, file, out var t) ? t : null,
+        WarmPoster = (file, done) => Net.ProfileImageService.Warm(Net.ProfileImageService.PosterDir, file, done),
     };
 
     static string Dir(bool mark) => mark ? Net.ProfileImageService.GuildDir : Net.ProfileImageService.Dir;

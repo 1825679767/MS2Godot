@@ -18,6 +18,22 @@ public class InteractObjectsDataTests
     static bool IsInteract(FieldEntity e) =>
         string.Equals(e.ModelName, "MS2InteractObject", StringComparison.OrdinalIgnoreCase) || e.HasMixin("MS2InteractObject");
 
+    /// <summary>The guild poster rows (kind 7, CInteractGuildPosterObject): every one carries its house poster id from the
+    /// row's guild element (interactobjectdata.cpp:382-383), distinct per row, and no other kind carries one.</summary>
+    [Test]
+    [GameData]
+    public void EveryGuildPosterRowHasItsHousePosterId()
+    {
+        using var packs = Packs();
+        var table = InteractObjectTable.Shared(packs);
+        var posters = table.Rows.Where(r => r.Type == GuildPosterObjects.PosterKind).ToList();
+        TestContext.WriteLine($"{posters.Count} poster rows: " + string.Join(", ", posters.Select(r => $"{r.Id}->{r.HousePosterId}")));
+        Assert.That(posters, Is.Not.Empty);
+        Assert.That(posters.Where(r => r.HousePosterId <= 0).Select(r => r.Id), Is.Empty);
+        Assert.That(posters.Select(r => r.HousePosterId).Distinct().Count(), Is.EqualTo(posters.Count));
+        Assert.That(table.Rows.Where(r => r.Type != GuildPosterObjects.PosterKind && r.HousePosterId != 0).Select(r => r.Id), Is.Empty);
+    }
+
     /// <summary>GitHub issue #76, the whole list: every interact row's reactAni (the cast animation StateInteraction 0x8a plays
     /// with the row's reactTime bar) is a sequence both pc bodies have, so the hold has a clip to hold. Its kf cycle (0 loop, 1
     /// back and forth, 2 clamp) is counted: a clamped clip is the case the old once-only play ended early on; the cast holds

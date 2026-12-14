@@ -47,6 +47,32 @@ public class RankingBoardPicturesTests
     }
 
     [Test]
+    public void AGuildPosterIsDecodedFromThePosterFolderAndDrawsAfterItsDecode()
+    {
+        var cache = new Dictionary<string, Tex>();
+        var decodes = new List<(string File, Action<bool> Done)>();
+        var marks = new List<string>();
+        var p = new RankingBoardPictures<Tex>
+        {
+            Warm = (_, file, _) => marks.Add(file),
+            CachedPoster = file => cache.GetValueOrDefault(file),
+            WarmPoster = (file, done) => decodes.Add((file, done)),
+        };
+        string path = GuildPosterObjects.Folder + "/ab_1_2";
+        int redraws = 0;
+        Assert.That(p.Picture(path, () => redraws++), Is.Null, "not cached: nothing drawn");
+        Assert.That(p.Picture(path, () => redraws++), Is.Null);
+        Assert.That(decodes.Select(d => d.File), Is.EqualTo(new[] { "ab_1_2" }), "one decode for two posters of the same file");
+        Assert.That(marks, Is.Empty, "not the mark or profile folder");
+        var tex = new Tex();
+        cache["ab_1_2"] = tex;
+        decodes[0].Done(true);
+        Assert.That(redraws, Is.EqualTo(2));
+        Assert.That(p.Picture(path, null), Is.SameAs(tex));
+        Assert.That(p.Waiting, Is.Zero);
+    }
+
+    [Test]
     public void AFailedDecodeOrAFieldLeftDrawsNothing()
     {
         var decodes = new List<Action<bool>>();

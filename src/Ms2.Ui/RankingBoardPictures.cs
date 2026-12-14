@@ -25,18 +25,30 @@ public sealed class RankingBoardPictures<T> where T : class
     /// <summary>The files being decoded now.</summary>
     public int Waiting => waiting.Count;
 
-    /// <summary>The texture to draw for a board's picture path now: a cached profile picture or guild mark. Null for a default
-    /// picture, a file not there, or a file being decoded; in that last case <paramref name="redraw"/> runs once it is cached.</summary>
+    /// <summary>The cached texture of a guild poster's file (GuildPosterObjects), or null.</summary>
+    public Func<string, T> CachedPoster = _ => null;
+
+    /// <summary>Decodes a guild poster's file off the main thread, as <see cref="Warm"/> does for the others.</summary>
+    public Action<string, Action<bool>> WarmPoster = (_, done) => done(false);
+
+    /// <summary>The texture to draw for a picture path now: a cached profile picture, guild mark or guild poster. Null for a
+    /// default picture, a file not there, or a file being decoded; in that last case <paramref name="redraw"/> runs once it is cached.</summary>
     public T Picture(string path, Action redraw)
     {
         bool mark;
         string file;
         if (ProfileImages.FileOfPath(path) is { } profile) { mark = false; file = profile; }
         else if (GuildMarks.FileOfPath(path) is { } guildMark) { mark = true; file = guildMark; }
+        else if (GuildPosterObjects.FileOfPath(path) is { Length: > 0 } poster)
+            return Picture("s/" + poster, () => CachedPoster(poster), done => WarmPoster(poster, done), redraw);
         else return null;
         if (file.Length == 0) return null;
-        if (Cached(mark, file) is { } t) return t;
-        string key = (mark ? "m/" : "p/") + file;
+        return Picture((mark ? "m/" : "p/") + file, () => Cached(mark, file), done => Warm(mark, file, done), redraw);
+    }
+
+    T Picture(string key, Func<T> cached, Action<Action<bool>> warm, Action redraw)
+    {
+        if (cached() is { } t) return t;
         if (waiting.TryGetValue(key, out var redraws))
         {
             if (redraw != null) redraws.Add(redraw);
@@ -44,7 +56,7 @@ public sealed class RankingBoardPictures<T> where T : class
         }
         waiting[key] = redraw != null ? new List<Action> { redraw } : new List<Action>();
         int g = generation;
-        Warm(mark, file, ok =>
+        warm(ok =>
         {
             if (g != generation || !waiting.Remove(key, out var those) || !ok) return;
             foreach (var r in those) r();

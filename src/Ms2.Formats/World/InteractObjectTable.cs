@@ -32,6 +32,9 @@ public sealed class InteractObjectRow
     public string DisplayIndirectUrl = "";
     public int DisplayUrlType;
 
+    // <guild> (m_guild, interactobjectdata.cpp:382-383): the guild house poster's id (CInteractGuildPosterObject::GetHousePosterId).
+    public int HousePosterId;
+
     // <gathering>
     public int GatheringRecipeId;
 
@@ -142,6 +145,9 @@ public sealed class InteractObjectTable
                             case "displayURL":
                                 row.DisplayIndirectUrl = sub.GetAttribute("indirectURL") ?? "";
                                 row.DisplayUrlType = Int(sub.GetAttribute("type"));
+                                break;
+                            case "guild":
+                                row.HousePosterId = Int(sub.GetAttribute("housePosterId"));
                                 break;
                             case "gathering":
                                 row.GatheringRecipeId = Int(sub.GetAttribute("receipeID"));

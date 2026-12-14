@@ -514,6 +514,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
             BindInteracts(lsInteract, Interacts);
             RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
+            RankingBoards.BindPosters(lsInteract.GuildPosters, lsInteract.InteractObjects?.All);   // the guild house posters (UpdatePoster)
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();

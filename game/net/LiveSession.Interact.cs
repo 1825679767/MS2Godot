@@ -50,6 +50,24 @@ public partial class LiveSession
         ProfileImageService.Images.Ready += boardImagesReady = (charId, key) => r.PictureArrived(false, charId, key);
         return r;
     }
+    Ms2.Ui.GuildPosterObjects guildPosters;
+    /// <summary>The guild house posters' fill (CInteractGuildPosterObject::UpdatePoster), updated by the guild packet that changes
+    /// a poster (CGuildManager::UpdateGuildPoster) and once when the field registers them.</summary>
+    public Ms2.Ui.GuildPosterObjects GuildPosters => guildPosters ??= NewGuildPosters();
+
+    Ms2.Ui.GuildPosterObjects NewGuildPosters()
+    {
+        var p = new Ms2.Ui.GuildPosterObjects
+        {
+            PosterKey = id => Guilds.PosterKey(id),
+            Blocked = key => GameOptions.Blind.IsBlocked(5, key),
+            Exists = name => name.Length > 0 && Godot.FileAccess.FileExists(ProfileImageService.PosterDir + name),
+            FeatureEnabled = id => Guilds.FeatureEnabled(id),
+            Objects = () => InteractObjects?.All ?? (IReadOnlyList<LiveInteractObject>)Array.Empty<LiveInteractObject>(),
+        };
+        Guilds.PosterChanged += (id, show) => p.UpdateGuildPoster(id, show);
+        return p;
+    }
     /// <summary>The boards' Ready handlers on the static picture services, removed when the session leaves (_ExitTree).</summary>
     Action<long, string> boardMarksReady, boardImagesReady;
     /// <summary>The field's interact draws (World.FieldInteractDraws.Apply): each object state change, set while the field is up.</summary>
