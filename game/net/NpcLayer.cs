@@ -1295,6 +1295,8 @@ public sealed partial class NpcLayer
     void Play(Inst i, int seqId, float speed = 1f, bool force = false, bool hold = false)
     {
         var a = Anim(i.Model, seqId, i.Baked != null);
+        // the play sets the height off the ground from the name first (animationmanager.cpp:266-271), 0 for one the body lacks
+        i.LiftDropped = a == null;
         if (a == null) { SequencesMissing++; return; }
         var (name, key) = SeqName(seqId);
         if (force || i.Playing != name)
@@ -1391,7 +1393,8 @@ public sealed partial class NpcLayer
     }
 
     /// <summary>GameObject m_unk_108 of the npc: the playing sequence's height off the ground (vfunc_43 from
-    /// AnimationManager's play, animationmanager.cpp:267-269), 0 once a played sequence was missing from the model.</summary>
+    /// AnimationManager's play, animationmanager.cpp:267-269), 0 while the last sequence asked for is missing from the model;
+    /// the next play of one it has sets it again (a revived npc whose death sequence was missing gets its height back).</summary>
     static float SequenceLift(Inst i) =>
         !i.LiftDropped && i.Model != null && i.Model.Lift.TryGetValue(i.Sequence, out var l) ? l : 0;
 
@@ -1609,7 +1612,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) return null;
+        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id);
         return i.Sequence == seq.Id ? i.Playing : null;
     }
@@ -1631,7 +1634,7 @@ public sealed partial class NpcLayer
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
         i.LastCastSequence = name;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) return null;
+        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id, i.CastSpeed, force);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {id} cast {name} at speed {i.CastSpeed:0.###} (attack speed {i.AttackSpeed}, sequenceSpeed {motion.SequenceSpeed}){(force ? ", from its start" : "")}");
         return i.Sequence == seq.Id ? i.Playing : null;
@@ -2789,7 +2792,8 @@ public sealed partial class NpcLayer
     bool PlayNamed(Inst i, string name, float speed, bool force)
     {
         var seq = i.Model?.Kfm.ByName(name);
-        if (seq == null || !force && seq.Id == i.Sequence) return false;
+        if (seq == null) { i.LiftDropped = i.Model != null; return false; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (!force && seq.Id == i.Sequence) return false;
         int before = SequencesPlayed;
         Play(i, seq.Id, speed, force);
         return SequencesPlayed != before;
