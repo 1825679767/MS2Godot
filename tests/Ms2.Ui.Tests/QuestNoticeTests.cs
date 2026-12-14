@@ -39,6 +39,7 @@ public class QuestNoticeTests
         public readonly QuestBook Book = new();
         public readonly QuestNotices Notices;
         public readonly List<string> Log = new();
+        public int TalkEnds;
         public readonly List<(int Type, string Text, int Duration)> Banners = new();
         public Rig(QuestTable table)
         {
@@ -51,6 +52,7 @@ public class QuestNoticeTests
                 Notice = (s, k) => Log.Add("notice " + k + " " + s),
                 MessageBox = s => Log.Add("box " + s),
                 CommonById = id => "common" + id,
+                EndTalk = () => TalkEnds++,
             };
             Book.ProgressDecoded += Notices.ProgressDecoded;
             Book.Rewarded += Notices.Rewarded;
@@ -121,6 +123,8 @@ public class QuestNoticeTests
         Assert.That(r.Log.Take(4), Is.EqualTo(new[] { "box common1518", "box common1519", "box common1520", "box common1522" }));
         Assert.That(r.Log[4], Does.StartWith("box "));
         Assert.That(r.Log[5], Does.StartWith("notice 1 "));
+        // ShowQuestErrorMessage ends with SendNpcTalkMode0 for every code, shown or not (questmanager_2.cpp:1205)
+        Assert.That(r.TalkEnds, Is.EqualTo(8));
     }
 
     [DataCase("MS2_DATA", "KR")]
