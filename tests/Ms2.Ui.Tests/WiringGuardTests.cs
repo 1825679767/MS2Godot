@@ -158,4 +158,93 @@ public class WiringGuardTests
         Assert.That(f, Does.Contain("FieldLights.Clear();"), "a field's build drops the previous field's light set (tests/field_lights_swap.tscn)");
         Assert.That(f, Does.Contain("FieldLights.Clear(lightSet);"), "a leaving field drops its own light set");
     }
+    /// <summary>CameraMgr::FUN_140af1de0 (camera.cpp:1687-1706) hands the shaken eye to the running mode's vfunc_3: the trigger
+    /// camera's own modes and the home and tool modes show it, the local mode places its next camera at once, and the home mode
+    /// (CCameraMode::vfunc_3, no m_f0) does not snap the shown camera.</summary>
+    [Test]
+    public void EveryCameraModeTakesTheShake()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("the shakes only run their time"));
+        Assert.That(f, Does.Contain("if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) TriggerCamera.Local?.PlaceNext();"),
+            "the lock, fly-by, action, local and look-center modes show the shake; the local mode takes its placed camera next");
+        int home = f.IndexOf("void UpdateHomeCamera(double dt)", StringComparison.Ordinal);
+        Assert.That(home, Is.GreaterThan(-1));
+        int end = f.IndexOf("void Shake()", home, StringComparison.Ordinal);
+        string body = f.Substring(home, end - home);
+        Assert.That(body, Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the home mode shows the shake");
+        Assert.That(body, Does.Not.Contain("Shake();"), "the home mode's vfunc_3 clears no m_f0: no snap");
+        int free = f.IndexOf("void UpdateFreeCamera(", StringComparison.Ordinal);
+        Assert.That(free, Is.GreaterThan(-1));
+        Assert.That(f.Substring(free, home - free), Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the tool mode shows the shake");
+    }
+
+    /// <summary>The home camera copies the mode left's farthest zoom (cameramode.cpp:84-88, :285): the free or trigger camera's after
+    /// a guide Focus under it (OtherModeFarthest), cleared when the follow or home mode is current.</summary>
+    [Test]
+    public void TheHomeCameraCopiesTheFreeOrTriggerCamerasFarthestZoom()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("ours has none and passes the follow camera's"));
+        Assert.That(f, Does.Contain("homeCamera.Enter(pend.Offset, pend.Up, target, otherModeFarthest.Copy(homeCameraOn ? homeCamera.MaxZoom : null, zoom.MaxZoom));"));
+        Assert.That(f, Does.Contain("focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow, otherModeFarthest);"));
+        Assert.That(f, Does.Contain("if (CameraModeType == World.TriggerCamera.Target) otherModeFarthest.Clear();"));
+        Assert.That(f, Does.Contain("otherModeFarthest.Clear(); // SetMode(2)"));
+    }
+
+    [Test]
+    public void TheLocalModesMoveInputTakesTheModesShownRotationNotTheCameraMovePath()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("what the client's move input reads of the camera in the local mode"));
+        Assert.That(f, Does.Contain("camera.GlobalTransform = s.Transform(); modeShown = camera.GlobalBasis;"));
+        Assert.That(f, Does.Contain("if (targetSubMode && modeShown is { } shownBasis)"));
+        Assert.That(f, Does.Contain("var f = -shownBasis.Z;"));
+        int read = f.IndexOf("if (targetSubMode && modeShown is { } shownBasis)");
+        Assert.That(read, Is.GreaterThan(f.IndexOf("if (TriggerCamera?.MoveOn == true) MoveCamera((float)delta);")), "read after the path frame, from the basis kept before it");
+        Assert.That(Source("game/scripts/Player.cs"), Does.Contain("ProcessPriority = -1;"), "the player steps before the field: the last frame's rotation");
+    }
+
+    [Test]
+    public void TheCameraMovePathHangsUnderTheCameraTargetsModel()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("takes no path here"));
+        Assert.That(f, Does.Not.Contain("player == null || CameraOffOwnPlayer || p == null"), "an off-own-player target no longer drops the path");
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Of(cameraTargetNone, npcId, cameraTargetOther != null) switch"));
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Npc => ObjectModel?.Invoke(npcId),"));
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Other => cameraTargetOther.Model?.Invoke(),"));
+        // camera.cpp:2230-2233: a target with no model root starts no path (no fallback to the Y-up node, the path is Z-up).
+        Assert.That(f, Does.Contain("var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>();"));
+        Assert.That(f, Does.Not.Contain("SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root"));
+        Assert.That(f, Does.Contain("if (model == null) return false;"));
+        Assert.That(Source("game/net/RemoteLayer.LocalCamera.cs"), Does.Contain("is { Placeholder: false, Body: { } npc }"), "a placeholder npc has no model");
+        Assert.That(Source("game/net/RemoteLayer.LocalCamera.cs"), Does.Contain("field.ObjectModel = ModelOf;"));
+        Assert.That(Source("game/ui/HudScene.Observe.cs"), Does.Contain("Model = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id)?.Visual"));
+        Assert.That(Source("game/net/LiveSession.Ride.cs"), Does.Contain("Model = () => remote?.RideeOf(ownerId)?.Visual"));
+        Assert.That(Source("game/net/LiveSession.CubeLift.cs"), Does.Contain("Model = () => constructionGuides?.RootOf(g)"));
+    }
+
+    /// <summary>The changeCameraAngle key (uiscenegame.cpp:1455-1461, camera.cpp:1241-1248) flips the toggle, and the follow,
+    /// home and local modes' vfunc_11 (targetcameramode.cpp:402-408, homecameramode.cpp:355-360) take m_ac / m_a4 while it is on.</summary>
+    [Test]
+    public void TheChangeCameraAngleKeyFlipsTheToggleAndTheModesTakeItsFov()
+    {
+        var hud = Source("game/ui/HudScene.FieldShortcuts.cs");
+        Assert.That(hud, Does.Contain("if (CameraAngleToggle.IsKey(hudModel.Keys, key))"), "the bound key is read through the key table");
+        Assert.That(hud, Does.Contain("f.ChangeCameraAngle();"));
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle m_240, camera.cpp:1241-1248, 1440-1445) is not ported"));
+        int change = f.IndexOf("public void ChangeCameraAngle()", StringComparison.Ordinal);
+        Assert.That(change, Is.GreaterThan(-1));
+        string body = f.Substring(change, f.IndexOf("void ApplyCameraOption(", change, StringComparison.Ordinal) - change);
+        Assert.That(body, Does.Contain("Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)"), "the follow mode only");
+        Assert.That(body, Does.Contain("cameraAngleOn = !cameraAngleOn;"));
+        Assert.That(body, Does.Contain("((World.ILocalCameraFollow)this).Retarget(null);"), "vfunc_33's vfunc_10: the re-target");
+        int follow = f.IndexOf("void SetFollowFov(float fov)", StringComparison.Ordinal);
+        Assert.That(f.Substring(follow, 120), Does.Contain("fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);"), "the follow and home fov");
+        Assert.That(f, Does.Contain("local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local mode's inherited vfunc_11");
+        Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
+        Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));"), "the field load (FUN_140aeb070)");
+    }
 }

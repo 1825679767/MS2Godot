@@ -166,6 +166,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     Ms2.Ui.RainCubeHeights rainHeights;
     /// <summary>An object's MS2 position and facing Z rotation in degrees (WorldService::FUN_141bd1200, LocalCamera NPC target).</summary>
     public Func<int, (System.Numerics.Vector3 Position, float RotZ)?> ObjectPose;
+    /// <summary>FUN_141b6efc0 of the npc or remote pc of an object id (WorldService::FUN_141bd1200): its drawn model's node, null
+    /// without one.</summary>
+    public Func<int, Node3D> ObjectModel;
     /// <summary>WorldService::FUN_141bd9e60 / FUN_141bda050: fade other PCs and NPCs except skipId for LocalCamera NPC target.</summary>
     public Action<bool, float, int> FadeOthersForLocalCamera;
     (System.Numerics.Vector3 Offset, System.Numerics.Vector3 Up)? homeCameraPending;   // ApplyHomeCamera before the player stands
@@ -529,7 +532,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         zoom.Setting = cam;
         zoom.Reset();
         var camOption = GameOptions.Current.CameraOption;
-        modeFov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode);
+        // CameraMgr::FUN_140aeb070 (camera.cpp:911-912): the fov step's fov through the follow mode's vfunc_11, so m_ac while
+        // the changeCameraAngle toggle is on (CameraAngleToggle)
+        modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));
         Fade.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(camOption));   // MyPC::vfunc_10 (mypc.cpp:1001)
         try
         {
@@ -1318,22 +1323,45 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov)
     {
-        if (TriggerCamera?.Local is { } local) local.SetFov(fov);
+        // the local mode's vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
+        if (TriggerCamera?.Local is { } local) local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov));
         else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
         SetFollowFov(fov);
     }
 
     // CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on the follow mode: m_setting.m_0, and the
-    // camera's fov while this mode places it. STILL-OPEN: the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle
-    // m_240, camera.cpp:1241-1248, 1440-1445; set by the key action 0x493f6, uiscenegame.cpp:1455-1458, a row of the options input
-    // page 13 with no default key) is not ported: the toggle also makes vfunc_16 and vfunc_33 read m_b0 (+0xb0), which the client
-    // never writes (ctor @0x14183a020), so the camera it shows has no recoverable distance and the fov is always the given one.
+    // camera's fov while this mode places it; m_ac (40) in place of the given fov while the changeCameraAngle toggle is on
+    // (CameraMgr::FUN_140af01d0, camera.cpp:1440-1445). The home mode's vfunc_11 (homecameramode.cpp:355-360) does the same
+    // with m_a4 (40), and the home mode shows this fov here.
     void SetFollowFov(float fov)
     {
+        fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);
         modeFov = fov;
         if (camera == null || triggerCameraShown) return;
         camera.Fov = fov;
         RasterOrigin();
+    }
+
+    /// <summary>CameraMgr m_240, the changeCameraAngle toggle (<see cref="Ms2.Ui.CameraAngleToggle"/>): CameraMgr is one for the
+    /// session and the field leave (FUN_140aead90) does not clear it, so it is static here.</summary>
+    static bool cameraAngleOn;
+
+    /// <summary>The changeCameraAngle toggle is on (CameraMgr::FUN_140af01d0).</summary>
+    public static bool CameraAngleOn => cameraAngleOn;
+
+    /// <summary>
+    /// UISceneGame::vfunc_13's changeCameraAngle key (uiscenegame.cpp:1455-1461): with the field camera set up, CameraMgr::
+    /// FUN_140aefa70 (camera.cpp:1241-1248) flips m_240 when the follow mode is current, then runs its vfunc_33
+    /// (targetcameramode.cpp:473-494): vfunc_16 sets the farthest distance (the option's m_23c; with the toggle on m_b0, which
+    /// the client never writes: ours keeps the option's, see <see cref="Ms2.Ui.CameraAngleToggle"/>), vfunc_11 the fov (the fov step's,
+    /// or m_ac 40), vfunc_12 the field's yaw (plus m_a8, 0) and vfunc_10 the re-target (m_f0 = 0, SetTarget(target, 1)).
+    /// </summary>
+    public void ChangeCameraAngle()
+    {
+        if (!Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)) return;
+        cameraAngleOn = !cameraAngleOn;
+        SetFollowFov(Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode));
+        ((World.ILocalCameraFollow)this).Retarget(null);
     }
 
     /// <summary>
@@ -1351,7 +1379,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, option, MouseMode);
             float scale = Ms2.Formats.Options.CameraOptions.LooseScale(option);
             SetLoose(scale);
-            if (TriggerCamera?.Local is { } local) local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+            if (TriggerCamera?.Local is { } local)
+            {
+                local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+                if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
+            }
             SetFollowFov(fov);
         }
         Fade?.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(option));
@@ -1559,6 +1591,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             UpdateHomeCamera(dt);
             return;
         }
+        if (CameraModeType == World.TriggerCamera.Target) otherModeFarthest.Clear();   // the follow mode is current
         if (CameraTarget is not { } p) return;   // vfunc_8 stops without a target: the camera holds where it is
         var ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
         CameraYaw = ms2yaw;
@@ -1728,8 +1761,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         player.CameraYaw = Mathf.Atan2(shown.Basis.Z.X, shown.Basis.Z.Z);   // movement is camera relative
         player.CameraEuler = setting.Rotation;
         SetFogBias(DefaultFogBias);
-        var none = System.Numerics.Vector3.Zero;
-        Net.CameraShakes.Effects.Update(Net.CameraShakes.Now, ref none);   // STILL-OPEN: the mode's own vfunc_3 shake
+        // CToolCameraMode::vfunc_3 (toolcameramode.cpp:231) clamps the moved eye and sets it through CCameraMode::vfunc_3; the tool
+        // mode reads it back only when it moves the eye (:143, :172), which would keep the move as the lock mode would. Ours
+        // shows the shake as this frame's offset (the tool mode is a developer view, not a retail one).
+        Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
     }
 
     /// <summary>CHomeCameraMode::vfunc_8: <see cref="HomeCameraMode.Update"/> with the field's shown camera, as the follow mode does.</summary>
@@ -1744,10 +1779,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             homeCameraPending = null;
             homeCamera.Setting = cam;
             homeCamera.ExtraDistance = ExtraDistance();   // the mode's ctor and vfunc_24 (homecameramode.cpp:128, :383)
-            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285). STILL-OPEN: from the free or a trigger camera with
-            // no home camera under it, the client copies that mode's m_54 (the guide distance after a Focus under it); ours has none
-            // and passes the follow camera's.
-            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);
+            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285): the home camera's under it, the free or trigger
+            // camera's after a guide Focus under it, else the follow camera's (Ms2.Ui.OtherModeFarthest)
+            homeCamera.Enter(pend.Offset, pend.Up, target, otherModeFarthest.Copy(homeCameraOn ? homeCamera.MaxZoom : null, zoom.MaxZoom));
+            otherModeFarthest.Clear();
             homeCameraOn = true;
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
@@ -1755,7 +1790,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         homeCamera.Update(target, (float)dt, ZoomAxis(), this);
         zoomInput = 0;
         SetFogBias(homeCamera.Distance);
-        Shake();
+        // the home mode takes CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97; CHomeCameraMode has none): the shake moves
+        // m_setting.m_c only, and vfunc_37 sets it from m_dc again the next frame (homecameramode.cpp:557-559), so the shake is
+        // this frame's offset and the shown camera does not snap (no m_f0, unlike the follow mode's Shake)
+        Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
     }
 
     /// <summary>
@@ -1824,8 +1862,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         focus.GuideDistance = guideCamDistance;
         focus.GuideZoomVelocity = guideCamZoomVelocity;
         bool follow = !freeCameraOn && !homeCameraOn && CameraModeType == World.TriggerCamera.Target;
-        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow);   // the field data's m_23c
+        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow, otherModeFarthest);   // the field data's m_23c
     }
+
+    /// <summary>The free or trigger camera's farthest zoom when no home camera is under it, which the home camera copies on entry.</summary>
+    readonly Ms2.Ui.OtherModeFarthest otherModeFarthest = new();
 
     /// <summary>
     /// Scripted runs (MoveProof view): the zoom distance (m_50, clamped to MinCameraDistance .. farthest + player height),
@@ -1893,16 +1934,29 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>
     /// CameraMgr::FUN_140af0e40 (camera.cpp:2199-2313) for a cameraMove part: with attachToNode it needs the camera target
-    /// (FUN_140a38d60), whose model root the camera path hangs under (<see cref="World.TriggerCamera.StartMove"/>); the path
-    /// is the part's nif in Resource/Model/Camera, loaded once per field. True when the path started.
-    /// STILL-OPEN: a camera target other than the own player (a trigger's npc target, an observed player) takes no path here.
+    /// (FUN_140a38d60), whose model root (FUN_141b6efc0, :2206) the camera path hangs under (<see cref="World.TriggerCamera.StartMove"/>);
+    /// the path is the part's nif in Resource/Model/Camera, loaded once per field. The target is the one <see cref="Ms2.Ui.CameraMoveTarget"/>
+    /// picks: none returns (:2204-2205); the local mode's npc (<see cref="ObjectModel"/>), the watched pc, ridee or construction
+    /// guide (<see cref="OtherCameraTarget.Model"/>) or the own pc. True when the path started.
     /// </summary>
     public bool StartCameraMove(Ms2.Formats.World.EffectCameraMoveParam p, float startDelay)
     {
-        if (TriggerCamera == null || player == null || CameraOffOwnPlayer || p == null) return false;
+        if (TriggerCamera == null || player == null || p == null) return false;
+        int npcId = TriggerCamera.NpcTargetId;
+        Node3D root = Ms2.Ui.CameraMoveTarget.Of(cameraTargetNone, npcId, cameraTargetOther != null) switch
+        {
+            Ms2.Ui.CameraMoveTarget.Kind.Npc => ObjectModel?.Invoke(npcId),
+            Ms2.Ui.CameraMoveTarget.Kind.Other => cameraTargetOther.Model?.Invoke(),
+            Ms2.Ui.CameraMoveTarget.Kind.OwnPlayer => player,
+            _ => null,
+        };
+        if (root == null || !IsInstanceValid(root)) return false;
+        // FUN_141b6efc0's model root (the skeleton's parent, in the nif's Z-up frame); a target with no built model has none,
+        // and the client returns with attachToNode (:2230-2233), so no path starts.
+        var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>();
+        if (model == null) return false;
         if (!cameraMovePaths.TryGetValue(p.FilePath, out var path))
             cameraMovePaths[p.FilePath] = path = Ms2.Formats.World.ActionCameraPath.Load(packs, new Ms2.Formats.World.ActionCameraData("", p.FilePath, false, 0f), cameraMoveSpec);
-        var model = Net.EffectAttach.SkeletonOf(player)?.GetParentOrNull<Node3D>();
         return TriggerCamera.StartMove(p, startDelay, path, model);
     }
 
@@ -2039,6 +2093,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         /// <summary>The other pc the camera targets (FUN_140a38d60), for its turn gate; null: not a pc.</summary>
         public Func<Net.RemotePc> Pc { get; init; }
+        /// <summary>FUN_141b6efc0 of the target: its drawn model's node, the parent of a cameraMove part's path; null without one.</summary>
+        public Func<Node3D> Model { get; init; }
     }
 
     /// <summary>PCBase::vfunc_68's turn gate for another pc (pcbase.cpp:1864-1869, <see cref="Ms2.Net.Replay.RemotePcStates.CameraLetsTurn"/>):
@@ -2067,6 +2123,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         freeCameraOn = false;
         homeCameraPending = null;
         homeCameraOn = false;
+        otherModeFarthest.Clear();   // SetMode(2): the follow mode is current
         shownCam = null;
         camBlending = false;
         Triggers?.ResetCamera(seconds);
@@ -2432,10 +2489,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             bool targetSubMode = UsesTriggerCameraYaw(TriggerCamera);
             // the local mode's zoom steps took the wheel (FUN_140a38d00); the boss and look-center modes have no wheel zoom
             if (targetSubMode) zoomInput = 0;
+            Basis? modeShown = null;   // the mode's shown rotation (m_setting.m_18), before a cameraMove path takes the camera
             if (TriggerCamera?.Shown is { } s)
             {
                 // a lock or fly-by mode (CameraMgr::Update, camera.cpp:819-825) places the camera; the follow mode waits
                 camera.GlobalTransform = s.Transform();
+                modeShown = camera.GlobalBasis;
                 // the projection is a Frustum one (RasterOrigin): its window is the near-plane height of the fov, so a new
                 // fov takes a new window, else the old fov stays on screen
                 if (camera.Fov != s.Fov) { camera.Fov = s.Fov; RasterOrigin(); }
@@ -2453,9 +2512,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
                 }
                 else
                 {
-                    // STILL-OPEN: a lock or fly-by mode takes the shake too (its own vfunc_3); here the shakes only run their time
-                    var none = System.Numerics.Vector3.Zero;
-                    Net.CameraShakes.Effects.Update(Net.CameraShakes.Now, ref none);
+                    // the shake moves the mode's eye through its vfunc_3 (CameraMgr::FUN_140af1de0, camera.cpp:1687-1706). The fly-by
+                    // and action modes take CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97) and set their eye again the next
+                    // frame (flybycameramode.cpp:79, actioncameramode.cpp:51); the look-center mode takes its own (@0x140a4dfd0,
+                    // targetlookcentercameramode.cpp:371) and its vfunc_39 sets the eye from m_c0 again (:365): for these the shake
+                    // is this frame's offset. The local mode inherits CTargetCameraMode::vfunc_3 (@0x14183bcd0), which also clears
+                    // m_f0, so its next vfunc_39 takes the placed camera. The lock mode takes CCameraMode::vfunc_3 as well, but its
+                    // vfunc_8 (@0x14144fde0, lockcameramode.cpp:27) is empty, so the client keeps every frame's move: the locked eye
+                    // walks off by the sum of the waves (a random walk that depends on the frame rate) and stays off after the shake.
+                    // Ours shakes around the locked eye and leaves it where the lock put it (a visible client bug, not kept).
+                    if (Net.CameraShakes.Apply(camera, Net.CameraShakes.Now)) TriggerCamera.Local?.PlaceNext();
                 }
             }
             else
@@ -2467,11 +2533,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             if (TriggerCamera?.MoveOn == true) MoveCamera((float)delta);
             else if (cameraMoveShown) MoveFovBack();
-            if (targetSubMode)
+            if (targetSubMode && modeShown is { } shownBasis)
             {
-                // STILL-OPEN: what the client's move input reads of the camera in the local mode; here the shown camera's
-                // turn, as the follow mode's (Show) gives it, read after this frame's placement (not the last frame's)
-                var f = -camera.GlobalBasis.Z;
+                // the move input's camera: MyPC::vfunc_67 (mypc.cpp:1254-1258) takes CameraMgr::FUN_140af8290, the current
+                // mode's m_setting.m_18 (camera.h:262, cameramode.h:191), and PCBase::vfunc_67 (pcbase.cpp:1321-1335) moves along
+                // its Euler column 0 (the view direction) laid flat. The local and boss modes' vfunc_39 sets m_setting.m_18 to
+                // the shown rotation m_c0 (targetcameramode.cpp:871-875), the look-center mode's too (vfunc_4 of m_c0,
+                // targetlookcentercameramode.cpp:366); the shake moves only the eye (vfunc_3), and a cameraMove path places the
+                // NiCamera, not the mode (camera.cpp:838-839), so neither turns the move. MyPC::vfunc_53 (mypc.cpp:2942-2946)
+                // runs in WorldService's actor loop (worldservice_1.cpp:9690-9704) before CameraMgr::Update (:9734-9735): the
+                // move takes the last frame's rotation, as ours, whose player steps before the field (priority -1)
+                var f = -shownBasis.Z;
                 if (f.X != 0 || f.Z != 0) player.CameraYaw = Mathf.Atan2(-f.X, -f.Z);
             }
             // the listener at the camera target, turned as the camera (soundservice.cpp:975-999); without a target the client

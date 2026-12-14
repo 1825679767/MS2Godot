@@ -298,8 +298,8 @@ public sealed class LocalTargetCamera
     public float Fov => setting.Fov;
 
     /// <summary>CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on this mode: m_setting.m_0, as
-    /// CMouseController::SetEnabled puts the new fov step's fov on the current mode (FUN_140ad4ff0). STILL-OPEN: the m_ac
-    /// branch (CameraMgr::FUN_140af01d0) is not ported.</summary>
+    /// CMouseController::SetEnabled puts the new fov step's fov on the current mode (FUN_140ad4ff0). Its m_ac branch (40 while
+    /// the changeCameraAngle toggle is on, CameraMgr::FUN_140af01d0) is the caller's: <see cref="CameraAngleToggle.ModeFov"/>.</summary>
     public void SetFov(float fov) => setting.Fov = fov;
 
     /// <summary>The camera option page's save on this mode (CGameOptionCamera::vfunc_10, gameoption.cpp:512-528): the current
@@ -307,9 +307,9 @@ public sealed class LocalTargetCamera
     /// m_setting.m_0), its loose (CameraMgr::FUN_140aeb880 -> CTargetCameraMode::vfunc_29 @0x14183cca0,
     /// targetcameramode.cpp:676-681: m_9c, m_a0, m_a4) and FUN_140d4fa10 (@0x140d4fa10, localtargetcameramode.cpp:401-407:
     /// the setup's fov m_108.m_setting.m_0, the previous mode's m_1c4.m_0 and the start fov m_190).
-    /// STILL-OPEN: vfunc_11's m_ac branch (m_ac = 40, ctor @0x14183a020) with the changeCameraAngle toggle on (CameraMgr::FUN_140af01d0,
-    /// m_240; key action 0x493f6, option input page 13) is not ported: its sibling vfunc_16 reads m_b0, which no client code writes
-    /// (see the follow mode's note in the field), so the fov is always the given one.</summary>
+    /// vfunc_11's m_ac branch (40 while the changeCameraAngle toggle m_240 is on, CameraMgr::FUN_140af01d0) is the caller's:
+    /// it puts <see cref="CameraAngleToggle.Fov"/> through <see cref="SetFov"/> afterwards; the setup's, previous and start
+    /// fovs FUN_140d4fa10 writes take the given fov either way.</summary>
     public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
     {
         setting.Fov = fov;
@@ -320,6 +320,9 @@ public sealed class LocalTargetCamera
         prevSetting.Fov = fov;
         startFov = fov;
     }
+    /// <summary>m_f0 = 0, as the inherited CTargetCameraMode::vfunc_3 (@0x14183bcd0, targetcameramode.cpp:440-449) sets it when
+    /// a camera shake moved the eye: the next <see cref="ShowFrame"/> takes the placed camera at once.</summary>
+    public void PlaceNext() => eased = false;
     /// <summary>m_c0: the shown camera (vfunc_39 puts the owner's camera there).</summary>
     public CameraPose Shown => shown;
     /// <summary>m_d8: the placed camera.</summary>

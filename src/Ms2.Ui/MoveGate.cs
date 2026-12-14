@@ -14,7 +14,10 @@ namespace Ms2.Ui;
 /// <item>the camera mode refuses (CameraMgr::FUN_140aed3e0, the mode's vfunc_34; only the local camera mode overrides it,
 /// localtargetcameramode.h:54, with its setup's m_59: <see cref="LocalTargetCamera.AllowsMove"/>, <see cref="InputBlock.OwnCameraAllowsMove"/>).</item>
 /// </list>
-/// STILL-OPEN: what writes m_ready (+0x50) is not known; it is taken as 0, so a stun always closes the gate.
+/// m_ready is Unk_PCMove +0x50 (PCBase m_unk_6d8 at +0x6d8, accessor PCBase::FUN_14166d240, pcbase.cpp:1304), read at
+/// 0x141683ff6. The client writes it in two places only: the constructor stores 0 (0x141682ef8, unit_141682f80.cpp:141), and
+/// the setter @0x1416840a0 (mov [rcx+0x50], edx) has no caller, no jump to it and no pointer to it anywhere in the exe. So
+/// m_ready is always 0 in retail and a stun always closes the gate.
 /// </summary>
 public static class MoveGate
 {

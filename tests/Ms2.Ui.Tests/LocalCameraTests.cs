@@ -175,6 +175,21 @@ public class LocalCameraTests
         Assert.That(cam.PendingMode, Is.Zero);
     }
 
+    /// <summary>A camera shake moves the local mode's eye through the inherited CTargetCameraMode::vfunc_3 (@0x14183bcd0), which
+    /// clears m_f0: the next vfunc_39 takes the placed camera at once.</summary>
+    [Test]
+    public void AShakeMakesTheNextFrameTakeThePlacedCamera()
+    {
+        var t = new Target();
+        var cam = new LocalTargetCamera(Prev(t.Position!.Value));
+        cam.Start(Setup(), t);
+        Run(cam, t, 0.3f);
+        Assert.That((cam.Shown.Position - cam.Placed.Position).Length(), Is.GreaterThan(0.01f), "moving in, the shown camera trails the placed one");
+        cam.PlaceNext();
+        cam.Frame(1 / 60f, 0, t);
+        Assert.That(cam.Shown, Is.EqualTo(cam.Placed), "the frame after the shake takes the placed camera");
+    }
+
     /// <summary>The camera option page's save while this mode runs (CGameOptionCamera::vfunc_10, gameoption.cpp:512-528):
     /// vfunc_11 sets m_setting.m_0, vfunc_29 the loose, FUN_140d4fa10 (localtargetcameramode.cpp:401-407) the setup's fov,
     /// the previous mode's (m_1c4.m_0) and the start fov, so the steady view keeps the new fov and the move back hands it on.</summary>

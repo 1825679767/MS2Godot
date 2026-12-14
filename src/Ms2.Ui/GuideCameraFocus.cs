@@ -47,11 +47,14 @@ public sealed class GuideCameraFocus
     /// its entry snap (m_50 = m_54, targetcameramode.cpp:136-142) keeps the view there. Ours puts the field's farthest back
     /// on the follow camera and snaps its view to it.
     /// </summary>
+    /// <param name="other">The free or trigger camera's farthest zoom while no home camera is under it (<see cref="OtherModeFarthest"/>):
+    /// a step under that mode moves it.</param>
     public void ApplyZoom(Step step, float fieldDistance, Ms2.Formats.World.TargetCameraZoom follow,
-        Ms2.Formats.World.HomeCameraMode home, bool followActive)
+        Ms2.Formats.World.HomeCameraMode home, bool followActive, OtherModeFarthest other = null)
     {
         var (farthest, velocity) = Zoom(step, fieldDistance);
         home?.SetMaxZoom(farthest);
+        if (home == null && !followActive) other?.Moved(step, farthest);
         if (followActive)
         {
             follow.SetMaxZoom(farthest);
@@ -89,4 +92,35 @@ public sealed class GuideCameraFocus
         }
         return Step.None;
     }
+}
+
+/// <summary>
+/// The farthest zoom (m_54) of the free camera or a trigger camera when no home camera is under it, as the home camera copies it
+/// on entry. UgcHomeOptionData::ApplyCamera (ugchomebgdata.cpp:167-172) runs SetMode(0x11), whose new CHomeCameraMode copies the
+/// current mode's m_54 (FUN_140afdaa0, cameramode.cpp:84-88 -> :285). The free mode (made by each SetMode(6), camera.cpp:2030-2031)
+/// and a trigger mode copy it the same way from the mode they replace, and only CameraMgr::FUN_140af9b40 (m_spMode->vfunc_16,
+/// camera.h:254; CCameraMode::vfunc_16 at cameramode.cpp:196) moves it while they are current. With the home camera under them ours
+/// keeps the home camera's (<see cref="GuideCameraFocus.ApplyZoom"/> moves it), and with the follow camera under them the copy is the
+/// follow camera's farthest, which nothing moves while another mode is current except a Return (<see cref="GuideCameraFocus.ApplyZoom"/>
+/// puts the field's farthest back on it, the same value WorldService::FUN_141bbbda0 gives the current mode, worldservice_1.cpp:602-607).
+/// So the copy differs from the follow camera's only after a Focus under that mode (MyPC::FocusConstructionGuideCamera,
+/// mypc.cpp:3808: ConstructionGuideCamDistance), which this keeps. The other writers are not a retail player's: the map camera
+/// reset FUN_140aec8a0 (camera.cpp:1109-1116) runs from the local mode (localtargetcameramode.cpp:170, :184), the console mode, the
+/// lobby and the developer dialogs UICameraDialog and UIMinimapEditDialog (registered with the debug dialogs, uiservice.cpp:2415).
+/// </summary>
+public sealed class OtherModeFarthest
+{
+    /// <summary>The mode's farthest zoom after a Focus under it; null while it is the follow camera's.</summary>
+    public float? Value { get; private set; }
+
+    /// <summary>A guide step under the free or a trigger camera with no home camera under it: a Focus sets the guide distance, a
+    /// Return the field's, which is the follow camera's again.</summary>
+    public void Moved(GuideCameraFocus.Step step, float farthest) => Value = step == GuideCameraFocus.Step.Focus ? farthest : null;
+
+    /// <summary>The follow or the home camera is current: the next free or trigger mode copies that one's farthest.</summary>
+    public void Clear() => Value = null;
+
+    /// <summary>The farthest zoom the home camera copies on entry: the home camera's while it is under the mode left, else the free or
+    /// trigger mode's, else the follow camera's.</summary>
+    public float Copy(float? home, float follow) => home ?? Value ?? follow;
 }
