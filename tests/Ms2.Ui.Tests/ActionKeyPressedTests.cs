@@ -1,3 +1,4 @@
+using System.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
 using Ms2.Ui.Hud;
@@ -95,5 +96,37 @@ public class ActionKeyPressedTests
         Assert.That(TalkCinematicController.PadKeyOf(157, keys), Is.Null, "the cancel key ends the talk through the Escape route, not here");
         Assert.That(TalkCinematicController.PadKeyOf(0x92, null), Is.EqualTo(TalkCinematicController.TalkKey.Up), "the d-pad is fixed, with no table");
         Assert.That(TalkCinematicController.PadKeyOf(0xa5, null), Is.Null);
+    }
+
+    /// <summary>The changeCameraAngle action (0x493f6, UISceneGame::vfunc_13 uiscenegame.cpp:1455-1458) is a row of the options input page 13
+    /// (keySetting.xml) with no key in any default preset: a player can bind it, and nothing else does.</summary>
+    [Test]
+    [GameData]
+    public void TheChangeCameraAngleActionIsABindableRowWithoutADefaultKey()
+    {
+        const long ChangeCameraAngle = 0x493f6;
+        packs ??= TestData.Packs(DataSets.Dir());
+        foreach (var path in new[] { KeyTable.DefaultKeyPath, KeyTable.DefaultMouseControlKeyPath, KeyTable.DefaultPsKeyPath, KeyTable.DefaultXboxKeyPath })
+        {
+            var keys = new KeyTable(packs, "en");
+            Assert.That(keys.LoadDefaultKeys(path, false), Is.True, path);
+            Assert.That(keys.KeysOfAction(ChangeCameraAngle), Is.Empty, path);
+            Assert.That(keys.KeysOfAction(0x493ed), Is.Not.Empty, "the same preset binds the install action: the lookup works");
+        }
+        var table = new KeyTable(packs, "en");
+        Assert.That(table.GetSettingList(13).Select(r => r.Action), Does.Contain(ChangeCameraAngle));
+    }
+
+    /// <summary>InitKeys (keytable.cpp:622) makes a key for every id the key name table names: the mouse ids 0xca..0xcf are keys
+    /// a player can bind (the options key edit polls them, ms2inputservice.cpp:415-423), 0xc8 and 0xc9 are not.</summary>
+    [Test]
+    [GameData]
+    public void TheMiddleSideAndExtraMouseButtonsAreNamedKeys()
+    {
+        packs ??= TestData.Packs(DataSets.Dir());
+        var keys = new KeyTable(packs, "en");
+        for (int id = 0xca; id <= 0xcf; id++) Assert.That(keys.GetKeyName(id), Is.Not.Empty, $"0x{id:x}");
+        Assert.That(keys.GetKeyName(0xc8), Is.Empty);
+        Assert.That(keys.GetKeyName(0xc9), Is.Empty);
     }
 }

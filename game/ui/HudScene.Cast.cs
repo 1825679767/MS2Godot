@@ -74,7 +74,7 @@ public partial class HudScene
         bool tweenOnly = OwnKeysBlockedByStateFlagsOnly();
         if (!tweenOnly && Ms2.Ui.InputBlock.OwnKeysBlocked) return false;
         int sided = k.Location == KeyLocation.Unspecified ? 0 : IdOfKey(k);   // a left or right Ctrl, Shift, Alt or Windows key
-        for (int dik = 1; dik < Ms2.Ui.KeyboardKeys.Count; dik++)
+        for (int dik = 1; dik < KeyIdEnd; dik++)
         {
             if (GodotKeyOfId(dik) != k.PhysicalKeycode || (sided != 0 && dik != sided)) continue;
             // a dialog's short key casts nothing (mypc.cpp:1799), nor a key the state flags hold; both still tween their slots
@@ -947,7 +947,7 @@ public partial class HudScene
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return false;
         var slots = hudModel.ServerKeys;
         int skill = p.GlideSkill;
-        for (int dik = 1; dik < Ms2.Ui.KeyboardKeys.Count; dik++)
+        for (int dik = 1; dik < KeyIdEnd; dik++)
             if (EventIsKey(k, dik) && keys.IsSkillKey(dik, skill, slots)) return p.GlideFallback();
         return false;
     }
@@ -2001,7 +2001,7 @@ public partial class HudScene
     {
         if (Ms2.Ui.InputBlock.OwnKeysBlocked || hudModel?.Keys is not { } keys) return false;
         var slots = hudModel.ServerKeys;
-        for (int dik = 1; dik < Ms2.Ui.KeyboardKeys.Count; dik++)
+        for (int dik = 1; dik < KeyIdEnd; dik++)
             if (keys.IsKeyOfSkill(dik, originId, slots) && OwnKeyDown(dik)) return true;
         return false;
     }

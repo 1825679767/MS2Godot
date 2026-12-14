@@ -28,6 +28,10 @@ public sealed class ItemRemakeOptionDialogController : UiController, IDragSlotOw
     protected override bool TweenEnabled => false;
 
     public const int UiId = 0x4eeb;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public const string Bag = "ItemRemakeOptionDialog";
     public const string SelectedSlot = Bag + ".selectedItem", ResultSlot = Bag + ".resultItem", IngredientPrefix = Bag + ".ingredient.";
     /// <summary>m_remakeMode: 2, the random options (the ctor and vfunc_67).</summary>

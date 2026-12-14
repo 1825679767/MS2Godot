@@ -19,7 +19,7 @@ namespace Ms2Godot.Net;
 /// dye colours of its meshes; the skin colour pair goes to every mesh drawn with the skin material, the body's and the items'
 /// (the client walks the whole character for that material).
 /// A worn makeup item (slot FD) is a decal on the face skin mesh (<see cref="ApplySkinDecal"/>).
-/// Not done: item animations. Cape, pony tail and tail chains swing (<see cref="Look.ChainSwing"/>).
+/// A worn kfm item model plays its own sequences (<c>KfmFollow</c>). Cape, pony tail and tail chains swing (<see cref="Look.ChainSwing"/>).
 /// </summary>
 public sealed class EquipApplier
 {

@@ -1082,7 +1082,7 @@ public sealed partial class ItemTooltip
     ItemTooltip lhs, rhs;
 
     /// <summary>A side tooltip: ASTooltip(the owner, flags, 2) (FUN_1409e13f0 passes m_40 on).</summary>
-    ItemTooltip Side() => new(model, Flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid, IsDialogOpen = IsDialogOpen,
+    ItemTooltip Side(int flags) => new(model, flags) { Owner = Owner, Localize = Localize, OwnerWearsUid = OwnerWearsUid, IsDialogOpen = IsDialogOpen,
         OwnerEquipment = OwnerEquipment, OwnerGender = OwnerGender, ShiftHeld = ShiftHeld };
 
     /// <summary>
@@ -1090,19 +1090,32 @@ public sealed partial class ItemTooltip
     /// item. With both, the class export_common_tooltip_tooltipCompare and FUN_1409e15a0: "lhsTooltip" the compared item's
     /// and "rhsTooltip" the item's tooltip, each set when it fills. With one, this tooltip filled with it (the flags stay).
     /// </summary>
-    public bool FillCompare(Item compare, Item item)
+    public bool FillCompare(Item compare, Item item) => FillCompare(compare, item, Flags, Flags);
+
+    /// <summary>FUN_1409e13f0 (:4748) with its own flags per side (a1 for the compared item, a2 for the item): the exchange scroll's
+    /// result tooltip passes 0x800 and 0x80 (invenslot.cpp:1535, unit_141347b10.cpp:430). With one item the client sets that
+    /// side's flags on this tooltip (SetFlags, :4763 and :4767); here it keeps its own, and every caller that passes two flags has both items.</summary>
+    public bool FillCompare(Item compare, Item item, int lhsFlags, int rhsFlags)
     {
         if (item == null && compare == null) return false;
         if (compare != null && item != null)
         {
             Data["tooltip"] = "export_common_tooltip_tooltipCompare";             // SetTooltipClass
-            var l = Side(); var r = Side();
+            var l = Side(lhsFlags); var r = Side(rhsFlags);
             r.ShopGuideText = ShopGuideText;   // the shop text rides the item side (unit_141347b10.cpp:450-452)
             if (l.Fill(compare)) { Data["lhsTooltip"] = l.Data; lhs = l; }
             if (r.Fill(item)) { Data["rhsTooltip"] = r.Data; rhs = r; }
         }
         else Fill(compare ?? item);
         return true;
+    }
+
+    /// <summary>SetItemEquipBoth (@0x1409c7060, astooltip.cpp:607-632): "itemEquip" on each side, this tooltip when that side is
+    /// not there.</summary>
+    public void SetItemEquipBoth(string lhsText, string rhsText)
+    {
+        (lhs?.Data ?? Data)["itemEquip"] = lhsText;
+        (rhs?.Data ?? Data)["itemEquip"] = rhsText;
     }
 
     /// <summary>SetEnablePutonBoth (@0x1409c6a20): nothing with flag 0x100; else "enablePuton" on each side, this tooltip when

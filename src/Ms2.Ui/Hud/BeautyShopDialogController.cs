@@ -83,6 +83,8 @@ public sealed class BeautyShopDialogController : UiController
     public Func<BeautyPayment, long, bool> CanPay;
     /// <summary>FUN_14134a2e0 (@0x14134a2e0, unit_141347b10.cpp:630): ShowLackCurrency(kind, item, 0), the "not enough" box of a payment.</summary>
     public Action<BeautyPayment> NotEnough;
+    /// <summary>FUN_14134a120(4, 0, 0) (result 0x14, uibeautyshopdialog.cpp:1598): ShowLackCurrency(shop kind 4, 0, 0), the lack notice of that currency.</summary>
+    public Action Unavailable;
     /// <summary>OnClickSave's UIBillDialog (0x4e7b: FUN_140f0a350's dialog, SetData, OpenDialog; <see cref="BillDialogController"/>): the bill
     /// is handed over and its answer comes back through <see cref="OnBillAnswer"/>. Unset = the dialog does not exist, nothing opens.</summary>
     public Action<BillData> OpenBill;
@@ -369,7 +371,7 @@ public sealed class BeautyShopDialogController : UiController
         return ClientFormat.Format(Model?.Tables.Common(key), ItemName(coupon));
     }
 
-    /// <summary>Mode 8: the buy result. Not enough: the payment's box; colour error, slot max: a box; 0x14, 0x12: nothing here;
+    /// <summary>Mode 8: the buy result. Not enough: the payment's box; colour error, slot max: a box; 0x14: the lack notice of shop kind 4 (<see cref="Unavailable"/>), 0x12: nothing here;
     /// 7: common string 0x273 whose ok leaves the page; any other: common string 0x272 with the result. A result other than 0
     /// unlocks the page (m_2d8 = 0, UI input back on).</summary>
     void OnBuyResult(int result)
@@ -380,7 +382,7 @@ public sealed class BeautyShopDialogController : UiController
             case BeautyResult.NotEnough: NotEnough?.Invoke(fee); break;
             case BeautyResult.ColorError: ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common("s_beauty_msg_error_color"), 0, (_, _) => true)); break;
             case BeautyResult.SlotMax: ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common("s_beauty_msg_error_style_slot_max"), 0, (_, _) => true)); break;
-            case BeautyResult.Unavailable: /* FUN_14134a120(4, 0, 0): a purchase shortcut, not ported */ break;
+            case BeautyResult.Unavailable: Unavailable?.Invoke(); break;   // FUN_14134a120(4, 0, 0)
             case BeautyResult.Silent: break;
             case BeautyResult.MessageBoxOk:
                 ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common(0x273), 0, LeaveOnOk));

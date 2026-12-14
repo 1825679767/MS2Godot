@@ -27,6 +27,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
 
     /// <summary>The ui id (vfunc_48).</summary>
     public const int UiId = 0x4e3b;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
 
     /// <summary>CShopCategoryTable.</summary>
     public ShopCategoryTable Categories = ShopCategoryTable.Empty;

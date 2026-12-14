@@ -32,6 +32,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public override string TypeName => "BlackMarketDialog";
     /// <summary>The UI id (eUI_4e97).</summary>
     public const int UiId = 0x4e97;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiblackmarketdialog.cpp:104)
 
     public BlackMarketBook Book { get; }
@@ -77,7 +79,7 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public Action SendNpcTalkEnd = () => { };
     /// <summary>FindBinding(slot)->GetInvenSlot()->GetItemUid(): the item uid of a bag slot binding, 0 for none.</summary>
     public Func<string, long> SlotItemUid = _ => 0;
-    /// <summary>InvenSlot::CanRegisterToBlackMarket. STILL-OPEN: not ported; false keeps every slot out.</summary>
+    /// <summary>InvenSlot::CanRegisterToBlackMarket (<see cref="InventoryController.CanRegisterToBlackMarket"/>); the default keeps every slot out.</summary>
     public Func<Item, bool> CanRegister = _ => false;
     /// <summary>JobOffered (FUN_140222be0's filter) of a job code.</summary>
     public Func<int, bool> JobOffered = code => code switch { 1 or 90 or 100 or 110 => false, _ => true };
@@ -319,8 +321,30 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>vfunc_13: Enter → onProcessKey("onEnterKey"), Tab → onProcessKey("onTabKey").</summary>
     public void Key(bool enter) => Host.Invoke("onProcessKey", (object)(enter ? "onEnterKey" : "onTabKey"));
 
+    /// <summary>UIBlackMarketDialog::IsRegisterPageSelected (@0x1418d0be0): the current page is the item register page.</summary>
+    public bool IsRegisterPageSelected => curPage == 1;
+
+    /// <summary>
+    /// UIBlackMarketDialog::FUN_1418d0fc0 (@0x1418d0fc0, uiblackmarketdialog.cpp:434), the bag's right click (InvenSlot::vfunc_14
+    /// case 11): nothing while the dialog is down or without its movie, or off the register page; else BlackMarketPageItemRegister::
+    /// FUN_140f13420 (@0x140f13420, uiblackmarketpage.cpp:1437) gives the movie's setRegisterItem the bag slot and the register
+    /// slot's data (FUN_140f14650), then SelectItem (the reference price request). <paramref name="slot"/> is the bag slot's data.
+    /// </summary>
+    public void RegisterFromBag(Item item, object slot)
+    {
+        if (Down || Host.Entity == null || curPage != 1 || item == null || slot == null) return;
+        register.SetRegisterItem(slot, item);
+    }
+
     /// <summary>OnRightClick with the preview HUD off: clearRegisterPageSlot.</summary>
     public void RightClick() { if (!PreviewHudOn()) Host.Invoke("clearRegisterPageSlot"); }
+
+    /// <summary>The register slot's item name field as the movie shows it (empty without a movie or an item); for scripted runs.</summary>
+    public string RegisterSlotText()
+    {
+        if (Down || Host.Entity == null || Host.Child("m_registerPage") is not { } page || Host.Invoke(page, "getName") is not { } name) return "";
+        return Convert.ToString(Host.Get(name, "htmlText"), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    }
 
     // ---- IBlackMarketDialog (the manager's calls) ------------------------------------------------------------------
 
@@ -1638,6 +1662,17 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
         }
 
         public void OnReplyReceived(int action) { if (request.Done(action)) d.Lock(true); }
+
+        /// <summary>FUN_140f13420 (@0x140f13420): setRegisterItem(the slot, FUN_140f14650's data), then SelectItem. The movie's
+        /// setRegisterItem only forwards slot.data to selectRegisterItem (IDragSlot is a typed parameter), and the bag slot's data
+        /// is what this side holds, so selectRegisterItem is called with it directly.</summary>
+        public void SetRegisterItem(object slotData, Item item)
+        {
+            var info = Host.Obj();
+            if (!RegisterObj(info, item)) return;
+            Host.Invoke("selectRegisterItem", slotData, info);
+            SelectItem(item);
+        }
 
         /// <summary>SelectItem (@0x140f13ce0): a newly selected item → SendBlackMarketMode8 (its reference price).</summary>
         void SelectItem(Item item)

@@ -16,6 +16,8 @@ namespace Ms2.Ui.Hud;
 public sealed class PlayInstrumentDialogController : UiController
 {
     public const int UiId = 0x4eec;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     public const int ScoreSlots = 3, MinOctave = 1, MaxOctave = 7, DefaultOctave = 4;
     public const int OctaveDownValue = 100, OctaveUpValue = 101, EnsembleIdleResetMs = 5000;
 
@@ -321,6 +323,31 @@ public sealed class PlayInstrumentDialogController : UiController
         SetScore(index - 1, it);
         for (int i = 0; i < ScoreSlots; i++)
             if (i != index - 1 && Scores[i]?.Uid == uid) SetScore(i, null);
+    }
+
+    /// <summary>The common string key of why a right-clicked bag item cannot be added (invenslot.cpp:1034-1049), null when it can.</summary>
+    internal string AddScoreError(Item it)
+    {
+        if (!it.Data.IsScoreItem) return "s_item_err_cannot_play_instrument";
+        if (IsEmptyCustomScore(it)) return "s_item_err_cannot_play_instrument_empty_custom";
+        if ((it.Record?.RemainUses ?? 0) < 1) return "s_item_err_cannot_play_none_count";
+        if (Mode != 1) return "s_item_err_cannot_play_now";                  // IsScorePageShown
+        if (!Manager.IsValid(it)) return "s_item_err_cannot_invaild_item";
+        return null;
+    }
+
+    /// <summary>AddScore @0x14100c910: only on the score page; an item already in a slot stays; the first empty slot below min(3, the
+    /// slot count) (an ensemble, kind 1, has one), else slot 0, takes it (SetScore).</summary>
+    public void AddScore(Item it)
+    {
+        if (Mode != 1) return;
+        for (int i = 0; i < ScoreSlots; i++)
+            if (Scores[i]?.Uid == it.Uid) return;
+        int limit = Math.Min(ScoreSlots, Kind == 0 ? SlotCount : 1);
+        int slot = 0;
+        for (int i = 0; i < limit; i++)
+            if (Scores[i] == null) { slot = i; break; }
+        SetScore(slot, it);
     }
 
     /// <summary>SetScore @0x14100ca90 (uiplayinstrumentdialog.cpp:898): only on the score page, a slot below 3 and the slot count; an item

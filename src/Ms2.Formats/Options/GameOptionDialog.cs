@@ -1255,8 +1255,12 @@ public sealed class CommunityOptionPage : OptionPage
 /// <summary>CGameOptionInputDefault (gameoptioninputdefault.cpp), pages 9..13: the key list of keySetting.xml's category
 /// (the page id) with the bound keys, and the key edit: a focus in on a key cell unbinds the slot and blocks the player's keys,
 /// the next key pressed (or the shoulder key released, on the pad) binds it, a bound key asks first (0x84f) and an action of
-/// category 12 is replaced without asking. The keys go to the server on save (<see cref="Save"/>). STILL-OPEN: the mouse buttons
-/// as keys (the client's key table lists them in the mouse control key set).</summary>
+/// category 12 is replaced without asking. The keys go to the server on save (<see cref="Save"/>). The mouse buttons are keys too: InitKeys
+/// makes a key for every id 1..0xcf the key name table names (the middle, side and extra buttons 0xca..0xcf; 0xc8 and 0xc9 have
+/// no name), FindActiveKey(0) polls all of them through IsKeyDownGated and IsKeyDown reads a mouse id as button id - 200
+/// (keytable.cpp:622, :1646; ms2inputservice.cpp:415-423). The editor takes any id its host passes to <see cref="GameOptionDialog.OnKeyId"/>;
+/// the game feeds it the middle and the two side buttons as ids 0xca..0xcc (Ms2.Ui.MouseKeys), and reads them back as held
+/// and as key events like a keyboard key. Ids 0xcd..0xcf (buttons 5..7) stay unbound: Godot has no button for them.</summary>
 public sealed class InputOptionPage : OptionPage
 {
     public InputOptionPage(int id, int type) : base(id, type) { }
@@ -1734,7 +1738,7 @@ public sealed class AgreementOptionPage : OptionPage
     /// The call at scene entry (SetFlagsAndRefresh, scenestategame.cpp:11161-11168) needs DAT_143ab0248 == 3 (China) and is not made
     /// on the Korean service. OpenLink (:3597) navigates UIWebBrowserBase 0x4e6a; the host opens
     /// the PersonalInfoAgreementURL constant in the system browser (WebPage). MyPC::SendHouseSetting (mypc.cpp:4385-4396) sends the same 0xC0 after
-    /// the RequestCube 0x18 packet (HouseSettingRequest; the host's SendHouseSetting). The house visit question is wired; STILL-OPEN: the home option dialog's movie (its other caller) is not ported.</summary>
+    /// the RequestCube 0x18 packet (HouseSettingRequest; the host's SendHouseSetting). The house visit question and the home option dialog (its other caller, HomeOptionHost) are wired.</summary>
     public override void Save()
     {
         base.Save();

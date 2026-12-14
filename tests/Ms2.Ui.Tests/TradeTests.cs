@@ -285,4 +285,49 @@ public class TradeTests
         gear.Count = 5;
         Assert.That(ItemTradeRules.AsksCount(gear, 0), Is.False, "equipment");
     }
+
+    /// <summary>FUN_140633fb0 (itemsocketsystemutil.cpp:2450): the transfer's CanListOnBlackMarket (reason 1), the gems' trade test
+    /// (reason 2), the enchant (reason 1); a record without them passes, no item fails.</summary>
+    [Test]
+    public void TheBlackMarketListingTestIsTheTradeRuleAndTheGemsAndTheEnchant()
+    {
+        Func<int, ItemData> data = id => id == 2 ? new ItemData { Id = 2, TransferType = 0 } : id == 3 ? new ItemData { Id = 3, TransferType = 2 } : null;
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(4), data, 0, out int r), Is.True);
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(0), data, 0, out r), Is.False);
+        Assert.That(r, Is.EqualTo(1), "no trade rule");
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(0x10, e => e.Transfer.Count = 1), data, 0, out _), Is.True, "a trade count left");
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(0x10), data, 0, out _), Is.False, "no count left");
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(4, e => e.Transfer.HasBinding = true), data, 0, out _), Is.False);
+        var locked = Trade(4);
+        locked.LockState = 1;
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(locked, data, 0, out r), Is.False);
+        Assert.That(r, Is.EqualTo(1));
+        var gem = Trade(4, e => { e.Socket.MaxSlot = 1; e.Socket.Gems.Add(new SocketGem { GemId = 3 }); });
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(gem, data, 0, out r), Is.False);
+        Assert.That(r, Is.EqualTo(2), "a gem that cannot be traded");
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Trade(4, e => e.Enchant.HistoryEnabled = false), data, 0, out r), Is.False);
+        Assert.That(r, Is.EqualTo(1));
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(null, data, 0, out _), Is.False);
+        var bare = Item.Create(new ItemData { Id = 1 }, 1);
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(bare, data, 0, out _), Is.True, "no record, no parts to refuse");
+    }
+
+    /// <summary>CItemTransfer::CanListOnBlackMarket (itemsocketsystemutil.cpp:2971): a written custom score (CItem::FUN_140525790)
+    /// cannot be listed, an empty one can.</summary>
+    [Test]
+    public void AWrittenCustomScoreCannotBeListedOnTheBlackMarket()
+    {
+        Func<int, ItemData> none = _ => null;
+        Item Score(string writer)
+        {
+            var i = Item.Create(new ItemData { Id = 1, Type = 0xc, CustomNote = true }, 1);
+            i.Record = new EquipItem { HasMusic = true, MusicWriter = writer };
+            i.Record.Transfer.Rule = 4;
+            return i;
+        }
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Score("writer"), none, 0, out int r), Is.False);
+        Assert.That(r, Is.EqualTo(1));
+        Assert.That(ItemTradeRules.CanRegisterToBlackMarket(Score(""), none, 0, out _), Is.True, "an empty score");
+        Assert.That(ItemTradeRules.CanTrade(Score("writer"), none, 0, out _), Is.True, "the trade rule has no such test");
+    }
 }

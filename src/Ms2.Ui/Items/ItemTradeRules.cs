@@ -94,6 +94,35 @@ public static class ItemTradeRules
         return true;
     }
 
+    /// <summary>CItem::FUN_140525790 (item.cpp:825): a custom-note score with a non-empty music block (writer set).</summary>
+    public static bool IsWrittenCustomScore(Item item) =>
+        item.Data.IsScoreItem && item.Data.CustomNote && item.Record is { HasMusic: true } r && r.MusicWriter.Length > 0;
+
+    /// <summary>
+    /// CItemTransfer::CanListOnBlackMarket (@0x140635690, itemsocketsystemutil.cpp:2971): not bound or locked (FUN_140634cc0 is
+    /// always 1, FUN_140635870 is the lock test), the item not a written custom score (FUN_140525790), then the trade count rule
+    /// (0x10 with a count left) or the trade rule bit 4, as <see cref="TransferTradeRule"/>.
+    /// </summary>
+    public static bool CanListOnBlackMarket(Item item, ItemTransfer t, long now) =>
+        !IsWrittenCustomScore(item) && TransferTradeRule(t, IsLocked(item, now)) != 0;
+
+    /// <summary>
+    /// FUN_140633fb0 (itemsocketsystemutil.cpp:2450), the black market's listing test: the transfer's CanListOnBlackMarket
+    /// (reason 1), the gems' trade test (CItemSocket::FUN_1406227f0 -> FUN_1406222c0 -> IsGemTradeable, reason 2), the enchant's
+    /// IsEnabled (reason 1). An item without a record has none of the three parts and passes; no item fails.
+    /// </summary>
+    public static bool CanRegisterToBlackMarket(Item item, Func<int, ItemData> data, long now, out int reason)
+    {
+        reason = 0;
+        if (item == null) return false;
+        var r = item.Record;
+        if (r == null) return true;
+        if (r.Transfer is { } t && !CanListOnBlackMarket(item, t, now)) { reason = 1; return false; }
+        if (!GemsTradeable(r.Socket, data, now)) { reason = 2; return false; }
+        if (r.Enchant != null && !r.Enchant.HistoryEnabled) { reason = 1; return false; }
+        return true;
+    }
+
     /// <summary>FUN_140634120 (itemsocketsystemutil.cpp:2478), CItemLockManager::CanUseItem's test: the item not locked
     /// (CItemTransfer::FUN_140635870, reason 1), no locked gem (reason 2).</summary>
     public static bool NotLocked(Item item, long now, out int reason)

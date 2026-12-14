@@ -25,6 +25,10 @@ public sealed class ItemAutoUseOptionController : UiController, IDragSlotOwner
     public override string TypeName => "ItemAutoUseOptionDialog";
 
     public const int UiId = 0x4ef4;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public const string Bag = "ItemAutoUseOptionDialog";
     /// <summary>DAT_1439ed000: the rows; DAT_1439ed004: the threshold rows.</summary>
     public const int Rows = 2, Thresholds = 10;

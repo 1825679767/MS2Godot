@@ -20,6 +20,10 @@ public sealed class ItemPetTrainingDialogController : UiController, IItemScrollS
     public override string TypeName => "ItemPetTrainingDialog";
 
     public const int UiId = 0x4f12;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     /// <summary>The ItemScrollSlot's ASSlot build flags and its tooltip flags (the item scroll slots' shape).</summary>
     public const int SlotFlags = 0x415, TipFlags = 0x20;
     /// <summary>s_strTrainingBindPet (s_143af3ce8, uimessagebox.cpp:92): the bind box's tag, answered by

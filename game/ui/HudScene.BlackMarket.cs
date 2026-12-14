@@ -128,6 +128,8 @@ public partial class HudScene
                 JobName = code => t.JobName(code),
                 RankName = r => t.Common($"s_word_rank_{r:00}"),
                 SellEndDay = () => t.BlackMarketSellEndDay,
+                SlotItemUid = key => inventory?.FindSlotItem(key)?.Uid ?? 0,      // the drag path's FindBinding(slot)->GetInvenSlot()->GetItemUid()
+                CanRegister = item => inventory?.CanRegisterToBlackMarket(item) ?? false,   // InvenSlot::CanRegisterToBlackMarket
                 Sound = key => FieldAudio.Instance?.PlayUi(key),
                 ItemMessage = (item, text) => SystemNoticeText(text),
                 LinkItem = ChatLog.LinkItem,              // a row's Shift+click links its item into the chat input

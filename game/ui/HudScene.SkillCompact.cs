@@ -76,7 +76,7 @@ public partial class HudScene
     /// <summary>The client key id of a physical key (the first one <see cref="GodotKeyOfId"/> maps to it: the left one of a pair), 0 for none.</summary>
     static int IdOfGodotKey(Key key)
     {
-        for (int id = 1; id < Ms2.Ui.KeyboardKeys.Count; id++)
+        for (int id = 1; id < GodotKeysById.Length; id++)
             if (GodotKeyOfId(id) == key) return id;
         return 0;
     }

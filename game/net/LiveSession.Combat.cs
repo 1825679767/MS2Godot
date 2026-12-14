@@ -440,6 +440,7 @@ public partial class LiveSession
             if (await live.HomeCameraStep(step, hud, frames, until, Shot, Check)) continue;     // the home camera steps (LiveSession.HomeCameraRuns.cs)
             if (await live.TalkWalkStep(step, frames, until, Shot, Check)) continue;     // a talk with a walking npc (LiveSession.TalkWalk.cs)
             if (await live.TalkFarStep(step, frames, until, Shot, Check)) continue;     // a talk the pc walks far from (LiveSession.TalkFar.cs)
+            if (await live.MouseKeyStep(step, frames, until, Shot, Check)) continue;     // a mouse button bound as a key (LiveSession.MouseKeyLive.cs)
             if (await live.BeautyShopStep(step, frames, until, Shot, Check)) continue;     // the beauty shop after a talk (LiveSession.BeautyLive.cs)
             if (await live.TalkDialogStep(step, hud, frames, until, Shot, Check)) continue;     // a talk's dialog closed by the talk's end (LiveSession.TalkDialog.cs)
             if (await live.HomeInfoStep(step, hud, frames, until, Shot, Check)) continue;     // the home info steps (LiveSession.HomeInfoRuns.cs)

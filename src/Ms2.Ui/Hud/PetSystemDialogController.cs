@@ -26,6 +26,8 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
     /// <summary>UIPetSystemDialog::vfunc_82 (@0x140e74420, uipetsystemdialog.cpp:203): current page's vfunc_8, -1 without one.</summary>
     public override int GuideSubIndex => page?.TabSubIndex ?? -1;
     public const int UiId = 0x4f38;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
 
     /// <summary>The petInfo tab: its frame and the common string id of its label (GetStringCommon(0xccd)).</summary>
     public const string InfoFrame = "petInfo";

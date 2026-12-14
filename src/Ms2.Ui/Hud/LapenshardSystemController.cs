@@ -71,6 +71,8 @@ public sealed class LapenshardSystemController : ModalDialogController, IDragSlo
     public override int GuideSubIndex => page?.TabSubIndex ?? -1;
 
     public const int UiId = 0x4f6d;
+    /// <summary>UIDialog m_164 = 1 (uilapenshardsystemdialog.cpp:693): registers in s_openDialogs under its vfunc_48.</summary>
+    public override int ListedType => UiId;
     public override int TypeId => UiId;
     /// <summary>vfunc_75 (@0x140c62390): the feature that gates the window.</summary>
     public const int FeatureId = 0xd3;

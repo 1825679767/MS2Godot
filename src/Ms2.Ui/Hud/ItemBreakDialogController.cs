@@ -67,6 +67,10 @@ public sealed class ItemBreakDialogController : UiController, IDragSlotOwner, II
     public override string TypeName => donation ? "ItemBreakDonationDialog" : "ItemBreakDialog";
 
     public const int UiId = 0x4e8d, DonationUiId = 0x4e8e;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => Id;
     public int Id => donation ? DonationUiId : UiId;
     public string Bag => TypeName;
     /// <summary>ItemBreakSlot::vfunc_8 (@0x141410370): ASSlot(2) built with flags 0x1401f; ITooltip::vfunc_0: ASTooltip flags 0x20.</summary>

@@ -212,10 +212,13 @@ public partial class HudScene
     }
 
     /// <summary>FUN_141275260's tail for a resolved text: ShowSystemNotice(text, 1, true).</summary>
-    void SystemNoticeText(string text)
+    void SystemNoticeText(string text) => SystemNoticeText(text, SystemTextController.Warning);
+
+    /// <summary>FUN_1412752d0(key, type) (@0x1412752d0): ShowSystemNotice(text, type, 1) = UISystemText::ShowMessage(text, type, 0) and the chat log line.</summary>
+    void SystemNoticeText(string text, int type)
     {
         if (string.IsNullOrEmpty(text) || SystemText == null) return;
-        SystemText.ShowMessage(text, SystemTextController.Warning, 0);
+        SystemText.ShowMessage(text, type, 0);
         ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
     }
 }

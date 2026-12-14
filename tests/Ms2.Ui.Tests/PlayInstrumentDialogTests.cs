@@ -314,6 +314,41 @@ public class PlayInstrumentDialogTests
         Assert.That(r.C.Scores[0]?.Uid, Is.EqualTo(ScoreUidA));
     }
 
+    /// <summary>The right click's error chain (invenslot.cpp:1034-1049), in the client's order: not a score, no use left, the score page not
+    /// shown, then the item itself.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void A_bag_items_add_error_follows_the_clients_order(string set)
+    {
+        var r = Open(set);
+        r.Items[903] = ItemOf(0xc, 903, uses: 0);
+        Assert.That(r.C.AddScoreError(r.Items[InstrumentUid]), Is.EqualTo("s_item_err_cannot_play_instrument"), "no score item");
+        Assert.That(r.C.AddScoreError(r.Items[903]), Is.EqualTo("s_item_err_cannot_play_none_count"), "no use left");
+        Assert.That(r.C.AddScoreError(r.Items[ScoreUidA]), Is.EqualTo("s_item_err_cannot_play_now"), "the keyboard tab");
+        r.C.OnCallback("OnSelectTab", new object[] { 1 });
+        Assert.That(r.C.AddScoreError(r.Items[ScoreUidA]), Is.Null, "the score page");
+    }
+
+    /// <summary>AddScore @0x14100c910: the first empty slot below the slot count takes the item, an item that is in a slot stays, a full
+    /// page replaces slot 0; the keyboard tab adds nothing.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void A_bag_item_goes_to_the_first_empty_slot(string set)
+    {
+        var r = Open(set, slotCount: 2);
+        r.Items[903] = ItemOf(0xc, 903);
+        r.C.AddScore(r.Items[ScoreUidA]);
+        Assert.That(r.C.Scores[0], Is.Null, "the keyboard tab adds nothing");
+        r.C.OnCallback("OnSelectTab", new object[] { 1 });
+        r.C.AddScore(r.Items[ScoreUidA]);
+        r.C.AddScore(r.Items[ScoreUidB]);
+        Assert.That((r.C.Scores[0]?.Uid, r.C.Scores[1]?.Uid), Is.EqualTo(((long?)ScoreUidA, (long?)ScoreUidB)));
+        r.C.AddScore(r.Items[ScoreUidA]);
+        Assert.That((r.C.Scores[0]?.Uid, r.C.Scores[1]?.Uid), Is.EqualTo(((long?)ScoreUidA, (long?)ScoreUidB)), "already in a slot: stays");
+        r.C.AddScore(r.Items[903]);
+        Assert.That((r.C.Scores[0]?.Uid, r.C.Scores[1]?.Uid), Is.EqualTo(((long?)903L, (long?)ScoreUidB)), "a full page: slot 0");
+    }
+
     /// <summary>The slot of OnSetScore (:922-939): writer is always a member ("" without one), recommendInstrument names the custom
     /// score's own category (FUN_140529aa0), playTime is the duration cut to whole seconds.</summary>
     [TestCaseSource(nameof(Sets))]

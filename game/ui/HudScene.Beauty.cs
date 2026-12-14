@@ -208,6 +208,7 @@ public partial class HudScene
             Send = live.SendBeauty,
             FeePriceText = (fee, amount) => ColoringShop(live).PriceText(fee.Type, fee.ItemId, (uint)amount, fee.IconTag),   // GetFeePriceText @0x14134a220
             NotEnough = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                          // FUN_14134a2e0 @0x14134a2e0
+            Unavailable = () => ColoringShop(live).ShowLackCurrency(4, 0, 0),                                          // FUN_14134a120(4, 0, 0) (result 0x14)
             // CanPayFee @0x14134a1d0 (unit_141347b10.cpp:574-620): the wallet of the fee's currency against the unsigned price
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),
             IsEquipCap = () => live.Me.User != null
@@ -376,6 +377,7 @@ public partial class HudScene
             CanPay = (fee, amount) => ColoringShop(live).CanPayFee(fee.Type, fee.ItemId, amount),                            // CanPayFee @0x14134a1d0
             NotEnoughFee = fee => ColoringShop(live).ShowLackCurrency(fee.Type, fee.ItemId, 0),                              // FUN_14134a2e0
             NotEnough = () => { if (cRef.Shop?.Payment is { } p) ColoringShop(live).ShowLackCurrency(p.Type, p.ItemId, 0); },
+            Unavailable = () => ColoringShop(live).ShowLackCurrency(4, 0, 0),                                              // FUN_14134a120(4, 0, 0) (result 0x14)
             IsGenderAllowed = id => hudModel.Tables.Items.Get(id) is not { } d || live.Me.User == null || d.IsGenderAllowed(live.Me.User.Gender),
             // Customize::EquipItem @0x140cd1c90 (FUN_140f07a60): previews the saved style with its colours and appearance floats
             EquipSaved = saved =>
@@ -405,7 +407,7 @@ public partial class HudScene
             CloseBill = () => { if (BillOpen) billDialog.Close(); },
         };
         c.ApplyTables(hudModel.Tables);
-        c.NoticeText += (text, _) => SystemNoticeText(text);
+        c.NoticeText += SystemNoticeText;   // FUN_1412752d0(key, type): the type is the system text message type
         return c;
     }
 

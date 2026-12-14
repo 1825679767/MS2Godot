@@ -36,6 +36,10 @@ public sealed class TradeDialogController : UiController, ITradeDialog, IDragSlo
     public override string TypeName => "TradeDialogEx";
 
     public const int UiId = TradeBook.DialogId;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public const int SlotCount = 5;
     /// <summary>The ctor's bag ids: GetTypeName + "_my" / "_target".</summary>
     public const string MyBag = "TradeDialogEx_my", TargetBag = "TradeDialogEx_target";

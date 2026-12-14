@@ -5802,10 +5802,11 @@ public partial class LiveSession : Node
             }
             await tagWatch;
         }
-        // MS2_LIVE_BM_SHOTS=<dir> with MS2_LIVE_BM="sell:<item id>:<price>", "buy" or "meso[:<price>]": the black market opened as its open
+        // MS2_LIVE_BM_SHOTS=<dir> with MS2_LIVE_BM="sell:<item id>:<price>", "buy", "bagreg:<item id or any>" or "meso[:<price>]": the black market opened as its open
         // answer does. sell registers one of that item twice (the register page's OnClickRegister, as the slot and the
         // price box send it, then the boxes' OK) and cancels the second from its row's cancel button; buy searches from the
-        // search page's button and buys the first row. A shot after each step as bm_<step>.png.
+        // search page's button and buys the first row; bagreg right clicks a tradable bag item with the register page up and logs that the item
+        // went into the register slot (mode 11). A shot after each step as bm_<step>.png.
         string bmShots = TestHooks.Env(Hook.LIVE_BM_SHOTS);
         string bm = TestHooks.Env(Hook.LIVE_BM);
         if (!string.IsNullOrEmpty(bmShots) && !string.IsNullOrEmpty(bm) && tree.CurrentScene is Ui.HudScene bmHud)
@@ -5857,6 +5858,33 @@ public partial class LiveSession : Node
                 await Until(() => book.OwnProducts.Count < had, 60 * 8); await Frames(60);
                 GD.Print($"live: bm cancel: {had} -> {book.OwnProducts.Count} own");
                 Shot("bm_cancel.png");
+            }
+            else if (parts[0] == "bagreg" && parts.Length == 2 && book != null)
+            {
+                // bagreg:<item id>: the item given when missing, the register page up, the bag opened beside it and the item's slot
+                // right clicked (InvenSlot::vfunc_14 case 11): the item lands in the register slot and the reference price is asked for
+                bmHud.OpenInventoryScripted();
+                int itemId = parts[1] == "any" ? bmHud.RegisterableBagItemScripted() : int.Parse(parts[1]);
+                GD.Print($"live: bm bagreg item {itemId}");
+                if (itemId == 0) { GD.Print("live: bm bagreg FAIL: the bag holds no item the register takes"); itemId = -1; }
+                long Count() { long n = 0; foreach (var e in Instance.Items.All) if (e.Id == itemId) n += e.Amount; return n; }
+                if (itemId > 0 && Count() == 0) { bmHud.SubmitChatLine($"/item {itemId}"); await Until(() => Count() > 0, 60 * 8); await Frames(60); }
+                GD.Print("live: bm tab register: " + bmHud.ClickBlackMarket("m_buttonBar", "tab:1"));
+                await Until(() => bmHud.BlackMarketDialog is { IsRegisterPageSelected: true }, 60 * 5); await Frames(60);
+                string textBefore = bmHud.BlackMarketDialog?.RegisterSlotText() ?? "";
+                GD.Print($"live: bm bagreg register page {bmHud.BlackMarketDialog?.IsRegisterPageSelected}, slot before \"{textBefore}\"");
+                GD.Print("live: bm bagreg bag: " + bmHud.OpenInventoryScripted());
+                await Frames(90);
+                string slot = bmHud.BagSlotScripted(itemId, Instance.Items.TabOf(itemId));
+                Shot("bm_bagreg_before.png");
+                bool clicked = bmHud.BagRightClickScripted(slot);
+                GD.Print($"live: bm bagreg right click item {itemId} slot {slot}: {clicked}");
+                await Until(() => (bmHud.BlackMarketDialog?.RegisterSlotText() ?? "") != textBefore, 60 * 5);
+                await Frames(180);
+                string text = bmHud.BlackMarketDialog?.RegisterSlotText() ?? "";
+                GD.Print($"live: bm bagreg register slot \"{text}\"");
+                GD.Print($"live: bm bagreg {(text.Length > 0 && text != textBefore ? "PASS" : "FAIL")}: a bag right click puts the item in the register slot");
+                Shot("bm_bagreg_after.png");
             }
             else if (parts[0] == "meso" && Instance?.MesoMarket is { } meso)
             {

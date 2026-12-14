@@ -24,6 +24,8 @@ public sealed class ItemRepackingScrollDialogController : UiController, IItemScr
 
     /// <summary>vfunc_48 (@0x140f64160).</summary>
     public const int UiId = 0x4f11;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     /// <summary>m_strSlot: "{0}.slot" of the type name (OnLoadComplete).</summary>
     public const string Slot = "ItemRePackingScrollDialog.slot";
     /// <summary>ItemScrollSlot's CreateItemInfoSlot icon type (1) and tooltip flags (0x20).</summary>

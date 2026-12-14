@@ -27,6 +27,8 @@ public sealed class ItemRemakeScrollDialogController : UiController, IItemScroll
 
     /// <summary>vfunc_48 (@0x140f607f0).</summary>
     public const int UiId = 0x4f09;
+    /// <summary>UIDialog m_164 = 1 (uiitemremakescrolldialog.cpp:233): registers in s_openDialogs under its vfunc_48.</summary>
+    public override int ListedType => UiId;
     /// <summary>m_strSlot ("{0}.slot" of the type name) and m_strIngredientSlot (OnLoadComplete :254).</summary>
     public const string Slot = "ItemRemakeScrollDialog.slot", IngredientSlot = "targetIngredient.slot";
     /// <summary>ItemScrollSlot's CreateItemInfoSlot icon type (1) and tooltip flags (0x20).</summary>

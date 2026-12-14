@@ -28,6 +28,10 @@ public sealed class ItemLockDialogController : UiController, IDragSlotOwner, IIt
     public override string TypeName => "ItemLockDialog";
 
     public const int UiId = 0x4f08;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public const string Bag = "ItemLockDialog";
     /// <summary>ItemLockSlot::vfunc_8 (@0x140d41cf0): ASSlot(2) built with flags 0x1401f; ITooltip::vfunc_0: ASTooltip flags 0x20.</summary>
     public const int SlotFlags = 0x1401f, TooltipFlags = 0x20;

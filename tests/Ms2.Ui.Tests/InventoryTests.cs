@@ -880,6 +880,37 @@ public partial class InventoryTests
 
     [Test]
     [GameData]
+    public void ADoubleClickWhileTheCubeCraftHoldsALiftConfirmsThePlacementAndNothingElse()
+    {
+        // InvenSlot::vfunc_13 (invenslot.cpp:773-779): FUN_141659690 (pc.cpp:1854, craft mode 2) -> ConfirmPlacement of the active craft, return 1,
+        // before the score, cube texture and use branches
+        var packs = Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var t = model.Tables;
+        int id = EmotionCastTests.ItemIds(packs).FirstOrDefault(i => t.Items.Get(i)?.IsScoreItem == true);
+        if (id == 0) Assert.Inconclusive("no score item in this data");
+        var book = new ItemBook { TabOf = i => i / 10000000, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(id / 10000000, new[] { new EquipItem { Id = id, Uid = 53, InventorySlot = 0, Amount = 1, Rarity = 1 } }));
+        var (h, c, _) = Load(model, book);
+        int tab = c.Tabs.Select((x, i) => (x, i)).First(x => x.x.Tab == id / 10000000).i;
+        h.Set(h.Child("m_tab"), "selectedIndex", tab);
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
+        var opened = new List<long>(); c.OpenMusicScore = it => opened.Add(it.Uid);
+        int confirmed = 0; bool lift = false;
+        c.HoldsCubeLift = () => lift;
+        c.ConfirmCubePlacement = () => confirmed++;
+
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
+        Assert.That((confirmed, opened.Count), Is.EqualTo((0, 1)), "no lift: the score opens as before");
+
+        lift = true;
+        c.OnCallback("notifySlotUse", new object[] { "InventoryDialog.0" });
+        Assert.That((confirmed, opened.Count), Is.EqualTo((1, 1)), "a lift: the placement is confirmed, the score does not open");
+    }
+
+    [Test]
+    [GameData]
     public void ACubeTextureItemWithoutAUgcIdOpensTheDesignOrTheRenameBox()
     {
         // InvenSlot::vfunc_13 (invenslot.cpp:780-795): a cube texture item without a ugc id whose look is in state 2 asks its name
@@ -1741,7 +1772,7 @@ public partial class InventoryTests
         NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "MyPcInfoDialog.Equip.4", "InventoryDialog.0" });
         Assert.That((equipped.Count, unequipped.Count, raised.Count), Is.EqualTo((1, 2, 0)), "an empty equip slot: nothing");
         NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "QuickSlot.1", "InventoryDialog.7" });
-        Assert.That((unequipped.Count, raised.Count(r => r == "notifySlotDragEnd")), Is.EqualTo((2, 1)), "another kind of slot: not ported, raised");
+        Assert.That((unequipped.Count, raised.Count), Is.EqualTo((2, 0)), "another kind of slot: its own vfunc_10 (invenslot.cpp:1288), nothing raised");
         int other = c.Tabs.Select((x, i) => (x, i)).First(x => x.x.Tab == 3).i;
         h.Set(h.Child("m_tab"), "selectedIndex", other);
         for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
@@ -2995,7 +3026,8 @@ public partial class InventoryTests
     {
         public readonly List<(string, long)> Dropped = new();
         public bool IsDragSlot(string name) => name.StartsWith("Gem.", StringComparison.Ordinal);
-        public void RefreshSlot(string name) { }
+        public readonly List<string> Refreshed = new();
+        public void RefreshSlot(string name) => Refreshed.Add(name);
         public void SlotDropUnresolved(string name) { }
         public bool GemSlotDroppedOnBag(string source, Item mine)
         {
@@ -3023,7 +3055,7 @@ public partial class InventoryTests
         c.SlotDroppedOn(InventoryController.SlotName(1), "Gem.4", gems);
         Assert.That(gems.Dropped, Is.EqualTo(new[] { ("Gem.2", 31L), ("Gem.4", 0L) }));
         c.SlotDroppedOn(InventoryController.SlotName(0), "Other.0", gems);
-        Assert.That((gems.Dropped.Count, raised.Single()), Is.EqualTo((2, "notifySlotDragEnd")), "not a gem slot: as before");
+        Assert.That((gems.Dropped.Count, raised.Count, gems.Refreshed.Contains("Other.0")), Is.EqualTo((2, 0, true)), "not a gem slot: the source's vfunc_10 (invenslot.cpp:1288), pushed again");
     }
 
     [Test]

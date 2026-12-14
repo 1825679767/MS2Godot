@@ -25,6 +25,8 @@ public sealed class ItemExtractionScrollDialogController : UiController, IDragSl
     public const string Name = "ItemExtractionScrollDialog";
     /// <summary>The UI id (GetItemUseDialog(0x4f49)).</summary>
     public const int UiId = 0x4f49;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     /// <summary>The feature the use handler and vfunc_79 test (IsFeatureEnabled(0x8f)).</summary>
     public const int FeatureId = 0x8f;
     /// <summary>m_strBag: the type name (the ctor @0x140e49ec0).</summary>

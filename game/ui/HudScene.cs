@@ -2702,6 +2702,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
         // must not leave the pickup or the left Ctrl held after the window closes
@@ -2794,6 +2795,7 @@ public partial class HudScene : Node, IUiStageHost
                 || (IdOfKey(k) is var dik and not 0 && onKey(dik, false)))   // the whisper action key
                 return true;
         }
+        if (IsMousePseudoKey(k.PhysicalKeycode)) return null;     // a mouse key button is no typed key: the chat does not take it (it reaches the camera and the field)
         if (!inputActive()) return null;
         if (k.Keycode is Key.Enter or Key.Escape)
         {
@@ -5446,7 +5448,8 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
+    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+        : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
         : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
@@ -5465,11 +5468,18 @@ public partial class HudScene : Node, IUiStageHost
 
     static Key?[] BuildGodotKeysById()
     {
-        var keys = new Key?[Ms2.Ui.KeyboardKeys.Count];
-        for (int id = 0; id < keys.Length; id++)
+        var keys = new Key?[Ms2.Ui.MouseKeys.EndId];
+        for (int id = 0; id < Ms2.Ui.KeyboardKeys.Count; id++)
             keys[id] = Ms2.Ui.KeyboardKeys.PhysicalKeyName(id) is { } name && Enum.TryParse<Key>(name, out var key) ? key : null;
+        for (int id = Ms2.Ui.MouseKeys.FirstNamedId; id < keys.Length; id++)
+            if (MouseButtonOfId(id) != null)       // the extra buttons 0xcd..0xcf have no Godot button, so no key event: they stay unmapped
+                keys[id] = MousePseudoKey(id - Ms2.Ui.MouseKeys.FirstNamedId);     // the mouse buttons' key events (HudScene.MouseKeys)
         return keys;
     }
+
+    /// <summary>The end of the key id range the key reads walk (CKeyTable::InitKeys, keytable.cpp:622: ids 1..0xcf): the keyboard
+    /// ids and the mouse button ids after them, so a cast, a quick slot, a glide exit and a held skill key see a bound mouse key.</summary>
+    internal static int KeyIdEnd => GodotKeysById.Length;
 
     // ---- inventory: uiinventorydialog run by its own ActionScript, UIInventoryDialog's C++ side as InventoryController --
 
@@ -5658,9 +5668,10 @@ public partial class HudScene : Node, IUiStageHost
         // the trade path (InvenSlot::TryAddToTrade): the open trade dialog heads the right-click dialogs (DAT_143af2258)
         c.Trade = () => TradeOpen ? trade.Book : null;
         c.Shop = () => ShopOpen ? shop : null;
-        // the client's head is the latest opened dialog (DAT_143af2258.GetHead(), invenslot.cpp:1961), no fixed order; the dialogs
-        // here are not told apart by open time, so the check order below is ours
-        c.DialogHead = () => TradeOpen ? Ms2.Ui.TradeBook.DialogId : ShopOpen ? Ms2.Ui.Shop.ShopController.UiId : StoreOpen ? Ms2.Ui.Hud.StoreDialogController.UiId : FittingDollOpen ? Ms2.Ui.Hud.FittingDollDialogController.UiId : ItemLockOpen ? Ms2.Ui.Hud.ItemLockDialogController.UiId : ItemBreakOpen ? Ms2.Ui.Hud.ItemBreakDialogController.UiId : ItemEnchantOpen ? Ms2.Ui.Hud.ItemEnchantDialogController.UiId : ItemRevertOpen ? Ms2.Ui.Hud.ItemMergeRevertDialogController.UiId : ItemRemakeOpen ? Ms2.Ui.Hud.ItemRemakeOptionDialogController.UiId : 0;
+        c.InstrumentDialog = () => InstrumentOpen ? instrumentDialog : null;
+        c.ExtractionDrop = uid => { if (ItemExtractionScrollOpen) itemExtractionScroll.Drop(uid); };
+        c.HoldsCubeLift = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.Current is { HoldsLift: true };
+        c.ConfirmCubePlacement = () => Ms2Godot.Net.LiveSession.Instance?.ConfirmPlacement();
         c.BankAllowed = item => store?.Storable(item) ?? true;       // the open bank heads the right-click dialogs (0x4e47)
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);
@@ -5670,6 +5681,8 @@ public partial class HudScene : Node, IUiStageHost
         c.RevertCheck = item => itemRevert?.CheckItem(item) ?? 0;
         c.RevertSelect = item => itemRevert?.UseFromInventory(item);
         c.RevertOpen = OpenItemRevert;
+        c.BlackMarketRegisterPageSelected = () => BlackMarketOpen && blackMarket.IsRegisterPageSelected;
+        c.BlackMarketRegister = (item, slot) => { if (BlackMarketOpen) blackMarket.RegisterFromBag(item, slot); };
         c.UseItemSkill = CastItemSkill;
         // invenslot.cpp:859-866: an item with a shop id asks the server for its system shop (the answer opens it, HudScene.Shop.cs)
         if (live != null)
