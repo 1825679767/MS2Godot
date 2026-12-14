@@ -77,7 +77,7 @@ public partial class HudScene
             () => Ms2Godot.Net.LiveSession.Instance?.PcCameraPosition(id),
             () => Ms2Godot.Net.LiveSession.Instance?.PcRotZ(id),
             z => Ms2Godot.Net.LiveSession.Instance?.SetPcRotZ(id, z),
-            mode => Ms2Godot.Net.LiveSession.Instance?.SetPcCameraMode(id, mode)) { Pc = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id) }, snap);
+            mode => Ms2Godot.Net.LiveSession.Instance?.SetPcCameraMode(id, mode)) { Pc = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id), Model = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id)?.Visual }, snap);
     }
 
     /// <summary>UIDamageEffect FUN_141910660 / FUN_141910700; the show reads the local player's HP, as the HP events do.</summary>

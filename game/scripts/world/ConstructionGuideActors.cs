@@ -57,6 +57,15 @@ public sealed class ConstructionGuideActors
     readonly List<Entry> entries = new();
     FieldContents contents;
 
+    /// <summary>The guide's actor root (FUN_141b6efc0 of the guide doll pc, the camera target of mypc.cpp:3812), null while
+    /// its model is not in.</summary>
+    public Node3D RootOf(CubeCraftState.ConstructionGuide g)
+    {
+        for (int i = 0; i < entries.Count; i++)
+            if (ReferenceEquals(entries[i].Guide, g)) return GodotObject.IsInstanceValid(entries[i].Actor.Root) ? entries[i].Actor.Root : null;
+        return null;
+    }
+
     /// <summary>The field's actor spawner, looked up only while a guide is out.</summary>
     public Func<FieldContents> Contents;
     public Func<ModelBuilder> Builder;

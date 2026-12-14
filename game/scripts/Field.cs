@@ -166,6 +166,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     Ms2.Ui.RainCubeHeights rainHeights;
     /// <summary>An object's MS2 position and facing Z rotation in degrees (WorldService::FUN_141bd1200, LocalCamera NPC target).</summary>
     public Func<int, (System.Numerics.Vector3 Position, float RotZ)?> ObjectPose;
+    /// <summary>FUN_141b6efc0 of the npc or remote pc of an object id (WorldService::FUN_141bd1200): its drawn model's node, null
+    /// without one.</summary>
+    public Func<int, Node3D> ObjectModel;
     /// <summary>WorldService::FUN_141bd9e60 / FUN_141bda050: fade other PCs and NPCs except skipId for LocalCamera NPC target.</summary>
     public Action<bool, float, int> FadeOthersForLocalCamera;
     (System.Numerics.Vector3 Offset, System.Numerics.Vector3 Up)? homeCameraPending;   // ApplyHomeCamera before the player stands
@@ -1927,16 +1930,26 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     /// <summary>
     /// CameraMgr::FUN_140af0e40 (camera.cpp:2199-2313) for a cameraMove part: with attachToNode it needs the camera target
-    /// (FUN_140a38d60), whose model root the camera path hangs under (<see cref="World.TriggerCamera.StartMove"/>); the path
-    /// is the part's nif in Resource/Model/Camera, loaded once per field. True when the path started.
-    /// STILL-OPEN: a camera target other than the own player (a trigger's npc target, an observed player) takes no path here.
+    /// (FUN_140a38d60), whose model root (FUN_141b6efc0, :2206) the camera path hangs under (<see cref="World.TriggerCamera.StartMove"/>);
+    /// the path is the part's nif in Resource/Model/Camera, loaded once per field. The target is the one <see cref="Ms2.Ui.CameraMoveTarget"/>
+    /// picks: none returns (:2204-2205); the local mode's npc (<see cref="ObjectModel"/>), the watched pc, ridee or construction
+    /// guide (<see cref="OtherCameraTarget.Model"/>) or the own pc. True when the path started.
     /// </summary>
     public bool StartCameraMove(Ms2.Formats.World.EffectCameraMoveParam p, float startDelay)
     {
-        if (TriggerCamera == null || player == null || CameraOffOwnPlayer || p == null) return false;
+        if (TriggerCamera == null || player == null || p == null) return false;
+        int npcId = TriggerCamera.NpcTargetId;
+        Node3D root = Ms2.Ui.CameraMoveTarget.Of(cameraTargetNone, npcId, cameraTargetOther != null) switch
+        {
+            Ms2.Ui.CameraMoveTarget.Kind.Npc => ObjectModel?.Invoke(npcId),
+            Ms2.Ui.CameraMoveTarget.Kind.Other => cameraTargetOther.Model?.Invoke(),
+            Ms2.Ui.CameraMoveTarget.Kind.OwnPlayer => player,
+            _ => null,
+        };
+        if (root == null || !IsInstanceValid(root)) return false;
         if (!cameraMovePaths.TryGetValue(p.FilePath, out var path))
             cameraMovePaths[p.FilePath] = path = Ms2.Formats.World.ActionCameraPath.Load(packs, new Ms2.Formats.World.ActionCameraData("", p.FilePath, false, 0f), cameraMoveSpec);
-        var model = Net.EffectAttach.SkeletonOf(player)?.GetParentOrNull<Node3D>();
+        var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root;
         return TriggerCamera.StartMove(p, startDelay, path, model);
     }
 
@@ -2073,6 +2086,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         /// <summary>The other pc the camera targets (FUN_140a38d60), for its turn gate; null: not a pc.</summary>
         public Func<Net.RemotePc> Pc { get; init; }
+        /// <summary>FUN_141b6efc0 of the target: its drawn model's node, the parent of a cameraMove part's path; null without one.</summary>
+        public Func<Node3D> Model { get; init; }
     }
 
     /// <summary>PCBase::vfunc_68's turn gate for another pc (pcbase.cpp:1864-1869, <see cref="Ms2.Net.Replay.RemotePcStates.CameraLetsTurn"/>):

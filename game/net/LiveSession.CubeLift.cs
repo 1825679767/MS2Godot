@@ -126,7 +126,7 @@ public partial class LiveSession
                     () => new Vector3(g.Position.X, g.Position.Z, -g.Position.Y),
                     () => g.Direction.Z,
                     z => g.Direction = g.Direction with { Z = z },
-                    _ => { });
+                    _ => { }) { Model = () => constructionGuides?.RootOf(g) };
                 f.GuideCameraZoom(guideCameraFocus, Ms2.Ui.GuideCameraFocus.Step.Focus);
                 f.SetCameraTarget(guideCameraTarget, snap);
                 if (LiveCheck) GD.Print($"live: camera on construction guide {g.Id} (snap {snap}, farthest zoom {f.CameraFarthest})");

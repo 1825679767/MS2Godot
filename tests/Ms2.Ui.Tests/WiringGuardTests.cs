@@ -195,6 +195,22 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void TheCameraMovePathHangsUnderTheCameraTargetsModel()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("takes no path here"));
+        Assert.That(f, Does.Not.Contain("player == null || CameraOffOwnPlayer || p == null"), "an off-own-player target no longer drops the path");
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Of(cameraTargetNone, npcId, cameraTargetOther != null) switch"));
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Npc => ObjectModel?.Invoke(npcId),"));
+        Assert.That(f, Does.Contain("Ms2.Ui.CameraMoveTarget.Kind.Other => cameraTargetOther.Model?.Invoke(),"));
+        Assert.That(f, Does.Contain("var model = Net.EffectAttach.SkeletonOf(root)?.GetParentOrNull<Node3D>() ?? root;"));
+        Assert.That(Source("game/net/RemoteLayer.LocalCamera.cs"), Does.Contain("field.ObjectModel = ModelOf;"));
+        Assert.That(Source("game/ui/HudScene.Observe.cs"), Does.Contain("Model = () => Ms2Godot.Net.LiveSession.Instance?.PcOf(id)?.Visual"));
+        Assert.That(Source("game/net/LiveSession.Ride.cs"), Does.Contain("Model = () => remote?.RideeOf(ownerId)?.Visual"));
+        Assert.That(Source("game/net/LiveSession.CubeLift.cs"), Does.Contain("Model = () => constructionGuides?.RootOf(g)"));
+    }
+
+    [Test]
     public void TheChangeCameraAngleKeyFlipsTheToggleAndTheModesTakeItsFov()
     {
         var hud = Source("game/ui/HudScene.FieldShortcuts.cs");
