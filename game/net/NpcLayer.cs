@@ -975,7 +975,10 @@ public sealed partial class NpcLayer
     /// <summary>
     /// The outline of an effect nif (<see cref="NpcEffectOutline"/>): each mesh under <paramref name="root"/> gets a child copy of
     /// the same mesh and skin drawn with npc_outline.gdshader (MS2RenderListProcessor::RenderOutlines draws the back faces first).
-    /// One material shared by all, built once; the copies are made when the nif is attached.
+    /// One material shared by the meshes without an alpha test, built once; a mesh whose first surface material tests alpha gets its
+    /// own copy carrying that test and its base map (the client's OutlineMaterial alpha tests as every material does). The copies are
+    /// made when the nif is attached.
+    /// STILL-OPEN: a mesh with several surface materials takes the first one's test; no height fog (npc_outline.gdshader header).
     /// </summary>
     static void AddOutline(Node root)
     {
@@ -990,17 +993,31 @@ public sealed partial class NpcLayer
         CollectMeshes(root, found);
         foreach (var mi in found)
         {
-            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = outlineMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = OutlineMaterialFor(mi), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             mi.AddChild(copy);
             if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
         }
+    }
+
+    /// <summary>The shared outline material, or one with the mesh's alpha test when its first surface material has one.</summary>
+    static ShaderMaterial OutlineMaterialFor(MeshInstance3D mi)
+    {
+        if (mi.GetActiveMaterial(0) is not ShaderMaterial src || !(bool)src.GetShaderParameter(ShaderParam.AlphaTest)) return outlineMaterial;
+        var m = (ShaderMaterial)outlineMaterial.Duplicate();
+        m.SetShaderParameter(ShaderParam.AlphaTest, true);
+        m.SetShaderParameter(ShaderParam.AlphaRef, src.GetShaderParameter(ShaderParam.AlphaRef));
+        m.SetShaderParameter(ShaderParam.AlphaClip, src.GetShaderParameter(ShaderParam.AlphaClip));
+        m.SetShaderParameter(ShaderParam.MatAlpha, src.GetShaderParameter(ShaderParam.MatAlpha));
+        m.SetShaderParameter(ShaderParam.HasTex, src.GetShaderParameter(ShaderParam.HasTex));
+        m.SetShaderParameter(ShaderParam.BaseTex, src.GetShaderParameter(ShaderParam.BaseTex));
+        return m;
     }
 
     static void CollectMeshes(Node n, List<MeshInstance3D> found)
     {
         if (n is MeshInstance3D mi && mi.Mesh != null && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
             && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0) found.Add(mi);   // the glow and shimmer twins are not drawn meshes
-        foreach (var c in n.GetChildren()) CollectMeshes(c, found);
+        for (int i = 0, count = n.GetChildCount(); i < count; i++) CollectMeshes(n.GetChild(i), found);
     }
 
     /// <summary>PCBase::DetachEffectUiNode (@0x141678f50, pcbase.cpp:4317): the npc's effect nif taken off, m_spC40 cleared.</summary>
