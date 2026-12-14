@@ -6,6 +6,9 @@
 // passed as 0. Gamma space like field_lit (the output converts once), with the client's depth fog (ms2_fog.gdshaderinc,
 // HandleApplyFog for every blend mode): writing FOG replaces Godot's.
 #include "res://shaders/ms2_fog.gdshaderinc"
+#ifdef MS2_FOG_SHARE_PACKED
+varying float fog_share;   // the include declares it otherwise
+#endif
 
 global uniform vec3 ms2_ambient;     // ambient light colour * dimmer (field_lit)
 uniform vec3 mat_emissive = vec3(0.0);
