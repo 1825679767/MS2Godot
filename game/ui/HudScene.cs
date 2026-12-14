@@ -86,7 +86,7 @@ public partial class HudScene : Node, IUiStageHost
     int sysmenuShot = -1;                   // --uigen-sysmenu STATE: the shot opens the system menu with Esc; 1 shows the channel combo, 2 opens its list
     string openShot;                        // --uigen-open inventory|myinfo|levelupguide|gamedictionary[:tab:text]|achieve|chatscroll|meratmarket|famepoint|chapterbook:ID[:prologue]|changejob|randomcoupon: the shot opens that window, as I, P or Y does
     string guideShot;                       // --uigen-guide summary:TEXTID|tip:TEXTID|tutorial:TEXTID: the guide pane shows that text
-    int arrowShot;                          // --uigen-arrow 170|200|60540|210|10011|10012052: the shot points that table arrow (the rows' event ids)
+    int arrowShot;                          // --uigen-arrow 170|200|60540|10740|210|10011|10012052: the shot points that table arrow (the rows' event ids)
     string dragShot;                        // --uigen-drag FROM>TO: both windows open, then a mouse drag from one slot binding to another (FROM "worn": the first worn equip slot)
     Vector2 dragFrom, dragTo;
     Ms2.Formats.World.DungeonRoomTable dungeonRooms => hudModel?.Tables?.DungeonRooms;     // the one room table (DungeonRoomTable::GetInstance), shared with the dungeon dialogs
@@ -6816,6 +6816,9 @@ public partial class HudScene : Node, IUiStageHost
                 170 => new(170, new(-80, 23, 0), 2, 1, 2, 0, "GameMenuDialog", -1, new[] { "m_menus", "inven", "m_button" }, Array.Empty<string>(), "", 0),
                 200 => new(200, new(-80, 23, 0), 1, 1, 3, 0, "GameMenuDialog", -1, new[] { "m_menus", "characterinfo", "m_button" }, Array.Empty<string>(), "", 0),
                 60540 => new(60540, new(-20, 0, 0), 2, 1, 5, 0, "GameMenuDialog", -1, new[] { "m_menus", "charactergroup" }, Array.Empty<string>(), "", 0),
+                // the mouse-over rows a high level character with no saved progress holds at once (guide_common.xml events
+                // 10385, 10740, 10553 and guide_club.xml event 70000): two of them share one control and one text
+                10740 => new(10740, new(-20, 0, 0), 2, 1, 5, 0, "GameMenuDialog", -1, new[] { "m_menus", "contentsgroup" }, Array.Empty<string>(), "", 0),
                 210 => new(214, new(110, 50, 0), 0, 1, 3191, 0x4e2d, "InventoryDialog", -1, Array.Empty<string>(),
                     new[] { "InventoryDialog", "MyInfoDialog" }, "inventoryItemID", 15000224),
                 10012052 => new(10012052, new(-4, 0, 0), 2, 2, 10012053, 0, "MainPlayerInfo", -1, Array.Empty<string>(),
@@ -6828,6 +6831,9 @@ public partial class HudScene : Node, IUiStageHost
             if (a != null)
             {
                 GuideEvent?.AddArrow(a);
+                if (arrowShot == 10740)
+                    foreach (var (id, group) in new[] { (10382, "contentsgroup"), (10553, "charactergroup"), (70000, "communitygroup") })
+                        GuideEvent?.AddArrow(new Ms2.Ui.Guide.GuideDialogArrow(id, new(-20, 0, 0), 2, 1, 5, 0, "GameMenuDialog", -1, new[] { "m_menus", group }, Array.Empty<string>(), "", 0));
                 // the tutorial's scene for the two buttons: the pointer over the character group's button opens its
                 // dropdown, so the moved entry's place resolves (the mouse-over lesson of event 60540's text)
                 if (arrowShot is 170 or 200) HoverGroupDropdown();

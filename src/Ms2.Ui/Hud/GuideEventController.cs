@@ -61,6 +61,12 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     uint expiry;                                    // m_expiry: the summary's end tick, 0 none
     object tutorial, summary;                       // m_tutorial / m_summary: the child scripts (found on load)
     readonly Dictionary<int, PaneArrow> arrows = new();     // m_arrows: id -> the arrow, with its use count
+    /// <summary>Live holds: entity id -> (the movie arrow id it uses in <see cref="arrows"/>, how many adds of this entity
+    /// id are live). Every live entity id has an entry, the one that drew the arrow and the ones sharing it alike, so
+    /// releasing the first never takes a use of the others, and a released id that comes back for another arrow draws it
+    /// under a fresh movie id while the sharers still hold the old drawing.</summary>
+    readonly Dictionary<int, (int MovieId, int Count)> holds = new();
+    int nextFallbackId = 0x4000_0000;
 
     /// <summary>FUN_1422dc2d0 (m_4c): the movie is loaded; UpdateEntities waits on this.</summary>
     public bool Loaded => Host?.Entity != null;
@@ -325,12 +331,28 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// </summary>
     public void AddArrow(GuideArrow arrow)
     {
-        if (arrows.TryGetValue(arrow.EntityId, out var existing))
+        if (holds.TryGetValue(arrow.EntityId, out var held))
         {
-            existing.UseCount++;
+            arrows[held.MovieId].UseCount++;
+            holds[arrow.EntityId] = (held.MovieId, held.Count + 1);
             return;
         }
-        var a = arrows[arrow.EntityId] = arrow is GuideDialogArrow dialog ? new PaneDialogArrow(this, dialog) : new PaneWorldArrow(this, arrow);
+        // DEVIATION from the client (every event's arrow is its own movie arrow, so two events pointing at one control
+        // with one text draw the same balloon twice on top of each other: a character past the open conditions of
+        // several events at once, e.g. a high level with no saved guide progress): an arrow that is drawn exactly like a
+        // live one only takes a use of it; it goes when its last user releases it.
+        if (arrow is GuideDialogArrow same)
+            foreach (var other in arrows.Values)
+                if (other.Arrow is GuideDialogArrow o && DrawnAlike(o, same))
+                {
+                    other.UseCount++;
+                    holds[arrow.EntityId] = (other.Id, 1);
+                    return;
+                }
+        int movieId = arrow.EntityId;
+        while (arrows.ContainsKey(movieId)) movieId = ++nextFallbackId;
+        var a = arrows[movieId] = arrow is GuideDialogArrow dialog ? new PaneDialogArrow(this, dialog, movieId) : new PaneWorldArrow(this, arrow, movieId);
+        holds[arrow.EntityId] = (movieId, 1);
         var info = a.Info = Host.Obj(
             ("id", (uint)a.Id),
             ("align", (uint)arrow.Align),
@@ -488,15 +510,38 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>ReleaseArrow (@0x14195a0c0): the use count drops, and at zero the movie removes the arrow.</summary>
     public void ReleaseArrow(int id)
     {
-        if (!arrows.TryGetValue(id, out var a)) return;
+        if (!holds.TryGetValue(id, out var held)) return;
+        if (held.Count > 1) holds[id] = (held.MovieId, held.Count - 1); else holds.Remove(id);
+        var a = arrows[held.MovieId];
         if (--a.UseCount != 0) return;
-        if (Loaded) Host.Invoke("removeArrow", (uint)id);
-        arrows.Remove(id);
+        if (Loaded) Host.Invoke("removeArrow", (uint)held.MovieId);
+        arrows.Remove(held.MovieId);
+    }
+
+    /// <summary>Two dialog arrows that the movie would draw as the same balloon at the same place: the same control, text,
+    /// offset, direction, alignment and gates.</summary>
+    static bool DrawnAlike(GuideDialogArrow a, GuideDialogArrow b) =>
+        a.TextId == b.TextId && a.Direction == b.Direction && a.Align == b.Align && a.Offset == b.Offset
+        && a.DialogId == b.DialogId && a.DialogName == b.DialogName && a.ChildIndex == b.ChildIndex
+        && a.PosKind == b.PosKind && a.PosValue == b.PosValue
+        && SameList(a.ChildPath, b.ChildPath) && SameList(a.FocusDialogs, b.FocusDialogs);
+
+    static bool SameList(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        int n = a?.Count ?? 0;
+        if (n != (b?.Count ?? 0)) return false;
+        for (int i = 0; i < n; i++)
+            if (a[i] != b[i]) return false;
+        return true;
     }
 
     /// <summary>The place a live arrow resolves to (vfunc_2's answer before the movie draws its own offsets); null
     /// while it does not resolve. The tests read it; the movie's drawing stays the movie's.</summary>
-    internal (double X, double Y)? ArrowPosition(int id) => arrows.TryGetValue(id, out var a) ? a.Position() : null;
+    internal (double X, double Y)? ArrowPosition(int id) =>
+        holds.TryGetValue(id, out var held) ? arrows[held.MovieId].Position() : null;
+
+    /// <summary>The arrows the movie draws (an arrow shared by several events counts once).</summary>
+    internal int DrawnArrowCount => arrows.Count;
 
     /// <summary>
     /// GuideKindOf (@0x141960620): the kind of a customPosType's name. The arrows the tables hold: inventoryItemID (5)
@@ -640,8 +685,9 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         /// <summary>The direction the movie built the arrow with.</summary>
         public int Direction => Flipped ? GuideBalloonLayout.Mirror(Arrow.Direction) : Arrow.Direction;
         protected readonly GuideEventController Pane;
-        protected PaneArrow(GuideEventController pane, GuideArrow arrow) { Pane = pane; Arrow = arrow; }
-        public int Id => Arrow.EntityId;
+        protected PaneArrow(GuideEventController pane, GuideArrow arrow, int id) { Pane = pane; Arrow = arrow; Id = id; }
+        /// <summary>The movie arrow id: the entity id of the add that drew it, or a fresh one when that id was taken.</summary>
+        public readonly int Id;
         /// <summary>vfunc_2: the arrow's place on the screen, null while it does not resolve.</summary>
         public abstract (double X, double Y)? Position();
         /// <summary>The movie's updateArrow / hideArrow, done on the found clip itself (GuideArrow.update: visible, then
@@ -681,7 +727,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>UIGuideEventArrow's own arrows (@0x14195dd10): a world offset projected to the screen.</summary>
     sealed class PaneWorldArrow : PaneArrow
     {
-        public PaneWorldArrow(GuideEventController pane, GuideArrow arrow) : base(pane, arrow) { }
+        public PaneWorldArrow(GuideEventController pane, GuideArrow arrow, int id) : base(pane, arrow, id) { }
 
         /// <summary>vfunc_2 (@0x14195dee0): FUN_141274f80's gate, then the camera's projection of the offset, at the
         /// UI scale with the pitch shift.</summary>
@@ -699,7 +745,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     sealed class PaneDialogArrow : PaneArrow
     {
         readonly GuideDialogArrow dialog;
-        public PaneDialogArrow(GuideEventController pane, GuideDialogArrow arrow) : base(pane, arrow) => dialog = arrow;
+        public PaneDialogArrow(GuideEventController pane, GuideDialogArrow arrow, int id) : base(pane, arrow, id) => dialog = arrow;
 
         /// <summary>vfunc_2 (@0x14195e0e0, uiguideeventarrow.cpp:566-591): the gates, then the kind's place plus the offset.</summary>
         public override (double X, double Y)? Position()
