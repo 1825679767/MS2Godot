@@ -22,7 +22,7 @@ public class GuildDialogTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null, Action<GuildDialogController> before = null)
+    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null, Action<GuildDialogController> before = null, ICharacterFolder folder = null)
     {
         var d = DataSets.Dir();
         packs ??= TestData.Packs(d);
@@ -48,9 +48,46 @@ public class GuildDialogTests
         if (translate != null) p.Translate = translate;
         before?.Invoke(c);
         var h = new UiHost(p, c, new UiModel(t));
+        if (folder != null) { h.Folder = folder; h.ClientStageW = 1920; h.ClientStageH = 1080; }
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 5; i++) p.Tick();
         return c;
+    }
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>vfunc_53 / vfunc_54 (@0x141961ec0, @0x141961e40): closing the dialog writes the category bar's tab and the member page's sort
+    /// under "Histroy" lastTabIndex and "History" lastMemberSortindex; the next open reads them back and opens on that tab and sort.</summary>
+    [Test]
+    [GameData]
+    public void TheTabAndTheMemberSortAreKeptInTheSettingsFile()
+    {
+        var folder = new MemoryFolder();
+        var c = Load(InGuild(), folder: folder);
+        c.OpenCategoryPage("Member");
+        c.Host.Set(c.Host.Child("m_category"), "selectedIndex", 2);
+        c.Host.Set(c.Host.Child("m_sortDropdown", c.MemberPage), "selectedIndex", 1);
+        c.Close();
+        var s = DialogSettings.Parse("GuildDialog", folder.Read("GuildDialog.xml"));
+        Assert.That(s, Is.Not.Null, "the file is written when the dialog closes");
+        int tab = -1, sort = -1;
+        s.Get("Histroy", "lastTabIndex", ref tab);
+        s.Get("History", "lastMemberSortindex", ref sort);
+        Assert.That((tab, sort), Is.EqualTo((2, 1)));
+
+        var again = Load(InGuild(), folder: folder);
+        Assert.That(Rt.ToInt32(again.Host.Get(again.Host.Child("m_category"), "selectedIndex")), Is.EqualTo(2), "opens on the saved tab");
+        again.OpenCategoryPage("Member");
+        Assert.That(Rt.ToInt32(again.Host.Get(again.Host.Child("m_sortDropdown", again.MemberPage), "selectedIndex")), Is.EqualTo(1), "and the saved sort");
+
+        folder.Files["GuildDialog.xml"] = "<GuildDialog><Histroy lastTabIndex=\"x\"/></GuildDialog>";
+        var kept = Load(InGuild(), folder: folder);
+        Assert.That(Rt.ToInt32(kept.Host.Get(kept.Host.Child("m_category"), "selectedIndex")), Is.EqualTo(0), "an unreadable value keeps the ctor's 0");
     }
 
     /// <summary>InitializeGuildDialog outside a guild on each data set: the KMS client calls setupCategory(false) (@0x14196b2b9), the

@@ -15,9 +15,9 @@ namespace Ms2.Ui.Hud;
 /// events: neither is in this client).
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
-/// (CreateHousePage and the following). STILL-OPEN: the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
-/// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
-/// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
+/// (CreateHousePage and the following). The event buttons follow the 0x8a handler FUN_141968140 (modes 0x76/0x77, <see cref="UpdateEventButtons"/>),
+/// the game menu's notify count follows the requests for the guild (UIGameMenuDialog::FUN_1419381c0, <see cref="GuildBook.GameMenuGuildRefresh"/>)
+/// and the tab and member sort are kept in the character's settings file (vfunc_54 / vfunc_53, <see cref="LoadSettings"/>).
 /// </summary>
 public sealed class GuildDialogController : UiController, IMessageBoxListener
 {
@@ -286,6 +286,26 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 Host.SetVisible(icon, GuildChampionshipOpen() && Book.InGuild);   // IsGuildChampionshipOpen && IsInGuild (uiguilddialog.cpp:395)
         }
         OnRequestsForGuild();                                   // FUN_14196da70: setAcceptMemberCount(the requests' count)
+    }
+
+    /// <summary>vfunc_54 (@0x141961e40, uiguilddialog.cpp:408-415): after UIDialog's own, the saved tab (child "Histroy", attribute
+    /// lastTabIndex) and member sort (child "History", lastMemberSortindex; both spellings are the client's); a file without them
+    /// keeps the values.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        s.Get("Histroy", "lastTabIndex", ref tab);
+        s.Get("History", "lastMemberSortindex", ref memberSort);
+    }
+
+    /// <summary>vfunc_53 (@0x141961ec0, :418-431): the category bar's selected index becomes the tab and, once the member page is
+    /// made, its sort dropdown's selected index the member sort; then they are written under the same two children as
+    /// <see cref="LoadSettings"/> reads. The file is written when the dialog is dragged or closed (UIDialog::vfunc_4).</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (Host.Child("m_category") is { } bar) tab = Rt.ToInt32(Host.Get(bar, "selectedIndex"));
+        if (memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort) memberSort = Rt.ToInt32(Host.Get(sort, "selectedIndex"));
+        s.Set("Histroy", "lastTabIndex", tab);
+        s.Set("History", "lastMemberSortindex", memberSort);
     }
 
     /// <summary>vfunc_67 (:297): ClosePopup on the root, UIDialog's close, ClearSearchResults. The pages stay
