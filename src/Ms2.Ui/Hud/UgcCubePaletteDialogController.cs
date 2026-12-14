@@ -113,6 +113,9 @@ public sealed class UgcCubePaletteDialogController : UiController
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        // m_cubeList measures its cell from its first renderer; Scaleform's whole-twip size of it gives the client's two
+        // rows of ten (FUN_140eef670 reads a page as scrollPosition * 10), see ScaleformTwips
+        if (Host?.Child("m_cubeList") is { } cubes) ScaleformTwips.FloorAutoCellSize(Host, cubes);
         if (!HasPc || ActiveCraft == null || Building() || Craft is not { InCubeMode: true }) return;
         Craft.CurrentItemSelected -= OnCraftItemSelected;
         Craft.CurrentItemSelected += OnCraftItemSelected;

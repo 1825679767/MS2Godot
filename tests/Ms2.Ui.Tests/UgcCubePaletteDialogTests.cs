@@ -575,4 +575,20 @@ public class UgcCubePaletteDialogTests
         Assert.That(entry.SelectedItemId, Is.EqualTo(third.ItemId));
         Assert.That(sel.ItemId, Is.EqualTo(third.ItemId));
     }
+
+    /// <summary>The cube list leaves its cell size to its renderer (rowHeight 0, columnWidth 0): a 60 px frame scaled 1.567,
+    /// 94.02 px exact and 94 px in Scaleform's whole twips (DisplayObjectBase::GetHeight, sfr_gfx_06.cpp:466-470), so the
+    /// 188 px list fits two rows of ten, as the digit keys' page of ten rows a scroll step assumes (FUN_140eef670).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheCubeListShowsTwoRowsOfTen(string set)
+    {
+        var r = Open();
+        r.C.Tick();
+        var h = r.Host;
+        var list = h.Child("m_cubeList");
+        Assert.That(Num(h, h.Get(list, "dataProvider"), "length"), Is.GreaterThan(20), "more cubes than one page");
+        Assert.That((Num(h, list, "rowCount"), Num(h, list, "columnCount"), Num(h, list, "rowHeight")), Is.EqualTo((2.0, 10.0, 94.0)));
+        Assert.That(Rt.IsNullish(h.Invoke(list, "getRendererAt", 19)), Is.False, "the second row's last cell is drawn");
+    }
 }
