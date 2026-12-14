@@ -22,7 +22,8 @@ namespace Ms2.Ui.Hud;
 /// The extra components (m_2e0 / m_2f0, "export_input_textarea_for_scroll" / "export_scroll") are the slash command popup that
 /// vfunc_74 (@0x141a0cab0, :4107) fills from s_debugCommands; those come only from ./Data/XmlDebug/DebugChatCommand.xml
 /// (LoadDebugChatCommand :902), and the XmlDebug pack is an empty file in every install (the dev build included), so the list
-/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable.
+/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable
+/// (MessengerSlashCommandPopupTests: no archive of the KMS, KMS2_DEV, restored or GMS2 data holds DebugChatCommand.xml).
 /// </summary>
 public sealed class MessengerController : UiController
 {
