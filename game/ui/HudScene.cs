@@ -252,6 +252,19 @@ public partial class HudScene : Node, IUiStageHost
     /// HUD take the switch when they are built.</summary>
     void EnterScenePad()
     {
+        if (ScenePadKind() is { } kind) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(kind());
+    }
+
+    /// <summary>The pad kind the game scene checks the pad rows against (<see cref="EnterScenePad"/>), null with the pad option off.</summary>
+    Func<int> ScenePadKind() => GameOptions.GamePad.Use ? () => GameOptionHost.DetectPadKind(PadFeature()) : null;
+
+    /// <summary>A pad joining or leaving with the pad on: the kind can change (DetectGamePad runs on every device change), so the pad
+    /// rows are checked against it again (<see cref="Ms2.Ui.KeyTable.LoadDefaultPadKeysIfUnset"/>: a PlayStation pad plugged in after
+    /// login with the Xbox file's rows still unchanged takes the PlayStation file).</summary>
+    bool joyConnectionHooked;
+
+    void OnJoyConnection(long device, bool connected)
+    {
         if (GameOptions.GamePad.Use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
     }
 
@@ -272,6 +285,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
+        if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
         if (WebBrowser.InClient == (System.Action<string>)NavigateInClient) WebBrowser.InClient = null;
         // the dialogs go with the scene without their hide (UiHost.Unload fires no Unloaded): the layers they hold are given
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
@@ -1143,6 +1157,8 @@ public partial class HudScene : Node, IUiStageHost
         GameOptions.GamepadEnabledChanged += OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         GameOptions.GamepadSearchNotice += OnGamepadSearchNotice;
+        // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
+        if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
@@ -4303,8 +4319,7 @@ public partial class HudScene : Node, IUiStageHost
             if (keysSentHandler != null) hudModel.Keys.KeysSentToServer -= keysSentHandler;
             hudModel.Keys.KeysSentToServer += keysSentHandler = keySender.SendKeyTableSaveAll;
         }
-        hudModel.Keys.Apply(hudModel.ServerKeys, PadDefaultsKind());
-        EnterScenePad();
+        hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
         if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
         var p = hudModel.Player;
@@ -6039,7 +6054,8 @@ public partial class HudScene : Node, IUiStageHost
         {
             hudModel.ServerKeys = live.KeyTable;
             hudModel.Keys.Locked = live.KeyTable.Locked;
-            if (mode == 0) hudModel.Keys.Apply(live.KeyTable, PadDefaultsKind());
+            // the scene's pad check follows each mode 0 as at the build (a late table with the other kind's untouched pad rows)
+            if (mode == 0) hudModel.Keys.ApplyInScene(live.KeyTable, PadDefaultsKind(), ScenePadKind());
             if (mode == 0 || mode == 7) playerInfo.OnKeyTable();
             playerInfo.RebindSlots();
         };

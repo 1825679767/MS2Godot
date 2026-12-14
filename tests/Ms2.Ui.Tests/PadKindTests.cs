@@ -119,4 +119,166 @@ public class PadKindTests
         off.Apply(UiFixture.NewCharacterKeyTable());
         Assert.That(sent, Is.EqualTo(0), "no pad load, nothing sent");
     }
+    // Godot's joypad names are SDL's gamepad names (drivers/sdl/joypad_sdl.cpp: SDL_GetGamepadName). The client's DetectGamePad takes
+    // an XInput pad (kind 1) first, else the DirectInput8 one (kind 2): Steam Input's virtual pad is an XInput pad on Windows, and the
+    // Steam Controller / Deck have the Xbox face layout; Linux's xpad driver names unmapped Xbox pads "... X-Box ... pad"; the
+    // PlayStation pads and generic ones (SDL names them by VID/PID) are kind 2
+    [TestCase("PS4 Controller", PadKinds.Dual)]
+    [TestCase("PS5 Controller", PadKinds.Dual)]
+    [TestCase("DualSense Wireless Controller", PadKinds.Dual)]
+    [TestCase("DualSense Edge Wireless Controller", PadKinds.Dual)]
+    [TestCase("Sony Interactive Entertainment Wireless Controller", PadKinds.Dual)]
+    [TestCase("Nintendo Switch Pro Controller", PadKinds.Dual)]
+    [TestCase("0x2dc8/0x6001", PadKinds.Dual)]
+    [TestCase("Xbox 360 Controller", PadKinds.XInput)]
+    [TestCase("Xbox Series X Controller", PadKinds.XInput)]
+    [TestCase("XInput Controller", PadKinds.XInput)]
+    [TestCase("Steam Virtual Gamepad", PadKinds.XInput)]
+    [TestCase("Steam Controller", PadKinds.XInput)]
+    [TestCase("Steam Deck", PadKinds.XInput)]
+    [TestCase("Microsoft X-Box 360 pad", PadKinds.XInput)]
+    [TestCase("Microsoft X-Box One pad", PadKinds.XInput)]
+    [TestCase("Generic X-Box pad", PadKinds.XInput)]
+    public void SdlPadNamesGiveTheClientsPadKind(string name, int kind) =>
+        Assert.That(new PadKindCache(() => new[] { name }).Kind, Is.EqualTo(kind), name);
+
+    // The first login's default load (OnKeyTable mode 0) took the pad kind of that moment; the table went to the server (mode 2) and
+    // comes back with the next login's KeyTable packet
+    static Ms2.Net.Packets.ServerKeyTable SavedTable(int kindAtFirstLogin)
+    {
+        var first = Keys();
+        first.Apply(UiFixture.NewCharacterKeyTable(), () => kindAtFirstLogin);
+        var saved = new Ms2.Net.Packets.ServerKeyTable();
+        saved.Apply(new Maple2.PacketLib.Tools.ByteReader(Ms2.Net.Packets.ServerKeyTable.Write(0, false, first.SnapshotBindings(), 0,
+            System.Array.Empty<System.Collections.Generic.IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
+        return saved;
+    }
+
+    static KeyTable SavedAndLoggedInAgain(int kindAtFirstLogin)
+    {
+        var saved = SavedTable(kindAtFirstLogin);
+        var next = Keys();
+        next.Apply(saved, () => kindAtFirstLogin);
+        Assert.That(next.FindKeyByActionAndPriority(KeyTable.PadMarkerAction, 2), Is.Not.EqualTo(0), "the saved table has pad rows");
+        return next;
+    }
+
+    const long Jump = 0x493e1, Interact = 0x493e2, Triangle300033 = 0x49401, Cancel = 0x49409;
+
+    // GitHub issue #128: the pad option was off (or no pad found) at the first login, so the Xbox file loaded and was saved; with a
+    // PlayStation pad on, the table read on the PlayStation layout put cancel on the Cross, jump on the Square and interact on the
+    // Circle, with the Circle drawn in the interact prompt. Turning the pad on with the PlayStation pad must give the PlayStation
+    // file: Square interacts and is drawn, Cross jumps, Circle cancels
+    [TestCase(PadKinds.None)]
+    [TestCase(PadKinds.XInput)]
+    [GameData]
+    public void PlayStationPadOverAnUnchangedXboxTableTakesThePlayStationFile(int kindAtFirstLogin)
+    {
+        var k = SavedAndLoggedInAgain(kindAtFirstLogin);
+        Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(2, PadKinds.Dual)), Is.EqualTo(Jump), "before: the Xbox rows, Square jumps");
+        int sent = 0; k.KeysSentToServer += _ => sent++;
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.True, "the PlayStation file loads");
+        Assert.That(sent, Is.EqualTo(1), "and goes to the server");
+        k.PadFeature = () => true;
+        k.PadKind = () => PadKinds.Dual;
+        AssertFace(k, PadKinds.Dual, "dual", Jump, Cancel, Interact, Triangle300033);
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.False, "the PlayStation rows are kept");
+    }
+
+    // A KeyTable packet in the game scene (OnKeyTable mode 0 after the build, the HUD's key table watch) applies the saved rows again;
+    // the scene's pad check follows it as at the build: with a PlayStation pad and the pad option on, the Xbox rows of a table saved
+    // while no pad was found give the PlayStation file; with the pad option off the saved rows stay as they came
+    [TestCase(true)]
+    [TestCase(false)]
+    [GameData]
+    public void LateKeyTableInTheSceneGetsTheScenesPadCheck(bool padOn)
+    {
+        var saved = SavedTable(PadKinds.None);
+        var k = Keys();
+        int sent = 0; k.KeysSentToServer += _ => sent++;
+        k.ApplyInScene(saved, () => PadKinds.Dual, padOn ? () => PadKinds.Dual : null);
+        k.PadFeature = () => true;
+        k.PadKind = () => PadKinds.Dual;
+        if (padOn)
+        {
+            Assert.That(sent, Is.EqualTo(1), "the PlayStation file goes to the server");
+            AssertFace(k, PadKinds.Dual, "dual", Jump, Cancel, Interact, Triangle300033);
+        }
+        else
+        {
+            Assert.That(sent, Is.EqualTo(0), "pad option off: nothing loads");
+            Assert.That(k.GetKeyAction(GamePadKeys.KeyOfButton(2, PadKinds.Dual)), Is.EqualTo(Jump), "the saved Xbox rows stay");
+        }
+    }
+
+    // The mirror case: PlayStation rows saved, an Xbox pad on afterwards takes the Xbox file (its face rows on the Xbox layout)
+    [Test]
+    [GameData]
+    public void XboxPadOverAnUnchangedPlayStationTableTakesTheXboxFile()
+    {
+        var k = SavedAndLoggedInAgain(PadKinds.Dual);
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.XInput), Is.True);
+        k.PadFeature = () => true;
+        k.PadKind = () => PadKinds.XInput;
+        AssertFace(k, PadKinds.XInput, "xbox", Jump, Cancel, Interact, Triangle300033);
+    }
+
+    // The Xbox path stays as it was: Xbox rows with an Xbox pad, or with no pad found, load nothing and send nothing
+    [TestCase(PadKinds.XInput, PadKinds.XInput)]
+    [TestCase(PadKinds.None, PadKinds.XInput)]
+    [TestCase(PadKinds.None, PadKinds.None)]
+    [TestCase(PadKinds.Dual, PadKinds.Dual)]
+    [TestCase(PadKinds.Dual, PadKinds.None)]
+    [GameData]
+    public void MatchingOrUnknownPadKindLeavesTheSavedTable(int kindAtFirstLogin, int padKind)
+    {
+        var k = SavedAndLoggedInAgain(kindAtFirstLogin);
+        var before = k.SnapshotBindings();
+        int sent = 0; k.KeysSentToServer += _ => sent++;
+        Assert.That(k.LoadDefaultPadKeysIfUnset(padKind), Is.False);
+        Assert.That(sent, Is.EqualTo(0));
+        Assert.That(k.SnapshotBindings(), Is.EqualTo(before));
+    }
+
+    // A pad table the player changed is theirs: one pad key moved off the Xbox file keeps every row
+    [Test]
+    [GameData]
+    public void ChangedXboxTableIsLeftWithAPlayStationPad()
+    {
+        var k = SavedAndLoggedInAgain(PadKinds.None);
+        Assert.That(k.TryGetBinding(GamePadKeys.North, out var b), Is.True);
+        k.SetBinding(GamePadKeys.North, b.Type, Interact, b.Slot, b.Priority);
+        var before = k.SnapshotBindings();
+        Assert.That(k.LoadDefaultPadKeysIfUnset(PadKinds.Dual), Is.False);
+        Assert.That(k.SnapshotBindings(), Is.EqualTo(before));
+    }
+
+    // The face buttons after the login default load of each kind: SDL JoyButton (0 south, 1 east, 2 west, 3 north) -> key slot ->
+    // the default file's action -> the prompt's icon. DualShock: Cross 0 jump dual_b, Circle 1 cancel dual_x, Square 2 interact
+    // dual_a, Triangle 3 300033 dual_y (the dual icons are the four positions: a left, b bottom, x right, y top); Xbox: A 0 jump
+    // xbox_a, B 1 cancel xbox_b, X 2 interact xbox_x, Y 3 300033 xbox_y
+    [TestCase(PadKinds.Dual, "dual")]
+    [TestCase(PadKinds.XInput, "xbox")]
+    [GameData]
+    public void FaceButtonsReadTheDefaultActionsAndDrawTheirIcons(int kind, string layout)
+    {
+        var k = Keys();
+        k.Apply(UiFixture.NewCharacterKeyTable(), () => kind);
+        k.PadFeature = () => true;
+        k.PadKind = () => kind;
+        AssertFace(k, kind, layout, Jump, Cancel, Interact, Triangle300033);
+    }
+
+    static void AssertFace(KeyTable k, int kind, string layout, long south, long east, long west, long north)
+    {
+        var want = new[] { south, east, west, north };
+        var icons = kind == PadKinds.Dual ? new[] { "b", "x", "a", "y" } : new[] { "a", "b", "x", "y" };
+        for (int button = 0; button < 4; button++)
+        {
+            int key = GamePadKeys.KeyOfButton(button, kind);
+            Assert.That(k.GetKeyAction(key), Is.EqualTo(want[button]), $"{layout} JoyButton {button} (key {key:x}) action");
+            Assert.That(k.GetKeyName(key), Does.StartWith($"<Img Src='export_icon_key_{layout}_{icons[button]}'"), $"{layout} JoyButton {button} icon");
+            Assert.That(k.FindKeyByActionAndPriority(want[button], 2), Is.EqualTo(key), $"the prompt of action {want[button]} names JoyButton {button}");
+        }
+    }
 }

@@ -2,9 +2,9 @@ namespace Ms2.Ui;
 
 /// <summary>
 /// The layout of the connected pads (<see cref="PadKinds"/>) for <see cref="GamePadKeys"/>' face buttons, by the rule of
-/// GameOptionHost.DetectPadKind (so the button read and the key icon agree): <see cref="PadKinds.XInput"/> when any pad's name says
-/// Xbox or XInput, <see cref="PadKinds.Dual"/> when only other pads are there, XInput with none. The names are read once and kept
-/// until <see cref="OnConnection"/>: any pad joining or leaving can change the answer (DetectGamePad runs again on every device
+/// GameOptionHost.DetectPadKind (so the button read and the key icon agree): <see cref="PadKinds.XInput"/> when any pad's name is
+/// an XInput one (<see cref="PadKinds.IsXInputName"/>), <see cref="PadKinds.Dual"/> when only other pads are there, XInput with
+/// none. The names are read once and kept until <see cref="OnConnection"/>: any pad joining or leaving can change the answer (DetectGamePad runs again on every device
 /// change), not only pad 0.
 /// </summary>
 public sealed class PadKindCache
@@ -24,8 +24,7 @@ public sealed class PadKindCache
         bool other = false;
         foreach (string name in names())
         {
-            string n = name.ToLowerInvariant();
-            if (n.Contains("xbox") || n.Contains("xinput")) return PadKinds.XInput;
+            if (PadKinds.IsXInputName(name)) return PadKinds.XInput;
             other = true;
         }
         return other ? PadKinds.Dual : PadKinds.XInput;
