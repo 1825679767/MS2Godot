@@ -59,6 +59,7 @@ public partial class Player
         public byte CamMode;                         // m_n54: CameraMgr::GetModeType when the record is made (mypc.cpp:2331)
         public bool Skill;                           // made in the own cast's skill state (0x10, PlayerSkill)
         public int HoldId; public string HoldNode;   // StateHoldData::vfunc_1: m_n90 and m_str98
+        public string MarkerName; public Vector3 MarkerOffset;   // m_str88 / m_pos78: the marker the feet stand by and the offset from it
         public int GrabId; public string GrabNode;   // StateDataGrabTarget::vfunc_1: m_n64 and m_str70; StateFishingData::vfunc_1: m_str70 = rod id
         public int GlideSkill, GlideId; public short GlideLevel;   // StateGlideData::vfunc_1: m_n64, m_n68 and m_n6c
         public int Emotion;                          // StateEmotionData / StateEmotionIdleData::vfunc_1: m_n64
@@ -325,6 +326,10 @@ public partial class Player
                 rec.HoldId = holdTargetId; rec.HoldNode = holdNode;
                 if (HoldLookup?.Invoke(holdTargetId, holdNode) is { HasRidee: true } held) rec.Pos.Z = (short)held.RideeZ;
             }
+            // mypc.cpp:2336-2351, after vfunc_26: with a marker of its own (m_unk_ae0) that the field still finds by its
+            // lowercased name, the record carries the name (m_str88) and the feet less the marker's Position (m_pos78)
+            rec.MarkerName = carry.RecordMarker(Platforms, new Ms2.Formats.Model.Vec3(feet.X, feet.Y, feet.Z), out var markerName, out var markerOffset) ? markerName : null;
+            rec.MarkerOffset = new Vector3((float)markerOffset.X, (float)markerOffset.Y, (float)markerOffset.Z);
         }
         QueueCurrent();                                                              // FUN_1417b7670
         if (current != null && !current.InQueue) freeRecords.Push(current);         // sent in an earlier packet: no longer held
@@ -525,6 +530,14 @@ public partial class Player
             rec.State = q.Idle.Id; rec.SubState = q.Idle.Sub;
             if (q.Idle.Data != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.Idle.Data; }
             if (!string.IsNullOrEmpty(q.Idle.Text)) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation; rec.AnimationName = q.Idle.Text; }
+        }
+        // StateSyncObject::FUN_140836250 (statesyncobject.cpp:197) sets bit 4 for an m_str88 longer than one character;
+        // FUN_1408356c0 then writes m_pos78 and m_str88 (:137-140)
+        if (q.MarkerName is { Length: > 1 })
+        {
+            rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag5;
+            rec.Flag5Vec = new System.Numerics.Vector3(q.MarkerOffset.X, q.MarkerOffset.Y, q.MarkerOffset.Z);
+            rec.Flag5Text = q.MarkerName;
         }
         rec.Animation = Ms2.Net.Replay.SyncRecord.PackMove(vx, vy, out float f1, out float f2);
         if (rec.Animation == 0x80) { rec.Float1 = f1; rec.Float2 = f2; }

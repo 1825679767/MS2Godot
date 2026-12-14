@@ -138,4 +138,37 @@ public class PlatformCarryTests
         Assert.That(FieldCollision.NifPhysX(Of("MS2InteractObject", "MS2InteractDisplay", "MS2Decal")), Is.False);
         Assert.That(FieldCollision.NifPhysX(Of("EffectMesh", "Portal")), Is.False);
     }
+
+    [Test]
+    public void ARecordsMarkerAnchorsTheCarryAtTheMarkersPositionThen()
+    {
+        // FUN_141678290 from a record's m_str88 (statemanager.cpp:610-620): the next frame carries the marker's move since then
+        var (b, m) = OnePlatform();
+        var c = new PlatformCarry();
+        b.Update(1500, 1500);
+        c.Anchor("p", m.Position);
+        Assert.That(c.Id, Is.EqualTo("p"));
+        b.Update(2000, 2000);
+        Assert.That(c.Step(b, "p", out var up), Is.True, "the anchor is the last frame's marker");
+        Assert.That(up, Is.EqualTo(new Vec3(0, 0, 75)));
+    }
+
+    [Test]
+    public void TheRecordCarriesTheOwnMarkersNameAndTheOffsetFromIt()
+    {
+        // mypc.cpp:2336-2351: m_str88 = the lowercased name, m_pos78 = vfunc_18() - the marker's Position
+        var (b, m) = OnePlatform();
+        var c = new PlatformCarry();
+        Assert.That(c.RecordMarker(b, new Vec3(1, 2, 3), out var none, out _), Is.False, "no own marker");
+        Assert.That(none, Is.Null);
+        b.Update(1500, 1500);
+        c.Step(b, "P", out _);
+        var feet = new Vec3(110, 190, 400);
+        Assert.That(c.RecordMarker(b, feet, out var name, out var offset), Is.True);
+        Assert.That(name, Is.EqualTo("p"), "the lowercased name FindMarkerByName finds");
+        Assert.That(offset, Is.EqualTo(feet - m.Position));
+        Assert.That(c.RecordMarker(new BreakableObjects(), feet, out _, out _), Is.False, "a marker the field no longer finds");
+        c.Step(b, null, out _);
+        Assert.That(c.RecordMarker(b, feet, out _, out _), Is.False, "off the marker");
+    }
 }

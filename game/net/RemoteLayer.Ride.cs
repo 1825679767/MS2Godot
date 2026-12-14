@@ -75,6 +75,7 @@ public sealed partial class RemoteLayer
         // Ridee::GetRunSpeed's and FUN_1417075e0's rider (PC::GetEquipment, FUN_1416749a0)
         ridee.RiderAbilityRate = type => RiderAbilityRate(r, type);
         ridee.RiderEventBuff = type => r.Buffs?.HasEnabledWithEventBuffType(type) == true;
+        ridee.FixedZBuffs = r.Buffs;      // Ridee::vfunc_21 (ridee.cpp:575-584): the rider's fixed Z rotation
         r.Ridee = ridee;
         r.Pc.Ridee = ridee;
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)

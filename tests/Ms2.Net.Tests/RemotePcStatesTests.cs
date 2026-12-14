@@ -117,6 +117,11 @@ public class RemotePcStatesTests {
         public readonly List<(Vector3 dir, float dist, float height, float up)> LedgeAsked = new();
         public bool LedgeAhead(Vector3 dir, float dist, float height, float up) { LedgeAsked.Add((dir, dist, height, up)); return Ledge; }
         public bool Pushed { get; set; }
+        public readonly Dictionary<string, Vector3> Markers = new();      // FindMarkerByName
+        public bool FindMarker(string name, out Vector3 position) => Markers.TryGetValue(name, out position);
+        public (string Name, Vector3 Position)? Anchored;                    // FUN_141678290
+        public void AnchorMarker(string name, Vector3 position) => Anchored = (name, position);
+        public bool CameraLetsTurn { get; set; } = true;
         public int Gender { get; set; }
         public bool PlayNamed(string name, float rate) { PlaySequence(name, rate); NamedRates.Add(rate); return true; }
         public readonly List<float> NamedRates = new();
@@ -526,6 +531,53 @@ public class RemotePcStatesTests {
         sm.Push(Rec(0x14, 0, new Vector3(300, 0, 0), Vector2.Zero, 0f, yaw: 90));
         sm.Update(1e-4f);
         Assert.That(b.Position.X, Is.EqualTo(300).Within(0.01));
+    }
+
+    [Test] public void ARecordsMarkerPutsThePcOnItEvenWhenPushed() {
+        // FUN_1417dc4c0 (statemanager.cpp:610-620): a record with m_str88 sets the position to the marker's plus m_pos78
+        // (vfunc_19), pushed or not, and anchors the PC's carry there (FUN_141678290); a marker the field lacks does nothing
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        b.Markers["lift_01"] = new Vector3(1000, 2000, 300);
+        b.Pushed = true;
+        var r = Rec(0x14, 0, new Vector3(50, 0, 0), Vector2.Zero, 0f);
+        r.MarkerName = "lift_01"; r.MarkerOffset = new Vector3(10, -20, 0);
+        sm.Push(r);
+        sm.Update(1e-4f);
+        Assert.That(b.Position.X, Is.EqualTo(1010).Within(0.01), "the marker's position plus the offset");
+        Assert.That(b.Position.Y, Is.EqualTo(1980).Within(0.01));
+        Assert.That(b.Anchored, Is.EqualTo(("lift_01", new Vector3(1000, 2000, 300))));
+        b.Pushed = false; b.Anchored = null;
+        var r2 = Rec(0x14, 0, new Vector3(50, 0, 0), Vector2.Zero, 0f);
+        r2.MarkerName = "gone"; r2.MarkerOffset = new Vector3(10, -20, 0);
+        sm.Push(r2);
+        sm.Update(1e-4f);
+        Assert.That(b.Position.X, Is.EqualTo(50).Within(0.01), "no such marker: the correction stands");
+        Assert.That(b.Anchored, Is.Null);
+    }
+
+    [Test] public void TheLocalTargetCameraStopsTheTurnOfAPcThatIsNotItsTarget() {
+        // PCBase::vfunc_68 (pcbase.cpp:1864-1869): TurnTowardTargetYaw runs only when the camera lets it
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        b.CameraLetsTurn = false;
+        sm.TargetYaw = 90f;
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(0f), "no turn while the local camera holds another target");
+        b.CameraLetsTurn = true;
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(90f).Within(1e-3f));
+    }
+
+    [Test] public void TheTurnGateFollowsTheCameraMode() {
+        // IsLocalTargetMode (camera.cpp:1362-1365: mode 0x10), FUN_140a38d60 == this and FUN_140aed3e0 (vfunc_34)
+        Assert.That(RemotePcStates.CameraLetsTurn(2, false, false), Is.True, "the follow camera: every PC turns");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x12, false, false), Is.True, "the boss camera: every PC turns");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, false, true), Is.False, "local: not the target");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, true, false), Is.False, "local: the target, but the setup holds it");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, true, true), Is.True, "local: the target the setup lets move");
     }
 
     [Test] public void JumpWithANewSubRestarts() {

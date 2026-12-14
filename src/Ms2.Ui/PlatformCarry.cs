@@ -48,6 +48,33 @@ public sealed class PlatformCarry
         last = marker.Position;
     }
 
+    /// <summary>m_unk_ae0: the marker the body stands by, null for none.</summary>
+    public string Id => id;
+
+    /// <summary>
+    /// PCBase::FUN_141678290 (@0x141678290, pcbase.cpp:3453-3457), which a record's marker runs on a remote pc
+    /// (CStateManager::FUN_1417dc4c0, statemanager.cpp:610-620): the marker becomes the body's, at
+    /// <paramref name="position"/>, so the next frame carries only its move from then on.
+    /// </summary>
+    public void Anchor(string name, Vec3 position)
+    {
+        id = name;
+        last = position;
+    }
+
+    /// <summary>
+    /// The sender's side of the record's marker (MyPC::FUN_141524a80, mypc.cpp:2336-2351; Ridee, ridee.cpp:952-965): with a
+    /// marker of its own that the field still finds (FindMarkerByName of the lowercased name), the record carries that name
+    /// (m_str88) and the body's position less the marker's (m_pos78 = vfunc_18() - Position). False with none.
+    /// </summary>
+    public bool RecordMarker(BreakableObjects markers, Vec3 feet, out string name, out Vec3 offset)
+    {
+        var marker = id != null ? markers?.Find(id) : null;
+        name = marker?.Name;
+        offset = marker != null ? feet - marker.Position : default;
+        return marker != null;
+    }
+
     /// <summary>:1806: an upward change (z &gt; 0) is set at once; any other joins the controller's move.</summary>
     public static bool SetsAtOnce(Vec3 change) => change.Z > 0;
 }

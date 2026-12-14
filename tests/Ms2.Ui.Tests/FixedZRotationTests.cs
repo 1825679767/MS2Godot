@@ -69,6 +69,21 @@ public class FixedZRotationTests
     }
 
     [Test]
+    public void TheBuffsRotationFixesEveryBodyRotation()
+    {
+        // PCBase::vfunc_21 (pcbase.cpp:930-936): the remote PC's rotation takes the fixed z of its list
+        var levels = new Dictionary<uint, AdditionalLevelData> { [1] = Level("<Motion fixedZRotation=\"90\"/>"), [3] = Level("<Motion/>") };
+        var list = new AdditionalBuffList((id, _) => levels.GetValueOrDefault(id));
+        list.Apply(Add(10, 3));
+        Assert.That(list.FixRotationZ(30f), Is.EqualTo(30f), "no fixed rotation: the given z");
+        list.Apply(Add(11, 1));
+        Assert.That(list.FixRotationZ(30f), Is.EqualTo(90f));
+        Assert.That(list.FixRotationZ(270f), Is.EqualTo(90f));
+        list.Apply(new BuffPacket(BuffPacket.Remove, 5, 11, 5, 0, null, null));
+        Assert.That(list.FixRotationZ(270f), Is.EqualTo(270f), "removed");
+    }
+
+    [Test]
     public void TheBuffsRotationFixesTheCastAim()
     {
         var r = Record();

@@ -73,6 +73,28 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.PlatformCarry Carry => carry;
     /// <summary>The session's breakable markers, for the platform carry (a PC's and a ridee's: Ridee is a PCBase, ridee.h:39); null: none.</summary>
     public Ms2.Ui.BreakableObjects Platforms;
+
+    /// <summary>WorldService::FindMarkerByName (worldservice_1.cpp:4321-4327) over <see cref="Platforms"/>: the marker's
+    /// position (m_ptPos, field axes).</summary>
+    public bool FindMarker(string name, out System.Numerics.Vector3 position)
+    {
+        var m = Platforms?.Find(name);
+        position = m != null ? new((float)m.Position.X, (float)m.Position.Y, (float)m.Position.Z) : default;
+        return m != null;
+    }
+
+    /// <summary>PCBase::FUN_141678290 (pcbase.cpp:3453-3457): a record's marker becomes this body's carry anchor.</summary>
+    public void AnchorMarker(string name, System.Numerics.Vector3 position) =>
+        carry.Anchor(Platforms?.Find(name)?.Name ?? name, new Ms2.Formats.Model.Vec3(position.X, position.Y, position.Z));
+
+    /// <summary>The viewer's camera gate on the turn toward the target yaw (PCBase::vfunc_68, pcbase.cpp:1864-1869); null:
+    /// always turns. Set by the active field (<see cref="Field.RemoteCameraLetsTurn"/>).</summary>
+    public static System.Func<RemotePc, bool> CameraTurnGate;
+    public bool CameraLetsTurn => CameraTurnGate?.Invoke(this) ?? true;
+
+    /// <summary>The buff list whose fixed Z rotation every rotation of this body takes (PCBase::vfunc_21, pcbase.cpp:930-936:
+    /// the PC's own; Ridee::vfunc_21, ridee.cpp:575-584: the rider's); null: none.</summary>
+    public Ms2.Ui.Skills.AdditionalBuffList FixedZBuffs;
     // the sequence the states asked for
     int currentAct = -1; string currentName; bool currentSetFirst;
 
@@ -197,7 +219,11 @@ public sealed partial class RemotePc : IRemotePc
     public float RotationZ
     {
         get => rotZ;
-        set { rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0); }
+        set
+        {
+            if (FixedZBuffs != null) value = FixedZBuffs.FixRotationZ(value);   // vfunc_21: TryGetFixedZRotation
+            rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0);
+        }
     }
 
     /// <summary>GameObjectController::IsOnGround (gameobjectcontrollerphysxhelpers.cpp:487-490): the last move touched down

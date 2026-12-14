@@ -226,6 +226,6 @@ public partial class LiveSession
             () => remote?.RideeOf(ownerId) is { } r && IsInstanceValid(r.Body) && r.Body.IsInsideTree() ? r.Body.GlobalPosition : null,
             () => remote?.RideeOf(ownerId)?.RotationZ,
             z => remote?.RideeOf(ownerId)?.States.SetRotationAndTargetYaw(z),
-            mode => remote?.RideeOf(ownerId)?.States.SetCameraMode(mode)), true);
+            mode => remote?.RideeOf(ownerId)?.States.SetCameraMode(mode)) { Pc = () => remote?.RideeOf(ownerId) }, true);
     }
 }

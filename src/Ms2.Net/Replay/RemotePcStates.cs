@@ -134,6 +134,16 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>GetPushControl()-&gt;m_pos18 != ZERO (FUN_1417dc4c0, statemanager.cpp:600): a push moves the PC, so a record
     /// does not correct its position.</summary>
     bool Pushed { get; }
+    /// <summary>WorldService::FindMarkerByName (worldservice_1.cpp:4321-4327): the field marker of that name and its position
+    /// (GetPtPos); false when the field has none.</summary>
+    bool FindMarker(string name, out Vector3 position) { position = default; return false; }
+    /// <summary>PCBase::FUN_141678290 (pcbase.cpp:3453-3457): the marker becomes the body's (m_unk_ae0) at
+    /// <paramref name="position"/> (m_posAE8), so the body's own carry takes the marker's move from there.</summary>
+    void AnchorMarker(string name, Vector3 position) { }
+    /// <summary>PCBase::vfunc_68's turn gate (pcbase.cpp:1864-1869): false while the viewer's camera is in the local
+    /// target mode (CameraMgr::IsLocalTargetMode) and this body is not its target, or the mode keeps its target still
+    /// (FUN_140aed3e0); see <see cref="RemotePcStates.CameraLetsTurn"/>.</summary>
+    bool CameraLetsTurn => true;
     /// <summary>GameObjectController::IsCapsuleOverlapping(<paramref name="feet"/>, extent.y * 0.5) (StateRope::vfunc_3 and MoveAlongRope,
     /// statemanager.cpp:1297, :1512): the body's capsule at the feet position would overlap the world.</summary>
     bool CapsuleOverlapsAt(Vector3 feet) => false;
@@ -303,13 +313,17 @@ public struct HoldTarget
 /// state pc.cpp:668-721 registers has its entry here; the parts each one leaves to MyPC (FUN_1417b84b0 / FUN_1417b8560:
 /// the bars, requests and notices) are named at its case. A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its
 /// vfunc_2) is read for StateHold, StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc, the two emotion
-/// states and the states above that carry an id or a name in it. The push
-/// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
-/// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
-/// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
-/// 0xc / 0x17 / 0x27 / 0x87) is taken as 0. The viewer's camera local-target mode (CameraMgr::IsLocalTargetMode,
-/// pcbase.cpp:1864-1869, which skips TurnTowardTargetYaw for a non-target PC while the viewer's camera is in local-target
-/// mode) is not ported yet.
+/// states and the states above that carry an id or a name in it. A pushed pc is not corrected (m_pushControl,
+/// statemanager.cpp:591; <see cref="IRemotePc.Pushed"/>). The marker the sender stood by (m_str88 and m_pos78,
+/// statemanager.cpp:610-620) puts the body at the marker plus the offset and anchors its carry there, pushed or not
+/// (<see cref="IRemotePc.FindMarker"/>, <see cref="IRemotePc.AnchorMarker"/>). The fixed Z rotation of PCBase::vfunc_21
+/// (AdditionalCliList::TryGetFixedZRotation, pcbase.cpp:930-936; the rider's buffs on a ridee, ridee.cpp:575-584) is the
+/// body's own rotation setter. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs 0xc / 0x17 / 0x27 / 0x87) is 0
+/// on every remote pc: only Ridee::UpdateRunEffects sets it (ridee.cpp:717-734), from StateRide::vfunc_8
+/// (statemanager.cpp:1108-1116), and State::vfunc_8 runs only from the own MyPC's update (mypc.cpp:2966) and the own ridee
+/// (ridee.cpp:712); the PC constructor sets 0 (pcbase.cpp:791). The viewer's camera local-target mode
+/// (CameraMgr::IsLocalTargetMode, pcbase.cpp:1864-1869) skips TurnTowardTargetYaw for a pc that is not the mode's
+/// target, or is and the mode does not let it move (<see cref="CameraLetsTurn(int, bool, bool)"/>).
 /// </summary>
 public sealed class RemotePcStates
 {
@@ -1381,6 +1395,13 @@ public sealed class RemotePcStates
             Correct(r);
             pc.RotationZ = r.RotationZ;              // vfunc_21(m_dir2c)
             TargetYaw = r.TargetYaw;                 // SetTargetYaw(m_f58)
+        }
+        // statemanager.cpp:610-620: the marker the sender stood by (m_str88), pushed or not: the marker's position plus the
+        // offset (vfunc_19), and the PC's carry anchored there (FUN_141678290)
+        if (!string.IsNullOrEmpty(r.MarkerName) && pc.FindMarker(r.MarkerName, out var marker))
+        {
+            pc.Position = marker + r.MarkerOffset;
+            pc.AnchorMarker(r.MarkerName, marker);
         }
         if (r.CubeCell != 0x7fffffff) StandCell = r.CubeCell;   // FUN_141678300(m_nA0) (statemanager.cpp:622-623)
         if (!TakesRecords) return;
@@ -2626,11 +2647,21 @@ public sealed class RemotePcStates
     void MoveBy(Vector3 move, float dt, uint exclude = 0, bool noVelocity = false)
     {
         pc.Move(move, dt, KeepsDrift(Cur, pc.Jumping), noVelocity, exclude);
-        // PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1864-1869): skipped for a non-target PC while the viewer's camera
-        // (CameraMgr::IsLocalTargetMode) is in local-target mode.
-        // STILL-OPEN: viewer camera local-target mode is not ported yet, so TurnTowardTargetYaw always runs.
-        TurnTowardTargetYaw(dt);
+        // PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1864-1869): the turn, gated by the viewer's camera
+        if (pc.CameraLetsTurn) TurnTowardTargetYaw(dt);
     }
+
+    /// <summary>
+    /// PCBase::vfunc_68's turn gate (pcbase.cpp:1864-1869): in the local target camera mode (GetModeType 0x10,
+    /// camera.cpp:1362-1365) TurnTowardTargetYaw runs only for the camera's target (FUN_140a38d60) and only when the mode
+    /// lets it (FUN_140aed3e0, camera.cpp:1369-1374: CLocalTargetCameraMode::vfunc_34, the setup's m_59,
+    /// localtargetcameramode.h:54); in any other mode it always runs.
+    /// </summary>
+    public static bool CameraLetsTurn(int cameraMode, bool isCameraTarget, bool modeLetsTargetMove) =>
+        cameraMode != LocalTargetCameraMode || isCameraTarget && modeLetsTargetMove;
+
+    /// <summary>CLocalTargetCameraMode's type (vfunc_1, GetModeType): 0x10.</summary>
+    public const int LocalTargetCameraMode = 0x10;
 
     /// <summary>The current state's vfunc_9.</summary>
     void StateFrame(float dt)
