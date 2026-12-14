@@ -6,6 +6,7 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
+using Ms2.Ui;
 using Ms2.Ui.Skills;
 using Ms2Godot.Net;
 using Ms2Godot.Movement;
@@ -22,7 +23,9 @@ namespace Ms2Godot.Tests;
 /// - the sight band (UpdateNpcVisibility, worldservice_1.cpp:7839-7945): a player or npc outside it, on the ground plane or
 ///   by the up / down limits, is hidden; inside the edge band it is not; without the property every one shows again;
 /// - an npc whose buff list hides it (AdditionalCliList::IsHidden);
-/// - a player in another bush (UpdateZoneFading, :8064-8143), not when the own pc is in the same one, nor for 3 s after a hit;
+/// - a player in another bush (UpdateZoneFading, :8064-8146), not when the own pc is in the same one, nor for 3 s after a hit;
+/// - the bush fade: the own pc and any player in a bush at min(buff alpha, AutoHideGroupAlpha), back out of it, on a hit or
+///   in the state 0x10; the own pc's own band test (dead: hide reason 7; its own edge band);
 /// - the target lock's query (no flag 4) skips every hidden one; the hit fills' (flag 4) keep them (basecollision.cpp:797-805).
 /// The new hooks are set by name, so the check builds and fails without them. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -82,7 +85,43 @@ public partial class HitSightCheck : Node3D
         var bandHook = typeof(RemoteLayer).GetField("SightBand");
         Check(bandHook != null, "the layer has no sight band hook (RemoteLayer.SightBand)");
         bandHook?.SetValue(layer, (System.Func<FieldProperty.SightRange>)(() => band));
+        // the own pc in both passes: its state, buff alpha and unforced SetAlpha, as the live session wires them
+        self = pc;
+        layer.Tracker.Entered(Self);
+        layer.OwnStateId = () => ownState;
+        Hook("OwnPlayer", (System.Func<Player>)(() => self));
+        Hook("OwnBuffAlpha", (System.Func<float>)(() => 1f));
+        Hook("OwnSetAlpha", (System.Action<float>)(a => { ownAlpha = a; ownWrites++; NodeFade.Set(self.Visual, a, false); }));
         return packs;
+    }
+
+    Player self;
+    int ownState;
+    float ownAlpha = 1f;
+    int ownWrites;
+
+    void Hook(string name, object value)
+    {
+        var f = typeof(RemoteLayer).GetField(name);
+        Check(f != null, $"the layer has no own pc hook (RemoteLayer.{name})");
+        f?.SetValue(layer, value);
+    }
+
+    /// <summary>The body alpha a fade left on <paramref name="visual"/>'s meshes: the first faded mesh's, 1 with none faded.</summary>
+    static float BodyAlpha(Node visual)
+    {
+        var meshes = new List<MeshInstance3D>();
+        NodeFade.Collect(visual, meshes);
+        foreach (var mi in meshes)
+            if (NodeFade.Active(mi) && NodeFade.AlphaOf(mi) is { } a) return a;
+        return 1f;
+    }
+
+    float UserAlpha(int id)
+    {
+        var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
+        var r = users[id];
+        return BodyAlpha(r?.GetType().GetField("Visual")?.GetValue(r) as Node);
     }
 
     async System.Threading.Tasks.Task Frame() => await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
@@ -255,6 +294,119 @@ public partial class HitSightCheck : Node3D
         await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = InBush, DotHit = new Hit(0, 10) });
         await Frame();
         Check(!Hidden().GetValueOrDefault(InBush), "bush: a dot on the player did not show it");
+
+
+        // ---- the bush fade (UpdateZoneFading, worldservice_1.cpp:8077-8134): any pc in a bush at min(buff, 0.6) ----
+        while (Time.GetTicksMsec() - dotAt < 6600) await Frame();   // the dot's 3 s are over
+        await Frame();
+        Check(System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f, $"bush fade: the player in a bush has alpha {UserAlpha(InBush)}, not 0.6");
+        Check(UserAlpha(Near) == 1f, $"bush fade: the player out of every bush has alpha {UserAlpha(Near)}");
+        own = new V3(1500, 0, 0);   // the own pc in the same bush: the other shows, still faded; the own pc fades too
+        await Frame();
+        Check(!Hidden().GetValueOrDefault(InBush) && System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f,
+            $"bush fade: in the own pc's bush the player is not shown at 0.6 ({UserAlpha(InBush)})");
+        Check(System.MathF.Abs(ownAlpha - 0.6f) < 1e-4f && System.MathF.Abs(BodyAlpha(self.Visual) - 0.6f) < 1e-4f,
+            $"bush fade: the own pc in a bush has alpha {ownAlpha} (body {BodyAlpha(self.Visual)}), not 0.6");
+        int writes = ownWrites;
+        await Frame();
+        Check(ownWrites == writes, "bush fade: the own pc's fade is written again on a frame with no change");
+        await Numbers(Cast(1, Self));   // a hit on the own pc: its fade delay (MyPC::vfunc_113)
+        await Frame();
+        Check(ownAlpha == 1f, $"bush fade: the own pc hit just now keeps alpha {ownAlpha}");
+        ownState = AutoHideZones.StateNoFade;
+        await Numbers(Cast(1, InBush));
+        await Frame();
+        Check(UserAlpha(InBush) == 1f, $"bush fade: the player hit just now keeps alpha {UserAlpha(InBush)}");
+        var hitAt = Time.GetTicksMsec();
+        while (Time.GetTicksMsec() - hitAt < 3200) await Frame();
+        Check(ownAlpha == 1f, $"bush fade: the own pc in the state 0x10 faded ({ownAlpha})");
+        Check(System.MathF.Abs(UserAlpha(InBush) - 0.6f) < 1e-4f, $"bush fade: 3 s after the hit the player has alpha {UserAlpha(InBush)}");
+        ownState = 0;
+        await Frame();
+        Check(System.MathF.Abs(ownAlpha - 0.6f) < 1e-4f, $"bush fade: the own pc out of the state 0x10 has alpha {ownAlpha}");
+        own = default;
+        await Frame();
+        Check(ownAlpha == 1f && BodyAlpha(self.Visual) == 1f, $"bush fade: the own pc out of the bush has alpha {ownAlpha}");
+
+        // ---- the own pc's own band test (UpdateNpcVisibility on MyPC, worldservice_1.cpp:7839-7945) ----
+        own = new V3(-3000, 0, 0);   // out of the other players' way
+        band = new FieldProperty.SightRange(450, 30000, 30000, 115, false, 100, false);
+        ownState = FieldSightBand.StateDead;
+        await Frame();
+        Check(self.HasHideReason(FieldSightBand.HideReason), "own band: the dead own pc has no hide reason 7");
+        ownState = 0;
+        await Frame();
+        Check(!self.HasHideReason(FieldSightBand.HideReason), "own band: the living own pc keeps the hide reason 7");
+        band = new FieldProperty.SightRange(450, 30000, 30, 115, false, 100, false);
+        ownState = 0x1b;   // the viewer 75 above the own pc: 45 past the down limit of 30, the edge band
+        await Frame();
+        float edge = 1f - 45f / 115f;
+        Check(System.MathF.Abs(ownAlpha - edge) < 1e-4f && !self.HasHideReason(FieldSightBand.HideReason),
+            $"own band: the own pc in its own edge band has alpha {ownAlpha}, not {edge}");
+        ownState = 0;
+
+        // ---- the war fog (CWarFogEffect, made and moved by FUN_141bd6810, worldservice_1.cpp:7814-7816) ----
+        band = new FieldProperty.SightRange(450, 30000, 30000, 115, true, 45, false);
+        await Frame();
+        var fog = layer.GetNodeOrNull<WarFog>("WarFog");
+        Check(fog != null, "war fog: no fog with the sight range");
+        if (fog != null)
+        {
+            var mat = fog.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+            Check(fog.Visible && fog.Mesh?.GetSurfaceCount() == 1 && fog.Ring.Radius == 450f && System.MathF.Abs(fog.Ring.Alpha - 0.45f) < 1e-6f,
+                $"war fog: visible {fog.Visible}, radius {fog.Ring.Radius}, alpha {fog.Ring.Alpha}");
+            Check(mat is { NoDepthTest: true }, "war fog: the round ring keeps the depth test");
+            Check(fog.Position.X == own.X && fog.Position.Z == -own.Y, $"war fog: at {fog.Position}, not over the own pc {own}");
+            int built = fog.Built, refits = fog.Refits;
+            await Frame();
+            Check(fog.Built == built && fog.Refits == refits, "war fog: the round ring was built or refit again with nothing changed");
+            // the frame's cost, unfitted (what the Maple2 server sends: Opaque false): no managed bytes
+            var ray = (WarFogRing.RayCast)typeof(RemoteLayer).GetField("warFogRay", Private).GetValue(layer);
+            var at = new System.Numerics.Vector3(own.X, own.Y, own.Z);
+            for (int i = 0; i < 50; i++) fog.Update(450, true, 45, false, at, true, 1000, ray);
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 300; i++) fog.Update(450, true, 45, false, at, true, 1000, ray);
+            long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            Check(bytes == 0, $"war fog: 300 unfitted updates allocated {bytes} B");
+            GD.Print($"war fog: unfitted update {bytes} B over 300");
+
+            // a fitted ring is laid against the map: a wall 300 along +x stops column 0 (the ray's hit + 50)
+            var wall = new StaticBody3D { CollisionLayer = 1, Position = new Vector3(own.X + 310, 100, -own.Y) };
+            wall.SetMeta(FieldBuilder.GroupMeta, 0);
+            wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(20, 400, 400) } });
+            field.AddChild(wall);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            band = new FieldProperty.SightRange(450, 30000, 30000, 115, true, 45, true);
+            await Frame();   // after a physics frame this one's process_frame comes before the layer's _Process
+            await Frame();
+            // the build sets m_nTick (:191): the first refit comes more than 10 ms later
+            await ToSignal(GetTree().CreateTimer(0.03), SceneTreeTimer.SignalName.Timeout);
+            await Frame();
+            mat = fog.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+            var p0 = fog.Ring.Positions[0];
+            var p1 = fog.Ring.Positions[1];
+            var half = fog.Ring.Positions[32 * 3];
+            Check(System.MathF.Abs(p0.X - 350f) < 0.5f && p0 == p1, $"war fog: the fitted column 0 is at {p0} / {p1}, not 350 (the wall's face + 50)");
+            Check(System.MathF.Abs(half.Length() - 400f) < 0.5f, $"war fog: the free column 32 is at {half.Length()}, not 400");
+            Check(mat is { NoDepthTest: false } && fog.Built > built, $"war fog: fitted depth test {mat?.NoDepthTest}, builds {fog.Built}");
+            refits = fog.Refits;
+            await ToSignal(GetTree().CreateTimer(0.05), SceneTreeTimer.SignalName.Timeout);
+            await Frame();
+            Check(fog.Refits > refits, "war fog: the fitted ring was not refit 50 ms later (m_nTick + 10)");
+            wall.QueueFree();
+
+            // high over the ground point the fog is hidden (SetVisible(closeEnough), own.z - ground.z < 1500)
+            layer.OwnGroundDistance = () => 2000f;
+            await Frame();
+            Check(!fog.Visible, "war fog: shown 2000 over the ground");
+            layer.OwnGroundDistance = () => 0f;
+        }
+        band = null;
+        await Frame();
+        Check(ownAlpha == 1f && !self.HasHideReason(FieldSightBand.HideReason), $"own band: the band gone leaves the own pc at {ownAlpha}");
+        await Frame();
+        Check(layer.GetNodeOrNull<WarFog>("WarFog") == null, "war fog: kept after the sight range went away");
 
         Done($"npc {npcId}, skill {skill}, bush player at {PcPos(InBush)}");
     }

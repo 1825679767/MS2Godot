@@ -932,10 +932,26 @@ public sealed partial class RemotePc : IRemotePc
     public void SetBodyShown(bool shown)
     {
         bodyShown = shown;
-        bool visible = shown && !(OptimalHidden && optimalModel);
-        if (Visual.Visible != visible) Visual.Visible = visible;
+        SetModelShown(shown && !(OptimalHidden && optimalModel));
         BodyShownSet?.Invoke(shown);
     }
+
+    /// <summary>The model's shown state as the equipment tags leave it: CEquipment::FUN_1411e8eb0 / FUN_1411e9020
+    /// (equipment.cpp:1865-1896) tag the shown items for vfunc_23's hide (s_strDefault, pc.cpp:4637-4639) and for the
+    /// optimizer's (DAT_143ae2de8, pc.cpp:2742/2751), and a model with any tag is hidden (CEquipModel::vfunc_17/vfunc_20,
+    /// equipmodel.cpp:434-441, :1452-1455). The item effects follow through <see cref="ItemEffectsShown"/>.</summary>
+    void SetModelShown(bool visible)
+    {
+        if (Visual.Visible == visible) return;
+        Visual.Visible = visible;
+        ItemEffectsShown?.Invoke(visible);
+    }
+
+    /// <summary>CEquipModel::vfunc_17 on a tag change (equipmodel.cpp:434-441): a tagged model stops its effects
+    /// (FUN_1412034e0, :1232-1239) and an untagged one starts them again (FUN_141202bd0, :1113-1131), then
+    /// CEquipItem::FUN_1411dd280 hangs the enchant glow again (equipitem.cpp:499-518). Wired to
+    /// <see cref="EquipApplier.SetItemEffectsShown"/>.</summary>
+    public System.Action<bool> ItemEffectsShown;
 
     // GameObject m_unk_b0 (the last vfunc_23, negated) and PC::vfunc_24's mode 0
     bool bodyShown = true, optimalModel;
@@ -943,15 +959,15 @@ public sealed partial class RemotePc : IRemotePc
     public bool OptimalHidden { get; private set; }
 
     /// <summary>PC::vfunc_24's end (pc.cpp:2734-2752): m_unk_40 set; only in mode 0 (<paramref name="model"/>) the model
-    /// follows: a hidden PC's goes, a shown one's comes back unless the PC hides itself (m_unk_b0).
-    /// STILL-OPEN: the equipment's effects (FUN_1411e8eb0 / FUN_1411e9020) are not hidden with the model.</summary>
+    /// follows: a hidden PC's goes, a shown one's comes back unless the PC hides itself (m_unk_b0); the equipment is tagged
+    /// with the optimizer's reason (FUN_1411e8eb0) or untagged (FUN_1411e9020) with it, so its effects stop and start again
+    /// (<see cref="SetModelShown"/>). In the other modes neither the model nor the equipment changes.</summary>
     public void ApplyOptimal(bool hidden, bool model)
     {
         OptimalHidden = hidden;
         optimalModel = model;
         if (!model) return;
-        bool visible = bodyShown && !hidden;
-        if (Visual.Visible != visible) Visual.Visible = visible;
+        SetModelShown(bodyShown && !hidden);
     }
 
     /// <summary>StateNurturing's m_spTarget: the nurturing cube whose pet the PC is tending, null outside the state.</summary>
