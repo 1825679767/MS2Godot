@@ -184,8 +184,9 @@ public class MadeItemTooltipTests
     /// <summary>
     /// Seeded random option roll (CItemStatus::GenerateOptions @0x1406306f0 -> CItemOptionTable::CreateOption @0x1405f4ff0
     /// -> ItemOptionRandom::RollOptions @0x1405d3f70, itemoptiondata_2.cpp:1760, :2283, :2649) with Unk_Random(seed)
-    /// (questmasktable.cpp:400-461): pins 15400068 (randomID 15400005, statGroup 1, SpecialAbilityGroup) for seeds 0, 1, 42
-    /// and a statGroup 2 exclusive-armor option (randomID 11300001) for seed 0. Companion GMS2 test:
+    /// (questmasktable.cpp:400-461): pins 15400068 (randomID 15400005, statGroup 1, SpecialAbilityGroup) for seeds 0, 1, 42,
+    /// a statGroup 2 row without exclusive entries (randomID 11300001, seed 0), and a statGroup 2 exclusive-armor row
+    /// (randomID 11300015, seed 0, exercising pickerArmor and pickerArmor-before-pickerSpecial precedence). Companion GMS2 test:
     /// <see cref="Gms2RandomOptionRollReturnsEmpty"/>.
     /// </summary>
     [Test]
@@ -208,11 +209,18 @@ public class MadeItemTooltipTests
         Assert.That(s42, Is.Empty);
         Assert.That(sp42, Is.EqualTo(new Dictionary<int, int> { [0x1a] = 80, [0x13] = 44 }));
 
-        // statGroup 2 exclusive-armor path (randomID 11300001, seed 0)
+        // statGroup 2 row with no exclusive options (randomID 11300001, seed 0)
         var armor = new ItemData { Id = 11300001, RandomId = 11300001 };
         var (as0, asp0) = t.ItemOptions.RollRandomOptions(armor, 4, seed: 0);
         Assert.That(as0, Is.Empty);
         Assert.That(asp0, Is.EqualTo(new Dictionary<int, int> { [33] = 5, [37] = 12 }));
+
+        // statGroup 2 exclusive-armor path (randomID 11300015 has 7 exclusive options in pickerArmor; seed 0 rolls str=6, darkdamagereduce=5;
+        // without statGroup == 2 it would roll stat={}, special={38: 12, 31: 5})
+        var exclArmor = new ItemData { Id = 11300015, RandomId = 11300015 };
+        var (es0, esp0) = t.ItemOptions.RollRandomOptions(exclArmor, 4, seed: 0);
+        Assert.That(es0, Is.EqualTo(new Dictionary<int, int> { [0] = 6 }));
+        Assert.That(esp0, Is.EqualTo(new Dictionary<int, int> { [31] = 5 }));
     }
 
     /// <summary>Companion GMS2 test for <see cref="SeededRandomOptionRollMatchesClientUnkRandom"/>.</summary>
