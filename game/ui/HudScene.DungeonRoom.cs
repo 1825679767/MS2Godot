@@ -115,8 +115,8 @@ public partial class HudScene
         if (DungeonRoomOpen) dungeonRoom.Close();               // the openers close the open dialog first (:1085, :1176, :1190)
         if (dungeonRoomMovie != null) { dungeonRoomMovie.Host.Unload(); dungeonRoomMovie.QueueFree(); dungeonRoomMovie = null; }
         WatchDungeonRoom();
-        menuModel ??= NewModel();
-        var tables = menuModel.Tables;
+        dungeonModel ??= NewModel(hudModel);
+        var tables = dungeonModel.Tables;
         var live = Ms2Godot.Net.LiveSession.Instance;
         var c = new DungeonRoomDialogController(partyBook)
         {
@@ -174,7 +174,7 @@ public partial class HudScene
             };
         }
         if (prime != null && !prime(c)) return;
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();
