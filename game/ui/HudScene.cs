@@ -1613,6 +1613,7 @@ public partial class HudScene : Node, IUiStageHost
             if (log) ChatLog.AddSystemLine(text, Ms2.Ui.Hud.TalkKind.SystemNotice);
         };
         ChatLog.SystemSound = Ms2.Ui.UiSound.PlayName;      // PlaySystemSound (a whisper's, a megaphone's)
+        ChatLog.FieldStringNotice = () => SmartPushNotices.ShowLackMeratAsk();   // a type 0xd / 0xe line of string id 0x35: CUIService::FUN_141add1f0
         ChatLog.DateText = unix => Ms2.Ui.MailTexts.DateString(unix, ClientLanguageIndex());   // FUN_14083bdc0 with the client language (a wedding line's time)
         ChatLog.LocalCharacterId = () => live.CharacterId;
         ChatLog.AchieveTooltip = (id, grade) =>       // a trophy link's tooltip (SetAchieveTooltip over the session's trophies)

@@ -56,7 +56,7 @@ public class ChatTests
         int logs = b.Logs.Count;
         b.OnUserChat(Msg(10, "/cmd"));
         Assert.That(s.Calls, Is.EqualTo(new[] { "command /cmd" }));
-        b.OnUserChat(Msg(0xf));                        // the announcement is not ported: dropped
+        b.OnUserChat(Msg(0xf));                        // "hi" is no announcement (fewer than 4 fields): dropped
         b.OnUserChat(Msg(0x19));                       // no wedding feature: dropped
         b.OnUserChat(Msg(0, "<FONT size='12'></FONT>"));   // empty once the tags are gone
         Assert.That(b.Logs.Count, Is.EqualTo(logs));
