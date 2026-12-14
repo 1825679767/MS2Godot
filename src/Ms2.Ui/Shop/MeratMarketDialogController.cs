@@ -224,8 +224,7 @@ public sealed partial class MeratMarketDialogController : UiController
         Host.Invoke(Host.Entity, "initData", Host.Obj(data.ToArray()));
         InitAvatars();
         lastTickSecond = lastRandomRefreshTime = Buyer.ServerTime();
-        loadDone = true;
-        if (queryActive) RunQuery();
+        loadDone = true;   // no RunQuery here: a held query reaches the movie once, as LoadTab's searchItemLinkData (OnLoadComplete :614-685)
     }
 
     /// <summary>UIMeratMarketDialog::vfunc_oa0_14 (@0x1412ecf10, blue merat) and vfunc_oa0_15 (@0x1412ecfc0, red merat)
@@ -1061,6 +1060,7 @@ public sealed partial class MeratMarketDialogController : UiController
         SearchPage = 1;
         SearchCategory = 1;
         SendPending = SearchPending = true;
+        ClearQuery();   // RequestPending (@0x14130fba0, uimeratmarketdialog.cpp:6576-6581): m_query.Clear()
     }
 
     /// <summary>OnChangeList (@0x1412f9490): the page's own search (a category list), a refresh when asked.</summary>
@@ -1076,6 +1076,7 @@ public sealed partial class MeratMarketDialogController : UiController
         SearchText = "";
         SearchReset = refresh;
         SendPending = true; SearchPending = false;
+        ClearQuery();   // RequestPending (:6660)
         return true;
     }
 
@@ -1174,6 +1175,7 @@ public sealed partial class MeratMarketDialogController : UiController
                     SearchBack = Rt.ToNumber(args[1]) < 0;
                     SearchReset = false;
                     SendPending = true; SearchPending = Tab == 8;
+                    ClearQuery();   // RequestPending (:3568)
                 }
                 return true;
             case "onclickrefresh":

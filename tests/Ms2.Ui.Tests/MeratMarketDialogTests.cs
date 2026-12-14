@@ -1962,6 +1962,68 @@ public partial class MeratMarketDialogTests
         Assert.That(c.LastSearchPage.IsItemLink, Is.False);
     }
 
+    static MeretMarketBrowse EmptySearchPage() => new() { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() };
+
+    /// <summary>RequestPending (@0x14130fba0, uimeratmarketdialog.cpp:6576-6581) clears m_query for every search the player starts
+    /// (ApplySearchAll :6723, ApplySearch :6660, OnChangePageRequest :3568): an unspent link query does not reach the next page.</summary>
+    [Test, GameData]
+    public void APlainSearchAfterAnUnspentLinkQueryIsNotAnItemLink()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (h, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByKey("", false, "OldLink", 1);
+        tick();
+        h.Set(h.Child("m_inputSearchAll"), "text", "Sword");
+        c.OnCallback("onClickSearchAll", new object[] { h.Obj() });
+        tick();
+        c.Tick();
+        c.Held.Apply(EmptySearchPage());
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+        Assert.That(c.LastSearchPage.Notice, Does.Contain("Sword").And.Not.Contain("OldLink"));
+        Assert.That(errs, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void ACategoryBrowseAfterALinkQueryIsNotAnItemLink()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByCategory(1, 40600);                          // the movie answers with onChangeCategory -> ChangeList -> RequestPending
+        tick();
+        c.Tick();
+        c.Held.Apply(EmptySearchPage());
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+        Assert.That(c.LastSearchPage.Notice, Is.Null);
+        Assert.That(errs, Is.Empty);
+    }
+
+    /// <summary>OnLoadComplete (@0x1412ec0b0, uimeratmarketdialog.cpp:614-685) never calls RunQuery: a query held before the open
+    /// reaches the movie once, as LoadTab's searchItemLinkData.</summary>
+    [Test, GameData]
+    public void AQueryHeldBeforeTheOpenSendsOneSearch()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        c.SearchByText("Alliance Ticket");
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Tick();
+
+        Assert.That(sent.OfType<MeretMarketSortedSearchRequest>().Count(), Is.EqualTo(1));
+        Assert.That(errs, Is.Empty);
+    }
+
     [Test, GameData]
     public void MarketControllersIdleTickAllocatesZeroBytes()
     {
