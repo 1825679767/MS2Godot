@@ -117,8 +117,17 @@ public sealed class CastRecord
     /// <summary>CSkillRecord::HasTarget @0x14175a360 (skillrecord.cpp:432).</summary>
     public bool HasTarget(uint group, int id) => targetGroups != null && targetGroups.TryGetValue(group, out var set) && set.Contains(id);
 
-    /// <summary>The group's ids, null when none was added.</summary>
-    public HashSet<int> TargetGroup(uint group) => targetGroups != null && targetGroups.TryGetValue(group, out var set) ? set : null;
+    /// <summary>m_targets.RemoveAll (CSkillRecord::SendSkill, skillrecord.cpp:450): every group emptied. The sets are
+    /// cleared in place so a held skill's next rounds reuse them (0 B per round).</summary>
+    public void RemoveAllTargets()
+    {
+        if (targetGroups == null) return;
+        foreach (var kv in targetGroups) kv.Value.Clear();
+    }
+
+    /// <summary>The group's ids, null when none was added or the group was emptied.</summary>
+    public HashSet<int> TargetGroup(uint group) =>
+        targetGroups != null && targetGroups.TryGetValue(group, out var set) && set.Count > 0 ? set : null;
 }
 
 /// <summary>The cast state CSkillSystem and the PC keep, and what the cast checks read of the body and the clock.</summary>
@@ -983,11 +992,13 @@ public static class SkillCast
     }
 
     /// <summary>CSkillRecord::SendSkill @0x14175a430 (skillrecord.cpp:441): a continue round's mode 3, the send tick taken
-    /// (m_nSendTick) and the send count up (m_nSendCount++). The record keeps no target map here (m_targets.RemoveAll).</summary>
+    /// (m_nSendTick), the send count up (m_nSendCount++) and the point groups emptied (m_targets.RemoveAll, :450): each round of
+    /// a held skill hits the targets an earlier round's pointGroupID already hit.</summary>
     public static SkillRoundRequest SendSkill(CastRecord r, int serverTick)
     {
         r.SendTick = serverTick;
         r.SendCount++;
+        r.RemoveAllTargets();
         return new SkillRoundRequest(r.CastId, serverTick);
     }
 
