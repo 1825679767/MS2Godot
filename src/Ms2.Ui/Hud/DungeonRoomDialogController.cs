@@ -12,7 +12,8 @@ namespace Ms2.Ui.Hud;
 /// (m_dungeonList, 21 renderers m_dungeonListItem1..21) shows the rooms of the group, and the room's panel (UIDungeonRoomInfo, on
 /// m_dungeonInfo) shows the selected room. This class is the window itself: the group and room selection, the list texts, the season
 /// summary tooltip and the packet refreshes; the room panel is <see cref="DungeonRoomInfoPanel"/>.
-/// STILL-OPEN: the panel's own list (see its summary). Hidden as in the client: the season summary (RefreshSeasonSummary, see there).
+/// STILL-OPEN: the panel's own list (see its summary). The season summary stays hidden because the client hides it on every branch
+/// (RefreshSeasonSummary, see there): that is the client's behaviour, not a gap.
 /// </summary>
 public sealed class DungeonRoomDialogController : UiController
 {
@@ -66,6 +67,11 @@ public sealed class DungeonRoomDialogController : UiController
     readonly List<int> dungeonIds = new();            // m_dungeonIds: the group ids the combo lists
     int lastScroll = -1;
     bool applying;
+    // The renderers and the labels ApplyItems gave them (index 1..ItemCount): the per-tick look reads them back, so it makes no names or texts.
+    readonly object[] renderers = new object[ItemCount + 1];
+    readonly string[] applied = new string[ItemCount + 1];
+    /// <summary>How often the renderers were given their rows (the tests count it).</summary>
+    public int ItemPasses { get; private set; }
 
     /// <summary>m_spRoom.</summary>
     public DungeonRoomData Room { get; private set; }
@@ -242,6 +248,8 @@ public sealed class DungeonRoomDialogController : UiController
         rooms.Clear();
         dungeonIds.Clear();
         lastScroll = -1;
+        Array.Clear(renderers);
+        Array.Clear(applied);
     }
 
     // ---- packets ----
@@ -316,7 +324,8 @@ public sealed class DungeonRoomDialogController : UiController
 
     /// <summary>
     /// RefreshSeasonSummary (@0x1412b9370, uidungeonroomdialog.cpp:2139, a byte-matched function): every branch (feature 0x72 off, not a
-    /// season rank room, and the rest) ends in m_seasonSummary->vfunc_4(false), so the summary is hidden, as in the client. Nothing in the
+    /// season rank room, and the rest) ends in m_seasonSummary->vfunc_4(false) (checked again on the decomp 12-13: the three branches are
+    /// the same call), so the summary is hidden, as in the client; its tooltip answer is kept for vfunc_49. Nothing in the
     /// client writes the gauge m_summaryGauge (m_220, only bound in OnLoadComplete :1869) or the tooltip text m_188 (FUN_1412b9460, the
     /// filler vfunc_49 calls before the tooltip, is an empty 6-byte function), so there are no season values to port.
     /// </summary>
@@ -480,36 +489,54 @@ public sealed class DungeonRoomDialogController : UiController
     /// <summary>
     /// The client sets each renderer's "fnSetData" (aslistitemrenderer.cpp:97) and nothing in the movie calls it (as3-runtime-gaps.md), so the
     /// data handler runs here: each of the 21 renderers reads its row (the renderer's "index") and takes <see cref="ItemData"/>.
-    /// STILL-OPEN: redraws the list makes on its own (other than a scroll, see <see cref="Tick"/>) are not followed.
+    /// The renderers and their labels are kept for <see cref="Tick"/>, which gives the rows again after any redraw of the list.
     /// </summary>
     void ApplyItems(object list)
     {
         applying = true;
+        ItemPasses++;
         try
         {
             for (int i = 1; i <= ItemCount; i++)
             {
-                if (Host.Child("m_dungeonListItem" + i) is not { } item) continue;
+                if (Host.Child("m_dungeonListItem" + i) is not { } item) { renderers[i] = null; continue; }
                 var (enabled, label) = ItemData(Rt.ToInt32(Host.Get(item, "index")));
                 Host.Set(item, "enabled", enabled);
                 Host.Set(item, "label", label);
+                renderers[i] = item;
+                applied[i] = label;
             }
         }
         finally { applying = false; }
     }
 
-    /// <summary>The per-tick look at the list: a changed scroll position redraws the renderers, whose labels the redraw cleared.</summary>
+    /// <summary>
+    /// The per-tick look at the list: a changed scroll position redraws the renderers, whose labels the redraw cleared; a renderer whose label
+    /// is no longer the one given (the list redrew on its own: a layout pass, a resize) takes its row again. The renderers are read back, no
+    /// name or text is made while nothing changed.
+    /// </summary>
     public void Tick()
     {
         if (Host?.Entity == null || IsClosed || Host.Child("m_dungeonList") is not { } list) return;
         int pos = Rt.ToInt32(Host.Get(list, "scrollPosition"));
-        if (pos == lastScroll) return;
+        if (pos == lastScroll)
+        {
+            bool same = true;
+            for (int i = 1; i <= ItemCount && same; i++)
+                if (renderers[i] != null && !(Host.Get(renderers[i], "label") is string label && label == applied[i])) same = false;
+            if (same) return;
+            ApplyItems(list);
+            return;
+        }
         lastScroll = pos;
         Host.Invoke(list, "validateNow");
         ApplyItems(list);
     }
 
     // ---- tooltips ----
+
+    /// <summary>The reward preview slots' tooltips ("DungeonRoomDialog_n", the panel's binder): the item's tooltip with the made item's trade lines.</summary>
+    public override IDictionary<string, object> GetSlotTooltip(string name) => Panel?.SlotTooltip(name);
 
     /// <summary>
     /// vfunc_49 (@0x1412b87c0, uidungeonroomdialog.cpp:1934; the tooltips of the movie's names, they need a room): "m_partyMembers" shows

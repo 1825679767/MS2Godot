@@ -23,7 +23,7 @@ public class DungeonRoomPanelTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GameTables Tables()
+    internal static GameTables Tables()
     {
         var d = DataSets.Dir();
         packs ??= new PackSet(d);
@@ -31,7 +31,7 @@ public class DungeonRoomPanelTests
         return tables ??= new GameTables(packs, "en");
     }
 
-    sealed class Env
+    internal sealed class Env
     {
         public readonly List<string> Notices = new(), NoticeTexts = new();
         public readonly List<IOutPacket> Sent = new();
@@ -44,7 +44,7 @@ public class DungeonRoomPanelTests
         public DungeonRoomInfoPanel Panel => C.Panel;
     }
 
-    static Env Make(DungeonRoomData room, ushort level = 60, uint gear = 0, PartyBook book = null, Action<Env> before = null, int portal = 0)
+    internal static Env Make(DungeonRoomData room, ushort level = 60, uint gear = 0, PartyBook book = null, Action<Env> before = null, int portal = 0)
     {
         var t = Tables();
         var e = new Env();
@@ -70,7 +70,7 @@ public class DungeonRoomPanelTests
         return e;
     }
 
-    static DungeonRoomTable Rooms() => Tables().DungeonRooms;
+    internal static DungeonRoomTable Rooms() => Tables().DungeonRooms;
 
     static DungeonRoomData Room(Func<DungeonRoomData, bool> pred, string what)
     {
@@ -960,7 +960,7 @@ public class DungeonRoomPanelTests
 
     // ---- reward preview and description ----
 
-    static List<Ms2.Ui.Items.ItemInfoSlot> RewardSlots(Env e) =>
+    internal static List<Ms2.Ui.Items.ItemInfoSlot> RewardSlots(Env e) =>
         e.Model.ItemSlots.Where(k => k.Key.StartsWith("DungeonRoomDialog_", StringComparison.Ordinal))
             .OrderBy(k => int.Parse(k.Key.Substring("DungeonRoomDialog_".Length))).Select(k => k.Value).ToList();
 
@@ -980,6 +980,31 @@ public class DungeonRoomPanelTests
         // a second refresh unbinds the first one's slots before binding its own
         e.Panel.Refresh();
         Assert.That(RewardSlots(e).Select(s => s.Item.ItemId), Is.EqualTo(expected.Select(x => x.ItemId)));
+    }
+
+    /// <summary>The dialog's own item tooltip (NotifyDragSlot::GetSlotTooltip): every reward slot of every room answers with its item's lines, an empty slot with none.</summary>
+    [Test]
+    [GameData]
+    public void EveryRewardSlotOfEveryRoomAnswersItsItemsTooltip()
+    {
+        var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0 && r.RewardDropBoxIds.Count > 0).ToList();
+        if (rooms.Count == 0) Assert.Ignore("no rooms with reward boxes");
+        var e = Make(rooms[0], before: x => x.Model.HasLocalPlayer = true);
+        int checkedSlots = 0;
+        foreach (var r in rooms)
+        {
+            e.Panel.SetRoom(r);
+            e.Panel.Refresh();
+            foreach (var kv in e.Model.ItemSlots.Where(k => k.Key.StartsWith("DungeonRoomDialog_", StringComparison.Ordinal)).ToList())
+            {
+                var tip = e.C.GetSlotTooltip(kv.Key);
+                Assert.That(tip, Is.Not.Null, $"room {r.Id} {kv.Key}");
+                Assert.That(tip.Count, Is.GreaterThan(0), $"room {r.Id} {kv.Key} item {kv.Value.Item?.ItemId}");
+                checkedSlots++;
+            }
+        }
+        Assert.That(checkedSlots, Is.GreaterThan(0));
+        TestContext.Out.WriteLine($"{rooms.Count} rooms, {checkedSlots} reward slots answered");
     }
 
     [Test]

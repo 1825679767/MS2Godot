@@ -85,8 +85,10 @@ public sealed partial class WornEquipment
     /// not a weapon (FUN_14053d2f0). Items of property.flag08 (layer 3) are never loaded, see <see cref="Layers"/>.
     /// The slots go in ascending number and an item sits once at the slot the packet gave it, which stands for m_bShown (the
     /// client puts an item in each slot of its model groups, shown in the first).
-    /// STILL-OPEN: bCheck (FUN_1411ef780's model test, CEquipItem::FUN_1411dc670) is not ported, only the call with 0; the order the
-    /// client's slot list holds is not recovered.
+    /// bCheck is the call with 0 (the default every avatar caller here uses): FUN_1411ef780(item, layer) with bCheck set also asks
+    /// CEquipItem::FUN_1411dc670, whether the item's render models have loaded (CEquipModel::vfunc_20, equipment.cpp:1651); that is a
+    /// load state of the client's own model objects, which no data table holds, and the avatar here draws from the data, so the
+    /// call with 0 is the whole of what it can ask. STILL-OPEN: the order the client's slot list holds is not recovered.
     /// </summary>
     public List<Item> Listed(int maxLayer, bool force, bool layerActive, bool notFitting, Func<Item, bool> canUse,
         HashSet<Item> missMatch, ItemDataTable items, ItemModelTable models)

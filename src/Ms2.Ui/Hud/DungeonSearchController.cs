@@ -18,6 +18,17 @@ public sealed class DungeonSearchRooms
 
     /// <summary>RefreshPages (the NotifyGameStart notify): ClearRooms on both pages.</summary>
     public void Clear() { Custom.Clear(); Random.Clear(); }
+
+    int gameStart = -1;
+
+    /// <summary>The NotifyGameStart notify, posted once per game start: the first call of a new start clears both pages, later calls of the
+    /// same start keep the sets (the dialog object lives on across field scenes).</summary>
+    public void GameStart(int start)
+    {
+        if (start == gameStart) return;
+        gameStart = start;
+        Clear();
+    }
 }
 
 /// <summary>
@@ -27,8 +38,10 @@ public sealed class DungeonSearchRooms
 /// title, a setting button that opens the room picker (<see cref="DungeonSearchSelectController"/>), a find and a cancel button; the
 /// united weekly reward panel (<see cref="DungeonUnitedReward"/> on "m_unitedReward"); and a sub panel of twelve shortcut buttons shown
 /// by feature.
-/// STILL-OPEN: FUN_140e19380's opener GetDungeonSearchSelectDialog (FUN_140e1cfe0) and the sub labels' tooltips (UIDungeonSearchLabel)
-/// are not followed; "m_webGuideButton" (FUN_1419260d0) is hidden as the client does.
+/// The setting button's opener (FUN_140e19380: GetDungeonSearchSelectDialog FUN_140e1cfe0 = FindObject(0x4f22), InitSelection, open) is
+/// <see cref="OpenSelect"/>. The sub labels (m_subLabel0..11, Unk_DsLabel) are plain display objects the client only shows and hides with
+/// their button (SetSubButtonVisibleByFeature :733, HideSubButtonByFeature :744); it adds no tooltip to them, so there is none to port.
+/// "m_webGuideButton" (FUN_1419260d0) is hidden as the client does.
 /// </summary>
 public sealed class DungeonSearchController : UiController
 {

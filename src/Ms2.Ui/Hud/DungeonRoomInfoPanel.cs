@@ -55,6 +55,8 @@ public sealed class DungeonRoomHooks
     /// <summary>CGameRule::FUN_14047b300(roomId, groupType) (RefreshRewardPreview :976): the custom drop boxes of the running dungeon
     /// bonus reward events (<see cref="DungeonRoomEventValues.EventBoxIds"/>); none without the hook.</summary>
     public Func<uint, int, List<uint>> EventBoxIds;
+    /// <summary>CInputKeyHandler::IsKeyDown(key, true, 0) for a client key id (RefreshRewardPreview's keys 0x2a and 0x1d, :985): whether the key is held; the panel applies the debug-only gate. None held without the hook.</summary>
+    public Func<int, bool> KeyDown;
     /// <summary>CGameEventValueDungeonHelperBonus::GetBonus (RefreshFindHelper :841, (unsigned) > 0, so any bonus but 0 shows m_dungeonHelpEvent;
     /// <see cref="DungeonRoomEventValues.HelperBonus"/>).</summary>
     public Func<int> HelperBonus;
@@ -66,8 +68,7 @@ public sealed class DungeonRoomHooks
 /// <summary>
 /// UIDungeonRoomInfo (client/ms2/uidungeonroomdialog.cpp:535-1827, ctor @0x1412a99a0): the panel on the movie's m_dungeonInfo that shows
 /// the selected room: banner, title, description, enter buttons, party status, limits, rewards and the rank panels. Its Refresh runs in
-/// the client's order. STILL-OPEN: RefreshRewardPreview's dev key fallback and the
-/// transfer count (<see cref="RefreshRewardPreview"/>); the party member frame labels ("green", "blue", "red") and the sub panels'
+/// the client's order. The party member frame labels ("green", "blue", "red") and the sub panels'
 /// children of tabs 3 and 4 are read from the movie by their names and checked live.
 /// </summary>
 public sealed class DungeonRoomInfoPanel
@@ -695,6 +696,9 @@ public sealed class DungeonRoomInfoPanel
         Show(addExtra, false);
     }
 
+    /// <summary>The tooltip of a reward preview slot (the binder's ItemInfoSlot, through NotifyDragSlot::GetSlotTooltip); null for another name.</summary>
+    public IDictionary<string, object> SlotTooltip(string name) => slotBinder?.SlotTooltip(name);
+
     /// <summary>
     /// UIDungeonRoomInfo::RefreshRewardPreview (@0x1412b2250, uidungeonroomdialog.cpp:966-1054): clears the binder; with a local player
     /// and a room, takes the room's preview row (RewardPreview_dungeon.xml, <see cref="RewardPreviewTable.GetDungeon"/>) filtered by the
@@ -706,8 +710,10 @@ public sealed class DungeonRoomInfoPanel
     /// tagged Event, before the preview row or the room's boxes.
     /// The box path counts job group 1 as 10 (:974) and also lists the items of each round of the room's round group
     /// (RewardContentsTable::GetReward at the room's dungeon level, each item kept by its percent roll, as the client rolls it on every open).
-    /// STILL-OPEN: the dev key fallback (keys 0x2a and 0x1d held force the box path; a developer feature), the transfer count of a
-    /// tradable item (SetTransferCount acts only on an item with a transfer record, which a port item has not).
+    /// With the keys 0x2a and 0x1d both held (<see cref="DungeonRoomHooks.KeyDown"/>) the preview row is dropped and the box path is taken
+    /// (:984-987). Each key is read with CInputKeyHandler::IsKeyDown(key, true, 0), whose bDebugOnly flag answers false while the debug mode
+    /// is off (unit_14116d540_inputkeyhandler.cpp:180, <see cref="InputKeyHandler.IsKeyDown"/>), so a normal player never takes the box path. A tradable entry's item has its trade count set to 0
+    /// (SetTransferCount(0), :1040; <see cref="Item.MadeTransferCount"/>), so its tooltip shows the made item's trade lines with no count left.
     /// </summary>
     void RefreshRewardPreview()
     {
@@ -715,7 +721,8 @@ public sealed class DungeonRoomInfoPanel
         slotBinder.Clear();
         if (owner.LocalPlayer() is not { } me || Room == null) return;
         var tables = Model.Tables;
-        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType));
+        bool boxes = Hooks.KeyDown is { } down && InputKeyHandler.IsKeyDown(down(0x2a), true) && InputKeyHandler.IsKeyDown(down(0x1d), true);   // :984-987 spPreview.AssignRaw(NULL)
+        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType), boxes);
         for (int i = 0; i < rewardItems.Length; i++)
         {
             var slot = rewardItems[i];
@@ -723,6 +730,7 @@ public sealed class DungeonRoomInfoPanel
             if (i >= items.Count) { Host.Invoke(slot, "setData", ""); continue; }
             var item = Item.Create(tables.Items, items[i].ItemId, items[i].Rank);
             if (item == null) continue;                         // FUN_14052b130 gave none: the slot stays as it was
+            if (items[i].Tradable) item.MadeTransferCount = 0;  // :1040 SetTransferCount(0)
             if (items[i].Tag == RewardPreviewItemTag.New) item.IsNew = true;
             else if (items[i].Tag == RewardPreviewItemTag.Event) item.IsEvent = true;
             Host.SetVisible(slot, true);
@@ -736,7 +744,7 @@ public sealed class DungeonRoomInfoPanel
     /// unique items of each of <paramref name="eventBoxIds"/> (the running events' custom boxes), which carry the Event tag. The drop
     /// context's job is the job group, 10 for group 1 (:967-969), in both box paths.
     /// </summary>
-    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null)
+    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null, bool boxesOnly = false)
     {
         var items = new List<RewardPreviewItem>();
         int dropJob = job == 1 ? 10 : job;
@@ -753,7 +761,7 @@ public sealed class DungeonRoomInfoPanel
                         items.Add(item);
                     }
             }
-        if (tables.RewardPreviews.GetDungeon((int) room.Id) is { } preview)
+        if (!boxesOnly && tables.RewardPreviews.GetDungeon((int) room.Id) is { } preview)
         {
             foreach (var i in preview) if (i.IsValid(job, level)) items.Add(i);
         }

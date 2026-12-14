@@ -17,6 +17,8 @@ public partial class HudScene
 {
     DungeonControlCenterController dungeonControlCenter;
     MovieDialog dungeonControlCenterMovie;
+    /// <summary>The dungeon dialogs' model: it stands for the HUD's local player (their reward slots' item tooltips read WorldService::GetLocalPlayer).</summary>
+    UiModel dungeonModel;
     Action unwatchDungeonControlCenter;
 
     bool DungeonControlCenterOpen => dungeonControlCenter != null && !dungeonControlCenter.IsClosed;
@@ -73,8 +75,8 @@ public partial class HudScene
             dungeonControlCenterMovie.Host.Unload(); dungeonControlCenterMovie.QueueFree(); dungeonControlCenterMovie = null;
         }
         WatchDungeonControlCenter();
-        menuModel ??= NewModel();
-        var tables = menuModel.Tables;
+        dungeonModel ??= NewModel(hudModel);
+        var tables = dungeonModel.Tables;
         var live = Ms2Godot.Net.LiveSession.Instance;
         var c = new DungeonControlCenterController(partyBook)
         {
@@ -98,7 +100,7 @@ public partial class HudScene
             OpenBookmarkRoomDialog = () => OpenDungeonRoom(d => { d.ResetGroup(); return true; }),
             OpenRoomDialog = id => OpenDungeonRoom(d => { d.OpenRoom(id); return true; }),
         };
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -112,8 +114,8 @@ public partial class HudScene
 
     DungeonSearchController dungeonSearch;
     MovieDialog dungeonSearchMovie;
-    /// <summary>The room sets of the search dialog's pages: the client's dialog object keeps them between opens until the game starts. STILL-OPEN: the NotifyGameStart notify (RefreshPages) is not a hook here; the sets last until this HUD is rebuilt.</summary>
-    readonly DungeonSearchRooms dungeonSearchRooms = new();
+    /// <summary>The room sets of the search dialog's pages: the client's dialog object keeps them between opens and field scenes until the game starts (NotifyGameStart: RefreshPages clears both pages; <see cref="DungeonSearchRooms.GameStart"/>).</summary>
+    static readonly DungeonSearchRooms dungeonSearchRooms = new();
 
     bool DungeonSearchOpen => dungeonSearch != null && !dungeonSearch.IsClosed;
 
@@ -126,7 +128,8 @@ public partial class HudScene
             dungeonSearchMovie.Host.Unload(); dungeonSearchMovie.QueueFree(); dungeonSearchMovie = null;
         }
         WatchDungeonControlCenter();
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
+        dungeonSearchRooms.GameStart(Ms2Godot.Flow.Session.GameStarts);       // RefreshPages (NotifyGameStart)
         var live = Ms2Godot.Net.LiveSession.Instance;
         var c = new DungeonSearchController(partyBook, NewDungeonRewardEnv(), dungeonSearchRooms)
         {
@@ -139,7 +142,7 @@ public partial class HudScene
             OpenSelect = OpenDungeonSearchSelect,
             OpenRoomGroup = group => OpenDungeonRoom(d => { d.SetGroupType(group); return true; }),
         };
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -163,16 +166,16 @@ public partial class HudScene
         if (GuideRefusesOpen("DungeonSearchSelectDialog")) return;
         if (DungeonSearchSelectOpen) dungeonSearchSelect.Close();
         if (dungeonSearchSelectMovie != null) { dungeonSearchSelectMovie.Host.Unload(); dungeonSearchSelectMovie.QueueFree(); dungeonSearchSelectMovie = null; }
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
         var c = new DungeonSearchSelectController
         {
-            RoomTable = () => menuModel.Tables.DungeonRooms,
+            RoomTable = () => dungeonModel.Tables.DungeonRooms,
             CanEnterRoom = id => DungeonSearchOpen && dungeonSearch.CanEnterDungeonRoom(id),
             HasLocalPlayer = () => hudModel.HasLocalPlayer,
             ApplyRooms = (n, ids) => DungeonSearchOpen && dungeonSearch.SetPageRooms(n, ids),
         };
         c.InitSelection(page, offered, picked);
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -241,7 +244,7 @@ public partial class HudScene
     public uint[] DungeonSearchAvailableScripted() => DungeonSearchOpen ? dungeonSearch.GetAvailableRooms().Select(r => r.Id).ToArray() : [];
 
     /// <summary>Scripted runs: a common string table text by key ("" when missing).</summary>
-    public string CommonTextScripted(string key) => (menuModel ??= NewModel()).Tables.Common(key) ?? "";
+    public string CommonTextScripted(string key) => (dungeonModel ??= NewModel(hudModel)).Tables.Common(key) ?? "";
 
     /// <summary>Scripted runs: the state of the room picker, for the log.</summary>
     public string DungeonSearchSelectText() => !DungeonSearchSelectOpen ? "closed" : $"open load={dungeonSearchSelectMovie?.Loaded}";
@@ -296,9 +299,9 @@ public partial class HudScene
             dungeonPopupRewardMovie.Host.Unload(); dungeonPopupRewardMovie.QueueFree(); dungeonPopupRewardMovie = null;
         }
         WatchDungeonControlCenter();
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
         var c = new DungeonPopupRewardController(NewDungeonRewardEnv());
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();
@@ -337,16 +340,16 @@ public partial class HudScene
         if (GuideRefusesOpen("DungeonSearchSettingDialog")) return;
         if (DungeonSearchSettingOpen) dungeonSearchSetting.Close();
         if (dungeonSearchSettingMovie != null) { dungeonSearchSettingMovie.Host.Unload(); dungeonSearchSettingMovie.QueueFree(); dungeonSearchSettingMovie = null; }
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
         var c = new DungeonSearchSettingController
         {
-            RoomTable = () => menuModel.Tables.DungeonRooms,
+            RoomTable = () => dungeonModel.Tables.DungeonRooms,
             CanEnterRoom = id => DungeonControlCenterOpen && dungeonControlCenter.CanEnterDungeonRoom(id),
             HasLocalPlayer = () => hudModel.HasLocalPlayer,
             ApplyBookmarks = ids => { if (DungeonControlCenterOpen) dungeonControlCenter.SetBookmarks(ids); },
         };
         c.SetSelected(bookmarks);
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();

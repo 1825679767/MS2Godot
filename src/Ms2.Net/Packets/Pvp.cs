@@ -250,7 +250,8 @@ public sealed record PvpKillNotice(int StringId, string Name) : PvpMessage(0x69)
 /// <summary>Pvp 0x6a: a character's damage (Unk_PvpTimer FUN_141018540).</summary>
 public sealed record PvpDamage(long CharacterId, uint Damage) : PvpMessage(0x6a);
 
-/// <summary>A Pvp mode whose reader is not ported (the body stays unread).</summary>
+/// <summary>A Pvp mode the client does not handle (CPVPManager::OnMessage's three parts ignore it), so its body stays unread. Every mode
+/// the client handles has its own record above (the whole list is checked by PvpPacketTests.EveryModeTheClientHandlesHasAReader).</summary>
 public sealed record PvpOther(byte OtherMode) : PvpMessage(OtherMode);
 
 /// <summary>

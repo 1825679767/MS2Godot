@@ -26,10 +26,10 @@ public partial class HudScene
         if (DungeonLobbyOpen) { dungeonLobby.OnRoomPacket(packet); return; }
         if (!hudModel.HasLocalPlayer) return;                     // FUN_141924680: vfunc_58 and no local player
         CloseDungeonLobby();
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
         var c = new DungeonLobbyController();
         c.OnRoomPacket(packet);
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             m.Host.Unload();

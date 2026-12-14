@@ -116,6 +116,20 @@ public sealed class ItemSlotBinder
         return name;
     }
 
+    /// <summary>
+    /// The tooltip of one of this binder's slots (NotifyDragSlot::GetSlotTooltip, then ITooltip::vfunc_0 of the ItemInfoSlot): the item's
+    /// FUN_1409e0d40 with the slot's flags, the slot's text tip for a slot without an item; null for a name this binder did not bind, an
+    /// empty tooltip when the slot gives none.
+    /// </summary>
+    public IDictionary<string, object> SlotTooltip(string name)
+    {
+        if (!slots.Contains(name) || !model.ItemSlots.TryGetValue(name, out var slot)) return null;
+        if (slot.Item == null) return slot.TextTooltip() ?? new AsTooltip();
+        if (!model.HasLocalPlayer) return new AsTooltip();
+        var tip = new ItemTooltip(model, slot.Flags);
+        return tip.Fill(slot.Item) ? tip.Data : new AsTooltip();
+    }
+
     /// <summary>FUN_140d438f0 (:98): unbinds one of this binder's slots.</summary>
     public void Unbind(string name)
     {

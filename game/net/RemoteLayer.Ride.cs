@@ -131,7 +131,8 @@ public sealed partial class RemoteLayer
             long now = ServerNow();
             r.WornSlotDisable = slotDisable;
             r.WornAbilities = Ms2.Ui.Items.WornEquipment.Abilities(new Ms2.Net.Packets.PcInfo { Level = (ushort)r.Level, Equips = r.Equips },
-                t.Items, t.ItemModels, it => Ms2.Ui.Items.ItemLevels.Usable(it, now), r.Buffs != null ? r.Buffs.IsItemSlotDisabled : null, t.SetItems)
+                t.Items, t.ItemModels, it => Ms2.Ui.Items.ItemLevels.Usable(it, now), r.Buffs != null ? r.Buffs.IsItemSlotDisabled : null, t.SetItems,
+                LiveSession.Instance?.FieldIsPvp == true)
                 ?? new Dictionary<int, int>();
         }
         int worn = r.WornAbilities.TryGetValue(type, out int v) ? v : 0;

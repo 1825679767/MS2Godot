@@ -59,8 +59,8 @@ public partial class HudScene
     /// <summary>OnClosingPhotoPacket (@0x140e0eb40, :377).</summary>
     void OnDungeonClosingPhoto(byte result, IReadOnlyList<ClosingPhotoEntry> members)
     {
-        menuModel ??= NewModel();
-        ClosingPhotoWindow().Tables = menuModel.Tables;
+        dungeonModel ??= NewModel(hudModel);
+        ClosingPhotoWindow().Tables = dungeonModel.Tables;
         ClosingPhotoWindow().OnClosingPhotoPacket(result, members);
     }
 
@@ -70,9 +70,9 @@ public partial class HudScene
         if (ClosingPhotoOpen) return true;
         if (!hudModel.HasLocalPlayer) return false;
         if (GuideRefusesOpen("DungeonClosingPhotoDialog")) return false;
-        menuModel ??= NewModel();
+        dungeonModel ??= NewModel(hudModel);
         var c = new DungeonClosingPhotoDialogController { Window = ClosingPhotoWindow() };
-        var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
+        var m = new MovieDialog(assets, c, dungeonModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {
             FreeClosingPhotoViews();

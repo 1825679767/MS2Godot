@@ -21,6 +21,9 @@ public sealed class Item
     public long ExpiryTime;            // m_80 (IsExpired :1303), server time
     /// <summary>The record the item was read from (CItem::ReadFromStream's blocks); null for a made item.</summary>
     public Ms2.Net.Packets.EquipItem Record;
+    /// <summary>CItem::SetTransferCount on a made item (item.cpp:1512, CItemTransfer::SetCount): the trade count its transfer block shows
+    /// instead of InitFromItem's; null leaves InitFromItem's. An item with a record keeps the count in its record.</summary>
+    public uint? MadeTransferCount;
 
     /// <summary>m_flags (HasFlags, item.cpp:1336): bit 2 is the lapenshard panels' "selected" mark (UILapenshardSystemDialog).</summary>
     public int Flags;

@@ -231,11 +231,14 @@ public sealed partial class WornEquipment
     /// (CItemOption::SumSpecialValue, itemoptiondata_1.cpp:104) plus the limit break's special option. An item in the slot the
     /// wearer's buffs disable (<paramref name="slotDisabled"/>: AdditionalCliList::IsItemSlotDisabled of CItem::FUN_140527a20,
     /// equipment.cpp:3005; item.cpp:1278-1283: the worn hand of a one-handed weapon of subtype 0x1f / 0x22, else the model's first
-    /// slot group) adds nothing. STILL-OPEN: the PvP field values (FUN_14062ff70), the pet item; GetAbilityTotal's buff and
+    /// slot group) adds nothing. In a PvP field (<paramref name="pvpField"/>: CFieldData::FUN_1403744a0, map type 9) the item's value is
+    /// CItemStatus::FUN_14062ff70 (@0x14062ff70, itemsocketsystemutil.cpp:1893) = the five option groups only, without the limit break's
+    /// special option that GetSpecialValue(k, 3, 5) adds (equipment.cpp:3018-3022). The client reads the field when it rebuilds the list.
+    /// STILL-OPEN: the pet item; GetAbilityTotal's buff and
     /// game rule (hot time) terms are in <see cref="AbilityTotal(int, int, AdditionalBuffList, SpecialAbilityHotTimes, bool)"/>. Null when the record has no equipment lists.
     /// </summary>
     public static Dictionary<int, int> Abilities(PcInfo record, ItemDataTable items, ItemModelTable models, Func<Item, bool> canUse,
-                                                 Func<int, bool> slotDisabled = null, SetItemTable setItems = null)
+                                                 Func<int, bool> slotDisabled = null, SetItemTable setItems = null, bool pvpField = false)
     {
         if (record?.Equips == null) return null;
         var sum = new Dictionary<int, int>();
@@ -266,7 +269,7 @@ public sealed partial class WornEquipment
             if ((e.Slot == EquipSlot.PA && it.Data.EquipSubtype == 0x16) || (e.Slot == EquipSlot.LH && IsTwoHanded(it.Data, models)))
                 continue;
             foreach (var g in e.Options.Special) foreach (var (k, v) in g) Add(k, v);
-            foreach (var (k, v) in e.LimitBreak.Special) Add(k, v);
+            if (!pvpField) foreach (var (k, v) in e.LimitBreak.Special) Add(k, v);
         }
         // CSetItemManager::Refresh (@0x1407b0750, setiteminfo_2.cpp:225-270) + GetSpecialAbility (@0x1407b0cb0, :313)
         if (setCounts != null && setCounts.Count > 0)

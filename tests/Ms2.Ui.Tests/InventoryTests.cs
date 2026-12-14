@@ -496,6 +496,8 @@ public partial class InventoryTests
             Is.EqualTo(new Dictionary<int, int> { [0x5b] = 5, [0xca] = 7, [0x10] = 1 }), "five groups plus the limit break; a two-handed LH item adds nothing");
         Assert.That(WornEquipment.Abilities(record, t.Items, t.ItemModels, it => it.Uid != 11400001),
             Is.EqualTo(new Dictionary<int, int> { [0x10] = 1 }), "an item the wearer cannot use adds nothing");
+        Assert.That(WornEquipment.Abilities(record, t.Items, t.ItemModels, _ => true, pvpField: true),
+            Is.EqualTo(new Dictionary<int, int> { [0x5b] = 5, [0x10] = 1 }), "in a PvP field the limit break's special option is left out (FUN_14062ff70)");
         record.Level = 0;
         Assert.That(WornEquipment.Abilities(record, t.Items, t.ItemModels, _ => true), Is.Empty, "under the level limit");
         Assert.That(WornEquipment.Abilities(new PcInfo(), t.Items, t.ItemModels, _ => true), Is.Null);

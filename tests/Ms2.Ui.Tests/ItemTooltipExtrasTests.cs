@@ -815,7 +815,9 @@ public class ItemTooltipExtrasTests
         tip.FillById(11300451, it.Rarity);
         var full = new ItemTooltip(m, 0);
         full.Fill(it);
-        foreach (var key in new[] { "itemKinds", "itemCash", "itemSkin", "itemPiece", "itemPetSkin", "extraDescription", "statDescription" })
+        // not "statDescription": the by-id form shows the string table's main description only (FUN_1409d6120), while a made item's tooltip
+        // reads its constant option as the base stat (a made CItem has the option group, FUN_14052b130)
+        foreach (var key in new[] { "itemKinds", "itemCash", "itemSkin", "itemPiece", "itemPetSkin", "extraDescription" })
             Assert.That(tip.Data.ContainsKey(key) ? Json(tip.Data[key]) : null,
                 Is.EqualTo(full.Data.ContainsKey(key) ? Json(full.Data[key]) : null), key);
 

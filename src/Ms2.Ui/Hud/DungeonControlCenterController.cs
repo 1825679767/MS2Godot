@@ -16,7 +16,7 @@ namespace Ms2.Ui.Hud;
 /// find component (match, party search, setting) and the weekly reward component. The bookmarks (m_bookmarks) are the room ids the find
 /// button matches for; they persist in the dialog's settings file as the attribute "dungeon".
 /// The weekly reward component shows the next united weekly step's reward (RewardContentsTable::GetReward: the first item's binding, the meso
-/// and the exp, <see cref="GameTables.RewardContents"/>). STILL-OPEN: the local player's gear score is a hook (FUN_14152ea50).
+/// and the exp, <see cref="GameTables.RewardContents"/>). The local player's gear score (FUN_14152ea50) is fed by the scene from the own proxy (MyCharacter.GearScore, set and updated by the 0x7E proxy packets).
 /// </summary>
 public sealed class DungeonControlCenterController : UiController
 {
@@ -81,6 +81,9 @@ public sealed class DungeonControlCenterController : UiController
         binder?.Clear();
         base.Close();
     }
+
+    /// <summary>The weekly reward slot's tooltip ("DungeonControlCenter_n", m_binder): the item's tooltip.</summary>
+    public override IDictionary<string, object> GetSlotTooltip(string name) => binder?.SlotTooltip(name);
 
     /// <summary>The packets the find component sends (FUN_140710590).</summary>
     public Action<IOutPacket> Send = _ => { };

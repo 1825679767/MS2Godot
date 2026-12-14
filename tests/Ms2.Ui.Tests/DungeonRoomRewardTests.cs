@@ -291,4 +291,106 @@ public class DungeonRoomRewardTests
         Assert.That(missing, Is.EqualTo(0));
         if (withRounds == 0) Assert.Ignore("this data has no round-reward room without a preview row");
     }
+
+    /// <summary>
+    /// The box path (RefreshRewardPreview :984-987 with the preview row dropped): every room that has a preview row lists what its drop boxes'
+    /// unique items and round rewards hold, not the row's items. The keys and the debug gate that choose this path are tested through the
+    /// panel, in <see cref="DungeonRoomRewardSlotTests"/>.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheBoxPathListsWhatTheBoxesAndRoundsHoldInsteadOfThePreviewRow()
+    {
+        var t = Tables();
+        t.RewardContents.PercentRoll = _ => true;
+        int rooms = 0, differ = 0;
+        foreach (var room in t.DungeonRooms.RoomList)
+        {
+            if (t.RewardPreviews.GetDungeon((int) room.Id) == null) continue;
+            var expected = new List<int>();
+            var drops = new List<ItemDropEntry>();
+            foreach (var box in room.RewardDropBoxIds)
+            {
+                drops.Clear();
+                if (t.IndividualDrops.GetUniqueBoxItems(t.Items, (int) box, 10, 2, drops)) expected.AddRange(drops.Select(d => d.ItemId));
+            }
+            if (room.RoundGroup != null)
+            {
+                var res = new Ms2.Quest.QuestRewards.RewardResult();
+                foreach (var round in room.RoundGroup.Rounds) t.RewardContents.GetReward(round.RewardId, room.DungeonLevel, res);
+                expected.AddRange(res.Items.Select(r => (int) r.ItemId));
+            }
+            var held = DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60, null, true).Select(x => x.ItemId).OrderBy(x => x).ToList();
+            var row = DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60).Select(x => x.ItemId).OrderBy(x => x).ToList();
+            Assert.That(held, Is.EqualTo(expected.OrderBy(x => x).ToList()), $"room {room.Id}");
+            rooms++;
+            if (!held.SequenceEqual(row)) differ++;
+        }
+        TestContext.Out.WriteLine($"rooms with a preview row: {rooms}, of them listed differently with the keys held: {differ}");
+        if (rooms == 0) Assert.Ignore("this data has no preview row");
+        Assert.That(differ, Is.GreaterThan(0), "the keys change the list of some room");
+    }
+
+    /// <summary>
+    /// Every made CItem has a transfer block (CItemTransfer::InitFromItem through FUN_140523c40), so a made item's tooltip has its trade
+    /// lines. Every item the rooms list: the made item's tooltip has the "notExchange" text. The tradable entry's count of 0 (:1040) is
+    /// checked through the panel, in <see cref="DungeonRoomRewardSlotTests"/>.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AMadeItemsTooltipHasTradeLines()
+    {
+        var t = Tables();
+        var model = new UiModel(t);
+        int items = 0, counted = 0;
+        var seen = new HashSet<int>();
+        foreach (var room in t.DungeonRooms.RoomList)
+            foreach (bool boxes in new[] { false, true })
+                foreach (var entry in DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60, null, boxes))
+                {
+                    if (!seen.Add(entry.ItemId)) continue;
+                    var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
+                    if (item == null) continue;
+                    var tip = new ItemTooltip(model, 0x200);
+                    Assert.That(tip.Fill(item), Is.True, "item " + entry.ItemId);
+                    items++;
+                    if (item.Data.IsPetItem) continue;          // the dismantle check is not ported: the member is left out
+                    Assert.That(tip.Data.ContainsKey("notExchange"), Is.True, "item " + entry.ItemId + " (transfer type " + item.Data.TransferType + ")");
+                    if (item.Data.TransferType is 3 or 5) counted++;
+                }
+        TestContext.Out.WriteLine($"made items listed by the rooms: {items}, counted transfer types: {counted}");
+        if (items == 0) Assert.Ignore("this data lists no items");
+    }
+
+    /// <summary>
+    /// A reward preview slot's tooltip (the binder's ItemInfoSlot through NotifyDragSlot::GetSlotTooltip): every item the rooms list gives
+    /// an item tooltip through its bound slot name; another name gives none. Before, the dialogs answered no slot name, so hovering a reward
+    /// showed nothing.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryPreviewSlotAnswersItsItemsTooltip()
+    {
+        var t = Tables();
+        var model = new UiModel(t) { HasLocalPlayer = true };
+        var binder = new ItemSlotBinder(model, "DungeonRoomDialog") { IconType = 0x403 };
+        int items = 0;
+        var seen = new HashSet<int>();
+        foreach (var room in t.DungeonRooms.RoomList)
+            foreach (var entry in DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60))
+            {
+                if (!seen.Add(entry.ItemId)) continue;
+                var item = Item.Create(t.Items, entry.ItemId, entry.Rank);
+                if (item == null) continue;
+                string name = binder.BindItem(item);
+                var tip = binder.SlotTooltip(name);
+                Assert.That(tip, Is.Not.Null, name);
+                Assert.That(tip.Count, Is.GreaterThan(0), "item " + entry.ItemId + " has a tooltip body");
+                items++;
+            }
+        Assert.That(binder.SlotTooltip("Other_1"), Is.Null, "a name the binder did not bind");
+        binder.Clear();
+        TestContext.Out.WriteLine("preview items with a slot tooltip: " + items);
+        if (items == 0) Assert.Ignore("this data lists no items");
+    }
 }

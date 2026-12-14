@@ -186,8 +186,10 @@ public partial class HudScene
         return m;
     }
 
-    /// <summary>OpenDialog(0x4ed1): the individual arena dialog. STILL-OPEN: the client's opener of the id was not found (see
-    /// <see cref="IndividualPvPDialogController"/>); the live pvpmode step opens it.</summary>
+    /// <summary>OpenDialog(0x4ed1): the individual arena dialog. The client has no opener of the id (see
+    /// <see cref="IndividualPvPDialogController"/>): the game menu's "individualbattle" entry opens the rank duel lobby 0x4f04 instead
+    /// (<see cref="OpenRankDuelDialog"/>). This opens it for the Pvp 9, 10, 11 and 12 refreshes to have a dialog to act on, as the
+    /// live pvpmode step does.</summary>
     public IndividualPvPDialogController OpenArenaDialog()
     {
         if (ArenaDialog is { } open) return open;
