@@ -81,6 +81,20 @@ public static class NodeFade
             if (GodotObject.IsInstanceValid(meshes[i])) Apply(meshes[i], alpha, restore);
     }
 
+    /// <summary><see cref="Set(Node, float, bool)"/> with force for a fade whose value changes on most frames (the sight band's edge):
+    /// the tree is walked once when the fade starts, or when a collected mesh was freed (a model rebuilt by an equip change); the
+    /// frames in between set the cached <paramref name="cache"/> list. A value of 1 walks the tree once more and drops the cache.
+    /// STILL-OPEN: a mesh added to the model without a mesh freed is first faded when the next fade starts.</summary>
+    public static void SetCached(Node root, List<MeshInstance3D> cache, float alpha)
+    {
+        if (root == null) return;
+        if (alpha >= 1f) { Set(root, alpha, true); cache.Clear(); return; }
+        bool stale = cache.Count == 0;
+        for (int i = 0; !stale && i < cache.Count; i++) stale = !GodotObject.IsInstanceValid(cache[i]);
+        if (stale) Collect(root, cache);
+        Set(cache, alpha);
+    }
+
     static void Walk(Node n, float alpha, bool force, bool restore)
     {
         if (n is MeshInstance3D mi && (force || mi.Visible) && mi.HasMeta(Meta)) Apply(mi, alpha, restore);

@@ -67,6 +67,7 @@ public sealed partial class NpcLayer
         public int NpcId, Life, Moves;
         /// <summary>The sight band's last result for the npc (PCBase m_unk_c0c) and the alpha it set (1 when it set none).</summary>
         public readonly Ms2.Ui.SightMemo Sight = new();
+        public readonly List<MeshInstance3D> SightMeshes = new();   // the meshes the edge fade sets (NodeFade.SetCached)
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
@@ -1482,7 +1483,7 @@ public sealed partial class NpcLayer
             bool had = HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason);
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, Ms2.Ui.FieldSightBand.HidesObject(state, objState, true));
             // the buff lists are kept by object id (id), not by the template id (i.NpcId)
-            if (Ms2.Ui.SightFade.Step(BuffAlpha, id, i.Sight, state, had, special, fade, out float alpha)) NodeFade.Set(i.Root, alpha, true);
+            if (Ms2.Ui.SightFade.Step(BuffAlpha, id, i.Sight, state, had, special, fade, out float alpha)) NodeFade.SetCached(i.Root, i.SightMeshes, alpha);
         }
     }
 
@@ -1494,7 +1495,7 @@ public sealed partial class NpcLayer
         {
             if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
-            if (Ms2.Ui.SightFade.End(BuffAlpha, id, i.Sight, out float alpha)) NodeFade.Set(i.Root, alpha, true);   // the edge fade ends with the band
+            if (Ms2.Ui.SightFade.End(BuffAlpha, id, i.Sight, out float alpha)) NodeFade.SetCached(i.Root, i.SightMeshes, alpha);   // the edge fade ends with the band
         }
     }
 

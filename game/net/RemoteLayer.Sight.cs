@@ -31,7 +31,7 @@ public partial class RemoteLayer
     /// <summary>The body alpha as PC::vfunc_42 sets it: the visual and the tail loop (pc.cpp:4564-4568).</summary>
     void SetBodyAlpha(Remote r, float alpha)
     {
-        NodeFade.Set(r.Visual, alpha, true);
+        NodeFade.SetCached(r.Visual, r.SightMeshes, alpha);
         r.Body?.Tails?.Set.SetAlpha(alpha);
     }
 

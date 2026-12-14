@@ -89,6 +89,7 @@ public sealed partial class RemoteLayer : Node3D
         public Ms2.Ui.Skills.AdditionalBuffList Buffs;
         /// <summary>The sight band's last result for the pc (PCBase m_unk_c0c) and the alpha and buff alpha it last set.</summary>
         public readonly Ms2.Ui.SightMemo Sight = new();
+        public readonly List<MeshInstance3D> SightMeshes = new();   // the meshes the edge fade sets (NodeFade.SetCached)
         /// <summary>The revival flag and count, the tomb and its bar.</summary>
         public readonly RemoteDeath Death = new();
         /// <summary>The pc's cube mode and craft (m_nCubeModeFFC, m_pCubeCraft): only the mode and the craft's record, the
