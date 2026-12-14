@@ -1387,6 +1387,9 @@ public partial class MaskShape : Node2D
             var m = o.Matrix;
             double sx = Math.Sqrt(m.A * m.A + m.B * m.B), sy = Math.Sqrt(m.C * m.C + m.D * m.D);
             if (Math.Abs(sx - 1) <= 1e-3 && Math.Abs(sy - 1) <= 1e-3) return null;
+            // a collapsed axis has no grid to map through: the matrix itself flattens the shape to finite zero-area geometry
+            // (sfr03fSetInverse sfr_render_03f.cpp:675 keeps a zero determinant off the divide), where the grid's division by the scale would give NaN
+            if (sx <= 1e-6 || sy <= 1e-6) return null;
             Rect2 grid = UiBuilder.Rc(g9), bounds = UiBuilder.Rc(o.Symbol["bounds"]);
             kept.TryGetValue(o, out var k);
             made = k != null && k.Is(grid, bounds, (float)sx, (float)sy, Transform2D.Identity) ? k
@@ -1395,8 +1398,10 @@ public partial class MaskShape : Node2D
         else if (outer == null) return null;
         else
         {
+            var ch = o.Matrix.Then(FromXf(outer.Chain.Value));
+            if (Singular(ch)) return null;
             kept.TryGetValue(o, out var k);
-            made = outer.With(Xf(o.Matrix.Then(FromXf(outer.Chain.Value))), k);
+            made = outer.With(Xf(ch), k);
         }
         kept[o] = made;
         return made;
@@ -1412,6 +1417,9 @@ public partial class MaskShape : Node2D
 
     static Transform2D Xf(Mat m) => new(new Vector2((float)m.A, (float)m.B), new Vector2((float)m.C, (float)m.D), new Vector2((float)m.Tx, (float)m.Ty));
     static Mat FromXf(Transform2D t) => new(t.X.X, t.X.Y, t.Y.X, t.Y.Y, t.Origin.X, t.Origin.Y);
+
+    /// <summary>A chain that flattens the plane has no inverse to take a mapped point back through.</summary>
+    static bool Singular(Mat m) => !(Math.Abs(m.A * m.D - m.B * m.C) > 1e-12);
 
     /// <summary>
     /// <paramref name="nine"/> is the grid context of <paramref name="o"/>'s own space (null outside a grid). Shapes under a
@@ -1429,9 +1437,13 @@ public partial class MaskShape : Node2D
         NineCtx sn = null;
         if (nine != null && o is AsShape or AsMorphShape && o.Symbol != null)
         {
-            kept.TryGetValue(o, out var k);
-            sn = nine.With(Xf(o.Matrix.Then(FromXf(nine.Chain.Value))), k);
-            kept[o] = sn;
+            var ch = o.Matrix.Then(FromXf(nine.Chain.Value));
+            if (!Singular(ch))
+            {
+                kept.TryGetValue(o, out var k);
+                sn = nine.With(Xf(ch), k);
+                kept[o] = sn;
+            }
         }
         Vector2 Q(double x, double y)
         {
@@ -1440,6 +1452,8 @@ public partial class MaskShape : Node2D
             return P(v.X, v.Y);
         }
         Vector2[] Box(RectD r) { var b = Arr(spare, 4); b[0] = Q(r.X, r.Y); b[1] = Q(r.X + r.W, r.Y); b[2] = Q(r.X + r.W, r.Y + r.H); b[3] = Q(r.X, r.Y + r.H); return b; }
+        // a runtime drawing's fills are not run through the grid (GraphicsNode draws them plain): its boxes and triangles both take the matrix only
+        Vector2[] PlainBox(RectD r) { var b = Arr(spare, 4); b[0] = P(r.X, r.Y); b[1] = P(r.X + r.W, r.Y); b[2] = P(r.X + r.W, r.Y + r.H); b[3] = P(r.X, r.Y + r.H); return b; }
         bool drew = false;
         // a morph shape's outline at the timeline's ratio: each start point lerped to its paired end point
         // (MorphInterpolator::ReadEdge @0x14262c600, render/sfr_render_03d.cpp); GitHub issue #138: without it the house
@@ -1473,7 +1487,7 @@ public partial class MaskShape : Node2D
             foreach (var part in mesh.Parts)
             {
                 if (part.Stroke || (part.Argb >> 24) == 0) continue;
-                if (part.Count == 6 && MeshBox(q, part.First) is { } r) { list.Add(Box(r)); continue; }
+                if (part.Count == 6 && MeshBox(q, part.First) is { } r) { list.Add(PlainBox(r)); continue; }
                 for (int t = part.First; t + 2 < part.First + part.Count; t += 3)
                 {
                     var tri = Arr(spare, 3);
