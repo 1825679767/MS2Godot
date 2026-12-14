@@ -1157,6 +1157,45 @@ public class GuildDialogTests
             Is.EqualTo(new[] { ("S2", "c3ee|4|2|2", "c3ef|1|{1}|{2}", (object)6), ("S1", "c3ee|5|4|1", "c3ef|3|{1}|{2}", 5) }.Select(x => ((object)x.Item1, (object)x.Item2, (object)x.Item3, x.Item4))));
     }
 
+    static string VisibleTree(AsDisplayObject o, int depth = 0)
+    {
+        var sb = new System.Text.StringBuilder();
+        void Walk(AsDisplayObject x, int d)
+        {
+            if (d > 10) return;
+            sb.Append(x.InstanceName).Append(x.IsVisible ? '+' : '-').Append(x is AsMovieClip mc ? mc.currentFrame.ToString() : "").Append(' ');
+            if (x is AsContainer k) foreach (var ch in k.Children) Walk(ch, d + 1);
+        }
+        Walk(o, depth);
+        return sb.ToString();
+    }
+
+    /// <summary>GameEventGuildExp::OnStart / vfunc_6 (gameevent.cpp:3350-3362) call CGuildManager::SetGuildExpEvent (@0x1413bd640) which
+    /// calls UIGuildDialog::SetGuildExpEvent (@0x14196e270, uiguilddialog.cpp:2073): the Info page's "setGuildExpEvent"(show). Opening the Info
+    /// page asks IsGuildExpEventRunning (:1808, :3171).</summary>
+    [Test]
+    [GameData]
+    public void TheGuildExpEventShowsOnTheInfoPageWhenItRunsAtOpenAndWhenItStartsAndEnds()
+    {
+        bool running = false;
+        var c = Load(InGuild(), before: d => d.GuildExpEventRunning = () => running);
+        c.OpenCategoryPage("Info");
+        var idle = VisibleTree((AsDisplayObject)c.InfoPage);
+        // One data set's Info movie declares no setGuildExpEvent: the client's call is then a no-op there, so the page stays as it is.
+        bool declared = c.Host.Has(c.InfoPage, "setGuildExpEvent");
+        c.SetGuildExpEvent(true);
+        var shown = VisibleTree((AsDisplayObject)c.InfoPage);
+        if (declared) Assert.That(shown, Is.Not.EqualTo(idle), "the page shows the event");
+        else Assert.That(shown, Is.EqualTo(idle), "a movie without the member is left alone");
+        c.SetGuildExpEvent(false);
+        Assert.That(VisibleTree((AsDisplayObject)c.InfoPage), Is.EqualTo(idle), "its end hides it again");
+
+        running = true;
+        var again = Load(InGuild(), before: d => d.GuildExpEventRunning = () => running);
+        again.OpenCategoryPage("Info");
+        Assert.That(VisibleTree((AsDisplayObject)again.InfoPage), Is.EqualTo(shown), "opened with the event running: UpdateGuildInfo shows it");
+    }
+
     [Test]
     public void TheMemberMarksAreTheSecondPartOfEachIdAndMarkPairAndAnOddEntryIsLeftOut()
     {

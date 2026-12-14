@@ -128,7 +128,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>
     /// onOpenDungeonDialog (uiguilddialog.cpp:1230-1243): OpenDialog(0x4ebd) on the dungeon room window, then, when it exists,
     /// SetGroupType(6). The host opens it with the group type given; it sets no portal id and no room.
-    /// STILL-OPEN: FUN_141924630, the guard of the refresh before SetGroupType (vfunc_68), is not recovered (treated as true).
+    /// The client's guard FUN_141924630 (@0x141924630, uidialog.cpp:437) is vfunc_55() == 0, "not closed" (vfunc_55 @0x1419247d0 =
+    /// m_68 and m_c0 == 2); when true it calls vfunc_68 (close request), and after SetGroupType FUN_141924680 closes the popup and
+    /// reopens the dialog. The host's OpenDungeonRoom does the same sequence as one step: it closes an open dungeon room window first,
+    /// then opens a fresh one with the group type set.
     /// </summary>
     public Action<int> OpenDungeonRoomDialog;
 
@@ -1110,8 +1113,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     bool CanUseSkills() => Book.Me is { } me && Book.ServerTime() >= me.Fc8 + 86400;
 
     /// <summary>FUN_14196e590 (@0x14196e590): the guild skills of the skill page: the fund texts, one row per skill with a record, its
-    /// row and its effect, then buildGuildSkill(bCanUse, rows), setSimpleActiveIcon and UpdateSkillInfo. STILL-OPEN: the game
-    /// event's sale rate is 0 (GuildBook.GuildSkillSaleRate).</summary>
+    /// row and its effect, then buildGuildSkill(bCanUse, rows), setSimpleActiveIcon and UpdateSkillInfo. The game event's sale
+    /// rate is GuildBook.GuildSkillSaleRate (GuildGameEvents, gameevent.cpp:3205).</summary>
     void BuildGuildSkills()
     {
         if (NoMovie || skillPage == null) return;
@@ -1184,7 +1187,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos.
     /// STILL-OPEN: the remaining time of the player's own buff (AdditionalCli::GetRemainTicks) is not ported, so a personal skill is
-    /// never shown as in use; the game event's sale rate is 0; the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
+    /// never shown as in use; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262); the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
     void BuildPersonalSkills()
     {
         if (NoMovie || skillPage2 == null) return;
@@ -1399,8 +1402,20 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Total("m_totalTrophy", "trophy", Book.TotalTrophy);
         Total("m_totalItemLevel", "itemLevel", Book.TotalItemLevel);
         Total("m_totalCharLevel", "charLevel", Book.TotalCharLevel);
-        // SetGuildExpEvent(IsGuildExpEventRunning()): STILL-OPEN, never running
-        Host.Invoke(infoPage, "setGuildExpEvent", false);
+        SetGuildExpEvent(IsGuildExpEventRunning());   // :1808
+    }
+
+    /// <summary>UIGuildDialog::IsGuildExpEventRunning (uiguilddialog.cpp:3171): CGameEventValueGuildExp::GetRate() above 0 as an unsigned value
+    /// (<see cref="GuildGameEvents.ExpEventRunning"/>). Default: no event.</summary>
+    public Func<bool> GuildExpEventRunning = () => false;
+    bool IsGuildExpEventRunning() => GuildExpEventRunning();
+
+    /// <summary>UIGuildDialog::SetGuildExpEvent (@0x14196e270, uiguilddialog.cpp:2073): "setGuildExpEvent"(show) on the Info page when it
+    /// exists. CGuildManager::SetGuildExpEvent (@0x1413bd640) calls it from GameEventGuildExp::OnStart and vfunc_6 (gameevent.cpp:3350-3362).</summary>
+    public void SetGuildExpEvent(bool show)
+    {
+        if (infoPage == null) return;
+        Host.Invoke(infoPage, "setGuildExpEvent", show);
     }
 
     /// <summary>UpdateGuildExp (@0x14196e0a0, uiguilddialog.cpp:2046): setGuildExp(level, max, rate) on the Info page.</summary>

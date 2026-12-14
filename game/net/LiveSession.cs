@@ -2526,6 +2526,7 @@ public partial class LiveSession : Node
         SaleEvents.Clear();
         BeautySales.Clear();
         EnchantEvents.Clear();
+        GuildEvents.GameEventManagerClear();
         MesoRevivals.Clear();
         MasteryReduce.Clear();
         LapenshardUpgradeSales.Clear();

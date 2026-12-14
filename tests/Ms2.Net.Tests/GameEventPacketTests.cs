@@ -653,6 +653,21 @@ public class GameEventPacketTests
     }
 
     [Test]
+    public void GuildSkillSalePersonalSkillSaleAndExpKeepTheirEventIdAndRate()
+    {
+        // GameEventGuildSkillSale / GuildPersonalSkillSale / GuildExp vfunc_4 (gameevent.cpp:3218, :3264, :3318): GameEvent::vfunc_4's id, then m_d0
+        var m = GameEventMessage.Read(Reader(w =>
+        {
+            w.WriteByte(0); w.WriteInt(3);
+            w.WriteUnicodeString("GuildSkillSale"); w.WriteInt(61); w.WriteInt(2500);
+            w.WriteUnicodeString("GuildPersonalSkillSale"); w.WriteInt(62); w.WriteInt(1000);
+            w.WriteUnicodeString("GuildExp"); w.WriteInt(63); w.WriteInt(5000);
+        }));
+        Assert.That(m.Truncated, Is.False);
+        Assert.That(m.EventContexts, Is.EqualTo(new object[] { new GuildSkillSaleEvent(61, 2500), new GuildPersonalSkillSaleEvent(62, 1000), new GuildExpEvent(63, 5000) }));
+    }
+
+    [Test]
     public void ArcadeOpenDecodesEventAndArcadeId()
     {
         // GameEventArcadeOpen (gameevent.cpp:6692 -> ArcadeOpenContext::Read @0x140405c90, gameeventcontext.cpp:2225)

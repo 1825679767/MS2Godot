@@ -21,6 +21,14 @@ public sealed record StarShopEvent(int Id, int NpcId);
 
 /// <summary>One GameEventSaleEnchant (commonfiles/gameevent.cpp:1183): event id and sale rate (CGameRule::SetSaleEnchantRate, /10000).</summary>
 public sealed record SaleEnchantEvent(int Id, int Rate);
+/// <summary>One GameEventGuildSkillSale (commonfiles/gameevent.cpp:3218, vfunc_4 @0x1403c7090): event id and the rate (m_d0, 1/10000) OnStart
+/// gives CGameEventValueGuildSkillSale; its end (vfunc_6) sets 0.</summary>
+public sealed record GuildSkillSaleEvent(int Id, int Rate);
+/// <summary>One GameEventGuildPersonalSkillSale (gameevent.cpp:3264, vfunc_4 @0x1403c7300): as <see cref="GuildSkillSaleEvent"/> for the personal skills.</summary>
+public sealed record GuildPersonalSkillSaleEvent(int Id, int Rate);
+/// <summary>One GameEventGuildExp (gameevent.cpp:3318): event id and the guild exp bonus rate (m_d0, 1/10000); OnStart and vfunc_6 (:3350-3362)
+/// then tell the guild dialog whether a rate above 0 runs (CGuildManager::SetGuildExpEvent).</summary>
+public sealed record GuildExpEvent(int Id, int Rate);
 /// <summary>One GameEventEnchantRate (commonfiles/gameevent.cpp:3021): event id, target enchant level (m_1c) and bonus rate percent (m_20, CGameRule::FUN_14047e370).</summary>
 public sealed record EnchantRateEvent(int Id, int Level, int Rate);
 
@@ -668,7 +676,7 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
 
             // id, I: LobbyMap (gameeventlobbymap.cpp:86), CharacterCountRestricted (:148), ItemBuff (gameevent.cpp:961),
             // UGCMapSaleCoupon (:1359), the types read as GameEventSale
-            // (:1952), GuildSkillSale (:3218), GuildPersonalSkillSale (:3264), GuildExp (:3318), GuildFund (:3364),
+            // (:1952), GuildFund (:3364),
             // GuildCoin (:3410), UGCMapContractSale (:3648), UGCMapExtensionSale (:3694),
             // PetBattleExp (:4103), PetComposeSale (:4149),
             // SalePetCrystal (:6621)
@@ -678,9 +686,27 @@ public sealed record GameEventMessage(byte Kind, IReadOnlyList<ShutdownInteractO
                 contexts?.Add(new SaleEnchantEvent(id, rate));
                 return true;
             }
+            case "GuildSkillSale":   // gameevent.cpp:3218: id, I rate
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                contexts?.Add(new GuildSkillSaleEvent(id, rate));
+                return true;
+            }
+            case "GuildPersonalSkillSale":   // :3264
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                contexts?.Add(new GuildPersonalSkillSaleEvent(id, rate));
+                return true;
+            }
+            case "GuildExp":   // :3318
+            {
+                int id = r.ReadInt(), rate = r.ReadInt();
+                contexts?.Add(new GuildExpEvent(id, rate));
+                return true;
+            }
             case "LobbyMap": case "CharacterCountRestricted": case "ItemBuff": case "UGCMapSaleCoupon":
             case "SaleGemStoneUpgrade":
-            case "SaleUGCDesign": case "GuildSkillSale": case "GuildPersonalSkillSale": case "GuildExp": case "GuildFund":
+            case "SaleUGCDesign": case "GuildFund":
             case "GuildCoin":
             case "PetBattleExp": case "PetComposeSale":
             case "SalePetCrystal":

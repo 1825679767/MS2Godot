@@ -52,6 +52,10 @@ public partial class HudScene
         book.PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
         book.ServerTime = GuildServerTime;
         book.GuildChampionshipOpen = ChampionshipOpen;
+        var guildEvents = Ms2Godot.Net.LiveSession.Instance?.GuildEvents;
+        // CGameEventValueGuildSkillSale / GuildPersonalSkillSale GetRate (gameevent.cpp:3205-3262): the game events' rates
+        book.GuildSkillSaleRate = () => guildEvents?.SkillSaleRate ?? 0;
+        book.GuildPersonalSkillSaleRate = () => guildEvents?.PersonalSkillSaleRate ?? 0;
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;
@@ -123,11 +127,15 @@ public partial class HudScene
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
         var buffs = ownBuffs;
         book.GameMenuGuildRefresh += MenuCount;
+        var guildEvents = Ms2Godot.Net.LiveSession.Instance?.GuildEvents;
+        void ExpEvent(bool show) => guild?.SetGuildExpEvent(show);   // GameEventGuildExp::OnStart / vfunc_6 -> CGuildManager::SetGuildExpEvent
+        if (guildEvents != null) guildEvents.ExpEventChanged += ExpEvent;
         if (buffs != null) buffs.OwnEffectAdded += OwnEffect;
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
             book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
+            if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
             guildWatched = false;
         };
@@ -172,6 +180,7 @@ public partial class HudScene
                 PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 GuildChampionshipOpen = ChampionshipOpen,
+                GuildExpEventRunning = () => Ms2Godot.Net.LiveSession.Instance?.GuildEvents.ExpEventRunning == true,   // IsGuildExpEventRunning
                 OpenDungeonRoomDialog = type => OpenDungeonRoom(d => { d.SetGroupType(type); return true; }),   // uiguilddialog.cpp:1230
                 JobName = t.JobName,
                 MapName = id => t.MapName(id) ?? id.ToString(),

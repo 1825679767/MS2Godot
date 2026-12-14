@@ -416,9 +416,9 @@ public sealed class GuildBook
     /// <summary>CGuildXmlData's guildBuff.xml rows (GetSkill), or null when the data is not loaded.</summary>
     public GuildSkillTable SkillTable;
     /// <summary>CGameEventValueGuildSkillSale GetRate(): the guild skill sale of the game events (1/BonusRateScale).
-    /// STILL-OPEN: the game events are read but not kept, so 0.</summary>
+    /// The host reads <see cref="GuildGameEvents"/> (GameEventMessage kept per type); 0 when no event runs.</summary>
     public Func<int> GuildSkillSaleRate = () => 0;
-    /// <summary>CGameEventValueGuildPersonalSkillSale GetRate(). STILL-OPEN: as <see cref="GuildSkillSaleRate"/>.</summary>
+    /// <summary>CGameEventValueGuildPersonalSkillSale GetRate(); as <see cref="GuildSkillSaleRate"/>.</summary>
     public Func<int> GuildPersonalSkillSaleRate = () => 0;
     /// <summary>Unk_GuildGameEventMgr::GetBonusRateScale; the donate bonus above divides by the same 10000.</summary>
     public const int BonusRateScale = 10000;
