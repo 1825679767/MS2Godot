@@ -510,6 +510,7 @@ public sealed partial class RemotePc : IRemotePc
         hitGroup = ColliderTags.EntityGroup(collider, tag);
         hitBreakable = tag.Breakable;
         ground.Entity = tag.Ground;
+        ground.EntityKind = hitGroup;
     }
 
     /// <summary>GameObjectControllerHitReport::FUN_140cfaf30 (gameobjectcontrollerhitreport.cpp:88-92) and
@@ -530,6 +531,7 @@ public sealed partial class RemotePc : IRemotePc
         hitGroup = ridee.hitGroup;
         hitBreakable = ridee.hitBreakable;
         ground.Entity = ridee.ground.Entity;
+        ground.EntityKind = ridee.ground.EntityKind;
     }
 
     /// <summary>PCBase::vfunc_121's field object anchor (pcbase.cpp:3367-3376), after <see cref="TakeHitReport"/>: when the
@@ -565,7 +567,13 @@ public sealed partial class RemotePc : IRemotePc
     public void RefreshGround() => ground.Refresh(OnOrAboveGround);
 
     /// <summary>m_str958, the stored ground material.</summary>
-    public string GroundMaterial => ground.Material;
+    public string GroundMaterial => Ms2.Ui.Items.EquipmentSetName.GroundFor(ground.Material, SetGround, ground.Kind, SetNameShowsEffect, WeaponActionHeld);
+
+    /// <summary>The worn sets' ground attribute (PCBase m_str960), whether the set name shows its effect (IsHasSetName) and
+    /// whether a weapon action is held (m_nD80 with m_spWeaponActionD70): what PCBase::FUN_141671480 reads
+    /// (<see cref="Ms2.Ui.Items.EquipmentSetName.GroundFor"/>).</summary>
+    public string SetGround = "";
+    public bool SetNameShowsEffect, WeaponActionHeld;
 
     /// <summary>
     /// CGroundEffectDataManager::PlayEffects (groundeffectdata.cpp:275-305) for this PC: its tests
@@ -575,7 +583,7 @@ public sealed partial class RemotePc : IRemotePc
     /// </summary>
     public void PlayEffects(string action)
     {
-        string g = ground.Material;
+        string g = GroundMaterial;
         if (!GroundEffectGate.Allows(true, JobGroup, BattleStance, action, g, false, OptimizerUpdate?.Invoke() ?? true, false)) return;
         Effects?.Invoke(action, g, Body.GlobalPosition, Visual.Rotation.Y);
     }

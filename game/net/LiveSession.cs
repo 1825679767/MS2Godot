@@ -292,6 +292,7 @@ public partial class LiveSession : Node
         Me.OwnItemTakenOff += ExcludeOwnTakenOff;
         Me.EquipChanged += MarkQuestItemsDirty;   // the item events' put on / off (CQuestManager vfunc_21, vfunc_22)
         Me.EquipChanged += OwnSetItemsChanged;    // the set refresh's mark when a worn model is loaded or taken off
+        ownSetName.Effects = OwnSetEffectHost();
         Me.PreviewWornReplaced += RedressOwnFromPreview;   // Customize::Equipment::Equip / Unequip / Restore (customize.cpp:1287,1326,522 -> PC::vfunc_127 / vfunc_128)
         Me.HiddenSlotsChanged += RedressOwnFromPreview;    // Customize::Equipment::HideSlot / ShowSlot (customize.cpp:1373-1399 -> CEquipment::FUN_1411e75f0)
         // the server's state change (a death included) leaves the running interaction, react or ride summon state
@@ -2369,6 +2370,7 @@ public partial class LiveSession : Node
     /// (FUN_1411ea430, equipmodel.cpp:729) and the refresh runs (FUN_1411ee930).</summary>
     void NewOwnSetName()
     {
+        ownSetFxReady = false;
         ownSetName.Reset();
         OwnSetItemsChanged();
     }
@@ -2380,7 +2382,7 @@ public partial class LiveSession : Node
     {
         if (SetItemTable() is not { } table) return;
         FillOwnSetName();
-        if (ownSetName.Commit(table) && player != null) player.SetName = ownSetName.Name;
+        if (ownSetName.Commit(table)) PushOwnSetName();
     }
 
     /// <summary>The 500 ms equipment tick (FUN_1411ebde0 @0x1411ebde0, equipment.cpp:2081-2093) for the own set name.</summary>
@@ -3363,6 +3365,7 @@ public partial class LiveSession : Node
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
         if (found == player && player.Live) return;   // a repeat of the own FieldAddUser on the same field
         BindPlayer(found);
+        ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it
         AutoFindOwnPcIn();   // MyPC::vfunc_12 (mypc.cpp:1016): StartAutoFind (LiveSession.AutoFind.cs)
         SyncCarriedModel();   // a new body: the craft's carried model goes on it
     }
@@ -3403,7 +3406,6 @@ public partial class LiveSession : Node
     void BindPlayer(Player found)
     {
         player = found;
-        found.SetName = ownSetName.Name;
         found.MoveSpeed = OwnMoveSpeed;
         // the Maple2 server sends the field's property list after the own FieldAddUser, so the client's local player is there
         // when kind 3 applies (fieldpropertycli.cpp:149); ours is built after the field, so a kind 3 that came first applies now

@@ -17,6 +17,12 @@ public sealed class GroundMaterialSnapshot
     /// has none.</summary>
     public string Entity { get; set; }
 
+    /// <summary>The hit report entity's kind (property 0xada5c5d2, its collision group here), read with the material.</summary>
+    public int EntityKind { get; set; }
+
+    /// <summary>m_unk_9c4: the kind of the entity the material was read from, 0 when the material is the default or none.</summary>
+    public int Kind { get; private set; }
+
     /// <summary>m_str958: "" until the first refresh, and after a refresh with no entity in the report.</summary>
     public string Material { get; private set; } = "";
 
@@ -47,5 +53,6 @@ public sealed class GroundMaterialSnapshot
     public void Refresh(bool onOrAbove)
     {
         Material = Entity == null ? "" : onOrAbove && Entity.Length > 0 ? Entity : "default";
+        Kind = Entity != null && onOrAbove && Entity.Length > 0 ? EntityKind : 0;
     }
 }

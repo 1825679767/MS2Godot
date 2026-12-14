@@ -24,10 +24,13 @@ namespace Ms2.Ui.Items;
 /// The client refreshes on the next 500 ms equipment tick once all item models are loaded (FUN_1411ebde0,
 /// equipment.cpp:2081-2093); <see cref="SetNameWatch"/> runs <see cref="RefreshIfDirty"/> on that tick, and marks an item's
 /// expiry with <see cref="MarkExpired"/>.
-/// STILL-OPEN: the client also counts the last
-/// layer's stored entry as changed while its set effect has not started (m_nEffect == 0, equipment.cpp:2768-2772); the set
-/// effects are not played here, so that check is left out. The set effects themselves and the ground attribute
-/// (PC::FUN_141670e50) are not ported. The fitting doll (class 0x6200016, equipment.cpp:2100) never refreshes.
+/// The refresh also plays the set effects: per layer, an entry that changed has its effect stopped (FUN_1411efa00, the old
+/// entry dropped) and the new one started (FUN_1411eaa00, CEffectService::FUN_1411a49c0 on the PC, its object kind and its
+/// layer as the group); all three changing clears them all first (ClearSetEffects, equipment.cpp:1672, which also empties the
+/// name, the flag and the ground attribute). The last layer's entry counts as changed while its effect has not started or has
+/// ended (m_nEffect == 0, equipment.cpp:2768-2772; OnSetEffectNotice, :2118, zeroes it when the effect is removed), so the next
+/// refresh plays it again. The ground attribute (<see cref="Ground"/>, PC::FUN_141670e50) is stored with the name.
+/// The fitting doll (class 0x6200016, equipment.cpp:2100) never refreshes: its host does not feed this class.
 /// </summary>
 public sealed class EquipmentSetName
 {
@@ -37,11 +40,30 @@ public sealed class EquipmentSetName
 
     const int Layers = 3;
 
-    /// <summary>Equipment::SetEffectInfo: an effect, the layer it is on and the uids that make it (sorted).</summary>
-    sealed record Effect(string Name, int Group, long[] Uids)
+    /// <summary>Equipment::SetEffectInfo: an effect, the layer it is on and the uids that make it (sorted), and the id the
+    /// effect service gave it (m_nEffect, 0 when it did not start or has ended).</summary>
+    sealed class Effect(string name, int group, long[] uids)
     {
+        public readonly string Name = name;
+        public readonly int Group = group;
+        public readonly long[] Uids = uids;
+        public int Handle;
         public bool SameAs(Effect other) => other != null && Group == other.Group && Name == other.Name && Uids.AsSpan().SequenceEqual(other.Uids);
     }
+
+    /// <summary>The effect service as the set effects use it: CEffectService::FUN_1411a49c0 of a name on the PC (the layer is the
+    /// request's mode 48), FUN_1411a6060 of its id, and whether an id is still in (what OnSetEffectNotice's removal reports).</summary>
+    public sealed class EffectHost
+    {
+        /// <summary>The id of the effect started on the PC, 0 when none started.</summary>
+        public Func<string, int, int> Start;
+        public Action<int> Stop;
+        /// <summary>Whether the id still plays; null: it does.</summary>
+        public Func<int, bool> Alive;
+    }
+
+    /// <summary>The host the set effects start and stop through; null starts none (the effect service is off).</summary>
+    public EffectHost Host;
 
     /// <summary>m_setEffects: three entries, none at the start (equipment.cpp:570).</summary>
     readonly Effect[] stored = new Effect[Layers];
@@ -52,6 +74,41 @@ public sealed class EquipmentSetName
     public string Name { get; private set; } = "";
     /// <summary>m_bHasSetName: the named set's showEffectIfItsSetItemMotion.</summary>
     public bool HasName { get; private set; }
+    /// <summary>The PC's m_str960 (PCBase::FUN_141670e50): the last non-empty groundAttribute of the worn sets' parts.</summary>
+    public string Ground { get; private set; } = "";
+
+    /// <summary>The entity kind of water (PCBase m_unk_9c4 == 8): the set's ground never replaces it.</summary>
+    public const int WaterKind = 8;
+
+    /// <summary>PCBase::FUN_141671480 (@0x141671480, pcbase.cpp:2488-2500): the ground the ground effects play for, the set's
+    /// ground attribute (m_str960) when it has one, the touched ground (m_str958) is not water (m_unk_9c4 != 8) and, when the
+    /// set's name shows its effect (PC::vfunc_62, pc.cpp:1766), no weapon action is held (vfunc_61 == 2, pc.cpp:1752); else the
+    /// touched ground.</summary>
+    public static string GroundFor(string touched, string setGround, int touchedKind, bool setNameShowsEffect, bool weaponActionHeld) =>
+        setGround.Length > 0 && touchedKind != WaterKind && !(setNameShowsEffect && weaponActionHeld) ? setGround : touched;
+
+    /// <summary>The set effects that play, stopped (the PC goes: PCBase::ClearEffects).</summary>
+    public void StopEffects()
+    {
+        for (int i = 0; i < Layers; i++) Stop(i);
+    }
+
+    /// <summary>FUN_1411efa00: the layer's effect stopped and its entry dropped.</summary>
+    void Stop(int layer)
+    {
+        var e = stored[layer];
+        if (e == null) return;
+        if (e.Handle != 0) Host?.Stop?.Invoke(e.Handle);
+        stored[layer] = null;
+    }
+
+    /// <summary>FUN_1411eaa00: the entry's effect started on its layer.</summary>
+    void Start(Effect e)
+    {
+        if (e == null) return;
+        e.Handle = Host?.Start?.Invoke(e.Name, e.Group) ?? 0;
+        stored[e.Group] = e;
+    }
 
     /// <summary>FUN_1411ea430 / FUN_1411ea500: a worn item's model was loaded or taken off; a set item, or one on layer 3,
     /// marks the set for the next refresh.</summary>
@@ -88,7 +145,7 @@ public sealed class EquipmentSetName
             }
         }
         var effects = new Effect[Layers];
-        string animation = "";
+        string animation = "", ground = "";
         bool showEffect = false;
         for (int i = 0; i < Layers; i++)
             foreach (var (setId, uids) in pieces[i])
@@ -100,6 +157,7 @@ public sealed class EquipmentSetName
                 {
                     if (!set.Parts.TryGetValue(n, out var part)) continue;
                     if (part.SetEffect.Length > 0) effect = part.SetEffect;
+                    if (part.GroundAttribute.Length > 0) ground = part.GroundAttribute;
                     if (part.AnimationPrefix.Length > 0)
                     {
                         animation = part.AnimationPrefix;
@@ -113,17 +171,47 @@ public sealed class EquipmentSetName
                 Array.Sort(sorted);
                 effects[i] = new Effect(effect, i, sorted);
             }
-        bool changed = force;
-        for (int i = 0; i < Layers && !changed; i++)
+        // OnSetEffectNotice(removed): an effect that ended has no id now
+        for (int i = 0; i < Layers; i++)
+            if (stored[i] is { Handle: not 0 } live && Host?.Alive is { } alive && !alive(live.Handle)) live.Handle = 0;
+        Span<bool> changed = stackalloc bool[Layers];
+        bool any = false, all = force;
+        if (force) changed.Fill(true);
+        else
         {
-            var was = stored[i];
-            var now = effects[i];
-            if (was == null && now == null) continue;
-            changed = was == null || now == null || !now.SameAs(was);
+            int last = -1;
+            for (int i = 0; i < Layers; i++)
+            {
+                var was = stored[i];
+                var now = effects[i];
+                if (was == null && now == null) continue;
+                changed[i] = was == null || now == null || !now.SameAs(was);
+                if (now != null) last = i;
+            }
+            // the last entry whose effect has not started (m_nEffect == 0) counts as changed (equipment.cpp:2768-2772)
+            if (last >= 0 && stored[last] is { Handle: 0 }) changed[last] = true;
+            all = changed[0] && changed[1] && changed[2];
         }
-        if (!changed) return;
-        Array.Copy(effects, stored, Layers);
+        for (int i = 0; i < Layers; i++) any |= changed[i];
+        if (!any) return;
+        if (all)
+        {
+            // ClearSetEffects (equipment.cpp:1672-1681): every effect stopped, the ground attribute, flag and name emptied
+            StopEffects();
+            Ground = "";
+            HasName = false;
+            Name = "";
+            for (int i = 0; i < Layers; i++) Start(effects[i]);
+        }
+        else
+            for (int i = 0; i < Layers; i++)
+            {
+                if (!changed[i]) continue;
+                Stop(i);
+                Start(effects[i]);
+            }
         Name = animation;
         HasName = showEffect;
+        Ground = ground;
     }
 }
