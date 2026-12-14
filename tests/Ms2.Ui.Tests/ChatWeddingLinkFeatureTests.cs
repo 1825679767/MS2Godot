@@ -14,6 +14,7 @@ namespace Ms2.Ui.Tests;
 /// WeddingManager::CanStartWedding (@0x141b867e0, weddingmanager.cpp:1196-1230), on both data sets.
 /// </summary>
 [DataFixture]
+[NonParallelizable] // MessageBoxData.CommonByKey is process-wide: the KMS and GMS2 instances must not overlap
 public class ChatWeddingLinkFeatureTests
 {
     static HomeVisitState Facts(bool local = true, bool dead = false, bool home = true, bool plot1 = false, bool returnable = false,
