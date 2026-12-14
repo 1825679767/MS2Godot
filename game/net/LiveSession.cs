@@ -5761,6 +5761,23 @@ public partial class LiveSession : Node
                     Shot("guild_search_master_menu.png");
                     break;
                 }
+                case "tooltip":
+                {
+                    // the Info page while a guild exp event runs (the level gauge's tooltip text with the bonus), then the events page
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    await Until(() => Instance?.GuildEvents.ExpEventRunning == true, 60 * 30);
+                    GD.Print($"live: guild exp event running {Instance?.GuildEvents.ExpEventRunning} rate {Instance?.GuildEvents.ExpRate}");
+                    guildHud.GuildDialog.OpenCategoryPage("Info");
+                    await Frames(180);
+                    var tip = guildHud.GuildDialog.GetTooltip(new object[] { "m_guildLevelGauge" });
+                    GD.Print($"live: guild gauge tooltip {(tip == null ? "none" : string.Join(" | ", tip.Select(kv => kv.Key + "=" + kv.Value)))}");
+                    Shot("guild_info_expevent.png");
+                    guildHud.GuildDialog.OpenCategoryPage("Event");
+                    await Frames(180);
+                    Shot("guild_events_page.png");
+                    break;
+                }
                 case "skill":
                 {
                     // the Skill page, as it is now (the 24 h lock of the personal skills, a running skill's remaining time)
