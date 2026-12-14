@@ -786,6 +786,19 @@ public class GuildDialogTests
         Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(false), "not listed");
     }
 
+    /// <summary>BindWebGuideButton (uidialog.cpp:997-1026) hides m_webGuideButton without a WebGuide.xml row for the dialog: neither the KMS
+    /// table (empty) nor the NA one (ItemLulluBoxDialog, ShopDialog) has a GuildDialog row. Both movies already ship the button hidden, so
+    /// this guards the hide rather than failing on the old code.</summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonStaysHiddenWithoutATableRow()
+    {
+        var c = Load(InGuild(), before: d => { });
+        var web = c.Host.Child("m_webGuideButton");
+        Assert.That(web, Is.Not.Null, DataSets.Name);
+        Assert.That(Rt.ToBoolean(c.Host.Get(web, "visible")), Is.False);
+    }
+
     [Test]
     [GameData]
     public void TheAcceptPagePagesSevenRequests()

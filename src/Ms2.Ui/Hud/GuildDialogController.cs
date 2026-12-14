@@ -17,7 +17,7 @@ namespace Ms2.Ui.Hud;
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
 /// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
 /// (CMsgBoxData::SetCharacterInfo), the master popup
-/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
@@ -328,7 +328,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>InitializeGuildDialog (:2945).</summary>
     void InitializeGuildDialog()
     {
-        // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton: STILL-OPEN (WebGuideTable)
+        // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton (uidialog.cpp:997-1026): the button shows only for a
+        // Table/WebGuide.xml row named "GuildDialog" (with feature 0x5f on); else it is hidden (:1016). Neither the KMS table (no rows) nor
+        // the NA table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it and the click is unreachable.
+        if (Host.Child("m_webGuideButton") is { } webGuide) Host.SetVisible(webGuide, false);
         // SetupCategory: IsGuildChampionshipOpen && IsInGuild (the setupCategory call @0x14196b2b9). The GMS2 client has no such call
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
