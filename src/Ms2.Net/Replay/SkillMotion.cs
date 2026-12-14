@@ -271,7 +271,10 @@ public sealed class SkillMotion
     /// controller 0) or jumping, or without a speed or direction; a step that would end over a ledge
     /// (FUN_1416725c0(dir, speed * 100, 750, 0)) clears the record's move time instead. True once past the speed and
     /// direction checks, whether the ledge probe let the step through or not (:324-325, 404-405).
-    /// STILL-OPEN: the blocked test's IsLift term (GameObjectController::IsLift, :303-304, 385-386) is not asked.
+    /// The blocked test's IsLift term (GameObjectController::IsLift, :303-304, 385-386) is never true here: m_bLift is
+    /// set only by StartLift (gameobjectcontrollerphysxhelpers.cpp:409-413), whose one caller is StateHit's air launch
+    /// entry (statehit.cpp:87-92), and StateHit's exit always ends the lift (StateHit::vfunc_5, statehit.cpp:136-145);
+    /// these controllers step only inside StateSkill (stateskill.cpp:464/473 create, :2859 step), so it is not asked.
     /// </summary>
     bool LinearStep(ISkillMotionOwner owner, float dt, bool useInput, Vector3 input)
     {
