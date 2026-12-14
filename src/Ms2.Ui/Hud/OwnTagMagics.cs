@@ -101,9 +101,8 @@ public readonly record struct MagicRaySegment(int Key, int Slot, string File, Ve
 /// FUN_1414607e0 instead (<see cref="FollowGuide"/>): it sits on the cast's skill guide (<see cref="Guides"/>, the one
 /// registered for its cast id) and faces the guide's forward, and the end check ends it once the guide is gone 1 s after
 /// its state tick; the guide's remove drops the cast's magics at once with their end effects (<see cref="RemoveCaster"/>).
-/// STILL-OPEN: a record that is not an arrow one of a skill with enable 1 is made and flies to its target as with enable 0
-/// (no data row has one: the one skill with the block, 10600211, fires arrows); the bounce-off's effect for
-/// an owner other than the local player; the links of a record other than an arrow one,
+/// A record that is not an arrow one of such a skill takes the same flight and guide end (one tick, FUN_14145de80, for both).
+/// STILL-OPEN: the links of a record other than an arrow one,
 /// CFunctionCubeService::SetTagArea and MyPC::FUN_14152e0c0 after a fill are not
 /// ported.
 /// </summary>
@@ -284,8 +283,11 @@ public sealed class OwnTagMagics
         int control = skill?.MagicControlEnable ?? 0;
         bool arrow = attack.ArrowRecord;
         if (!arrow && control == 2) return 0;
-        // STILL-OPEN: FUN_1417ecce0's direction for a PC whose FUN_141489940 is 10 (stateskill.cpp:1335-1342: -x turned by the
-        // record's euler rotation) is not ported; the record's z rotation's forward is used.
+        // FUN_1417ecce0's direction (stateskill.cpp:1335-1346): the record's z rotation's forward. A PC whose FUN_141489940 (its
+        // camera mode, m_unk_c00, set by CameraMgr::SetMode, camera.cpp:2190, and from StateSync m_n54) is 10 takes -x turned by
+        // the record's euler rotation instead; mode 10 (CFPSCameraMode) is entered only by the developer camera keys and the
+        // camera cubes 30000003-30000008, which no item installs (FunctionCubesTests), and the map camera is 2 or 0x12
+        // (LoadMapCamera, camera.cpp:1865-1897), so no player reaches it.
         var dir = Vector3.Zero;
         if (r != null) SkillHit.Axes(r.Rotation.Z, out dir, out _);
         int n = 0;
@@ -823,8 +825,9 @@ public sealed class OwnTagMagics
     /// <item>Then the state goes 0 to 1 (FUN_14145e960, the magic scene's effect) and 1 to 2 once spawnTime passed, as an
     /// arrow's.</item>
     /// <item>In state 2 a lifeTime that ran out ends it (m_n52C 1, :786-790) without the fill; else the flight (FUN_14145ec50,
-    /// nothing at vel 0), the fill and registration once, and the end check (FUN_141463fb0, :2216-2246): once the flight's
-    /// remaining time is 0 and moveEndHoldDuration passed, the end.</item>
+    /// nothing at vel 0; with magic control the guide follow, <see cref="FollowGuide"/>), the fill and registration once, and
+    /// the end check (FUN_141463fb0, :2216-2246): with magic control the guide's end; once the flight's remaining time is 0 and
+    /// moveEndHoldDuration passed, the end.</item>
     /// <item>The end is CMagic::FUN_14145f570 (<see cref="End"/>), as for an arrow: its end effects, and for an attack with a
     /// cubeMagicPathID, an explosion (explosionByDestroy, a ray stop or the fill done, :1151-1153) and the local player as
     /// owner, the splash (<see cref="SkillSplashRequest"/>, Skill 1/2, :1154-1165). An attack without a magicPathID takes id 0,
@@ -874,9 +877,18 @@ public sealed class OwnTagMagics
                 End(m, owner, splashes, endEffects, lifeEnd: true, nowMs, objects);
                 return Ended(m, nowMs);
             }
-            Fly(m, nowMs, objects, rayCast, owner.Pc);
+            if (m.Control) FollowGuide(m);
+            else Fly(m, nowMs, objects, rayCast, owner.Pc);
             UpdateCulling(m, owner);
             FillOnce(m, owner, objects, own, pass, sends, rand, rayBlocked, pkMode, hitSounds, ref registered);
+            // FUN_141463fb0 (magicdata.cpp:2224-2230): with magic control the guide's end, as for an arrow (TickArrow: state 3,
+            // the state tick kept, then the tests below)
+            if (m.Control && m.State != 3 && (Guides == null || !Guides.Find(m.CastId, out _, out _))
+                && (uint)(m.StateTick + 1000) < (uint)nowMs)
+            {
+                m.State = 3;
+                End(m, owner, splashes, endEffects, lifeEnd: false, nowMs, objects);
+            }
             if (m.Remain <= 0f)
             {
                 int hold = m.Row.MoveEndHoldDuration;
