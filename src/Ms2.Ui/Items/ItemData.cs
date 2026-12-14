@@ -76,8 +76,9 @@ public sealed class ItemData
     public readonly List<int> JobLimit = new(), DisableJobLimit = new();
     // ItemSkill::LoadXml (itemdatastruct.cpp:871)
     public int SkillId;
-    /// <summary>ItemSkill skillLevel (:877), GetSkillLevel (itemdata.cpp:1128).</summary>
-    public int SkillLevel;
+    /// <summary>ItemSkill skillLevel (:877), GetSkillLevel (itemdata.cpp:1128); 1 when the row has no skillLevel (the ItemSkill
+    /// ctor, itemdatastruct.cpp:866: the KMS itemdata files leave it out of the potions' &lt;skill&gt; rows).</summary>
+    public int SkillLevel = 1;
     /// <summary>CItemData::FUN_14053dc90 @0x14053dc90 (itemdata.cpp:1142-1150): an object weapon's skill, param1 of a type 1
     /// item whose subtype is 0x50..0x53 (the weapon cubes' items, groups 180..183), else 0. The held item's skill
     /// (CKeyTable::GetSkillIdByKey, PC::GetNormalAttackSkillId, the main type 4 use checks).</summary>

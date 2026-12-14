@@ -435,6 +435,8 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>WorldService::FindNpcById: whether an npc of the object id is here.</summary>
     public bool HasNpc(int objectId) => npcs.Placed(objectId) != null;
+    /// <summary>The npc's or pet's state (GetCurStateId; 1 is the idle state), 0 when it is not here.</summary>
+    public byte NpcState(int objectId) => npcs.StateOf(objectId);
     /// <summary>WorldService::FUN_141bd3ae0: every npc's quest mask again (the quest manager's dirty flag).</summary>
     public void UpdateNpcQuestVisibility() => npcs.UpdateQuestVisibility();
     /// <summary>A placed npc's or pet's position in Godot coordinates; null when it is not here. For the scripted live runs.</summary>

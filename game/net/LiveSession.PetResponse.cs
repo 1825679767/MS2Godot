@@ -88,6 +88,10 @@ public partial class LiveSession
     /// STILL-OPEN: the client also skips a pet whose FUN_140f4a450 value is above its FUN_140b11020 one (a range).</summary>
     public bool OwnPetInField => Me.PetObjectId != 0 && (remote?.HasNpc(Me.PetObjectId) ?? false);
 
+    /// <summary>The own pet is in the field and in its idle state (StateIdlePet, state 1): the state whose vfunc_3
+    /// (stateidle.cpp:812-822) runs CPet::FUN_140b11180, the auto potion (<see cref="Ms2.Ui.Items.PetAutoPotion"/>).</summary>
+    public bool OwnPetIdles => Me.PetObjectId != 0 && (remote?.NpcState(Me.PetObjectId) ?? 0) == 1;
+
     /// <summary>
     /// UIGameMenuDialog::RefreshMenu's pet part (uigamemenudialog.cpp:1513-1518): the local pc's pet object (FUN_141676a10, the
     /// m_unk_b70 object) gives (its row's m_nType == 1, CPetManager::GetAuto); null without the object. A pet whose row is not in
