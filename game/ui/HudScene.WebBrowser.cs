@@ -118,7 +118,15 @@ public partial class HudScene
             old.QueueFree();
         }
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        if (WebHost.Pages != null) WebHostNode.Attach(m, c.Browser);
         uiRoot.AddChild(m);
         return m;
+    }
+
+    /// <summary>The page renderer turned itself off: the page windows close (their pages went to the system browser).</summary>
+    void CloseWebWindows()
+    {
+        if (WebBrowserLoaded) webBrowser.Close();
+        if (WebPopupLoaded) webPopup.Close();
     }
 }

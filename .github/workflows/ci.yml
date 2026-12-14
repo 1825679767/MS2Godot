@@ -35,6 +35,9 @@ jobs:
       # the one-command Ray Reconstruction setup script, its non-NVIDIA parts only: no network, and the SDK is never downloaded here
       - name: Denoiser setup script self-test
         run: python3 -I tools/release/test_setup_denoiser.py
+      # the one-command in-client web pages setup script: a fake archive over file://, CEF is never downloaded here
+      - name: Web pages setup script self-test
+        run: python3 -I tools/release/test_setup_webview.py
       - name: Build
         run: dotnet build MS2Godot.sln --configuration Release
       - name: Test (tests that need game data skip)

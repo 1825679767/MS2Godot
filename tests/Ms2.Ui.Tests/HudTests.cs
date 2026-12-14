@@ -4430,6 +4430,13 @@ public partial class HudTests
         Assert.That(c.PendingUrl, Is.Empty);
         Assert.That(pages.Calls[0], Is.EqualTo("open 2 http://n/notice tok 0"));
         Assert.That(pages.Calls.Any(s => s.StartsWith("size 2 ")), Is.True, "the browser takes the render target's size");
+        // vfunc_85 (@0x141008fa0): a loader of the render target image on m_renderTarget, and no keys for the notice page
+        var urls = new List<string>();
+        h.Player.LoadUrl = (_, u) => urls.Add(u);
+        for (int i = 0; i < 3; i++) h.Player.Tick();
+        TestContext.Out.WriteLine("notice image: " + string.Join(", ", urls));
+        Assert.That(urls, Has.Exactly(1).Matches<string>(u => u.StartsWith("img://" + h.Id + ":webBrowser/", StringComparison.Ordinal)));
+        Assert.That(pages.Keys, Is.EqualTo(new[] { "keys 2 False" }));
         pages.Calls.Clear();
         c.ToggleShowHide();                                   // Hide: vfunc_84(0), then CloseBrowser
         Assert.That(pages.Calls, Does.Contain("close 2"));

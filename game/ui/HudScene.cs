@@ -99,6 +99,9 @@ public partial class HudScene : Node, IUiStageHost
         UiAudio.Ensure(this);   // the UI sounds' players outlive the field (the flow's when it runs, else the HUD's own)
         WebBrowser.InClient = NavigateInClient;
         WebBrowser.InstallTestPages();
+        // the page renderer, when set up: its node outlives the HUD (the renderer is the process's, as the service)
+        if (WebHost.Install() is { } webHost) GetTree().Root.CallDeferred(Node.MethodName.AddChild, webHost);
+        WebHost.Off = CloseWebWindows;
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.HUDSHOT) shotDir = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
@@ -122,8 +125,10 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
-        // stage (main.gfx) takes typing, or a Godot text control does
-        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping;
+        // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
+        // (CWebBrowserService, webbrowserservice.cpp:219)
+        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping
+            || WebHost.Pages is { AnyEditing: true };
         questFixture = args.Contains(Flag.QUESTLOG_FIXTURE);
         damageShot = args.Contains(Flag.DAMAGESHOT);
         partyFixture = args.Contains(Flag.PARTY_FIXTURE);
@@ -2069,6 +2074,7 @@ public partial class HudScene : Node, IUiStageHost
             nc.ToggleWebBrowser += ToggleWebBrowser;     // OnMaviewButtonClick (uinoticedialog.cpp:260)
             nc.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
             notice = new MovieDialog(assets, nc, hudModel, ScreenMode.PixelSize(GetWindow()));
+            if (WebHost.Pages != null) WebHostNode.Attach(notice, NoticeDialogController.BrowserId);
         }
         ui.AddChild(notice);
     }

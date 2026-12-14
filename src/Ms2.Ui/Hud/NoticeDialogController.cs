@@ -6,8 +6,8 @@ namespace Ms2.Ui.Hud;
 /// UINoticeDialog (ms2/client/ms2/uinoticedialog.cpp; UI id 0x4ee9), the C++ side of uinoticedialog: the notice banner
 /// tab on the left edge. The client opens it with the field's HUD when the NoticeDialogUrl constant is set
 /// (CUIService, uiservice.cpp:742). Its page is a web browser page drawn into m_renderTarget (UIWebBrowserBase): the browser
-/// calls go to the browser manager (<see cref="Service"/>), whose page backend draws it; without one no page shows.
-/// STILL-OPEN: vfunc_85's img:// loader on m_renderTarget and SetBrowserKeyboard(id, 0) belong to the page backend.
+/// calls go to the browser manager (<see cref="Service"/>), whose page backend draws it into the render target image the
+/// dialog's loader shows (vfunc_85); without one no page shows.
 /// </summary>
 public sealed class NoticeDialogController : UiController
 {
@@ -38,6 +38,7 @@ public sealed class NoticeDialogController : UiController
     public WebBrowserService Service = new();
 
     object renderTarget;
+    object image;                                                 // m_spImage: the ASLoader of the page image in m_renderTarget
 
     /// <summary>The NoticeDialogUrl constant NavigateToNoticeUrl reads (:271); empty means no navigation.</summary>
     public string NoticeUrl = "";
@@ -66,6 +67,7 @@ public sealed class NoticeDialogController : UiController
         Token = token ?? "";
         Service.OpenBrowser(BrowserId, PendingUrl.Length > 0 ? PendingUrl : null, Token, 0);
         PendingUrl = "";
+        LoadRenderTarget();
         if (Host?.Entity != null && renderTarget != null)
             Service.ResizeBrowser(BrowserId, (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "width"))),
                 (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "height"))));
@@ -96,6 +98,7 @@ public sealed class NoticeDialogController : UiController
     {
         base.OnLoadComplete();
         Host.Invoke(Host.Entity, "gotoAndStop", "hideComplete");
+        image = null;                                             // a new movie: vfunc_26 dropped the old one's image (:137)
         mainWindow = Host.Child("m_mainWindow");
         if (mainWindow != null)
         {
@@ -118,6 +121,42 @@ public sealed class NoticeDialogController : UiController
     }
 
     static Func<object[], object> Handler(Action a) => _ => { a(); return null; };
+
+    /// <summary>vfunc_85 (@0x141008fa0): the old page image unloaded, a new ASLoader loading
+    /// "img://&lt;manager key&gt;:webBrowser/&lt;w&gt;/&lt;h&gt;" (m_renderTarget's GetWidthCeil / GetHeightCeil) added to
+    /// m_renderTarget, and the page's keyboard turned off (SetBrowserKeyboard(m_nBrowserId, 0)): the notice takes no keys.</summary>
+    void LoadRenderTarget()
+    {
+        if (Host?.Entity == null || renderTarget == null) return;
+        UnloadRenderTarget();
+        if (Host.RT.GetClass("flash.display.Loader") is { } loaderClass && Host.RT.GetClass("flash.net.URLRequest") is { } req)
+        {
+            int w = (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "width")));
+            int h = (int)Math.Ceiling(Rt.ToNumber(Host.Get(renderTarget, "height")));
+            object loader = null, r = null;
+            Host.RT.Guard("create the notice page loader", () =>
+            {
+                loader = Host.RT.Construct(loaderClass, Array.Empty<object>());
+                r = Host.RT.Construct(req, new object[] { $"img://{Host.Id}:webBrowser/{w}/{h}" });
+            });
+            if (loader != null && r != null)
+            {
+                Host.Invoke(loader, "load", r);
+                Host.Invoke(renderTarget, "addChild", loader);
+                image = loader;
+            }
+        }
+        Service.SetBrowserKeyboard(BrowserId, false);
+    }
+
+    /// <summary>vfunc_86 (@0x1410092a0): the page image's loader unloadAndStop(true) and taken off m_renderTarget.</summary>
+    void UnloadRenderTarget()
+    {
+        if (image == null) return;
+        Host.Invoke(image, "unloadAndStop", true);
+        if (renderTarget != null) Host.Invoke(renderTarget, "removeChild", image);
+        image = null;
+    }
 
     /// <summary>UIWebBrowserBase::vfunc_84 (@0x14135ed30): m_bVisible, then CWebBrowserService::ShowBrowser.</summary>
     void ShowBrowser(bool visible)

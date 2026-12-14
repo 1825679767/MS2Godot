@@ -19,6 +19,8 @@ allows:
     System.*/Microsoft.* name patterns cannot let in a file the build did not make;
   - no NVIDIA SDK file (nvsdk_ngx*, libnvidia-ngx*, nvngx_*): the DLSS SDK and its model libraries are never shipped,
     the player's own machine fetches them (docs/dlss-ray-reconstruction.md);
+  - no CEF run-time file (libcef.so, chrome-sandbox, the .pak and V8 snapshot files...): the optional in-client web
+    pages' Chromium Embedded Framework is fetched by webview/setup-webview.sh on the player's machine, never shipped;
   - archive entries are plain files with relative paths (no links, no absolute or ../ paths);
   - with --repo, every pack entry that is a project file comes from a file tracked in that repository's game/ folder.
 --package also asks for the licence files the release archive carries. Exit code 0 when every path passes, 1 when one
@@ -49,6 +51,17 @@ LICENCES = ["LICENSE.txt", "THIRD-PARTY-NOTICES.txt", "README.txt"]
 DENOISER_SETUP = ["setup-denoiser.sh", "setup-denoiser.ps1", "sdk-pin.txt", "build.sh", "pt_denoiser_api.h",
                   "ngx/pt_denoiser_ngx.cpp", "ngx/LICENSE-EXCEPTION.txt"]
 DENOISER_DIR = "denoiser-setup"
+# the optional in-client web pages of a Linux package (tools/release/package.py): the page renderer we build
+# (engine/webhost), the CEF build it was made for (cef-pin.txt) and the script that fetches that build on the player's
+# machine. Exactly these files when the folder is there (a package whose renderer build failed has none)
+WEBVIEW = ["ms2-webhost", "cef-pin.txt", "setup-webview.sh"]
+WEBVIEW_DIR = "webview"
+# webview/ms2-webhost links CEF's C++ wrapper (BSD 3-clause): a package that holds it carries the licence's own text in
+# THIRD-PARTY-NOTICES.txt; compared with the white space folded
+CEF_NOTICE = ["Copyright (c) 2008-2020 Marshall A. Greenblatt. Portions Copyright (c) 2006-2009 Google Inc. All rights reserved.",
+              "Neither the name of Google Inc. nor the name Chromium Embedded Framework nor the names of its contributors",
+              "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES",
+              "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."]
 DATA_DIR = {"linux": "data_MS2Godot_linuxbsd_x86_64", "windows": "data_MS2Godot_windows_x86_64"}
 
 # the .NET folder: the runtime (framework assemblies and native libraries), our assemblies and their packages
@@ -111,6 +124,10 @@ NVIDIA_SDK = ["nvsdk_ngx*", "libnvsdk_ngx*", "libnvidia-ngx*", "nvngx_*"]
 # file heads of game files: pack headers, NIF, DDS, Flash/Scaleform movies, CRI movies, fonts, Lua bytecode
 GAME_MAGIC = [b"MS2F", b"NS2F", b"OS2F", b"PS2F", b"Gamebryo File Format", b"DDS ", b"FWS", b"CWS", b"ZWS",
               b"GFX", b"CFX", b"CRID", b"OTTO", b"ttcf", b"\x1bLua", b"<?xml"]
+# CEF's run-time files (a CEF build's Release/ and Resources/ folders): setup-webview.sh fetches them, never a package
+CEF_FILES = ["libcef*", "chrome-sandbox", "chrome_*_percent.pak", "resources.pak", "v8_context_snapshot.bin",
+             "snapshot_blob.bin", "icudtl.dat", "libvk_swiftshader*", "vk_swiftshader_icd.json", "libvulkan.so*",
+             "libegl.so*", "libglesv2.so*"]
 GENERATED_MARK = b"// <ms2-generated>"
 PE, ELF = b"MZ", b"\x7fELF"
 
@@ -243,6 +260,8 @@ def game_like(path, head):
     parts = path.split("/")
     if match(base, NVIDIA_SDK):
         return "an NVIDIA SDK file (the DLSS SDK is fetched on the player's machine, never shipped)"
+    if match(base, CEF_FILES):
+        return "a CEF file (setup-webview.sh fetches CEF on the player's machine, never shipped)"
     if "generated" in parts[:-1]:
         return "in a generated/ folder (generated UI code)"
     for ext in GAME_EXT:
@@ -274,7 +293,7 @@ def check(path, platform, package, tracked):
     data_dir = DATA_DIR[platform]
     binary = PE if platform == "windows" else ELF
     seen = set()
-    dotnet, deps = [], None
+    dotnet, deps, notices = [], None, None
     for e in es:
         if getattr(e, "unsafe", False):
             bad.append(f"{e.path}: an absolute or ../ path")
@@ -294,6 +313,8 @@ def check(path, platform, package, tracked):
             ok = name in ROOT[platform] or (package and name in LICENCES)
         elif package and parts[0] == DENOISER_DIR and "/".join(parts[1:]) in DENOISER_SETUP:
             ok = True
+        elif package and platform == "linux" and parts[0] == WEBVIEW_DIR and len(parts) == 2 and name in WEBVIEW:
+            ok = True
         elif parts[0] == data_dir and len(parts) == 2:
             ok = match(name, OURS + PACKAGES + FRAMEWORK + NATIVE[platform])
         elif parts[0] == data_dir and len(parts) == 3 and parts[1] == "crossgen2":
@@ -309,10 +330,12 @@ def check(path, platform, package, tracked):
             dotnet.append(e.path)
         elif e.path == f"{data_dir}/MS2Godot.deps.json":
             deps = e
+        elif e.path == "THIRD-PARTY-NOTICES.txt":
+            notices = e
         low = name.lower()
         if low.endswith((".dll", ".exe")) and not head.startswith(PE):
             bad.append(f"{e.path}: not a PE image")
-        elif (low.endswith(".so") or name in ("MS2Godot.x86_64", "createdump", "crossgen2")) and not head.startswith(ELF):
+        elif (low.endswith(".so") or name in ("MS2Godot.x86_64", "createdump", "crossgen2", "ms2-webhost")) and not head.startswith(ELF):
             bad.append(f"{e.path}: not an ELF image")
         elif low.endswith(".json"):
             try:
@@ -334,6 +357,13 @@ def check(path, platform, package, tracked):
             f"{data_dir}/GodotSharp.dll", compiler]
     if package:
         need += LICENCES + [f"{DENOISER_DIR}/{f}" for f in DENOISER_SETUP]
+    webview = [f"{WEBVIEW_DIR}/{f}" for f in WEBVIEW]
+    if any(n in seen for n in webview):   # the web pages' folder is optional, but whole
+        need += webview
+        if notices is not None:
+            text = " ".join(notices.data().decode("utf-8", "replace").split())
+            if not all(" ".join(n.split()) in text for n in CEF_NOTICE):
+                bad.append("THIRD-PARTY-NOTICES.txt: no CEF wrapper licence text (webview/ms2-webhost links it)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
