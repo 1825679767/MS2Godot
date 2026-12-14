@@ -38,6 +38,8 @@ public partial class RemoteLayer
     WarFogRing.RayCast warFogRay;
     readonly RayQuery warFogRayQuery = RayQuery.CastRay(WarFogRing.RayMask);
     Player warFogSelf;
+    /// <summary>The world's space state for this update's refit rays, read once by the first ray (null between updates).</summary>
+    PhysicsDirectSpaceState3D warFogSpace;
 
     /// <summary>A damage record on the own pc (the target or a dot's target is the own object): its bush fade delay.</summary>
     void OwnHit(uint now) => ownHitTick = Math.Max(1u, now);
@@ -93,6 +95,7 @@ public partial class RemoteLayer
         {
             ownOn = p;
             ownFaded = false;
+            ownHitTick = 0;
             ownSight.State = 0; ownSight.Alpha = 1f; ownSight.Buff = 1f;
         }
         var own = npcs.OwnPosition();
@@ -210,6 +213,7 @@ public partial class RemoteLayer
         warFogRay ??= WarFogRayCast;
         warFogSelf = own;
         warFog.Update(band.Range, band.E, band.AlphaPercent, band.G, viewer, close, now, warFogRay);
+        warFogSpace = null;
     }
 
     void DropWarFog()
@@ -226,7 +230,8 @@ public partial class RemoteLayer
         var a = new Vector3(from.X, from.Z, -from.Y);
         var b = new Vector3(to.X, to.Z, -to.Y);
         var self = warFogSelf != null && IsInstanceValid(warFogSelf) ? warFogSelf.GetRid() : default;
-        if (warFogRayQuery.Nearest(GetWorld3D().DirectSpaceState, a, b, self, WarFogRing.RayMask) is not { } h) return false;
+        warFogSpace ??= GetWorld3D().DirectSpaceState;
+        if (warFogRayQuery.Nearest(warFogSpace, a, b, self, WarFogRing.RayMask) is not { } h) return false;
         hit = new System.Numerics.Vector3(h.Position.X, -h.Position.Z, h.Position.Y);
         return true;
     }
