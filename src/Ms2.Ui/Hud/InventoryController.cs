@@ -1628,6 +1628,15 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         return false;
     }
 
+    /// <summary>The id of the first item on the shown tab that <see cref="CanRegisterToBlackMarket"/> takes (a scripted run's pick); 0 for none.</summary>
+    public int FirstRegisterableItemId()
+    {
+        if (View == null || Model == null) return 0;
+        for (int i = 0; i < slotCount; i++)
+            if (View.ItemAt(View.Tab, i) is { } e && CanRegisterToBlackMarket(ToItem(e, Model.Tables.Items))) return e.Id;
+        return 0;
+    }
+
     /// <summary>FUN_140633e40 (CanTradeItem) over this inventory's server time and item table.</summary>
     bool CanTradeItem(Item item, out int reason) => ItemTradeRules.CanTrade(item, GemData, Now, out reason);
 

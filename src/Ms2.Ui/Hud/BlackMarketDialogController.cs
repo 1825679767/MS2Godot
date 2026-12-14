@@ -339,6 +339,13 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     /// <summary>OnRightClick with the preview HUD off: clearRegisterPageSlot.</summary>
     public void RightClick() { if (!PreviewHudOn()) Host.Invoke("clearRegisterPageSlot"); }
 
+    /// <summary>The register slot's item name field as the movie shows it (empty without a movie or an item); for scripted runs.</summary>
+    public string RegisterSlotText()
+    {
+        if (Down || Host.Entity == null || Host.Child("m_registerPage") is not { } page || Host.Invoke(page, "getName") is not { } name) return "";
+        return Convert.ToString(Host.Get(name, "htmlText"), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    }
+
     // ---- IBlackMarketDialog (the manager's calls) ------------------------------------------------------------------
 
     bool Down => Host == null || IsClosed;   // vfunc_55
