@@ -92,8 +92,9 @@ public sealed partial class EffectInstance : Node3D
         // the client's alpha key (AlphaKeys): Keyed for a blended, sorted quad system; its world bound in this effect's space
         // (QuadBound; HasKey once one is made) and the SortingOffset last written
         public bool Keyed, HasKey; public Vector3 KeyC; public float KeyR, Offset = float.NaN;
-        // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb and the key's bound (DrawCopies)
-        public Aabb CopyBox; public bool HasCopyBox;
+        // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb (DrawCopies); the key's bound, the
+        // merged sphere of the system's bound at every copy (HasCopyKey once one is made, in this effect's space)
+        public Aabb CopyBox; public bool HasCopyBox, HasCopyKey; public Vector3 CopyKeyC; public float CopyKeyR;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -1189,7 +1190,7 @@ void fragment() {
         foreach (var ms in meshes) ms.Placed = false;
         foreach (var ps in systems)
         {
-            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false;
+            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false; ps.HasCopyKey = false;
         }
         Advance(0);
     }
@@ -1678,12 +1679,11 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
             }
-            else if (ps.Keyed && ps.HasCopyBox && ps.Shown && ps.Count > 0)
+            else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
             {
-                // one draw for every copy (DrawCopies): keyed on the copies' box, Godot's sort point being its centre.
-                // STILL-OPEN: each copy's systems are their own draws in the client, each sorted on its own bound.
-                var cc = ps.CopyBox.GetCenter();
-                float o = KeyOffset(zg, zs, eye, fwd, cc, ps.CopyBox.Size.Length() * 0.5f, cc);
+                // one draw for every copy (DrawCopies), where the client draws each copy's: keyed on the merged bound of the
+                // copies (CopyKey), Godot's sort point being the copies' box centre
+                float o = KeyOffset(zg, zs, eye, fwd, ps.CopyKeyC, ps.CopyKeyR, ps.CopyBox.GetCenter());
                 if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
             }
             else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
@@ -1726,12 +1726,28 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
             }
-            else if (ps.Keyed && ps.HasCopyBox && ps.Shown && ps.Count > 0)
-                into.Add((ps.Node, zg * ps.CopyBox.GetCenter(), ps.CopyBox.Size.Length() * 0.5f * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
+            else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
+                into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
             else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
                 into.Add((ps.Node, zg * ps.KeyC, ps.KeyR * zs, zg * ps.Box.GetCenter(),
                           (ps.Def.WorldSpace ? "world quads" : "local quads") + (ps.Def.HasBoundUpdater ? "" : " stored bound") + (ps.Def.Aligned ? " aligned" : ""),
                           ps.Def.Bound));
+        }
+    }
+
+    /// <summary>Each keyed system drawn at copies now: its node, the written key's bound (CopyKey) and its system's bound at each
+    /// copy, all in world space (checks: the merged bound).</summary>
+    internal void CopyKeyParts(List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)> into)
+    {
+        var zg = z.GlobalTransform;
+        float zs = zg.Basis.Column0.Length();
+        foreach (var ps in systems)
+        {
+            if (ps.Clones != null || !ps.Keyed || !ps.HasCopyKey || !ps.HasKey || copies == null) continue;
+            var each = new List<(Vector3, float)>();
+            for (int k = 0; k < copyCount; k++)
+                each.Add((zg * (copies[k] * ps.KeyC), copies[k].Basis.Column0.Length() * ps.KeyR * zs));
+            into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, each));
         }
     }
 
@@ -2716,7 +2732,48 @@ void fragment() {
             ps.MM.CustomAabb = ps.CopyBox = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
             ps.HasCopyBox = true;
         }
+        if (ps.Keyed && ps.HasKey) CopyKey(ps);
         if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
+    }
+
+    /// <summary>
+    /// The alpha key's bound of a system drawn at copies. The client draws each copy's systems as draws of their own, each
+    /// alpha-sorted on its own world bound (the client's frame of 02000331's footprints: one draw per copy and system,
+    /// interleaved per copy with that copy's dot and glow planes; each copy's mesh an NiMeshHWInstance of the source's,
+    /// entityinstancing.cpp:226-262). Here one draw holds every copy, so it takes one key: the system's bound at each copy
+    /// merged as NiBound::Merge merges (NiBound_Win32.cpp:26-67), the first copy's first. It gives the client's order
+    /// against the copies' planes where it was measured (02000331 and 02020130, three cameras: every system on the same
+    /// side of each copy's planes by the copies' own keys as by the shared keys). Between copies it is not the client's
+    /// order: on 02000331 6900-9900 copy pairs per system key the other way, and at the client's camera drawing each copy's
+    /// systems on their own keys moves 0.3% of the pixels by at most 33 of 255, all at the beams' feet (one draw per copy
+    /// costs 8-12 times the draw calls, +0.5-1.8 ms render CPU a frame). STILL-OPEN: the systems' order between copies. The
+    /// system's world bound at its own place (ps.KeyC, ps.KeyR) is its model bound at the source's transform, so each
+    /// copy's is it at the copy's transform in this effect's space. Runs on a step, with the copies' quads (DrawCopies).
+    /// </summary>
+    void CopyKey(PSys ps)
+    {
+        Vector3 c = default; float r = 0;
+        for (int k = 0; k < copyCount; k++)
+        {
+            var dx = copies[k];
+            Vector3 kc = dx * ps.KeyC; float kr = dx.Basis.Column0.Length() * ps.KeyR;
+            if (k == 0) { c = kc; r = kr; }
+            else if (kr != 0) MergeBound(ref c, ref r, kc, kr);
+        }
+        ps.CopyKeyC = c; ps.CopyKeyR = r; ps.HasCopyKey = copyCount > 0;
+    }
+
+    /// <summary>NiBound::Merge (NiBound_Win32.cpp:26-67): the sphere (<paramref name="c"/>, <paramref name="r"/>) grown to hold
+    /// the sphere (<paramref name="bc"/>, <paramref name="br"/>).</summary>
+    internal static void MergeBound(ref Vector3 c, ref float r, Vector3 bc, float br)
+    {
+        var diff = c - bc;
+        float lengthSqr = diff.Dot(diff), deltaRad = br - r, deltaRadSqr = deltaRad * deltaRad;
+        if (deltaRad >= 0 && deltaRadSqr >= lengthSqr) { c = bc; r = br; return; }   // the other sphere holds this one
+        if (deltaRad < 0 && deltaRadSqr >= lengthSqr) return;                       // this sphere holds the other
+        float length = MathF.Sqrt(lengthSqr);
+        if (length > 1e-6f) c = bc + (length - deltaRad) / (2f * length) * diff;   // NiBound::ms_fTolerance
+        r = 0.5f * (br + length + r);
     }
 
     /// <summary>
