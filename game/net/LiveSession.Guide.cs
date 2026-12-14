@@ -160,12 +160,23 @@ public partial class LiveSession
 
     readonly Ms2.Net.Replay.PortalSummonRequest portalSummon = new();
 
+    uint? portalSummonTime;
+
+    /// <summary>The summon portal's time constant, read once: the callers are every npc sync block, which must not take the PackSet lock
+    /// and a constants lookup each time. The default stands in (and is not kept) until the constants table is there.</summary>
+    uint PortalSummonTime()
+    {
+        if (portalSummonTime is { } t) return t;
+        if (Constants() is not { } c) return Ms2.Net.Replay.PortalSummonRequest.DefaultTime;
+        return (portalSummonTime = c.UInt(Ms2.Net.Replay.PortalSummonRequest.TimeKey, Ms2.Net.Replay.PortalSummonRequest.DefaultTime)).Value;
+    }
+
     /// <summary>CQuestManager::GetTargetObjectPosition while IsPortalSummonRequestActive (questmanager_2.cpp:1644-1662): the target portal's
     /// client position; null when the request is over, the field has no such portal, or its position is zero (the npc's look then does nothing).</summary>
     System.Numerics.Vector3? PortalSummonTargetPosition()
     {
         if (portalSummon.Tick == 0 || GameSession is not { } gs) return null;
-        uint time = Constants()?.UInt(Ms2.Net.Replay.PortalSummonRequest.TimeKey, Ms2.Net.Replay.PortalSummonRequest.DefaultTime) ?? Ms2.Net.Replay.PortalSummonRequest.DefaultTime;
+        uint time = PortalSummonTime();
         portalSummon.Expire(gs.ElapsedMs, time);
         if (!portalSummon.Active(gs.ServerTick, time) || FieldPortalById(portalSummon.Target) is not { } portal) return null;
         var p = portal.Position;
