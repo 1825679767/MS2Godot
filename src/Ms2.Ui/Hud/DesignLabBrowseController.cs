@@ -110,6 +110,9 @@ public sealed class DesignLabBrowseController : UiController
             Host.Invoke(bar, "invalidate");
             Host.Invoke(bar, "validateNow");
             Host.Set(bar, "selectedIndex", 0);
+            // the mail's unread count badge on each tab (the mail dialog hides it by its count call, which never runs here)
+            for (int i = 0; i < GameMakerText.Sorts.Length; i++)
+                if (Host.Invoke(bar, "getButtonAt", (double)i) is { } tab) Hide(Host.Invoke(tab, "getChildByName", "count"));
         }
         // the column heads are the movie's unnamed text fields over the list's head band (sender at x 33, title at x 166, time left at x 320)
         for (int i = 0, n = Rt.ToInt32(Host.Get(entity, "numChildren")); i < n; i++)

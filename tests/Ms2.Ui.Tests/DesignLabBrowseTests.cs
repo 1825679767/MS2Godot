@@ -146,6 +146,8 @@ public class DesignLabBrowseTests
             Assert.That(tab, Is.Not.Null, $"tab button {i} drawn");
             Assert.That(Rt.ToString(h.Get(tab, "label")), Is.EqualTo(GameMakerText.Sorts[i]), $"tab {i} label");
             Assert.That(Rt.ToBoolean(h.Get(tab, "visible")), Is.True, $"tab {i} visible");
+            var count = h.Invoke(tab, "getChildByName", "count");
+            Assert.That(count == null || !Rt.ToBoolean(h.Get(count, "visible")), Is.True, $"tab {i} shows no mail count badge");
         }
         Assert.That(rig.HeadTexts(), Is.EqualTo(new[] { GameMakerText.AuthorHead, GameMakerText.ProjectHead, GameMakerText.RatingHead }), "column heads");
         Assert.That(rig.Button(GameMakerText.Search), Is.Not.Null);
@@ -167,6 +169,12 @@ public class DesignLabBrowseTests
             rig.Reset();
             Assert.That(rig.C.SelectTabScripted(tab), Is.True);
             Assert.That(rig.Browses, Is.EqualTo(new[] { new UgdBrowseRequest(sort, 0, "") }), sort.ToString());
+            rig.H.Player.Advance(1000, 3);
+            for (int i = 0; i < GameMakerText.Sorts.Length; i++)
+            {
+                var count = rig.H.Invoke(rig.H.Invoke(rig.H.Child("m_tab"), "getButtonAt", (double)i), "getChildByName", "count");
+                Assert.That(count == null || !Rt.ToBoolean(rig.H.Get(count, "visible")), Is.True, $"{sort}: tab {i} shows no mail count badge");
+            }
         }
     }
 
