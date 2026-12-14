@@ -42,7 +42,7 @@ public sealed record NewsNotification(byte Mode, string Url, bool InGame, int Ty
 
 /// <summary>Inbound WebOpen (CSceneStateGame::OnWebOpen @0x141733140, scenestategame.cpp:3743): u8 type, unicode address.
 /// Type 0 opens the address in the external browser, 1 in the ranking dialog or the maview browser, 2 in the adventure bar
-/// browser (<c>Ms2.Ui.Hud.WebOpenRouter</c>). The server fork has no writer.</summary>
+/// browser (<c>Ms2.Ui.Hud.WebOpenRouter</c>). The server sends type 1 with a maview:/Rank/ address for a ranking board's interact.</summary>
 public sealed record WebOpenMessage(byte Type, string Url) {
     public static WebOpenMessage Read(ByteReader r) {
         var m = new WebOpenMessage(r.ReadByte(), r.ReadUnicodeString());

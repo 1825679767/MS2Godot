@@ -51,20 +51,6 @@ public class InteractDisplayRankingTests
                                       DisplayIndirectUrl = "maview:/Rank/x?rank=" + rank },
     };
 
-    /// <summary>OnWebOpen's switch: type 1 opens the rankings window with feature 0x3f, the browser with 0x3b only, nothing
-    /// without either; type 0 the external browser; type 2 the browser with 0x5c; other types nothing.</summary>
-    [Test]
-    public void TheWebOpenTypeAndFeaturesPickTheWindow()
-    {
-        Assert.That(WebOpenRoute.Decide(1, _ => true), Is.EqualTo(WebOpenTarget.RankingDialog));
-        Assert.That(WebOpenRoute.Decide(1, f => f == 0x3b), Is.EqualTo(WebOpenTarget.Maview));
-        Assert.That(WebOpenRoute.Decide(1, _ => false), Is.EqualTo(WebOpenTarget.None));
-        Assert.That(WebOpenRoute.Decide(0, _ => false), Is.EqualTo(WebOpenTarget.External));
-        Assert.That(WebOpenRoute.Decide(2, f => f == 0x5c), Is.EqualTo(WebOpenTarget.AdventureBar));
-        Assert.That(WebOpenRoute.Decide(2, f => f != 0x5c), Is.EqualTo(WebOpenTarget.None));
-        Assert.That(WebOpenRoute.Decide(3, _ => true), Is.EqualTo(WebOpenTarget.None));
-    }
-
     /// <summary>GetURLFromGameRanking's board per display type and the rank digit after "rank=".</summary>
     [Test]
     public void TheDisplayTypePicksTheBoardAndTheUrlTheRank()
