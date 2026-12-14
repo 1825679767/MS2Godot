@@ -38,12 +38,12 @@ public static class GlowTexels
         return new[] { (float)(acc.Er / acc.All), (float)(acc.Eg / acc.All), (float)(acc.Eb / acc.All) };
     }
 
-    /// <summary>Where on the texture a lamp part emits at full night (<see cref="Emitted"/>'s mask) and how bright it is there:
-    /// per sampled texel its own brightest linear channel (0 to 1, not raised by the strength, so a pane painted white stays
-    /// brighter than pale trim the mask lifts to the same glow; times its alpha when <paramref name="alpha"/>), 0 where the
-    /// mask is off, on a grid of <paramref name="w"/> by <paramref name="h"/> cells (row by row from the texture's top, as uv
-    /// v grows) covering the whole texture. Null for a file this cannot read. The lamp's head is the centre of this light on the model's surface
-    /// (World.LampHead).</summary>
+    /// <summary>Where on the texture a lamp part emits at full night and how much, as the field shader draws it
+    /// (<see cref="Emitted"/>): per sampled texel the brightest linear channel of its emission (its colour times
+    /// <paramref name="strength"/> times the mask, clipped to white; times its alpha when <paramref name="alpha"/>), 0 where
+    /// the mask is off, on a grid of <paramref name="w"/> by <paramref name="h"/> cells (row by row from the texture's top, as
+    /// uv v grows) covering the whole texture. Null for a file this cannot read. The lamp's head is the centre of this light
+    /// on the model's surface (World.LampHead).</summary>
     public static float[] Map(byte[] dds, bool alpha, float strength, float low, float high, out int w, out int h)
     {
         var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high, Mapping = true };
@@ -124,7 +124,7 @@ public static class GlowTexels
         // the night glow's emission (Emitted): strength, mask and the linear sums
         public float Strength, Low, High;
         public double Er, Eg, Eb;
-        // Map: each emitting sampled texel's own brightest linear channel at its grid cell, rows MapW wide
+        // Map: each emitting sampled texel's brightest emitted linear channel at its grid cell, rows MapW wide
         public bool Mapping;
         public float[] Map;
         public int MapW, Cell;
@@ -142,7 +142,7 @@ public static class GlowTexels
                 if (k > 0 && cover > 0)
                 {
                     Er += cover * Lin(R * k); Eg += cover * Lin(G * k); Eb += cover * Lin(B * k);
-                    if (Map != null) Map[Cell] = cover * (float)Lin(max);
+                    if (Map != null) Map[Cell] = cover * (float)Lin(max * k);
                 }
             }
             if (Alpha && A < MinAlpha || max < MinBright) return;

@@ -824,9 +824,9 @@ public sealed class ModelBuilder
 
     /// <summary>The glow shader with the mesh's cull define (CullDefine): the glow pass culls as the colour pass does; and the
     /// BLEND form (with ZWRITE for the z write bit) for a blended mesh.</summary>
-    static Shader GlowVariant(string cull, bool blend, bool zwrite, bool instance) =>
+    static Shader GlowVariant(string cull, bool blend, bool zwrite, bool instance, bool night = false) =>
         GlowVariantOf((cull != null ? $"#define {cull}\n" : "") + (blend ? "#define BLEND\n" : "") + (blend && zwrite ? "#define ZWRITE\n" : "")
-            + (instance ? InstanceParamsDefine : ""));
+            + (instance ? InstanceParamsDefine : "") + (night ? "#define NIGHT_GLOW\n" : ""));
 
     static Shader GlowVariantOf(string defines)
     {
@@ -915,10 +915,16 @@ public sealed class ModelBuilder
     static bool GlowBlendKept(ModelMesh m) => !m.AlphaBlendOn || (((m.AlphaFlags >> 1) & 15) == 6 && ((m.AlphaFlags >> 5) & 15) == 7);   // NiAlphaProperty SRCALPHA 6, INVSRCALPHA 7
 
     /// <summary>Whether <see cref="Build"/> gives mesh <paramref name="m"/> a glow twin (AddGlowTwin) in a field with the glow pass:
-    /// a glow map, a blend the glow click keeps, no shimmer. The animation tracks that name the twin rest on it.</summary>
-    internal static bool HasGlowTwin(ModelMesh m) => GlowPass.Wanted && !m.Shimmer && m.Textures.ContainsKey("glow") && GlowBlendKept(m);
+    /// a glow map or a night glow (<see cref="NightGlowTwin"/>), a blend the glow click keeps, no shimmer. The animation tracks
+    /// that name the twin rest on it.</summary>
+    internal static bool HasGlowTwin(ModelMesh m) => GlowPass.Wanted && !m.Shimmer && (m.Textures.ContainsKey("glow") || NightGlowTwin(m)) && GlowBlendKept(m);
 
-    /// <summary>The glow pass material of a mesh with a glow map (shaders/field_glow), or null.
+    /// <summary>A lamp part the day and night cycle lights (ModelMesh.NightGlow, set only where the cycle runs) with no glow
+    /// map of its own: its glow twin draws field_lit's night glow on its base texture (field_glow NIGHT_GLOW), so the glass
+    /// the lamp's light comes from blooms at night as a glow-mapped part does. Our own: the client has no night.</summary>
+    static bool NightGlowTwin(ModelMesh m) => m.NightGlow != Ms2.Formats.World.NightGlowForm.None && !m.Textures.ContainsKey("glow");
+
+    /// <summary>The glow pass material of a mesh with a glow map or a night glow (<see cref="NightGlowTwin"/>; shaders/field_glow), or null.
     /// Null as well for a mesh the client's glow click leaves out (FUN_1414cffc0, ms2materialswapprocessor.cpp:158-170): one
     /// that blends other than SRCALPHA / INVSRCALPHA (FUN_141567260, unit_141567000.cpp:158-168). Particle systems, the
     /// predicate's other case, are not NiMesh and never reach here. A static entity's (frozenAt >= 0) holds its uv
@@ -931,12 +937,14 @@ public sealed class ModelBuilder
     public Material GlowMaterial(ModelMesh m, bool uv2, float frozenAt = -1f, bool field = true, bool chaos = false)
     {
         Texture2D glow = m.Textures.TryGetValue("glow", out var glowName) ? Texture(glowName) : null;
-        if (glow == null && !chaos) return null;
+        bool night = glow == null && !chaos && NightGlowTwin(m);
+        if (glow == null && !chaos && !night) return null;
         if (!GlowBlendKept(m)) return null;
         // the twin of a mesh a sequence's alpha can drive takes the instance form, where its seq_alpha track lands (InstanceForm)
         // and so does the twin of one whose base or glow map a sequence's flip evaluator can set (HasSeqFlip)
         bool seqDriven = (m.HasAlphaController || HasSeqFlip(m)) && !chaos;
-        var sm = new ShaderMaterial { Shader = GlowVariant(CullDefine(m), m.AlphaBlendOn, m.ZWrite, seqDriven) };
+        var sm = new ShaderMaterial { Shader = GlowVariant(CullDefine(m), m.AlphaBlendOn, m.ZWrite, seqDriven, night) };
+        if (night) sm.SetShaderParameter(ShaderParam.NightGlow, NightGlowParam(m));
         if (seqDriven) InstanceMaterialMade(sm.Shader, false);
         bool OnUv2(string key) => uv2 && m.Maps.TryGetValue(key, out var map) && map.UvSet == 1;
         var tex = m.Textures.TryGetValue("base", out var baseName) ? Texture(baseName) : null;

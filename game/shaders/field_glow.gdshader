@@ -48,6 +48,13 @@ uniform bool alpha_test = false;
 uniform float alpha_ref = 0.5;
 // clip above / below / equal to alpha_ref, as field_lit (SCM_DEF_ALPHA_TEST_FUNC, D3D11ShaderConstantMap.cpp:3630-3687)
 uniform vec3 alpha_clip = vec3(0.0, 1.0, 0.0);
+#ifdef NIGHT_GLOW
+// a lamp part the day and night cycle lights at night (our own option; the client has no night): field_lit's night_glow
+// (strength, the brightness mask's low and high end, low below zero: the whole surface) on the base texture stands in for a
+// glow map, so the glass the lamp's light comes from blooms as a glow-mapped part does; 0 by day (ms2_night_glow)
+uniform vec4 night_glow = vec4(0.0);
+global uniform float ms2_night_glow;
+#endif
 #include "res://shaders/field_uv.gdshaderinc"
 #ifdef BAKED_SKIN
 #include "res://shaders/ms2_bake_skin.gdshaderinc"
@@ -117,7 +124,11 @@ void fragment() {
 	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;
 	}
-#ifdef HAS_SEQ_FLIP
+#if defined(NIGHT_GLOW)
+	vec3 t = has_tex ? texture(base_tex, base_uv).rgb : vec3(1.0);
+	float g = clamp((night_glow.y < 0.0 ? 1.0 : smoothstep(night_glow.y, night_glow.z, max(max(t.r, t.g), t.b)))
+		* night_glow.x * ms2_night_glow, 0.0, 1.0);
+#elif defined(HAS_SEQ_FLIP)
 	float g = chaos_glow ? 1.0 : seq_flip_glow >= 0.0 && (flip_maps & 2) != 0 ? texture(flip_glow_tex, vec3(glow_uv, seq_flip_glow)).a : texture(glow_tex, glow_uv).a;
 #else
 	float g = chaos_glow ? 1.0 : texture(glow_tex, glow_uv).a;

@@ -137,6 +137,28 @@ public class LampGridTests
             Assert.That(lights, Does.Contain(FieldLightShaderMirrorTests.Flat(line)), line);
     }
 
+    /// <summary>A placement turns a lamp's sight with its model (<see cref="LampGrid.Turned"/>; sights y-up, bases z-up rows):
+    /// a quarter turn about the up axis turns the open side from the model's +x to the field's +y, a mirrored placement
+    /// mirrors it, and a tilted, scaled one turns it as the tilt alone (the basis made orthonormal first).</summary>
+    [Test]
+    public void APlacementTurnsTheSight()
+    {
+        static void Near(float[] got, float[] want, double within)
+        {
+            Assert.That(got, Has.Length.EqualTo(4));
+            for (int i = 0; i < 4; i++) Assert.That(got[i], Is.EqualTo(want[i]).Within(within), $"component {i}");
+        }
+        var quarter = new System.Numerics.Matrix4x4(0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+        // open toward the model's +x (y-up x): after the turn toward the field's +y (y-up -z)
+        Near(LampGrid.Turned(new[] { 0.5f, 0.6f, 0f, 0f }, quarter), new[] { 0.5f, 0f, 0f, -0.6f }, 1e-5);
+        var mirror = System.Numerics.Matrix4x4.CreateScale(-1, 1, 1);
+        Near(LampGrid.Turned(new[] { 0.5f, 0.6f, 0.1f, 0.2f }, mirror), new[] { 0.5f, -0.6f, 0.1f, 0.2f }, 1e-5);
+        // looking down (y-up -y), tilted 30 degrees about x and scaled 1.5: down is now (0, 0.5, -0.866) z-up
+        var tilt = System.Numerics.Matrix4x4.CreateScale(1.5f) * System.Numerics.Matrix4x4.CreateRotationX(MathF.PI / 6);
+        Near(LampGrid.Turned(new[] { 0.5f, 0f, -0.6f, 0f }, tilt), new[] { 0.5f, 0f, -0.6f * 0.866f, -0.6f * 0.5f }, 0.02);
+        Assert.That(LampGrid.Turned(null, quarter), Is.Null);
+    }
+
     /// <summary>A lamp's own model shuts its light in (<see cref="LampGrid.Sight"/>): a head boxed on five sides lights the
     /// ground through the open side, much less to the sides and none behind.</summary>
     [Test]
@@ -815,7 +837,8 @@ public class LampGridTests
             "float x = d2 / r2, w = 1.0 - x * x;",
             "float d = max(sqrt(d2), 1e-6);",
             "float ndl = max(dot(to, n), 0.0) / d;",
-            "float seen = clamp(v.x - dot(v.yzw, to) / d, 0.0, 1.0);",
+            "return clamp(v.x - dot(v.yzw, to) / d, 0.0, 1.0) * clamp(f.x - dot(f.yzw, to) / d, 0.0, 1.0);",
+            "float seen = ms2_lamp_seen(v, f, to, d);",
             "return b.rgb * (seen * w * w * ndl / max(d2, b.w * b.w));",
             $"ivec2 t = ivec2(c.x * {LampGrid.Slots / 2}, c.y);",
             "vec2 f = (g - vec2(c)) * 4.0;",
@@ -825,7 +848,7 @@ public class LampGridTests
             $"for (int k = 0; k < {LampGrid.Slots / 4}; k++) {{ vec4 ids = texelFetch(ms2_lamp_grid, t + ivec2(k, 0), 0) * 255.0;",
             $"float m = texelFetch(ms2_lamp_grid, t + ivec2({LampGrid.Slots / 4} + k, 0), 0)[j] * 255.0;",
             "int id = int(ids[k & 3] + 0.5) - 1;",
-            "texelFetch(ms2_lamp_table, ivec2(id, 2), 0), p, n);",
+            "texelFetch(ms2_lamp_table, ivec2(id, 2), 0), texelFetch(ms2_lamp_table, ivec2(id, 3), 0), p, n);",
             "if (id < 0) { break; }",
             // LampGrid.Share: the slot's share on the cell's five by five points, its mask's bits on the edges and corners
             "float s = ms2_lamp_share(uint(masks[k & 3] + 0.5), f);",
@@ -872,7 +895,8 @@ public class LampGridTests
             "float kx = abs(n.x) - ms2_lamp_side(abs(n.x), n.y, n.x >= 0.0 ? over.g : over.r);",
             "float kz = abs(n.z) - ms2_lamp_side(abs(n.z), n.y, n.z >= 0.0 ? over.a : over.b);",
             "lit_y = max(lit_y - kx * away_x - kz * away_z, vec3(0.0));",
-            "return (sum + lit_y + wx * face_x + wz * face_z) * ms2_lamp_dim;",
+            "const float MS2_LAMP_GAIN = 2.5;",
+            "return (sum + lit_y + wx * face_x + wz * face_z) * (ms2_lamp_dim * MS2_LAMP_GAIN);",
         })
             Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat(line)));
         string project = FieldLightShaderMirrorTests.GameFile("project.godot");
@@ -881,7 +905,7 @@ public class LampGridTests
             Assert.That(inc, Does.Contain($"global uniform {type} {g}"), g);
             Assert.That(project, Does.Contain($"\n{g}={{"), $"{g} in project.godot");
         }
-        // the grid's image: twelve texels a cell, twenty-four id bytes then twenty-four mask bytes; the table three rows; the
+        // the grid's image: twelve texels a cell, twenty-four id bytes then twenty-four mask bytes; the table four rows; the
         // share's lattice is the rest's (f runs 0..4 across a cell)
         Assert.That(LampGrid.Slots, Is.EqualTo(24));
         Assert.That(inc, Does.Contain(FieldLightShaderMirrorTests.Flat($"c.x * {LampGrid.Slots / 2} >= size.x")));
@@ -891,7 +915,7 @@ public class LampGridTests
             Assert.That(inc, Does.Not.Contain(word), word);
         string lights = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("scripts", "FieldLights.cs"));
         Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Nx * LampGrid.Slots / 2, grid.Nz, false, Image.Format.Rgba8, grid.Texels())"));
-        Assert.That(lights, Does.Contain("Image.CreateFromData(n, 3, false, Image.Format.Rgbaf, bytes)"));
+        Assert.That(lights, Does.Contain("Image.CreateFromData(n, 4, false, Image.Format.Rgbaf, bytes)"));
         Assert.That(lights, Does.Contain("Image.CreateFromData(grid.Wx, grid.Wz, false, format, texels)"));
         Assert.That(lights, Does.Contain("lattice.Create(format, grid.Wx, grid.Wz, grid.Ny, false, slices);"));
         Assert.That(lights, Does.Contain("Lattice(grid, grid.Packed, Image.Format.Rgbe9995)"));
@@ -904,6 +928,8 @@ public class LampGridTests
         string field = FieldLightShaderMirrorTests.Flat(FieldLightShaderMirrorTests.GameFile("shaders", "field_lit.gdshader"));
         Assert.That(field, Does.Contain("#include \"res://shaders/ms2_lamps.gdshaderinc\""));
         Assert.That(field, Does.Contain("vec3 lamp = ms2_lamps(world_pos, normalize(world_normal));"));
+        // the lamp shadow takes the lamps' gain with the night share, so a shadow takes off all the light the grid gave
+        Assert.That(field, Does.Contain("lamp_alb = lamp_a * (ms2_lamp_dim * MS2_LAMP_GAIN);"));
         // the lamp shadow takes its shadow off the share of the lamp's exact light the pixel's cell takes, and writes no specular
         Assert.That(field, Does.Contain("float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;"));
         Assert.That(field, Does.Contain("* (lc.b / rg) * taken);"));

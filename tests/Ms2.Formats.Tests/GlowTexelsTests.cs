@@ -111,6 +111,26 @@ public class GlowTexelsTests
         Assert.That(GlowTexels.Emitted(new byte[200], alpha: false, strength: 1f), Is.Null);
     }
 
+    /// <summary>The emission map holds what each texel emits, linear (the lamp's head weighs a texel by it, World.LampHead):
+    /// a grey texel under no mask its decoded grey, a white one 1, a black one and one the mask leaves out nothing.</summary>
+    [Test]
+    public void MapIsEachTexelsLinearEmission()
+    {
+        const ushort Grey = (16 << 11) | (32 << 5) | 16, White = 0xFFFF;
+        var blocks = new byte[16];
+        ColourBlock(Grey, Black, 0).CopyTo(blocks, 0);
+        ColourBlock(White, Black, 0).CopyTo(blocks, 8);
+        var m = GlowTexels.Map(Dds(8, 4, "DXT1", blocks), false, 1f, -1f, 0f, out int w, out int h);
+        Assert.That((w, h), Is.EqualTo((8, 4)));
+        Assert.That(m[0], Is.EqualTo(Math.Pow((16 / 31.0 + 0.055) / 1.055, 2.4)).Within(1e-5));
+        Assert.That(m[7], Is.EqualTo(1f).Within(1e-6));
+        // under the bright mask (0.5 to 0.8) the grey (0.52) is barely lit, the white fully
+        m = GlowTexels.Map(Dds(8, 4, "DXT1", blocks), false, 1f, 0.5f, 0.8f, out _, out _);
+        Assert.That(m[0], Is.LessThan(0.01f).And.GreaterThan(0f));
+        Assert.That(m[7], Is.EqualTo(1f).Within(1e-6));
+        Assert.That(GlowTexels.Map(Dds(4, 4, "DXT1", ColourBlock(Black, Black, 0)), false, 1f, -1f, 0f, out _, out _), Has.All.Zero);
+    }
+
     [Test]
     public void BrightnessIsEachTexelsBrightestChannel()
     {
