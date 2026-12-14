@@ -2316,7 +2316,9 @@ public sealed class RemotePcStates
                 ladder = -1;
                 break;
             case StateClimb:
-                // StateClimb::vfunc_5 (@0x1417bc390, state.cpp:1059-1064): StopJump, the shadow back on
+                // StateClimb::vfunc_5 (@0x1417bc340, state.cpp:1059-1064): StateMoveSkill::vfunc_5 (statemanager.cpp:678-686,
+                // FUN_141671960 of the row's run speed m_n8, as the dash and swim exits), StopJump, the shadow back on
+                Speed = pc.RunSpeed;
                 pc.StopJump();
                 ShadowVisible?.Invoke(true);
                 break;

@@ -3488,6 +3488,16 @@ public class RemotePcStatesTests {
         Assert.That(shadow, Is.EqualTo(new[] { false, true }));
     }
 
+    [Test] public void ClimbExitPutsTheRunSpeedBack() {
+        // StateClimb::vfunc_5 (state.cpp:1059-1064) runs StateMoveSkill::vfunc_5 (statemanager.cpp:678-686): FUN_141671960
+        // of the row's run speed, so a speed the PC carried into the climb does not outlive it (StateIdle's enter keeps it)
+        var b = new Body();
+        var (_, sm, _) = OnClimb(b, false);
+        typeof(RemotePcStates).GetProperty(nameof(RemotePcStates.Speed))!.SetValue(sm, 50f);
+        sm.ChangeState(RemotePcStates.StateIdle);
+        Assert.That(sm.Speed, Is.EqualTo(b.RunSpeed));
+    }
+
     static (Body b, RemotePcStates sm, List<int> states, List<int> asked) OnWedding() {
         var asked = new List<int>();
         IReadOnlyList<string> Row(int code) { asked.Add(code); return code == 3 ? new[] { "Emotion_Wedding_A", "Emotion_Wedding_B" } : code == 4 ? new[] { "Emotion_Wedding_C" } : null; }
