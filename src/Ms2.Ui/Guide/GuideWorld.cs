@@ -41,6 +41,8 @@ public class GuideWorld
     public virtual bool GetPairKey(int key, out int pair) { pair = 0; return false; }
     /// <summary>The input device state UITextBase::ControllerMatches reads: 0 the keyboard, 1 a gamepad.</summary>
     public virtual int GamepadState => 0;
+    /// <summary>CKeyTable::GetActionKeyName: the key name of an action's binding of a priority ("" when none).</summary>
+    public virtual string ActionKeyName(int action, int priority) => "";
     /// <summary>CGameOption's guide mode (m_nMode of FUN_140e09150): 0 shows only the forced guide events.</summary>
     public virtual int GuideMode => 1;
     /// <summary>The guide mode a game option block gives: the byte at +2 of the interface block (CGameOptionInterface's
@@ -233,13 +235,14 @@ public class GuideWorld
     /// <summary>CGuideActionSequenceCamera::vfunc_3 (@0x141385770, guideaction.cpp:1163-1175), after its SetSubScene(0x6200041):
     /// the cinematic dialog (0x4e52) starts cinematic 3 with an empty text, shows the skip prompt in state 3 with the key cap
     /// (common 0x666) and the label (0x667), and NotifyCutSceneCinematicSkip runs <paramref name="onSkip"/>. False when the
-    /// dialog is not there. STILL-OPEN: with a gamepad the key cap is GetActionKeyName(0x49409, 2) (not ported, as the telescope's).</summary>
+    /// dialog is not there. With a gamepad (<see cref="GamepadState"/>) the key cap is the pad's cancel key, GetActionKeyName(0x49409, 2).</summary>
     public virtual bool StartCinematicSkip(Action onSkip)
     {
         if (Cinematic is not { } pane) return false;
         StopCinematicSkip();
         pane.StartCinematic(GuideCinematicId, "");
-        pane.SetSkip(GuideSkipState, CommonString(0x666), CommonString(0x667));
+        string key = GamepadState != 0 ? ActionKeyName(0x49409, 2) : CommonString(0x666);
+        pane.SetSkip(GuideSkipState, key, CommonString(0x667));
         cinematicSkip = onSkip;
         pane.Skipped += cinematicSkip;
         return true;

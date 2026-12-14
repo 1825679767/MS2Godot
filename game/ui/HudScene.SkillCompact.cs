@@ -37,7 +37,7 @@ public partial class HudScene
         var book = live != null ? live.SkillBook : Ms2.Ui.UiFixture.NewCharacterSkillBook(tables.Jobs, hudModel.Player.SubJob / 10);
         if (book == null) { GD.Print("skill compact: the live session has no skill book yet"); return; }
         var jobs = Ms2.Ui.Skills.JobSystem.ForPlayer(hudModel, book);   // with the skill set and the tier levels (JobSystemCli::vfunc_1 / vfunc_2)
-        var c = new Ms2.Ui.Hud.SkillCompactControlController { Jobs = jobs, KeySet = GameOptions.GamePad.Use ? 2 : 0 };   // CKeyTable::FUN_1414319f0
+        var c = new Ms2.Ui.Hud.SkillCompactControlController { Jobs = jobs, KeySet = Ms2.Ui.KeyTable.PromptPriority };   // CKeyTable::FUN_1414319f0
         // ASTooltip(pPlayer, 0x10, 2) + FUN_1409e1b80(id, 0) -> FUN_1409e1c50(id, level, 0)
         var tipPlayer = SkillTooltipPlayer(jobs);
         c.SkillTooltip = (id, level) =>
@@ -96,7 +96,7 @@ public partial class HudScene
     bool SkillCompactKeys(InputEventKey k)
     {
         if (!SkillCompactOpen) return false;
-        skillCompact.KeySet = GameOptions.GamePad.Use ? 2 : 0;   // CKeyTable::FUN_1414319f0
+        skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         if (skillCompact.CapturingKey) return skillCompact.OnKey(IdOfKey(k));
         return false;
     }
@@ -134,7 +134,7 @@ public partial class HudScene
     {
         OptionPadKeys();
         if (!SkillCompactOpen) return;
-        skillCompact.KeySet = GameOptions.GamePad.Use ? 2 : 0;   // CKeyTable::FUN_1414319f0
+        skillCompact.KeySet = Ms2.Ui.KeyTable.PromptPriority;   // CKeyTable::FUN_1414319f0
         // CKeyTable::FindActiveKey / FindActiveComboPrefixKey (keytable.cpp:1648, :1672) and MS2InputService::IsKeyDownGated
         // (ms2inputservice.cpp:236) return 0/false when g_bAppActive == 0.
         if (!appFocused || !skillCompact.CapturingKey || !GameOptions.GamePad.Use) return;

@@ -28,7 +28,8 @@ public partial class HudScene
         {
             Notice = SystemNoticeText,
             InBattle = () => live?.SelfInBattle ?? false,
-            KeyName = id => hudModel.Keys is { } k ? k.GetKeyName(k.FindKeyByActionAndPriority(id, 0)) ?? "" : "",
+            // UpdateTab (uiclosetdialog.cpp:827): FindKeyByActionAndPriority(id, FUN_1414319f0()), the pad's key with the pad option on
+            KeyName = id => hudModel.Keys is { } k ? k.GetActionKeyName(id, Ms2.Ui.KeyTable.PromptPriority) ?? "" : "",
         };
         if (!c.CanOpen(hudModel)) return;
         Action unwatchLive = null;

@@ -190,7 +190,7 @@ public partial class HudScene
         var c = new FishingFloatDialogController
         {
             ActionKeyName = (a, k) => hudModel.Keys.GetKeyName(hudModel.Keys.FindKeyByActionAndPriority(a, k)),
-            GamepadInUse = () => GameOptions.GamePad.Use,
+            GamepadInUse = () => Ms2.Ui.KeyTable.GamepadInUse,
             FailMinigame = live.FishingFailMinigame,
         };
         c.PlaySystemSound += key => FieldAudio.Instance?.PlayUi(key);

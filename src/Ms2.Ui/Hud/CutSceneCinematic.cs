@@ -180,7 +180,7 @@ public sealed class CutSceneCinematic
                 break;
             case CinematicPacket.SetSkip k:
                 SkipMessage = k.Message;
-                SetSkipState(k.Kind, "$s_cutscene_skip_key", k.Kind switch { 2 => "$s_cutscene_skip_state", 1 => "$s_cutscene_skip_scene", _ => "" });
+                SetSkipState(k.Kind, SkipKey, k.Kind switch { 2 => "$s_cutscene_skip_state", 1 => "$s_cutscene_skip_scene", _ => "" });
                 break;
             case CinematicPacket.ResetSkip:
                 Talks.Clear(); SkipMessage = "";
@@ -315,6 +315,10 @@ public sealed class CutSceneCinematic
         Pane?.SetSkip(state != 0, key, label, state != 0);
     }
 
+    /// <summary>The skip key cap of the packet's prompt and the load's replay (:192-194, :719-721): "$s_cutscene_skip_key", or
+    /// with the game pad option on the pad's cancel key (<see cref="KeyTable.SkipKeyCap"/>).</summary>
+    static string SkipKey => KeyTable.Game?.SkipKeyCap("$s_cutscene_skip_key") ?? "$s_cutscene_skip_key";
+
     /// <summary>NotifyFadeInComplete: ResetSkipState, the state, key, label and message all zero.</summary>
     public void ResetSkipState()
     {
@@ -334,7 +338,7 @@ public sealed class CutSceneCinematic
             case 2: Pane.SetOpening(Text ?? "", IsOpening); break;
             case 3: Pane.SetIntro(Text ?? ""); break;
         }
-        Pane.SetSkip(SkipState != 0, skipKey.Length != 0 ? skipKey : "$s_cutscene_skip_key", skipLabel, SkipState != 0);
+        Pane.SetSkip(SkipState != 0, skipKey.Length != 0 ? skipKey : SkipKey, skipLabel, SkipState != 0);
     }
 
     /// <summary>RequestSkip (:450): nothing without a prompt or once skipped; a message asks first (OnSkipMsgBox skips on yes).</summary>
