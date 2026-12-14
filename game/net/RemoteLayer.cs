@@ -1456,6 +1456,8 @@ public sealed partial class RemoteLayer : Node3D
         pc.States.SkillStopSent = () => LiveSession.Instance?.SendSkillStop(r.Cast.Uid);
         pc.States.Stunned = () => r.Buffs?.IsStunned ?? false;   // IsStunned at StateSkill::vfunc_5 (stateskill.cpp:517)
         pc.States.StunPaused = pc.SetStunPaused;                   // StateStun sub 0x41's FUN_14123d7a0("stun", 1 / 0)
+        // CameraMgr FUN_140af0210 (camera.cpp:1449-1455): the viewer's home camera up axis is UNIT_Y (PCBase::vfunc_67's fixed axes)
+        pc.States.CameraUpIsY = () => LiveSession.Instance?.CameraUp == System.Numerics.Vector3.UnitY;
         // StateEmotion / StateEmotionIdle: the emotion skill's row, the face item's group (PC::vfunc_69), the tag offset
         pc.States.Emotion = pc;
         // StateMicroGameRps::vfunc_3's partner (WorldService::FindPCById, the own PC too): its feet the PC faces

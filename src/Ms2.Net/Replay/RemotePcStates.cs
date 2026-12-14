@@ -4648,7 +4648,9 @@ public sealed class RemotePcStates
     /// (@0x14166cf40, pcbase.cpp:1310-1340): camera mode 0xe takes the body's facing; else column 0 of
     /// FromEulerAnglesXYZ(the sender's camera rotation), flattened (components under 0.001 dropped) and unit length; the
     /// second axis is -(first x Z); the result is y times the first plus x times the second, unit length.
-    /// STILL-OPEN: camera mode 0x11's fixed axes (CameraMgr FUN_140af0210).
+    /// Camera mode 0x11 (the home camera) with the viewer's camera up axis exactly UNIT_Y (CameraMgr FUN_140af0210, camera.cpp:1449-1455,
+    /// the m_d4 that UgcHomeOptionData::ApplyCamera sets, ugchomebgdata.cpp:166-172) fixes the axes to (0, 1, 0) and (-1, 0, 0)
+    /// (pcbase.cpp:1335-1339): <see cref="CameraUpIsY"/>.
     /// </summary>
     public Vector3 MoveDirection()
     {
@@ -4674,8 +4676,20 @@ public sealed class RemotePcStates
             a = Unit(a);
         }
         var b = -Vector3.Cross(a, Vector3.UnitZ);
+        if (CameraMode == 0x11 && CameraUpIsY?.Invoke() == true)
+        {
+            a = new Vector3(0, 1, 0);
+            b = new Vector3(-1, 0, 0);
+        }
         return Unit(input.Y * a + input.X * b);
     }
+
+    /// <summary>
+    /// The viewer's CameraMgr camera up axis is exactly UNIT_Y (FUN_140af0210, camera.cpp:1449-1455): m_d4 is ZERO from the constructor
+    /// (camera.cpp:753) and only UgcHomeOptionData::ApplyCamera writes it, with the home camera row's up axis (ugchomebgdata.cpp:166-172).
+    /// It is the local camera's, not the sender's; null = never applied.
+    /// </summary>
+    public Func<bool> CameraUpIsY;
 
     static Vector3 Unit(Vector3 v)
     {

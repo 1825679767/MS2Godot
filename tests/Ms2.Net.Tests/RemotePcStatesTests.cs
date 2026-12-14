@@ -366,6 +366,26 @@ public class RemotePcStatesTests {
         Assert.That(b.RotationZ, Is.EqualTo(250f));
     }
 
+    [Test] public void TheHomeCameraModeWithAYUpAxisFixesTheMoveAxes() {
+        // PCBase::vfunc_67 (pcbase.cpp:1335-1339): camera mode 0x11 and the viewer's CameraMgr up axis UNIT_Y
+        // (FUN_140af0210, camera.cpp:1449-1455) give the axes (0, 1, 0) and (-1, 0, 0), whatever the record's camera view
+        var b = new Body { RotationZ = 0 };
+        var sm = new RemotePcStates(b);
+        var s = Rec(1, 1, Vector3.Zero, new Vector2(1, 1), 0f);
+        s.CameraMode = 0x11;
+        s.CameraEuler = new Vector3(0, 0, 30);
+        sm.Push(s); sm.Update(1 / 60f);
+        var free = sm.MoveDirection();
+        bool upY = false;
+        sm.CameraUpIsY = () => upY;
+        Assert.That(sm.MoveDirection(), Is.EqualTo(free));
+        upY = true;
+        var dir = sm.MoveDirection();
+        Assert.That((dir.X, dir.Y, dir.Z), Is.EqualTo((-0.70710677f, 0.70710677f, 0f)).Within(1e-4));
+        sm.SetCameraMode(2);
+        Assert.That(sm.MoveDirection(), Is.EqualTo(free));
+    }
+
     [Test] public void TheCameraTargetsModeReplacesTheSyncedOneUntilTheNextRecord() {
         // CameraMgr::SetTarget's FUN_1416781a0(2) on a pc whose sender ran camera mode 0xe (camera.cpp:895-897): vfunc_67
         // leaves the body facing for the record's camera view; the next record's FUN_1416781a0(m_n54) puts 0xe back
