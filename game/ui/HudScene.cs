@@ -2698,6 +2698,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
+        if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
         ScriptedInput?.Invoke(e);
         // the held-state trackers see every key, also while the debug item browser is open: a release that arrives then
         // must not leave the pickup or the left Ctrl held after the window closes
@@ -5442,7 +5443,8 @@ public partial class HudScene : Node, IUiStageHost
     /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
     /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
+    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (MouseButtonOfId(id) is { } mb ? Input.IsMouseButtonPressed(mb)   // IsKeyDown of a mouse key id (ms2inputservice.cpp:415)
+        : GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
         : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
@@ -5461,9 +5463,11 @@ public partial class HudScene : Node, IUiStageHost
 
     static Key?[] BuildGodotKeysById()
     {
-        var keys = new Key?[Ms2.Ui.KeyboardKeys.Count];
-        for (int id = 0; id < keys.Length; id++)
+        var keys = new Key?[Ms2.Ui.MouseKeys.EndId];
+        for (int id = 0; id < Ms2.Ui.KeyboardKeys.Count; id++)
             keys[id] = Ms2.Ui.KeyboardKeys.PhysicalKeyName(id) is { } name && Enum.TryParse<Key>(name, out var key) ? key : null;
+        for (int id = Ms2.Ui.MouseKeys.FirstNamedId; id < keys.Length; id++)
+            keys[id] = MousePseudoKey(id - Ms2.Ui.MouseKeys.FirstNamedId);     // the mouse buttons' key events (HudScene.MouseKeys)
         return keys;
     }
 

@@ -23,6 +23,8 @@ namespace Ms2Godot.Tests;
 /// Windows keys (InputEventKey.Location) give their own ids, a key event with no side gives the left one.</item>
 /// <item>The held reads (HudScene.KeyIdDown): with one side of a pair held through the engine's input, the other side's id is
 /// not held; after the release neither is.</item>
+/// <item>The mouse buttons as keys: the middle and side buttons' key events read as ids 0xca..0xcc and their held read is the
+/// button's state.</item>
 /// <item>The default bindings: every keyboard id the default table binds to an action maps to a key.</item>
 /// </list>
 /// Needs MS2_DATA (or local.cfg). Quits with 0 when all hold, else 1.
@@ -73,6 +75,7 @@ public partial class KeyMapCheck : Node
         int named = 0, bound = 0;
         for (int id = 0; id < 0xd2; id++)
         {
+            if (id is >= 0xca and < 0xd0) continue;       // the mouse keys: checked below
             string label = table.GetKeyName(id);
             Key? want = id is > 0 and < KeyboardIds ? KeyOfLabel(label) : null;
             Key? got = Call<Key?>("GodotKeyOfId", id);
@@ -81,6 +84,27 @@ public partial class KeyMapCheck : Node
             if (want is { } k && Call<int>("IdOfGodotKey", k) is var back && Call<Key?>("GodotKeyOfId", back) != k)
                 fails.Add($"id {id} \"{label}\": the reverse map reads {k} as id {back}, which maps to {Call<Key?>("GodotKeyOfId", back)?.ToString() ?? "no key"}");
         }
+        // the mouse buttons as keys (MouseKeys: ids 0xca..0xcc are the middle and the two side buttons, ms2inputservice.cpp:415): a button's
+        // key event reads as its id, the id's held read is the button's state, and no keyboard key id reads as a mouse key
+        foreach (var (button, id) in new[] { (MouseButton.Middle, 0xca), (MouseButton.Xbutton1, 0xcb), (MouseButton.Xbutton2, 0xcc) })
+        {
+            var down = Call<InputEventKey>("MouseKeyEvent", new InputEventMouseButton { ButtonIndex = button, Pressed = true });
+            var up = Call<InputEventKey>("MouseKeyEvent", new InputEventMouseButton { ButtonIndex = button, Pressed = false });
+            int read = down == null ? 0 : Call<int>("IdOfKey", down);
+            if (read != id || down == null || !down.Pressed || up == null || up.Pressed)
+                fails.Add($"mouse button {button}: its key event reads as id 0x{read:x}, pressed {down?.Pressed}, released {up?.Pressed} (want 0x{id:x}, True, False)");
+            if (Call<Key?>("GodotKeyOfId", id) is not { } pseudo || pseudo != down?.PhysicalKeycode)
+                fails.Add($"mouse key 0x{id:x} maps to {Call<Key?>("GodotKeyOfId", id)?.ToString() ?? "no key"}, not the key its event carries");
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = button, Pressed = true });
+            Input.FlushBufferedEvents();
+            bool held = Call<bool>("GuideKeyDown", id);
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = button, Pressed = false });
+            Input.FlushBufferedEvents();
+            bool after = Call<bool>("GuideKeyDown", id);
+            if (!held || after) fails.Add($"mouse key 0x{id:x} ({button}) held reads {held}, after the release {after} (want True, False)");
+        }
+        if (Call<InputEventKey>("MouseKeyEvent", new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true }) != null)
+            fails.Add("the left mouse button reads as a key (0xc8 has no name)");
         // NiInputKeyboard's KEY_LCONTROL/KEY_RCONTROL, KEY_LSHIFT/KEY_RSHIFT, KEY_LMENU/KEY_RMENU, KEY_LWIN/KEY_RWIN
         foreach (var (key, left, right) in new[] { (Key.Ctrl, 0x1d, 0x6b), (Key.Shift, 0x2a, 0x36), (Key.Alt, 0x38, 0x76), (Key.Meta, 0x82, 0x83) })
         {

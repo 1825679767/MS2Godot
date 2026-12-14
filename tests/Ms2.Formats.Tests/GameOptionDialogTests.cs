@@ -1275,7 +1275,7 @@ public class GameOptionDialogTests
         public bool IsQuickSlotAction(long a) => a == Slot;
         public bool IsPrefixOnlyAction(long a) => a == Shoulder;
         public bool IsShoulderKey(int k) => k is >= 0x96 and <= 0x99;
-        public bool IsGamepadKey(long k) => k >= 0x91;
+        public bool IsGamepadKey(long k) => k > 0x91 && k < 0xb3;   // KeyTable.IsGamepadKey: the mouse keys 0xc9.. are none
         public bool IsShoulderPadCombo(int k) => k >= 0x1000;
         public bool BindEdited(int key, int type, long action, int priority, int oldKey)
         {
@@ -1312,6 +1312,16 @@ public class GameOptionDialogTests
         Assert.That(page.HasChanges(), Is.EqualTo(1));
         d.Call("onFocusInPrimary", "0");
         Assert.That(page.HasChanges(), Is.EqualTo(1), "an unknown action still marks the page changed");
+    }
+
+    [Test]
+    public void AMouseButtonKeyBindsTheSlotLikeAKeyboardKey()
+    {
+        var (d, _, page, keys) = OpenKeyEdit();
+        d.Call("onFocusInPrimary", "200001");
+        Assert.That(d.OnKeyId(0xca), Is.True, "the middle button (button id 202 - 200 = 2) is a key id the editor takes");
+        Assert.That(keys.FindKeyByActionAndPriority(EditKeys.Jump, 0), Is.EqualTo(0xca));
+        Assert.That(page.IsEditing, Is.False);
     }
 
     [Test]
