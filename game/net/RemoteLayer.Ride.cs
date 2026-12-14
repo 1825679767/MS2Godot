@@ -76,6 +76,12 @@ public sealed partial class RemoteLayer
         ridee.RiderAbilityRate = type => RiderAbilityRate(r, type);
         ridee.RiderEventBuff = type => r.Buffs?.HasEnabledWithEventBuffType(type) == true;
         ridee.FixedZBuffs = r.Buffs;      // Ridee::vfunc_21 (ridee.cpp:575-584): the rider's fixed Z rotation
+        // the mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the ridee, with the
+        // rider's kind 3 (Ridee::vfunc_58, ridee.cpp:539-545)
+        ridee.EffectKeys.Insert = fx => ReleaseKeptEffect(SpawnKeptEffect(fx, m.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc));
+        ridee.EffectKeys.Spawn = fx => SpawnKeptEffect(fx, m.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        ridee.EffectKeys.Remove = StopKeptEffect;
+        ridee.EffectKeys.Layer = () => KeptEffectScope;
         r.Ridee = ridee;
         r.Pc.Ridee = ridee;
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)
@@ -119,6 +125,9 @@ public sealed partial class RemoteLayer
     /// An item in the slot its buffs disable adds nothing (IsItemSlotDisabled, equipment.cpp:3005); the worn part is taken
     /// again when that slot changes (the sum's equipment refresh, additionalcli_2.cpp:1111-1112).
     /// </summary>
+    /// <summary>The special ability StateGlide::GetVerticalVelocity takes the PC's rate of (FUN_141662930(0x73), stateglide.cpp:331).</summary>
+    const int GlideVerticalAbility = 0x73;
+
     float RiderAbilityRate(Remote r, int type) => Ms2.Ui.Items.WornEquipment.AbilityRate(AbilityTotal(r, type));
 
     /// <summary>CEquipment::GetAbilityTotal of another player (the sum <see cref="RiderAbilityRate"/> takes over 1000): the worn

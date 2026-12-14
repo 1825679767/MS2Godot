@@ -223,7 +223,8 @@ public partial class LiveSession
     Ms2.Ui.GameEventUserValues userValues;
     public readonly SpecialAbilityHotTimes HotTimes = new(PerMilleAbility);
     static Func<int, bool> perMilleAbility;
-    static bool PerMilleAbility(int type)
+    /// <summary>FUN_14081dcd0 (specialability.cpp:467) over the shared data: the special ability is a rate.</summary>
+    internal static bool PerMilleAbility(int type)
     {
         try { return (perMilleAbility ??= GameTables.SpecialAbilityPerMille(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)))(type); }
         catch (Exception e) { GD.PushWarning($"live: special ability table: {e.Message}"); return false; }
@@ -751,9 +752,16 @@ public partial class LiveSession
         {
             var (ox, oy, oz) = data.GetCameraOffset(c);
             var (ux, uy, uz) = data.GetCameraUp(c);
+            CameraUp = new System.Numerics.Vector3(ux, uy, uz);
             triggerField.ApplyHomeCamera(new System.Numerics.Vector3(ox, oy, oz), new System.Numerics.Vector3(ux, uy, uz));
         }
     }
+
+    /// <summary>
+    /// CameraMgr's m_d4 (ctor camera.cpp:753, ZERO): the camera up axis UgcHomeOptionData::ApplyCamera last set (ugchomebgdata.cpp:166-172).
+    /// The manager is a singleton, so it outlives the field; other players' move axes read it (PCBase::vfunc_67, pcbase.cpp:1335-1339).
+    /// </summary>
+    public System.Numerics.Vector3 CameraUp { get; private set; }
 
     /// <summary>The camera mode the field runs (CameraMgr::GetModeType), 0 without a field.</summary>
     public int CameraModeId => triggerField != null && GodotObject.IsInstanceValid(triggerField) ? triggerField.CameraModeId : 0;

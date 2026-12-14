@@ -96,7 +96,7 @@ public class RemotePcStatesTests {
         public float JumpHeight => 100f;
         public float AirSpeedScale => 1f;
         public float TurnSpeed => 1800f;
-        public bool BattleStance => false;
+        public bool BattleStance { get; set; }
         public bool CarriesGuide2 { get; set; }
         public HoldTarget Hold;
         public (int id, string node) HoldAsked;
@@ -110,7 +110,10 @@ public class RemotePcStatesTests {
         /// <see cref="EntryAction"/> until another sequence plays.</summary>
         public readonly List<(int action, int index, float rate)> Entries = new();
         public int EntryAction = -1;
+        /// <summary>The (action, index) entries the body lacks: PlayActionEntry plays nothing for them (false).</summary>
+        public readonly HashSet<(int, int)> MissingEntries = new();
         public bool PlayActionEntry(int action, int index, float rate) {
+            if (MissingEntries.Contains((action, index))) return false;
             PlaySequence($"entry_{action:x}_{index}", rate); Entries.Add((action, index, rate)); EntryAction = action; return true;
         }
         public readonly Dictionary<string, float> CastKeys = new();
@@ -363,6 +366,26 @@ public class RemotePcStatesTests {
         Assert.That(b.RotationZ, Is.EqualTo(250f));
     }
 
+    [Test] public void TheHomeCameraModeWithAYUpAxisFixesTheMoveAxes() {
+        // PCBase::vfunc_67 (pcbase.cpp:1335-1339): camera mode 0x11 and the viewer's CameraMgr up axis UNIT_Y
+        // (FUN_140af0210, camera.cpp:1449-1455) give the axes (0, 1, 0) and (-1, 0, 0), whatever the record's camera view
+        var b = new Body { RotationZ = 0 };
+        var sm = new RemotePcStates(b);
+        var s = Rec(1, 1, Vector3.Zero, new Vector2(1, 1), 0f);
+        s.CameraMode = 0x11;
+        s.CameraEuler = new Vector3(0, 0, 30);
+        sm.Push(s); sm.Update(1 / 60f);
+        var free = sm.MoveDirection();
+        bool upY = false;
+        sm.CameraUpIsY = () => upY;
+        Assert.That(sm.MoveDirection(), Is.EqualTo(free));
+        upY = true;
+        var dir = sm.MoveDirection();
+        Assert.That((dir.X, dir.Y, dir.Z), Is.EqualTo((-0.70710677f, 0.70710677f, 0f)).Within(1e-4));
+        sm.SetCameraMode(2);
+        Assert.That(sm.MoveDirection(), Is.EqualTo(free));
+    }
+
     [Test] public void TheCameraTargetsModeReplacesTheSyncedOneUntilTheNextRecord() {
         // CameraMgr::SetTarget's FUN_1416781a0(2) on a pc whose sender ran camera mode 0xe (camera.cpp:895-897): vfunc_67
         // leaves the body facing for the record's camera view; the next record's FUN_1416781a0(m_n54) puts 0xe back
@@ -401,6 +424,21 @@ public class RemotePcStatesTests {
         sm.SequenceEnded(RemotePcStates.ActJumpLand);
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
         // the jump went up about 2h (StartJump(h): v0 = sqrt(2 * 2h * -g))
+    }
+
+    [Test] public void AStuntJumpRecordPlaysTheStuntJumpUpAndDown() {
+        // StateJump::vfunc_9 (statejump.cpp:290-336): sub 0x27 plays STUNT_JUMP_UP (0x46) rising and STUNT_JUMP_DOWN (0x47)
+        // coming down, at rate 1
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.SequenceEnded(RemotePcStates.ActJumpLand);
+        sm.Push(Rec(6, 0x27, b.Position, Vector2.Zero, 0f));
+        Run(sm, 1.5f);
+        Assert.That(b.Played, Does.Contain(RemotePcStates.ActStuntJumpUp));
+        Assert.That(b.Played, Does.Contain(RemotePcStates.ActStuntJumpDown));
+        Assert.That(b.Played, Does.Not.Contain(RemotePcStates.ActJumpUp));
+        Assert.That(b.Played, Does.Not.Contain(RemotePcStates.ActJumpDown));
     }
 
     [Test] public void APcCarryingAModelInCubeModeWalksJumpsAndLandsWithTheCraftSequences() {
@@ -587,6 +625,23 @@ public class RemotePcStatesTests {
         b.CameraLetsTurn = true;
         Run(sm, 0.2f);
         Assert.That(b.RotationZ, Is.EqualTo(90f).Within(1e-3f));
+    }
+
+    [Test] public void TheTurnEndsOnTheWholeDegreeOfTheTargetYaw() {
+        // PCBase::TurnTowardTargetYaw (pcbase.cpp:1395): NormalizeDegrees cuts m_f934 to whole degrees (commonutil.cpp:1520),
+        // so the body stops on 90, not 90.7; a negative target wraps after the cut (-0.6 -> 0, -45.5 -> 315)
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.TargetYaw = 90.7f;
+        Run(sm, 0.5f);
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((90f, 90f)));
+        sm.TargetYaw = -45.5f;
+        Run(sm, 0.5f);
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((315f, 315f)));
+        sm.SetRotationAndTargetYaw(123.4f);
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(123.4f).Within(1e-4f), "facing on the target: the early return keeps the fraction");
     }
 
     [Test] public void TheTurnGateFollowsTheCameraMode() {
@@ -1628,6 +1683,45 @@ public class RemotePcStatesTests {
         Assert.That(b.Position, Is.EqualTo(new Vector3(150, 200, 320)));
     }
 
+    [Test] public void HoldEnterTakesTheRidingFlagTheShadowAndTheHitReset() {
+        // StateHold::vfunc_4 (stateholddata.cpp:178-202): the data's skill row (the record's, or StateHoldData's 0x1312d1f
+        // level 1), FUN_1417ccd50's m_bRiding (the held PC has a ridee), vfunc_31(false), FUN_140cfaf30; vfunc_5 shadow on
+        var b = new Body { Hold = NpcNode() };
+        var sm = new RemotePcStates(b);
+        var shadow = new List<bool>(); sm.ShadowVisible = v => shadow.Add(v);
+        var asked = new List<(int, int)>(); sm.HasSkillLevel = (sk, l) => { asked.Add((sk, l)); return true; };
+        int keys = 0; sm.WeaponKeyChanged = () => keys++;
+        sm.Spawn(); Run(sm, 0.5f);
+        // a record of a hold on an npc: the record's skill and level, not riding
+        shadow.Clear(); int clears = b.Clears;
+        sm.Push(Rec(RemotePcStates.StateHold, 0, Vector3.Zero, Vector2.Zero, 0f, skill: 1234, hold: 4242, holdNode: "n", level: 3));
+        Run(sm, 1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHold));
+        Assert.That(asked, Is.EqualTo(new[] { (1234, 3) }));
+        Assert.That(sm.HoldRiding, Is.False);
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(b.Clears, Is.GreaterThan(clears));
+        // the held actor gone: vfunc_5 turns the shadow on again
+        b.Hold = default; shadow.Clear();
+        Run(sm, 1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateJump));
+        Assert.That(shadow, Does.Contain(true));
+        // the cast's end on a PC with a ridee: StateHoldData's own skill, riding, and the weapon key moves with it
+        b.Hold = NpcNode() with { Kind = HoldKind.Pc, HasRidee = true }; asked.Clear(); shadow.Clear();
+        int k0 = keys;
+        sm.Hold(77, "seat");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHold));
+        Assert.That(asked, Is.EqualTo(new[] { (0x1312d1f, 1) }));
+        Assert.That(sm.HoldRiding, Is.True);
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(keys, Is.EqualTo(k0 + 1));
+        // no row: the fallback, StateJump sub 0x22 (m_nFallbackState 6, m_nFallbackSub 0x22)
+        b.Hold = default; Run(sm, 1f);
+        sm.HasSkillLevel = (_, _) => false; b.Hold = NpcNode();
+        sm.Hold(4242, "n");
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateJump, 0x22)));
+    }
+
     [Test] public void HoldOnAGimbalEdgeKeepsTheRotation() {
         // ToEulerAnglesXYZ returns false at |y| >= pi/2 - 1e-3: vfunc_21 is not called, the position still follows
         var b = new Body { Hold = NpcNode() };
@@ -1688,6 +1782,21 @@ public class RemotePcStatesTests {
         Assert.That(shadow, Is.EqualTo(new[] { false, true }));
         Assert.That(b.RotationZ, Is.EqualTo(12f).Within(1e-3));
         Assert.That(sm.Release(4242), Is.False);                          // not in 0x2b any more
+    }
+
+    [Test] public void FastAtan2IsTheEnginesPolynomial() {
+        // efd::FastATan2 (EEMath.cpp:20-87): within 1e-5 of atan2, (0, 0) = 0, (0, -1) = +pi even for -0
+        for (int i = 0; i < 720; i++)
+        {
+            float a = i * MathF.PI / 360f;
+            float y = MathF.Sin(a) * 3f, x = MathF.Cos(a) * 3f;
+            Assert.That(RemotePcStates.FastAtan2(y, x), Is.EqualTo(MathF.Atan2(y, x)).Within(2e-5f).Or.EqualTo(MathF.Atan2(y, x) + 2 * MathF.PI).Within(2e-5f), $"angle {i}");
+        }
+        Assert.That(RemotePcStates.FastAtan2(0f, 0f), Is.EqualTo(0f));
+        Assert.That(RemotePcStates.FastAtan2(-0f, -1f), Is.EqualTo(MathF.PI));
+        Assert.That(RemotePcStates.FastAtan2(0.5f, 0.5f), Is.EqualTo(0.9998660f - 0.3302995f + 0.1801410f - 0.0851330f + 0.0208351f).Within(1e-6f), "z = 1: the polynomial's own value");
+        Assert.That(RemotePcStates.EulerXYZ(new Vector3(0, 0, -1), new Vector3(0, 1, 0), new Vector3(1, 0, 0), out var edge), Is.False);
+        Assert.That(edge.Z, Is.EqualTo(0f));
     }
 
     [TestCase("gone"), TestCase("dead"), TestCase("stunned")]
@@ -1854,10 +1963,10 @@ public class RemotePcStatesTests {
         var edge = GbRot(0.4f, MathF.PI / 2, 0.3f);
         Assert.That(RemotePcStates.EulerXYZ(edge.Item1, edge.Item2, edge.Item3, out var e), Is.False);
         Assert.That(e.Z, Is.EqualTo(0f));
-        Assert.That(e.X, Is.EqualTo(MathF.Atan2(edge.Item2.X, edge.Item2.Y)).Within(1e-6), "y = -asin(m[0][2]) = +pi/2: the outer else");
+        Assert.That(e.X, Is.EqualTo(RemotePcStates.FastAtan2(edge.Item2.X, edge.Item2.Y)).Within(1e-6), "y = -asin(m[0][2]) = +pi/2: the outer else");
         var low = GbRot(0.4f, -MathF.PI / 2, 0.3f);
         Assert.That(RemotePcStates.EulerXYZ(low.Item1, low.Item2, low.Item3, out var l), Is.False);
-        Assert.That(l.X, Is.EqualTo(-MathF.Atan2(low.Item2.X, low.Item2.Y)).Within(1e-6), "y = -pi/2: the inner else negates");
+        Assert.That(l.X, Is.EqualTo(-RemotePcStates.FastAtan2(low.Item2.X, low.Item2.Y)).Within(1e-6), "y = -pi/2: the inner else negates");
     }
 
     [Test] public void HoldOnAPcWithoutASeatStaysPut() {
@@ -2317,6 +2426,45 @@ public class RemotePcStatesTests {
         Assert.That(ends, Has.Count.EqualTo(2), "an end per pass in 2.5 s");
         Assert.That(ends[0], Is.EqualTo(1.0).Within(Dt));
         Assert.That(ends[1], Is.EqualTo(2.0).Within(2 * Dt));
+    }
+
+    [Test] public void AStunPhaseTheBodyLacksTakesTheEndOfTheSequenceTheBodyPlaysOn() {
+        // StateStun's PlayAnimation of a phase the body lacks starts nothing (the body plays on), and the "end" key of the
+        // sequence it plays on, whichever state played it, is StateStun's EndOfSequence too (CStateManager::OnEndOfSequence,
+        // statemanager.cpp:510-514): the vomit sub (0x43, phase Vomit_A) enters StateIdle at it (statestun.cpp:166-171) and
+        // the buff, still on, enters it again in the same frame
+        const float Dt = 1 / 60f;
+        var e = StunBody();                          // no Vomit_A
+        var sm = new RemotePcStates(new Body()) { Emotion = e, Stunned = static () => true };
+        sm.ChangeState(RemotePcStates.StateIdle);
+        sm.BodySequenceBegun(0, 0.8, 0.8, true, 2);  // an idle the body loops at rate 2: its "end" every 0.4 s
+        Assert.That(sm.BuffStun(5, StunState.SubVomit, "", 100, 100), Is.True);
+        Assert.That(e.Played, Is.Empty, "the body lacks the vomit phase");
+        var ends = new List<double>();
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            if (sm.Cur == RemotePcStates.StateIdle) ends.Add(f * Dt);
+            sm.BuffStun(5, StunState.SubVomit, "", 100, 100);
+        }
+        Assert.That(ends, Has.Count.EqualTo(2), "an end per pass in 1 s");
+        Assert.That(ends[0], Is.EqualTo(0.4).Within(Dt));
+        Assert.That(ends[1], Is.EqualTo(0.8).Within(2 * Dt));
+
+        // a sequence 0.3 s into its 0.5 s clamp (a hit that goes on): its one "end" 0.2 s from now; one without an "end" key none
+        sm.BodySequenceBegun(-0.3, 0.5, 0.5, false, 1);
+        ends.Clear();
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            if (sm.Cur == RemotePcStates.StateIdle) ends.Add(f * Dt);
+            sm.BuffStun(5, StunState.SubVomit, "", 100, 100);
+        }
+        Assert.That(ends, Has.Count.EqualTo(1));
+        Assert.That(ends[0], Is.EqualTo(0.2).Within(Dt));
+        sm.BodySequenceBegun(0, -1, 0.5, true, 1);
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateStun), $"frame {f}: no end key, no end");
+        }
     }
 
     // ---- StateEmotion (0xb) / StateEmotionIdle (0xf) ------------------------------------------------------------------
@@ -3276,6 +3424,88 @@ public class RemotePcStatesTests {
         o.PlayNamed("Emotion_Other_A", 1f);
         so.NamedSequenceEnded();
         Assert.That(so.Cur, Is.EqualTo(RemotePcStates.StatePvpWinLose));
+    }
+
+    [Test] public void IdleBoreSubsPlayTheirBoreEntryAndTheEndStandsAgain() {
+        // StateIdle::FUN_1417ce820 (stateidle.cpp:533-543): unless a BORE sequence plays, FUN_141679170(0x27, sub - 2) at
+        // FUN_1416713c0, entry 0 when the body lacks it; EndOfSequence (:458-482): a BORE sequence's end is sub 1 and the stand
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 4, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.5f);
+        Assert.That(b.Entries, Is.EqualTo(new[] { (RemotePcStates.ActBore, 2, 1f) }), "sub 4 plays BORE entry 2 once");
+        sm.NamedSequenceEnded();
+        Assert.That(sm.Sub, Is.EqualTo(1));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActIdle), "the bore's end plays the stand");
+        // a sub whose entry the body lacks plays entry 0
+        b.MissingEntries.Add((RemotePcStates.ActBore, 3));
+        b.Entries.Clear();
+        sm.Push(Rec(1, 5, b.Position, Vector2.Zero, 1f));
+        Run(sm, 0.3f);
+        Assert.That(b.Entries, Is.EqualTo(new[] { (RemotePcStates.ActBore, 0, 1f) }));
+    }
+
+    [Test] public void IdleEquipPoseAndStuntSubsPlayAndThePoseEndGoesToTheStand() {
+        // stateidle.cpp:351-356 (0xc: vfunc_123(STUNT_IDLE) at rate 1), :432-453 (the equip poses by name at rate 1),
+        // :475-481 (an equip pose's end is sub 1)
+        var b = new Body { Position = Vector3.Zero };
+        var sm = new RemotePcStates(b);
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 0xc, b.Position, Vector2.Zero, 0.4f));
+        Run(sm, 0.3f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActStuntIdle));
+        foreach (var (sub, pose) in new[] { (0x4c, "Equip_Change_Cap_A"), (0x4e, "Equip_Change_Body_A"), (0x51, "Equip_Change_Glove_A"),
+                     (0x52, "Equip_Change_Mantle_A"), (0x53, "Equip_Change_Shoes_A") }) {
+            sm.Push(Rec(1, sub, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.2f);
+            Assert.That(b.Sequences[^1], Is.EqualTo(pose));
+            sm.NamedSequenceEnded();
+            Assert.That(sm.Sub, Is.EqualTo(1), $"0x{sub:x}'s end goes to sub 1");
+            Run(sm, 0.1f);
+            Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActIdle));
+        }
+    }
+
+    [Test] public void IdleFittingSubsRestTheEmotionInTheBattleStanceAndTheFaceOnce() {
+        // stateidle.cpp:404-431: 0xa FITTING_IDLE, 0xb "FittingDoll_Idle_A", 0x16 "Emotion_MusicStart_A", each after
+        // SetEmotion(0) in the battle stance, FUN_14166f8f0(0, 1) when PlayAnimation starts it (false while it plays);
+        // 0x14 / 0x15 the character select bore and its idle, whose end (:466-472) is 0x15
+        var emotions = new List<int>();
+        var b = new Body { Position = Vector3.Zero, BattleStance = true };
+        var face = new Emo();
+        var sm = new RemotePcStates(b) { SetEmotion = emotions.Add, Emotion = face };
+        sm.Spawn();
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.3f);
+        sm.Push(Rec(1, 0xa, b.Position, Vector2.Zero, 0.4f));
+        int rests = face.Rests;
+        Run(sm, 0.5f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActFittingIdle));
+        Assert.That(face.Rests - rests, Is.EqualTo(1), "the face rests as the fitting idle starts, not each frame");
+        Assert.That(emotions, Is.Not.Empty.And.All.EqualTo(0));
+        foreach (var (sub, name) in new[] { (0xb, "FittingDoll_Idle_A"), (0x16, "Emotion_MusicStart_A") }) {
+            sm.Push(Rec(1, sub, b.Position, Vector2.Zero, 0f));
+            Run(sm, 0.2f);
+            Assert.That(b.Sequences[^1], Is.EqualTo(name));
+        }
+        sm.Push(Rec(1, 0x14, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.2f);
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActCharacterSelectBore));
+        sm.SequenceEnded(RemotePcStates.ActCharacterSelectBore);
+        Assert.That(sm.Sub, Is.EqualTo(0x15));
+        Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActCharacterSelectBoreIdle));
+        // 0xd / 0xe play only on MyPC: nothing here, and the end of what played goes to 0x15
+        b.Played.Clear();
+        sm.Push(Rec(1, 0xd, b.Position, Vector2.Zero, 0f));
+        Run(sm, 0.2f);
+        Assert.That(b.Played, Is.Empty);
+        sm.SequenceEnded(RemotePcStates.ActCharacterSelectBoreIdle);
+        Assert.That(sm.Sub, Is.EqualTo(0x15));
     }
 
     [Test] public void ReactPlaysTheRecordsReactorAnimationAndEachRecordEntersAgain() {

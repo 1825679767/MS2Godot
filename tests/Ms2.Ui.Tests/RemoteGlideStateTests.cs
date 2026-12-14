@@ -221,6 +221,27 @@ public class RemoteGlideStateTests
         Assert.That(glide.Motion.StartZ, Is.EqualTo(3000f));
     }
 
+    /// <summary>GetVerticalVelocity (@0x1417c9ad0, stateglide.cpp:326-335): the row's verticalVelocity times 1 + the PC's
+    /// FUN_141662930(0x73), read each frame.</summary>
+    [Test]
+    public void TheVerticalVelocityTakesThePcsSpecialAbilityRate()
+    {
+        var row = Row("verticalVelocity=\"4\"");
+        float bonus = 0.5f;
+        Vector3 Climb(System.Func<float> b)
+        {
+            var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f, b);
+            Assert.That(glide.Load(Skill, Level, GlideId), Is.True);
+            glide.Start(0x7fffffff, false, 0f);
+            return glide.Step(0.1f, Vector3.Zero, 0f, out _);   // (vertical + horizontal) * dt * 100
+        }
+        var none = Climb(null);
+        var with = Climb(() => bonus);
+        Assert.That(with.Z - none.Z, Is.EqualTo(20f).Within(1e-3f), "4 * 0.5 m/s more climb over 0.1 s");
+        bonus = 0f;
+        Assert.That(Climb(() => bonus).Z, Is.EqualTo(none.Z).Within(1e-6f));
+    }
+
     /// <summary>OnAddUser's FUN_141678300(int) (scenestategame.cpp:11288): a glide record with no cell of its own starts at
     /// the height of the cell the add gave.</summary>
     [Test]

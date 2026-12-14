@@ -26,6 +26,8 @@ public sealed class ActionAnims
         WaterIdle = 48, WaterSwim = 49, WaterDash = 50, Revival = 51, Dead = 52, Hit = 53,
         UgcCraftIdle = 54, CraftIdle = 55, CraftRun = 56, CraftWalk = 57, CraftJumpUp = 58, CraftJumpDown = 59, CraftJumpLand = 60,
         HoldIdle = 62, FallDamage = 63, ModePvpDead = 64, ModePvpWin = 65,
+        // StateIdle's subs 0xc, 2-5, 0xa, 0x14 and 0x15 (stateidle.cpp:351-454), loaded on demand
+        StuntIdle = 30, Bore = 39, FittingIdle = 61, CharacterSelectBore = 73, CharacterSelectBoreIdle = 74,
     }
 
     static readonly string[] TypeNames =
@@ -40,7 +42,8 @@ public sealed class ActionAnims
         "REVIVAL", "DEAD", "HIT", "UGC_CRAFT_IDLE", "CRAFT_IDLE", "CRAFT_RUN", "CRAFT_WALK", "CRAFT_JUMP_UP",
         "CRAFT_JUMP_DOWN", "CRAFT_JUMP_LAND", "FITTING_IDLE", "HOLD_IDLE", "FALL_DAMAGE", "MODEPVP_DEAD",
         "MODEPVP_WIN",
-        // 66-74 (actioncontainer.cpp:547-566): no Act of their own, so the body does not load them; a mount plays the stunt jump
+        // 66-74 (actioncontainer.cpp:547-566): 66-72 have no Act of their own, so the body does not load them; a mount plays the
+        // stunt jump
         "HAPPY", "SKILL", "AUTO_REVIVE", "NUTRIENT", "STUNT_JUMP_UP", "STUNT_JUMP_DOWN", "STUNT_JUMP_LAND",
         "CHARACTER_SELECT_BORE", "CHARACTER_SELECT_BORE_IDLE",
     };
@@ -160,6 +163,9 @@ public sealed class ActionAnims
         foreach (Act a in Enum.GetValues<Act>())
         {
             int id = (int)a;
+            // the idle-only actions (StuntIdle .. CharacterSelectBoreIdle) stay out: the setup's bake keeps its keys, and their
+            // sequences bake as seen ones
+            if (a is Act.StuntIdle or Act.Bore or Act.FittingIdle or Act.CharacterSelectBore or Act.CharacterSelectBoreIdle) continue;
             if (id >= TypeNames.Length || !table.TryGetValue(TypeNames[id], out var list) || list[0].Length == 0) continue;
             foreach (var n in list)
                 if (n.Length > 0) yield return n.ToLowerInvariant();
@@ -176,6 +182,9 @@ public sealed class ActionAnims
         if (!lists.TryGetValue(a, out var list) || index < 0 || index >= list.Length || list[index].Length == 0) return null;
         return Sequence(list[index].ToLowerInvariant());
     }
+
+    /// <summary>The action's list length (PCActionGroupDefault's count, FUN_141679120's modulus).</summary>
+    public int Count(Act a) => lists.TryGetValue(a, out var list) ? list.Length : 0;
 
     /// <summary>PCBase::FUN_141679170(type, index)'s name as the action table has it (the name a state passes to
     /// PlayAnimation, which puts the weapon prefix in front, <see cref="Played"/>); null past the list's end.</summary>
@@ -314,7 +323,8 @@ public sealed class ActionAnims
             string key = list[0].ToLowerInvariant();
             // loaded on demand (battle stance, NameAt, the cube mode's carry and build motions, the grabbed body's STUN, another
             // PC's StatePush KNOCK_BACK)
-            if (a is Act.BattleIdle or Act.Stun or Act.KnockBack or Act.CrawlIdle or Act.CrawlCrawling or Act.ModePvpDead or Act.ModePvpWin or (>= Act.UgcCraftIdle and <= Act.CraftJumpLand)) { aa.names[a] = key; continue; }
+            if (a is Act.BattleIdle or Act.Stun or Act.KnockBack or Act.CrawlIdle or Act.CrawlCrawling or Act.ModePvpDead or Act.ModePvpWin or (>= Act.UgcCraftIdle and <= Act.CraftJumpLand)
+                || a is Act.StuntIdle or Act.Bore or Act.FittingIdle or Act.CharacterSelectBore or Act.CharacterSelectBoreIdle) { aa.names[a] = key; continue; }
             if (!lib.HasAnimation(key))
             {
                 var at = ($"{bodyDir}/{key}.kf", list[0]);

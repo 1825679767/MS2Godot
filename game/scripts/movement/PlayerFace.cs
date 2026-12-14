@@ -93,10 +93,11 @@ public partial class Player
     /// (<see cref="FaceEmotion.TextKey"/>; a sequence such as Emotion_Angry_A or Bore_A), an effect_ or ani_eff_ key plays its
     /// effect on the PC (<see cref="EffectKeys"/>: Jump_Damg_A's fall damage voice, the hit voices). The keys are the kf's and the body's
     /// companion xml's (<see cref="ActionAnims.Kf"/>).
-    /// STILL-OPEN: on a mount the steps are the mount's sequence keys (the ridee's TextKeyEvent); the own mount's are not read.
+    /// On a mount the ridee's own sequence keys are read too (<see cref="MountTextKeys"/>).
     /// </summary>
     void BodyTextKeys()
     {
+        MountTextKeys();
         if (Anims == null || Anim == null || string.IsNullOrEmpty(CurrentAnim) || !Anim.IsPlaying()) return;
         if (faceKeyAnim != CurrentAnim) { faceKeyAnim = CurrentAnim; faceKeys.Restart(); EffectKeys.Activated(CurrentAnim); }   // PCBase::AnimActivated
         double pos = Anim.CurrentAnimationPosition;
@@ -112,6 +113,47 @@ public partial class Player
     /// <summary>The body's effect_ and ani_eff_ keys (PCBase::TextKeyEvent, pcbase.cpp:1009-1031), on the own PC with its
     /// object kind 1; set by the live session.</summary>
     public readonly Ms2.Net.Replay.PcEffectKeys EffectKeys = new();
+
+    string mountKeyAnim;
+    readonly Ms2.Net.Replay.TextKeyReader mountKeys = new();
+    /// <summary>The own mount's effect_ / ani_eff_ keys, played on the mount with the own PC's kind (Ridee::vfunc_58,
+    /// ridee.cpp:539-545); set by the live session.</summary>
+    public readonly Ms2.Net.Replay.PcEffectKeys MountEffectKeys = new();
+
+    /// <summary>
+    /// The own ridee's PCBase::TextKeyEvent (pcbase.cpp:997-1031): Ridee (ridee.h:39) keeps it in its CallbackObject slot
+    /// (vftable 0x142f5bb20 slot 4 = 0x14166bf40) and Unk_AnimTable::FUN_140996bc0 (animationcallbackmanager.cpp:121-173)
+    /// registers every key of the mount's sequences with the ridee, so the mount sequence's "run*" / "walk*" keys play the
+    /// ground's step effects (the ridee in a state, not class 0x6200028) and its effect keys play on the mount
+    /// (<see cref="MountEffectKeys"/>). The ridee has no face, so no emo_ key. Read as the body's keys are.
+    /// </summary>
+    void MountTextKeys()
+    {
+        var m = Mount;
+        if (m?.Anim == null || string.IsNullOrEmpty(m.Current) || !m.Anim.IsPlaying()) { mountKeyAnim = null; return; }
+        if (mountKeyAnim != m.Current) { mountKeyAnim = m.Current; mountKeys.Restart(); MountEffectKeys.Activated(m.Current); }
+        double pos = m.Anim.CurrentAnimationPosition;
+        bool wrap = mountKeys.Backwards(pos) && m.Anim.GetAnimation(m.Current)?.LoopMode == Godot.Animation.LoopModeEnum.Linear;
+        var sink = new MountKeySink { Player = this, Sequence = m.Current, State = RideeStateIds.State };
+        mountKeys.Advance(m.TextKeys(m.Current), pos, wrap, ref sink);
+    }
+
+    struct MountKeySink : Ms2.Net.Replay.ITextKeySink
+    {
+        public Player Player;
+        public string Sequence;
+        public int State;
+        public bool Key(double time, string key)
+        {
+            var p = Player;
+            if (Ms2.Net.Replay.GroundEffectGate.StepKey(key, State, ClassRidee)) p.StepKey?.Invoke(key);
+            p.MountEffectKeys.Key(key, Sequence);
+            return true;
+        }
+    }
+
+    /// <summary>Ridee's class id (efd RTTI "Ridee", 0x06200045, ridee.h:1); not the class TextKeyEvent skips.</summary>
+    const int ClassRidee = 0x6200045;
 
     /// <summary>One body key to PCBase::TextKeyEvent's branches: the step keys, the effect keys and the emo_ keys.</summary>
     struct BodyKeySink : Ms2.Net.Replay.ITextKeySink

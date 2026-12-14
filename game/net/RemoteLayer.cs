@@ -1293,10 +1293,11 @@ public sealed partial class RemoteLayer : Node3D
     static void RefreshWeapons(Remote r)
     {
         var st = r.Pc.States;
-        // vfunc_15 allows the hands, vfunc_16 forces them (StateHold not riding; ridees are not modelled, so never riding)
+        // vfunc_15 allows the hands, vfunc_16 forces them (StateHold unless it holds a PC on its ridee, m_bRiding)
         // a change moves the weapons to other bones: a baked body sets its attachments from the bones it read at the swap
-        if (r.Weapons?.SetState(r.InBattle, Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(st.Cur, st.Sub, st.WalkRun),
-            stateForces: Ms2.Ui.Items.WeaponStance.StateForces(st.Cur), inCubeMode: r.Cube.InCubeMode) == true)
+        bool riding = st.Cur == RemotePcStates.StateHold && st.HoldRiding;
+        if (r.Weapons?.SetState(r.InBattle, Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(st.Cur, st.Sub, st.WalkRun, riding),
+            stateForces: Ms2.Ui.Items.WeaponStance.StateForces(st.Cur, riding), inCubeMode: r.Cube.InCubeMode) == true)
             r.Baked?.Rescan();
         // PC::vfunc_60 (pc.cpp:1737-1749): the weapon's prefix while held, else the set name
         string setName = r.SetNames.Name;
@@ -1469,6 +1470,8 @@ public sealed partial class RemoteLayer : Node3D
         pc.States.SkillStopSent = () => LiveSession.Instance?.SendSkillStop(r.Cast.Uid);
         pc.States.Stunned = () => r.Buffs?.IsStunned ?? false;   // IsStunned at StateSkill::vfunc_5 (stateskill.cpp:517)
         pc.States.StunPaused = pc.SetStunPaused;                   // StateStun sub 0x41's FUN_14123d7a0("stun", 1 / 0)
+        // CameraMgr FUN_140af0210 (camera.cpp:1449-1455): the viewer's home camera up axis is UNIT_Y (PCBase::vfunc_67's fixed axes)
+        pc.States.CameraUpIsY = () => LiveSession.Instance?.CameraUp == System.Numerics.Vector3.UnitY;
         // StateEmotion / StateEmotionIdle: the emotion skill's row, the face item's group (PC::vfunc_69), the tag offset
         pc.States.Emotion = pc;
         // StateMicroGameRps::vfunc_3's partner (WorldService::FindPCById, the own PC too): its feet the PC faces
@@ -1491,7 +1494,8 @@ public sealed partial class RemoteLayer : Node3D
         // object kind (query.m_nObject 0, SetActor, bFlag31: stateglide.cpp:142-148, :236-258), the ground probe and the
         // no-fly buff of vfunc_3 (:165-183)
         pc.States.Glide = new Ms2.Ui.Skills.RemoteGlide(id => Glides.Find(id),
-            (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ());
+            (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null, () => FieldBoundsMaxZ(),
+            () => LiveSession.PerMilleAbility(GlideVerticalAbility) ? RiderAbilityRate(r, GlideVerticalAbility) : 0f);   // pc.cpp:2179-2184
         // StateMoveSkill::vfunc_38 (statemanager.cpp:745-754) of StateSwimDash: the record's skill level row
         pc.States.HasSkillLevel = (skill, level) => SkillRows.GetSkillLevelData((uint)skill, level) != null;
         pc.States.ViewerClickMoves = static () => Field.Active?.MouseMoving == true;   // StateClimb::FUN_1417be990 (state.cpp:1541-1567)
@@ -1675,6 +1679,14 @@ public sealed partial class RemoteLayer : Node3D
         return r.Bar;
     }
 
+    /// <summary>PC::vfunc_137 ran the dying (pc.cpp:4595-4605): m_nFF4 / m_n10f0 (<see cref="RemoteDeath.Died"/>), then the PvP
+    /// slow motion of a PC in mode 1 or 10.</summary>
+    static void PcDied(Remote r)
+    {
+        r.Death.Died();
+        LiveSession.Instance?.RemotePcDied(r.Pvp);
+    }
+
     void Drain(int budget = 200)
     {
         while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
@@ -1764,14 +1776,14 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case UserStateEvent us:
                     // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12
-                    if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) uu.Death.Died();
+                    if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) PcDied(uu);
                     break;
                 case UserDeadEvent ud:
                     // OnDeadUser (scenestategame.cpp:6533-6544): a set flag is FUN_141661ba0(1), then vfunc_137, which sets
                     // m_nFF4 and, with a confirm count, m_n10f0 when it ran (pc.cpp:4597-4599)
                     if (!users.TryGetValue(ud.ObjectId, out var du)) break;
                     if (ud.Flag) du.Death.Revival.Flag = true;
-                    if (du.Pc.States.Die(du.HpCur)) du.Death.Died();
+                    if (du.Pc.States.Die(du.HpCur)) PcDied(du);
                     SyncTargetBar(du);   // the target bar reads PCBase's death live; ours is a copy
                     break;
                 case UserRevivalEvent rv:

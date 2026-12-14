@@ -166,8 +166,8 @@ public partial class Player
             MoveState.Swim => SwimRunX ? (byte)0x85 : (byte)0x84,
             MoveState.Jump => (byte)jumpSub,
             MoveState.Land => landRunX ? (byte)0x87 : (byte)0x86,
-            // 7 on water (StateIdle::vfunc_9's MyPC branch, stateidle.cpp:300-318), 9 / 8 in a craft
-            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift),
+            // the bore subs 2-5 and the equip poses last past the frame (PlayerIdle); 7 on water (StateIdle::vfunc_9's MyPC branch, stateidle.cpp:300-318), 9 / 8 in a craft
+            MoveState.Idle => HeldIdleSub >= 0 ? (byte)HeldIdleSub : (byte)Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift),
             MoveState.Ladder => (byte)lsub,
             MoveState.Rope => (byte)rsub,
             MoveState.Climb => (byte)csub,
@@ -620,6 +620,7 @@ public partial class Player
         fallTimerRunning = false;
         ClearHitReport();                                                           // GetHitReport()->FUN_140cfaf30()
         Push.Reset();                                                               // m_pushControl.Reset() (mypc.cpp:2758)
+        CoupleTeleport();                                                           // FUN_14166ccb0()->vfunc_24() (mypc.cpp:2789-2790)
         // CSceneStateGame::OnUserMoveByPortal (@0x141721a30, scenestategame.cpp:5789-5794) ->
         // UISceneGameBeautyShop::FUN_141ac9270 (@0x141ac9270, uiscenegame.cpp:690-696):
         // a portal warp inside the BeautyShop sub-scene (0x620001f) re-enters StateWaitingSelect (0xe).

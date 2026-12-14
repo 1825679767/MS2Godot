@@ -315,8 +315,8 @@ public struct HoldTarget
 /// or Emotion_Pet_A), StateRecall (0x2c, statesummon.cpp:489-531: Object_React_A), StateTreeWatering (0x3e,
 /// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
 /// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
-/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
-/// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
+/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; sub 0x54's normal attack
+/// preview cannot reach another player, see <see cref="WaitingSelectSub"/>), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
 /// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's),
 /// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
 /// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest), StateWeddingEmotion (0x47,
@@ -531,7 +531,9 @@ public sealed class RemotePcStates
         ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33,
         ActModePvpDead = 0x40, ActModePvpWin = 0x41, ActClimbIdle = 0x11, ActClimbLUp = 0x12, ActClimbLCenter = 0x13,
         ActClimbLDown = 0x14, ActClimbRUp = 0x15, ActClimbRCenter = 0x16, ActClimbRDown = 0x17, ActClimbUpLand = 0x18,
-        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b;
+        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b, ActStuntIdle = 0x1e, ActBore = 0x27,
+        ActFittingIdle = 0x3d, ActCharacterSelectBore = 0x49, ActCharacterSelectBoreIdle = 0x4a,
+        ActStuntJumpUp = 0x46, ActStuntJumpDown = 0x47;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -592,7 +594,7 @@ public sealed class RemotePcStates
     /// <summary>Called when the state, its sub state or the walk's run flag changed: the three inputs of State::vfunc_15 (the
     /// weapon-hold answer; WeaponStance.StateHoldsWeapons in Ms2.Ui). Not per frame.</summary>
     public Action WeaponKeyChanged;
-    (int cur, int sub, bool run) weaponKey;
+    (int cur, int sub, bool run, bool riding) weaponKey;
 
     /// <summary>StateDead::vfunc_4 past State::vfunc_4 (statedead.cpp:107-146; FUN_1417b8370, DynamicCast&lt;PC&gt;, holds for
     /// any PC): the branch test (a PvP point, or the field's HasAutoRevivalType1: the revive in place) and the body part:
@@ -846,7 +848,7 @@ public sealed class RemotePcStates
 
     void NotifyWeaponKey()
     {
-        var key = (Cur, Sub, WalkRun);
+        var key = (Cur, Sub, WalkRun, Cur == StateHold && HoldRiding);
         if (key == weaponKey) return;
         weaponKey = key;
         WeaponKeyChanged?.Invoke();
@@ -1033,8 +1035,8 @@ public sealed class RemotePcStates
     /// <summary>
     /// PC::vfunc_137 (pc.cpp:4593-4607; OnUserState state 12 and OnDeadUser, scenestategame.cpp:6533-6544): not in the
     /// death state (0xc) and with no current health <paramref name="hp"/>: FUN_14166ce50(1). Returns whether it ran.
-    /// m_nFF4 and m_n10f0 (set when a confirm count is kept) are the owner's (RemoteDeath.Died). STILL-OPEN: the PvP time
-    /// scale (IsMode1 / IsMode10).
+    /// m_nFF4 and m_n10f0 (set when a confirm count is kept) are the owner's (RemoteDeath.Died), and so is the PvP slow
+    /// motion of a PC in mode 1 or 10 (Ms2.Ui's TimeScaleRamp.PcDied, from RemoteLayer.PcDied).
     /// </summary>
     public bool Die(long hp)
     {
@@ -1415,6 +1417,8 @@ public sealed class RemotePcStates
     {
         pendingHoldId = targetId;
         pendingHoldNode = node ?? "";
+        // a new StateHoldData (stateskill.cpp:2815): its ctor's skill 0x1312d1f level 1 (stateholddata.cpp:106-110)
+        pendingMoveSkill = HoldSkill; pendingMoveLevel = 1;
         ChangeState(StateHold);
     }
 
@@ -1458,7 +1462,7 @@ public sealed class RemotePcStates
         if (r.State == StateGlide) { pendingGlideSkill = r.SkillId; pendingGlideLevel = r.Level; pendingGlideId = r.GlideId; }
         // StateMoveSkill::vfunc_27 is a StateSkillData (state.cpp:1604-1608), whose vfunc_2 reads the skill and level
         // (state.cpp:2067)
-        if (r.State is StateSwimDash or StateClimb) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
+        if (r.State is StateSwimDash or StateClimb or StateHold) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
         // StateUseFurnitureData::vfunc_2 (@0x141282b60, stateusefurnituredata.cpp:147): m_strKey = m_str70
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
         // StateTreeWateringData::vfunc_2 (@0x140ad5380): m_strAnim = m_str70
@@ -1787,8 +1791,8 @@ public sealed class RemotePcStates
     /// The clock is the body's sequence's: it runs on across StateStun's exit and entry, so a snare the buff enters again in
     /// the frame its end left (its body still on Snare_A, which the entry's play without force leaves going) ends again a
     /// pass later.
-    /// STILL-OPEN: the body's plays by other states do not set the clock, so a stun phase the body lacks (it plays nothing)
-    /// does not take the "end" key of the sequence the body plays on, which the client hands to StateStun the same way.
+    /// Every play of the body sets the clock (<see cref="BodySequenceBegun"/>), so a stun phase the body lacks (its play starts
+    /// nothing) takes the "end" key of the sequence the body plays on, whichever state played it.
     /// </summary>
     void StunFrame(float dt)
     {
@@ -1809,8 +1813,10 @@ public sealed class RemotePcStates
             stunPlaysShown = Stun.Plays;
             if (!string.IsNullOrEmpty(Stun.Played) && Emotion != null)
             {
+                int before = bodyPlays;
                 var p = Emotion.Play(Stun.Played, Stun.Force);
-                if (p.Played) stunEnd = SequenceEndClock.Start(bodyTime, p.EndKey, p.Length, p.Loops);
+                // a body that reports its plays set the clock already (with its blend's held start)
+                if (p.Played && bodyPlays == before) stunEnd = SequenceEndClock.Start(bodyTime, p.EndKey, p.Length, p.Loops);
             }
         }
         bool paused = Cur == StateStun && Stun.Paused;
@@ -1819,23 +1825,56 @@ public sealed class RemotePcStates
         StunPaused?.Invoke(paused);
     }
 
+    int bodyPlays;
+
+    /// <summary>
+    /// The body began a sequence, or went on with the one playing (every play: an action's, a named one, a cast's, a hit's, an
+    /// emotion's, StateStun's own). The "end" key it throws is the EndOfSequence of whichever state runs (NiActorManager's
+    /// callback for every sequence, animationcallbackmanager.cpp:163-164, through PCBase::EndOfSequence pcbase.cpp:1045-1048
+    /// to CStateManager::OnEndOfSequence statemanager.cpp:510-514), so it is the clock StateStun reads (<see cref="StunFrame"/>).
+    /// <paramref name="delay"/>: seconds from now to the sequence's time 0 (a BLEND's held first frame; negative for a
+    /// sequence already that far in); <paramref name="endKey"/> negative when it has no "end" key (it never throws one).
+    /// </summary>
+    public void BodySequenceBegun(double delay, double endKey, double duration, bool loops, double speed)
+    {
+        bodyPlays++;
+        stunEnd = SequenceEndClock.Start(bodyTime + delay, endKey, duration, loops, speed);
+    }
+
     // ---- StateHold ---------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// StateHold::vfunc_4 (@0x1417cbcb0, stateholddata.cpp:161-185): StateMoveSkill::vfunc_4 (State::vfunc_4 -> State::vfunc_10
-    /// sets m_f938 = 1f), StopJump, the StateHoldData taken, and the rotation kept (m_kDir) for vfunc_5.
-    /// STILL-OPEN: StateMoveSkill::vfunc_38's skill level row of the data's skill (StateHoldData's 0x1312d1f level 1, or
-    /// the record's m_n64 / m_n6c), whose absence falls back at once, is taken as present; FUN_1417ccd50's m_bRiding (read
-    /// by vfunc_15 / vfunc_16 only), the shadow (vfunc_31(false)) and the hit report reset are not ported.
+    /// StateHold::vfunc_4 (@0x1417cbcb0, stateholddata.cpp:178-202): StateMoveSkill::vfunc_4 (State::vfunc_4 -> State::vfunc_10
+    /// sets m_f938 = 1f; without a level row of the data's skill, vfunc_38 (statemanager.cpp:745-754), the fallback StateJump
+    /// sub 0x22, stateholddata.cpp:146-153), StopJump, the StateHoldData taken, FUN_1417ccd50's m_bRiding (the held PC has a
+    /// ridee: <see cref="HoldRiding"/>), the shadow off (vfunc_31(false)), the rotation kept (m_kDir) for vfunc_5, and the
+    /// hit report reset (FUN_140cfaf30) with ClearCollisionFlags. Every StateHoldData the client makes (the hold action,
+    /// actionkeyobject.cpp:2273, MyPC's, mypc.cpp:3448, the ride passenger's, scenestategame.cpp:12083, the cast's end,
+    /// stateskill.cpp:2815) keeps its ctor's skill 0x1312d1f level 1, which the skill table has (the data test
+    /// HoldSkillLevelRowIsInTheSkillTable), so a retail record never meets the fallback.
     /// </summary>
     void HoldEnter()
     {
         pc.AnimSpeed = 1f;
+        // Deviation: the client's StateMoveSkill::vfunc_4 sends the PC to its fallback and then runs the rest of this enter
+        // (the shadow off, the hit reset); the port stops here, as StateClimb's enter does. No retail record reaches it.
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel)) { ChangeState(StateJump, 0x22); return; }
         pc.StopJump();
         HoldTargetId = pendingHoldId;
         HoldNode = pendingHoldNode;
+        // FUN_1417ccd50 (stateholddata.cpp:222-237): WorldService::FindPCById of the target, riding when it has a ridee
+        var t = pc.FindHoldTarget(HoldTargetId, HoldNode);
+        HoldRiding = t.Kind == HoldKind.Pc && t.HasRidee;
+        ShadowVisible?.Invoke(false);
         holdDir = pc.RotationZ;
+        pc.ClearHits();
     }
+
+    /// <summary>StateHoldData's ctor skill (0x1312d1f, stateholddata.cpp:106-110).</summary>
+    public const int HoldSkill = 0x1312d1f;
+    /// <summary>StateHold::m_bRiding (FUN_1417ccd50): the held PC has a ridee (a ride passenger). StateHold::vfunc_15 and
+    /// vfunc_16 (stateholddata.cpp:383-396) answer 0 while it is set (WeaponStance.StateHoldsWeapons / StateForces).</summary>
+    public bool HoldRiding { get; private set; }
 
     /// <summary>
     /// StateHold::vfunc_3 (@0x1417cbfa0, stateholddata.cpp:204-248): with the held actor alive and its node found, an npc
@@ -1845,7 +1884,6 @@ public sealed class RemotePcStates
     /// unique or not), a PC target without one leaves it; else the fallback state (StateMoveSkill m_nFallbackState 6,
     /// m_nFallbackSub 0x22: StateJump). No vfunc_68 runs: no gravity, no turn. vfunc_21 gets all three angles
     /// (<see cref="TurnByNode"/>; ridee.cpp:1275-1290 for the seat, FUN_140a0b1f0 beameffect.cpp:223-229).
-    /// STILL-OPEN: efd::FastATan2 is taken as the exact atan2.
     /// </summary>
     void HoldMove()
     {
@@ -1885,18 +1923,19 @@ public sealed class RemotePcStates
     }
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-973), radians: y = -asin(m[0][2]); inside
-    /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = atan2(m[1][2], m[2][2]), z = atan2(m[0][1], m[0][0]) and true; past
-    /// +pi/2 x = atan2(m[1][0], m[1][1]), past -pi/2 x = -atan2(m[1][0], m[1][1]), z = 0 and false (not unique).</summary>
+    /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = FastATan2(m[1][2], m[2][2]), z = FastATan2(m[0][1], m[0][0]) and true;
+    /// past +pi/2 x = FastATan2(m[1][0], m[1][1]), past -pi/2 x = -FastATan2(m[1][0], m[1][1]), z = 0 and false (not
+    /// unique). <see cref="FastAtan2"/>.</summary>
     public static bool EulerXYZ(Vector3 row0, Vector3 row1, Vector3 row2, out Vector3 angles)
     {
         float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
         const float Edge = MathF.PI / 2 - 1e-3f;     // EE_HALF_PI - EE_RIGHT_ANGLE_EPSILON
         if (y < Edge && y > -Edge)
         {
-            angles = new Vector3(MathF.Atan2(row1.Z, row2.Z), y, MathF.Atan2(row0.Y, row0.X));
+            angles = new Vector3(FastAtan2(row1.Z, row2.Z), y, FastAtan2(row0.Y, row0.X));
             return true;
         }
-        float x = MathF.Atan2(row1.X, row1.Y);
+        float x = FastAtan2(row1.X, row1.Y);
         angles = new Vector3(y > -Edge ? x : -x, y, 0f);   // +x past +pi/2, -x past -pi/2
         return false;
     }
@@ -1917,14 +1956,45 @@ public sealed class RemotePcStates
     }
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-951) from row 0: y = -asin(m[0][2]), and when y is
-    /// inside (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON, z = atan2(m[0][1], m[0][0]) and true.</summary>
+    /// inside (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON, z = FastATan2(m[0][1], m[0][0]) and true.</summary>
     public static bool EulerZ(Vector3 row0, out float z)
     {
         float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
         const float Edge = MathF.PI / 2 - 1e-3f;     // EE_HALF_PI - EE_RIGHT_ANGLE_EPSILON
         bool unique = y < Edge && y > -Edge;
-        z = unique ? MathF.Atan2(row0.Y, row0.X) : 0f;
+        z = unique ? FastAtan2(row0.Y, row0.X) : 0f;
         return unique;
+    }
+
+    /// <summary>efd::FastATan2 (EEMath.cpp:20-87): the degree 9 polynomial (within 1e-5 of atan) on |z| &lt;= 1, the 1/z
+    /// identity past it, and the quadrant fix; (0, 0) gives 0, (0, x &lt; 0) gives +pi.</summary>
+    public static float FastAtan2(float y, float x)
+    {
+        if (x == 0f && y == 0f) return 0f;
+        float offset = 0f, z;
+        if (MathF.Abs(y) > MathF.Abs(x))
+        {
+            z = x / y;
+            if (z > 0f) offset = MathF.PI / 2;
+            else if (z < 0f) offset = -MathF.PI / 2;
+            else return y > 0f ? MathF.PI / 2 : -MathF.PI / 2;
+        }
+        else
+        {
+            z = y / x;
+            if (z == 0f) return x > 0f ? 0f : MathF.PI;
+        }
+        float z2 = z * z;
+        float r = 0.0208351f;
+        r *= z2; r -= 0.0851330f;
+        r *= z2; r += 0.1801410f;
+        r *= z2; r -= 0.3302995f;
+        r *= z2; r += 0.9998660f;
+        r *= z;
+        if (offset != 0f) r = offset - r;
+        if (y < 0f && x < 0f) r -= MathF.PI;
+        if (y > 0f && x < 0f) r += MathF.PI;
+        return r;
     }
 
     /// <summary>
@@ -2489,6 +2559,7 @@ public sealed class RemotePcStates
                 // StateHold::vfunc_5 (@0x1417cbe70, stateholddata.cpp:188-201): StopJump, the shadow back on
                 // (vfunc_31(true)), the rotation from before the hold (vfunc_21(m_kDir)); the rest is MyPC's
                 pc.StopJump();
+                ShadowVisible?.Invoke(true);
                 Turn(holdDir);
                 break;
             case StateGrabTarget:
@@ -2726,7 +2797,10 @@ public sealed class RemotePcStates
     /// Both moves leave out the motion's ignoreCollisionGroups (nIgnoreGroups, :2862-2865).
     /// The hit pause (feature 0xca: m_f80 grows and nothing moves) never runs here: only SkillTargetRecord::FUN_1417591b0
     /// (skillrecord.cpp:143-156) arms it, for MyPC in StateSkill, so another PC's cast neither holds nor shakes.
-    /// STILL-OPEN: the vfunc_6 flags for vfunc_68 and the lift test of the linear and move controllers are not ported.
+    /// The controller's vfunc_6 handed to vfunc_68 is its m_nType (motioncontroller.cpp:168-171), bNoVelocity
+    /// (<see cref="SkillMotion.NoVelocity"/>); the IsLift term of the linear and move controllers' blocked test is never
+    /// set inside StateSkill (StateHit alone lifts and its exit ends the lift, statehit.cpp:87-92, 136-145; see
+    /// SkillMotion's LinearStep).
     /// </summary>
     void SkillMotion(float dt)
     {
@@ -2891,7 +2965,19 @@ public sealed class RemotePcStates
     /// MyPC's branch only, so a remote keeps the sub it entered with or a record gave. Sub 1 plays the stand (the battle
     /// idle in the battle stance), 7 the water idle, 6 the talk idle, 8 the held lift's idle (0x37, FUN_1417ceca0,
     /// stateidle.cpp:600-608) and 9 the cube mode idle (0x36, FUN_1417ced70, :610-618).
-    /// STILL-OPEN: the bore subs 2-5 (FUN_141679170), 0xa-0x16 and the equip-change subs.
+    /// The rest of the switch (:351-454): 0xc STUNT_IDLE (vfunc_123(0x1e), a ridee's IdleXMotion, at rate 1); 2-5 a BORE
+    /// entry (FUN_1417ce820, :533-543): unless a BORE sequence plays, FUN_141679170(0x27, sub - 2), entry 0 when the body
+    /// lacks it; 0xa FITTING_IDLE (0x3d), 0xb "FittingDoll_Idle_A" and 0x16 "Emotion_MusicStart_A", each after
+    /// SetEmotion(0) in the battle stance (vfunc_65), the face resting when it starts; 0x14 CHARACTER_SELECT_BORE (0x49,
+    /// FUN_1417cee40, :620-624) and 0x15 CHARACTER_SELECT_BORE_IDLE (0x4a, FUN_1417cee90, :626-634) unless playing; the
+    /// equip poses 0x4c, 0x4e, 0x51-0x53 their "Equip_Change_*_A" at rate 1. 0xd and 0xe play 0x49 only on MyPC
+    /// (FUN_1417ce970 / FUN_1417ce9b0, :545-553: FUN_1417b84b0), nothing on a remote PC. The ends are
+    /// <see cref="IdleEndOfSequence"/>.
+    /// Who sends which: MyPC's UpdateIdleTimers (@0x1417cef60) sets the bore subs and UIInventoryDialog::vfunc_26
+    /// (uiinventorydialog.cpp:662-686) the equip poses on a standing PC, so other players see both through the record's
+    /// sub; 0xd / 0xe come from the character list (uicharacterlistdialog.cpp:1693-1700) and 0xa only on an AvatarPC
+    /// (avatarpc.cpp:800, uiavatarbase.cpp:1416-1430); no client code sets 0xb, 0x14 or 0x16 on a PC (every
+    /// FUN_14166cc40 / FUN_1417db230 caller), so a retail record never carries them.
     /// </summary>
     void IdleFrame()
     {
@@ -2930,7 +3016,72 @@ public sealed class RemotePcStates
             case 9:
                 if (!pc.IsAction(ActUgcCraftIdle)) pc.PlayAction(ActUgcCraftIdle, pc.AnimSpeed, false);
                 break;
+            case 0xc:
+                if (!pc.IsAction(ActStuntIdle)) pc.PlayAction(ActStuntIdle, 1f, false);
+                break;
+            case 2: case 3: case 4: case 5:
+                if (!pc.SequenceOfAction(ActBore) && !pc.PlayActionEntry(ActBore, subs[StateIdle] - 2, pc.AnimSpeed))
+                    pc.PlayActionEntry(ActBore, 0, pc.AnimSpeed);
+                break;
+            case 0xa:
+                if (pc.BattleStance) SetEmotion?.Invoke(0);
+                // PlayAnimationById (pcbase.cpp:1531-1534) at FUN_1416713c0; PlayAnimation is false when the sequence plays already
+                // (animationmanager.cpp:273-274), so the face rests once, as it starts
+                if (!pc.IsAction(ActFittingIdle) && pc.PlayAction(ActFittingIdle, pc.AnimSpeed, false)) Emotion?.FaceRest();
+                break;
+            case 0xb:
+            case 0x16:
+            {
+                if (pc.BattleStance) SetEmotion?.Invoke(0);
+                string name = subs[StateIdle] == 0xb ? "FittingDoll_Idle_A" : "Emotion_MusicStart_A";
+                if (!pc.IsNamed(name) && pc.PlayNamed(name, 1f)) Emotion?.FaceRest();
+                break;
+            }
+            case 0x14:
+                if (!pc.SequenceOfAction(ActCharacterSelectBore)) pc.PlayAction(ActCharacterSelectBore, pc.AnimSpeed, false);
+                break;
+            case 0x15:
+                if (!pc.SequenceOfAction(ActCharacterSelectBoreIdle)) pc.PlayAction(ActCharacterSelectBoreIdle, pc.AnimSpeed, false);
+                break;
+            case SubEquipCap: case 0x4e: case 0x51: case 0x52: case SubEquipShoes:
+                pc.PlayNamed(IdleEquipPose(subs[StateIdle]), 1f);
+                break;
         }
+    }
+
+    /// <summary>StateIdle::vfunc_9's equip poses (stateidle.cpp:432-453); 0x4f and 0x50 have none here.</summary>
+    static string IdleEquipPose(int sub) => sub switch
+    {
+        SubEquipCap => "Equip_Change_Cap_A",
+        0x4e => "Equip_Change_Body_A",
+        0x51 => "Equip_Change_Glove_A",
+        0x52 => "Equip_Change_Mantle_A",
+        _ => "Equip_Change_Shoes_A",
+    };
+
+    /// <summary>
+    /// StateIdle::EndOfSequence (@0x1417ce460, stateidle.cpp:458-482), with the ended sequence still the current one: a BORE
+    /// sequence's end is sub 1 and the stand (PlayStandAnimation); CHARACTER_SELECT_BORE's is sub 0x15 and its idle
+    /// (FUN_1417cee90). Then an equip pose's sub goes to 1 and 0xd / 0xe to 0x15. The job sound FUN_1417cf360 plays at
+    /// CHARACTER_SELECT_BORE's end is not played: that sequence plays only in sub 0x14 and MyPC's 0xd / 0xe, and no client
+    /// code sets 0x14 on a PC (see <see cref="IdleFrame"/>), so a remote PC never ends one from a retail record.
+    /// </summary>
+    void IdleEndOfSequence()
+    {
+        if (pc.SequenceOfAction(ActBore))
+        {
+            subs[StateIdle] = 1;
+            int key = pc.BattleStance ? ActBattleIdle : ActIdle;
+            if (!pc.IsAction(key)) { pc.PlayAction(key, pc.AnimSpeed, false); Emotion?.FaceRest(); }
+        }
+        else if (pc.SequenceOfAction(ActCharacterSelectBore))
+        {
+            subs[StateIdle] = 0x15;
+            pc.PlayAction(ActCharacterSelectBoreIdle, pc.AnimSpeed, false);
+        }
+        int sub = subs[StateIdle];
+        if (sub is SubEquipCap or 0x4e or 0x51 or 0x52 or SubEquipShoes) subs[StateIdle] = 1;
+        else if (sub is 0xd or 0xe) subs[StateIdle] = 0x15;
     }
 
     /// <summary>StateWalk's speed by its sub (statewalk.cpp:171-204): 0x19 walk, 0x18 run (a ridee's GetRunSpeed), 0x17 the
@@ -3021,7 +3172,10 @@ public sealed class RemotePcStates
     /// StateLand::vfunc_9 (stateland.cpp:127-162): the landing sequence (JUMP_LAND), or StateIdle when the body has none;
     /// StateLand::EndOfSequence (stateland.cpp:165-186) goes to StateIdle when it ends (<see cref="SequenceEnded"/>).
     /// Carrying a model in cube mode it is the craft landing (0x3c, stateland.cpp:138-143).
-    /// STILL-OPEN: StateLandData's own sequence name.
+    /// StateLandData's own sequence name (stateland.cpp:131-135, :170-172) never reaches another PC: its one maker is
+    /// StateJumpTo::vfunc_9 at an arc's landing ("Jump_Land_A", statejumpto.cpp:136-141), and a remote StateJumpTo has no
+    /// arc (no StateJumpToData, see the StateJumpTo enter); StateLand has no vfunc_27 (stateland.h:13-24), so a record
+    /// carries no StateLandData either.
     /// </summary>
     void LandFrame()
     {
@@ -4096,7 +4250,12 @@ public sealed class RemotePcStates
     /// a PC). 0x4d: SetEmotion(0), "Equip_Change_Idle_A", the rest face (FUN_14166f8f0(0, 1)). A pose (0x4c, 0x4e..0x53)
     /// other than the current sub: SetEmotion(0), its "Equip_Change_*_A" (played again when it is the playing one, the
     /// FUN_14166dc50 compare; PlayPartChangeAnimation for the hair). 0x55: SetEmotion(1), UpdateWeaponAction,
-    /// PlayAnimationById(BATTLE_IDLE). 0x54: SetEmotion(1); its normal attack record (vfunc_102) is not ported.</summary>
+    /// PlayAnimationById(BATTLE_IDLE). 0x54 (statewaitingselect.cpp:109-126): SetEmotion(1) here; its normal attack record
+    /// (CSkillRecord of the weapon's m_nNormalAttack, vfunc_102) cannot reach another player: the only caller that sets 0x54
+    /// is UICharacterCreateDialog::vfunc_26 (@0x1418e3280, uicameraeditdialog.cpp:1500-1517), on the character-create
+    /// preview of the select scene (CSceneStateMulti), before any field, so no state record carries it. The other
+    /// FUN_14166cc40 callers with a variable sub set the fishing subs (fishingmanager.cpp:1243), the instrument subs in
+    /// state 0x2f only (instrumentmanager.cpp:551-558) or an AvatarPC's (uiavatarbase.cpp:1369).</summary>
     void WaitingSelectSub(int n)
     {
         string pose = n switch
@@ -4136,9 +4295,14 @@ public sealed class RemotePcStates
     /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
     /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle;
     /// StatePvPWinLose::EndOfSequence (@0x1412826f0, statepvpwinlose.cpp:64-70) goes to Idle when the sequence is one of
-    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90).</summary>
+    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90); StateIdle's is <see cref="IdleEndOfSequence"/>.</summary>
     public void NamedSequenceEnded()
     {
+        if (Cur == StateIdle)
+        {
+            IdleEndOfSequence();
+            return;
+        }
         // StateWaitingSelect::EndOfSequence (@0x1417ff470, statewaitingselect.cpp:191-208): a pose's end (0x4c, 0x4e..0x53)
         // goes back to the idle pose
         if (Cur == StateWaitingSelect)
@@ -4383,6 +4547,7 @@ public sealed class RemotePcStates
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix
         // (FUN_14166de90), so then the PC stays until a record moves it
         if (Cur == StateFallDamage && action == ActFallDamage && !pc.PlayingSetSequence) ChangeState(StateIdle);
+        if (Cur == StateIdle) IdleEndOfSequence();
     }
 
     /// <summary>
@@ -4410,7 +4575,10 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateJump::vfunc_3 (statejump.cpp:175-214): while the controller jumps, a first direction after a jump from standing
     /// sets the speed to 1 m/s; the air velocity is the direction times the speed and the scale; once the jump has ended
-    /// the PC lands. STILL-OPEN: the jump-to target (FUN_14166dbb0, m_pos920).
+    /// the PC lands. The jump-to target branch (statejump.cpp:182-191: steer toward FUN_14166dbb0's m_pos920 when it is not
+    /// zero) never runs: m_pos920 is ZERO from the PCBase constructor (pcbase.cpp:786) and its only setter,
+    /// PCBase::FUN_14166d9d0 (@0x14166d9d0, pcbase.cpp:1455-1458), has no call or pointer in the exe (a rel32 call/jmp and
+    /// absolute-address scan of .text finds none; the getter's two calls are this vfunc_3's).
     /// </summary>
     void JumpMove(float dt)
     {
@@ -4431,7 +4599,11 @@ public sealed class RemotePcStates
     /// StateJump::vfunc_9 (statejump.cpp:273-341): on the ground it lands; past sqrt(12 / |g|) s plus the apex time of
     /// falling the fall sequence; else rising the jump up (the special one for subs 0x22 / 0x24 when the body has it) and
     /// coming down the jump down; carrying a model in cube mode the craft jump up (0x3a) and down (0x3b) (statejump.cpp:
-    /// 292-299). STILL-OPEN: the stunt subs' 0x46 / 0x47.
+    /// 292-299). Sub 0x27, the stunt jump, plays STUNT_JUMP_UP (0x46) rising and STUNT_JUMP_DOWN (0x47) coming down
+    /// (statejump.cpp:310-336); vfunc_4 / vfunc_8 (:99-102, :223-224) set it from FUN_141676b70, the run flag that
+    /// Ridee::UpdateRunEffects (@0x141705b60, ridee.cpp:717-779) raises while the ridee's run key is held, so it comes in
+    /// the record of a mounted player, whose mount's action table (Ridee::vfunc_123 falls back to PCBase's, ridee.cpp:614-627)
+    /// names the two.
     /// </summary>
     void JumpFrame()
     {
@@ -4439,11 +4611,11 @@ public sealed class RemotePcStates
         if (pc.OnGround) { ChangeState(StateLand); return; }
         if (limit <= pc.FallTimeMs) { pc.PlayAction(ActJumpFall, pc.AnimSpeed, false); return; }
         int sub = subs[StateJump];
-        if (sub is not (0x21 or 0x22 or 0x23 or 0x24)) return;
-        bool special = sub is 0x22 or 0x24;
+        if (sub is not (0x21 or 0x22 or 0x23 or 0x24 or 0x27)) return;
+        bool special = sub is 0x22 or 0x24, stunt = sub == 0x27;
         int anim = pc.CarriesGuide2 ? (pc.Rising ? ActCraftJumpUp : ActCraftJumpDown) : pc.Rising
-            ? (special && pc.HasAction(ActSpecialJumpUp) ? ActSpecialJumpUp : ActJumpUp)
-            : (special && pc.HasAction(ActSpecialJumpDown) ? ActSpecialJumpDown : ActJumpDown);
+            ? (special && pc.HasAction(ActSpecialJumpUp) ? ActSpecialJumpUp : stunt ? ActStuntJumpUp : ActJumpUp)
+            : (special && pc.HasAction(ActSpecialJumpDown) ? ActSpecialJumpDown : stunt ? ActStuntJumpDown : ActJumpDown);
         if (!pc.IsAction(anim)) pc.PlayAction(anim, 1f, false);
     }
 
@@ -4458,7 +4630,11 @@ public sealed class RemotePcStates
     /// StateFall (5); StateGlide then finds no row and enters StateIdle. With the rows: the clock and start height from the
     /// stand cell, StopJump, the idle effect kept on the PC, the name tag and hp bar offsets, AniIdle at the anim rate
     /// (FUN_1416713c0). The MyPC block (the capsule overlap, SendRequestCube, the push reset, :134-139) is the own PC's.
-    /// STILL-OPEN: vfunc_47(false) (unknown; the own glide skips it too).
+    /// vfunc_47(false) (GameObject::vfunc_47 @0x14123db10, gameobject.cpp:968-973) switches the body's mesh update gate off
+    /// (CMeshUpdateGate, unit_14176f2a0: FUN_14176f680 puts the entity back in the per-frame scene graph update, and
+    /// vfunc_55 / vfunc_56 stop throttling it to the client constant's update rate while m_bUnk138 is 0); MyPC::vfunc_47
+    /// only clears m_bUnk138, as the own PC is never throttled. A remote body here is updated every frame and has no
+    /// such gate, which is the state the glide asks for, so there is nothing to port.
     /// </summary>
     void GlideEnter()
     {
@@ -4483,7 +4659,8 @@ public sealed class RemotePcStates
     /// set to the row's horizontal velocity, SetKVelocity of the horizontal move, vfunc_68 of the frame's move with
     /// bNoVelocity and group 0x10 left out); then with onGroundDisable the ground under the feet (FUN_141671a30, or
     /// GetGroundDistance within 200 under 100) lands, and a landing or the no-fly buff (FUN_140970a00) enters StateIdle.
-    /// STILL-OPEN: the class 0x6200044 test that never lands, and the PC's FUN_141662930(0x73) vertical bonus (taken as 0).
+    /// The vertical velocity takes the PC's FUN_141662930(0x73) bonus and the class 0x6200044 (AvatarPC) no-land test is
+    /// never met by another PC (see Ms2.Ui's RemoteGlide).
     /// </summary>
     void GlideMove(float dt)
     {
@@ -4521,7 +4698,8 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateGlide::vfunc_5 (@0x1417c9110, stateglide.cpp:188-207): StateMoveSkill::vfunc_5 (the speed back to the run
     /// speed), StopJump, the offsets 0, the kept effect stopped (FUN_1411a6060), the row cleared, the rest face
-    /// (FUN_14166f8f0(0, 1)). The MyPC FUN_141676060 is the own PC's. STILL-OPEN: vfunc_47(true).
+    /// (FUN_14166f8f0(0, 1)). The MyPC FUN_141676060 is the own PC's. vfunc_47(true) lets the mesh update gate throttle the
+    /// body again (see <see cref="GlideEnter"/>); the remote body has no gate, so it stays updated every frame.
     /// </summary>
     void GlideExit()
     {
@@ -4551,7 +4729,9 @@ public sealed class RemotePcStates
     /// (@0x14166cf40, pcbase.cpp:1310-1340): camera mode 0xe takes the body's facing; else column 0 of
     /// FromEulerAnglesXYZ(the sender's camera rotation), flattened (components under 0.001 dropped) and unit length; the
     /// second axis is -(first x Z); the result is y times the first plus x times the second, unit length.
-    /// STILL-OPEN: camera mode 0x11's fixed axes (CameraMgr FUN_140af0210).
+    /// Camera mode 0x11 (the home camera) with the viewer's camera up axis exactly UNIT_Y (CameraMgr FUN_140af0210, camera.cpp:1449-1455,
+    /// the m_d4 that UgcHomeOptionData::ApplyCamera sets, ugchomebgdata.cpp:166-172) fixes the axes to (0, 1, 0) and (-1, 0, 0)
+    /// (pcbase.cpp:1335-1339): <see cref="CameraUpIsY"/>.
     /// </summary>
     public Vector3 MoveDirection()
     {
@@ -4577,8 +4757,20 @@ public sealed class RemotePcStates
             a = Unit(a);
         }
         var b = -Vector3.Cross(a, Vector3.UnitZ);
+        if (CameraMode == 0x11 && CameraUpIsY?.Invoke() == true)
+        {
+            a = new Vector3(0, 1, 0);
+            b = new Vector3(-1, 0, 0);
+        }
         return Unit(input.Y * a + input.X * b);
     }
+
+    /// <summary>
+    /// The viewer's CameraMgr camera up axis is exactly UNIT_Y (FUN_140af0210, camera.cpp:1449-1455): m_d4 is ZERO from the constructor
+    /// (camera.cpp:753) and only UgcHomeOptionData::ApplyCamera writes it, with the home camera row's up axis (ugchomebgdata.cpp:166-172).
+    /// It is the local camera's, not the sender's; null = never applied.
+    /// </summary>
+    public Func<bool> CameraUpIsY;
 
     static Vector3 Unit(Vector3 v)
     {
@@ -4586,13 +4778,21 @@ public sealed class RemotePcStates
         return l > 1e-6f ? v / l : Vector3.Zero;    // efd::Point3::Unitize leaves a zero vector at zero
     }
 
-    /// <summary>PCBase::TurnTowardTargetYaw (@0x14166d630, pcbase.cpp:1390-1414): the body turns toward the target yaw at
-    /// the turn speed, the short way, and stops on it; the result is normalised (FUN_140291bc0).</summary>
+    /// <summary>
+    /// PCBase::TurnTowardTargetYaw (@0x14166d630, pcbase.cpp:1390-1414): the body turns toward the target yaw at the turn
+    /// speed, the short way, and stops on it. NormalizeDegrees (@0x140291b70, commonutil.cpp:1518-1525) cuts m_f934 to
+    /// whole degrees in place (:1395), so the turn ends on the whole degree (<see cref="WholeDegrees"/>): a fractional
+    /// target only stays when the facing already equals it (the early return, :1393, as SetRotationAndTargetYaw leaves it).
+    /// FUN_140291bc0 (:1412) also cuts each frame's facing to whole degrees; that cut is left out on purpose. At
+    /// 60 fps and the turn speeds here a frame's step is several degrees and the cut changes the facing by less than a
+    /// degree on the way. At a high frame rate a step under one degree is cut back to the facing it started from on the
+    /// increasing side, so the turn stops short of its target. The end facing is the same either way.
+    /// </summary>
     void TurnTowardTargetYaw(float dt)
     {
         float z = pc.RotationZ;
         if (z == TargetYaw) return;
-        float target = Normalize(TargetYaw);
+        float target = WholeDegrees(TargetYaw);
         TargetYaw = target;
         float step = pc.TurnSpeed * dt;
         if (z < target)
@@ -4608,8 +4808,7 @@ public sealed class RemotePcStates
         Turn(Normalize(z));
     }
 
-    /// <summary>Into [0, 360); unlike NormalizeDegrees it keeps the fraction (STILL-OPEN: TurnTowardTargetYaw truncates,
-    /// pcbase.cpp:1390-1414).</summary>
+    /// <summary>Into [0, 360), keeping the fraction (the turn's frame facing, <see cref="TurnTowardTargetYaw"/>).</summary>
     static float Normalize(float d)
     {
         while (d < 0f) d += 360f;

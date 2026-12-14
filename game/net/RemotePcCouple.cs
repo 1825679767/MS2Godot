@@ -9,8 +9,13 @@ namespace Ms2Godot.Net;
 /// (<see cref="RemotePcStates.CoupleEntered"/>). The parts that are MyPC's (Stop and its BuddyEmote mode 6, the held item's
 /// SendRequestCube) do nothing here: FUN_1417b84b0 is null for this PC, so a partner gone, too far or out of the state
 /// leaves the PC in the state until its next record.
-/// STILL-OPEN: the loop effects on the path's centre node (AddEffect / RemoveEffect from the text keys) and the
-/// teleport effect.
+/// Not ported, as no retail PC reaches them here: the loop effects on the path's centre node (TextKeyEvent @0x140b81a30,
+/// statecoupleemotion.cpp:701-730, AddEffect / RemoveEffect) need a loopstart_effect_ / loopend_effect_ / loopreset_effect_
+/// key, which no couple sequence of the data has (CoupleEmotionTableTests.EveryCoupleEmotionPlays); the teleport effect
+/// (vfunc_24 @0x140b811d0, :560-618, with its ground drop and yaw) runs for another PC only from PC::FUN_1416629d0
+/// (pc.cpp:3313-3354), which CSceneStateGame::OnUserMoveByPortal (scenestategame.cpp:5775-5795) calls for a moved object
+/// that is not the MyPC; LiveSession handles that packet only for the own object, as the server sends it only to the
+/// moved player's own session.
 /// </summary>
 public sealed partial class RemotePc
 {

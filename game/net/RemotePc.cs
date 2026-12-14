@@ -459,7 +459,9 @@ public sealed partial class RemotePc : IRemotePc
     /// The flat direction (length cos tilt) is made unit length here with the same distance, as CPhysXHelper::CastRay
     /// normalizes the ray's direction and keeps m_maxDist (physxhelper.cpp:198-207); a vertical move casts no flat ray
     /// (CastRay returns on a zero direction).
-    /// STILL-OPEN: each IntersectRay returns a Godot Dictionary (up to 4 per moving remote PC per frame, as Ray does).
+    /// The up to 4 casts per moving remote PC per frame allocate nothing on the 4.8 SDK the game builds with: RayQuery.Cast
+    /// takes IntersectRayInto into its one shared result (GODOT4_8_OR_GREATER); only the 4.7.2 fallback build gets a
+    /// Dictionary per cast, disposed at once.
     /// </summary>
     public bool LedgeAhead(System.Numerics.Vector3 dir, float dist, float height, float up) =>
         LedgeAhead(Body.GlobalPosition, dir, dist, height, up, blocked ??= Blocked);
@@ -800,7 +802,7 @@ public sealed partial class RemotePc : IRemotePc
         if (name == currentName && !restart && wasPlaying) { Anim.SpeedScale = rate; currentAct = action; return true; }
         bool stopped = stoppedSequence && name == currentName;
         stoppedSequence = false;
-        PlayBlended(name);
+        PlayBlended(name, rate);
         if (restart && name == currentName && wasPlaying) Anim.Seek(0, true);   // a forced play of the playing sequence reactivates it from 0 (animationmanager.cpp:274-284)
         else if (stopped) Anim.Seek(0, true);     // a stopped sequence (StopAnimation) plays again from 0, not from where it was held
         Anim.SpeedScale = rate;
@@ -863,7 +865,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (key == null) return false;      // a key from ActionAnims is a loaded sequence
         if (key == currentName && Anim.IsPlaying()) { Anim.SpeedScale = rate; return true; }
-        PlayBlended(key);
+        PlayBlended(key, rate);
         Anim.SpeedScale = rate;
         currentAct = -1; currentName = key; textKeys.Restart();
         SequenceBegun();
@@ -1069,9 +1071,29 @@ public sealed partial class RemotePc : IRemotePc
 
     void SequenceBegun()
     {
+        BodyEndClock();
         pass.Start(); sequenceWrapped = false;
         Baked?.Begun(currentName, playedBlend);
         playedBlend = 0;
+    }
+
+    /// <summary>The "end" key of the sequence just played or gone on with, for the running state
+    /// (<see cref="RemotePcStates.BodySequenceBegun"/>): from its time 0 after a BLEND's held first frame, else from its
+    /// position, at its playing speed (the SpeedScale times the play's custom speed; the hold plays at custom speed 0). A
+    /// mount body has no StateStun (ridee.cpp:365-374) and a sequence without a kf has no "end" key: no throw to come.</summary>
+    void BodyEndClock()
+    {
+        if (Mount == null && Anims != null && currentName != null && Anims.Kf.TryGetValue(currentName, out var kf))
+        {
+            double rate = blendHold >= 0 ? Anim.SpeedScale : Anim.GetPlayingSpeed();
+            if (rate > 0)
+            {
+                double delay = blendHold >= 0 ? blendHold / rate : -Anim.CurrentAnimationPosition / rate;
+                States.BodySequenceBegun(delay, SequenceEndClock.EndKey(kf.TextKeys), kf.Duration, kf.Cycle == 0, rate);
+                return;
+            }
+        }
+        States.BodySequenceBegun(0, -1, 0, false, 1);
     }
 
     /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>), null on the skeleton's.</summary>
@@ -1084,20 +1106,24 @@ public sealed partial class RemotePc : IRemotePc
     /// destination on its first frame while the source eases out (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117:
     /// TRANSDEST, m_bHoldDestFrame); it starts from that frame when the blend ends (NiControllerSequence.cpp:389-406,
     /// <see cref="TickBlendHold"/>), as the local player's PlaySequence. The play speed is the SpeedScale's (custom speed 1).
+    /// The blend lasts the KFM's seconds of real time at any <paramref name="rate"/>: the rate is only the sequence's frequency
+    /// (the actor manager's value times the data's, NiControllerSequence.cpp:747; PCBase::PlayAnimation to
+    /// NiActorManager::SetTargetAnimation), while the TRANSDEST blend and the source's ease-out run on the manager's
+    /// unscaled update time against start + the transition's duration (NiActorManager.cpp:710-724,
+    /// NiControllerSequence.cpp:339-406). The AnimationPlayer's blend clock runs at its SpeedScale (the rate), so the blend
+    /// and the hold are given as that duration times |rate|.
     /// </summary>
-    void PlayBlended(string key)
+    void PlayBlended(string key, float rate)
     {
         double b = Blend(key, out bool hold);
         hold &= b > 0;
+        b *= rate != 0 ? Math.Abs(rate) : 1f;
         Anim.Play(key, b, hold ? 0f : 1f);
         blendHold = hold ? (float)b : -1f;
         playedBlend = (float)b;
     }
 
     // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none.
-    // STILL-OPEN: Gamebryo's TRANSDEST blend runs on the sequence time at the play's frequency, so a remote at rate 1.3 holds
-    // (and fades) 1/1.3 as long here; hold and fade stay in step. Passing b * |rate| as the blend to Anim.Play would take
-    // the client's time at any rate.
     float blendHold = -1f;
 
     /// <summary>The end of a BLEND: the held destination starts from its first frame.</summary>
@@ -1150,8 +1176,10 @@ public sealed partial class RemotePc : IRemotePc
     }
 
     /// <summary>The body's effect_ and ani_eff_ keys (PCBase::TextKeyEvent, pcbase.cpp:1009-1031), played on this PC with its
-    /// object kind 3; set by the remote layer. STILL-OPEN: on a mount the keys read are the mount's sequence's, whose effect
-    /// keys are not played here (whether the ridee's keys reach PCBase::TextKeyEvent is not traced).</summary>
+    /// object kind 3; set by the remote layer. A ridee plays its mount sequence's keys the same way: Ridee (ridee.h:39) keeps
+    /// PCBase::TextKeyEvent in its CallbackObject slot (vftable 0x142f5bb20 slot 4 = 0x14166bf40), Unk_AnimTable::FUN_140996bc0
+    /// (animationcallbackmanager.cpp:121-173) registers every key of every sequence of an object's actor with the object as
+    /// the callback, and the insert's actor is the ridee with the rider's kind (Ridee::vfunc_58, ridee.cpp:539-545).</summary>
     public readonly PcEffectKeys EffectKeys = new();
     string effectKeySequence;
 
@@ -1164,7 +1192,7 @@ public sealed partial class RemotePc : IRemotePc
         {
             var pc = Pc;
             if (GroundEffectGate.StepKey(key, pc.States.Cur, ClassPc)) pc.PlayEffects(key);
-            if (pc.Mount == null) pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031)
+            pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031), a ridee's too
             pc.FaceTextKey(key);                      // the emo_ keys of the target sequence (pcbase.cpp:1032-1039)
             if (Cast) pc.States.CastTextKey(key, (float)time);
             else pc.States.StateTextKey(key);         // the state's TextKeyEvent (StateCrawl::TextKeyEvent)

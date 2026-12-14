@@ -98,6 +98,18 @@ public class CouplePathTests
         Assert.That(angles, Is.Not.Null);
         Assert.That(angles.Value.Z, Is.EqualTo(-45f).Within(0.01f));
     }
+    [Test]
+    [GameData]
+    public void TeleportAnglesAreTheOwnerNodesPlusTheEndAngles()
+    {
+        var p = CouplePath.Load(Nif(BallToss), "B", "A");
+        // B is turned 225 degrees in the nif (-135 in the client's turn sense); the end angles add on top, no parent swap
+        var a = p.TeleportAngles(new Vector3(0, 0, 90));
+        Assert.That(a.X, Is.EqualTo(0f).Within(0.01f));
+        Assert.That(a.Y, Is.EqualTo(0f).Within(0.01f));
+        Assert.That(a.Z, Is.EqualTo(-135f + 90f).Within(0.01f));
+    }
+
     /// <summary>
     /// SyncWithPartner runs each frame for each couple PC: UpdateNif then the owner's pose. Over every couple path nif of the
     /// data (both actors), a frame allocates no managed memory once the path is loaded: the node transforms, the end angles'
