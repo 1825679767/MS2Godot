@@ -5778,6 +5778,32 @@ public partial class LiveSession : Node
                     Shot("guild_events_page.png");
                     break;
                 }
+                case "useskill":
+                {
+                    // the personal skill page (MemberSkill) after the 24 h wait: the page, a personal skill used over the player's mesos,
+                    // then the page again with the running skill's remaining time
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    guildHud.GuildDialog.OpenCategoryPage("MemberSkill");
+                    await Frames(180);
+                    Shot("guild_personal_before.png");
+                    var gb = Instance.Guilds;
+                    int pid = gb.SkillTable?.PersonalSkillIds().FirstOrDefault(i => gb.SkillTable.Get(i, gb.SkillLevel(i)) is { } sk && gb.GuildLevel >= sk.RequireLevel) ?? 0;
+                    GD.Print($"live: guild personal skill {pid} (can use {gb.Me != null && gb.ServerTime() >= gb.Me.Fc8 + 86400}, join {gb.Me?.Fc8}, now {gb.ServerTime()}) use {(pid != 0 && gb.UsePersonalSkill(pid) ? "sent" : "not sent")}");
+                    await Frames(60 * 8);
+                    var usedSkill = gb.SkillTable?.Get(pid, gb.SkillLevel(pid));
+                    GD.Print($"live: guild personal skill {pid} after: effect {usedSkill?.AdditionalEffectId} level {usedSkill?.AdditionalEffectLevel}, mesos {gb.Mesos()}, remain {(usedSkill is { } us ? gb.PersonalSkillRemainSec(us) : -1)} s, own effect {(usedSkill is { } u2 && gb.HasOwnEffect?.Invoke((uint)u2.AdditionalEffectId, (ushort)u2.AdditionalEffectLevel) == true)}");
+                    // the page is made once per window: a new window builds the list again with the running skill
+                    guildHud.GuildDialog.Close();
+                    await Frames(60);
+                    guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180);
+                    guildHud.GuildDialog.OpenCategoryPage("MemberSkill");
+                    await Frames(180);
+                    Shot("guild_personal_after.png");
+                    await Frames(600);
+                    Shot("guild_personal_after2.png");
+                    break;
+                }
                 case "skill":
                 {
                     // the Skill page, as it is now (the 24 h lock of the personal skills, a running skill's remaining time)
