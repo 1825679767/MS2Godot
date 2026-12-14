@@ -163,6 +163,11 @@ public class PoolThreadEngineCallTests
             "engine) outside the gate, then the Image built, loaded and handed over under EngineCalls.Gate while the quit has not " +
             "closed it and the service has not left (its _ExitTree disposes the images not yet taken under the same gate); " +
             "_Process hands it to the main thread, which renames the file and makes the texture"),
+        new("net/ProfileImageService.cs", "Task.Run(() => s.DecodeOffThread(g, into))", null,
+            "a ranking board picture already in the download folder (Warm): the same DecodeOffThread as a download, so the capped " +
+            "file read (System.IO) and the header check (UgcImageInfo, no engine) run outside the gate and the Image is built, " +
+            "loaded and handed over under EngineCalls.Gate while the quit has not closed it and the service has not left; " +
+            "_Process hands it to the main thread, which makes the texture (or deletes a file that is not such a picture)"),
         new("net/ProfileImageService.cs", "Task.Run(() => DecodeLookOffThread(g, into))", null,
             "a cube look (a downloaded one or one already in the folder, both through DecodeLook): the capped file read (System.IO) " +
             "and the look's DDS cut out of it (CubeLooks.LookDds, no engine) outside the gate, then the Image loaded through the " +
