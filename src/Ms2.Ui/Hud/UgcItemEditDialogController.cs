@@ -269,7 +269,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// <summary>
     /// FillDesignEntry (@0x141b3f3a0, uiugcitemeditdialog.cpp:948-970): null without item data or a slot (ASSlot::SetItemById at the
     /// design grade, count 1); else iconData, itemID, itemName (FUN_141811980(1, id)), slotMax 1, gender (FUN_140222b30 of the item's
-    /// genderLimit), category and displayOrder. STILL-OPEN: SetDesignPrice's sale text (only eventSale is set).
+    /// genderLimit), category and displayOrder, then SetDesignPrice (@0x141b3f960, uiugcitemeditdialog.cpp:1000-1016): only for a
+    /// new design (no edit item), the list price grouped when it differs from the sale price (else ""), the sale price as the
+    /// price text with its currency's icon (FUN_1418fec00) and eventSale. STILL-OPEN: SetSaleTag (the sale tag is not in
+    /// <see cref="UgcDesignInfo"/>).
     /// </summary>
     internal Dictionary<string, object> FillDesignEntry(UgcDesignInfo d)
     {
@@ -277,12 +280,19 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         if (data == null) return null;
         var slot = new List<(string, object)>();
         if (!Ms2.Ui.Items.ItemSlot.BuildById(slot, d.ItemId, d.ItemGrade, 1, Model, Model.ItemSlotSources)) return null;
-        return new Dictionary<string, object>
+        var row = new Dictionary<string, object>
         {
             ["iconData"] = Host.Obj(slot.ToArray()), ["itemID"] = (uint)d.ItemId, ["itemName"] = Model.Tables.ItemName(d.ItemId),
             ["slotMax"] = 1, ["gender"] = GenderCode(data.GenderLimit), ["category"] = d.Category, ["displayOrder"] = d.DpOrder,
-            ["eventSale"] = EventSale,
         };
+        if (EditItemUid == 0)
+        {
+            long sale = UnitPrice(d);
+            row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
+            row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
+            row["eventSale"] = EventSale;
+        }
+        return row;
     }
 
     /// <summary>FUN_140222b30(n, 0) (unit_1402226b0_featureenumhelpers.cpp:148-157): genderLimit 2 is 3 (all), 0 is 1, 1 is 2, else 0.</summary>

@@ -359,6 +359,24 @@ public class UgcItemEditDialogTests
         Assert.That(UgcItemEditDialogController.FormatPrice(model, 10, 5), Does.Contain("export_common_icon_rbmerat"));
     }
 
+    /// <summary>SetDesignPrice (uiugcitemeditdialog.cpp:1000-1016), a design row of the list: the list price only when it is not
+    /// the sale price, the sale price with its currency's icon; nothing of the price while an item is edited.</summary>
+    [GameData]
+    [Test] public void ADesignRowCarriesItsPriceAndSalePrice() {
+        var r = new Rig();
+        int id = r.DesignId();
+        var merat = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
+        Assert.That(merat, Is.Not.Null);
+        Assert.That(merat["price"], Is.EqualTo("1,000"));
+        Assert.That((string)merat["salePrice"], Does.Contain("export_common_icon_merat").And.Contain("500"));
+        var meso = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 1, 20000, Price: 20000));
+        Assert.That(meso["price"], Is.EqualTo(""));
+        Assert.That((string)meso["salePrice"], Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
+        r.C.EditItemUid = 5;
+        var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 500, Price: 1000));
+        Assert.That(edit.ContainsKey("price") || edit.ContainsKey("salePrice") || edit.ContainsKey("eventSale"), Is.False);
+    }
+
     [GameData]
     [Test] public void ANoAnswerSendsNothing() {
         var r = new Rig();
