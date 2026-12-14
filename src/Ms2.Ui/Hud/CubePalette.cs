@@ -176,7 +176,8 @@ public sealed class CubePaletteContext
     /// null locks nothing.</summary>
     public Func<int, bool> CubeLocked;
     /// <summary>CGameRule::FUN_14047bc50(filter, priceCount, price) (ugccubepalette.cpp UGCCube::FUN_140def620): the sale price.
-    /// STILL-OPEN: the sale table is not recovered; null = the row's price.</summary>
+    /// The client walks its sale events (gamerule.cpp:1985-2003) and returns the row's price when none matches; null = the row's
+    /// price, the same answer with no sale event.</summary>
     public Func<HousingTable.Row, long> SalePrice;
     /// <summary>CubeMapInformationService::FUN_1410c3650, the plot mode (1 or 3 counts the placed cubes).</summary>
     public Func<int> PlotMode;

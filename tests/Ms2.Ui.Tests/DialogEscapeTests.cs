@@ -440,9 +440,10 @@ public class DialogEscapeTests
     /// uidialog.cpp:494), so the Esc key (UIDialog::vfunc_13, uidialog.cpp:846), the field Esc's open-dialog test
     /// (FUN_141274df0) and CloseAllDialogs (CUIService::IsDialogClosable, uiservice.cpp:1005) pass it by. The client list is
     /// all 60 ctor calls; the ones with no controller are UIBeautyShopDevDialog, UIDebugPacketDialog,
-    /// UIDungeonExpenseRewardDialog, UIGameModeSelectDialog, UIRegionListDialog, UITutorialSkipDialog, the login scene's
-    /// UICharacterCreateDialog (uicameraeditdialog.cpp:1249) and UIMessengerBrowser (uimessenger.cpp:2695, the chat browser
-    /// is not a dialog here). The housing point window and the home info panel are GitHub issue #144: Esc closed them on ours
+    /// UIDungeonExpenseRewardDialog, UIGameModeSelectDialog, UIRegionListDialog, UITutorialSkipDialog and UIMessengerBrowser
+    /// (uimessenger.cpp:2695, the chat browser is not a dialog here). The login scene's UICharacterCreateDialog
+    /// (uicameraeditdialog.cpp:1249) has its controller outside this assembly (the game's CharacterCreateController, not a
+    /// dialog there), so it is not in this list either. The housing point window and the home info panel are GitHub issue #144: Esc closed them on ours
     /// and opened the game menu on the client.</summary>
     static readonly (string Client, Type Ours)[] FlagZeroDialogs =
     {

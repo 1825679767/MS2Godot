@@ -56,7 +56,7 @@ public sealed class PvPGuildTeamDialogController : UiController
         }
         return Host.Player.Root == null ? null : Walk(Host.Player.Root);
     }
-    /// <summary>The ctor's SetTweenEnabled(0) and SetFlag(0, 1) (uipvpguildteamdialog.cpp:146-147): always on (UIDialog::vfunc_56),
+    /// <summary>The ctor's SetTweenEnabled(0) and SetFlag(0, 1) (uipvpguildteamdialog.cpp:147 / :148): always on (UIDialog::vfunc_56),
     /// so the Esc key, the field Esc's open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846;
     /// CUIService::IsDialogClosable, uiservice.cpp:1005). Flag 0, not flag 1: the open and close sounds are not played either.</summary>
     public override bool AlwaysOn => true;

@@ -5000,6 +5000,26 @@ public partial class LiveSession
                 live.SendCraftModeOff();
                 await until(() => !live.CubeCraft.InCubeMode && live.PaletteHotKey == null, 60 * 10); await frames(60);
                 Check($"{step}: the build mode off closes the palette", live.PaletteHotKey == null);
+                // GitHub issue #144: out of the build mode the palette no longer takes the Esc (it only left the build mode,
+                // uiugccubepalettedialog.cpp:955-959), so this press runs the close-all; the panels marked always on stay
+                foreach (bool down in new[] { true, false })
+                {
+                    Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = down });
+                    await frames(2);
+                }
+                await frames(60);
+                GD.Print($"live: combat {step}: second Esc system menu:{hud.SystemMenuOpen}");
+                Check($"{step}: the close-all Esc out of the build mode keeps the interior design rank and the architect score panels open", hud.WindowOpenScripted("housingpoint") && hud.WindowOpenScripted("homeinfo"));
+                Shot("palette_esc2.png");
+                if (hud.SystemMenuOpen)
+                {
+                    foreach (bool down in new[] { true, false })
+                    {
+                        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = down });
+                        await frames(2);
+                    }
+                    await frames(30);
+                }
                 GD.Print($"live: combat {step} done");
                 continue;
             }
