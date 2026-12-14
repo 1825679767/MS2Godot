@@ -23,7 +23,7 @@ public class ChatWeddingLinkFeatureTests
 
     sealed class Rig
     {
-        public readonly List<string> Notices = new();
+        public readonly List<(string Text, int Type, bool Log)> Notices = new();
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<ulong> Entered = new();
         public HomeVisitState State = Facts();
@@ -37,7 +37,7 @@ public class ChatWeddingLinkFeatureTests
             {
                 Model = new UiModel(tables) { HasLocalPlayer = true },
                 FeatureEnabled = id => FeatureOn && id == MessengerBrowser.WeddingFeature,
-                ShowSystemNotice = (t, type, log) => Notices.Add(t),
+                ShowSystemNotice = (t, type, log) => Notices.Add((t, type, log)),
                 ShowBox = Boxes.Add,
                 Wedding = Manager,
                 WeddingFacts = () => State,
@@ -80,6 +80,7 @@ public class ChatWeddingLinkFeatureTests
             Assert.That(box.Msg, Is.EqualTo(Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(0xbfb), "Alpha", "Beta")));
             if (tables.Common(0xbfb).Contains("{0}")) Assert.That(box.Msg, Does.Contain("Alpha").And.Contain("Beta"));   // the GMS2 data has no 0xbfb text: the box text is then empty, as the client formats it
             Assert.That(box.ArgLong(0, 0), Is.EqualTo(9007199254740993L), "the id is _wtoi64 of the first argument");
+            Assert.That((box.Btn0, box.Btn1), Is.EqualTo((MessageBoxData.Common(0x477), MessageBoxData.Common(0x478))), "SetButtonPreset(1): yes/no");
             Assert.That(r.Entered, Is.Empty, "nothing before the answer");
 
             Assert.That(box.Callback(0, box), Is.True);
@@ -132,7 +133,7 @@ public class ChatWeddingLinkFeatureTests
                 r.Notices.Clear();
                 r.Link();
                 Assert.That(r.Boxes, Is.Empty, what);
-                Assert.That(r.Notices, notice == 0 || N(notice).Length == 0 ? Is.Empty : Is.EqualTo(new[] { N(notice) }), what);   // an empty common string shows no notice
+                Assert.That(r.Notices, notice == 0 || N(notice).Length == 0 ? Is.Empty : Is.EqualTo(new[] { (N(notice), 1, false) }), what);   // an empty common string shows no notice
             }
             r.State = Facts(local: false);
             Expect("no local player: false without a notice", 0);

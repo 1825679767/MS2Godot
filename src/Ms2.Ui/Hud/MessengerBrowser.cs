@@ -820,11 +820,18 @@ public sealed class MessengerBrowser
 
     /// <summary>FUN_141275260 (unit_141274d10_uihelpers.cpp:267): the common string of the id, unless empty, through
     /// ShowSystemNotice(text, 1, 1).</summary>
-    public void Notice(int id)
+    public void Notice(int id) => Notice(id, true);
+
+    /// <summary>FUN_141275260(id, 1, log): the same with the chat log flag of the caller; the wedding refusals pass 0.</summary>
+    void Notice(int id, bool log)
     {
         string text = Tables.Common(id);
-        if (!string.IsNullOrEmpty(text)) ShowSystemNotice?.Invoke(text, 1, true);
+        if (!string.IsNullOrEmpty(text)) ShowSystemNotice?.Invoke(text, 1, log);
     }
+
+    /// <summary>The refusals of WeddingManager::CanStartWedding: FUN_141275260(id, 1, 0) (weddingmanager.cpp:1202-1225), the center
+    /// notice without a chat log line.</summary>
+    void WeddingNotice(int id) => Notice(id, false);
 
     internal bool IsFeatureEnabled(int id) => Feature(id);
 
@@ -1100,7 +1107,7 @@ public sealed class MessengerBrowser
 
     /// <summary>
     /// SendWeddingInvitation (@0x1418fdfd0, uicommon.cpp:650-663): feature 0x104 on, a local pc, the wedding manager,
-    /// <see cref="WeddingManagerState.CanStartWedding"/> (its refusal notices go through <see cref="Notice(int)"/>), then
+    /// <see cref="WeddingManagerState.CanStartWedding"/> (its refusal notices go through the center notice without a chat line), then
     /// <see cref="EnterWeddingHall"/>.
     /// </summary>
     public void SendWeddingInvitation(long key)
@@ -1108,7 +1115,7 @@ public sealed class MessengerBrowser
         if (!Feature(WeddingFeature)) return;
         var facts = WeddingFacts?.Invoke();
         if (facts is not { HasLocalPlayer: true } f || Wedding == null) return;
-        if (!Wedding.CanStartWedding(key, f, Notice)) return;
+        if (!Wedding.CanStartWedding(key, f, WeddingNotice)) return;
         EnterWeddingHall?.Invoke((ulong)key);
     }
 
@@ -1116,7 +1123,7 @@ public sealed class MessengerBrowser
     internal bool CanStartWedding(long key)
     {
         var facts = WeddingFacts?.Invoke();
-        return facts is { HasLocalPlayer: true } f && Wedding != null && Wedding.CanStartWedding(key, f, Notice);
+        return facts is { HasLocalPlayer: true } f && Wedding != null && Wedding.CanStartWedding(key, f, WeddingNotice);
     }
     /// <summary>UIMessenger::vfunc_45 "billDialog" (uimessenger.cpp:4714-4720) -> FUN_141a16bb0 (:2338): the product id; the
     /// cash shop dialog's OpenBillDialog("OnUserBillDialog", {id}, false).</summary>
