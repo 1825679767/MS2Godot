@@ -1280,10 +1280,11 @@ public sealed partial class RemoteLayer : Node3D
     static void RefreshWeapons(Remote r)
     {
         var st = r.Pc.States;
-        // vfunc_15 allows the hands, vfunc_16 forces them (StateHold not riding; ridees are not modelled, so never riding)
+        // vfunc_15 allows the hands, vfunc_16 forces them (StateHold unless it holds a PC on its ridee, m_bRiding)
         // a change moves the weapons to other bones: a baked body sets its attachments from the bones it read at the swap
-        if (r.Weapons?.SetState(r.InBattle, Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(st.Cur, st.Sub, st.WalkRun),
-            stateForces: Ms2.Ui.Items.WeaponStance.StateForces(st.Cur), inCubeMode: r.Cube.InCubeMode) == true)
+        bool riding = st.Cur == RemotePcStates.StateHold && st.HoldRiding;
+        if (r.Weapons?.SetState(r.InBattle, Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(st.Cur, st.Sub, st.WalkRun, riding),
+            stateForces: Ms2.Ui.Items.WeaponStance.StateForces(st.Cur, riding), inCubeMode: r.Cube.InCubeMode) == true)
             r.Baked?.Rescan();
         // PC::vfunc_60 (pc.cpp:1737-1749): the weapon's prefix while held, else the set name
         string setName = r.SetNames.Name;

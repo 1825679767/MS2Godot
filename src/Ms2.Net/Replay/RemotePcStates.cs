@@ -594,7 +594,7 @@ public sealed class RemotePcStates
     /// <summary>Called when the state, its sub state or the walk's run flag changed: the three inputs of State::vfunc_15 (the
     /// weapon-hold answer; WeaponStance.StateHoldsWeapons in Ms2.Ui). Not per frame.</summary>
     public Action WeaponKeyChanged;
-    (int cur, int sub, bool run) weaponKey;
+    (int cur, int sub, bool run, bool riding) weaponKey;
 
     /// <summary>StateDead::vfunc_4 past State::vfunc_4 (statedead.cpp:107-146; FUN_1417b8370, DynamicCast&lt;PC&gt;, holds for
     /// any PC): the branch test (a PvP point, or the field's HasAutoRevivalType1: the revive in place) and the body part:
@@ -848,7 +848,7 @@ public sealed class RemotePcStates
 
     void NotifyWeaponKey()
     {
-        var key = (Cur, Sub, WalkRun);
+        var key = (Cur, Sub, WalkRun, Cur == StateHold && HoldRiding);
         if (key == weaponKey) return;
         weaponKey = key;
         WeaponKeyChanged?.Invoke();
@@ -1417,6 +1417,8 @@ public sealed class RemotePcStates
     {
         pendingHoldId = targetId;
         pendingHoldNode = node ?? "";
+        // a new StateHoldData (stateskill.cpp:2815): its ctor's skill 0x1312d1f level 1 (stateholddata.cpp:106-110)
+        pendingMoveSkill = HoldSkill; pendingMoveLevel = 1;
         ChangeState(StateHold);
     }
 
@@ -1460,7 +1462,7 @@ public sealed class RemotePcStates
         if (r.State == StateGlide) { pendingGlideSkill = r.SkillId; pendingGlideLevel = r.Level; pendingGlideId = r.GlideId; }
         // StateMoveSkill::vfunc_27 is a StateSkillData (state.cpp:1604-1608), whose vfunc_2 reads the skill and level
         // (state.cpp:2067)
-        if (r.State is StateSwimDash or StateClimb) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
+        if (r.State is StateSwimDash or StateClimb or StateHold) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
         // StateUseFurnitureData::vfunc_2 (@0x141282b60, stateusefurnituredata.cpp:147): m_strKey = m_str70
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
         // StateTreeWateringData::vfunc_2 (@0x140ad5380): m_strAnim = m_str70
@@ -1842,20 +1844,37 @@ public sealed class RemotePcStates
     // ---- StateHold ---------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// StateHold::vfunc_4 (@0x1417cbcb0, stateholddata.cpp:161-185): StateMoveSkill::vfunc_4 (State::vfunc_4 -> State::vfunc_10
-    /// sets m_f938 = 1f), StopJump, the StateHoldData taken, and the rotation kept (m_kDir) for vfunc_5.
-    /// STILL-OPEN: StateMoveSkill::vfunc_38's skill level row of the data's skill (StateHoldData's 0x1312d1f level 1, or
-    /// the record's m_n64 / m_n6c), whose absence falls back at once, is taken as present; FUN_1417ccd50's m_bRiding (read
-    /// by vfunc_15 / vfunc_16 only), the shadow (vfunc_31(false)) and the hit report reset are not ported.
+    /// StateHold::vfunc_4 (@0x1417cbcb0, stateholddata.cpp:178-202): StateMoveSkill::vfunc_4 (State::vfunc_4 -> State::vfunc_10
+    /// sets m_f938 = 1f; without a level row of the data's skill, vfunc_38 (statemanager.cpp:745-754), the fallback StateJump
+    /// sub 0x22, stateholddata.cpp:146-153), StopJump, the StateHoldData taken, FUN_1417ccd50's m_bRiding (the held PC has a
+    /// ridee: <see cref="HoldRiding"/>), the shadow off (vfunc_31(false)), the rotation kept (m_kDir) for vfunc_5, and the
+    /// hit report reset (FUN_140cfaf30) with ClearCollisionFlags. Every StateHoldData the client makes (the hold action,
+    /// actionkeyobject.cpp:2273, MyPC's, mypc.cpp:3448, the ride passenger's, scenestategame.cpp:12083, the cast's end,
+    /// stateskill.cpp:2815) keeps its ctor's skill 0x1312d1f level 1, which the skill table has (the data test
+    /// HoldSkillLevelRowIsInTheSkillTable), so a retail record never meets the fallback.
     /// </summary>
     void HoldEnter()
     {
         pc.AnimSpeed = 1f;
+        // Deviation: the client's StateMoveSkill::vfunc_4 sends the PC to its fallback and then runs the rest of this enter
+        // (the shadow off, the hit reset); the port stops here, as StateClimb's enter does. No retail record reaches it.
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel)) { ChangeState(StateJump, 0x22); return; }
         pc.StopJump();
         HoldTargetId = pendingHoldId;
         HoldNode = pendingHoldNode;
+        // FUN_1417ccd50 (stateholddata.cpp:222-237): WorldService::FindPCById of the target, riding when it has a ridee
+        var t = pc.FindHoldTarget(HoldTargetId, HoldNode);
+        HoldRiding = t.Kind == HoldKind.Pc && t.HasRidee;
+        ShadowVisible?.Invoke(false);
         holdDir = pc.RotationZ;
+        pc.ClearHits();
     }
+
+    /// <summary>StateHoldData's ctor skill (0x1312d1f, stateholddata.cpp:106-110).</summary>
+    public const int HoldSkill = 0x1312d1f;
+    /// <summary>StateHold::m_bRiding (FUN_1417ccd50): the held PC has a ridee (a ride passenger). StateHold::vfunc_15 and
+    /// vfunc_16 (stateholddata.cpp:383-396) answer 0 while it is set (WeaponStance.StateHoldsWeapons / StateForces).</summary>
+    public bool HoldRiding { get; private set; }
 
     /// <summary>
     /// StateHold::vfunc_3 (@0x1417cbfa0, stateholddata.cpp:204-248): with the held actor alive and its node found, an npc
@@ -2540,6 +2559,7 @@ public sealed class RemotePcStates
                 // StateHold::vfunc_5 (@0x1417cbe70, stateholddata.cpp:188-201): StopJump, the shadow back on
                 // (vfunc_31(true)), the rotation from before the hold (vfunc_21(m_kDir)); the rest is MyPC's
                 pc.StopJump();
+                ShadowVisible?.Invoke(true);
                 Turn(holdDir);
                 break;
             case StateGrabTarget:

@@ -1683,6 +1683,45 @@ public class RemotePcStatesTests {
         Assert.That(b.Position, Is.EqualTo(new Vector3(150, 200, 320)));
     }
 
+    [Test] public void HoldEnterTakesTheRidingFlagTheShadowAndTheHitReset() {
+        // StateHold::vfunc_4 (stateholddata.cpp:178-202): the data's skill row (the record's, or StateHoldData's 0x1312d1f
+        // level 1), FUN_1417ccd50's m_bRiding (the held PC has a ridee), vfunc_31(false), FUN_140cfaf30; vfunc_5 shadow on
+        var b = new Body { Hold = NpcNode() };
+        var sm = new RemotePcStates(b);
+        var shadow = new List<bool>(); sm.ShadowVisible = v => shadow.Add(v);
+        var asked = new List<(int, int)>(); sm.HasSkillLevel = (sk, l) => { asked.Add((sk, l)); return true; };
+        int keys = 0; sm.WeaponKeyChanged = () => keys++;
+        sm.Spawn(); Run(sm, 0.5f);
+        // a record of a hold on an npc: the record's skill and level, not riding
+        shadow.Clear(); int clears = b.Clears;
+        sm.Push(Rec(RemotePcStates.StateHold, 0, Vector3.Zero, Vector2.Zero, 0f, skill: 1234, hold: 4242, holdNode: "n", level: 3));
+        Run(sm, 1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHold));
+        Assert.That(asked, Is.EqualTo(new[] { (1234, 3) }));
+        Assert.That(sm.HoldRiding, Is.False);
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(b.Clears, Is.GreaterThan(clears));
+        // the held actor gone: vfunc_5 turns the shadow on again
+        b.Hold = default; shadow.Clear();
+        Run(sm, 1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateJump));
+        Assert.That(shadow, Does.Contain(true));
+        // the cast's end on a PC with a ridee: StateHoldData's own skill, riding, and the weapon key moves with it
+        b.Hold = NpcNode() with { Kind = HoldKind.Pc, HasRidee = true }; asked.Clear(); shadow.Clear();
+        int k0 = keys;
+        sm.Hold(77, "seat");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHold));
+        Assert.That(asked, Is.EqualTo(new[] { (0x1312d1f, 1) }));
+        Assert.That(sm.HoldRiding, Is.True);
+        Assert.That(shadow, Is.EqualTo(new[] { false }));
+        Assert.That(keys, Is.EqualTo(k0 + 1));
+        // no row: the fallback, StateJump sub 0x22 (m_nFallbackState 6, m_nFallbackSub 0x22)
+        b.Hold = default; Run(sm, 1f);
+        sm.HasSkillLevel = (_, _) => false; b.Hold = NpcNode();
+        sm.Hold(4242, "n");
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateJump, 0x22)));
+    }
+
     [Test] public void HoldOnAGimbalEdgeKeepsTheRotation() {
         // ToEulerAnglesXYZ returns false at |y| >= pi/2 - 1e-3: vfunc_21 is not called, the position still follows
         var b = new Body { Hold = NpcNode() };
