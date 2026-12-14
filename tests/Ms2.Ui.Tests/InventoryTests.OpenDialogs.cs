@@ -127,6 +127,58 @@ public partial class InventoryTests
         Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((11, 0)));
     }
 
+    static EquipItem Listable(int id, long uid) { var r = Wear(id, uid); r.Transfer.Rule = 4; return r; }
+
+    /// <summary>The black market at the head (:2002-2008): the hint is 11 only for an item FUN_140633b80 allows while the register page is
+    /// selected; the click is 11 either way.</summary>
+    [Test]
+    [GameData]
+    public void TheBlackMarketHintNeedsAListableItemAndTheRegisterPage()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Listable(WearId, 64));
+        var item = c.FindItem(64);
+        model.ListOpenDialog(BlackMarketDialogController.UiId);
+        Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((11, 0)), "register page not selected");
+        c.BlackMarketRegisterPageSelected = () => true;
+        Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((11, 11)));
+        item.Record.Transfer.Rule = 0;
+        Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((11, 0)), "not listable: no hint");
+    }
+
+    /// <summary>Case 11 (invenslot.cpp:1016-1029, CanRegisterToBlackMarket :1355): a listable item is handed to the open black market with
+    /// its bag slot's data; a refused one says why (the notice 0x92c, or the gem notice for reason 2) and is not handed over.</summary>
+    [Test]
+    [GameData]
+    public void TheBlackMarketRightClickRegistersAListableItemAndSaysWhyNot()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Listable(WearId, 65));
+        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var given = new List<(long Uid, object Slot)>(); c.BlackMarketRegister = (it, slot) => given.Add((it.Uid, slot));
+        model.ListOpenDialog(BlackMarketDialogController.UiId);
+        string slotName = c.SlotNameOfItem(WearId);
+        c.OnCallback("notifySlotUse", new object[] { slotName, 1 });
+        Assert.That(given.Select(g => g.Uid), Is.EqualTo(new[] { 65L }));
+        Assert.That(given[0].Slot, Is.Not.Null, "the bag slot's data");
+        Assert.That(notices, Is.Empty);
+
+        c.FindItem(65).Record.Transfer.Rule = 0;
+        c.OnCallback("notifySlotUse", new object[] { slotName, 1 });
+        Assert.That(given, Has.Count.EqualTo(1), "not handed over");
+        Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common(0x92c) }));
+
+        var lockedItem = Listable(WearId, 66); lockedItem.LockState = 1;
+        var (_, c2) = OneItemBag(model, lockedItem);
+        var boxes = new List<MessageBoxData>(); c2.ShowBox = boxes.Add;
+        Assert.That(c2.CanRegisterToBlackMarket(c2.FindItem(66)), Is.False, "a locked item: the lock box, no listing");
+        Assert.That(boxes, Has.Count.EqualTo(1));
+    }
+
     /// <summary>Case 5 (invenslot.cpp:992-998, :2032-2039): the my info dialog at the head, on its tab 1, with feature 0x8e: a skin
     /// equip item's right click puts it on with layer 1 (bCodi = HasSkin); the plain mode 6 would pick layer 2.</summary>
     [Test]

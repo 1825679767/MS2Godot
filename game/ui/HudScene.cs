@@ -5671,6 +5671,8 @@ public partial class HudScene : Node, IUiStageHost
         c.RevertCheck = item => itemRevert?.CheckItem(item) ?? 0;
         c.RevertSelect = item => itemRevert?.UseFromInventory(item);
         c.RevertOpen = OpenItemRevert;
+        c.BlackMarketRegisterPageSelected = () => BlackMarketOpen && blackMarket.IsRegisterPageSelected;
+        c.BlackMarketRegister = (item, slot) => { if (BlackMarketOpen) blackMarket.RegisterFromBag(item, slot); };
         c.UseItemSkill = CastItemSkill;
         // invenslot.cpp:859-866: an item with a shop id asks the server for its system shop (the answer opens it, HudScene.Shop.cs)
         if (live != null)

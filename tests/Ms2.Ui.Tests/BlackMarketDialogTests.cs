@@ -412,6 +412,41 @@ public class BlackMarketDialogTests
         Assert.That(r.Sent, Has.Count.EqualTo(1), "a slot the client refuses sends nothing");
     }
 
+    /// <summary>FUN_1418d0fc0 -> FUN_140f13420 (the bag's right click, invenslot.cpp:1016-1029): only on the register page; the movie's
+    /// setRegisterItem takes the bag slot's data and the register slot shows the item, then SelectItem asks for the reference price once.</summary>
+    [GameData]
+    [Test]
+    public void ABagRightClickFillsTheRegisterSlotOnlyOnTheRegisterPage()
+    {
+        var r = new Rig();
+        var item = Item.Create(items, r.Data.Id, 2);
+        item.Uid = 700;
+        var data = r.H.Obj(("itemID", r.Data.Id), ("count", 2));
+        void Tab(int index)
+        {
+            r.H.Set(r.H.Child("m_buttonBar"), "selectedIndex", index);   // INDEX_CHANGE -> onChangeTab -> the page switch
+        }
+        Tab(0);
+        Assert.That(r.C.IsRegisterPageSelected, Is.False);
+        r.C.RegisterFromBag(item, data);
+        Assert.That(r.Sent, Is.Empty, "the search page: nothing");
+
+        Tab(1);
+        Assert.That(r.C.IsRegisterPageSelected, Is.True);
+        r.C.RegisterFromBag(item, data);
+        r.C.RegisterFromBag(item, data);
+        Assert.That(r.Sent.OfType<BlackMarketReferencePriceRequest>().Select(p => (p.ItemId, p.Rarity)),
+            Is.EqualTo(new[] { (r.Data.Id, item.Rarity) }), "SelectItem sends mode 8 for a new item only");
+        var name = r.H.Invoke(r.H.Child("m_registerPage"), "getName");
+        Assert.That(Convert.ToString(r.H.Get(name, "htmlText")), Does.Contain($"item{r.Data.Id}"), "setRegisterItem filled the slot");
+        foreach (var e in r.H.RT.Errors) TestContext.WriteLine("  error: " + e);
+        Assert.That(r.H.RT.Errors, Is.Empty);
+
+        r.C.Close();
+        r.C.RegisterFromBag(item, data);                      // down: vfunc_55
+        Assert.That(r.Sent, Has.Count.EqualTo(1));
+    }
+
     // ---- the meso pages (uiblackmarketpagemeso.cpp) ----
 
     static MesoMarketProduct MesoProduct(long id, long meso, bool own = false, long expires = 2000) =>

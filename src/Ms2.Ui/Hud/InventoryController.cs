@@ -979,7 +979,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// mode 13 adds a score to the play instrument dialog (<see cref="InstrumentDialog"/>) or says why not, mode 15 (FUN_141405440) opens
     /// the UGC item's rename (<see cref="OpenItemRename"/>), mode 18 gives the extraction dialog its item (<see cref="ExtractionDrop"/>
     /// with feature 0x8f). Mode 16 (the pet dialog leads) uses the pet item (<see cref="UsePetItem"/>).
-    /// STILL-OPEN: mode 11 (the black market's register page, FUN_1418d0fc0): the head is read and the click does nothing, see <see cref="UseMode"/>.
+    /// Mode 11 (the black market at the head) registers it on the open register page (<see cref="CanRegisterToBlackMarket"/>, then FUN_1418d0fc0 -> setRegisterItem).
     /// </summary>
     void RightClick(int i)
     {
@@ -999,7 +999,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (mode == 7 && AddToQuickSlot != null) { AddToQuickSlot(item); return; }  // case 7: FUN_14092fac0 on the quick slot page
         if (mode == 12 && FindMyInfoDialog != null) { FindMyInfoDialog()?.EquipGem(item, -1, false); return; }   // case 12: EquipGem(item, -1, 0) only with the my info dialog
         if (mode == 5) { RequestEquip(item, 0, item.Data.HasSkinType ? 1 : 0); return; }   // case 5 (:992-998): bCodi = HasSkin
-        if (mode == 11) return;                                                   // case 11 (:1016-1029): STILL-OPEN, see UseMode
+        if (mode == 11)                                                           // case 11 (:1016-1029): the black market's register slot
+        {
+            if (CanRegisterToBlackMarket(item)) BlackMarketRegister?.Invoke(item, GetBinding($"{BagName}.{i}"));
+            return;
+        }
         if (mode == 13 && InstrumentDialog?.Invoke() is { } play) { AddScoreFromBag(play, item); return; }   // case 13 (:1030-1055)
         if (mode == 15) { OpenItemRename(item); return; }                          // case 15 (:1068): FUN_141405440
         if (mode == 18) { if (Feature(0x8f) && ExtractionDrop != null) ExtractionDrop(item.Uid); return; }   // case 18 (:1009-1015)
@@ -1582,6 +1586,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Action<long, Item> LockSlotDropped;
     /// <summary>CPetInventory::GetSlotCount: the summoned pet's bag slots (the use mode 14 with the pet dialog at the head).</summary>
     public Func<int> PetBagSlots = () => 0;
+    /// <summary>UIBlackMarketDialog::IsRegisterPageSelected (@0x1418d0be0) of the open black market (0x4e97); false while it is not open.</summary>
+    public Func<bool> BlackMarketRegisterPageSelected = () => false;
+    /// <summary>Mode 11 (invenslot.cpp:1016-1029): UIBlackMarketDialog::FUN_1418d0fc0 (the slot, the item) of the open black market, which
+    /// puts the item in its register slot; the slot is the bag binding's data (<see cref="GetBinding"/>). Null: nothing happens.</summary>
+    public Action<Item, object> BlackMarketRegister;
     /// <summary>Mode 14 (invenslot.cpp:1056-1066): the open pet window puts the item into the pet bag.</summary>
     public Action<Item> PetBagPut;
     /// <summary>InvenSlot::vfunc_18 with a PetSlot as the source (invenslot.cpp:1261-1269): its pet bag item uid and this
@@ -1604,6 +1613,20 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     long Now => View?.ServerTime() ?? 0;
     ItemData GemData(int id) => Model.Tables.Items.Get(id);
+
+    /// <summary>
+    /// InvenSlot::CanRegisterToBlackMarket (@0x141409150, invenslot.cpp:1355): CItemLockManager::CanUseItem first (a locked item or gem
+    /// shows the box 0x22, <see cref="LockAllows"/>), then FUN_140633fb0 (<see cref="ItemTradeRules.CanRegisterToBlackMarket"/>); its
+    /// refusal is a system notice, s_blackmarket_error_disable_registitem_by_gemstone for reason 2 else the common string 0x92c.
+    /// </summary>
+    public bool CanRegisterToBlackMarket(Item item)
+    {
+        if (item == null || Model == null) return false;
+        if (!LockAllows(item)) return false;
+        if (ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out int reason)) return true;
+        SystemNotice?.Invoke(reason == 2 ? Model.Tables.Common("s_blackmarket_error_disable_registitem_by_gemstone") ?? "" : Model.Tables.Common(0x92c));
+        return false;
+    }
 
     /// <summary>FUN_140633e40 (CanTradeItem) over this inventory's server time and item table.</summary>
     bool CanTradeItem(Item item, out int reason) => ItemTradeRules.CanTrade(item, GemData, Now, out reason);
@@ -2071,9 +2094,10 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (head == ItemMergeRevertDialogController.UiId && (!hint || RevertCheck(item) == ItemMergeRevertDialogController.CheckOk))
             return 17;
         if (head == ItemExtractionScrollDialogController.UiId) return 18;     // 0x4f49 (invenslot.cpp:1998)
-        // 0x4e97 (:2002-2008): 11 for the click; for a hint only with the register page selected. STILL-OPEN: the register page
-        // is not told here, so no hint and no register (the click's CanRegisterToBlackMarket, FUN_1418d0fc0 -> setRegisterItem)
-        if (head == BlackMarketDialogController.UiId) return hint ? 0 : 11;
+        // 0x4e97 (:2002-2008): 11 for the click; for a hint only when FUN_140633b80 (the listing test, no reason) holds and the
+        // register page is selected (IsRegisterPageSelected)
+        if (head == BlackMarketDialogController.UiId)
+            return ItemTradeRules.CanRegisterToBlackMarket(item, GemData, Now, out _) && BlackMarketRegisterPageSelected() ? 11 : hint ? 0 : 11;
         // 0x4eec (:2009-2015): 13 for a score item that is not an empty custom score, else 0 for the hint and 13 for the click
         if (head == PlayInstrumentDialogController.UiId)
             return item.Data.IsScoreItem && !PlayInstrumentDialogController.IsEmptyCustomScore(item) ? 13 : hint ? 0 : 13;
