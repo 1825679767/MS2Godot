@@ -626,6 +626,32 @@ public sealed class ModelBuilder
         return mesh;
     }
 
+    /// <summary>A line list mesh (<see cref="ModelMesh.Lines"/>) as the client draws it: D3DPT_LINELIST of its index pairs
+    /// (NiDX9Renderer::DrawPrimitive, NiDX9Renderer.cpp:4711-4740), one pixel wide. Such a mesh has positions only (no
+    /// normals or uvs), so the lit colour is the material's emissive term; the ambient term times the scene ambient is not
+    /// added (the only placed line mesh, the spotlight proxy, has black ambient, diffuse and emissive). Main thread.</summary>
+    public static ArrayMesh BuildLineMesh(ModelMesh m)
+    {
+        int nv = m.Positions.Length / 3;
+        var pos = new Vector3[nv];
+        for (int i = 0; i < nv; i++) pos[i] = new Vector3(m.Positions[i * 3], m.Positions[i * 3 + 1], m.Positions[i * 3 + 2]);
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = pos;
+        arrays[(int)Mesh.ArrayType.Index] = m.Indices;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays);
+        var e = m.Emissive ?? new float[3];
+        float a = m.AlphaBlendOn ? m.MaterialAlpha : 1f;
+        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(e[0], e[1], e[2], a),
+            Transparency = a < 1f ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
+        });
+        return mesh;
+    }
+
     /// <summary>The model mesh each mesh <see cref="BuildMesh"/> made with its defaults came from (as long as the mesh
     /// lives): a mesh's arrays from the model, not read back from the renderer.</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ArrayMesh, ModelMesh> Sources = new();
