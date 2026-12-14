@@ -13,7 +13,7 @@ public partial class Player
     /// OnStateFallDamage (scenestategame.cpp:5823-5825): the own PC, when not dead, takes vfunc_59(0x1f). A mounted PC
     /// (state 0x21) hands the change to its ridee (PCBase::vfunc_59, pcbase.cpp:1106-1108), and only the PC registers
     /// 0x1f (pc.cpp:695), so a rider stays as it is. StateFallDamage::vfunc_4 (@0x1417c7c90, statefalldamage.cpp:51-70)
-    /// plays FALL_DAMAGE (vfunc_123(0x3f)) once at m_f938, which stays 1 for the own PC.
+    /// plays FALL_DAMAGE (vfunc_123(0x3f)) once at m_f938, which the enter's State::vfunc_4 set to 1 (state.cpp:607, :649-652).
     /// The name is the set name + FALL_DAMAGE when the body has it (CEquipment::GetSetName, :58-67), with the weapon prefix
     /// in front when the weapons are held and that exists too, then the weapon prefix + FALL_DAMAGE, then the bare name
     /// (<see cref="Ms2Godot.Movement.ActionAnims.NameWithSet"/>).

@@ -1496,7 +1496,7 @@ public partial class Player : CharacterBody3D
                 // StateWalk::vfunc_9 + PC::vfunc_115: walk or run sequence and its rate by vfunc_95, played again when vfunc_96
                 // changed since the enter or the last gait (bChanged, statewalk.cpp:356-370)
                 float scaleRate = Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f);   // vfunc_97
-                float rate = ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.RunSpeed, MoveConfig.WalkSpeed, out bool run) * scaleRate;
+                float rate = ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.RunSpeed, MoveConfig.WalkSpeed, scaleRate, out bool run);
                 // bChanged tests vfunc_96 and vfunc_97 (statewalk.cpp:356)
                 bool rateChanged = MoveSpeed.PcRate != walkSpeedRate || scaleRate != walkScaleRate;
                 // statewalk.cpp:344-353: in cube mode with the carried model, CRAFT_RUN / CRAFT_WALK
@@ -1509,8 +1509,9 @@ public partial class Player : CharacterBody3D
             }
             case MoveState.Swim:
                 // StateSwim::vfunc_9 (stateswim.cpp:255-257): the rate vfunc_10(vfunc_95, swim speed, walk speed), taken when
-                // the sequence starts
-                swimActPlayed = PlayAct(Act.WaterSwim, speed: ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.SwimSpeed, MoveConfig.WalkSpeed, out _));
+                // the sequence starts; vfunc_115 with nFlag 0 multiplies it by vfunc_97, the scale rate (pc.cpp:4354)
+                swimActPlayed = PlayAct(Act.WaterSwim, speed: ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.SwimSpeed, MoveConfig.WalkSpeed,
+                    Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f), out _));
                 break;
             case MoveState.Jump:
             {

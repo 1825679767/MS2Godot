@@ -15,8 +15,10 @@ namespace Ms2Godot;
 /// copying the ridee's (pcbase.cpp:3361), which is the one body here: the stand report runs on it while riding; and a state
 /// request's m_nA0 (statemanager.cpp:623), which reaches the own pc only through an own UserSync (scenestategame.cpp:2490-2502)
 /// the server never sends (it relays a user's sync to the others only).
-/// vfunc_47(false / true) (the owner's flag the enter clears and the exit sets), the hit report's FUN_140cfaf30 and the
-/// sequence rate FUN_1416713c0 are not ported (the sequences play at rate 1).
+/// vfunc_47(false / true) (the owner's flag the enter clears and the exit sets) and the hit report's FUN_140cfaf30 are not
+/// ported. The sequence rate FUN_1416713c0 (m_f938) is 1 here: the enter's State::vfunc_4 (through StateMoveSkill::vfunc_4)
+/// calls vfunc_10(vfunc_95, ..., 1.0, 0) on an unmounted owner (state.cpp:600-608), and StateGlide keeps the base vfunc_10
+/// that stores that 1.0 (:649-652); only StateWalk, StateSwim and StateSwimDash put the gait rate there.
 /// </summary>
 public partial class Player
 {

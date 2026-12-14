@@ -898,7 +898,7 @@ public sealed partial class RemotePc : IRemotePc
     public Func<int, string, HoldTarget> GrabLookup;
     public HoldTarget FindGrabTarget(int id, string node) => GrabLookup?.Invoke(id, node) ?? default;
 
-    public float Gait(float speed, float run, float walk, out bool isRun) => ActionAnims.GaitRate(speed, run, walk, out isRun) * ScaleAnimRate;
+    public float Gait(float speed, float run, float walk, out bool isRun) => ActionAnims.GaitRate(speed, run, walk, ScaleAnimRate, out isRun);
 
     // a mount's are its row's, in units/s (row * 100; Ridee::FUN_1417043a0's m_unk_180 y / z / w)
     public float WalkSpeed => Mount == null ? MoveConfig.WalkSpeed : Mount.Data.WalkSpeed * 100f;

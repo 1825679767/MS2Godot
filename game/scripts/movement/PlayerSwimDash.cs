@@ -94,10 +94,12 @@ public partial class Player
         || (SkillKeyHeld?.Invoke(swimDashSkill) ?? false);
 
     /// <summary>StateSwimDash::vfunc_9 (stateswimdash.cpp:167-189): action 0x32 (WATER_DASH) at the rate vfunc_10(vfunc_95, swim
-    /// speed, walk speed) (:184), taken when the sequence starts; a start of it starts the dash effect again (FUN_1417fbec0).</summary>
+    /// speed, walk speed) (:184) times the scale rate vfunc_97 (vfunc_115, nFlag 0), taken when the sequence starts; a start of it
+    /// starts the dash effect again (FUN_1417fbec0).</summary>
     void SwimDashAnimation()
     {
-        if (PlayAct(Act.WaterDash, speed: ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.SwimSpeed, MoveConfig.WalkSpeed, out _)))
+        if (PlayAct(Act.WaterDash, speed: ActionAnims.GaitRate(RatedSpeed(baseSpeed), MoveConfig.SwimSpeed, MoveConfig.WalkSpeed,
+            Ms2.Net.Replay.RemotePcStates.ScaleRate(BuffScaleA8, 1f), out _)))
             SwimDashEffectStart?.Invoke();
     }
 
