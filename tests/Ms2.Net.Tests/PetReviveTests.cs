@@ -46,7 +46,7 @@ public class PetReviveTests
         Assert.That(NpcStates.BlockEnters(0x32), Is.False, "a plain npc has no StateSummonItemPick");
         Assert.That(NpcStates.BlockEntersPet(0x32, false), Is.True);
         Assert.That(NpcStates.BlockEntersPet(0x32, true), Is.False, "a stunned pet takes no state change but the four branches'");
-        Assert.That(NpcStates.BlockEntersPet(0x31, false), Is.False, "StateSummonExpire (0x31) is NOT PORTED (pet voice needs a pet balloon actor)");
+        Assert.That(NpcStates.BlockEntersPet(0x31, false), Is.False, "StateSummonExpire (0x31): no retail block enters it");
     }
 
     [Test]

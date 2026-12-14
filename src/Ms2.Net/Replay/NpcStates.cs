@@ -34,11 +34,11 @@ public static class NpcStates
     /// <summary>
     /// <see cref="BlockEnters(byte, bool)"/> for a pet (CPet, unit_140b0f4c0_petactor.cpp:225-227): CPet's constructor adds
     /// StateSummonRevive (0x30) and StateSummonItemPick (0x32, <see cref="PetItemPickState"/>) to the npc's states. The stunned test is
-    /// the same (ApplySyncBlock :1025). StateSummonExpire (0x31) is NOT PORTED: it plays no sequence (vfunc_4 only starts
-    /// its timer, statesummon.cpp:854-860) but the client plays the pet's expire voice, vfunc_3's every-PetTiredTime call of
-    /// CPet::FUN_140b114e0(0x5b) (:862-875). STILL-OPEN: that voice needs a pet balloon actor (the port has none; NpcEmoticons holds npcs only) and
-    /// the PetTiredTime constant (client constants +0x7e38, unread here); only GMS2 data carries pet scripts of popup state 0x5a-0x61
-    /// (37 of 127 pets; KMS 0 of 133), so a block of 0x31 is not entered until the voice can be shown (the state itself stays unported).
+    /// the same (ApplySyncBlock :1025). StateSummonExpire (0x31) is left out: it plays no sequence (vfunc_4 only starts its
+    /// timer, statesummon.cpp:854-860) and its every-PetTiredTime CPet::FUN_140b114e0(0x5b) (:862-875) is the only thing it
+    /// shows. No client code changes a pet to it (CPet registers it, :226, and no state change names it), so only a server
+    /// sync block of 0x31 enters it, and retail sends none (PetExpireStateCensusTests: 0 of the pet blocks in every KMS2 and
+    /// GMS2 sniff), so a retail player never sees its balloon.
     /// </summary>
     public static bool BlockEntersPet(byte state, bool stunned) =>
         state is PetReviveState.StateId or PetItemPickState ? !stunned : BlockEnters(state, stunned);
