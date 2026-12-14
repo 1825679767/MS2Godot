@@ -229,4 +229,88 @@ public class HouseMarkTests
         c.Clear();
         Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
     }
+
+    /// <summary>
+    /// GitHub issue #138: the dashed line from a mark to its address popup. In the client the dash art (lineEffect_9 depth 2,
+    /// one static 3x150 bitmap strip) does not move; the line grows up from the icon under a morph mask at depth 1
+    /// (DefineMorphShape 51 over frames 1-11, 54 over 12-18, then shape 55 from the "normal" label) and shrinks back down on
+    /// "close" (56, then 57), while the popup (AddressPopupAni) slides up and fades in. The mask's outline at each frame is
+    /// the morph's start outline lerped to its end outline by the PlaceObject ratio (MorphCharacterDef::Read @0x14265f0b0,
+    /// MorphInterpolator::ReadEdge @0x14262c600). The layout kept no outline for a morph shape, so the mask was empty for
+    /// frames 1-18 and 29-44 and the whole line showed through the fading popup. Checked per frame: the mask's top on the
+    /// client's numbers, and the line top never above the popup's top while the popup is not yet opaque.
+    /// </summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheLineGrowsUnderItsMorphMaskAndStaysBelowThePopupEveryFrame(string set)
+    {
+        var (packs, src) = Data();
+        var c = new HouseMarkController
+        {
+            TickMs = () => 0, PcPosition = () => Pc, Project = _ => (320f, 200f), IconState = _ => (1, 0), SaleState = _ => (4, 1000),
+            Address = _ => new HouseMarkController.AddressArgs(0, "Map", "", "1,000", "", "For sale"), PlaySound = _ => { },
+        };
+        c.Add(5, new Vec3(300, 0, 1000), true);
+        var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
+        var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var h = new UiHost(p, c, model);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 10; i++) p.Tick();
+        for (int i = 0; i < 6; i++) { c.Tick(); p.Tick(); }     // the popup's configUI hides it on the frame after it is made
+        var m = c.Marks[5];
+        var line = (AsMovieClip)h.Get(m.Clip, "m_lineEffect");
+        var pop = (AsMovieClip)h.Get(m.Clip, "m_popup");
+        var inner = (AsDisplayObject)h.Get(pop, "m_popup");
+
+        // the mask's outline top in the line clip's space (y grows down), from the layout's points at the morph ratio
+        double MaskTop()
+        {
+            var mk = line.Children.First(k => k.ClipDepth != null);
+            double t = mk is AsMorphShape mo ? mo.Ratio : 0, top = double.NaN;
+            if (mk.Symbol?["paths"] is System.Text.Json.Nodes.JsonArray ps)
+                foreach (var pp in ps)
+                {
+                    var a = (System.Text.Json.Nodes.JsonArray)pp!["pts"]!;
+                    var b = t != 0 ? pp["to"] as System.Text.Json.Nodes.JsonArray : null;
+                    for (int i = 1; i < a.Count; i += 2)
+                    {
+                        double y = (double)a[i]! + (b == null ? 0 : ((double)b[i]! - (double)a[i]!) * t);
+                        top = double.IsNaN(top) ? y : Math.Min(top, y);
+                    }
+                }
+            return mk.Matrix.Apply(0, top).Y;
+        }
+        var tops = new List<double>();
+        void Frame(string at)
+        {
+            double top = MaskTop();
+            Assert.That(top, Is.Not.NaN, $"{at} frame {line.currentFrame}: the line's mask has an outline");
+            tops.Add(Math.Round(top, 2));
+            if (!pop.visible || inner.alpha >= 1) return;
+            // the popup in the line clip's space: the line (child 0, under the popup) must end inside or below the panel
+            // while the panel is not yet opaque; without its mask the full strip (top 0) rises above the panel's top
+            var r = inner.getBounds(line);
+            Assert.That(top, Is.GreaterThanOrEqualTo(r.y),
+                $"{at} frame {line.currentFrame}: line top {top:0.##} above the popup top {r.y:0.##} (alpha {inner.alpha:0.##})");
+        }
+        h.Invoke(m.Button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "rollOver" }));
+        Assert.That((m.Popup, line.visible, line.currentFrameLabel), Is.EqualTo((true, true, "open")));
+        Frame("open");
+        for (int i = 0; i < 20; i++) { p.Tick(); Frame("open"); }
+        // frames 1-11: morph 51 (y 145 to 74) at the ratios 0, 11374 .. 64994; 12-18: morph 54 (74 to 79); then shape 55
+        Assert.That(tops, Is.EqualTo(new[] { 145, 132.68, 121.53, 111.55, 102.75, 95.12, 88.67, 83.39, 79.28, 76.35, 74.59,
+            74, 75.17, 76.19, 77.06, 77.78, 78.34, 78.75, 79, 79, 79 }).Within(0.011), "open: the mask top per frame");
+
+        tops.Clear();
+        h.Invoke(m.Button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.Event"), new object[] { "rollOut" }));
+        Frame("close");
+        for (int i = 0; i < 16; i++) { p.Tick(); Frame("close"); }
+        // frame 28: shape 55; 29-34 morph 56 (74 down to 144.7); 35-44 morph 57 (144.7 to 148.7); 45 hides the line
+        Assert.That(tops, Is.EqualTo(new[] { 79, 74, 93.15, 109.35, 122.61, 132.92, 140.28, 144.7, 145.46, 146.14, 146.74,
+            147.26, 147.7, 148.06, 148.34, 148.54, 148.66 }).Within(0.011), "close: the mask top per frame");
+        p.Tick();
+        Assert.That(line.visible, Is.False, "the close ends hidden");
+        Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
+    }
 }

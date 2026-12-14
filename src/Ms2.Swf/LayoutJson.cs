@@ -216,12 +216,14 @@ public static class LayoutJson
         return set;
     }
 
-    /// <summary>A fill outline: its colour, its shape layer (left out for the first) and its points.</summary>
+    /// <summary>A fill outline: its colour, its shape layer (left out for the first) and its points; a morph shape's outline
+    /// also its end points ("to", one per point).</summary>
     static JsonNode PathJson(VectorPath pp)
     {
         var o = new JsonObject { ["fill"] = pp.Color.Hex };
         if (pp.Layer != 0) o["layer"] = pp.Layer;
         o["pts"] = new JsonArray(pp.Points.Select(v => (JsonNode)Math.Round(v, 2)).ToArray());
+        if (pp.To != null) o["to"] = new JsonArray(pp.To.Select(v => (JsonNode)Math.Round(v, 2)).ToArray());
         return o;
     }
 
@@ -246,6 +248,9 @@ public static class LayoutJson
                             ["file"] = sub?.AtlasImageId is int ai && m.Characters.TryGetValue(ai, out var im) ? im.ImageFile : sub?.ImageFile,
                         };
                     }).ToArray());
+                break;
+            case CharKind.MorphShape:
+                if (c.Paths != null) o["paths"] = new JsonArray(c.Paths.Select(pp => (JsonNode)PathJson(pp)).ToArray());
                 break;
             case CharKind.EditText:
                 var t = c.Text;

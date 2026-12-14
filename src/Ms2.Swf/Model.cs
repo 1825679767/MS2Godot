@@ -134,8 +134,9 @@ public sealed class Character
     public int ImageWidth, ImageHeight;
 }
 
-/// <summary>A closed fill outline; <paramref name="Layer"/> is the shape layer it is in (a new style table starts one).</summary>
-public sealed record VectorPath(Rgba Color, float[] Points, int Layer = 0);
+/// <summary>A closed fill outline; <paramref name="Layer"/> is the shape layer it is in (a new style table starts one). A
+/// morph shape's outline has <paramref name="To"/>: its end shape points, one per point of <paramref name="Points"/>.</summary>
+public sealed record VectorPath(Rgba Color, float[] Points, int Layer = 0, float[] To = null);
 
 public sealed record BitmapFill(int BitmapId, Matrix Matrix, bool Smooth, bool Repeat);
 

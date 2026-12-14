@@ -148,7 +148,7 @@ public static class LayoutCodec
     /// Ms2.Formats.Tests (TableFormTests) hashes the library's source but the AS3 translator, the decompiler and the font writer,
     /// and fails until this is bumped or the new hash recorded.
     /// </summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     enum Tag : byte { Null, Object, Array, Int32, Int64, Double, Single, True, False, String, UInt32, Symbols, Skippable }
 
