@@ -242,6 +242,8 @@ public sealed partial class RemotePc : IRemotePc
     public void SetRotation(System.Numerics.Vector3 angles)
     {
         if (FixedZBuffs != null) angles.Z = FixedZBuffs.FixRotationZ(angles.Z);
+        if (Ms2Godot.Net.LiveSession.LiveCheck && (angles.X != 0f || angles.Y != 0f))
+            GD.Print($"remote pc turn: x {angles.X:0.0} y {angles.Y:0.0} z {angles.Z:0.0}");
         rotZ = angles.Z;
         var (r0, r1, r2) = RemotePcStates.FromEulerXYZ(angles * (1f / -57.2957764f));
         var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
