@@ -16,10 +16,10 @@ public class RemoteTagMagicTests
     const int OwnerId = 5, T = 1000;
     const long Uid = 0x1122334455L;
 
-    static (SkillData Skill, SkillAttackData Attack) Bow()
+    static (SkillData Skill, SkillAttackData Attack) Bow(int attackMethodType = 1)
     {
         var doc = XDocument.Parse("<ms2><skill id=\"100\"><basic mainType=\"1\"/><level value=\"1\"><motion sequenceName=\"A\">"
-            + "<attack point=\"Hit_01\" targetCount=\"1\" attackMethodType=\"1\" magicPathID=\"600\">"
+            + "<attack point=\"Hit_01\" targetCount=\"1\" attackMethodType=\"" + attackMethodType + "\" magicPathID=\"600\">"
             + "<range rangeType=\"box\" distance=\"200\" height=\"100\" width=\"100\" applyTarget=\"1\"/>"
             + "<arrow nonTarget=\"1\" collision=\"25,100,15\" collisionAdd=\"0,25,15\"/></attack>"
             + "</motion></level></skill></ms2>");
@@ -134,6 +134,23 @@ public class RemoteTagMagicTests
         Assert.That(r.Pending(OwnerId), Is.EqualTo(0));
         Assert.That(r.OnDamage(Damage(false), skill, attack, Paths(), T, null, Objects), Is.EqualTo(0),
             "the packet's uid is no longer the current record's");
+    }
+
+    [Test]
+    public void ANonArrowRootsLinkAlsoGetsAMagic()
+    {
+        // scenestategame.cpp:5578-5592: every link of a received root gets a CMagicModel (Init with the one before it), with
+        // no record kind test
+        var (skill, attack) = Bow(attackMethodType: 0);
+        Assert.That(attack.ArrowRecord, Is.False);
+        var r = new RemoteTagMagics();
+        r.BeginCast(OwnerId, Uid, 0);
+        r.SkillEntered(OwnerId);
+        var d = Damage(true);
+        d.Projectiles[0] = new SkillDamageTarget(7, 0, 0, new[] { new SkillDamageLink(8, OwnerId, 1, 0) });
+        Assert.That(r.OnDamage(d, skill, attack, Paths(), T, null, Objects), Is.EqualTo(2), "the root and its link");
+        var link = r.MagicsOf(OwnerId).At(1);
+        Assert.That((link.Waiting, link.Arrow), Is.EqualTo((true, false)));
     }
 
     [Test]
