@@ -315,8 +315,8 @@ public struct HoldTarget
 /// or Emotion_Pet_A), StateRecall (0x2c, statesummon.cpp:489-531: Object_React_A), StateTreeWatering (0x3e,
 /// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
 /// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
-/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
-/// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
+/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; sub 0x54's normal attack
+/// preview cannot reach another player, see <see cref="WaitingSelectSub"/>), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
 /// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's),
 /// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
 /// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest), StateWeddingEmotion (0x47,
@@ -4174,7 +4174,12 @@ public sealed class RemotePcStates
     /// a PC). 0x4d: SetEmotion(0), "Equip_Change_Idle_A", the rest face (FUN_14166f8f0(0, 1)). A pose (0x4c, 0x4e..0x53)
     /// other than the current sub: SetEmotion(0), its "Equip_Change_*_A" (played again when it is the playing one, the
     /// FUN_14166dc50 compare; PlayPartChangeAnimation for the hair). 0x55: SetEmotion(1), UpdateWeaponAction,
-    /// PlayAnimationById(BATTLE_IDLE). 0x54: SetEmotion(1); its normal attack record (vfunc_102) is not ported.</summary>
+    /// PlayAnimationById(BATTLE_IDLE). 0x54 (statewaitingselect.cpp:109-126): SetEmotion(1) here; its normal attack record
+    /// (CSkillRecord of the weapon's m_nNormalAttack, vfunc_102) cannot reach another player: the only caller that sets 0x54
+    /// is UICharacterCreateDialog::vfunc_26 (@0x1418e3280, uicameraeditdialog.cpp:1500-1517), on the character-create
+    /// preview of the select scene (CSceneStateMulti), before any field, so no state record carries it. The other
+    /// FUN_14166cc40 callers with a variable sub set the fishing subs (fishingmanager.cpp:1243), the instrument subs in
+    /// state 0x2f only (instrumentmanager.cpp:551-558) or an AvatarPC's (uiavatarbase.cpp:1369).</summary>
     void WaitingSelectSub(int n)
     {
         string pose = n switch
