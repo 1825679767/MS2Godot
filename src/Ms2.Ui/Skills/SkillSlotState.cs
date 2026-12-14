@@ -149,8 +149,11 @@ public sealed class SlotWorld
     /// a PC bang item outside a PC bang, a VIP item without VIP, a wedding item without a wedding. The client skips the last
     /// three for an item with flag 1 (CItem::HasFlags(1), item.cpp:1003), which only MarkPreviewItem (customize.cpp:210) sets on
     /// a preview copy, so a bag or equipped item never has it.
-    /// STILL-OPEN: nothing feeds <see cref="InPcBang"/>, <see cref="IsVip"/> or <see cref="HasWedding"/> yet (all false), and
-    /// the maid id of an expired item, the music score checks, the owner bind (FUN_1406343b0) and the codi layer are not modelled.
+    /// This default is the offline form (and the tests'): <see cref="InPcBang"/>, <see cref="IsVip"/> and <see cref="HasWedding"/>
+    /// are what the caller sets. A live session sets <see cref="CanUseItem"/> to the full check
+    /// (<see cref="Hud.PcItemUse.CanUseItem"/> over the own player's PC bang grade, premium time, wedding manager and character id),
+    /// which also has the maid id of an expired item, the music score checks and the owner bind (FUN_1406343b0). Neither has the
+    /// layer test (GetVariant == 2, pc.cpp:4704), set only on another player's layer-2 outfits, never on a bag item.
     /// </summary>
     public bool CanUseItemDefault(EquipItem item, DateTimeOffset now)
     {

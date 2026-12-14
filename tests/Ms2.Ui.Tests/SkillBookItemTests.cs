@@ -76,6 +76,28 @@ public class SkillBookItemTests
     }
 
     [Test]
+    public void TheUseTestsScorePartRefusesWith9()
+    {
+        // @0x14033af40 past the expiry (@0x14033af8c on): a score item (data type 0xc) needs a use left unless it is an empty
+        // custom score, and a custom note (data +0x7f4) needs its music block in state 0 or 1; a refusal that is not the expiry is 9
+        int Score(bool customNote, Ms2.Net.Packets.EquipItem rec, long expiry = 0)
+        {
+            var item = Item.Create(Book(d => { d.Type = 0xc; d.CustomNote = customNote; }), 1);
+            item.Record = rec;
+            item.ExpiryTime = expiry;
+            return SkillBookItem.Check(item, Pc, 1000, null);
+        }
+        Assert.That(Score(false, new() { RemainUses = 1 }), Is.EqualTo(SkillBookItem.Ok));
+        Assert.That(Score(false, new() { RemainUses = 0 }), Is.EqualTo(SkillBookItem.NotUsable));
+        Assert.That(Score(false, new() { RemainUses = 0 }, expiry: 500), Is.EqualTo(SkillBookItem.Expired), "the expiry answers first");
+        Assert.That(Score(true, new() { RemainUses = 0, HasMusic = true, MusicWriter = "" }), Is.EqualTo(SkillBookItem.Ok), "an empty custom score");
+        Assert.That(Score(true, new() { RemainUses = 1, HasMusic = true, MusicWriter = "a", MusicState = 1 }), Is.EqualTo(SkillBookItem.Ok));
+        Assert.That(Score(true, new() { RemainUses = 1, HasMusic = true, MusicWriter = "a", MusicState = 2 }), Is.EqualTo(SkillBookItem.NotUsable));
+        Assert.That(Score(true, new() { RemainUses = 1 }), Is.EqualTo(SkillBookItem.NotUsable), "a custom note without its music block");
+        Assert.That(SkillBookItem.BoxKey(SkillBookItem.NotUsable), Is.Null, "9 shows no box");
+    }
+
+    [Test]
     public void TheGms2JobRuleDoesNotCountJob1As10()
     {
         // @0x140350640: no "job 1 counts as 10" step (ItemLimit::IsJobAllowed has it)

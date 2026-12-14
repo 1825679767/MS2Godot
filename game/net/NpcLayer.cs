@@ -1295,6 +1295,8 @@ public sealed partial class NpcLayer
     void Play(Inst i, int seqId, float speed = 1f, bool force = false, bool hold = false)
     {
         var a = Anim(i.Model, seqId, i.Baked != null);
+        // the play sets the height off the ground from the name first (animationmanager.cpp:266-271), 0 for one the body lacks
+        i.LiftDropped = a == null;
         if (a == null) { SequencesMissing++; return; }
         var (name, key) = SeqName(seqId);
         if (force || i.Playing != name)
@@ -1379,15 +1381,22 @@ public sealed partial class NpcLayer
                 PartsPosed = parts >= 0, PartBoxes = parts > 0 ? i.PartBoxes.AsMemory(0, parts) : default,
                 Id = id, Position = p,
                 Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight, p, i.TargetYaw),
-                Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
+                Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, PetOfSelf = i.Pet && i.PetOwner != 0 && i.PetOwner == SelfObjectId(), Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
                 CorpseHit = corpse, Dead = i.Dead, DefenceMaterial = row.DefenceMaterial, Boss = row.IsBoss, FixedBig = row.FixedBigMonster,
                 CollisionOffset = new System.Numerics.Vector3(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset),
                 BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,
+                Lift = SequenceLift(i),
                 Parts = row.NodeCollisions.Length != 0,
                 Hidden = BuffHidden(id) || HasHideReason(i, Ms2.Ui.AutoHideZones.HideReason) || HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason),
             });
         }
     }
+
+    /// <summary>GameObject m_unk_108 of the npc: the playing sequence's height off the ground (vfunc_43 from
+    /// AnimationManager's play, animationmanager.cpp:267-269), 0 while the last sequence asked for is missing from the model;
+    /// the next play of one it has sets it again (a revived npc whose death sequence was missing gets its height back).</summary>
+    static float SequenceLift(Inst i) =>
+        !i.LiftDropped && i.Model != null && i.Model.Lift.TryGetValue(i.Sequence, out var l) ? l : 0;
 
     /// <summary>
     /// The box a hittable corpse is hit by (CNpc::vfunc_125 :2136-2143 puts it in place of the body box; CNpc::vfunc_50
@@ -1398,8 +1407,7 @@ public sealed partial class NpcLayer
     /// </summary>
     static bool CorpseBox(NpcRow row, Inst i, System.Numerics.Vector3 p, out Ms2.Ui.Skills.HitBox box)
     {
-        float lift = !i.LiftDropped && i.Model != null && i.Model.Lift.TryGetValue(i.Sequence, out var l) ? l : 0;
-        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.TargetYaw, lift);
+        var placed = Ms2.Ui.Skills.SkillHit.CorpsePlaced(row, i.DeadAnim, p, i.TargetYaw, SequenceLift(i));
         box = placed.GetValueOrDefault();
         return placed.HasValue;
     }
@@ -1604,7 +1612,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) return null;
+        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id);
         return i.Sequence == seq.Id ? i.Playing : null;
     }
@@ -1626,7 +1634,7 @@ public sealed partial class NpcLayer
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
         i.LastCastSequence = name;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) return null;
+        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id, i.CastSpeed, force);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {id} cast {name} at speed {i.CastSpeed:0.###} (attack speed {i.AttackSpeed}, sequenceSpeed {motion.SequenceSpeed}){(force ? ", from its start" : "")}");
         return i.Sequence == seq.Id ? i.Playing : null;
@@ -2784,7 +2792,8 @@ public sealed partial class NpcLayer
     bool PlayNamed(Inst i, string name, float speed, bool force)
     {
         var seq = i.Model?.Kfm.ByName(name);
-        if (seq == null || !force && seq.Id == i.Sequence) return false;
+        if (seq == null) { i.LiftDropped = i.Model != null; return false; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (!force && seq.Id == i.Sequence) return false;
         int before = SequencesPlayed;
         Play(i, seq.Id, speed, force);
         return SequencesPlayed != before;

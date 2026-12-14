@@ -103,7 +103,7 @@ public static class PcItemUse
     public static bool OwnerBindOk(EquipItem item, Pc pc)
     {
         if (item == null) return false;
-        if (item.Transfer.HasBinding && item.Transfer.BindingId != pc.CharacterId) return false;
+        if (item.Transfer is { HasBinding: true } t && t.BindingId != pc.CharacterId) return false;   // no transfer block: unbound
         if (item.Socket != null)
             foreach (var g in item.Socket.Gems)
             {

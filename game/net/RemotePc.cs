@@ -75,6 +75,11 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.BreakableObjects Platforms;
     // the sequence the states asked for
     int currentAct = -1; string currentName; bool currentSetFirst;
+
+    /// <summary>GameObject m_unk_108 of this PC: the playing sequence's height off the ground (vfunc_43 from AnimationManager's
+    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none.</summary>
+    public float SequenceLift => currentName != null && Anims != null && Anims.Kf.TryGetValue(currentName, out var kf)
+        ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
     readonly TextKeyReader textKeys = new();   // the keys of the playing sequence read so far (one pass for every body, TextKeyPass)
 
     RemotePc(CharacterBody3D body, Node3D visual, AnimationPlayer anim, ActionAnims anims, Mount mount, float gravity, NxController.FaceGrids faces)

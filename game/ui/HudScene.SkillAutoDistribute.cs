@@ -24,7 +24,7 @@ public partial class HudScene
             skillAutoDistributeMovie.Host.Unload(); skillAutoDistributeMovie.QueueFree(); skillAutoDistributeMovie = null;
         }
         UnhookSkillAutoDistributeTree();
-        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = tree.ApplyDistribute };
+        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = tree.ApplyDistribute, TreeClosed = () => tree.IsClosed };
         var m = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {

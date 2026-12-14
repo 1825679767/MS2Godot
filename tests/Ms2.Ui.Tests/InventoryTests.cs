@@ -809,6 +809,9 @@ public partial class InventoryTests
         TestContext.Out.WriteLine($"skill books {books.Count}: {string.Join(" ", books.OrderBy(x => x))}");
         Assert.That(off, Is.Empty);
         Assert.That(books.Count, Is.EqualTo(28));
+        // the use test's score part (@0x14033af8c on) reads only score items (data type 0xc): no book is one, so the check's 9
+        // never answers for a book of this data
+        Assert.That(books.Where(id => t.Items.Get(id).IsScoreItem), Is.Empty);
         foreach (int r in new[] { 0, 1, 3, 4, 5, 6, 7 })
             Assert.That(t.Common(SkillBookItem.BoxKey(r)), Is.Not.Null.And.Not.Empty, $"result {r}: {SkillBookItem.BoxKey(r)}");
     }

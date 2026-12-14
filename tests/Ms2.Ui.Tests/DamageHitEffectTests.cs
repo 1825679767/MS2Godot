@@ -37,14 +37,17 @@ public class DamageHitEffectTests
         [OwnerId] = new DamageHitObject(Vector3.Zero, 0f, new Vector3(0, 0, 75), 3),
         [TargetId] = new DamageHitObject(new Vector3(100, 0, 0), 0f, new Vector3(0, 0, 50), 5),
         [Self] = new DamageHitObject(new Vector3(0, 300, 0), 0f, new Vector3(0, 0, 75), 1),
+        [OwnPetId] = new DamageHitObject(new Vector3(100, 50, 0), 0f, new Vector3(0, 0, 25), DamageHitEffects.KindOf(false, HitKind.Pet, false, true)),
+        [DeadPcId] = new DamageHitObject(new Vector3(200, 0, 0), 0f, new Vector3(0, 0, 75), 3, DeadPc: true),
     };
+    const int DeadPcId = 11, OwnPetId = 12;
     static bool Find(int id, out DamageHitObject o) => Field.TryGetValue(id, out o);
 
     static List<DamageHitEffect> Run(SkillDamage d, SkillAttackDamage a, HitEffectThrottle t, uint now = 5000, int direction = 3,
-        float moveDistance = 0f, FieldSight sight = default, bool arrowRecord = false)
+        float moveDistance = 0f, FieldSight sight = default, bool arrowRecord = false, HitEffectSwitches switches = default)
     {
         var into = new List<DamageHitEffect>();
-        DamageHitEffects.Records(d, a, arrowRecord, direction, moveDistance, Find, t, now, RandMax, into, sight);
+        DamageHitEffects.Records(d, a, arrowRecord, direction, moveDistance, Find, t, now, RandMax, into, sight, switches: switches);
         return into;
     }
 
@@ -89,6 +92,18 @@ public class DamageHitEffectTests
     }
 
     [Test]
+    public void APetIsKind2ForTheOwnPlayersElse4()
+    {
+        Assert.That(DamageHitEffects.KindOf(false, HitKind.Pet, false, petOfSelf: true), Is.EqualTo(2), "CPet::vfunc_58: owner MyPC");
+        Assert.That(DamageHitEffects.KindOf(false, HitKind.Pet, false), Is.EqualTo(4), "another's or a wild pet");
+        var d = Damage(1, OwnPetId);
+        d.OwnerId = OwnPetId;
+        Assert.That(Run(d, Attack(), new HitEffectThrottle(), sight: new FieldSight(1, Far)), Is.Empty,
+            "an own pet's hit is not kind 1: outside the sight range it is culled");
+        Assert.That(Run(d, Attack(), new HitEffectThrottle())[0].CasterKind, Is.EqualTo(2), "the effect's kind");
+    }
+
+    [Test]
     public void ABoundNpcsExtentIsItsOwnersOffsetUnturned()
     {
         // CNpc::vfunc_51 with m_nF20 and the owner here (unit_14108e1e0_npcactorandvibrate.cpp:2217-2222): owner minus npc, no
@@ -97,6 +112,25 @@ public class DamageHitEffectTests
         Assert.That(DamageHitEffects.NpcExtent(new Vector3(10, 0, 30), 90f, 40f, bound), Is.EqualTo(new Vector3(30, -20, 90)));
         Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 0f, 0f, Vector3.Zero), Is.EqualTo(Vector3.Zero), "bound on the owner's spot");
         Assert.That(DamageHitEffects.NpcExtent(new Vector3(10, 0, 30), 0f, 40f, null).Z, Is.EqualTo(70f), "not bound: the collision offset");
+    }
+
+    [Test]
+    public void TheExtentTakesTheSequenceHeightAndARidersRideeBox()
+    {
+        // GameObject::vfunc_51 is (0, 0, m_unk_108) (gameobject.cpp:1044-1049); CNpc::vfunc_51 adds m_unk_108 to the height
+        // offset (:2231) but not to a bound npc's owner offset (:2217-2222)
+        Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 0f, 40f, null, 25f), Is.EqualTo(new Vector3(0, 0, 65)), "no offset: the lift");
+        Assert.That(DamageHitEffects.NpcExtent(new Vector3(10, 0, 30), 0f, 40f, null, 25f).Z, Is.EqualTo(95f), "offset z plus the lift");
+        Assert.That(DamageHitEffects.NpcExtent(Vector3.Zero, 0f, 40f, new Vector3(1, 2, 3), 25f), Is.EqualTo(new Vector3(1, 2, 43)), "bound: no lift");
+        // PCBase::vfunc_37 (pcbase.cpp:958-965): vfunc_51 plus half of vfunc_26's box, a rider's being its ridee's (vfunc_26)
+        var pc = new HitCandidate { Kind = HitKind.Pc, Body = SkillHit.PlayerBody(Vector3.Zero, 0), Lift = 12f };
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 87)), "a PC: its lift plus half of 150");
+        pc.Riding = true; pc.RideeHeight = 220f;
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 122)), "a rider: half the ridee's box");
+        pc.RideeHeight = 0f;
+        Assert.That(DamageHitEffects.Extent(pc, 0f), Is.EqualTo(new Vector3(0, 0, 12)), "a ridee without a box adds no half");
+        var npc = new HitCandidate { Kind = HitKind.Npc, Body = SkillHit.NpcBody(60, 60, 80, Vector3.Zero, 0), Lift = 30f };
+        Assert.That(DamageHitEffects.Extent(npc, 0f), Is.EqualTo(new Vector3(0, 0, 70)), "an npc: its lift plus half its box");
     }
 
     [Test]
@@ -239,10 +273,10 @@ public class DamageHitEffectTests
     }
 
     static List<DamageHitEffect> RunSplash(SkillDamage d, SkillAttackDamage a, HitEffectThrottle t, uint now = 5000,
-        FieldSight sight = default)
+        FieldSight sight = default, HitEffectSwitches switches = default)
     {
         var into = new List<DamageHitEffect>();
-        DamageHitEffects.SplashRecords(d, a, Find, t, now, into, sight: sight);
+        DamageHitEffects.SplashRecords(d, a, Find, t, now, into, sight: sight, switches: switches);
         return into;
     }
 
@@ -369,5 +403,70 @@ public class DamageHitEffectTests
         Assert.That(motions[1].MoveDistance, Is.EqualTo(0f));
         Assert.That(motions[0].Attacks[0].Direction, Is.EqualTo(4));
         Assert.That(motions[1].Attacks[0].Direction, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void TheShutdownBranchPlaysEveryHitWithoutTheThrottle()
+    {
+        var on = new HitEffectSwitches(Shutdown: true);
+        var t = new HitEffectThrottle();
+        Assert.That(Run(Damage(), Attack(), t), Has.Count.EqualTo(2));
+        Assert.That(Run(Damage(), Attack(), t, now: 5010), Has.Count.EqualTo(1), "0x73 off: the throttle keeps the second hit");
+        var again = Run(Damage(), Attack(), t, now: 5020, switches: on);
+        Assert.That(again.Select(e => e.File), Is.EqualTo(new[] { "Hit.xml", "Remain.xml" }), "0x73 on (b440 :2790): no throttle");
+        Assert.That(Run(Damage(), Attack(hit: ""), t, switches: on).Select(e => e.File), Is.EqualTo(new[] { "Remain.xml" }),
+            "an empty effectHit inserts nothing");
+        Assert.That(Run(Damage(), Attack(), new HitEffectThrottle(), sight: new FieldSight(999, Far), switches: on), Is.Empty,
+            "the sight test stays");
+        Assert.That(Run(Damage(hits: 0), Attack(), new HitEffectThrottle(), switches: on), Is.Empty, "a record without hits");
+    }
+
+    [Test]
+    public void AnOwnerTheOptimizerHidesPlaysNeitherEffectAndLeavesTheThrottle()
+    {
+        var t = new HitEffectThrottle();
+        var hidden = new HitEffectSwitches(OwnerHidden: id => id == OwnerId);
+        Assert.That(Run(Damage(), Attack(), t, switches: hidden), Is.Empty, "FUN_14161ce60 nonzero: (false, false)");
+        Assert.That(Run(Damage(), Attack(), t, switches: hidden with { Shutdown = true }), Is.Empty, "b440's 0x73 branch: bShow 0");
+        Assert.That(Run(Damage(), Attack(), t), Has.Count.EqualTo(2), "the throttle was not touched");
+        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: hidden), Is.Empty, "a splash's c990");
+        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: hidden with { Shutdown = true }),
+            Has.Count.EqualTo(2), "bc80's 0x73 branch has no hide test");
+    }
+
+    [Test]
+    public void WithTheUpdateOffTheEffectHitPlaysOnlyForTheOwnPc()
+    {
+        var off = new HitEffectSwitches(UpdateOff: true);
+        var t = new HitEffectThrottle();
+        Assert.That(Run(Damage(), Attack(), t, switches: off).Select(e => e.File), Is.EqualTo(new[] { "Remain.xml" }),
+            "an owner of kind 3 on an npc: only the remain");
+        Assert.That(Run(Damage(), Attack(), t), Has.Count.EqualTo(2), "returned before the throttle (c990 :3009-3014)");
+        var mine = Damage();
+        mine.OwnerId = Self;
+        Assert.That(Run(mine, Attack(), new HitEffectThrottle(), switches: off), Has.Count.EqualTo(2), "an owner of kind 1");
+        var onMe = Damage(1, Self);
+        Assert.That(Run(onMe, Attack(), new HitEffectThrottle(), switches: off), Has.Count.EqualTo(2), "a hit object of kind 1");
+        Assert.That(Run(Damage(), Attack(), new HitEffectThrottle(), switches: off with { Shutdown = true }).Select(e => e.File),
+            Is.EqualTo(new[] { "Remain.xml" }), "b440's 0x73 branch: the same test");
+        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: off).Select(e => e.File),
+            Is.EqualTo(new[] { "Remain.xml" }), "a splash");
+        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), switches: off with { Shutdown = true }).Select(e => e.File),
+            Is.EqualTo(new[] { "Remain.xml" }), "bc80's 0x73 branch: the same test");
+    }
+
+    [Test]
+    public void TheSplashShutdownBranchSkipsADeadPcAndHasNoSightOrThrottle()
+    {
+        var on = new HitEffectSwitches(Shutdown: true);
+        var t = new HitEffectThrottle();
+        Assert.That(RunSplash(Splash(6), Attack(), t), Has.Count.EqualTo(2));
+        Assert.That(RunSplash(Splash(6), Attack(), t, now: 5010, switches: on), Has.Count.EqualTo(2), "no throttle");
+        Assert.That(RunSplash(Splash(5), Attack(), new HitEffectThrottle(), sight: new FieldSight(999, Far), switches: on),
+            Has.Count.EqualTo(2), "no sight test (bc80 :2881-2918)");
+        Assert.That(RunSplash(Splash(6, 1, DeadPcId), Attack(), new HitEffectThrottle(), switches: on), Is.Empty,
+            "a dead PC hit object: vf25_IsDead");
+        Assert.That(RunSplash(Splash(6, 1, DeadPcId), Attack(), new HitEffectThrottle()), Has.Count.EqualTo(2),
+            "0x73 off: c990 does not test it");
     }
 }

@@ -409,14 +409,16 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// WorldService::FUN_141bd19d0 (GetObjectKind, worldservice_1.cpp:6304) of an object id (DamageHitEffects.KindOf's
-    /// kinds): 1 the own PC, 3 another player, 6 a boss npc, 5 any other npc, 0 none here.
-    /// STILL-OPEN: a pet (4, or 2 for the own player's) is 0 here; the field's pets are not looked up by object id.
+    /// kinds): 1 the own PC, 3 another player, 2 a pet of the own PC and 4 any other pet (CPet::vfunc_58,
+    /// unit_140b0f4c0_petactor.cpp:375-381), 6 a boss npc, 5 any other npc, 0 none here.
     /// </summary>
     public int ObjectKind(int objectId, int selfObjectId)
     {
         if (objectId == selfObjectId && selfObjectId != 0) return 1;
         if (users.ContainsKey(objectId)) return 3;
         if (npcs.Placed(objectId) == null) return 0;
+        if (npcs.PetOwnerOrNone(objectId) is var petOwner and >= 0)
+            return petOwner != 0 && petOwner == selfObjectId ? 2 : 4;
         return Tracker.NpcLayoutOf(Tracker.NpcIdOf(objectId)).IsBoss ? 6 : 5;
     }
 
@@ -1009,7 +1011,8 @@ public sealed partial class RemoteLayer : Node3D
         isObject ??= Tracker.HasObject;
         UpdateMagicPlayerPos();
         targetPosition ??= TargetPosition;
-        Ms2.Ui.Hud.DamageNumbers.Records(d, numbers, isObject, SkillDamage, targetPosition, MagicSight(), RegionSkillOf, damageHitPoints);
+        Ms2.Ui.Hud.DamageNumbers.Records(d, numbers, isObject, SkillDamage, targetPosition, MagicSight(), RegionSkillOf, damageHitPoints,
+            hitAnchors ??= npcs.CollisionAnchors, anchorScratch);
         var o = GameOptions.Current?.BattleOption ?? defaultBattle;
         var actors = DamageActorsOf();
         foreach (var n in numbers)
@@ -1052,7 +1055,8 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// The other players' and the npcs' bodies for an own attack's area pick, in client space (z up): a player's body box is
-    /// PC::SetDefaultBoundingBox's (<see cref="Ms2.Ui.Skills.SkillHit.PlayerBody"/>), the npcs' come from
+    /// PC::SetDefaultBoundingBox's (<see cref="Ms2.Ui.Skills.SkillHit.PlayerBody"/>), a riding one's its ridee's
+    /// (<see cref="Ms2.Ui.Skills.SkillHit.RideeBody"/>, PCBase::vfunc_26), the npcs' come from
     /// <see cref="NpcLayer.HitCandidates"/>. A player is a pc of its PvP team (PC::vfunc_116, <see cref="Ms2.Ui.Skills.PvpInfo.PcTeam"/>)
     /// and HasPvPPoint with its stat pair's hp, for <see cref="Ms2.Ui.Skills.SkillHit.FilterTarget"/>.
     /// Its party id is the own party's when CPartyManager has it as a member (PC::FUN_141661bc0, pc.cpp:4438), else 0; its
@@ -1083,13 +1087,16 @@ public sealed partial class RemoteLayer : Node3D
         var p = r.Pc.Position;
         long partyId = party is { PartyId: not 0 } && party.Find(r.CharacterId) != null ? party.PartyId : 0;
         int team = live != null ? live.PcTeamOf(id, r.Pvp) : r.Pvp.PcTeam;
-        return new Ms2.Ui.Skills.HitCandidate { Id = id, Position = p, Body = Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ),
+        return new Ms2.Ui.Skills.HitCandidate { Id = id, Position = p, Body = r.Ridee?.Mount?.Data is { } rd   // PCBase::vfunc_26: the ridee's box, at the ridee
+                ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ)
+                : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
             Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
             PvpOnOff = r.Buffs.IsPvpOnOff,
             ForceApplyTarget = r.Buffs.ForceApplyTarget,
             Hidden = r.Buffs.IsHidden || r.Pc.HasHideReason(Ms2.Ui.AutoHideZones.HideReason) || r.Pc.HasHideReason(Ms2.Ui.FieldSightBand.HideReason),
-            StateId = r.Pc.States.Cur, Invincible = r.Buffs.Invincible, Dead = r.Pc.States.Dead };
+            StateId = r.Pc.States.Cur, Invincible = r.Buffs.Invincible, Dead = r.Pc.States.Dead,
+            Lift = r.Pc.SequenceLift, Riding = r.Ridee != null, RideeHeight = r.Ridee?.Mount?.Data?.Height ?? 0f };
     }
 
     /// <summary>Another player of the field as <see cref="HitCandidates"/> has it (WorldService::FUN_141bd1200 finding a PC);

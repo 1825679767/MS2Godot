@@ -9,10 +9,12 @@ namespace Ms2.Ui.Hud;
 /// (UIDynamicActionDialog::PreviewAction @0x14192ca10, <see cref="DynamicActionDialogController"/>), with level 0.
 /// The avatar itself is the host's: it says when the avatar's view is up (<see cref="AvatarReady"/>), plays an emotion on it
 /// (<see cref="PlayEmotion"/>) and takes the mouse calls through <see cref="Avatar"/>.
-/// <para>STILL-OPEN: a non-emotion skill (UIAvatarPC::FUN_1418bcf60, AvatarPC::PlaySkill avatarpc.cpp:527) plays nothing
-/// here (<see cref="PlaySkill"/> is the host's, which does not port it); the one opener sends only emotions. The skin colour
-/// list (UIAvatarBase's OnAvatarSkinColor), the top-most layer (SetTopMostLayer) and the close on a ride with hidePCInfo
-/// above 1 (mypc.cpp:3314) are not ported here.</para>
+/// <para>A non-emotion skill (UIAvatarPC::FUN_1418bcf60, AvatarPC::PlaySkill avatarpc.cpp:527) never reaches the dialog: its
+/// one opener, PreviewAction (uidynamicactiondialog.cpp:473-481), is the dynamic action list's onShiftRClick (:336-343), and
+/// the list keeps only skills of main type 0xe (FUN_14192c6b0, :424-430), which SkillData::IsEmotion (@0x1407e9d30, main
+/// types 14 and 15) always takes; the level it passes is always 0. So <see cref="PlaySkill"/> stays the host's no-op. The ride
+/// on with hidePCInfo above 1 closes the dialog (MyPC::vfunc_120, mypc.cpp:3314) through the host's ride close.
+/// STILL-OPEN: the skin colour list (UIAvatarBase's OnAvatarSkinColor) and the top-most layer (SetTopMostLayer).</para>
 /// </summary>
 public sealed class SkillPreviewController : UiController
 {
@@ -35,7 +37,8 @@ public sealed class SkillPreviewController : UiController
     public Func<bool> HasLocalPlayer = () => true;
     /// <summary>UIAvatarPC::FUN_1418bce80 (uiavatarbase.cpp:1509): the avatar's PCBase::FUN_14166ed70 with the emotion's row.</summary>
     public Action<SkillData> PlayEmotion = _ => { };
-    /// <summary>UIAvatarPC::FUN_1418bcf60 (uiavatarbase.cpp:1531): AvatarPC::PlaySkill(skill, level).</summary>
+    /// <summary>UIAvatarPC::FUN_1418bcf60 (uiavatarbase.cpp:1531): AvatarPC::PlaySkill(skill, level). Unreachable from the
+    /// client's one opener (it sends only main type 0xe actions, all emotions); kept for the dialog's own branch.</summary>
     public Action<SkillData, int> PlaySkill = (_, _) => { };
     /// <summary>The avatar's turn and zoom (UIAvatarBase::vfunc_27); null while no avatar is made.</summary>
     public AvatarControl Avatar { get; private set; }

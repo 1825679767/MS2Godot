@@ -105,6 +105,23 @@ public class SkillHitTests
     }
 
     [Test]
+    public void ARidingPlayerIsHitByItsRideeBox()
+    {
+        // PCBase::vfunc_26 answers the ridee's box while riding (pcbase.cpp:969-974): a mount's collision row, not the
+        // player's own 70 wide box
+        var a = Attack("<attack><range rangeType=\"cylinder\" distance=\"100\" height=\"100\"/></attack>");
+        var at = new Vector3(200, 0, 0);
+        var walking = new HitCandidate { Id = 1, Position = at, Body = SkillHit.PlayerBody(at, 0) };
+        Assert.That(Detect(a, 0, walking), Is.Empty, "the player's box side is 165 away");
+        var riding = new HitCandidate { Id = 1, Position = at, Body = SkillHit.RideeBody(300, 200, 250, at, 0) };
+        Assert.That(Detect(a, 0, riding), Is.EqualTo(new[] { 1 }), "a 300 wide ridee box's side is 50 away");
+        var turned = SkillHit.RideeBody(300, 200, 250, at, 90);
+        var npc = SkillHit.NpcBody(300, 200, 250, at, 90);
+        Assert.That((turned.Center, turned.Extents, turned.MinZ, turned.MaxZ), Is.EqualTo((npc.Center, npc.Extents, npc.MinZ, npc.MaxZ)),
+            "Ridee::vfunc_10 builds the box as an npc's: (width, depth / 2, height), add (0, depth / 2, 0)");
+    }
+
+    [Test]
     public void SideSortAndFacingSortOrderTheHits()
     {
         string wide = "<range rangeType=\"box\" distance=\"300\" height=\"100\" width=\"600\"/>";
