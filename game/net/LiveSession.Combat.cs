@@ -4973,6 +4973,8 @@ public partial class LiveSession
                     Input.ParseInputEvent(new InputEventKey { Keycode = Key.Enter, PhysicalKeycode = Key.Enter, Pressed = false });
                     await frames(30);
                 }
+                GD.Print($"live: combat {step}: held before the keys (item {live.CubeCraft.Current?.Item?.ItemId ?? 0})");
+                Shot("palette_held.png");
                 var hot = live.PaletteHotKey;
                 var seen = new System.Collections.Generic.List<string>();
                 if (hot != null) live.PaletteHotKey = dik => { bool used = hot(dik); seen.Add($"0x{dik:x2}:{used}"); return used; };

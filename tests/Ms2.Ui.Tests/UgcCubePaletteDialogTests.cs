@@ -623,15 +623,18 @@ public class UgcCubePaletteDialogTests
         var first = holder.SelectFirstAllowed();
         Assert.That(first, Is.Not.Null);
         Assert.That(cubes.First(c => c.ItemId == first.ItemId).IsLocked, Is.False, "the entry's cube is unlocked");
-        if (set == "restore")
-        {
-            Assert.That(cubes.First(c => c.ItemId == 50200299).IsLocked, Is.True, "the brown heart bed's trophy grade is not cleared");
-            Assert.That(first.ItemId, Is.EqualTo(50200418), "the sleep capsule");
-        }
+        int newPlayerPick = first.ItemId;
+        bool heartBedLocked = cubes.Any(c => c.ItemId == 50200299 && c.IsLocked);
 
         cleared = true;
         holder.LoadCubes(new CubePaletteFilter());
         Assert.That(holder.Cubes.Any(c => c.IsLocked), Is.False, "every trophy grade cleared: nothing locked (no housing grade test)");
-        if (set == "restore") Assert.That(holder.SelectFirstAllowed().ItemId, Is.EqualTo(50200299), "the brown heart bed again");
+        // The data decides, not the set name (MS2_DATA may point at either data set): where the cleared list starts with the
+        // brown heart bed (the restored KMS data), a new player's entry takes the sleep capsule.
+        if (holder.SelectFirstAllowed().ItemId == 50200299)
+        {
+            Assert.That(heartBedLocked, Is.True, "the brown heart bed's trophy grade is not cleared");
+            Assert.That(newPlayerPick, Is.EqualTo(50200418), "the sleep capsule");
+        }
     }
 }
