@@ -2762,13 +2762,16 @@ public sealed partial class NpcLayer
     /// StateRegen::vfunc_4 (statemanager.cpp:949-982), entered by a block of the regen state with a new serial (the plain
     /// change, :1028-1032, after the block's own sequence played): the shadow off (SetShadowVisible(false)); a body without
     /// Regen_A goes to idle at once (vfunc_59(1)), its shadow left off as the client leaves it; else hide reason 9 for the delay
-    /// the object id draws. <see cref="Process"/> runs the state (<see cref="RegenStep"/>).
+    /// the object id draws. A maid npc's record sets the variants (<see cref="Ms2.Ui.Skills.NpcRegenState.MaidInfo"/>, :962-982).
+    /// <see cref="Process"/> runs the state (<see cref="RegenStep"/>).
     /// </summary>
     void EnterRegen(Inst i, int objectId)
     {
         FieldShadows.SetShadowVisible(i.Root, false);
         bool has = i.Model?.Kfm.ByName(Ms2.Ui.Skills.NpcRegenState.Sequence) != null;
-        if (i.Regen.Enter(objectId, has, Now * 1000.0) == Ms2.Ui.Skills.NpcRegenState.Entry.Idle) { i.State = 1; return; }
+        bool hasB = i.Model?.Kfm.ByName(Ms2.Ui.Skills.NpcRegenState.SequenceB) != null;
+        var maid = i.Talk?.MaidUid > 0 ? MaidOf(i.Talk.MaidUid) : null;
+        if (i.Regen.Enter(objectId, has, Now * 1000.0, maid, hasB) == Ms2.Ui.Skills.NpcRegenState.Entry.Idle) { i.State = 1; return; }
         SetHideReason(i, Ms2.Ui.Skills.NpcRegenState.HideReason, true);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {objectId} regen state, hidden {i.Regen.Delay} ms");
     }
@@ -2785,12 +2788,12 @@ public sealed partial class NpcLayer
         if (i.State != Ms2.Ui.Skills.NpcRegenState.State) { RegenLeft(i); return; }
         if (i.Regen.Update(Now * 1000.0) == Ms2.Ui.Skills.NpcRegenState.Step.Show)
         {
-            PlayNamed(i, Ms2.Ui.Skills.NpcRegenState.Sequence, 1f, true);
+            PlayNamed(i, i.Regen.ShowSequence, 1f, true);
             SetHideReason(i, Ms2.Ui.Skills.NpcRegenState.HideReason, false);
             PlayRegenEffect(i);      // :1016-1025
-            ScriptLine?.Invoke(i.Regen.ObjectId, Ms2.Ui.Skills.NpcRegenState.LineKind);
+            if (i.Regen.ShowLineKind is > 0 and var kind) ScriptLine?.Invoke(i.Regen.ObjectId, kind);
             RegenShows++;
-            if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Regen.ObjectId} regen shown at {Now:0.000}, Regen_A, effect {table.Find(i.NpcId)?.RegenEffect ?? "none"}");
+            if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Regen.ObjectId} regen shown at {Now:0.000}, {i.Regen.ShowSequence}, line {i.Regen.ShowLineKind}, effect {table.Find(i.NpcId)?.RegenEffect ?? "none"}");
             return;
         }
         if (!i.SeqEnd.Thrown(Now - dt, Now) || i.Model == null) return;
@@ -2822,6 +2825,11 @@ public sealed partial class NpcLayer
     {
         return Actions().TryGetValue(Movement.ActionAnims.TypeName(Ms2.Ui.Skills.NpcRegenState.RegenAction) ?? "", out var names) ? names : Array.Empty<string>();
     }
+
+    /// <summary>CNpc::GetMaid for a maid uid, as StateRegen reads it at its entry (:962-982); null for no record.</summary>
+    public Func<long, Ms2.Ui.Skills.NpcRegenState.MaidInfo?> MaidOf = uid =>
+        LiveSession.Instance is { } s && s.Maids.Find(uid) is { } m
+            ? new Ms2.Ui.Skills.NpcRegenState.MaidInfo(m.IsExpired(s.ServerTime), m.Mode, m.Value28 == s.OwnAccountId) : null;
 
     /// <summary>FUN_1410943b0(npc, kind): the npc's script line (<see cref="World.NpcEmoticons.ScriptLine"/>), by object id.</summary>
     public Action<int, int> ScriptLine = (id, kind) => World.NpcEmoticons.Live?.ScriptLine(id, kind);
