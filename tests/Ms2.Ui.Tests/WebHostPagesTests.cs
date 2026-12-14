@@ -134,7 +134,7 @@ public class WebHostPagesTests
         pages.Navigate(0, "javascript:alert(1)");
         pages.Navigate(0, "chrome://settings");
         links[0].Events.Enqueue(L("blocked", 1, "data:text/html,x"));
-        links[0].Events.Enqueue(L("blocked", 1, "FILE:///home"));
+        links[0].Events.Enqueue(L("blocked", 1, "FILE:///srv/x"));
         pages.Poll();
         pages.Navigate(0, "HTTPS://h/ok");
         var sent = links[0].Sent;
