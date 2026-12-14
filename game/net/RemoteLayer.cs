@@ -718,6 +718,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The npc layer's talk test (UITalkManager::GetTalking) and the local player's client position, for the talk look.</summary>
     public Func<bool> NpcTalking { set => npcs.Talking = value; }
     public Func<System.Numerics.Vector3?> OwnPosition { set => npcs.OwnPosition = value; }
+    public Func<System.Numerics.Vector3?> PortalSummonTarget { set => npcs.PortalSummonTarget = value; }
 
     public RemoteLayer(Field field, ModelBuilder mb, long selfCharacterId)
     {

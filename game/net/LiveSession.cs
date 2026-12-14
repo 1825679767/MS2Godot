@@ -2928,7 +2928,7 @@ public partial class LiveSession : Node
         HitEffects.Clear();
         PcHud.Clear();
         if (LiveCheck) PcHud.Changed ??= (id, s) => GD.Print($"live: pc hud {id}: state 0x3f {s.StateHidden}, hidden {s.Hidden}, dead {s.Dead} -> parts {(s.HidesPart ? "hidden" : "shown")}");
-        var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), FurnitureBone = FurnitureBoneOf };
+        var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), PortalSummonTarget = PortalSummonTargetPosition, FurnitureBone = FurnitureBoneOf };
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
         // WorldService::FUN_141bd1200 finds MyPC too: other players' StateHold on the own mount reads its seats
@@ -3973,7 +3973,7 @@ public partial class LiveSession : Node
                 bool had = q switch { QuestMessage.Complete done => Quests.Get(done.Id) != null, QuestMessage.Update upd => Quests.Get(upd.Id) != null, _ => known };
                 Quests.Apply(q);
                 RecountAfterQuestMessage(q);
-                if (q is QuestMessage.SummonPortal summon) SpawnQuestSummonPortalEffect(summon.TargetObject);   // mode 0x12 spawns before its guide trigger
+                if (q is QuestMessage.SummonPortal summon) { portalSummon.Set(summon.TargetObject, summon.RequestTick); SpawnQuestSummonPortalEffect(summon.TargetObject); }   // mode 0x12 spawns before its guide trigger
                 GuideOnQuest(q, known);
                 QuestReceived?.Invoke(q, had);
                 if (LiveCheck) GD.Print($"live: quest {q.GetType().Name} ({Quests.All.Count} quests)");

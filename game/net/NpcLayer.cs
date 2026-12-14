@@ -2631,6 +2631,11 @@ public sealed partial class NpcLayer
         // to the own PC at its rotation speed, no snap
         if (talk == Ms2.Net.Replay.NpcTalkFacing.Step.LookAtPlayer && OwnPosition() is { } me)
             i.TargetYaw = Ms2.Net.Replay.NpcTalkFacing.LookYaw(new System.Numerics.Vector3(i.Root.Position.X, -i.Root.Position.Z, i.Root.Position.Y), me);
+        // the quest's portal summon request makes the npc look at the portal instead (:989-995 of an idle talk state, :1007-1014 of state 0x38)
+        if ((talk == Ms2.Net.Replay.NpcTalkFacing.Step.LookAtPortal
+                || (fresh && Ms2.Net.Replay.NpcTalkFacing.LooksAtPortalOnSummonState(b.State, (i.Talk?.Row ?? i.Model?.Row)?.LookAtMyPcWhenTalking ?? true, true)))
+            && PortalSummonTarget() is { } portal)
+            i.TargetYaw = Ms2.Net.Replay.NpcTalkFacing.LookYaw(new System.Numerics.Vector3(i.Root.Position.X, -i.Root.Position.Z, i.Root.Position.Y), portal);
         i.Velocity = vel;
     }
 
@@ -2981,7 +2986,7 @@ public sealed partial class NpcLayer
         i.Serial = serial;
         bool talking = Talking();
         var row = i.Talk?.Row ?? i.Model?.Row;
-        var step = Ms2.Net.Replay.NpcTalkFacing.OnBlock(state, i.State, i.TalkPhase, talking, row?.LookAtMyPcWhenTalking ?? true);
+        var step = Ms2.Net.Replay.NpcTalkFacing.OnBlock(state, i.State, i.TalkPhase, talking, row?.LookAtMyPcWhenTalking ?? true, PortalSummonTarget() != null);
         if (step != Ms2.Net.Replay.NpcTalkFacing.Step.Enter) return step;
         if (stunned && Ms2.Net.Replay.NpcStates.BlockEnters(state) && !Ms2.Net.Replay.NpcStates.BlockEnters(state, true)) StunBlockedStates++;
         if ((i.Pet ? Ms2.Net.Replay.NpcStates.BlockEntersPet(state, stunned) : Ms2.Net.Replay.NpcStates.BlockEnters(state, stunned)) && !i.Dead)
@@ -2996,6 +3001,9 @@ public sealed partial class NpcLayer
     public Func<bool> Talking = () => false;
     /// <summary>The local player's position in client space (the talk look's target, :1003); null without one.</summary>
     public Func<System.Numerics.Vector3?> OwnPosition = () => null;
+    /// <summary>The target portal's client position while a quest portal summon request is active
+    /// (<see cref="Ms2.Net.Replay.PortalSummonRequest"/>, CQuestManager::GetTargetObjectPosition); null when none, no such portal or a zero position.</summary>
+    public Func<System.Numerics.Vector3?> PortalSummonTarget = () => null;
 
     /// <summary>The npc's state (GetCurStateId), 0 when there is no npc of the id.</summary>
     public byte StateOf(int id) => inst.TryGetValue(id, out var i) ? i.State : (byte)0;

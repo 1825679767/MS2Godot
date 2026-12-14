@@ -158,6 +158,20 @@ public partial class LiveSession
         GetTree().GetFirstNodeInGroup(Ms2Godot.World.FieldContents.Group) is Ms2Godot.World.FieldContents { Portals: { } fc }
             ? fc.ById(id) : null;
 
+    readonly Ms2.Net.Replay.PortalSummonRequest portalSummon = new();
+
+    /// <summary>CQuestManager::GetTargetObjectPosition while IsPortalSummonRequestActive (questmanager_2.cpp:1644-1662): the target portal's
+    /// client position; null when the request is over, the field has no such portal, or its position is zero (the npc's look then does nothing).</summary>
+    System.Numerics.Vector3? PortalSummonTargetPosition()
+    {
+        if (portalSummon.Tick == 0 || GameSession is not { } gs) return null;
+        uint time = Constants()?.UInt(Ms2.Net.Replay.PortalSummonRequest.TimeKey, Ms2.Net.Replay.PortalSummonRequest.DefaultTime) ?? Ms2.Net.Replay.PortalSummonRequest.DefaultTime;
+        portalSummon.Expire(gs.ElapsedMs, time);
+        if (!portalSummon.Active(gs.ServerTick, time) || FieldPortalById(portalSummon.Target) is not { } portal) return null;
+        var p = portal.Position;
+        return p.X == 0f && p.Y == 0f && p.Z == 0f ? null : new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
+    }
+
     /// <summary>CQuestManager::OnQuest mode 0x12 (questmanager_2.cpp:1125-1141): the common resource's portal effect, once, at the target
     /// portal (<see cref="QuestSummonPortalEffect"/>); no portal in the field, no effect.</summary>
     void SpawnQuestSummonPortalEffect(int targetObject)
