@@ -22,6 +22,18 @@ public class NpcHitSoundTests
     }
 
     [Test]
+    public void APcsAttackOfMaterialZeroTakesItsWeaponsMaterial()
+    {
+        // CDamageRecord::GetAttackMaterial (skillrecord.cpp:593-595): a PC's 0 is its weapon item's m_nAttackMaterial
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.Pc, Attack(0), 4), Is.EqualTo(4));
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.Pc, Attack(0), 0), Is.EqualTo(0), "no weapon item leaves the 0");
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.Pc, Attack(7), 4), Is.EqualTo(7), "its own attack's material wins");
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.Npc, Attack(0), 4), Is.EqualTo(0), "an npc has no weapon");
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.None, Attack(0), 4), Is.EqualTo(1));
+        Assert.That(NpcHitSound.AttackMaterial(HitOwner.Pc, null, 4), Is.EqualTo(-1), "no attack row, nothing to say");
+    }
+
+    [Test]
     public void ARegionSkillsRecordTakesItsRegionsAttack()
     {
         (int, int, int, int) asked = default;

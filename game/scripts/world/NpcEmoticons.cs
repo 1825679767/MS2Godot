@@ -44,8 +44,9 @@ namespace Ms2Godot.World;
 ///   run it too (345 mob rows have monologues); the offline field's region spawn previews (Mob) are not client objects and
 ///   get none.
 /// - The special npc lines (NpcTalk mode 10 sub 1, OnTalkPacket uitalkcinematic.cpp:1054): the npc's balloon is kept and the
-///   packet script's first line shown in it (the npc by the packet's field object id); the mode's other subs (the special
-///   npc's own talk page) are not ported.
+///   packet script's first line shown in it (the npc by the packet's field object id; the client names the field m_name, the
+///   decomp's guess for CScriptContent +0x18, which is m_text). The mode's other subs are the special npc's own talk page,
+///   which <see cref="NpcTalk"/> shows (SpecialNpcTalk).
 /// - A PC's worn chat balloon gem (PCGemEquip) is gated by PC::CanUseItem (<see cref="PcItemUse"/>) as the client gates
 ///   FUN_1412712e0 / FUN_141270740: the packet record's expiry and binds, the data's PC bang / vip / wedding flags against
 ///   the owner's state from its add packet.
@@ -286,6 +287,11 @@ public sealed partial class NpcEmoticons : CanvasLayer
             QuestState = m => byMonologue.TryGetValue(m, out var x) ? x.Actor.Quest.State : 4,     // m_questState, kept by RefreshQuestState
             TalkingObjectId = () => talk.TalkingNpc is { } t && npcs.TryGetValue(t, out var x) ? x.Actor.ObjectId : 0,
             Resolve = talk.ResolveText,
+            // an affinity npc (a maid uid and its CNpc::GetMaid record) asks kind 7 / 8 (UITalkManager::ShowNpcMonologue)
+            Kind = m => byMonologue.TryGetValue(m, out var x) && Ms2Godot.Net.LiveSession.Instance is { } s
+                ? NpcMonologue.KindOf(x.Placed.MaidUid, s.Maids.Find(x.Placed.MaidUid), s.ServerTime) : 9,
+            MaidWords = (m, t) => byMonologue.TryGetValue(m, out var x) && x.Placed.MaidUid > 0 && Ms2Godot.Net.LiveSession.Instance is { } s
+                ? MaidReservedWords.Replace(t, s.Maids.Find(x.Placed.MaidUid), x.Placed.Row.Name, tables.Common, id => tables.MaidDesc(id)?.OwnerName) : t,
             PlayVoice = (m, v) =>
             {
                 if (byMonologue.TryGetValue(m, out var x) && IsInstanceValid(x.Placed.Root)) NpcTalk.PlayVoiceAt(v, x.Placed.Root.GlobalPosition);

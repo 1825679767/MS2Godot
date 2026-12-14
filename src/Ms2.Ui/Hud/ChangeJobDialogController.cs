@@ -10,8 +10,8 @@ namespace Ms2.Ui.Hud;
 /// gameeventmanagercli.cpp:956-965). It shows the local player's sub job's changeJob.xml row: the changed job's name
 /// and icon, the texts, the two skill rows with their tooltips and the preview movie. Its change button closes it and
 /// starts the job's start quest's talk.
-/// <para>STILL-OPEN: ShowJobChangeNotice's talk (FindQuestTalk(quest, 100) through UITalkManager::BeginTalkWithoutNpc,
-/// uitalkcinematic.cpp:1798) has no counterpart here; <see cref="JobChangeNotice"/> is raised with the quest instead.</para>
+/// <para>ShowJobChangeNotice's talk (FindQuestTalk(quest, 100) through UITalkManager::BeginTalkWithoutNpc,
+/// uitalkcinematic.cpp:1798) is the host's: <see cref="JobChangeNotice"/> is raised with the start quest and the HUD begins the talk.</para>
 /// </summary>
 public sealed class ChangeJobDialogController : UiController
 {
@@ -34,6 +34,11 @@ public sealed class ChangeJobDialogController : UiController
     public Func<uint, AsTooltip> SkillTooltip = _ => null;
     /// <summary>ShowJobChangeNotice(GetStartQuestId(m_nJobCode)) @0x140bd89d0: the quest whose talk 100 starts.</summary>
     public event Action<int> JobChangeNotice;
+
+    /// <summary>ShowJobChangeNotice's body (@0x140bd89d0): GetQuestData(quest), then BeginTalkWithoutNpc(script, the start npc m_2e8, 4, 0)
+    /// (the begin finds the quest's talk 100 itself). No quest data does nothing. Returns whether the talk began.</summary>
+    public static bool StartQuestTalk(int quest, Func<int, Ms2.Quest.QuestData> questData, Func<int, int, bool> beginWithoutNpc)
+        => questData(quest) is { } qd && beginWithoutNpc(quest, qd.StartNpc);
 
     /// <summary>m_nJobCode: the sub job the window was filled for (0 before).</summary>
     public int JobCode { get; private set; }

@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Quest;
+using Ms2.Ui;
 using Ms2.Ui.Guide;
 
 namespace Ms2Godot.Net;
@@ -151,9 +152,48 @@ public partial class LiveSession
     /// xblock's here (FieldPortals.ById); a portal the server alone knows (an object it adds at runtime, not in the
     /// xblock) is not found, and the client's registry of server-added field objects is STILL-OPEN with the live
     /// world's own object list.</summary>
-    bool TargetPortalExists(int id) =>
+    bool TargetPortalExists(int id) => FieldPortalById(id) != null;
+
+    Ms2Godot.World.FieldPortals.Portal FieldPortalById(int id) =>
         GetTree().GetFirstNodeInGroup(Ms2Godot.World.FieldContents.Group) is Ms2Godot.World.FieldContents { Portals: { } fc }
-        && fc.ById(id) != null;
+            ? fc.ById(id) : null;
+
+    readonly Ms2.Net.Replay.PortalSummonRequest portalSummon = new();
+
+    uint? portalSummonTime;
+
+    /// <summary>The summon portal's time constant, read once: the callers are every npc sync block, which must not take the PackSet lock
+    /// and a constants lookup each time. The default stands in (and is not kept) until the constants table is there.</summary>
+    uint PortalSummonTime()
+    {
+        if (portalSummonTime is { } t) return t;
+        if (Constants() is not { } c) return Ms2.Net.Replay.PortalSummonRequest.DefaultTime;
+        return (portalSummonTime = c.UInt(Ms2.Net.Replay.PortalSummonRequest.TimeKey, Ms2.Net.Replay.PortalSummonRequest.DefaultTime)).Value;
+    }
+
+    /// <summary>CQuestManager::GetTargetObjectPosition while IsPortalSummonRequestActive (questmanager_2.cpp:1644-1662): the target portal's
+    /// client position; null when the request is over, the field has no such portal, or its position is zero (the npc's look then does nothing).</summary>
+    System.Numerics.Vector3? PortalSummonTargetPosition()
+    {
+        if (portalSummon.Tick == 0 || GameSession is not { } gs) return null;
+        uint time = PortalSummonTime();
+        portalSummon.Expire(gs.ElapsedMs, time);
+        if (!portalSummon.Active(gs.ServerTick, time) || FieldPortalById(portalSummon.Target) is not { } portal) return null;
+        var p = portal.Position;
+        return p.X == 0f && p.Y == 0f && p.Z == 0f ? null : new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
+    }
+
+    /// <summary>CQuestManager::OnQuest mode 0x12 (questmanager_2.cpp:1125-1141): the common resource's portal effect, once, at the target
+    /// portal (<see cref="QuestSummonPortalEffect"/>); no portal in the field, no effect.</summary>
+    void SpawnQuestSummonPortalEffect(int targetObject)
+    {
+        if (remote == null || FieldPortalById(targetObject) is not { } portal) return;
+        string path = CommonEffectPath(QuestSummonPortalEffect.CommonKey);
+        if (string.IsNullOrEmpty(path)) return;
+        var xf = QuestSummonPortalEffect.Placement(portal.Position, portal.Entity?.RotationDeg ?? default);
+        if (LiveCheck) GD.Print($"live: quest summon portal {targetObject} effect at {xf.T.X:0.0} {xf.T.Y:0.0} {xf.T.Z:0.0}");
+        remote.InsertEffectAt(path, xf, Ms2.Audio.SoundMusicEffectState.CasterSystem);
+    }
 
     /// <summary>
     /// What the guide reads from the live session. The scene is the game scene (0x620000c) once the field is entered;

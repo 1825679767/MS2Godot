@@ -121,8 +121,9 @@ public sealed class QuestGotoRequests
 /// (questmanager_2.cpp:674) calls FUN_140d73960 on every quest each second; in the game scene it shows a "monologue" box
 /// (0x28): the QuestDispatchScript text (string table 71) formatted with the dispatch field's map name, the player's name as
 /// its title, s_quest_dispatch_yes / s_quest_dispatch_no, and the quest id and m_7c as its data. Yes sends SendQuestMode20.
-/// The alliance quest's override (type 9, which clears m_7c while the alliance dialog can accept or complete it) is not ported:
-/// that dialog is not.
+/// The alliance quest (type 9, CAllianceQuest::DecodeStart / Complete, stringtable.cpp:410-436) clears the m_7c the story quest just
+/// set (3 / 4) while UIAllianceQuestDialog (0x4f50) is up and its accept-all / complete-all list holds the quest
+/// (<see cref="AllianceAcceptable"/> / <see cref="AllianceCompletable"/>): the dialog's own button started it, so no box.
 /// </summary>
 public sealed class QuestDispatchBoxes
 {
@@ -143,11 +144,28 @@ public sealed class QuestDispatchBoxes
     /// <summary>A box waits for the next second's tick.</summary>
     public bool Pending => pending.Count != 0;
 
-    /// <summary>CStoryQuest::DecodeStart (:197): monologueAccept.</summary>
-    public void OnStarted(int id) => Mark(id, 3);
+    /// <summary>UIAllianceQuestDialog::IsAcceptableQuest (@0x140bf94e0) of the open dialog (GetAllianceQuestDialog finds none: false).</summary>
+    public Func<int, bool> AllianceAcceptable = _ => false;
+    /// <summary>UIAllianceQuestDialog::IsCompletableQuest (@0x140bf9530) of the open dialog (none: false).</summary>
+    public Func<int, bool> AllianceCompletable = _ => false;
 
-    /// <summary>CStoryQuest::Complete (:241): monologueComplete.</summary>
-    public void OnRewarded(int id) => Mark(id, 4);
+    /// <summary>CStoryQuest::DecodeStart (:197): monologueAccept; CAllianceQuest::DecodeStart (:410-421) then clears it for a quest the
+    /// open alliance dialog collected.</summary>
+    public void OnStarted(int id)
+    {
+        Mark(id, 3);
+        if (IsAlliance(id) && pending.TryGetValue(id, out int kind) && kind == 3 && AllianceAcceptable(id)) pending.Remove(id);
+    }
+
+    /// <summary>CStoryQuest::Complete (:241): monologueComplete; CAllianceQuest::Complete (:423-436) clears it for a quest the open
+    /// alliance dialog collected as completable.</summary>
+    public void OnRewarded(int id)
+    {
+        Mark(id, 4);
+        if (IsAlliance(id) && pending.TryGetValue(id, out int kind) && kind == 4 && AllianceCompletable(id)) pending.Remove(id);
+    }
+
+    bool IsAlliance(int id) => Data(id) is { Type: 9 };
 
     void Mark(int id, int kind)
     {

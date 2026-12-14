@@ -75,6 +75,8 @@ public sealed class QuestGuideController : UiController
     public Func<uint, string> DungeonGoal = _ => "";
     /// <summary>The common string of a key (the row texts of <see cref="DungeonMissionCli.Text"/>).</summary>
     public Func<string, string> CommonText = _ => "";
+    /// <summary>GetAllianceSymbol(alliance) (@0x140762e90): CFameTable::GetSymbol.</summary>
+    public Func<int, string> AllianceSymbol = _ => "";
 
     /// <summary>m_30: the movie is up.</summary>
     public bool Loaded => Host?.Entity != null;
@@ -474,7 +476,8 @@ public sealed class QuestGuideController : UiController
     /// SetQuestPeriod, SetQuestNavigationState.</summary>
     void EntityTail(Dictionary<string, object> o, QuestData d, QuestRecord r)
     {
-        // "alliance" (GetAllianceSymbol, questmasktable.cpp:562: the fame table's symbol) is not sent: no fame table here
+        // the quest's alliance (m_4c), when it has one: GetAllianceSymbol (questmasktable.cpp:562), the fame table's symbol
+        if (d is { Alliance: not 0 }) o["alliance"] = AllianceSymbol(d.Alliance);
         // SetQuestGotoButtons (:897): the quest dialog's goto buttons without the give-up one
         if (GotoButtons?.Invoke(d, r) is { } buttons) o["gotoButton"] = buttons.Where(b => b != "giveup").Cast<object>().ToList();
         o["conditions"] = Conditions(d, r);
@@ -633,8 +636,8 @@ public sealed class QuestGuideController : UiController
     /// FUN_141aae8d0 (@0x141aae8d0, uiquesteventlistener.cpp:1223): the recommended quest's entity: type 0, not satisfied, no
     /// progress, the icon "able" when the quest can be accepted now (vfunc_1(id, 0)) else "init", the title, the chapter
     /// name, accepted date 0, one condition (FUN_141aaedd0, "Find the npc in the map") and, below the quest's level, the
-    /// s_quest_condition_lack_level one. STILL-OPEN: "alliance" (GetAllianceSymbol needs the fame table, as in
-    /// <see cref="EntityTail"/>). Null without the quest's data.
+    /// s_quest_condition_lack_level one; "alliance" is the quest's alliance symbol (as in <see cref="EntityTail"/>) when it has one. Null
+    /// without the quest's data.
     /// </summary>
     internal Dictionary<string, object> RecommendedEntity(int id)
     {
@@ -649,7 +652,7 @@ public sealed class QuestGuideController : UiController
                 ["text"] = ClientFormat.Format(Table.Common("s_quest_condition_lack_level") ?? "", d.Require.Level),
                 ["satisfied"] = 0,
             });
-        return new Dictionary<string, object>
+        var entity = new Dictionary<string, object>
         {
             ["id"] = (uint)id,
             ["type"] = 0,
@@ -662,6 +665,8 @@ public sealed class QuestGuideController : UiController
             ["acceptedDate"] = 0.0,
             ["conditions"] = conditions,
         };
+        if (d.Alliance != 0) entity["alliance"] = AllianceSymbol(d.Alliance);
+        return entity;
     }
 
     /// <summary>

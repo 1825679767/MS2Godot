@@ -78,6 +78,8 @@ public sealed partial class RemoteLayer : Node3D
         public short Level; public Dictionary<int, int> WornAbilities;
         /// <summary>The buffs' itemSlotDisable <see cref="WornAbilities"/> was taken with.</summary>
         public int WornSlotDisable;
+        /// <summary>The worn weapon's attackMaterial (<see cref="WeaponMaterialOf"/>), null until taken or after its items or level change.</summary>
+        public int? WornWeapon;
         /// <summary>The PC's adventure level (vfunc_141: the user block's m_530, then OnPrestige kind 2's vfunc_140).</summary>
         public int AdventureLevel;
         /// <summary>The user block's job code (PC::GetSubJob), the popup menu header's job icon.</summary>
@@ -85,6 +87,9 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>The PC's AdditionalCliList (FUN_1416749a0): FieldAddUser's list (DecodeListPacket, additionalcli_2.cpp:721,
         /// each one an add) and its OnBuff packets. Only what the target filter reads of it is used.</summary>
         public Ms2.Ui.Skills.AdditionalBuffList Buffs;
+        /// <summary>The sight band's last result for the pc (PCBase m_unk_c0c) and the alpha and buff alpha it last set.</summary>
+        public readonly Ms2.Ui.SightMemo Sight = new();
+        public readonly List<MeshInstance3D> SightMeshes = new();   // the meshes the edge fade sets (NodeFade.SetCached)
         /// <summary>The revival flag and count, the tomb and its bar.</summary>
         public readonly RemoteDeath Death = new();
         /// <summary>The pc's cube mode and craft (m_nCubeModeFFC, m_pCubeCraft): only the mode and the craft's record, the
@@ -525,7 +530,7 @@ public sealed partial class RemoteLayer : Node3D
         if (itemKnown != null && !itemKnown(p.Item.Id)) return false;     // CItem::FUN_140523c40 (item.cpp:3096): an id without data is not put on
         var equips = r.Equips; var outfit = r.Outfit2;
         if (!Ms2.Net.Packets.WornEquips.PutOn(ref equips, ref outfit, p, wornLayer)) return false;
-        r.Equips = equips; r.Outfit2 = outfit; r.WornAbilities = null;
+        r.Equips = equips; r.Outfit2 = outfit; r.WornAbilities = null; r.WornWeapon = null;
         Redress(r);
         return true;
     }
@@ -537,7 +542,7 @@ public sealed partial class RemoteLayer : Node3D
         if (!users.TryGetValue(p.ObjectId, out var r)) return false;
         var equips = r.Equips; var outfit = r.Outfit2;
         if (Ms2.Net.Packets.WornEquips.PutOff(ref equips, ref outfit, p.ItemUid, wornLayer) == null) return false;
-        r.Equips = equips; r.Outfit2 = outfit; r.WornAbilities = null;
+        r.Equips = equips; r.Outfit2 = outfit; r.WornAbilities = null; r.WornWeapon = null;
         Redress(r);
         return true;
     }
@@ -581,7 +586,7 @@ public sealed partial class RemoteLayer : Node3D
     public void ItemUpdated(int objectId, Ms2.Net.Packets.EquipItem item)
     {
         if (item == null || !users.TryGetValue(objectId, out var r)) return;
-        r.WornAbilities = null;
+        r.WornAbilities = null; r.WornWeapon = null;
         Redress(r, item.Slot);
     }
 
@@ -716,6 +721,7 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>The npc layer's talk test (UITalkManager::GetTalking) and the local player's client position, for the talk look.</summary>
     public Func<bool> NpcTalking { set => npcs.Talking = value; }
     public Func<System.Numerics.Vector3?> OwnPosition { set => npcs.OwnPosition = value; }
+    public Func<System.Numerics.Vector3?> PortalSummonTarget { set => npcs.PortalSummonTarget = value; }
 
     public RemoteLayer(Field field, ModelBuilder mb, long selfCharacterId)
     {
@@ -736,6 +742,7 @@ public sealed partial class RemoteLayer : Node3D
         {
             TargetBar = TargetBar,
             BuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
+            BuffAlpha = id => npcBuffs.TryGetValue(id, out var b) ? b.ComputeAlphaBlending() : 1f,
             BuffStunned = id => npcBuffs.TryGetValue(id, out var b) && b.IsStunned,
             SpawnAnimation = id => field.SpawnPoints?.Find(id),
             QuestMasks = () => LiveSession.Instance?.NpcQuestMasks,
@@ -1733,6 +1740,7 @@ public sealed partial class RemoteLayer : Node3D
                     // material, its own object kind) counts as nothing here
                     var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
+                    int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
                     if (dmg.Damage.Mode is 1 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_35 (pc.cpp:1010)
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
@@ -1764,7 +1772,7 @@ public sealed partial class RemoteLayer : Node3D
                             var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
                                 ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
                             npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
-                                Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf), push, ownerBoss);
+                                Ms2.Ui.Skills.NpcHitSound.RecordAttack(dmg.Damage, RegionSkillOf, attackOf), push, ownerBoss, ownerWeapon);
                             // vfunc_112 of the target: the target HP bar (PCBase / CNpc / MyPC, UpperHpBarController.Damaged)
                             TargetBar()?.Damaged(t.TargetId, dmg.Damage.OwnerId, Tracker.SelfObjectId);
                             // PCBase::vfunc_112 goes through vfunc_80: a local hit makes the member's bar, then shows it
@@ -1774,7 +1782,7 @@ public sealed partial class RemoteLayer : Node3D
                                 // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
                                 hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
                             }
-                            PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss);
+                            PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
                         }
                     }
                     // a dot's record has no targets: PC::vfunc_34 (pc.cpp:967-1006) reaches the target's vfunc_113 too

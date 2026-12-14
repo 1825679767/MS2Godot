@@ -182,8 +182,16 @@ public sealed class MovieLayers
     public void EnterTalk()
     {
         LeaveUiHidden();
+        DropInstanceEntry();
         InTalk = true;
         ShowTalkLayers();
+    }
+
+    /// <summary>SetSubScene(talk or cut scene) replaces 0x6200086 as the one current sub scene, and the scene's end goes to 0x620001d, so
+    /// 0x6200086 does not come back after it (the other sub scenes, entered by their own dialogs, are left by those dialogs).</summary>
+    void DropInstanceEntry()
+    {
+        if (OtherSubScene == SubSceneId.InstanceEntry) OtherSubScene = 0;
     }
 
     /// <summary>The talk scene's layers over the hidden field (UISceneGamePlay::vfunc_49, then FUN_141ada6f0(0x6200031)).</summary>
@@ -301,6 +309,7 @@ public sealed class MovieLayers
     {
         if (InCutScene) return;
         LeaveUiHidden();
+        DropInstanceEntry();
         InCutScene = true;
         ShowCutSceneLayers();
     }

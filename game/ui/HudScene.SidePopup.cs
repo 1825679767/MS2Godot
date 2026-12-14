@@ -37,7 +37,6 @@ public partial class HudScene
             },
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) NotApplied.Print($"side popup: system sound {key} is not played"); },
             ServerTime = () => Net.LiveSession.Instance?.ServerTime ?? 0,
-            Unapplied = name => NotApplied.Print($"side popup: {name} is not applied"),
             ToggleWeddingHallList = ToggleWeddingHallList,
             EnterWeddingHall = WeddingEnterHall,
             EnterFieldWar = () => Net.LiveSession.Instance?.SendEnterFieldWar(),

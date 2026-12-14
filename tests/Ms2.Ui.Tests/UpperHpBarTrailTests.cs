@@ -132,6 +132,32 @@ public partial class HudTests
     }
 
     [Test, GameData]
+    public void UpperHpBarUnloadedDropsItsShownTargetAndShowsTheNextHit()
+    {
+        // CUIService::FUN_141add0b0 (the duel bar opening, hide and seek) -> UIUpperHpBar::vfunc_3: its entities are Reset and
+        // m_current is 0, so the target it showed is gone when the bar loads again
+        var r = new TrailRig();
+        var a = TrackedNpc(r.C, 10, 1);
+        var b = TrackedNpc(r.C, 11, 1);
+        r.Hit(a, 800);
+        Assert.That(r.C.Shown, Is.EqualTo(a.ObjectId));
+        Assert.That(r.C.ShownClip, Is.Not.Null);
+
+        r.C.Unloaded();
+        Assert.That(r.C.Shown, Is.Zero, "no shown target after the unload");
+        Assert.That(r.C.CurrentId, Is.Zero, "m_current is 0");
+        r.Frames(2);
+        Assert.That(r.C.Shown, Is.Zero, "the frame update shows nothing again");
+
+        r.Hit(b, 500);
+        Assert.That(r.C.Shown, Is.EqualTo(b.ObjectId), "the next hit shows its target again");
+        r.C.Unloaded();
+        r.Hit(b, 400);
+        Assert.That(r.C.Shown, Is.EqualTo(b.ObjectId), "the same target again after an unload shows too");
+        Assert.That(r.H.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
     public void UpperHpBarKillingHitTrailsDownFromTheLastHp()
     {
         var r = new TrailRig();

@@ -213,6 +213,43 @@ public class QuestGotoTests
     }
 
     [Test]
+    public void TheAllianceQuestDropsTheBoxTheAllianceDialogAlreadyAnswered()
+    {
+        // CAllianceQuest::DecodeStart / Complete (stringtable.cpp:410-436): the story quest's m_7c is cleared while the open
+        // alliance dialog's accept-all / complete-all list holds the quest
+        var d = new QuestData { Id = 7, Type = 9, DispatchType = 3, DispatchField = 2000313, DispatchScript = 1 };
+        var b = Boxes(d, new List<MessageBoxData>(), new List<IOutPacket>());
+        b.OnStarted(7);
+        Assert.That(b.Pending, Is.True, "no alliance dialog: the box stays");
+        b.OnRemoved(7);
+        b.AllianceAcceptable = id => id == 7;
+        b.OnStarted(7);
+        Assert.That(b.Pending, Is.False, "the dialog's accept-all holds it");
+        b.AllianceAcceptable = _ => false;
+        b.AllianceCompletable = id => id == 7;
+        b.OnStarted(7);
+        Assert.That(b.Pending, Is.True, "completable is the other list");
+
+        var c = Boxes(new QuestData { Id = 7, Type = 9, DispatchType = 4, DispatchField = 2000313, DispatchScript = 1 }, new List<MessageBoxData>(), new List<IOutPacket>());
+        c.OnRewarded(7);
+        Assert.That(c.Pending, Is.True);
+        c.OnRemoved(7);
+        c.AllianceCompletable = id => id == 7;
+        c.OnRewarded(7);
+        Assert.That(c.Pending, Is.False, "Complete: the dialog's complete-all holds it");
+        c.AllianceCompletable = _ => false;
+        c.AllianceAcceptable = id => id == 7;
+        c.OnRewarded(7);
+        Assert.That(c.Pending, Is.True, "acceptable is the other list");
+
+        // another type with the same lists: no override
+        var story = Boxes(new QuestData { Id = 7, Type = 0, DispatchType = 3, DispatchField = 2000313, DispatchScript = 1 }, new List<MessageBoxData>(), new List<IOutPacket>());
+        story.AllianceAcceptable = _ => true;
+        story.OnStarted(7);
+        Assert.That(story.Pending, Is.True, "only CAllianceQuest clears it");
+    }
+
+    [Test]
     public void TheGuideAndTheLogNamesMapToTheSameRequests()
     {
         var d = new QuestData { Id = 3, GotoNpcEnable = 1, GotoNpcField = 20, CompleteNpc = 5 };

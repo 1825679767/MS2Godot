@@ -82,11 +82,14 @@ public class PopupNpcTalkTests
     public void TheTalkOpensTheMovieAndShowsItsFirstLine()
     {
         var c = New(new Book());
-        int opened = 0;
+        int opened = 0, menuClosed = 0;
         c.OpenRequested += () => opened++;
+        c.ClosePopupMenu += () => menuClosed++;
         c.StartQuestTalk(Wildflower);
+        Assert.That(menuClosed, Is.EqualTo(1), "FUN_141924680 closes the field popup menu first");
         c.StartQuestTalk(Wildflower);
         Assert.That(opened, Is.EqualTo(1), "FUN_141924680 opens a closed dialog once");
+        Assert.That(menuClosed, Is.EqualTo(2), "ClosePopupMenu runs before the closed-dialog test, on each call");
         Assert.That(c.Quest, Is.EqualTo(Wildflower));
         var (h, _, _) = Load(c);
         Assert.That(Text(h, "m_script", "htmlText"), Is.Not.Empty, "the first line");

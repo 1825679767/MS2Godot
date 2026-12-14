@@ -23,6 +23,10 @@ public sealed record RequestFieldEnter(byte Error, int MapId, byte FieldType, by
     /// instance type (DAT_143ab287c) is 8; the dungeon finder's match button and the room window's enter buttons are shut there.</summary>
     public bool SessionBlocksDungeon => FieldType == 2 || InstanceType == 8;
 
+    /// <summary>OnRequestFieldEnter's last step (scenestategame.cpp:2360-2361), after either outcome: the entry's instance type (DAT_143ab287c) is
+    /// 0xd, so GFxSceneService::SetSubScene(0x6200086) follows. 0xd is the server's squad survival instance.</summary>
+    public bool EntersInstanceSubScene => InstanceType == 0xd;
+
     /// <summary>DAT_143ab2878 == 2 (uidungeoncategory.cpp:526): the field type that disables the finder's party search button.</summary>
     public bool PartySearchBlocked => FieldType == 2;
 }

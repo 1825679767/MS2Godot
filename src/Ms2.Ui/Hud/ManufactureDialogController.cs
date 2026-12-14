@@ -506,24 +506,11 @@ public sealed class ManufactureDialogController : UiController, IMessageBoxListe
         return ReplaceValueWords(MaidWords(text ?? "", npc, maid));
     }
 
-    /// <summary>CReservedWordTable::FUN_1416fb400 (reservedwordtable.cpp:283): $OwnerName$ (the maid's profile owner name, else
-    /// the desc's, else 0x787), $MaidName$ (the npc's name, CNpc::GetName) and $MaidEndDate$ (0x798 of the expiry).
-    /// $MaidSalary$, $MaidExtendDate$ and $MaidPassedDay$ are not in any MaidManufactureMessage text and stay as written.</summary>
-    string MaidWords(string text, MaidNpc npc, MaidRecord maid)
-    {
-        if (text.Length == 0 || text.IndexOf('$') < 0) return text;
-        string owner = !string.IsNullOrEmpty(maid.Profile?.OwnerName) ? maid.Profile.OwnerName
-            : Model?.Tables?.MaidDesc(maid.MaidId)?.OwnerName ?? Common(0x787) ?? "";
-        text = text.Replace("$OwnerName$", owner);
-        string name = !string.IsNullOrEmpty(maid.Profile?.Name) ? maid.Profile.Name : npc.Row?.Name ?? "";
-        text = text.Replace("$MaidName$", name);
-        if (text.Contains("$MaidEndDate$"))
-        {
-            var end = MsTime.LocalTm(maid.ExpireTime);
-            text = text.Replace("$MaidEndDate$", F(0x798, end.Year, end.Month, end.Day, end.Hour, end.Minute));
-        }
-        return text;
-    }
+    /// <summary>CReservedWordTable::FUN_1416fb400 for the craft's maid: <see cref="MaidReservedWords"/>, the name the maid
+    /// profile's, else the npc row's.</summary>
+    string MaidWords(string text, MaidNpc npc, MaidRecord maid) =>
+        MaidReservedWords.Replace(text, maid, !string.IsNullOrEmpty(maid.Profile?.Name) ? maid.Profile.Name : npc.Row?.Name ?? "",
+            Common, id => Model?.Tables?.MaidDesc(id)?.OwnerName);
 
     /// <summary>OnMessage (@0x1412e2e70): a box's answer takes the next box; yes on "OnCancel" cancels the craft.</summary>
     public bool OnMessageBox(MessageBoxController sender, int button, string tag)

@@ -250,4 +250,47 @@ public class ChangeJobTests
         c.OnQuestStarted(0);
         Assert.That(c.Update(), Is.False, "no row: quest 0 is no start quest");
     }
+
+    /// <summary>ShowJobChangeNotice (@0x140bd89d0) for every job row: the start quest has its quest data (GetQuestData) and a talk 100
+    /// (FindQuestTalk) that BeginTalkWithoutNpc plays, with the quest's start npc; the rows that have neither do nothing.</summary>
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void EveryJobRowsStartQuestOpensItsTalk100WithoutAnNpc(string env, string locale)
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var t = ChangeJobTable.Load(packs, Features(packs), tables);
+        var strings = new Ms2.Formats.World.GameStrings(packs, "en");
+        var quests = Ms2.Quest.QuestTable.Load(packs, strings.Languages, locale, _ => true);
+        var scripts = new Ms2.Formats.World.QuestScriptTable(packs, (e, c, k) => FeatureElements.Collect(packs, e, c, k));
+        int withTalk = 0, noData = 0, noTalk = 0;
+        foreach (var d in t.Rows.Values)
+        {
+            var q = quests.Quest(d.StartQuestId);
+            if (q == null) { noData++; continue; }
+            if (scripts.Find(d.StartQuestId, 100) is not { Contents.Count: > 0 }) { noTalk++; continue; }
+            withTalk++;
+            Assert.That(q.StartNpc, Is.GreaterThan(0), $"quest {d.StartQuestId}: the start npc the talk shows (m_2e8)");
+        }
+        TestContext.Out.WriteLine($"{env}: {t.Rows.Count} job rows, {withTalk} start quests with a talk 100, {noData} without quest data, {noTalk} without a talk 100");
+        Assert.That(t.Rows, Is.Not.Empty);
+        Assert.That(withTalk, Is.GreaterThan(0), "a job row's start quest has the talk the button opens");
+    }
+
+    /// <summary>ShowJobChangeNotice's decision: with quest data the talk begins without an npc on the quest's start npc; without it
+    /// nothing begins. (Before the fix the button only logged.)</summary>
+    [Test]
+    public void TheNoticeBeginsTheStartQuestTalkOnTheQuestsStartNpc()
+    {
+        var begun = new List<(int Quest, int Npc)>();
+        var data = new Ms2.Quest.QuestData { StartNpc = 11000111 };
+        bool Begin(int q, int npc) { begun.Add((q, npc)); return true; }
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100010, q => q == 50100010 ? data : null, Begin), Is.True);
+        Assert.That(begun, Is.EqualTo(new[] { (50100010, 11000111) }));
+        begun.Clear();
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100020, q => q == 50100010 ? data : null, Begin), Is.False, "no quest data: nothing begins");
+        Assert.That(begun, Is.Empty);
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100010, _ => data, (_, _) => false), Is.False, "no talk 100: the begin refuses");
+    }
 }

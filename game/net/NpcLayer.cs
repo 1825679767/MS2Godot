@@ -65,6 +65,9 @@ public sealed partial class NpcLayer
     {
         public Node3D Root, Visual; public AnimationPlayer Player; public Model Model;
         public int NpcId, Life, Moves;
+        /// <summary>The sight band's last result for the npc (PCBase m_unk_c0c) and the alpha it set (1 when it set none).</summary>
+        public readonly Ms2.Ui.SightMemo Sight = new();
+        public readonly List<MeshInstance3D> SightMeshes = new();   // the meshes the edge fade sets (NodeFade.SetCached)
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
@@ -945,8 +948,9 @@ public sealed partial class NpcLayer
     /// nif under Model/ loaded, scaled when the scale is not 1, turned about z by the degrees when they are not 0, and attached
     /// to the Eff_UI node. The npc's Eff_UI node is its row's dummy (DummyWorld), so the nif is placed at the dummy each time the
     /// model moves (<see cref="PlaceEffectUi"/>), under the body, so it hides with it.
-    /// STILL-OPEN: the outline (bOutline: FUN_141b70cb0 on every render object, width 3, colour (1, 0.95, 0.5058)) is not drawn;
-    /// a pc's Eff_UI (the server names npcs only) is not looked up.
+    /// The outline (bOutline: FUN_141b70cb0 on every render object, width 3, colour (1, 0.95, 0.5058)) is a back-face copy of each
+    /// mesh pushed out in clip space (<see cref="AddOutline"/>, npc_outline.gdshader).
+    /// STILL-OPEN: a pc's Eff_UI (the server names npcs only) is not looked up.
     /// </summary>
     public void AttachEffectNif(int objectId, TriggerEffectNif e)
     {
@@ -959,9 +963,68 @@ public sealed partial class NpcLayer
         // the nif root's own transform goes into the place (SetScale / SetRotate replace its scale and rotation), so the Model
         // node keeps only the turn to y-up
         node.GetNode<Node3D>(ModelPath).Transform = ClientToGodot;
+        if (e.Outline) AddOutline(node);
         i.Visual.AddChild(node);
         i.EffectUi = node; i.EffectUiOf = e; i.EffectUiAt = default; i.EffectUiRoot = md.RootLocal;
         PlaceEffectUi(i);
+    }
+
+    static Shader outlineShader;
+    static ShaderMaterial outlineMaterial;
+
+    /// <summary>
+    /// The outline of an effect nif (<see cref="NpcEffectOutline"/>): each mesh under <paramref name="root"/> gets a child copy of
+    /// the same mesh and skin drawn with npc_outline.gdshader (MS2RenderListProcessor::RenderOutlines draws the back faces first).
+    /// One material shared by the meshes without an alpha test, built once; a mesh whose first surface material tests alpha gets its
+    /// own copy carrying that test and its base map (the client's OutlineMaterial alpha tests as every material does). The copies are
+    /// made when the nif is attached.
+    /// STILL-OPEN: a mesh with several surface materials takes the first one's test; no height fog (npc_outline.gdshader header).
+    /// </summary>
+    static void AddOutline(Node root)
+    {
+        if (outlineMaterial == null)
+        {
+            outlineShader ??= GD.Load<Shader>("res://shaders/npc_outline.gdshader");
+            outlineMaterial = new ShaderMaterial { Shader = outlineShader };
+            outlineMaterial.SetShaderParameter(ShaderParam.OutlineWidth, Ms2.Ui.NpcEffectOutline.Width);
+            outlineMaterial.SetShaderParameter(ShaderParam.OutlineColour, new Godot.Vector3(Ms2.Ui.NpcEffectOutline.Red, Ms2.Ui.NpcEffectOutline.Green, Ms2.Ui.NpcEffectOutline.Blue));
+        }
+        var found = new List<MeshInstance3D>();
+        CollectMeshes(root, found);
+        foreach (var mi in found)
+        {
+            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = OutlineMaterialFor(mi), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            mi.AddChild(copy);
+            if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
+        }
+    }
+
+    /// <summary>The shared outline material, or one with the mesh's alpha test when its first surface material has one.</summary>
+    static ShaderMaterial OutlineMaterialFor(MeshInstance3D mi)
+    {
+        if (mi.GetActiveMaterial(0) is not ShaderMaterial src || !(bool)src.GetShaderParameter(ShaderParam.AlphaTest)) return outlineMaterial;
+        var m = MaterialCopy.Of(outlineMaterial);   // not Duplicate(): its parameter reads wait for the render thread
+        m.SetShaderParameter(ShaderParam.AlphaTest, true);
+        CopyParam(src, m, ShaderParam.AlphaRef);
+        CopyParam(src, m, ShaderParam.AlphaClip);
+        CopyParam(src, m, ShaderParam.MatAlpha);
+        CopyParam(src, m, ShaderParam.HasTex);
+        CopyParam(src, m, ShaderParam.BaseTex);
+        return m;
+    }
+
+    /// <summary>One parameter of the mesh's own material onto the outline's (the Variant is disposed: a texture's registers with the tracker).</summary>
+    static void CopyParam(ShaderMaterial from, ShaderMaterial to, StringName name)
+    {
+        using var v = from.GetShaderParameter(name);
+        if (v.VariantType != Variant.Type.Nil) to.SetShaderParameter(name, v);
+    }
+
+    static void CollectMeshes(Node n, List<MeshInstance3D> found)
+    {
+        if (n is MeshInstance3D mi && mi.Mesh != null && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+            && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0) found.Add(mi);   // the glow and shimmer twins are not drawn meshes
+        for (int i = 0, count = n.GetChildCount(); i < count; i++) CollectMeshes(n.GetChild(i), found);
     }
 
     /// <summary>PCBase::DetachEffectUiNode (@0x141678f50, pcbase.cpp:4317): the npc's effect nif taken off, m_spC40 cleared.</summary>
@@ -1418,21 +1481,33 @@ public sealed partial class NpcLayer
     /// <summary>PCBase::FUN_14166cb00: the hide reason's bit is set.</summary>
     static bool HasHideReason(Inst i, int reason) => (i.HideReasons & (1 << reason)) != 0;
 
+    /// <summary>The npc's buff list alpha (AdditionalCliList::ComputeAlphaBlending), 1 without a list; the remote layer keeps the lists.</summary>
+    public Func<int, float> BuffAlpha = _ => 1f;
+
     /// <summary>
     /// WorldService::UpdateNpcVisibility (@0x141bd6c40, worldservice_1.cpp:7839-7945) on every npc: the hide reason 7 by the
-    /// field's sight band from <paramref name="viewer"/> (<see cref="Ms2.Ui.FieldSightBand"/>). A dead npc is in the state 0xc;
-    /// as an npc it stays shown inside the band. STILL-OPEN: the edge band's alpha fade (SetAlpha with min(buff alpha, fade))
-    /// and the name highlight (SetEntityHighlight) are not ported.
+    /// field's sight band from <paramref name="viewer"/> (<see cref="Ms2.Ui.FieldSightBand"/>), and the body alpha: in the
+    /// edge band min(buff alpha, fade) on every frame, inside it min(buff alpha, 1) on the way in
+    /// (<see cref="Ms2.Ui.FieldSightBand.Alpha"/>). A dead npc is in the state 0xc, which the client leaves alone; as an npc it
+    /// stays shown inside the band. The alpha is walked over the model only when its value changed (the client's SetAlpha is
+    /// per frame; the buff list's own alpha change in the same frame is read here, so the value is the same).
+    /// The name highlight (SetEntityHighlight, :7889-7892, :7931-7932) is dead in the client: it needs WorldService m_a98, which
+    /// only FUN_141bd7350 sets and that has no caller in the recovered source (m_a98 is cleared at :7790 and :10138); it is the
+    /// model outline material, not drawn here.
     /// </summary>
     public void ApplySightBand(System.Numerics.Vector3 viewer, float sight, float up, float down, float edge)
     {
-        foreach (var i in inst.Values)
+        foreach (var (id, i) in inst)
         {
             if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
             var g = i.Root.GlobalPosition;
-            int state = Ms2.Ui.FieldSightBand.State(viewer, new System.Numerics.Vector3(g.X, -g.Z, g.Y), sight, up, down, edge, out _);
+            int state = Ms2.Ui.FieldSightBand.State(viewer, new System.Numerics.Vector3(g.X, -g.Z, g.Y), sight, up, down, edge, out float fade);
             int objState = i.Dead ? Ms2.Ui.FieldSightBand.StateDead : 0;
+            bool special = objState is Ms2.Ui.FieldSightBand.StateDead or Ms2.Ui.FieldSightBand.StateObserver;
+            bool had = HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason);
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, Ms2.Ui.FieldSightBand.HidesObject(state, objState, true));
+            // the buff lists are kept by object id (id), not by the template id (i.NpcId)
+            if (Ms2.Ui.SightFade.Step(BuffAlpha, id, i.Sight, state, had, special, fade, out float alpha)) NodeFade.SetCached(i.Root, i.SightMeshes, alpha);
         }
     }
 
@@ -1440,8 +1515,12 @@ public sealed partial class NpcLayer
     /// (FUN_141bd6810 returns without a property, worldservice_1.cpp:7786-7792); here the npcs are shown again.</summary>
     public void ClearSightBand()
     {
-        foreach (var i in inst.Values)
-            if (i.Root != null && GodotObject.IsInstanceValid(i.Root)) SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
+        foreach (var (id, i) in inst)
+        {
+            if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
+            SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
+            if (Ms2.Ui.SightFade.End(BuffAlpha, id, i.Sight, out float alpha)) NodeFade.SetCached(i.Root, i.SightMeshes, alpha);   // the edge fade ends with the band
+        }
     }
 
     /// <summary>WorldService::FindNearestNpc for the talk key's poll (<see cref="World.NpcTalk.NearerTalkNpc"/>) over the live
@@ -1695,7 +1774,7 @@ public sealed partial class NpcLayer
     ///   GfxDebug.m2d, not in the retail KMS2 or GMS2 data; the GMS2 x64 client has neither class.
     /// </summary>
     public bool Hit(int id, NpcHitKind kind, long totalDamage, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner,
-        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false)
+        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1)
     {
         if (!inst.TryGetValue(id, out var i)) return false;
         var row = table.Find(i.NpcId);
@@ -1706,7 +1785,7 @@ public sealed partial class NpcLayer
         if (cast && row != null && totalDamage < 0 && byLocalPlayer && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
         bool armed = cast && row != null
             && i.Vibrate.OnHit(Now, totalDamage, byLocalPlayer, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
-        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss);
+        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {
             i.PushSkill = push.Skill;
@@ -1790,9 +1869,9 @@ public sealed partial class NpcLayer
     /// A boss owner's kind is 6 (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655), another npc's 5.
     /// </summary>
     void PlayHitSound(Inst i, NpcRow row, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner, Ms2.Ui.Skills.SkillAttackDamage attack,
-        bool ownerBoss)
+        bool ownerBoss, int ownerWeapon)
     {
-        int material = Ms2.Ui.Skills.NpcHitSound.AttackMaterial(owner, attack);
+        int material = Ms2.Ui.Skills.NpcHitSound.AttackMaterial(owner, attack, ownerWeapon);
         if (material < 0 || i.Root == null) return;
         int relation = Ms2.Ui.Skills.NpcHitSound.Relation(owner, byLocalPlayer, ownerBoss);
         constants ??= Ms2Godot.World.FieldContents.Constants(packs);
@@ -2595,6 +2674,11 @@ public sealed partial class NpcLayer
         // to the own PC at its rotation speed, no snap
         if (talk == Ms2.Net.Replay.NpcTalkFacing.Step.LookAtPlayer && OwnPosition() is { } me)
             i.TargetYaw = Ms2.Net.Replay.NpcTalkFacing.LookYaw(new System.Numerics.Vector3(i.Root.Position.X, -i.Root.Position.Z, i.Root.Position.Y), me);
+        // the quest's portal summon request makes the npc look at the portal instead (:989-995 of an idle talk state, :1007-1014 of state 0x38)
+        if ((talk == Ms2.Net.Replay.NpcTalkFacing.Step.LookAtPortal
+                || (fresh && Ms2.Net.Replay.NpcTalkFacing.LooksAtPortalOnSummonState(b.State, (i.Talk?.Row ?? i.Model?.Row)?.LookAtMyPcWhenTalking ?? true, true)))
+            && PortalSummonTarget() is { } portal)
+            i.TargetYaw = Ms2.Net.Replay.NpcTalkFacing.LookYaw(new System.Numerics.Vector3(i.Root.Position.X, -i.Root.Position.Z, i.Root.Position.Y), portal);
         i.Velocity = vel;
     }
 
@@ -2721,13 +2805,16 @@ public sealed partial class NpcLayer
     /// StateRegen::vfunc_4 (statemanager.cpp:949-982), entered by a block of the regen state with a new serial (the plain
     /// change, :1028-1032, after the block's own sequence played): the shadow off (SetShadowVisible(false)); a body without
     /// Regen_A goes to idle at once (vfunc_59(1)), its shadow left off as the client leaves it; else hide reason 9 for the delay
-    /// the object id draws. <see cref="Process"/> runs the state (<see cref="RegenStep"/>).
+    /// the object id draws. A maid npc's record sets the variants (<see cref="Ms2.Ui.Skills.NpcRegenState.MaidInfo"/>, :962-982).
+    /// <see cref="Process"/> runs the state (<see cref="RegenStep"/>).
     /// </summary>
     void EnterRegen(Inst i, int objectId)
     {
         FieldShadows.SetShadowVisible(i.Root, false);
         bool has = i.Model?.Kfm.ByName(Ms2.Ui.Skills.NpcRegenState.Sequence) != null;
-        if (i.Regen.Enter(objectId, has, Now * 1000.0) == Ms2.Ui.Skills.NpcRegenState.Entry.Idle) { i.State = 1; return; }
+        bool hasB = i.Model?.Kfm.ByName(Ms2.Ui.Skills.NpcRegenState.SequenceB) != null;
+        var maid = i.Talk?.MaidUid > 0 ? MaidOf(i.Talk.MaidUid) : null;
+        if (i.Regen.Enter(objectId, has, Now * 1000.0, maid, hasB) == Ms2.Ui.Skills.NpcRegenState.Entry.Idle) { i.State = 1; return; }
         SetHideReason(i, Ms2.Ui.Skills.NpcRegenState.HideReason, true);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {objectId} regen state, hidden {i.Regen.Delay} ms");
     }
@@ -2744,12 +2831,12 @@ public sealed partial class NpcLayer
         if (i.State != Ms2.Ui.Skills.NpcRegenState.State) { RegenLeft(i); return; }
         if (i.Regen.Update(Now * 1000.0) == Ms2.Ui.Skills.NpcRegenState.Step.Show)
         {
-            PlayNamed(i, Ms2.Ui.Skills.NpcRegenState.Sequence, 1f, true);
+            PlayNamed(i, i.Regen.ShowSequence, 1f, true);
             SetHideReason(i, Ms2.Ui.Skills.NpcRegenState.HideReason, false);
             PlayRegenEffect(i);      // :1016-1025
-            ScriptLine?.Invoke(i.Regen.ObjectId, Ms2.Ui.Skills.NpcRegenState.LineKind);
+            if (i.Regen.ShowLineKind is > 0 and var kind) ScriptLine?.Invoke(i.Regen.ObjectId, kind);
             RegenShows++;
-            if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Regen.ObjectId} regen shown at {Now:0.000}, Regen_A, effect {table.Find(i.NpcId)?.RegenEffect ?? "none"}");
+            if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Regen.ObjectId} regen shown at {Now:0.000}, {i.Regen.ShowSequence}, line {i.Regen.ShowLineKind}, effect {table.Find(i.NpcId)?.RegenEffect ?? "none"}");
             return;
         }
         if (!i.SeqEnd.Thrown(Now - dt, Now) || i.Model == null) return;
@@ -2781,6 +2868,11 @@ public sealed partial class NpcLayer
     {
         return Actions().TryGetValue(Movement.ActionAnims.TypeName(Ms2.Ui.Skills.NpcRegenState.RegenAction) ?? "", out var names) ? names : Array.Empty<string>();
     }
+
+    /// <summary>CNpc::GetMaid for a maid uid, as StateRegen reads it at its entry (:962-982); null for no record.</summary>
+    public Func<long, Ms2.Ui.Skills.NpcRegenState.MaidInfo?> MaidOf = uid =>
+        LiveSession.Instance is { } s && s.Maids.Find(uid) is { } m
+            ? new Ms2.Ui.Skills.NpcRegenState.MaidInfo(m.IsExpired(s.ServerTime), m.Mode, m.Value28 == s.OwnAccountId) : null;
 
     /// <summary>FUN_1410943b0(npc, kind): the npc's script line (<see cref="World.NpcEmoticons.ScriptLine"/>), by object id.</summary>
     public Action<int, int> ScriptLine = (id, kind) => World.NpcEmoticons.Live?.ScriptLine(id, kind);
@@ -2945,7 +3037,7 @@ public sealed partial class NpcLayer
         i.Serial = serial;
         bool talking = Talking();
         var row = i.Talk?.Row ?? i.Model?.Row;
-        var step = Ms2.Net.Replay.NpcTalkFacing.OnBlock(state, i.State, i.TalkPhase, talking, row?.LookAtMyPcWhenTalking ?? true);
+        var step = Ms2.Net.Replay.NpcTalkFacing.OnBlock(state, i.State, i.TalkPhase, talking, row?.LookAtMyPcWhenTalking ?? true, PortalSummonTarget() != null);
         if (step != Ms2.Net.Replay.NpcTalkFacing.Step.Enter) return step;
         if (stunned && Ms2.Net.Replay.NpcStates.BlockEnters(state) && !Ms2.Net.Replay.NpcStates.BlockEnters(state, true)) StunBlockedStates++;
         if ((i.Pet ? Ms2.Net.Replay.NpcStates.BlockEntersPet(state, stunned) : Ms2.Net.Replay.NpcStates.BlockEnters(state, stunned)) && !i.Dead)
@@ -2960,6 +3052,9 @@ public sealed partial class NpcLayer
     public Func<bool> Talking = () => false;
     /// <summary>The local player's position in client space (the talk look's target, :1003); null without one.</summary>
     public Func<System.Numerics.Vector3?> OwnPosition = () => null;
+    /// <summary>The target portal's client position while a quest portal summon request is active
+    /// (<see cref="Ms2.Net.Replay.PortalSummonRequest"/>, CQuestManager::GetTargetObjectPosition); null when none, no such portal or a zero position.</summary>
+    public Func<System.Numerics.Vector3?> PortalSummonTarget = () => null;
 
     /// <summary>The npc's state (GetCurStateId), 0 when there is no npc of the id.</summary>
     public byte StateOf(int id) => inst.TryGetValue(id, out var i) ? i.State : (byte)0;
@@ -3219,7 +3314,9 @@ public sealed partial class NpcLayer
     /// (PC::FUN_141676a10) in state 1 with sub 0x11 (vfunc_59(1, 0, 0x11, 0)), which leaves StateSummonRevive (its vfunc_5 resets
     /// the timer): only a new 0x30 sync block enters it again and sends again (<see cref="PetReviveStep"/>). Returns the pet's object
     /// id (0: the pc has no pet here), for the pet's tomb sound (<see cref="Ms2.Ui.Items.PetActor.TombSoundPlays"/>).
-    /// STILL-OPEN: the idle sub 0x11's motion.
+    /// The idle sub 0x11 plays <see cref="Ms2.Ui.Items.PetActor.ReviveSequence"/> once (StateIdlePet::vfunc_9 case 0x11,
+    /// stateidle.cpp:865-867, without a restart); the sequence's end queues Idle_A (<see cref="Play"/>).
+    /// STILL-OPEN: the pet voice 0x60 (CPet::FUN_140b114e0, once per sub) that goes with it.
     /// </summary>
     public int PetTombHit(int ownerObjectId)
     {
@@ -3229,6 +3326,7 @@ public sealed partial class NpcLayer
             if (i.Pet && i.PetOwner == ownerObjectId && !i.Dead)
             {
                 i.State = 1;   // leaves StateSummonRevive in the call (Inst.State)
+                PlayNamed(i, Ms2.Ui.Items.PetActor.ReviveSequence, 1f, false);
                 found = i.Talk.ObjectId;
             }
         return found;

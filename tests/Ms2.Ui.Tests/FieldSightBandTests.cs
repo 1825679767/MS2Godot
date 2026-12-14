@@ -41,6 +41,59 @@ public class FieldSightBandTests
         Assert.That(fade, Is.EqualTo(0.5f).Within(1e-4f));
     }
 
+    static (bool Set, float Alpha) Alpha(int state, int last, bool hadReason = false, bool special = false, float fade = 1f, float buff = 1f)
+    {
+        bool set = FieldSightBand.Alpha(state, last, hadReason, special, fade, buff, out float a);
+        return (set, a);
+    }
+
+    [Test]
+    public void TheEdgeBandSetsTheBodyAlphaToTheSmallerOfBuffAndFadeEveryFrame()
+    {
+        // UpdateNpcVisibility case 2 (worldservice_1.cpp:7913-7916): min(ComputeAlphaBlending, fade), no change test
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Fading, fade: 0.25f), Is.EqualTo((true, 0.25f)));
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Shown, fade: 0.75f, buff: 0.5f), Is.EqualTo((true, 0.5f)));
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Hidden, true, fade: 0.9f), Is.EqualTo((true, 0.9f)));
+    }
+
+    [Test]
+    public void InsideTheBandTheAlphaIsSetOnceOnTheWayIn()
+    {
+        // case 1 sets min(buff, 1) when the reason 7 was set or the last state was not 1 (:7898-7908), else nothing
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Shown), Is.EqualTo((false, 1f)));
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Fading, buff: 0.5f), Is.EqualTo((true, 0.5f)), "back from the edge band");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Hidden, true, buff: 2f), Is.EqualTo((true, 1f)), "back from hidden");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Shown, true, buff: 0.4f), Is.EqualTo((true, 0.4f)), "the reason alone");
+    }
+
+    [Test]
+    public void AHiddenOrSpecialObjectKeepsItsAlpha()
+    {
+        Assert.That(Alpha(FieldSightBand.Hidden, FieldSightBand.Shown).Set, Is.False);
+        Assert.That(Alpha(FieldSightBand.Fading, FieldSightBand.Fading, special: true, fade: 0.3f).Set, Is.False, "dead or observer");
+        Assert.That(Alpha(FieldSightBand.Shown, FieldSightBand.Hidden, true, special: true).Set, Is.False);
+    }
+
+    [Test]
+    public void TheFadeRampRunsFromOneAtTheRangeToZeroAtTheEdge()
+    {
+        // the whole band along one axis: the alpha falls with the distance past the range, then the object is hidden
+        var me = Vector3.Zero;
+        float last = 2f;
+        for (int past = 0; past < (int)Edge; past += 5)
+        {
+            int s = FieldSightBand.State(me, new Vector3(Range + past, 0, 0), Range, Up, Down, Edge, out float fade);
+            Assert.That(s, Is.EqualTo(past == 0 ? FieldSightBand.Shown : FieldSightBand.Fading));
+            Assert.That(FieldSightBand.Alpha(s, FieldSightBand.Fading, false, false, fade, 1f, out float a) || s == FieldSightBand.Shown);
+            if (s == FieldSightBand.Fading)
+            {
+                Assert.That(a, Is.LessThan(last));
+                last = a;
+            }
+        }
+        Assert.That(State(me, new Vector3(Range + Edge, 0, 0)), Is.EqualTo(FieldSightBand.Hidden));
+    }
+
     [Test]
     public void TheRangeIsOnTheGroundPlaneOnly()
     {
@@ -154,6 +207,57 @@ public class FieldSightBandTests
                 sum += AutoHideZones.HidesOther(z.ZoneAt(new Vector3(6750 + i % 200, 10200, 900)), z.ZoneAt(new Vector3(i, i, i)), false, 0, false) ? 1 : 0;
         });
         Assert.That(bytes, Is.EqualTo(0), $"sum {sum}");
+    }
+
+    // The npc layer keeps its buff lists by OBJECT id; the npc's template id is a different number (the old lookup used it).
+    const int ObjectId = 4711, TemplateId = 11000010;
+    static float BuffByObject(int id) => id == ObjectId ? 0.3f : 1f;
+
+    [Test]
+    public void TheBuffAlphaIsReadByTheObjectIdNotTheTemplateId()
+    {
+        var m = new SightMemo();
+        // edge band: min(buff, fade) of THIS object's buff list
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.7f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.1f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.1f));
+        // the same npc looked up by its template id would read no buff list at all
+        var other = new SightMemo();
+        Assert.That(SightFade.Step(BuffByObject, TemplateId, other, FieldSightBand.Fading, false, false, 0.7f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.7f), "the control: a wrong key reads the default 1");
+    }
+
+    [Test]
+    public void AnObjectWithABuffAlphaKeepsItInsideTheBandAndAfterIt()
+    {
+        var m = new SightMemo();
+        // on the way in (hide reason 7 was set): min(buff, 1) = the buff alpha
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Shown, true, false, 1f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        // steady inside: nothing to write again
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Shown, false, false, 1f, out _), Is.False);
+        // out to the edge and the band goes away: the fade ends at the buff alpha, not at 1
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.5f, out _), Is.False, "min(0.3, 0.5) is the 0.3 already on the body");
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.2f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.2f));
+        Assert.That(SightFade.End(BuffByObject, ObjectId, m, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        Assert.That(SightFade.End(BuffByObject, ObjectId, m, out _), Is.False, "ended once");
+        Assert.That(m.State, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AChangedBuffAlphaIsWrittenAgainInTheEdgeBand()
+    {
+        var m = new SightMemo();
+        float buff = 1f;
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.6f));
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out _), Is.False, "same value");
+        buff = 0.4f;
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.4f));
     }
 
     [Test, GameData]

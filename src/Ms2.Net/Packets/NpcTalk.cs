@@ -47,8 +47,8 @@ public abstract record NpcTalkMessage {
     public sealed record ModifyScript(string Script, string Voice, string Illust) : NpcTalkMessage;
     /// <summary>
     /// Mode 10 (OnTalkPacket, uitalkcinematic.cpp:1050): i32 the npc's id, i16 sub, then a whole CTalkScript (Deserialize,
-    /// talkscript.cpp:216). Sub 1 shows the script's first line as the npc's chat balloon; any other sub opens the special
-    /// npc's own talk page (m_nSpecialNpc), which is not ported.
+    /// talkscript.cpp:216). Sub 1 shows the script's first line as the npc's chat balloon; any other sub makes the script the
+    /// talk's own page (m_nSpecialNpc, see SpecialNpcTalk).
     /// </summary>
     public sealed record SpecialNpc(int NpcId, short Sub, NpcTalkScript Script) : NpcTalkMessage;
     /// <summary>Modes and mode 3 subs not decoded here.</summary>

@@ -19,7 +19,7 @@ namespace Ms2.Ui;
 /// <item>mode 0 (error): the message box or notice of the error code.</item>
 /// </list>
 /// The event rates of CGameRule::GetQuestAdditionalRewardRate are <see cref="QuestAdditionalRewards"/>' (the QuestAdditionalReward game event).
-/// STILL-OPEN: the wedding mission's exp toast, and the talk window's mode 0 reset after an error.
+/// The wedding mission's exp toast is ported (CWeddingMission::ShowRewards); an error code ends an open talk (<see cref="EndTalk"/>).
 /// </summary>
 public sealed class QuestNotices
 {
@@ -58,6 +58,8 @@ public sealed class QuestNotices
     public Action<string> MessageBox = _ => { };
     /// <summary>GetStringCommon(id): the common string table by id.</summary>
     public Func<int, string> CommonById = _ => "";
+    /// <summary>UITalkManager::SendNpcTalkMode0 (uitalkcinematic.cpp:1439): ends an open talk, nothing without one.</summary>
+    public Action EndTalk = () => { };
     /// <summary>The name of the alliance quest ticket item (item tag 0xd1, CStringTable::FUN_141811980(1, id)), null when unknown.</summary>
     public Func<string> TicketItemName = () => null;
 
@@ -414,10 +416,18 @@ public sealed class QuestNotices
     /// <summary>
     /// CQuestManager::ShowQuestErrorMessage (@0x1416cde50): codes 1 to 4 are the message boxes of common strings 0x5ee, 0x5ef,
     /// 0x5f0 and 0x5f2; 5 the message box s_quest_error_fail_complete_by_dead; 7 the notice
-    /// s_alliance_quest_completion_ticket_error with the ticket item's name. Any other code shows nothing. Returns whether
-    /// anything was shown.
+    /// s_alliance_quest_completion_ticket_error with the ticket item's name. Any other code shows nothing. Every code, shown or
+    /// not, then ends an open talk (SendNpcTalkMode0, questmanager_2.cpp:1205: the talk window's reset after a failed quest
+    /// request). Returns whether anything was shown.
     /// </summary>
     public bool Error(int code)
+    {
+        bool shown = ShowError(code);
+        EndTalk();
+        return shown;
+    }
+
+    bool ShowError(int code)
     {
         switch (code)
         {

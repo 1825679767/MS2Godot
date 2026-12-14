@@ -69,4 +69,50 @@ public class NpcTalkFacingTests
         Assert.That(NpcTalkFacing.IsTalkSequence("Walk_A"), Is.False);
         Assert.That(NpcTalkFacing.IsTalkSequence(null), Is.False);
     }
+
+    [Test]
+    public void AnIdleTalkingNpcLooksAtTheSummonPortalOnlyWithTheFlagAndAnActiveRequest()
+    {
+        // :987-997 phase 0x49 without a talk: the look at the request's target portal, then the return either way
+        Assert.That(NpcTalkFacing.OnBlock(Talk, Talk, NpcTalkFacing.Idle, false, true, true), Is.EqualTo(NpcTalkFacing.Step.LookAtPortal));
+        Assert.That(NpcTalkFacing.OnBlock(Talk, Talk, NpcTalkFacing.Idle, false, false, true), Is.EqualTo(NpcTalkFacing.Step.Keep), "no flag, no look");
+        Assert.That(NpcTalkFacing.OnBlock(Talk, Talk, NpcTalkFacing.Idle, false, true, false), Is.EqualTo(NpcTalkFacing.Step.Keep), "no request, no look");
+        // the other branches do not take the portal
+        Assert.That(NpcTalkFacing.OnBlock(Talk, Talk, NpcTalkFacing.Talking, true, true, true), Is.EqualTo(NpcTalkFacing.Step.LookAtPlayer));
+        Assert.That(NpcTalkFacing.OnBlock(Talk, Talk, NpcTalkFacing.Idle, true, true, true), Is.EqualTo(NpcTalkFacing.Step.Enter));
+    }
+
+    [Test]
+    public void TheSummonPortalStateLooksAtThePortalOnlyWithTheFlagAndAnActiveRequest()
+    {
+        Assert.That(NpcTalkFacing.SummonPortalState, Is.EqualTo(0x38));
+        Assert.That(NpcTalkFacing.LooksAtPortalOnSummonState(0x38, true, true), Is.True);
+        Assert.That(NpcTalkFacing.LooksAtPortalOnSummonState(0x38, false, true), Is.False);
+        Assert.That(NpcTalkFacing.LooksAtPortalOnSummonState(0x38, true, false), Is.False);
+        for (int s = 0; s < 256; s++)
+            if (s != 0x38) Assert.That(NpcTalkFacing.LooksAtPortalOnSummonState((byte)s, true, true), Is.False, $"state 0x{s:x}");
+        // the state itself is entered as any other: its block is not a talk-branch step
+        Assert.That(NpcTalkFacing.OnBlock(0x38, Talk, NpcTalkFacing.Idle, false, true, true), Is.EqualTo(NpcTalkFacing.Step.Enter));
+    }
+
+    [Test]
+    public void ThePortalSummonRequestIsActiveForTheConstantTimeByTheServerTickAndClearedByTheLocalTick()
+    {
+        var r = new PortalSummonRequest();
+        Assert.That(r.Active(1000, 5000), Is.False, "no request");
+        r.Set(77, 10_000);
+        Assert.That(r.Target, Is.EqualTo(77));
+        Assert.That(r.Active(9_999, 5000), Is.False, "before the request tick");
+        Assert.That(r.Active(10_000, 5000), Is.True);
+        Assert.That(r.Active(15_000, 5000), Is.True, "the last ms (now > tick + time is the end)");
+        Assert.That(r.Active(15_001, 5000), Is.False);
+        r.Expire(15_000, 5000);
+        Assert.That(r.Tick, Is.EqualTo(10_000u), "not past yet");
+        r.Expire(15_001, 5000);
+        Assert.That(r.Tick, Is.EqualTo(0u));
+        Assert.That(r.Target, Is.EqualTo(0));
+        Assert.That(r.Active(10_000, 5000), Is.False, "cleared");
+        r.Set(5, 0);
+        Assert.That(r.Active(0, 5000), Is.False, "tick 0 is no request");
+    }
 }

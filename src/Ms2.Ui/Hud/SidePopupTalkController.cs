@@ -30,7 +30,8 @@ public sealed record SidePopupTalkParam(int Kind, string Name, string Icon, int 
 /// table's popups too.
 /// The field war announce (<see cref="FieldWarParam"/>) is a kind 4 popup whose onEnterFieldWar sends SidePopup 1
 /// (<see cref="EnterFieldWar"/>).
-/// STILL-OPEN: onEnterWeddingHall (0x4f96 or the wedding invitation) is logged.
+/// The wedding ticket popup's onEnterWeddingHall opens the hall list (0x4f96) for number 0, else sends the invitation
+/// (<see cref="ToggleWeddingHallList"/>, <see cref="EnterWeddingHall"/>).
 /// </summary>
 public sealed class SidePopupTalkController : UiController
 {
@@ -69,8 +70,6 @@ public sealed class SidePopupTalkController : UiController
     public Action<string> SystemSound;
     /// <summary>GetServerTime, in seconds.</summary>
     public Func<long> ServerTime = () => 0;
-    /// <summary>A movie call this pane reads but does not apply (see the STILL-OPEN).</summary>
-    public Action<string> Unapplied;
     /// <summary>vfunc_28 "onEnterFieldWar" (uisidepopuptalk_1.cpp:157): COutPacket SidePopup, Encode1(1), sent.</summary>
     public Action EnterFieldWar;
 

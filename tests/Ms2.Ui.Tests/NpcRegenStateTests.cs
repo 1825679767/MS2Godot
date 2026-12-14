@@ -56,4 +56,39 @@ public class NpcRegenStateTests
         Assert.That(NpcRegenState.HideReason, Is.EqualTo(9));
         Assert.That(NpcRegenState.LineKind, Is.EqualTo(2));
     }
+
+    [Test]
+    public void ANpcWithoutAMaidPlaysRegenAAndSaysLineTwo()
+    {
+        var s = new NpcRegenState();
+        s.Enter(7, true, 0, null, true);
+        Assert.That((s.VariantB, s.Special, s.Skip), Is.EqualTo((false, false, false)));
+        Assert.That(s.ShowSequence, Is.EqualTo("Regen_A"));
+        Assert.That(s.ShowLineKind, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void AMaidReadsItsRecordAtTheEntry()
+    {
+        var s = new NpcRegenState();
+        // mode 0 and a body with Regen_B: variant B, line 3; the own account's maid: line 6 (statemanager.cpp:966-990, :1026-1039)
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(false, 0, false), true);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_B", 3)));
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(false, 0, true), true);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_B", 6)));
+        // no Regen_B on the body: variant A, line 2 even for the own maid
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(false, 0, true), false);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_A", 2)));
+        // another mode: variant A
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(false, 1, true), true);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_A", 2)));
+        // an expired maid says no line (m_nSkip), its sequence still follows the variants
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(true, 0, false), true);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_B", 0)));
+        s.Enter(7, true, 0, new NpcRegenState.MaidInfo(true, 1, false), true);
+        Assert.That((s.ShowSequence, s.ShowLineKind), Is.EqualTo(("Regen_A", 0)));
+        // a new entry forgets the last one's variants
+        s.Enter(7, true, 0, null, true);
+        Assert.That((s.VariantB, s.Special, s.Skip), Is.EqualTo((false, false, false)));
+    }
 }

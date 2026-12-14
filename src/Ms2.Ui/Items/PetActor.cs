@@ -45,6 +45,14 @@ public static class PetActor
     public const string TombSound = "ms2sound/sound/system/02100201";
 
     /// <summary>
+    /// The sequence a pet plays for the idle sub 0x11 (StateIdlePet::PlayReviveAnimation @0x1417d03b0, stateidle.cpp:974-979; the
+    /// StateSummonIdle copy FUN_1417f9380, statesummon.cpp:760-765): PlayAnimation("Revive_A", 1, false, false) unless a sequence
+    /// of the action with key 0x44 plays (FUN_14166de90(0x44, ...)). The body loads no Act for keys 66-74
+    /// (ActionAnims.TypeNames ends at 65), so no sequence is ever one of that key's and the name always plays.
+    /// </summary>
+    public const string ReviveSequence = "Revive_A";
+
+    /// <summary>
     /// OnTombstone's pet part (@0x1417215a0, scenestategame.cpp:9655-9675): with the pet flag, once the pc's pet (PC::FUN_141676a10)
     /// is found (<paramref name="petObjectId"/> not 0) and put in state 1, the system sound <see cref="TombSound"/> plays at the
     /// owner's position (FUN_1411a5110 kind 1) while the pet is shown (vfunc_127, <see cref="Shown"/>) and GetOwnerPC finds the pc.

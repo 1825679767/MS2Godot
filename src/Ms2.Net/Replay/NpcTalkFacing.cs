@@ -24,6 +24,8 @@ public static class NpcTalkFacing
         Keep,
         /// <summary>The npc looks at the local player (LookAtPoint(local player, 0)); the state stays.</summary>
         LookAtPlayer,
+        /// <summary>The block changes nothing more; the npc looks at the portal of the quest's summon request (LookAtPoint(target, 0), :989-995).</summary>
+        LookAtPortal,
     }
 
     /// <summary>
@@ -32,16 +34,27 @@ public static class NpcTalkFacing
     /// <paramref name="talking"/>: phase 0x49 without a talk returns (:987-997); phase 0x48 with a talk looks at the local
     /// player when the row has lookAtMyPCWhenTalking, and returns either way (:998-1005); else the state is entered again
     /// (vfunc_59). A phase outside the talk state is taken as no talk phase.
-    /// STILL-OPEN: the 0x49 return's look at CQuestManager's portal summon target (IsPortalSummonRequestActive, :989-995)
-    /// and state 0x38's (:1007-1014) are not followed: no portal summon request is kept.
+    /// With <paramref name="portalSummon"/> (IsPortalSummonRequestActive and its target portal's position not zero) the 0x49 return
+    /// with the row's flag looks at that portal instead (:989-995, <see cref="Step.LookAtPortal"/>); state 0x38's own look
+    /// (:1007-1014) is <see cref="LooksAtPortalOnSummonState"/>.
     /// </summary>
-    public static Step OnBlock(byte state, byte current, byte phase, bool talking, bool lookAtMyPcWhenTalking)
+    public static Step OnBlock(byte state, byte current, byte phase, bool talking, bool lookAtMyPcWhenTalking, bool portalSummon = false)
     {
         if (state != TalkState || current != TalkState) return Step.Enter;
-        if (phase == Idle && !talking) return Step.Keep;
+        if (phase == Idle && !talking) return lookAtMyPcWhenTalking && portalSummon ? Step.LookAtPortal : Step.Keep;
         if (phase == Talking && talking) return lookAtMyPcWhenTalking ? Step.LookAtPlayer : Step.Keep;
         return Step.Enter;
     }
+
+    /// <summary>StateSummonPortal's id (statesummon.cpp:837-846): a block of it, with a portal summon request active, looks at the portal.</summary>
+    public const byte SummonPortalState = 0x38;
+
+    /// <summary>
+    /// The sync block of state 0x38 (:1007-1014): with a portal summon request active (<paramref name="portalSummon"/>, the target
+    /// position not zero) and the row's lookAtMyPCWhenTalking flag, the npc looks at the portal; the state is entered as any other.
+    /// </summary>
+    public static bool LooksAtPortalOnSummonState(byte state, bool lookAtMyPcWhenTalking, bool portalSummon) =>
+        state == SummonPortalState && lookAtMyPcWhenTalking && portalSummon;
 
     /// <summary>StateTalkNpc::vfunc_4 (statetalk.cpp:265-283): the phase entering the talk state sets.</summary>
     public static byte EnterPhase(bool talking) => talking ? Talking : Idle;

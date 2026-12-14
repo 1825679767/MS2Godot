@@ -160,9 +160,7 @@ public class SidePopupTalkTests
     {
         var g = New();
         int sends = 0;
-        var unapplied = new List<string>();
         g.C.EnterFieldWar = () => sends++;
-        g.C.Unapplied = unapplied.Add;
         Load(g);
         var row = tables.FieldWars.Rows.FirstOrDefault();
         var p = row != null ? SidePopupTalkController.FieldWarParam(tables, row.Id, 1300)
@@ -174,8 +172,25 @@ public class SidePopupTalkTests
         for (int i = 0; i < 10; i++) g.P.Tick();
         Assert.That(g.C.OnCallback("onEnterFieldWar", Array.Empty<object>()), Is.False, "the client's branch returns 0");
         Assert.That(sends, Is.EqualTo(1));
-        Assert.That(unapplied, Is.Empty, "the enter is applied, not logged");
         Assert.That(g.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TheWeddingEnterCallTogglesTheHallListForZeroElseSendsTheInvitation()
+    {
+        var g = New();
+        int toggles = 0;
+        var sent = new List<ulong>();
+        g.C.ToggleWeddingHallList = () => toggles++;
+        g.C.EnterWeddingHall = sent.Add;
+        Load(g);
+        Assert.That(g.C.OnCallback("onEnterWeddingHall", new object[] { "0" }), Is.False);
+        Assert.That((toggles, sent.Count), Is.EqualTo((1, 0)), "number 0 opens the hall list");
+        g.C.OnCallback("onEnterWeddingHall", new object[] { "12345678901" });
+        Assert.That((toggles, sent.ToArray()), Is.EqualTo((1, new ulong[] { 12345678901 })), "a number sends the invitation");
+        g.C.OnCallback("onEnterWeddingHall", Array.Empty<object>());
+        Assert.That((toggles, sent.Count), Is.EqualTo((1, 1)), "no argument does nothing");
     }
 
     // ---- the table's quest popups and the map entry popup (UIQuestEventListener slots 1, 2, 3; OnNotifyFadeInComplete) ----

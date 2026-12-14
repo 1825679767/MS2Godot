@@ -2,6 +2,7 @@ using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -223,5 +224,67 @@ public class NpcMonologueTests
         // no MonologueRandom: no head start
         var flat = new NpcMonologue(balloons, scripts) { RandomMs = 0, Rand = Seq(1234) };
         Assert.That(flat.Spawn(104, 11003520, new ChatBalloonController.Actor { ObjectId = 104, IsNpc = true }).HeadStart, Is.EqualTo(0));
+    }
+
+    static MaidRecord Maid(long expire, MaidProfile profile = null) =>
+        new(0, 0, 9, 0, 0, 0, 0, 1, 0, 50, 1, 0, expire, Array.Empty<int>(), profile ?? MaidProfile.Empty);
+
+    [Test]
+    public void AnAffinityNpcAsksKind7WhenItsMaidIsNotExpiredAndKind8WhenItIs()
+    {
+        Assert.That(NpcMonologue.KindOf(0, Maid(2000), 1000), Is.EqualTo(9), "no maid uid (vfunc_128)");
+        Assert.That(NpcMonologue.KindOf(9, null, 1000), Is.EqualTo(9), "no GetMaid record");
+        Assert.That(NpcMonologue.KindOf(9, Maid(2000), 1000), Is.EqualTo(7));
+        Assert.That(NpcMonologue.KindOf(9, Maid(1000), 1000), Is.EqualTo(7), "CMaid::IsExpired: the expiry before the server time");
+        Assert.That(NpcMonologue.KindOf(9, Maid(999), 1000), Is.EqualTo(8));
+    }
+
+    [Test]
+    [GameData]
+    public void ShowAsksTheKindOfItsNpcAndLineFillsAMaidsWords()
+    {
+        var balloons = new ChatBalloonController { ProgressiveLoading = false };
+        Load(balloons);
+        // the whole list: every npc with monologues of kind 7 or 8, and what each kind holds
+        int with7 = 0, with8 = 0, with9 = 0, words = 0;
+        int id7 = 0;
+        foreach (var row in NpcTable.For(packs).Rows)
+        {
+            var list = scripts.Monologues(row.Id);
+            if (list == null) continue;
+            if (list.Any(x => x.PopupState == 7)) { with7++; if (id7 == 0) id7 = row.Id; }
+            if (list.Any(x => x.PopupState == 8)) with8++;
+            if (list.Any(x => x.PopupState == 9)) with9++;
+            words += list.Count(x => x.Contents.Any(c => c.Text != null && (c.Text.Contains("$Maid") || c.Text.Contains("$Owner"))));
+        }
+        TestContext.WriteLine($"npcs with monologue kind 7: {with7}, kind 8: {with8}, kind 9: {with9}; scripts with maid words: {words}");
+        // a synthetic npc id keeps the test independent of which npcs carry the kinds: the kind asked is the kind picked
+        var asked = new List<int>();
+        var m = new NpcMonologue(balloons, scripts) { Rand = Seq(0, 0, 0), Resolve = t => t };
+        Assert.That(id7, Is.Not.Zero, "an npc with kind 7 monologues");
+        var npc = new NpcMonologue.Npc { ObjectId = 5, NpcId = id7, Balloon = new ChatBalloonController.Actor { ObjectId = 5, IsNpc = true } };
+        m.Kind = n => { asked.Add(7); return 7; };
+        m.Show(npc);
+        Assert.That(asked, Is.EqualTo(new[] { 7 }), "Show asks Kind(npc)");
+        var first = scripts.Monologues(id7).First(x => x.PopupState == 7);
+        var e = balloons.NpcBalloon(npc.Balloon);
+        if (first.PopupProp > 0 && first.Contents.Count > 0)
+        {
+            Assert.That(e.Active, Is.True);
+            Assert.That(e.Text, Is.EqualTo(first.Contents[0].Text), "the kind 7 line, not the kind 9 one");
+        }
+        // Line: a maid's words go through MaidWords before the balloon
+        var l = new NpcMonologue(balloons, scripts) { Rand = Seq(0, 0, 0), MaidWords = (_, t) => t + "|words" };
+        NpcScriptTable.Script line = null; int lineId = 0;
+        foreach (var row in NpcTable.For(packs).Rows)
+        {
+            line = scripts.Monologues(row.Id)?.FirstOrDefault(x => x.PopupState == 2 && x.PopupProp > 0 && x.Contents.Count > 0 && !string.IsNullOrEmpty(x.Contents[0].Text));
+            if (line != null) { lineId = row.Id; break; }
+        }
+        Assert.That(line, Is.Not.Null);
+        l.Rand = Seq(0, (uint)scripts.Monologues(lineId).Where(x => x.PopupState == 2).TakeWhile(x => x != line).Sum(x => x.PopupProp), 0);
+        var n2 = new NpcMonologue.Npc { ObjectId = 6, NpcId = lineId, Balloon = new ChatBalloonController.Actor { ObjectId = 6, IsNpc = true } };
+        l.Line(n2, 2);
+        Assert.That(balloons.NpcBalloon(n2.Balloon).Text, Does.EndWith("|words"));
     }
 }
