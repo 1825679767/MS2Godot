@@ -195,6 +195,8 @@ public sealed class LivePortals
     /// <summary>A registered portal removed: RemoveFieldObject ends with RemoveProxyObject (worldservice_1.cpp:4054), whose
     /// HideNotice is the minimap's RemoveProxy.</summary>
     public event Action<LivePortal> Removed;
+    /// <summary>A registered portal's entity moved: OnFieldPortal mode 3 set its Position and Rotation (CPortal::FUN_14169cc70).</summary>
+    public event Action<LivePortal> Moved;
     public LivePortal ById(int id) => byId.GetValueOrDefault(id);
     /// <summary>The field's entities are attached (the portal messages before it are held, as the client's field is built
     /// before it reads the field's packets).</summary>
@@ -333,6 +335,7 @@ public sealed class LivePortals
         if (!p.HasEntity) return;
         p.Position = pos; p.Rotation = rot;
         p.BuildBox();
+        Moved?.Invoke(p);
     }
 
     /// <summary>CPortal::FUN_14169d0e0: a portal with a quest mask is shown and glows only when the mask passes; field

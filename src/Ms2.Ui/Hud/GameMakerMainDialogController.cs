@@ -95,10 +95,19 @@ public sealed class GameMakerMainDialogController : UiController
         SendScript(System.Text.Encoding.UTF8.GetBytes(command));
     }
 
-    /// <summary>vfunc_43 (@0x140c19a30): ASDialog::vfunc_2(8, -5, -5).</summary>
+    /// <summary>
+    /// Top right (6), 5 in from the edge, its bottom 5 above the quest guide (<see cref="QuestGuideController.TopOffset"/>). The
+    /// client's own vfunc_43 (@0x140c19a30, uigamemakermaindialog.cpp:111-117) aligns the console at ASDialog::vfunc_2(8, -5, -5),
+    /// on the game menu, which the retail client never showed beside it: it had no opener for the console. The Design Lab (our own
+    /// feature) shows the HUD's bottom block, the game menu's tutorial balloons over it (HighlightGameMenuController, 0x24 over
+    /// FUN_1418dd0d0) and the quest guide at the right edge (CAlignmentInfo(6, 0, 330), uiquesteventlistener.cpp:1073), and its
+    /// field hides the minimap (minimapInvisible; UIMinimapDialog::BuildUIData keeps the window minimized to its 33 high bar,
+    /// uiminimapentity.cpp:3455), so the console takes the free top right between the two, by its own height.
+    /// </summary>
     public override void Layout(double stageW, double stageH)
     {
         if (Host?.Entity == null) return;
-        Host.Align(Host.Entity, 8, -5, -5);
+        int h = (int)Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "height"));
+        Host.Align(Host.Entity, 6, -5, QuestGuideController.TopOffset - 5 - h);
     }
 }

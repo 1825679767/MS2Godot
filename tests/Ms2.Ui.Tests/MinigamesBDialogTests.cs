@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Net;
@@ -150,6 +151,28 @@ public class MinigamesBDialogTests
         Assert.That(c.ReopenedAtFieldEnter, Is.False);
         Assert.That(DialogGates.CloseClosable(new UiController[] { c }), Is.EqualTo(1));
         Assert.That(c.IsClosed, Is.True);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheGameMakerConsoleSitsTopRightOverTheQuestGuide(string set)
+    {
+        // top right, 5 in, its bottom 5 above the quest guide's top (CAlignmentInfo(6, 0, 330), uiquesteventlistener.cpp:1073),
+        // clear of the minimized minimap bar and of the game menu's balloons at the bottom; at the 720p stage (the client's
+        // viewport factor 2.1 - 1280 / 1920) and the 1080p one
+        foreach (var (sw, sh) in new[] { (1837.0, 1035.0), (1920.0, 1080.0) })
+        {
+            var c = new GameMakerMainDialogController();
+            var h = Load(c, out _);
+            h.Player.StageW = sw; h.Player.StageH = sh;
+            c.Layout(sw, sh);
+            var b = ((AsDisplayObject)h.Entity).GetBounds(null);
+            Assert.That(b.W, Is.GreaterThan(400), "the console's own size");
+            Assert.That(b.H, Is.GreaterThan(100), "the console's own size");
+            Assert.That(b.X + b.W, Is.EqualTo(sw - 5).Within(1.5), $"{sw}: 5 in from the right edge");
+            Assert.That(b.Y + b.H, Is.EqualTo(QuestGuideController.TopOffset - 5).Within(1.5), $"{sw}: 5 above the quest guide");
+            Assert.That(b.Y, Is.GreaterThan(120), $"{sw}: under the minimized minimap's bar (33) and the Navigator box beside it (about 115 at 720p)");
+        }
     }
 
     // The Design Lab console's script packet (Ugd 0x1e) and its cap: the u16 byte length of the packet string holds 65535 bytes at most, so a longer

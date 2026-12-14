@@ -29,6 +29,8 @@ public class EffectOnGroundSiteTests
         new("scripts/world/FieldEffects.cs", 3, false, "a field entity's own effect nif (its EffectSpace), or an attached object nif "
             + "of a field entity at its world transform (its AttachedObjects), no effect xml"),
         new("scripts/world/QuestGuide.cs", 1, false, "the quest guide beam nif, no effect xml"),
+        new("scripts/world/SpawnedPortalDraws.cs", 1, false, "a spawned portal entity's own effect nif (the packet's model or "
+            + "its template's NifAsset), no effect xml"),
         new("net/EffectPreload.cs", 1, false, "a field preload's warm-up of an effect xml's nif part: hidden and not processed, "
             + "freed after one camera frame, never played or shown, so it has no place to snap"),
     };
