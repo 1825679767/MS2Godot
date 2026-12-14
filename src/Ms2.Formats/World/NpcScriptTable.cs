@@ -364,6 +364,13 @@ public sealed class NpcScriptTable
 
     public Npc Find(int npcId) => npcs.GetValueOrDefault(npcId);
 
+    /// <summary>
+    /// HasNpcTalks (@0x140855d10, talkscript.cpp:345): GetNpcTalks(npc) is not null, that is the npc has a talk in s_npcTalks. Only its
+    /// &lt;script&gt; talks are there (<see cref="InNpcTalks"/>): an npc whose file holds only a &lt;select&gt; or &lt;job&gt; element (the
+    /// Wanted Boards) has an <see cref="Find"/> entry but no talks, and the talk key and the mouse pick offer it nothing.
+    /// </summary>
+    public bool HasNpcTalks(int npcId) => npcs.TryGetValue(npcId, out var n) && n.Scripts.Any(InNpcTalks);
+
     /// <summary>GetNpcMonologues (s_npcAlt): the npc's available &lt;monologue&gt; scripts, null when it has none.</summary>
     public IReadOnlyList<Script> Monologues(int npcId) => monologues.GetValueOrDefault(npcId);
 
