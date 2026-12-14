@@ -170,6 +170,7 @@ struct Page {
     std::string pendingUrl;         // opened before the browser exists
     std::string lastNav;            // the last address reported with nav
     bool editing = false;           // an editable node has the focus (the last "edit" sent)
+    bool creating = false;          // CreateBrowser asked, OnAfterCreated not yet: one browser per page id
 };
 
 constexpr char EditMessage[] = "ms2-edit";
@@ -335,7 +336,7 @@ public:
         if (f.size() < 8) return;
         int id = ToInt(f[1]);
         Page& p = pages[id];
-        if (p.browser) return;
+        if (p.browser || p.creating) return;
         p.id = id;
         p.maxw = std::max(1, ToInt(f[2]));
         p.maxh = std::max(1, ToInt(f[3]));
@@ -352,6 +353,8 @@ public:
             ::close(fd);
         }
         if (!p.frame || p.frame->magic != Magic) {
+            if (p.frame) munmap(p.frame, p.frameBytes);   // not ours: a later open maps it again
+            p.frame = nullptr;
             Emit("error\t" + f[1] + "\tframe file");
             return;
         }
@@ -362,7 +365,8 @@ public:
         CefBrowserSettings bs;
         bs.windowless_frame_rate = 30;
         bs.background_color = CefColorSetARGB(255, 255, 255, 255);
-        CefBrowserHost::CreateBrowser(wi, new Client(id), url, bs, nullptr, nullptr);
+        p.creating = CefBrowserHost::CreateBrowser(wi, new Client(id), url, bs, nullptr, nullptr);
+        if (!p.creating) Emit("error\t" + f[1] + "\tbrowser");
     }
 
     void Go(const std::vector<std::string>& f) {
@@ -467,7 +471,8 @@ void Client::OnPopupSize(CefRefPtr<CefBrowser>, const CefRect& rect) { g_host->P
 
 void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
     Page* p = g_host->Find(id_);
-    if (!p) { browser->GetHost()->CloseBrowser(true); return; }
+    if (!p) { browser->GetHost()->CloseBrowser(true); return; }   // closed while it was made
+    p->creating = false;
     p->browser = browser;
 }
 
