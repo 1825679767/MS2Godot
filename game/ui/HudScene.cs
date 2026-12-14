@@ -3993,13 +3993,22 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>The upper HUD runs on its own model: the balances the feed stored on the HUD player go to it and its status event follows
     /// (NotifyStatusChanged 0xb / 0xd, scenestategame.cpp:7089), so its merat text updates.</summary>
-    void MirrorMerat(bool red)
+    void MirrorMerat(bool red, long delta = 0)
     {
         if (upperHudModel == null || hudModel == null) return;
         var from = hudModel.Player; var to = upperHudModel.Player;
         to.Merats = from.Merats; to.RedMerat = from.RedMerat;
         System.Array.Copy(from.MeratWallet, to.MeratWallet, 4);
-        upperHudModel.Notify(red ? Ms2.Ui.StatusEvent.RedMerat : Ms2.Ui.StatusEvent.Merat);
+        upperHudModel.Notify(red ? Ms2.Ui.StatusEvent.RedMerat : Ms2.Ui.StatusEvent.Merat, delta);
+    }
+
+    /// <summary>NotifyChangedTokenMoney reaches the upper HUD too (UIUpperHudDialog::OnTokenMoneyChanged, uiupperhuddialog.cpp:585): the
+    /// token balances the feed stored go to its model and the event follows with the amount, so the token pocket icon's effect plays.</summary>
+    void MirrorTokens(long delta)
+    {
+        if (upperHudModel == null || hudModel == null) return;
+        foreach (var kv in hudModel.Player.Tokens) upperHudModel.Player.Tokens[kv.Key] = kv.Value;
+        upperHudModel.Notify(Ms2.Ui.StatusEvent.TokenMoney, delta);
     }
 
     /// <summary>--uigen-open currency: the Meret and token packets' effects once, as the live receives run them.</summary>
@@ -4008,8 +4017,10 @@ public partial class HudScene : Node, IUiStageHost
         var feed = currencyFeed ??= MakeCurrencyFeed();
         var meret = new Ms2.Net.Packets.MeretUpdate(1200, 0, 0, 0, 500);
         feed.OnMeret(meret);
-        MirrorMerat(false);
-        feed.OnCurrencyToken(new Ms2.Net.Packets.CurrencyTokenUpdate(5, 1990, 150, 0, 40));
+        MirrorMerat(false, meret.Delta);
+        var token = new Ms2.Net.Packets.CurrencyTokenUpdate(5, 1990, 150, 0, 40);
+        feed.OnCurrencyToken(token);
+        MirrorTokens(token.Delta);
     }
 
     WebOpenRouter webOpen;
@@ -4081,9 +4092,9 @@ public partial class HudScene : Node, IUiStageHost
         Action<Ms2.Net.Packets.BossAssistNotice> onBossAssist = n => ChatLog.AddBossAssistNotice(n.NpcId);
         live.BossKillNoticed += onBossKill; live.BossAssistNoticed += onBossAssist;
         currencyFeed = MakeCurrencyFeed();
-        Action<Ms2.Net.Packets.MeretUpdate> onMeret = m => { currencyFeed.OnMeret(m); MirrorMerat(false); };
+        Action<Ms2.Net.Packets.MeretUpdate> onMeret = m => { currencyFeed.OnMeret(m); MirrorMerat(false, m.Delta); };
         Action<Ms2.Net.Packets.MeretUseUpdate> onMeretUse = m => { currencyFeed.OnMeretUse(m); MirrorMerat(true); };
-        Action<Ms2.Net.Packets.CurrencyTokenUpdate> onToken = currencyFeed.OnCurrencyToken;
+        Action<Ms2.Net.Packets.CurrencyTokenUpdate> onToken = m => { currencyFeed.OnCurrencyToken(m); MirrorTokens(m.Delta); };
         Action<Ms2.Net.Packets.SystemSound> onSound = m => { if (m.Key.Length > 0) FieldAudio.Instance?.PlayUi(m.Key); };
         Action<Ms2.Net.Packets.SmartPushMessage> onPush = OnSmartPush;
         // NotifyLearnEmotion (scenestategame.cpp:2561) reaches UIRewardNotify::OnNotifyLearnEmotion

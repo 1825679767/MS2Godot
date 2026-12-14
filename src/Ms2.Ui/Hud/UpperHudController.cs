@@ -353,5 +353,28 @@ public sealed class UpperHudController : UiController
         // vfunc_oa0_11 / vfunc_oa0_14 (uiupperhuddialog.cpp:437, 446): the merat text only with feature 0x3d
         if (e is StatusEvent.Merat && !Model.IsFeatureEnabled(Feature.Merat)) return;
         if (e is StatusEvent.Meso or StatusEvent.Merat) { UpdateMoney(); Host.Invoke("arrangePos"); }
+        // vfunc_oa0_14 (:454-458): a gain plays the merat icon's effect
+        if (e is StatusEvent.Merat && Model.StatusDelta > 0) PlayEffect("m_effectMerat");
+        // OnTokenMoneyChanged @0x1413571f0 (:585-592): a token gain plays the token pocket icon's effect
+        if (e is StatusEvent.TokenMoney && Model.StatusDelta > 0) PlayEffect("m_effectTokenPocket");
+    }
+
+    /// <summary>SetChildVisible(root, name, 1) then FUN_140cffef0(root, name, "1") (@0x140cffef0, gfxutilwrappers): the clip is shown and
+    /// FUN_140d00050 plays the label "1" on it and, recursively, on every display object inside it (a frame number in the movies
+    /// here: the clip restarts from its first frame).</summary>
+    void PlayEffect(string name)
+    {
+        if (Host.Child(name) is not { } clip) return;
+        Host.SetVisible(clip, true);
+        PlayFromStart(clip);
+    }
+
+    void PlayFromStart(object clip)
+    {
+        if (clip is not AsDisplayObject) return;
+        if (Rt.ToString(Host.Get(clip, "name")).Length == 0) return;                    // GetName().IsEmpty()
+        Host.Invoke(clip, "gotoAndPlay", 1.0);
+        int n = Rt.ToInt32(Host.Get(clip, "numChildren"));
+        for (int i = 0; i < n; i++) PlayFromStart(Host.Invoke(clip, "getChildAt", (double)i));
     }
 }
