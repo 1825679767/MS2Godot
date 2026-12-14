@@ -37,6 +37,30 @@ public class OwnRecordDirectUseSiteTests
         Assert.That(own, $"{root} never reaches UseOwnRecord (vfunc_102); looked at {string.Join(", ", reached)}");
     }
 
+    /// <summary>
+    /// SkillSlot::vfunc_13 (skillslot.cpp:443) calls FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335), whose item
+    /// use FUN_140a62d30 (inventory.cpp:1310-1329) casts the skill itself, with no MyPC::FUN_141526c80 swap (that is the
+    /// double-clicked item's FUN_140a635f0, SkillCast.ItemRequest), and whose every 0 falls through to the job skill. The
+    /// clicked slot cast its item through ItemRequest (the swap) and returned on any item outcome without the job skill.
+    /// </summary>
+    [Test]
+    public void TheClickedSlotIsTheSkillByIdWithoutTheItemSwap()
+    {
+        var hud = HudText();
+        foreach (var root in new[] { "ClickedSlotSkill", "UseSkillById" })
+        {
+            var body = Body(hud, root);
+            Assert.That(body, Is.Not.Null, $"{root} not found");
+            var bodies = new List<string> { body! };
+            foreach (var name in Regex.Matches(body!, @"\b([A-Z]\w*)\(").Select(m => m.Groups[1].Value).Distinct())
+                if (Body(hud, name) is { } callee) bodies.Add(callee);
+            var all = string.Join("\n", bodies);
+            Assert.That(all, Does.Not.Contain("SkillCast.ItemRequest("), $"{root} casts the item through ItemRequest (the double-click's swap)");
+            Assert.That(all, Does.Not.Contain("ResolveSlotSkill("), $"{root} returns on an item outcome without the job skill");
+            Assert.That(all, Does.Contain("QuickSlotEdit.UseSkillById("), $"{root} does not reach the shared FUN_14092f4e0 port");
+        }
+    }
+
     static string HudText()
     {
         var ui = Path.Combine(GameDir(), "ui");

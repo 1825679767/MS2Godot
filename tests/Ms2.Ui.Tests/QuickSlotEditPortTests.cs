@@ -89,6 +89,60 @@ public sealed class QuickSlotEditPortTests
         Assert.That(sent[0], Is.TypeOf<KeyTableSetQuickSlotRequest>());
     }
 
+    /// <summary>
+    /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335): FUN_140a62d30's item use first, and every 0 of it (the
+    /// guide limit, another item kind, a refused or unused record) falls through to the learnt job skill; an item use that went
+    /// ends it.
+    /// </summary>
+    [Test]
+    public void UseSkillById_FallsThroughToTheJobSkillOnEveryItemZero()
+    {
+        const uint skillId = 200001;
+        var items = new Dictionary<int, ItemData>
+        {
+            [30000001] = ItemData.Load(30000001, XElement.Parse("<e><property type=\"2\" slotMax=\"100\"/><skill skillID=\"200001\"/></e>")),
+            [30000002] = ItemData.Load(30000002, XElement.Parse("<e><property type=\"1\" slotMax=\"1\"/><skill skillID=\"200001\"/></e>")),
+        };
+        const string skill = "<skill id=\"200001\"><basic mainType=\"1\"/><level value=\"1\"><motion sequenceName=\"seq_a\"/></level></skill>";
+        var w = MakeWorld(skill, items, new EquipItem { Id = 30000001, Uid = 77777 });
+        w.Jobs = new JobSystem(w.Tables);
+        var calls = new List<string>();
+        int notice = 0;
+        bool Run(bool restricted, bool itemGoes, bool jobGoes) => QuickSlotEdit.UseSkillById(w, skillId,
+            () => restricted, n => { notice = n; calls.Add("notice"); },
+            i => { calls.Add($"item {i.Uid}"); return itemGoes; },
+            remap => { calls.Add($"job {remap}"); return jobGoes; });
+
+        // the item use gives 0 (a refused record or vfunc_102's 0): the job skill with its row's sequence flag
+        Assert.That(Run(false, false, true), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { "item 77777", "job True" }));
+
+        // the item use went: no job skill
+        calls.Clear();
+        Assert.That(Run(false, true, true), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { "item 77777" }));
+
+        // the guide limit: notice 2184, no item use, then the job skill (inventory.cpp:1315 returns 0)
+        calls.Clear();
+        Assert.That(Run(true, true, true), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { "notice", "job True" }));
+        Assert.That(notice, Is.EqualTo(QuickSlotEdit.ItemRestrictedNotice));
+
+        // an item that is no consumable, skill or ride item: no item use, the job skill
+        var other = MakeWorld(skill, items, new EquipItem { Id = 30000002, Uid = 88888 });
+        other.Jobs = new JobSystem(other.Tables);
+        calls.Clear();
+        Assert.That(QuickSlotEdit.UseSkillById(other, skillId, () => false, _ => calls.Add("notice"),
+            i => { calls.Add("item"); return true; }, remap => { calls.Add("job"); return true; }), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { "job" }));
+
+        // no job book: the item's 0 is the result
+        w.Jobs = null;
+        calls.Clear();
+        Assert.That(Run(false, false, true), Is.False);
+        Assert.That(calls, Is.EqualTo(new[] { "item 77777" }));
+    }
+
     [Test]
     public void ResolveSlotSkill_UsesItemSkillPathBeforeJobSkillAndChecksRestriction()
     {

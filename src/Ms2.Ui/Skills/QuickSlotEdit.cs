@@ -261,6 +261,28 @@ public static class QuickSlotEdit
     }
 
     /// <summary>
+    /// FUN_14092f4e0 @0x14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335), the skill by id that a clicked keyless quick
+    /// slot (SkillSlot::vfunc_13, skillslot.cpp:443) and the fishing bait (fishingmanager.cpp:993) use:
+    /// 1. g_143ab2a90.FUN_140a62d30 (inventory.cpp:1310-1329): the bag item of the skill (FindItemBySkillId,
+    ///    <see cref="BagItemOfSkill"/>); guide limit 8 gives notice 2184 and 0; a consumable, skill or ride item is cast by
+    ///    <paramref name="useItem"/> (the skill at level 1 with the row's sequence flag and the item uid, no skill swap, then
+    ///    vfunc_102); its result when not 0 ends here (:316-317).
+    /// 2. Every 0 of step 1 (no item, the limit, another item kind, no row, a refused record or vfunc_102's 0) falls through to
+    ///    the job skill (:318-331, <see cref="JobSkillUse"/>): <paramref name="useJob"/> with the remap (MyPC::FUN_141525480).
+    /// True when either went.
+    /// </summary>
+    public static bool UseSkillById(SlotWorld w, uint skillId, Func<bool> itemRestricted, Action<int> restrictedNotice,
+        Func<EquipItem, bool> useItem, Func<bool, bool> useJob)
+    {
+        if (BagItemOfSkill(w, skillId) is { } item && w.ItemData(item.Id) is { } d)
+        {
+            if (itemRestricted?.Invoke() == true) restrictedNotice?.Invoke(ItemRestrictedNotice);   // inventory.cpp:1315
+            else if ((d.IsConsumable || d.IsSkillItem || d.IsRideItem) && useItem(item)) return true;
+        }
+        return JobSkillUse(w, skillId, out bool remap) && useJob(remap);
+    }
+
+    /// <summary>
     /// The job branch of FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:320-331): a skill JobSystemCli has learnt
     /// (vfunc_2) whose level row's skill is not blocked (m_bBlocked, the charging skill flag, Combo.ChargingSkill) casts through
     /// MyPC::FUN_141525480 with <paramref name="remap"/> = that level's HasSequenceName, true when the book has no level row.

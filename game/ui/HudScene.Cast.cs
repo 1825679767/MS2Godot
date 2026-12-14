@@ -324,8 +324,10 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp
-    /// :314) -> MyPC::FUN_141525480 (mypc.cpp:2379) -> vfunc_102. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
+    /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): after its checks
+    /// (<see cref="SkillSlotState.Click"/>) it calls FUN_14092f4e0(GetSkillId()) (skillslot.cpp:443), the same skill by id as
+    /// <see cref="UseSkillById"/>: the bag item's skill through FUN_140a62d30 (no MyPC::FUN_141526c80 swap, unlike the
+    /// double-clicked item's FUN_140a635f0), else the job skill. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
     /// the stun) is not asked: a held state flag does not refuse it; vfunc_102's FUN_141525580 (states 0x2b / 0x2f, the
     /// 0x20 state's FUN_1417cd060, mypc.cpp:2434-2443) does (<see cref="OwnUseAllowed"/>). The record goes to vfunc_102
     /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs: StateSkill::FUN_1417eeb10's press filter
@@ -333,24 +335,7 @@ public partial class HudScene
     /// </summary>
     void ClickedSlotSkill(uint skillId)
     {
-        var w = QuickSlotWorld();
-        var outcome = QuickSlotEdit.ResolveSlotSkill(
-            w, skillId,
-            itemRestricted: () => hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true,
-            restrictedNotice: _ => hudModel?.Keys?.ShortcutsRestrictedNotice?.Invoke());
-        if (outcome.Kind == QuickSlotEdit.SlotUseKind.ItemSkill)
-        {
-            if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
-            var req = OwnCastRequest(me, 0, 1, 0);
-            FillCastWorld(w, me, false);
-            var res = SkillCast.ItemRequest(w, castWorld, req, outcome.SkillId, outcome.ItemUid);
-            if (res.Record is { } r) UseOwnRecord(me, r);   // FUN_140a62d30's vfunc_102 (inventory.cpp:1326)
-            else if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
-            return;
-        }
-        if (outcome.Kind != QuickSlotEdit.SlotUseKind.JobSkill) return;
-        if (GetTree().GetFirstNodeInGroup(Player.Group) is Player p && RequestOwnUse(p, w, skillId, outcome.HasSequence) is { } jr)
-            UseOwnRecord(p, jr);   // MyPC::FUN_141525480 -> vfunc_102 (mypc.cpp:2387), not the skill state's press
+        UseSkillById(skillId);
     }
 
     /// <summary>
@@ -369,24 +354,22 @@ public partial class HudScene
         return null;
     }
     /// <summary>
-    /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335) as CFishingManager::Update calls it for the bait's skill
-    /// (fishingmanager.cpp:993): Unk_Inventory::FUN_140a62d30 (inventory.cpp:1310-1329) first, a bag item of the skill
-    /// (<see cref="QuickSlotEdit.BagItemOfSkill"/>) refused by the guide's item limit (IsRestricted(8), notice 2184 =
-    /// <c>ShortcutsRestrictedNotice</c>), else a consumable, skill or ride item casts the skill at level 1 with its uid
-    /// (<see cref="UseInventoryItemSkill"/>); when that gives 0, a skill the job knows (<see cref="ClickedSlotSkill"/>).
+    /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335), the skill by id of a clicked keyless quick slot
+    /// (<see cref="ClickedSlotSkill"/>) and of CFishingManager::Update's bait (fishingmanager.cpp:993):
+    /// <see cref="QuickSlotEdit.UseSkillById"/> with Unk_Inventory::FUN_140a62d30 (inventory.cpp:1310-1329) as the item use
+    /// (<see cref="UseInventoryItemSkill"/>, the guide's item limit IsRestricted(8) with notice 2184 =
+    /// <c>ShortcutsRestrictedNotice</c>) and MyPC::FUN_141525480 (:320-331) as the job skill, which runs whenever the item use
+    /// gives 0.
     /// </summary>
     void UseSkillById(uint skillId)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
         var w = QuickSlotWorld();
-        if (QuickSlotEdit.BagItemOfSkill(w, skillId) is { } item && w.ItemData(item.Id) is { } d)
-        {
-            if (hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true) hudModel.Keys.ShortcutsRestrictedNotice?.Invoke();
-            else if ((d.IsConsumable || d.IsSkillItem || d.IsRideItem) && UseInventoryItemSkill(me, w, item.Uid, skillId)) return;
-        }
-        // the learnt job skill's MyPC::FUN_141525480 (unit_14092f420_accountsessionstate.cpp:320-331)
-        if (QuickSlotEdit.JobSkillUse(w, skillId, out bool remap) && RequestOwnUse(me, w, skillId, remap) is { } r)
-            UseOwnRecord(me, r);
+        QuickSlotEdit.UseSkillById(w, skillId,
+            itemRestricted: () => hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true,
+            restrictedNotice: _ => hudModel?.Keys?.ShortcutsRestrictedNotice?.Invoke(),
+            useItem: item => UseInventoryItemSkill(me, w, item.Uid, skillId),
+            useJob: remap => RequestOwnUse(me, w, skillId, remap) is { } r && UseOwnRecord(me, r));
     }
 
     SlotWorld castKeyWorld;
@@ -1254,6 +1237,11 @@ public partial class HudScene
         UseInventoryItemSkill(me, w, item.Uid, (uint)skillId);
     }
 
+    /// <summary>
+    /// The cast part of Unk_Inventory::FUN_140a62d30 (inventory.cpp:1318-1326): the skill's level 1 row (none: 0), a request at
+    /// level 1 with that row's sequence flag and the item uid (no skill swap, no itemUse), CreateSkillRecord (its refusal
+    /// notice with m_nShowError, as <see cref="RequestOwnUse"/>; 0), then MyPC::vfunc_102's result.
+    /// </summary>
     bool UseInventoryItemSkill(Player me, SlotWorld w, long itemUid, uint skillId)
     {
         if (w.Tables.Skills.GetSkillLevelData(skillId, 1) is not { } row) return false;
@@ -1261,19 +1249,25 @@ public partial class HudScene
         req.HasSequence = row.HasSequenceName;
         req.ItemUid = itemUid;
         FillCastWorld(w, me, false);
-        if (SkillCast.CreateRecord(w, castWorld, req).Record is not { } r) return false;
-        return UseOwnRecord(me, r);
+        var res = SkillCast.CreateRecord(w, castWorld, req);
+        if (res.Record is { } r) return UseOwnRecord(me, r);
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skillId} refused, reason {res.Why}");
+        if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
+        return false;
     }
 
     /// <summary>
     /// UIMessageBox::HandleUseBindItemSkillButton's yes (uimessagebox.cpp:1836-1865): the item (none: 0), the skill's level 1 row
     /// (none: 0), CreateSkillRecord of a request for it at level 1 with the sequence flag of that row and the item uid (no
     /// skill swap), its bind check switched off (m_bItemSkill shares +0xac with m_bNoBindCheck), then MyPC::vfunc_102.
+    /// The item is looked up in the bag only (g_143ab2a90.FindItemByUid, uimessagebox.cpp:1846-1848), not the pet bag that
+    /// vfunc_102's check also reads with m_bStorageItem (mypc.cpp:1172-1174), and the request has no itemUse: a pet bag
+    /// item's box yes does nothing in the client either.
     /// </summary>
     bool UseBindItemSkill(long uid, uint skillId)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
-        if (OwnItemByUid(uid) is not { } item) return false;
+        if (OwnItemByUid(uid) is not { } item) return false;   // the bag only (uimessagebox.cpp:1846)
         var w = QuickSlotWorld();
         if (w.Tables.Skills.GetSkillLevelData(skillId, 1) is not { } row) return false;
         var req = OwnCastRequest(me, skillId, 1, 0);
