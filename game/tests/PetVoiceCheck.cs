@@ -116,6 +116,19 @@ public partial class PetVoiceCheck : Node3D
         Check(!npcs.PetSkillSub(PetObj), "a pet in StateSummonRevive took the skill sub-state");
         Check(voices.Count == 2, $"a pet in StateSummonRevive spoke: [{Voices()}]");
 
+        // the tomb hit on another PC's pet: it leaves StateSummonRevive, but plays and says nothing (vfunc_9 returns first)
+        self = Owner + 1;
+        int otherHit = npcs.PetTombHit(Owner);
+        npcs.Process(0.016f);
+        s = npcs.PetSubOf(PetObj);
+        int revive = npcs.SequenceId(PetObj, Ms2.Ui.Items.PetActor.ReviveSequence);
+        Check(otherHit == PetObj && npcs.StateOf(PetObj) == 1, $"another PC's pet at the tomb hit: found {otherHit}, state {npcs.StateOf(PetObj)}, not the pet in 1");
+        Check(s.Sub == 1 && !s.Voiced && voices.Count == 2, $"another PC's pet at the tomb hit: sub 0x{s.Sub:x}, voiced {s.Voiced}, voices [{Voices()}], not 1, unvoiced, [0x5e,0x5e]");
+        Check(revive < 0 || npcs.PlayingSequence(PetObj) != revive, $"another PC's pet at the tomb hit plays {Ms2.Ui.Items.PetActor.ReviveSequence}");
+        self = Owner;
+        Block(PetReviveState.StateId);
+        npcs.Process(0.016f);
+
         // the tomb hit: sub 0x11, the voice 0x60, back to 1 at the revive sequence's end
         int hit = npcs.PetTombHit(Owner);
         Check(hit == PetObj, $"the tomb hit found pet {hit}");

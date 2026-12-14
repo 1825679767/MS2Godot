@@ -3369,19 +3369,24 @@ public sealed partial class NpcLayer
     /// The idle sub 0x11 plays <see cref="Ms2.Ui.Items.PetActor.ReviveSequence"/> once (StateIdlePet::vfunc_9 case 0x11,
     /// stateidle.cpp:865-867, without a restart); the sequence's end queues Idle_A (<see cref="Play"/>). Its voice is the pet
     /// voice 0x60 (StateIdlePet::PlayReviveAnimation @0x1417d03b0, stateidle.cpp:971-980: PlayPetVoice, once per sub-state).
+    /// Only for the own PC's pet: vfunc_9 (:832-838) returns before its sub-state switch unless CPet::FUN_140b10360
+    /// (unit_140b0f4c0_petactor.cpp:436) finds the owner is the own PC, so another PC's pet takes the state but plays and
+    /// says nothing (its sub-state stays 1 here: nothing reads it).
     /// </summary>
     public int PetTombHit(int ownerObjectId)
     {
         if (ownerObjectId == 0) return 0;
+        bool own = ownerObjectId == SelfObjectId();
         int found = 0;
         foreach (var i in inst.Values)
             if (i.Pet && i.PetOwner == ownerObjectId && !i.Dead)
             {
                 i.State = 1;   // leaves StateSummonRevive in the call (Inst.State)
+                found = i.Talk.ObjectId;
+                if (!own) continue;
                 PlayNamed(i, Ms2.Ui.Items.PetActor.ReviveSequence, 1f, false);
                 i.PetSub = 0x11;
                 PetVoice(i, Ms2.Ui.Items.PetVoice.Revive);
-                found = i.Talk.ObjectId;
             }
         return found;
     }
