@@ -5,8 +5,9 @@ namespace Ms2.Formats.Pixels;
 /// <summary>
 /// A block-compressed DDS file whose header holds more than one mip level but fewer than the full chain (a 512x512 DXT1
 /// file of 3 levels, 512 to 128). The client takes it as it is: NiDDSReader reads the header's level count
-/// (NiDDSReader.cpp:316-325), NiDevImageConverter makes mips only for a file of one level (NiDevImageConverter.cpp:441), and
-/// NiDX9SourceTextureData creates the texture with the file's level count (NiDX9SourceTextureData.cpp:468, :495-512), so
+/// (NiDDSReader.cpp:323-333), NiDevImageConverter makes mips only for a file of one level (NiDevImageConverter.cpp:592-600),
+/// and NiDX9SourceTextureData creates the texture with the file's level count and uploads those levels
+/// (NiDX9SourceTextureData.cpp:443, :467-469, :495-515), so
 /// D3D9 samples those levels and clamps at the last one. Godot's DDS reader takes the header's count too, but an Image holds
 /// one level or the full chain: such a file loads as an empty image (Image::set_data's size check fails, the load still
 /// returns OK) and an empty image fails ImageTexture.CreateFromImage.

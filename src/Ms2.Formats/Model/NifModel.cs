@@ -542,7 +542,7 @@ public sealed class ModelData
     public List<ModelBone> Bones = new();
     public List<ModelMesh> Meshes = new();
     /// <summary>The line list meshes (<see cref="ModelMesh.Lines"/>): NiMesh blocks of PRIMITIVE_LINES, which the client draws
-    /// as D3DPT_LINELIST (NiDX9Renderer::DrawPrimitive's type switch, NiDX9Renderer.cpp:4711-4740). Read as the triangle
+    /// as D3DPT_LINELIST (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). Read as the triangle
     /// meshes are (streams, material, node, transform), kept out of <see cref="Meshes"/>.</summary>
     public List<ModelMesh> Lines = new();
     /// <summary>What the load read on an assumption the file broke, one line per mesh and case: another vertex stream whose

@@ -40,7 +40,7 @@ public class DdsCensusTests
         "Resource/Model/Textures/npc_common/02020030_m_fapokrak_s.dds",
     };
 
-    /// <summary>A header of one level over data of 7 (16x64 DXT1 down to 1x1): Godot reads the header's one level, as the
+    /// <summary>A header of one level over data of 7 (16x64 DXT5 down to 1x1): Godot reads the header's one level, as the
     /// client's NiDDSReader does.</summary>
     static readonly string[] Extra = { "Resource/Model/Effect/textures/fx_fire/fx_fire_a02.dds" };
 
