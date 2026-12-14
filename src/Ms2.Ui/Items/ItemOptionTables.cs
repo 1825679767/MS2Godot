@@ -32,9 +32,12 @@ public sealed class ItemOptionTables
     /// <summary>ItemOptionVariationData (itemoptiondata_2.cpp:1633): "highStat" and the &lt;v stat&gt; values in file order.</summary>
     sealed record Variation(int HighStat, List<int> Stats);
 
+    /// <summary>A constant option row: either a fixed value (ItemOptionValue) or a formula-computed stat (ItemOptionValueRef, createType 3).</summary>
+    sealed record ConstantValue(int Stat, int Special, int Value, uint LuaIndex = 0, bool IsRef = false);
+
     /// <summary>ItemOptionConstant (itemoptiondata_2.cpp:1493): its "grade" and the &lt;v&gt; values (a stat, or -1 and a
-    /// special); Values is null for a createType 3 rank (LoadLuaValues, not ported).</summary>
-    sealed record Constant(int Grade, List<(int Stat, int Special, int Value)> Values);
+    /// special).</summary>
+    sealed record Constant(int Grade, List<ConstantValue> Values);
 
     /// <summary>EnchantLimit (itemenchantlimittable.cpp:150): "minLv", "maxLv", "maxGrade".</summary>
     sealed record EnchantLimit(int MinLv, int MaxLv, int MaxGrade);
@@ -685,7 +688,7 @@ public sealed class ItemOptionTables
     /// on (FUN_14028f5d0), by "code" (code 0 is dropped); each of its &lt;rank&gt; children that pass the same filter is one
     /// ItemOptionConstant of the code (a multimap, the ranks in file order; the client loads the options in parallel, so the
     /// order of two options with one code is not fixed). ItemOptionConstant::Load (itemoptiondata_2.cpp:1493): "grade",
-    /// then for createType 3 the Lua values (LoadLuaValues, STILL-OPEN: not ported), else the &lt;v&gt; children that pass
+    /// then for createType 3 the formula-computed rows (LoadLuaValues, itemoptiondata_2.cpp:1594), else the &lt;v&gt; children that pass
     /// the filter: an empty name is skipped, a stat name (FindStatByName) or else a special name (FUN_14081d260) keeps its
     /// "value" when it is not 0.
     /// </summary>
@@ -741,7 +744,7 @@ public sealed class ItemOptionTables
             {
                 if (!FeatureOn(e)) continue;
                 int code = Int(e, "code");
-                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e)));
+                if (code != 0) Add(code, new Constant(Int(e, "grade"), Gms2Values(e).Select(v => new ConstantValue(v.Stat, v.Special, v.Value)).ToList()));
             }
             return constants;
         }
@@ -754,8 +757,25 @@ public sealed class ItemOptionTables
             {
                 if (!FeatureOn(r)) continue;
                 int grade = Int(r, "grade");
-                if (Int(r, "createType") == 3) { Add(code, new Constant(grade, null)); continue; }
-                var values = new List<(int, int, int)>();
+                if (Int(r, "createType") == 3)
+                {
+                    // ItemOptionConstant::LoadLuaValues (@0x1405d3490, itemoptiondata_2.cpp:1594): stat rows are
+                    // ItemOptionValueRef (kept even when value is 0); special rows are plain ItemOptionValue (value != 0).
+                    var refValues = new List<ConstantValue>();
+                    foreach (var v in r.Elements("v"))
+                    {
+                        if (!FeatureOn(v)) continue;
+                        string name = (string)v.Attribute("name") ?? "";
+                        int value = Int(v, "value");
+                        int stat = FindStatByName(name);
+                        if (stat != -1) { refValues.Add(new ConstantValue(stat, 0, value, (uint)Int(v, "luaIndex"), IsRef: true)); continue; }
+                        int special = FindSpecialByName(name);
+                        if (special != 0 && value != 0) refValues.Add(new ConstantValue(-1, special, value));
+                    }
+                    Add(code, new Constant(grade, refValues));
+                    continue;
+                }
+                var values = new List<ConstantValue>();
                 foreach (var v in r.Elements("v"))
                 {
                     if (!FeatureOn(v)) continue;
@@ -763,9 +783,9 @@ public sealed class ItemOptionTables
                     if (name.Length == 0) continue;
                     int value = Int(v, "value");
                     int stat = FindStatByName(name);
-                    if (stat != -1) { if (value != 0) values.Add((stat, 0, value)); continue; }
+                    if (stat != -1) { if (value != 0) values.Add(new ConstantValue(stat, 0, value)); continue; }
                     int special = FindSpecialByName(name);
-                    if (special != 0 && value != 0) values.Add((-1, special, value));
+                    if (special != 0 && value != 0) values.Add(new ConstantValue(-1, special, value));
                 }
                 Add(code, new Constant(grade, values));
             }
@@ -783,7 +803,7 @@ public sealed class ItemOptionTables
     /// ApplyConstantOptions (itemoptiondata_3.cpp:413) on a fresh option: the values FindConstantOption (:485) picks for
     /// the item's constantId at <paramref name="rank"/>, the last rank of the code whose grade is not above it, as
     /// FUN_1405d2e70 (itemoptiondata_2.cpp:1536) sets them in option group 0: a value above 0, the last of a stat or
-    /// special winning (SetAt). Empty without a rank; null for a Lua rank (STILL-OPEN).
+    /// special winning (SetAt). Empty without a rank.
     /// </summary>
     public (Dictionary<int, int> Stat, Dictionary<int, int> Special)? ConstantOptions(ItemData d, int rank)
     {
@@ -795,11 +815,11 @@ public sealed class ItemOptionTables
         foreach (var c in list)
             if (rank >= c.Grade && rank >= best) { pick = c; best = c.Grade; }
         if (pick == null) return (stat, special);
-        if (pick.Values == null) return null;
-        foreach (var (s, sp, v) in pick.Values)
+        foreach (var cv in pick.Values)
         {
-            if (v <= 0) continue;                           // vfunc_1: the base ItemOptionValue returns its value
-            if (s != -1) stat[s] = v; else special[sp] = v;
+            int v = cv.IsRef ? ItemOptionConstantFormula.ResolveValue(d, cv.Stat, cv.LuaIndex, cv.Value, rank) : cv.Value;
+            if (v <= 0) continue;                           // vfunc_1: FUN_1405d2e70 skips values <= 0
+            if (cv.Stat != -1) stat[cv.Stat] = v; else special[cv.Special] = v;
         }
         return (stat, special);
     }

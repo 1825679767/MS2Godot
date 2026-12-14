@@ -6,7 +6,6 @@ namespace Ms2.Ui.Items;
 /// <summary>
 /// The tooltip's "itemCompare" member (client/ms2/astooltip.cpp:2034, FUN_1409cfbf0): the stat change of equipping the
 /// item, MyPC::FUN_141523e60 (mypc.cpp:1444) over the sums of MyPC::FUN_141531470 (mypc.cpp:1545).
-/// STILL-OPEN: a gem whose constant rank has createType 3 (LoadItemOptionConstant's Lua values) adds nothing.
 /// </summary>
 public sealed partial class ItemTooltip
 {
@@ -209,7 +208,7 @@ public sealed partial class ItemTooltip
             if (gem == null || gem.GemId == 0) continue;
             var gd = Tables.Items.Get(gem.GemId);
             if (gd == null) continue;                                       // ApplyConstantOptions: no item data
-            if (Tables.ItemOptions.ConstantOptions(gd, gd.Rank) is not { } c) continue;     // a Lua rank: STILL-OPEN
+            if (Tables.ItemOptions.ConstantOptions(gd, gd.Rank) is not { } c) continue;
             var (s, sp) = c;
             foreach (var (k, v) in s) stat[k] = stat.GetValueOrDefault(k) + v;
             foreach (var (k, v) in sp) special[k] = special.GetValueOrDefault(k) + v;

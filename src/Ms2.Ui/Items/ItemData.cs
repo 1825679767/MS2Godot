@@ -207,7 +207,9 @@ public sealed class ItemData
     /// and, where it has a randomMakeType, the variation table of the item's slots (<see cref="VariationTableOf"/>; else empty). Read for the random option's range
     /// (<see cref="ItemOptionTables.RandomOptionRange"/>).
     /// </summary>
-    public int RandomMakeType = -1, OptionLevelFactor;
+    public int RandomMakeType = -1, OptionLevel = 1, OptionLevelFactor;
+    /// <summary>CItemData::GetOptionLevelFactor (@0x14053f0a0, commonfiles/itemdata.cpp:1663): optionLevelFactor when non-zero, else optionLevel.</summary>
+    public int EffectiveOptionLevelFactor => OptionLevelFactor == 0 ? OptionLevel : OptionLevelFactor;
     public string VariationTable = "";
     /// <summary>The name of the first &lt;slots&gt;/&lt;slot&gt; of the item itself (GMS2 data names the model slot in the item file): HR, FD, CP, or empty.</summary>
     public string FirstSlot = "";
@@ -351,6 +353,7 @@ public sealed class ItemData
                 d.RandomMakeType = Atoi((string)opt.Attribute("randomMakeType"));
                 d.VariationTable = VariationTableOf(env.Element("slots"));
             }
+            Int(opt, "optionLevel", ref d.OptionLevel);
             Int(opt, "optionLevelFactor", ref d.OptionLevelFactor);
         }
         if (env.Element("AdditionalEffect") is { } ae)
