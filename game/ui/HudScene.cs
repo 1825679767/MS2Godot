@@ -5012,7 +5012,12 @@ public partial class HudScene : Node, IUiStageHost
         }
     }
 
-    void ShowSystemText(string text) => SystemText?.ShowMessage(text, Ms2.Ui.Hud.SystemTextController.Warning, 0);
+    void ShowSystemText(string text)
+    {
+        if (SystemText == null) return;
+        systemNotices++; lastSystemNotice = text;
+        SystemText.ShowMessage(text, Ms2.Ui.Hud.SystemTextController.Warning, 0);
+    }
 
     /// <summary>CUIService::ToggleDialog(0x4e56) when it is not up: the upload dialog's movie over the HUD.</summary>
     void OpenUploadDialog()
