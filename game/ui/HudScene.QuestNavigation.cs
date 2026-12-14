@@ -46,8 +46,13 @@ public partial class HudScene
     Func<string, bool> questNavigationPropActive;
     const string QuestBeamArchive = "Resource/Model/Effect", QuestBeamEntry = "etc/eff_quest_navigation.nif";
 
+    // The client loads the markers into layer 0x1f (uiquestnavigation.cpp:502), over the windows (0x19), so the player's "38 m"
+    // drew across an open inventory (GitHub issue #151). Ours sits in the upper HUD's layer (0xb): under every window, over
+    // the field, and shown and hidden by the same layer switches as the layer it replaces (field layers, visible steps).
+    const int QuestNavigationLayer = Ms2.Ui.CommonDepth.UpperHud;   // = QuestNavigationController.LoadLayer
+
     void QuestNavigationSlot(Control ui) =>
-        ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = Ms2.Ui.CommonDepth.HeadUpDisplay, MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = QuestNavigationLayer, MouseFilter = Control.MouseFilterEnum.Ignore });
 
     /// <summary>The field is up: the navigator and the movie are made and every object of the field gets its marker.</summary>
     void OpenQuestNavigation(World.FieldContents fc)

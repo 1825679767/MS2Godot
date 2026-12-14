@@ -24,7 +24,9 @@ public sealed class QuestNavigationController : UiController
     /// <summary>QuestNavigationFactory.removeAll: only the movie's root has it.</summary>
     protected override string EntityMethod => "removeAll";
     protected override bool IsDialog => false;
-    public override int LoadLayer => CommonDepth.HeadUpDisplay;   // m_2c = 0x1f (uiquestnavigation.cpp:502)
+    // The client's m_2c is 0x1f (uiquestnavigation.cpp:502, over the windows); ours is the upper HUD's layer, under them (GitHub
+    // issue #151: the player's distance text drew across an open window). Both layers are hidden by the same switches.
+    public override int LoadLayer => CommonDepth.UpperHud;
     /// <summary>A UIObject with the base vfunc_41 (vftable slot 41 = 0x1422dc8c0): its root is no movie clip, so the
     /// m_58 = 0 of its ctor (uiquestnavigation.cpp:504) hides nothing at load and the markers' root stays shown.</summary>
     public override bool LoadSetsVisibility => false;

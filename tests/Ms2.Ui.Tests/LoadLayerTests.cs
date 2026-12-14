@@ -33,7 +33,7 @@ public class LoadLayerTests
         (typeof(EmoticonController), CommonDepth.Emoticon),                 // uiservice.cpp:948
         (typeof(BuffBalloonController), CommonDepth.HpBar),                 // uiservice.cpp:950
         (typeof(ActionTooltipController), CommonDepth.ActionGuide),         // uiactiontooltip.cpp:86
-        (typeof(QuestNavigationController), CommonDepth.HeadUpDisplay),     // uiquestnavigation.cpp:502
+        (typeof(QuestNavigationController), CommonDepth.UpperHud),          // client 0x1f (uiquestnavigation.cpp:502); under the windows, GitHub issue #151
         (typeof(RewardNotifyController), CommonDepth.HeadUpDisplay),        // uirewardnotify.cpp:155
         (typeof(FameContentsNotifyController), CommonDepth.HeadUpDisplay),  // uirewardnotify.cpp:691
         (typeof(SystemTextController), CommonDepth.SystemText),             // uisystemtext.cpp:140
