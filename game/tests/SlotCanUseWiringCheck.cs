@@ -29,25 +29,40 @@ public partial class SlotCanUseWiringCheck : Node
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 
-    /// <summary>The first item id of each requirement alone (PC bang, VIP, wedding, none), no pet or maid item.</summary>
-    static (int pcBang, int vip, int wedding, int plain) Ids()
+    /// <summary>Every item id of the data in file order: the KMS itemdata/ tables' rows, or the GMS2 files of one item each
+    /// (<see cref="Ms2.Formats.World.PerItemFiles"/>) by id.</summary>
+    static IEnumerable<int> ItemIds(Ms2.Formats.Pack.PackSet packs)
     {
-        int pcBang = 0, vip = 0, wedding = 0, plain = 0;
-        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        var perItem = Ms2.Formats.World.PerItemFiles.Index(packs);
+        if (perItem.Count > 0)
+        {
+            var ids = new List<int>(perItem.Keys);
+            ids.Sort();
+            foreach (int id in ids) yield return id;
+            yield break;
+        }
         var perFile = new Regex(@"^itemdata/(\d+)\.xml$");
         foreach (var entry in packs.List("Xml"))
         {
             if (!perFile.IsMatch(entry)) continue;
             foreach (var e in Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", entry)).Root.Elements("item"))
-            {
-                if (!int.TryParse((string)e.Attribute("id"), out int id) || LiveSession.ItemDataOf(id) is not { IsPetItem: false, HasMaidId: false } d) continue;
-                int flags = (d.PCBang ? 1 : 0) + (d.Vip ? 1 : 0) + (d.Wedding ? 1 : 0);
-                if (flags > 1) continue;
-                if (d.PCBang) pcBang = pcBang == 0 ? id : pcBang;
-                else if (d.Vip) vip = vip == 0 ? id : vip;
-                else if (d.Wedding) wedding = wedding == 0 ? id : wedding;
-                else plain = plain == 0 ? id : plain;
-            }
+                if (int.TryParse((string)e.Attribute("id"), out int id)) yield return id;
+        }
+    }
+
+    /// <summary>The first item id of each requirement alone (PC bang, VIP, wedding, none), no pet or maid item.</summary>
+    static (int pcBang, int vip, int wedding, int plain) Ids()
+    {
+        int pcBang = 0, vip = 0, wedding = 0, plain = 0;
+        foreach (int id in ItemIds(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir)))
+        {
+            if (LiveSession.ItemDataOf(id) is not { IsPetItem: false, HasMaidId: false } d) continue;
+            int flags = (d.PCBang ? 1 : 0) + (d.Vip ? 1 : 0) + (d.Wedding ? 1 : 0);
+            if (flags > 1) continue;
+            if (d.PCBang) pcBang = pcBang == 0 ? id : pcBang;
+            else if (d.Vip) vip = vip == 0 ? id : vip;
+            else if (d.Wedding) wedding = wedding == 0 ? id : wedding;
+            else plain = plain == 0 ? id : plain;
             if (pcBang != 0 && vip != 0 && wedding != 0 && plain != 0) break;
         }
         return (pcBang, vip, wedding, plain);
@@ -57,7 +72,7 @@ public partial class SlotCanUseWiringCheck : Node
     {
         var (pcBangId, vipId, weddingId, plainId) = Ids();
         GD.Print($"slot_canuse_wiring: items pc bang {pcBangId}, vip {vipId}, wedding {weddingId}, plain {plainId}");
-        if (pcBangId == 0 || vipId == 0 || weddingId == 0 || plainId == 0) { fails.Add("an item kind is missing from the data (KMS per-file item data)"); return; }
+        if (pcBangId == 0 || vipId == 0 || weddingId == 0 || plainId == 0) { fails.Add("an item kind is missing from the data"); return; }
         var live = new LiveSession();
         AddChild(live);
         live.Me.User = new UserBlock();
