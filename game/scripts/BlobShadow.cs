@@ -34,8 +34,11 @@ public partial class BlobShadow : MeshInstance3D
         if (texture != null) return;
         try
         {
-            var img = new Image();
-            if (img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(packs.Read(Archive, Entry))) == Error.Ok && !img.IsEmpty()) { texture = ImageTexture.CreateFromImage(img); }
+            using var img = new Image();   // the texture copies the pixels
+            var err = img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(packs.Read(Archive, Entry)));
+            // an image that loads empty (a DDS Godot's reader takes but cannot hold) is a failed decode too
+            if (err == Error.Ok && !img.IsEmpty()) texture = ImageTexture.CreateFromImage(img);
+            else EngineCalls.WarnOnce($"{Archive}/{Entry}", $"shadow texture {Entry}: {(err == Error.Ok ? Error.FileCorrupt : err)}");
         }
         catch (Exception ex) { GD.PushWarning("shadow texture: " + ex.Message); }
     }

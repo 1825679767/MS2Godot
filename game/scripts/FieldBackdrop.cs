@@ -61,7 +61,10 @@ public sealed class FieldBackdrop
         try
         {
             var img = new Image();
-            if (PackedBytes.LoadTexture(img, bytes.AsSpan(0, length)) == Error.Ok) return img;
+            // an image that loads empty comes back as FileCorrupt (PackedBytes.LoadTexture)
+            var err = PackedBytes.LoadTexture(img, bytes.AsSpan(0, length));
+            if (err == Error.Ok) return img;
+            EngineCalls.WarnOnce($"{archive}/{entry}", $"image {archive}/{entry}: {err}");
             img.Dispose();
             return null;
         }

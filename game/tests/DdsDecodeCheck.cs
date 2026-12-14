@@ -5,6 +5,7 @@ using System.Linq;
 using Godot;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Pixels;
+using Ms2Godot.Ui;
 
 namespace Ms2Godot.Tests;
 
@@ -13,8 +14,9 @@ namespace Ms2Godot.Tests;
 /// game's two DDS paths, PackedBytes.LoadTexture (the model, effect and backdrop textures, in a read buffer) and
 /// DdsPixels.ForGodotReader + Image.LoadDdsFromBuffer (the shadow and the UI pictures), into an image that is not empty, of one
 /// level or the full chain. A short mip chain (DdsMipChain) loaded as an empty image before. The one file that is not a DDS
-/// (Model/Effect textures/toyball_in_001_g.dds, no NIF names it) must fail on both paths, never load. Quits with 0 when it
-/// holds, else 1.
+/// (Model/Effect textures/toyball_in_001_g.dds, no NIF names it) must fail on both paths, never load; the UI's reader
+/// (DdsLoader) returns null for it and for a cut file, warning once per file (LoaderFailures). Quits with 0 when it holds,
+/// else 1.
 /// </summary>
 public partial class DdsDecodeCheck : Node
 {
@@ -55,6 +57,7 @@ public partial class DdsDecodeCheck : Node
                     }
                 }
             }
+            LoaderFailures(packs, bad);
             GD.Print($"dds decode: {files} files, {shortChains} short mip chains, {bad.Count} bad");
             foreach (var s in bad.Take(40)) GD.Print("dds decode: FAIL " + s);
             if (files < 40000) { GD.Print($"dds decode: FAIL only {files} files read"); rc = 1; }
@@ -63,6 +66,25 @@ public partial class DdsDecodeCheck : Node
         }
         catch (Exception e) { GD.Print("dds decode: FAIL " + e); rc = 1; }
         GetTree().Quit(rc);
+    }
+
+    /// <summary>The UI's DDS reader (DdsLoader.Load) on two files it cannot read, each twice: the one file that is not a DDS (the
+    /// converter's path) and the first block-compressed file cut after its header (Godot's reader's path). Each comes back
+    /// null; the run's log must hold one "dds &lt;name&gt;:" warning per name (the run script counts them).</summary>
+    static void LoaderFailures(PackSet packs, List<string> bad)
+    {
+        const string Archive = "Resource/Model/Effect";
+        var notDds = NotDds.First();
+        var cut = packs.List(Archive).First(n => n.EndsWith(".dds", StringComparison.OrdinalIgnoreCase)
+            && $"{Archive}/{n}" != notDds && DdsPixels.IsBlockCompressed(packs.Read(Archive, n)));
+        var cutBytes = packs.Read(Archive, cut).AsSpan(0, 128 + 16).ToArray();
+        foreach (var (name, d) in new[] { (notDds, packs.Read(Archive, notDds[(Archive.Length + 1)..])), ("cut:" + cut, cutBytes) })
+            for (int k = 0; k < 2; k++)
+            {
+                var img = DdsLoader.Load(d, name);
+                if (img != null) { bad.Add($"{name} DdsLoader: loaded"); img.Dispose(); }
+            }
+        GD.Print($"dds decode: loader failures {notDds} cut:{cut}");
     }
 
     /// <summary>Why the loaded image is not a texture (null when it is): an error, an empty image, or levels that are neither
