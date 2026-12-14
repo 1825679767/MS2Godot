@@ -34,7 +34,11 @@ public static class NpcStates
     /// <summary>
     /// <see cref="BlockEnters(byte, bool)"/> for a pet (CPet, unit_140b0f4c0_petactor.cpp:225-227): CPet's constructor adds
     /// StateSummonRevive (0x30) and StateSummonItemPick (0x32, <see cref="PetItemPickState"/>) to the npc's states. The stunned test is
-    /// the same (ApplySyncBlock :1025). STILL-OPEN: its StateSummonExpire (0x31) is not ported, so a block of that one is not entered.
+    /// the same (ApplySyncBlock :1025). StateSummonExpire (0x31) is left out on purpose: it plays no sequence (vfunc_4 only starts
+    /// its timer, statesummon.cpp:854-860) and its whole work is vfunc_3's every-PetTiredTime call of CPet::FUN_140b114e0(0x5b), the pet
+    /// voice (:862-875). STILL-OPEN: that voice needs a pet balloon actor (the port has none; NpcEmoticons holds npcs only) and
+    /// the PetTiredTime constant (client constants +0x7e38, unread here); only GMS2 data carries pet scripts of popup state 0x5a-0x61
+    /// (37 of 127 pets; KMS 0 of 133), so a block of 0x31 is not entered until the voice can be shown.
     /// </summary>
     public static bool BlockEntersPet(byte state, bool stunned) =>
         state is PetReviveState.StateId or PetItemPickState ? !stunned : BlockEnters(state, stunned);
