@@ -353,6 +353,22 @@ public class GameMakerProjectTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void AStartTheServerAnsweredHasDroppedTheHandCubesSoNothingIsUnsavedAnyMore(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.CubesUnsaved = true;
+        rig.C.OnReply(Answer(UgdSub.Start, UgdCode.Ok, 7, running: true));
+        Assert.That(rig.C.CubesUnsaved, Is.False, "the room was reset to the saved project");
+        rig.Asked.Clear(); rig.Sent.Clear();
+        rig.C.OnReply(Answer(UgdSub.Stop, UgdCode.Ok, 7, running: false));
+        rig.Click(rig.Button("Start"));
+        Assert.That(rig.Asked, Is.Empty, "no second question");
+        Assert.That(rig.Sent.OfType<UgdStartRequest>().Count(), Is.EqualTo(1));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void SaveAndLoadAnswersRefreshTheListAndClearTheUnsavedFlag(string set)
     {
         var rig = new Rig();

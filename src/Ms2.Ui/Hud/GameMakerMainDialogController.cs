@@ -391,6 +391,9 @@ public sealed class GameMakerMainDialogController : UiController
                 RequestList(quiet: true);
                 break;
             case UgdSub.Start:
+                CubesUnsaved = false;   // the start reset the room to the saved project: the hand cubes are gone
+                Running = r.Running;
+                break;
             case UgdSub.Stop:
                 Running = r.Running;
                 break;
