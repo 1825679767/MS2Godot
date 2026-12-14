@@ -225,7 +225,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
     /// SendInput (@0x14194c830, :1208): the trimmed text; empty clears the input. With an item, achievement, bill or
     /// market link (HasChatLink) the html without its P, BR, TEXTFORMAT and FONT tags (FUN_140d2c650) is sent, else
     /// the text with "&lt;" / "&gt;" escaped (FUN_141842320); then the input is cleared.
-    /// STILL-OPEN: CBanTextChecker's MaskBannedWords / FilterReservedWords before the send are not ported.
+    /// The html or the text is masked first (MaskBannedWords and FilterReservedWords, uigroupmessenger.cpp:1226-1237, the
+    /// chat window's <see cref="MessengerBrowser.FilterChatText"/>), then loses its tags / is escaped.
     /// </summary>
     public bool SendInput()
     {
@@ -233,8 +234,8 @@ public sealed class GroupMessengerController : UiController, IMessageBoxListener
         string text = UserCommands.Trim(Rt.ToString(Host.Get(input, "text")));
         if (text.Length == 0) { ClearInput(); return false; }
         string html = Rt.ToString(Host.Get(input, "htmlText"));
-        if (MessengerController.HasChatLink(html)) browser.Book.SendTalk(GroupId, MessengerBrowser.RemoveChatTags(html));
-        else browser.Book.SendTalk(GroupId, MessengerController.Escape(text));
+        if (MessengerController.HasChatLink(html)) browser.Book.SendTalk(GroupId, MessengerBrowser.RemoveChatTags(browser.Names.FilterChatText(html)));
+        else browser.Book.SendTalk(GroupId, MessengerController.Escape(browser.Names.FilterChatText(text)));
         ClearInput();
         return true;
     }

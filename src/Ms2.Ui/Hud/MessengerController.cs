@@ -1070,8 +1070,8 @@ public sealed class MessengerController : UiController
     }
 
     /// <summary>
-    /// SendChat (@0x141a10660, :4208), nothing without the local player. STILL-OPEN: CBanTextChecker's MaskBannedWords and
-    /// FilterReservedWords are not ported. By the type's kind (FUN_141482f00), a non-empty line (kind 1 even an empty
+    /// SendChat (@0x141a10660, :4208), nothing without the local player. The text is masked first (MaskBannedWords and
+    /// FilterReservedWords, <see cref="MessengerBrowser.FilterChatText"/>, :4214-4217). By the type's kind (FUN_141482f00), a non-empty line (kind 1 even an empty
     /// one) goes out through FUN_141276f80: wedding / super (0x17; type 0x19 with feature 0x104 and a WeddingChat super
     /// chat item), world, channel and normal as the type; a whisper as 4, keeping its target; party as 7 in a party,
     /// else notice 0x335; guild as 8 in a guild, else 0x388; guild megaphone as 0x12 in a guild with permission 0x800
@@ -1083,7 +1083,7 @@ public sealed class MessengerController : UiController
         if (Model?.HasLocalPlayer != true) return;
         var b = Browser;
         int channel = ChatHtml.Kind(type);
-        text ??= ""; target ??= "";
+        text = Browser.FilterChatText(text ?? ""); target ??= "";
         bool Send(int kind, long value = 0)
         {
             b.SendUserChat(new Ms2.Net.Packets.UserChatRequest(kind, text, target, value));

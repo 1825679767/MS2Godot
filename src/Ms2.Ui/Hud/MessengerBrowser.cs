@@ -738,9 +738,26 @@ public sealed class MessengerBrowser
     public ChatEmoticons.ChatEmoticonState ChatEmoticons;
     /// <summary>WorldService::ResetIdleTimer.</summary>
     public Action ResetIdleTimer;
-    /// <summary>FUN_141276e00 (:882)'s CBanTextChecker FUN_140225210 of a whisper target; nonzero = refused. STILL-OPEN:
-    /// the checker is not ported, so 0.</summary>
-    public Func<string, int> TargetCheck = _ => 0;
+    /// <summary>The ban word checker (CommonString::GetChecker); null = none, as the client's null checks skip every filter.</summary>
+    public Ms2.Formats.Text.BanTextChecker Checker;
+    /// <summary>CContentShutdown::Get(0x3a), the content whose shutdown turns the URL filter off (FilterReservedWords, commonstringtable.cpp:1233).</summary>
+    public Func<bool> UrlFilterShutdown = () => false;
+
+    /// <summary>
+    /// The line the client sends or shows: MaskBannedWords then FilterReservedWords of the checker (uimessenger.cpp:4214-4217 in
+    /// SendChat, :2837-2841 in vfunc_84), both skipped from GM level 0x32. The same text instance without a checker or a hit.
+    /// </summary>
+    public string FilterChatText(string text)
+    {
+        if (Checker == null) return text;
+        int gm = GmLevel();
+        return Checker.FilterReservedWords(Checker.MaskBannedWords(text, gm), gm, UrlFilterShutdown());
+    }
+
+    /// <summary>FUN_141276e00 (:882)'s CBanTextChecker FUN_140225210 of a whisper target (the character name check, long form: 2 to
+    /// 24 letters, every table but the UGC one); nonzero = refused, 0 without a checker.</summary>
+    public int TargetCheck(string target) => Checker?.CheckCharacterName(target ?? "", out _, false) ?? 0;
+
     /// <summary>CBlockManager::FindBlockedAction(2), a chat penalty: its kind and, for other kinds than 2, the
     /// FUN_140a2fcd0 span line; null = none.</summary>
     public Func<(int Kind, string Remaining)?> ChatPenalty = () => null;
@@ -847,9 +864,7 @@ public sealed class MessengerBrowser
 
     /// <summary>
     /// vfunc_84 (:2829). The text (the reader's: a common string id's GetStringCommon, else the packet's) loses its P, BR,
-    /// TEXTFORMAT and FONT tags (FUN_140d2c650 / <see cref="RemoveHtmlTag"/>). STILL-OPEN: CBanTextChecker's
-    /// MaskBannedWords and FilterReservedWords and CDynamicBanWordManager::FilterText are not ported, so the text is not
-    /// masked. An empty text or a blinded name ends it; then by type: 5 the common string 0x4d as the text and as a system
+    /// TEXTFORMAT and FONT tags (FUN_140d2c650 / <see cref="RemoveHtmlTag"/>), then masked (<see cref="FilterChatText"/>). An empty text or a blinded name ends it; then by type: 5 the common string 0x4d as the text and as a system
     /// notice; 6 FormatStringId(0x8cd, name) as a notice; 3 a whisper (the block reply, else each window's
     /// <see cref="MessengerController.WhisperFrom"/>, the notify dialog and the whisper sound); 0x11 and 0x1a the text as a
     /// logged notice; 0xd / 0xe the same, or FUN_141add1f0 for string id 0x35; 0xf only when the announcement is usable;
@@ -869,6 +884,10 @@ public sealed class MessengerBrowser
         int type = m.Type;
         long charId = m.CharacterId;
         text = RemoveChatTags(text);
+        // MaskBannedWords + FilterReservedWords (uimessenger.cpp:2837-2841). CDynamicBanWordManager::FilterText (:2842-2851) is
+        // unreachable: it returns 0 until a list arrives in recv op 0x000E (CDynamicBanWordManager::Read @0x14034a2c0), and
+        // neither server writes that packet (no writer for it in the Maple2 fork or MapleServer2).
+        text = FilterChatText(text);
         // another player's line is shown as typed, except for client-built item links / emoticons (PlayerText.Chat)
         // and party/chaos DPS meter notices on party chat (type 7: UIPartyDPSDialog / UIChaosDPSDialog onNotice,
         // uipartydialog.cpp:1342-1368, uichaosdpsdialog.cpp:238-264), whose template <b> tags render bold as in retail

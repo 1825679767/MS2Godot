@@ -1560,7 +1560,7 @@ public partial class HudScene : Node, IUiStageHost
             live.MessengerBrowserStamped += onStamp;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); ChatLog.UrlFilterShutdown = () => false; unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -1639,6 +1639,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.IsInParty = () => live.Party.IsInParty;
         ChatLog.BindClubs(live.Clubs);
         ChatLog.BindGuild(live.Guilds);
+        ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
         live.MasteryTable = hudModel.Tables.MasteryRecipes;   // OnMastery's grade of an exp value
@@ -2436,6 +2437,7 @@ public partial class HudScene : Node, IUiStageHost
         if (messengers.Count == 0)
         {
             ChatLog.Model = hudModel;
+            ChatLog.Checker = CommunityChecker();      // CommonString::GetChecker: the chat masks and the whisper target check
             if (Ms2Godot.Net.LiveSession.Instance == null) ChatLog.SendPacket = offlineChat = OfflineChat;
             HookChatEmoticon();
             var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());

@@ -187,3 +187,100 @@ public class BanTextCheckerTests
         Assert.That(c.CheckMarketProductName("", -4, out _), Is.EqualTo(2));
     }
 }
+
+/// <summary>CBanTextChecker::FilterBanWords / MaskBannedWords / FilterReservedWords (commonstringtable.cpp:1209-1300) over made-up tables.</summary>
+public class BanFilterTests
+{
+    static string Table(params string[] names) =>
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?><ms2>" + string.Concat(names.Select((n, i) => $"<key id=\"{i + 1}\" name=\"{n}\" />")) + "</ms2>";
+
+    static BanTextChecker Checker() => new(file => file switch
+    {
+        "banWord.xml" => Table("bad", "worse,[x]"),
+        "startWithWord.xml" => Table("sys"),
+        "banWordAll.xml" => Table("whole"),
+        "banUrl.xml" => Table("evil.com", "spam.net,[link]"),
+        _ => null,
+    });
+
+    [TestCase("a bad day", "a *** day")]
+    [TestCase("BAD", "***")]
+    [TestCase("so worse", "so [x]")]                     // a "word,replacement" row replaces with its text
+    [TestCase("whole", "*****")]
+    [TestCase("wholesome", "wholesome")]                 // banWordAll is a whole space-separated token only
+    [TestCase("a whole b", "a ***** b")]
+    [TestCase("sys op", "*** op")]
+    [TestCase("hello", "hello")]
+    public void FilterBanWordsMasksEachTable(string text, string expected) => Assert.That(Checker().FilterBanWords(text), Is.EqualTo(expected));
+
+    [Test]
+    public void StartWithIsSkippedForCountryTwo()
+    {
+        var c = Checker();
+        c.ClientCountry = BanTextChecker.Country.Region2;
+        Assert.That(c.FilterBanWords("sys op"), Is.EqualTo("sys op"));
+        Assert.That(c.FilterBanWords("bad"), Is.EqualTo("***"));
+    }
+
+    [Test]
+    public void AGradeOfFiftyOrMoreIsNotFiltered()
+    {
+        var c = Checker();
+        Assert.That(c.MaskBannedWords("bad\r&#", 0x31), Is.EqualTo("***" + "*" + "**"));       // below 0x32 every step runs
+        Assert.That(c.MaskBannedWords("bad\r&#", 0x32), Is.EqualTo("bad" + "*" + "**"));   // only the word tables are skipped: the line breaks and "&#" still mask
+        Assert.That(c.FilterBanWords("bad", 0x32), Is.EqualTo("bad"));
+        Assert.That(c.FilterReservedWords("see evil.com", 0x32), Is.EqualTo("see evil.com"));
+    }
+
+    [Test]
+    public void MaskBannedWordsAlsoMasksLineBreaksAndNumericEntities()
+    {
+        var c = Checker();
+        Assert.That(c.MaskBannedWords("a\r\nb"), Is.EqualTo("a**b"));
+        Assert.That(c.MaskBannedWords("&#65;"), Is.EqualTo("**65;"));
+    }
+
+    [Test]
+    public void ServerWordListsMaskWithAStar()
+    {
+        var c = Checker();
+        c.SetBanWords(5, new[] { "foo", "bar" });
+        Assert.That(c.MaskBannedWords("a foo b bar"), Is.EqualTo("a * b *"));
+        c.RemoveBanWords(5);
+        Assert.That(c.MaskBannedWords("a foo"), Is.EqualTo("a foo"));
+    }
+
+    [TestCase("go evil.com now", "go ******** now")]
+    [TestCase("go spam.net", "go [link]")]
+    [TestCase("fine text", "fine text")]
+    public void FilterReservedWordsReplacesTheBanUrlRows(string text, string expected) => Assert.That(Checker().FilterReservedWords(text), Is.EqualTo(expected));
+
+    [Test]
+    public void TheShutdownContentSkipsTheUrlFilter() =>
+        Assert.That(Checker().FilterReservedWords("evil.com", 0, true), Is.EqualTo("evil.com"));
+
+    [Test]
+    public void QqAddressesSurviveWhenABanUrlRowWouldCutThem()
+    {
+        var c = new BanTextChecker(file => file == "banUrl.xml" ? Table("qq") : null);
+        Assert.That(c.FilterReservedWords("see www.qq.com and qq"), Is.EqualTo("see www.qq.com and **"));
+    }
+
+    [Test]
+    public void ACleanLineIsReturnedAsTheSameStringWithoutAllocating()
+    {
+        var c = Checker();
+        string line = "hello there, how are you today?";
+        string Run() => c.FilterReservedWords(c.MaskBannedWords(line));
+        Assert.That(Run(), Is.SameAs(line));
+        for (int i = 0; i < 100; i++) Run();
+        long Measure(int n)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < n; i++) Run();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+        Measure(10);
+        Assert.That(Measure(20000), Is.LessThan(20000), "under a byte a call: no per-call allocation");
+    }
+}
