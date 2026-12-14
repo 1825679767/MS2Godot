@@ -107,8 +107,13 @@ public static class WornEquips
     /// take the overall's PA slot, the overall keeps CL (its first group, the one shown) and both draw; an item that lost its own
     /// slot draws nothing (FUN_1411e2e40 draws per slot the shown item). The result keeps the order in which each item's own
     /// slot first appears in the look, one item per slot.
-    /// STILL-OPEN: CanUseItem's PC bang, VIP, vfunc_146 and owner bind checks are not known for a worn item here (usable gets
-    /// the expiry only), and the "Customize" tag of a hidden slot is the look leaving the slot out (<see cref="Look"/>).
+    /// <paramref name="usable"/> is the wearer's PC::CanUseItem: the avatar hosts pass PcItemUse.CanUseItem with the PC's PC bang
+    /// grade, premium time, wedding state and character id (the own player's and every other player's), so an item the wearer may
+    /// not use (PCBang / VIP / wedding limit, a bind or gem bind to another character) is tagged Lower-through like an expired
+    /// one and the usable item under it draws; a body with no PC state passes the expiry alone. CanUseItem's layer test
+    /// (FUN_14052a170 == 2 while IsLayerActive is off, pc.cpp:4704) is the look leaving the layer 2 items out while the outfit
+    /// period hides them (<see cref="Look"/>, <see cref="OutfitShown"/>), and the "Customize" tag of a hidden slot is the look
+    /// leaving the slot out.
     /// </summary>
     public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable,
         Func<EquipItem, int> layerOf = null)

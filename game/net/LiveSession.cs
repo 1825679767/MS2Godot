@@ -2712,7 +2712,7 @@ public partial class LiveSession : Node
             return;
         }
         if (!m.HasPlayerId) { ReadNotApplied("PremiumClub", m.Mode); return; }
-        if (m.PlayerId == selfObject) Me.PremiumTime = m.EndTime;
+        if (m.PlayerId == selfObject) { Me.PremiumTime = m.EndTime; RedressOwn(); }   // FUN_141662d60 (pc.cpp:2198): the VIP items tagged again
         else if (remote == null || !remote.SetPremiumTime(m.PlayerId, m.EndTime)) return;   // WorldService::FindPCById found no player: the client returns
         InventoryButtonsDirty?.Invoke();   // :8439-8441 the inventory dialog (0x4e2d)'s UpdateButtonState (bOpenBank reads IsVip)
     }

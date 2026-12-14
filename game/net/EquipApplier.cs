@@ -266,13 +266,17 @@ public sealed partial class EquipApplier
     /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
     /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
     /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
-    /// is not usable (CanUseItem). A later item of the same layer takes the slots it shares with an earlier one (FUN_1411ec190).</summary>
-    List<EquipItem> Drawn(IEnumerable<EquipItem> items)
+    /// is not usable (CanUseItem). A later item of the same layer takes the slots it shares with an earlier one (FUN_1411ec190).
+    /// The usable test is the wearer's PC::CanUseItem (pc.cpp:4683) when the look was applied with one (<see cref="BuiltLook.CanUse"/>:
+    /// the own player and the other players), else the expiry alone (a body with no PC state behind it).</summary>
+    List<EquipItem> Drawn(IEnumerable<EquipItem> items, BuiltLook look)
     {
-        long now = ServerNow?.Invoke() ?? 0;
         var layer = WornLayerOf;
-        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now),
-            it => WornEquips.Layer(it, layer));
+        var list = items as IReadOnlyList<EquipItem> ?? items.ToList();
+        if (look?.CanUse is { } canUse)
+            return WornEquips.Drawn(list, it => GroupSlots(it.Id), canUse, it => WornEquips.Layer(it, layer));
+        long now = ServerNow?.Invoke() ?? 0;
+        return WornEquips.Drawn(list, it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now), it => WornEquips.Layer(it, layer));
     }
 
     readonly Dictionary<int, EquipSlot[]> groupSlots = new();
@@ -381,6 +385,9 @@ public sealed partial class EquipApplier
         public CapPlacement Cap;
         /// <summary>The visible item per slot the parts are built from (the worn cap picks the hair, ear and face variants).</summary>
         public List<EquipItem> Shown = new();
+        /// <summary>The wearer's PC::CanUseItem (pc.cpp:4683) the Lower / Expired / PCBang / VIP tags of CEquipment::FUN_1411e46b0
+        /// (equipment.cpp:1283-1325) ask; null for a body with no PC state (the expiry alone).</summary>
+        public Func<EquipItem, bool> CanUse;
         /// <summary>The cap the ear fold reads while a Customize tag hides it (Customize::Equipment::HideSlot, customize.cpp:1387-1399):
         /// the tag hides the cap's models, but FUN_1411e1860(6, 6, 0) (equipment.cpp:816-831) asks only PC::CanUseItem (pc.cpp:4683,
         /// no tag test), so FUN_1411eacf0 (equipment.cpp:2309-2350) still folds the ears by it. Null while no worn cap is hidden.</summary>
@@ -428,21 +435,22 @@ public sealed partial class EquipApplier
     /// <summary>Dresses a body. <paramref name="tagged"/>: the worn items a Customize tag hides (Customize::Equipment::HideSlot), left
     /// out of <paramref name="items"/>; they draw nothing, but the ear fold still reads a hidden cap (<see cref="BuiltLook.FoldCap"/>).</summary>
     public void Apply(Node3D visual, ModelData body, int gender, IEnumerable<EquipItem> items, Rgba? skinColor = null, Rgba? skinShade = null,
-        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null)
+        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null, Func<EquipItem, bool> canUse = null)
     {
         var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
-            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
+            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible), CanUse = canUse };
         look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
         look.EffectsHidden = before?.EffectsHidden == true;
+        if (canUse == null && before != null) look.CanUse = before.CanUse;   // dressed again: the same wearer
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
-        var list = Drawn(items);
+        var list = Drawn(items, look);
         look.Shown = list;
-        look.FoldCap = FoldCapOf(items, tagged);
+        look.FoldCap = FoldCapOf(items, tagged, look);
         foreach (var item in list) AddPart(look, item);
         Hide(look);
         PlaceCap(look);
@@ -467,12 +475,12 @@ public sealed partial class EquipApplier
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
-        var list = Drawn(items);
+        var list = Drawn(items, look);
         var now = WornEquips.Shown(list);
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
         look.Shown = list;
-        look.FoldCap = FoldCapOf(items, tagged);
+        look.FoldCap = FoldCapOf(items, tagged, look);
         // a cap or hair put on or off changes the model the hair, the ears and the face wear (FUN_1411e6ab0 runs FUN_1411eacf0 and
         // FUN_1411eb3c0 again): a kept part whose variant changed is rebuilt with the slots that changed
         foreach (var dep in VariantSlots)
@@ -753,10 +761,10 @@ public sealed partial class EquipApplier
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
     /// <summary>The cap FUN_1411e1860(6, 6, 0) finds among the worn items with the Customize-tagged ones back in (the top usable
     /// cap, <see cref="Drawn"/>'s rule: no cap model groups CP with another slot), when a tag hides it; null without tagged items.</summary>
-    EquipItem FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged)
+    EquipItem FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged, BuiltLook look)
     {
         if (tagged is not { Count: > 0 }) return null;
-        foreach (var it in Drawn(items.Concat(tagged))) if (it.Slot == EquipSlot.CP) return it;
+        foreach (var it in Drawn(items.Concat(tagged), look)) if (it.Slot == EquipSlot.CP) return it;
         return null;
     }
 
@@ -1138,7 +1146,7 @@ public sealed partial class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Drawn(items)) IdleEffectsOf(model, look, item, names, inBattle);
+        foreach (var item in Drawn(items, look)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
