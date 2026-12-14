@@ -32,8 +32,7 @@ namespace Ms2.Ui;
 /// table that says which groups meet group 10 are not in the decomp: the host's body meets what the player's down ray meets.
 /// The GeneratePhysX box the return makes again (FUN_1410c5570), the Transparency
 /// flag (0x9004569a) a break clears, the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5), the
-/// model swap of the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6) and the object weapon's
-/// respawn tick the tag pass checks (FindCubeByEntityRef's minTick).
+/// model swap of the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6).
 /// </summary>
 public sealed class FieldVibrates
 {

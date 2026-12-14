@@ -1973,8 +1973,8 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// WorldService::FUN_141bc3560's vibrate objects' loop (worldservice_1.cpp:9181-9240), the first of the pass: the field's
-    /// vibrate objects (LiveSession.Vibrates, in field space), each hit sending the Vibrate request (0x26) with the local
-    /// player's position, then PlayHitSound (:9236-9245) of the area's level (else the own weapon's), the object's
+    /// vibrate objects (LiveSession.Vibrates, in field space; a map weapon cube's is skipped until its weapon's respawn tick,
+    /// :9194-9199), each hit sending the Vibrate request (0x26) with the local player's position, then PlayHitSound (:9236-9245) of the area's level (else the own weapon's), the object's
     /// SoundMaterial, relation 1, at the object's current position (client space, z up), at VolumeMyPcToObject.
     /// </summary>
     void RunVibrateTags()
@@ -1984,7 +1984,7 @@ public sealed partial class RemoteLayer : Node3D
         var own = live.OwnPlayer;
         if (own == null || !IsInstanceValid(own)) return;
         var g = own.GlobalPosition;
-        if (TombTags.RunVibrates(live.Vibrates, new System.Numerics.Vector3(g.X, -g.Z, g.Y), vibrateHits) == 0) return;
+        if (TombTags.RunVibrates(live.Vibrates, new System.Numerics.Vector3(g.X, -g.Z, g.Y), vibrateHits, live.FieldCubeCells(), live.ServerTick) == 0) return;
         float volume = Ms2.Ui.Hud.VibrateHit.Volume(World.FieldContents.Constants(packs));
         foreach (var h in vibrateHits)
         {

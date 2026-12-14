@@ -116,10 +116,11 @@ public sealed class TombTagPass
     /// request goes out (the object's name, the record's <see cref="TagIdentity"/> and <paramref name="playerPosition"/>), the
     /// hit sound plays at the object (:9236-9245, the host plays <see cref="VibrateHit"/>: PlayHitSound(level, SoundMaterial, 1,
     /// the entity's position, VolumeMyPcToObject)), and the record's FUN_1417591b0 runs when the box has its notify flag. Hits
-    /// go to <paramref name="hits"/> (cleared first). With no area registered nothing is read.
-    /// STILL-OPEN: the object weapon's respawn tick (FindCubeByEntityRef, :9194-9199).
+    /// go to <paramref name="hits"/> (cleared first). With no area registered nothing is read. An object whose entity is a map
+    /// weapon cube is skipped while the weapon's respawn tick is past <paramref name="serverTick"/> (FindCubeByEntityRef,
+    /// :9194-9199, <see cref="CubeCellMap.WeaponRespawning"/>); with no <paramref name="cubes"/> no object is a cube.
     /// </summary>
-    public int RunVibrates(FieldVibrates objects, Vector3 playerPosition, List<VibrateHit> hits)
+    public int RunVibrates(FieldVibrates objects, Vector3 playerPosition, List<VibrateHit> hits, CubeCellMap cubes = null, int serverTick = 0)
     {
         hits.Clear();
         if (areas.Count == 0 || objects == null) return 0;
@@ -128,6 +129,7 @@ public sealed class TombTagPass
         {
             var o = list[i];
             if (objects.VibratorOf(o) is { Broken: true }) continue;
+            if (cubes != null && cubes.WeaponRespawning(o, serverTick)) continue;
             var box = o.Box();
             foreach (var (tag, area) in areas)
             {

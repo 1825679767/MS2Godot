@@ -1,4 +1,5 @@
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -71,5 +72,55 @@ public class FieldVibratesDataTests
         Assert.That(maps, Is.GreaterThan(0));
         Assert.That(registered, Is.GreaterThan(0));
         Assert.That(registered + disabled + noSize, Is.EqualTo(mixin));
+    }
+
+    /// <summary>Every map: the registered vibrate objects that are an object weapon map cube, the ones the tag pass skips
+    /// while the weapon waits for its respawn tick (FindCubeByEntityRef's minTick, worldservice_1.cpp:9194-9199), through
+    /// <see cref="CubeCellMap.WeaponRespawning"/>. Each one is skipped while its weapon's tick is ahead and hit again after.</summary>
+    [Test]
+    [GameData]
+    public void EveryVibrateObjectOnAWeaponCubeIsSkippedUntilItsRespawnTick()
+    {
+        var packs = Packs();
+        var flats = new FlatLibrary(packs);
+        int maps = 0, entries = 0, cubeEntries = 0, weaponEntries = 0;
+        var where = new List<string>();
+        foreach (var entry in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            string name = entry["xblock/".Length..^".xblock".Length];
+            FieldMap map;
+            try { map = FieldMap.Load(packs, flats, name); } catch (Exception) { continue; }
+            maps++;
+            var v = new FieldVibrates();
+            if (v.AttachField(map.Entities, 0) == 0) continue;
+            var cells = new CubeCellMap();
+            foreach (var e in map.Entities)
+            {
+                if (!e.HasMixin("MS2CubeProp")) continue;
+                var p = e.Position;
+                var at = new System.Numerics.Vector3((float)p.X, (float)p.Y, (float)p.Z);
+                cells.AddMapCube(CubeCell.Of(at), at, CubeCellMap.MapTraits(e.Get));
+            }
+            foreach (var o in v.Sorted)
+            {
+                entries++;
+                if (!RainCubeHeights.IsCubeEntity(o, cells)) continue;
+                cubeEntries++;
+                var (x, y, z) = RainCubeHeights.Cell(o.Position);
+                int key = CubeCell.Key(x, y, z);
+                if (cells.WeaponRespawnTick(key) is not { } tick) continue;
+                weaponEntries++;
+                if (where.Count < 8) where.Add($"{name}:{o.Name}");
+                Assert.That(tick, Is.EqualTo(0), $"{name} {o.Name}: no hold yet");
+                Assert.That(cells.WeaponRespawning(o, 1000), Is.False, $"{name} {o.Name}: hit before a hold");
+                Assert.That(cells.AwayOnHold(new ResponseCubeHeldItem(ResponseCubeHeldItem.ModeHold, 0, 7, key, 15000001, 6000), 1000), Is.True, $"{name} {o.Name}");
+                Assert.That(cells.WeaponRespawning(o, 5999), Is.True, $"{name} {o.Name}: skipped before its tick");
+                Assert.That(cells.WeaponRespawning(o, 6000), Is.False, $"{name} {o.Name}: hit at its tick");
+            }
+        }
+        TestContext.Out.WriteLine($"{maps} maps; {entries} registered vibrate objects, {cubeEntries} on a map cube, {weaponEntries} on an object weapon cube" +
+            (where.Count > 0 ? $" ({string.Join(", ", where)})" : ""));
+        Assert.That(maps, Is.GreaterThan(0));
+        Assert.That(entries, Is.GreaterThan(0));
     }
 }
