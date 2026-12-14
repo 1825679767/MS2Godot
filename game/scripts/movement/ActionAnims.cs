@@ -446,6 +446,21 @@ public sealed class ActionAnims
         return key;
     }
 
+    /// <summary>The kf of a sequence the library holds without its kf (the body's own Idle_A the model build plays): the same read and
+    /// companion keys as <see cref="Sequence"/>, kept in <see cref="Kf"/>; null when the body has none.</summary>
+    public KfAnimation KfOf(string seq)
+    {
+        if (string.IsNullOrEmpty(seq)) return null;
+        string key = seq.ToLowerInvariant();
+        if (Kf.TryGetValue(key, out var kf)) return kf;
+        if (noKf.Contains(key)) return null;
+        try { kf = builder.LoadKf(BodySequences.Entry(bodyDir, key), seq); }
+        catch (Exception) { noKf.Add(key); return null; }
+        AppendXmlKeys(key, kf);
+        Kf[key] = kf;
+        return kf;
+    }
+
     /// <summary>A prefetched sequence: its kf (the companion keys appended) and its bone tracks, published by the worker under
     /// its own lock; an entry the main thread gave up on (<see cref="Abandoned"/>) is not published.</summary>
     sealed class Prefetched

@@ -40,6 +40,9 @@ public sealed partial class PortraitView : Node
     string bodyDir;
     Movement.ActionAnims anims;
     Look.FaceRest faceRest;
+    readonly Ms2.Net.Replay.TextKeyReader keyRead = new();
+    KfAnimation playingKf;       // the played sequence's kf (its text keys), null without one
+    bool playingLoops;
 
     SubViewport image;
 
@@ -104,7 +107,7 @@ public sealed partial class PortraitView : Node
             view.AddChild(camera);
             skeleton = copy.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
             head = skeleton.FindBone("Bip01 Head");
-            if (anim.HasAnimation("idle")) anim.Play("idle");     // Idle_A
+            if (anim.HasAnimation("idle")) { anim.Play("idle"); keyRead.Restart(); }     // Idle_A
             OwnLights(copy, PortraitLightDir);
             // the face item's rest face, which blinks as it does on every PC the client dresses (PCBase::FUN_14166f380)
             int wornFace = copy.HasMeta(Look.FaceTexture.FaceItemMeta) ? (int)copy.GetMeta(Look.FaceTexture.FaceItemMeta) : 0;
@@ -130,15 +133,42 @@ public sealed partial class PortraitView : Node
         faceRest?.Face?.SetBattle(on, (long)Time.GetTicksMsec());
         if (!on)
         {
-            if (anim.HasAnimation("idle")) { anim.Play("idle"); Playing = "idle"; }
+            if (anim.HasAnimation("idle")) PlayKey("idle");
             return;
         }
         anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir);
         string held = rig != null && Ms2.Ui.Items.WeaponStance.HoldsWeapons(true, true, rig.RightHand) ? rig.Prefix : "";
         if (Ms2.Ui.Items.WeaponStance.WinPose(held, n => anims.Sequence(n) != null) is not { } name || anims.Sequence(name) is not { } key) return;
+        PlayKey(key);
+    }
+
+    /// <summary>Plays a sequence from its start (PlayAnimation: the sequence's text keys are thrown from 0 again).</summary>
+    void PlayKey(string key)
+    {
         anim.Play(key);
         anim.Seek(0, true);
         Playing = key;
+        keyRead.Restart();
+        playingKf = (anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir)).KfOf(key);
+        playingLoops = anim.GetAnimation(key)?.LoopMode == Godot.Animation.LoopModeEnum.Linear;
+    }
+
+    /// <summary>The keys the played sequence passed since the last frame, to the face: the emo_ branch of PCBase::TextKeyEvent
+    /// (pcbase.cpp:1032-1039) on the portrait PC, whose body plays its stands like any PC's (the portrait is a PC, so the face
+    /// the text keys change is the face item's rest face).</summary>
+    void FaceKeys()
+    {
+        if (faceRest?.Face is not { } face || playingKf == null || playingKf.TextKeys.Count == 0 || !anim.IsPlaying()) return;
+        double pos = anim.CurrentAnimationPosition;
+        var sink = new FaceSink { Face = face, Ms = (long)Time.GetTicksMsec() };
+        keyRead.Advance(playingKf.TextKeys, pos, playingLoops && keyRead.Backwards(pos), ref sink);
+    }
+
+    struct FaceSink : Ms2.Net.Replay.ITextKeySink
+    {
+        public Ms2.Ui.FaceEmotion Face;
+        public long Ms;
+        public bool Key(double time, string key) { Face.TextKey(key, Ms); return true; }
     }
 
     void OnBattleStance(int id, int emotion)
@@ -208,6 +238,7 @@ public sealed partial class PortraitView : Node
     public override void _Process(double delta)
     {
         if (head < 0) return;
+        FaceKeys();
         // UIPortrait::vfunc_2: target = head + (0, 0, 25), eye = target + forward * 130, looking at the target, Z up
         var target = (skeleton.GlobalTransform * skeleton.GetBoneGlobalPose(head)).Origin + new Vector3(0, HeadRaise, 0);
         var forward = copy.GlobalBasis.Z.Normalized();          // the model faces +Z (MS2 -Y)

@@ -25,6 +25,9 @@ namespace Ms2Godot.Tests;
 ///   MODEPVP_DEAD of its team); without one, on a field with no auto revival, DEAD and the tomb.
 /// - an npc's name tag takes its maid title at its first drawn frame and keeps it when the maid record changes later
 ///   (UIHudEntity::vfunc_15, uihudentity.cpp:362-398; FUN_141a5ff60, uinametag.cpp:540).
+/// - the portrait PC's stand feeds the emo_ keys of its sequence to its face (PCBase::TextKeyEvent, pcbase.cpp:1032-1039); the
+///   whole list of the male and female bodies' sequence keys is counted, and the portrait's per-frame work allocates 0 B at rest,
+///   in battle and on a stand that throws emo_ keys.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -57,6 +60,7 @@ public partial class RemoteCloseOutCheck : Node3D
         Check(rec != null, "the player is missing");
         if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); PvpDeath(); }
         MaidTagRetitle();
+        BodyEmoKeys(builder);
         GlyphRescale();
         PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
@@ -332,6 +336,34 @@ public partial class RemoteCloseOutCheck : Node3D
         if (bar != null) TextNodes(bar, barText);
         Check(bar != null && barText.Count == 0, $"the head bar clip has {barText.Count} text fields (a bar would need its glyphs redrawn)");
         GD.Print($"remote close out: glyph redraw, {before.Length} text fields, 3 windows");
+    }
+
+    /// <summary>Whole list: every sequence kf of the male and female bodies (the companion xml keys appended, as the body plays them),
+    /// the keys that start with "emo_" and are longer than 4 (PCBase::TextKeyEvent, pcbase.cpp:1032-1039), and the stands the portrait
+    /// plays (Idle_A and Attack_Idle_A behind every weapon prefix): a stand with such a key feeds the portrait face when it plays.</summary>
+    void BodyEmoKeys(ModelBuilder builder)
+    {
+        foreach (string dir in new[] { "male", "female" })
+        {
+            var anims = ActionAnims.Body(packs, builder, null, null, dir);
+            string head = dir + "/";
+            int seqs = 0, withEmo = 0, emoKeys = 0, stands = 0, standsEmo = 0, bad = 0;
+            var emoNames = new List<string>(); var standNames = new List<string>();
+            foreach (string e in packs.List(ModelBuilder.ModelArchive).Where(e => e.StartsWith(head, StringComparison.OrdinalIgnoreCase) && e.EndsWith(".kf", StringComparison.OrdinalIgnoreCase)).OrderBy(e => e, StringComparer.Ordinal))
+            {
+                string name = System.IO.Path.GetFileNameWithoutExtension(e);
+                if (name.Contains('/')) continue;
+                var kf = anims.KfOf(name);
+                if (kf == null) { bad++; continue; }
+                seqs++;
+                int n = kf.TextKeys.Count(k => k.text != null && k.text.Length > 4 && k.text.StartsWith("emo_", StringComparison.Ordinal));
+                if (n > 0) { withEmo++; emoKeys += n; emoNames.Add(name); }
+                bool stand = name.Equals("idle_a", StringComparison.OrdinalIgnoreCase) || name.EndsWith("attack_idle_a", StringComparison.OrdinalIgnoreCase);
+                if (stand) { stands++; if (n > 0) { standsEmo++; standNames.Add(name); } }
+            }
+            Check(seqs > 0 && bad == 0, $"{dir}: {seqs} sequence kf(s) read, {bad} unreadable");
+            GD.Print($"remote close out: {dir} body {seqs} sequence kf(s), {withEmo} with emo_ keys ({emoKeys} keys){(emoNames.Count > 0 ? ": " + string.Join(",", emoNames.Take(12)) : "")}; stands {stands}, {standsEmo} with emo_ keys: {string.Join(",", standNames)}");
+        }
     }
 
     void PortraitBattle()
