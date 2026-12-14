@@ -1003,14 +1003,21 @@ public sealed partial class NpcLayer
     static ShaderMaterial OutlineMaterialFor(MeshInstance3D mi)
     {
         if (mi.GetActiveMaterial(0) is not ShaderMaterial src || !(bool)src.GetShaderParameter(ShaderParam.AlphaTest)) return outlineMaterial;
-        var m = (ShaderMaterial)outlineMaterial.Duplicate();
+        var m = MaterialCopy.Of(outlineMaterial);   // not Duplicate(): its parameter reads wait for the render thread
         m.SetShaderParameter(ShaderParam.AlphaTest, true);
-        m.SetShaderParameter(ShaderParam.AlphaRef, src.GetShaderParameter(ShaderParam.AlphaRef));
-        m.SetShaderParameter(ShaderParam.AlphaClip, src.GetShaderParameter(ShaderParam.AlphaClip));
-        m.SetShaderParameter(ShaderParam.MatAlpha, src.GetShaderParameter(ShaderParam.MatAlpha));
-        m.SetShaderParameter(ShaderParam.HasTex, src.GetShaderParameter(ShaderParam.HasTex));
-        m.SetShaderParameter(ShaderParam.BaseTex, src.GetShaderParameter(ShaderParam.BaseTex));
+        CopyParam(src, m, ShaderParam.AlphaRef);
+        CopyParam(src, m, ShaderParam.AlphaClip);
+        CopyParam(src, m, ShaderParam.MatAlpha);
+        CopyParam(src, m, ShaderParam.HasTex);
+        CopyParam(src, m, ShaderParam.BaseTex);
         return m;
+    }
+
+    /// <summary>One parameter of the mesh's own material onto the outline's (the Variant is disposed: a texture's registers with the tracker).</summary>
+    static void CopyParam(ShaderMaterial from, ShaderMaterial to, StringName name)
+    {
+        using var v = from.GetShaderParameter(name);
+        if (v.VariantType != Variant.Type.Nil) to.SetShaderParameter(name, v);
     }
 
     static void CollectMeshes(Node n, List<MeshInstance3D> found)
