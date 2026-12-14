@@ -291,4 +291,42 @@ public class DungeonRoomRewardTests
         Assert.That(missing, Is.EqualTo(0));
         if (withRounds == 0) Assert.Ignore("this data has no round-reward room without a preview row");
     }
+
+    /// <summary>
+    /// Both of the keys 0x2a and 0x1d held (RefreshRewardPreview :984-987) drop the preview row: every room that has one lists what the box
+    /// path lists (its drop boxes' unique items and its round rewards), not the row's items.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void HoldingTheTwoKeysListsTheBoxPathInsteadOfThePreviewRow()
+    {
+        var t = Tables();
+        t.RewardContents.PercentRoll = _ => true;
+        int rooms = 0, differ = 0;
+        foreach (var room in t.DungeonRooms.RoomList)
+        {
+            if (t.RewardPreviews.GetDungeon((int) room.Id) == null) continue;
+            var expected = new List<int>();
+            var drops = new List<ItemDropEntry>();
+            foreach (var box in room.RewardDropBoxIds)
+            {
+                drops.Clear();
+                if (t.IndividualDrops.GetUniqueBoxItems(t.Items, (int) box, 10, 2, drops)) expected.AddRange(drops.Select(d => d.ItemId));
+            }
+            if (room.RoundGroup != null)
+            {
+                var res = new Ms2.Quest.QuestRewards.RewardResult();
+                foreach (var round in room.RoundGroup.Rounds) t.RewardContents.GetReward(round.RewardId, room.DungeonLevel, res);
+                expected.AddRange(res.Items.Select(r => (int) r.ItemId));
+            }
+            var held = DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60, null, true).Select(x => x.ItemId).OrderBy(x => x).ToList();
+            var row = DungeonRoomInfoPanel.PreviewItems(t, room, 10, 60).Select(x => x.ItemId).OrderBy(x => x).ToList();
+            Assert.That(held, Is.EqualTo(expected.OrderBy(x => x).ToList()), $"room {room.Id}");
+            rooms++;
+            if (!held.SequenceEqual(row)) differ++;
+        }
+        TestContext.Out.WriteLine($"rooms with a preview row: {rooms}, of them listed differently with the keys held: {differ}");
+        if (rooms == 0) Assert.Ignore("this data has no preview row");
+        Assert.That(differ, Is.GreaterThan(0), "the keys change the list of some room");
+    }
 }

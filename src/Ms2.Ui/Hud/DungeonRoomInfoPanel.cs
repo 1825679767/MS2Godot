@@ -55,6 +55,8 @@ public sealed class DungeonRoomHooks
     /// <summary>CGameRule::FUN_14047b300(roomId, groupType) (RefreshRewardPreview :976): the custom drop boxes of the running dungeon
     /// bonus reward events (<see cref="DungeonRoomEventValues.EventBoxIds"/>); none without the hook.</summary>
     public Func<uint, int, List<uint>> EventBoxIds;
+    /// <summary>CInputKeyHandler::IsKeyDown(key, true, 0) for a client key id (RefreshRewardPreview's keys 0x2a and 0x1d, :985); none held without the hook.</summary>
+    public Func<int, bool> KeyDown;
     /// <summary>CGameEventValueDungeonHelperBonus::GetBonus (RefreshFindHelper :841, (unsigned) > 0, so any bonus but 0 shows m_dungeonHelpEvent;
     /// <see cref="DungeonRoomEventValues.HelperBonus"/>).</summary>
     public Func<int> HelperBonus;
@@ -706,8 +708,9 @@ public sealed class DungeonRoomInfoPanel
     /// tagged Event, before the preview row or the room's boxes.
     /// The box path counts job group 1 as 10 (:974) and also lists the items of each round of the room's round group
     /// (RewardContentsTable::GetReward at the room's dungeon level, each item kept by its percent roll, as the client rolls it on every open).
-    /// STILL-OPEN: the dev key fallback (keys 0x2a and 0x1d held force the box path; a developer feature), the transfer count of a
-    /// tradable item (SetTransferCount acts only on an item with a transfer record, which a port item has not).
+    /// With the keys 0x2a and 0x1d both held (<see cref="DungeonRoomHooks.KeyDown"/>) the preview row is dropped and the box path is taken
+    /// (:984-987; the client does not test for a developer). STILL-OPEN: the transfer count of a tradable item (SetTransferCount(0), :1046; it
+    /// acts on the item's transfer record, which a made item gets from CItemTransfer::InitFromItem, not ported for made items, so their tooltips have no trade lines).
     /// </summary>
     void RefreshRewardPreview()
     {
@@ -715,7 +718,8 @@ public sealed class DungeonRoomInfoPanel
         slotBinder.Clear();
         if (owner.LocalPlayer() is not { } me || Room == null) return;
         var tables = Model.Tables;
-        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType));
+        bool boxes = Hooks.KeyDown is { } down && down(0x2a) && down(0x1d);                       // :984-987 spPreview.AssignRaw(NULL)
+        var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType), boxes);
         for (int i = 0; i < rewardItems.Length; i++)
         {
             var slot = rewardItems[i];
@@ -736,7 +740,7 @@ public sealed class DungeonRoomInfoPanel
     /// unique items of each of <paramref name="eventBoxIds"/> (the running events' custom boxes), which carry the Event tag. The drop
     /// context's job is the job group, 10 for group 1 (:967-969), in both box paths.
     /// </summary>
-    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null)
+    public static List<RewardPreviewItem> PreviewItems(GameTables tables, DungeonRoomData room, int job, int level, IReadOnlyList<uint> eventBoxIds = null, bool boxesOnly = false)
     {
         var items = new List<RewardPreviewItem>();
         int dropJob = job == 1 ? 10 : job;
@@ -753,7 +757,7 @@ public sealed class DungeonRoomInfoPanel
                         items.Add(item);
                     }
             }
-        if (tables.RewardPreviews.GetDungeon((int) room.Id) is { } preview)
+        if (!boxesOnly && tables.RewardPreviews.GetDungeon((int) room.Id) is { } preview)
         {
             foreach (var i in preview) if (i.IsValid(job, level)) items.Add(i);
         }
