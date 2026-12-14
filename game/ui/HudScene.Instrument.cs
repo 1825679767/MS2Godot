@@ -238,8 +238,8 @@ public partial class HudScene
     }
 
     int instrumentTab;
-    readonly bool[] instrumentKeyPressed = new bool[Ms2.Ui.KeyboardKeys.Count];
-    readonly bool[] instrumentKeyReleased = new bool[Ms2.Ui.KeyboardKeys.Count];
+    readonly bool[] instrumentKeyPressed = new bool[KeyIdEnd];
+    readonly bool[] instrumentKeyReleased = new bool[KeyIdEnd];
     bool instrumentKeysDirty;
 
     bool InstrumentKeyPressed(int key) => (uint)key < (uint)instrumentKeyPressed.Length && instrumentKeyPressed[key];

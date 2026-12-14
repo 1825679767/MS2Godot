@@ -2791,6 +2791,7 @@ public partial class HudScene : Node, IUiStageHost
                 || (IdOfKey(k) is var dik and not 0 && onKey(dik, false)))   // the whisper action key
                 return true;
         }
+        if (IsMousePseudoKey(k.PhysicalKeycode)) return null;     // a mouse key button is no typed key: the chat does not take it (it reaches the camera and the field)
         if (!inputActive()) return null;
         if (k.Keycode is Key.Enter or Key.Escape)
         {
@@ -5467,9 +5468,14 @@ public partial class HudScene : Node, IUiStageHost
         for (int id = 0; id < Ms2.Ui.KeyboardKeys.Count; id++)
             keys[id] = Ms2.Ui.KeyboardKeys.PhysicalKeyName(id) is { } name && Enum.TryParse<Key>(name, out var key) ? key : null;
         for (int id = Ms2.Ui.MouseKeys.FirstNamedId; id < keys.Length; id++)
-            keys[id] = MousePseudoKey(id - Ms2.Ui.MouseKeys.FirstNamedId);     // the mouse buttons' key events (HudScene.MouseKeys)
+            if (MouseButtonOfId(id) != null)       // the extra buttons 0xcd..0xcf have no Godot button, so no key event: they stay unmapped
+                keys[id] = MousePseudoKey(id - Ms2.Ui.MouseKeys.FirstNamedId);     // the mouse buttons' key events (HudScene.MouseKeys)
         return keys;
     }
+
+    /// <summary>The end of the key id range the key reads walk (CKeyTable::InitKeys, keytable.cpp:622: ids 1..0xcf): the keyboard
+    /// ids and the mouse button ids after them, so a cast, a quick slot, a glide exit and a held skill key see a bound mouse key.</summary>
+    internal static int KeyIdEnd => GodotKeysById.Length;
 
     // ---- inventory: uiinventorydialog run by its own ActionScript, UIInventoryDialog's C++ side as InventoryController --
 

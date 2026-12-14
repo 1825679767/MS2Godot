@@ -103,6 +103,20 @@ public partial class KeyMapCheck : Node
             bool after = Call<bool>("GuideKeyDown", id);
             if (!held || after) fails.Add($"mouse key 0x{id:x} ({button}) held reads {held}, after the release {after} (want True, False)");
         }
+        // the extra buttons 0xcd..0xcf have no Godot button: no key, and no read of a launch key as a held key
+        for (int id = 0xcd; id < 0xd0; id++)
+            if (Call<Key?>("GodotKeyOfId", id) != null || Call<bool>("GuideKeyDown", id))
+                fails.Add($"extra mouse key 0x{id:x} maps to {Call<Key?>("GodotKeyOfId", id)?.ToString() ?? "no key"} / held {Call<bool>("GuideKeyDown", id)} (want no key, False)");
+        // the walks of the key ids (CastKeys, GlideKeyExit, OwnSkillKeyHeld, the instrument's edges) reach the mouse keys, and only the
+        // mouse buttons' key events are the pseudo keys a focused chat leaves alone
+        int end = Call<int>("get_KeyIdEnd");
+        if (end <= 0xcc) fails.Add($"the key id walks end at 0x{end:x}, before the mouse keys 0xca..0xcc");
+        foreach (var id in new[] { 0xca, 0xcb, 0xcc })
+            if (Call<Key?>("GodotKeyOfId", id) is not { } pk || !Call<bool>("IsMousePseudoKey", pk))
+                fails.Add($"mouse key 0x{id:x}'s key is not a mouse pseudo key");
+        for (int id = 1; id < KeyboardIds; id++)
+            if (Call<Key?>("GodotKeyOfId", id) is { } kk && Call<bool>("IsMousePseudoKey", kk))
+                fails.Add($"keyboard id {id} maps to {kk}, which reads as a mouse pseudo key");
         if (Call<InputEventKey>("MouseKeyEvent", new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true }) != null)
             fails.Add("the left mouse button reads as a key (0xc8 has no name)");
         // NiInputKeyboard's KEY_LCONTROL/KEY_RCONTROL, KEY_LSHIFT/KEY_RSHIFT, KEY_LMENU/KEY_RMENU, KEY_LWIN/KEY_RWIN

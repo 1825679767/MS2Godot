@@ -18,6 +18,10 @@ public partial class HudScene
         0 => Key.Launch5, 1 => Key.Launch6, 2 => Key.Launch7, 3 => Key.Launch8, 4 => Key.Launch9, _ => Key.Launcha,
     };
 
+    /// <summary>The key is one of the pseudo keys a mouse key button's event carries (<see cref="MouseKeyEvent"/>): not a typed key,
+    /// so a focused chat input does not take it.</summary>
+    internal static bool IsMousePseudoKey(Key key) => key is Key.Launch5 or Key.Launch6 or Key.Launch7;
+
     /// <summary>The Godot mouse button of a client mouse key id: the middle button (0xca) and the two side buttons (0xcb, 0xcc).
     /// null for any other id: the extra buttons 0xcd..0xcf have no Godot button, and 0xc8 and 0xc9 (left, right) are no key.</summary>
     internal static MouseButton? MouseButtonOfId(int id) => id switch
@@ -45,7 +49,9 @@ public partial class HudScene
     /// then handled too).</summary>
     bool MouseKeyInput(InputEvent e)
     {
-        if (e is not InputEventMouseButton b || MouseKeyEvent(b) is not { } k) return false;
+        if (Ms2.Ui.FieldMoveCover.Up || e is not InputEventMouseButton b) return false;   // no hotkey runs under the loading cover
+        using var k = MouseKeyEvent(b);
+        if (k == null) return false;
         _Input(k);
         return GetViewport() is { } vp && IsInstanceValid(vp) && vp.IsInputHandled();
     }
