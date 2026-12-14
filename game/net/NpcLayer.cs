@@ -3180,8 +3180,9 @@ public sealed partial class NpcLayer
     /// sync block takes (<see cref="Move"/>), so the npc does not turn toward it at its rotationSpeed (<see cref="Turn"/>)
     /// during the wind-up. Null leaves the facing as it is (checks that drive the state without a record rotation).
     /// A rotation of exactly zero snaps to the current target yaw (the latest sync block's) instead: some servers leave the npc
-    /// cast rotation unset. In the retail recordings a zero cast whose previous sync yaw was more than 1 degree off 0 is 1 of
-    /// 9873 npc casts (KMS2) and 24 of 60587 (GMS2), so a zero there means "unset", not a turn to yaw 0.
+    /// cast rotation unset. In the retail recordings (bosses included) a zero cast whose previous sync yaw was more than 1 degree
+    /// off 0 is 1 of 10748 npc casts (KMS2) and 24 of 65562 (GMS2), as NpcCastRotationCensusTests asserts, so a zero there means
+    /// "unset", not a turn to yaw 0.
     /// <paramref name="battle"/> is the skill's stateAttr battle (SkillData m_bBattle, <see cref="Ms2.Formats.World.SkillTable.Battle"/>):
     /// the entry sets the npc's battle emotion (<see cref="SetEmotion"/>).
     /// </summary>
