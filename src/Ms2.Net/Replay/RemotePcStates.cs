@@ -1886,7 +1886,7 @@ public sealed class RemotePcStates
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-973), radians: y = -asin(m[0][2]); inside
     /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = atan2(m[1][2], m[2][2]), z = atan2(m[0][1], m[0][0]) and true; past
-    /// +pi/2 x = -atan2(m[1][0], m[1][1]), past -pi/2 x = atan2(m[1][0], m[1][1]), z = 0 and false (not unique).</summary>
+    /// +pi/2 x = atan2(m[1][0], m[1][1]), past -pi/2 x = -atan2(m[1][0], m[1][1]), z = 0 and false (not unique).</summary>
     public static bool EulerXYZ(Vector3 row0, Vector3 row1, Vector3 row2, out Vector3 angles)
     {
         float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
