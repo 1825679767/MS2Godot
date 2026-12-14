@@ -1206,6 +1206,10 @@ public sealed class BakedPlayer
     // a clip's frame position: phase + rate * (now - t0), rate in frames per second
     double phaseA, t0A, phaseB, t0B, fadeStart, fadeLen;
     float speed = 1f;
+    // the fading-out clip's own speed: the shown clip's, except after a held destination's Mirror, where it plays on at the
+    // speed it had (prevPlaysOn)
+    float prevSpeed = 1f;
+    bool prevPlaysOn;
     // the loop each clip plays with (the player's loop mode, which may differ from the clip's own)
     int curLoop, prevLoop;
     AnimBake.Clip queued;
@@ -1224,6 +1228,7 @@ public sealed class BakedPlayer
     public static long Writes;
 
     double RateOf(AnimBake.Clip c) => c == null ? 0 : speed * c.Fps;
+    double PrevRate => prev == null ? 0 : prevSpeed * prev.Fps;
 
     /// <summary>Plays clip <paramref name="seqId"/> from its start at <paramref name="now"/> (unless it is the one playing and
     /// <paramref name="restart"/> is off), fading over <paramref name="fade"/> seconds of clip time from the one playing;
@@ -1239,7 +1244,7 @@ public sealed class BakedPlayer
             fadeStart = now; fadeLen = fade / Math.Max(speedScale, 1e-3f);
         }
         else { prev = null; fadeLen = 0; }
-        speed = speedScale;
+        speed = speedScale; prevSpeed = speedScale; prevPlaysOn = false;
         cur = clip; curLoop = clip.Loop; phaseA = 0; t0A = now;
         Push();
         return true;
@@ -1256,12 +1261,12 @@ public sealed class BakedPlayer
             double len = fadeLen * speed / Math.Max(s, 1e-3f);
             fadeStart = now - w * len; fadeLen = len;
         }
-        speed = s;
+        speed = s; prevSpeed = s; prevPlaysOn = false;
         Push();
     }
 
     double PhaseA(double now) => phaseA + RateOf(cur) * (now - t0A);
-    double PhaseB(double now) => phaseB + RateOf(prev) * (now - t0B);
+    double PhaseB(double now) => phaseB + PrevRate * (now - t0B);
 
     /// <summary>Per frame: a held clip at its end goes on to the queued clip with no fade (AnimationPlayer.Queue), and a long
     /// run is re-based before the clock's wrap. True when a clip ended.</summary>
@@ -1298,7 +1303,7 @@ public sealed class BakedPlayer
     {
         posedAt = double.NaN;
         var a = new Vector4(cur.Row * 4 + curLoop, cur.Frames, (float)phaseA, (float)RateOf(cur));
-        var b = prev == null ? new Vector4(0, 1, 0, 0) : new Vector4(prev.Row * 4 + prevLoop, prev.Frames, (float)phaseB, (float)RateOf(prev));
+        var b = prev == null ? new Vector4(0, 1, 0, 0) : new Vector4(prev.Row * 4 + prevLoop, prev.Frames, (float)phaseB, (float)PrevRate);
         var t = new Vector4(Wrapped(t0A), Wrapped(t0B), Wrapped(fadeStart), prev == null ? 0f : (float)fadeLen);
         lastA = a; lastB = b; lastT = t; pushed = true;
         foreach (var r in rids) Write(r, a, b, t);
@@ -1395,9 +1400,14 @@ public sealed class BakedPlayer
     /// Mirrors an AnimationPlayer that stays the clock of the instance (its clips with no bone track): clip
     /// <paramref name="seqId"/> at <paramref name="posSec"/> seconds now, playing at <paramref name="speedScale"/> (or held
     /// when <paramref name="playing"/> is off). A clip other than the one shown fades in over <paramref name="fade"/> seconds
-    /// of clip time; the same clip only takes the position and speed. False without that clip.
+    /// of clip time; the same clip only takes the position and speed. <paramref name="held"/>: the clip is held at its position
+    /// while the player's clock runs at <paramref name="speedScale"/> (a BLEND's TRANSDEST destination, RemotePc.PlayBlended):
+    /// the clip fading out plays on at the speed it had, as the source eases out while playing at its own sequence frequency
+    /// (m_fFrequency is per sequence, NiControllerSequence.cpp:738-745; the ease-out at :339-406), until the fade ends, a
+    /// pause or another clip.
+    /// False without that clip.
     /// </summary>
-    public bool Mirror(int seqId, double posSec, float speedScale, bool playing, double now, float fade, int loop = -1)
+    public bool Mirror(int seqId, double posSec, float speedScale, bool playing, double now, float fade, int loop = -1, bool held = false)
     {
         if (!bake.Clips.TryGetValue(seqId, out var clip)) return false;
         queued = null;
@@ -1409,13 +1419,20 @@ public sealed class BakedPlayer
             {
                 prev = cur; prevLoop = curLoop; phaseB = PhaseA(now); t0B = now;
                 fadeStart = now; fadeLen = fade / Math.Max(Math.Abs(speedScale), 1e-3f);
+                prevSpeed = held ? speed : s; prevPlaysOn = held;
             }
             else { prev = null; fadeLen = 0; }
             cur = clip;
         }
         else
         {
-            if (prev != null) { phaseB = PhaseB(now); t0B = now; }
+            if (prev != null)
+            {
+                phaseB = PhaseB(now); t0B = now;
+                if (!prevPlaysOn) prevSpeed = s;
+                else if (!held && !playing) { prevSpeed = 0; prevPlaysOn = false; }   // a pause stops both
+                else if (speed != 0 && s != 0) prevSpeed *= s / speed;                // a clock change scales both
+            }
             if (fadeLen > 0 && speed != s && s != 0 && speed != 0)
             {
                 double w = Math.Clamp((now - fadeStart) / fadeLen, 0, 1);

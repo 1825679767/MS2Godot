@@ -20,7 +20,7 @@ namespace Ms2Godot.Tests;
 ///   the actor manager's unscaled time (NiControllerSequence.cpp:339-406, 747; NiActorManager.cpp:710-724).
 /// - A hold the PC's StopAnimation (PCBase::FUN_14166e0a0) stops in the middle stays stopped after the duration.
 /// - The baked route: a baked player's blend into a held destination at rate 0.5 fades over the blend's duration (not a cut,
-///   not twice it) with the destination held, and plays on when the hold ends.
+///   not twice it) with the destination held and the source playing on, and plays on when the hold ends.
 /// - The per-frame hold step allocates nothing.
 /// The timed steps run at <see cref="TimeScale"/> (the frame delta and the AnimationPlayer both scale), so a 0.1 s hold spans
 /// several frames at a loaded box's frame rate; <see cref="Done"/> puts the time scale back.
@@ -184,6 +184,14 @@ public partial class RemoteBlendHoldCheck : Node3D
                 Check(prev != null && System.Math.Abs(fadeLen - len) < 1e-3,
                     $"the baked player's blend into the held run fades over {fadeLen:0.###} s ({(prev == null ? "no source" : "a source")}), not {len:0.###} s");
                 Check(bp.Speed == 0, $"the baked player plays the held run at speed {bp.Speed:0.##}");
+                // the source eases out while playing (NiControllerSequence.cpp:339-406), as the skeleton route's blend list
+                // plays it: its position moves through the hold
+                double now = AnimClock.Now;
+                var f0 = bp.FadeAt(now);
+                var f1 = bp.FadeAt(now + 0.02);
+                GD.Print($"remote blend hold: baked: source at {f0.PrevSec:0.####} s, 0.02 s on {f1.PrevSec:0.####} s");
+                Check(f0.Prev != null && f1.Prev != null && System.Math.Abs(f1.PrevSec - f0.PrevSec) > 1e-4,
+                    $"the baked source pose is frozen through the hold ({f0.PrevSec:0.####} s then {f1.PrevSec:0.####} s)");
                 phase = 7;
                 return;
             }
