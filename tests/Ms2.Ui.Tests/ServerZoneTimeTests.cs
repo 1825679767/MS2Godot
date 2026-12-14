@@ -1,4 +1,6 @@
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Shop;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -47,5 +49,33 @@ public class ServerZoneTimeTests
         m.ReportLine("A", "x", 1);
         InZones(kst => Assert.That(m.FormatReportHistory(T + 1),
             Does.StartWith(kst ? "[ 5: 4: 5]" : "[14: 4: 5]"), kst ? "KST" : "CST"));
+    }
+
+    /// <summary>The month reset (type 3) lasts the days of the server zone's month (uishopdialog.cpp:1624-1626): at
+    /// 2026-03-01 02:00 UTC it is March in KST, still February in CST.</summary>
+    [Test]
+    public void ShopMonthResetIsTheServerZoneMonth()
+    {
+        long t = new DateTimeOffset(2026, 3, 1, 2, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        InZones(kst =>
+        {
+            var info = new ShopInfo { ResetType = 3 };
+            new ShopController { ServerTime = () => t }.ReadShopInfo(info);
+            Assert.That(info.ResetInterval, Is.EqualTo((kst ? 31 : 28) * 86400), kst ? "KST" : "CST");
+        });
+    }
+
+    /// <summary>The buy period's days are the server zone's weekday (npcshopproductbase.cpp:311-312 -> npcshopdata.cpp:531-595):
+    /// T is Tuesday in KST, Monday in CST.</summary>
+    [Test]
+    public void ShopBuyDayIsTheServerZoneWeekday()
+    {
+        var shop = new ShopController { ServerTime = () => T };
+        InZones(kst =>
+        {
+            var day = kst ? DayOfWeek.Tuesday : DayOfWeek.Monday;
+            var p = new ShopController.Product { Record = new ShopProduct { Period = new ShopBuyPeriod { HasPart = true, Days = { (int)day } } } };
+            Assert.That(shop.CheckBuyPeriod(p, out _), Is.True, kst ? "KST" : "CST");
+        });
     }
 }

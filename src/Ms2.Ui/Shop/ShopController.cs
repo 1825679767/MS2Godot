@@ -622,7 +622,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         else if (s.ResetType == 2) s.ResetInterval = 7 * 86400;
         else if (s.ResetType == 3)
         {
-            var now = DateTimeOffset.FromUnixTimeSeconds(ServerTime()).LocalDateTime;
+            var now = Ms2.Net.MsTime.LocalTm(ServerTime());   // CMsTime month: the server's zone (uishopdialog.cpp:1624-1626)
             s.ResetInterval = DateTime.DaysInMonth(now.Year, now.Month) * 86400;
         }
     }
@@ -878,9 +878,8 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         }
     }
 
-    static bool IsEarlierDay(long earlierUnix, long laterUnix) =>
-        DateTimeOffset.FromUnixTimeSeconds(earlierUnix).LocalDateTime.Date
-        < DateTimeOffset.FromUnixTimeSeconds(laterUnix).LocalDateTime.Date;
+    /// <summary>The reset day check (uishopdialog.cpp:758 -> timeutil.cpp:320-326): CMsTime days, the server's zone.</summary>
+    static bool IsEarlierDay(long earlierUnix, long laterUnix) => DtEventBoard.IsEarlierDay(earlierUnix, laterUnix);
 
     /// <summary>ResetProducts (@0x141afef10).</summary>
     void ResetProducts(int g)
@@ -1903,7 +1902,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             }
             if (per.HasPart)
             {
-                var local = DateTimeOffset.FromUnixTimeSeconds(now).LocalDateTime;
+                var local = Ms2.Net.MsTime.LocalTm(now);   // CMsTime: the server's zone (npcshopdata.cpp:531-595)
                 if (per.Days.Count > 0 && !per.Days.Contains((int)local.DayOfWeek))
                 {
                     error = Common("s_err_invalid_item_cannot_buy_by_period");
