@@ -4,6 +4,33 @@ using Ms2.Formats.Text;
 
 namespace Ms2.Formats.World;
 
+/// <summary>
+/// One StateSkill's m_strSequence (stateskill.cpp:2241, :2249): the sequence its last motion start played, kept past the
+/// state. Each body that registers a StateSkill keeps its own: a PC (pc.cpp:682) and the ridee it rides (ridee.cpp:370), so
+/// a cast on a mount does not change the rider's, and every remote PC and ridee has one of its own.
+/// </summary>
+public sealed class CastSequenceMemory
+{
+    /// <summary>m_strSequence: the last start's sequence, null before the first.</summary>
+    public string Last { get; private set; }
+
+    /// <summary>
+    /// StateSkill::FUN_1417f0940 (stateskill.cpp:2241-2249) for a motion start of <paramref name="sequence"/>: bNoBlend
+    /// (<see cref="SkillMotion.StartsForced"/>, or without a motion row the same sequence again), then m_strSequence takes the
+    /// sequence.
+    /// </summary>
+    public bool Start(SkillMotion motion, string sequence, bool immediateActive)
+    {
+        bool forced = motion != null ? motion.StartsForced(Last, immediateActive) : sequence == Last;
+        Last = sequence;
+        return forced;
+    }
+
+    /// <summary>The StateSkill a cast of a PC runs (PCBase::vfunc_59, pcbase.cpp:1107-1110): the ridee's while it rides
+    /// (<paramref name="ridee"/> not null), else the PC's own.</summary>
+    public static CastSequenceMemory Owner(CastSequenceMemory pc, CastSequenceMemory ridee) => ridee ?? pc;
+}
+
 /// <summary>One motion of a skill level: the animation sequence it plays, its effect file and what the attack points name.</summary>
 public sealed class SkillMotion
 {
@@ -12,8 +39,19 @@ public sealed class SkillMotion
     /// without it, :1017): an npc's StateSkill goes to idle when the level's last motion ended (stateskill.cpp:2951-2958).</summary>
     public bool DoesPlayIdleOnSkillEnd = true;
     /// <summary>SkillMotionData::m_nStartNoneBlendDelay ("startNoneBlendDelay", skillleveldata.cpp:1204): not 0 plays the
-    /// sequence forced from its start (StateSkill::FUN_1417f0940, stateskill.cpp:2240-2241).</summary>
+    /// sequence forced from its start (StateSkill::FUN_1417f0940, stateskill.cpp:2242-2243).</summary>
     public int StartNoneBlendDelay;
+
+    /// <summary>
+    /// StateSkill::FUN_1417f0940's bNoBlend (stateskill.cpp:2241-2247): the motion's sequence plays forced from its start, with
+    /// no blend from what the body played (PlayAnimation's third argument; CAnimationManager::PlayAnimation, then
+    /// NiActorManager::SetTargetAnimation, whose bForce runs Reset() first, so the next Update activates the sequence at once,
+    /// exe 0x1409a20a0), when it is the state's last sequence again (m_strSequence, <paramref name="lastSequence"/>), the
+    /// motion has a startNoneBlendDelay, it does not play idle on the skill's end, or the skill is immediateActive
+    /// (SkillData m_eImmediateActive not 0, <paramref name="immediateActive"/>).
+    /// </summary>
+    public bool StartsForced(string lastSequence, bool immediateActive) =>
+        SequenceName == lastSequence || StartNoneBlendDelay != 0 || !DoesPlayIdleOnSkillEnd || immediateActive;
     public string MotionEffect;          // effect xml path (Xml pack effect/...), may be null
     /// <summary>
     /// SkillMotionData::m_mapTagEffects ("strTagEffects", skillleveldata.cpp:1180-1188): a text key of the motion's sequence to
@@ -518,7 +556,7 @@ public sealed class SkillTable
     public bool Battle(int skillId) => !notBattle.Contains(skillId);
 
     /// <summary>SkillData m_eImmediateActive (basic/kinds "immediateActive", XmlValue) is not 0: StateSkill::FUN_1417f0940 plays the
-    /// motion's sequence forced from its start (stateskill.cpp:2244-2245).</summary>
+    /// motion's sequence forced from its start (stateskill.cpp:2246-2247).</summary>
     public bool ImmediateActive(int skillId) => immediateActive.Contains(skillId);
 
     /// <summary>The skill's <see cref="SkillStateMove"/>; all zero without the elements.</summary>

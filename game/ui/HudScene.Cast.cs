@@ -1385,7 +1385,7 @@ public partial class HudScene
             live?.TaxiSkillCast(true);
             if (motion != null && !string.IsNullOrEmpty(motion.SequenceName) && me.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
-                    r.AttachId, r.AttachNode))
+                    r.AttachId, r.AttachNode, (castMotions ??= Ms2.Formats.World.SkillTable.For(assets.Packs)).Motion((int)r.Skill.Id, r.Level.Level, r.Motion)))
                 StartOwnAttacks(me, r);
             else if (OwnSkillStateRuns() && me.SkillSequence != null)
                 EnterOwnSkillStateWithoutSequence(me, r);
@@ -2474,7 +2474,7 @@ public partial class HudScene
         {
             played = player.PlaySkillSequence(motion.SequenceName, SkillCast.MotionSpeedScale(r, OwnAttackSpeed()),
                 OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill,
-                motion.WeaponSequenceName, r.AttachId, r.AttachNode);
+                motion.WeaponSequenceName, r.AttachId, r.AttachNode, motion);
             // AnimActivated's offset (stateskill.cpp:771): the charge tick of a skill state this one follows, none otherwise
             if (!running) ownLoop.LeaveSkillState();
             if (played) StartOwnAttacks(player, r);

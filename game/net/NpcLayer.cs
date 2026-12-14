@@ -1731,7 +1731,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead || motion == null) return null;
         string name = motion.SequenceName;
-        bool force = name == i.LastCastSequence || motion.StartNoneBlendDelay != 0 || !motion.DoesPlayIdleOnSkillEnd || immediateActive;
+        bool force = motion.StartsForced(i.LastCastSequence, immediateActive);
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
         i.LastCastSequence = name;
         var seq = i.Model.Kfm.ByName(name);

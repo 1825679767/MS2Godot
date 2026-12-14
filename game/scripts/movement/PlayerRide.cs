@@ -251,16 +251,20 @@ public sealed class Mount
     public double Length(string key) =>
         key != null && Anim.GetAnimationLibrary("").GetAnimation(key) is { } a ? a.Length : 0;
 
+    /// <summary>The ridee's own StateSkill m_strSequence (ridee.cpp:370, stateskill.cpp:2241, :2249), not the rider's.</summary>
+    public readonly Ms2.Formats.World.CastSequenceMemory LastCastSequence = new();
+
     /// <summary>
     /// StateSkill::FUN_1417f0940 (stateskill.cpp:2206-2251) on the ridee: PlayAnimation of the cast's sequence at the
     /// state's speed on the mount's own model (a cast while riding runs the mount's StateSkill, PCBase::vfunc_59,
     /// pcbase.cpp:1107-1110), from its start when it is the one playing (the forced re-entry). <paramref name="key"/> is a
-    /// loaded key (<see cref="SequenceKey"/>).
+    /// loaded key (<see cref="SequenceKey"/>). <paramref name="forced"/>: the state's bNoBlend
+    /// (<see cref="Ms2.Formats.World.SkillMotion.StartsForced"/>), a start with no blend from the mount's last sequence.
     /// </summary>
-    public void PlayCast(string key, float speed)
+    public void PlayCast(string key, float speed, bool forced = false)
     {
         bool again = key == Current;
-        Anim.Play(key, 0.15, speed);
+        Anim.Play(key, forced ? 0 : 0.15, speed);
         if (again) Anim.Seek(0, true);
         Anim.SpeedScale = 1f;
         Current = key;
