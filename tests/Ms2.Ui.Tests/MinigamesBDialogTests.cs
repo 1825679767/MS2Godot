@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Net;
@@ -150,6 +151,24 @@ public class MinigamesBDialogTests
         Assert.That(c.ReopenedAtFieldEnter, Is.False);
         Assert.That(DialogGates.CloseClosable(new UiController[] { c }), Is.EqualTo(1));
         Assert.That(c.IsClosed, Is.True);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheGameMakerConsoleSitsOverTheHudBottomBlock(string set)
+    {
+        // bottom right, 5 in, FUN_1418dd0d0 (the bars - 2, the adventure bar's with feature 0xbd, the margin 193;
+        // uibuiltindialog.cpp:53) above the bottom, so the game menu under it stays free
+        var c = new GameMakerMainDialogController();
+        var h = Load(c, out _);
+        int inset = 21 - 2 + (c.Model.IsFeatureEnabled(0xbd) ? 21 - 2 : 0) + 193;
+        Assert.That(c.BottomInset, Is.EqualTo(inset));
+        // the client's own place (vfunc_43: 8, -5, -5), then this one: the same x, inset - 5 higher
+        h.Align(h.Entity, 8, -5, -5);
+        double x = Rt.ToNumber(h.Get(h.Entity, "x")), y = Rt.ToNumber(h.Get(h.Entity, "y"));
+        c.Layout(1920, 1080);
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "x")), Is.EqualTo(x));
+        Assert.That(Rt.ToNumber(h.Get(h.Entity, "y")), Is.EqualTo(y - (inset - 5)));
     }
 
     // The Design Lab console's script packet (Ugd 0x1e) and its cap: the u16 byte length of the packet string holds 65535 bytes at most, so a longer
