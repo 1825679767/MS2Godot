@@ -764,6 +764,28 @@ public class GuildDialogTests
 
     static GuildJoinRequestForGuild Request(long id) => new() { Id = id, GuildId = 7, CharId = 13, Name = $"bo{id}", Job = 200, Level = 20 };
 
+    /// <summary>FUN_14196da70 (@0x14196da70, uiguilddialog.cpp:2041): buildRequestMemberPage's flag is
+    /// FUN_14028d780(CGuildInfo f154), the guild's "listed in the search" flag the page's m_registSearchGuildCheckBox shows.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptPageChecksTheListedInSearchBoxFromTheGuildsFlag()
+    {
+        var b = InGuild();
+        var c = Load(b);
+        c.OpenCategoryPage("AcceptMember");
+        var box = c.Host.Child("m_registSearchGuildCheckBox", c.AcceptRequestPage);
+        Assert.That(box, Is.Not.Null);
+        void Refresh() => b.Apply(new GuildMessage(0x55) { GuildRequests = new List<GuildJoinRequestForGuild>() });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(b.PropensityFocus != 0), "the flag as the guild has it");
+        b.Apply(new GuildMessage(0x44) { Focus = 1, Value = 0x204 });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(true), "listed");
+        b.Apply(new GuildMessage(0x44) { Focus = 0, Value = 0x204 });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(false), "not listed");
+    }
+
     [Test]
     [GameData]
     public void TheAcceptPagePagesSevenRequests()

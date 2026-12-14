@@ -1250,8 +1250,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("requestSn", MailTexts.IdText(r.Id)),
                 ("imgpath", ImagePath(r.CharId, r.Picture))));
         }
-        // the auto-accept check box is the guild's "listed in the search" flag (FUN_1404d1860): STILL-OPEN, so false
-        Host.Invoke(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, false, rows);
+        // FUN_14028d780(CGuildManager::FUN_1404d1860()) (uiguilddialog.cpp:2041): the guild's "listed in the search" flag (CGuildInfo f154), as an unsigned char
+        bool bAuto = (byte)Book.PropensityFocus != 0;
+        Host.Invoke(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, bAuto, rows);
     }
 
     void OnGuildInfoRefresh()
