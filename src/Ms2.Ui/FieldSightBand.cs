@@ -26,7 +26,7 @@ public static class FieldSightBand
     /// <summary>
     /// FUN_141bd6810's viewer point: the own pc's position <paramref name="own"/>; in the states 0x1b / 0x1c 75 higher; in
     /// the states 5, 6 and 7 the ground point <paramref name="ground"/> (PCBase::FUN_141678710, the shadow's ground point)
-    /// when the pc is less than 225 above it. <paramref name="closeEnough"/> is own.z - ground.z &lt; 1500 (the war fog is
+    /// when the pc is less than 225 above it. <paramref name="closeEnough"/> is own.z - ground.z &lt; 1500 (the war fog, <see cref="WarFogRing"/>, is
     /// drawn then, and the property's range is the sight).
     /// </summary>
     public static Vector3 Viewer(Vector3 own, Vector3 ground, int ownState, out bool closeEnough)

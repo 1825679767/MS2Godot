@@ -344,9 +344,66 @@ public partial class HitSightCheck : Node3D
         Check(System.MathF.Abs(ownAlpha - edge) < 1e-4f && !self.HasHideReason(FieldSightBand.HideReason),
             $"own band: the own pc in its own edge band has alpha {ownAlpha}, not {edge}");
         ownState = 0;
+
+        // ---- the war fog (CWarFogEffect, made and moved by FUN_141bd6810, worldservice_1.cpp:7814-7816) ----
+        band = new FieldProperty.SightRange(450, 30000, 30000, 115, true, 45, false);
+        await Frame();
+        var fog = layer.GetNodeOrNull<WarFog>("WarFog");
+        Check(fog != null, "war fog: no fog with the sight range");
+        if (fog != null)
+        {
+            var mat = fog.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+            Check(fog.Visible && fog.Mesh?.GetSurfaceCount() == 1 && fog.Ring.Radius == 450f && System.MathF.Abs(fog.Ring.Alpha - 0.45f) < 1e-6f,
+                $"war fog: visible {fog.Visible}, radius {fog.Ring.Radius}, alpha {fog.Ring.Alpha}");
+            Check(mat is { NoDepthTest: true }, "war fog: the round ring keeps the depth test");
+            Check(fog.Position.X == own.X && fog.Position.Z == -own.Y, $"war fog: at {fog.Position}, not over the own pc {own}");
+            int built = fog.Built, refits = fog.Refits;
+            await Frame();
+            Check(fog.Built == built && fog.Refits == refits, "war fog: the round ring was built or refit again with nothing changed");
+            // the frame's cost, unfitted (what the Maple2 server sends: Opaque false): no managed bytes
+            var ray = (WarFogRing.RayCast)typeof(RemoteLayer).GetField("warFogRay", Private).GetValue(layer);
+            var at = new System.Numerics.Vector3(own.X, own.Y, own.Z);
+            for (int i = 0; i < 50; i++) fog.Update(450, true, 45, false, at, true, 1000, ray);
+            long before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 300; i++) fog.Update(450, true, 45, false, at, true, 1000, ray);
+            long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            Check(bytes == 0, $"war fog: 300 unfitted updates allocated {bytes} B");
+            GD.Print($"war fog: unfitted update {bytes} B over 300");
+
+            // a fitted ring is laid against the map: a wall 300 along +x stops column 0 (the ray's hit + 50)
+            var wall = new StaticBody3D { CollisionLayer = 1, Position = new Vector3(own.X + 310, 100, -own.Y) };
+            wall.SetMeta(FieldBuilder.GroupMeta, 0);
+            wall.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(20, 400, 400) } });
+            field.AddChild(wall);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            band = new FieldProperty.SightRange(450, 30000, 30000, 115, true, 45, true);
+            await Frame();   // after a physics frame this one's process_frame comes before the layer's _Process
+            await Frame();
+            mat = fog.Mesh?.SurfaceGetMaterial(0) as StandardMaterial3D;
+            var p0 = fog.Ring.Positions[0];
+            var p1 = fog.Ring.Positions[1];
+            var half = fog.Ring.Positions[32 * 3];
+            Check(System.MathF.Abs(p0.X - 350f) < 0.5f && p0 == p1, $"war fog: the fitted column 0 is at {p0} / {p1}, not 350 (the wall's face + 50)");
+            Check(System.MathF.Abs(half.Length() - 400f) < 0.5f, $"war fog: the free column 32 is at {half.Length()}, not 400");
+            Check(mat is { NoDepthTest: false } && fog.Built > built, $"war fog: fitted depth test {mat?.NoDepthTest}, builds {fog.Built}");
+            refits = fog.Refits;
+            await ToSignal(GetTree().CreateTimer(0.05), SceneTreeTimer.SignalName.Timeout);
+            await Frame();
+            Check(fog.Refits > refits, "war fog: the fitted ring was not refit 50 ms later (m_nTick + 10)");
+            wall.QueueFree();
+
+            // high over the ground point the fog is hidden (SetVisible(closeEnough), own.z - ground.z < 1500)
+            layer.OwnGroundDistance = () => 2000f;
+            await Frame();
+            Check(!fog.Visible, "war fog: shown 2000 over the ground");
+            layer.OwnGroundDistance = () => 0f;
+        }
         band = null;
         await Frame();
         Check(ownAlpha == 1f && !self.HasHideReason(FieldSightBand.HideReason), $"own band: the band gone leaves the own pc at {ownAlpha}");
+        await Frame();
+        Check(layer.GetNodeOrNull<WarFog>("WarFog") == null, "war fog: kept after the sight range went away");
 
         Done($"npc {npcId}, skill {skill}, bush player at {PcPos(InBush)}");
     }

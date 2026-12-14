@@ -34,7 +34,8 @@ namespace Ms2.Ui.Hud;
 /// @0x140b278d0 and vfunc_5 @0x140b27900, fieldpropertycli.cpp:197-199; CEffectService::FUN_1411a7e80, effectservice.cpp:1934-1966).
 /// Kind 11 opens/closes UIPhotoStudioMenuDialog (0x4f8f) through <see cref="PhotoStudioApplied"/> (FieldPropertyPhotoStudioCli::vfunc_4
 /// @0x140b27d00 and vfunc_5 @0x140b27d30, fieldpropertycli.cpp:248-250).
-/// STILL-OPEN: the sight range's war fog and npc visibility (FUN_141bd6810's rest).
+/// Kind 6 (<see cref="SightBand"/>) is read each world update by WorldService::FUN_141bd6810 (worldservice_1.cpp:7783-7830):
+/// the sight band over the players and npcs (<see cref="FieldSightBand"/>) and the war fog (<see cref="WarFogRing"/>).
 /// </summary>
 public sealed class FieldProperties
 {

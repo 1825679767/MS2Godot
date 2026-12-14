@@ -33,6 +33,11 @@ public partial class RemoteLayer
     /// <summary>The own pc's IsFaded (PC m_b1204) and fade delay (m_n1200, MyPC::vfunc_113 calls PC::vfunc_113, pc.cpp:1943).</summary>
     bool ownFaded;
     uint ownHitTick;
+    /// <summary>The war fog (WorldService m_a80), made on the first update with the property and dropped with it.</summary>
+    WarFog warFog;
+    WarFogRing.RayCast warFogRay;
+    readonly RayQuery warFogRayQuery = RayQuery.CastRay(WarFogRing.RayMask);
+    Player warFogSelf;
 
     /// <summary>A damage record on the own pc (the target or a dot's target is the own object): its bush fade delay.</summary>
     void OwnHit(uint now) => ownHitTick = Math.Max(1u, now);
@@ -78,7 +83,8 @@ public partial class RemoteLayer
     /// The band's edge fade (the alpha of the other players and the npcs) is ported; the name highlight (SetEntityHighlight)
     /// is dead in the client: it needs WorldService m_a98, which only FUN_141bd7350 sets, and that has no caller in the
     /// recovered source (m_a98 is cleared at :7790 and :10138).
-    /// STILL-OPEN: the war fog; the m_unk_c48 state the client reads before the state machine has one (FUN_14123bea0).
+    /// The war fog: <see cref="UpdateWarFog"/>.
+    /// STILL-OPEN: the m_unk_c48 state the client reads before the state machine has one (FUN_14123bea0).
     /// </summary>
     void UpdateFieldHides(uint now)
     {
@@ -90,13 +96,16 @@ public partial class RemoteLayer
             ownSight.State = 0; ownSight.Alpha = 1f; ownSight.Buff = 1f;
         }
         var own = npcs.OwnPosition();
-        if (SightBand?.Invoke() is { } band && own is { } me)
+        var band = SightBand?.Invoke();
+        if (band == null && warFog != null) DropWarFog();   // m_a80 = 0 without the property (worldservice_1.cpp:7787-7790)
+        if (band != null && own is { } me)
         {
             sightBandOn = true;
             float above = OwnGroundDistance();
             var ground = above == float.MaxValue ? System.Numerics.Vector3.Zero : me - new System.Numerics.Vector3(0, 0, above);
             int ownState = OwnStateId();
             var viewer = FieldSightBand.Viewer(me, ground, ownState, out bool close);
+            UpdateWarFog(band, viewer, close, now, p);
             float sight = FieldSightBand.Sight(band.Range, close);
             if (p != null)
             {
@@ -185,5 +194,40 @@ public partial class RemoteLayer
             }
             r.Pc.SetHideReason(AutoHideZones.HideReason, AutoHideZones.HidesOther(zone, otherZone, rideOff, state, recent));
         }
+    }
+
+    /// <summary>
+    /// FUN_141bd6810's war fog (worldservice_1.cpp:7814-7816): made once (new CWarFogEffect), then FUN_141b73530 with the
+    /// property and the viewer point and SetVisible(closeEnough), every world update with the property and the own pc.
+    /// </summary>
+    void UpdateWarFog(Ms2.Net.Packets.FieldProperty.SightRange band, System.Numerics.Vector3 viewer, bool close, uint now, Player own)
+    {
+        if (warFog == null)
+        {
+            warFog = new WarFog();
+            AddChild(warFog);
+        }
+        warFogRay ??= WarFogRayCast;
+        warFogSelf = own;
+        warFog.Update(band.Range, band.E, band.AlphaPercent, band.G, viewer, close, now, warFogRay);
+    }
+
+    void DropWarFog()
+    {
+        if (IsInstanceValid(warFog)) warFog.QueueFree();
+        warFog = null;
+    }
+
+    /// <summary>The refit's CPhysXHelper::CastRay (warfogeffect.cpp:96-103) in client space, the map's groups past the own body.</summary>
+    bool WarFogRayCast(System.Numerics.Vector3 from, System.Numerics.Vector3 dir, float length, out System.Numerics.Vector3 hit)
+    {
+        hit = default;
+        var to = from + dir * length;
+        var a = new Vector3(from.X, from.Z, -from.Y);
+        var b = new Vector3(to.X, to.Z, -to.Y);
+        var self = warFogSelf != null && IsInstanceValid(warFogSelf) ? warFogSelf.GetRid() : default;
+        if (warFogRayQuery.Nearest(GetWorld3D().DirectSpaceState, a, b, self, WarFogRing.RayMask) is not { } h) return false;
+        hit = new System.Numerics.Vector3(h.Position.X, -h.Position.Z, h.Position.Y);
+        return true;
     }
 }
