@@ -71,6 +71,7 @@ public class SkillMagicControlTests
     [GameData]
     public void TheIonCannonReadsItsMagicControlRow(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row (enable 2, duration 5)");
         // KMS: enable 2, moveSpeed 450, duration 5, no maxDistance; GMS2: enable 1, moveSpeed 450, duration 10, maxDistance 1200
         var (skill, _, attack) = Cannon(env);
         bool kms = env == "MS2_DATA";
@@ -120,6 +121,7 @@ public class SkillMagicControlTests
     [GameData]
     public void TheMagicFollowsTheSteeredGuideWithinMaxDistance(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row has no maxDistance");
         var (_, g, m) = Steered(env);
         Tick(m, T);
         var east = new Vector3(1, 0, 0);
@@ -221,6 +223,7 @@ public class SkillMagicControlTests
     [GameData]
     public void OnlyAnEnableOneGuideMagicHitsAndSplashes(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row is enable 2");
         // FUN_141461bd0 (magicdata.cpp:2063-2067) returns for magicControl enable 2 before any fill: the KMS ion cannon's magic
         // sits on its guide over a mob and sends nothing (no hit, so no piercing splash; explosionByDestroy 0, so no end
         // splash either); the GMS2 row (enable 1, bounceType 3, piercingAttackInterval 500) hits and splashes at the guide

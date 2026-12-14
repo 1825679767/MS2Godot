@@ -24,7 +24,12 @@ namespace Ms2.Net.Tests;
 [DataFixture]
 public class SkillCastingBarSweepTests
 {
-    [Test] [GameData("kms")] public void KmsCastingBarSkills() => Sweep("MS2_DATA", 20);
+    [Test] [GameData("kms")]
+    public void KmsCastingBarSkills()
+    {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS pins (10900263: 48 loops of 0.05 s)");
+        Sweep("MS2_DATA", 20);
+    }
     [Test] [GameData("gms2")] public void Gms2CastingBarSkills() => Sweep("MS2_GMS2_DATA", 20);
 
     /// <summary>The ids of the skill xml whose &lt;ui&gt; has showCastingBar set, with the paramCastingBar text.</summary>

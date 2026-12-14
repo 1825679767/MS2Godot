@@ -412,6 +412,7 @@ public class SkillDamageTableTests
     [DataCase("MS2_GMS2_DATA", "attacks 34574: release 44, grab push off a ground field 6609, on one 5834; pushing grabs 2")]
     public void EveryAttackThatPushesAGrabbedPcIsCounted(string variable, string expected)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("KMS attack counts");
         var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
         int attacks = 0, releases = 0, off = 0, on = 0, grabs = 0;
         foreach (var id in tables.SkillDamage.SkillIds)
