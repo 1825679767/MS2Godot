@@ -92,6 +92,24 @@ public class WebHostPagesTests
     }
 
     [Test]
+    public void TheLoginHeadersAndTokenGoOutInKoreaOnly()
+    {
+        service.Region = () => 2;
+        pages.Open(0, "http://h/a", "tok", 1);
+        links[0].Ready();
+        pages.Poll();
+        pages.Open(0, "http://h/b", "tok", 2);
+        pages.SetWindowType(0, 3);
+        Assert.That(links[0].Sent.Where(s => s.StartsWith("header\t", StringComparison.Ordinal) || s.StartsWith("token\t", StringComparison.Ordinal)),
+            Is.Empty, "region 2: no login headers, no token");
+        service.Region = () => 0;
+        links[0].Sent.Clear();
+        pages.Open(0, "http://h/c", "tok", 2);
+        Assert.That(links[0].Sent.Count(s => s.StartsWith("header\t", StringComparison.Ordinal)), Is.EqualTo(9));
+        Assert.That(links[0].Sent, Does.Contain(L("token", 1, "tok")));
+    }
+
+    [Test]
     public void BlockedAddressesGoOnWhenAllowedElseToTheSystemBrowser()
     {
         service.AddAllowedUrls("^https?://h/");

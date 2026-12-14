@@ -117,9 +117,11 @@ public sealed class WebHostPages : IWebPages
         quitting = false;
     }
 
-    /// <summary>SetLoginInfo's headers for the page's requests; the token goes on the first request only.</summary>
+    /// <summary>SetLoginInfo's headers for the page's requests; the token goes on the first request only. Only in KR (region 0):
+    /// OnBeforeResourceLoad (@0x141613710) adds none elsewhere, and outside KR a page may go on to any address.</summary>
     void SendLogin(Page p, string token, int windowType)
     {
+        if (service.Region() != 0) return;
         var l = Login();
         Send("header", p, "X-ms2-acc-sn", l.AccountId);
         Send("header", p, "X-ms2-char-sn", l.CharacterId);
@@ -177,7 +179,7 @@ public sealed class WebHostPages : IWebPages
 
     public void SetWindowType(int id, int windowType)
     {
-        if (Valid(id) && pages[id] is { } p) Send("header", p, "X-ms2-window-type", windowType);
+        if (Valid(id) && pages[id] is { } p && service.Region() == 0) Send("header", p, "X-ms2-window-type", windowType);
     }
 
     /// <summary>ShowBrowser: the page's focus follows the dialog's (SendFocusEvent).</summary>
