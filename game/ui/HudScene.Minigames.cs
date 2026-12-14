@@ -399,6 +399,23 @@ public partial class HudScene
     /// <summary>The movie's play button (onClickPlay -> OnPlay).</summary>
     internal void GameMakerPlayScripted() { if (GameMakerOpen && gameMaker.Host is { } h) GameMakerClick(h, "m_buttonPlay"); }
 
+    /// <summary>One console action by its button label (Save, Load, Start, Stop, then a listed project's Load, Rename, Delete by
+    /// nth), after the name box got <paramref name="name"/> when it is not null; the line the notice and the title show after.</summary>
+    internal bool GameMakerRowScripted(string label, int nth, string name)
+    {
+        if (!GameMakerOpen) return false;
+        if (name != null) gameMaker.TypeNameScripted(name);
+        return gameMaker.ClickLabelScripted(label, nth);
+    }
+
+    /// <summary>The console's project label text.</summary>
+    internal string GameMakerTitleScripted() => GameMakerOpen && gameMaker.Host is { } h ? h.Get(h.Child("m_labelTitle"), "text")?.ToString() : null;
+
+    /// <summary>Answers the open confirm box (OK) when one is up.</summary>
+    internal bool ConfirmBoxOkScripted() => MessageBoxQueue.Layer is { CurrentBox: { } box } layer && Answer(layer, box);
+
+    static bool Answer(MessageBoxController layer, MessageBoxData box) { layer.OnClick(0, box.Id, "", null); return true; }
+
     static void GameMakerClick(Ms2.Ui.UiHost h, string button) =>
         h.Invoke(h.Child(button), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
     internal bool ArcadeMainOpenScripted() { ToggleArcadeMain(); return ArcadeMainOpen; }

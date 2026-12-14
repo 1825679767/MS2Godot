@@ -246,6 +246,25 @@ public sealed class GameMakerMainDialogController : UiController
         if (b != null) Host.Set(b, "enabled", on);
     }
 
+    /// <summary>The live run's hands: clicks the nth button of the row (the shut console's four, then each listed project's three) that
+    /// carries the label, as a user's click would. False when there is none.</summary>
+    public bool ClickLabelScripted(string label, int nth = 0)
+    {
+        if (Host?.Entity == null) return false;
+        int seen = 0;
+        for (int i = 0, n = Ms2.Avm2.Rt.ToInt32(Host.Get(Host.Entity, "numChildren")); i < n; i++)
+        {
+            if (Host.Invoke(Host.Entity, "getChildAt", (double)i) is not AsDisplayObject ch || ch.Class.Name != "export_btn_type_a") continue;
+            if (Ms2.Avm2.Rt.ToString(Host.Get(ch, "label")) != label || seen++ != nth) continue;
+            Host.Invoke(ch, "dispatchEvent", Host.RT.Construct(Host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The live run's keyboard: puts the text in the name box.</summary>
+    public void TypeNameScripted(string text) { if (nameBox != null) Host.Set(nameBox, "text", text); }
+
     string NameText() => nameBox == null ? "" : (Ms2.Avm2.Rt.ToString(Host.Get(nameBox, "text")) ?? "").Trim();
 
     void ClearName()
