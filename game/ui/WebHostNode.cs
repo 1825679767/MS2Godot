@@ -154,6 +154,7 @@ public partial class PageTexture : Texture2D
     Image image;
     byte[] pixels;
     Sprite2D sprite;
+    ulong walked = ulong.MaxValue;   // the process frame of the last walk for the sprite
 
     public PageTexture() { }   // for the engine; not used
     public PageTexture(int width, int height, As3View view) { Width = width; Height = height; View = view; }
@@ -165,12 +166,16 @@ public partial class PageTexture : Texture2D
     /// <summary>Its sprite in the movie's view is on screen.</summary>
     public bool Shown => Sprite() is { } s && s.IsVisibleInTree();
 
-    /// <summary>The view's sprite that draws this texture, found once (a walk of the view) and kept while it lives.</summary>
+    /// <summary>The view's sprite that draws this texture, found by a walk of the view and kept while it lives. While
+    /// there is none the walk runs at most once a frame, however many input events ask.</summary>
     public Sprite2D Sprite()
     {
         if (sprite != null && IsInstanceValid(sprite) && sprite.Texture == this && sprite.IsInsideTree()) return sprite;
         sprite = null;
-        if (IsInstanceValid(View)) sprite = Find(View);
+        ulong frame = Engine.GetProcessFrames();
+        if (walked == frame || !IsInstanceValid(View)) return null;
+        walked = frame;
+        sprite = Find(View);
         return sprite;
     }
 
