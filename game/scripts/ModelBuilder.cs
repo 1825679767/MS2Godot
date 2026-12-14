@@ -635,7 +635,7 @@ public sealed class ModelBuilder
         int nv = m.Positions.Length / 3;
         var pos = new Vector3[nv];
         for (int i = 0; i < nv; i++) pos[i] = new Vector3(m.Positions[i * 3], m.Positions[i * 3 + 1], m.Positions[i * 3 + 2]);
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();   // AddSurfaceFromArrays copies it
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = pos;
         arrays[(int)Mesh.ArrayType.Index] = m.Indices;
