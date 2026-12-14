@@ -53,6 +53,8 @@ public class InvalidNameRenameTests
         {
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) { TestContext.WriteLine($"{label}: not set"); continue; }
             var checker = Ms2.Formats.Text.BanTextChecker.FromPacks(new PackSet(dir), "en");
+            // the Hangul names are a Korean client's letters: GMS2 data (country 2) refuses them as invalid characters (3), not too long
+            checker.ClientCountry = Ms2.Formats.Text.BanTextChecker.Country.Korea;
             var cases = new (string Name, bool Rename)[]
             {
                 ("Abcdefghijkl", false), ("Abcdefghijklm", true), ("Abcdefghijklmnopqrstuvwx", true), ("A", false),

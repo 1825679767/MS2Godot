@@ -123,7 +123,7 @@ public class ChatAnnouncementTests
 
     /// <summary>FUN_140631830 gets 0 for the item data from the max stat line (unit_140d2a7e0_chatlinkhelpers.cpp:380): a skill level-up
     /// tier ability lists every offered job's skills, not just the jobs the item's limit allows.</summary>
-    [Test, GameData]
+    [Test, GameData, NonParallelizable]
     public void AMaxSpecialTierLineListsEveryJobWhateverTheItemLimit()
     {
         var (_, m0) = Browser();
