@@ -59,8 +59,8 @@ public sealed partial class RemoteLayer
                     continue;
                 }
                 var owner = pose is { } p
-                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false)
-                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false);
+                    ? new MagicOwner(p.Pos, p.RotZ, false, npcs.IsDead(id), NpcBuffStunned(id), Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId)
+                    : new MagicOwner(default, 0, false, true, false, Sight: sight, Pc: false, MyPcId: Tracker.SelfObjectId);
                 magicEndEffects.Clear();
                 npcMagics.Tick(id, npcs.StateOf(id) == 0x10, (int)now, owner, OwnerObjects(id, HitKind.Npc), magicRand,
                     remoteMagicRayCast, magicEndEffects);

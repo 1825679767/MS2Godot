@@ -72,7 +72,8 @@ public sealed partial class RemoteLayer
                 var n = free.Dequeue().Node;
                 if (!GodotObject.IsInstanceValid(n) || n.IsQueuedForDeletion()) continue;
                 // a holder of a field that went, or one still carrying a part its effect's handle did not hold, goes
-                if (n.GetParent() == fx && n.GetChildCount() == 0) { node = n; break; }
+                // a holder hidden by its last magic's cull (MagicSceneEffect.Hidden) is shown again
+                if (n.GetParent() == fx && n.GetChildCount() == 0) { node = n; node.Visible = true; break; }
                 n.QueueFree();
             }
             if (node == null)
@@ -99,12 +100,13 @@ public sealed partial class RemoteLayer
     /// posed at its scene each frame, the effect kept on it by the effect service (FUN_1411a49c0 with the magic scene as the
     /// request's node: <see cref="World.RegionSkills.SpawnOn"/>), stopped with the node once the magic is gone (FUN_1411a6060).
     /// A spawn that failed is not tried again. 0 B per frame past the lists' growth.
-    /// STILL-OPEN: FUN_1411a68f0(m_nEffectId, bHidden) after the spawn (the scene's app-culled flag; CEffect::vfunc_10).
+    /// The scene's app-culled flag (<see cref="MagicSceneEffect.Hidden"/>, CMagic::UpdateCulling) hides the holder and so the
+    /// effect's parts under it (FUN_1411a68f0, the effects' vfunc_10); the node is set only when the flag changes.
     /// </summary>
     sealed class MagicSceneEffects(int casterKind)
     {
         public readonly List<MagicSceneEffect> Now = new();
-        readonly List<(int Key, Node3D Node, int Handle)> shown = new();
+        readonly List<(int Key, Node3D Node, int Handle, bool Hidden)> shown = new();
         readonly MagicHolders holders = new();
         public int Count => shown.Count;
 
@@ -113,7 +115,7 @@ public sealed partial class RemoteLayer
             for (int i = shown.Count - 1; i >= 0; i--)
             {
                 if (IndexOf(Now, shown[i].Key) >= 0) continue;
-                var (_, node, h) = shown[i];
+                var (_, node, h, _) = shown[i];
                 if (h != 0 && fx != null) fx.FadeOut(h, 0);
                 holders.Give(node);
                 shown.RemoveAt(i);
@@ -126,14 +128,19 @@ public sealed partial class RemoteLayer
                 if (k >= 0)
                 {
                     var n = shown[k].Node;
-                    if (n != null && GodotObject.IsInstanceValid(n)) n.GlobalTransform = pose;
+                    if (n != null && GodotObject.IsInstanceValid(n))
+                    {
+                        n.GlobalTransform = pose;
+                        if (shown[k].Hidden != e.Hidden) { n.Visible = !e.Hidden; shown[k] = shown[k] with { Hidden = e.Hidden }; }
+                    }
                     continue;
                 }
                 if (fx == null) continue;
                 var node = holders.Take(fx, pose);
                 int h = fx.SpawnOn(e.File, node, casterKind);
                 if (h == 0) { holders.Give(node); node = null; }
-                shown.Add((e.Key, node, h));
+                else if (e.Hidden) node.Visible = false;
+                shown.Add((e.Key, node, h, node != null && e.Hidden));
             }
             Now.Clear();
         }
@@ -273,6 +280,13 @@ public sealed partial class RemoteLayer
     {
         get => hitEffects;
         set { hitEffects = value; remoteMagics.HitEffects = value; npcMagics.HitEffects = value; }
+    }
+
+    /// <summary>CContentShutdown 0x73 for the remote and npc magics' bounce-off effect (<see cref="OwnTagMagics.BounceEffectShutdown"/>).</summary>
+    public Func<bool> BounceEffectShutdown
+    {
+        get => remoteMagics.BounceEffectShutdown;
+        set { remoteMagics.BounceEffectShutdown = value; npcMagics.BounceEffectShutdown = value; }
     }
 
     /// <summary>The remote's skill state drives its magics' cast records: the entry takes the current record, each fired attack
@@ -491,7 +505,8 @@ public sealed partial class RemoteLayer
             if (remoteMagics.Count(id) == 0) continue;
             var st = r.Pc.States;
             // CMagic's owner tests (magicdata.cpp:1228-1231): IsDead and the owner's buffs' IsStunned (TickBuffEffects' latch)
-            var owner = new MagicOwner(r.Pc.Position, r.Pc.RotationZ, false, st.Dead, r.Buffs?.IsStunned ?? false, Pc: true, Sight: sight);
+            var owner = new MagicOwner(r.Pc.Position, r.Pc.RotationZ, false, st.Dead, r.Buffs?.IsStunned ?? false, Pc: true, Sight: sight,
+                MyPcId: Tracker.SelfObjectId);
             magicEndEffects.Clear();
             remoteMagics.Tick(id, st.Cur == Ms2.Net.Replay.RemotePcStates.StateSkill, (int)now, owner, OwnerObjects(id), magicRand,
                 remoteMagicRayCast, magicEndEffects);

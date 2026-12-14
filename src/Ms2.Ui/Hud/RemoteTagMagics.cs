@@ -97,6 +97,18 @@ public sealed class RemoteTagMagics
         }
     }
 
+    /// <summary>CContentShutdown 0x73 for every owner's bounce-off effect (<see cref="OwnTagMagics.BounceEffectShutdown"/>).</summary>
+    public Func<bool> BounceEffectShutdown
+    {
+        get => bounceEffectShutdown;
+        set
+        {
+            bounceEffectShutdown = value;
+            foreach (var o in owners.Values) o.Magics.BounceEffectShutdown = value;
+        }
+    }
+    Func<bool> bounceEffectShutdown;
+
     /// <summary>The magics of <paramref name="ownerId"/> still kept (0 for an unknown owner).</summary>
     public int Count(int ownerId) => owners.TryGetValue(ownerId, out var o) ? o.Magics.Count : 0;
 
@@ -165,6 +177,7 @@ public sealed class RemoteTagMagics
         {
             owners[ownerId] = o = new Owner();
             if (hitEffects != null) o.Magics.HitEffects = hitEffects;
+            o.Magics.BounceEffectShutdown = bounceEffectShutdown;
             o.Magics.NodePosition = NodeOf(ownerId);
             o.Magics.Guides = guides;
         }

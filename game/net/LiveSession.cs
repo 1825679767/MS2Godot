@@ -2931,6 +2931,7 @@ public partial class LiveSession : Node
         var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), FurnitureBone = FurnitureBoneOf };
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
+        remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
         // WorldService::FUN_141bd1200 finds MyPC too: other players' StateHold on the own mount reads its seats
         remote.SelfPc = id => id == selfObject && player != null && IsInstanceValid(player) ? player : null;
         remote.SelfPassengers = OwnPassengers;
