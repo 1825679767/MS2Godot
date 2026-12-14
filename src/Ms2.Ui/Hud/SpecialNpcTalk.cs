@@ -12,7 +12,8 @@ public static class SpecialNpcTalk
     /// <summary>What the talk does with a mode 10 packet.</summary>
     public enum Action
     {
-        /// <summary>Nothing: sub 1 with no content (:1052-1053), or the page's npc is not on the field and no talk is open.</summary>
+        /// <summary>Nothing: sub 1 with no content (:1052-1053), the page's npc is not on the field and no talk is open, or a
+        /// script with no page (ShowCurrentPage finds none and returns: no send, no close, the open talk stays).</summary>
         None,
         /// <summary>Sub 1: the first content's line in the npc's chat balloon (:1054-1062).</summary>
         Balloon,
@@ -20,15 +21,13 @@ public static class SpecialNpcTalk
         Start,
         /// <summary>ShowCurrentPage (:1075): the talk is open, its page 0 is the packet's.</summary>
         ShowPage,
-        /// <summary>An open talk and a script with no page: ShowCurrentPage runs past the end, SendNpcTalkMode0.</summary>
-        End,
     }
 
     /// <summary>The branch of :1051-1075. <paramref name="npcOnField"/>: FindNpcById(nNpcId) found the npc.</summary>
     public static Action Decide(short sub, int contents, bool talking, bool npcOnField)
     {
         if (sub == 1) return contents == 0 || !npcOnField ? Action.None : Action.Balloon;
-        if (talking) return contents == 0 ? Action.End : Action.ShowPage;
+        if (talking) return contents == 0 ? Action.None : Action.ShowPage;
         if (contents == 0) return Action.None;
         return npcOnField ? Action.Start : Action.None;
     }

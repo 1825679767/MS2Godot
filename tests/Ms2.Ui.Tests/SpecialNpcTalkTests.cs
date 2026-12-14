@@ -15,7 +15,7 @@ public class SpecialNpcTalkTests
     [TestCase(0, 1, false, true, SpecialNpcTalk.Action.Start)]
     [TestCase(2, 2, false, false, SpecialNpcTalk.Action.None, TestName = "FUN_141b200d0 needs the npc on the field")]
     [TestCase(2, 2, true, false, SpecialNpcTalk.Action.ShowPage, TestName = "an open talk shows the page, whatever the npc")]
-    [TestCase(2, 0, true, true, SpecialNpcTalk.Action.End, TestName = "a script with no page ends the open talk")]
+    [TestCase(2, 0, true, true, SpecialNpcTalk.Action.None, TestName = "a script with no page leaves the open talk alone (ShowCurrentPage finds no page)")]
     [TestCase(2, 0, false, true, SpecialNpcTalk.Action.None)]
     public void TheBranchOfTheHandler(short sub, int contents, bool talking, bool npcOnField, SpecialNpcTalk.Action expected) =>
         Assert.That(SpecialNpcTalk.Decide(sub, contents, talking, npcOnField), Is.EqualTo(expected));

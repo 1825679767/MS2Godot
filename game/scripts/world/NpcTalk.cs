@@ -1099,13 +1099,8 @@ public sealed partial class NpcTalk : Node
                             side.Flags = flags;
                             side.OnServerPage(ContentOf(script.Contents[0]), ButtonsWithoutNpc());
                             return;
-                        case SpecialNpcTalk.Action.End:
-                            // ShowCurrentPage past the script's end (:1668-1670 area, FUN_141b215b0): SendNpcTalkMode0
-                            withoutNpc = true;
-                            side?.OnServerEnd();
-                            return;
                         default:
-                            GD.Print($"talk: mode 10 sub {s.Sub} for object {s.NpcId}: {(s.Sub == 1 && s.Script.Contents.Count == 0 ? "no content" : "no such npc")}");
+                            GD.Print($"talk: mode 10 sub {s.Sub} for object {s.NpcId}: {(s.Script.Contents.Count == 0 ? "no content" : "no such npc")}");
                             return;
                     }
                 }
