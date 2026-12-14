@@ -46,10 +46,12 @@ public partial class LiveSession
             ProfileImagePath = (charId, key) => ProfileImageService.Images.Path(charId, key, true),     // FUN_141028be0(character, key, 1, name)
         };
         // a download's end draws the picture on the boards that show it (ProcessResult -> FUN_1414017b0 with the file)
-        ProfileImageService.Marks.Ready += (guildId, key) => r.PictureArrived(true, guildId, key);
-        ProfileImageService.Images.Ready += (charId, key) => r.PictureArrived(false, charId, key);
+        ProfileImageService.Marks.Ready += boardMarksReady = (guildId, key) => r.PictureArrived(true, guildId, key);
+        ProfileImageService.Images.Ready += boardImagesReady = (charId, key) => r.PictureArrived(false, charId, key);
         return r;
     }
+    /// <summary>The boards' Ready handlers on the static picture services, removed when the session leaves (_ExitTree).</summary>
+    Action<long, string> boardMarksReady, boardImagesReady;
     /// <summary>The field's interact draws (World.FieldInteractDraws.Apply): each object state change, set while the field is up.</summary>
     public Action<LiveInteractObject> InteractStateDrawn;
     /// <summary>The field's interact draws (World.FieldInteractDraws.Remove): an object removed (InteractObject mode 10).</summary>

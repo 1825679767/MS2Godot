@@ -1859,6 +1859,9 @@ public partial class LiveSession : Node
     {
         Field.Built -= OnFieldBuilt;
         ProfileImageService.Images.Arrived -= PictureArrived;
+        if (boardMarksReady != null) ProfileImageService.Marks.Ready -= boardMarksReady;     // static events: the boards' fill
+        if (boardImagesReady != null) ProfileImageService.Images.Ready -= boardImagesReady;  // must not outlive the session
+        displayRanking?.Clear();
         exitCts.Cancel();
         CancelPendingMove();
         StopGuide();
