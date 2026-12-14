@@ -1686,7 +1686,7 @@ void fragment() {
                 float o = KeyOffset(zg, zs, eye, fwd, ps.CopyKeyC, ps.CopyKeyR, ps.CopyBox.GetCenter());
                 if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
             }
-            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+            else if (copies == null && ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
             {
                 float o = KeyOffset(zg, zs, eye, fwd, ps.KeyC, ps.KeyR, ps.Box.GetCenter());
                 if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
@@ -1728,7 +1728,7 @@ void fragment() {
             }
             else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
                 into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
-            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+            else if (copies == null && ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
                 into.Add((ps.Node, zg * ps.KeyC, ps.KeyR * zs, zg * ps.Box.GetCenter(),
                           (ps.Def.WorldSpace ? "world quads" : "local quads") + (ps.Def.HasBoundUpdater ? "" : " stored bound") + (ps.Def.Aligned ? " aligned" : ""),
                           ps.Def.Bound));
@@ -1743,7 +1743,7 @@ void fragment() {
         float zs = zg.Basis.Column0.Length();
         foreach (var ps in systems)
         {
-            if (ps.Clones != null || !ps.Keyed || !ps.HasCopyKey || !ps.HasKey || copies == null) continue;
+            if (ps.Clones != null || !ps.Keyed || !ps.HasCopyKey || !ps.HasKey || copies == null || copyCount == 0) continue;
             var each = new List<(Vector3, float)>();
             for (int k = 0; k < copyCount; k++)
                 each.Add((zg * (copies[k] * ps.KeyC), copies[k].Basis.Column0.Length() * ps.KeyR * zs));
@@ -2686,6 +2686,9 @@ void fragment() {
         int n = ps.Count, total = n * copyCount;
         if (total == 0)
         {
+            // nothing drawn, so no key: a hidden or empty instancing is not put in the alpha sort list
+            // (NiInstancingUtilities::ComputeWorldBound, NiInstancingUtilities.cpp:1128-1129)
+            ps.HasCopyKey = false;
             if (ps.LastCount != 0) { ps.MM.VisibleInstanceCount = 0; ps.LastCount = 0; }
             return;
         }
