@@ -152,7 +152,7 @@ public partial class Player
     };
 
     /// <summary>The state's own sub id (FUN_14166cc80, mypc.cpp:2323): Walk 0x18 (statewalk.cpp:86; the gamepad 0x19 is not modelled), Swim 0x84,
-    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1, or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash their m_n10; Fall 0.</summary>
+    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1 (7 on water), or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash their m_n10; Fall 0.</summary>
     byte SubOf(MoveState s)
     {
         // The mount's RunX ids (the flag m_unk_b80, FUN_141676b70, which Ridee::UpdateRunEffects sets): Walk 0x17, Swim 0x85,
@@ -166,7 +166,8 @@ public partial class Player
             MoveState.Swim => SwimRunX ? (byte)0x85 : (byte)0x84,
             MoveState.Jump => (byte)jumpSub,
             MoveState.Land => landRunX ? (byte)0x87 : (byte)0x86,
-            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.CraftIdleSub(RunX ? 0xc : 1, Craft.CubeMode1, Craft.HoldsLift),   // 9 / 8 in a craft (StateIdle::vfunc_9)
+            // 7 on water (StateIdle::vfunc_9's MyPC branch, stateidle.cpp:300-318), 9 / 8 in a craft
+            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift),
             MoveState.Ladder => (byte)lsub,
             MoveState.Rope => (byte)rsub,
             MoveState.Climb => (byte)csub,
