@@ -327,7 +327,9 @@ public partial class HudScene
     /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp
     /// :314) -> MyPC::FUN_141525480 (mypc.cpp:2379) -> vfunc_102. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
     /// the stun) is not asked: a held state flag does not refuse it; vfunc_102's FUN_141525580 (states 0x2b / 0x2f, the
-    /// 0x20 state's FUN_1417cd060, mypc.cpp:2434-2443) does (<see cref="OwnUseAllowed"/>).
+    /// 0x20 state's FUN_1417cd060, mypc.cpp:2434-2443) does (<see cref="OwnUseAllowed"/>). The record goes to vfunc_102
+    /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs: StateSkill::FUN_1417eeb10's press filter
+    /// (stateskill.cpp:2996-3016) is only on the key route.
     /// </summary>
     void ClickedSlotSkill(uint skillId)
     {
@@ -342,13 +344,13 @@ public partial class HudScene
             var req = OwnCastRequest(me, 0, 1, 0);
             FillCastWorld(w, me, false);
             var res = SkillCast.ItemRequest(w, castWorld, req, outcome.SkillId, outcome.ItemUid);
-            if (res.Record is { } r) RouteOwn(r);
+            if (res.Record is { } r) UseOwnRecord(me, r);   // FUN_140a62d30's vfunc_102 (inventory.cpp:1326)
             else if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
             return;
         }
         if (outcome.Kind != QuickSlotEdit.SlotUseKind.JobSkill) return;
         if (GetTree().GetFirstNodeInGroup(Player.Group) is Player p && RequestOwnUse(p, w, skillId, outcome.HasSequence) is { } jr)
-            RouteOwn(jr);
+            UseOwnRecord(p, jr);   // MyPC::FUN_141525480 -> vfunc_102 (mypc.cpp:2387), not the skill state's press
     }
 
     /// <summary>
@@ -384,7 +386,7 @@ public partial class HudScene
         }
         // the learnt job skill's MyPC::FUN_141525480 (unit_14092f420_accountsessionstate.cpp:320-331)
         if (QuickSlotEdit.JobSkillUse(w, skillId, out bool remap) && RequestOwnUse(me, w, skillId, remap) is { } r)
-            RouteOwn(r);
+            UseOwnRecord(me, r);
     }
 
     SlotWorld castKeyWorld;

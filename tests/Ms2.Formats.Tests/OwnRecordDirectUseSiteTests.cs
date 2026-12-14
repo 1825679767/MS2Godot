@@ -17,6 +17,8 @@ public class OwnRecordDirectUseSiteTests
 {
     [TestCase("TickPetAutoPotion")]
     [TestCase("CastItemSkill")]
+    [TestCase("ClickedSlotSkill")]
+    [TestCase("UseSkillById")]
     public void TheRecordGoesToTheOwnUseNotThePressRoute(string root)
     {
         var hud = HudText();
