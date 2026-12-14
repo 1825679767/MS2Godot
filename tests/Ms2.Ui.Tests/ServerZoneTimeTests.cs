@@ -38,4 +38,14 @@ public class ServerZoneTimeTests
         InZones(kst => Assert.That(c.LocalTime(T),
             Is.EqualTo(kst ? new DateTime(2026, 12, 8, 5, 4, 5) : new DateTime(2026, 12, 7, 14, 4, 5)), kst ? "KST" : "CST"));
     }
+
+    /// <summary>The report history's "[%2d:%2d:%2d]" line times: CMsTime of the line's server time (uimessenger.cpp:3412-3415).</summary>
+    [Test]
+    public void ReportHistoryTimesAreInTheServerZone()
+    {
+        var m = new MessengerBrowser { ServerTime = () => T };
+        m.ReportLine("A", "x", 1);
+        InZones(kst => Assert.That(m.FormatReportHistory(T + 1),
+            Does.StartWith(kst ? "[ 5: 4: 5]" : "[14: 4: 5]"), kst ? "KST" : "CST"));
+    }
 }
