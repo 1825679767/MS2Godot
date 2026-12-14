@@ -274,6 +274,41 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The downloaded guild mark of a file name, or null while it is not there.</summary>
     public static Texture2D MarkTexture(string name) => Load(GuildDir, name, markTextures);
 
+    /// <summary>The cached picture of a file name in a download folder (<see cref="Dir"/>, <see cref="GuildDir"/> or
+    /// <see cref="WeddingDir"/>); a cache lookup only, nothing is read.</summary>
+    public static bool TryCached(string dir, string name, out Texture2D t)
+    {
+        t = null;
+        if (CacheOf(dir) is not { } cache || !Ms2.Ui.UgcPaths.SafeFileName(name) || !cache.TryGetValue(name, out var it)) return false;
+        t = it;
+        return true;
+    }
+
+    /// <summary><see cref="Load"/> off the main thread: a file already in the download folder is decoded on a worker (as
+    /// <see cref="Fetch"/> decodes a download) and cached on the main thread, then <paramref name="done"/> says whether the
+    /// picture is cached now. A file that is not such a picture is deleted, as Load does.</summary>
+    public static void Warm(string dir, string name, Action<bool> done)
+    {
+        var s = instance;
+        if (s == null || !s.IsInsideTree() || CacheOf(dir) is not { } cache || !Ms2.Ui.UgcPaths.SafeFileName(name)) { done(false); return; }
+        if (cache.TryGetValue(name, out _)) { done(true); return; }
+        string g = FileAccess.FileExists(dir + name) ? UnderUgc(dir + name) : null;
+        if (g == null) { done(false); return; }
+        var into = new Decoded();
+        s.decoding.Add((System.Threading.Tasks.Task.Run(() => s.DecodeOffThread(g, into)), into, img =>
+        {
+            bool ok = img != null;
+            if (ok) cache.Set(name, ImageTexture.CreateFromImage(img));
+            else if (FileAccess.FileExists(dir + name)) DirAccess.RemoveAbsolute(dir + name);
+            img?.Dispose();
+            done(ok);
+        }));
+        s.SetProcess(true);
+    }
+
+    static LruCache<string, ImageTexture> CacheOf(string dir) =>
+        dir == Dir ? textures : dir == GuildDir ? markTextures : dir == WeddingDir ? weddingTextures : null;
+
     /// <summary>The downloaded wedding profile picture of a file name, or null while it is not there.</summary>
     public static Texture2D WeddingTexture(string name) => Load(WeddingDir, name, weddingTextures);
 
