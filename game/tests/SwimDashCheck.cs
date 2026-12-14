@@ -22,7 +22,8 @@ namespace Ms2Godot.Tests;
 /// - the EP under the level's EP at the one second check goes to StateSwim with refusal 7 (FUN_1417df6a0,
 ///   statemanager.cpp:782-803; :114-118), and so does the skill's own use check refusing, on any frame;
 /// - the server's mode 6 refusal of 0x1c goes to StateIdle (scenestategame.cpp:3440-3447, statemanager.cpp:682-685);
-/// - a frame of the dash allocates nothing.
+/// - a frame of the dash allocates nothing;
+/// - the idle's sync records carry sub 7 on the water and 1 on land (the state's m_n10, mypc.cpp:2323).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class SwimDashCheck : Node3D
@@ -30,6 +31,7 @@ public partial class SwimDashCheck : Node3D
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     readonly List<string> events = new();
+    readonly List<int> idleSubs = new();
     Player pc;
     MethodInfo step;
     readonly object[] stepArgs = { (double)Dt };
@@ -68,6 +70,7 @@ public partial class SwimDashCheck : Node3D
         pc.SwimDashEffectStart += () => events.Add("effect start");
         pc.SwimDashEffectStop += () => events.Add("effect stop");
         step = typeof(Player).GetMethod("Step", BindingFlags.Instance | BindingFlags.NonPublic);
+        pc.StateSyncOut += list => { foreach (var (r, _) in list) if (r.State == 1) idleSubs.Add(r.SubState); };
     }
 
     // a floor 12000 x 12000, its top at y 150
@@ -186,6 +189,13 @@ public partial class SwimDashCheck : Node3D
         Steps(Dt);
         Where("no input");
         Expect(pc.ClientStateId == 1, $"no input: state {pc.ClientStateId:x}");
+        // the idle's records on the water carry sub 7 (StateIdle::vfunc_9's MyPC branch sets m_n10 = 7 on water,
+        // stateidle.cpp:300-318; the record's sub is the state's m_n10, mypc.cpp:2323), the land idle's 1
+        idleSubs.Clear();
+        pc.Live = true;                // the records go out only live
+        Steps(1.5f);
+        pc.Live = false;
+        Expect(idleSubs.Count > 0 && idleSubs.All(n => n == 7), $"water idle record subs [{string.Join(", ", idleSubs)}]");
 
         // the EP under the level's at the one second check
         Swim();
@@ -234,5 +244,10 @@ public partial class SwimDashCheck : Node3D
         Steps(0.3f);
         float land = Speed(0.1f);
         Expect(land < 1, $"idle on land still moves at {land:0}");
+        idleSubs.Clear();
+        pc.Live = true;                // the records go out only live
+        Steps(1.5f);
+        pc.Live = false;
+        Expect(idleSubs.Count > 0 && idleSubs.All(n => n == 1), $"land idle record subs [{string.Join(", ", idleSubs)}]");
     }
 }

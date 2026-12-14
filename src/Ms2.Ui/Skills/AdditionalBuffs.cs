@@ -693,6 +693,13 @@ public sealed class AdditionalBuffList
     }
 
     /// <summary>
+    /// PCBase::vfunc_21 (@0x14166bb60, pcbase.cpp:930-936) and Ridee::vfunc_21 (@0x1417053a0, ridee.cpp:575-584, the
+    /// rider's list): every body rotation a PC (or its ridee) is given takes the list's fixed Z rotation in place of its own
+    /// z when TryGetFixedZRotation has one (not 0).
+    /// </summary>
+    public float FixRotationZ(float z) => FixedZRotation is var f && f != 0f ? f : z;
+
+    /// <summary>
     /// GetForceApplyTarget @0x140970b10 (additionalcli_2.cpp:593), m_nForceApplyTarget as FUN_140972a00 (:1096) sums it: the OR
     /// of the levels' forceApplyTarget over the enabled, unsuspended effects.
     /// </summary>

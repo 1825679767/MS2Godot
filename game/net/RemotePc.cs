@@ -54,6 +54,13 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>In cube mode with the craft's carried model built (IsInCubeMode, HasGuide2): the craft walk, jump and land
     /// sequences.</summary>
     public bool CarriesGuide2 { get; set; }
+    /// <summary>The pc's craft state (PC m_nCubeModeFFC and the craft), for IsInCubeMode.</summary>
+    public Ms2.Ui.CubeCraftState CubeState;
+    public bool InCubeMode => CubeState?.InCubeMode == true;
+    /// <summary>PC::GetSwimGem's data for this pc (feature, worn usable gem of type 6, its swim table row): the gem's kf,
+    /// null without one (LiveSession.SwimGemOf).</summary>
+    public System.Func<string> SwimKfOf;
+    public string SwimKf => SwimKfOf?.Invoke();
     /// <summary>A step's or landing's ground effects that passed PlayEffects' tests: action, ground material, feet (Godot)
     /// and facing (radians about up).</summary>
     public Action<string, string, Vector3, float> Effects;
@@ -73,6 +80,28 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.PlatformCarry Carry => carry;
     /// <summary>The session's breakable markers, for the platform carry (a PC's and a ridee's: Ridee is a PCBase, ridee.h:39); null: none.</summary>
     public Ms2.Ui.BreakableObjects Platforms;
+
+    /// <summary>WorldService::FindMarkerByName (worldservice_1.cpp:4321-4327) over <see cref="Platforms"/>: the marker's
+    /// position (m_ptPos, field axes).</summary>
+    public bool FindMarker(string name, out System.Numerics.Vector3 position)
+    {
+        var m = Platforms?.Find(name);
+        position = m != null ? new((float)m.Position.X, (float)m.Position.Y, (float)m.Position.Z) : default;
+        return m != null;
+    }
+
+    /// <summary>PCBase::FUN_141678290 (pcbase.cpp:3453-3457): a record's marker becomes this body's carry anchor.</summary>
+    public void AnchorMarker(string name, System.Numerics.Vector3 position) =>
+        carry.Anchor(Platforms?.Find(name)?.Name ?? name, new Ms2.Formats.Model.Vec3(position.X, position.Y, position.Z));
+
+    /// <summary>The viewer's camera gate on the turn toward the target yaw (PCBase::vfunc_68, pcbase.cpp:1864-1869); null:
+    /// always turns. Set by the active field (<see cref="Field.RemoteCameraLetsTurn"/>).</summary>
+    public static System.Func<RemotePc, bool> CameraTurnGate;
+    public bool CameraLetsTurn => CameraTurnGate?.Invoke(this) ?? true;
+
+    /// <summary>The buff list whose fixed Z rotation every rotation of this body takes (PCBase::vfunc_21, pcbase.cpp:930-936:
+    /// the PC's own; Ridee::vfunc_21, ridee.cpp:575-584: the rider's); null: none.</summary>
+    public Ms2.Ui.Skills.AdditionalBuffList FixedZBuffs;
     // the sequence the states asked for
     int currentAct = -1; string currentName; bool currentSetFirst;
 
@@ -197,7 +226,11 @@ public sealed partial class RemotePc : IRemotePc
     public float RotationZ
     {
         get => rotZ;
-        set { rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0); }
+        set
+        {
+            if (FixedZBuffs != null) value = FixedZBuffs.FixRotationZ(value);   // vfunc_21: TryGetFixedZRotation
+            rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0);
+        }
     }
 
     /// <summary>GameObjectController::IsOnGround (gameobjectcontrollerphysxhelpers.cpp:487-490): the last move touched down
@@ -600,6 +633,24 @@ public sealed partial class RemotePc : IRemotePc
     public float? ClimbWallFacing(System.Numerics.Vector3 feet, float rotZ) =>
         Body.IsInsideTree() && Probe.WallNormal(WorldOf(feet), GodotForward(rotZ)) is { } n ? RotZOf(-n, rotZ) : null;
 
+    /// <summary>StateClimb::FUN_1417bd6c0's ray (state.cpp:1305-1316): the hit's owner other than the hit report's
+    /// (<see cref="SetHitEntity"/>) and its marker among <see cref="Platforms"/>.</summary>
+    public bool ClimbMarkerRay(System.Numerics.Vector3 from, bool up, out float velocityZ, out float dist)
+    {
+        velocityZ = dist = 0f;
+        if (Platforms == null || !Body.IsInsideTree()) return false;
+        var w = WorldOf(from);
+        var to = w + (up ? Vector3.Up : Vector3.Down) * 50f;
+        if (rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, w, to, Body.GetRid(), ClimbProbe.ClimbGroups) is not { } h) return false;
+        var collider = GodotObject.InstanceFromId(h.ColliderId);
+        if (!ColliderTags.Owner(collider, h.Shape, out ulong id, out int sub) || (id == hitOwner && sub == hitSub)) return false;
+        var marker = Platforms.Find(ColliderTags.Of(collider, h.Shape).Breakable);
+        if (marker == null) return false;
+        velocityZ = (float)marker.Velocity.Z;
+        dist = w.DistanceTo(h.Position);
+        return true;
+    }
+
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
     /// on the player (a string to StringName conversion each call).</summary>
@@ -835,6 +886,8 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.FunctionCubes.Cube NurturingTarget;
     /// <summary>StateTaxiCall's phases while this player calls a taxi (<see cref="LiveSession.RemoteTaxiCall"/>).</summary>
     public Ms2.Ui.TaxiCallState TaxiCall;
+    /// <summary>StateCashCall's phases while this player calls an air taxi or a cash vehicle (<see cref="LiveSession.RemoteCashCall"/>).</summary>
+    public Ms2.Ui.CashCallState CashCall;
 
     /// <summary>The rest of PC::vfunc_23(!shown) (pc.cpp:4640-4653): the tails shown or hidden.</summary>
     public System.Action<bool> BodyShownSet;

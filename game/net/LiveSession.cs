@@ -3425,7 +3425,7 @@ public partial class LiveSession : Node
         player.ServerTick = () => game?.Session.ServerTick ?? 0;
         player.CameraModeType = () => triggerField != null && IsInstanceValid(triggerField) ? triggerField.CameraModeId : 2;
         SyncDeadFlag();   // an own FieldAddUser with no health: the flag, no state (scenestategame.cpp:11185)
-        player.InteractAnimEnded += () => reactState?.SequenceEnded();
+        player.InteractAnimEnded += () => { reactState?.SequenceEnded(); InteractObjects?.EndOwnResult(); };   // StateInteraction::EndOfSequence (0x8b / 0x8c)
         player.StateSyncOut += records => SendSync(records, false);
         player.RideSyncOut += records => SendSync(records, true);   // StateRideeController::vfunc_0 (state.cpp:537-562)
         player.HeldStateEntered += st => HeldItem.EnterState(st, Send);

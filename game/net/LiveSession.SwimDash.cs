@@ -93,16 +93,15 @@ public partial class LiveSession
     /// </summary>
     internal SwimGems.Gem SwimGemOf(int objectId)
     {
-        var packs = PackSet.Shared(Settings.DataDir);
         if (gemSwimFeature == null)
         {
-            try { gemSwimFeature = LobbyFeatures.IsEnabledByName(packs, FeatureTable.Names[SwimGems.Feature - 1]); }
+            try { gemSwimFeature = LobbyFeatures.IsEnabledByName(PackSet.Shared(Settings.DataDir), FeatureTable.Names[SwimGems.Feature - 1]); }
             catch (System.Exception e) { GD.Print($"live: feature table unavailable ({e.Message})"); gemSwimFeature = false; }
         }
         if (gemSwimFeature != true) return null;
         int id = World.NpcEmoticons.Live?.WornGemId(objectId, SwimGems.GemType) ?? 0;
         if (id == 0) return null;
-        swimGems ??= SwimGems.Load(packs);
+        swimGems ??= SwimGems.Load(PackSet.Shared(Settings.DataDir));   // the pack lookup only on the first gem (per-frame callers)
         return swimGems.Find(id);
     }
 

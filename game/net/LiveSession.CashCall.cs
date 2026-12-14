@@ -220,6 +220,84 @@ public partial class LiveSession
     /// <summary>The own pc goes (a field move): the state goes with it, nothing is sent and no notice shows.</summary>
     void DropCashCall() => cashCall = null;
 
+    /// <summary>StateCashCall on another player (statecashcalldata.cpp:148-420; FUN_1417b8370 is the state's owner, so the body hides
+    /// and shows on that player): the own call's phases (<see cref="CashCallState"/> with Local false, so no bar, held item,
+    /// request or notice, and GetDuration 200 ms less), the station effect in front of that player as object kind 3
+    /// (SpawnEffect @0x1410238d0, :419). The phases end with Idle.</summary>
+    internal CashCallState RemoteCashCall(Ms2.Net.Replay.RemotePcStates st, RemotePc owner, int kind)
+    {
+        var k = Constants();
+        var call = new CashCallState(new RemoteCashCallHost(this, st, owner));
+        call.Begin(kind, 0, 0, CashCallState.Duration(kind, (key, def) => k?.Int(key, def) ?? def, false), false);
+        return call;
+    }
+
+    /// <summary>The parts of <see cref="ICashCallHost"/> another player's call reaches; the bar, item, request and notices are MyPC's.</summary>
+    sealed class RemoteCashCallHost : ICashCallHost
+    {
+        readonly LiveSession s;
+        readonly Ms2.Net.Replay.RemotePcStates st;
+        readonly RemotePc owner;
+        public RemoteCashCallHost(LiveSession s, Ms2.Net.Replay.RemotePcStates st, RemotePc owner) { this.s = s; this.st = st; this.owner = owner; }
+
+        bool Alive => owner != null && IsInstanceValid(owner.Body);
+        public void Send(IOutPacket packet) { }
+        public bool UseItem(long uid, string argument) => false;
+        public string ItemName(long uid) => null;
+        public void SystemNotice(string text) { }
+        public string Common(int id) => MessageBoxData.Common(id);
+        public int MedicLeaveDelayMs() => (int)((LiveSession.Constants()?.Float("CashCallMedicLeaveDelay", 0f) ?? 0f) * 1000.0f);
+        public void ReleaseHeldItem() { }
+
+        public string CommonResource(string key)
+        {
+            try { return Ms2.Ui.GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir), GameOptions.StringLanguage).CommonResource(key); }
+            catch { return ""; }
+        }
+
+        public void StartCasting(string text, int durationMs) { }
+        public void CancelCasting() { }
+        public void PlayAnimation(string name) { if (Alive) owner.PlayNamed(name, 1f); }
+        // PlayAnimationById(0): IDLE at the body's rate, no restart
+        public void PlayIdle() { if (Alive) owner.PlayAction(Ms2.Net.Replay.RemotePcStates.ActIdle, owner.AnimSpeed, false); }
+        public void EnterIdle() => st.ChangeState(Ms2.Net.Replay.RemotePcStates.StateIdle);
+        public void SetShown(bool shown) { if (Alive) owner.SetBodyShown(shown); }
+
+        public void SpawnEffect(string path)
+        {
+            if (!Alive || string.IsNullOrEmpty(path) || !owner.Body.IsInsideTree()) return;
+            float z = owner.RotationZ;     // the godot yaw in degrees, as Player.FacingRotZ
+            var (dx, dy, _) = Ms2.Ui.CashCall.SpawnPlace(z);
+            if (LiveCheck) GD.Print($"live: remote cash call effect {path}");
+            s.remote?.PlayEffect(path, owner.Body.GlobalPosition + new Vector3(dx, 0, -dy), Mathf.DegToRad(Ms2.Ui.CashCall.SpawnYaw(z)),
+                                 Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        }
+    }
+
+    static readonly string[] SmallIntTexts = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+
+    /// <summary>FUN_1405a7e80(n): the int as text, the small kinds from a table (no per-frame string).</summary>
+    static string IntText(int n) => (uint)n < 10 ? SmallIntTexts[n] : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// The own state the move model keeps on the idle body, for the own records (MyPC::FUN_141524a80, mypc.cpp:2308: a new record
+    /// when the state id changes). Its data is the state data's vfunc_1: StateCashCallData (@0x141022aa0) and
+    /// StateHomeConvenientData (@0x140ddcf90) write the kind as text, StateTaxiCallData (statetaxicalldata.cpp:136-140) the taxi
+    /// id, StateInteractData (@0x1417d0cb0) the object id and the reaction's animation (<see cref="LiveInteractObjects.OwnSub"/>).
+    /// </summary>
+    void SetIdleStateRecord()
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        var io = InteractObjects;
+        if (io != null && io.OwnSub != 0 && player.State != Player.MoveState.Idle) io.EndOwnResult();
+        Player.IdleStateRecord r = default;
+        if (cashCall is { Finished: false } c) r = new Player.IdleStateRecord { Id = CashCall.StateId, Sub = (byte)c.Phase, Text = IntText(c.Kind) };
+        else if (homeCall is { Finished: false } h) r = new Player.IdleStateRecord { Id = HomeConvenient.StateId, Sub = (byte)h.Phase, Text = IntText(h.Kind) };
+        else if (taxiCall is { Finished: false } t) r = new Player.IdleStateRecord { Id = CashCall.StateTaxiCall, Sub = (byte)t.Phase, Text = t.TaxiIdText };
+        else if (io != null && io.OwnSub != 0) r = new Player.IdleStateRecord { Id = 0x19, Sub = (byte)io.OwnSub, Data = io.OwnRow, Text = io.OwnAnim };
+        player.IdleState = r;
+    }
+
     sealed class CashCallHost : ICashCallHost
     {
         readonly LiveSession s;

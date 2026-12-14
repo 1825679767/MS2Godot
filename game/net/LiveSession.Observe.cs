@@ -16,6 +16,9 @@ public partial class LiveSession
     /// <summary>The watched pc's place for the camera (<see cref="RemoteLayer.RootPositionOf"/>); null when it is gone.</summary>
     public Godot.Vector3? PcCameraPosition(int objectId) => remote?.RootPositionOf(objectId);
 
+    /// <summary>The watched pc (<see cref="RemoteLayer.PcOf"/>); null when it is gone.</summary>
+    public RemotePc PcOf(int objectId) => remote?.PcOf(objectId);
+
     /// <summary>The watched pc's rotation z in degrees (<see cref="RemoteLayer.UserRotZ"/>); null when it is gone.</summary>
     public float? PcRotZ(int objectId) => remote?.UserRotZ(objectId);
 

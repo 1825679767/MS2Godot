@@ -193,6 +193,10 @@ public sealed class CashCallState
     public long ItemUid { get; private set; }
     public int FieldId { get; private set; }
     public bool Running => !Finished;
+    /// <summary>The owner is the local player (FUN_1417b84b0 / FUN_1417b8560 not null). Another PC's call (a record's
+    /// StateCashCall) has no +100 ms, no held item release, no casting bar, no request and no notices; its effect is object 3
+    /// (SpawnEffect, statecashcalldata.cpp:419).</summary>
+    public bool Local { get; private set; } = true;
 
     /// <summary>GetEffectName (@0x141023b50): the animation the owner plays.</summary>
     public static string AnimationName(int kind) => kind switch
@@ -228,19 +232,22 @@ public sealed class CashCallState
         return ms;
     }
 
-    /// <summary>vfunc_4 for the local player with StateCashCallData(kind, item, field), for <paramref name="durationMs"/>
-    /// (<see cref="Duration"/>).</summary>
-    public void Begin(int kind, long itemUid, int fieldId, int durationMs)
+    /// <summary>vfunc_4 with StateCashCallData(kind, item, field), for <paramref name="durationMs"/> (<see cref="Duration"/>).
+    /// <paramref name="local"/> false: another PC's (statecashcalldata.cpp:172-186 run for the local player only).</summary>
+    public void Begin(int kind, long itemUid, int fieldId, int durationMs, bool local = true)
     {
         Kind = kind;
         ItemUid = itemUid;
         FieldId = fieldId;
+        Local = local;
         Sent = false;
         Finished = false;
         Phase = Cast;
         host.PlayAnimation(AnimationName(kind));
         elapsed = 0;
-        end = durationMs + 100;
+        end = durationMs;
+        if (!local) return;
+        end += 100;
         host.ReleaseHeldItem();     // :177-178, after the animation and before the bar
         host.StartCasting(host.Common(kind == 6 ? BankCastTextId : CastTextId) ?? "", durationMs);
     }
@@ -275,9 +282,12 @@ public sealed class CashCallState
     public void LeaveState()
     {
         if (Finished) return;
-        if (!Sent && ItemUid != 0 && host.ItemName(ItemUid) is { } name)
-            host.SystemNotice(Ms2.Quest.ClientFormat.Format(host.Common(NotUsedNoticeId) ?? "", name));
-        host.CancelCasting();
+        if (Local)
+        {
+            if (!Sent && ItemUid != 0 && host.ItemName(ItemUid) is { } name)
+                host.SystemNotice(Ms2.Quest.ClientFormat.Format(host.Common(NotUsedNoticeId) ?? "", name));
+            host.CancelCasting();
+        }
         host.SetShown(true);
         Sent = false;
         Finished = true;
@@ -294,7 +304,7 @@ public sealed class CashCallState
     /// <summary>OnCastEnd (@0x1410233d0).</summary>
     void OnCastEnd()
     {
-        host.CancelCasting();
+        if (Local) host.CancelCasting();
         string key = StationEffectKey(Kind);
         string effect = key == null ? "" : host.CommonResource(key) ?? "";
         if (effect.Length != 0)
@@ -318,18 +328,18 @@ public sealed class CashCallState
     /// notice 0x98 for kind 5, 100 ms otherwise.</summary>
     void OnLeave()
     {
-        SendRequest();
+        if (Local) SendRequest();
         int wait = 100;
         if (Kind is 1 or 2 or 3 or 4) wait = 3000;
         else if (Kind == 5)
         {
             wait = host.MedicLeaveDelayMs();
-            host.SystemNotice(host.Common(MedicLeaveNoticeId) ?? "");
+            if (Local) host.SystemNotice(host.Common(MedicLeaveNoticeId) ?? "");
         }
         Next(Away, wait);
     }
 
-    /// <summary>SendRequest (@0x141023650): no item: RequestTaxi mode 3 (kinds 1 and 2) or 4 (kind 3) with the field; an item: its use
+    /// <summary>SendRequest (@0x141023650), the local player's only: no item: RequestTaxi mode 3 (kinds 1 and 2) or 4 (kind 3) with the field; an item: its use
     /// with the field as the argument ("{0}"), when the bag still has it.</summary>
     void SendRequest()
     {

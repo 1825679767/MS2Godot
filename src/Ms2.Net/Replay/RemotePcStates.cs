@@ -134,6 +134,22 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>GetPushControl()-&gt;m_pos18 != ZERO (FUN_1417dc4c0, statemanager.cpp:600): a push moves the PC, so a record
     /// does not correct its position.</summary>
     bool Pushed { get; }
+    /// <summary>WorldService::FindMarkerByName (worldservice_1.cpp:4321-4327): the field marker of that name and its position
+    /// (GetPtPos); false when the field has none.</summary>
+    bool FindMarker(string name, out Vector3 position) { position = default; return false; }
+    /// <summary>PCBase::FUN_141678290 (pcbase.cpp:3453-3457): the marker becomes the body's (m_unk_ae0) at
+    /// <paramref name="position"/> (m_posAE8), so the body's own carry takes the marker's move from there.</summary>
+    void AnchorMarker(string name, Vector3 position) { }
+    /// <summary>PCBase::vfunc_68's turn gate (pcbase.cpp:1864-1869): false while the viewer's camera is in the local
+    /// target mode (CameraMgr::IsLocalTargetMode) and this body is not its target, or the mode keeps its target still
+    /// (FUN_140aed3e0); see <see cref="RemotePcStates.CameraLetsTurn"/>.</summary>
+    bool CameraLetsTurn => true;
+    /// <summary>PC::IsInCubeMode (@0x1416595d0, pc.cpp:1845): m_nCubeModeFFC, which PC::vfunc_135 (pc.cpp:3068-3082) sets for
+    /// any pc from OnSetCraftMode (scenestategame.cpp:7827-7844) and OnAddUser (:11189-11192).</summary>
+    bool InCubeMode => false;
+    /// <summary>PC::GetSwimGem (pc.cpp:3015-3025) with its data: the worn swim gem's "kf" (CGemSwimData m_strKf), null
+    /// without a swim gem.</summary>
+    string SwimKf => null;
     /// <summary>GameObjectController::IsCapsuleOverlapping(<paramref name="feet"/>, extent.y * 0.5) (StateRope::vfunc_3 and MoveAlongRope,
     /// statemanager.cpp:1297, :1512): the body's capsule at the feet position would overlap the world.</summary>
     bool CapsuleOverlapsAt(Vector3 feet) => false;
@@ -168,6 +184,10 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>StateClimb::FUN_1417bd310 (state.cpp:1254-1266): the Z rotation facing a wall within 50 ahead at +54
     /// (SetLookDirection(-normal)), else null.</summary>
     float? ClimbWallFacing(Vector3 feet, float rotZ) => null;
+    /// <summary>StateClimb::FUN_1417bd6c0's rays (state.cpp:1305-1316, 1320-1331): 50 from <paramref name="from"/> down (or
+    /// <paramref name="up"/>), groups 0x201 (FUN_1417bc010); true when the hit has an entity other than the hit report's and
+    /// WorldService::FindMarkerByEntity finds its marker, with that marker's GetPtVelocity z and the hit distance.</summary>
+    bool ClimbMarkerRay(Vector3 from, bool up, out float velocityZ, out float dist) { velocityZ = dist = 0f; return false; }
 }
 
 /// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
@@ -301,17 +321,25 @@ public struct HoldTarget
 /// no move, shown again on the way out), StateNurturing (0x40, statenurturing.cpp:171-308: the sub's sequence, again at
 /// each end, no move, the nearest nurturing cube's pet interacting until the state ends), StateTaxiCall (0x25,
 /// statetaxicalldata.cpp:167-379: the call sequence, then the call, arrive and leave effects with the body hidden between,
-/// no move, Idle at the end; <see cref="TaxiCallEntered"/>).
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: the cash call, interaction,
-/// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
-/// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
-/// StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc and the two emotion states only. The push
-/// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
-/// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
-/// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
-/// 0xc / 0x17 / 0x27 / 0x87) is taken as 0. The viewer's camera local-target mode (CameraMgr::IsLocalTargetMode,
-/// pcbase.cpp:1864-1869, which skips TurnTowardTargetYaw for a non-target PC while the viewer's camera is in local-target
-/// mode) is not ported yet.
+/// no move, Idle at the end; <see cref="TaxiCallEntered"/>), StateInteraction (0x19, stateinteractdata.cpp:244-319: the
+/// record's animation or the row's react / success / fail animation, <see cref="InteractAnimation"/>), StateInteractionNpc
+/// (0x1a, :576-616: Object_React_A), StateAutoInteraction (0x39, :684-704: Object_React_C and the held item let go),
+/// StateCashCall (0x2a, statecashcalldata.cpp:156-480: the call's sequence and effects, <see cref="CashCallEntered"/>),
+/// StateHomeConvenient (0x36, statehomeconvenient.cpp:128-346) and StateHomemade (0x37, statehomemade.cpp:151-190). Every
+/// state pc.cpp:668-721 registers has its entry here; the parts each one leaves to MyPC (FUN_1417b84b0 / FUN_1417b8560:
+/// the bars, requests and notices) are named at its case. A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its
+/// vfunc_2) is read for StateHold, StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc, the two emotion
+/// states and the states above that carry an id or a name in it. A pushed pc is not corrected (m_pushControl,
+/// statemanager.cpp:591; <see cref="IRemotePc.Pushed"/>). The marker the sender stood by (m_str88 and m_pos78,
+/// statemanager.cpp:610-620) puts the body at the marker plus the offset and anchors its carry there, pushed or not
+/// (<see cref="IRemotePc.FindMarker"/>, <see cref="IRemotePc.AnchorMarker"/>). The fixed Z rotation of PCBase::vfunc_21
+/// (AdditionalCliList::TryGetFixedZRotation, pcbase.cpp:930-936; the rider's buffs on a ridee, ridee.cpp:575-584) is the
+/// body's own rotation setter. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs 0xc / 0x17 / 0x27 / 0x87) is 0
+/// on every remote pc: only Ridee::UpdateRunEffects sets it (ridee.cpp:717-734), from StateRide::vfunc_8
+/// (statemanager.cpp:1108-1116), and State::vfunc_8 runs only from the own MyPC's update (mypc.cpp:2966) and the own ridee
+/// (ridee.cpp:712); the PC constructor sets 0 (pcbase.cpp:791). The viewer's camera local-target mode
+/// (CameraMgr::IsLocalTargetMode, pcbase.cpp:1864-1869) skips TurnTowardTargetYaw for a pc that is not the mode's
+/// target, or is and the mode does not let it move (<see cref="CameraLetsTurn(int, bool, bool)"/>).
 /// </summary>
 public sealed class RemotePcStates
 {
@@ -324,7 +352,15 @@ public sealed class RemotePcStates
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
         StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
-        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25;
+        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25,
+        StateInteraction = 0x19, StateInteractionNpc = 0x1a, StateCashCall = 0x2a, StateHomeConvenient = 0x36,
+        StateHomemade = 0x37, StateAutoInteraction = 0x39;
+    /// <summary>StateInteraction's subs (m_n10, stateinteractdata.cpp:256-319): the react, the success and fail results.</summary>
+    public const int SubInteractReact = 0x8a, SubInteractSuccess = 0x8b, SubInteractFail = 0x8c;
+    /// <summary>StateHomeConvenient's subs (statehomeconvenient.cpp:252, Finish's 0x89).</summary>
+    public const int SubHomeCall = 0x88, SubHomeDone = 0x89;
+    /// <summary>StateHomemade's subs (statehomemade.cpp:296-305): the harvest, the two breed ends; 0x92 is the wait.</summary>
+    public const int SubHomemadeHarvest = 0x8f, SubHomemadeEndA = 0x90, SubHomemadeEndB = 0x91;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -593,6 +629,33 @@ public sealed class RemotePcStates
     /// call goes back to Idle (vfunc_59(1)) with its body shown (vfunc_23(0), which <see cref="TaxiCallLeft"/> does on the way
     /// out), i.e. while a call runs outside phase 0x69.</summary>
     public Func<bool> TaxiCallHurt;
+    /// <summary>StateCashCall::vfunc_4 (@0x141022c50, statecashcalldata.cpp:148-180) on another PC with the record's call kind
+    /// (StateCashCallData::vfunc_2 @0x141022b20: m_nCallType = atoi of m_str70): the kind's animation for GetDuration's time
+    /// (200 ms less for a PC that is not MyPC, no +100); the held item's cube request and the bar are MyPC's.</summary>
+    public Action<int> CashCallEntered;
+    /// <summary>StateCashCall::vfunc_3 (@0x141023110, :236-257) with the frame's seconds, after its zero move: the phases 0x6b-0x6e
+    /// (the station effect, the body hidden for the air taxis, Idle after 0x6e); the request and notices are MyPC's.</summary>
+    public Action<float> CashCallFrame;
+    /// <summary>StateCashCall::vfunc_5 (@0x141022f60): the body shown (vfunc_23(0)); the notice and the bar are MyPC's.</summary>
+    public Action CashCallLeft;
+    /// <summary>StateInteraction's row reads (CInteractObjectData::Get(m_nObjectId), stateinteractdata.cpp:256-319) for the row and
+    /// sub: 0x8a a random ReactAnis name (SiRowNames->GetRandomName, FUN_1417d25e0 @0x1417d25e0), 0x8b the row's SuccessAni
+    /// (SiRowAnimA), 0x8c its FailAni (SiRowAnimB); "" for an empty entry, null for an unknown row.</summary>
+    public Func<int, int, string> InteractAnimation;
+    /// <summary>PC::SendRequestCube (pc.cpp:1929-1937) that StateAutoInteraction / StateHomeConvenient / StateHomemade::vfunc_4
+    /// run for any PC (FUN_1417b8370) holding an item: the held item is let go (FUN_14165f1f0(0, 0)). The RequestCube 0x12
+    /// the client sends after it from a viewer carries no target, so the server would release the viewer's own item: a
+    /// visible bug, not sent here.</summary>
+    public Action HeldItemDropped;
+    /// <summary>StateHomeConvenient::GetAnimation (@0x140ddd870) and GetDuration (@0x140ddd740) for the kind.</summary>
+    public Func<int, string> HomeConvenientAnimation;
+    public Func<int, int> HomeConvenientDuration;
+    /// <summary>StateInteractData m_strAnim as StateInteraction played it on 0x8a, "" when it played none.</summary>
+    public string InteractAnim { get; private set; } = "";
+    int pendingInteractRow;
+    string pendingInteractAnim = "";
+    int pendingCashKind, pendingHomeKind, homeKind;
+    long homeElapsed, homeEnd;      // StateHomeConvenient m_n44, m_n48 as offsets from the start (ms)
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::SendSkillMode4 (@0x1417f4e10, stateskill.cpp:1691) from vfunc_3 (:613): a cast that meets water
@@ -620,6 +683,9 @@ public sealed class RemotePcStates
     /// <summary>AdditionalCliList::IsStunned (@0x1409709d0) of the PC's buffs: the stun its list keeps (the layer's
     /// AdditionalBuffList.UpdateStun each frame); false by default.</summary>
     public Func<bool> Stunned = static () => false;
+    /// <summary>TSingleton&lt;CMouseController&gt;::HasMove (@0x140ad21f0) of the viewer: the own click-to-move has a move
+    /// (StateClimb::FUN_1417be990); null is none.</summary>
+    public Func<bool> ViewerClickMoves;
     /// <summary>GameObject::FUN_14123d7a0("stun", 1 / 0) (gameobject.cpp:902-909): the body's animation paused while
     /// StateStun runs sub 0x41 (statestun.cpp:99-102, :118, :140, :206-207).</summary>
     public Action<bool> StunPaused;
@@ -1359,6 +1425,13 @@ public sealed class RemotePcStates
             pc.RotationZ = r.RotationZ;              // vfunc_21(m_dir2c)
             TargetYaw = r.TargetYaw;                 // SetTargetYaw(m_f58)
         }
+        // statemanager.cpp:610-620: the marker the sender stood by (m_str88), pushed or not: the marker's position plus the
+        // offset (vfunc_19), and the PC's carry anchored there (FUN_141678290)
+        if (!string.IsNullOrEmpty(r.MarkerName) && pc.FindMarker(r.MarkerName, out var marker))
+        {
+            pc.Position = marker + r.MarkerOffset;
+            pc.AnchorMarker(r.MarkerName, marker);
+        }
         if (r.CubeCell != 0x7fffffff) StandCell = r.CubeCell;   // FUN_141678300(m_nA0) (statemanager.cpp:622-623)
         if (!TakesRecords) return;
         if (r.State == StateHit || r.State == StateStun) return;
@@ -1385,6 +1458,12 @@ public sealed class RemotePcStates
         if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
         // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
         if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
+        // StateInteractData::vfunc_2 (@0x1417d0d10, stateinteractdata.cpp:228-233): m_nObjectId = m_n64, m_strAnim = m_str70
+        if (r.State == StateInteraction) { pendingInteractRow = r.SkillId; pendingInteractAnim = r.GrabNode ?? ""; }
+        // StateCashCallData::vfunc_2 (@0x141022b20) / StateHomeConvenientData::vfunc_2 (@0x140ddd010, statehomeconvenient.cpp:120-124): the kind
+        // is FUN_140718170 (atoi) of m_str70
+        if (r.State == StateCashCall) pendingCashKind = ParseBannerId(r.GrabNode);
+        if (r.State == StateHomeConvenient) pendingHomeKind = ParseBannerId(r.GrabNode);
         // StateDataTriggerFollowNpc::vfunc_2 (@0x1417c4a60, stateemotionidle.cpp:479-482): m_nNpc = m_n64. StateTriggerEmotion's
         // StateTriggerEmotionData (vfunc_27, :587-591) has no vfunc_1 / vfunc_2 of its own, so a record carries no emotions
         if (r.State == StateTriggerFollowNpc) pendingFollowNpc = r.SkillId;
@@ -1494,8 +1573,9 @@ public sealed class RemotePcStates
     public void ChangeState(int state, int sub = 0, bool force = false)
     {
         if (state < 0 || state > 255 || !registered[state]) return;
-        // StateReact::vfunc_25 returns false (statereact.cpp:276-280): the same state enters again
-        if (state == Cur && !force && Cur != StateReact)
+        // StateReact / StateInteraction / StateHomemade::vfunc_25 return false (statereact.cpp:276-280,
+        // stateinteractdata.cpp:429, statehomemade.cpp:284): the same state enters again
+        if (state == Cur && !force && Cur is not (StateReact or StateInteraction or StateHomemade))
         {
             if (sub != 0 && Cur == StateWaitingSelect) { WaitingSelectSub(sub); NotifyWeaponKey(); return; }   // State::vfunc_25 -> vfunc_2
             if (sub != 0) subs[Cur] = sub;
@@ -1978,6 +2058,40 @@ public sealed class RemotePcStates
                 pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statetaxicalldata.cpp:170)
                 TaxiCallEntered?.Invoke();
                 break;
+            case StateInteraction:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
+                InteractEnter(subs[s]);
+                break;
+            case StateInteractionNpc:
+                // StateInteractionNpc::vfunc_4 (@0x1417d2b30, stateinteractdata.cpp:576-616): a record carries no
+                // StateInteractNpcData (the state has no vfunc_27), so the npc's casting animation is never read and
+                // "Object_React_A" plays; the held item's cube request and the bar are MyPC's (FUN_1417b84b0). No vfunc_3 of
+                // its own: State's (empty), no move
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed("Object_React_A", 1f);
+                break;
+            case StateAutoInteraction:
+                // StateAutoInteraction::vfunc_4 (@0x1417d3220, stateinteractdata.cpp:684-704): FUN_1417d36b0's
+                // "Object_React_C", the held item's cube request for any PC (FUN_1417b8370), the bar MyPC's (FUN_1417b8560).
+                // vfunc_3 (@0x1417d3440) runs only m_n48's end, set by MyPC's bar: no move
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed("Object_React_C", 1f);
+                HeldItemDropped?.Invoke();
+                break;
+            case StateCashCall:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statecashcalldata.cpp:150)
+                CashCallEntered?.Invoke(pendingCashKind);
+                break;
+            case StateHomeConvenient:
+                HomeConvenientEnter();
+                break;
+            case StateHomemade:
+                // StateHomemade::vfunc_4 (@0x140ca4460, statehomemade.cpp:151-190): GetActionAnimation by the sub, the held
+                // item's cube request for any PC (FUN_1417b8370); the bar and the cube search are MyPC's (FUN_1417b84b0)
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed(HomemadeAnimation(subs[s]), 1f);
+                HeldItemDropped?.Invoke();
+                break;
             case StateObserver:
                 // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
                 // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
@@ -2193,6 +2307,15 @@ public sealed class RemotePcStates
             case StateTaxiCall:
                 TaxiCallLeft?.Invoke();
                 break;
+            case StateCashCall:
+                CashCallLeft?.Invoke();
+                break;
+            case StateHomeConvenient:
+            case StateHomemade:
+                // StateHomeConvenient::vfunc_5 (@0x140ddd420, statehomeconvenient.cpp:287-301) / StateHomemade::vfunc_5
+                // (@0x140ca4930, statehomemade.cpp:205-218): the bar is MyPC's; any PC (FUN_1417b8370) is shown (vfunc_23(0))
+                BodyShown?.Invoke(true);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
                 // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
@@ -2331,7 +2454,9 @@ public sealed class RemotePcStates
                 break;
             case StateRope:
                 // StateRope::vfunc_5 (@0x1417e1330, statemanager.cpp:1266-1275): the shadow back on, the target yaw the Z
-                // rotation. STILL-OPEN: PC::SetEntityId(the rope's entity id) is not ported.
+                // rotation. PC::SetEntityId (@0x141658fc0, pc.cpp:1833) is not ported: it only stores PC m_entityDB0,
+                // whose one reader, PC::FUN_1416599b0 (pc.cpp:3136-3151, from the update at :4449), only clears it again
+                // more than 70 units away; no other code of the exe reads +0xdb0 of a PC.
                 ShadowVisible?.Invoke(true);
                 TargetYaw = pc.RotationZ;
                 break;
@@ -2373,6 +2498,15 @@ public sealed class RemotePcStates
                 // vfunc_68, so no move; vfunc_8's move input is MyPC's (FUN_1417b84b0)
                 TaxiCallFrame?.Invoke(dt);
                 break;
+            case StateCashCall:
+                // StateCashCall::vfunc_3 (@0x141023110, statecashcalldata.cpp:236-257): vfunc_68 with a zero move, then the
+                // phases; vfunc_8's move input is MyPC's
+                MoveBy(Vector3.Zero, dt);
+                CashCallFrame?.Invoke(dt);
+                break;
+            case StateHomeConvenient:
+                HomeConvenientMove(dt);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_3 (@0x140ac3f50, stateobserver.cpp:304-317): no move (State::vfunc_3 is empty,
                 // state.cpp:594-596); a body shown again (FUN_14123c660() == 0) is hidden and its shadow turned off; the
@@ -2404,9 +2538,13 @@ public sealed class RemotePcStates
             case StateWaitingSelect:
             case StateReact:
             case StateNurturing:
+            case StateInteraction:
+            case StateHomemade:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
                 // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact / StateNurturing::vfunc_3
-                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar)
+                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar), StateInteraction::vfunc_3
+                // (@0x1417d1700, stateinteractdata.cpp:322-327), StateHomemade::vfunc_3 (@0x140ca49d0, statehomemade.cpp:222-240:
+                // m_n48 is set by MyPC's bar only)
                 // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
                 // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188,
                 // @0x140b8d900 statereact.cpp:174-190): vfunc_68 with a zero move (StateReact's 0x9f target check is
@@ -2562,11 +2700,21 @@ public sealed class RemotePcStates
     void MoveBy(Vector3 move, float dt, uint exclude = 0, bool noVelocity = false)
     {
         pc.Move(move, dt, KeepsDrift(Cur, pc.Jumping), noVelocity, exclude);
-        // PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1864-1869): skipped for a non-target PC while the viewer's camera
-        // (CameraMgr::IsLocalTargetMode) is in local-target mode.
-        // STILL-OPEN: viewer camera local-target mode is not ported yet, so TurnTowardTargetYaw always runs.
-        TurnTowardTargetYaw(dt);
+        // PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1864-1869): the turn, gated by the viewer's camera
+        if (pc.CameraLetsTurn) TurnTowardTargetYaw(dt);
     }
+
+    /// <summary>
+    /// PCBase::vfunc_68's turn gate (pcbase.cpp:1864-1869): in the local target camera mode (GetModeType 0x10,
+    /// camera.cpp:1362-1365) TurnTowardTargetYaw runs only for the camera's target (FUN_140a38d60) and only when the mode
+    /// lets it (FUN_140aed3e0, camera.cpp:1369-1374: CLocalTargetCameraMode::vfunc_34, the setup's m_59,
+    /// localtargetcameramode.h:54); in any other mode it always runs.
+    /// </summary>
+    public static bool CameraLetsTurn(int cameraMode, bool isCameraTarget, bool modeLetsTargetMove) =>
+        cameraMode != LocalTargetCameraMode || isCameraTarget && modeLetsTargetMove;
+
+    /// <summary>CLocalTargetCameraMode's type (vfunc_1, GetModeType): 0x10.</summary>
+    public const int LocalTargetCameraMode = 0x10;
 
     /// <summary>The current state's vfunc_9.</summary>
     void StateFrame(float dt)
@@ -2627,9 +2775,15 @@ public sealed class RemotePcStates
             case StateSwim:
                 // StateSwim::vfunc_9 (@0x1417fac90, stateswim.cpp:228-263), no ridee: StateSwim::vfunc_10
                 // (@0x1417fafb0, stateswim.cpp:266-270) sets m_f938 and PlayAnimation passes FUN_1416713c0().
-                // STILL-OPEN: the costume's swim name (PC::GetSwimAnimName).
-                // A sequence started again restarts the run effect (stateswim.cpp:259-260) on that path only.
-                if (!pc.IsAction(ActWaterSwim))
+                // A swim gem's name (PC::GetSwimAnimName(0x31), :247) is played by name every frame, which starts it only
+                // when it is not playing; without one WATER_SWIM unless it is playing (:250-251). A sequence started
+                // again restarts the run effect (stateswim.cpp:259-260) on that path only.
+                if (SwimSequence(ActWaterSwim) is { } swimName)
+                {
+                    pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
+                    if (!pc.IsNamed(swimName) && pc.PlayNamed(swimName, pc.AnimSpeed) && !pc.WaterRunner) SwimTubes.SwimPlayed(true);
+                }
+                else if (!pc.IsAction(ActWaterSwim))
                 {
                     pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
                     pc.PlayAction(ActWaterSwim, pc.AnimSpeed, false);
@@ -2699,10 +2853,16 @@ public sealed class RemotePcStates
                 break;
             }
             case 7:
-                // PlayBoreWaitAnimation (stateidle.cpp:573-597). STILL-OPEN: PC::GetSwimAnimName's costume name.
+                // PlayBoreWaitAnimation (stateidle.cpp:573-597): a swim gem's name (PC::GetSwimAnimName(0x30), :587) by
+                // name, started only when it is not playing; without one WATER_IDLE unless it is playing (:589-590)
             {
-                bool played = !pc.IsAction(ActWaterIdle);
-                if (played) pc.PlayAction(ActWaterIdle, pc.AnimSpeed, false);
+                bool played;
+                if (SwimSequence(ActWaterIdle) is { } idleName) played = !pc.IsNamed(idleName) && pc.PlayNamed(idleName, pc.AnimSpeed);
+                else
+                {
+                    played = !pc.IsAction(ActWaterIdle);
+                    if (played) pc.PlayAction(ActWaterIdle, pc.AnimSpeed, false);
+                }
                 SwimTubes.WaterIdlePlayed(played);                       // stateidle.cpp:592-596
                 break;
             }
@@ -2862,7 +3022,6 @@ public sealed class RemotePcStates
     /// one, StateIdle. The shadow goes off (the input key timer m_time110 and the cube request are MyPC's vfunc_8).
     /// The client turns the shadow off after the move to StateIdle too, so a PC that finds no rope stands in StateIdle
     /// without a shadow until a state's exit shows it; here only a PC still on the rope hides it.
-    /// STILL-OPEN: IsInCubeMode (no rope in cube mode) is not read for another player.
     /// </summary>
     void RopeEnter()
     {
@@ -2876,8 +3035,8 @@ public sealed class RemotePcStates
         rope = -1;
         if (Climbs != null)
         {
-            rope = Climbs.Find(pc.Position, 3, false, 90f);
-            if (rope < 0) rope = Climbs.Find(pc.Position, 3, true, 90f);
+            rope = FindClimb(pc.Position, 3, false, 90f);
+            if (rope < 0) rope = FindClimb(pc.Position, 3, true, 90f);
         }
         if (rope < 0) { ChangeState(StateIdle); return; }
         ropeBase = Climbs.Position(rope);
@@ -2947,7 +3106,7 @@ public sealed class RemotePcStates
         else if (sub == SubRopeUp)
         {
             step = 150f * ropeStep.RatioDelta(bodyTime);
-            int next = Climbs.Find(pos, 1, true, 150f);
+            int next = FindClimb(pos, 1, true, 150f);
             if (next < 0)
             {
                 if (pos.Z + step > ropeBase.Z + 50f) { sub = SubRopeIdle; ropeStep.Reset(); }
@@ -2957,7 +3116,7 @@ public sealed class RemotePcStates
         else if (sub == SubRopeDown)
         {
             step = 150f * ropeStep.RatioDelta(bodyTime);
-            int next = Climbs.Find(pos, 2, true, 90f);
+            int next = FindClimb(pos, 2, true, 90f);
             if (next < 0)
             {
                 if (pos.Z - step < ropeBase.Z) { ChangeState(StateFall); return 0f; }
@@ -3085,8 +3244,8 @@ public sealed class RemotePcStates
         ladder = -1;
         if (Climbs != null)
         {
-            ladder = Climbs.Find(pc.Position, side, false, 90f);
-            if (ladder < 0) ladder = Climbs.Find(pc.Position, side, true, 90f);
+            ladder = FindClimb(pc.Position, side, false, 90f);
+            if (ladder < 0) ladder = FindClimb(pc.Position, side, true, 90f);
         }
         if (ladder < 0) { ChangeState(StateIdle); return; }
         float rot = WholeDegrees(Climbs.Yaw(ladder) + 180f);  // FUN_140291bc0 (commonutil.cpp:1527-1533)
@@ -3147,11 +3306,37 @@ public sealed class RemotePcStates
         LadderPlace(LadderClimb());
     }
 
+    /// <summary>PC::FUN_141659b80 (@0x141659b80, pc.cpp:3167-3214), which FUN_141659af0 (:3153-3165) runs too: nothing
+    /// (-1) in cube mode (IsInCubeMode, :3170 and :3156), else the field's climb.</summary>
+    int FindClimb(Vector3 feet, int kind, bool rope, float height) => pc.InCubeMode ? -1 : Climbs.Find(feet, kind, rope, height);
+
+    string swimKf, swimIdleName, swimRunName, swimDashName;
+
+    /// <summary>
+    /// PC::GetSwimAnimName (@0x14165e2a0, pc.cpp:3509-3527), which StateIdle's water idle, StateSwim and StateSwimDash ask of
+    /// any PC (FUN_1417b8370): with a swim gem (<see cref="IRemotePc.SwimKf"/>) its CGemSwimData name, GetIdleAnimName
+    /// "SwimIdle_{kf}" for 0x30, GetDashAnimName "SwimDash_{kf}" for 0x32, GetRunAnimName "SwimRun_{kf}" for any other
+    /// (itemgempropertytable.cpp:193-209); null without one. The names are built once per gem.
+    /// </summary>
+    internal string SwimSequence(int action)
+    {
+        string kf = pc.SwimKf;
+        if (kf == null) return null;
+        if (!ReferenceEquals(kf, swimKf))
+        {
+            swimKf = kf;
+            swimIdleName = "SwimIdle_" + kf;
+            swimRunName = "SwimRun_" + kf;
+            swimDashName = "SwimDash_" + kf;
+        }
+        return action == ActWaterIdle ? swimIdleName : action == ActWaterDash ? swimDashName : swimRunName;
+    }
+
     /// <summary>StateLadder::FUN_1417d8b20 (@0x1417d8b20, stateladder.cpp:347-367): the ladder 90 over (side 1) or 75 under
     /// (side 2) the feet, -1 for none or for another one turned otherwise than the held one.</summary>
     int NextLadder(int side)
     {
-        int found = Climbs.Find(pc.Position, side, false, 90f);
+        int found = FindClimb(pc.Position, side, false, 90f);
         if (found < 0) return -1;
         if (found != ladder && Climbs.Yaw(found) != Climbs.Yaw(ladder)) return -1;
         return found;
@@ -3373,9 +3558,10 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateClimb::vfunc_3 (@0x1417bc390, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
     /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
-    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), moves any climbing
-    /// PC by its input while the viewer's own CMouseController has a move; that path is not ported. FUN_1417bd6c0 (a marker
-    /// ceiling or floor ends the climb) is not ported here nor for the own player.
+    /// on the record's move; MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), is <see cref="ClimbByInput"/>.
+    /// FUN_1417bd6c0 (a marker moving onto the climber ends the climb) is <see cref="ClimbMarkerEnds"/>. The frame ends with the
+    /// hit report cleared (GetHitReport()->FUN_140cfaf30, :1078-1079, gameobjectcontrollerhitreport.cpp:88-92), so the marker
+    /// test only skips a marker touched in that frame's move and no marker hit before the climb carries the climber.
     /// </summary>
     void ClimbMove(float dt)
     {
@@ -3383,6 +3569,18 @@ public sealed class RemotePcStates
         ClimbPhaseFromInput();
         ClimbByPhase(dt);
         if (Cur == StateClimb) ClimbCheck();
+        if (ClimbMarkerEnds()) ChangeState(StateIdle);
+        pc.ClearHits();
+    }
+
+    /// <summary>StateClimb::FUN_1417bd6c0 (@0x1417bd6c0, state.cpp:1303-1335), which vfunc_3 runs after FUN_1417bda60 and
+    /// on true goes to Idle (vfunc_59(1), :1076-1077): a marker moving up within 50 below the feet, or one moving down above
+    /// the hands (feet + 90, the ray 50 long, the test 140), ends the climb.</summary>
+    bool ClimbMarkerEnds()
+    {
+        var feet = pc.Position;
+        if (pc.ClimbMarkerRay(feet, false, out float vz, out float d) && vz > 0f && d <= 50f) return true;
+        return pc.ClimbMarkerRay(feet + new Vector3(0f, 0f, 90f), true, out vz, out d) && vz < 0f && d <= 140f;
     }
 
     /// <summary>StateClimb::UpdatePhaseFromInput (@0x1417bdee0, state.cpp:1392-1430): the takes, over the top and the landing
@@ -3411,6 +3609,7 @@ public sealed class RemotePcStates
     /// </summary>
     void ClimbByPhase(float dt)
     {
+        if (ClimbByInput(dt)) return;
         climbHang += dt;
         float v = pc.ClimbSpeedV, h = pc.ClimbSpeedH;
         switch (subs[StateClimb])
@@ -3438,6 +3637,23 @@ public sealed class RemotePcStates
     void ClimbUp(float v, float dt)
     {
         if (pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ClimbStep(new Vector3(0, 0, v * dt), dt);
+    }
+
+    /// <summary>
+    /// StateClimb::FUN_1417be990 (@0x1417be990, state.cpp:1541-1567), MoveByPhase's first test: while the viewer's own
+    /// CMouseController has a move (HasMove, unit_140ad1860_mousecontroller.cpp:433-437: m_vMove not zero) and the sub is a
+    /// climb (0x57-0x5e), the PC moves by its move buffer (m_pos98) instead: x to the side (-facing x Z) at climbSpeedH and
+    /// y up at climbSpeedV, by vfunc_68 with no gravity, with no wall or cube test; true then, and the phase moves skip.
+    /// </summary>
+    bool ClimbByInput(float dt)
+    {
+        int sub = subs[StateClimb];
+        if (sub < SubClimbUp || sub > SubClimbRight || ViewerClickMoves?.Invoke() != true) return false;
+        var f = ForwardOf(pc.RotationZ);
+        var side = new Vector3(-f.Y, f.X, 0f);                  // -(facing x Z)
+        var input = MoveInput;
+        ClimbStep(side * (input.X * dt * pc.ClimbSpeedH) + new Vector3(0, 0, input.Y * dt * pc.ClimbSpeedV), dt);
+        return true;
     }
 
     // kLeft = -facing x Z, kRight = facing x Z
@@ -3585,14 +3801,16 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateSwimDash::vfunc_9 (@0x1417fbb50, stateswimdash.cpp:167-189): unless the sequence playing is of WATER_DASH (0x32,
     /// FUN_14166de90), WATER_DASH at the rate of vfunc_10(vfunc_95, swim speed m_w, walk speed m_y) (:184); a start of it
-    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). STILL-OPEN: the costume's swim name
-    /// (PC::GetSwimAnimName), as for StateSwim.
+    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). With a swim gem its name (PC::GetSwimAnimName(0x32),
+    /// :174) is played by name every frame instead, which starts it only when it is not playing.
     /// </summary>
     void SwimDashFrame()
     {
-        if (pc.SequenceOfAction(ActWaterDash)) return;
+        string dashName = SwimSequence(ActWaterDash);
+        if (dashName == null && pc.SequenceOfAction(ActWaterDash)) return;
         pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
-        if (pc.PlayAction(ActWaterDash, pc.AnimSpeed, false)) SwimTubes.StartDash();
+        bool played = dashName != null ? !pc.IsNamed(dashName) && pc.PlayNamed(dashName, pc.AnimSpeed) : pc.PlayAction(ActWaterDash, pc.AnimSpeed, false);
+        if (played) SwimTubes.StartDash();
     }
 
     /// <summary>
@@ -3761,6 +3979,15 @@ public sealed class RemotePcStates
             if (TaxiCallHurt?.Invoke() == true) ChangeState(StateIdle);
             return;
         }
+        if (Cur is StateCashCall or StateHomeConvenient)
+        {
+            // StateCashCall::vfunc_6 (@0x141023330, statecashcalldata.cpp:274-278; it never sets phase 0x69) and
+            // StateHomeConvenient::vfunc_6 (@0x140ddd6b0, statehomeconvenient.cpp:342-345): any PC goes to vfunc_7(1), the
+            // body shown (vfunc_23(0), as the exit does too) and Idle
+            BodyShown?.Invoke(true);
+            ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateDash || subs[StateDash] != 0x1d) return;
         subs[StateDash] = 0x20;
         if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);
@@ -3888,10 +4115,90 @@ public sealed class RemotePcStates
             if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
             return;
         }
+        if (Cur == StateHomemade)
+        {
+            // StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280): outside the harvest (0x8f) the wait
+            // (0x92) needs HasCubeInReach (@0x140ca4fd0, :318-345), which reads MyPC's own cubes and gem (FUN_1417b84b0):
+            // the viewer's cubes would decide another PC's wait. Taken as none here, so the PC goes to Idle.
+            if (subs[StateHomemade] != SubHomemadeHarvest) ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateTransform) return;
         if (transformEffect != 0 && ReferenceEquals(transformEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(transformEffect);
         transformEffect = 0;
         transformEffectScope = null;
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateInteraction::vfunc_4 (@0x1417d0e70, stateinteractdata.cpp:244-319) on another PC: a record always carries a
+    /// StateInteractData (vfunc_27), so the row is the record's m_nObjectId. 0x8a: CreateReactionEffect and everything after
+    /// FUN_1417d25e0 are MyPC's (FUN_1417b84b0); FUN_1417d25e0 (@0x1417d25e0, :518-541) plays the data's m_strAnim, else with
+    /// the row a random ReactAnis name (kept as m_strAnim; an empty pick plays nothing), else "Object_React_A". 0x8b / 0x8c:
+    /// the row's SuccessAni / FailAni when not empty.
+    /// </summary>
+    void InteractEnter(int sub)
+    {
+        InteractAnim = "";
+        if (sub == SubInteractReact)
+        {
+            if (pendingInteractAnim.Length > 0) InteractAnim = pendingInteractAnim;
+            else
+            {
+                string pick = InteractAnimation?.Invoke(pendingInteractRow, sub);
+                if (pick == null) { pc.PlayNamed("Object_React_A", 1f); return; }
+                InteractAnim = pick;
+            }
+            if (InteractAnim.Length > 0) pc.PlayNamed(InteractAnim, 1f);
+            return;
+        }
+        if (sub is SubInteractSuccess or SubInteractFail && InteractAnimation?.Invoke(pendingInteractRow, sub) is { Length: > 0 } result)
+            pc.PlayNamed(result, 1f);
+    }
+
+    /// <summary>StateHomemade::GetActionAnimation (@0x140ca4e50, statehomemade.cpp:296-305).</summary>
+    public static string HomemadeAnimation(int sub) => sub switch
+    {
+        SubHomemadeHarvest => "Object_React_C",
+        SubHomemadeEndA => "Breed_End_A",
+        SubHomemadeEndB => "Breed_End_B",
+        _ => "Breed_Idle_A",
+    };
+
+    /// <summary>
+    /// StateHomeConvenient::vfunc_4 (@0x140ddd120, statehomeconvenient.cpp:242-273) on another PC: a record always carries the
+    /// data (vfunc_27, :349), so sub 0x88 plays GetAnimation for the call's GetDuration plus the 100 ms any PC (FUN_1417b8370)
+    /// adds, and a held item goes with the cube request; the bar is MyPC's (FUN_1417b8560).
+    /// </summary>
+    void HomeConvenientEnter()
+    {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10
+        homeKind = pendingHomeKind;
+        subs[StateHomeConvenient] = SubHomeCall;
+        pc.PlayNamed(HomeConvenientAnimation?.Invoke(homeKind) ?? "Object_React_A", 1f);
+        homeElapsed = 0;
+        homeEnd = (HomeConvenientDuration?.Invoke(homeKind) ?? 1000) + 100;
+        HeldItemDropped?.Invoke();
+    }
+
+    /// <summary>
+    /// StateHomeConvenient::vfunc_3 (@0x140ddd4c0, statehomeconvenient.cpp:305-322): vfunc_68 with a zero move, then at the end
+    /// sub 0x88 runs Finish (@0x140ddd950, :187-232: PlayAnimationById(0); the bank request, the doctor's talk and the bar are
+    /// MyPC's; SetSub(0x89) for kinds 1-3 adds no time), and any other sub vfunc_7(1): the body shown and Idle.
+    /// </summary>
+    void HomeConvenientMove(float dt)
+    {
+        MoveBy(Vector3.Zero, dt);
+        homeElapsed += (int)(dt * 1000.0f);
+        if (homeElapsed < homeEnd) return;
+        if (subs[StateHomeConvenient] == SubHomeCall)
+        {
+            // Finish sets 0x89 for kinds 1-3 only; another kind runs Finish again each frame, its idle already playing
+            if (!pc.IsAction(ActIdle)) pc.PlayAction(ActIdle, 1f, false);
+            if (homeKind is 1 or 2 or 3) subs[StateHomeConvenient] = SubHomeDone;
+            return;
+        }
+        BodyShown?.Invoke(true);
         ChangeState(StateIdle);
     }
 

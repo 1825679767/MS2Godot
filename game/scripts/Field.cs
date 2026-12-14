@@ -607,6 +607,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         bloom.DofRange = TriggerCamera.Effects;   // the range the depth of field reads (gfRange), the trigger cameras' to set
         // PCBase::vfunc_68 (pcbase.cpp:1864-1868): in a local camera only the camera's target turns, and only when the setup lets it
         if (player != null) player.TurnsTowardTargetYaw = () => TriggerCamera.Local is not { } l || (!CameraOffOwnPlayer && l.Setup.CharacterMovable);
+        Net.RemotePc.CameraTurnGate = static pc => Active?.RemoteCameraLetsTurn(pc) ?? true;
         // Unk_PCMove::FUN_141683ef0's camera term (unit_141682f80.cpp:515): the active field's camera mode (Ms2.Ui.InputBlock)
         Ms2.Ui.InputBlock.OwnCameraAllowsMove = static () => Active?.TriggerCamera?.AllowsMove ?? true;
         OnFieldBuilt(builder, map, fieldName);
@@ -1261,6 +1262,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>CMouseController::HasMode (@0x140ad21b0): click-to-move is on, so the camera option's mouse-mode fov step
     /// applies (GetCameraFovStep @0x14125b6e0).</summary>
     public bool MouseMode => mouseMove != null && IsInstanceValid(mouseMove);
+
+    /// <summary>CMouseController::HasMove (@0x140ad21f0, unit_140ad1860_mousecontroller.cpp:433-437): the click-to-move
+    /// has a move (m_vMove is not zero).</summary>
+    public bool MouseMoving => MouseMode && mouseMove.Moving;
 
     /// <summary>CMouseController::SetEnabled (@0x140ad20f0, unit_140ad1860_mousecontroller.cpp:409-421; called from
     /// gameoptionstruct.cpp:1321-1328): toggles click-to-move on the active field, then puts the fov of the new mode's
@@ -2015,7 +2020,21 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// <summary>A camera target other than the own player: its place in the game's axes (vfunc_17), its rotation z in degrees
     /// (vfunc_20), the local trigger cameras' turn (vfunc_21 with SetTargetYaw) and SetTarget's FUN_1416781a0 (the camera
     /// mode type on the pc); the getters give null once the pc is gone and the setters then do nothing.</summary>
-    public sealed record OtherCameraTarget(Func<Vector3?> Position, Func<float?> RotZ, Action<float> SetRotZ, Action<int> SetCameraMode);
+    public sealed record OtherCameraTarget(Func<Vector3?> Position, Func<float?> RotZ, Action<float> SetRotZ, Action<int> SetCameraMode)
+    {
+        /// <summary>The other pc the camera targets (FUN_140a38d60), for its turn gate; null: not a pc.</summary>
+        public Func<Net.RemotePc> Pc { get; init; }
+    }
+
+    /// <summary>PCBase::vfunc_68's turn gate for another pc (pcbase.cpp:1864-1869, <see cref="Ms2.Net.Replay.RemotePcStates.CameraLetsTurn"/>):
+    /// in the local camera mode only the camera's target turns, and only when the running setup lets it move.</summary>
+    public bool RemoteCameraLetsTurn(Net.RemotePc pc)
+    {
+        int mode = CameraModeType;
+        if (mode != Ms2.Net.Replay.RemotePcStates.LocalTargetCameraMode) return true;   // the usual case: no target lookup
+        bool target = !cameraTargetNone && cameraTargetOther?.Pc?.Invoke() is { } t && t == pc;
+        return Ms2.Net.Replay.RemotePcStates.CameraLetsTurn(mode, target, TriggerCamera?.AllowsMove ?? true);
+    }
 
     /// <summary>The current camera mode's type (vfunc_1): the free camera, the home camera, else the trigger camera's mode
     /// (the follow mode 2 when it runs none).</summary>

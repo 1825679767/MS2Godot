@@ -541,6 +541,45 @@ public class LiveInteractObjectsTests
     }
 
     [Test]
+    public void TheOwnInteractionStateCarriesItsSubRowAndAnimationForTheSyncRecords()
+    {
+        // StateInteractData::vfunc_1 (@0x1417d0cb0) writes m_nObjectId and m_strAnim into the own record; the cast is sub 0x8a
+        // with the reaction's random ReactAnis name, the gather message's state (interactobject.cpp:1450-1469) 0x8b / 0x8c with
+        // no name, held until the result's animation ends (EndOfSequence, stateinteractdata.cpp:412-425)
+        var host = new Host { NowMs = 10_000, MasteryInteractionDistance = 300 };
+        var tbl = MakeTable(new InteractObjectRow
+        {
+            Id = 600, Type = InteractObjectMessage.KindGathering, InteractionDistance = 300, ReactTimeMs = 1000, ResetTimeMs = 5000,
+            ReactAnis = new[] { "Mining_A" }, SuccessAni = "Mining_Success", FailAni = "Mining_Fail",
+        });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("ore-1", 600, new Vec3(0, 0, 0)), XblockEntity("ore-2", 600, new Vec3(100, 0, 0)) });
+        live.Apply(new InteractObjectMessage
+        {
+            Mode = InteractObjectMessage.ModeStates,
+            Entries = new List<InteractObjectMessage.StateEntry> { new("ore-1", 1, 6, 0), new("ore-2", 1, 6, 0) },
+        });
+        Assert.That(live.OwnSub, Is.EqualTo(0));
+        Assert.That(live.Poll(new Vec3(20, 0, 0)), Is.True);
+        Assert.That(live.Use(new Vec3(20, 0, 0)), Is.True);
+        Assert.That((live.OwnSub, live.OwnRow, live.OwnAnim), Is.EqualTo((0x8a, 600, "Mining_A")));
+
+        live.OnCastingFinished();
+        live.Tick(new Vec3(20, 0, 0), playerMoved: false);
+        Assert.That(live.OwnSub, Is.EqualTo(0), "the cast's end returns to the idle");
+
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore-1", Kind = InteractObjectMessage.KindGathering, GatherType = 0, GatherCount = 1 });
+        Assert.That((live.OwnSub, live.OwnRow, live.OwnAnim), Is.EqualTo((0x8b, 600, "")));
+        live.EndOwnResult();
+        Assert.That(live.OwnSub, Is.EqualTo(0));
+
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeMessage, Name = "ore-2", Kind = InteractObjectMessage.KindGathering, GatherType = 1, GatherCount = 0 });
+        Assert.That(live.OwnSub, Is.EqualTo(0x8c));
+        live.EndOwnResult();
+        Assert.That(live.OwnSub, Is.EqualTo(0));
+    }
+
+    [Test]
     public void GatheringMultiTargetSendRespawnAndSuccessFailAnims()
     {
         var host = new Host { NowMs = 10_000, MasteryInteractionDistance = 300 };

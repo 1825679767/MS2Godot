@@ -32,6 +32,21 @@ public class TaxiCallCastTests
     }
 
     [Test]
+    public void TheTaxiIdTextIsMadeOnceAtTheCall()
+    {
+        // StateTaxiCallData::vfunc_1 (statetaxicalldata.cpp:136-140) writes m_nTaxiId as the own record's text; the own idle
+        // record reads it every frame, so the text is made at the call, not per read
+        var s = new TaxiCallState();
+        s.Begin(true, 2000001, 3000, true);
+        var text = s.TaxiIdText;
+        Assert.That(text, Is.EqualTo("2000001"));
+        s.Begin(true, 2000001, 3000, true);
+        Assert.That(s.TaxiIdText, Is.SameAs(text));
+        s.Begin(true, 2000023, 3000, true);
+        Assert.That(s.TaxiIdText, Is.EqualTo("2000023"));
+    }
+
+    [Test]
     public void AnotherPlayersCallHasNoBar()
     {
         var log = new List<string>();

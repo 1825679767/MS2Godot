@@ -29,7 +29,9 @@ public class RemotePcStatesTests {
         public int FallTimeMs => (int) (fallTime * 1000f);
         Vector3 kVel;
         public void StopJump() { Jumping = false; fallTime = 0; fallRunning = false; }
-        public void ClearHits() { OnGround = false; hitWater = false; }
+        /// <summary>The hit report clears so far (FUN_140cfaf30), and the count when the last marker ray ran.</summary>
+        public int Clears, ClearsAtMarkerRay = -1;
+        public void ClearHits() { OnGround = false; hitWater = false; Clears++; }
         public void StartJump(float height, Vector3 dir, float speed) { v0 = MathF.Sqrt(2f * 2f * height * -Gravity); jumpT = 0; jumpH = 0; Jumping = true; kVel = dir * speed; }
         public void SetVelocity(Vector3 v) => kVel = v;
         public readonly List<(Vector3 move, uint exclude)> Moves = new();   // each vfunc_68 with its nFlags
@@ -117,6 +119,13 @@ public class RemotePcStatesTests {
         public readonly List<(Vector3 dir, float dist, float height, float up)> LedgeAsked = new();
         public bool LedgeAhead(Vector3 dir, float dist, float height, float up) { LedgeAsked.Add((dir, dist, height, up)); return Ledge; }
         public bool Pushed { get; set; }
+        public readonly Dictionary<string, Vector3> Markers = new();      // FindMarkerByName
+        public bool FindMarker(string name, out Vector3 position) => Markers.TryGetValue(name, out position);
+        public (string Name, Vector3 Position)? Anchored;                    // FUN_141678290
+        public void AnchorMarker(string name, Vector3 position) => Anchored = (name, position);
+        public bool CameraLetsTurn { get; set; } = true;
+        public bool InCubeMode { get; set; }
+        public string SwimKf { get; set; }
         public int Gender { get; set; }
         public bool PlayNamed(string name, float rate) { PlaySequence(name, rate); NamedRates.Add(rate); return true; }
         public readonly List<float> NamedRates = new();
@@ -145,6 +154,17 @@ public class RemotePcStatesTests {
         public bool ClimbableWallAhead(Vector3 feet, float rotZ) => Climbable;
         public bool ClimbTopClear(Vector3 feet, float rotZ) => TopClear;
         public float? ClimbWallFacing(Vector3 feet, float rotZ) => Facing;
+        /// <summary>StateClimb::FUN_1417bd6c0's rays as set: the marker hit down from the feet and up from the hands (its
+        /// velocity z and the hit distance), with each ray's origin.</summary>
+        public (float Vz, float Dist)? MarkerDown, MarkerUp;
+        public readonly List<(Vector3 from, bool up)> MarkerRays = new();
+        public bool ClimbMarkerRay(Vector3 from, bool up, out float velocityZ, out float dist) {
+            MarkerRays.Add((from, up));
+            ClearsAtMarkerRay = Clears;
+            var hit = up ? MarkerUp : MarkerDown;
+            (velocityZ, dist) = hit ?? (0f, 0f);
+            return hit != null;
+        }
     }
 
     /// <summary>One rope (index 0) at <see cref="At"/>: the take finds it (kind 3), the next segment up (kind 1) and down (kind 2)
@@ -526,6 +546,53 @@ public class RemotePcStatesTests {
         sm.Push(Rec(0x14, 0, new Vector3(300, 0, 0), Vector2.Zero, 0f, yaw: 90));
         sm.Update(1e-4f);
         Assert.That(b.Position.X, Is.EqualTo(300).Within(0.01));
+    }
+
+    [Test] public void ARecordsMarkerPutsThePcOnItEvenWhenPushed() {
+        // FUN_1417dc4c0 (statemanager.cpp:610-620): a record with m_str88 sets the position to the marker's plus m_pos78
+        // (vfunc_19), pushed or not, and anchors the PC's carry there (FUN_141678290); a marker the field lacks does nothing
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        b.Markers["lift_01"] = new Vector3(1000, 2000, 300);
+        b.Pushed = true;
+        var r = Rec(0x14, 0, new Vector3(50, 0, 0), Vector2.Zero, 0f);
+        r.MarkerName = "lift_01"; r.MarkerOffset = new Vector3(10, -20, 0);
+        sm.Push(r);
+        sm.Update(1e-4f);
+        Assert.That(b.Position.X, Is.EqualTo(1010).Within(0.01), "the marker's position plus the offset");
+        Assert.That(b.Position.Y, Is.EqualTo(1980).Within(0.01));
+        Assert.That(b.Anchored, Is.EqualTo(("lift_01", new Vector3(1000, 2000, 300))));
+        b.Pushed = false; b.Anchored = null;
+        var r2 = Rec(0x14, 0, new Vector3(50, 0, 0), Vector2.Zero, 0f);
+        r2.MarkerName = "gone"; r2.MarkerOffset = new Vector3(10, -20, 0);
+        sm.Push(r2);
+        sm.Update(1e-4f);
+        Assert.That(b.Position.X, Is.EqualTo(50).Within(0.01), "no such marker: the correction stands");
+        Assert.That(b.Anchored, Is.Null);
+    }
+
+    [Test] public void TheLocalTargetCameraStopsTheTurnOfAPcThatIsNotItsTarget() {
+        // PCBase::vfunc_68 (pcbase.cpp:1864-1869): TurnTowardTargetYaw runs only when the camera lets it
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        b.CameraLetsTurn = false;
+        sm.TargetYaw = 90f;
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(0f), "no turn while the local camera holds another target");
+        b.CameraLetsTurn = true;
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(90f).Within(1e-3f));
+    }
+
+    [Test] public void TheTurnGateFollowsTheCameraMode() {
+        // IsLocalTargetMode (camera.cpp:1362-1365: mode 0x10), FUN_140a38d60 == this and FUN_140aed3e0 (vfunc_34)
+        Assert.That(RemotePcStates.CameraLetsTurn(2, false, false), Is.True, "the follow camera: every PC turns");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x12, false, false), Is.True, "the boss camera: every PC turns");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, false, true), Is.False, "local: not the target");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, true, false), Is.False, "local: the target, but the setup holds it");
+        Assert.That(RemotePcStates.CameraLetsTurn(0x10, true, true), Is.True, "local: the target the setup lets move");
     }
 
     [Test] public void JumpWithANewSubRestarts() {
@@ -3290,6 +3357,60 @@ public class RemotePcStatesTests {
         Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActPoleIdle));
     }
 
+    [Test] public void APcInCubeModeFindsNoRopeOrLadder() {
+        // PC::FUN_141659b80 (pc.cpp:3168-3171) and FUN_141659af0 (:3154-3157) find nothing in cube mode (IsInCubeMode,
+        // m_nCubeModeFFC, which OnSetCraftMode and OnAddUser set for any pc through PC::vfunc_135, pc.cpp:3068-3082):
+        // StateRope::vfunc_4 (statemanager.cpp:1236) gets no rope and goes to StateIdle; StateLadder the same
+        var b = new Body { Position = Vector3.Zero, InCubeMode = true };
+        var r = new Ropes { At = new Vector3(0, -30, 0) };
+        var sm = new RemotePcStates(b) { Climbs = r };
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.Push(Rec(9, 0x38, b.Position, Vector2.Zero, 0f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle), "no rope in cube mode");
+        Assert.That(r.Asked, Is.Empty, "the find returns before it looks");
+        var lb = new Body { Position = Vector3.Zero, InCubeMode = true };
+        var lr = new Ropes { At = new Vector3(-30, 0, 0), Ladder = true, YawDeg = 90, ExtrudeBy = 20 };
+        var lsm = new RemotePcStates(lb) { Climbs = lr };
+        lsm.Spawn(); Run(lsm, 0.1f);
+        lsm.Push(Rec(RemotePcStates.StateLadder, RemotePcStates.SubLadderTakeUp, lb.Position, Vector2.Zero, 0f));
+        lsm.Update(1 / 60f);
+        Assert.That(lsm.Cur, Is.Not.EqualTo(RemotePcStates.StateLadder), "no ladder in cube mode");
+        Assert.That(lr.Asked, Is.Empty);
+    }
+
+    [Test] public void APcWithASwimGemSwimsWithTheGemsSequences() {
+        // PC::GetSwimAnimName (pc.cpp:3510-3527) for any PC (FUN_1417b8370): with a swim gem its CGemSwimData names,
+        // "SwimIdle_<kf>" for 0x30, "SwimDash_<kf>" for 0x32, "SwimRun_<kf>" for any other (itemgempropertytable.cpp),
+        // played by name in StateIdle's water idle (stateidle.cpp:583-594), StateSwim (stateswim.cpp:244-258) and
+        // StateSwimDash (stateswimdash.cpp:171-186), instead of the action's sequence
+        var b = new Body { WaterFromX = 50, SwimKf = "B" };
+        var sm = new RemotePcStates(b);
+        b.Position = new Vector3(100, 0, 300);
+        sm.Push(Rec(2, 0x18, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0)));
+        for (int i = 0; i < 120; i++) sm.Update(1 / 60f);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateIdle, 7)));
+        Assert.That(b.Sequences, Does.Contain("SwimIdle_B"));
+        Assert.That(b.Played, Does.Not.Contain(RemotePcStates.ActWaterIdle));
+
+        var s = new Body { WaterFromX = -100000, Position = Vector3.Zero, SwimKf = "E" };
+        var ssm = new RemotePcStates(s) { HasSkillLevel = (_, _) => true };
+        int starts = 0;
+        ssm.SwimTubes.Start = _ => ++starts;
+        ssm.ChangeState(RemotePcStates.StateSwim);
+        ssm.Update(1 / 60f);
+        Assert.That(s.Sequences, Does.Contain("SwimRun_E"));
+        int afterFirst = starts;
+        for (int i = 0; i < 10; i++) ssm.Update(1 / 60f);
+        Assert.That(starts, Is.EqualTo(afterFirst), "the gem's sequence playing is not started again, nor its run effect");
+        Assert.That(s.Played, Does.Not.Contain(RemotePcStates.ActWaterSwim));
+        ssm.Push(Rec(0x1c, 0, s.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0), skill: 10200011, level: 1));
+        ssm.Update(1 / 60f);
+        Assert.That(ssm.Cur, Is.EqualTo(RemotePcStates.StateSwimDash));
+        Assert.That(s.Sequences[^1], Is.EqualTo("SwimDash_E"));
+        Assert.That(s.Played, Does.Not.Contain(RemotePcStates.ActWaterDash));
+    }
+
     [Test] public void NoRopeUnderTheFeetGoesToIdle() {
         var b = new Body { Position = Vector3.Zero };
         var sm = new RemotePcStates(b) { Climbs = new Ropes { None = true } };
@@ -3914,6 +4035,184 @@ public class RemotePcStatesTests {
         }
     }
 
+    [Test] public void InteractionPlaysTheRecordsAnimationOrTheRowsPickAndEntersAgainOnEachRecord() {
+        // StateInteraction::vfunc_4 (@0x1417d0e70, stateinteractdata.cpp:244-319): sub 0x8a plays the data's animation (the
+        // record's m_str70, StateInteractData::vfunc_2 @0x1417d0d10, :228-233), else with a row one of its ReactAnis, else
+        // "Object_React_A"; 0x8b / 0x8c play the row's success / fail animation. vfunc_25 returns false (:429), so a record of the
+        // same state enters again. vfunc_3 (@0x1417d1700) moves by zero: the record's move input does not move the PC.
+        var (b, sm, _) = OnIdle();
+        var asked = new List<(int row, int sub)>();
+        sm.InteractAnimation = (row, sub) => {
+            asked.Add((row, sub));
+            return row != 7 ? null : sub switch { RemotePcStates.SubInteractReact => "Pick_A", RemotePcStates.SubInteractSuccess => "Win_A", _ => "Lose_A" };
+        };
+        var at = b.Position;
+        // FUN_1417dc230 plays a record returned past a held one again the next frame: a state that enters again on its own
+        // id enters twice per record, so each record gets two frames and the asks are compared without repeats
+        void Send(int sub, int row, string anim) {
+            sm.Push(Rec(RemotePcStates.StateInteraction, sub, b.Position, new Vector2(1, 0), 0f, skill: row, anim: anim));
+            sm.Update(1 / 60f);
+            sm.Update(1 / 60f);
+        }
+        Send(RemotePcStates.SubInteractReact, 7, "Data_Anim");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateInteraction));
+        Assert.That(b.Sequences, Is.EqualTo(new[] { "Data_Anim" }));
+        Assert.That(sm.InteractAnim, Is.EqualTo("Data_Anim"));
+        Assert.That(asked, Is.Empty, "the data's animation comes first");
+        Send(RemotePcStates.SubInteractReact, 7, null);
+        Send(RemotePcStates.SubInteractSuccess, 7, null);
+        Send(RemotePcStates.SubInteractFail, 7, null);
+        Send(RemotePcStates.SubInteractReact, 99, null);
+        Assert.That(b.Sequences, Is.EqualTo(new[] { "Data_Anim", "Pick_A", "Win_A", "Lose_A", "Object_React_A" }));
+        Assert.That(asked.Distinct(), Is.EqualTo(new[] { (7, 0x8a), (7, 0x8b), (7, 0x8c), (99, 0x8a) }));
+        Run(sm, 0.3f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateInteraction));
+        Assert.That(b.Position, Is.EqualTo(at), "no move");
+    }
+
+    [Test] public void InteractionNpcAndAutoInteractionPlayTheirReactWithoutAMove() {
+        // StateInteractionNpc::vfunc_4 (@0x1417d2b30, stateinteractdata.cpp:576-616) has no data animation: "Object_React_A".
+        // StateAutoInteraction::vfunc_4 (@0x1417d3220, :684-704) plays "Object_React_C" and drops a held item for any PC.
+        // Neither vfunc_3 (@0x1417d3440 for the auto one) moves the PC.
+        foreach (var (state, anim, drops) in new[] {
+            (RemotePcStates.StateInteractionNpc, "Object_React_A", 0), (RemotePcStates.StateAutoInteraction, "Object_React_C", 1) }) {
+            var (b, sm, states) = OnIdle();
+            int dropped = 0;
+            sm.HeldItemDropped = () => dropped++;
+            var at = b.Position;
+            int moves = b.Moves.Count;
+            sm.Push(Rec(state, 0, b.Position, new Vector2(1, 0), 0f));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(state));
+            Assert.That(b.Sequences, Is.EqualTo(new[] { anim }));
+            Assert.That(dropped, Is.EqualTo(drops));
+            Run(sm, 0.3f);
+            Assert.That(b.Position, Is.EqualTo(at));
+            Assert.That(b.Moves.Count, Is.EqualTo(moves), "no vfunc_68");
+            Assert.That(states, Is.EqualTo(new[] { state }));
+        }
+    }
+
+    [Test] public void HomemadePlaysItsSubsAnimationAndEndsInIdleUnlessHarvesting() {
+        // StateHomemade::vfunc_4 (@0x140ca4460, statehomemade.cpp:151-190) plays GetActionAnimation (@0x140ca4e50) and drops a held
+        // item for any PC; vfunc_3 (@0x140ca49d0) moves by zero; EndOfSequence (@0x140ca4d50, :268-280) in 0x8f does nothing, in
+        // another sub goes to Idle (HasCubeInReach reads MyPC's cubes: none for another PC); vfunc_5 (@0x140ca4930) shows the body.
+        // vfunc_25 returns false (:284): a record of the same state enters again.
+        foreach (var (sub, anim) in new[] { (0x8f, "Object_React_C"), (0x90, "Breed_End_A"), (0x91, "Breed_End_B"), (0x8e, "Breed_Idle_A") }) {
+            var (b, sm, _) = OnIdle();
+            int dropped = 0;
+            var shown = new List<bool>();
+            sm.HeldItemDropped = () => dropped++;
+            sm.BodyShown = shown.Add;
+            var at = b.Position;
+            sm.Push(Rec(RemotePcStates.StateHomemade, sub, b.Position, new Vector2(1, 0), 0f));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomemade));
+            Assert.That(b.Sequences, Is.EqualTo(new[] { anim }));
+            Assert.That(dropped, Is.EqualTo(1));
+            Run(sm, 0.3f);
+            Assert.That(b.Position, Is.EqualTo(at), "no move");
+            int before = dropped;
+            sm.NamedSequenceEnded();
+            if (sub == 0x8f) {
+                Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomemade), "the harvest waits");
+                sm.Push(Rec(RemotePcStates.StateHomemade, 0x90, b.Position, Vector2.Zero, 0.01f));
+                sm.Update(1 / 60f);
+                Assert.That(b.Sequences, Is.EqualTo(new[] { anim, "Breed_End_A" }), "enters again");
+                Assert.That(dropped, Is.GreaterThan(before), "the entry drops again");
+                sm.NamedSequenceEnded();
+            }
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+            Assert.That(shown, Does.Contain(true), "the exit shows the body");
+        }
+    }
+
+    [Test] public void HomeConvenientPlaysTheCallThenIdlesAndLeavesTheTickAfter() {
+        // StateHomeConvenient::vfunc_4 (@0x140ddd120, statehomeconvenient.cpp:242-273): sub 0x88, the kind's animation, the end at
+        // the duration + 100 ms, a held item dropped for any PC; vfunc_3 (@0x140ddd4c0, :305-322) moves by zero and at the end in
+        // 0x88 runs Finish (@0x140ddd950, :187-232): the idle, then 0x89 for kinds 1-3 (the bank and the doctor); in 0x89 the end
+        // goes to vfunc_7(1): the body shown and Idle. Another kind stays in 0x88 on the idle.
+        foreach (int kind in new[] { 1, 3, 0 }) {
+            var (b, sm, _) = OnIdle();
+            int dropped = 0;
+            var shown = new List<bool>();
+            var askedKinds = new List<int>();
+            sm.HeldItemDropped = () => dropped++;
+            sm.BodyShown = shown.Add;
+            sm.HomeConvenientAnimation = k => { askedKinds.Add(k); return k == 3 ? "EmergencyHelicopter_A" : "Object_React_A"; };
+            sm.HomeConvenientDuration = k => 500;
+            var at = b.Position;
+            int idles = b.Played.Count;
+            sm.Push(Rec(RemotePcStates.StateHomeConvenient, 0x88, b.Position, new Vector2(1, 0), 0f, anim: kind.ToString()));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomeConvenient));
+            Assert.That(askedKinds, Is.EqualTo(new[] { kind }));
+            Assert.That(b.Sequences, Is.EqualTo(new[] { kind == 3 ? "EmergencyHelicopter_A" : "Object_React_A" }));
+            Assert.That(dropped, Is.EqualTo(1));
+            Run(sm, 0.53f);
+            Assert.That(b.Current, Is.Not.EqualTo(RemotePcStates.ActIdle), "before duration + 100 ms");
+            Assert.That(b.Position, Is.EqualTo(at), "no move");
+            Run(sm, 0.1f);
+            if (kind == 0) {
+                Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateHomeConvenient));
+                Assert.That(b.Current, Is.EqualTo(RemotePcStates.ActIdle));
+                Assert.That(b.Played.Skip(idles).Count(a => a == RemotePcStates.ActIdle), Is.EqualTo(1), "the idle plays once");
+                continue;
+            }
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+            Assert.That(shown, Does.Contain(true));
+        }
+    }
+
+    [Test] public void HomeConvenientAndCashCallHitsGoToIdleWithTheBodyShown() {
+        // StateHomeConvenient::vfunc_6 (@0x140ddd6b0, statehomeconvenient.cpp:342-345) and StateCashCall::vfunc_6 (@0x141023330,
+        // statecashcalldata.cpp:274-278, never in phase 0x69 for another PC) go to vfunc_7(1): the body shown and Idle.
+        foreach (int state in new[] { RemotePcStates.StateHomeConvenient, RemotePcStates.StateCashCall }) {
+            var (b, sm, _) = OnIdle();
+            var shown = new List<bool>();
+            var log = new List<string>();
+            sm.BodyShown = shown.Add;
+            sm.CashCallEntered = k => log.Add($"enter {k}");
+            sm.CashCallLeft = () => log.Add("left");
+            sm.Push(Rec(state, 0x88, b.Position, Vector2.Zero, 0f, anim: "1"));
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(state));
+            sm.Hurt();
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+            Assert.That(shown, Does.Contain(true));
+            if (state == RemotePcStates.StateCashCall) Assert.That(log, Is.EqualTo(new[] { "enter 1", "left" }));
+            else Assert.That(log, Is.Empty);
+            sm.Hurt();
+            Assert.That(log.Count, Is.LessThanOrEqualTo(2));
+        }
+    }
+
+    [Test] public void CashCallRunsItsPhasesWithoutAMoveAndLeavesOnce() {
+        // StateCashCall::vfunc_3 (@0x141023110, statecashcalldata.cpp:236-257) moves by zero, then runs the phases with the
+        // frame's time; the kind is atoi of the record's m_str70 (StateCashCallData::vfunc_2 @0x141022b20); vfunc_5 (@0x141022f60)
+        // on the way out, once.
+        var (b, sm, states) = OnIdle();
+        var log = new List<string>();
+        float time = 0;
+        int moves = b.Moves.Count;
+        sm.CashCallEntered = k => log.Add($"enter {k}");
+        sm.CashCallFrame = dt => time += dt;
+        sm.CashCallLeft = () => log.Add("left");
+        var at = b.Position;
+        sm.Push(Rec(RemotePcStates.StateCashCall, 0, b.Position, new Vector2(1, 0), 0f, anim: "2"));
+        sm.Update(1 / 60f);
+        Assert.That(log, Is.EqualTo(new[] { "enter 2" }));
+        Run(sm, 0.5f);
+        Assert.That(b.Position, Is.EqualTo(at));
+        Assert.That(b.Moves.Count, Is.GreaterThan(moves), "vfunc_68 with a zero move");
+        Assert.That(time, Is.GreaterThan(0.45f));
+        sm.Push(Rec(1, 0, b.Position, Vector2.Zero, 0.6f));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+        Assert.That(log, Is.EqualTo(new[] { "enter 2", "left" }));
+        Assert.That(states[0], Is.EqualTo(RemotePcStates.StateCashCall));
+    }
+
     [Test] public void TaxiCallCrawlDashAndWeddingEntersPlayAtRateOne() {
         // State::vfunc_4 (state.cpp:599-609) sets the rate to 1 (vfunc_10(..., 1.0f, 0)) at the top of StateTaxiCall::vfunc_4
         // (statetaxicalldata.cpp:170), StateCrawl::vfunc_4 (state.cpp:1642), StateDash::vfunc_4 (:1784) and
@@ -3971,6 +4270,76 @@ public class RemotePcStatesTests {
         float z = b.Position.Z;
         Run(sm, 0.05f);
         Assert.That(b.Position.Z, Is.EqualTo(z));
+    }
+
+    [Test] public void ClimbByTheViewersClickMoveMovesOnTheInputWithoutTheWallTests() {
+        // StateClimb::FUN_1417be990 (state.cpp:1541-1567): with the viewer's click-to-move moving (CMouseController::HasMove)
+        // and an up/down/side sub, the input moves along -(facing x Z) at climbSpeedH and up at climbSpeedV with no wall
+        // test, and the phase moves are skipped
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f, SideLeft = true, SideRight = true };
+        var (_, sm, _) = OnClimb(b, true);
+        bool clicking = false;
+        sm.ViewerClickMoves = () => clicking;
+        Steer(sm, b, new Vector2(0, 1));
+        sm.Update(1 / 60f);
+        Assert.That(sm.Sub, Is.EqualTo(RemotePcStates.SubClimbUp));
+        Run(sm, 0.5f);
+        b.WallFront = false;
+        float z = b.Position.Z;
+        Run(sm, 0.05f);
+        Assert.That(b.Position.Z, Is.EqualTo(z), "no click move: MoveUp's wall test holds the climb");
+        clicking = true;
+        b.Moves.Clear();
+        sm.Update(1 / 60f);
+        Assert.That(b.Moves.Count, Is.EqualTo(1));
+        Assert.That(Vector3.Distance(b.Moves[0].move, new Vector3(0, 0, 300f / 60f)), Is.LessThan(1e-4f));
+        // hanging (0x56) is not a moving sub: no input move (the wall back, or the hang lets go after 100 ms)
+        b.WallFront = true;
+        Steer(sm, b, Vector2.Zero);
+        sm.Update(1 / 60f);
+        Assert.That((sm.Cur, sm.Sub), Is.EqualTo((RemotePcStates.StateClimb, RemotePcStates.SubClimbHang)));
+        b.Moves.Clear();
+        sm.Update(1 / 60f);
+        Assert.That(b.Moves.TrueForAll(m => m.move == Vector3.Zero));
+    }
+
+    [Test] public void AMarkerMovingOntoTheClimberEndsTheClimbInIdle() {
+        // StateClimb::FUN_1417bd6c0 (state.cpp:1303-1335) after FUN_1417bda60, vfunc_59(1) on true (:1076-1077): a marker
+        // below the feet within 50 moving up, or above the hands (feet + 90) within 140 moving down
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm, _) = OnClimb(b, true);
+        b.MarkerDown = (0f, 20f); b.MarkerUp = (1f, 20f);   // a still marker below, one moving up above: the climb holds
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb));
+        Assert.That(b.MarkerRays[^2..], Is.EqualTo(new[] { (b.Position, false), (b.Position + new Vector3(0, 0, 90), true) }));
+        b.MarkerDown = (1f, 50.5f);
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb), "past 50 below");
+        b.MarkerDown = (1f, 50f);
+        sm.Update(1 / 60f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+
+        var b2 = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm2, _) = OnClimb(b2, true);
+        b2.MarkerUp = (-1f, 45f);
+        sm2.Update(1 / 60f);
+        Assert.That(sm2.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void AClimbFrameEndsWithTheHitReportCleared() {
+        // StateClimb::vfunc_3 (state.cpp:1076-1079): after FUN_1417bd6c0 the frame clears the hit report (FUN_140cfaf30,
+        // gameobjectcontrollerhitreport.cpp:88-92), so the marker test only skips a marker touched in that frame's move
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm, _) = OnClimb(b, true);
+        for (int i = 0; i < 3; i++)
+        {
+            int before = b.Clears, rays = b.MarkerRays.Count;
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb));
+            Assert.That(b.MarkerRays.Count - rays, Is.EqualTo(2));
+            Assert.That(b.ClearsAtMarkerRay, Is.EqualTo(before), "the marker rays run before the clear");
+            Assert.That(b.Clears, Is.EqualTo(before + 1), "one clear a frame");
+        }
     }
 
     [Test] public void ClimbUpOverTheTopLandsOnTheGroundAbove() {
@@ -4055,5 +4424,82 @@ public class RemotePcStatesTests {
         b.Facing = null;
         sm.Update(1 / 60f);
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateFall));
+    }
+
+    // ---- the frame cost of a crowd (24 remotes: swimming, idle in water, climbing up) ----
+
+    static void Trim(Body b) {
+        b.Moves.Clear(); b.MoveFlags.Clear(); b.Effects.Clear(); b.Played.Clear(); b.PlayLog.Clear(); b.SetFirstPlayed.Clear();
+        b.PlayedIn.Clear(); b.Entries.Clear(); b.Seeks.Clear(); b.LedgeAsked.Clear(); b.NamedRates.Clear(); b.MarkerRays.Clear();
+        if (b.Sequences.Count > 1) b.Sequences.RemoveRange(0, b.Sequences.Count - 1);   // IsNamed reads the last
+    }
+
+    static (Body b, RemotePcStates sm)[] Crowd(Action<int, Body, RemotePcStates> newPaths) {
+        var crowd = new (Body, RemotePcStates)[24];
+        for (int i = 0; i < crowd.Length; i++) {
+            Body b; RemotePcStates sm;
+            switch (i % 3) {
+                case 0:
+                    b = new Body { WaterFromX = -100000, Position = new Vector3(i * 1000, 0, 0) };
+                    sm = new RemotePcStates(b) { HasSkillLevel = (_, _) => true };
+                    newPaths?.Invoke(i, b, sm);
+                    sm.ChangeState(RemotePcStates.StateSwim);
+                    break;
+                case 1:
+                    b = new Body { WaterFromX = 50 + i * 1000 };
+                    sm = new RemotePcStates(b);
+                    newPaths?.Invoke(i, b, sm);
+                    b.Position = new Vector3(100 + i * 1000, 0, 300);
+                    sm.Push(Rec(2, 0x18, b.Position, new Vector2(0, 1), 0f, cam: new Vector3(57, 90, 0)));
+                    break;
+                default:
+                    b = new Body { WallAhead = (new Vector3(i * 1000, 0, 300), 90f), WallFront = true, Facing = 90f, Position = new Vector3(i * 1000, 0, 300), RotationZ = 90 };
+                    sm = new RemotePcStates(b);
+                    newPaths?.Invoke(i, b, sm);
+                    sm.Spawn(); Run(sm, 0.1f);
+                    sm.Push(Rec(RemotePcStates.StateClimb, 0, b.Position, Vector2.Zero, 0f, yaw: 90));
+                    sm.Update(1 / 60f);
+                    sm.SequenceEnded(sm.Sub == RemotePcStates.SubClimbTakeUp ? RemotePcStates.ActClimbUpTake : RemotePcStates.ActClimbDownTake);
+                    sm.Update(1 / 60f);
+                    Steer(sm, b, new Vector2(0, 1));
+                    break;
+            }
+            crowd[i] = (b, sm);
+        }
+        return crowd;
+    }
+
+    /// <summary>Warm, then 600 frames of the crowd: the ns a frame (all 24) and the bytes allocated.</summary>
+    static (double ns, long bytes) FrameCost((Body b, RemotePcStates sm)[] crowd) {
+        for (int f = 0; f < 240; f++) foreach (var (b, sm) in crowd) { sm.Update(1 / 60f); Trim(b); }
+        var sw = new System.Diagnostics.Stopwatch();
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        sw.Start();
+        for (int f = 0; f < 600; f++) foreach (var (b, sm) in crowd) { sm.Update(1 / 60f); Trim(b); }
+        sw.Stop();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+        return (sw.Elapsed.TotalMilliseconds * 1e6 / 600, bytes);
+    }
+
+    [Test] public void ACrowdOfRemotesOnTheOldPathsAllocatesNothingPerFrame() {
+        var crowd = Crowd(null);
+        var (ns, bytes) = FrameCost(crowd);
+        TestContext.Out.WriteLine($"frame-cost old-paths: {ns:F0} ns a frame for {crowd.Length} remotes, {bytes} B over 600 frames");
+        Assert.That(bytes, Is.EqualTo(0));
+    }
+
+    [Test] public void ACrowdOfRemotesOnTheGemClickAndMarkerPathsAllocatesNothingPerFrame() {
+        // the swimmers and the water idles with a swim gem (GetSwimAnimName), the climbers moved by the viewer's click
+        // (FUN_1417be990) with a still marker under the feet and over the hands (FUN_1417bd6c0's rays and tests)
+        var crowd = Crowd((i, b, sm) => {
+            b.SwimKf = "E";
+            sm.ViewerClickMoves = static () => true;
+            b.MarkerDown = (0f, 20f); b.MarkerUp = (0f, 20f);
+        });
+        var (ns, bytes) = FrameCost(crowd);
+        TestContext.Out.WriteLine($"frame-cost new-paths: {ns:F0} ns a frame for {crowd.Length} remotes, {bytes} B over 600 frames");
+        Assert.That(crowd.Count(c => c.sm.Cur == RemotePcStates.StateClimb), Is.EqualTo(8));
+        Assert.That(crowd.Count(c => c.b.Sequences.Count > 0 && c.b.Sequences[^1].EndsWith("_E")), Is.EqualTo(16));
+        Assert.That(bytes, Is.EqualTo(0));
     }
 }

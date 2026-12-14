@@ -648,6 +648,8 @@ public sealed class LiveInteractObjects : ICastingEventListener
                     // (stateinteractdata.cpp:299-318)
                     string anim = m.GatherType == 0 ? obj.Row.SuccessAni : obj.Row.FailAni;
                     if (!string.IsNullOrEmpty(anim)) host.PlayPlayerAnim(anim, loop: false);
+                    // the message's StateInteractData: m_nObjectId the row, no m_strAnim (interactobject.cpp:1460-1469)
+                    SetOwnState(m.GatherType == 0 ? 0x8b : 0x8c, obj.RowId, "");
                 }
                 int recipeId = obj.Row?.GatheringRecipeId ?? 0;
                 if (recipeId != 0 && m.GatherType == 0)
@@ -1289,13 +1291,16 @@ public sealed class LiveInteractObjects : ICastingEventListener
         CancelCast();
         var row = obj.Row;
         CreateReactionEffect(row, playerPos);
-        if (row.ReactAnis.Length > 0) host.PlayPlayerAnim(row.ReactAnis[rng.Next(row.ReactAnis.Length)], loop: true);
+        string anim = row.ReactAnis.Length > 0 ? row.ReactAnis[rng.Next(row.ReactAnis.Length)] : "";
+        if (anim.Length > 0) host.PlayPlayerAnim(anim, loop: true);
+        SetOwnState(0x8a, obj.RowId, anim);    // StateInteractData m_nObjectId and the m_strAnim FUN_1417d25e0 kept
         Held?.SendRequestCube(host.Send);     // GetHeldItem, then PC::SendRequestCube (stateinteractdata.cpp:264-265)
 
         var target = FindNearest(playerPos, skipDisabled: true);
         if (target == null)
         {
             host.StopPlayerInteractAnim();
+            OwnSub = 0;     // vfunc_59(1): the idle
             return;
         }
         castingTarget = obj;
@@ -1376,6 +1381,18 @@ public sealed class LiveInteractObjects : ICastingEventListener
         host.OnReactObjectAni(o, o.Row.ReactObjectAni);
     }
 
+    /// <summary>The own pc's StateInteraction (0x19) for its sync records: m_n10 (0x8a the cast, 0x8b / 0x8c the gather's result), 0
+    /// when the body is not in it; <see cref="OwnRow"/> and <see cref="OwnAnim"/> are StateInteractData's m_nObjectId and m_strAnim
+    /// (vfunc_1 @0x1417d0cb0). The result's sub holds while its animation plays (<see cref="EndOwnResult"/>).</summary>
+    public int OwnSub { get; private set; }
+    public int OwnRow { get; private set; }
+    public string OwnAnim { get; private set; } = "";
+
+    void SetOwnState(int sub, int row, string anim) { OwnSub = sub; OwnRow = row; OwnAnim = anim ?? ""; }
+
+    /// <summary>The result's animation ended (EndOfSequence, stateinteractdata.cpp:412-425): the idle.</summary>
+    public void EndOwnResult() { if (OwnSub is 0x8b or 0x8c) OwnSub = 0; }
+
     /// <summary>ICastingEventListener::OnCastingFinished (@0x1417d2210, stateinteractdata.cpp:467).</summary>
     public void OnCastingFinished() => castingFinished = true;
 
@@ -1390,6 +1407,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
         activeGatherTargets.Clear();
         EndReactionEffect();
         host.StopPlayerInteractAnim();
+        OwnSub = 0;
     }
 
     /// <summary>
@@ -1445,6 +1463,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
         castingTarget = null;
         EndReactionEffect();
         host.StopPlayerInteractAnim();
+        OwnSub = 0;
 
         if (obj.Kind == InteractObjectMessage.KindGathering)
         {
@@ -1484,6 +1503,7 @@ public sealed class LiveInteractObjects : ICastingEventListener
         host.CancelCasting();
         EndReactionEffect();
         host.StopPlayerInteractAnim();
+        OwnSub = 0;
     }
 
     static float Distance(Vec3 a, Vec3 b)

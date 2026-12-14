@@ -59,6 +59,7 @@ public partial class Player
         public byte CamMode;                         // m_n54: CameraMgr::GetModeType when the record is made (mypc.cpp:2331)
         public bool Skill;                           // made in the own cast's skill state (0x10, PlayerSkill)
         public int HoldId; public string HoldNode;   // StateHoldData::vfunc_1: m_n90 and m_str98
+        public string MarkerName; public Vector3 MarkerOffset;   // m_str88 / m_pos78: the marker the feet stand by and the offset from it
         public int GrabId; public string GrabNode;   // StateDataGrabTarget::vfunc_1: m_n64 and m_str70; StateFishingData::vfunc_1: m_str70 = rod id
         public int GlideSkill, GlideId; public short GlideLevel;   // StateGlideData::vfunc_1: m_n64, m_n68 and m_n6c
         public int Emotion;                          // StateEmotionData / StateEmotionIdleData::vfunc_1: m_n64
@@ -72,7 +73,23 @@ public partial class Player
         public bool HasDance; public Ms2.Net.Packets.CoupleDanceSyncTail Dance;   // state 0x45's fields as sent, for vfunc_22 without reading the tail back
         public double Made; public float Time; public bool Sent; public int Cell = int.MaxValue;
         public bool InQueue;              // in the queued list until the next Flush
+        public IdleStateRecord Idle;      // the session's state on the idle body when the record was made (Id 0: none)
     }
+
+    /// <summary>A state the own move model keeps on the idle body while the session runs it: StateInteraction (0x19), StateCashCall
+    /// (0x2a) or StateHomeConvenient (0x36). <see cref="Id"/> is the record's state, <see cref="Sub"/> its m_n10, <see cref="Data"/> and
+    /// <see cref="Text"/> the record's m_n64 and m_str70 as the state data's vfunc_1 writes them (StateInteractData @0x1417d0cb0: the
+    /// row and the animation; StateCashCallData @0x141022aa0 / StateHomeConvenientData @0x140ddcf90: the kind as text). Id 0: none.</summary>
+    public struct IdleStateRecord
+    {
+        public byte Id, Sub;
+        public int Data;
+        public string Text;
+    }
+
+    /// <summary>The session's state on the idle body (<see cref="IdleStateRecord"/>), set every frame; read when a record is made,
+    /// so its id counts as the record's state in the new-record test (spCur-&gt;m_nState != GetCurStateId(), mypc.cpp:2308).</summary>
+    public IdleStateRecord IdleState;
 
     // a walking frame makes a record every drawn frame (StateVfunc22): records are reused, so the sync allocates nothing per frame
     readonly System.Collections.Generic.Stack<SyncRecord> freeRecords = new();
@@ -135,7 +152,7 @@ public partial class Player
     };
 
     /// <summary>The state's own sub id (FUN_14166cc80, mypc.cpp:2323): Walk 0x18 (statewalk.cpp:86; the gamepad 0x19 is not modelled), Swim 0x84,
-    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1, or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash their m_n10; Fall 0.</summary>
+    /// Jump the Player's jumpSub 0x21-0x24, Land 0x86, Idle 1 (7 on water), or a mount's RunX ids (boredom variants 2-5 not modelled), Ladder/Rope/Climb/Dash their m_n10; Fall 0.</summary>
     byte SubOf(MoveState s)
     {
         // The mount's RunX ids (the flag m_unk_b80, FUN_141676b70, which Ridee::UpdateRunEffects sets): Walk 0x17, Swim 0x85,
@@ -149,7 +166,8 @@ public partial class Player
             MoveState.Swim => SwimRunX ? (byte)0x85 : (byte)0x84,
             MoveState.Jump => (byte)jumpSub,
             MoveState.Land => landRunX ? (byte)0x87 : (byte)0x86,
-            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.CraftIdleSub(RunX ? 0xc : 1, Craft.CubeMode1, Craft.HoldsLift),   // 9 / 8 in a craft (StateIdle::vfunc_9)
+            // 7 on water (StateIdle::vfunc_9's MyPC branch, stateidle.cpp:300-318), 9 / 8 in a craft
+            MoveState.Idle => (byte)Ms2.Ui.OwnPcState.IdleSub(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift),
             MoveState.Ladder => (byte)lsub,
             MoveState.Rope => (byte)rsub,
             MoveState.Climb => (byte)csub,
@@ -240,7 +258,8 @@ public partial class Player
         // it whatever move state the body had, and its vfunc_22 is m_bMoved (stateskill.cpp:596-601), the frame's motion or
         // controller step moved the body (FUN_1417edc20 :2859-2873; PCBase::vfunc_68's bMoved, pcbase.cpp:1863-1870)
         bool skillNow = SkillSequencePlaying();
-        if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || skillNow != current.Skill || moveDir != current.Dir
+        var idle = onFoot && !skillNow && State == MoveState.Idle ? IdleState : default;
+        if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || idle.Id != current.Idle.Id || skillNow != current.Skill || moveDir != current.Dir
               || onFoot && (syncClock - current.Made >= 1.0 || targetYawDeg != current.Yaw) || (skillNow ? skillMoved : StateVfunc22())))
             return;
         if (onFoot) syncPushed = false;
@@ -256,6 +275,7 @@ public partial class Player
         // down from the feet (CPhysXHelper::FUN_14168a9b0, groups 0x389) hits that entity first; else 0x7fffffff
         bool marked = hitFallReturn >= 0 && !InAirFor(MoveConfig.IdleFallDelay) && GroundFallReturnEntity() == hitFallReturn;
         var rec = RentRecord();
+        rec.Idle = idle;
         {
             // StateSyncObject::FUN_1408356c0 writes the position as three int16 (CByteBuffer::WriteVector3Short, stream.cpp:127)
             rec.Pos = new Vector3((short)feet.X, (short)feet.Y, (short)(feet.Z + 0.0001f)); rec.Marked = marked;
@@ -307,6 +327,10 @@ public partial class Player
                 rec.HoldId = holdTargetId; rec.HoldNode = holdNode;
                 if (HoldLookup?.Invoke(holdTargetId, holdNode) is { HasRidee: true } held) rec.Pos.Z = (short)held.RideeZ;
             }
+            // mypc.cpp:2336-2351, after vfunc_26: with a marker of its own (m_unk_ae0) that the field still finds by its
+            // lowercased name, the record carries the name (m_str88) and the feet less the marker's Position (m_pos78)
+            rec.MarkerName = carry.RecordMarker(Platforms, new Ms2.Formats.Model.Vec3(feet.X, feet.Y, feet.Z), out var markerName, out var markerOffset) ? markerName : null;
+            rec.MarkerOffset = new Vector3((float)markerOffset.X, (float)markerOffset.Y, (float)markerOffset.Z);
         }
         QueueCurrent();                                                              // FUN_1417b7670
         if (current != null && !current.InQueue) freeRecords.Push(current);         // sent in an earlier packet: no longer held
@@ -500,6 +524,21 @@ public partial class Player
             // FUN_140836250 sets bit 0 for a non-zero m_n64: the emotion id
             rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1;
             rec.Flag1Value = q.Emotion;
+        }
+        if (q.Idle.Id != 0)
+        {
+            // the state's own id and m_n10; FUN_140836250 sets bit 0 for a non-zero m_n64 and the animation bit for a non-empty m_str70
+            rec.State = q.Idle.Id; rec.SubState = q.Idle.Sub;
+            if (q.Idle.Data != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.Idle.Data; }
+            if (!string.IsNullOrEmpty(q.Idle.Text)) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation; rec.AnimationName = q.Idle.Text; }
+        }
+        // StateSyncObject::FUN_140836250 (statesyncobject.cpp:197) sets bit 4 for an m_str88 longer than one character;
+        // FUN_1408356c0 then writes m_pos78 and m_str88 (:137-140)
+        if (q.MarkerName is { Length: > 1 })
+        {
+            rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag5;
+            rec.Flag5Vec = new System.Numerics.Vector3(q.MarkerOffset.X, q.MarkerOffset.Y, q.MarkerOffset.Z);
+            rec.Flag5Text = q.MarkerName;
         }
         rec.Animation = Ms2.Net.Replay.SyncRecord.PackMove(vx, vy, out float f1, out float f2);
         if (rec.Animation == 0x80) { rec.Float1 = f1; rec.Float2 = f2; }
