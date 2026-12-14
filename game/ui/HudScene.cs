@@ -4268,10 +4268,10 @@ public partial class HudScene : Node, IUiStageHost
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
         };
-        // GetKeyTable() and GetGamepadState: the prompts outside a dialog name this table's keys, the pad's while the pad option
-        // (or the --gamepad switch) is on
+        // GetKeyTable() and GetGamepadState(CGameOption)->m_bUse: the prompts outside a dialog name this table's keys, the
+        // pad's while the pad option is on (the option, not PadPoll, so the prompts agree with SlotExpand and GamePadMode)
         KeyTable.Game = hudModel.Keys;
-        KeyTable.GamepadUse = static () => Ms2Godot.Movement.PadPoll.Enabled;
+        KeyTable.GamepadUse = static () => GameOptions.GamePad.Use;
         WireReservedWordState(hudModel.Tables.ReservedWords);
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         hudModel.ServerKeys = Ms2Godot.Net.LiveSession.Instance?.KeyTable is { Loaded: true } live ? live
