@@ -24,6 +24,7 @@ public partial class PlayerLadderSpamCheck : Node3D
     int frames;
     const float Dt = 1f / 60;
     const int Seeds = 200;
+    const int MinReached = 20;
 
     public override void _Ready()
     {
@@ -70,17 +71,124 @@ public partial class PlayerLadderSpamCheck : Node3D
         int total = 0, held = 0;
         foreach (int segs in segmentCounts)
             foreach (Entry entry in System.Enum.GetValues<Entry>())
+            {
+                int entryHeld = 0;
                 for (int seed = 0; seed < Seeds; seed++)
                 {
                     total++;
-                    if (One(segs, entry, seed)) held++;
+                    if (One(segs, entry, seed)) { held++; entryHeld++; }
                 }
+                GD.Print($"segs {segs} {entry}: {entryHeld}/{Seeds} sequences reached a ladder");
+                // every kind of entry has to prove something: a bucket that never reaches the ladder tests only the floor
+                if (entryHeld < MinReached) fails.Add($"segs {segs} {entry}: only {entryHeld}/{Seeds} sequences reached a ladder, want {MinReached}");
+            }
         GD.Print($"player ladder spam: {total} sequences, {held} reached a ladder at some point");
         foreach (int segs in segmentCounts)
             foreach (int climbed in segs == 1 ? new[] { 0 } : new[] { 0, 1, 2 })
                 foreach (float yaw in new[] { 0f, 90f, 180f, 270f })
                     foreach (float extrude in new[] { 0f, 30f })
                         JumpOffWithUpHeld(segs, climbed, yaw, extrude);
+        UpReleasedOnTheFirstJumpFrame();
+        SideKeyReleasedWithTheJump();
+        JumpOffKeepsOtherDirections();
+    }
+
+    // a three segment ladder at the origin, the pc standing on the floor at its base, then holding on to it after one up press
+    Climbables Grab()
+    {
+        var climbs = new Climbables();
+        for (int i = 0; i < 3; i++)
+            climbs.All.Add(new Climbables.Climb { Name = "ladder", Position = new Vector3(0, i * MoveConfig.LadderSpan, 0), YawDeg = 0, Extrude = 0, Usable = true });
+        pc.Climbs = climbs;
+        pc.Input2 = Vector2.Zero;
+        pc.JumpHeld = false;
+        pc.GlobalPosition = climbs.All[0].Base + new Vector3(10, 0, 10);
+        pc.ResetMotion();
+        Steps(30);
+        pc.Input2 = new Vector2(0, 1);
+        Steps(1);
+        pc.Input2 = Vector2.Zero;
+        Steps(40);
+        return climbs;
+    }
+
+    float Horizontal(Vector3 from) => new Vector2(pc.GlobalPosition.X - from.X, pc.GlobalPosition.Z - from.Z).Length();
+
+    /// <summary>
+    /// The jump off with only up down leaves the pc's move direction empty (m_pos98 = zero, stateladder.cpp:261), not only the
+    /// jump's: the first jump frame carries no direction into the sync and an up key let go on the next frame steers nothing.
+    /// </summary>
+    void UpReleasedOnTheFirstJumpFrame()
+    {
+        Grab();
+        pc.Input2 = new Vector2(0, 1);
+        Steps(20);
+        if (pc.State != Player.MoveState.Ladder) { fails.Add($"up released on the first jump frame: {pc.State}, never took the ladder"); return; }
+        var p0 = pc.GlobalPosition;
+        pc.JumpHeld = true;
+        Steps(1);
+        pc.JumpHeld = false;
+        if (pc.MoveVector != Vector3.Zero) fails.Add($"up released on the first jump frame: move direction {pc.MoveVector} on the jump frame, want zero");
+        pc.Input2 = Vector2.Zero;
+        Steps(30);
+        float drift = Horizontal(p0);
+        GD.Print($"up released on the first jump frame: drift {drift:0.##}");
+        if (drift > 1f) fails.Add($"up released on the first jump frame: drifted {drift:0.##} sideways, want 0");
+        Steps(240);
+    }
+
+    /// <summary>
+    /// The jump off reads the live keys (GetMoveDirection, stateladder.cpp:252, not the 50 ms diagonal hold of the walk): up and a
+    /// side key held, the side key let go with the jump press, is a jump with only up down, so it takes no ladder while rising.
+    /// </summary>
+    void SideKeyReleasedWithTheJump()
+    {
+        Grab();
+        pc.Input2 = new Vector2(1, 1);
+        Steps(2);
+        pc.Input2 = new Vector2(0, 1);
+        float y0 = pc.GlobalPosition.Y, top = y0;
+        pc.JumpHeld = true;
+        Steps(1);
+        pc.JumpHeld = false;
+        int firstLadder = -1;
+        float riseAtGrab = 0;
+        for (int i = 0; i < 40; i++)
+        {
+            Steps(1);
+            top = Mathf.Max(top, pc.GlobalPosition.Y);
+            if (pc.State == Player.MoveState.Ladder && firstLadder < 0) { firstLadder = i; riseAtGrab = top - y0; }
+        }
+        GD.Print($"side key released with the jump: rise {top - y0:0.#}, ladder again at frame {firstLadder} (rise {riseAtGrab:0.#})");
+        if (firstLadder >= 0 && riseAtGrab < 190f) fails.Add($"side key released with the jump: back on the ladder at frame {firstLadder} after a rise of {riseAtGrab:0.#}, want the jump's full 200");
+        pc.Input2 = Vector2.Zero;
+        Steps(240);
+    }
+
+    /// <summary>Up with a side key, a side key alone and down alone keep their direction on the jump off (only up alone clears it).</summary>
+    void JumpOffKeepsOtherDirections()
+    {
+        foreach (var (label, key) in new[] { ("up and side", new Vector2(1, 1)), ("side", new Vector2(1, 0)), ("down", new Vector2(0, -1)) })
+        {
+            Grab();
+            pc.Input2 = new Vector2(0, 1);
+            Steps(20);
+            if (pc.State != Player.MoveState.Ladder) { fails.Add($"jump off with {label}: {pc.State}, never took the ladder"); continue; }
+            pc.Input2 = key;
+            var p0 = pc.GlobalPosition;
+            pc.JumpHeld = true;
+            Steps(1);
+            pc.JumpHeld = false;
+            var mv = pc.MoveVector;
+            pc.Input2 = Vector2.Zero;
+            Steps(20);
+            float dist = Horizontal(p0);
+            GD.Print($"jump off with {label}: move direction {mv}, {dist:0.#} sideways in 20 frames");
+            if (mv == Vector3.Zero) fails.Add($"jump off with {label}: move direction cleared, want the key's direction");
+            if (dist < 20f) fails.Add($"jump off with {label}: moved {dist:0.#} sideways in 20 frames, want a directed jump");
+            pc.Input2 = Vector2.Zero;
+            Steps(240);
+        }
     }
 
     /// <summary>
@@ -142,7 +250,7 @@ public partial class PlayerLadderSpamCheck : Node3D
         var start = entry switch
         {
             Entry.Below => new Vector3(0, 0, 120),
-            Entry.Side => new Vector3(120, 0, 30),
+            Entry.Side => new Vector3(100, 0, 80),
             _ => new Vector3(0, segs * MoveConfig.LadderSpan + 60, 20),
         };
         pc.GlobalPosition = start;
@@ -175,7 +283,6 @@ public partial class PlayerLadderSpamCheck : Node3D
         string tag = $"segs {segs} {entry} seed {seed} ({pc.State} at {pc.GlobalPosition.X:0},{pc.GlobalPosition.Y:0},{pc.GlobalPosition.Z:0}, mode {mode})";
 
         // the jump: a press leaves the floor and a held ladder alike
-        float y0 = pc.GlobalPosition.Y;
         pc.JumpHeld = true;
         Steps(1);
         pc.JumpHeld = false;
@@ -200,12 +307,12 @@ public partial class PlayerLadderSpamCheck : Node3D
         float moved = new Vector2(pc.GlobalPosition.X - p.X, pc.GlobalPosition.Z - p.Z).Length();
         if (moved < 100f) { fails.Add($"{tag}: walked {moved:0.#} in a second, want over 100"); return sawLadder; }
         // and a jump from the floor again
-        float top = pc.GlobalPosition.Y;
+        float y1 = pc.GlobalPosition.Y, top = y1;
         pc.JumpHeld = true;
         Steps(1);
         pc.JumpHeld = false;
         for (int i = 0; i < 40; i++) { Steps(1); top = Mathf.Max(top, pc.GlobalPosition.Y); }
-        if (top - y0 < 30f && y0 < 5f) fails.Add($"{tag}: second jump from the floor rose {top:0.#}, want over 30");
+        if (top - y1 < 30f) fails.Add($"{tag}: second jump from the floor rose {top - y1:0.#}, want over 30");
         Steps(240);
         return sawLadder;
     }
