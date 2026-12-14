@@ -11,8 +11,8 @@ namespace Ms2Godot.Net;
 /// <summary>
 /// Puts worn items on a body built by ModelBuilder. The mapping comes from the player's own Xml pack:
 /// itemmodel/{id / 100000}.xml, ItemModel id -> slots -> asset (a NIF in the Item pack, one per gender for clothes). Rules, from the data:
-/// an asset with replace="1" takes the place of the body meshes named like its slot (CL replaces CL_Skin and CL_Bra, FA replaces FA, FA_Skin and
-/// FA_EA, HR the body's hair mesh); a cutting/mesh entry hides meshes by name; skinned meshes (clothes, shoes, gloves, face) are bound to the
+/// an asset with replace="1" takes the place of the body meshes named its targetnode plus a client mesh suffix (WornEquips.Replaces: CL takes
+/// CL, CL_Skin and CL_Bra, FA takes FA and FA_Skin, FA_EA the ears, HR the body's hair mesh); a cutting/mesh entry hides meshes by name; skinned meshes (clothes, shoes, gloves, face) are bound to the
 /// body skeleton by bone name; rigid meshes (hair, caps, weapons, ears) hang from the body bone of the target node, placed by their own
 /// transform in item space. A later item in a slot replaces an earlier one (the outfit list follows the gear list in the packet).
 /// Colours: an item's dye (its EquipColor, or the item model's default palette row when the record carries none) goes to the
@@ -289,7 +289,7 @@ public sealed partial class EquipApplier
     {
         public EquipItem Item;
         public readonly List<MeshInstance3D> Meshes = new();
-        public readonly List<string> Replaces = new();     // body mesh groups it takes the place of (replace="1" slot names)
+        public readonly List<string> Replaces = new();     // part names (sheathed targetnode) of its replace="1" assets
         public readonly List<string> Cuts = new();         // meshes it hides by name (itemmodel cutting)
         public readonly List<string> NodeNames = new();
         public readonly List<WeaponBinding> Bindings = new();   // its weapon hooks (a weapon's rig)
@@ -888,7 +888,8 @@ public sealed partial class EquipApplier
             // CEquipment::FUN_1411ec190 (@0x1411ec190, equipment.cpp:2181-2201): an RH item whose ItemModel also
             // defines a <slot name="LH"> group (bows, cannons, knuckles) links into LH too when LH is empty
             if (item.Slot == EquipSlot.RH && string.Equals(slotName, "LH", StringComparison.OrdinalIgnoreCase)) part.LinksLh = true;
-            if ((string)asset.Attribute("replace") == "1") part.Replaces.Add(slotName);
+            // the replace detach is keyed on the part name, the sheathed targetnode (FUN_1411e99a0's strName, kfmmodel.cpp:548-584)
+            if ((string)asset.Attribute("replace") == "1") part.Replaces.Add(SheathedTarget(asset, item.Slot, subtype) ?? slotName);
             foreach (var c in im.Element("cutting")?.Elements("mesh") ?? Enumerable.Empty<XElement>())
             {
                 var g = (string)c.Attribute("gender");
@@ -2603,15 +2604,14 @@ public sealed partial class EquipApplier
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
     /// is read here: its allow check CEquipment::FUN_1411e99a0 (equipment.cpp:2492-2533) returns 1 whenever the wearer has an
-    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name + "", ":0" to ":3" into
-    /// the slot's replaced list (the only place that list is filled; FUN_1411e9fa0 puts them back when the model goes,
-    /// FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a usable item, equipment.cpp:1779-1802),
-    /// but only for a hair (slot 1), or for an item of equip subtype 0x16 (CItemData::FUN_14053d2b0, itemdata.cpp:848)
-    /// whose part name's slot holds no usable item; any other item returns early because it sits in its own slot
-    /// (FUN_1411e1860 with layer 6, which skips none of layers 0-5).
-    /// STILL-OPEN: the body hide here is the slot-name rule of <see cref="WornEquips.Replaces"/> (CL hides CL_Skin, an
-    /// observed rule), not that detach; moving to it needs the body nifs' "&lt;part&gt;:N" mesh names swept against what
-    /// the rule hides now, and a capture of a replace item that is not hair.
+    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name plus a client mesh suffix
+    /// (<see cref="WornEquips.Replaces"/>) into the slot's replaced list (the only place that list is filled; FUN_1411e9fa0
+    /// puts them back when the model goes, FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a
+    /// usable item, equipment.cpp:1779-1802). Read alone, its early return (FUN_1411e1860 with layer 6 finds a usable item
+    /// in the part's own slot) would skip the detach for every worn item but hair; the retail frame says otherwise: a
+    /// worn face draws one FA_Skin (310/486) and one FA (171/306), the body SH (222/302) is not drawn under shoes, and one
+    /// FA_EA (62/70) draws, while no face asset holds an ear mesh (BodyReplaceSweepTests). So the hide here follows the
+    /// detach's names for every replace asset (<see cref="Hide"/>).
     /// </summary>
     List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index,
         out List<WeaponHook> hooks)

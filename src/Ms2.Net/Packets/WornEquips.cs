@@ -173,10 +173,21 @@ public static class WornEquips
         return l;
     }
 
-    /// <summary>A replace="1" asset of slot <paramref name="slotName"/> takes the place of the body meshes named like the
-    /// slot: the name itself, or the name and "_" (CL replaces CL_Skin and CL_Bra, FA replaces FA, FA_Skin and FA_EA).</summary>
-    public static bool Replaces(string slotName, string node) =>
-        node.StartsWith(slotName, StringComparison.OrdinalIgnoreCase) && (node.Length == slotName.Length || node[slotName.Length] == '_');
+    /// <summary>CEquipment::FUN_1411e99a0 (@0x1411e99a0, equipment.cpp:2511-2528): a replace="1" asset takes the body meshes
+    /// named its part name (CEquipModel::GetPartName, equipmodel.cpp:1084-1102: the asset's targetnode, itemdata.h:127) plus one
+    /// of the client's mesh suffixes (CEquipment ctor, equipment.cpp:545-566). Names compare exactly, as NiAVObject::GetObjectByName
+    /// does: a face (targetnode FA) takes FA and FA_Skin but not the ears FA_EA, which only an ear asset (targetnode FA_EA) takes.</summary>
+    public static bool Replaces(string partName, string node)
+    {
+        if (string.IsNullOrEmpty(partName) || !node.StartsWith(partName, StringComparison.Ordinal)) return false;
+        var rest = node.AsSpan(partName.Length);
+        foreach (var s in MeshSuffixes) if (rest.SequenceEqual(s)) return true;
+        return false;
+    }
+
+    /// <summary>s_meshSuffixes in the client's order (equipment.cpp:545-566).</summary>
+    public static readonly string[] MeshSuffixes = { "", ":0", ":1", ":2", ":3", ":4", ":5", ":6", ":7", ":8", ":9", "_Belt", "_Wrist",
+        "_Knee", "_Ankle", "_Stocking", "_Armor", "_Skin", "_Bra", "_Panty" };
 }
 
 /// <summary>ItemUse mode 5, OnActiveCodiTab (scenestategame.cpp:8663): an outfit tab was activated for a player; the

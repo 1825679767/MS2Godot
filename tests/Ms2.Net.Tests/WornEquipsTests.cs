@@ -75,13 +75,18 @@ public class WornEquipsTests {
         Assert.That(shown.Keys, Is.EqualTo(new[] { EquipSlot.CL }));
     }
 
-    [Test] public void AReplaceAssetTakesTheBodyMeshesNamedLikeItsSlot() {
+    [Test] public void AReplaceAssetTakesTheBodyMeshesNamedItsPartNamePlusAClientSuffix() {
+        // equipment.cpp:2511-2528 with s_meshSuffixes (545-566)
         Assert.That(WornEquips.Replaces("CL", "CL_Skin"), Is.True);
         Assert.That(WornEquips.Replaces("CL", "CL"), Is.True);
-        Assert.That(WornEquips.Replaces("FA", "FA_EA"), Is.True);
-        Assert.That(WornEquips.Replaces("FA", "FACE"), Is.False);       // a longer name is not the slot's
+        Assert.That(WornEquips.Replaces("CL", "CL_Bra"), Is.True);
+        Assert.That(WornEquips.Replaces("HR", "HR:3"), Is.True);
+        Assert.That(WornEquips.Replaces("FA", "FA_Skin"), Is.True);
+        Assert.That(WornEquips.Replaces("FA", "FA_EA"), Is.False);      // _EA is no client suffix: a face leaves the ears
+        Assert.That(WornEquips.Replaces("FA_EA", "FA_EA"), Is.True);    // an ear asset takes them
+        Assert.That(WornEquips.Replaces("FA", "FACE"), Is.False);
         Assert.That(WornEquips.Replaces("CL", "PA_Skin"), Is.False);
-        Assert.That(WornEquips.Replaces("cl", "CL_Bra"), Is.True);
+        Assert.That(WornEquips.Replaces("", "CL"), Is.False);
     }
     // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH),
     // 131xxxxx daggers and 134xxxxx throwing stars one OH group (itemmodel/131.xml, 134.xml), 180-183xxxxx held objects RH+LH
