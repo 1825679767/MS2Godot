@@ -191,8 +191,9 @@ public sealed class NpcRow
     /// npcdata.cpp:1468-1469, floats; 0 when absent, the ctor's :652). No reader is in the recovered client source.</summary>
     public float CheckCameraDistance, ExtraCameraDistance;
     /// <summary>The environment's bossNotify (CNpcData m_bBossNotify, npcdata.cpp:1491, false when absent): CSceneStateGame::OnWorldShareInfo
-    /// (scenestategame.cpp:9766) drops a special npc's world share info unless it is set. STILL-OPEN: the rest of that handler (the
-    /// world map tile, the option status and UIWorldShareInfoEventDispatcher) is not ported.</summary>
+    /// (scenestategame.cpp:9766) drops a special npc's world share info unless it is set; the rest of that handler (the world map tile, the visited
+    /// field, the option status and UIWorldShareInfoEventDispatcher -> UISidePopupTalk) is ported in Ms2.Ui.Hud.BossNotice and
+    /// HudScene.WorldShareInfo.</summary>
     public bool BossNotify;
     /// <summary>The model's offset (CNpcData m_model.m_vOffset, npcdata.cpp:1523, a point; zero when absent): the only reader in the
     /// recovered source is CubeSpawnObject::vfunc_9 (cubespawnobject.cpp:329), a housing pet's spawn point, which is not ported.</summary>
