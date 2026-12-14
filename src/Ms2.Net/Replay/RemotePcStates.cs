@@ -532,7 +532,8 @@ public sealed class RemotePcStates
         ActModePvpDead = 0x40, ActModePvpWin = 0x41, ActClimbIdle = 0x11, ActClimbLUp = 0x12, ActClimbLCenter = 0x13,
         ActClimbLDown = 0x14, ActClimbRUp = 0x15, ActClimbRCenter = 0x16, ActClimbRDown = 0x17, ActClimbUpLand = 0x18,
         ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b, ActStuntIdle = 0x1e, ActBore = 0x27,
-        ActFittingIdle = 0x3d, ActCharacterSelectBore = 0x49, ActCharacterSelectBoreIdle = 0x4a;
+        ActFittingIdle = 0x3d, ActCharacterSelectBore = 0x49, ActCharacterSelectBoreIdle = 0x4a,
+        ActStuntJumpUp = 0x46, ActStuntJumpDown = 0x47;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -4523,7 +4524,11 @@ public sealed class RemotePcStates
     /// StateJump::vfunc_9 (statejump.cpp:273-341): on the ground it lands; past sqrt(12 / |g|) s plus the apex time of
     /// falling the fall sequence; else rising the jump up (the special one for subs 0x22 / 0x24 when the body has it) and
     /// coming down the jump down; carrying a model in cube mode the craft jump up (0x3a) and down (0x3b) (statejump.cpp:
-    /// 292-299). STILL-OPEN: the stunt subs' 0x46 / 0x47.
+    /// 292-299). Sub 0x27, the stunt jump, plays STUNT_JUMP_UP (0x46) rising and STUNT_JUMP_DOWN (0x47) coming down
+    /// (statejump.cpp:310-336); vfunc_4 / vfunc_8 (:99-102, :223-224) set it from FUN_141676b70, the run flag that
+    /// Ridee::UpdateRunEffects (@0x141705b60, ridee.cpp:717-779) raises while the ridee's run key is held, so it comes in
+    /// the record of a mounted player, whose mount's action table (Ridee::vfunc_123 falls back to PCBase's, ridee.cpp:614-627)
+    /// names the two.
     /// </summary>
     void JumpFrame()
     {
@@ -4531,11 +4536,11 @@ public sealed class RemotePcStates
         if (pc.OnGround) { ChangeState(StateLand); return; }
         if (limit <= pc.FallTimeMs) { pc.PlayAction(ActJumpFall, pc.AnimSpeed, false); return; }
         int sub = subs[StateJump];
-        if (sub is not (0x21 or 0x22 or 0x23 or 0x24)) return;
-        bool special = sub is 0x22 or 0x24;
+        if (sub is not (0x21 or 0x22 or 0x23 or 0x24 or 0x27)) return;
+        bool special = sub is 0x22 or 0x24, stunt = sub == 0x27;
         int anim = pc.CarriesGuide2 ? (pc.Rising ? ActCraftJumpUp : ActCraftJumpDown) : pc.Rising
-            ? (special && pc.HasAction(ActSpecialJumpUp) ? ActSpecialJumpUp : ActJumpUp)
-            : (special && pc.HasAction(ActSpecialJumpDown) ? ActSpecialJumpDown : ActJumpDown);
+            ? (special && pc.HasAction(ActSpecialJumpUp) ? ActSpecialJumpUp : stunt ? ActStuntJumpUp : ActJumpUp)
+            : (special && pc.HasAction(ActSpecialJumpDown) ? ActSpecialJumpDown : stunt ? ActStuntJumpDown : ActJumpDown);
         if (!pc.IsAction(anim)) pc.PlayAction(anim, 1f, false);
     }
 

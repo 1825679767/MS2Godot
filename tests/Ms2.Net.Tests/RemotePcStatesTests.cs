@@ -406,6 +406,21 @@ public class RemotePcStatesTests {
         // the jump went up about 2h (StartJump(h): v0 = sqrt(2 * 2h * -g))
     }
 
+    [Test] public void AStuntJumpRecordPlaysTheStuntJumpUpAndDown() {
+        // StateJump::vfunc_9 (statejump.cpp:290-336): sub 0x27 plays STUNT_JUMP_UP (0x46) rising and STUNT_JUMP_DOWN (0x47)
+        // coming down, at rate 1
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.SequenceEnded(RemotePcStates.ActJumpLand);
+        sm.Push(Rec(6, 0x27, b.Position, Vector2.Zero, 0f));
+        Run(sm, 1.5f);
+        Assert.That(b.Played, Does.Contain(RemotePcStates.ActStuntJumpUp));
+        Assert.That(b.Played, Does.Contain(RemotePcStates.ActStuntJumpDown));
+        Assert.That(b.Played, Does.Not.Contain(RemotePcStates.ActJumpUp));
+        Assert.That(b.Played, Does.Not.Contain(RemotePcStates.ActJumpDown));
+    }
+
     [Test] public void APcCarryingAModelInCubeModeWalksJumpsAndLandsWithTheCraftSequences() {
         // StateWalk::vfunc_9 (statewalk.cpp:344-353), StateJump::vfunc_9 (statejump.cpp:292-299), StateLand::vfunc_9 and
         // EndOfSequence (stateland.cpp:138-143, :177): IsInCubeMode and HasGuide2 swap 0x1c/0x1d, 4/2 and 3 for 0x38-0x3c
