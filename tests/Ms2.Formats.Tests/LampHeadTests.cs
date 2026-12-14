@@ -87,10 +87,20 @@ public class LampHeadTests
         return null;
     };
 
+    // a texture's brightness grid (GlowTexels.Brightness), found as the field finds it (FieldBuilder.GlowBrightness)
+    internal static Func<string, (float[], int, int)?> Brightness(PackSet packs) => name =>
+    {
+        foreach (var n in new[] { name, Path.ChangeExtension(name, ".dds") })
+            foreach (var a in TextureArchives)
+                if (packs.FindByFileName(a, n) is { } e)
+                    return GlowTexels.Brightness(packs.Read(a, e), out int w, out int h) is { } map ? (map, w, h) : null;
+        return null;
+    };
+
     internal static ModelData Lamp(NifSpec spec, PackSet packs, string entry)
     {
         var md = ModelData.Load(NifFile.Load(spec, packs.Read(NightGlow.Archive, entry)));
-        NightGlow.Mark(NightGlow.Archive, entry, md, true);
+        NightGlow.Mark(NightGlow.Archive, entry, md, true, Brightness(packs));
         return md;
     }
 
@@ -178,33 +188,7 @@ public class LampHeadTests
     public void EveryLampModelsHead()
     {
         var (packs, spec) = NifEnv.Open();
-        var flats = new FlatLibrary(packs);
-        var idx = AssetIndex.For(packs);
-        var placed = new Dictionary<string, (int Fields, int Placed, int Cycle)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var x in FieldData.Document(packs).Root!.Elements("fieldData"))
-        {
-            var fd = FieldData.FromEntry(packs, x);
-            if (fd?.XBlock == null) continue;
-            string bg;
-            FieldMap map;
-            try
-            {
-                bg = (string)MapXBlock.Load(packs, fd.XBlock)?.Root?.Element("clientProperty")?.Attribute("bgDay");
-                map = FieldMap.Load(packs, flats, fd.XBlock);
-            }
-            catch (Exception) { continue; }
-            bool cycle = DayNightFields.Applies(fd, bg);
-            var here = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var e in map.Entities)
-            {
-                var llid = e.Get("NifAsset");
-                if (llid == null || !llid.StartsWith("urn:llid:", StringComparison.Ordinal)) continue;
-                var (a, en) = idx.Resolve(llid);
-                if (en == null || !NightGlow.LampModel(a, en)) continue;
-                var v = placed.GetValueOrDefault(en);
-                placed[en] = (v.Fields + (here.Add(en) ? 1 : 0), v.Placed + 1, v.Cycle + (cycle ? 1 : 0));
-            }
-        }
+        var placed = Placed(packs);
         var maps = Maps(packs);
         int read = 0, moved = 0, lost = 0, gained = 0;
         var log = new List<string>();
@@ -240,6 +224,175 @@ public class LampHeadTests
         TestContext.Progress.WriteLine($"{DataSets.Var}: a side darker by over a tenth: {string.Join(", ", darker)}");
         Assert.That(read, Is.GreaterThan(placed.Count / 2));
         Assert.That(shut, Is.Empty, "models with a side the new head shuts");
+    }
+
+    // every lamp model the fields place, by entry: the fields it stands in, how many times it is placed, and how many of
+    // those are in fields the day and night cycle runs in
+    internal static Dictionary<string, (int Fields, int Placed, int Cycle)> Placed(PackSet packs)
+    {
+        var flats = new FlatLibrary(packs);
+        var idx = AssetIndex.For(packs);
+        var placed = new Dictionary<string, (int Fields, int Placed, int Cycle)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var x in FieldData.Document(packs).Root!.Elements("fieldData"))
+        {
+            var fd = FieldData.FromEntry(packs, x);
+            if (fd?.XBlock == null) continue;
+            string bg;
+            FieldMap map;
+            try
+            {
+                bg = (string)MapXBlock.Load(packs, fd.XBlock)?.Root?.Element("clientProperty")?.Attribute("bgDay");
+                map = FieldMap.Load(packs, flats, fd.XBlock);
+            }
+            catch (Exception) { continue; }
+            bool cycle = DayNightFields.Applies(fd, bg);
+            var here = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in map.Entities)
+            {
+                var llid = e.Get("NifAsset");
+                if (llid == null || !llid.StartsWith("urn:llid:", StringComparison.Ordinal)) continue;
+                var (a, en) = idx.Resolve(llid);
+                if (en == null || !NightGlow.LampModel(a, en)) continue;
+                var v = placed.GetValueOrDefault(en);
+                placed[en] = (v.Fields + (here.Add(en) ? 1 : 0), v.Placed + 1, v.Cycle + (cycle ? 1 : 0));
+            }
+        }
+        return placed;
+    }
+
+    // a painted lamp's night glow over its surface (each Bright part's texture's emission map, GlowTexels.Map, under its mask
+    // (k, low, high) sampled at ten points a triangle, times the triangle's area): all of it, and the part below the given
+    // height
+    static (double All, double Below) Glow(List<(ModelMesh Mesh, Func<Vector3, Vector3> Place)> parts,
+        Func<string, bool, float, float, float, (float[], int, int)?> maps, Func<ModelMesh, (float, float, float)> mask, float below)
+    {
+        double all = 0, low = 0;
+        foreach (var (m, place) in parts)
+        {
+            if (m.NightGlow != NightGlowForm.Bright || m.Uvs == null || m.Positions == null || m.Indices == null
+                || !m.Textures.TryGetValue("base", out var bt) || string.IsNullOrEmpty(bt)) continue;
+            var (k, lo, hi) = mask(m);
+            if (maps(bt, false, k, lo, hi) is not var (map, w, h)) continue;
+            for (int i = 0; i + 2 < m.Indices.Length; i += 3)
+            {
+                Vector3 a = At(m.Indices[i]), b = At(m.Indices[i + 1]), c = At(m.Indices[i + 2]);
+                double area = Vector3.Cross(b - a, c - a).Length() / 2 / 10;
+                for (int u0 = 0; u0 < 4; u0++)
+                    for (int v0 = 0; u0 + v0 < 4; v0++)
+                    {
+                        float u = (u0 + 1f / 3f) / 4, v = (v0 + 1f / 3f) / 4, r = 1 - u - v;
+                        var uv = r * Uv(m.Indices[i]) + u * Uv(m.Indices[i + 1]) + v * Uv(m.Indices[i + 2]);
+                        float x = uv.X - MathF.Floor(uv.X), y = uv.Y - MathF.Floor(uv.Y);
+                        double e = area * map[Math.Min((int)(y * h), h - 1) * w + Math.Min((int)(x * w), w - 1)];
+                        all += e;
+                        if ((r * a + u * b + v * c).Z < below) low += e;
+                    }
+            }
+
+            Vector3 At(int q) => place(new Vector3(m.Positions[q * 3], m.Positions[q * 3 + 1], m.Positions[q * 3 + 2]));
+            Vector2 Uv(int q) => new(m.Uvs[q * 2], m.Uvs[q * 2 + 1]);
+        }
+        return (all, low);
+    }
+
+    static (float Low, float High) Heights(List<(ModelMesh Mesh, Func<Vector3, Vector3> Place)> parts)
+    {
+        float lo = float.MaxValue, hi = float.MinValue;
+        foreach (var (m, place) in parts)
+            if (m.Positions != null)
+                for (int q = 0; q + 2 < m.Positions.Length; q += 3)
+                {
+                    float z = place(new Vector3(m.Positions[q], m.Positions[q + 1], m.Positions[q + 2])).Z;
+                    lo = MathF.Min(lo, z); hi = MathF.Max(hi, z);
+                }
+        return (lo, hi);
+    }
+
+    // the mask fixed at NightGlow.BrightLow to BrightHigh, as before the top brightness counted
+    static (float, float, float) FixedMask(ModelMesh m) => NightGlow.Param(m.NightGlow);
+    static (float, float, float) TopMask(ModelMesh m) => NightGlow.Param(m.NightGlow, m.NightGlowTop);
+
+    /// <summary>The Tria street lamp's night glow is on its glass, not its plinth: its texture's panes are painted near white
+    /// (0.95 and up), its trim, plinth and post caps 0.5 to 0.9. A mask fixed at 0.5 to 0.8 lit them as fully as the panes: a
+    /// third of the lamp's glow lay below half its height (the plinth's top ring at z 40 to 50 alone a fifth), and the
+    /// lamp's light, its power read from that glow, came out too strong and read as coming from the base. Relative to the
+    /// texture's top brightness the mask keeps the panes (z 99 to 123) and leaves the plinth and post dark.</summary>
+    [Test]
+    [GameData]
+    public void TriaLampGlowsOnItsGlassNotItsPlinth()
+    {
+        var (packs, spec) = NifEnv.Open();
+        string entry = packs.FindByFileName(NightGlow.Archive, "fa_fi_prop_light_a01.nif");
+        Assert.That(entry, Is.Not.Null);
+        var parts = Parts(Lamp(spec, packs, entry));
+        var maps = Maps(packs);
+        var (zlo, zhi) = Heights(parts);
+        float half = zlo + (zhi - zlo) / 2;
+        var before = Glow(parts, maps, FixedMask, half);
+        var after = Glow(parts, maps, TopMask, half);
+        var panes = Glow(parts, maps, TopMask, 124f).Below - Glow(parts, maps, TopMask, 98f).Below;
+        var top = parts.First(p => p.Mesh.NightGlow == NightGlowForm.Bright).Mesh.NightGlowTop;
+        TestContext.Progress.WriteLine($"{DataSets.Var}: top {top:F3}, mask {TopMask(parts[0].Mesh)}; glow {before.All:F0} -> {after.All:F0}, "
+            + $"below half its height {before.Below / before.All:P0} -> {after.Below / after.All:P0}, on the panes {panes / after.All:P0}");
+        Assert.That(top, Is.GreaterThan(0.9f));
+        Assert.That(before.Below / before.All, Is.GreaterThan(0.25), "the fixed mask's glow low on the lamp");
+        Assert.That(after.Below / after.All, Is.LessThan(0.12), "glow below half the lamp's height");
+        Assert.That(panes / after.All, Is.GreaterThan(0.6), "glow on the panes");
+        Assert.That(after.All, Is.LessThan(before.All * 0.6));
+    }
+
+    /// <summary>Every painted lamp (<see cref="NightGlowForm.Bright"/>) the fields place: its glow under the mask relative to
+    /// its texture's top brightness against the fixed one, with the share below half its height, logged per model. The
+    /// relative mask is never wider than the fixed one (its ends at or above it), so no texel glows more; no lamp may go dark
+    /// (its brightest texels still glow), and the lamps in the cycle's fields in all glow lower on their bodies no more than
+    /// before.</summary>
+    [Test]
+    [GameData]
+    public void EveryPaintedLampGlowsOnItsBrightest()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var maps = Maps(packs);
+        var dark = new List<string>();
+        int painted = 0;
+        double lowBefore = 0, lowAfter = 0, allBefore = 0, allAfter = 0;
+        foreach (var (en, n) in Placed(packs).OrderByDescending(p => p.Value.Placed))
+        {
+            ModelData md;
+            try { md = Lamp(spec, packs, en); }
+            catch (Exception) { continue; }
+            var parts = Parts(md);
+            if (!parts.Any(p => p.Mesh.NightGlow == NightGlowForm.Bright)) continue;
+            painted++;
+            foreach (var (m, _) in parts)
+                if (m.NightGlow == NightGlowForm.Bright)
+                {
+                    var (k0, lo0, hi0) = FixedMask(m);
+                    var (k1, lo1, hi1) = TopMask(m);
+                    Assert.That(k1, Is.EqualTo(k0));
+                    Assert.That(lo1, Is.GreaterThanOrEqualTo(lo0).And.LessThan(hi1));
+                    Assert.That(hi1, Is.GreaterThanOrEqualTo(hi0));
+                }
+            var (zlo, zhi) = Heights(parts);
+            float half = zlo + (zhi - zlo) / 2;
+            var before = Glow(parts, maps, FixedMask, half);
+            var after = Glow(parts, maps, TopMask, half);
+            if (before.All > 0 && after.All <= before.All * 1e-3) dark.Add(Path.GetFileNameWithoutExtension(en));
+            if (n.Cycle > 0)
+            {
+                lowBefore += before.Below * n.Cycle; allBefore += before.All * n.Cycle;
+                lowAfter += after.Below * n.Cycle; allAfter += after.All * n.Cycle;
+            }
+            var tops = string.Join(" ", parts.Where(p => p.Mesh.NightGlow == NightGlowForm.Bright).Select(p => p.Mesh.NightGlowTop.ToString("F2")).Distinct());
+            TestContext.Progress.WriteLine($"  {Path.GetFileNameWithoutExtension(en)}: placed {n.Placed} ({n.Cycle} in cycle fields), top {tops}; "
+                + $"glow {before.All:F0} -> {after.All:F0}, below half its height {Share(before):P0} -> {Share(after):P0}");
+        }
+        TestContext.Progress.WriteLine($"{DataSets.Var}: {painted} painted lamp models; in the cycle's fields, by placings: glow below half "
+            + $"the height {lowBefore / Math.Max(allBefore, 1e-9):P0} -> {lowAfter / Math.Max(allAfter, 1e-9):P0}; dark now: {string.Join(", ", dark)}");
+        Assert.That(painted, Is.GreaterThan(5));
+        Assert.That(dark, Is.Empty, "painted lamps whose glow the relative mask puts out");
+        Assert.That(lowAfter / allAfter, Is.LessThanOrEqualTo(lowBefore / allBefore));
+
+        static double Share((double All, double Below) g) => g.All > 0 ? g.Below / g.All : 0;
     }
 
     /// <summary>No cell edge of the lamp grid shows with the heads and sights the lamps now get: crowds of real lamp models

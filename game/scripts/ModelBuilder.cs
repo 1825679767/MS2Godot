@@ -1105,9 +1105,9 @@ public sealed class ModelBuilder
 
     /// <summary>A lamp part's night glow (field_lit night_glow, World.NightGlow): it shows only while the day and night cycle
     /// raises ms2_night_glow, so it costs nothing at zero.</summary>
-    static Vector4 NightGlowParam(Ms2.Formats.World.NightGlowForm f)
+    static Vector4 NightGlowParam(ModelMesh m)
     {
-        var (k, lo, hi) = Ms2.Formats.World.NightGlow.Param(f);
+        var (k, lo, hi) = Ms2.Formats.World.NightGlow.Param(m.NightGlow, m.NightGlowTop);
         return new Vector4(k, lo, hi, 0f);
     }
 
@@ -1298,7 +1298,7 @@ public sealed class ModelBuilder
             sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
             SetAlphaClip(sm, m);
             if (m.Emissive != null) sm.SetShaderParameter(ShaderParam.Emissive, new Vector3(m.Emissive[0], m.Emissive[1], m.Emissive[2]));
-            if (DayNight && m.NightGlow != Ms2.Formats.World.NightGlowForm.None) sm.SetShaderParameter(ShaderParam.NightGlow, NightGlowParam(m.NightGlow));
+            if (DayNight && m.NightGlow != Ms2.Formats.World.NightGlowForm.None) sm.SetShaderParameter(ShaderParam.NightGlow, NightGlowParam(m));
             if (m.Ambient != null) sm.SetShaderParameter(ShaderParam.MatAmbient, new Vector3(m.Ambient[0], m.Ambient[1], m.Ambient[2]));
             if (m.Diffuse != null) sm.SetShaderParameter(ShaderParam.MatDiffuse, new Vector3(m.Diffuse[0], m.Diffuse[1], m.Diffuse[2]));
             var glow = m.Textures.TryGetValue("glow", out var glowName) ? Texture(glowName) : null;

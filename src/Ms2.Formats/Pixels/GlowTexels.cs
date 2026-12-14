@@ -54,6 +54,19 @@ public static class GlowTexels
         return acc.Map;
     }
 
+    /// <summary>Each sampled texel's brightness (its brightest channel, 0..1 as stored, as the field shader's night glow mask
+    /// reads it) on the same grid as <see cref="Map"/>: a painted lamp's top brightness is read on it (World.NightGlow.Top).
+    /// Null for a file this cannot read.</summary>
+    public static float[] Brightness(byte[] dds, out int w, out int h)
+    {
+        var acc = new Acc { Mapping = true, Raw = true };
+        w = h = 0;
+        if (!Scan(dds, ref acc) || acc.Map == null) return null;
+        w = acc.MapW;
+        h = acc.Map.Length / w;
+        return acc.Map;
+    }
+
     // reads every sampled texel of dds into acc; false for a file this cannot read. With acc.Mapping, acc.Map gets each
     // sampled texel's brightness where it emits at its grid cell (acc.Cell)
     static bool Scan(byte[] dds, ref Acc acc)
@@ -115,10 +128,13 @@ public static class GlowTexels
         public bool Mapping;
         public float[] Map;
         public int MapW, Cell;
+        // Brightness: Map takes every sampled texel's brightest channel as stored
+        public bool Raw;
         public void Add(float R, float G, float B, float A)
         {
             All++;
             float max = Math.Max(R, Math.Max(G, B));
+            if (Raw) { Map[Cell] = max; return; }
             if (Strength > 0)
             {
                 float m = Low < 0 ? 1f : Smooth(Low, High, max);

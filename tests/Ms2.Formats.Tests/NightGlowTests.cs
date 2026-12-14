@@ -98,6 +98,35 @@ public class NightGlowTests
     }
 
     [Test]
+    public void PaintedMaskSitsUnderTheTexturesTop()
+    {
+        // a texture painted up to white: the mask starts at 0.9 and is full at 0.97 (pale trim at 0.5 to 0.9 stays dark)
+        var (k, lo, hi) = NightGlow.Param(NightGlowForm.Bright, 1f);
+        Assert.That((lo, hi), Is.EqualTo((0.9f, 0.97f)));
+        Assert.That(k, Is.EqualTo(NightGlow.BrightStrength));
+        // a dim one, or one not read: the fixed mask, never lower
+        Assert.That(NightGlow.Param(NightGlowForm.Bright, 0.5f), Is.EqualTo(NightGlow.Param(NightGlowForm.Bright)));
+        Assert.That(NightGlow.Param(NightGlowForm.Bright, 0f).Low, Is.EqualTo(NightGlow.BrightLow));
+        Assert.That(NightGlow.Param(NightGlowForm.Bright, 0.85f).Low, Is.EqualTo(0.9f * 0.85f).Within(1e-6));
+        // the head's whole-surface glow takes no top
+        Assert.That(NightGlow.Param(NightGlowForm.Whole, 1f), Is.EqualTo(NightGlow.Param(NightGlowForm.Whole)));
+    }
+
+    [Test]
+    public void TopIsReadOnTheTexelsTheMeshShows()
+    {
+        // a 2 by 1 grid: grey on the left half, white on the right; a quad mapped to the left half alone tops at grey, one
+        // over both halves at white (half its surface is)
+        var bright = new[] { 0.6f, 1f };
+        var quad = new ModelMesh { Positions = new float[] { 0, 0, 0, 10, 0, 0, 10, 0, 10, 0, 0, 10 }, Indices = new[] { 0, 1, 2, 0, 2, 3 } };
+        quad.Uvs = new[] { 0f, 1f, 0.45f, 1f, 0.45f, 0f, 0f, 0f };
+        Assert.That(NightGlow.Top(quad, bright, 2, 1), Is.EqualTo(MathF.Round(0.6f * 255) / 255f));
+        quad.Uvs = new[] { 0f, 1f, 1f, 1f, 1f, 0f, 0f, 0f };
+        Assert.That(NightGlow.Top(quad, bright, 2, 1), Is.EqualTo(1f));
+        Assert.That(NightGlow.Top(new ModelMesh(), bright, 2, 1), Is.Zero);
+    }
+
+    [Test]
     public void LightTextureIsTheGlowMapElseAnAdditivePartsOwn()
     {
         var glow = Mesh(glow: true);

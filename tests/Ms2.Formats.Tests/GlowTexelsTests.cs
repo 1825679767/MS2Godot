@@ -110,4 +110,19 @@ public class GlowTexelsTests
         Assert.That(GlowTexels.Emitted(Dds(4, 4, "DXT5", block), alpha: true, strength: 1f)[2], Is.EqualTo(1f).Within(1e-6));
         Assert.That(GlowTexels.Emitted(new byte[200], alpha: false, strength: 1f), Is.Null);
     }
+
+    [Test]
+    public void BrightnessIsEachTexelsBrightestChannel()
+    {
+        // a grey block (red 16 of 31 the brightest) beside a white one
+        const ushort Grey = (16 << 11) | (32 << 5) | 16, White = 0xFFFF;
+        var blocks = new byte[16];
+        ColourBlock(Grey, Black, 0).CopyTo(blocks, 0);
+        ColourBlock(White, Black, 0).CopyTo(blocks, 8);
+        var b = GlowTexels.Brightness(Dds(8, 4, "DXT1", blocks), out int w, out int h);
+        Assert.That((w, h), Is.EqualTo((8, 4)));
+        Assert.That(b[0], Is.EqualTo(16 / 31f).Within(1e-6));
+        Assert.That(b[7], Is.EqualTo(1f));
+        Assert.That(GlowTexels.Brightness(new byte[200], out _, out _), Is.Null);
+    }
 }

@@ -160,6 +160,9 @@ public sealed class ModelMesh
     public bool Shimmer;
     /// <summary>How the mesh glows at night under the day and night cycle (World.NightGlow); set as a field model loads.</summary>
     public World.NightGlowForm NightGlow;
+    /// <summary>A <see cref="World.NightGlowForm.Bright"/> mesh's top brightness on its base texture (World.NightGlow.Top),
+    /// which its glow's mask is relative to (World.NightGlow.Param); 0 when not read.</summary>
+    public float NightGlowTop;
     public bool SpecularOn;              // an NiSpecularProperty with its enable flag set
     public float[] Colors;                // rgba 0..1 per vertex, or null
     public float[] Uvs1;                  // second uv set (TEXCOORD1), or null

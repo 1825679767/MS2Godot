@@ -96,7 +96,7 @@ public sealed class LampHead
                 light.Add(m.Positions, m.Uvs, m.Indices, place, g.Map, g.W, g.H);
             if (m.NightGlow != NightGlowForm.None && m.Textures.TryGetValue("base", out var bt) && !string.IsNullOrEmpty(bt))
             {
-                var (k, lo, hi) = NightGlow.Param(m.NightGlow);
+                var (k, lo, hi) = NightGlow.Param(m.NightGlow, m.NightGlowTop);
                 if (map(bt, m.Blend != BlendForm.Opaque, k, lo, hi) is { } b)
                     light.Add(m.Positions, m.Uvs, m.Indices, place, b.Map, b.W, b.H);
             }

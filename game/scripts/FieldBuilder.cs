@@ -577,7 +577,7 @@ public sealed partial class FieldBuilder
             if (lamp && DayNight)
             {
                 // the process's model cache may hold it from a field without the cycle, read unmarked (same values again)
-                if (me.Data != null) NightGlow.Mark(archive, entry, me.Data, true);
+                if (me.Data != null) NightGlow.Mark(archive, entry, me.Data, true, GlowBrightness);
                 // the lit parts' emission and surface: the path tracer's light, and the raster's lamp light (LampGrid)
                 Func<ModelMesh, bool> lit = m => m.NightGlow != NightGlowForm.None || NightGlow.SelfLit(m);
                 var (local0, size, localSight) = LampCentre(me, lit);
@@ -813,7 +813,7 @@ public sealed partial class FieldBuilder
                 sum = Add(sum, lit);
             if (m.NightGlow != NightGlowForm.None && m.Textures.TryGetValue("base", out var bt) && !string.IsNullOrEmpty(bt))
             {
-                var (k, lo, hi) = NightGlow.Param(m.NightGlow);
+                var (k, lo, hi) = NightGlow.Param(m.NightGlow, m.NightGlowTop);
                 if (Emitted(bt, m.Blend != BlendForm.Opaque, k, lo, hi) is { } night)
                     sum = Add(sum, night);
             }
@@ -904,6 +904,14 @@ public sealed partial class FieldBuilder
         var res = archive == null ? null : GlowTexels.Emitted(packs.Read(archive, entry), alpha, strength, low, high);
         cache[key] = res;
         return res;
+    }
+
+    // a painted lamp's base texture's brightness grid (GlowTexels.Brightness) for its top (NightGlow.Top): read once per
+    // lamp model as it loads (the prep's workers, or the main thread for a model the cache read without the cycle)
+    (float[] Map, int W, int H)? GlowBrightness(string fileName)
+    {
+        var (archive, entry) = builder.FindQuiet(fileName);
+        return entry != null && GlowTexels.Brightness(packs.Read(archive, entry), out int w, out int h) is { } map ? (map, w, h) : null;
     }
 
     // the lit texels of a glow or additive texture, read once per pack set and held by it (null: not found or not readable)
@@ -1100,7 +1108,7 @@ public sealed partial class FieldBuilder
         public readonly List<string> Warnings = new();
     }
 
-    static PreppedAsset ReadAsset(NifSpec spec, PackSet packs, string archive, string entry, bool dayNight)
+    static PreppedAsset ReadAsset(NifSpec spec, PackSet packs, string archive, string entry, bool dayNight, Func<string, (float[] Map, int W, int H)?> bright)
     {
         var pa = new PreppedAsset();
         var me = new ModelAsset();
@@ -1109,7 +1117,7 @@ public sealed partial class FieldBuilder
             // a model path that names a KFM reads the KFM's nif
             var nif = NifFile.Load(spec, packs.Read(archive, KfmFile.ModelEntry(packs, archive, entry)));
             var md = ModelData.Load(nif);
-            NightGlow.Mark(archive, entry, md, dayNight);
+            NightGlow.Mark(archive, entry, md, dayNight, bright);
             // ModelBuilder.Read's warnings, pushed by LoadAsset
             foreach (var w in md.Warnings) pa.Warnings.Add($"model {archive}/{entry}: {w}");
             me.Data = md;
@@ -1165,7 +1173,7 @@ public sealed partial class FieldBuilder
     ModelAsset LoadAsset(string archive, string entry)
     {
         var pa = TakePrepped((archive + "/" + entry).ToLowerInvariant());
-        if (pa == null) { pa = ReadAsset(builder.Spec, packs, archive, entry, DayNight); prepMainReads++; }
+        if (pa == null) { pa = ReadAsset(builder.Spec, packs, archive, entry, DayNight, GlowBrightness); prepMainReads++; }
         foreach (var w in pa.Warnings) GD.PushWarning(w);
         var me = pa.Asset;
         if (me == null) return null;
