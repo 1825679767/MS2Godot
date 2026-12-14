@@ -221,6 +221,28 @@ public class RemoteGlideStateTests
         Assert.That(glide.Motion.StartZ, Is.EqualTo(3000f));
     }
 
+    /// <summary>OnAddUser's FUN_141678300(int) (scenestategame.cpp:11288): a glide record with no cell of its own starts at
+    /// the height of the cell the add gave.</summary>
+    [Test]
+    public void TheAddsCellSetsTheStartHeightWhenTheRecordHasNone()
+    {
+        var row = Row("heightLimit=\"100\"");
+        var glide = new RemoteGlide(id => id == GlideId ? row : null, (s, l) => true, () => 1e6f);
+        var body = new RemoteBody { Position = new Vector3(0, 0, 3000) };
+        var st = new RemotePcStates(body) { Glide = glide };
+        st.SetStandCell(20 << 16);    // cell z 20: 3000
+        st.Spawn();
+        st.Update(0.5f);
+        var s = Sync(RemotePcStates.StateGlide, 99);
+        s.SyncNumber = 0x7fffffff;
+        var r = SyncRecord.From(s);
+        r.Position = body.Position;
+        st.Push(r);
+        st.Update(0.1f);
+        Assert.That(st.StandCell, Is.EqualTo(20 << 16));
+        Assert.That(glide.Motion.StartZ, Is.EqualTo(3000f));
+    }
+
     [Test]
     public void TheGlideRecordsSkillLevelAndGlideIdAreRead()
     {

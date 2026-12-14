@@ -354,6 +354,9 @@ public sealed class FieldAddUser {
     /// <summary>The premium club time i64 (PC::FUN_141662d60 = m_n1190, scenestategame.cpp:11287): IsVip (pc.cpp:2209) is true
     /// while it is in the future. STILL-OPEN: OnPremiumClub (scenestategame.cpp:8427) refreshes it mid-session; not parsed.</summary>
     public long PremiumTime;
+    /// <summary>The i32 after the premium time (PCBase::FUN_141678300 = m_unk_af4, scenestategame.cpp:11288): the cube cell the
+    /// PC stood on last, which a glide takes its start height from (StateGlide::vfunc_4).</summary>
+    public int StandCell;
     /// <summary>The wedding state i16 right after the premium time (PC::FUN_141662e30 = m_n1220, scenestategame.cpp:11291);
     /// vfunc_146 (pc.cpp:2218) takes 2, 3 and 4 as the married states a wedding-limited item needs.</summary>
     public short WeddingState;
@@ -416,7 +419,7 @@ public sealed class FieldAddUser {
         f.PetObjectId = r.ReadInt();   // PCBase::FUN_141676980 (m_unk_b70, scenestategame.cpp:11285): the summoned pet's object id
         f.HasPet = r.ReadBool();
         if (f.HasPet) f.Pet = ItemReader.ReadPetItem(r, profile);
-        f.PremiumTime = r.ReadLong(); r.ReadInt(); f.Team = r.ReadByte();   // FUN_141678300, FUN_141678340 (:11288-11289)
+        f.PremiumTime = r.ReadLong(); f.StandCell = r.ReadInt(); f.Team = r.ReadByte();   // FUN_141678300, FUN_141678340 (:11288-11289)
         if (gms) { r.ReadInt(); r.ReadInt(); }
         f.WeddingState = r.ReadShort();
         r.ExpectEnd("FieldAddUser");

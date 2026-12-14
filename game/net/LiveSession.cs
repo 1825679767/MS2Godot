@@ -3303,7 +3303,7 @@ public partial class LiveSession : Node
     /// <summary>The own FieldAddUser makes the MyPC (OnAddUser, at the login's field and after each move); it sends movement
     /// from then on. The field's player node may come a frame later than the packet: the bind waits for it.</summary>
     bool bindPending;
-    (System.Numerics.Vector3 Position, float RotZ)? selfAddAt;   // the own FieldAddUser's position and facing, until the bind
+    (System.Numerics.Vector3 Position, float RotZ, int StandCell)? selfAddAt;   // the own FieldAddUser's position, facing and stand cell, until the bind
 
     /// <summary>OnAddUser makes the MyPC at the packet's position (scenestategame.cpp:11136-11147: kPos.z += 25, vfunc_19,
     /// the facing vfunc_21), then snaps it down to the ground (:11174-11181), as for the other players
@@ -3319,6 +3319,7 @@ public partial class LiveSession : Node
         found.GlobalPosition = at; found.SpawnPoint = at; found.Velocity = Vector3.Zero;
         double a = add.RotZ * Math.PI / 180;
         found.Face(new Vector3((float)Math.Sin(a), 0, (float)Math.Cos(a)));
+        found.SetStandCell(add.StandCell);   // FUN_141678300 (scenestategame.cpp:11288)
         GD.Print($"live: MyPC at the FieldAddUser position {add.Position} -> godot {at}");
     }
 
@@ -3544,7 +3545,7 @@ public partial class LiveSession : Node
                     CubeCraft.CraftChanged ??= SyncCarriedModel;
                     CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
                     BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
-                    selfAddAt = (u.Position, u.Rotation.Z);
+                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
                     // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
                     // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet

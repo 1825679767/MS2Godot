@@ -639,9 +639,15 @@ public sealed class RemotePcStates
     public Func<float, float?> GroundDistance;
     /// <summary>AdditionalCliList::FUN_140970a00 (stateglide.cpp:182): a buff that forbids the glide is on the PC.</summary>
     public Func<bool> GlideNoFly;
-    /// <summary>PCBase m_unk_af4 (FUN_1416782e0): the cube cell the PC stood on last, set by each record's cell
-    /// (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 -> FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset.</summary>
+    /// <summary>PCBase m_unk_af4 (FUN_1416782e0): the cube cell the PC stood on last, set by the FieldAddUser's int
+    /// (<see cref="SetStandCell"/>) and by each record's cell (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 ->
+    /// FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset. The ride end's copy of the ridee's (PCBase::vfunc_121,
+    /// pcbase.cpp:3361) is the ridee's own stand on an entity (pcbase.cpp:1801), which a remote ridee's records do not carry:
+    /// the PC's next record with a cell sets it again.</summary>
     public int StandCell { get; private set; } = 0x7fffffff;
+
+    /// <summary>OnAddUser's FUN_141678300(packet int) (scenestategame.cpp:11288).</summary>
+    public void SetStandCell(int cell) => StandCell = cell;
     int pendingGlideSkill, pendingGlideLevel, pendingGlideId;
     int pendingMoveSkill, pendingMoveLevel;
     /// <summary>StateMoveSkill::vfunc_38 (statemanager.cpp:745-754): SkillDataTableCli::GetSkillLevelData of the record's

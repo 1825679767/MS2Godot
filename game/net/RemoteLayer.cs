@@ -1325,6 +1325,7 @@ public sealed partial class RemoteLayer : Node3D
         }
         // OnAddUser (scenestategame.cpp:11185-11186): no current health after the stats -> FUN_14166ce50(1), the dead flag
         if (r.HpCur == 0) pc.States.SetDead(true);
+        pc.States.SetStandCell(u.StandCell);   // FUN_141678300 (scenestategame.cpp:11288)
         levelOf ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Additional.GetLevel;
         r.Buffs = new Ms2.Ui.Skills.AdditionalBuffList(levelOf)
         {
