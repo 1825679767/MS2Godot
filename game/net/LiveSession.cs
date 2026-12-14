@@ -1413,6 +1413,7 @@ public partial class LiveSession : Node
     public Ms2.Ui.GameRankingClient GameRanking => gameRanking ??= new Ms2.Ui.GameRankingClient
     {
         FeatureEnabled = id => id == Ms2.Ui.GameRankingClient.Feature && GameRankingFeature(),
+        ContentShutdown = () => this.ContentShutdown.IsShutdown(Ms2.Ui.Hud.GameRankingDialogController.ShutdownContent),   // content 0x32 (gamerankingcli.cpp:704)
         Now = () => GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         ZoneOffset = () => Ms2.Net.MsTime.CalcZoneOffset,
         User = () => (Session.ServerId, accountId, CharacterId),
@@ -1897,6 +1898,9 @@ public partial class LiveSession : Node
     {
         Field.Built -= OnFieldBuilt;
         ProfileImageService.Images.Arrived -= PictureArrived;
+        if (boardMarksReady != null) ProfileImageService.Marks.Ready -= boardMarksReady;     // static events: the boards' fill
+        if (boardImagesReady != null) ProfileImageService.Images.Ready -= boardImagesReady;  // must not outlive the session
+        displayRanking?.Clear();
         exitCts.Cancel();
         CancelPendingMove();
         StopGuide();
@@ -3752,7 +3756,12 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.NoticeDialog)) NoticeDialogReceived?.Invoke(NoticeDialogMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.NewsNotification)) NewsNotificationReceived?.Invoke(NewsNotification.Read(p.Reader()));
-            else if (game.Is(p, Inbound.WebOpen)) WebOpenReceived?.Invoke(WebOpenMessage.Read(p.Reader()));
+            else if (game.Is(p, Inbound.WebOpen))
+            {
+                var w = WebOpenMessage.Read(p.Reader());
+                if (LiveCheck) GD.Print($"live: web open kind {w.Type} url {w.Url}");
+                WebOpenReceived?.Invoke(w);
+            }
             else if (game.Is(p, Inbound.UiText))
             {
                 var t = UiText.Read(p.Reader());   // CSceneStateGame::FUN_141731190 (:7878): a recover number on the actor

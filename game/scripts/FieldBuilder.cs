@@ -273,6 +273,23 @@ public sealed partial class FieldBuilder
     /// PropCollisionGroup shown; FUN_140b60e40, unit_140b602f0_gamerankingitemtail.cpp:109-121).</summary>
     public readonly Dictionary<FieldEntity, TriggerCollider> BannerColliders = new();
 
+    /// <summary>
+    /// The picture mesh of every ranking board (CInteractDisplayImage; <see cref="Ms2.Ui.InteractDisplayRanking.IsBoard"/>): the
+    /// colour draw of the mesh its Index00MeshName names, which CUgcManager::FUN_141888770 gives the picture as decal map 0
+    /// (ugcmanager_4.cpp:2409-2436). A board draws in a group of its own (<see cref="BatchKey"/>), so the draw is its alone;
+    /// world/FieldRankingBoards sets its material. The guild posters in guild houses (CInteractGuildPosterObject, kind 7) have
+    /// a decal mesh name too and are recorded here the same way; nothing fills them yet.
+    /// STILL-OPEN: the guild poster picture (CInteractGuildPosterObject::UpdatePoster and FUN_141403180, interactobject.cpp:1616-1651).
+    /// </summary>
+    public readonly Dictionary<FieldEntity, MultiMeshInstance3D> RankingBoardDecals = new();
+    // the board picture meshes' MultiMeshes by board, until their colour draw is made (NoteBoardDecal)
+    readonly Dictionary<MultiMesh, FieldEntity> boardDecalOf = new();
+
+    void NoteBoardDecal(MultiMesh mm, MultiMeshInstance3D node)
+    {
+        if (boardDecalOf.Count != 0 && boardDecalOf.Remove(mm, out var e)) RankingBoardDecals[e] = node;
+    }
+
     /// <summary>A ugc banner entity (the MS2UccProp mixin, model 0xc7f9dd65).</summary>
     public static bool IsUgcBanner(FieldEntity e) => e.HasMixin(Ms2.Ui.MouseInteract.UgcBannerMixin);
 
@@ -373,6 +390,9 @@ public sealed partial class FieldBuilder
     void AddFadeDraw(FieldEntity e, MultiMesh mm, int index, in Transform3D xf, ModelMesh mesh, Node3D parent, bool notReceiving, uint lightOff)
     {
         AddTriggerDraw(e, mm, index, xf);
+        if (Ms2.Ui.InteractDisplayRanking.IsBoard(e)
+            && string.Equals(mesh?.FileName, e.Get(Ms2.Ui.InteractDisplayRanking.DecalMeshProperty), StringComparison.Ordinal))
+            boardDecalOf[mm] = e;
         if (reactableOf.TryGetValue(e, out var of))
         {
             // the client's entity is one with asset B, so BGTransparencyMgr fades it as it would the entity's own
@@ -1558,6 +1578,7 @@ public sealed partial class FieldBuilder
                             AddFadeDraw(obj[i], om, i, xf, mesh, visuals, noRecv, lightOff);
                         }
                         var on = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi}_o{k}", Multimesh = om, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                        NoteBoardDecal(om, on);
                         if (noRecv) { on.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                         MaskLights(on, lightOff);
                         visuals.AddChild(on);
@@ -1615,6 +1636,7 @@ public sealed partial class FieldBuilder
                 // (ShadowCullingProcess::Process, unit_141753550.cpp:114-115, as ModelBuilder.ShadowCullingKeeps); 1471 of the
                 // 3846 blended map meshes in the restore data are such, and here they cast nothing.
                 var node = new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}", Multimesh = mm, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                NoteBoardDecal(mm, node);
                 if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; NotReceivingBlended++; }
                 MaskLights(node, lightOff);
                 visuals.AddChild(node);
@@ -1753,6 +1775,7 @@ public sealed partial class FieldBuilder
                 AddFadeDraw(list[i], mm, i, xf, mesh, parent, noRecv, lightOff);
             }
             var node = new MultiMeshInstance3D { Name = $"{name}_c{c}", Multimesh = mm, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            NoteBoardDecal(mm, node);
             if (noRecv) { node.SetInstanceShaderParameter(ReceiveParam, 0f); NotReceivingDraws++; }
             MaskLights(node, lightOff);
             parent.AddChild(node);
@@ -1962,7 +1985,10 @@ public sealed partial class FieldBuilder
     /// IsReceivingShadow and MaterialColor, and not on the instancing cell. Its nearby-light list (FUN_1413d7160) splits
     /// batches too; the light-mask suffix of the group key (LightOff) does that where the lit sets differ.
     /// </summary>
-    static string BatchKey(string llid, FieldEntity e) => ShellOf(e) switch
+    static string BatchKey(string llid, FieldEntity e) => ShellKey(llid, e)
+        + (Ms2.Ui.InteractDisplayRanking.IsBoard(e) ? "\nboard\n" + e.Raw?.Id : "");   // its own picture (RankingBoardDecals)
+
+    static string ShellKey(string llid, FieldEntity e) => ShellOf(e) switch
     {
         Shell.Shared => llid + "\n1",
         Shell.Own => $"{llid}\n2\n{e.Get("MaterialColor")}\n{e.Bool("IsCastingShadow", true)}\n{e.Bool("IsReceivingShadow", true)}",

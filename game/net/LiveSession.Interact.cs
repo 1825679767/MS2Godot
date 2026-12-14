@@ -34,6 +34,24 @@ public partial class LiveSession
         MasteryRecipesNow.CanGather(recipeId, MasteryExpOf, q => Quests.Get((int)q)?.State == 1);
 
     public LiveInteractObjects InteractObjects { get; private set; }
+    Ms2.Ui.InteractDisplayRanking displayRanking;
+    /// <summary>The ranking boards' fill (CInteractDisplayImage::GetURLFromGameRanking -> ApplyRankEntry), per field.</summary>
+    public Ms2.Ui.InteractDisplayRanking DisplayRanking => displayRanking ??= NewDisplayRanking();
+
+    Ms2.Ui.InteractDisplayRanking NewDisplayRanking()
+    {
+        var r = new Ms2.Ui.InteractDisplayRanking(GameRanking, () => (long)Time.GetTicksMsec())
+        {
+            GuildMarkPath = (guildId, key) => ProfileImageService.Marks.Path(guildId, key, ""),        // FUN_141029590(guild, key, name, "")
+            ProfileImagePath = (charId, key) => ProfileImageService.Images.Path(charId, key, true),     // FUN_141028be0(character, key, 1, name)
+        };
+        // a download's end draws the picture on the boards that show it (ProcessResult -> FUN_1414017b0 with the file)
+        ProfileImageService.Marks.Ready += boardMarksReady = (guildId, key) => r.PictureArrived(true, guildId, key);
+        ProfileImageService.Images.Ready += boardImagesReady = (charId, key) => r.PictureArrived(false, charId, key);
+        return r;
+    }
+    /// <summary>The boards' Ready handlers on the static picture services, removed when the session leaves (_ExitTree).</summary>
+    Action<long, string> boardMarksReady, boardImagesReady;
     /// <summary>The field's interact draws (World.FieldInteractDraws.Apply): each object state change, set while the field is up.</summary>
     public Action<LiveInteractObject> InteractStateDrawn;
     /// <summary>The field's interact draws (World.FieldInteractDraws.Remove): an object removed (InteractObject mode 10).</summary>
@@ -194,6 +212,7 @@ public partial class LiveSession
     void NewFieldInteractObjects(int mapId)
     {
         InteractObjects?.CancelCast();
+        displayRanking?.Clear();     // the old field's boards stop waiting for their rankings
         InteractObjects?.Release();     // the old field's objects go: an active telescope's dtor skips its view
         HeldItem.Release();
         InteractNpcs ??= new LiveInteractNpc(new InteractNpcHost(this)) { Held = HeldItem };
@@ -221,6 +240,7 @@ public partial class LiveSession
         try { want = FieldData.FindById(PackSet.Shared(Settings.DataDir), fieldEntry.Current?.MapId ?? 0)?.XBlock; } catch { }
         bool same = want != null && string.Equals(want, xblock, StringComparison.OrdinalIgnoreCase);
         InteractObjects.Attach(same ? entities : Array.Empty<FieldEntity>());
+        DisplayRanking.StartAll(InteractObjects.All);   // CInteractDisplayImage::vfunc_1 (@0x141400670): the boards ask for their rankings
         // the field load's breakables loop (worldservice_1.cpp:6757-6768); the Breakable updates held since the field enter follow
         if (Breakables.Holding) Breakables.AttachField(same ? entities : null);
         // the liftables loop (worldservice_1.cpp:6771-6786); the Liftable updates held since the field enter follow
@@ -1703,6 +1723,7 @@ public partial class LiveSession
     public void TickInteract(Vec3 at, bool playerMoved)
     {
         InteractObjects?.Tick(at, playerMoved);
+        displayRanking?.Tick();
         InteractNpcs?.Tick(at, playerMoved);
         summonCast?.Tick(playerMoved);   // StateSummon::vfunc_8, the body's move standing in for the move input
         recallCast?.Tick(playerMoved);   // StateRecall::vfunc_8, likewise

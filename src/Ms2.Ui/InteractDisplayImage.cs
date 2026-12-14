@@ -9,15 +9,17 @@ namespace Ms2.Ui;
 /// one display image shows, by its row's displayURL type (<see cref="InteractObjectRow.DisplayUrlType"/>): 1 a guild's trophy,
 /// 2 a character's trophy, 3 a guild's score, 4 a character's build points, 5 a character's score. The guild flag tooltip
 /// (UIGuildFlagTooltip::ShowTooltip) reads them.
-/// STILL-OPEN: the sources that fill them are not ported: vfunc_1 (@0x141400670) starts GetURLFromGameRanking (the
-/// CGameRankingCli web request, its answer through ApplyRankEntry @0x141401380) when content 0x32 is on and feature 0x3f is
-/// enabled, else in KR GetURLFromIndirectURL (a WinHttp GET of the row's indirect url, its answer through
-/// <see cref="ApplyXml"/>); the mark or portrait image the answers load (FUN_1414017b0) is not drawn either.
+/// <see cref="InteractDisplayRanking"/> fills them from the CGameRankingCli board (GetURLFromGameRanking @0x141401c20 through
+/// ApplyRankEntry @0x141401380) when content 0x32 is on and feature 0x3f is enabled.
+/// STILL-OPEN: the KR route without feature 0x3f (GetURLFromIndirectURL @0x141401920, a WinHttp GET of the row's indirect url,
+/// its answer through <see cref="ApplyXml"/>) is not ported.
 /// </summary>
 public sealed class InteractDisplayImage
 {
     public string GuildName = "", CharName = "";
     public int GuildRank, GuildTrophy, GuildScore, CharTrophy, CharRank, CharBuildPoint, CharScore;
+    /// <summary>The picture ApplyRankEntry gave FUN_1414017b0 (the guild mark's or the profile picture's path), "" before one.</summary>
+    public string Picture = "";
 
     /// <summary>GetDisplayName (@0x141402060): the guild's name for type 1 and 3, the character's for 2, 4 and 5, else "".</summary>
     public string DisplayName(int type) => type is 1 or 3 ? GuildName : type is 2 or 4 or 5 ? CharName : "";
