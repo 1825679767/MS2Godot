@@ -1093,6 +1093,7 @@ public partial class LiveSession
         Stock = Furnishing,
         HasPc = () => player != null,
         PcVip = () => 0,   // PC::FUN_141663080 reads m_n119c, set only on the Tencent build
+        CubeLocked = CubeCraft.IsItemLocked,
         PlotMode = () => CubeMap?.PlotMode ?? 0,
         PlacedById = id => player?.Cubes?.Cells?.CountCubesByItemId(id) ?? 0,
         PlacedByIdAndOwner = (id, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(id, look) ?? 0,

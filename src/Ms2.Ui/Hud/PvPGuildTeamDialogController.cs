@@ -14,7 +14,7 @@ public readonly record struct GuildBattlePc(long CharacterId, string Name, strin
 /// three fighters per side with their hp and an observe button. Pvp 'r' opens it when closed and sets the guilds
 /// (scenestategame.cpp:5008-5012, FUN_14133a210); TeamPvp 's' sets the round and 't' shows the winner (vfunc_79, :230-276); the
 /// PCs' hp changes reach the slots (PC::vfunc_74, pc.cpp:1505); MyPC::StopObserving clears the observed name (mypc.cpp:3726);
-/// a downloaded guild mark reaches SetGuildMark (CUgcManager, ugcmanager_2.cpp:907). Tweens off; not closable (SetFlag(0, 1)).
+/// a downloaded guild mark reaches SetGuildMark (CUgcManager, ugcmanager_2.cpp:907). Tweens off; always on (SetFlag(0, 1), <see cref="AlwaysOn"/>).
 /// </summary>
 public sealed class PvPGuildTeamDialogController : UiController
 {
@@ -56,7 +56,10 @@ public sealed class PvPGuildTeamDialogController : UiController
         }
         return Host.Player.Root == null ? null : Walk(Host.Player.Root);
     }
-    public override bool NotClosable => true;
+    /// <summary>The ctor's SetTweenEnabled(0) and SetFlag(0, 1) (uipvpguildteamdialog.cpp:147 / :148): always on (UIDialog::vfunc_56),
+    /// so the Esc key, the field Esc's open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846;
+    /// CUIService::IsDialogClosable, uiservice.cpp:1005). Flag 0, not flag 1: the open and close sounds are not played either.</summary>
+    public override bool AlwaysOn => true;
     protected override bool TweenEnabled => false;
 
     public PvPGuildTeamDialogController() { Unloaded += OnUnload; }

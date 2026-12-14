@@ -150,6 +150,10 @@ public sealed class AdPushDialogController : UiController
     public override string Movie => "uiadpushdialog";
     protected override string EntityMethod => "addLimitedBundle";
     public override string TypeName => "AdPushDialog";        // GetTypeName @0x140e3f2f0 (:224)
+    /// <summary>The ctor's SetFlag(0, 1) (unit_140e3efd0_uiadpushdialog.cpp:207): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
     public override int LoadLayer => CommonDepth.Dialog;
 
     readonly Dictionary<int, AdPushEntityLimitedBundle> pending = new();

@@ -21,6 +21,8 @@ public partial class HudScene
         "dictionary" => gameDictionaryMovie != null && gameDictionary?.IsClosed == false,
         "keyboardguide" => KeyboardGuideOpen,
         "constructhelp" => ConstructHelpOpen,
+        "homeinfo" => HomeInfoOpen,
+        "housingpoint" => HousingPointOpen,
         "camerahelp" => cameraModeHelpMovie != null && cameraModeHelp?.IsClosed == false,
         _ => false,
     };

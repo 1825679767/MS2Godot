@@ -22,6 +22,10 @@ public sealed class ConstructHelpDialogController : UiController
     public override string Movie => "uiconstructhelpdialog";
     protected override string EntityMethod => "setMode";
     public override string TypeName => "ConstructHelpDialog";   // GetTypeName (:56-60)
+    /// <summary>The ctor's SetFlag(0, 1) (uiconstructhelpdialog.cpp:57): always on (UIDialog::vfunc_56), so the Esc key, the field Esc's
+    /// open-dialog test and CloseAllDialogs pass it by (UIDialog::vfunc_13, uidialog.cpp:846; CUIService::IsDialogClosable,
+    /// uiservice.cpp:1005).</summary>
+    public override bool AlwaysOn => true;
 
     /// <summary>CubeMapInformationService::FUN_1410c35c0 (the field home's plot mode is 1); null when the service is not there
     /// (OnLoadComplete returns before the invoke, :72-73).</summary>

@@ -83,6 +83,7 @@ public partial class HudScene
             Stock = live.Furnishing,
             HasPc = () => hudModel.HasLocalPlayer,
             PcVip = () => 0,   // PC::FUN_141663080 reads m_n119c, set only on the Tencent build (NametagSymbols)
+            CubeLocked = live.CubeCraft.IsItemLocked,
             PlotMode = () => live.CubeMap?.PlotMode ?? 0,
             PlacedById = id => player?.Cubes?.Cells?.CountCubesByItemId(id) ?? 0,
             PlacedByIdAndOwner = (id, look) => player?.Cubes?.Cells?.CountCubesByItemIdAndOwner(id, look) ?? 0,

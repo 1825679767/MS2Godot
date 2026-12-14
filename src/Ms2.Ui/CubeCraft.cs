@@ -833,6 +833,15 @@ public sealed class CubeCraftState
     /// <summary>MyPC::FUN_1415302e0 with its tables and housing state.</summary>
     public CubeLock Locks;
 
+    /// <summary>
+    /// MyPC::FUN_1415302e0 for an item with data (UGCCube::IsLocked's last test, ugccubepalette.cpp:166-179, after its own
+    /// item data, pc and VIP tests): the palette's sort puts locked cubes after the unlocked ones (FUN_140df1090,
+    /// ugccubepalette.cpp:498-526), so the build mode entry's first cube (CubeHolderManager::FUN_1410b50d0) is the first
+    /// unlocked one. Without <see cref="Locks"/> nothing is locked; an unknown <see cref="ConstructionUnlocked"/> (only while
+    /// in cube mode, outdoors with the block's group unknown) counts as not unlocked.
+    /// </summary>
+    public bool IsItemLocked(int itemId) => Locks?.IsLocked(itemId, true, ConstructionUnlocked == true) ?? false;
+
     /// <summary>The build notice ConfirmPlacement gives in craft mode 1 (ShowBuildNotice(0x39), cubecraft_2.cpp:945).</summary>
     public const int ModeOneNotice = 0x39;
     /// <summary>The build notice for a texture cube without its look (ShowBuildNotice(0x62), cubecraft_2.cpp:966).</summary>

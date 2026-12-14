@@ -575,4 +575,66 @@ public class UgcCubePaletteDialogTests
         Assert.That(entry.SelectedItemId, Is.EqualTo(third.ItemId));
         Assert.That(sel.ItemId, Is.EqualTo(third.ItemId));
     }
+
+    /// <summary>The cube list leaves its cell size to its renderer (rowHeight 0, columnWidth 0): a 60 px frame scaled 1.567,
+    /// 94.02 px exact and 94 px in Scaleform's whole twips (DisplayObjectBase::GetHeight, sfr_gfx_06.cpp:466-470), so the
+    /// 188 px list fits two rows of ten, as the digit keys' page of ten rows a scroll step assumes (FUN_140eef670).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheCubeListShowsTwoRowsOfTen(string set)
+    {
+        var r = Open();
+        r.C.Tick();
+        var h = r.Host;
+        var list = h.Child("m_cubeList");
+        Assert.That(Num(h, h.Get(list, "dataProvider"), "length"), Is.GreaterThan(20), "more cubes than one page");
+        Assert.That((Num(h, list, "rowCount"), Num(h, list, "columnCount"), Num(h, list, "rowHeight")), Is.EqualTo((2.0, 10.0, 94.0)));
+        Assert.That(Rt.IsNullish(h.Invoke(list, "getRendererAt", 19)), Is.False, "the second row's last cell is drawn");
+    }
+    /// <summary>The build mode entry's cube (MyPC::FUN_14152feb0 → CubeHolderManager::FUN_1410b50d0, the first cube of the
+    /// default list the space allows) on a new player's trophies: sort type 5 (FUN_140df1090, ugccubepalette.cpp:498-526)
+    /// puts the cubes MyPC::FUN_1415302e0 locks (a housing row trophy whose grade is not cleared, mypc.cpp:4484-4494) after
+    /// the unlocked ones, so the restored data's first cube is the sleep capsule, not the trophy's brown heart bed.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheBuildModeEntryTakesTheFirstUnlockedCube(string set)
+    {
+        var (packs, _, tables) = Data();
+        bool cleared = false;
+        var craft = new CubeCraftState();
+        craft.NewPc();
+        craft.Locks = new CubeLock
+        {
+            Housing = new HousingTable(packs), Interiors = new CubeInteriorTable(packs), IsGradeCleared = (_, _) => cleared,
+        };
+        var ctx = new CubePaletteContext
+        {
+            Tables = tables, HasPc = () => true, InOwnersHouse = () => false, PcVip = () => 0,
+            CubeLocked = craft.IsItemLocked,
+            Field = () => new FieldData { Id = 1, IndoorMask = 2 },
+            PlacedById = _ => 0, PlacedByIdAndOwner = (_, _) => 0, PlacedByUid = _ => 0,
+        };
+        var holder = new CubeHolder(ctx);
+        holder.LoadCubes(new CubePaletteFilter());
+        var cubes = holder.Cubes;
+        int locked = cubes.Count(c => c.IsLocked), firstLocked = cubes.ToList().FindIndex(c => c.IsLocked);
+        Assert.That(locked, Is.GreaterThan(0), "the default list has trophy cubes");
+        Assert.That(cubes.Skip(firstLocked).All(c => c.IsLocked), Is.True, "every locked cube sorts after the unlocked ones");
+        var first = holder.SelectFirstAllowed();
+        Assert.That(first, Is.Not.Null);
+        Assert.That(cubes.First(c => c.ItemId == first.ItemId).IsLocked, Is.False, "the entry's cube is unlocked");
+        int newPlayerPick = first.ItemId;
+        bool heartBedLocked = cubes.Any(c => c.ItemId == 50200299 && c.IsLocked);
+
+        cleared = true;
+        holder.LoadCubes(new CubePaletteFilter());
+        Assert.That(holder.Cubes.Any(c => c.IsLocked), Is.False, "every trophy grade cleared: nothing locked (no housing grade test)");
+        // The data decides, not the set name (MS2_DATA may point at either data set): where the cleared list starts with the
+        // brown heart bed (the restored KMS data), a new player's entry takes the sleep capsule.
+        if (holder.SelectFirstAllowed().ItemId == 50200299)
+        {
+            Assert.That(heartBedLocked, Is.True, "the brown heart bed's trophy grade is not cleared");
+            Assert.That(newPlayerPick, Is.EqualTo(50200418), "the sleep capsule");
+        }
+    }
 }
