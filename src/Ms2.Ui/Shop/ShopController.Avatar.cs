@@ -135,8 +135,8 @@ public sealed partial class ShopController
 
     /// <summary>FUN_140ec1950 (uimeratmarketcommon.cpp:1260): the class of an item that has no equip slot: 0x7b for an emotion, skill or
     /// ride item, 0x7f an install item, 0x7c a score item; 0 otherwise (package 0x79 and FUN_14053d900's 0x7d are not ported).</summary>
-    static int IconClass(ItemData d) =>
-        d.IsEmotionItem || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem ? 0x7b : d.IsInstallItem ? 0x7f : d.IsScoreItem ? 0x7c : 0;
+    internal static int IconClass(ItemData d) =>
+        d.IsEmotionItem || d.IsSkillItem || Hud.ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem ? 0x7b : d.IsInstallItem ? 0x7f : d.IsScoreItem ? 0x7c : 0;
 
     /// <summary>OnEquipmentTooltip: the icon's item tooltip (the player compare is not part of the preview's).</summary>
     AsTooltip PreviewIconTooltip(Item item)

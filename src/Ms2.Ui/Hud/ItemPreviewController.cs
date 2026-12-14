@@ -51,7 +51,7 @@ public sealed class ItemPreviewHudMode
 /// the item's glide row (<see cref="IsGlideItem"/>, <see cref="GlideItemId"/>): the idle sequence and the row's idle effect. Nothing more
 /// plays of it: the glide's move is ClonePC::vfunc_68 (@0x141086ea0, clonepc.cpp:312) = false, which AvatarPC does not override, so the
 /// preview avatar neither falls nor drifts and stays at its place. CAPTURE-ONLY: what retail's glide row looks like on screen (the
-/// idle effect on the avatar); the route is a same-camera client capture (work/coord/tools/clientshot).
+/// idle effect on the avatar).
 /// </summary>
 public sealed class ItemPreviewController : UiController
 {
@@ -307,13 +307,13 @@ public sealed class ItemPreviewController : UiController
 
     /// <summary>FindPreviewablePackageItem (@0x141b49860, uiugcitemeditdialog.cpp:2513-2534): first previewable emotion,
     /// ride, type-0x17, skill, or (when !skipPet) pet item in the package's non-equip drops.</summary>
-    static ItemData FindPreviewablePackageItem(List<ItemData> others, bool skipPet)
+    internal static ItemData FindPreviewablePackageItem(List<ItemData> others, bool skipPet)
     {
         for (int i = 0; i < others.Count; i++)
         {
             var d = others[i];
             if (d == null || d.DoNotPreview != 0) continue;
-            if (d.IsEmotionItem || d.IsRideItem || d.Type == 0x17 || d.IsSkillItem) return d;
+            if (d.IsEmotionItem || d.IsRideItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsSkillItem) return d;
             if (!skipPet && d.IsPetItem) return d;
         }
         return null;

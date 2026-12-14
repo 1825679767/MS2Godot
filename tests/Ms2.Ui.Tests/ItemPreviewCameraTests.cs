@@ -115,6 +115,24 @@ public class ItemPreviewCameraTests
         Assume.That(checkedKinds, Is.GreaterThan(0), "no previewable item of these kinds");
     }
 
+    // the GMS2 files write an instrument item as the OpenInstrument function, not type 0x17: every site that tests the type takes both
+    [Test]
+    public void AGms2ShapedInstrumentItemTakesTheInstrumentBranchOfThePackageDropAndTheShopIcon()
+    {
+        var gms2 = new ItemData { Id = 11000001, Type = 10, FunctionName = "OpenInstrument" };
+        var kms = new ItemData { Id = 11000002, Type = ItemPreviewCamera.InstrumentItemType };
+        var plain = new ItemData { Id = 11000003, Type = 10, FunctionName = "OpenBox" };
+
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(gms2), Is.EqualTo(0x7b), "the shop icon class of an OpenInstrument item");
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(kms), Is.EqualTo(0x7b));
+        Assert.That(Ms2.Ui.Shop.ShopController.IconClass(plain), Is.EqualTo(0), "another type-10 item is no action item");
+
+        Assert.That(ItemPreviewController.FindPreviewablePackageItem(new List<ItemData> { plain, gms2 }, skipPet: true), Is.SameAs(gms2),
+            "a package dropping an OpenInstrument item previews it (FindPreviewablePackageItem)");
+        Assert.That(ItemPreviewController.FindPreviewablePackageItem(new List<ItemData> { plain, kms }, skipPet: false), Is.SameAs(kms));
+        Assert.That(ItemPreviewController.FindPreviewablePackageItem(new List<ItemData> { plain }, skipPet: false), Is.Null);
+    }
+
     // an instrument item (type 0x17) resolves to an instrument row the preview avatar plays (FUN_1418bcfc0 -> AvatarPC::PlayInstrument)
     [Test, GameData]
     public void EveryInstrumentItemNamesAnInstrumentRow()
