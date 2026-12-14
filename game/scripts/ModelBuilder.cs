@@ -1214,8 +1214,18 @@ public sealed class ModelBuilder
         var shell = MaterialCopy.Of(fade);
         shell.Shader = FieldVariant("#define BLEND\n#define FADE\n#define SHELL\n", CullDefine(m));
         shell.NextPass = fade;
+        fadeShells.AddOrUpdate(shell, null);
         return shell;
     }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, object> fadeShells = new();
+
+    /// <summary>The material is a <see cref="FadeShell"/> its camera fade still holds (not let go by
+    /// <see cref="ReleaseFadeShell"/>): another fade that replaced it may put it back only while it is held.</summary>
+    public static bool IsFadeShell(Material m) => m != null && fadeShells.TryGetValue(m, out _);
+
+    /// <summary>The camera fade lets go of its shell (world/FieldFade's Part.Free).</summary>
+    public static void ReleaseFadeShell(Material m) { if (m != null) fadeShells.Remove(m); }
 
     /// <summary>The faded alpha of <see cref="SetFade(ShaderMaterial, ModelMesh, float, ref int)"/> on the colour pass and
     /// on its depth pass (<see cref="FadeShell"/>).</summary>

@@ -134,7 +134,15 @@ public sealed class ModelMesh
     public float[] Ambient, Diffuse, Emissive;   // NiMaterialProperty colours (rgb), or null without a material
     public float[] Specular;              // NiMaterialProperty specular colour (rgb), or null
     public float Glossiness;              // NiMaterialProperty glossiness (the specular power)
-    public float MaterialAlpha = 1f;      // NiMaterialProperty alpha (1 without a material)
+    /// <summary>The alpha the material draws with: the NiMaterialProperty's (1 without a material), or the value an active
+    /// CLAMP NiAlphaController holds on it (ModelData.ReadAlphaHold; <see cref="AlphaHeld"/>).</summary>
+    public float MaterialAlpha = 1f;
+    /// <summary>A CLAMP NiAlphaController holds <see cref="MaterialAlpha"/>; <see cref="NifAlpha"/> is the stored one.</summary>
+    public bool AlphaHeld;
+    /// <summary>The NiMaterialProperty's stored alpha (1 without a material).</summary>
+    public float NifAlpha = 1f;
+    /// <summary>Draws with the stored alpha, not a held one (an effect runs its alpha controllers from its own start).</summary>
+    public ModelMesh UseNifAlpha() { if (AlphaHeld) (MaterialAlpha, AlphaHeld) = (NifAlpha, false); return this; }
     /// <summary>The NiMesh's NiAVObject flags as streamed (NiAVObject::LoadBinary, NiAVObject.cpp:613).</summary>
     public int Flags;
     public AlphaAnim AlphaAnim;           // an NiAlphaController on that material, which animates its alpha, or null
@@ -980,6 +988,29 @@ public sealed class ModelData
     }
 
     /// <summary>
+    /// The alpha an active CLAMP NiAlphaController on an NiMaterialProperty holds, or null for none. Not APP_INIT (flags
+    /// bit 0) and not manager-controlled (0x20), so it runs on the app time, which is past its stop when a field is entered: NiTimeController::ComputeScaledTime
+    /// clamps the time to Stop and NiAlphaController::Update sets the material's alpha to the keys' value there, the last key's
+    /// (the footprints, bg/common/eff_light_footprint.nif: nif alpha 0, held at the last key). Same rule as
+    /// <see cref="ModelMesh.UvHolds"/>.
+    /// </summary>
+    static float? ReadAlphaHold(NifFile nif, NifStruct prop)
+    {
+        var B = nif.Blocks;
+        for (long c = prop.IntOr("Controller", -1), guard = 0; c >= 0 && guard < 16; guard++)
+        {
+            var cb = B[(int)c];
+            c = cb.IntOr("Next Controller", -1);
+            // nor a manager-controlled one (flag 0x20): NiAlphaController::Update (NiAlphaController.cpp:42-47) returns at
+            // once for it, so the material keeps its stored alpha
+            long f = cb.IntOr("Flags", 0);
+            if (cb.Type != "NiAlphaController" || (f & 1) != 0 || (f & 0x20) != 0) continue;
+            if (ReadFloatAnim<AlphaAnim>(nif, cb, clamp: true) is { } aa) return aa.KeyAt(aa.Stop);
+        }
+        return null;
+    }
+
+    /// <summary>
     /// An active, looping (flags bit 3, cycle LOOP) float controller with an NiFloatInterpolator over linear or Bezier
     /// keys, or null.
     /// </summary>
@@ -1622,8 +1653,9 @@ public sealed class ModelData
                     mesh.Emissive = Rgb("Emissive Color");
                     mesh.Specular = Rgb("Specular Color");
                     mesh.Glossiness = prop.Float("Glossiness");
-                    mesh.MaterialAlpha = prop.Float("Alpha");
+                    mesh.MaterialAlpha = mesh.NifAlpha = prop.Float("Alpha");
                     mesh.AlphaAnim = ReadAlphaController(nif, prop);
+                    if (mesh.AlphaAnim == null && ReadAlphaHold(nif, prop) is { } held) (mesh.MaterialAlpha, mesh.AlphaHeld) = (held, true);
                     mesh.HasAlphaController = AnyAlphaController(nif, prop);
                 }
                 if (prop.Type == "NiSpecularProperty") mesh.SpecularOn = (prop.IntOr("Flags", 0) & 1) != 0;

@@ -1346,15 +1346,20 @@ public sealed partial class FieldBuilder
                     // hidden should start them hidden and its events switch them; none in the data (KMS and GMS2: 2 hidden trigger
                     // draws with a particle model, both static on 52010018_qd, which run no particles shown or hidden; tests
                     // Ms2.Ui.Tests/TriggerHiddenParticlesCensusTests).
-                    // STILL-OPEN: a trigger model drawn as an animated prop (Elsewhere) keeps its load IsVisible
-                    bool built = shown || (IsTriggerDrawn(e) && !me.Elsewhere);
+                    // One drawn as an animated prop (Elsewhere) is built there too, and world/FieldTriggers.UseProps hides
+                    // the ones loaded hidden.
+                    bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {
+                        // STILL-OPEN: the client updates a static entity once when it enters the world and again on each
+                        // property change such as IsVisible (scenegraphservice.cpp:849-850, 1261, 1495, 1727), so its particle
+                        // emitters run (eff_light_footprint.nif: the beams PCloud01-08, GitHub issue #134); ours never runs
+                        // them. A separate change: it touches every static particle model.
                         if (IsStatic(e)) StaticParticleModels.Add(e.ModelName);
                         else ParticleEntities.Add((e, me.Particles));
                     }
                     if (asEffect) { EffectEntities.Add((e, ea, ee)); playedAsEffect.Add(e); }
-                    else if (shown && me.Elsewhere)
+                    else if (built && me.Elsewhere)
                     {
                         DrawnElsewhere.Add(e);
                         if (notReceiving.Contains(e)) NotReceivingElsewhere.Add(e);

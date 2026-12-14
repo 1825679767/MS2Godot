@@ -791,6 +791,10 @@ public sealed class KfAnimation
     /// stops because a sibling clamps. Effect clips keep the first controller's cycle, so their clamped parts play once.</summary>
     public int Cycle;          // 0 loop, 1 reverse (back and forth), 2 clamp
 
+    /// <summary><see cref="FromControllers"/>: a controller is APP_INIT, so its time starts at its first update instead of
+    /// running on the app time (NiTimeController::ComputeScaledTime).</summary>
+    public bool AppInit;
+
     /// <summary>Block names of transform controller targets that are not NiNodes (rigid meshes).</summary>
     public HashSet<string> MeshTargets = new(StringComparer.Ordinal);
 
@@ -834,6 +838,7 @@ public sealed class KfAnimation
         if (ctrls.Count == 0) return null;
         double start = ctrls.Min(x => x.tc.Start), stop = ctrls.Max(x => x.tc.Stop), span = stop - start;
         var anim = new KfAnimation { Name = "controllers" };
+        anim.AppInit = ctrls.Any(x => x.tc.AppInit);
         anim.Cycle = loopWhenAnyLoops && ctrls[0].tc.Cycle == 2 && ctrls.Any(x => x.tc.Cycle != 2) ? 0 : ctrls[0].tc.Cycle;
         bool Short(TimeCtl t) => t.Cycle != 2 && t.Stop - t.Start < span - 1e-4;
         int k = anim.Cycle == 0 ? ClipSpans(span, ctrls.Where(x => Short(x.tc)).Select(x => x.tc)) : 1;

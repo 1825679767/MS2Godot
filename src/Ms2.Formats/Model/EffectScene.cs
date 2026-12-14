@@ -8,11 +8,13 @@ public sealed class TimeCtl
     public double Freq = 1, Phase, Start, Stop;
     public int Cycle;
     public bool Active = true;
+    /// <summary>APP_INIT (flags bit 0): the controller's time starts at its first update, not at the app time.</summary>
+    public bool AppInit;
 
     public static TimeCtl Of(NifStruct c)
     {
         long flags = c.IntOr("Flags", 0);
-        return new TimeCtl { Freq = c.Float("Frequency"), Phase = c.Float("Phase"), Start = c.Float("Start Time"), Stop = c.Float("Stop Time"), Cycle = (int)((flags >> 1) & 3), Active = (flags & 8) != 0 };
+        return new TimeCtl { Freq = c.Float("Frequency"), Phase = c.Float("Phase"), Start = c.Float("Start Time"), Stop = c.Float("Stop Time"), Cycle = (int)((flags >> 1) & 3), Active = (flags & 8) != 0, AppInit = (flags & 1) != 0 };
     }
 
     /// <summary>The animation time a controller reads at effect time t.</summary>
@@ -1065,6 +1067,7 @@ public sealed class EffectScene
         foreach (var m in model.Meshes)
         {
             if (m.Block < 0 || !sc.NodeOfBlock.TryGetValue(m.Block, out int node)) continue;
+            m.UseNifAlpha();   // an effect runs its CLAMP alpha controllers from its start (EffectMesh.Opacity), not held at the field's app time
             var em = new EffectMesh { Mesh = m, Node = node, AlphaBoost = ModelData.AlphaBoost(n, m.Block),
                                       SkinFrame = m.Skinned ? m.SkinTransform : null };
             if (m.Skinned) SkinBones(sc, model, em, n.Roots.Count > 0 ? n.Roots[0] : -1);
@@ -1080,7 +1083,7 @@ public sealed class EffectScene
                 if (b < 0 || b >= B.Count || !seen.Add(b)) continue;
                 if (B[(int)b].Type == "NiMesh")
                 {
-                    sc.WalkedMesh = meshOf.TryGetValue((int)b, out var wm) ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault();
+                    sc.WalkedMesh = meshOf.TryGetValue((int)b, out var wm) ? wm.Mesh : ModelData.Load(n, onlyBlock: (int)b).Meshes.FirstOrDefault()?.UseNifAlpha();
                     break;
                 }
                 // only an NiNode kind has Children (NiDynamicCast(NiNode) in Next)
