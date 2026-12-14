@@ -11,7 +11,9 @@ namespace Ms2Godot.Tests;
 
 /// <summary>
 /// Headless check (res://tests/remote_close_out.tscn, game data) of the other-player close-out items of the field row:
-/// - the popup menu target of another player carries the trophy sum of its proxy tally (uipartydialog.cpp:2004-2008).
+/// - the popup menu target of another player carries the trophy sum of its proxy tally (uipartydialog.cpp:2004-2008);
+/// - the ride-on / ride-off effects are inserted with the rider as their actor (PCBase::vfunc_120 / vfunc_121,
+///   pcbase.cpp:3324-3330 / 3416-3422), so their attach type 1 parts follow it.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -42,7 +44,7 @@ public partial class RemoteCloseOutCheck : Node3D
         var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
-        if (rec != null) Popup();
+        if (rec != null) { Popup(); RideEffects(); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -61,5 +63,46 @@ public partial class RemoteCloseOutCheck : Node3D
         t = layer.PopupTargetOf(id, (c, p) => "img");
         Check(t is { } y && y.Target.Trophy == 0, $"popup trophy without a proxy {t?.Target.Trophy}");
         GD.Print($"remote close out: popup trophy {t?.Target.Trophy}");
+    }
+
+    static List<EffectInstance> PartsOn(Node n, List<EffectInstance> into = null)
+    {
+        into ??= new();
+        foreach (var c in n.GetChildren())
+        {
+            if (c is EffectInstance e && GodotObject.IsInstanceValid(e) && !e.IsQueuedForDeletion()) into.Add(e);
+            PartsOn(c, into);
+        }
+        return into;
+    }
+
+    void RideEffects()
+    {
+        var visual = Field<Node3D>("Visual");
+        var viewer = EffectView.Client(visual.GlobalPosition);
+        fx.ViewerOf = () => viewer;
+        var before = PartsOn(visual).Count;
+        int worldBefore = PartsOn(fx).Count;
+        var played = new List<string>();
+        layer.RideEffectsPlayed = (id, path) => played.Add(path);
+        layer.OnRide(new ResponseRide(0, User, new RideOnAction(0, RideId, 5005, false, 0, 0, 0, 0), null, 0, 0, 0, 0, false));
+        int on = PartsOn(visual).Count - before;
+        GD.Print($"remote close out: ride on parts on the rider {on} (before {before}), world parts {PartsOn(fx).Count - worldBefore}, played [{string.Join(", ", played)}], children of fx {fx.GetChildCount()}");
+        Check(on > 0, $"the ride-on effect made no part on the rider ({on}); world {PartsOn(fx).Count - worldBefore}");
+        // the part follows the rider's model when it moves
+        var part = PartsOn(visual).FirstOrDefault();
+        if (part != null)
+        {
+            var at = part.GlobalPosition;
+            visual.GlobalPosition += new Vector3(40, 0, 25);
+            var after = part.GlobalPosition;
+            Check(after.DistanceTo(at + new Vector3(40, 0, 25)) < 0.01f, $"the ride-on part stayed behind: {at} -> {after}");
+        }
+        // the ride off: its effect on the rider too
+        int partsBeforeOff = PartsOn(visual).Count;
+        layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        int off = PartsOn(visual).Count - partsBeforeOff;
+        Check(off > 0, $"the ride-off effect made no part on the rider ({off})");
+        GD.Print($"remote close out: ride off parts on the rider {off}");
     }
 }

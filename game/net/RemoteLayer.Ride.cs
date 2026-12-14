@@ -220,15 +220,16 @@ public sealed partial class RemoteLayer
         path ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).CommonResource(key) ?? "";
 
     /// <summary>
-    /// CEffectService::InsertEffect at a remote PC (the actor set, its object kind): played once at its feet and facing.
+    /// CEffectService::InsertEffect with the PC as its actor (SetActor, its object kind): inserted on the rider's model and let
+    /// go of (InsertEffect keeps no id), so its attach type 1 parts follow the rider and the rest play out in the world.
     /// PCBase::vfunc_120 / vfunc_121 test vfunc_25 first (GameObject m_unk_40, set by PC's hide option, pc.cpp:2735); the
-    /// other players are always shown here, so it reads 0. STILL-OPEN: the effect does not follow the actor.
+    /// other players are always shown here, so it reads 0.
     /// </summary>
     void PlayRideEffect(Remote r, string path)
     {
         if (string.IsNullOrEmpty(path) || r.Pc?.Body == null) return;
         RideEffectsPlayed?.Invoke(r.ObjectId, path);
-        combat.PlayEffect(path, r.Pc.Body.GlobalPosition, r.Visual?.Rotation.Y ?? 0, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);   // PCBase 3 (pcbase.cpp:1092)
+        ReleaseKeptEffect(SpawnKeptEffect(path, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc));   // PCBase 3 (pcbase.cpp:1092)
     }
 
     /// <summary>The riding row of a remote PC's ridee, null without one.</summary>
