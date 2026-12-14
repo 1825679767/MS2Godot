@@ -632,7 +632,7 @@ public sealed class ModelData
     }
 
     /// <summary>An NiMesh's stored "Bounding Sphere" (NiBound: Center, Radius), the model bound Gamebryo keeps for it.</summary>
-    static float[] BoundOf(NifStruct b)
+    internal static float[] BoundOf(NifStruct b)
     {
         if (!b.TryGetValue("Bounding Sphere", out var v) || v is not NifStruct bs || !bs.TryGetValue("Center", out var cv) || cv is not NifStruct c) return null;
         return new[] { c.Float("x"), c.Float("y"), c.Float("z"), bs.Float("Radius") };
