@@ -64,6 +64,8 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>A step's or landing's ground effects that passed PlayEffects' tests: action, ground material, feet (Godot)
     /// and facing (radians about up).</summary>
     public Action<string, string, Vector3, float> Effects;
+    /// <summary>COptimizer::IsUpdateEnabled for the ground effects (<see cref="PlayEffects"/>); null is on.</summary>
+    public Func<bool> OptimizerUpdate;
 
     // GameObjectController
     float gravity;
@@ -548,14 +550,13 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>
     /// CGroundEffectDataManager::PlayEffects (groundeffectdata.cpp:275-305) for this PC: its tests
     /// (<see cref="GroundEffectGate.Allows"/>; this PC is not MyPC, not flagged by vfunc_23), then the effect files.
-    /// STILL-OPEN: COptimizer::IsUpdateEnabled is taken as on: m_nUpdateOn2 comes from the field's setting
-    /// (WorldService::FUN_141bcda90, worldservice_1.cpp:6695, m_298->m_1e4) and m_nUpdateOn goes off for a class 3/4 boss
-    /// (unit_14108e1e0_npcactorandvibrate.cpp:537); neither is ported.
+    /// COptimizer::IsUpdateEnabled (groundeffectdata.cpp:287) is <see cref="OptimizerUpdate"/> (the field's
+    /// <c>Ms2.Ui.Hud.OptimizerUpdate</c>; null is on).
     /// </summary>
     public void PlayEffects(string action)
     {
         string g = ground.Material;
-        if (!GroundEffectGate.Allows(true, JobGroup, BattleStance, action, g, false, true, false)) return;
+        if (!GroundEffectGate.Allows(true, JobGroup, BattleStance, action, g, false, OptimizerUpdate?.Invoke() ?? true, false)) return;
         Effects?.Invoke(action, g, Body.GlobalPosition, Visual.Rotation.Y);
     }
 

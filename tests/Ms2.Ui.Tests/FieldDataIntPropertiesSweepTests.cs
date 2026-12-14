@@ -55,6 +55,7 @@ public class FieldDataIntPropertiesSweepTests
         new("ui", "useEPSkill", 1, f => B(f.UseEPSkill)),
         new("ui", "useRidee", 1, f => B(f.UseRidee)),
         new("ui", "usePet", 1, f => B(f.UsePet)),
+        new("ui", "showHitEffect", 1, f => B(f.ShowHitEffect)),
         new("ui", "autoFindTaxiStation", 1, f => B(f.AutoFindTaxiStation)),
         new("ui", "applyCameraOption", 1, f => B(f.ApplyCameraOption)),
         new("ui", "vscroll", 1, f => f.VScroll),
@@ -63,7 +64,7 @@ public class FieldDataIntPropertiesSweepTests
         new("shadow", "optionHighLevel", 0, f => f.ShadowOptionHighLevel),
     };
 
-    static readonly HashSet<string> Bools = new() { "checkClimb", "checkFly", "checkPartyObserve", "globalSplit", "RecallOtherUserProhibit", "useEPSkill", "useRidee", "usePet", "autoFindTaxiStation", "applyCameraOption" };
+    static readonly HashSet<string> Bools = new() { "checkClimb", "checkFly", "checkPartyObserve", "globalSplit", "RecallOtherUserProhibit", "useEPSkill", "useRidee", "usePet", "showHitEffect", "autoFindTaxiStation", "applyCameraOption" };
 
     /// <summary>The values the data sets do not hold today: each property set to each value in one synthetic row; the
     /// strict parse it replaced read "" and "x" as 0 (or true for the "!= 0" flags) and "1.0" / " 2" / "3abc" as 0.</summary>

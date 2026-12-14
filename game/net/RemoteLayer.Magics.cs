@@ -652,11 +652,11 @@ public sealed partial class RemoteLayer
         damageHitEffects.Clear();
     }
 
-    /// <summary>The hit effects' switches (<see cref="HitEffectSwitches"/>): CContentShutdown 0x73 from the server's flags.
-    /// The update is on and no owner is hidden: COptimizer's update flags are not ported (see RemotePc.PlayEffects) and the
-    /// "optimalHide" game option is not applied (<see cref="Ms2.Ui.Skills.IBuffMotionEffects.OptimalHidden"/>).</summary>
-    static HitEffectSwitches HitSwitches() =>
-        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true);
+    /// <summary>The hit effects' switches (<see cref="HitEffectSwitches"/>): CContentShutdown 0x73 from the server's flags and
+    /// COptimizer::IsUpdateEnabled from the field's <see cref="Optimizer"/>. No owner is hidden: the "optimalHide" game option
+    /// is not applied (<see cref="Ms2.Ui.Skills.IBuffMotionEffects.OptimalHidden"/>).</summary>
+    HitEffectSwitches HitSwitches() =>
+        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true, !Optimizer.Enabled);
 
     /// <summary>
     /// What one record gives an npc target's death push (CNpc::vfunc_33 :1873-1890 for a cast, vfunc_35 :1983-1984 for a

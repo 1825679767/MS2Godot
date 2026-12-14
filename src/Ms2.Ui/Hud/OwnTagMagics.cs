@@ -186,9 +186,9 @@ public sealed class OwnTagMagics
     /// (every FUN_14146c990 caller reads the object's state); its own instance by default.</summary>
     public HitEffectThrottle HitEffects { get; set; } = new();
     /// <summary>COptimizer::IsUpdateEnabled (optimizer.cpp:639-650), read by an arrow's bounce-off effect for another owner
-    /// (<see cref="BounceOff"/>). True by default; the optimizer's switch (off near a boss of class 3 or 4, the field's
-    /// m_1e4) is not ported, so the live caller leaves it true (as <c>RemotePc</c>'s update gate).</summary>
-    public bool UpdateEnabled { get; set; } = true;
+    /// (<see cref="BounceOff"/>): the field's <see cref="OptimizerUpdate"/> (off while a boss of class 3 or 4 is in the field or
+    /// where the field's showHitEffect is 0). Null is on.</summary>
+    public Func<bool> UpdateEnabled { get; set; }
     /// <summary>CContentShutdown 0x73 (<see cref="BounceOff"/>'s branch): true takes the bounce-off effect without the sight,
     /// target and throttle tests. Null is off.</summary>
     public Func<bool> BounceEffectShutdown { get; set; }
@@ -1477,7 +1477,7 @@ public sealed class OwnTagMagics
         if (endEffects == null) return;
         string effect = m.Attack.EffectHit;
         // IsUpdateEnabled 0: only the local player's magic or one whose target is the local player (:2020-2029, :3016-3018)
-        bool updateGate = UpdateEnabled || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
+        bool updateGate = (UpdateEnabled?.Invoke() ?? true) || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
         if (BounceEffectShutdown?.Invoke() == true)
         {
             if (updateGate && effect.Length != 0)

@@ -888,12 +888,12 @@ public class OwnArrowMagicTests
         // FUN_14146c990 :3016-3018 and the 0x73 branch :2020-2029: IsUpdateEnabled 0 lets another owner's effect through only
         // when the record's target (m_nCasterId) is of kind 1
         var effects = new List<MagicEndEffect>();
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote, T, 7, effects), Is.Zero, "target 9 is not the local player");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote with { MyPcId = 9 }, T, 7, effects), Is.EqualTo(1),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Remote, T, 7, effects), Is.Zero, "target 9 is not the local player");
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Remote with { MyPcId = 9 }, T, 7, effects), Is.EqualTo(1),
             "target 9 is the local player");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Owner, T, 7, effects), Is.EqualTo(1),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Owner, T, 7, effects), Is.EqualTo(1),
             "the local player's own magic");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false, BounceEffectShutdown = () => true }, Remote, T, 7, effects),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false, BounceEffectShutdown = () => true }, Remote, T, 7, effects),
             Is.Zero, "the 0x73 branch keeps the same test");
     }
 

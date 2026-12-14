@@ -256,6 +256,8 @@ public sealed partial class NpcLayer
     public Action<World.FieldNpcs.Placed> Added;
     /// <summary>The field's skill effect preload, which takes each added npc's skills (<see cref="EffectPreload.AddNpc"/>).</summary>
     public EffectPreload Preload;
+    /// <summary>The field's COptimizer update switch: boss npcs enter and leave its suppressor set (CNpc::vfunc_10 / vfunc_14).</summary>
+    public Ms2.Ui.Hud.OptimizerUpdate Optimizer;
     public Action<int> Removed;
 
     /// <summary>The npcs of the field as the talk finds them, dead or not.</summary>
@@ -515,7 +517,7 @@ public sealed partial class NpcLayer
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
         // NotifyRemoveNpc, or a marker keyed by it outlives the npc
-        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
+        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
         var row = table.Find(n.NpcId);
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
@@ -600,7 +602,13 @@ public sealed partial class NpcLayer
         i.AccumDamage = n.AccumulatedDamage;       // :3577, FUN_141095240, 0 without the tag
         i.Life = lives[n.ObjectId] = lives.GetValueOrDefault(n.ObjectId, -1) + 1;
         inst[n.ObjectId] = i;
-        if (row.IsBoss) { i.BossRow = row; FieldAudio.Instance?.BossAdded((ulong)n.ObjectId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId); }   // CNpc::vfunc_10 (:534): AddCombatBgmTracker; :529-533 the boss camera
+        if (row.IsBoss)
+        {
+            // CNpc::vfunc_10 (unit_14108e1e0_npcactorandvibrate.cpp:527-537): :529-533 the boss camera, :534 AddCombatBgmTracker,
+            // :535-537 COptimizer AddSuppressor and, for class 3/4, the update switch off
+            i.BossRow = row; FieldAudio.Instance?.BossAdded((ulong)n.ObjectId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId);
+            Optimizer?.BossAdded(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, i.Life), row.Class);
+        }
         ActorAdded?.Invoke(n.ObjectId);            // WorldService::OnActorAdded: the field's effect nif of this id (m_848)
         Spawned++;
         Preload?.AddNpc(n.NpcId);                 // an npc the field's list did not name: its skill effects build a few ms per frame
@@ -816,6 +824,8 @@ public sealed partial class NpcLayer
             // CNpc::vfunc_14 (unit_14108e1e0_npcactorandvibrate.cpp:613-622), the timed list's expiry: a boss's music tracker goes
             // (kept when a new boss of the id is in the field: the tracker is keyed by the id), then the terrain box
             if (!(inst.TryGetValue(l.RemovedId, out var now) && now.BossRow != null)) BossGone(l.RemovedId, l);
+            // :614 COptimizer::RemoveSuppressor: keyed by the entity, so this body's own key whatever is in the field now
+            if (l.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(l.RemovedId, l.Life));
             ReleaseTerrainBox(l);
             ReleaseOwnerEffect(l);                  // CNpc::~CNpc (:519-521), with the body gone
             StopKeepEffect(l);                      // CNpc::~CNpc (:518-519): m_nE54
