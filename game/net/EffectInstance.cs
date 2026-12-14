@@ -1069,7 +1069,7 @@ void fragment() {
             if (d.Material.Mesh.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
             // a SORTING_OFF system (an NiSortAdjustNode above it, ReadDrawState) goes to the no-sort list with the meshes
             // (BuildMeshState); the others are keyed in the alpha list (AlphaKeys, QuadBound)
-            if (d.Material.Mesh.NoSort) mat.RenderPriority = -1;
+            if (d.Material.Mesh.NoSort) mat.RenderPriority = NoSortPriority;
             ps.Keyed = !d.Material.Mesh.NoSort && !d.Material.Mesh.Shimmer && d.Material.Mesh.Blend != BlendForm.Opaque
                        && (d.HasBoundUpdater || d.Bound != null);
             var tex = d.Texture != null ? mb.Texture(d.Texture) : null;
@@ -1215,10 +1215,10 @@ void fragment() {
         var mat = Own(new ShaderMaterial { Shader = ShaderOf(em, add, mirrored, ms.MorphTargets) });
         if (m.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
         // SORTING_OFF meshes are drawn unsorted after the opaque buckets and before the depth-sorted alpha list
-        // (MS2RenderListProcessor: RenderNoSortList then RenderAlphaList, ms2renderlistprocessor.cpp:264-266, :368-370): a
-        // lower priority puts them ahead of the field's other transparent objects. STILL-OPEN: their order among
-        // themselves is the culling (scene) order in the client; Godot sorts them by depth within the priority.
-        if (m.NoSort) mat.RenderPriority = -1;
+        // (NoSortPriority): ahead of the field's other transparent objects, the fluid's depth and colour passes included.
+        // STILL-OPEN: their order among themselves is the culling (scene) order in the client; Godot sorts them by depth
+        // within the priority.
+        if (m.NoSort) mat.RenderPriority = NoSortPriority;
         ms.BaseKey = m.Textures.ContainsKey("base") ? "base" : "shader0";
         ms.Base = m.Textures.TryGetValue(ms.BaseKey, out var bn) ? mb.Texture(bn) : null;
         ms.BaseMap = m.Maps.GetValueOrDefault(ms.BaseKey);
@@ -1588,6 +1588,12 @@ void fragment() {
     }
     bool mirrored;
     public override void _ExitTree() { inTree = false; groundHost = null; GlowLeave(); KeysOff(); }
+
+    /// <summary>The render priority of SORTING_OFF meshes and quad systems: the client draws its no-sort list before the whole
+    /// depth-sorted alpha list (MS2RenderListProcessor: RenderNoSortList then RenderAlphaList, ms2renderlistprocessor.cpp:264-266,
+    /// :368-370), the biased fluid composites included, so it sits below the fluid shell's depth pass (-2) and colour pass (-1)
+    /// of ModelBuilder.MakeFluidShell: a SORTING_OFF splash under the water surface draws before the water's depth.</summary>
+    internal const int NoSortPriority = -3;
 
     // ---- the client's alpha key for the effect's blended draws (AlphaKeys) ----
     bool anyKeyed;                       // a mesh, a master mesh's clones or a quad system is keyed (KeyOf, PSys.Keyed)

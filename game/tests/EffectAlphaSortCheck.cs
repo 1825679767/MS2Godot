@@ -23,11 +23,11 @@ namespace Ms2Godot.Tests;
 /// <item>the bounds are the client's, read back from what is drawn: a rigid mesh's model bound at its node's world, a
 /// facing quad system's box of its drawn quads (each one's centre +- its size) in world axes (NiPSBoundUpdater); the sort
 /// point is the centre of the node's own box, the one Godot sorts on (a skin's box is the engine's, not checked);</item>
-/// <item>SORTING_OFF quads are not keyed and draw before the sorted ones (priority -1, the client's no-sort list);</item>
+/// <item>SORTING_OFF quads are not keyed and draw before the sorted ones (EffectInstance.NoSortPriority, the client's no-sort
+/// list), the fluid's depth and colour passes (ModelBuilder.MakeFluidShell) included;</item>
 /// <item>an update allocates nothing.</item>
 /// </list>
-/// Needs MS2_DATA (the KMS data: one stored-bound system is KMS only) and MS2_NIFXML (or local.cfg). Quits with 0 when it
-/// holds, else 1.
+/// Needs MS2_DATA (KMS or GMS2 data) and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
 public partial class EffectAlphaSortCheck : Node3D
 {
@@ -39,6 +39,10 @@ public partial class EffectAlphaSortCheck : Node3D
         "eff_blueluke_attack_d_charge.nif",
     };
     static readonly string[] Forms = { "mesh", "clone", "skin", "local quads", "world quads", "world quads stored bound" };
+    /// <summary>Effects only the KMS data holds, each with the forms only it supplies: GMS2 data has no quad system keyed on
+    /// its file's bound (no bound updater; EffectAlphaSortCensusTests). On GMS2 data these are skipped, not failed; any
+    /// other missing effect still fails.</summary>
+    static readonly Dictionary<string, string[]> KmsOnly = new() { ["eff_blueluke_attack_d_charge.nif"] = new[] { "world quads stored bound" } };
 
     public override async void _Ready()
     {
@@ -61,9 +65,16 @@ public partial class EffectAlphaSortCheck : Node3D
         camera.MakeCurrent();
 
         var fxs = new List<EffectInstance>();
+        var skippedForms = new HashSet<string>();
         for (int k = 0; k < Effects.Length; k++)
         {
             string entry = EntryOf(packs, Effects[k]);
+            if (entry == null && KmsOnly.TryGetValue(Effects[k], out var only))
+            {
+                GD.Print($"effect alpha sort: {Effects[k]} not in this data set, skipped (forms {string.Join(", ", only)})");
+                skippedForms.UnionWith(only);
+                continue;
+            }
             if (entry == null) { fails.Add($"{Effects[k]}: not in {Archive}"); continue; }
             var fx = new EffectInstance(EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry))), builder, 30, 1 + k)
             {
@@ -142,16 +153,23 @@ public partial class EffectAlphaSortCheck : Node3D
                 {
                     if (!isNoSort) continue;
                     noSort++;
-                    if (keyed || priority != -1) fails.Add($"frame {f}: {fx.Name} {node.Name}: SORTING_OFF quads keyed {keyed}, priority {priority}");
+                    if (keyed || priority != EffectInstance.NoSortPriority) fails.Add($"frame {f}: {fx.Name} {node.Name}: SORTING_OFF quads keyed {keyed}, priority {priority}");
                 }
             }
         }
         long writes = EffectInstance.KeyWrites - writes0;
+        // the client's no-sort list draws before the whole alpha list, the biased fluid composites included: a SORTING_OFF
+        // draw goes ahead of a fluid's depth pass and its colour pass
+        var fluid = FluidShell();
+        if (fluid.shell == null) fails.Add("the fluid shell was not made");
+        else if (!(EffectInstance.NoSortPriority < fluid.shell.RenderPriority && EffectInstance.NoSortPriority < fluid.colour.RenderPriority))
+            fails.Add($"SORTING_OFF priority {EffectInstance.NoSortPriority} does not draw before the fluid's depth pass "
+                      + $"{fluid.shell.RenderPriority} and colour pass {fluid.colour.RenderPriority}");
         GD.Print($"effect alpha sort: {offsets} offsets checked ({string.Join(", ", seen.Select(kv => $"{kv.Key} {kv.Value}"))}); "
                  + $"{rigid} rigid bounds, {quadBoxes} quad boxes, {sortPoints} sort points, {noSort} SORTING_OFF systems; "
                  + $"{writes} offsets written, {bytes} bytes allocated by 16 updates");
         foreach (var form in Forms)
-            if (seen.GetValueOrDefault(form) == 0) fails.Add($"no keyed {form} drawn: that form is not checked");
+            if (seen.GetValueOrDefault(form) == 0 && !skippedForms.Contains(form)) fails.Add($"no keyed {form} drawn: that form is not checked");
         if (rigid == 0 || quadBoxes == 0 || noSort == 0) fails.Add("a bound check did not run");
         if (bytes != 0) fails.Add($"the updates allocated {bytes} bytes");
         if (int.TryParse(System.Environment.GetEnvironmentVariable("MS2_EAS_PERF"), out var copies) && copies > 0)
@@ -186,6 +204,7 @@ public partial class EffectAlphaSortCheck : Node3D
         foreach (var name in list)
         {
             string entry = EntryOf(packs, name);
+            if (entry == null && KmsOnly.ContainsKey(name)) { GD.Print($"effect alpha sort shot: {name} not in this data set, skipped"); continue; }
             if (entry == null) { fails.Add($"{name}: not in {Archive}"); continue; }
             var sc = EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, entry)));
             foreach (var (view, eye, at) in views)
@@ -223,7 +242,8 @@ public partial class EffectAlphaSortCheck : Node3D
     /// time per frame and offsets written per frame, main-thread bytes per frame.</summary>
     async System.Threading.Tasks.Task Perf(List<string> fails, ModelBuilder builder, NifSpec spec, PackSet packs, Camera3D camera, int copies)
     {
-        var scenes = Effects.Select(e => EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, EntryOf(packs, e))))).ToArray();
+        var scenes = Effects.Select(e => EntryOf(packs, e)).Where(e => e != null)
+            .Select(e => EffectScene.Load(NifFile.Load(spec, packs.Read(Archive, e)))).ToArray();
         var fxs = new List<EffectInstance>();
         int side = (int)MathF.Ceiling(MathF.Sqrt(copies * scenes.Length));
         for (int c = 0; c < copies; c++)
@@ -294,6 +314,19 @@ public partial class EffectAlphaSortCheck : Node3D
         }
         var mid = axes.Transposed() * ((k0 + k1) * 0.5f);
         return (gx * mid, (k1 - k0).Length() * 0.5f * scale, n);
+    }
+
+    /// <summary>A fluid mesh as the field makes it (ModelBuilder.MakeFluidShell): its depth pass and its colour pass.</summary>
+    static (Material shell, Material colour) FluidShell()
+    {
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        st.AddVertex(Vector3.Zero); st.AddVertex(Vector3.Right); st.AddVertex(Vector3.Forward);
+        var mesh = st.Commit();
+        mesh.SurfaceSetMaterial(0, new ShaderMaterial());
+        ModelBuilder.MakeFluidShell(mesh);
+        var shell = mesh.SurfaceGetMaterial(0);
+        return shell is ShaderMaterial { NextPass: { } colour } ? (shell, colour) : (null, null);
     }
 
     static bool Near(Vector3 a, Vector3 b, float rel) => (a - b).Length() <= rel * MathF.Max(1f, MathF.Max(a.Length(), b.Length()));
