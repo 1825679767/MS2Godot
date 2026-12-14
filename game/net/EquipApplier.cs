@@ -1434,8 +1434,13 @@ public sealed partial class EquipApplier
     /// skeleton and what hangs on its self nodes), the character's whole graph for slot 1. The chaoslight lights the owner's
     /// character meshes whatever the bound node is (its vfunc_3 takes the owner's nodes). The node is put under
     /// <paramref name="under"/> named with the effect's prefix, so the slot's release frees it with the nif parts.
-    /// STILL-OPEN: CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is not run for item idle
-    /// parts, as it is not for their nif parts: the applier has no eye; a swoosh made out of view keeps drawing.
+    /// CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is left out on purpose, for these and the
+    /// nif parts: the item effect target (FUN_141203660, equipmodel.cpp:1271-1276) carries the owner's kind, myPC's distance is
+    /// 0 in every effectOption quality (never out of view), and another PC's is 1500-3000. The test runs once at creation and
+    /// nothing remakes a refused part when the PC comes near (FUN_141202bd0 runs again only on a stance change, a tag change
+    /// or a re-dress: equipmodel.cpp:438, :730, :847; CEquipItem::FUN_1411dd280, equipitem.cpp:499), so on the client a PC
+    /// that appears farther away keeps its item effects off until then. That is a visible defect, not a look to keep.
+    /// A chaoslight has no place (CEffect::vfunc_8 returns 0, effectservice.cpp:399), so it is never tested.
     /// </summary>
     void StripOrLight(IReadOnlyList<Ms2.Formats.World.EffectPart> all, Ms2.Formats.World.EffectPart part, Node3D model, Node3D under, IReadOnlyList<Node3D> within, string prefix)
     {
