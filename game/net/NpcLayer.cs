@@ -3255,7 +3255,9 @@ public sealed partial class NpcLayer
     /// (PC::FUN_141676a10) in state 1 with sub 0x11 (vfunc_59(1, 0, 0x11, 0)), which leaves StateSummonRevive (its vfunc_5 resets
     /// the timer): only a new 0x30 sync block enters it again and sends again (<see cref="PetReviveStep"/>). Returns the pet's object
     /// id (0: the pc has no pet here), for the pet's tomb sound (<see cref="Ms2.Ui.Items.PetActor.TombSoundPlays"/>).
-    /// STILL-OPEN: the idle sub 0x11's motion.
+    /// The idle sub 0x11 plays <see cref="Ms2.Ui.Items.PetActor.ReviveSequence"/> once (StateIdlePet::vfunc_9 case 0x11,
+    /// stateidle.cpp:865-867, without a restart); the sequence's end queues Idle_A (<see cref="Play"/>).
+    /// STILL-OPEN: the pet voice 0x60 (CPet::FUN_140b114e0, once per sub) that goes with it.
     /// </summary>
     public int PetTombHit(int ownerObjectId)
     {
@@ -3265,6 +3267,7 @@ public sealed partial class NpcLayer
             if (i.Pet && i.PetOwner == ownerObjectId && !i.Dead)
             {
                 i.State = 1;   // leaves StateSummonRevive in the call (Inst.State)
+                PlayNamed(i, Ms2.Ui.Items.PetActor.ReviveSequence, 1f, false);
                 found = i.Talk.ObjectId;
             }
         return found;

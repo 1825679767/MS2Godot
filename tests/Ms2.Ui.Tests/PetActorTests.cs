@@ -1,11 +1,40 @@
+using Ms2.Formats.Model;
+using Ms2.Formats.World;
 using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
 /// <summary>CPet::FUN_140b10150 (the pet option hide, unit_140b0f4c0_petactor.cpp:390) and FUN_140b10c80 (the name, :595).</summary>
+[DataFixture]
 public class PetActorTests
 {
+    /// <summary>The idle sub 0x11 plays "Revive_A" (StateIdlePet::PlayReviveAnimation, stateidle.cpp:974-979) by name, so a pet whose
+    /// body has no sequence of that name shows nothing: the whole list of the pet rows (the summonable pets and the battle pets
+    /// of the table) counted by whether the model has it, and every pet that does is read from its KFM.</summary>
+    [Test]
+    [GameData]
+    public void SomePetModelsHaveTheReviveSequenceAndTheRestShowNothing()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var pets = new PetDataTable(packs);
+        var npcs = new NpcTable(packs);
+        var entries = new Dictionary<string, string>();
+        foreach (var e in packs.List("Resource/Model/Npc"))
+            if (e.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase)) entries[Path.GetFileNameWithoutExtension(e).ToLowerInvariant()] = e;
+        int checkedPets = 0, withIt = 0;
+        foreach (var id in pets.Ids)
+        {
+            var row = npcs.Find((int)pets.Find(id).NpcId);
+            if (row?.Kfm == null || !entries.TryGetValue(row.Kfm.ToLowerInvariant(), out var entry)) continue;
+            checkedPets++;
+            if (KfmFile.Load(packs, "Resource/Model/Npc", entry).ByName(PetActor.ReviveSequence) != null) withIt++;
+        }
+        TestContext.Out.WriteLine($"{DataSets.Var}: {checkedPets} pets with a model, {withIt} have {PetActor.ReviveSequence}");
+        Assert.That(checkedPets, Is.GreaterThan(0));
+        Assert.That(withIt, Is.GreaterThan(0), "no pet model has the sequence: the name is wrong");
+    }
+
     [Test]
     public void ThePetTombSoundNeedsTheFlagThePetItsShowingAndTheOwner()
     {
