@@ -566,22 +566,7 @@ public sealed class ActionAnims
         return -1;
     }
 
-    /// <summary>
-    /// PC::vfunc_115 (pc.cpp:4347): the walk / run animation rate for a speed a, run speed b and walk speed c, times
-    /// <paramref name="scale"/> = vfunc_97 (the scale rate): every branch multiplies by it for nFlag 0, which is the only
-    /// value the gait writers pass (StateWalk statewalk.cpp:367, StateSwim stateswim.cpp:238/:257, StateSwimDash
-    /// stateswimdash.cpp:184, the enter's State::vfunc_4 state.cpp:607). isRun is the RUN (1) or WALK (0) sequence choice.
-    /// </summary>
-    public static float GaitRate(float a, float b, float c, float scale, out bool isRun)
-    {
-        isRun = true;
-        if (a <= c / 3f) { isRun = false; return 0.2f * scale; }
-        if (a < c) { isRun = false; return (1f - (c - a) / (c * 0.85f)) * scale; }
-        if (a == c) { isRun = false; return scale; }
-        if (a < (c + b) / 2.5f) { isRun = false; return (1f - (c - a) / (c * 1.35f)) * scale; }
-        if (a < b) return (1f - (b - a) / (b * 1.65f)) * scale;
-        if (a == b) return scale;
-        if (a < 2f * b) return (1f - (b - a) / (b * 1.25f)) * scale;
-        return 1.8f * scale;
-    }
+    /// <summary>PC::vfunc_115 (pc.cpp:4347), the gait rate times the scale rate: <see cref="Ms2.Net.Replay.RemotePcStates.GaitRate"/>.</summary>
+    public static float GaitRate(float a, float b, float c, float scale, out bool isRun) =>
+        Ms2.Net.Replay.RemotePcStates.GaitRate(a, b, c, scale, out isRun);
 }
