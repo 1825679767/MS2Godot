@@ -113,6 +113,44 @@ public partial class InventoryTests
         Assert.That(dropped, Is.EqualTo(new[] { 61L }));
     }
 
+    /// <summary>The home storage cube (0x4e78) is a bank like the storage box (0x4e47): FUN_14140d3e0 reads both (invenslot.cpp:1974), so
+    /// a right click with either at the head is mode 3 and goes to the deposit.</summary>
+    [Test]
+    [GameData]
+    public void WithTheHomeStorageCubeAtTheHeadARightClickIsTheBankDepositLikeTheStorageBox()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Wear(WearId, 65));
+        var item = c.FindItem(65);
+        var deposited = new List<long>(); c.BankDeposit = i => deposited.Add(i.Uid);
+        foreach (int head in new[] { StoreDialogController.UiId, ObjectStoreDialogController.UiId })
+        {
+            model.ListOpenDialog(head);
+            c.BankAllowed = _ => true;
+            Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((3, 3)), $"head 0x{head:x}");
+            c.BankAllowed = _ => false;
+            Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((3, 0)), $"head 0x{head:x}: not allowed, no hint");
+            c.BankAllowed = _ => true;
+            deposited.Clear();
+            c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(WearId), 1 });
+            Assert.That(deposited, Is.EqualTo(new[] { 65L }), $"head 0x{head:x}");
+            model.UnlistOpenDialog(head);
+        }
+    }
+
+    /// <summary>The dialogs that set m_164 = 1 list their own vfunc_48: the other player's info window is 0x4ec8 (not the own 0x2711),
+    /// the item remake scroll (0x4f09) and the lapenshard system (0x4f6d) list themselves.</summary>
+    [Test]
+    public void TheMyInfoItemRemakeAndLapenshardDialogsListTheirOwnTypes()
+    {
+        Assert.That(new MyInfoController().ListedType, Is.EqualTo(0x2711));
+        Assert.That(new MyInfoController { PcInfoDialog = true }.ListedType, Is.EqualTo(0x4ec8));
+        Assert.That(new ItemRemakeScrollDialogController().ListedType, Is.EqualTo(ItemRemakeScrollDialogController.UiId));
+        Assert.That(new LapenshardSystemController().ListedType, Is.EqualTo(LapenshardSystemController.UiId));
+    }
+
     /// <summary>The black market dialog at the head (0x4e97, :2002-2008): 11 for the click, nothing for the hint.</summary>
     [Test]
     [GameData]
