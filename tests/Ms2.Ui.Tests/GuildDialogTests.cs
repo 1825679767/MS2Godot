@@ -242,6 +242,56 @@ public class GuildDialogTests
         Assert.That(c.Host.Get(c.Host.Child("m_guildFund", c.SkillPage2), "text")?.ToString(), Is.EqualTo("g4242"));
     }
 
+    /// <summary>FUN_14196f830 / FUN_141975c80 (@0x14196f830, @0x141975c80): a personal skill whose own effect still runs
+    /// (AdditionalCli::GetRemainTicks / 1000 of the first record of its effect id and level) is in use, is kept in m_1c0 and is
+    /// pushed once a second; the first one that ran out rebuilds the page.</summary>
+    [Test]
+    [GameData]
+    public void ThePersonalSkillShowsTheRemainingTimeOfItsOwnEffect()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Mesos = () => 5000;
+        b.Level = () => 50;
+        uint remainMs = 90500;
+        var asked = new List<(uint, ushort)>();
+        b.OwnEffectRemainTicks = (id, level) => { asked.Add((id, level)); return remainMs; };
+        var c = Load(b);
+        int built = 0;
+        c.EffectIcon = (_, _) => "icon.png";
+        c.EffectText = (_, _, _) => { built++; return "n"; };
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(asked.Distinct(), Is.EqualTo(new[] { (900u, (ushort)3) }), "the effect of the skill row, not the skill id");
+        Assert.That(c.PersonalActiveSkills, Is.EqualTo(new[] { 20000 }), "90 s left: in use");
+        int afterOpen = built;
+        c.Tick();
+        Assert.That(built, Is.EqualTo(afterOpen), "still running: the page is not rebuilt");
+        remainMs = 500;                                 // under a second: GetRemainTicks / 1000 = 0
+        c.Tick();
+        Assert.That(built, Is.GreaterThan(afterOpen), "ran out: the page is rebuilt");
+        Assert.That(c.PersonalActiveSkills, Is.Empty);
+    }
+
+    /// <summary>A personal skill without a running effect stays idle, and a record at another level does not count.</summary>
+    [Test]
+    [GameData]
+    public void ThePersonalSkillWithoutARunningEffectIsNotInUse()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Level = () => 50;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(c.PersonalActiveSkills, Is.Empty);
+    }
+
     const string EventXml = "<ms2><guildEvent id=\"1\" mapCode=\"2000001\" imagePath=\"a.png\"/><guildEvent id=\"2\" mapCode=\"2000002\" imagePath=\"b.png\"/></ms2>";
 
     static void Click(GuildDialogController c, object button) =>

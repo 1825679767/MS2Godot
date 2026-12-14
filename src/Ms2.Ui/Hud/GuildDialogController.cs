@@ -60,6 +60,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>m_requests (a multimap of the tick an open event stops being shown → the event id): kept in key order, equal keys in the order added.</summary>
     readonly List<(uint Expire, int Id)> requests = new();
     readonly SortedSet<int> activeSkills = new();   // m_1b0
+    readonly SortedSet<int> personalActive = new();   // m_1c0: the personal skills whose own effect runs
+    readonly Dictionary<int, int> lastPersonalRemain = new();   // the seconds UpdatePersonalSkillInfo last pushed per skill
     long lastSkillInfoSecond = long.MinValue;       // the server second UpdateSkillInfo last pushed
     int memberSort;             // m_nMemberSort (0 in the ctor)
     string masterTarget = "";   // m_strName: the member the changeMaster box names
@@ -207,6 +209,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public object SkillPage => skillPage;
     /// <summary>m_skillPage2.</summary>
     public object SkillPage2 => skillPage2;
+
+    /// <summary>m_1c0 (+0x1c0): the personal skills whose own effect runs, for the tests.</summary>
+    public IReadOnlyCollection<int> PersonalActiveSkills => personalActive;
 
     bool NoMovie => Host?.Entity == null;
 
@@ -1263,32 +1268,39 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Host.Invoke(skillPage, "updateSkillInfo", rows);
     }
 
-    /// <summary>The per-frame part of vfunc_72 (@0x1419614e0) that is ported: UpdateSkillInfo.</summary>
+    /// <summary>The per-frame part of vfunc_72 (@0x1419614e0): UpdateSkillInfo, FUN_141975c80, PurgeExpiredRequests and the pending marks.</summary>
     public void Tick()
     {
         UpdateSkillInfo();
+        UpdatePersonalSkillInfo();
         PurgeExpiredRequests();
         ApplyHistoryGuildMarks();
     }
 
-    /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos.
-    /// STILL-OPEN: the remaining time of the player's own buff (AdditionalCli::GetRemainTicks) is not ported, so a personal skill is
-    /// never shown as in use; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262); the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
+    /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos. A skill whose
+    /// own effect still runs (AdditionalCli::GetRemainTicks / 1000, uiguilddialog.cpp:2334-2336) is state 3 with its icon in the
+    /// active list and its id in m_1c0; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262);
+    /// the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
     void BuildPersonalSkills()
     {
         if (NoMovie || skillPage2 == null) return;
+        personalActive.Clear();                     // m_1c0
+        lastPersonalRemain.Clear();
         long meso = Book.Mesos();
         SetChildText(skillPage2, "m_guildFund", GroupText(meso));
         if (Book.Level() == null) return;           // GetLocalPlayer() == 0
         bool master = Book.PlayerName() is { } me && Book.IsMaster(me);
         var rows = new List<object>();
+        var active = new List<object>();
         foreach (int id in Book.SkillTable?.PersonalSkillIds() ?? Enumerable.Empty<int>())
         {
             int level = Book.SkillLevel(id);
             if (Book.SkillTable.Get(id, level) is not { IsPersonal: true } s) continue;
             if (EffectIcon((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) is not { } icon) continue;
             long require = Book.PersonalSkillDiscountedCost(id, level);
-            var (state, stateText) = SkillState(s, 0, 0);
+            int remainDuration = Book.PersonalSkillRemainSec(s);
+            var (state, stateText) = SkillState(s, remainDuration, 0);
+            if (remainDuration != 0) active.Add(Host.Obj(("imgpath", icon)));
             rows.Add(Host.Obj(
                 ("id", id), ("type", 1),
                 ("skillName", EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "name")),
@@ -1299,12 +1311,41 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("skillInfo", SkillInfoText(s, true)),
                 ("skillDesc", EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "tooltipDescription")),
                 ("state", state), ("stateString", stateText), ("imgpath", icon),
-                ("remainCoolSec", 0), ("remainDurationSec", 0),
-                ("rate", SkillRate(s.Duration, 0))));
+                ("remainCoolSec", 0), ("remainDurationSec", remainDuration),
+                ("rate", SkillRate(s.Duration, remainDuration))));
+            if (remainDuration > 0) personalActive.Add(id);
         }
         if (Book.Me == null) return;
         Host.Invoke(skillPage2, "buildGuildSkill", CanUseSkills(), rows);
-        Host.Invoke(skillPage2, "setSimpleActiveIcon", new List<object>());
+        Host.Invoke(skillPage2, "setSimpleActiveIcon", active);
+    }
+
+    /// <summary>FUN_141975c80 (@0x141975c80, called by vfunc_72 each frame): the remaining seconds of the running personal skills to
+    /// the second page's updateSkillInfo; the first one that ran out rebuilds the page (FUN_14196f830) and nothing is pushed.
+    /// Every input is a whole second, so the rows are pushed only when a remaining time changed.</summary>
+    public void UpdatePersonalSkillInfo()
+    {
+        if (NoMovie || skillPage2 == null || personalActive.Count == 0) return;
+        if (Book.Level() == null) return;           // GetLocalPlayer() == 0
+        bool changed = false;
+        foreach (int id in personalActive)
+        {
+            if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
+            int remain = Book.PersonalSkillRemainSec(s);
+            if (remain == 0) { BuildPersonalSkills(); return; }
+            if (!lastPersonalRemain.TryGetValue(id, out int last) || last != remain) changed = true;
+        }
+        if (!changed) return;
+        var rows = new List<object>();
+        foreach (int id in personalActive)
+        {
+            if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
+            int remain = Book.PersonalSkillRemainSec(s);
+            lastPersonalRemain[id] = remain;
+            rows.Add(Host.Obj(("id", id), ("remainCoolSec", 0), ("remainDurationSec", remain),
+                ("rate", SkillRate(s.Duration, remain))));
+        }
+        Host.Invoke(skillPage2, "updateSkillInfo", rows);
     }
 
     /// <summary>FUN_14196da70 (@0x14196da70): the requests' count to the root, then (with the accept page up) its rows,
@@ -1351,8 +1392,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public event Action<string> MemberRowDrawn;
 
     /// <summary>FUN_141973b20 (@0x141973b20): one member's row to the root and the member page, then the master's info and
-    /// the player's rights when the row's member is the master or the player. FUN_14196e590 (the skill page's fund) is
-    /// STILL-OPEN with the skill page.</summary>
+    /// the player's rights when the row's member is the master or the player.</summary>
     void OnMemberRefresh(string name)
     {
         if (IsClosed || NoMovie || Book.FindMemberByName(name) is not { } m) return;

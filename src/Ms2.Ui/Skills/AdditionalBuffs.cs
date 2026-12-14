@@ -384,11 +384,16 @@ public sealed class AdditionalBuffList
 
     /// <summary>FUN_14096fe60 with bAll set (guildmanager.cpp:807): a record of the id counts enabled or not, at the level unless it
     /// is 0; the overlap count is not asked.</summary>
-    public bool HasAny(uint id, ushort level)
+    public bool HasAny(uint id, ushort level) => FindAny(id, level) != null;
+
+    /// <summary>FUN_14096fe60 @0x14096fe60 (additionalcli_2.cpp:361) with bAll set and no overlap count (guildmanager.cpp:809,
+    /// uiguilddialog.cpp:2334, :2618): the first record of the id, enabled or not, at the level unless it is 0; null for none.
+    /// The client walks its CAtlMap's hash order, here the add order (the STILL-OPEN of <see cref="map"/>).</summary>
+    public AdditionalBuff FindAny(uint id, ushort level)
     {
         foreach (var b in map.Values)
-            if (b.Id == id && (level == 0 || b.Level == level)) return true;
-        return false;
+            if (b.Id == id && (level == 0 || b.Level == level)) return b;
+        return null;
     }
 
     /// <summary>AdditionalCliList::HasEnabledWithId @0x140971260 (additionalcli_2.cpp:758): an enabled effect of the id (the

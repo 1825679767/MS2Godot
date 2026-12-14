@@ -44,6 +44,7 @@ public partial class HudScene
         book.NameLengthMin = t.GuildNameLengthMin;
         book.CreateMinLevel = t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
+        book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
         book.EffectName = (id, level) => t.AdditionalDescription(id, level, "name");
         book.IdText = x => Notices?.Text(x) ?? x?.Text ?? "";

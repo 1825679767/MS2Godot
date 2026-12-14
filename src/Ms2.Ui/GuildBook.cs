@@ -716,6 +716,14 @@ public sealed class GuildBook
     /// record of the effect id at the level, enabled or not. Unset means no list, so no effect is up.</summary>
     public Func<uint, ushort, bool> HasOwnEffect;
 
+    /// <summary>The local player's own effect of the id and level: AdditionalCli::GetRemainTicks (@0x14096d2e0, milliseconds; 0 for
+    /// none, unlimited or over) of the first record FUN_14096fe60 finds (uiguilddialog.cpp:2334, :2618). Unset = no effects.</summary>
+    public Func<uint, ushort, uint> OwnEffectRemainTicks = (_, _) => 0;
+
+    /// <summary>The personal skill's seconds left in its own effect: GetRemainTicks / 1000 (uiguilddialog.cpp:2336).</summary>
+    public int PersonalSkillRemainSec(GuildSkillTable.Skill s)
+        => (int)(OwnEffectRemainTicks((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) / 1000);
+
     /// <summary>FUN_1413b96e0 (@0x1413b96e0, guildmanager.cpp:795-812): use a personal skill: the guild level, then the meso
     /// (s_err_lack_meso), the local player, then s_guild_err_cannot_use_skill while the skill's effect is already on the player.</summary>
     public bool UsePersonalSkill(int id)
