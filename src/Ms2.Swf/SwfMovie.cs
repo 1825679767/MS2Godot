@@ -209,7 +209,7 @@ public sealed class SwfMovie
             case 6: case 21: case 35: case 90: Register(r.U16(), CharKind.Image, code); return 0;
             case 20: case 36: { var c = Register(r.U16(), CharKind.Image, code); r.U8(); c.ImageWidth = r.U16(); c.ImageHeight = r.U16(); return 0; }
             case 11: case 33: { var c = Register(r.U16(), CharKind.StaticText, code); c.Bounds = ReadRect(r); return 0; }
-            case 46: case 84: { var c = Register(r.U16(), CharKind.MorphShape, code); c.Bounds = ReadRect(r); return 0; }
+            case 46: case 84: ReadMorphShape(r, code); return 0;
             case 60: Register(r.U16(), CharKind.Video, code); return 0;
             case 14: Register(r.U16(), CharKind.Sound, code); return 0;
             case 18: case 45:   // SoundStreamHead / SoundStreamHead2: the stream format
@@ -608,6 +608,201 @@ public sealed class SwfMovie
         }
         if (paths.Count > 0) c.Paths = paths;
         if (c.BitmapFills.Count == 0) c.BitmapFills = null;
+    }
+
+    // ---- morph shapes -----------------------------------------------------------------------------------
+
+    /// <summary>One edge or style record of a morph shape side: an edge from (X0, Y0) through the control (Cx, Cy) to
+    /// (X1, Y1), or (<see cref="Edge"/> false) a style change, its fill sides -1 when it does not set them.</summary>
+    readonly record struct MorphRec(bool Edge, bool Quad, int X0, int Y0, int Cx, int Cy, int X1, int Y1, int F0, int F1);
+
+    /// <summary>DefineMorphShape / DefineMorphShape2 (MorphCharacterDef::Read @0x14265f0b0, sfr_gfx_08s3.cpp:122): the
+    /// start and the end shape with their edges paired in order (ShapeMeshProvider::ShapeMeshProvider @0x142629fa0
+    /// createMorphData, render/sfr_render_03d.cpp:286-430). Each solid fill's outline keeps the start points
+    /// (<see cref="VectorPath.Points"/>) and the paired end points (<see cref="VectorPath.To"/>), point for point; the shape
+    /// at a ratio is the lerp of the two (MorphInterpolator::ReadEdge @0x14262c600). A straight edge paired with a curve
+    /// is a curve with its control halfway along (createMorphData), so both sides flatten to the same points. Fills take
+    /// the start side's styles.</summary>
+    void ReadMorphShape(SwfReader r, int code)
+    {
+        var c = Register(r.U16(), CharKind.MorphShape, code);
+        c.Bounds = ReadRect(r);
+        ReadRect(r);                                   // end bounds
+        if (code == 84) { ReadRect(r); ReadRect(r); r.U8(); }
+        int offset = (int)r.U32();
+        int endAt = r.Position + offset;
+        var table = new List<Rgba> { null };           // 1-based; null for non-solid fills
+        int n = r.U8();
+        if (n == 0xFF) n = r.U16();
+        for (int i = 0; i < n; i++) ReadMorphFillStyle(r, table);
+        n = r.U8();
+        if (n == 0xFF) n = r.U16();
+        for (int i = 0; i < n; i++)
+        {
+            r.U16(); r.U16();                          // start and end width
+            if (code == 84)
+            {
+                int lf = r.U8(); r.U8();
+                if (((lf >> 4) & 3) == 2) r.U16();     // miter limit
+                if ((lf & 8) != 0) { ReadMorphFillStyle(r, null); continue; }
+            }
+            ReadRgba(r); ReadRgba(r);
+        }
+        var from = ReadMorphRecords(r);
+        r.Seek(endAt);
+        var to = ReadMorphRecords(r);
+
+        // pair the start side's edges with the end side's in order; a style change on the start side starts a new run
+        var runs = new List<(float[] Pts, float[] To, int F0, int F1, (long, long) A, (long, long) B)>();
+        var cur = new List<float>();
+        var curTo = new List<float>();
+        int f0 = 0, f1 = 0, j = 0;
+        (long, long) a = default, b = default;
+        void Flush()
+        {
+            if (cur.Count >= 4 && (f0 != 0 || f1 != 0)) runs.Add((cur.ToArray(), curTo.ToArray(), f0, f1, a, b));
+            cur.Clear(); curTo.Clear();
+        }
+        static void Pt(List<float> l, float px, float py) { l.Add(px / 20f); l.Add(py / 20f); }
+        static void Curve(List<float> l, MorphRec e, bool quad)
+        {
+            int cx = quad ? e.Cx : (e.X0 + e.X1) / 2, cy = quad ? e.Cy : (e.Y0 + e.Y1) / 2;
+            for (int k = 1; k <= 6; k++)
+            {
+                float t = k / 6f, u = 1 - t;
+                Pt(l, (int)(u * u * e.X0 + 2 * u * t * cx + t * t * e.X1), (int)(u * u * e.Y0 + 2 * u * t * cy + t * t * e.Y1));
+            }
+        }
+        foreach (var e in from)
+        {
+            if (!e.Edge)
+            {
+                Flush();
+                if (e.F0 >= 0) f0 = e.F0;
+                if (e.F1 >= 0) f1 = e.F1;
+                continue;
+            }
+            while (j < to.Count && !to[j].Edge) j++;
+            if (j >= to.Count) throw new InvalidDataException($"morph {c.Id}: the end shape has fewer edges");
+            var d = to[j++];
+            if (cur.Count == 0) { Pt(cur, e.X0, e.Y0); Pt(curTo, d.X0, d.Y0); a = (Key(e.X0, e.Y0), Key(d.X0, d.Y0)); }
+            if (!e.Quad && !d.Quad) { Pt(cur, e.X1, e.Y1); Pt(curTo, d.X1, d.Y1); }
+            else { Curve(cur, e, e.Quad); Curve(curTo, d, d.Quad); }
+            b = (Key(e.X1, e.Y1), Key(d.X1, d.Y1));
+        }
+        Flush();
+
+        // per solid fill, its directed runs (forwards with the fill on the right, backwards on the left) chained into
+        // closed outlines; a point is the same only when both its start and its end point are
+        var paths = new List<VectorPath>();
+        var fills = new List<int>();
+        foreach (var q in runs)
+            if (q.F0 != q.F1)
+                foreach (int f in new[] { q.F1, q.F0 })
+                    if (f > 0 && f < table.Count && table[f] != null && !fills.Contains(f)) fills.Add(f);
+        foreach (int f in fills)
+        {
+            var segs = new List<(float[] Pts, float[] To, (long, long) A, (long, long) B)>();
+            foreach (var q in runs)
+            {
+                if (q.F0 == q.F1) continue;
+                if (q.F1 == f) segs.Add((q.Pts, q.To, q.A, q.B));
+                else if (q.F0 == f) segs.Add((Reversed(q.Pts), Reversed(q.To), q.B, q.A));
+            }
+            var used = new bool[segs.Count];
+            for (int s0 = 0; s0 < segs.Count; s0++)
+            {
+                if (used[s0]) continue;
+                var pts = new List<float>(segs[s0].Pts);
+                var tos = new List<float>(segs[s0].To);
+                used[s0] = true;
+                var end = segs[s0].B;
+                while (end != segs[s0].A)
+                {
+                    int next = -1;
+                    for (int i = 0; i < segs.Count; i++) if (!used[i] && segs[i].A == end) { next = i; break; }
+                    if (next < 0) break;               // an outline that does not close: closed by a straight line
+                    used[next] = true;
+                    pts.AddRange(segs[next].Pts.AsSpan(2).ToArray());
+                    tos.AddRange(segs[next].To.AsSpan(2).ToArray());
+                    end = segs[next].B;
+                }
+                if (pts.Count >= 6) paths.Add(new VectorPath(table[f], pts.ToArray(), 0, tos.ToArray()));
+            }
+        }
+        if (paths.Count > 0) c.Paths = paths;
+
+        static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
+        static float[] Reversed(float[] p)
+        {
+            var o = new float[p.Length];
+            for (int i = 0; i < p.Length; i += 2) { o[p.Length - 2 - i] = p[i]; o[p.Length - 1 - i] = p[i + 1]; }
+            return o;
+        }
+    }
+
+    /// <summary>One side's shape records. The end side's style changes only move the pen.</summary>
+    static List<MorphRec> ReadMorphRecords(SwfReader r)
+    {
+        int nf = (int)r.UB(4), nl = (int)r.UB(4);
+        var l = new List<MorphRec>();
+        int x = 0, y = 0;
+        while (true)
+        {
+            if (r.UB(1) == 1)
+            {
+                bool straight = r.UB(1) == 1;
+                int n = (int)r.UB(4) + 2;
+                if (straight)
+                {
+                    int dx = 0, dy = 0;
+                    if (r.Bit()) { dx = r.SB(n); dy = r.SB(n); }
+                    else if (r.Bit()) dy = r.SB(n);
+                    else dx = r.SB(n);
+                    l.Add(new MorphRec(true, false, x, y, 0, 0, x + dx, y + dy, 0, 0));
+                    x += dx; y += dy;
+                }
+                else
+                {
+                    int cx = x + r.SB(n), cy = y + r.SB(n), ax = cx + r.SB(n), ay = cy + r.SB(n);
+                    l.Add(new MorphRec(true, true, x, y, cx, cy, ax, ay, 0, 0));
+                    x = ax; y = ay;
+                }
+                continue;
+            }
+            uint fl = r.UB(5);
+            if (fl == 0) break;
+            if ((fl & 1) != 0) { int n = (int)r.UB(5); x = r.SB(n); y = r.SB(n); }
+            int f0 = -1, f1 = -1;
+            if ((fl & 2) != 0) f0 = (int)r.UB(nf);
+            if ((fl & 4) != 0) f1 = (int)r.UB(nf);
+            if ((fl & 8) != 0) r.UB(nl);
+            if ((fl & 16) != 0) throw new InvalidDataException("morph shape record with new styles");
+            l.Add(new MorphRec(false, false, x, y, 0, 0, x, y, f0, f1));
+        }
+        return l;
+    }
+
+    /// <summary>A morph fill style (ReadMorphFillStyle @0x14265fbb0): the start and the end of each value. Solid fills go
+    /// in <paramref name="table"/> by their start colour, others as null.</summary>
+    static void ReadMorphFillStyle(SwfReader r, List<Rgba> table)
+    {
+        int t = r.U8();
+        switch (t)
+        {
+            case 0x00: { var col = ReadRgba(r); ReadRgba(r); table?.Add(col); return; }
+            case 0x10: case 0x12: case 0x13:
+            {
+                ReadMatrix(r); ReadMatrix(r);
+                int cnt = r.U8() & 15;
+                for (int i = 0; i < cnt; i++) { r.U8(); ReadRgba(r); r.U8(); ReadRgba(r); }
+                if (t == 0x13) { r.U16(); r.U16(); }
+                break;
+            }
+            case 0x40: case 0x41: case 0x42: case 0x43: r.U16(); ReadMatrix(r); ReadMatrix(r); break;
+            default: throw new InvalidDataException("morph fill style type 0x" + t.ToString("x"));
+        }
+        table?.Add(null);
     }
 
     /// <summary>The outlines of one shape layer's runs [<paramref name="from"/>, <paramref name="to"/>): each fill style's runs

@@ -1374,13 +1374,21 @@ public partial class MaskShape : Node2D
         Vector2 P(double x, double y) { var (gx, gy) = m.Apply(x, y); return new Vector2((float)gx, (float)gy); }
         Vector2[] Box(RectD r) { var b = Arr(spare, 4); b[0] = P(r.X, r.Y); b[1] = P(r.X + r.W, r.Y); b[2] = P(r.X + r.W, r.Y + r.H); b[3] = P(r.X, r.Y + r.H); return b; }
         bool drew = false;
+        // a morph shape's outline at the timeline's ratio: each start point lerped to its paired end point
+        // (MorphInterpolator::ReadEdge @0x14262c600, render/sfr_render_03d.cpp); GitHub issue #138: without it the house
+        // mark's line mask had no outline while it grew and shrank
+        double ratio = o is AsMorphShape mo ? mo.Ratio : 0;
         if (o.Symbol?["paths"] is JsonArray ps)
             foreach (var p in ps)
             {
                 if (p["pts"] is not JsonArray a || a.Count < 6) continue;
                 var d = Points(a);
+                var e = ratio != 0 && p["to"] is JsonArray ta && ta.Count == a.Count ? Points(ta) : null;
                 var pts = Arr(spare, d.Length / 2);
-                for (int i = 0; i < pts.Length; i++) pts[i] = P(d[2 * i], d[2 * i + 1]);
+                if (e == null) for (int i = 0; i < pts.Length; i++) pts[i] = P(d[2 * i], d[2 * i + 1]);
+                else
+                    for (int i = 0; i < pts.Length; i++)
+                        pts[i] = P(d[2 * i] + (e[2 * i] - d[2 * i]) * ratio, d[2 * i + 1] + (e[2 * i + 1] - d[2 * i + 1]) * ratio);
                 list.Add(pts);
                 drew = true;
             }
