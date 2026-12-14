@@ -627,6 +627,39 @@ public sealed class KeyTable : IKeyTable
         return slotItemId(index);
     }
 
+    /// <summary>
+    /// GetGamepadState(CGameOption)'s Use byte (gameoptiongamepad.cpp, @0x140a58500): the game pad option is on
+    /// (SetGamepadEnabled). One for the game, as the client's option singleton; set once by the game, null = off. The
+    /// on-screen key prompts read it through <see cref="GamepadInUse"/> and <see cref="PromptPriority"/>.
+    /// </summary>
+    public static Func<bool> GamepadUse;
+
+    /// <summary><see cref="GamepadUse"/>: the key prompts name the pad's keys.</summary>
+    public static bool GamepadInUse => GamepadUse?.Invoke() == true;
+
+    /// <summary>
+    /// CKeyTable::FUN_1414319f0 (@0x1414319f0, keytable.cpp:2508-2514): the binding priority a key prompt names, 2 (the pad's
+    /// binding) with the game pad option on, else 0 (the main one).
+    /// </summary>
+    public static int PromptPriority => GamepadInUse ? 2 : 0;
+
+    /// <summary>
+    /// GetKeyTable(): the game's key table (the HUD's, with the player's bindings), for prompts made outside a dialog (the
+    /// cut scene skip key, the telescope). Set by the HUD as it makes its table; null before.
+    /// </summary>
+    public static KeyTable Game;
+
+    /// <summary>CKeyTable::GetActionKeyName (keytable.cpp:1395): the name (<see cref="GetKeyName"/>) of the key bound to
+    /// <paramref name="action"/> at <paramref name="priority"/>; "" when none is.</summary>
+    public string GetActionKeyName(long action, int priority) => GetKeyName(FindKeyByActionAndPriority(action, priority));
+
+    /// <summary>
+    /// The skip key cap of the cut scene panes (uicutscenecinematic.cpp:193, :720; uicutscenemovie.cpp:368), the telescope
+    /// (interactobject.cpp:981) and the guide's sequence camera (guideaction.cpp:1167): <paramref name="keyboard"/>, or with
+    /// the game pad option on the pad's cancel key, GetActionKeyName(0x49409, 2).
+    /// </summary>
+    public string SkipKeyCap(string keyboard) => GamepadInUse ? GetActionKeyName(CancelAction, 2) : keyboard;
+
     /// <summary>Feature 0xb5 (the game pad feature) for <see cref="GetKeyName"/>. Set once by the host; null = off.</summary>
     public Func<bool> PadFeature;
 

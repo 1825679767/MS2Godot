@@ -55,7 +55,8 @@ public partial class HudScene
     void OpenCutSceneSwf(Ms2.Ui.Hud.CutSceneMovie movie, string path)
     {
         if (assets == null || hudModel == null) return;
-        var c = new CutSceneMovieController(movie);
+        // ShowSkipButton's key (uicutscenemovie.cpp:368): the pad's cancel key with the pad option on
+        var c = new CutSceneMovieController(movie, static () => KeyTable.GamepadInUse, () => hudModel?.Keys?.SkipKeyCap(null));
         var size = ScreenMode.PixelSize(GetWindow());
         c.HideComplete += () => { if (cutSceneSwfPane == c) FreeCutSceneSwf(); };
         cutSceneSwfPane = c;

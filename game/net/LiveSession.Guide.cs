@@ -179,6 +179,9 @@ public partial class LiveSession
         /// <summary>FindCutSceneCinematic(0x4e52): the session's pane model; the HUD makes its movie when the sub scene is entered.
         /// SequenceCamera's SetSubScene, cinematic start and skip listener go through it (<see cref="GuideWorld.SetSubScene"/>).</summary>
         public override Ms2.Ui.Hud.CutSceneCinematic Cinematic => s.Cinematic;
+        /// <summary>GetGamepadState(CGameOption)'s Use byte: 1 with the game pad option on.</summary>
+        public override int GamepadState => Ms2.Ui.KeyTable.GamepadInUse ? 1 : 0;
+        public override string ActionKeyName(int action, int priority) => Ms2.Ui.KeyTable.Game?.GetActionKeyName(action, priority) ?? "";
         public override string CommonString(int id) => Ms2.Formats.Text.CommonStringIds.Key(id) is { } k ? Ms2.Ui.Hud.MessageBoxData.CommonByKey(k) ?? "" : "";
         public override IGuideEventPane Pane => s.GuidePane;
         /// <summary>The option store's "show tip text" switch (CGameOption's interface block), read each update as the client's

@@ -825,21 +825,21 @@ public sealed class TalkCinematicController : UiController
         bool any = false;
         var h = Host;
         var reward = h.Obj();
-        h.Set(reward, "title", Button("s_talk_reward_title"));
+        h.Set(reward, "title", Common("s_talk_reward_title"));
         if (Reward.Merat != 0) { any = true; h.Set(reward, "exp", Num(Reward.Merat)); }
         if (Reward.Meso != 0) { any = true; h.Set(reward, "meso", Num(Reward.Meso)); }
         if (Reward.Exp != 0)
         {
-            h.Set(reward, "title", Button("s_manufacture_cinematic_title"));
+            h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
             any = true;
             string mood = "";
-            if (Reward.Exp > 0) mood = Ms2.Quest.ClientFormat.Format(Button("s_manufacture_cinematic_mood_plus"), Reward.Exp);
-            else if (Reward.Exp < 0) mood = Ms2.Quest.ClientFormat.Format(Button("s_manufacture_cinematic_mood_minus"), Math.Abs(Reward.Exp));
+            if (Reward.Exp > 0) mood = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_mood_plus"), Reward.Exp);
+            else if (Reward.Exp < 0) mood = Ms2.Quest.ClientFormat.Format(Common("s_manufacture_cinematic_mood_minus"), Math.Abs(Reward.Exp));
             h.Set(reward, "mood", mood);
         }
         if (Reward.Affinity != 0)
         {
-            h.Set(reward, "title", Button("s_manufacture_cinematic_title"));
+            h.Set(reward, "title", Common("s_manufacture_cinematic_title"));
             any = true;
             h.Set(reward, "affinityExp", "");       // the talk npc's maid (CNpc::GetMaid): no maid npcs here
         }
@@ -866,7 +866,7 @@ public sealed class TalkCinematicController : UiController
         if (r == null) return;
         var h = Host;
         var reward = h.Obj();
-        h.Set(reward, "title", Button("s_quest_talk_reward_title"));
+        h.Set(reward, "title", Common("s_quest_talk_reward_title"));
         if (r.Exp != 0) h.Set(reward, "exp", Num(r.Exp));
         if (r.Meso != 0) h.Set(reward, "meso", Num(r.Meso));
         if (r.Karma != 0) h.Set(reward, "karma", (double)r.Karma);
@@ -925,13 +925,13 @@ public sealed class TalkCinematicController : UiController
                     };
                     var e = QuestOf(q);
                     if (e == null) continue;
-                    string text = Ms2.Quest.ClientFormat.Format(Button("s_quest_distactor_quest_name"), e.Name, Button(StateKey(state)), e.Level);
+                    string text = Ms2.Quest.ClientFormat.Format(Common("s_quest_distactor_quest_name"), e.Name, Common(StateKey(state)), e.Level);
                     list.Add(h.Obj(("iconClass", icon + e.IconSuffix), ("text", text)));
                     texts.Add(text);
                 }
             }
             else if (kind == ChoiceKind.Job) { string t = JobChoiceText(); list.Add(h.Obj(("iconClass", "talk_icon_job"), ("text", t))); texts.Add(t); }
-            else { string t = Button("s_action_talk_normal_cinematic"); list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t))); texts.Add(t); }
+            else { string t = Common("s_action_talk_normal_cinematic"); list.Add(h.Obj(("iconClass", "talk_icon_distractor"), ("text", t))); texts.Add(t); }
         }
         ShownChoices = texts;
         h.Set(page, "distractor", new AsArray(h.RT, list));
@@ -983,8 +983,29 @@ public sealed class TalkCinematicController : UiController
         };
     }
 
-    /// <summary>FUN_14107dfa0 (:418): the common string with its key names (GameStrings.Common replaces $key:N$).</summary>
-    string Button(string key) => Model.Tables.Common(key) ?? "";
+    /// <summary>GetStringCommon: a common string (the titles; GameStrings.Common puts in the $key:N$ key names).</summary>
+    string Common(string key) => Model.Tables.Common(key) ?? "";
+
+    /// <summary>
+    /// FUN_14107dfa0 (@0x14107dfa0, cinematiccomponent.cpp:418-430), the talk page's button text: the common string with its
+    /// key names put in (ReplaceValueWords), then the keys it names swapped for the key table's bindings. With the game pad
+    /// option on (GetGamepadState, <see cref="KeyTable.PromptPriority"/> 2) the name of Esc (key 1) becomes the pad's cancel
+    /// key (GetActionKeyName(0x49409, 2)); the name of Space (key 0x39) becomes the next key's binding at that priority
+    /// (GetActionKeyName(0x493e2, 0 or 2)), so a rebound next key or the mouse preset's shows too. The table is the game's
+    /// (GetKeyTable(), <see cref="KeyTable.Game"/>): the talk window's own model holds an empty one; a test's model table
+    /// stands in when no game table is set.
+    /// </summary>
+    string Button(string key)
+    {
+        string text = Common(key);
+        var keys = KeyTable.Game ?? Model.Keys;
+        if (text.Length == 0) return text;
+        int priority = KeyTable.PromptPriority;
+        string confirm = keys.GetKeyName(1), next = keys.GetKeyName(0x39);
+        if (priority == 2 && confirm.Length != 0) text = text.Replace(confirm, keys.GetActionKeyName(KeyTable.CancelAction, 2));
+        if (next.Length != 0) text = text.Replace(next, keys.GetActionKeyName(KeyTable.InteractAction, priority));
+        return text;
+    }
 
     sealed class Component
     {

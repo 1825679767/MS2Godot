@@ -2093,8 +2093,10 @@ public partial class LiveSession
         public void SetSubScene(int id) => s.Cinematic.SetSubScene(id);
         /// <summary>FindCutSceneCinematic(0x4e52): the session's pane model; the HUD makes its movie when the sub scene is entered.</summary>
         public Ms2.Ui.Hud.CutSceneCinematic Cinematic => s.Cinematic;
-        // STILL-OPEN: GetGamepadState and the pad's action key names (GetActionKeyName kind 2) are not ported; the key cap is the
-        // keyboard's common text
+        /// <summary>GetGamepadState(CGameOption) != 0 (interactobject.cpp:981): the game pad option.</summary>
+        public bool GamepadActive => Ms2.Ui.KeyTable.GamepadInUse;
+        /// <summary>CKeyTable::GetActionKeyName(action, kind) of the game's key table (interactobject.cpp:982).</summary>
+        public string ActionKeyName(int action, int kind) => Ms2.Ui.KeyTable.Game?.GetActionKeyName(action, kind) ?? "";
         public void SetFogRange(bool on, float near, float far, uint color) => TriggerField?.SetFogRange(on, near, far, color);
         public void SetFogEffect(bool on, uint color, float upper, float lower, float percentage) =>
             TriggerField?.SetFogEffect(on, color, upper, lower, percentage);

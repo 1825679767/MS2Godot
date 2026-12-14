@@ -278,6 +278,7 @@ public partial class HudScene : Node, IUiStageHost
         KeyInput.ReleaseAll();
         keySides.Clear();
         if (Ms2Godot.Movement.MoveInput.ActionKeyDown == moveActionKeyDown) Ms2Godot.Movement.MoveInput.ActionKeyDown = null;
+        if (hudModel != null && KeyTable.Game == hudModel.Keys) KeyTable.Game = null;
         if (Ms2Godot.Movement.MoveInput.ActionKeyPressed == moveActionKeyPressed) Ms2Godot.Movement.MoveInput.ActionKeyPressed = null;
         ExitPad();                       // the pad cursor's lock and a held pad click outlive the scene otherwise
         ResetSceneHotkeys();
@@ -1209,7 +1210,7 @@ public partial class HudScene : Node, IUiStageHost
             Target = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.ActionKeyTargetPoint(Code()) : null,
             Talking = () => GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is World.FieldContents { Talk.Open: true },
             OwnState = () => Ms2Godot.Net.LiveSession.Instance is { } ls ? ls.OwnCurStateIdNow : 0,
-            Gamepad = () => GameOptions.GamePad.Use,
+            Gamepad = () => KeyTable.GamepadInUse,
             Keys = () => hudModel?.Keys,
             Project = ProjectActionTarget,
             OffsetX = constants.Int(ActionTooltipController.OffsetXKey, ActionTooltipController.DefaultOffsetX),
@@ -1283,6 +1284,8 @@ public partial class HudScene : Node, IUiStageHost
         GuideEvent = new Ms2.Ui.Hud.GuideEventController
         {
             NowMs = () => (uint)Time.GetTicksMsec(),
+            // the summary's keyAction tags name the pad's binding with the pad option on (uiguideeventarrow.cpp:483-500)
+            GamepadState = static () => KeyTable.GamepadInUse ? 1 : 0,
             Strings = Ms2.Ui.Guide.GuideStrings.Shared(assets.Packs, assets.Language),
             // PlaySystemSound (table/systemsound.xml through the audio bank); the print is the no-bank fallback
             SystemSound = key => { if (FieldAudio.Instance?.PlayUi(key) != true) GD.Print($"guide: system sound {key} is not played"); },
@@ -4271,6 +4274,10 @@ public partial class HudScene : Node, IUiStageHost
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
         };
+        // GetKeyTable() and GetGamepadState(CGameOption)->m_bUse: the prompts outside a dialog name this table's keys, the
+        // pad's while the pad option is on (the option, not PadPoll, so the prompts agree with SlotExpand and GamePadMode)
+        KeyTable.Game = hudModel.Keys;
+        KeyTable.GamepadUse = static () => GameOptions.GamePad.Use;
         WireReservedWordState(hudModel.Tables.ReservedWords);
         // the server's key table when live (OnKeyTable), else the packet a new character gets
         hudModel.ServerKeys = Ms2Godot.Net.LiveSession.Instance?.KeyTable is { Loaded: true } live ? live
