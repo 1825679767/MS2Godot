@@ -9,8 +9,8 @@ public sealed partial class RemoteLayer
     /// The other player whose PC body is <paramref name="colliderId"/> (a mount's body is not a PC: FUN_141a8ab90's
     /// DynamicCast&lt;PC&gt; fails on a Ridee), as PopUpMenu (uipartydialog.cpp:1973) reads it: the object id (the
     /// entity key), the position (vfunc_18, MS2 axes), the level, character id, profile image (FUN_141028be0 of the
-    /// picture), name, alive (IsDead == 0), job group and job code. STILL-OPEN: the trophy sum of the PC's proxy tally
-    /// (FindProxyObject(...)->GetTally()->Sum()) is not kept for other players here, so it is 0. Null when no such PC.
+    /// picture), name, alive (IsDead == 0), job group, job code and the trophy sum of the PC's proxy tally
+    /// (FindProxyObject(...)->GetTally()->Sum(), uipartydialog.cpp:2004-2008; 0 without a proxy). Null when no such PC.
     /// </summary>
     public (int ObjectId, PopupMenuTarget Target)? PopupTargetOf(ulong colliderId, Func<long, string, string> profileImage)
     {
@@ -22,10 +22,15 @@ public sealed partial class RemoteLayer
                 World = r.Pc.Position,
                 Level = r.Level, CharacterId = r.CharacterId, Image = profileImage(r.CharacterId, r.Picture ?? ""),
                 Name = r.Name ?? "", Alive = !r.Pc.States.Dead, Online = true, JobGroup = r.Pc.JobGroup, JobCode = r.Job,
+                Trophy = ProxyTrophy?.Invoke(r.ObjectId) ?? 0,
             });
         }
         return null;
     }
+
+    /// <summary>A proxy's trophy sum by object id (CProxyGameObject::GetTally()->Sum()); null without a proxy. The live session's own
+    /// tally by default, replaceable by a check.</summary>
+    public Func<int, int?> ProxyTrophy { get; set; } = id => LiveSession.Instance?.Me.ProxyTrophySum(id);
 
     /// <summary>The pet whose capsule is <paramref name="colliderId"/> (<see cref="NpcLayer.PetOfCollider"/>); null for none.</summary>
     public (int ObjectId, int OwnerObjectId, Ms2.Net.Packets.FieldAddPet Add, System.Numerics.Vector3 Pos)? PetOfCollider(ulong colliderId) =>

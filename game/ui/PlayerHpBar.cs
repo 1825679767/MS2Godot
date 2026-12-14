@@ -51,8 +51,8 @@ public sealed partial class PlayerHpBar : CanvasLayer
 
     /// <summary>
     /// The window was resized: the movie's new viewport scale (GFxManager::ResizeMovies, GFxMovie::vfunc_7,
-    /// gfxmovie.cpp:146), kept alive with its state. STILL-OPEN: the clips already built keep the glyphs they were built
-    /// with at the old scale and are only scaled; the client's Scaleform draws them again at the new viewport scale.
+    /// gfxmovie.cpp:146), kept alive with its state. The bar clip holds no text (RemoteCloseOutCheck.GlyphRescale), so there is no glyph to
+    /// draw again: its shapes follow the clip's scale.
     /// </summary>
     public void Resize(Vector2 window)
     {

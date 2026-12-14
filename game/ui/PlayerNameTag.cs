@@ -77,13 +77,14 @@ public sealed partial class PlayerNameTag : CanvasLayer
 
     /// <summary>
     /// The window was resized: the movie's new viewport scale (GFxManager::ResizeMovies, GFxMovie::vfunc_7,
-    /// gfxmovie.cpp:146), kept alive with its state. STILL-OPEN: the clips already built keep the glyphs they were built
-    /// with at the old scale and are only scaled; the client's Scaleform draws them again at the new viewport scale.
+    /// gfxmovie.cpp:146), kept alive with its state; the glyphs already built are drawn again at the new viewport scale, as
+    /// Scaleform's glyph cache does (<see cref="TextNode.RescaleTree"/>).
     /// </summary>
     public void Resize(Vector2 window)
     {
+        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        if (node != null) node.Scale = new Vector2(u, u);
+        if (node != null) { TextNode.RescaleTree(node, factor); node.Scale = new Vector2(u, u); }
     }
 
     /// <summary>The field was swapped under the HUD (HudScene.SwapField): the old field's player, model and camera are

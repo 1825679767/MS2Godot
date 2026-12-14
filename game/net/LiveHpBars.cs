@@ -62,6 +62,8 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     /// <summary>GameObject::FUN_14123c660 (culled by a hide reason) as UIHudEntity::Entity::vfunc_8 reads it, of a player
     /// of an object id (<see cref="RemotePc.BarCulled"/>); not culled when null.</summary>
     public Func<int, bool> Culled;
+    /// <summary>The player of an object id is in StateObserver (action state 0x3f, uihudentity.cpp:195-198); not when null.</summary>
+    public Func<int, bool> Observer;
     /// <summary>The same for an npc of an object id: culled while it has any hide reason; not culled when null.</summary>
     public Func<int, bool> NpcCulled;
     /// <summary>The buff list's IsHidden of an npc of an object id; not hidden when null.</summary>
@@ -91,8 +93,8 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
     }
 
     /// <summary>
-    /// <see cref="IMovieLayer"/>: the new viewport scale for the built bars and the ones to come.
-    /// STILL-OPEN: the built clips keep the glyphs they were built with and are only scaled.
+    /// <see cref="IMovieLayer"/>: the new viewport scale for the built bars and the ones to come. The bar clip holds no text
+    /// (RemoteCloseOutCheck.GlyphRescale), so nothing needs its glyphs drawn again.
     /// </summary>
     public void Resize(Vector2 window)
     {
@@ -211,7 +213,7 @@ public sealed partial class LiveHpBars : CanvasLayer, IMovieLayer
                 e.Npc.Update(p, far, NpcCulled != null && NpcCulled(id), NpcBuffHidden != null && NpcBuffHidden(id));
             }
             e.Pc?.Update(p, far, hostile, e.Pc != null && HasPvpPoint != null && HasPvpPoint(e.ObjectId),
-                e.Pc != null && BuffHidden != null && BuffHidden(e.ObjectId), e.Pc != null && Culled != null && Culled(e.ObjectId));
+                e.Pc != null && BuffHidden != null && BuffHidden(e.ObjectId), e.Pc != null && Culled != null && Culled(e.ObjectId), e.Pc != null && Observer != null && Observer(e.ObjectId));
         }
         if (gone != null) foreach (var r in gone) Remove(r);
     }
@@ -290,10 +292,10 @@ public sealed class PcHpBar
     /// (<see cref="Ms2.Ui.Hud.PcHpBarRules.Hidden"/>: a PC in battle, with hp != max or with a PvP point shows before the
     /// base's distance check m_54), vfunc_6 places at the screen point, vfunc_7 hides without one.</summary>
     public void Update(Vector2? screen, bool far = false, bool hostile = false, bool hasPoint = false, bool buffHidden = false,
-        bool culled = false)
+        bool culled = false, bool observer = false)
     {
         if (!Active) return;
-        if (Hidden || Ms2.Ui.Hud.PcHpBarRules.Hidden(hostile, buffHidden, false, hasPoint, InBattle, cur != max, far, culled)) { clip.Hide(); return; }
+        if (Hidden || Ms2.Ui.Hud.PcHpBarRules.Hidden(hostile, buffHidden, false, hasPoint, InBattle, cur != max, far, culled, observer)) { clip.Hide(); return; }
         if (screen == null) { clip.Hide(); return; }
         if (clip.NeedsOpen) Rank = Ms2.Ui.Hud.PcHpBarRules.Rank(hasPoint);
         Friendly = Ms2.Ui.Hud.PcHpBarRules.Friendly(false, hostile);

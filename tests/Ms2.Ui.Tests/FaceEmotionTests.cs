@@ -205,4 +205,22 @@ public class FaceEmotionTests
     [Test]
     [GameData("gms2")]
     public void Gms2EmoKeysPlayTheirFaces() => EmoKeysPlayTheirFaces("MS2_GMS2_DATA");
+
+    /// <summary>A looping body sequence throws two or more distinct emo_ keys each pass; the name after "emo_" is cut once per
+    /// key (not once per throw), and a stream of new key strings does not grow the cache past its bound.</summary>
+    [Test]
+    public void EmoKeyNamesAreCutOncePerKeyWithABound()
+    {
+        var fe = new FaceEmotion(new Face());   // no group: Play returns at once, so only the key's cut is measured
+        var keys = new string[4];
+        for (int i = 0; i < keys.Length; i++) keys[i] = new string(("emo_face" + i).AsSpan());
+        for (int pass = 0; pass < 20; pass++) foreach (var k in keys) fe.TextKey(k, pass);
+        Assert.That(fe.KeyNamesHeld, Is.EqualTo(keys.Length));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int pass = 0; pass < 1000; pass++) foreach (var k in keys) fe.TextKey(k, pass);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero, "4 distinct keys looping allocate per throw");
+
+        for (int i = 0; i < 4 * FaceEmotion.MaxKeyNames; i++) fe.TextKey(new string(("emo_other" + i).AsSpan()), i);
+        Assert.That(fe.KeyNamesHeld, Is.EqualTo(FaceEmotion.MaxKeyNames), "the cache grew past its bound");
+    }
 }

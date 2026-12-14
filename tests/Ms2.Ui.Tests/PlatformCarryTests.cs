@@ -50,6 +50,26 @@ public class PlatformCarryTests
     }
 
     [Test]
+    public void ARideOffTakesTheRideesAnchorAsItWas()
+    {
+        // PCBase::vfunc_121 (pcbase.cpp:3373-3374): the rider's m_unk_ae0 / m_posAE8 become the ridee's as they are, so its
+        // first frame carries the marker's move since the ridee's last frame (CopyFrom would read the position now)
+        var (b, _) = OnePlatform();
+        var ridee = new PlatformCarry();
+        var rider = new PlatformCarry();
+        b.Update(1200, 1200);
+        ridee.Step(b, "p", out _);
+        b.Update(1500, 1500);                       // the marker went up 45 since the ridee's step
+        rider.Take(ridee);
+        Assert.That(rider.Id, Is.EqualTo("p"));
+        Assert.That(rider.Step(b, "p", out var d), Is.True);
+        Assert.That(d, Is.EqualTo(new Vec3(0, 0, 45)), "the move since the ridee's last frame");
+
+        rider.Take(new PlatformCarry());            // a ridee anchored to nothing leaves the rider anchored to nothing
+        Assert.That(rider.Id, Is.Null);
+    }
+
+    [Test]
     public void ARideeSeatCopiesTheRideesMarkerWithItsPositionNow()
     {
         // FUN_14166ebf0: the own pc on a ridee's seat takes the ridee's marker; the next step carries only the move after it

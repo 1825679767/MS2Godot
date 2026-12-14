@@ -31,6 +31,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public Node3D Root; public Func<Vector3> Anchor; public MovieClipNode Node; public float Offset;
         public float Extra;                           // a pc's m_f170 (the emotion states' offsetNameTag)
         public NpcRow Row; public bool Dead;          // npcs
+        public long MaidUid; public bool TitleDirty;  // npcs with a maid: CNpc m_nE48 and the entity's dirty flag (m_48) until its next drawn frame
         public Node3D Model; public string Dummy;     // npcs: the model the tag hangs from and its dummy (UINameTag::Entity m_28)
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
@@ -93,6 +94,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         var (hr, hg, hb) = constants.Color("NameTagColorPCHostile", (pcColor.R, pcColor.G, pcColor.B));   // no key: the plain colour
         hostileColor = new Color(hr, hg, hb);
         tables = GameTables.Shared(packs, GameOptions.StringLanguage);
+        MaidTitle = (uid, function) => LiveSession.Instance is { } s ? Ms2.Ui.MaidBook.NpcTitle(s.Maids.Find(uid), tables.MaidDesc, function) : function;
         try { movie = new UiMovie(FieldContents.Ui(packs), "uinametag"); }
         catch (Exception e) { GD.PushWarning("live name tags: " + e.Message); }
     }
@@ -113,20 +115,26 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     public const string Group = "live_name_tags";
 
     /// <summary>
-    /// <see cref="IMovieLayer"/>: the new viewport scale for the built tags and the ones to come.
-    /// STILL-OPEN: the built clips keep the glyphs they were built with and are only scaled.
+    /// <see cref="IMovieLayer"/>: the new viewport scale for the built tags and the ones to come; the built tags' glyphs are
+    /// drawn again at it (<see cref="TextNode.RescaleTree"/>).
     /// </summary>
     public void Resize(Vector2 window)
     {
+        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags.Values) t.Node.Scale = new Vector2(u, u);
+        foreach (var t in tags.Values) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
     }
+
+    /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls
+    /// back to; the live session's maids by default.</summary>
+    public Func<long, string, string> MaidTitle;
 
     /// <summary>An npc's tag (FieldAddNpc), hung from its model's Eff_UI dummy. A pet's name is the packet's, or the pet name table's
     /// for its pet id when that is empty (CPet::FUN_140b10c80, <see cref="Ms2.Ui.Items.PetActor.TagText"/>); the pet's taming point
     /// is 0 when it is made, and CPet::SetTamingPoint (@0x140b10a10) builds the tag again with <paramref name="tamingPointMax"/>
     /// when the point reaches or leaves TamingPetMaxPoint.</summary>
-    public void AddNpc(Node3D root, Node3D visual, NpcRow row, Ms2.Net.Packets.FieldAddPet pet = null, bool tamingPointMax = false)
+    public void AddNpc(Node3D root, Node3D visual, NpcRow row, Ms2.Net.Packets.FieldAddPet pet = null, bool tamingPointMax = false,
+        long maidUid = 0)
     {
         Remove(root);
         if (movie == null || row == null || !row.Nametag || string.IsNullOrEmpty(row.Name)) return;
@@ -134,15 +142,65 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (pet != null && Ms2.Ui.Items.PetActor.TagText(pet.Name, tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId), row.Nametag,
                 pet.OwnerId, tamingPointMax, tables.Common) is { } petName) name = petName;
         var color = NpcPresence.TagColor(constants, row, false);
-        var node = NpcPresence.BuildTag(movie, u, name, row.NameTagGuild, color);
+        string guild = maidUid > 0 && MaidTitle != null ? MaidTitle(maidUid, row.NameTagGuild) : row.NameTagGuild;   // CNpc::GetTitle
+        var node = NpcPresence.BuildTag(movie, u, name, guild, color);
         if (node == null) return;
         var model = visual?.GetNodeOrNull<Node3D>("Model");
         Add(new Tag
         {
             Root = root, Node = node, Offset = npcOffset, Row = row, Color = color, Model = model, Dummy = UiDummy,
+            MaidUid = maidUid, TitleDirty = maidUid > 0,
             Anchor = () => DummyAnchor.Point(row.EffectDummies, UiDummy, model, "Scene Root") ?? root.GlobalPosition,
         });
     }
+
+    /// <summary>
+    /// The title an npc's tag shows: UIHudEntity::vfunc_15 (uihudentity.cpp:362-398) calls the entity's vfunc_5
+    /// (UINameTag::Entity::FUN_141a5ff60, setData with CNpc::GetTitle, uinametag.cpp:540) for a dirty entity once it is in range
+    /// and in view, so the tag shows the maid the field holds by then (FieldMaid, CFieldMaidManager::OnPacket). The dirty mark
+    /// (m_48, FUN_140f48d80) is set again by UserMaid mode 4 for the npc (CUserMaidManager::OnPacket, maidmanager.cpp:162-178,
+    /// <see cref="MarkNpcDirty"/>) and when the entity comes back into range or view (FUN_140f48e80(0), uihudentity.cpp:126-134,
+    /// 380-399), so the title is read again on the next drawn frame in those two cases and not otherwise.
+    /// </summary>
+    void TitleOnShow(Tag t)
+    {
+        if (!t.TitleDirty) return;
+        t.TitleDirty = false;
+        if (t.Row == null || t.MaidUid <= 0 || MaidTitle == null) return;
+        TitleReads++;
+        string guild = MaidTitle(t.MaidUid, t.Row.NameTagGuild);
+        if (guild != LineText(t.Node.FindClip("m_guild"))) NpcPresence.SetLabel(t.Node.FindClip("m_guild"), guild ?? "", null, t.Color);
+    }
+
+    /// <summary>A drawn frame of the tag: coming back into range or view marks the entity dirty (FUN_140f48e80(0),
+    /// uihudentity.cpp:126-134, 396-399), then the dirty tag reads its title.</summary>
+    void OnDrawn(Tag t, bool wasOn)
+    {
+        if (!wasOn && t.MaidUid > 0) t.TitleDirty = true;
+        TitleOnShow(t);
+    }
+
+    /// <summary>A drawn frame of the npc's tag (the test's view of <see cref="OnDrawn"/>).</summary>
+    public void OnDrawn(Node3D root, bool wasOn)
+    {
+        if (root != null && tags.TryGetValue(root, out var t)) OnDrawn(t, wasOn);
+    }
+
+    /// <summary>The next drawn frame of the npc's tag (the test's view of <see cref="TitleOnShow(Tag)"/>).</summary>
+    public void TitleOnShow(Node3D root)
+    {
+        if (root != null && tags.TryGetValue(root, out var t)) TitleOnShow(t);
+    }
+
+    /// <summary>UserMaid mode 4 for the npc: UIHudEntity::Entity::FUN_140f48d80 (m_48 = 1, maidmanager.cpp:171-177) marks its
+    /// tag dirty, redrawn with the maid's present title on its next drawn frame.</summary>
+    public void MarkNpcDirty(Node3D root)
+    {
+        if (root != null && tags.TryGetValue(root, out var t) && t.MaidUid > 0) t.TitleDirty = true;
+    }
+
+    /// <summary>The title reads since the tag was built (the test's counter; zero in a steady state).</summary>
+    public int TitleReads { get; private set; }
 
     /// <summary>The npc's hidden flag (GameObject::FUN_14123c660, m_unk_b0): UIHudEntity::Entity::vfunc_8
     /// (uihudentity.cpp:200-210) hides the tag of a hidden actor that rides nothing.</summary>
@@ -436,8 +494,10 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             var head = t.Anchor();
             float d = eye.DistanceTo(t.Root.GlobalPosition);
             bool on = layer && !t.Hidden && Shown(t) && t.Ride is not { NameTagHide: true } && NpcPresence.InRange(d) && !StateHidden(t) && !camera.IsPositionBehind(head);
+            bool wasOn = t.Node.Visible;
             t.Node.Visible = on;
             if (!on) continue;
+            OnDrawn(t, wasOn);
             t.Node.Modulate = new Color(1, 1, 1, NpcPresence.TagAlpha(d));
             var p = camera.UnprojectPosition(head);
             p.Y += (t.Offset + t.Extra + (t.Ride?.NameTagOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, head))) * u;

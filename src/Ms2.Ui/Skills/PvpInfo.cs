@@ -31,6 +31,17 @@ public readonly record struct PvpInfo(int Point, byte Team, byte Mode)
     public int PcTeam => HasPoint ? Point : 1;
 
     /// <summary>
+    /// StateDead::vfunc_4's revive test (@0x1417c2530, statedead.cpp:113-127): a PC with a PvP point revives in place and its
+    /// MODEPVP_DEAD entry is the PvP team (m_nTeam); else a field with HasAutoRevivalType1 does, with the entry the constant
+    /// ShadowWorldAutoReviveDeadAction (<paramref name="reviveConstant"/>); else the PC dies (DEAD, the tomb).
+    /// </summary>
+    public bool DiesInPlace(bool fieldAutoRevivalType1, int reviveConstant, out int entry)
+    {
+        entry = HasPoint ? Team : reviveConstant;
+        return HasPoint || fieldAutoRevivalType1;
+    }
+
+    /// <summary>
     /// PC::vfunc_116 (pc.cpp:4490-4507): HasPvPPoint takes priority; then a PC in a hide-and-seek game (its HideAndSeek::Info
     /// FUN_14050a490, m_18) is on side 0xc9 for team 1 and 0xca for team 2 (FUN_14050a6a0, m_2c; another team falls through);
     /// otherwise when feature 0x10e (WaterGunBattle) is enabled and the PC's WaterGunBattleInfo flag is true, its water gun team

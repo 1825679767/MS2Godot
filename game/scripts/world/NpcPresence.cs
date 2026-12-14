@@ -149,13 +149,14 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
     public override void _EnterTree() => AddToGroup(IMovieLayer.Group);
 
     /// <summary>
-    /// <see cref="IMovieLayer"/>: the new viewport scale for the built name tags and HP bars and the ones to come.
-    /// STILL-OPEN: the built clips keep the glyphs they were built with and are only scaled.
+    /// <see cref="IMovieLayer"/>: the new viewport scale for the built name tags and HP bars and the ones to come; the built
+    /// tags' glyphs are drawn again at it (<see cref="TextNode.RescaleTree"/>); the bars hold no text.
     /// </summary>
     public void Resize(Vector2 window)
     {
+        float factor = UiScale.For(window) / u;
         u = UiScale.For(window);
-        foreach (var t in tags) t.Node.Scale = new Vector2(u, u);
+        foreach (var t in tags) { TextNode.RescaleTree(t.Node, factor); t.Node.Scale = new Vector2(u, u); }
         foreach (var b in bars.Values) b.Rescale(u);
     }
     public NpcPresence() { }

@@ -31,6 +31,7 @@ public partial class LiveSession
     {
         GD.Print($"live: user maid {packet}");
         Maids.Apply(packet);
+        if (packet is UserMaidPacket.Property p) remote?.MarkNpcTagDirty(p.NpcObjectId);   // maidmanager.cpp:171-177
         UserMaidReceived?.Invoke(packet);
     }
 

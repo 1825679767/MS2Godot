@@ -155,8 +155,8 @@ public sealed class NpcRow
     /// The row above an npc's name on its name tag (UINameTag::Entity::FUN_141a5ff60 setData "guild" for a CNpc,
     /// uinametag.cpp:540-542): CNpc::GetTitle (@0x141093980, unit_14108e1e0_npcactorandvibrate.cpp:1237) reads string table 10, the npc's
     /// function name, never npcTitle (table 19). "" when the table has no text for the row.
-    /// STILL-OPEN: a maid npc's own title, else its maid row's title, comes first in GetTitle (the npc's maid is the field or user
-    /// maid manager's by the npc's maid id, CNpc::GetMaid @0x141093800); the live npcs here do not carry that link yet.
+    /// A maid npc's own title, else its maid row's title, comes first in GetTitle (CNpc::GetMaid @0x141093800): that is
+    /// MaidBook.NpcTitle, which the name tags apply with this as the fallback.
     /// </summary>
     public string NameTagGuild => Function ?? "";
     public string SoundStart, SoundEnd, SoundDead;   // npcSoundStart/End/Dead: sound event paths like ko/Npc/01000022

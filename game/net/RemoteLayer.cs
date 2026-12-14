@@ -195,6 +195,9 @@ public sealed partial class RemoteLayer : Node3D
         if (users.TryGetValue(objectId, out var r)) r.Pc?.OnPlayInstrumentMotionLevel(level);
     }
     public int NpcCount => npcs.Count;
+
+    /// <summary>UserMaid mode 4: the npc's name tag reads its maid title again (maidmanager.cpp:162-178).</summary>
+    public void MarkNpcTagDirty(int objectId) => npcs.MarkTagDirty(objectId);
     /// <summary><see cref="NpcLayer.PendingBakes"/>.</summary>
     public int NpcPendingBakes => npcs.PendingBakes;
     public int NpcModelsQueued => npcs.ModelsQueued;
@@ -808,7 +811,7 @@ public sealed partial class RemoteLayer : Node3D
         {
             InParty = id => LiveSession.Instance?.Party is { } p && p.PartyId != 0 && p.Find(id) != null,
             FieldSymbol = () => LiveSession.Instance?.FieldProperties.UserTagSymbol,
-            ProxyTrophy = id => LiveSession.Instance?.Me.ProxyTrophySum(id),
+            ProxyTrophy = id => ProxyTrophy?.Invoke(id),
             BestEnchant = (worn, table) => LiveSession.Instance?.BestEnchant(worn, table),
             Hostile = PcHostileToOwn,
             PcHidden = (id, buffHidden) => users.TryGetValue(id, out var u) && u.Pc is { } pc
@@ -823,6 +826,7 @@ public sealed partial class RemoteLayer : Node3D
             HasPvpPoint = id => users.TryGetValue(id, out var u) && u.Pvp.HasPoint,
             BuffHidden = id => users.TryGetValue(id, out var u) && (u.Buffs?.IsHidden ?? false),
             Culled = id => users.TryGetValue(id, out var u) && u.Pc is { BarCulled: true },
+            Observer = id => users.TryGetValue(id, out var u) && u.Pc is { } pc && pc.States.Cur == Ms2.Ui.FieldSightBand.StateObserver,
             NpcCulled = npcs.IsHidden,
             NpcBuffHidden = id => npcBuffs.TryGetValue(id, out var b) && b.IsHidden,
         });
@@ -909,15 +913,19 @@ public sealed partial class RemoteLayer : Node3D
     }
 
     /// <summary>Another PC as the target bar reads it (PC / PCBase): the name (PC::vfunc_77), the level (vfunc_79), the sub job
-    /// (its job name and job code), the HP stat and death. STILL-OPEN: PC::vfunc_77's ridee name (a ride whose data shows its
-    /// name tag, pc.cpp:1527-1535) is not followed; the PC's own name shows.</summary>
+    /// (its job name and job code), the HP stat and death. The name is PC::vfunc_77's (<see cref="TargetNameOf"/>), kept on a ride on and off too.</summary>
     void SyncTargetBar(Remote r)
     {
         if (TargetBar()?.Tracked(r.ObjectId) is not { } a) return;
-        a.IsPc = true; a.IsNpc = false; a.Name = r.Name ?? ""; a.Level = r.Level; a.SubJob = r.Job;
+        a.IsPc = true; a.IsNpc = false; a.Name = TargetNameOf(r.Name, r.Ridee?.Mount?.Data, Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage)); a.Level = r.Level; a.SubJob = r.Job;
         a.Hp = r.HpCur; a.MaxHp = r.HpMax; a.PrevHp = r.HpPrev;
         a.Dead = r.Pc?.States.Dead ?? false;
     }
+
+    /// <summary>PC::vfunc_77 (pc.cpp:1527-1535): the mount's name (string table 0x31 of its id) while the PC rides a row with
+    /// showRideeNameTag, else the PC's own name.</summary>
+    internal static string TargetNameOf(string own, Movement.RideData ride, Ms2.Ui.GameTables tables) =>
+        ride is { ShowRideeNameTag: true } ? tables.StringTableText(0x31, ride.Id) : own ?? "";
 
     /// <summary>The PC's battle stance (vfunc_65, m_unk_160); false for an object not shown.</summary>
     public bool InBattle(int objectId) => users.TryGetValue(objectId, out var r) && r.InBattle;
@@ -1582,16 +1590,16 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// StateDead::vfunc_4 for another PC (<see cref="RemoteDeath.Enter"/>): the revive in place is the field's
-    /// HasAutoRevivalType1 with MODEPVP_DEAD entry ShadowWorldAutoReviveDeadAction. STILL-OPEN: the PvP point case (the team
-    /// as the entry).
+    /// HasAutoRevivalType1 with MODEPVP_DEAD entry ShadowWorldAutoReviveDeadAction, and a PC with a PvP point revives in place
+    /// with its team as the entry (<see cref="Ms2.Ui.Skills.PvpInfo.DiesInPlace"/>).
     /// </summary>
     void EnterDead(Remote r)
     {
         bool inPlace = false; int anim = 1;
         try
         {
-            if (LiveSession.Instance?.FieldId is int id) inPlace = FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
-            if (inPlace) anim = Ms2Godot.World.FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1);
+            bool field = LiveSession.Instance?.FieldId is int id && FieldData.FindById(packs, id)?.HasAutoRevivalType1 == true;
+            inPlace = r.Pvp.DiesInPlace(field, field ? Ms2Godot.World.FieldContents.Constants(packs).Int("ShadowWorldAutoReviveDeadAction", 1) : 1, out anim);
         }
         catch (Exception ex) { GD.PushWarning($"remote death state: {ex.Message}"); }
         r.Death.Enter(this, packs, builder, r.Pc, r.Anchor, inPlace, anim, () => PcHostileToOwn(r),
@@ -1790,8 +1798,9 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case UserBattleEvent bat:
                     // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
-                    // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. STILL-OPEN: the
-                    // ridee's and the own target's emotion (spRidee / FUN_141bd3620) need ridees and pets.
+                    // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows
+                    // nothing (its group 1001 stands on Idle_A for both keys, stateidle.cpp:518-531), and the own target's
+                    // (FUN_141bd3620, the portrait PC) is PortraitView.SetBattle.
                     if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
                     if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
                     break;

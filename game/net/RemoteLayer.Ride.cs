@@ -22,10 +22,9 @@ namespace Ms2Godot.Net;
 /// the kept ride-on action's m_b28, which only a later PCBase::vfunc_120 of that action reads; a remote PC's ride is re-sent
 /// with it.
 /// The ride off gives the rider the ridee's touched entity (pcbase.cpp:3364-3366, <see cref="RemotePc.TakeHitReport"/>).
-/// STILL-OPEN: the rest of the ride off's field object anchor (pcbase.cpp:3367-3376). When that entity is a field object's
-/// marker (WorldService::FindMarkerByEntity), the rider goes to the marker's top + 10 if the ridee stood on the ground, and
-/// takes the ridee's moving platform anchor (m_unk_ae0 / m_posAE8). It needs the field's breakable markers to have
-/// colliders that map back to their entity, and the remote platform carry (see <see cref="RemotePc"/>).
+/// When that entity is a field object's marker (WorldService::FindMarkerByEntity) the rider goes to the marker's top + 10 if
+/// the ridee stood on the ground and takes the ridee's moving platform anchor (<see cref="RemotePc.TakeMarkerAnchor"/>,
+/// pcbase.cpp:3367-3376).
 /// </summary>
 public sealed partial class RemoteLayer
 {
@@ -90,6 +89,7 @@ public sealed partial class RemoteLayer
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
         tags.Ride(r.Root, m.Data);        // the tag refresh (vfunc_82()->FUN_140f48d80, pcbase.cpp:3335-3339)
         bars.Ride(r.Root, m.Data);
+        SyncTargetBar(r);                 // PC::vfunc_77: the mount's name for a row with showRideeNameTag
         FeedHud(r);                       // a rider is culled only with its ridee (uihudentity.cpp:200-209)
         r.NoBoarding = a.Flag;            // PC::FUN_1416642c0(m_b28), pcbase.cpp:3341-3343
         // Ridee::vfunc_12 (ridee.cpp:527-534), from the ridee's spawn: the row's loopEffect at the ridee, kept as m_nIdleFx
@@ -112,6 +112,7 @@ public sealed partial class RemoteLayer
         FreeRidee(r);
         tags.Ride(r.Root, null);
         bars.Ride(r.Root, null);
+        SyncTargetBar(r);
         FeedHud(r);
         PlayRideEffect(r, CommonPath(ref rideOffPath, LiveSession.RideOffEffectKey));   // pcbase.cpp:3416-3422
         PlayRideEffect(r, skillEffect);                                                  // :3423-3429
@@ -220,15 +221,16 @@ public sealed partial class RemoteLayer
         path ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).CommonResource(key) ?? "";
 
     /// <summary>
-    /// CEffectService::InsertEffect at a remote PC (the actor set, its object kind): played once at its feet and facing.
+    /// CEffectService::InsertEffect with the PC as its actor (SetActor, its object kind): inserted on the rider's model and let
+    /// go of (InsertEffect keeps no id), so its attach type 1 parts follow the rider and the rest play out in the world.
     /// PCBase::vfunc_120 / vfunc_121 test vfunc_25 first (GameObject m_unk_40, set by PC's hide option, pc.cpp:2735); the
-    /// other players are always shown here, so it reads 0. STILL-OPEN: the effect does not follow the actor.
+    /// other players are always shown here, so it reads 0.
     /// </summary>
     void PlayRideEffect(Remote r, string path)
     {
         if (string.IsNullOrEmpty(path) || r.Pc?.Body == null) return;
         RideEffectsPlayed?.Invoke(r.ObjectId, path);
-        combat.PlayEffect(path, r.Pc.Body.GlobalPosition, r.Visual?.Rotation.Y ?? 0, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);   // PCBase 3 (pcbase.cpp:1092)
+        ReleaseKeptEffect(SpawnKeptEffect(path, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc));   // PCBase 3 (pcbase.cpp:1092)
     }
 
     /// <summary>The riding row of a remote PC's ridee, null without one.</summary>
@@ -267,6 +269,7 @@ public sealed partial class RemoteLayer
         bool ground = ridee.OnGround;
         rider.Body.Position = ridee.Body.Position;
         rider.TakeHitReport(ridee);
+        rider.TakeMarkerAnchor(ridee, ground);   // pcbase.cpp:3367-3376
         riderVisual.Transform = new Transform3D(Basis.FromScale(riderVisual.Scale), Vector3.Zero);   // the body keeps its (buff) scale
         rider.RotationZ = ridee.RotationZ;
         rider.States.TargetYaw = ridee.RotationZ;

@@ -252,6 +252,12 @@ public sealed partial class NpcLayer
     readonly Dictionary<int, Model> models = new();
     readonly Dictionary<(int, string), Model> changedModels = new();   // NpcNotice mode 2's kfm models, by row id and kfm
     readonly Dictionary<int, Inst> inst = new();
+
+    /// <summary>UserMaid mode 4 for this npc: its name tag is dirty (UIHudEntity::Entity::FUN_140f48d80, maidmanager.cpp:171-177).</summary>
+    public void MarkTagDirty(int objectId)
+    {
+        if (inst.TryGetValue(objectId, out var i) && i.Root != null) Tags?.MarkNpcDirty(i.Root);
+    }
     readonly Dictionary<int, int> lives = new();
     public int Spawned, NoRow, NoModel, SequencesPlayed, SequencesMissing, WalkReplays;
     public readonly HashSet<string> MissingModels = new();
@@ -587,7 +593,7 @@ public sealed partial class NpcLayer
         root.AddChild(i.Capsule);
         parent.AddChild(root);
         root.Position = i.Target;
-        Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet);
+        Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet, false, n.MaidUid);
         UpdateQuestVisibility(i);
         if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
         // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688): the spawn's pose, in the field beside the npc
@@ -768,7 +774,7 @@ public sealed partial class NpcLayer
             i.KeepEffectId = SpawnKept(row.KeepEffect, i.Visual, row.IsBoss ? Ms2.Audio.SoundMusicEffectState.CasterBoss : Ms2.Audio.SoundMusicEffectState.CasterNpc);
         }
         if (i.CorpseEffectId != 0 && row != null) { StopCorpseEffect(i); StartCorpseEffect(i, row); }   // the same for the corpse effect
-        if (Tags != null) { Tags.AddNpc(i.Root, i.Visual, row, i.PetAdd, i.TamingMax); if (i.Dead) Tags.Died(i.Root); }
+        if (Tags != null) { Tags.AddNpc(i.Root, i.Visual, row, i.PetAdd, i.TamingMax, i.Talk?.MaidUid ?? 0); if (i.Dead) Tags.Died(i.Root); }
         var seq = (playing != null ? model.Kfm.ByName(playing) : null) ?? model.Kfm.ByName("Idle_A");
         if (seq != null) Play(i, seq.Id);
         return true;
@@ -1959,7 +1965,7 @@ public sealed partial class NpcLayer
         if (!inst.TryGetValue(id, out var i) || i.PetAdd == null || i.Root == null || !GodotObject.IsInstanceValid(i.Root)) return;
         i.TamingMax = tamingMax;
         if (Tags == null) return;
-        Tags.AddNpc(i.Root, i.Placeholder ? null : i.Visual, table.Find(i.NpcId), i.PetAdd, tamingMax);
+        Tags.AddNpc(i.Root, i.Placeholder ? null : i.Visual, table.Find(i.NpcId), i.PetAdd, tamingMax, i.Talk?.MaidUid ?? 0);
         if (i.Dead) Tags.Died(i.Root);
     }
 
