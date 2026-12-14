@@ -262,23 +262,26 @@ public class EffectAttachSweepTests
             return byId.GetValueOrDefault(id);
         }
 
-        /// <summary>A nif asset, or a kfm asset's nif (its name is not a .nif: the kfm of that name in the Item pack, whose nif
-        /// sits beside it, as EquipApplier.AttachKfm reads it).</summary>
-        ModelData Nif(string asset)
+        /// <summary>The Item pack entry of a nif asset, or of a kfm asset's nif (its name is not a .nif: the kfm of that name in
+        /// the Item pack, whose nif sits beside it, as EquipApplier.AttachKfm reads it); null when the kfm is missing or
+        /// unreadable.</summary>
+        public string Entry(string asset)
         {
             const string prefix = "Data/Resource/Model/Item/";
             string name = asset.Trim();
-            string entry;
             if (name.EndsWith(".nif", StringComparison.OrdinalIgnoreCase))
-                entry = (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name).ToLowerInvariant();
-            else
-            {
-                string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
-                string kfmEntry = kfmName.Length > 0 ? packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm") : null;
-                if (kfmEntry == null) return null;
-                try { entry = kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant(); }
-                catch (Exception) { return null; }    // an unreadable kfm has no model
-            }
+                return (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name[prefix.Length..] : name).ToLowerInvariant();
+            string kfmName = name.Replace("urn:gamebryo-animation:", "").Replace("urn:", "");
+            string kfmEntry = kfmName.Length > 0 ? packs.FindByFileName(ItemArchive, kfmName.ToLowerInvariant() + ".kfm") : null;
+            if (kfmEntry == null) return null;
+            try { return kfmEntry[..(kfmEntry.LastIndexOf('/') + 1)] + Path.GetFileName(KfmFile.Load(packs.Read(ItemArchive, kfmEntry)).Nif.Replace('\\', '/')).ToLowerInvariant(); }
+            catch (Exception) { return null; }    // an unreadable kfm has no model
+        }
+
+        /// <summary>The loaded model of <see cref="Entry"/>, or null.</summary>
+        ModelData Nif(string asset)
+        {
+            if (Entry(asset) is not { } entry) return null;
             if (nifs.TryGetValue(entry, out var md)) return md;
             md = null;
             if (packs.Exists(ItemArchive, entry))

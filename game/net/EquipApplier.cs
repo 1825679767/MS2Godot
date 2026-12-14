@@ -33,6 +33,7 @@ public sealed class EquipApplier
     readonly ModelBuilder mb;
     readonly Dictionary<string, ModelData> nifs = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<ModelMesh, ArrayMesh> meshes = new();
+    readonly Dictionary<(ModelMesh, float), ArrayMesh> capMorphMeshes = new();
     public int Resolved, NoModelEntry, NoAsset, Loaded, Failed, MissingItemIds, NotAttached;
     public readonly HashSet<int> MissingIds = new();
 
@@ -249,6 +250,11 @@ public sealed class EquipApplier
 
     ArrayMesh Mesh(ModelMesh m) => meshes.TryGetValue(m, out var am) ? am : meshes[m] = mb.SharedMesh(m);
 
+    /// <summary>A cap "Editable Mesh" drawn with its morph weight <paramref name="w"/> (CapPlacementMath.MorphedPositions),
+    /// one mesh per weight.</summary>
+    ArrayMesh MorphMesh(ModelMesh m, float w) => capMorphMeshes.TryGetValue((m, w), out var am) ? am
+        : capMorphMeshes[(m, w)] = mb.SharedMesh(m.WithPositions(CapPlacementMath.MorphedPositions(m.CapMorph, w)));
+
     static bool ForGender(XElement asset, int gender) => AssetGender.Matches((string)asset.Attribute("gender"), gender);
 
     /// <summary>The visible item per slot: the last one listed for each slot.</summary>
@@ -277,6 +283,7 @@ public sealed class EquipApplier
         public float? CapScale;                             // the first model part's capscale (ModelPart +0x40, itemdatastruct.cpp:311)
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
+        public float CapMorphWeight = float.NaN;            // last SetMorphWeight m_f58 drawn on its "Editable Mesh" (NaN: the file's)
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
@@ -471,8 +478,8 @@ public sealed class EquipApplier
     ///   roots on the right by kDelta from CCapExtraData m_kCapPos[0] / m_kCapRot[0] (Appearance[6..11]) relative to the
     ///   previously applied pos/rot, and applies hair capscale (vfunc_22) on KFM roots only (CKfmModel::vfunc_22 sets the
     ///   entity scale property 0x2d7cad2d, kfmmodel.cpp:696-701; CEquipModel::vfunc_22 on NIF models only stores m_fScale44,
-    ///   equipmodel.cpp:468-471). STILL-OPEN: SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) (equipment.cpp:2833,
-    ///   equipmodelpartscenehelpers.cpp:135-156) drives NiMorphWeightsController, which ModelBuilder does not import yet.
+    ///   equipmodel.cpp:468-471). SetMorphWeight(spRoot, "Editable Mesh", pRecord->m_f58) on every root of every cap model
+    ///   (equipment.cpp:2829-2834) draws the "Editable Mesh" morph at weight m_f58 (CapPlacementMath.MorphedPositions).
     /// - A cap with capAttach sits on the worn hair (slot HR) using capTransform and a ray pick against the hair meshes.
     /// </summary>
     void PlaceCap(BuiltLook look)
@@ -512,6 +519,14 @@ public sealed class EquipApplier
                         SetLocal(r, r.Prefix * (cur * scaleXform) * r.Rel);
                     }
                 cap.AppliedCapScale = fScale;
+            }
+            // SetMorphWeight (equipment.cpp:2833): every cap mesh named "Editable Mesh" with a fixed-weight morph (ModelMesh.CapMorph)
+            float w = CapPlacementMath.MorphWeight(cap.Item.Appearance);
+            if (!w.Equals(cap.CapMorphWeight))
+            {
+                foreach (var (mi, m) in cap.Picks)
+                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) mi.Mesh = MorphMesh(m, w);
+                cap.CapMorphWeight = w;
             }
             look.Cap = new CapPlacement { Roots = roots.Count };
             return;

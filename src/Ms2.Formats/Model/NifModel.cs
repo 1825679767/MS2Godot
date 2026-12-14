@@ -329,6 +329,18 @@ public sealed class ModelMesh
     /// one whose <see cref="MorphAnim.Base"/> holds target 0 (Positions then have the fixed weights baked). The effect
     /// runtime weighs the targets on the CPU, so it takes every one of these.</summary>
     public MorphAnim AnyMorph;
+    /// <summary>A morph with fixed weights alone (Positions have them baked) on a mesh named "Editable Mesh"
+    /// (<see cref="CapPlacementMath.MorphMeshName"/>), its target 0 in <see cref="MorphAnim.Base"/>: a cap without capAttach
+    /// sets every target weight to CCapExtraData m_f58 (<see cref="CapPlacementMath.MorphedPositions"/>), or null.</summary>
+    public MorphAnim CapMorph;
+    /// <summary>A copy of this mesh drawing <paramref name="positions"/> (its other arrays shared, no <see cref="CapMorph"/>).</summary>
+    public ModelMesh WithPositions(float[] positions)
+    {
+        var c = (ModelMesh)MemberwiseClone();
+        c.Positions = positions;
+        c.CapMorph = null;
+        return c;
+    }
     public string Material;               // active Gamebryo material name (MS2CharacterSkinMaterial, ...), or null
     /// <summary>The client swaps this mesh to MS2AlphaBoostMaterial when the model of a Mesh or Actor entity loads
     /// (<see cref="ModelData.AlphaBoost"/>; FUN_141567000 @0x141567000, unit_141567000.cpp:112-124): field statics and
@@ -1184,8 +1196,11 @@ public sealed class ModelData
             pos[q] = (float)v;
         }
         mesh.Positions = pos;
-        if (!keyed) return;
+        // CEquipment::FUN_1411e5c10 (equipment.cpp:2829-2834) rewrites the weights of a cap's "Editable Mesh" (CapMorph)
+        bool cap = !keyed && mesh.FileName == CapPlacementMath.MorphMeshName;
+        if (!keyed && !cap) return;
         for (int t = 1; t < nt; t++) anim.Deltas[t - 1] = targets[t].Select(x => (float)x).ToArray();
+        if (cap) { anim.Base = targets[0].Select(x => (float)x).ToArray(); mesh.CapMorph = anim; return; }
         if (!gpu) anim.Base = targets[0].Select(x => (float)x).ToArray();
         else mesh.Morph = anim;
         mesh.AnyMorph = anim;

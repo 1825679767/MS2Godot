@@ -19,7 +19,9 @@ namespace Ms2Godot.Tests;
 /// <item>the hair changed (Reapply of the HR slot alone) moves the crown with it onto the new hair;</item>
 /// <item>the crown taken off and put on again lands where it was;</item>
 /// <item>worn while the body holds idle_a's first frame, the crown sits on the hair as posed and where it sat on the head
-/// at rest (the pick reads the current pose, as FUN_141424d00 skins the hair before it picks).</item>
+/// at rest (the pick reads the current pose, as FUN_141424d00 skins the hair before it picks);</item>
+/// <item>the horn caps without capAttach (11300050, 11300349) draw their "Editable Mesh" morph at CCapExtraData m_f58
+/// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph).</item>
 /// </list>
 /// Positions are the drawn vertices in the skeleton's space (skinned ones through the Godot skin and pose).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
@@ -124,6 +126,60 @@ public partial class CapPlaceCheck : Node3D
         customApp[9] = 0f; customApp[10] = 0f; customApp[11] = 15f;
         await CheckTwentyReapplies(fails, builder, packs, md, gender, start,
             new EquipItem { Id = NonCapAttachHat, Uid = 9003, Slot = EquipSlot.CP, Appearance = customApp }, "non-capAttach hat");
+        foreach (var horn in HornCaps) await CheckHornMorph(fails, builder, packs, md, gender, start, horn);
+    }
+
+    /// <summary>The caps whose "Editable Mesh" has a morph, both data sets (CapMorphSweepTests): the junior evil horn and the
+    /// little goblin horn.</summary>
+    static readonly int[] HornCaps = { 11300050, 11300349 };
+
+    /// <summary>
+    /// SetMorphWeight(spRoot, "Editable Mesh", m_f58) (equipment.cpp:2833): the horn cap worn with CCapExtraData m_f58
+    /// (Appearance[12]) 0, 0.6 and 1.3 draws its "Editable Mesh" at target 0 plus each target times m_f58, so the drawn
+    /// vertices move from the m_f58 = 0 ones in proportion to m_f58, and the same weight worn again keeps the same mesh.
+    /// </summary>
+    async System.Threading.Tasks.Task CheckHornMorph(List<string> fails, ModelBuilder builder, PackSet packs,
+        Ms2.Formats.Model.ModelData md, int gender, List<EquipItem> start, int id)
+    {
+        var v = builder.Build(md, "HornCap");
+        AddChild(v);
+        var equip = new EquipApplier(packs, builder);
+        var skel = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        // a new uid each time: the slot is rebuilt (Reapply keys a slot by id, uid and colour)
+        int uid = 9100;
+        EquipItem Horn(float w) { var a = new float[13]; a[12] = w; return new EquipItem { Id = id, Uid = uid++, Slot = EquipSlot.CP, Appearance = a }; }
+        var drawn = new Dictionary<float, (Mesh Mesh, Vector3[] Verts)>();
+        bool first = true;
+        foreach (float w in new[] { 0f, 0.6f, 1.3f, 0.6f })
+        {
+            long bytes = GC.GetAllocatedBytesForCurrentThread(), t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (first) equip.Apply(v, md, gender, start.Append(Horn(w)));
+            else equip.Reapply(v, start.Append(Horn(w)));
+            if (!first) GD.Print($"cap place horn {id} equip m_f58 {w}: {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.00} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024.0:0.0} KB");
+            first = false;
+            await Settle();
+            var mi = Meshes(skel, id).FirstOrDefault(m => m.HasMeta("mesh") && (string)m.GetMeta("mesh") == "Editable Mesh");
+            if (mi?.Mesh is not ArrayMesh am) { fails.Add($"horn {id}: no \"Editable Mesh\" drawn at m_f58 {w}"); v.Free(); return; }
+            var verts = Enumerable.Range(0, am.GetSurfaceCount()).SelectMany(si => am.SurfaceGetArrays(si)[(int)Mesh.ArrayType.Vertex].AsVector3Array()).ToArray();
+            if (drawn.TryGetValue(w, out var was))
+            {
+                if (was.Mesh != am && !was.Verts.SequenceEqual(verts)) fails.Add($"horn {id}: m_f58 {w} worn again draws other vertices");
+                continue;
+            }
+            drawn[w] = (am, verts);
+        }
+        var (zero, mid, high) = (drawn[0f].Verts, drawn[0.6f].Verts, drawn[1.3f].Verts);
+        float moved = 0, off = 0;
+        for (int i = 0; i < zero.Length && i < mid.Length && i < high.Length; i++)
+        {
+            var d = mid[i] - zero[i];
+            moved = Math.Max(moved, d.Length());
+            off = Math.Max(off, (high[i] - zero[i] - d * (1.3f / 0.6f)).Length());
+        }
+        GD.Print($"cap place horn {id}: {zero.Length} vertices, m_f58 0 -> 0.6 moves up to {moved:0.####}, 1.3 off the line by {off:0.######}");
+        if (moved < 0.01f) fails.Add($"horn {id}: the \"Editable Mesh\" draws the same at m_f58 0 and 0.6 (moved {moved})");
+        if (off > 1e-3f) fails.Add($"horn {id}: m_f58 1.3 is {off} off target 0 + 1.3 * the targets");
+        v.Free();
     }
 
     async System.Threading.Tasks.Task CheckTwentyReapplies(List<string> fails, ModelBuilder builder, PackSet packs,
