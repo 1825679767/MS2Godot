@@ -1205,8 +1205,6 @@ public sealed partial class RemoteLayer : Node3D
         bakes.ExpectPrefix(r.Gender, r.SetNames.Name);
     }
 
-    /// The remote's weapon hold, from its state machine: State::vfunc_15 of the current state, sub state and StateWalk's run flag.
-    /// Called on a key change (RemotePcStates.WeaponKeyChanged) and on a battle-stance change, not per frame.
     /// <summary>PCBase::SetEmotion (pcbase.cpp:1268-1273) and PC::vfunc_66 (pc.cpp:1236-1260): on a change, the battle
     /// stance (vfunc_65, m_unk_160, PlayEffects' run test), the weapons in the hands and the hp bar.</summary>
     void SetEmotion(Remote r, int emotion)
@@ -1221,6 +1219,8 @@ public sealed partial class RemoteLayer : Node3D
         BattleStanceChanged?.Invoke(r.ObjectId, r.Emotion);
     }
 
+    /// The remote's weapon hold, from its state machine: State::vfunc_15 of the current state, sub state and StateWalk's run flag.
+    /// Called on a key change (RemotePcStates.WeaponKeyChanged) and on a battle-stance change, not per frame.
     static void RefreshWeapons(Remote r)
     {
         var st = r.Pc.States;

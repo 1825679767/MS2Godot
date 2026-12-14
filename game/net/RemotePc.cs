@@ -996,7 +996,10 @@ public sealed partial class RemotePc : IRemotePc
         playedBlend = (float)b;
     }
 
-    // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none
+    // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none.
+    // STILL-OPEN: Gamebryo's TRANSDEST blend runs on the sequence time at the play's frequency, so a remote at rate 1.3 holds
+    // (and fades) 1/1.3 as long here; hold and fade stay in step. Passing b * |rate| as the blend to Anim.Play would take
+    // the client's time at any rate.
     float blendHold = -1f;
 
     /// <summary>The end of a BLEND: the held destination starts from its first frame.</summary>

@@ -3297,6 +3297,8 @@ public sealed class RemotePcStates
     void ClimbEnter()
     {
         pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        // Deviation: the client's StateMoveSkill::vfunc_4 sends the PC to its fallback (StateIdle) and then runs the rest of
+        // this enter, so that PC idles with its shadow off; the port stops here and keeps the shadow on
         if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel)) { ChangeState(StateIdle); return; }
         climbAltUp = climbAltSide = false;
         climbHang = 0f;
@@ -3312,9 +3314,9 @@ public sealed class RemotePcStates
     }
 
     /// <summary>
-    /// StateClimb::vfunc_3 (@0x1417bc3e0, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
+    /// StateClimb::vfunc_3 (@0x1417bc390, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
     /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
-    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1531-1557), moves any climbing
+    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), moves any climbing
     /// PC by its input while the viewer's own CMouseController has a move; that path is not ported. FUN_1417bd6c0 (a marker
     /// ceiling or floor ends the climb) is not ported here nor for the own player.
     /// </summary>
@@ -3426,7 +3428,7 @@ public sealed class RemotePcStates
         }
     }
 
-    /// <summary>StateClimb::vfunc_9 (@0x1417bc540, state.cpp:1106-1145): PlayAnimationById of the sub's action: hanging
+    /// <summary>StateClimb::vfunc_9 (@0x1417bc6e0, state.cpp:1106-1145): PlayAnimationById of the sub's action: hanging
     /// CLIMB_IDLE with the alt flags reset; up CLIMB_L_UP or CLIMB_R_UP and down CLIMB_L_DOWN or CLIMB_R_DOWN by the alt
     /// flags; left CLIMB_L_CENTER, right CLIMB_R_CENTER; over the top CLIMB_UP_LAND, the takes CLIMB_UP_TAKE and
     /// CLIMB_DOWN_TAKE, the landing CLIMB_DOWN_LAND.</summary>
@@ -3479,7 +3481,7 @@ public sealed class RemotePcStates
         else if (action == ActClimbDownLand) ChangeState(StateIdle);
     }
 
-    /// <summary>StateClimb::ClimbOverTop (@0x1417bcc80, state.cpp:1571-1593): the ground GetGroundDistance finds within 150
+    /// <summary>StateClimb::ClimbOverTop (@0x1417beb40, state.cpp:1571-1593): the ground GetGroundDistance finds within 150
     /// under a point 90 + 1 + 2 above the feet and 52 ahead (less the 2 margin; none: that point's height) at the feet's
     /// x and y, then StateIdle. The camera shake is MyPC's (FUN_1417b84b0).</summary>
     void ClimbOverTop()
@@ -3537,7 +3539,7 @@ public sealed class RemotePcStates
     }
 
     /// <summary>
-    /// StateCrawl::vfunc_3 (@0x1417bf080, state.cpp:1659-1672): vfunc_63 is 1 for a PC that is not MyPC
+    /// StateCrawl::vfunc_3 (@0x1417bf080, state.cpp:1660-1674): vfunc_63 is 1 for a PC that is not MyPC
     /// (pcbase.cpp:1248, m_unk_158 0). In the crawl sub (0x1c) the move direction (CalcMoveDirectionNoYaw) at vfunc_95
     /// while the sequence is between its begin_crawling and end_crawling keys, else at 0.0001 m/s, as the controller's
     /// velocity and the frame's move; the still sub (0x1b) moves by zero.
@@ -3556,7 +3558,7 @@ public sealed class RemotePcStates
     }
 
     /// <summary>
-    /// StateCrawl::vfunc_9 (@0x1417bf3f0, state.cpp:1685-1719): on water StateSwim, in the air past the fall delay
+    /// StateCrawl::vfunc_9 (@0x1417bf3f0, state.cpp:1697-1731): on water StateSwim, in the air past the fall delay
     /// StateFall; the still sub (0x1b) plays CRAWL_IDLE (0x20), the crawl sub plays Prostrate_Crawl_A, or
     /// Prostrate_Crawl_B for a female PC (GetGender 1), by name, setting the speed to 0.807 or 0.84 m/s when the name is
     /// not the one playing (FUN_14166dc50). The input test of vfunc_8 that changes the sub is MyPC's (mypc.cpp:2966): a
@@ -3587,7 +3589,7 @@ public sealed class RemotePcStates
     const string CrawlMale = "Prostrate_Crawl_A", CrawlFemale = "Prostrate_Crawl_B";
 
     /// <summary>
-    /// A text key of the body's sequence: StateCrawl::TextKeyEvent (@0x1417bf760, state.cpp:1722-1731), in a sequence of
+    /// A text key of the body's sequence: StateCrawl::TextKeyEvent (@0x1417bf760, state.cpp:1734-1743), in a sequence of
     /// CRAWL_CRAWLING (0x21, FUN_14166de90) begin_crawling starts the crawl's move and end_crawling stops it.
     /// </summary>
     public void StateTextKey(string key)
@@ -4187,7 +4189,8 @@ public sealed class RemotePcStates
         pc.RotationZ = Normalize(z);
     }
 
-    /// <summary>NormalizeDegrees: into [0, 360).</summary>
+    /// <summary>Into [0, 360); unlike NormalizeDegrees it keeps the fraction (STILL-OPEN: TurnTowardTargetYaw truncates,
+    /// pcbase.cpp:1390-1414).</summary>
     static float Normalize(float d)
     {
         while (d < 0f) d += 360f;
