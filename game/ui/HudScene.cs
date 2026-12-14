@@ -4443,8 +4443,10 @@ public partial class HudScene : Node, IUiStageHost
         Sync();
         if (model == hudModel)
         {
-            playerNameTag?.SetSkin(live.OwnNameTagSkin);
-            live.OwnNameTagSkinChanged += () => playerNameTag?.SetSkin(live.OwnNameTagSkin);
+            void SyncNameTagSkin() => playerNameTag?.SetSkin(live.OwnNameTagSkin);
+            SyncNameTagSkin();
+            live.OwnNameTagSkinChanged += SyncNameTagSkin;
+            unwatchLivePlayer += () => live.OwnNameTagSkinChanged -= SyncNameTagSkin;
         }
         live.Me.Changed += Sync;
         unwatchLivePlayer += () => live.Me.Changed -= Sync;

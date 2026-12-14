@@ -53,6 +53,22 @@ public class HudTeardownCensusTests
     }
 
     [Test]
+    public void OwnNameTagSkinSubscriptionIsAReleasedNamedHandler()
+    {
+        // the session outlives every HUD scene: a lambda subscription could never be removed and kept each freed scene alive
+        var text = string.Join("\n", Directory.GetFiles(UiDir(), "HudScene*.cs").Select(File.ReadAllText));
+        var adds = Regex.Matches(text, @"OwnNameTagSkinChanged\s*\+=\s*(.+?);").Select(m => m.Groups[1].Value.Trim()).ToList();
+        Assert.That(adds, Is.Not.Empty, "the HUD tag follows the own name tag gem");
+        foreach (var a in adds)
+        {
+            Assert.That(a, Does.Match(@"^\w+$"), "a named handler, so the unwatch can remove it");
+            Assert.That(Regex.IsMatch(text, @"OwnNameTagSkinChanged\s*-=\s*" + a + @"\b"), Is.True, "unsubscribed with the live player watch");
+        }
+        Assert.That(Regex.IsMatch(text, @"unwatchLivePlayer\s*\+=\s*\(\)\s*=>\s*live\.OwnNameTagSkinChanged\s*-="), Is.True,
+            "the removal is registered on unwatchLivePlayer, which _ExitTree invokes");
+    }
+
+    [Test]
     public void ItemPreviewHudCursorExitsOnEscapeAndHudTeardown()
     {
         var ui = UiDir();
