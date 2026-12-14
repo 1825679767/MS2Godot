@@ -40,12 +40,8 @@ public partial class LiveSession
     }
 
     /// <summary>
-    /// FUN_1411a5110(group, name, "", 1, no position, 1.0, 0): the greeting sound. The port has no sound route without a place, so it plays
-    /// at the local player, where the listener is. STILL-OPEN: the client's non-positional play.
+    /// FUN_1411a5110(group, name, "", 1, no position, 1.0, 0): the greeting sound, object kind 1 with no transform, so it is not placed
+    /// and not view-tested (<see cref="FieldAudio.PlaySoundEventNoPlace"/>).
     /// </summary>
-    public void PlayBirthdaySound(string group, string name)
-    {
-        if (player == null || !IsInstanceValid(player)) return;
-        FieldAudio.Instance?.PlaySoundEvent(group + "/" + name, 1, player.GlobalPosition, player.GlobalPosition);
-    }
+    public void PlayBirthdaySound(string group, string name) => FieldAudio.Instance?.PlaySoundEventNoPlace(group + "/" + name, 1);
 }

@@ -594,6 +594,20 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     }
 
     /// <summary>
+    /// CEffectService::FUN_1411a5110 @0x1411a5110 (effectservice.cpp:1321) with no transform (the birthday greeting's call,
+    /// uibirthdaycarddialog.cpp, kind 1): the object kind's visibility and the other players' volume scale apply, the view test
+    /// does not (it runs only for a transform, :1328-1335), and the event is not placed. The event is a 2D one, neither attenuated
+    /// nor panned (<see cref="SetAttenuation"/>), so it plays from the listener (<see cref="Viewer"/>, the origin with none).
+    /// </summary>
+    public bool PlaySoundEventNoPlace(string path, int kind)
+    {
+        var status = GameOptions.Current?.StatusOption;
+        float v = Ms2.Formats.World.EffectSkipTable.SoundEventVolume(null, kind, System.Numerics.Vector3.Zero, null,
+            1f, volumeOtherPc, status?.DisplayShowOnlyMyPet ?? false, status?.DisplayHideMyPet ?? false);
+        return v >= 0 && PlayEventAt(path, Viewer?.Invoke() ?? Vector3.Zero, 0, v);
+    }
+
+    /// <summary>
     /// CEffectService::PlayEventVoice @0x1411a5770 (effectservice.cpp:1371): the event voice of <paramref name="type"/> for a
     /// PC of <paramref name="gender"/> and <paramref name="jobGroup"/> (<see cref="EventSoundTable.VoicePath"/>; the job sound
     /// is off with the KR region and the character option's disableJobSound, IsJobSoundDisabled @0x141260470), played through
