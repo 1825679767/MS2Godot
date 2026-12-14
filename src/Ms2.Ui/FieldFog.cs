@@ -68,6 +68,17 @@ public sealed class FieldFog
                | ((uint)Guide.GuideXml.Atoi(parts[2]) & 0xff);
     }
 
+    /// <summary>The colour the game scene clears the colour buffer to, 0xAARRGGBB: opaque black on every field, whether the block has a
+    /// fog or not. CSceneStateGame::OnEnter (@0x14170beb0, scenestategame.cpp:1297) calls MS2::SetBackgroundColor(efd::ColorA::BLACK)
+    /// and nothing else on the field path sets it again (the fog colour only reaches the fog effect, ApplyEffect::SetFogEffect,
+    /// applyeffect.cpp:590-615). The D3D9 captures of the client on a fogged field with a backdrop (the fog colour 0xFFC7EDFF) show the
+    /// frame's Clear with Color = 4278190080 (0xFF000000) over the whole 1280x720 target. What shows there is the background movie's
+    /// picture, or black where the block names none (bgDay empty).</summary>
+    public const uint ClearColor = 0xff000000u;
+
+    /// <summary>The clear colour of a field's frame: <see cref="ClearColor"/> whatever the block's fog says.</summary>
+    public static uint Clear(FieldFog fog) => ClearColor;
+
     /// <summary>The height range the height fog blend takes for SetFogEffect's upper and lower: the engine's CalculateHeightFog
     /// divides by upper - lower, so equal heights give a step at that height (above it no fog; at and below it the whole
     /// percentage, the 0/0 at the height saturating to 0). Here that is a 0.001 range above lower, which draws the same step
