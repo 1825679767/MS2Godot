@@ -86,6 +86,49 @@ public class VipGoodsShopDialogTests
         }
     }
 
+    /// <summary>The buy limit box's date is CMsTime of (VIP end - limit window), the server's zone
+    /// (uivipgoodsshopdialog.cpp:425-431): 2026-12-17 20:04 UTC = 12-18 05:04 KST = 12-17 14:04 CST.</summary>
+    [Test, GameData, NonParallelizable]
+    public void BuyLimitDateIsInTheServerZone()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var src = TestData.Movies(packs);
+        var tables = GameTables.Shared(packs, "en");
+        var model = new UiModel(tables) { HasLocalPlayer = true };
+        var boxes = new List<string>();
+        long now = new DateTimeOffset(2026, 12, 7, 20, 4, 5, TimeSpan.Zero).ToUnixTimeSeconds();
+        var c = new VipGoodsShopDialogController(new VipState())
+        {
+            VipEndTime = () => now + 100L * 86400L,
+            ServerTime = () => now,
+            VipPeriodLimitDays = () => 90,
+            ShowBox = m => boxes.Add(m),
+        };
+        var (rt, player) = src.Open(c.Movie, x => x.Budget = 40_000_000);
+        player.StageW = 1280; player.StageH = 720;
+        var host = new UiHost(player, c, model);
+        Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            var goods = tables.Vip.Goods.First();
+            string Expect(int y, int mo, int d, int h, int mi) => Ms2.Quest.ClientFormat.Format(
+                tables.Common("s_vip_dialog_goods_buy_limit_time_string") ?? "", y, mo, d, h, mi);
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            c.OnClickBuyGoods(goods.Id);
+            Ms2.Net.MsTime.SetTimeZone(21600, 0);
+            c.OnClickBuyGoods(goods.Id);
+            Assert.That(boxes, Has.Count.EqualTo(2));
+            Assert.That(boxes[0], Does.Contain(Expect(2026, 12, 18, 5, 4)), "KST");
+            Assert.That(boxes[1], Does.Contain(Expect(2026, 12, 17, 14, 4)), "CST");
+        }
+        finally
+        {
+            Ms2.Net.MsTime.Restore(zone);
+            host.Unload();
+        }
+    }
+
     [Test, GameData]
     public void DoubleClickBuySendsPurchaseOnce()
     {
