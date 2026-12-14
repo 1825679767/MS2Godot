@@ -667,7 +667,7 @@ public sealed partial class ItemTooltip
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
-        var r = item.Record ?? MadeRecord(item);
+        var r = RecordOf(item);
         if (r.HasUgc || HasGem(r) || d.IsPetItem) return;
         var t = r.Transfer;
         bool locked = IsLocked(item);

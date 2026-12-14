@@ -50,8 +50,7 @@ public class DungeonRoomRewardSlotTests
 
     /// <summary>
     /// A tradable entry's item has its transfer count set to 0 (SetTransferCount(0), :1039-1040); the others keep the made item's own count.
-    /// Every room's slots through the panel: the count is 0 exactly for the tradable entries, and a counted transfer type's tooltip text for
-    /// a tradable entry differs from its made default (count 1).
+    /// Every room's slots through the panel: the count is 0 exactly for the tradable entries.
     /// </summary>
     [Test]
     [GameData]
@@ -60,7 +59,7 @@ public class DungeonRoomRewardSlotTests
         var rooms = Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0 && r.RewardDropBoxIds.Count > 0).ToList();
         if (rooms.Count == 0) Assert.Ignore("no rooms with reward boxes");
         var e = Make(rooms[0], before: x => x.Model.HasLocalPlayer = true);
-        int tradable = 0, plain = 0, counted = 0;
+        int tradable = 0, plain = 0;
         foreach (var r in rooms)
         {
             e.Panel.SetRoom(r);
@@ -74,17 +73,38 @@ public class DungeonRoomRewardSlotTests
                 var item = slots[i].Value.Item;
                 Assert.That(item.MadeTransferCount, Is.EqualTo(entries[i].Tradable ? 0u : (uint?) null), $"room {r.Id} slot {i} item {entries[i].ItemId}");
                 if (entries[i].Tradable) tradable++; else plain++;
-                if (!entries[i].Tradable || item.Data.IsPetItem || item.Data.TransferType is not (3 or 5)) continue;
-                counted++;
-                var made = Item.Create(Tables().Items, entries[i].ItemId, entries[i].Rank);
-                var model = new UiModel(Tables());
-                var a = new ItemTooltip(model, 0x200); a.Fill(item);
-                var b = new ItemTooltip(model, 0x200); b.Fill(made);
-                Assert.That(a.Data["notExchange"], Is.Not.EqualTo(b.Data["notExchange"]), $"room {r.Id} item {entries[i].ItemId}: no count left vs the made count of 1");
             }
         }
-        TestContext.Out.WriteLine($"{rooms.Count} rooms: tradable slots {tradable}, other slots {plain}, tradable counted types {counted}");
+        TestContext.Out.WriteLine($"{rooms.Count} rooms: tradable slots {tradable}, other slots {plain}");
         Assert.That(plain, Is.GreaterThan(0));
         if (tradable == 0) Assert.Ignore("this data lists no tradable entry");
+    }
+
+    /// <summary>
+    /// The tooltip text for a counted transfer type (3 and 5) with the count set to 0 (SetTransferCount(0)) differs from the made default
+    /// (count 1). No room's tradable preview entry has a counted type, so this takes the counted items the rooms' drop boxes hold; the count
+    /// is asserted above 0 so the check cannot pass empty.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ACountedTypesTooltipTextChangesWithTheCountSetToZero()
+    {
+        var seen = new HashSet<int>();
+        int counted = 0;
+        foreach (var r in Rooms().RoomList.Where(r => r.GroupType > 0 && r.MaxUserCount > 0))
+            foreach (var x in DungeonRoomInfoPanel.PreviewItems(Tables(), r, 0, 60, null, true))
+            {
+                var d = Tables().Items.Get(x.ItemId);
+                if (d == null || d.IsPetItem || d.TransferType is not (3 or 5) || !seen.Add(x.ItemId)) continue;
+                counted++;
+                var model = new UiModel(Tables());
+                var zero = Item.Create(Tables().Items, x.ItemId, x.Rank); zero.MadeTransferCount = 0;
+                var one = Item.Create(Tables().Items, x.ItemId, x.Rank);
+                var a = new ItemTooltip(model, 0x200); a.Fill(zero);
+                var b = new ItemTooltip(model, 0x200); b.Fill(one);
+                Assert.That(a.Data["notExchange"], Is.Not.EqualTo(b.Data["notExchange"]), $"item {x.ItemId}: no count left vs the made count of 1");
+            }
+        TestContext.Out.WriteLine($"{counted} counted items");
+        Assert.That(counted, Is.GreaterThan(0), "the data has counted transfer types in the room drop boxes");
     }
 }
