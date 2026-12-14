@@ -181,6 +181,19 @@ public class WiringGuardTests
 
     /// <summary>The changeCameraAngle key (uiscenegame.cpp:1455-1461, camera.cpp:1241-1248) flips the toggle, and the follow,
     /// home and local modes' vfunc_11 (targetcameramode.cpp:402-408, homecameramode.cpp:355-360) take m_ac / m_a4 while it is on.</summary>
+    /// <summary>The home camera copies the mode left's farthest zoom (cameramode.cpp:84-88, :285): the free or trigger camera's after
+    /// a guide Focus under it (OtherModeFarthest), cleared when the follow or home mode is current.</summary>
+    [Test]
+    public void TheHomeCameraCopiesTheFreeOrTriggerCamerasFarthestZoom()
+    {
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("ours has none and passes the follow camera's"));
+        Assert.That(f, Does.Contain("homeCamera.Enter(pend.Offset, pend.Up, target, otherModeFarthest.Copy(homeCameraOn ? homeCamera.MaxZoom : null, zoom.MaxZoom));"));
+        Assert.That(f, Does.Contain("focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow, otherModeFarthest);"));
+        Assert.That(f, Does.Contain("if (CameraModeType == World.TriggerCamera.Target) otherModeFarthest.Clear();"));
+        Assert.That(f, Does.Contain("otherModeFarthest.Clear(); // SetMode(2)"));
+    }
+
     [Test]
     public void TheChangeCameraAngleKeyFlipsTheToggleAndTheModesTakeItsFov()
     {

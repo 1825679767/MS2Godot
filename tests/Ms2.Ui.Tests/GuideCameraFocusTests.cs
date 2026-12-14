@@ -149,6 +149,54 @@ public class GuideCameraFocusTests
         Assert.That(h.Distance, Is.EqualTo(1500f));
     }
 
+    // The home camera copies the mode left's farthest zoom (cameramode.cpp:84-88, :285). A Focus under the free or a trigger camera
+    // with no home camera under it moves that mode's m_54 (FUN_140af9b40 = m_spMode->vfunc_16), so the home camera entered from it
+    // starts at the guide distance; the follow camera keeps the field's.
+    [Test]
+    public void TheHomeCameraEnteredFromTheFreeCameraTakesItsGuideDistance()
+    {
+        var f = new GuideCameraFocus();
+        var other = new OtherModeFarthest();
+        var cam = new Ms2.Formats.World.FieldCamera();
+        var (z, _, _, _) = Follow(cam);
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, null, followActive: false, other);
+        Assert.That(z.MaxZoom, Is.EqualTo(cam.Distance), "the follow camera keeps the field's");
+        var h = new Ms2.Formats.World.HomeCameraMode { Setting = cam };
+        var at = new System.Numerics.Vector3(0f, 600f, 0f);
+        h.Enter(new System.Numerics.Vector3(0.6f, 0.6f, 0.5f), new System.Numerics.Vector3(0, 0, 1), at, other.Copy(null, z.MaxZoom));
+        Assert.That(h.MaxZoom, Is.EqualTo(1500f));
+        Assert.That(h.Distance, Is.EqualTo(1500f));
+    }
+
+    // A Return under that mode gives it the field's farthest again (WorldService::FUN_141bbbda0), which is the follow camera's;
+    // with the home camera under the mode the home camera's own farthest is the copy; the follow mode current clears it.
+    [Test]
+    public void TheOtherModesFarthestFollowsTheStepsAndTheModeUnderIt()
+    {
+        var f = new GuideCameraFocus();
+        var other = new OtherModeFarthest();
+        var cam = new Ms2.Formats.World.FieldCamera();
+        var (z, _, _, _) = Follow(cam);
+        Assert.That(other.Copy(null, z.MaxZoom), Is.EqualTo(cam.Distance), "no step: the follow camera's");
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, null, followActive: false, other);
+        Assert.That(other.Value, Is.EqualTo(1500f));
+        f.ApplyZoom(GuideCameraFocus.Step.Return, cam.Distance, z, null, followActive: false, other);
+        Assert.That(other.Copy(null, z.MaxZoom), Is.EqualTo(cam.Distance));
+
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, null, followActive: false, other);
+        other.Clear();
+        Assert.That(other.Copy(null, z.MaxZoom), Is.EqualTo(cam.Distance), "the follow mode current");
+
+        var h = new Ms2.Formats.World.HomeCameraMode { Setting = cam };
+        h.Enter(new System.Numerics.Vector3(0.6f, 0.6f, 0.5f), new System.Numerics.Vector3(0, 0, 1), new System.Numerics.Vector3(0f, 600f, 0f));
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, h, followActive: false, other);
+        Assert.That(other.Value, Is.Null, "the home camera under it takes the step");
+        Assert.That(other.Copy(h.MaxZoom, z.MaxZoom), Is.EqualTo(1500f));
+
+        f.ApplyZoom(GuideCameraFocus.Step.Focus, cam.Distance, z, null, followActive: true, other);
+        Assert.That(other.Value, Is.Null, "a step in the follow mode");
+    }
+
     static (Ms2.Formats.World.TargetCameraZoom, System.Numerics.Vector3, float, OpenView) Follow(Ms2.Formats.World.FieldCamera cam)
     {
         var z = new Ms2.Formats.World.TargetCameraZoom { Setting = cam };

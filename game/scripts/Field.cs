@@ -1584,6 +1584,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             UpdateHomeCamera(dt);
             return;
         }
+        if (CameraModeType == World.TriggerCamera.Target) otherModeFarthest.Clear();   // the follow mode is current
         if (CameraTarget is not { } p) return;   // vfunc_8 stops without a target: the camera holds where it is
         var ms2yaw = Mathf.DegToRad(cam.HAngleDeg + 180f) + camYaw;
         CameraYaw = ms2yaw;
@@ -1771,10 +1772,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             homeCameraPending = null;
             homeCamera.Setting = cam;
             homeCamera.ExtraDistance = ExtraDistance();   // the mode's ctor and vfunc_24 (homecameramode.cpp:128, :383)
-            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285). STILL-OPEN: from the free or a trigger camera with
-            // no home camera under it, the client copies that mode's m_54 (the guide distance after a Focus under it); ours has none
-            // and passes the follow camera's.
-            homeCamera.Enter(pend.Offset, pend.Up, target, homeCameraOn ? homeCamera.MaxZoom : zoom.MaxZoom);
+            // the mode left's m_54 (the ctor copies it, cameramode.cpp:84-88, :285): the home camera's under it, the free or trigger
+            // camera's after a guide Focus under it, else the follow camera's (Ms2.Ui.OtherModeFarthest)
+            homeCamera.Enter(pend.Offset, pend.Up, target, otherModeFarthest.Copy(homeCameraOn ? homeCamera.MaxZoom : null, zoom.MaxZoom));
+            otherModeFarthest.Clear();
             homeCameraOn = true;
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
@@ -1854,8 +1855,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         focus.GuideDistance = guideCamDistance;
         focus.GuideZoomVelocity = guideCamZoomVelocity;
         bool follow = !freeCameraOn && !homeCameraOn && CameraModeType == World.TriggerCamera.Target;
-        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow);   // the field data's m_23c
+        focus.ApplyZoom(step, zoom.Setting.Distance, zoom, homeCameraOn ? homeCamera : null, follow, otherModeFarthest);   // the field data's m_23c
     }
+
+    /// <summary>The free or trigger camera's farthest zoom when no home camera is under it, which the home camera copies on entry.</summary>
+    readonly Ms2.Ui.OtherModeFarthest otherModeFarthest = new();
 
     /// <summary>
     /// Scripted runs (MoveProof view): the zoom distance (m_50, clamped to MinCameraDistance .. farthest + player height),
@@ -2097,6 +2101,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         freeCameraOn = false;
         homeCameraPending = null;
         homeCameraOn = false;
+        otherModeFarthest.Clear();   // SetMode(2): the follow mode is current
         shownCam = null;
         camBlending = false;
         Triggers?.ResetCamera(seconds);
