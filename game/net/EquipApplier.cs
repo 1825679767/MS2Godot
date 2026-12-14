@@ -260,14 +260,19 @@ public sealed partial class EquipApplier
     /// <summary>The server time (seconds) a worn item's expiry is checked against (CItem::IsExpired); 0 checks none.</summary>
     public Func<long> ServerNow = () => LiveSession.Instance?.ServerTime ?? 0;
 
+    /// <summary>An item's data layer (ItemDataTable.WornLayer) for <see cref="WornEquips.Layer"/>; null when the data is missing.</summary>
+    public Func<int, int?> WornLayerOf = LiveSession.WornLayer;
+
     /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
     /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
     /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
-    /// is not usable (CanUseItem).</summary>
+    /// is not usable (CanUseItem). A later item of the same layer takes the slots it shares with an earlier one (FUN_1411ec190).</summary>
     List<EquipItem> Drawn(IEnumerable<EquipItem> items)
     {
         long now = ServerNow?.Invoke() ?? 0;
-        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
+        var layer = WornLayerOf;
+        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now),
+            it => WornEquips.Layer(it, layer));
     }
 
     readonly Dictionary<int, EquipSlot[]> groupSlots = new();

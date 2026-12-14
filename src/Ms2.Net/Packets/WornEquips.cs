@@ -12,16 +12,19 @@ public static class WornEquips
     /// CSceneStateGame::OnItemPutOn (scenestategame.cpp:3080): put-on kind 0 / 1 / 2 (FUN_140222f60; others are dropped);
     /// kind 2 sets the item's variant 2, the second outfit layer. PC::vfunc_127 (pc.cpp:1400) wears only an item with a
     /// model preset: <paramref name="wornLayer"/> gives the item's layer or null when the item is unknown or has no preset.
-    /// The item replaces the one in the same slot and layer (CEquipment::FUN_1411ec190 puts it into the slots of its model
-    /// groups at its layer; the multi-slot groups of a model are not modelled) and goes after the last one of its layer or
-    /// a lower one, so the list keeps FieldAddUser's order and a look built from it in order shows each slot's top layer
-    /// (CEquipment::GetTopLayerItem @0x1411e1a50, equipment.cpp:835). Returns whether the lists changed.
+    /// The item replaces the one in the same slot and layer and goes after the last one of its layer or a lower one, so the
+    /// list keeps FieldAddUser's order and a look built from it in order shows each slot's top layer (CEquipment::GetTopLayerItem
+    /// @0x1411e1a50, equipment.cpp:835). CEquipment::FUN_1411ec190 (equipment.cpp:2174-2196) puts the item into the slot of every
+    /// group of its model at its layer, over the item there: a worn item of the same layer keeps the other slots of its groups.
+    /// That is <see cref="Drawn"/>'s slot claim in list order (the later item of a layer takes the slot). Returns whether the
+    /// lists changed.
     /// </summary>
     public static bool PutOn(ref IReadOnlyList<EquipItem> equips, ref IReadOnlyList<EquipItem> outfit2, ItemPutOn p, Func<int, int?> wornLayer)
     {
         if (p.Kind > 2) return false;
         if (wornLayer(p.Item.Id) is not { } dataLayer) return false;
         int layer = p.Kind == 2 ? 2 : dataLayer;
+        if (p.Kind == 2) p.Item.Variant = 2;    // SetVariant(nKind), scenestategame.cpp:3103
         var slot = p.Item.Slot;
         var gear = new List<EquipItem>(equips ?? Array.Empty<EquipItem>());
         var outfit = new List<EquipItem>(outfit2 ?? Array.Empty<EquipItem>());
@@ -36,8 +39,11 @@ public static class WornEquips
     /// <summary>
     /// CSceneStateGame::OnItemPutOff (scenestategame.cpp:3144): the worn item of that uid (PC::FUN_141655b80) is taken off
     /// when it has a model preset (PC::vfunc_128, pc.cpp:1415; CEquipment::FUN_1411e3960 finds it by uid). The slot it
-    /// leaves is returned (null when nothing changed). FUN_1411e3960 (equipment.cpp:1022-1034) takes off by
-    /// GetItemAt(slot, 3) instead of by uid when FUN_14052a170() == 3; that layer-3 case is not modelled here.
+    /// leaves is returned (null when nothing changed). FUN_1411e3960 (equipment.cpp:1023-1036) takes off by GetItemAt(slot, 3)
+    /// instead of by uid when the item's layer (CItem::FUN_14052a170, item.cpp:1629-1641) is 3, which no item reaches: the
+    /// variant is set only to 2, 4 and 5 (SetVariant callers: scenestategame.cpp:3103/11263, customize.cpp:216 with
+    /// FUN_140cd3e40 = 2, costumemanager.cpp:65/81, pc.cpp:3443, cubecraft_2.cpp:839-863) or copied (customize.cpp:99), and
+    /// property.flag08, the data's layer 3, is never loaded (ItemProperty ctor, itemdatastruct.cpp:1115, its only write).
     /// </summary>
     public static EquipSlot? PutOff(ref IReadOnlyList<EquipItem> equips, ref IReadOnlyList<EquipItem> outfit2, long uid, Func<int, int?> wornLayer)
     {
@@ -95,35 +101,57 @@ public static class WornEquips
     /// an outfit overall (CL+PA) hides the gear pants under it, an outfit pants over a gear overall hides the whole overall, and
     /// an expired top item lets the usable one under it show.
     /// <paramref name="look"/> is in layer order (<see cref="Look"/>, the held item last); <paramref name="slotsOf"/> gives an
-    /// item's group slots (its own slot is always counted, as the put-on keeps it). The result keeps the order in which each
-    /// item's own slot first appears in the look, one item per slot.
+    /// item's group slots (its own slot is always counted, as the put-on keeps it). With <paramref name="layerOf"/> (the item's
+    /// layer, FUN_14052a170) an item is in a slot only while no later item of its layer claims it: FUN_1411ec190
+    /// (equipment.cpp:2174-2196) overwrites m_items[layer] of each group slot, so pants put on over an overall of the same layer
+    /// take the overall's PA slot, the overall keeps CL (its first group, the one shown) and both draw; an item that lost its own
+    /// slot draws nothing (FUN_1411e2e40 draws per slot the shown item). The result keeps the order in which each item's own
+    /// slot first appears in the look, one item per slot.
     /// STILL-OPEN: CanUseItem's PC bang, VIP, vfunc_146 and owner bind checks are not known for a worn item here (usable gets
     /// the expiry only), and the "Customize" tag of a hidden slot is the look leaving the slot out (<see cref="Look"/>).
     /// </summary>
-    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable)
+    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable,
+        Func<EquipItem, int> layerOf = null)
     {
+        Dictionary<(EquipSlot, int), int> claim = null;
+        if (layerOf != null)
+        {
+            claim = new Dictionary<(EquipSlot, int), int>();
+            for (int k = 0; k < look.Count; k++)
+            {
+                var it = look[k];
+                int layer = layerOf(it);
+                claim[(it.Slot, layer)] = k;
+                foreach (var s in slotsOf(it)) claim[(GroupSlot(it, s), layer)] = k;
+            }
+        }
+        bool In(int k, EquipSlot s) => claim == null || claim[(s, layerOf(look[k]))] == k;
         var top = new Dictionary<EquipSlot, int>();
         for (int k = look.Count - 1; k >= 0; k--)
         {
             var it = look[k];
             if (!usable(it)) continue;
-            top.TryAdd(it.Slot, k);
-            foreach (var s in slotsOf(it)) top.TryAdd(GroupSlot(it, s), k);
+            if (In(k, it.Slot)) top.TryAdd(it.Slot, k);
+            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s))) top.TryAdd(GroupSlot(it, s), k);
         }
         var bySlot = new Dictionary<EquipSlot, EquipItem>();
         for (int k = 0; k < look.Count; k++)
         {
             var it = look[k];
             bySlot.TryAdd(it.Slot, null);
-            if (!usable(it) || top[it.Slot] != k) continue;
+            if (!usable(it) || !top.TryGetValue(it.Slot, out int t) || t != k) continue;
             bool lower = false;
-            foreach (var s in slotsOf(it)) if (top[GroupSlot(it, s)] != k) { lower = true; break; }
+            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s)) && top[GroupSlot(it, s)] != k) { lower = true; break; }
             if (!lower) bySlot[it.Slot] = it;
         }
         var drawn = new List<EquipItem>(bySlot.Count);
         foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);
         return drawn;
     }
+
+    /// <summary>The layer an item is worn on (CItem::FUN_14052a170, item.cpp:1629-1641): its variant when set, else the data's
+    /// (<paramref name="dataLayer"/>: 1 for a skin item, 0 otherwise; 0 when the data is missing).</summary>
+    public static int Layer(EquipItem item, Func<int, int?> dataLayer) => item.Variant != -1 ? item.Variant : dataLayer?.Invoke(item.Id) ?? 0;
 
     /// <summary>The slot a group of an item's model stands for: group type OH (0x13, the dual-wield daggers and throwing stars)
     /// is the hand the item is worn in, RH or LH (FUN_141420990, itemservice.cpp:568-588, gives the item's own slot m_68;

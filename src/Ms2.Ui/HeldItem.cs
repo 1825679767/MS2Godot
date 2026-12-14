@@ -49,7 +49,7 @@ public sealed class HeldItem
         if (!itemExists) return false;
         ItemId = itemId;
         Held = true;
-        Equip = new EquipItem { Id = itemId, Slot = EquipSlot.RH, Amount = 1 };
+        Equip = new EquipItem { Id = itemId, Slot = EquipSlot.RH, Amount = 1, Variant = 5 };   // SetVariant(5), :3443
         CastFlag = true;
         Changed?.Invoke();
         return true;

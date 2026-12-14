@@ -137,6 +137,38 @@ public class WornEquipsTests {
             Is.EqualTo(new long[] { 10, 12 }));
     }
 
+    // layers as FUN_14052a170 gives them: the variant when set, else 1 for the outfit ids 11x00000 here, 0 for the gear
+    static int? DataLayer(int id) => id % 100000 == 0 ? 1 : 0;
+    static List<long> LayeredUids(params EquipItem[] look) =>
+        WornEquips.Drawn(look, Groups, _ => true, it => WornEquips.Layer(it, DataLayer)).Select(e => e.Uid).ToList();
+
+    [Test] public void ALaterItemOfTheSameLayerTakesOnlyTheSlotsItShares() {
+        // FUN_1411ec190: gear pants put on over a gear overall take its PA slot; the overall keeps CL (its shown group) and both draw
+        Assert.That(LayeredUids(It(12200001, 1, EquipSlot.CL), It(11500001, 2, EquipSlot.PA)), Is.EqualTo(new long[] { 1, 2 }));
+        // outfit pants (layer 1) over the gear overall are above it in PA: the overall is Lower and draws nothing
+        Assert.That(LayeredUids(It(12200001, 1, EquipSlot.CL), It(11500000, 2, EquipSlot.PA)), Is.EqualTo(new long[] { 2 }));
+        // the overall put on after the pants takes PA, the pants' own slot: the pants draw nothing
+        Assert.That(LayeredUids(It(11500001, 2, EquipSlot.PA), It(12200001, 1, EquipSlot.CL)), Is.EqualTo(new long[] { 1 }));
+        // a shield put on beside a two-hander of the same layer takes LH; the two-hander keeps RH
+        Assert.That(LayeredUids(It(15000001, 9, EquipSlot.RH), It(14000001, 5, EquipSlot.LH)), Is.EqualTo(new long[] { 9, 5 }));
+        // a second outfit tab item (variant 2) is above a layer 1 one of the same slot, not beside it
+        var tab = It(12200000, 3, EquipSlot.CL); tab.Variant = 2;
+        Assert.That(LayeredUids(It(11500000, 2, EquipSlot.PA), tab), Is.EqualTo(new long[] { 3 }));
+        // the held object (variant 5) still covers both hands
+        var held = It(18100005, 20, EquipSlot.RH); held.Variant = 5;
+        Assert.That(LayeredUids(It(13100001, 10, EquipSlot.RH), It(14000001, 11, EquipSlot.LH), held), Is.EqualTo(new long[] { 20 }));
+    }
+
+    [Test] public void APutOnOfKindTwoWearsTheItemOnLayerTwo() {
+        IReadOnlyList<EquipItem> gear = new List<EquipItem>(), tab = new List<EquipItem>();
+        var item = It(11400000, 7, EquipSlot.CL);
+        Assert.That(WornEquips.PutOn(ref gear, ref tab, new ItemPutOn(1, 2, item), _ => 1), Is.True);
+        Assert.That(item.Variant, Is.EqualTo(2));
+        Assert.That(WornEquips.Layer(item, _ => 1), Is.EqualTo(2));
+        Assert.That(WornEquips.Layer(It(11400000, 8, EquipSlot.CL), _ => 1), Is.EqualTo(1));
+        Assert.That(WornEquips.Layer(It(11400001, 9, EquipSlot.CL), _ => null), Is.EqualTo(0));
+    }
+
     [Test] public void AHeldObjectCoversTheWornLeftHandItem() {
         // the held object (RH+LH, layer 5, listed last by WithHeld) tags the worn items of both hands Lower (FUN_1411e46b0)
         var look = WornEquips.WithHeld(new[] { It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH), It(11100001, 2, EquipSlot.SH) },
