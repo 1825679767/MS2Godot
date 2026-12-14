@@ -131,9 +131,8 @@ public sealed partial class ItemTooltip
     /// each for a ratio stat as ScaleValue of the group 0 value (GetStatValue(stat, 0, 0)) by its rate, value / 1000. 0
     /// without a record (no status).
     /// </summary>
-    static int StatusValue(Item item, int s, int sub)
+    static int StatusValue(Ms2.Net.Packets.EquipItem rec, int s, int sub)
     {
-        var rec = item.Record;
         if (rec == null) return 0;
         int v = 0;
         if (sub == 5) { foreach (var g in rec.Options.Stat) if (g.TryGetValue(s, out var x)) v += x; }
@@ -159,7 +158,7 @@ public sealed partial class ItemTooltip
         return v;
     }
 
-    static int StatusValue(Item item, int s) => StatusValue(item, s, 0);
+    static int StatusValue(Ms2.Net.Packets.EquipItem rec, int s) => StatusValue(rec, s, 0);
 
     /// <summary>
     /// MyPC::FUN_141531470 (mypc.cpp:1545): nothing for no items. Per item its level (CItem m_b0, FUN_140529070) into the
@@ -180,7 +179,7 @@ public sealed partial class ItemTooltip
             score += ItemLevels.Of(it)?.Total ?? 0;
             var rec = it.Record;
             if (rec == null) continue;                                      // GetStatus() == 0
-            for (int s = 0; s < 0x23; s++) stat[s] += StatusValue(it, s, 5);
+            for (int s = 0; s < 0x23; s++) stat[s] += StatusValue(it.Record, s, 5);
             for (int s = 1; s < 0xcf; s++)
             {
                 int v = 0;

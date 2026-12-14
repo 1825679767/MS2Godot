@@ -179,7 +179,7 @@ public sealed partial class ItemTooltip
     {
         var d = item.Data;
         if (d.Subtype == 2) return;                         // FUN_1409cb7b0: STILL-OPEN
-        var rec = item.Record;
+        var rec = RecordOf(item);
         string separator = Common("s_tooltip_itemoption_kinds_space");   // 0xbf5
         var o = Tables.ItemOptions;
         var text = new StringBuilder(OptionDescription(item, true));      // the kind rows, a pet's own labels and rows included
@@ -307,7 +307,7 @@ public sealed partial class ItemTooltip
     void SetItemStatusCount(Item item)
     {
         var d = item.Data;
-        var rec = item.Record;
+        var rec = RecordOf(item);
         var stats = rec?.Options.Stat[0] ?? new Dictionary<int, int>();
         int specials = rec?.Options.Special[0].Count ?? 0;
         int skip = 0;

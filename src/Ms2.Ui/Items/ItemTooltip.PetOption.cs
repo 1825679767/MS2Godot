@@ -29,7 +29,7 @@ public sealed partial class ItemTooltip
     public string OptionDescription(Item item, bool status = false)
     {
         if (item?.Data == null) return "";
-        var options = item.Record?.Options;
+        var options = RecordOf(item).Options;
         if (options == null && !status) return "";
         var d = item.Data;
         var o = Tables.ItemOptions;

@@ -48,6 +48,7 @@ public sealed partial class ItemTooltip
     {
         if (item?.Data == null) return false;
         var d = item.Data;
+        madeFor = null;
         Data["tooltip"] = "export_common_tooltip_kindsItem";                        // SetTooltipClass
         if (model.IsFeatureEnabled(0x8c))
         {
@@ -361,13 +362,13 @@ public sealed partial class ItemTooltip
         if (d.Type == 1 && d.EquipSubtype is >= 0x1e and <= 0x22 or >= 0x32 and <= 0x38)
         {
             if (d.ConstantId == 0) return true;
-            Row(Tables.StatName(0x1b), IntText(StatusValue(item, 0x1b)), IntText(StatusValue(item, 0x1c)));
+            Row(Tables.StatName(0x1b), IntText(StatusValue(RecordOf(item), 0x1b)), IntText(StatusValue(RecordOf(item), 0x1c)));
             return true;
         }
         if (d.IsGemstone)
         {
             if (d.ConstantId == 0) return true;
-            var group = item.Record?.Options;
+            var group = RecordOf(item).Options;
             if (group != null && FirstOption(group.Special[0]) is (int sp, int spv) && sp != 0)
             {
                 string v = Value(o.IsSpecialRate(sp), spv);
@@ -389,7 +390,7 @@ public sealed partial class ItemTooltip
         };
         if (stat == -1) return false;
         if (d.ConstantId == 0) return true;
-        int value = StatusValue(item, stat);
+        int value = StatusValue(RecordOf(item), stat);
         if (value != 0)
         {
             string v = Value(o.IsStatRate(stat), value);
@@ -959,11 +960,30 @@ public sealed partial class ItemTooltip
         var d = item.Data;
         int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
         int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
-        return new Ms2.Net.Packets.EquipItem
+        var made = new Ms2.Net.Packets.EquipItem
         {
             Id = d.Id, Rarity = item.Rarity,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
         };
+        // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption: the constant option of the data's option code at the
+        // rank is group 0. The random roll (Unk_Random seeded by the amount) is not ported: STILL-OPEN, CItemOptionTable::CreateOption.
+        if (Tables.ItemOptions.ConstantOptions(d, item.Rarity) is var (stat, special))
+        {
+            foreach (var (k, v) in stat) made.Options.Stat[0][k] = v;
+            foreach (var (k, v) in special) made.Options.Special[0][k] = v;
+        }
+        return made;
+    }
+
+    Item madeFor;
+    Ms2.Net.Packets.EquipItem madeRec;
+
+    /// <summary>The item's record, or for a made item (no record) the blocks a made CItem has (<see cref="MadeRecord"/>), built once per fill.</summary>
+    Ms2.Net.Packets.EquipItem RecordOf(Item item)
+    {
+        if (item.Record != null) return item.Record;
+        if (!ReferenceEquals(madeFor, item)) { madeRec = MadeRecord(item); madeFor = item; }
+        return madeRec;
     }
 
     /// <summary>CItem::FUN_140528e20 (item.cpp): lock state 1, or 0 with an unlock time still ahead of the server time.</summary>
