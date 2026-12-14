@@ -137,7 +137,32 @@ public partial class PetVoiceCheck : Node3D
         Run(8f);
         Check(npcs.PetSubOf(PetObj).Sub == 1, $"the revive sequence's end left sub 0x{npcs.PetSubOf(PetObj).Sub:x}");
 
-        GD.Print($"pet voice: npc {npcId}, SKILL sequences {npcs.PetSubOf(PetObj).SkillSeqs}, {ends} sequence ends, voices [{Voices()}], "
+        // a clamped Revive_A (pet 60000010: 1.33 s, shorter than the balloon) ends while the 0x60 balloon shows: sub 1, still
+        // voiced; the IDLE action follows it (FUN_1417cfea0), so once the balloon is gone an idle end clears m_nVoiced and the
+        // next skill use speaks again
+        const int ClampObj = 101, ClampNpc = 60000010;
+        int skillSeqs = npcs.PetSubOf(PetObj).SkillSeqs;
+        npcs.Remove(PetObj, false);
+        var clampPet = new FieldAddPet(ClampObj, ClampNpc, ClampNpc, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, 1f, Owner);
+        npcs.Add(new NpcAddedEvent(0, clampPet.AsNpc()) { Pet = clampPet });
+        npcs.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = ClampObj, State = 1, Sequence = -1, Serial = ++serial }));
+        npcs.Process(0.016f);
+        Check(npcs.SequenceId(ClampObj, Ms2.Ui.Items.PetActor.ReviveSequence) >= 0, $"pet npc {ClampNpc} has no {Ms2.Ui.Items.PetActor.ReviveSequence}");
+        balloonShows = true;
+        int before = voices.Count;
+        Check(npcs.PetTombHit(Owner) == ClampObj && voices.Count == before + 1, $"the tomb hit on pet npc {ClampNpc}: voices [{Voices()}]");
+        Run(3f);
+        s = npcs.PetSubOf(ClampObj);
+        Check(s.Sub == 1 && s.Voiced, $"the clamped revive ended under the balloon: sub 0x{s.Sub:x}, voiced {s.Voiced}, not 1 and voiced");
+        balloonShows = false;
+        Run(6f);
+        s = npcs.PetSubOf(ClampObj);
+        Check(!s.Voiced, "the balloon is gone but the pet stays voiced (no sequence end after the clamped revive)");
+        before = voices.Count;
+        npcs.PetSkillSub(ClampObj);
+        Check(voices.Count == before + 1 && voices[^1] == Ms2.Ui.Items.PetVoice.Skill, $"the skill use after the clamped revive: voices [{Voices()}], no new 0x5e");
+
+        GD.Print($"pet voice: npc {npcId}, SKILL sequences {skillSeqs}, {ends} sequence ends, voices [{Voices()}], "
             + (fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails)));
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }

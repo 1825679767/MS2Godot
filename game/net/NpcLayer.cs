@@ -3441,8 +3441,25 @@ public sealed partial class NpcLayer
         if (i.State != 1 || i.Dead) { i.PetSub = 1; return; }
         if (i.PetSub == 0x10) PetSkillStep(i);
         if (!i.PetVoiced && i.PetSub == 1 || !i.SeqEnd.Thrown(Now - dt, Now)) return;
+        int sub = i.PetSub;
         if (i.PetVoiced && PetSequenceEnded(i.Talk.ObjectId)) { i.PetSub = 1; i.PetVoiced = false; }
         if (i.PetSub == 0x11) i.PetSub = 1;
+        if (sub != 1 && i.PetSub == 1) PetIdleAgain(i);
+    }
+
+    /// <summary>
+    /// The sub-state 1's frame after a sub-state ended, StateIdlePet::FUN_1417cfea0 (@0x1417cfea0, stateidle.cpp:931-935): the
+    /// IDLE action (vfunc_123(0)) when the sequence playing is not one of its. A clamped Revive_A or SKILL sequence ends
+    /// into it, so the idle's own ends keep reaching EndOfSequence (and clear m_nVoiced once the balloon is gone). The own
+    /// pet's only: the sub-state leaves 1 for the own pet alone (vfunc_9, :832-838).
+    /// </summary>
+    void PetIdleAgain(Inst i)
+    {
+        if (i.Model == null || i.Placeholder) return;
+        i.ReviveIdleSeqs ??= IdleSequences(i);
+        if (i.ReviveIdleSeqs.Length == 0 || Array.IndexOf(i.ReviveIdleSeqs, i.Sequence) >= 0) return;
+        string idle = ActionName(0);
+        if (idle.Length > 0) PlayNamed(i, idle, 1f, false);
     }
 
     public void Process(float dt)
