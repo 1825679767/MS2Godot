@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Ms2.Formats.Model;
 
@@ -72,12 +73,59 @@ public static class ModelPick
         return true;
     }
 
+    /// <summary>The triangles (in index order) each <see cref="ChunksOf"/> sphere holds.</summary>
+    public const int ChunkTriangles = 32;
+
+    static readonly ConditionalWeakTable<ModelMesh, float[]> chunks = new();
+
+    /// <summary>
+    /// The mesh-space bounding sphere (centre xyz, radius) of each run of <see cref="ChunkTriangles"/> triangles of
+    /// <paramref name="m"/>, made once per mesh: <see cref="Triangles"/> tests a run's triangles only when the ray meets its
+    /// sphere, so a pick reads few of a large mesh's triangles (the hits are the same).
+    /// </summary>
+    public static float[] ChunksOf(ModelMesh m) => chunks.GetValue(m, MakeChunks);
+
+    static float[] MakeChunks(ModelMesh m)
+    {
+        var p = m.Positions;
+        var ix = m.Indices;
+        if (p == null || ix == null) return Array.Empty<float>();
+        int tris = ix.Length / 3, n = (tris + ChunkTriangles - 1) / ChunkTriangles;
+        var r = new float[n * 4];
+        for (int c = 0; c < n; c++)
+        {
+            int k0 = c * ChunkTriangles * 3, k1 = Math.Min(ix.Length - ix.Length % 3, k0 + ChunkTriangles * 3);
+            var lo = new Vector3(float.MaxValue);
+            var hi = new Vector3(float.MinValue);
+            for (int k = k0; k < k1; k++)
+            {
+                int a = ix[k] * 3;
+                if ((uint)(a + 2) >= (uint)p.Length) continue;
+                var v = new Vector3(p[a], p[a + 1], p[a + 2]);
+                lo = Vector3.Min(lo, v);
+                hi = Vector3.Max(hi, v);
+            }
+            var centre = lo.X <= hi.X ? (lo + hi) * 0.5f : Vector3.Zero;
+            float rr = 0;
+            for (int k = k0; k < k1; k++)
+            {
+                int a = ix[k] * 3;
+                if ((uint)(a + 2) >= (uint)p.Length) continue;
+                rr = MathF.Max(rr, Vector3.DistanceSquared(centre, new Vector3(p[a], p[a + 1], p[a + 2])));
+            }
+            r[c * 4] = centre.X; r[c * 4 + 1] = centre.Y; r[c * 4 + 2] = centre.Z;
+            r[c * 4 + 3] = MathF.Sqrt(rr) * 1.0001f + 1e-4f;
+        }
+        return r;
+    }
+
     /// <summary>
     /// The front triangle hits of <paramref name="m"/> placed at <paramref name="world"/> (a rotation, a uniform
     /// <paramref name="scale"/> and a move) into <paramref name="into"/>: the ray goes to the mesh's space as
     /// ConvertRayFromWorldToModel does (origin by the inverse, direction by the rotation alone), each hit's point back to
     /// world and its distance the model ray's parameter times the scale. Returns the number of hits; 0 when the mesh has no
-    /// readable POSITION or the ray misses its world bound (FindIntersectionsRenderObject's early out).
+    /// readable POSITION or the ray misses its world bound (FindIntersectionsRenderObject's early out). A run of triangles
+    /// whose <see cref="ChunksOf"/> sphere the ray misses is skipped (none of them could be hit).
     /// </summary>
     public static int Triangles(ModelMesh m, in Matrix4x4 world, float scale, Vector3 o, Vector3 d, ref PickChoice into)
     {
@@ -89,9 +137,15 @@ public static class ModelPick
         var dm = Vector3.TransformNormal(d, inv) * scale;
         var p = m.Positions;
         var ix = m.Indices;
+        var ch = ChunksOf(m);
         int hits = 0;
         for (int k = 0; k + 2 < ix.Length; k += 3)
         {
+            if (k % (ChunkTriangles * 3) == 0)
+            {
+                int q = k / (ChunkTriangles * 3) * 4;
+                if (!Bound(om, dm, new Vector3(ch[q], ch[q + 1], ch[q + 2]), ch[q + 3])) { k += ChunkTriangles * 3 - 3; continue; }
+            }
             int a = ix[k] * 3, c = ix[k + 1] * 3, e = ix[k + 2] * 3;
             if ((uint)(a + 2) >= (uint)p.Length || (uint)(c + 2) >= (uint)p.Length || (uint)(e + 2) >= (uint)p.Length) continue;
             if (!FrontTriangle(om, dm, new Vector3(p[a], p[a + 1], p[a + 2]), new Vector3(p[c], p[c + 1], p[c + 2]),

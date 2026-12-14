@@ -39,6 +39,14 @@ public readonly record struct DamageHitEffect(string File, int ActorId, Vector3 
 public delegate bool DamageHitFind(int id, out DamageHitObject o);
 
 /// <summary>
+/// GameObject::vfunc_38 @0x14123d250 (gameobject.cpp:800-836) on the field's object <paramref name="id"/>: a pick of its drawn
+/// model from <paramref name="pos"/> less <paramref name="dir"/> times <paramref name="range"/> along <paramref name="dir"/>;
+/// the record nearest <paramref name="pos"/> among those within the range of that start, else the first record; with no
+/// record (no object, no model, no direction) <paramref name="pos"/> itself, unchanged. Client space.
+/// </summary>
+public delegate Vector3 DamageHitTrace(int id, Vector3 dir, Vector3 pos, float range);
+
+/// <summary>
 /// True when the object <paramref name="id"/> is an npc with property tag 0x1d "collision_position" (CNpcData::HasPropertyTag,
 /// npcdata.cpp:1387); then <paramref name="into"/> (cleared first) gets the centers of its anchor boxes in client space
 /// (CNpc::vfunc_27, m_arrE68: one per &lt;nodeCollisions&gt; row; see <see cref="DamageHitEffects.NodeBoxCenter"/>).
@@ -75,11 +83,12 @@ public static class DamageHitEffects
     /// <paramref name="damage"/> is the packet's attack damage (null: CDamageRecord::Init fails or the attack is missing,
     /// nothing plays); <paramref name="direction"/> the attack's "direction" (m_n38) and <paramref name="moveDistance"/> its
     /// motion's "movedistance" (m_fB8), the aim's inputs. <paramref name="rand"/> is the CRT rand (0..32767) the aim's
-    /// FUN_14109ace0 reads. Returns the number added.
+    /// FUN_14109ace0 reads. <paramref name="trace"/> is the hit object's model pick (vfunc_38); null: no model, every pick
+    /// keeps its point. Returns the number added.
     /// </summary>
     public static int Records(SkillDamage d, SkillAttackDamage damage, bool arrowRecord, int direction, float moveDistance, DamageHitFind find,
         HitEffectThrottle throttle, uint nowMs, Func<int> rand, List<DamageHitEffect> into, FieldSight sight = default,
-        Dictionary<int, Vector3> hitPoints = null, HitEffectSwitches switches = default)
+        Dictionary<int, Vector3> hitPoints = null, HitEffectSwitches switches = default, DamageHitTrace trace = null)
     {
         if (d.Mode != 1 || damage == null || d.Targets == null) return 0;
         int n = into.Count;
@@ -92,7 +101,7 @@ public static class DamageHitEffects
             var dir = packetDir;
             bool hasOwner = find(d.OwnerId, out var owner);
             if (!arrowRecord)
-                Aim(target, hasOwner, owner, direction, moveDistance, rand, ref pos, ref dir);
+                Aim(t.TargetId, target, hasOwner, owner, direction, moveDistance, rand, trace, ref pos, ref dir);
             // scenestategame.cpp:5645: a hit npc with tag 0x11 keeps the aimed point as the record's m_kPos (its damage number's point)
             if (target.FixedBig && hitPoints != null) hitPoints[t.TargetId] = pos;
             // FUN_14146b440: the record keeps every hit (AddDamage); none, nothing
@@ -207,23 +216,18 @@ public static class DamageHitEffects
     /// target's position plus its extent. With the owner: the height is the smaller extent z times 1 + FUN_14109ace0() * 0.2
     /// (a CRT rand in [-1, 1]) above the target's position, and the direction by the attack's "direction": 3 the packet's
     /// when movedistance is not 0, else the owner's forward, unit; 4 the same negated; 2 -((target - owner) x up), unit; 1
-    /// (target - owner) x up, unit; else the owner's forward. Then the target's vf38_Trace (GameObject::vfunc_38, a pick of
-    /// its own model along the direction within 2000) moves the point onto its model; without a hit it stays.
+    /// (target - owner) x up, unit; else the owner's forward. Then the target's vf38_Trace (<paramref name="trace"/>,
+    /// GameObject::vfunc_38, a pick of its own model along the direction within 2000, magicdata.cpp:896) moves the point
+    /// onto its model; without a hit it stays.
     /// An npc hit object with property tag 0x11 (<see cref="DamageHitObject.FixedBig"/>, bAttach) starts at the packet's point
     /// instead (the incoming <paramref name="pos"/>): with the owner the direction is the owner's forward, unit, and the point
     /// goes up by the owner's extent z times 1 + FUN_14109ace0() * 0.2, then vf38_Trace runs with range 0: every pick hit fails
-    /// its distance check but the best point starts as the first hit, so a hit returns that point; only without a hit does the
-    /// trace return its start, and then the point goes 100 along the direction (:896-899). Here the point always takes that
-    /// no-hit path; without the owner the point stays the packet's.
-    /// STILL-OPEN: the pick (the point stays above the target's position; a fixed big monster's point skips the first pick hit).
-    /// GameObject::vfunc_38 (@0x14123d250, gameobject.cpp:801-835) picks the entity's root from start - dir * range along dir
-    /// (PickService vfunc_16, flags true/false/false) and keeps, of the hits within range of the ray's start, the one nearest the given point;
-    /// none within range gives the first hit. NiPick tests a skinned mesh's triangles unskinned at the mesh's world transform, then its bone
-    /// bounds (the route world/FieldFade's prop pick ports, ModelMesh.PickToRoot / BoneBounds); the actor models (an npc's,
-    /// a PC's equipment meshes, a mount's) have no pick set up yet, and the bound hit's point is not ported.
+    /// its distance check but the best point starts as the first hit, so a hit returns that point; only when the trace
+    /// returns its start (no hit) does the point go 100 along the direction (:900-905). Without the owner the point stays the
+    /// packet's.
     /// </summary>
-    internal static void Aim(in DamageHitObject target, bool hasOwner, in DamageHitObject owner, int direction, float moveDistance,
-        Func<int> rand, ref Vector3 pos, ref Vector3 dir)
+    internal static void Aim(int targetId, in DamageHitObject target, bool hasOwner, in DamageHitObject owner, int direction,
+        float moveDistance, Func<int> rand, DamageHitTrace trace, ref Vector3 pos, ref Vector3 dir)
     {
         if (target.FixedBig)
         {
@@ -231,7 +235,9 @@ public static class DamageHitEffects
             SkillHit.Axes(owner.RotZ, out var fwd, out _);
             dir = SkillHit.Unitize(fwd);
             pos += new Vector3(0, 0, owner.Extent.Z * (1f + (-1f + 2f * rand() / 32767f) * 0.2f));
-            pos += dir * 100f;
+            var hit = trace != null ? trace(targetId, dir, pos, 0f) : pos;
+            if (hit == pos) hit += dir * 100f;
+            pos = hit;
             return;
         }
         pos = target.Position + target.Extent;
@@ -240,7 +246,14 @@ public static class DamageHitEffects
         height *= 1f + (-1f + 2f * rand() / 32767f) * 0.2f;
         pos = target.Position + new Vector3(0, 0, height);
         dir = AimDirection(target, hasOwner, owner, direction, moveDistance, dir);
+        if (trace != null) pos = trace(targetId, dir, pos, 2000f);
     }
+
+    /// <summary><see cref="Aim(int, in DamageHitObject, bool, in DamageHitObject, int, float, Func{int}, DamageHitTrace, ref Vector3, ref Vector3)"/>
+    /// with no trace (it returns its start).</summary>
+    internal static void Aim(in DamageHitObject target, bool hasOwner, in DamageHitObject owner, int direction, float moveDistance,
+        Func<int> rand, ref Vector3 pos, ref Vector3 dir) =>
+        Aim(0, target, hasOwner, owner, direction, moveDistance, rand, null, ref pos, ref dir);
 
     /// <summary>
     /// The direction part of <see cref="Aim"/> (no draws): the record's direction after FUN_14145e1a0 from the packet's

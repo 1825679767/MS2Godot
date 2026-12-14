@@ -808,6 +808,7 @@ public sealed class AnimBake
         mesh.SurfaceSetMaterial(0, baked);
         mesh.CustomAabb = Bounds;
         Meshes[i] = mesh;
+        ActorPick.Register(mesh, m);   // the hit pick reads the model mesh a baked mesh draws
         return true;
     }
 

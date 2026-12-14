@@ -93,6 +93,48 @@ public class ModelPickTests
         Assert.That(ModelPick.Triangles(m, world, 2, o, Vector3.UnitY, ref miss), Is.EqualTo(0), "no readable POSITION");
     }
 
+    /// <summary>The runs of triangles a pick skips by their spheres (<see cref="ModelPick.ChunksOf"/>) hold no hit: over a
+    /// random mesh of 1000 triangles and 500 rays, the hits and their distances are each triangle's own.</summary>
+    [Test]
+    public void ChunksSkipNoHit()
+    {
+        var rng = new Random(7);
+        float R(float a) => (float)(rng.NextDouble() * 2 - 1) * a;
+        var pos = new float[3000 * 3];
+        for (int i = 0; i < pos.Length; i++) pos[i] = R(100);
+        var idx = new int[3000];
+        for (int i = 0; i < idx.Length; i++) idx[i] = i;
+        // small triangles: each vertex near its triangle's first
+        for (int t = 0; t < 1000; t++)
+            for (int j = 1; j < 3; j++)
+                for (int c = 0; c < 3; c++) pos[(t * 3 + j) * 3 + c] = pos[t * 9 + c] + R(15);
+        var m = new ModelMesh { PositionReadable = true, Positions = pos, Indices = idx };
+        Assert.That(ModelPick.ChunksOf(m), Has.Length.EqualTo((1000 + ModelPick.ChunkTriangles - 1) / ModelPick.ChunkTriangles * 4));
+        int total = 0;
+        for (int i = 0; i < 500; i++)
+        {
+            var o = new Vector3(R(150), R(150), R(150));
+            var d = Vector3.Normalize(new Vector3(R(1), R(1), R(1)));
+            var c = new PickChoice(o, o + d * 300, 300);
+            int hits = ModelPick.Triangles(m, Matrix4x4.Identity, 1, o, d, ref c);
+            var all = new PickChoice(o, o + d * 300, 300);
+            int brute = 0;
+            for (int t = 0; t < 1000; t++)
+            {
+                Vector3 V(int k) => new(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2]);
+                if (!ModelPick.FrontTriangle(o, d, V(t * 3), V(t * 3 + 1), V(t * 3 + 2), out float r)) continue;
+                all.Add(o + r * d, r);
+                brute++;
+            }
+            Assert.That(hits, Is.EqualTo(brute), $"ray {i}");
+            c.Result(out var p1);
+            all.Result(out var p2);
+            Assert.That(Vector3.Distance(p1, p2), Is.LessThan(1e-3f), $"ray {i}");
+            total += hits;
+        }
+        Assert.That(total, Is.GreaterThan(20), "the rays hit some triangles");
+    }
+
     /// <summary>A pick allocates nothing (it runs per hit record).</summary>
     [Test]
     public void PickAllocatesNothing()

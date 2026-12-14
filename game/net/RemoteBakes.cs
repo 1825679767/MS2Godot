@@ -271,6 +271,7 @@ public sealed partial class RemoteBakes : Node
     internal sealed class Conv
     {
         public ArrayMesh Mesh;
+        public ModelMesh Source;   // the model mesh converted (the hit pick reads it, ActorPick)
         public int[] Entry;
         public Transform3D[] Correction;
         public Aabb Bounds;
@@ -1192,6 +1193,7 @@ public sealed partial class RemoteBakes : Node
         var c = new Conv { Entry = entry, Correction = corr };
         if (!ModelBuilder.SourceOf(src, out var m)) { c.Refused = "mesh with no model source"; return c; }
         if (!m.Skinned) { c.Refused = "unskinned model mesh"; return c; }
+        c.Source = m;
         if (src.GetBlendShapeCount() > 0) { c.Refused = "blend shapes"; return c; }
         if (src.GetSurfaceCount() != 1) { c.Refused = "surface count"; return c; }
         long fmt = (long)src.SurfaceGetFormat(0);
@@ -1290,6 +1292,7 @@ public sealed partial class RemoteBakes : Node
         if (r.BoxSet) bounds = bounds.Merge(r.Box).Grow(r.Box.GetLongestAxisSize() * 0.5f);
         mesh.CustomAabb = bounds;
         c.Mesh = mesh;
+        ActorPick.Register(mesh, c.Source);
         c.Bounds = bounds;
         ItemsConverted++;
         return true;
