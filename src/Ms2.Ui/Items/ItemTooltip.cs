@@ -965,13 +965,16 @@ public sealed partial class ItemTooltip
             Id = d.Id, Rarity = item.Rarity,
             Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
         };
-        // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption: the constant option of the data's option code at the
-        // rank is group 0. The random roll (Unk_Random seeded by the amount) is not ported: STILL-OPEN, CItemOptionTable::CreateOption.
+        // FUN_14052b130 -> CItemStatus::GenerateOptions -> CItemOptionTable::CreateOption (itemoptiondata_3.cpp:342):
+        // constant options fill group 0 and the Unk_Random(seed) roll fills group 2.
         if (Tables.ItemOptions.ConstantOptions(d, item.Rarity) is var (stat, special))
         {
             foreach (var (k, v) in stat) made.Options.Stat[0][k] = v;
             foreach (var (k, v) in special) made.Options.Special[0][k] = v;
         }
+        var (rStat, rSpecial) = Tables.ItemOptions.RollRandomOptions(d, item.Rarity, item.MadeSeed);
+        foreach (var (k, v) in rStat) made.Options.Stat[2][k] = v;
+        foreach (var (k, v) in rSpecial) made.Options.Special[2][k] = v;
         return made;
     }
 

@@ -58,6 +58,7 @@ public class MadeItemTooltipTests
         var model = new UiModel(t);
         var item = Item.Create(t.Items, 15400068, 4);
         Assert.That(item, Is.Not.Null);
+        Assert.That(item.Data.OptionLevel, Is.EqualTo(30));
         var c = t.ItemOptions.ConstantOptions(item.Data, 4);
         Assert.That(c.HasValue, Is.True);
         Assert.That(c.Value.Stat, Is.EqualTo(new Dictionary<int, int>
@@ -157,5 +158,73 @@ public class MadeItemTooltipTests
         }
         TestContext.Out.WriteLine($"createType 3 codes: {ct3Codes.Count}, items: {items}, weapons: {weapons}");
         Assert.That(items, Is.GreaterThanOrEqualTo(350));
+    }
+
+    /// <summary>
+    /// A made item's tooltip rolls group 2 random options via CItemStatus::GenerateOptions (@0x1406306f0) ->
+    /// CItemOptionTable::CreateOption (@0x1405f4ff0) with Unk_Random(0): Featherlight Runic Blade (15400068, rank 4)
+    /// includes its rolled Fire Damage +4.4% (special 0x13 = 44) in itemStatus. Companion GMS2 test:
+    /// <see cref="Gms2RandomOptionRollReturnsEmpty"/>.
+    /// </summary>
+    [Test]
+    [GameData("kms")]
+    public void MadeItemTooltipIncludesRolledRandomOptions()
+    {
+        var t = Tables();
+        var model = new UiModel(t);
+        var item = Item.Create(t.Items, 15400068, 4);
+        Assert.That(item, Is.Not.Null);
+        var tip = new ItemTooltip(model, 0x200);
+        Assert.That(tip.Fill(item), Is.True);
+        string status = (string)tip.Data["itemStatus"];
+        string fireText = Ms2.Quest.ClientFormat.Format(t.ItemOptions.SpecialValueText(0x13), 4.4f);
+        Assert.That(status, Does.Contain(fireText));
+    }
+
+    /// <summary>
+    /// Seeded random option roll (CItemStatus::GenerateOptions @0x1406306f0 -> CItemOptionTable::CreateOption @0x1405f4ff0
+    /// -> ItemOptionRandom::RollOptions @0x1405d3f70, itemoptiondata_2.cpp:1760, :2283, :2649) with Unk_Random(seed)
+    /// (questmasktable.cpp:400-461): pins 15400068 (randomID 15400005, statGroup 1, SpecialAbilityGroup) for seeds 0, 1, 42
+    /// and a statGroup 2 exclusive-armor option (randomID 11300001) for seed 0. Companion GMS2 test:
+    /// <see cref="Gms2RandomOptionRollReturnsEmpty"/>.
+    /// </summary>
+    [Test]
+    [GameData("kms")]
+    public void SeededRandomOptionRollMatchesClientUnkRandom()
+    {
+        var t = Tables();
+        var blade = t.Items.Get(15400068);
+        Assert.That(blade, Is.Not.Null);
+
+        var (s0, sp0) = t.ItemOptions.RollRandomOptions(blade, 4, seed: 0);
+        Assert.That(s0, Is.EqualTo(new Dictionary<int, int> { [0x18] = 6 }));
+        Assert.That(sp0, Is.EqualTo(new Dictionary<int, int> { [0x13] = 44 }));
+
+        var (s1, sp1) = t.ItemOptions.RollRandomOptions(blade, 4, seed: 1);
+        Assert.That(s1, Is.EqualTo(new Dictionary<int, int> { [1] = 18, [2] = 16 }));
+        Assert.That(sp1, Is.Empty);
+
+        var (s42, sp42) = t.ItemOptions.RollRandomOptions(blade, 4, seed: 42);
+        Assert.That(s42, Is.Empty);
+        Assert.That(sp42, Is.EqualTo(new Dictionary<int, int> { [0x1a] = 80, [0x13] = 44 }));
+
+        // statGroup 2 exclusive-armor path (randomID 11300001, seed 0)
+        var armor = new ItemData { Id = 11300001, RandomId = 11300001 };
+        var (as0, asp0) = t.ItemOptions.RollRandomOptions(armor, 4, seed: 0);
+        Assert.That(as0, Is.Empty);
+        Assert.That(asp0, Is.EqualTo(new Dictionary<int, int> { [33] = 5, [37] = 12 }));
+    }
+
+    /// <summary>Companion GMS2 test for <see cref="SeededRandomOptionRollMatchesClientUnkRandom"/>.</summary>
+    [Test]
+    [GameData("gms2")]
+    public void Gms2RandomOptionRollReturnsEmpty()
+    {
+        var t = Tables();
+        var item = t.Items.Get(15400068);
+        if (item == null) Assert.Ignore("this data has no item 15400068");
+        var (stat, special) = t.ItemOptions.RollRandomOptions(item, 4, seed: 0);
+        Assert.That(stat, Is.Empty);
+        Assert.That(special, Is.Empty);
     }
 }
