@@ -20,6 +20,7 @@ public partial class HudTests
 
     /// <summary>A child model's own Notify(e, 0) inside a parent's dispatch of a gain says 0, not the parent's amount.</summary>
     [Test]
+    [GameData]
     public void AChildModelsZeroDeltaIsNotTheParentsDelta()
     {
         var parent = Model();
