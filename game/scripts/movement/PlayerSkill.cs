@@ -339,6 +339,21 @@ public partial class Player : ISkillMotionOwner
     /// <summary>The own cast's sequence while it plays, else null.</summary>
     public string SkillSequence => skillSequence;
 
+    /// <summary>
+    /// The body's move vector (GameObject m_pos98, FUN_14123c360, gameobject.cpp:467-469): the move input, x +1 left,
+    /// y +1 forward, z 0. The skill state's sync sends it as its fourth vector (StateSkill::SendChargeState,
+    /// stateskill.cpp:1275-1291).
+    /// </summary>
+    public Vector3 MoveVector => moveDir;
+
+    /// <summary>
+    /// MyPC::vfunc_22 @0x1415213b0 (mypc.cpp:987-994, GameObject::vfunc_22 gameobject.cpp:474-477): the move vector set, here
+    /// from the server's sync of the own running cast (OnSkillSync, scenestategame.cpp:3397). The skill state keeps it until
+    /// its update writes the move input again, which only a stateAttr moveType 2 / 3 skill does (vfunc_8,
+    /// stateskill.cpp:642-647). The moving flag MyPC keeps beside it (m_n15d8) has no reader.
+    /// </summary>
+    public void SetMoveVector(Vector3 move) => moveDir = move;
+
     /// <summary>The own cast's sequence time in seconds (the kf's time, the one its text keys use), or -1 when it does not play.</summary>
     public double SkillSequencePosition =>
         skillSequence != null && (object)CastCurrent == skillSequence && CastAnim != null ? CastAnim.CurrentAnimationPosition : -1;

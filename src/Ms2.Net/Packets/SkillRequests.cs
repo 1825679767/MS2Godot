@@ -71,10 +71,10 @@ public sealed record SkillCastRequest(long CastId, int ServerTick, int SkillId, 
 /// <summary>
 /// Skill mode 2, the skill state's sync: StateSkill::SendChargeState @0x1417ec2f0 (stateskill.cpp:1271) writes u8 2, i64 cast
 /// id, i32 skill id, i16 level, u8 motion, four float vectors (the record's position, direction and rotation, then the
-/// owner's position now), bool charging (m_bCharging), bool loop (m_bLoop) and float the record's +0x74.
+/// owner's move vector m_pos98, FUN_14123c360: the move input, x +1 left, y +1 forward, z 0), bool charging (m_bCharging), bool loop (m_bLoop) and float the record's +0x74.
 /// </summary>
 public sealed record SkillSyncRequest(long CastId, int SkillId, short Level, byte Motion, Vector3 Position, Vector3 Direction,
-    Vector3 Rotation, Vector3 OwnerPosition, bool Charging, bool Loop, float TargetDistance) : IOutPacket
+    Vector3 Rotation, Vector3 Move, bool Charging, bool Loop, float TargetDistance) : IOutPacket
 {
     public Outbound Op => Outbound.Skill;
 
@@ -82,7 +82,7 @@ public sealed record SkillSyncRequest(long CastId, int SkillId, short Level, byt
     {
         w.WriteByte(2);
         w.WriteLong(CastId); w.WriteInt(SkillId); w.WriteShort(Level); w.WriteByte(Motion);
-        WritePoint(w, Position); WritePoint(w, Direction); WritePoint(w, Rotation); WritePoint(w, OwnerPosition);
+        WritePoint(w, Position); WritePoint(w, Direction); WritePoint(w, Rotation); WritePoint(w, Move);
         w.WriteBool(Charging); w.WriteBool(Loop); w.WriteFloat(TargetDistance);
     }
 

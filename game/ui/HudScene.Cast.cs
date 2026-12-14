@@ -1973,7 +1973,8 @@ public partial class HudScene
 
     /// <summary>
     /// Each frame while the own skill state runs: StateSkill::SendChargeState @0x1417ec2f0 (stateskill.cpp:1271, from vfunc_8
-    /// :724), the mode 2 sync once the state starts and whenever the owner moves (<see cref="SkillCast.SyncIfChanged"/>).
+    /// :724), the mode 2 sync whenever the owner's move vector (m_pos98), the record's rotation or a flag changes
+    /// (<see cref="SkillCast.SyncIfChanged"/>).
     /// Before it the continue skill's hold check (vfunc_8 :649-694, <see cref="SkillLoop.Hold"/>): a key bound to the skill's
     /// origin id held (<see cref="OwnSkillKeyHeld"/>), the loop keys, the charging skill flag (m_b111 = the skill's
     /// chargingSkill, :766) and FUN_141765a70 (<see cref="CastGate.CanCast"/>, only asked while a key is held).
@@ -2006,8 +2007,8 @@ public partial class HudScene
         }
         var live = Net.LiveSession.Instance;
         if (live == null) return;
-        var g = player.GlobalPosition;
-        var req = SkillCast.SyncIfChanged(ownSync, ownCast, new System.Numerics.Vector3(g.X, -g.Z, g.Y), ownLoop.Charging, ownLoop.Loop);
+        var m = player.MoveVector;   // FUN_14123c360: m_pos98, the move vector, not the position (:1275, :1291)
+        var req = SkillCast.SyncIfChanged(ownSync, ownCast, new System.Numerics.Vector3(m.X, m.Y, m.Z), ownLoop.Charging, ownLoop.Loop);
         if (req != null) live.SendSync(req);
     }
 
@@ -2315,10 +2316,9 @@ public partial class HudScene
     /// OnSkillSync @0x141718150 (scenestategame.cpp:3378) for the own player: another cast than the own running one (no record,
     /// another uid or motion, or the sequence no longer playing) makes the packet's record (<see cref="SkillCast.FromServer"/>)
     /// and starts it (<see cref="StartServerOwnCast"/>).
-    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), then StateSkill::FUN_1417ec630 with the packet's
-    /// two flags (<see cref="OwnSyncStep"/>).
-    /// STILL-OPEN: MyPC::vfunc_22(move) (mypc.cpp:987-994, the move vector and its moving flag) is not kept: the own move is
-    /// read from the keys each frame.
+    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), the packet's move vector into the body
+    /// (MyPC::vfunc_22, mypc.cpp:987-994, <see cref="Player.SetMoveVector"/>), then StateSkill::FUN_1417ec630 with the
+    /// packet's two flags (<see cref="OwnSyncStep"/>).
     /// </summary>
     void OwnSkillSync(Ms2.Net.Packets.SkillSync s)
     {
@@ -2327,6 +2327,7 @@ public partial class HudScene
         if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion)
         {
             ownCast.Rotation = s.Rotation;
+            player.SetMoveVector(new Vector3(s.Move.X, s.Move.Y, s.Move.Z));
             OwnSyncStep(player, s.A, s.B);
             return;
         }

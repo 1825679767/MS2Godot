@@ -677,20 +677,21 @@ public class SkillCastTests
         var r = SkillCast.Request(w, c, Req(100), _ => 100).Record;
         r.TargetDistance = 4.5f;
         var sent = new ChargeSync();
-        // StateSkill::vfunc_4 (stateskill.cpp:484-487): the owner's rotation, a zero position: the first update sends (:1275)
+        // StateSkill::vfunc_4 (stateskill.cpp:484-487): the owner's rotation, a zero move vector (m_ptSentPos); the move
+        // vector (m_pos98, the move input x +1 left, y +1 forward) differing sends (:1275)
         sent.Reset(new Vector3(0, 0, 90));
-        var at = new Vector3(1, 2, 3);
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at, false, false), Is.EqualTo(new SkillSyncRequest(77, 100, 1, 0,
-            new Vector3(1, 2, 3), new Vector3(0, 1, 0), new Vector3(0, 0, 90), at, false, false, 4.5f)));
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at, false, false), Is.Null, "nothing changed");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, false, false)?.OwnerPosition, Is.EqualTo(at + Vector3.UnitX), "the owner moved");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, false)?.Charging, Is.True, "charging");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, true)?.Loop, Is.True, "the loop");
+        var move = new Vector3(0, 1, 0);
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move, false, false), Is.EqualTo(new SkillSyncRequest(77, 100, 1, 0,
+            new Vector3(1, 2, 3), new Vector3(0, 1, 0), new Vector3(0, 0, 90), move, false, false, 4.5f)));
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move, false, false), Is.Null, "nothing changed");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, false, false)?.Move, Is.EqualTo(move + Vector3.UnitX), "the move input turned");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, false)?.Charging, Is.True, "charging");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, true)?.Loop, Is.True, "the loop");
         r.Rotation = new Vector3(0, 0, 45);
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, true)?.Rotation, Is.EqualTo(r.Rotation), "the record turned");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, true)?.Rotation, Is.EqualTo(r.Rotation), "the record turned");
         sent.Reset(new Vector3(0, 0, 45));
         Assert.That(SkillCast.SyncIfChanged(sent, new CastRecord { Skill = r.Skill, Level = r.Level, Rotation = r.Rotation }, Vector3.Zero, false, false),
-            Is.Null, "an owner at the origin with the same rotation: the first update sends nothing");
+            Is.Null, "no move input with the same rotation: the first update sends nothing");
 
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100000; i++) SkillCast.SyncIfChanged(sent, r, Vector3.Zero, false, false); }), Is.LessThan(512), "100000 unchanged updates");
     }
