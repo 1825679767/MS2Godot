@@ -123,6 +123,30 @@ public class UgcBannerDialogTests
         Assert.That(changed, Is.EqualTo(new[] { ("b1", false, (int)UgcBannerObject.HiddenCollisionGroup) }));
     }
 
+    /// <summary>FUN_141b36a60 (uiugcbannerdialog.cpp:803-808) pays with FUN_14036d710(99) (featuremanager.cpp:878-891): feature
+    /// 99 counts only with feature 0x43 (RedMerat) on too, so 99 alone keeps the merat pay type 3 and its icon.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void BannerPayTypeNeedsTheRedMeratFeatureToo(string set)
+    {
+        var (packs, _) = Data();
+        var tables = GameTables.Shared(packs, "en");
+        var on = new HashSet<int>();
+        var mgr = new UgcManager(new EmptyFiles(), tables) { FeatureEnabled = on.Contains };
+        var dlg = new UgcBannerDialogController(mgr);
+
+        on.Add(99);
+        Assert.That(dlg.PayType(), Is.EqualTo(3), "feature 99 alone");
+        Assert.That(mgr.FormatPrice(dlg.PayType(), 30), Does.Contain("export_common_icon_merat'"), "feature 99 alone");
+
+        on.Add(Feature.RedMerat);
+        Assert.That(dlg.PayType(), Is.EqualTo(10), "features 0x43 and 99");
+        Assert.That(mgr.FormatPrice(dlg.PayType(), 30), Does.Contain("export_common_icon_rbmerat'"), "features 0x43 and 99");
+
+        on.Remove(99);
+        Assert.That(dlg.PayType(), Is.EqualTo(3), "feature 0x43 alone");
+    }
+
     [Test]
     [NonParallelizable]   // sets the process-wide CMsTime zone
     public void UgcManagerBannerFlowBuildsTimeReserveRowsAndPreReserves()

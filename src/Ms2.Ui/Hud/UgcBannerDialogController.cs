@@ -410,8 +410,9 @@ public sealed class UgcBannerDialogController : UiController, IMessageBoxListene
         if (!IsClosed && Host?.Entity != null) Host.Invoke(Host.Entity, "dirtyReserveList");
     }
 
-    /// <summary>FUN_141b36a60 (@0x141b36a60, uiugcbannerdialog.cpp:803-808): feature 99 (RedMeratUGCBanner) -> 10, else 3.</summary>
-    public int PayType() => Manager.FeatureEnabled(99) ? 10 : 3;
+    /// <summary>FUN_141b36a60 (@0x141b36a60, uiugcbannerdialog.cpp:803-808): FUN_14036d710(99) (featuremanager.cpp:878-891) =
+    /// feature 0x43 (RedMerat) and feature 99 (RedMeratUGCBanner) -> 10, else 3.</summary>
+    public int PayType() => Manager.FeatureEnabled(Feature.RedMerat) && Manager.FeatureEnabled(99) ? 10 : 3;
 
     /// <summary>atoi(s.Mid(start, count)): leading white space, a sign, then the digits; 0 when there are none.</summary>
     static int Atoi(string s, int start, int count)
