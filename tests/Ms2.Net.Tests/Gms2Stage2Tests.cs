@@ -227,6 +227,29 @@ public class Gms2Stage2Tests {
         Assert.That(r.Available, Is.EqualTo(0));
     }
 
+    // CSearchGuildJoin::ReadStream (@0x1404c8be0) and the fork's GuildPacket.ListGuilds write the entry as id, name, mark, the
+    // trophy triple, member count (f44), capacity (f30), exp (f34), master account id (f48), master id (f50), master name (f58).
+    // The GMS2 reader reads the same order, so the same bytes give the same entry on both profiles.
+    [Test]
+    public void TheGuildSearchEntryReadsTheSameFieldsOnBothProfiles() {
+        static ByteWriter Body(byte type, bool flag) {
+            var w = new ByteWriter();
+            w.WriteByte(type); w.WriteInt(1);
+            if (flag) w.WriteBool(true);
+            w.WriteLong(70); w.WriteUnicodeString("Gname"); w.WriteUnicodeString("mk");
+            w.WriteInt(1); w.WriteInt(2); w.WriteInt(3);
+            w.WriteInt(11); w.WriteInt(22); w.WriteInt(33);
+            w.WriteLong(80); w.WriteLong(90); w.WriteUnicodeString("Mst");
+            return w;
+        }
+        // the KMS list entry has the same flag byte in front (the list skips empty slots on both)
+        var kms = GuildMessage.Read(Reader(Body(0x57, true)), ProtocolProfile.Kms2525).Results.Single();
+        var gms = GuildMessage.Read(Reader(Body(85, true)), Gms).Results.Single();
+        foreach (var g in new[] { kms, gms })
+            Assert.That((g.GuildId, g.Name, g.Mark, g.TrophyTotal, g.MemberCount, g.Capacity, g.Exp, g.MasterAccountId, g.MasterId, g.MasterName),
+                Is.EqualTo((70L, "Gname", "mk", 6, 11, 22, 33, 80L, 90L, "Mst")));
+    }
+
     [Test]
     public void EveryRecordedGms2FieldAddPetIsReadWhole() {
         var all = Gms2Sniffs.Inbound("gms2", Gms.Number(Inbound.FieldAddPet));
