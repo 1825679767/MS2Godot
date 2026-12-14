@@ -70,6 +70,8 @@ public sealed class PopupNpcTalkController : UiController
     public event Action<int> OpeningBanner;
     /// <summary>FUN_141924680 on a dialog whose movie is not loaded (m_30 null): the host opens the movie.</summary>
     public event Action OpenRequested;
+    /// <summary>FUN_141924680's ClosePopupMenu (uidialog.cpp:447-450): the field's popup menu closes each time the dialog is asked to open.</summary>
+    public event Action ClosePopupMenu;
 
     // ---- the dialog's state ---------------------------------------------------------------------------------------------
 
@@ -155,12 +157,13 @@ public sealed class PopupNpcTalkController : UiController
     }
 
     /// <summary>
-    /// UIDialog::FUN_141924680 (uidialog.cpp:445): vfunc_65 opens only a closed dialog (vfunc_55, uidialog.cpp:487) and marks
-    /// it open (m_68 0), so a second call while it loads does nothing. STILL-OPEN: the vfunc_58 local player test and
-    /// ClosePopupMenu are not ported.
+    /// UIDialog::FUN_141924680 (uidialog.cpp:445-453): ClosePopupMenu, then vfunc_65 opens only a closed dialog (vfunc_55,
+    /// uidialog.cpp:487) and marks it open (m_68 0), so a second call while it loads does nothing. Its first test, vfunc_58 (m_88)
+    /// with no local player, never holds here: UIPopupNpcTalkDialog's ctor (@0x140e76460) leaves m_88 at the UIDialog ctor's 0.
     /// </summary>
     void Open()
     {
+        ClosePopupMenu?.Invoke();
         if (opening || !IsClosedOrUnhosted) return;
         opening = true;
         OpenRequested?.Invoke();
@@ -264,8 +267,8 @@ public sealed class PopupNpcTalkController : UiController
     /// <summary>
     /// vfunc_13 (:@0x140e76e70), on an open dialog (not vfunc_55): Esc queues the opening banner of a quest that is not
     /// complete and closes (vfunc_69: vfunc_71 is 0); the talk key moves to the next line and past the last one finishes and
-    /// closes (a missing quest, state 0, does not close here). It returns 0: the key is not taken. STILL-OPEN: the vfunc_56
-    /// test (UIDialog flag 0, uidialog.cpp:494) is not ported; this dialog does not set the flag that is known.
+    /// closes (a missing quest, state 0, does not close here). It returns 0: the key is not taken. Its vfunc_56 test (UIDialog
+    /// flag 0, uidialog.cpp:494) never holds here: the ctor (@0x140e76460) does not call SetFlag(0, 1), so the bit stays clear.
     /// </summary>
     public void Key(PopupKey key)
     {

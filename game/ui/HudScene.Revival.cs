@@ -54,7 +54,10 @@ public partial class HudScene
     /// <summary>ClosePopupMenu of MyPC::vfunc_137's dead branch (mypc.cpp:1354). The popup menu is no dialog (UiController.Close
     /// returns at once for it), so the close is its own ClosePopup, which gives the move and skill keys it took back: a menu left up
     /// at the death would hold the pc still through the revive.</summary>
-    void ClosePopupMenuOnDeath()
+    void ClosePopupMenuOnDeath() => ClosePopupMenu();
+
+    /// <summary>ClosePopupMenu: the open field popup menu closes and gives back what it held.</summary>
+    public void ClosePopupMenu()
     {
         if (popupMenu is { IsClosed: false }) popupMenu.ClosePopup();
     }

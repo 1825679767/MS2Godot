@@ -117,6 +117,7 @@ public sealed partial class NpcTalk
             },
         };
         c.OpenRequested += OpenPopupMovie;
+        c.ClosePopupMenu += () => (GetTree()?.CurrentScene as Ms2Godot.Ui.HudScene)?.ClosePopupMenu();
         c.OpeningBanner += q =>
         {
             GD.Print($"npc talk popup: quest {q}: the fame contents opening banner");
