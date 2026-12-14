@@ -23,6 +23,8 @@ namespace Ms2Godot.Tests;
 ///   (when it was on the ground) and hands it its moving platform anchor.
 /// - a PvP death (StateDead::vfunc_4, statedead.cpp:113-171): with a PvP point the PC revives in place (body shown, no tomb,
 ///   MODEPVP_DEAD of its team); without one, on a field with no auto revival, DEAD and the tomb.
+/// - an npc's name tag takes its maid title at its first drawn frame and keeps it when the maid record changes later
+///   (UIHudEntity::vfunc_15, uihudentity.cpp:362-398; FUN_141a5ff60, uinametag.cpp:540).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -54,6 +56,7 @@ public partial class RemoteCloseOutCheck : Node3D
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
         if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); PvpDeath(); }
+        MaidTagRetitle();
         GlyphRescale();
         PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
@@ -263,6 +266,36 @@ public partial class RemoteCloseOutCheck : Node3D
     /// glyph rasters (font size, label scale, shadow) of a tag built at that window; the round trip returns to the first;
     /// the first window's rasters were not the new window's (so the compare is not empty). The head bar clip has no text.
     /// </summary>
+    /// <summary>The npc's tag takes the maid's title the field holds when the tag is first drawn (UIHudEntity::vfunc_15 -> vfunc_5,
+    /// setData with CNpc::GetTitle), and keeps its text when the maid changes after that (no dirty mark follows a maid packet).</summary>
+    void MaidTagRetitle()
+    {
+        var tags = new LiveNameTags(packs);
+        AddChild(tags);
+        string title = "first";
+        tags.MaidTitle = (uid, function) => uid == 7 ? title : function;
+        var row = new Ms2.Formats.World.NpcRow { Id = 1, Name = "Maid", Nametag = true, Function = "Fn" };
+        Node3D Npc(string name, long uid)
+        {
+            var root = new Node3D { Name = name }; var visual = new Node3D { Name = "V" };
+            visual.AddChild(new Node3D { Name = "Model" });
+            AddChild(root); root.AddChild(visual);
+            tags.AddNpc(root, visual, row, maidUid: uid);
+            return root;
+        }
+        var a = Npc("MaidA", 7);
+        var plain = Npc("Plain", 0);
+        title = "second";   // the maid's record changed before the tag was ever drawn
+        Check(tags.ShownGuild(a) == "first", $"the tag built with '{tags.ShownGuild(a)}', want the title the maid had when it was added");
+        tags.TitleOnShow(a);
+        Check(tags.ShownGuild(a) == "second", $"the first drawn frame shows '{tags.ShownGuild(a)}', want the maid's title then");
+        title = "third";   // a maid packet after the first drawn frame: no dirty mark
+        tags.TitleOnShow(a);
+        Check(tags.ShownGuild(a) == "second", $"a maid change after the first drawn frame retitled the tag to '{tags.ShownGuild(a)}'");
+        tags.TitleOnShow(plain);
+        Check(tags.ShownGuild(plain) == "Fn", $"an npc with no maid shows '{tags.ShownGuild(plain)}', want its function name");
+    }
+
     void GlyphRescale()
     {
         var constants = Ms2.Ui.FeatureElements.Constants(packs);

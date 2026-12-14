@@ -31,6 +31,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public Node3D Root; public Func<Vector3> Anchor; public MovieClipNode Node; public float Offset;
         public float Extra;                           // a pc's m_f170 (the emotion states' offsetNameTag)
         public NpcRow Row; public bool Dead;          // npcs
+        public long MaidUid; public bool TitleDirty;  // npcs with a maid: CNpc m_nE48 and the entity's dirty flag (m_48) until its first drawn frame
         public Node3D Model; public string Dummy;     // npcs: the model the tag hangs from and its dummy (UINameTag::Entity m_28)
         public bool Hidden;                           // the actor's hidden flag (m_unk_b0, its hide reasons)
         public bool BuffHidden;                       // its buff list's IsHidden (FUN_141674bc0)
@@ -148,8 +149,31 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         Add(new Tag
         {
             Root = root, Node = node, Offset = npcOffset, Row = row, Color = color, Model = model, Dummy = UiDummy,
+            MaidUid = maidUid, TitleDirty = maidUid > 0,
             Anchor = () => DummyAnchor.Point(row.EffectDummies, UiDummy, model, "Scene Root") ?? root.GlobalPosition,
         });
+    }
+
+    /// <summary>
+    /// The title the tag shows when it is first drawn: UIHudEntity::vfunc_15 (uihudentity.cpp:362-398) calls the entity's
+    /// vfunc_5 (UINameTag::Entity::FUN_141a5ff60, setData with CNpc::GetTitle, uinametag.cpp:540) for a dirty entity once it is
+    /// in range and in view, so a maid the field holds by then (FieldMaid, CFieldMaidManager::OnPacket) is the one the tag shows;
+    /// nothing marks an npc's tag dirty again when its maid changes later (the client's dirty marks are the pc's level / name
+    /// events, a pet's rename, the name tag option and the field properties), so a built tag keeps its text.
+    /// </summary>
+    void TitleOnShow(Tag t)
+    {
+        if (!t.TitleDirty) return;
+        t.TitleDirty = false;
+        if (t.Row == null || t.MaidUid <= 0 || MaidTitle == null) return;
+        string guild = MaidTitle(t.MaidUid, t.Row.NameTagGuild);
+        if (guild != LineText(t.Node.FindClip("m_guild"))) NpcPresence.SetLabel(t.Node.FindClip("m_guild"), guild ?? "", null, t.Color);
+    }
+
+    /// <summary>The first drawn frame of the npc's tag (the test's view of <see cref="TitleOnShow(Tag)"/>).</summary>
+    public void TitleOnShow(Node3D root)
+    {
+        if (root != null && tags.TryGetValue(root, out var t)) TitleOnShow(t);
     }
 
     /// <summary>The npc's hidden flag (GameObject::FUN_14123c660, m_unk_b0): UIHudEntity::Entity::vfunc_8
@@ -446,6 +470,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
             bool on = layer && !t.Hidden && Shown(t) && t.Ride is not { NameTagHide: true } && NpcPresence.InRange(d) && !StateHidden(t) && !camera.IsPositionBehind(head);
             t.Node.Visible = on;
             if (!on) continue;
+            TitleOnShow(t);
             t.Node.Modulate = new Color(1, 1, 1, NpcPresence.TagAlpha(d));
             var p = camera.UnprojectPosition(head);
             p.Y += (t.Offset + t.Extra + (t.Ride?.NameTagOffsetY ?? 0) + (field == null ? 0 : PlayerNameTag.PitchShift(field, head))) * u;
