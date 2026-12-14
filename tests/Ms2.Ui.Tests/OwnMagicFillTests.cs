@@ -158,6 +158,21 @@ public class OwnMagicFillTests
     }
 
     [Test]
+    public void AContinueRoundEmptiesThePointGroups()
+    {
+        // CSkillRecord::SendSkill (skillrecord.cpp:441-450): each held round's mode 3 empties m_targets, so the round's attack
+        // hits the targets the round before already hit (GitHub issue #152: a held skill hit once, then only paid its cost)
+        var r = Record("<attack point=\"Hit_01\" targetCount=\"5\" pointGroupID=\"3\">" + Box + "<arrow nonTarget=\"1\"/></attack>");
+        var objects = new[] { Me(), Mob(7, 0, -150), Mob(9, 0, -100) };
+        Assert.That(Run(r, Tags(0), objects).Single().Targets.Count, Is.EqualTo(2));
+        var round = SkillCast.SendSkill(r, 1000);
+        Assert.That((round.CastId, r.SendCount, r.HasTarget(3, 7), r.HasTarget(3, 9)), Is.EqualTo((r.CastId, 4, false, false)));
+        var next = Run(r, Tags(0), objects).Single();
+        Assert.That((next.Targets.Select(t => t.Id).OrderBy(i => i), next.SendCount), Is.EqualTo((new[] { 7, 9 }, 4)));
+        Assert.That(Run(r, Tags(0), objects), Is.Empty, "within a round the group still drops what it hit");
+    }
+
+    [Test]
     public void AnEarlierCastsMagicKeepsItsPointGroupWhileItsRecordIsKept()
     {
         // MyPC::vfunc_102 (mypc.cpp:1214) keeps every started cast with a sequence; the fill finds the magic's cast by its id
