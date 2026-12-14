@@ -1537,6 +1537,94 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public Func<bool> GuildExpEventRunning = () => false;
     bool IsGuildExpEventRunning() => GuildExpEventRunning();
 
+    /// <summary>CGameEventValueGuildExp::GetRate (gameevent.cpp:3290), read as an unsigned value by the gauge tooltip. Default: no event.</summary>
+    public Func<int> GuildExpRate = () => 0;
+    /// <summary>The tooltip's raid line is added with this feature (IsFeatureEnabled(0x79)).</summary>
+    public const int RaidFeature = 0x79;
+
+    /// <summary>
+    /// vfunc_45 (@0x141962650, uiguilddialog.cpp:431-562): the movie's "getTooltip" by the name of the control: campionship_grade (the
+    /// seven grades' names and points of the season, none without one), member_memo (the member's memo, align 5), m_expInfo and
+    /// m_goldInfo (the info texts, with the raid line under feature 0x79; align 1), m_guildLevelGauge (the exp of the level, with the
+    /// event bonus; align 1) and m_participate (the local player's two counts).
+    /// </summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args == null || args.Length == 0) return null;
+        switch (Rt.ToString(args[0]))
+        {
+            case "campionship_grade":
+            {
+                var obj = new AsTooltip { ["tooltip"] = "guild_champion_ship_tooltip" };
+                obj.SetTooltipAlign(7);
+                for (int grade = 1; grade < 8; grade++)
+                {
+                    var season = Book.GetSeason();
+                    if (season.Id == 0) return null;
+                    obj["rankName" + grade] = ClientFormat.Format("{0}", StringTableText(0x2d, grade));
+                    obj["score" + grade] = ClientFormat.Format(Common(0x3f7), season.GetRankPoints(grade));
+                }
+                return obj;
+            }
+            case "member_memo":
+            {
+                if (args.Length < 2 || Book.FindMemberByName(Rt.ToString(args[1])) is not { } member || member.Memo.Length < 1) return null;
+                return TextTooltip(member.Memo, 5);
+            }
+            case "m_expInfo":
+            {
+                string text = CommonByKey("s_guild_ui_info_guild_exp_tooltip");
+                if (FeatureEnabled(RaidFeature)) text += CommonByKey("s_guild_ui_info_guild_raid_tooltip");
+                return TextTooltip(text, 1);
+            }
+            case "m_goldInfo":
+            {
+                if (Book.Property(Book.GuildLevel) is not { } property) return null;
+                string text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_fund_tooltip"), GroupText((int)property.FundMax));
+                if (FeatureEnabled(RaidFeature)) text += CommonByKey("s_guild_ui_info_guild_raid_tooltip");
+                return TextTooltip(text, 1);
+            }
+            case "m_guildLevelGauge": return GuildLevelGaugeTooltip();
+            case "m_participate":
+            {
+                if (PlayerName() is not { } name || Book.FindMemberByName(name) is not { } member) return null;
+                return TextTooltip(ClientFormat.Format(Common(0x3f6), member.Fe0, member.Fe4), -1);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>ASTooltip(1, 2) with the text: the align is set when given (-1: not set); none for an empty text.</summary>
+    static AsTooltip TextTooltip(string text, int align)
+    {
+        var tip = new AsTooltip();
+        if (align >= 0) tip.SetTooltipAlign(align);
+        return tip.ApplyTextTooltip(text) ? tip : null;
+    }
+
+    /// <summary>The "m_guildLevelGauge" case (uiguilddialog.cpp:504-538): the exp the guild has of its level and what the level needs;
+    /// with a guild exp event the bonus factor (1 + rate / 10000, one decimal unless whole) is in the text; the last level says it is the max.</summary>
+    AsTooltip GuildLevelGaugeTooltip()
+    {
+        int exp = Book.Info?.Exp ?? 0;
+        int level = LevelByExp(exp);
+        if (level <= 0) return null;
+        int prev = AccumExp(level - 1), next = AccumExp(level);
+        int need = next - prev, have = exp - prev;
+        float bonus = 1.0f + (float)(uint)GuildExpRate() / (float)GuildBook.BonusRateScale;
+        string text;
+        if (bonus > 1.0f)
+        {
+            int tenth = (int)(bonus * 10.0f);
+            string shown = tenth % 10 > 0 ? bonus.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                                          : bonus.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_exp_event"), shown, have, need);
+        }
+        else text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_exp"), have, need);
+        if (MaxLevel() == level) text = CommonByKey("s_guild_ui_info_guild_exp_max");
+        return TextTooltip(text, 1);
+    }
+
     /// <summary>UIGuildDialog::SetGuildExpEvent (@0x14196e270, uiguilddialog.cpp:2073): "setGuildExpEvent"(show) on the Info page when it
     /// exists. CGuildManager::SetGuildExpEvent (@0x1413bd640) calls it from GameEventGuildExp::OnStart and vfunc_6 (gameevent.cpp:3350-3362).</summary>
     public void SetGuildExpEvent(bool show)

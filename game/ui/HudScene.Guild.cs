@@ -182,6 +182,7 @@ public partial class HudScene
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 GuildChampionshipOpen = ChampionshipOpen,
                 GuildExpEventRunning = () => Ms2Godot.Net.LiveSession.Instance?.GuildEvents.ExpEventRunning == true,   // IsGuildExpEventRunning
+                GuildExpRate = () => Ms2Godot.Net.LiveSession.Instance?.GuildEvents.ExpRate ?? 0,   // CGameEventValueGuildExp::GetRate
                 OpenDungeonRoomDialog = type => OpenDungeonRoom(d => { d.SetGroupType(type); return true; }),   // uiguilddialog.cpp:1230
                 JobName = t.JobName,
                 MapName = id => t.MapName(id) ?? id.ToString(),
