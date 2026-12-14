@@ -251,6 +251,8 @@ public partial class SetupScreen : Control
             if (packs != null)
                 try
                 {
+                    // the phase first: the file's key hashes the map, texture and effect archives before any model is read
+                    progress("Reading the lamps", 0);
                     var rep = LampHeads.BuildAll(packs, lampSpec, System.Math.Max(1, System.Environment.ProcessorCount - 1), f => progress("Reading the lamps", f));
                     if (!rep.Current)
                         EngineCalls.Print($"lamp heads built: {rep.Read} models ({rep.Failed} failed), {rep.Bytes / 1024.0:F0} KB in {rep.Seconds:F1} s on {rep.Threads} threads");
