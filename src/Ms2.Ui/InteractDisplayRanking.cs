@@ -24,8 +24,9 @@ public sealed class InteractDisplayRanking
     /// and finds the scene graph's object of that name, ugcmanager_4.cpp:2409-2436).</summary>
     public const string DecalMeshProperty = "Index00MeshName";
 
-    /// <summary>An interact object entity with a decal mesh name: the field draws its picture mesh apart from the other copies
-    /// of its model, so each board can show its own picture.</summary>
+    /// <summary>An interact object entity with a decal mesh name: a display image's ranking board or a guild poster (both get
+    /// their picture through CUgcManager::FUN_141888770). The field draws that mesh apart from the other copies of its model, so
+    /// each one can show its own picture.</summary>
     public static bool IsBoard(FieldEntity e) =>
         e != null && LiveInteractObjects.IsInteractEntity(e) && !string.IsNullOrEmpty(e.Get(DecalMeshProperty));
 

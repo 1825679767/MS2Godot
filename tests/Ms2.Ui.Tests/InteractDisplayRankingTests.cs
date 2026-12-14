@@ -268,4 +268,41 @@ public class InteractDisplayRankingTests
         Assert.That(boards, Is.EqualTo(45));
         Assert.That(bad, Is.Empty);
     }
+
+    /// <summary>The guild houses (66100001_gd to 66100015_gd), which hold the guild posters.</summary>
+    static readonly string[] GuildHouseMaps = Enumerable.Range(1, 15).Select(n => $"661000{n:00}_gd").ToArray();
+
+    /// <summary>The whole list of the other decal entities (needs MS2_DATA): <see cref="InteractDisplayRanking.IsBoard"/> takes
+    /// every interact object with a decal mesh name, and besides the display images those are exactly the 38 guild posters
+    /// (kind 7, flats ID_19100001_/2_/3_) of the guild houses, which the client fills through the same CUgcManager::FUN_141888770.
+    /// A new decal kind would get a draw group of its own unseen, so the count is pinned.</summary>
+    [Test, GameData]
+    public void TheOtherDecalEntitiesAreTheGuildPosters()
+    {
+        using var packs = new Ms2.Formats.Pack.PackSet(DataSets.Dir());
+        var flats = new FlatLibrary(packs);
+        var table = InteractObjectTable.Shared(packs);
+        var lines = new List<string>();
+        var bad = new List<string>();
+        int posters = 0;
+        foreach (var name in BoardMaps.Concat(GuildHouseMaps))
+        {
+            var map = FieldMap.Load(packs, flats, name);
+            int registered = 0;
+            foreach (var (e, row, id) in LiveInteractObjects.Registered(map.Entities, table))
+            {
+                if (!InteractDisplayRanking.IsBoard(e)) continue;
+                registered++;
+                if (row.Type == InteractObjectMessage.KindDisplayImage) continue;
+                lines.Add($"{name} {row.Id} {id} kind {row.Type} flat {e.Flat?.Name}");
+                if (row.Type == InteractObjectMessage.KindGuildPoster) posters++;
+                else bad.Add($"{name} {id}: kind {row.Type} has a decal mesh name");
+            }
+            int decalEntities = map.Entities.Count(InteractDisplayRanking.IsBoard);
+            if (decalEntities != registered) bad.Add($"{name}: {decalEntities - registered} decal entities without an interact row");
+        }
+        TestContext.WriteLine($"{posters} guild posters:\n" + string.Join("\n", lines));
+        Assert.That(posters, Is.EqualTo(38));
+        Assert.That(bad, Is.Empty);
+    }
 }
