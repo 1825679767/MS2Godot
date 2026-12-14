@@ -178,4 +178,27 @@ public class WiringGuardTests
         Assert.That(free, Is.GreaterThan(-1));
         Assert.That(f.Substring(free, home - free), Does.Contain("Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);"), "the tool mode shows the shake");
     }
+
+    /// <summary>The changeCameraAngle key (uiscenegame.cpp:1455-1461, camera.cpp:1241-1248) flips the toggle, and the follow,
+    /// home and local modes' vfunc_11 (targetcameramode.cpp:402-408, homecameramode.cpp:355-360) take m_ac / m_a4 while it is on.</summary>
+    [Test]
+    public void TheChangeCameraAngleKeyFlipsTheToggleAndTheModesTakeItsFov()
+    {
+        var hud = Source("game/ui/HudScene.FieldShortcuts.cs");
+        Assert.That(hud, Does.Contain("if (CameraAngleToggle.IsKey(hudModel.Keys, key))"), "the bound key is read through the key table");
+        Assert.That(hud, Does.Contain("f.ChangeCameraAngle();"));
+        var f = Source("game/scripts/Field.cs");
+        Assert.That(f, Does.Not.Contain("the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle m_240, camera.cpp:1241-1248, 1440-1445) is not ported"));
+        int change = f.IndexOf("public void ChangeCameraAngle()", StringComparison.Ordinal);
+        Assert.That(change, Is.GreaterThan(-1));
+        string body = f.Substring(change, f.IndexOf("void ApplyCameraOption(", change, StringComparison.Ordinal) - change);
+        Assert.That(body, Does.Contain("Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)"), "the follow mode only");
+        Assert.That(body, Does.Contain("cameraAngleOn = !cameraAngleOn;"));
+        Assert.That(body, Does.Contain("((World.ILocalCameraFollow)this).Retarget(null);"), "vfunc_33's vfunc_10: the re-target");
+        int follow = f.IndexOf("void SetFollowFov(float fov)", StringComparison.Ordinal);
+        Assert.That(f.Substring(follow, 120), Does.Contain("fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);"), "the follow and home fov");
+        Assert.That(f, Does.Contain("local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov))"), "the local mode's inherited vfunc_11");
+        Assert.That(f, Does.Contain("if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);"), "the option save on the local mode");
+        Assert.That(f, Does.Contain("modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));"), "the field load (FUN_140aeb070)");
+    }
 }

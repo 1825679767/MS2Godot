@@ -73,8 +73,8 @@ public sealed class BossTargetCamera
         yaw = data.HAngleDeg * 3.1415927f / 180f;
         // the base preset's vfunc_16 and vfunc_18 (cameramode.cpp:194-210, targetcameramode.cpp:420-425): m_54 and the zoom
         // heights, which a local mode built over this one copies.
-        // STILL-OPEN: vfunc_16's m_b0 with the changeCameraAngle toggle on (CameraMgr::FUN_140af01d0, camera.cpp:1441-1445); the
-        // client's m_b0 (+0xb0) is never written (CTargetCameraMode ctor @0x14183a020 skips it), so its value is not recoverable.
+        // With the changeCameraAngle toggle on (CameraMgr::FUN_140af01d0) vfunc_16 takes m_b0, which the client never writes
+        // (uninitialised heap memory, see CameraAngleToggle): deviation, ours keeps the preset's distance.
         farthest = data.Distance;
         zoomOutHeight = data.ZoomOutHeightOffset;
         zoomInHeight = data.ZoomInHeightOffset;

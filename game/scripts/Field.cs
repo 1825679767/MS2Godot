@@ -525,7 +525,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         zoom.Setting = cam;
         zoom.Reset();
         var camOption = GameOptions.Current.CameraOption;
-        modeFov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode);
+        // CameraMgr::FUN_140aeb070 (camera.cpp:911-912): the fov step's fov through the follow mode's vfunc_11, so m_ac while
+        // the changeCameraAngle toggle is on (CameraAngleToggle)
+        modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));
         Fade.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(camOption));   // MyPC::vfunc_10 (mypc.cpp:1001)
         try
         {
@@ -1314,22 +1316,45 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// until the next option save; here the follow mode keeps the new one too.</summary>
     void SetCurrentModeFov(float fov)
     {
-        if (TriggerCamera?.Local is { } local) local.SetFov(fov);
+        // the local mode's vfunc_11 is CTargetCameraMode's (m_ac with the toggle on); the lock, fly-by and action modes' is not
+        if (TriggerCamera?.Local is { } local) local.SetFov(Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov));
         else if (TriggerCamera is { RunsModeSetting: true } tc) tc.SetActiveFov(fov);
         SetFollowFov(fov);
     }
 
     // CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on the follow mode: m_setting.m_0, and the
-    // camera's fov while this mode places it. STILL-OPEN: the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle
-    // m_240, camera.cpp:1241-1248, 1440-1445; set by the key action 0x493f6, uiscenegame.cpp:1455-1458, a row of the options input
-    // page 13 with no default key) is not ported: the toggle also makes vfunc_16 and vfunc_33 read m_b0 (+0xb0), which the client
-    // never writes (ctor @0x14183a020), so the camera it shows has no recoverable distance and the fov is always the given one.
+    // camera's fov while this mode places it; m_ac (40) in place of the given fov while the changeCameraAngle toggle is on
+    // (CameraMgr::FUN_140af01d0, camera.cpp:1440-1445). The home mode's vfunc_11 (homecameramode.cpp:355-360) does the same
+    // with m_a4 (40), and the home mode shows this fov here.
     void SetFollowFov(float fov)
     {
+        fov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, fov);
         modeFov = fov;
         if (camera == null || triggerCameraShown) return;
         camera.Fov = fov;
         RasterOrigin();
+    }
+
+    /// <summary>CameraMgr m_240, the changeCameraAngle toggle (<see cref="Ms2.Ui.CameraAngleToggle"/>): CameraMgr is one for the
+    /// session and the field leave (FUN_140aead90) does not clear it, so it is static here.</summary>
+    static bool cameraAngleOn;
+
+    /// <summary>The changeCameraAngle toggle is on (CameraMgr::FUN_140af01d0).</summary>
+    public static bool CameraAngleOn => cameraAngleOn;
+
+    /// <summary>
+    /// UISceneGame::vfunc_13's changeCameraAngle key (uiscenegame.cpp:1455-1461): with the field camera set up, CameraMgr::
+    /// FUN_140aefa70 (camera.cpp:1241-1248) flips m_240 when the follow mode is current, then runs its vfunc_33
+    /// (targetcameramode.cpp:473-494): vfunc_16 sets the farthest distance (the option's m_23c; with the toggle on m_b0, which
+    /// the client never writes: ours keeps the option's, see <see cref="Ms2.Ui.CameraAngleToggle"/>), vfunc_11 the fov (the fov step's,
+    /// or m_ac 40), vfunc_12 the field's yaw (plus m_a8, 0) and vfunc_10 the re-target (m_f0 = 0, SetTarget(target, 1)).
+    /// </summary>
+    public void ChangeCameraAngle()
+    {
+        if (!Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)) return;
+        cameraAngleOn = !cameraAngleOn;
+        SetFollowFov(Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode));
+        ((World.ILocalCameraFollow)this).Retarget(null);
     }
 
     /// <summary>
@@ -1347,7 +1372,11 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, option, MouseMode);
             float scale = Ms2.Formats.Options.CameraOptions.LooseScale(option);
             SetLoose(scale);
-            if (TriggerCamera?.Local is { } local) local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+            if (TriggerCamera?.Local is { } local)
+            {
+                local.ApplyOption(fov, looseFinal, looseNow, looseUpdate);
+                if (cameraAngleOn) local.SetFov(Ms2.Ui.CameraAngleToggle.Fov);   // its vfunc_11 part takes m_ac
+            }
             SetFollowFov(fov);
         }
         Fade?.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(option));

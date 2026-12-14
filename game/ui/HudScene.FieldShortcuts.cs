@@ -30,6 +30,14 @@ public partial class HudScene
                 ShowArenaClosedBox();   // keytable.cpp:813-818
                 return true;
             }
+            // UISceneGame::vfunc_13 (uiscenegame.cpp:1455-1461): action 0x493f6 ("changeCameraAngle", no default key) flips the
+            // camera angle toggle; the key is taken either way
+            if (CameraAngleToggle.IsKey(hudModel.Keys, key))
+            {
+                var f = field ?? Field.Active;
+                if (f != null && IsInstanceValid(f)) f.ChangeCameraAngle();
+                return true;
+            }
             // UISceneGame::vfunc_13 (uiscenegame.cpp:1442-1450): action 0x493ed ("install", default B) toggles build mode
             bool restricted = Ms2.Ui.Guide.GuideManager.Current?.IsRestricted(Ms2.Ui.Guide.GuideLimit.CubeKeyAll) == true;
             var live = Net.LiveSession.Instance;
