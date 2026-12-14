@@ -93,11 +93,35 @@ public static class FieldEffects
     }
 
     /// <summary>
+    /// The shared particle systems of the switched instancings of static models (FieldBuilder.InstancedParticleBatches), one
+    /// world/FieldInstancedParticles each, with each member entity's batch and copy index in <paramref name="copies"/>.
+    /// </summary>
+    public static Node3D BuildInstancedParticles(ModelBuilder builder, List<(EffectScene particles, List<FieldEntity> members)> batches,
+                                                 Dictionary<FieldEntity, (FieldInstancedParticles batch, int copy)> copies)
+    {
+        var root = new Node3D { Name = "FieldInstancedParticles" };
+        int n = 0;
+        foreach (var (scene, members) in batches)
+        {
+            try
+            {
+                var b = new FieldInstancedParticles(builder, scene, members, n) { Name = "Instancing_" + n };
+                root.AddChild(b);
+                for (int i = 0; i < members.Count; i++) copies[members[i]] = (b, i);
+                n++;
+            }
+            catch (Exception ex) { GD.PushWarning($"instanced particles {members[0].ModelName}: {ex.Message}"); }
+        }
+        if (n > 0) GD.Print($"field instanced particles: {n} instancings, {copies.Count} copies: " + string.Join(", ", batches.Select(b => Ms2.Ui.FieldCollision.NifLlid(b.members[0]) + " x" + b.members.Count)));
+        return root;
+    }
+
+    /// <summary>
     /// The particle systems of dynamic field models (FieldBuilder.ParticleEntities). A dynamic entity is updated every tick
     /// on the game clock (FieldBuilder.IsStatic), and its NiPSParticleSystems with it, so each plays as a looping effect at the
     /// entity's position, rotation and scale, with the model's meshes left to the field draw.
     /// </summary>
-    public static Node3D BuildParticles(ModelBuilder builder, List<(FieldEntity entity, EffectScene particles)> list, List<string> staticModels)
+    public static Node3D BuildParticles(ModelBuilder builder, List<(FieldEntity entity, EffectScene particles)> list, IReadOnlyList<string> staticModels)
     {
         var root = new Node3D { Name = "FieldParticles" };
         int n = 0;
@@ -110,7 +134,7 @@ public static class FieldEffects
             }
             catch (Exception ex) { GD.PushWarning($"particles {e.ModelName}: {ex.Message}"); }
         }
-        if (staticModels.Count > 0) GD.Print($"field particles not run, static entities: " + string.Join(", ", staticModels.GroupBy(x => x).Select(g => g.Key + " x" + g.Count())));
+        if (staticModels.Count > 0) GD.Print($"field particles not run, static entities outside a switched instancing: " + string.Join(", ", staticModels.GroupBy(x => x).Select(g => g.Key + " x" + g.Count())));
         if (n > 0) GD.Print($"field particles: {n} entities, {list.Select(x => x.particles).Distinct().Sum(s => s.Systems.Count)} systems in {list.Select(x => x.particles).Distinct().Count()} models: " + string.Join(", ", list.GroupBy(x => x.entity.ModelName).Select(g => g.Key + " x" + g.Count())));
         return root;
     }

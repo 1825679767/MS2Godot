@@ -215,6 +215,21 @@ public sealed class FieldTriggers
         }
     }
 
+    /// <summary>
+    /// The trigger meshes that are copies of a switched instancing's shared particle systems
+    /// (world/FieldEffects.BuildInstancedParticles): each joins its fade target and is set to the object's state now. A
+    /// trigger object without draws stays in its instancing (none in the data: the switched copies are trigger meshes).
+    /// </summary>
+    public void BindInstancedParticles(IReadOnlyDictionary<FieldEntity, (FieldInstancedParticles batch, int copy)> copies)
+    {
+        foreach (var (id, e) in entities)
+        {
+            if (!copies.TryGetValue(e, out var c) || !meshes.TryGetValue(id, out var t)) continue;
+            t.Batch = c.batch; t.Copy = c.copy;
+            c.batch.Set(c.copy, t.Shown);
+        }
+    }
+
     void ShowAttached(int id, bool show)
     {
         if (attachedOther.TryGetValue(id, out var list)) foreach (var fx in list) FieldEffects.Show(fx, show);

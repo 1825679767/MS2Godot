@@ -53,6 +53,11 @@ public sealed partial class TriggerFade : Node
         /// node, a fade overrides its meshes' materials.</summary>
         public FieldProps Props;
         public FieldEntity PropEntity;
+        /// <summary>The instancing whose shared particle systems the entity draws as copy <see cref="Copy"/>
+        /// (FieldTriggers.BindInstancedParticles; null: none). A hide's start and a show's end take the copy out and put it
+        /// back (EntityInstancing::HideEntity / ShowEntity).</summary>
+        public FieldInstancedParticles Batch;
+        public int Copy;
     }
 
     /// <summary>A fading draw: a MultiMesh instance's own copy (<see cref="Draw"/>), or a prop mesh whose material it overrides.</summary>
@@ -115,6 +120,7 @@ public sealed partial class TriggerFade : Node
         }
         t.Props?.SetShown(t.PropEntity, show);
         foreach (var fx in t.Attached) FieldEffects.Show(fx, show);
+        t.Batch?.Set(t.Copy, show);
         t.Shown = show;
     }
 
@@ -148,6 +154,9 @@ public sealed partial class TriggerFade : Node
         else if (t.Shown != show)
         {
             Begin(run);
+            // a hide's start takes the entity out of its instancing (WorldService, worldservice_1.cpp:8377-8379); a show
+            // puts it back only at its end (CEntityShower::vfunc_2, alphaanimation.cpp:640, through Switch)
+            if (!show) t.Batch?.Set(t.Copy, false);
             // STILL-OPEN: SetNodeAlpha runs over the whole scene graph, the attached nifs with it; here an attached effect
             // shows at a show's start and goes at a hide's end, without the alpha
             if (show) foreach (var fx in t.Attached) FieldEffects.Show(fx, true);

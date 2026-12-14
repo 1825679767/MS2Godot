@@ -74,6 +74,7 @@ public sealed partial class EffectInstance : Node3D
         public ShimmerWatch Watch;                                // a shimmer system's (ShimmerPass.Watch), on the culling box
         public float OutsideShown;                                // a shimmer system's shimmer_outside (WithShimmer)
         public Aabb Box; public bool HasBox;                      // the MultiMesh's CustomAabb: every quad drawn so far, grown only (Step)
+        public float[] CopyBuf;                                   // the quads once per copy (DrawCopies), when the effect draws at copies
         public MeshState Shading;                                 // the system's material (ParticleSystemDef.Material) and its shader parameters
         public ParticleColliders.Collider[] Colliders; public int[] Tried; // the active colliders on this step (Step), and the kernel's scratch
         // a mesh-particle system (ParticleSystemDef.MeshParticles; no MultiMesh, no Shading): each live particle's clone, kept
@@ -91,6 +92,9 @@ public sealed partial class EffectInstance : Node3D
         // the client's alpha key (AlphaKeys): Keyed for a blended, sorted quad system; its world bound in this effect's space
         // (QuadBound; HasKey once one is made) and the SortingOffset last written
         public bool Keyed, HasKey; public Vector3 KeyC; public float KeyR, Offset = float.NaN;
+        // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb (DrawCopies); the key's bound, the
+        // merged sphere of the system's bound at every copy (HasCopyKey once one is made, in this effect's space)
+        public Aabb CopyBox; public bool HasCopyBox, HasCopyKey; public Vector3 CopyKeyC; public float CopyKeyR;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -1186,7 +1190,7 @@ void fragment() {
         foreach (var ms in meshes) ms.Placed = false;
         foreach (var ps in systems)
         {
-            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false;
+            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false; ps.HasCopyKey = false;
         }
         Advance(0);
     }
@@ -1675,7 +1679,14 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
             }
-            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+            else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
+            {
+                // one draw for every copy (DrawCopies), where the client draws each copy's: keyed on the merged bound of the
+                // copies (CopyKey), Godot's sort point being the copies' box centre
+                float o = KeyOffset(zg, zs, eye, fwd, ps.CopyKeyC, ps.CopyKeyR, ps.CopyBox.GetCenter());
+                if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
+            }
+            else if (copies == null && ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
             {
                 float o = KeyOffset(zg, zs, eye, fwd, ps.KeyC, ps.KeyR, ps.Box.GetCenter());
                 if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
@@ -1715,10 +1726,28 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
             }
-            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+            else if (ps.Keyed && ps.HasCopyBox && ps.HasCopyKey && ps.Shown && ps.Count > 0)
+                into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
+            else if (copies == null && ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
                 into.Add((ps.Node, zg * ps.KeyC, ps.KeyR * zs, zg * ps.Box.GetCenter(),
                           (ps.Def.WorldSpace ? "world quads" : "local quads") + (ps.Def.HasBoundUpdater ? "" : " stored bound") + (ps.Def.Aligned ? " aligned" : ""),
                           ps.Def.Bound));
+        }
+    }
+
+    /// <summary>Each keyed system drawn at copies now: its node, the written key's bound (CopyKey) and its system's bound at each
+    /// copy, all in world space (checks: the merged bound).</summary>
+    internal void CopyKeyParts(List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)> into)
+    {
+        var zg = z.GlobalTransform;
+        float zs = zg.Basis.Column0.Length();
+        foreach (var ps in systems)
+        {
+            if (ps.Clones != null || !ps.Keyed || !ps.HasCopyKey || !ps.HasKey || copies == null || copyCount == 0) continue;
+            var each = new List<(Vector3, float)>();
+            for (int k = 0; k < copyCount; k++)
+                each.Add((zg * (copies[k] * ps.KeyC), copies[k].Basis.Column0.Length() * ps.KeyR * zs));
+            into.Add((ps.Node, zg * ps.CopyKeyC, ps.CopyKeyR * zs, each));
         }
     }
 
@@ -2438,7 +2467,7 @@ void fragment() {
         if (ps.Count > cap) cap = Math.Min(ps.Pos.Length, Math.Max(16, Math.Max(ps.Count, cap * 2)));
         else if (cap > 16 && ps.Count * 4 < cap) cap = Math.Max(16, cap / 2);
         bool resized = cap != ps.Cap;
-        if (resized) { ps.Cap = cap; ps.MM.InstanceCount = cap; ps.Buf = new float[cap * 20]; }
+        if (resized) { ps.Cap = cap; if (copies == null) ps.MM.InstanceCount = cap; ps.Buf = new float[cap * 20]; }
         var buf = ps.Buf;
         // The system's constants are read once and the per-particle math is written out in floats: the game assembly is built
         // without the optimizer, so each Vector3/Basis operator would be a call. The operations and their order are Godot's
@@ -2564,7 +2593,7 @@ void fragment() {
         }
         if (ProbeOn) seg[4] += System.Diagnostics.Stopwatch.GetTimestamp() - qd;
         long qb = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        if (ps.Count > 0) ps.MM.Buffer = buf;
+        if (ps.Count > 0 && copies == null) ps.MM.Buffer = buf;
         if (key) QuadBound(ps, kf, kRot, k0, k1);
         else if (ps.Keyed && !d.HasBoundUpdater && Usable(sysWorld))
         {
@@ -2597,11 +2626,190 @@ void fragment() {
             float mx = (bx1 - bx0) * 0.25f, my = (by1 - by0) * 0.25f, mz = (bz1 - bz0) * 0.25f;
             ps.Box = new Aabb(new Vector3(bx0 - mx, by0 - my, bz0 - mz), new Vector3(bx1 - bx0 + 2 * mx, by1 - by0 + 2 * my, bz1 - bz0 + 2 * mz));
             ps.HasBox = true;
-            ps.MM.CustomAabb = ps.Box;
+            if (copies == null) ps.MM.CustomAabb = ps.Box;
             if (ps.Watch != null) ps.Watch.Aabb = ps.Box;
         }
         if (ProbeOn) { seg[3] += System.Diagnostics.Stopwatch.GetTimestamp() - qb; seg[5] += ps.Count; }
-        if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
+        if (copies != null) DrawCopies(ps);
+        else if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
+    }
+
+    // the copies this effect is drawn at (SetCopies), each in z's space; null when it draws once, at its own place
+    Transform3D[] copies; int copyCount;
+    // the drawn copies' origins' box and their largest basis scale, for DrawCopies' culling box
+    Aabb copyOrigins; float copyScale;
+
+    /// <summary>
+    /// The effect draws as an instancing's shared particle systems (world/FieldInstancedParticles): each system's particles,
+    /// as this effect simulates them at its own place, are drawn once at each of <paramref name="count"/> places, given in
+    /// z's space (<see cref="CopyDelta"/>), and never at its own place unless one of them is the identity. The client's
+    /// instanced copies hold no particle system of their own: each copy's systems are swapped for an NiMeshHWInstance of
+    /// the instancing source's (EntityInstancing::FUN_1411c58d0, entityinstancing.cpp:226-262; MeshInstancing::Init collects
+    /// every NiMesh of the source, the particle systems with them, meshinstancing.cpp:80-87), so every copy draws the
+    /// source's particles at its own transform. Quad systems only: STILL-OPEN, a mesh-particle system (ps.Clones) still draws
+    /// at the effect's own place (none in an instancing that a trigger switches, in either data set). The copies are drawn
+    /// at the next step: the client's instancing updates its instances when it updates its source (UpdateNodes), and the
+    /// owner steps on the frame the copies change while in view, so a copy is drawn or dropped by the next frame.
+    /// </summary>
+    public void SetCopies(Transform3D[] places, int count)
+    {
+        copies = places; copyCount = count;
+        copyScale = 0;
+        for (int c = 0; c < count; c++)
+        {
+            var b = places[c].Basis;
+            copyScale = Math.Max(copyScale, Math.Max(b.X.Length(), Math.Max(b.Y.Length(), b.Z.Length())));
+            var o = new Aabb(places[c].Origin, Vector3.Zero);
+            copyOrigins = c == 0 ? o : copyOrigins.Merge(o);
+        }
+    }
+
+    /// <summary>The transform in z's space that draws what this effect has at its own place at another placement: both as
+    /// <see cref="Placed"/> gives them, under the same parent.</summary>
+    public static Transform3D CopyDelta(Transform3D own, Transform3D other) => own.AffineInverse() * other;
+
+    /// <summary>
+    /// How far the particle systems reach from z's origin, in z's units: per system the farthest of its world bound (the key
+    /// bound of the last step; before one, the file's bound at the system node's rest place) and its quads' culling box.
+    /// For an owner that culls the systems drawn at copies on the copies' bound (FieldInstancedParticles): the client's
+    /// instancing root bound merges each copy's world bound, its particle systems' with it (NiMeshHWInstance::UpdateWorldBound,
+    /// NiMeshHWInstance.cpp:70-74). A bound updater system's bound before its first step (no particles yet) is taken as none.
+    /// No engine call.
+    /// </summary>
+    public float SystemsReach()
+    {
+        float reach = 0;
+        foreach (var ps in systems)
+        {
+            if (ps.HasKey) reach = MathF.Max(reach, ps.KeyC.Length() + ps.KeyR);
+            else if (ps.Def.Bound is { Length: >= 4 } b)
+            {
+                var w = Transform3D.Identity;
+                for (int i = ps.Def.Node; i >= 0; i = scene.Nodes[i].Parent) w = rest[i] * w;
+                reach = MathF.Max(reach, (w * new Vector3(b[0], b[1], b[2])).Length() + w.Basis.Column0.Length() * b[3]);
+            }
+            if (ps.HasBox)
+            {
+                Vector3 lo = ps.Box.Position.Abs(), hi = ps.Box.End.Abs();
+                reach = MathF.Max(reach, new Vector3(MathF.Max(lo.X, hi.X), MathF.Max(lo.Y, hi.Y), MathF.Max(lo.Z, hi.Z)).Length());
+            }
+        }
+        return reach;
+    }
+
+    /// <summary>z's transform under the effect's parent for an effect at <paramref name="position"/> with
+    /// <paramref name="fileSpace"/> (the effect node takes only the position, z the file-space placement).</summary>
+    public static Transform3D Placed(Vector3 position, Transform3D fileSpace) => new Transform3D(Basis.Identity, position) * (ZUpT * fileSpace);
+
+    /// <summary>Steps the effect by <paramref name="dt"/> seconds now, for one whose owner runs it (process disabled).</summary>
+    public void StepBy(float dt) => Tick(dt);
+
+    /// <summary>Culling boxes written by <see cref="DrawCopies"/> so far (checks).</summary>
+    public static long CopyBoxWrites;
+
+    /// <summary>
+    /// The quads of the last step (ps.Buf, ps.Count) written once per copy, each composed with the copy's transform, with a
+    /// culling box over every copy's: the copies' origins grown by the system's box reach, scaled by the largest copy
+    /// scale (a bound for any rotation, without a box per copy). Runs on a step, never per frame by itself.
+    /// </summary>
+    void DrawCopies(PSys ps)
+    {
+        if (ps.MM == null) return;
+        int n = ps.Count, total = n * copyCount;
+        if (total == 0)
+        {
+            // nothing drawn, so no key: a hidden or empty instancing is not put in the alpha sort list
+            // (NiInstancingUtilities::ComputeWorldBound, NiInstancingUtilities.cpp:1128-1129)
+            ps.HasCopyKey = false;
+            if (ps.LastCount != 0) { ps.MM.VisibleInstanceCount = 0; ps.LastCount = 0; }
+            return;
+        }
+        // sized by the quads drawn, grown by doubling and shrunk under a quarter as the system's own buffer (ps.Cap):
+        // multimesh_set_buffer copies and uploads the whole buffer, so one sized by the capacity once per member of the
+        // instancing (16 quads x 159 footprints a system) cost 0.56 ms a step for about 160 quads a system
+        int cap = ps.CopyBuf == null ? 0 : ps.CopyBuf.Length / 20;
+        if (total > cap) cap = Math.Max(16, Math.Max(total, cap * 2));
+        else if (cap > 16 && total * 4 < cap) cap = Math.Max(16, cap / 2);
+        bool resized = ps.CopyBuf == null || cap * 20 != ps.CopyBuf.Length;
+        if (resized)
+        {
+            ps.CopyBuf = new float[cap * 20];
+            ps.MM.InstanceCount = cap;
+        }
+        float[] src = ps.Buf, dst = ps.CopyBuf;
+        for (int c = 0; c < copyCount; c++)
+        {
+            var dx = copies[c];
+            var b = dx.Basis; var o = dx.Origin;
+            // the 3x4 rows of the copy transform; a buffer row r is (basis row r, origin r)
+            float a00 = b.X.X, a01 = b.Y.X, a02 = b.Z.X, a03 = o.X;
+            float a10 = b.X.Y, a11 = b.Y.Y, a12 = b.Z.Y, a13 = o.Y;
+            float a20 = b.X.Z, a21 = b.Y.Z, a22 = b.Z.Z, a23 = o.Z;
+            for (int i = 0; i < n; i++)
+            {
+                int si = i * 20, di = (c * n + i) * 20;
+                for (int col = 0; col < 4; col++)
+                {
+                    float m0 = src[si + col], m1 = src[si + 4 + col], m2 = src[si + 8 + col];
+                    float t0 = a00 * m0 + a01 * m1 + a02 * m2, t1 = a10 * m0 + a11 * m1 + a12 * m2, t2 = a20 * m0 + a21 * m1 + a22 * m2;
+                    if (col == 3) { t0 += a03; t1 += a13; t2 += a23; }
+                    dst[di + col] = t0; dst[di + 4 + col] = t1; dst[di + 8 + col] = t2;
+                }
+                for (int k = 12; k < 20; k++) dst[di + k] = src[si + k];
+            }
+        }
+        ps.MM.Buffer = dst;
+        if (ps.HasBox)
+        {
+            // the farthest corner of the source's quads from its origin, at the largest copy scale
+            Vector3 lo = ps.Box.Position.Abs(), hi = ps.Box.End.Abs();
+            var reach = new Vector3(MathF.Max(lo.X, hi.X), MathF.Max(lo.Y, hi.Y), MathF.Max(lo.Z, hi.Z)).Length() * copyScale;
+            var box = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
+            // set only when it changes (the box grows only and the copies change on a switch), as Step sets ps.Box
+            if (!ps.HasCopyBox || box != ps.CopyBox) { ps.MM.CustomAabb = ps.CopyBox = box; ps.HasCopyBox = true; CopyBoxWrites++; }
+        }
+        if (ps.Keyed && ps.HasKey) CopyKey(ps);
+        if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
+    }
+
+    /// <summary>
+    /// The alpha key's bound of a system drawn at copies. The client draws each copy's systems as draws of their own, each
+    /// alpha-sorted on its own world bound (the client's frame of 02000331's footprints: one draw per copy and system,
+    /// interleaved per copy with that copy's dot and glow planes; each copy's mesh an NiMeshHWInstance of the source's,
+    /// entityinstancing.cpp:226-262). Here one draw holds every copy, so it takes one key: the system's bound at each copy
+    /// merged as NiBound::Merge merges (NiBound_Win32.cpp:26-67), the first copy's first. It gives the client's order
+    /// against the copies' planes where it was measured (02000331 and 02020130, three cameras: every system on the same
+    /// side of each copy's planes by the copies' own keys as by the shared keys). Between copies it is not the client's
+    /// order: on 02000331 6900-9900 copy pairs per system key the other way, and at the client's camera drawing each copy's
+    /// systems on their own keys moves 0.3% of the pixels by at most 33 of 255, all at the beams' feet (one draw per copy
+    /// costs 8-12 times the draw calls, +0.5-1.8 ms render CPU a frame). STILL-OPEN: the systems' order between copies. The
+    /// system's world bound at its own place (ps.KeyC, ps.KeyR) is its model bound at the source's transform, so each
+    /// copy's is it at the copy's transform in this effect's space. Runs on a step, with the copies' quads (DrawCopies).
+    /// </summary>
+    void CopyKey(PSys ps)
+    {
+        Vector3 c = default; float r = 0;
+        for (int k = 0; k < copyCount; k++)
+        {
+            var dx = copies[k];
+            Vector3 kc = dx * ps.KeyC; float kr = dx.Basis.Column0.Length() * ps.KeyR;
+            if (k == 0) { c = kc; r = kr; }
+            else if (kr != 0) MergeBound(ref c, ref r, kc, kr);
+        }
+        ps.CopyKeyC = c; ps.CopyKeyR = r; ps.HasCopyKey = copyCount > 0;
+    }
+
+    /// <summary>NiBound::Merge (NiBound_Win32.cpp:26-67): the sphere (<paramref name="c"/>, <paramref name="r"/>) grown to hold
+    /// the sphere (<paramref name="bc"/>, <paramref name="br"/>).</summary>
+    internal static void MergeBound(ref Vector3 c, ref float r, Vector3 bc, float br)
+    {
+        var diff = c - bc;
+        float lengthSqr = diff.Dot(diff), deltaRad = br - r, deltaRadSqr = deltaRad * deltaRad;
+        if (deltaRad >= 0 && deltaRadSqr >= lengthSqr) { c = bc; r = br; return; }   // the other sphere holds this one
+        if (deltaRad < 0 && deltaRadSqr >= lengthSqr) return;                       // this sphere holds the other
+        float length = MathF.Sqrt(lengthSqr);
+        if (length > 1e-6f) c = bc + (length - deltaRad) / (2f * length) * diff;   // NiBound::ms_fTolerance
+        r = 0.5f * (br + length + r);
     }
 
     /// <summary>

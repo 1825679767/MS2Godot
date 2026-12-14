@@ -92,8 +92,14 @@ public sealed partial class FieldBuilder
     /// <summary>Visible dynamic Mesh entities whose model holds particle systems, with the model's particles-only effect
     /// scene: world/FieldEffects runs them, as the field's meshes draw the rest of the model.</summary>
     public readonly List<(FieldEntity entity, EffectScene particles)> ParticleEntities = new();
-    /// <summary>The models of static entities with particle systems, which are not run (<see cref="IsStatic"/>).</summary>
+    /// <summary>The models of static entities with particle systems (<see cref="IsStatic"/>): only those of a switched
+    /// instancing run (<see cref="InstancedParticleBatches"/>).</summary>
     public readonly List<string> StaticParticleModels = new();
+    /// <summary>The <see cref="StaticParticleModels"/> of the entities not in <paramref name="run"/> (the switched
+    /// instancings' copies): the ones that draw no particles.</summary>
+    public List<string> StaticParticleModelsNotIn<T>(IReadOnlyDictionary<FieldEntity, T> run) =>
+        staticParticles.Values.SelectMany(s => s.ents).Where(e => !run.ContainsKey(e)).Select(e => e.ModelName).ToList();
+    readonly Dictionary<string, (EffectScene particles, List<FieldEntity> ents)> staticParticles = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Optional: the field load's entity count, bumped as each entity of the set is placed (see <see cref="World.LoadCount"/>).</summary>
     public World.LoadCount Load;
     /// <summary>One drawn copy of a mesh of an entity: instance <see cref="Index"/> of <see cref="Mm"/>.</summary>
@@ -1475,11 +1481,16 @@ public sealed partial class FieldBuilder
                     bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {
-                        // STILL-OPEN: the client updates a static entity once when it enters the world and again on each
-                        // property change such as IsVisible (scenegraphservice.cpp:849-850, 1261, 1495, 1727), so its particle
-                        // emitters run (eff_light_footprint.nif: the beams PCloud01-08, GitHub issue #134); ours never runs
-                        // them. A separate change: it touches every static particle model.
-                        if (IsStatic(e)) StaticParticleModels.Add(e.ModelName);
+                        // a static entity's own particle systems draw nothing (an emitter emits nothing on its first
+                        // update, and a static entity is updated only on entering the world and on a property change);
+                        // those of a switched instancing run as the instancing's (InstancedParticleBatches)
+                        if (IsStatic(e))
+                        {
+                            StaticParticleModels.Add(e.ModelName);
+                            // one instancing per model (llid): the entity class name is shared by every trigger mesh
+                            if (!staticParticles.TryGetValue(llid, out var sp)) staticParticles[llid] = sp = (me.Particles, new List<FieldEntity>());
+                            sp.ents.Add(e);
+                        }
                         else ParticleEntities.Add((e, me.Particles));
                     }
                     if (asEffect) { EffectEntities.Add((e, ea, ee)); playedAsEffect.Add(e); }
@@ -2034,17 +2045,64 @@ public sealed partial class FieldBuilder
         {
             if (!e.Bool("UseInstancing")) { objects.Add(new List<FieldEntity> { e }); continue; }
             if (e.Bool("IsHighPrioAlphaObject") || e.Get("CubeType") == "Fluid") return null;
-            var p = e.Position;
-            var c = e.Numbers("MaterialColor");
-            var colour = c != null && c.Length >= 3 ? new Color((float)c[0], (float)c[1], (float)c[2]) : new Color(0.70588237f, 0.70588237f, 0.70588237f);
-            // Unk_InstancingCell: (int)pos / nCellSize per axis, all zero when the field sets no instancingGrid
-            int g = InstancingGrid;
-            var key = (g != 0 ? (int)(float)p.X / g : 0, g != 0 ? (int)(float)p.Y / g : 0, g != 0 ? (int)(float)p.Z / g : 0,
-                       colour, e.Bool("IsCastingShadow", true), e.Bool("IsReceivingShadow", true));
+            var key = InstancingKey(e);
             if (!batches.TryGetValue(key, out var list)) { batches[key] = list = new List<FieldEntity>(); objects.Add(list); }
             list.Add(e);
         }
         return objects;
+    }
+
+    /// <summary>
+    /// The instancing batch key of a UseInstancing entity (Unk_MeshInstancingConfig::Equals, see <see cref="AlphaObjects"/>):
+    /// the instancing cell, MaterialColor, IsCastingShadow and IsReceivingShadow.
+    /// </summary>
+    (int, int, int, Color, bool, bool) InstancingKey(FieldEntity e)
+    {
+        var p = e.Position;
+        var c = e.Numbers("MaterialColor");
+        var colour = c != null && c.Length >= 3 ? new Color((float)c[0], (float)c[1], (float)c[2]) : new Color(0.70588237f, 0.70588237f, 0.70588237f);
+        // Unk_InstancingCell: (int)pos / nCellSize per axis, all zero when the field sets no instancingGrid
+        int g = InstancingGrid;
+        return (g != 0 ? (int)(float)p.X / g : 0, g != 0 ? (int)(float)p.Y / g : 0, g != 0 ? (int)(float)p.Z / g : 0,
+                colour, e.Bool("IsCastingShadow", true), e.Bool("IsReceivingShadow", true));
+    }
+
+    /// <summary>
+    /// The instancings of static particle models whose shared particle systems run (world/FieldInstancedParticles): a batch
+    /// of two or more UseInstancing copies of one model (HardwareInstancingService::BuildInstancings,
+    /// hardwareinstancingservice.cpp:830-904; a batch of one is dropped) that a trigger mesh or rope switches: its events fade
+    /// the copy (WorldService::FadeEntity, TriggerObjectMesh::vfunc_2 and TriggerObjectRope::vfunc_2,
+    /// triggeractioncli.cpp:643-651, 738-744), which hides and shows it in the instancing and makes the instancing dirty
+    /// (entityinstancing.cpp:299-366). The source's meshes, the particle systems with them, are updated only while it is
+    /// dirty (MeshInstancing::UpdateNodes, meshinstancing.cpp:133-142), so every other instancing and every lone static
+    /// entity draws no particles (<see cref="StaticParticleModels"/>). Not by:
+    /// <list type="bullet">
+    /// <item>a trigger cube: its event sets the entity's IsVisible alone (TriggerObjectCube::vfunc_2, triggeractioncli.cpp:818-822),
+    /// with no fade, so the instancing stays clean;</item>
+    /// <item>UseInstancingUpdate (flag26, meshinstancing.cpp:62): it updates the instancing's root every frame, its copies,
+    /// and not the source's meshes (UpdateNodes, meshinstancing.cpp:133-134).</item>
+    /// </list>
+    /// </summary>
+    public List<(EffectScene particles, List<FieldEntity> members)> InstancedParticleBatches()
+    {
+        var result = new List<(EffectScene, List<FieldEntity>)>();
+        foreach (var (model, (particles, ents)) in staticParticles)
+        {
+            var batches = new Dictionary<(int, int, int, Color, bool, bool), List<FieldEntity>>();
+            var order = new List<List<FieldEntity>>();
+            foreach (var e in ents)
+            {
+                if (!e.Bool("UseInstancing")) continue;
+                var key = InstancingKey(e);
+                if (!batches.TryGetValue(key, out var list)) { batches[key] = list = new List<FieldEntity>(); order.Add(list); }
+                list.Add(e);
+            }
+            foreach (var b in order)
+            {
+                if (b.Count >= 2 && b.Exists(IsTriggerMesh)) result.Add((particles, b));
+            }
+        }
+        return result;
     }
 
     /// <summary>An unsplit blended node: a plain object keyed by its bound, or a shell composite keyed by its centre (radius 0).</summary>
