@@ -73,8 +73,9 @@ public partial class ActorPickCheck : Node3D
         Directory.CreateDirectory(dir);
         NpcBakes.StoreDir = dir;
         NpcBakes.Blocking = true;
-        // the checks compare full picks: no budget (FrameBench and BudgetBox set it)
+        // the checks compare full picks: no budget, no shared picks (SharedSame, BudgetBox and FrameBench set them)
         ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        ActorPick.Share = false;
         Settings.BakedNpcAnimation = true;
         Settings.BakedRemoteAnimation = true;
         packs = PackSet.Shared(Settings.DataDir);
@@ -298,6 +299,7 @@ public partial class ActorPickCheck : Node3D
 
         await CullSame();
         await BudgetBox();
+        await SharedSame();
         await Bench();
         await FrameBench();
         Done($"skill {skill}");
@@ -400,12 +402,12 @@ public partial class ActorPickCheck : Node3D
                     {
                         var at = t.Position + new V3(0, 0, h) + across * x;
                         var start = at - dir * 2000f;
-                        ActorPick.FrameBudgetMs = double.PositiveInfinity;
                         var full = ActorPick.Trace(node, dir, at, 2000f);
                         int rec = ActorPick.LastRecords;
-                        ActorPick.FrameBudgetMs = 0;
+                        ActorPick.BoxOnly = true;
                         long n0 = ActorPick.NodesVisited;
                         var box = ActorPick.Trace(node, dir, at, 2000f);
+                        ActorPick.BoxOnly = false;
                         picks++;
                         Check(ActorPick.LastBoxed && ActorPick.NodesVisited == n0, $"budget: actor {id} pick past the budget read nodes");
                         if (ActorPick.LastRecords > 0) boxed++;
@@ -420,13 +422,105 @@ public partial class ActorPickCheck : Node3D
         }
         var bn = NodeOf(BlackBean);
         find(BlackBean, out var bt);
-        ActorPick.FrameBudgetMs = 0;
+        ActorPick.BoxOnly = true;
         long bb = CheckAlloc.Least(() => { for (int i = 0; i < 200; i++) ActorPick.Trace(bn, V3.UnitX, bt.Position + new V3(0, 0, 50), 2000f); });
+        ActorPick.BoxOnly = false;
         Check(bb == 0, $"budget: 200 box points allocated {bb} B");
-        ActorPick.FrameBudgetMs = double.PositiveInfinity;
         GD.Print($"actor pick: budget: {picks} picks on {ids.Count} actors, {hits} full records, {behind} on or behind the box point, {boxed} box points"
             + (first != null ? $"; first: {first}" : ""));
         Check(hits > 0 && behind == hits, $"budget: {hits - behind} of {hits} full records before the box point or without one; {first}");
+    }
+
+    /// <summary>Shared picks: in one frame a pick on the same actor from the same point and range (here exactly, then 0.7
+    /// units and 0.7 degrees off) along the same direction takes the first one's result, which is the full pick's; 2 units or
+    /// 2 degrees off, or another frame, picks again; shared picks allocate nothing. The carry: a record past the budget runs
+    /// the next frame, one that waited three frames takes the box point.</summary>
+    async System.Threading.Tasks.Task SharedSame()
+    {
+        await Frame();
+        var ids = new List<int> { BlackBean, Self, Remote };
+        if (NodeOf(BlueRook) != null) ids.Add(BlueRook);
+        long pairs = 0, same = 0, near = 0, apart = 0;
+        string first = null;
+        foreach (int id in ids)
+        {
+            var node = NodeOf(id);
+            if (node == null || !find(id, out var t)) continue;
+            for (int side = 0; side < 8; side++)
+                for (int h = 25; h <= 300; h += 25)
+                {
+                    float a = side * MathF.PI / 4;
+                    var dir = new V3(MathF.Cos(a), MathF.Sin(a), 0);
+                    var at = t.Position + new V3(0, 0, h);
+                    await Frame();
+                    ActorPick.Share = false;
+                    var full = ActorPick.Trace(node, dir, at, 2000f);
+                    int rec = ActorPick.LastRecords;
+                    ActorPick.Share = true;
+                    ActorPick.Trace(node, dir, at, 2000f);   // the frame's first shared-on pick: made
+                    bool made = !ActorPick.LastShared;
+                    var again = ActorPick.Trace(node, dir, at, 2000f);
+                    pairs++;
+                    if (made && ActorPick.LastShared && again == full && ActorPick.LastRecords == rec) same++;
+                    else first ??= $"actor {id} dir {dir} at {at}: full {full} ({rec}), shared {again} ({ActorPick.LastRecords}, shared {ActorPick.LastShared}, first made {made})";
+                    float off = 0.7f * MathF.PI / 180f;
+                    var dn = new V3(MathF.Cos(a + off), MathF.Sin(a + off), 0);
+                    ActorPick.Trace(node, dn, at + new V3(0, 0, 0.7f), 2000f);
+                    if (ActorPick.LastShared) near++;
+                    else first ??= $"actor {id}: 0.7 off not shared";
+                    ActorPick.Trace(node, dir, at + new V3(0, 0, 2f), 2000f);
+                    bool farUnits = !ActorPick.LastShared;
+                    var dfar = new V3(MathF.Cos(a + 2 * off / 0.7f), MathF.Sin(a + 2 * off / 0.7f), 0);
+                    ActorPick.Trace(node, dfar, at, 2000f);
+                    if (farUnits && !ActorPick.LastShared) apart++;
+                    else first ??= $"actor {id}: 2 units or 2 degrees off shared";
+                }
+        }
+        var bn = NodeOf(BlackBean);
+        find(BlackBean, out var bt);
+        await Frame();
+        ActorPick.Trace(bn, V3.UnitX, bt.Position + new V3(0, 0, 50), 2000f);
+        long sb = CheckAlloc.Least(() => { for (int i = 0; i < 200; i++) ActorPick.Trace(bn, V3.UnitX, bt.Position + new V3(0, 0, 50), 2000f); });
+        bool sharedLast = ActorPick.LastShared;
+        await Frame();
+        ActorPick.Trace(bn, V3.UnitX, bt.Position + new V3(0, 0, 50), 2000f);
+        Check(!ActorPick.LastShared, "shared: a pick of the frame before was shared");
+        Check(sharedLast && sb == 0, $"shared: 200 shared picks allocated {sb} B (last shared {sharedLast})");
+        GD.Print($"actor pick: shared: {pairs} pairs on {ids.Count} actors, {same} the full pick's result, {near} shared 0.7 units/degrees off, {apart} picked again 2 off"
+            + (first != null ? $"; first: {first}" : ""));
+        Check(pairs > 0 && same == pairs && near == pairs && apart == pairs, $"shared: {pairs - same} / {pairs - near} / {pairs - apart} wrong; {first}");
+
+        // the carry: budget 0 -> every record waits; a record runs the next frame once the budget is free, the box point
+        // only after three frames waited
+        var ran = new List<(int Id, int Late, bool Boxed)>();
+        var carry = new PickCarry<int>((id, late) =>
+        {
+            ActorPick.Trace(NodeOf(id), V3.UnitX, bt.Position + new V3(0, 0, 50 + id % 7), 2000f);
+            ran.Add((id, late, ActorPick.LastBoxed));
+        });
+        await Frame();
+        ActorPick.FrameBudgetMs = 0;
+        carry.Add(BlackBean);
+        Check(ran.Count == 0 && carry.Count == 1, $"carry: a record past the budget ran ({ran.Count})");
+        await Frame(); carry.Pump();
+        await Frame(); carry.Pump();
+        Check(ran.Count == 0, "carry: a record ran before three frames with the budget spent");
+        await Frame(); carry.Pump();
+        Check(ran.Count == 1 && ran[0].Late == 3 && ran[0].Boxed, $"carry: after three frames: {string.Join(", ", ran)}");
+        ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        ran.Clear();
+        carry.Add(BlackBean);
+        Check(ran.Count == 1 && ran[0].Late == 0 && !ran[0].Boxed, $"carry: under the budget: {string.Join(", ", ran)}");
+        // queued records allocate nothing once the queue has grown
+        int runs = 0;
+        var counted = new PickCarry<int>((id, late) => runs++);
+        ActorPick.FrameBudgetMs = 0;
+        void Queue64() { for (int i = 0; i < 64; i++) counted.Add(i); counted.Pump(); counted.Clear(); }
+        Queue64();
+        long qb = CheckAlloc.Least(Queue64);
+        ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        Check(qb == 0, $"carry: 64 queued records allocated {qb} B");
+        ActorPick.Share = false;
     }
 
     /// <summary>Per target: a pick's ns when the actor's bone poses are made (the first pick on it in a frame, median over 60
@@ -494,8 +588,10 @@ public partial class ActorPickCheck : Node3D
         GD.Print($"actor pick bench: a record on Black Bean: {Us(false):F0} ns without the trace, {Us(true):F0} ns with; bytes per 200 {off} / {on}");
     }
 
-    /// <summary>600 frames with 20 records a frame, without then with the trace, on Black Bean alone, on Blue Rook alone and
-    /// over the bosses and the crowd in turn (each record a different actor): the frame times' median and p95.</summary>
+    /// <summary>600 frames with 20 records a frame (and 2, 5, 10 with the carry) on Black Bean alone, on Blue Rook alone and over the bosses and the crowd
+    /// in turn (each record a different actor): without the trace, with full picks, and with the budget's carry and shared
+    /// picks (the records' random height fixed, as one skill's hits, then drawn per record): the frame times' median and p95,
+    /// the picks that took the box point or another pick's result, and the frames the records waited.</summary>
     async System.Threading.Tasks.Task FrameBench()
     {
         var crowd = new List<int> { BlackBean };
@@ -506,12 +602,29 @@ public partial class ActorPickCheck : Node3D
         sets.Add(($"{crowd.Count} actors in turn", crowd));
         var d = new SkillDamage { Mode = 1, OwnerId = Self, SkillId = skill, Level = 1, Motion = 0, AttackPoint = 0 };
         var hit = new[] { new Hit(0, 10) };
+        uint seed = 1;
+        Func<int> fixedRand = () => 16383, drawnRand = () => (int)((seed = seed * 1103515245 + 12345) >> 16 & 0x7fff);
+        Func<int> rand = fixedRand;
+        bool traced = false;
+        void Record(int id)
+        {
+            d.Targets.Clear();
+            d.Targets.Add(new HitTarget(id, hit, default, default));
+            into.Clear();
+            nowMs += 200;
+            DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, rand, into, default, null, traced ? trace : null);
+        }
+        var carry = new PickCarry<int>((id, late) => Record(id));
         foreach (var (setName, ids) in sets)
-            foreach (int mode in new[] { 0, 1, 2, 3, 0, 1, 2, 3 })
+            foreach (var (mode, rate) in new[] { (0, 20), (2, 20), (3, 20), (4, 20), (0, 20), (2, 20), (3, 20), (4, 20), (4, 2), (4, 5), (4, 10) })
             {
-                bool traced = mode > 0;
-                ActorPick.Cull = mode != 1;
-                ActorPick.FrameBudgetMs = mode == 3 ? ActorPick.DefaultBudgetMs : double.PositiveInfinity;
+                traced = mode > 0;
+                bool carried = mode >= 3;
+                rand = mode == 4 ? drawnRand : fixedRand;
+                ActorPick.FrameBudgetMs = carried ? ActorPick.DefaultBudgetMs : double.PositiveInfinity;
+                ActorPick.Share = carried;
+                carry.Clear();
+                carry.ResetDelays();
                 var ms = new List<double>(600);
                 ActorPick.ResetCounts();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
@@ -520,24 +633,31 @@ public partial class ActorPickCheck : Node3D
                 {
                     long t0 = Stopwatch.GetTimestamp();
                     fill();
-                    for (int h = 0; h < 20; h++)
+                    if (carried)
                     {
-                        d.Targets.Clear();
-                        d.Targets.Add(new HitTarget(ids[k++ % ids.Count], hit, default, default));
-                        into.Clear();
-                        nowMs += 200;
-                        DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, () => 16383, into, default, null, traced ? trace : null);
+                        carry.Pump();
+                        for (int h = 0; h < rate; h++) carry.Add(ids[k++ % ids.Count]);
                     }
+                    else
+                        for (int h = 0; h < rate; h++) Record(ids[k++ % ids.Count]);
                     ms.Add((Stopwatch.GetTimestamp() - t0) * 1e3 / Stopwatch.Frequency);
                     await Frame();
                 }
                 ms.Sort();
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - bytes0;
-                GD.Print($"actor pick frames: {setName}: trace {(mode == 0 ? "off" : mode == 1 ? "on, no cull" : mode == 2 ? "on, cull" : $"on, cull, budget {ActorPick.DefaultBudgetMs} ms")}: 20 records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work; "
+                long picks = Math.Max(1, ActorPick.Full + ActorPick.Boxed + ActorPick.Shared);
+                long runs = Math.Max(1, carry.Delays.Sum());
+                string how = mode == 0 ? "off" : mode == 2 ? "on, cull, every pick made"
+                    : $"on, cull, budget {ActorPick.DefaultBudgetMs} ms with the carry and shared picks, height {(mode == 3 ? "fixed" : "drawn")}";
+                GD.Print($"actor pick frames: {setName}: trace {how}: {rate} records a frame: median {ms[300]:F3} ms, p95 {ms[570]:F3} ms of the records' work; "
                     + $"{bytes / 600.0:F0} B a frame (the records' list adds and the frame awaits included); "
-                    + $"a record: {ActorPick.Decodes / 12000.0:F1} bone poses made, {ActorPick.BoundsTested / 12000.0:F1} bounds tested, {ActorPick.BoundsCulled / 12000.0:F1} culled, {ActorPick.NodesVisited / 12000.0:F1} nodes, {ActorPick.Boxed / 12000.0:F2} box points");
+                    + $"a record: {ActorPick.Decodes / (600.0 * rate):F1} bone poses made, {ActorPick.BoundsTested / (600.0 * rate):F1} bounds tested, {ActorPick.BoundsCulled / (600.0 * rate):F1} culled, {ActorPick.NodesVisited / (600.0 * rate):F1} nodes"
+                    + (traced ? $"; picks {ActorPick.Full + ActorPick.Boxed + ActorPick.Shared}: {100.0 * ActorPick.Full / picks:F1}% made, {100.0 * ActorPick.Shared / picks:F1}% shared, {100.0 * ActorPick.Boxed / picks:F1}% box point" : "")
+                    + (carried ? $"; records run after 0/1/2/3 frames: {string.Join(" / ", carry.Delays.Select(x => $"{100.0 * x / runs:F1}%"))}, {carry.Count} still waiting at the end" : ""));
             }
+        carry.Clear();
         ActorPick.FrameBudgetMs = double.PositiveInfinity;
+        ActorPick.Share = false;
         ActorPick.Cull = true;
     }
 

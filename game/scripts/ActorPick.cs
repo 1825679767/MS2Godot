@@ -34,8 +34,11 @@ namespace Ms2Godot;
 /// Cost (ours, not the client's): on a baked skeleton with no fade a bound whose box over the clip (its bone's
 /// <see cref="AnimBake.PickBounds"/> grown by the bound's reach) the ray misses is not posed, and a mesh whose union of those
 /// boxes the ray misses reads no bone (the same records: the boxes hold every pose of the clip). A frame's picks share a time
-/// budget (<see cref="FrameBudgetMs"/>); past it a pick reads no node and takes where the ray enters the actor's box from its
-/// last full pick (<see cref="BoxPoint"/>): a point on the box's front face, ahead of the body by at most the clip's swing.
+/// budget (<see cref="FrameBudgetMs"/>): a record past it waits for a later frame's budget (<see cref="PickCarry{T}"/>), and
+/// only one that waited <see cref="PickCarry{T}.MaxFrames"/> frames takes where the ray enters the actor's box from its last
+/// full pick (<see cref="BoxPoint"/>): a point on the box's front face, ahead of the body by at most the clip's swing. Picks
+/// in one frame on the same actor from the same point (within <see cref="ShareUnits"/>) and range along the same direction
+/// (within <see cref="ShareDegrees"/>) share the first one's result.
 /// </para>
 /// </summary>
 public static class ActorPick
@@ -97,8 +100,8 @@ public static class ActorPick
     /// <summary>Meshes tested and records taken by the last <see cref="Trace"/> (for the checks).</summary>
     public static int LastMeshes, LastRecords;
     /// <summary>Bone poses made and bone bounds tested by the picks since the last <see cref="ResetCounts"/> (for the checks).</summary>
-    public static long NodesVisited, Decodes, BoundsTested, BoundsCulled, Boxed;
-    public static void ResetCounts() => NodesVisited = Decodes = BoundsTested = BoundsCulled = Boxed = 0;
+    public static long NodesVisited, Decodes, BoundsTested, BoundsCulled, Boxed, Shared, Full;
+    public static void ResetCounts() => NodesVisited = Decodes = BoundsTested = BoundsCulled = Boxed = Shared = Full = 0;
     /// <summary>Off: every bound's bone is posed and tested (the checks compare the picks with the cull and without).</summary>
     public static bool Cull = true;
 
@@ -110,16 +113,18 @@ public static class ActorPick
     public static N.Vector3 Trace(Node3D root, N.Vector3 dir, N.Vector3 pos, float range)
     {
         LastMeshes = LastRecords = 0;
-        LastBoxed = false;
+        LastBoxed = LastShared = false;
         if (root == null || dir == N.Vector3.Zero || !root.IsInsideTree() || !root.Visible) return pos;
         var p = ToGodot(pos);
         var d = ToGodot(dir);
         var ray = N.Vector3.Normalize(d);
         var start = p - d * range;
         ulong frame = Engine.GetProcessFrames();
-        if (frame != spentFrame) { spentFrame = frame; spent = 0; }
-        if (spent >= FrameBudgetMs * Stopwatch.Frequency / 1000.0) return BoxPoint(root, start, ray, pos);
+        NewFrame(frame);
+        if (Share && FindShared(root, p, range, ray, out var sharedHit)) return sharedHit;
+        if (BoxOnly) return BoxPoint(root, start, ray, pos);
         long q0 = Stopwatch.GetTimestamp();
+        Full++;
         var choice = new PickChoice(start, p, range);
         var ctx = new Walk { Start = start, Dir = ray, Now = AnimClock.Now, Frame = frame };
         var rootGlobal = root.GlobalTransform;
@@ -133,18 +138,78 @@ public static class ActorPick
             box.Lo = boxLo; box.Hi = boxHi;
         }
         LastRecords = choice.Count;
+        var result = choice.Result(out var hit) ? FromGodot(hit) : pos;
+        if (Share && sharedCount < shared.Length)
+            shared[sharedCount++] = new SharedEntry { Root = root, Point = p, Range = range, Ray = ray, Result = result, Records = LastRecords };
         spent += Stopwatch.GetTimestamp() - q0;
-        return choice.Result(out var hit) ? FromGodot(hit) : pos;
+        return result;
     }
 
-    /// <summary>The picks' time a frame (ms): past it, a frame's further picks take <see cref="BoxPoint"/> (the checks that
-    /// compare picks set it to infinity).</summary>
+    /// <summary>The full picks' time a frame (ms): past it, <see cref="OverBudget"/> (the checks that compare picks set it
+    /// to infinity).</summary>
     public static double FrameBudgetMs = DefaultBudgetMs;
     public const double DefaultBudgetMs = 0.12;
-    /// <summary>The last <see cref="Trace"/> was past the budget.</summary>
-    public static bool LastBoxed;
+    /// <summary>This frame's full picks took the budget: a record's pick waits (<see cref="PickCarry{T}"/>).</summary>
+    public static bool OverBudget
+    {
+        get
+        {
+            NewFrame(Engine.GetProcessFrames());
+            return spent >= FrameBudgetMs * Stopwatch.Frequency / 1000.0;
+        }
+    }
+    /// <summary>On: a pick no other pick this frame shares takes <see cref="BoxPoint"/> (a record that waited its last frame
+    /// while the budget is spent).</summary>
+    public static bool BoxOnly;
+    /// <summary>The last <see cref="Trace"/> took the box point / another pick's result.</summary>
+    public static bool LastBoxed, LastShared;
     static ulong spentFrame = ulong.MaxValue;
     static long spent;
+
+    /// <summary>How near two picks' points (units) and directions (degrees) are to share one result (the same range).</summary>
+    public const float ShareUnits = 1f, ShareDegrees = 1f;
+    /// <summary>Off: every pick is made (the checks that compare picks).</summary>
+    public static bool Share = true;
+    static readonly float shareCos = MathF.Cos(ShareDegrees * MathF.PI / 180f);
+
+    /// <summary>A full pick this frame (Godot space but the client-space result).</summary>
+    struct SharedEntry
+    {
+        public Node3D Root;
+        public N.Vector3 Point, Ray, Result;
+        public float Range;
+        public int Records;
+    }
+
+    static readonly SharedEntry[] shared = new SharedEntry[64];
+    static int sharedCount;
+
+    static void NewFrame(ulong frame)
+    {
+        if (frame == spentFrame) return;
+        spentFrame = frame;
+        spent = 0;
+        Array.Clear(shared, 0, sharedCount);
+        sharedCount = 0;
+    }
+
+    /// <summary>A full pick this frame on <paramref name="root"/> from the same point and range along the same direction.</summary>
+    static bool FindShared(Node3D root, N.Vector3 p, float range, N.Vector3 ray, out N.Vector3 result)
+    {
+        for (int i = 0; i < sharedCount; i++)
+        {
+            ref var e = ref shared[i];
+            if (e.Root != root || e.Range != range || N.Vector3.DistanceSquared(e.Point, p) > ShareUnits * ShareUnits
+                || N.Vector3.Dot(e.Ray, ray) < shareCos) continue;
+            Shared++;
+            LastShared = true;
+            LastRecords = e.Records;
+            result = e.Result;
+            return true;
+        }
+        result = default;
+        return false;
+    }
 
     /// <summary>An actor's box (root space) over what its last full pick read: the parts' boxes over their clips, the
     /// rigid meshes' boxes, the bone bounds tested.</summary>
