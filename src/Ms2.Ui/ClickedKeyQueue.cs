@@ -9,6 +9,11 @@ namespace Ms2.Ui;
 /// key 0x75 nor a quick slot key (CKeyTable::IsQuickSlotKey), when it is dropped; a key at 1 is injected as a release and
 /// dropped. So a clicked key is down from the tick after the click to the tick after that, as a press that lasts one tick.
 /// The print screen key's queue (windowservice.cpp:751/761) is not ported (ours takes the shot elsewhere). 0 B per tick.
+/// The injected press goes through CInputKeyHandler::InjectKeyPress @0x14116de30 (unit_14116d540_inputkeyhandler.cpp:310-316)
+/// and MS2InputService::InjectKeyPress @0x140d8b200 (ms2inputservice.cpp:389-396): nothing while the window has no focus
+/// (g_bAppActive 0, <see cref="AppActive"/>); a combo key is injected as its two pad keys (InjectComboKeyPress @0x140d8b7e0,
+/// :558-573), else the key alone (InjectSingleKeyPress @0x140d8d840, :1179-1241, <see cref="InjectRecords"/>). The release
+/// (InjectKeyRelease @0x14116de70 / @0x140d8b250) has no focus test.
 /// </summary>
 public sealed class ClickedKeyQueue
 {
@@ -51,8 +56,10 @@ public sealed class ClickedKeyQueue
                 keys.RemoveAt(i);   // :5738-5739
                 continue;
             }
-            keys[i] = keys[i] with { Injected = true };
-            press(e.Key);   // :5741
+            // :5741 InjectKeyPress: the press is read (the cast) only when the inject records a key into the input state
+            bool recorded = AppActive && InjectRecords(e.Key, PadPresent);
+            keys[i] = keys[i] with { Injected = recorded };
+            if (recorded) press(e.Key);
             i++;
         }
     }
@@ -60,13 +67,43 @@ public sealed class ClickedKeyQueue
     /// <summary>
     /// The key was injected as a press and not released yet: the input state CInputKeyHandler::IsKeyDown reads. A key queued
     /// again while it is down and dropped as down (not a quick slot key) is up here; the client's injected key stays down
-    /// then. Every key ours queues is a quick slot's.
+    /// then. Every key ours queues is a quick slot's. An injected combo key holds its two pad keys down, and a combo key is
+    /// down while both its keys are (IsComboKeyDown @0x140d8b600, :501-516).
     /// </summary>
     public bool Down(int key)
     {
+        if (PadInput.IsComboKey(key, out int first, out int second)) return Down(first) && Down(second);
         for (int i = 0; i < keys.Count; i++)
-            if (keys[i].Key == key) return keys[i].Injected;
+        {
+            var e = keys[i];
+            if (!e.Injected) continue;
+            if (e.Key == key) return true;
+            if (PadInput.IsComboKey(e.Key, out first, out second) && (first == key || second == key)) return true;
+        }
         return false;
+    }
+
+    /// <summary>g_bAppActive: the window has the focus. CInputKeyHandler::InjectKeyPress and MS2InputService::InjectKeyPress
+    /// (ms2inputservice.cpp:391) inject nothing without it.</summary>
+    public bool AppActive = true;
+
+    /// <summary>m_spGamePad: a pad is there. InjectSingleKeyPress records a pad key into the pad's state only then.</summary>
+    public bool PadPresent;
+
+    /// <summary>
+    /// MS2InputService::InjectKeyPress's record (ms2inputservice.cpp:389-396): a combo key (InjectComboKeyPress, :558-573)
+    /// records its first pad key, then its second; any other key goes to InjectSingleKeyPress (:1179-1241), which records a
+    /// keyboard key (CKeyTable::IsKeyboardKey, below 0x91, keytable.cpp:2518-2523; 0 and -1 never), and with a pad a pad
+    /// button (0x92..0xa1, RecordButtonPress) or a stick direction (0xa3..0xaa, SetRawAxisValue); a mouse key or any other
+    /// id records nothing. A combo's pad keys are never 0, so its first inject never fails; without a pad both record nothing.
+    /// </summary>
+    public static bool InjectRecords(int key, bool padPresent)
+    {
+        if (PadInput.IsComboKey(key, out int first, out int second))
+            return InjectRecords(first, padPresent) && InjectRecords(second, padPresent);
+        if (key == 0 || key == -1) return false;
+        if (key < KeyboardKeys.Count) return true;   // GetKeyboardCode: RecordKeyPress
+        return padPresent && ((key > 0x91 && key < 0xa2) || (key >= 0xa3 && key <= 0xaa));
     }
 
     /// <summary>The print screen key the window procedure queues (windowservice.cpp:751, :761).</summary>

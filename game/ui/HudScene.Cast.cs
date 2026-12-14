@@ -222,8 +222,10 @@ public partial class HudScene
     /// (<see cref="Ms2.Ui.ClickedKeyQueue.Tick"/>). An injected press is read like a typed one through Unk_PCMove::WasKeyPressed,
     /// so it casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0, unit_141682f80.cpp:507-511,
     /// <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>), else it goes the key's way (<see cref="CastKey"/>); the key stays
-    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued.
-    /// STILL-OPEN: InjectKeyPress's g_bAppActive test (ms2inputservice.cpp:391) and its combo key split are not kept.
+    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued. The press injects nothing
+    /// while the window has no focus (CInputKeyHandler::InjectKeyPress / MS2InputService::InjectKeyPress's g_bAppActive test,
+    /// unit_14116d540_inputkeyhandler.cpp:312, ms2inputservice.cpp:391), and a combo key goes in as its two pad keys
+    /// (InjectComboKeyPress, ms2inputservice.cpp:558-573), recorded only with a pad (<see cref="Ms2.Ui.ClickedKeyQueue.InjectRecords"/>).
     /// </summary>
     void TickClickedKeys()
     {
@@ -232,6 +234,8 @@ public partial class HudScene
         clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
         clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
         clickedRelease ??= _ => { };
+        clickedKeys.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        clickedKeys.PadPresent = Ms2.Ui.PadInput.Shared.Present;                 // m_spGamePad
         clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
 
