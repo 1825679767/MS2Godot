@@ -387,6 +387,10 @@ public sealed partial class EquipApplier
         public readonly Dictionary<EquipSlot, string> GlowNifs = new();
         /// <summary>The wearer's wind gate the look's cape swings read (<see cref="SetWindStill"/>), kept across applies.</summary>
         public Look.WindGate Wind;
+        /// <summary>The pc's models are tagged hidden (<see cref="SetItemEffectsShown"/>), kept across applies: CEquipModel::
+        /// FUN_141203660 (equipmodel.cpp:1267-1270) makes no effect while a hide tag is on (vfunc_20 0: it only marks m_b111),
+        /// so no idle, stance or glow effect starts until the show plays them.</summary>
+        public bool EffectsHidden;
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, BuiltLook> looks = new();
 
@@ -420,6 +424,7 @@ public sealed partial class EquipApplier
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
             BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
         look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
+        look.EffectsHidden = before?.EffectsHidden == true;
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
@@ -1123,7 +1128,7 @@ public sealed partial class EquipApplier
     /// <summary>One item's idle effects (PlayIdleEffects), for the stance: slot 0, then slot 1 (FUN_141202bd0).</summary>
     void IdleEffectsOf(Node3D model, BuiltLook look, EquipItem item, HashSet<string> itemNodes, bool inBattle)
     {
-        if (!IdleNamesOf(item.Id, out var names)) return;
+        if (look.EffectsHidden || !IdleNamesOf(item.Id, out var names)) return;     // hidden: none made (FUN_141203660 :1267-1270)
         SlotOrOwnerEffectOf(model, look, item, names.Slot0(inBattle), itemNodes);
         CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
     }
@@ -1377,6 +1382,7 @@ public sealed partial class EquipApplier
     void StanceChanged(Node3D visual, bool inBattle)
     {
         if (!GodotObject.IsInstanceValid(visual) || !looks.TryGetValue(visual, out var look)) return;
+        if (look.EffectsHidden) return;     // the stance is kept; the show plays its effects (FUN_141203660 :1267-1270)
         var model = visual.GetNodeOrNull<Node3D>("Model");
         if (model == null) return;
         HashSet<string> itemNodes = null;
@@ -1508,7 +1514,7 @@ public sealed partial class EquipApplier
             if (GodotObject.IsInstanceValid(g) && !g.IsQueuedForDeletion()) { g.Name = "old_" + g.Name; g.QueueFree(); }
         look.GlowNodes.Clear();
         look.GlowNifs.Clear();
-        if (!EnchantGlow || !shown) return;
+        if (!EnchantGlow || !shown || look.EffectsHidden) return;     // hidden: no glow until the show (FUN_141203660 :1267-1270)
         var rig = RigOf(visual);
         foreach (var (slot, part) in look.Parts)
         {
@@ -1553,7 +1559,7 @@ public sealed partial class EquipApplier
     void SyncEnchantGlows(Node3D visual, BuiltLook look, bool shown)
     {
         int n = 0;
-        if (EnchantGlow && shown)
+        if (EnchantGlow && shown && !look.EffectsHidden)
             foreach (var (slot, part) in look.Parts)
             {
                 string xml = EnchantNif(look, part.Item);

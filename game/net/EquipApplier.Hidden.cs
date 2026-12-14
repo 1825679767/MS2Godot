@@ -12,12 +12,15 @@ public sealed partial class EquipApplier
     /// CEquipItem::FUN_1411dd280 (equipitem.cpp:499-518) hangs the enchant glow again on every tag change. A restarted effect
     /// begins at its start: the parts that start late (a census: every item idle part loops, some start up to 1.2 s late)
     /// wait their delay again. Hidden here frees the idle effects and the glows; shown plays them as a fresh dress does.
+    /// While hidden nothing starts them again (<see cref="BuiltLook.EffectsHidden"/>): a stance change, a reapply, a new apply
+    /// or the glow option leave the pc bare, and the show plays the effects of the stance and items it then has.
     /// </summary>
     public void SetItemEffectsShown(Node3D visual, bool shown)
     {
         if (visual == null || !GodotObject.IsInstanceValid(visual) || !looks.TryGetValue(visual, out var look)) return;
-        var model = visual.GetNodeOrNull<Node3D>("Model");
+        var model = visual.GetNodeOrNull<Node3D>(ModelPath);
         if (model == null) return;
+        look.EffectsHidden = !shown;
         if (shown) PlayIdleEffects(visual, look, look.Worn);
         else foreach (var fx in model.FindChildren("itemfx_*", "", true, false)) { fx.Name = "old_" + fx.Name; fx.QueueFree(); }
         PlayEnchantGlows(visual, look, shown && EnchantEffectShown());
