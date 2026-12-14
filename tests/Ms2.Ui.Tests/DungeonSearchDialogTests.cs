@@ -166,6 +166,20 @@ public class DungeonSearchDialogTests
         Assert.That(r.Random, Is.Empty);
     }
 
+    [Test]
+    public void ANewGameStartClearsBothPagesAndTheSameStartKeepsThem()
+    {
+        var r = new DungeonSearchRooms();
+        r.GameStart(1);
+        r.Custom.Add(10); r.Random.Add(5);
+        r.GameStart(1);
+        Assert.That(r.Custom, Is.EqualTo(new uint[] { 10 }), "a field change is not a game start");
+        Assert.That(r.Random, Is.EqualTo(new uint[] { 5 }));
+        r.GameStart(2);
+        Assert.That(r.Custom, Is.Empty, "RefreshPages: ClearRooms on both pages");
+        Assert.That(r.Random, Is.Empty);
+    }
+
     // ---- the movie ----
 
     [Test]

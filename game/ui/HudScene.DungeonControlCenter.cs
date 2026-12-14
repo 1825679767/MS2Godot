@@ -112,8 +112,8 @@ public partial class HudScene
 
     DungeonSearchController dungeonSearch;
     MovieDialog dungeonSearchMovie;
-    /// <summary>The room sets of the search dialog's pages: the client's dialog object keeps them between opens until the game starts. STILL-OPEN: the NotifyGameStart notify (RefreshPages) is not a hook here; the sets last until this HUD is rebuilt.</summary>
-    readonly DungeonSearchRooms dungeonSearchRooms = new();
+    /// <summary>The room sets of the search dialog's pages: the client's dialog object keeps them between opens and field scenes until the game starts (NotifyGameStart: RefreshPages clears both pages; <see cref="DungeonSearchRooms.GameStart"/>).</summary>
+    static readonly DungeonSearchRooms dungeonSearchRooms = new();
 
     bool DungeonSearchOpen => dungeonSearch != null && !dungeonSearch.IsClosed;
 
@@ -127,6 +127,7 @@ public partial class HudScene
         }
         WatchDungeonControlCenter();
         menuModel ??= NewModel();
+        dungeonSearchRooms.GameStart(Ms2Godot.Flow.Session.GameStarts);       // RefreshPages (NotifyGameStart)
         var live = Ms2Godot.Net.LiveSession.Instance;
         var c = new DungeonSearchController(partyBook, NewDungeonRewardEnv(), dungeonSearchRooms)
         {
