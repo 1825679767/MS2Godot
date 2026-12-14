@@ -155,12 +155,19 @@ public partial class ItemIdleCheck : Node
         (11850257, EquipSlot.MT, 0, "MT_Wing_R06", true, false, null, true, true),
         (11850257, EquipSlot.MT, 0, "MT_Wing_L06", true, false, null, true, true),
         // slot 1 on the owner's graph: the floria fairy mantle's wing bones, its own skeleton's
-        (11850083, EquipSlot.MT, 1, "Wing_Bone01", true, false, null, true, false),
+        (11850083, EquipSlot.MT, 1, "Wing_Bone01", true, false, null, true, true),
         // attach type 2 (attachType "Mesh"): the pumpkin hat's slot 1 effect at its mesh CP, on the mesh's parent at the
         // mesh's own transform, the part's own transform dropped (<see cref="MeshAnchor"/>). No body bone: CP is a skinned
         // mesh, so its node sits at the model's origin (80.5 under the head bone), not at the head
         (11300942, EquipSlot.CP, 1, MeshPrefix + "CP", false, false, null, true, true),
+        // a replace="1" item has no attach node (CNifModel::vfunc_13): slot 0 on the owner's graph, the valentine gloves'
+        // parentNode a body bone. Before, its slot 0 was counted open and hung nothing
+        (11620023, EquipSlot.GL, 0, BodyPrefix + "Weapon_Hand_L_Point", false, false, "Weapon_Hand_L_Point", true, true),
+        // Empty.nif (no mesh): the attach node is still made on the target node (CNifModel::vfunc_12). Before, nothing hung
+        (11120351, EquipSlot.EY, 0, null, false, false, "Bip01 Head", true, true),
     };
+    /// <summary>A row node of a part on the owner's graph at a body bone (the anchor {prefix}attach on that bone).</summary>
+    const string BodyPrefix = "body:";
     /// <summary>A row node of an attach type 2 part: the mesh it sits at (the anchor {prefix}mesh_{name}).</summary>
     const string MeshPrefix = "mesh:";
     const float NearDistance = 45;
@@ -183,9 +190,18 @@ public partial class ItemIdleCheck : Node
             await Settle();
             string inStance = Anchor(v, row, out var inNodes);
             if (row.In && inStance != null) fails.Add($"{what} in the stance: {inStance}");
+            if (!row.In && inNodes.Count > 0) fails.Add($"{what}: {inNodes.Count} effect nodes in the stance, it has no battle effect");
             if (row.Id == SameIdleNames && !outNodes.All(n => GodotObject.IsInstanceValid(n) && !n.IsQueuedForDeletion()))
                 fails.Add($"{what}: the stance started the same effect again");
-            GD.Print($"{what}: out {outcome ?? "ok"} ({outNodes.Count} nodes), in {inStance ?? "ok"} ({inNodes.Count} nodes), open {applier.IdleEffectsOpen}");
+            // out of the stance again: the battle effect is released (FUN_141203660) unless the two names are the same
+            EquipApplier.SetBattleStance(v, false);
+            await Settle();
+            string back = Anchor(v, row, out var backNodes);
+            if (row.Out && back != null) fails.Add($"{what} out of the stance again: {back}");
+            if (!row.Out && backNodes.Count > 0) fails.Add($"{what}: {backNodes.Count} effect nodes out of the stance again, the battle effect stays");
+            if (row.Id == SameIdleNames && !inNodes.All(n => GodotObject.IsInstanceValid(n) && !n.IsQueuedForDeletion()))
+                fails.Add($"{what}: leaving the stance started the same effect again");
+            GD.Print($"{what}: out {outcome ?? "ok"} ({outNodes.Count} nodes), in {inStance ?? "ok"} ({inNodes.Count} nodes), out again {back ?? "ok"} ({backNodes.Count} nodes), open {applier.IdleEffectsOpen}");
             v.Free();
         }
     }
@@ -196,14 +212,18 @@ public partial class ItemIdleCheck : Node
         string prefix = $"itemfx_{row.Id}_{(row.Fx == 0 ? "i" : "c")}_";
         nodes = v.FindChildren(prefix + "*", "", true, false).ToList();
         string mesh = row.Node != null && row.Node.StartsWith(MeshPrefix, StringComparison.Ordinal) ? row.Node[MeshPrefix.Length..] : null;
+        string bodyBone = row.Node != null && row.Node.StartsWith(BodyPrefix, StringComparison.Ordinal) ? row.Node[BodyPrefix.Length..] : null;
+        var body = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         string anchorName = row.Node == null ? prefix + "host"
-            : mesh != null ? (prefix + "mesh_" + mesh).ValidateNodeName() : (prefix + "node_" + row.Node).ValidateNodeName();
+            : mesh != null ? (prefix + "mesh_" + mesh).ValidateNodeName()
+            : bodyBone != null ? prefix + "attach" : (prefix + "node_" + row.Node).ValidateNodeName();
         var anchor = nodes.OfType<Node3D>().FirstOrDefault(n => n.Name == anchorName);
         if (anchor == null) return $"no {anchorName} ({nodes.Count} nodes: {Names(nodes)})";
+        if (bodyBone != null && !(anchor is BoneAttachment3D bb && bb.GetParent() == body && bb.BoneName == bodyBone))
+            return $"{anchorName} is not on the body bone {bodyBone} ({anchor.GetType().Name} under {anchor.GetParent()?.Name})";
         // the effect: a child of the anchor that is not another anchor (a separate node holds one)
         if (!anchor.GetChildren().Any(c => !((string)c.Name).StartsWith(prefix + "node_", StringComparison.Ordinal)))
             return $"{anchorName} holds no effect";
-        var body = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         if (mesh != null && MeshAnchor(v, row.Id, mesh, anchor) is { } wrong) return wrong;
         if (row.OwnBone && !(anchor is BoneAttachment3D ba && ba.GetParent() is Skeleton3D own && own != body && ba.BoneName == row.Node))
             return $"{anchorName} is not on the item's own bone {row.Node} ({anchor.GetType().Name} under {anchor.GetParent()?.Name})";

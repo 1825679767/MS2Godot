@@ -275,9 +275,12 @@ public sealed class EquipApplier
         // the model's attach node (CreateAttachNode @0x141202ea0, equipmodel.cpp:1165-1210, m_spNode), which slot 0's idle
         // effect binds (FUN_141203570, equipmodel.cpp:1241): the node it is on and its place there (FxAttach), made when an
         // effect needs it (SlotHost); the first model's file, self node and own skeleton (null for a rigid nif), so the
-        // effect's parentNode is looked up in the self nodes' subtree (SlotNode)
+        // effect's parentNode is looked up in the self nodes' subtree (SlotNode). FxBone: the body bone the attach node is on
+        // when no mesh placed it (a mesh-less nif, Empty.nif), the attach node then made on that bone (SlotHost). FxOwnerGraph:
+        // a replace="1" asset, which has no attach node (CNifModel::vfunc_13 never calls CreateAttachNode), so slot 0 binds
+        // the owner's scene graph (SlotOrOwnerEffectOf)
         public Node3D FxParent; public Transform3D FxAttach;
-        public ModelData FxModel; public string FxSelf; public Skeleton3D FxBones;
+        public ModelData FxModel; public string FxSelf; public Skeleton3D FxBones; public string FxBone; public bool FxOwnerGraph;
     }
 
     /// <summary>
@@ -1065,8 +1068,23 @@ public sealed class EquipApplier
     void IdleEffectsOf(Node3D model, BuiltLook look, EquipItem item, HashSet<string> itemNodes, bool inBattle)
     {
         if (!IdleNamesOf(item.Id, out var names)) return;
-        SlotEffectOf(look, item, names.Slot0(inBattle));
+        SlotOrOwnerEffectOf(model, look, item, names.Slot0(inBattle), itemNodes);
         CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
+    }
+
+    /// <summary>
+    /// One item's slot 0 effect: on its model's attach node (<see cref="SlotEffectOf"/>), or, for a replace="1" asset, on the
+    /// owner's scene graph. FUN_141200ca0 (equipmodel.cpp:714-720) loads a replace asset with CNifModel::vfunc_13
+    /// (nifmodel.cpp:260-290), which never calls CreateAttachNode, so m_spNode stays null; FUN_141203570
+    /// (equipmodel.cpp:1241-1253) passes the null node to FUN_141203660 and NoticeMessage::Bind
+    /// (noticemessageaccessors.cpp:191-197) binds the owner's scene graph instead: the parentNode is looked up as a slot 1
+    /// effect's is (a body bone, an item's self node, else the graph root; the valentine gloves' Weapon_Hand_L_Point).
+    /// </summary>
+    void SlotOrOwnerEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml, HashSet<string> itemNodes)
+    {
+        if (look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id && p.FxOwnerGraph)
+            CharacterEffectOf(model, look, item, xml, itemNodes, SlotPrefix(item.Id));
+        else SlotEffectOf(look, item, xml);
     }
 
     /// <summary>
@@ -1101,9 +1119,17 @@ public sealed class EquipApplier
     static Node3D SlotHost(Part p, string prefix)
     {
         string name = prefix + "host";
-        if (p.FxParent.FindChild(name, false, false) is Node3D made) return made;
+        Node3D on = p.FxParent;
+        if (p.FxBone != null && p.FxParent is Skeleton3D sk)
+        {
+            // a mesh-less nif: the attach node on the target bone, made with the effect (so freed with it)
+            string bone = prefix + "bone";
+            if (sk.FindChild(bone, false, false) is Node3D ba) on = ba;
+            else { var att = new BoneAttachment3D { Name = bone, BoneName = p.FxBone }; sk.AddChild(att); on = att; }
+        }
+        if (on.FindChild(name, false, false) is Node3D made) return made;
         var n = new Node3D { Name = name, Transform = p.FxAttach };
-        p.FxParent.AddChild(n);
+        on.AddChild(n);
         return n;
     }
 
@@ -1165,12 +1191,12 @@ public sealed class EquipApplier
     /// <summary>One item's slot 1 effect <paramref name="xml"/> hung on the character (none when empty). The owner's graph
     /// holds the items' self nodes too: a parentNode that is no body bone is looked up in each item's self nodes
     /// (<see cref="SlotNode"/>; the dark fantasy mantle's wing bones), the graph root when none has it.</summary>
-    void CharacterEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml, HashSet<string> itemNodes)
+    void CharacterEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml, HashSet<string> itemNodes, string prefix = null)
     {
         var skel = look.Skel;
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
-        string prefix = CharacterPrefix(item.Id);
+        prefix ??= CharacterPrefix(item.Id);
         // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
         foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
@@ -1286,7 +1312,8 @@ public sealed class EquipApplier
             if (!(names.SameBattleIdle && running0.Count > 0))
             {
                 foreach (var fx in running0) { fx.Name = "old_" + fx.Name; fx.QueueFree(); }
-                SlotEffectOf(look, item, names.Slot0(inBattle));
+                itemNodes ??= NodeNamesOf(look);
+                SlotOrOwnerEffectOf(model, look, item, names.Slot0(inBattle), itemNodes);
             }
             string prefix = CharacterPrefix(item.Id);
             var running = model.FindChildren(prefix + "*", "", true, false);
@@ -1631,22 +1658,10 @@ public sealed class EquipApplier
             else
             {
                 // rigid: the item's self node sits on the body's target node (a bone, or a rigid body mesh under a bone)
-                string target = sheathedTarget ?? "Bip01 Head";
-                string bone = target;
-                var targetLocal = Transform3D.Identity;     // the target node relative to its bone
                 var root = SelfRootOf(md, m, selfName);
                 Transform3D? rel = root is { } sr ? sr.Local * sr.Rel : null;
-                int targetBone = ModelBuilder.FindBone(skel, bone);
-                if (targetBone >= 0)
-                    bone = skel.GetBoneName(targetBone);
-                else if (replace && rel != null)
-                    bone = "Bip01 Head";
-                else
-                {
-                    var bodyMesh = body.Meshes.FirstOrDefault(x => x.FileName == target && x.ParentBone >= 0);
-                    bone = bodyMesh != null ? body.Bones[bodyMesh.ParentBone].SkeletonName : "Bip01 Head";
-                    if (bodyMesh != null) targetLocal = ModelBuilder.ToGodot(bodyMesh.Local);
-                }
+                // targetLocal: the target node relative to its bone
+                var (bone, targetLocal) = TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", replace && rel != null);
                 var att = new BoneAttachment3D { Name = mi.Name + "_attach", BoneName = bone };
                 skel.AddChild(att);
                 var parentWorld = m.ParentBone >= 0 ? ModelBuilder.ToGodot(md.Bones[m.ParentBone].World) : Transform3D.Identity;
@@ -1689,6 +1704,21 @@ public sealed class EquipApplier
             made.Add(mi);
             part.Picks.Add((mi, m));
         }
+        if (replace && (part.FxModel == null || part.FxModel == md))
+        {
+            // no attach node (CNifModel::vfunc_13, nifmodel.cpp:260-290, never calls CreateAttachNode): slot 0 binds the
+            // owner's graph (SlotOrOwnerEffectOf)
+            part.FxOwnerGraph = true;
+            part.FxModel ??= md; part.FxSelf ??= selfName;
+        }
+        else if (!replace && part.FxParent == null)
+        {
+            // no rigid mesh placed the attach node (Empty.nif has no mesh; a skinned item): CNifModel::vfunc_12
+            // (nifmodel.cpp:232-242) makes it on the target node before it walks the self nodes, so it is there all the same
+            var (bone, targetLocal) = TargetNode(skel, body, sheathedTarget ?? "Bip01 Head", false);
+            part.FxParent = skel; part.FxBone = bone; part.FxAttach = targetLocal * dummy;
+            part.FxModel = md; part.FxSelf = selfName;
+        }
         if (motionClip != null)
         {
             // one player per worn item, under an attach node (freed with it), its tracks rooted at the body skeleton
@@ -1699,6 +1729,21 @@ public sealed class EquipApplier
             motionHost.AddChild(player);
         }
         return made;
+    }
+
+    /// <summary>The body bone a nif's target node is on and the target relative to it: the bone of that name; Bip01 Head for a
+    /// replace item whose self node is found (<paramref name="replaceHead"/>, the Attach rule); else a rigid body mesh of that
+    /// name, at its place under its bone; else Bip01 Head.</summary>
+    static (string Bone, Transform3D Local) TargetNode(Skeleton3D skel, ModelData body, string target, bool replaceHead)
+    {
+        int b = ModelBuilder.FindBone(skel, target);
+        if (b >= 0) return (skel.GetBoneName(b), Transform3D.Identity);
+        if (!replaceHead)
+        {
+            var bodyMesh = body.Meshes.FirstOrDefault(x => x.FileName == target && x.ParentBone >= 0);
+            if (bodyMesh != null) return (body.Bones[bodyMesh.ParentBone].SkeletonName, ModelBuilder.ToGodot(bodyMesh.Local));
+        }
+        return ("Bip01 Head", Transform3D.Identity);
     }
 
     enum Own { No, Root, Missing }
