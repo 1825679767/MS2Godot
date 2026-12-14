@@ -948,6 +948,7 @@ public sealed partial class RemoteBakes : Node
             if (sv.HadFade) sv.Fade = mi.GetMeta(NodeFade.Meta);
             s.Saved.Add(sv);
             mi.Mesh = c.Mesh;
+            ActorPick.MeshesSet++;
             mi.Skin = null;
             mi.Skeleton = NoSkeleton;
             mi.CustomAabb = c.Bounds;
@@ -1051,6 +1052,7 @@ public sealed partial class RemoteBakes : Node
             if (!GodotObject.IsInstanceValid(mi)) continue;
             BakedPlayer.Owners.Remove(mi);
             mi.Mesh = sv.Mesh;
+            ActorPick.MeshesSet++;
             mi.Skin = sv.Skin;
             mi.Skeleton = sv.Skeleton;
             mi.CustomAabb = sv.Aabb;

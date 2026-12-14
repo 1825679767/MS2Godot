@@ -274,9 +274,10 @@ public sealed partial class RemoteLayer
     DamageHitTrace traceHitObject;
 
     /// <summary>GameObject::vfunc_38 on the object's drawn model (<see cref="ActorPick.Trace"/>): a shown player's or an
-    /// npc's node; the local player's is the one <see cref="FillMagicObjects"/> placed it by.</summary>
+    /// npc's node; the local player's body model of the one <see cref="FillMagicObjects"/> placed it by (its mount's
+    /// model hangs under the player node too, and is another object: Ridee::AttachSeatNodes, ridee.cpp:640-665).</summary>
     System.Numerics.Vector3 TraceHitObject(int id, System.Numerics.Vector3 dir, System.Numerics.Vector3 pos, float range) =>
-        ActorPick.Trace(id == Tracker.SelfObjectId ? magicPlayer : NodeOf(id), dir, pos, range);
+        ActorPick.Trace(id == Tracker.SelfObjectId ? magicPlayer?.Visual : NodeOf(id), dir, pos, range);
     DamageHitAnchors hitAnchors;   // NpcLayer.CollisionAnchors, made once
     readonly List<System.Numerics.Vector3> anchorScratch = new();
     public int DamageHitEffectsPlayed;

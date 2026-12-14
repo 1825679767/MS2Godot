@@ -175,13 +175,13 @@ public static class ActorPick
     /// <summary>
     /// vfunc_38 on <paramref name="root"/> in client space: the drawn model's pick record for <paramref name="pos"/> along
     /// <paramref name="dir"/> within <paramref name="range"/>, else <paramref name="pos"/> itself (no root, no direction, no
-    /// record).
+    /// record; a freed root or one not drawn: not inside the tree, or hidden there by itself or a parent).
     /// </summary>
     public static N.Vector3 Trace(Node3D root, N.Vector3 dir, N.Vector3 pos, float range)
     {
         LastMeshes = LastRecords = 0;
         LastBoxed = LastShared = false;
-        if (root == null || dir == N.Vector3.Zero || !root.IsInsideTree() || !root.Visible) return pos;
+        if (!GodotObject.IsInstanceValid(root) || dir == N.Vector3.Zero || !root.IsInsideTree() || !root.IsVisibleInTree()) return pos;
         var p = ToGodot(pos);
         var d = ToGodot(dir);
         var ray = N.Vector3.Normalize(d);
@@ -415,30 +415,37 @@ public static class ActorPick
         }
     }
 
-    /// <summary>A mesh node the pick reads: not a shadow-only or glow twin.</summary>
+    /// <summary>A mesh node the pick reads: not a shadow-only twin, nor a glow, outline or shimmer pass twin (the layers
+    /// NpcLayer.CollectMeshes leaves out too).</summary>
     static bool Drawn(MeshInstance3D mi) =>
-        mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && mi.Layers != GlowPass.Bit;
+        mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly
+        && (mi.Layers & (GlowPass.Bit | OutlinePass.Bit | Field.ShimmerLayer)) == 0;
 
     /// <summary>Off: every pick walks the root's nodes (the checks compare the picks with the plan and without).</summary>
     public static bool Plans = true;
     /// <summary>Plans made (a root's first pick, and its first pick after a change under it).</summary>
     public static long PlansMade;
-    /// <summary>Counts meshes set on existing nodes under actors (AnimBake.Apply swaps a node's mesh for its baked copy, the
-    /// only place that does): a plan made before the last such set reads its nodes' meshes again.</summary>
+    /// <summary>Counts meshes set on existing nodes under actors (AnimBake.Apply swaps a node's mesh for its baked copy,
+    /// RemoteBakes swaps another player's meshes for the bake's and back): a plan made before the last such set reads its
+    /// nodes' meshes again.</summary>
     public static int MeshesSet;
+    /// <summary>Counts bone attachments under actors pointed at another bone (EquipApplier.WeaponRig moves a drawn or
+    /// sheathed weapon's attachment; no signal tells it): a plan made before the last such change is made again.</summary>
+    public static int AttachmentsChanged;
 
     /// <summary>
     /// What a pick on a root reads, kept from pick to pick (only the poses and transforms change): the mesh nodes
     /// <see cref="Visit"/> would test, in its order, each with its skeleton, its bone attachment's bone and the nodes below the
     /// attachment, and the skeletons. A node added under or removed from a node of the plan (effects aside, which the pick
     /// leaves out), a change of a node's visibility or of a skeleton's bones marks it stale, and the next pick makes it again;
-    /// the nodes' meshes are kept too and read again after any mesh swap (<see cref="MeshesSet"/>); the transforms are
-    /// read at each pick.
+    /// the nodes' meshes are kept too and read again after any mesh swap (<see cref="MeshesSet"/>), an attachment moved to
+    /// another bone makes it again (<see cref="AttachmentsChanged"/>); the transforms are read at each pick.
     /// </summary>
     sealed class Plan
     {
         public bool Stale = true;
         public int MeshesAt;           // MeshesSet when the meshes were read
+        public int AttachmentsAt;      // AttachmentsChanged when the plan was made
         public Item[] Items = new Item[8];
         public int Count;
         public Skel[] Skels = new Skel[2];
@@ -476,6 +483,7 @@ public static class ActorPick
     static Plan PlanOf(Node3D root)
     {
         if (!plans.TryGetValue(root, out var plan)) { plan = new Plan(); plans.AddOrUpdate(root, plan); }
+        if (plan.AttachmentsAt != AttachmentsChanged) plan.Stale = true;
         if (!plan.Stale)
         {
             if (plan.MeshesAt != MeshesSet)
@@ -497,6 +505,7 @@ public static class ActorPick
         plan.Count = plan.SkelCount = plan.ChainCount = 0;
         Watch(plan, root);
         plan.MeshesAt = MeshesSet;
+        plan.AttachmentsAt = AttachmentsChanged;
         Build(plan, root, -1, null, -1, 0);
         Array.Clear(path);
         return plan;

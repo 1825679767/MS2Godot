@@ -1679,6 +1679,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (users.TryGetValue(rem.ObjectId, out var gone))
                     {
                         gone.Buffs?.ClearAll();                  // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
+                        damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
                         users.Remove(rem.ObjectId);
                         bakes?.Remove(gone.Baked);
                         ClearRemoteFurniture(rem.ObjectId);
@@ -1862,6 +1863,7 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case PetTamingEvent pt: tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
                 case NpcRemovedEvent nr:
+                    damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
                     npcs.Remove(nr.ObjectId, nr.Dead);
                     if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
                     // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)

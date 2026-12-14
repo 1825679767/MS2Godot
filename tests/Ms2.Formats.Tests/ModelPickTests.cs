@@ -255,4 +255,34 @@ public class ModelPickTests
         }
         return true;
     }
+
+    [Test]
+    public void BoundAndChunkDoNotDropSmallTrianglesAtRange2000()
+    {
+        var rng = new Random(42);
+        int dropped = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            var d = Vector3.Normalize(new Vector3((float)(rng.NextDouble() * 2 - 1), (float)(rng.NextDouble() * 2 - 1), (float)(rng.NextDouble() * 2 - 1)));
+            var u = Vector3.Normalize(Vector3.Cross(d, MathF.Abs(d.Y) < 0.9f ? Vector3.UnitY : Vector3.UnitX));
+            var v = Vector3.Cross(d, u);
+            var center = new Vector3((float)(rng.NextDouble() * 100 - 50), (float)(rng.NextDouble() * 100 - 50), (float)(rng.NextDouble() * 100 - 50));
+            // a small front-facing triangle (radius about 0.25) around the centre, the ray through the centre from 2000 away
+            var a = center - u * 0.25f - v * 0.25f;
+            var b = center + u * 0.25f - v * 0.25f;
+            var c = center + v * 0.25f;
+            if (Vector3.Dot(b - a, Vector3.Cross(d, c - a)) < 0) (b, c) = (c, b);
+            var m = new ModelMesh
+            {
+                PositionReadable = true,
+                Positions = new[] { a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z },
+                Indices = new[] { 0, 1, 2 },
+                Bound = new[] { center.X, center.Y, center.Z, 0.36f },
+            };
+            var o = center - d * 2000f;
+            var choice = new PickChoice(o, center, 2000f);
+            if (ModelPick.Triangles(m, Matrix4x4.Identity, 1f, o, d, ref choice) == 0) dropped++;
+        }
+        Assert.That(dropped, Is.EqualTo(0), "small triangles at range 2000 must not be culled by Bound");
+    }
 }

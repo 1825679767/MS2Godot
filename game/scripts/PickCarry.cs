@@ -58,6 +58,27 @@ public sealed class PickCarry<T>
         }
     }
 
+    /// <summary>Runs every waiting record now, oldest first, with box points unless shared: before a death or a removal,
+    /// which the client reads after the records that came before it (FUN_14171cdf0 runs a record's hits and numbers as it
+    /// reads it, scenestategame.cpp:5607-5659), so a carried hit lands on the living actor and its number shows.</summary>
+    public void FlushBoxOnly()
+    {
+        if (waiting.Count == 0) return;
+        ulong now = Engine.GetProcessFrames();
+        ActorPick.BoxOnly = true;
+        try
+        {
+            while (waiting.Count > 0)
+            {
+                var (item, frame) = waiting.Dequeue();
+                int late = (int)Math.Min(now - frame, (ulong)MaxFrames);
+                Delays[late]++;
+                run(item, late);
+            }
+        }
+        finally { ActorPick.BoxOnly = false; }
+    }
+
     /// <summary>Drops the waiting records (a field change: their objects are gone).</summary>
     public void Clear() => waiting.Clear();
 

@@ -191,9 +191,22 @@ public partial class ActorPickCheck : Node3D
         Check(V3.Distance(p0, p1) > 0.01f, $"{kind}: before and after agree ({p0}): the record did not use the pick");
         if (notOn != null)
         {
-            var onOther = ActorPick.Trace(notOn, aim, p0, 2000f);
-            Check(ActorPick.LastRecords == 0 || V3.Distance(onOther, p1) > 1f, $"{kind}: the point {p1} is on the mount's model");
-            lines.Add($"{kind}: the mount's own pick {(ActorPick.LastRecords == 0 ? "none" : onOther.ToString())}");
+            // the record's pick is the rider's node alone (same frame, same clip time), and a ray through the mount's body
+            // under the rider, which the mount's own pick hits, gives the rider no record
+            var own = ActorPick.Trace(node, aim, p0, 2000f);
+            Check(own == p1 && ActorPick.LastRecords == records, $"{kind}: the record's point {p1} ({records}) is not the rider's own pick {own} ({ActorPick.LastRecords})");
+            string under = null;
+            for (int h = 0; h <= 200 && under == null; h += 5)
+                for (int x = -60; x <= 60 && under == null; x += 10)
+                {
+                    var at = t.Position + new V3(0, 0, h) + V3.Normalize(new V3(-aim.Y, aim.X, 0)) * x;
+                    var onMount = ActorPick.Trace(notOn, aim, at, 2000f);
+                    if (ActorPick.LastRecords == 0) continue;
+                    var onRider = ActorPick.Trace(node, aim, at, 2000f);
+                    if (ActorPick.LastRecords == 0 && onRider == at) under = $"height {h} across {x}: mount {onMount}, rider none";
+                }
+            Check(under != null, $"{kind}: no ray hits the mount and misses the rider");
+            lines.Add($"{kind}: a ray through the mount under the rider: {under ?? "none"}");
         }
         // a direction past the model leaves the point
         var side = V3.Normalize(new V3(-aim.Y, aim.X, 0)) * 3000f;
@@ -304,6 +317,8 @@ public partial class ActorPickCheck : Node3D
         await SharedSame();
         await Bench();
         await FrameBench();
+        await CarryRemoval();
+        await OwnModel(rideId);
         Done($"skill {skill}");
     }
 
@@ -418,6 +433,36 @@ public partial class ActorPickCheck : Node3D
                     }
             }
         }
+        // a fine grid (every 10 units, heights 0..300, across -100..100, 8 sides): the picks that differ with the plan
+        long Fine(int id)
+        {
+            var node = NodeOf(id);
+            if (node == null || !find(id, out var t)) return -1;
+            long n = 0;
+            for (int side = 0; side < 8; side++)
+            {
+                float a = side * MathF.PI / 4;
+                var dir = new V3(MathF.Cos(a), MathF.Sin(a), 0);
+                var across = V3.Normalize(new V3(-dir.Y, dir.X, 0));
+                for (int h = 0; h <= 300; h += 10)
+                    for (int x = -100; x <= 100; x += 10)
+                    {
+                        var at = t.Position + new V3(0, 0, h) + across * x;
+                        ActorPick.Plans = false;
+                        var off = ActorPick.Trace(node, dir, at, 2000f);
+                        int rOff = ActorPick.LastRecords;
+                        ActorPick.Plans = true;
+                        var on = ActorPick.Trace(node, dir, at, 2000f);
+                        if (on != off || ActorPick.LastRecords != rOff)
+                        {
+                            n++;
+                            first ??= $"actor {id} fine dir {dir} at {at}: {off} ({rOff}) walked, {on} ({ActorPick.LastRecords}) planned";
+                        }
+                    }
+            }
+            differ += n;
+            return n;
+        }
         for (int f = 0; f < 20; f++)
         {
             foreach (int id in ids) Compare(id, f);
@@ -456,6 +501,48 @@ public partial class ActorPickCheck : Node3D
             };
             added.Free();
             Check(ok.All(x => x), $"plan: changes under the other player each make the plan once (made on the first pick / the next): {string.Join(", ", steps)}");
+
+            // a weapon drawn or put away (EquipApplier.WeaponRig.Apply): its attachment's bone changes, no node is added or
+            // shown; the plan is made again once and a fine grid of picks matches the walk
+            string Bones() => string.Join(",", root.FindChildren("*", "BoneAttachment3D", true, false).Select(n => ((BoneAttachment3D)n).BoneName));
+            var rig = layer.WeaponsOf(Remote);
+            Check(rig != null, "plan: the other player has no weapon rig");
+            if (rig != null)
+            {
+                bool battle = rig.InBattle;
+                string bones0 = Bones();
+                void Toggle(bool on) { rig.SetState(on, true, force: true); layer.PcOf(Remote)?.Baked?.Rescan(); }
+                long weapon = Step("weapon drawn", () => Toggle(!battle));
+                string bones1 = Bones();
+                long fineDiffer = Fine(Remote);
+                long back = Step("weapon put away", () => Toggle(battle));
+                fineDiffer += Fine(Remote);
+                steps.Add($"bones {bones0} -> {bones1}, fine grid {fineDiffer} differ");
+                Check(bones0 != bones1 && weapon == 10 && back == 10 && fineDiffer == 0,
+                    $"plan: a weapon drawn and put away (bones {bones0} -> {bones1}): made {weapon / 10}/{weapon % 10}, {back / 10}/{back % 10}, fine grid {fineDiffer} differ");
+            }
+
+            // the bake undone and made again (RemoteBakes swaps the nodes' meshes): the plan reads each node's mesh again
+            var slot = layer.PcOf(Remote)?.Baked;
+            Check(slot != null && slot.Baked, "plan: the other player is not baked");
+            if (slot != null && slot.Baked)
+            {
+                Compare(Remote, 32);
+                slot.Unbake();
+                Compare(Remote, 33);
+                int unbakedStale = StaleDrawn(root, out int unbakedItems);
+                long fineUnbaked = Fine(Remote);
+                int waited = 0;
+                while (!slot.Baked && waited < 600) { await Frame(); waited++; }
+                Compare(Remote, 34);
+                int rebakedStale = StaleDrawn(root, out int rebakedItems);
+                long fineRebaked = slot.Baked ? Fine(Remote) : 0;
+                steps.Add($"unbaked: {unbakedStale} of {unbakedItems} stale, fine grid {fineUnbaked} differ; baked again after {waited} frames {slot.Baked}: "
+                    + $"{rebakedStale} of {rebakedItems} stale, fine grid {fineRebaked} differ");
+                Check(unbakedItems > 0 && unbakedStale == 0 && fineUnbaked == 0, $"plan: after the unbake {unbakedStale} of {unbakedItems} items keep the baked mesh, fine grid {fineUnbaked} differ");
+                Check(slot.Baked && rebakedItems > 0 && rebakedStale == 0 && fineRebaked == 0,
+                    $"plan: baked again {slot.Baked} after {waited} frames: {rebakedStale} of {rebakedItems} items keep the unbaked mesh, fine grid {fineRebaked} differ");
+            }
         }
         ActorPick.Plans = true;
         GD.Print($"actor pick: plan: {picks} picks on {ids.Count} actors over 20 frames and the changes, {hits} with records, {differ} differ; "
@@ -463,6 +550,167 @@ public partial class ActorPickCheck : Node3D
             + (first != null ? $"; first: {first}" : ""));
         Check(differ == 0 && hits > picks / 50 && repeatMade == 0 && shown != null,
             $"plan: {differ} of {picks} picks differ ({hits} hit), {repeatMade} plans made by repeat picks, mesh to hide {shown != null}; {first}");
+    }
+
+    /// <summary>A cast's record carried past the pick budget (<see cref="PickCarry{T}"/>, budget 0) and a death or removal
+    /// read after it in the same drain: the record runs first, its hit effect plays and its numbers show on the npc still
+    /// placed, and nothing stays carried (an npc's death, an npc's removal, another player's removal).</summary>
+    async System.Threading.Tasks.Task CarryRemoval()
+    {
+        const int Dying = 150, Leaving = 151, Gone = 160;
+        int numbered = 0, onPlaced = 0;
+        layer.Numbered = (_, placed, _) => { numbered++; if (placed != null) onPlaced++; };
+        // the check's actors come as events, not through the tracker's object list the numbers ask
+        var isObjectField = typeof(RemoteLayer).GetField("isObject", Private);
+        var isObject0 = isObjectField?.GetValue(layer);
+        isObjectField?.SetValue(layer, (Func<int, bool>)(id => NodeOf(id) != null));
+        var carryField = typeof(RemoteLayer).GetField("damageCarry", Private);
+        int Carried() => carryField?.GetValue(layer) is { } c ? (int)c.GetType().GetProperty("Count").GetValue(c) : -1;
+        AddNpc(Dying, 23000101, new V3(-900, 600, 0));
+        AddNpc(Leaving, 23000101, new V3(900, 600, 0));
+        layer.Tracker.Events.Enqueue(new UserAddedEvent(0, User(Gone, new V3(0, 900, 0)), false));
+        for (int i = 0; i < 10 && (NodeOf(Dying) == null || NodeOf(Leaving) == null || NodeOf(Gone) == null); i++) await Frame();
+        var results = new List<string>();
+        async System.Threading.Tasks.Task One(string what, int target, ReplayEvent removal, bool npc)
+        {
+            if (NodeOf(target) == null) { fails.Add($"carry removal: {what}: target {target} has no node"); return; }
+            await Frame();
+            var d = new SkillDamage { Mode = 1, OwnerId = Self, SkillId = skill, Level = 1, Motion = 0, AttackPoint = 0 };
+            d.Targets.Add(new HitTarget(target, new[] { new Hit(0, 10) }, default, default));
+            int fx0 = layer.DamageHitEffectsPlayed;
+            numbered = 0; onPlaced = 0;
+            ActorPick.FrameBudgetMs = 0;
+            layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, d));
+            layer.Tracker.Events.Enqueue(removal);
+            for (int i = 0; i < 10 && !layer.Tracker.Events.IsEmpty; i++) await Frame();
+            // read as soon as the drain ran (at most a frame later; a carried record waits three)
+            int fx = layer.DamageHitEffectsPlayed - fx0, left = Carried();
+            ActorPick.FrameBudgetMs = double.PositiveInfinity;
+            results.Add($"{what}: {fx} hit effect(s), {numbered} number(s) ({onPlaced} with the npc placed), {left} carried");
+            Check(fx > 0 && left == 0 && numbered > 0 && (!npc || onPlaced == numbered),
+                $"carry removal: {what}: {fx} hit effect(s), {numbered} number(s) ({onPlaced} with the npc placed), {left} still carried");
+        }
+        await One("an npc's death", Dying, new NpcRemovedEvent(0, Dying, true), true);
+        await One("an npc's removal", Leaving, new NpcRemovedEvent(0, Leaving, false), true);
+        await One("another player's removal", Gone, new UserRemovedEvent(0, Gone), false);
+        layer.Numbered = (_, _, _) => { };
+        isObjectField?.SetValue(layer, isObject0);
+        GD.Print("actor pick: carry removal: " + string.Join("; ", results));
+    }
+
+    /// <summary>The own player's pick (RemoteLayer's trace for the own object id) is its body model's alone: on a mount every
+    /// ray gives what a pick of the body gives, and a ray through the mount only gives none; a hidden body gives none; a mesh
+    /// on the outline layer (an outline copy, not drawn as the model) adds no record; a freed node gives the point.</summary>
+    async System.Threading.Tasks.Task OwnModel(int rideId)
+    {
+        var freed = new Node3D();
+        freed.Free();
+        var fp = new V3(1, 2, 3);
+        V3 got = default;
+        try { got = ActorPick.Trace(freed, V3.UnitX, fp, 2000f); } catch (Exception ex) { fails.Add($"own model: a pick on a freed node threw {ex.GetType().Name}"); got = fp; }
+        Check(got == fp, $"own model: a pick on a freed node gave {got}");
+        fill();
+        await Frame();
+        var g = pc.GlobalPosition;
+        var at0 = new V3(g.X, -g.Z, g.Y);
+
+        // an outline copy (FieldInteractDraws' shape: the same mesh and skin on OutlinePass.Bit) beside each body mesh
+        var copies = new List<MeshInstance3D>();
+        foreach (var n in pc.Visual.FindChildren("*", "MeshInstance3D", true, false))
+            if (n is MeshInstance3D m && m.Visible && m.Mesh != null && m.GetParent() is Node p)
+            {
+                var copy = new MeshInstance3D { Name = m.Name + "_outline", Mesh = m.Mesh, Skin = m.Skin, Transform = m.Transform, Layers = OutlinePass.Bit };
+                p.AddChild(copy);
+                copy.Skeleton = m.Skeleton;   // a sibling: the same path
+                copies.Add(copy);
+            }
+        int outlineDiffer = 0, outlineHits = 0;
+        var without = new List<(V3, int)>();
+        void Grid(Node3D node, Action<V3, V3, V3, int> each)
+        {
+            for (int side = 0; side < 8; side++)
+            {
+                float a = side * MathF.PI / 4;
+                var dir = new V3(MathF.Cos(a), MathF.Sin(a), 0);
+                var across = V3.Normalize(new V3(-dir.Y, dir.X, 0));
+                for (int h = 0; h <= 300; h += 10)
+                    for (int x = -100; x <= 100; x += 20)
+                    {
+                        var at = at0 + new V3(0, 0, h) + across * x;
+                        var hit = ActorPick.Trace(node, dir, at, 2000f);
+                        each(dir, at, hit, ActorPick.LastRecords);
+                    }
+            }
+        }
+        Grid(pc.Visual, (_, _, hit, r) => { if (r > 0) outlineHits++; });
+        foreach (var c in copies) c.Visible = false;
+        Grid(pc.Visual, (_, _, hit, r) => without.Add((hit, r)));
+        foreach (var c in copies) c.Visible = true;
+        int k = 0;
+        Grid(pc.Visual, (_, _, hit, r) => { if (without[k++] != (hit, r)) outlineDiffer++; });
+        foreach (var c in copies) { c.GetParent().RemoveChild(c); c.Free(); }
+        Check(copies.Count > 0 && outlineHits > 0 && outlineDiffer == 0, $"own model: {copies.Count} outline copies changed {outlineDiffer} picks ({outlineHits} hit)");
+        GD.Print($"actor pick: own model: {copies.Count} outline copies, {outlineHits} picks hit, {outlineDiffer} differ with them");
+
+        if (rideId == 0) return;
+        var mount = Mount.Load(packs, builder, rideId);
+        pc.RideOn(mount);
+        await Frame();
+        fill();
+        g = pc.GlobalPosition;
+        at0 = new V3(g.X, -g.Z, g.Y);
+        int rays = 0, bodyHits = 0, mountOnly = 0, wrong = 0;
+        string firstWrong = null;
+        Grid(mount.Visual, (dir, at, onMount, r) =>
+        {
+            var body = ActorPick.Trace(pc.Visual, dir, at, 2000f);
+            int rb = ActorPick.LastRecords;
+            var own = trace(Self, dir, at, 2000f);
+            int ro = ActorPick.LastRecords;
+            rays++;
+            if (rb > 0) bodyHits++;
+            if (r > 0 && rb == 0) mountOnly++;
+            if (own != body || ro != rb)
+            {
+                wrong++;
+                firstWrong ??= $"dir {dir} at {at}: own {own} ({ro}), body {body} ({rb}), mount {onMount} ({r})";
+            }
+        });
+        // a hidden body: no pick
+        pc.Visual.Visible = false;
+        int hiddenHits = 0;
+        Grid(pc.Visual, (dir, at, _, _) => { if (trace(Self, dir, at, 2000f) != at) hiddenHits++; });
+        pc.Visual.Visible = true;
+        pc.RideOff();
+        await Frame();
+        GD.Print($"actor pick: own model on ride {rideId}: {rays} rays, {bodyHits} hit the body, {mountOnly} hit the mount only, {wrong} differ from the body's pick; "
+            + $"hidden body {hiddenHits} hit" + (firstWrong != null ? $"; first: {firstWrong}" : ""));
+        Check(wrong == 0 && bodyHits > 0 && mountOnly > 0 && hiddenHits == 0,
+            $"own model on a mount: {wrong} of {rays} rays differ from the body's pick ({bodyHits} body, {mountOnly} mount only), hidden body {hiddenHits} hit; {firstWrong}");
+    }
+
+    /// <summary>The plan's items of <paramref name="root"/> (ActorPick's private plans, read by reflection) whose mesh read
+    /// is not the node's mesh now; -1 without a plan.</summary>
+    static int StaleDrawn(Node3D root, out int items)
+    {
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+        items = 0;
+        var table = typeof(ActorPick).GetField("plans", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null);
+        if (table == null) return -1;
+        var args = new object[] { root, null };
+        if (!(bool)table.GetType().GetMethod("TryGetValue").Invoke(table, args)) return -1;
+        var plan = args[1];
+        var arr = (Array)plan.GetType().GetField("Items", all).GetValue(plan);
+        items = (int)plan.GetType().GetField("Count", all).GetValue(plan);
+        int stale = 0;
+        for (int i = 0; i < items; i++)
+        {
+            var it = arr.GetValue(i);
+            var mi = (MeshInstance3D)it.GetType().GetField("Mesh", all).GetValue(it);
+            var drawn = (Mesh)it.GetType().GetField("Drawn", all).GetValue(it);
+            if (GodotObject.IsInstanceValid(mi) && drawn != mi.Mesh) stale++;
+        }
+        return stale;
     }
 
     /// <summary>Past the budget a pick reads no node and gives where the ray enters the actor's box from its last full pick:

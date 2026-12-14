@@ -41,6 +41,8 @@ public static class ModelPick
 
     /// <summary>
     /// NiCollisionUtils::FindBoundIntersect (NiCollisionUtils.inl:24-49): the ray meets the sphere (its origin inside counts).
+    /// The discriminant is taken as a r^2 - |d x diff|^2, as in <see cref="Sphere"/>: the client's b^2 - a c at range 2000
+    /// differs two terms of about 4e6, and a small chunk sphere the ray runs through dead centre read as missed.
     /// </summary>
     public static bool Bound(Vector3 o, Vector3 d, Vector3 center, float radius)
     {
@@ -49,7 +51,7 @@ public static class ModelPick
         if (c <= 0f) return true;
         float b = Vector3.Dot(d, diff);
         if (b >= 0f) return false;
-        return b * b >= Vector3.Dot(d, d) * c;
+        return Vector3.Dot(d, d) * radius * radius >= Vector3.Cross(d, diff).LengthSquared();
     }
 
     /// <summary>
