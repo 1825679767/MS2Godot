@@ -83,9 +83,12 @@ public class WornEquipsTests {
         Assert.That(WornEquips.Replaces("CL", "PA_Skin"), Is.False);
         Assert.That(WornEquips.Replaces("cl", "CL_Bra"), Is.True);
     }
-    // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH)
+    // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH),
+    // 131xxxxx daggers and 134xxxxx throwing stars one OH group (itemmodel/131.xml, 134.xml), 180-183xxxxx held objects RH+LH
     static IReadOnlyList<EquipSlot> Groups(EquipItem it) =>
-        it.Id / 100000 == 122 ? new[] { EquipSlot.CL, EquipSlot.PA } : it.Uid == 9 ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot };
+        it.Id / 100000 == 122 ? new[] { EquipSlot.CL, EquipSlot.PA }
+        : it.Id / 100000 is 131 or 134 ? new[] { EquipSlot.OH }
+        : it.Uid == 9 || it.Id / 100000 is >= 180 and <= 183 ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot };
     static List<long> DrawnUids(long now, params EquipItem[] look) =>
         WornEquips.Drawn(look, Groups, it => !WornEquips.Expired(it, now)).Select(e => e.Uid).ToList();
 
@@ -119,4 +122,14 @@ public class WornEquipsTests {
         // a two-hander (RH+LH) put on over a shield: the shield is under it in LH
         Assert.That(DrawnUids(0, It(14000001, 5, EquipSlot.LH), It(15000001, 9, EquipSlot.RH)), Is.EqualTo(new long[] { 9 }));
     }
+
+    [Test] public void DualWieldOhWeaponsInRhAndLhBothDraw() {
+        // an OH group is the item's own hand (FUN_141420990): daggers in both hands draw, stars too
+        Assert.That(DrawnUids(0, It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH)), Is.EqualTo(new long[] { 10, 11 }));
+        Assert.That(DrawnUids(0, It(13400001, 10, EquipSlot.RH), It(13400002, 11, EquipSlot.LH)), Is.EqualTo(new long[] { 10, 11 }));
+        // an LH dagger skin (listed after the gear) covers only the LH gear dagger; the RH one stays
+        Assert.That(DrawnUids(0, It(13100001, 10, EquipSlot.RH), It(13100002, 11, EquipSlot.LH), It(13100003, 12, EquipSlot.LH)),
+            Is.EqualTo(new long[] { 10, 12 }));
+    }
+
 }

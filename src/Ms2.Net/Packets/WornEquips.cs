@@ -106,7 +106,7 @@ public static class WornEquips
             var it = look[k];
             if (!usable(it)) continue;
             top.TryAdd(it.Slot, k);
-            foreach (var s in slotsOf(it)) top.TryAdd(s, k);
+            foreach (var s in slotsOf(it)) top.TryAdd(GroupSlot(it, s), k);
         }
         var bySlot = new Dictionary<EquipSlot, EquipItem>();
         for (int k = 0; k < look.Count; k++)
@@ -115,13 +115,19 @@ public static class WornEquips
             bySlot.TryAdd(it.Slot, null);
             if (!usable(it) || top[it.Slot] != k) continue;
             bool lower = false;
-            foreach (var s in slotsOf(it)) if (top[s] != k) { lower = true; break; }
+            foreach (var s in slotsOf(it)) if (top[GroupSlot(it, s)] != k) { lower = true; break; }
             if (!lower) bySlot[it.Slot] = it;
         }
         var drawn = new List<EquipItem>(bySlot.Count);
         foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);
         return drawn;
     }
+
+    /// <summary>The slot a group of an item's model stands for: group type OH (0x13, the dual-wield daggers and throwing stars)
+    /// is the hand the item is worn in, RH or LH (FUN_141420990, itemservice.cpp:568-588, gives the item's own slot m_68;
+    /// CItem::GetEquipSlot, item.cpp:1972-1976, returns m_68 for those subtypes), so two of them worn in both hands never share
+    /// a slot. Every other group type is its own slot.</summary>
+    public static EquipSlot GroupSlot(EquipItem item, EquipSlot group) => group == EquipSlot.OH ? item.Slot : group;
 
     /// <summary>CItem::IsExpired (item.cpp:1303): an expiry time (m_80) above 0 that the server time has reached. A server
     /// time of 0 (no session) expires nothing.</summary>

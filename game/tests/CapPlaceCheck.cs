@@ -23,7 +23,7 @@ namespace Ms2Godot.Tests;
 /// <item>the horn caps without capAttach (11300050, 11300349) draw their "Editable Mesh" morph at CCapExtraData m_f58
 /// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph).</item>
 /// <item>the items drawn follow the client's Lower and Expired tags: an outfit overall hides the gear top and pants, outfit
-/// pants hide a gear overall, an expired cap lets the hat under it show (CheckLayerPick).</item>
+/// pants hide a gear overall, an expired cap lets the hat under it show, daggers draw in both hands (CheckLayerPick).</item>
 /// </list>
 /// Positions are the drawn vertices in the skeleton's space (skinned ones through the Godot skin and pose).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
@@ -41,6 +41,7 @@ public partial class CapPlaceCheck : Node3D
 
     const int Crown = 11300000;
     const int NonCapAttachHat = 11300001;
+    const int Dagger = 13100001;            // itemmodel/131.xml: one group, slot OH
 
     async System.Threading.Tasks.Task Run(List<string> fails)
     {
@@ -200,6 +201,16 @@ public partial class CapPlaceCheck : Node3D
         cp = equip.BuiltItem(v, EquipSlot.CP);
         GD.Print($"cap place layer pick: cap {Crown} expiring later over hat: CP {cp}");
         if (cp != Crown) fails.Add($"layer pick: the cap {Crown} not expired is not drawn over the hat (CP {cp})");
+
+        // a dagger in each hand: the model's one group is OH, the hand each is worn in (FUN_141420990), so both draw
+        var daggerR = new EquipItem { Id = Dagger, Uid = 9507, Slot = EquipSlot.RH };
+        var daggerL = new EquipItem { Id = Dagger, Uid = 9508, Slot = EquipSlot.LH };
+        var hands = start.Where(i => i.Slot != EquipSlot.RH && i.Slot != EquipSlot.LH).Append(daggerR).Append(daggerL).ToList();
+        equip.Reapply(v, hands);
+        await Settle();
+        int rhId = equip.BuiltItem(v, EquipSlot.RH), lhId = equip.BuiltItem(v, EquipSlot.LH);
+        GD.Print($"cap place layer pick: dagger {Dagger} in both hands: RH {rhId}, LH {lhId}");
+        if (rhId != Dagger || lhId != Dagger) fails.Add($"layer pick: daggers {Dagger} in both hands draw RH {rhId}, LH {lhId}");
         v.Free();
     }
 
