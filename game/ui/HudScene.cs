@@ -255,6 +255,16 @@ public partial class HudScene : Node, IUiStageHost
         if (GameOptions.GamePad.Use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
     }
 
+    /// <summary>A pad joining or leaving with the pad on: the kind can change (DetectGamePad runs on every device change), so the pad
+    /// rows are checked against it again (<see cref="Ms2.Ui.KeyTable.LoadDefaultPadKeysIfUnset"/>: a PlayStation pad plugged in after
+    /// login with the Xbox file's rows still unchanged takes the PlayStation file).</summary>
+    bool joyConnectionHooked;
+
+    void OnJoyConnection(long device, bool connected)
+    {
+        if (GameOptions.GamePad.Use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+    }
+
     /// <summary>SetGamepadEnabled's HUD calls: MainPlayerInfo ChangeSkillSlot, then UpperHud SetGamePadMode.</summary>
     void OnGamepadEnabled(bool use)
     {
@@ -272,6 +282,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
+        if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
         if (WebBrowser.InClient == (System.Action<string>)NavigateInClient) WebBrowser.InClient = null;
         // the dialogs go with the scene without their hide (UiHost.Unload fires no Unloaded): the layers they hold are given
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
@@ -1143,6 +1154,8 @@ public partial class HudScene : Node, IUiStageHost
         GameOptions.GamepadEnabledChanged += OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         GameOptions.GamepadSearchNotice += OnGamepadSearchNotice;
+        // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
+        if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;

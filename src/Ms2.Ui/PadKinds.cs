@@ -22,6 +22,20 @@ public static class PadKinds
         return directInputPad ? Dual : None;
     }
 
+    /// <summary>
+    /// Whether a pad named <paramref name="name"/> (Godot's joypad name, SDL's gamepad name) is one the client would have opened through
+    /// XInput (DetectGamePad slots 0..3, kind 1): an Xbox or XInput pad, or Steam's (Steam Input's "Steam Virtual Gamepad" is an XInput
+    /// pad on Windows; the Steam Controller and Deck have the Xbox face layout). Every other pad, the DualShock 4 ("PS4 Controller"),
+    /// the DualSense ("PS5 Controller", "DualSense Wireless Controller") and generic pads, is a DirectInput8 pad (kind 2).
+    /// </summary>
+    public static bool IsXInputName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return name.Contains("xbox", System.StringComparison.OrdinalIgnoreCase)
+            || name.Contains("xinput", System.StringComparison.OrdinalIgnoreCase)
+            || name.Contains("steam", System.StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>MS2InputService::GetPadFamily (@0x140d8c660, ms2inputservice.cpp:852-857): the Steam pad (3) counts as family 1.</summary>
     public static int Family(int padKind) => padKind == Steam ? XInput : padKind;
 

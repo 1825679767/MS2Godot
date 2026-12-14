@@ -139,21 +139,12 @@ public sealed class KeyTable : IKeyTable
     /// </summary>
     public bool LoadDefaultPadKeys(int padKind)
     {
-        byte[] bytes = padKind == 2 ? defaultPadKeysPs : defaultPadKeysXbox;
-        if (bytes == null) return false;
-        var rows = new Dictionary<int, XElement>();
-        foreach (var e in GameStrings.Parse(bytes).Descendants("KeyConfig").Descendants("key"))
-            if (int.TryParse((string)e.Attribute("keyCode"), out var kc)) rows[kc] = e;
+        var rows = DefaultPadRows(padKind);
+        if (rows == null) return false;
         foreach (var (k, key) in keys)
         {
             if (!IsGamepadKey(k)) continue;
-            if (rows.TryGetValue(k, out var e))
-            {
-                key.Type = Atoi((string)e.Attribute("type"));
-                key.Code = long.TryParse((string)e.Attribute("code"), out var c) ? c : 0;
-                key.Priority = Atoi((string)e.Attribute("priority"));
-            }
-            else { key.Type = 0; key.Code = 0; key.Priority = 0; }
+            (key.Type, key.Code, key.Priority) = rows.TryGetValue(k, out var r) ? r : default;
         }
         IsDirty = true;
         RebuildActionKeyMaps();
@@ -310,8 +301,48 @@ public sealed class KeyTable : IKeyTable
 
     /// <summary>The pad file load of SetGamePadEnabled's enable path (ms2inputservice.cpp:615-621): when no key carries
     /// <see cref="PadMarkerAction"/> at priority 2, kind 2 loads the PS file and every other kind the Xbox one.</summary>
-    public bool LoadDefaultPadKeysIfUnset(int padKind) =>
-        FindKeyByActionAndPriority(PadMarkerAction, 2) == 0 && LoadDefaultPadKeys(padKind == 2 ? 2 : 1);
+    /// <remarks>Also (a fix beyond the client, GitHub issue #128): with a pad of a known kind (1 or 2) whose pad rows are still the
+    /// other kind's untouched default file, that kind's file loads. The table's default load at login (OnKeyTable mode 0) follows
+    /// GetPadKind, which is 0 while the pad option is off or no pad is found, so a PlayStation pad player who turned the pad on later
+    /// kept the Xbox rows: read on the PlayStation layout, Cross cancelled, Square jumped, Circle interacted. The face buttons of
+    /// the two files differ only by the layout (DefaultXboxKey 0x9b jump / 0x9c interact / 0x9d cancel, DefaultPSKey 0x9d / 0x9b /
+    /// 0x9c), so each file is right only for its own kind. A table the player changed is left as it is.</remarks>
+    public bool LoadDefaultPadKeysIfUnset(int padKind)
+    {
+        if (FindKeyByActionAndPriority(PadMarkerAction, 2) == 0) return LoadDefaultPadKeys(padKind == 2 ? 2 : 1);
+        if (padKind != 1 && padKind != 2) return false;
+        int other = padKind == 2 ? 1 : 2;
+        return PadRowsAreDefault(other) && !PadRowsAreDefault(padKind) && LoadDefaultPadKeys(padKind);
+    }
+
+    /// <summary>Whether every game pad key holds the type, code and priority of the default pad file of <paramref name="padKind"/>
+    /// (a key the file lacks: unbound), as <see cref="LoadDefaultPadKeys"/> leaves them and the server gives them back.</summary>
+    public bool PadRowsAreDefault(int padKind)
+    {
+        var rows = DefaultPadRows(padKind);
+        if (rows == null) return false;
+        foreach (var (k, key) in keys)
+        {
+            if (!IsGamepadKey(k)) continue;
+            var want = rows.TryGetValue(k, out var r) ? r : default;
+            if (key.Code == 0 && want.Code == 0) continue;   // unbound both: ClearAllBindings keeps a stale priority
+            if ((key.Type, key.Code, key.Priority) != want) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The rows of DefaultPSKey.xml (pad kind 2) or DefaultXboxKey.xml (any other kind) by keyCode; null without the file.</summary>
+    Dictionary<int, (int Type, long Code, int Priority)> DefaultPadRows(int padKind)
+    {
+        byte[] bytes = padKind == 2 ? defaultPadKeysPs : defaultPadKeysXbox;
+        if (bytes == null) return null;
+        var rows = new Dictionary<int, (int, long, int)>();
+        foreach (var e in GameStrings.Parse(bytes).Descendants("KeyConfig").Descendants("key"))
+            if (int.TryParse((string)e.Attribute("keyCode"), out var kc))
+                rows[kc] = (Atoi((string)e.Attribute("type")), long.TryParse((string)e.Attribute("code"), out var c) ? c : 0,
+                    Atoi((string)e.Attribute("priority")));
+        return rows;
+    }
 
     static int Atoi(string s) => int.TryParse(s, out var v) ? v : 0;
 

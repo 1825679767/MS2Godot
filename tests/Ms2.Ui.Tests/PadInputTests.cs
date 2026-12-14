@@ -277,6 +277,54 @@ public class PadInputTests
         Assert.That(bad, Is.Empty, layout);
     }
 
+    // Every bound key of the login's default load, DefaultKey.xml plus the pad file of the kind found then (OnKeyTable mode 0), after
+    // the pad is turned on with the pad that is there (SetGamePadEnabled's pad file check): each pad key's prompt draws the button
+    // that reads it, each part of a combo too, and each keyboard key keeps its keyboard name. The login kind differing from the pad
+    // (pad option off or no pad found at the first login, another pad later) is GitHub issue #128's way to the wrong layout
+    [TestCase(PadKinds.XInput, PadKinds.XInput, "xbox")]
+    [TestCase(PadKinds.Dual, PadKinds.Dual, "dual")]
+    [TestCase(PadKinds.None, PadKinds.Dual, "dual")]
+    [TestCase(PadKinds.XInput, PadKinds.Dual, "dual")]
+    [TestCase(PadKinds.Dual, PadKinds.XInput, "xbox")]
+    [TestCase(PadKinds.None, PadKinds.XInput, "xbox")]
+    [GameData]
+    public void EveryDefaultBoundKeyPromptsTheButtonThatReadsIt(int kindAtLogin, int padKind, string layout)
+    {
+        var k = new KeyTable(new PackSet(DataSets.Dir()), "en");
+        k.Apply(UiFixture.NewCharacterKeyTable(), () => kindAtLogin);
+        k.LoadDefaultPadKeysIfUnset(padKind);
+        k.PadFeature = () => true;
+        k.PadKind = () => padKind;
+        int pad = 0, board = 0;
+        var bad = new System.Collections.Generic.List<string>();
+        foreach (var b in k.SnapshotBindings())
+        {
+            if (b.Code == 0) continue;
+            var icons = IconsOf(k.GetKeyName(b.Key));
+            if (!KeyTable.IsGamepadKey(b.Key))
+            {
+                board++;
+                if (icons.Length != 0 || k.GetKeyName(b.Key).Length == 0) bad.Add($"keyboard key {b.Key:x} action {b.Code}: name '{k.GetKeyName(b.Key)}'");
+                continue;
+            }
+            pad++;
+            var parts = b.Key > 0xff ? new[] { ((b.Key >> 8) & 0xff) + 0x91, (b.Key & 0xff) + 0x91 } : new[] { b.Key };
+            if (icons.Length != parts.Length) { bad.Add($"pad key {b.Key:x}: {icons.Length} icons for {parts.Length} parts"); continue; }
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int shown = ButtonOfIcon(layout, icons[i]), read = GamePadKeys.ButtonOfKey(parts[i], padKind);
+                if (shown != read) bad.Add($"action {b.Code} key {b.Key:x} part {parts[i]:x}: reads JoyButton {read}, prompt draws {icons[i]} (JoyButton {shown})");
+            }
+        }
+        Assert.That(pad, Is.GreaterThan(30), "pad rows");
+        Assert.That(board, Is.GreaterThan(30), "keyboard rows");
+        Assert.That(bad, Is.Empty, layout);
+        Assert.That(GamePadKeys.ButtonOfKey(k.FindKeyByActionAndPriority(ActionTooltipController.ActionKeyCode, 2), padKind), Is.EqualTo(2),
+            "interact on the west button (Square / X)");
+        Assert.That(GamePadKeys.ButtonOfKey(k.FindKeyByActionAndPriority(0x493e1, 2), padKind), Is.EqualTo(0), "jump on the south (Cross / A)");
+        Assert.That(GamePadKeys.ButtonOfKey(k.FindKeyByActionAndPriority(0x49409, 2), padKind), Is.EqualTo(1), "cancel on the east (Circle / B)");
+    }
+
     // GitHub issue #128: on a PlayStation pad the interact prompt named the Circle while the Square did it
     [Test]
     [GameData]
