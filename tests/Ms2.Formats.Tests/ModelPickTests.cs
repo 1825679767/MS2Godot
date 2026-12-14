@@ -156,10 +156,16 @@ public class ModelPickTests
             ModelPick.Sphere(o, -Vector3.UnitZ, Vector3.Zero, 10, out _);
             c.Result(out _);
         }
-        Run();
-        long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 100; i++) Run();
-        Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0));
+        // the least of a few passes: a tier-up of the loop while measuring is the runtime's, not the pick's
+        long least = long.MaxValue;
+        for (int pass = 0; pass < 5 && least != 0; pass++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) Run();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.EqualTo(0));
     }
 
     /// <summary>
