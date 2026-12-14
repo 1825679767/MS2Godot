@@ -1410,6 +1410,7 @@ public sealed partial class RemoteLayer : Node3D
         pc.SwimKfOf = () => LiveSession.Instance?.SwimGemOf(r.ObjectId)?.Kf;   // PC::GetSwimAnimName (pc.cpp:3509-3527)
         pc.FixedZBuffs = r.Buffs;           // PCBase::vfunc_21 (pcbase.cpp:930-936): the list's fixed Z rotation
         pc.BodyShownSet = on => r.Body?.Tails?.Set.SetVisible(on);   // PC::vfunc_23's tail loop (pc.cpp:4647-4653)
+        pc.ItemEffectsShown = on => equip.SetItemEffectsShown(pc.Visual, on);   // the tagged models' effects (CEquipModel::vfunc_17)
         // the HUD entity parts' PC tests, on each change of their inputs (the state change below, the dead flag, a hide
         // reason, a ride on or off, the buff list's hide)
         pc.States.DeadChanged = () => FeedHud(r);

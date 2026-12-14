@@ -25,7 +25,7 @@ namespace Ms2Godot.Net;
 /// pony tail and tail chains swing
 /// (<see cref="Look.ChainSwing"/>).
 /// </summary>
-public sealed class EquipApplier
+public sealed partial class EquipApplier
 {
     public const string ItemArchive = "Resource/Model/Item";
 
