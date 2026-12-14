@@ -86,6 +86,8 @@ public sealed partial class NpcLayer
         public Node3D ModelNode;                  // the body's Model node (the hp bar's Eff_UI anchor), null on a placeholder
         public StaticBody3D TerrainBox;           // CNpc m_pD68: the terrain_physx body box, released at the death and the removal
         public StaticBody3D Capsule;              // m_unk_150: the controller capsule, group 4 alive, 5 dead or capsule-ignored
+        public int CapsuleGroup = -1;             // the capsule's group as vfunc_126 last set it (Ms2.Ui.NpcControllerGroup)
+        public bool CapsuleIgnore;                // the row's capsule ignore, a solid prop or a pet: vfunc_126 never gives group 4
         public string Kfm;                        // m_strED8: the kfm the actor loads (the row's, or NpcNotice mode 2's)
         public int RideOwner;                     // m_nF20: the actor the npc rides on (NpcRide mode 1, a boss's FieldAddNpc), 0 for none
         public long AccumDamage;                  // m_nEE0: the accumulated damage (NpcRide mode 0, FieldAddNpc's damaged hp bar tag)
@@ -560,19 +562,20 @@ public sealed partial class NpcLayer
         i.VisualBase = i.Visual.Position;
         i.HeightBase = row.CapsuleHeight * i.ScaleAc;
         i.Height = i.HeightBase * i.BuffRatio;
-        // CNpc's load makes the controller (FUN_141670d50, unit_14108e1e0_npcactorandvibrate.cpp:2101); the spawn's
-        // vfunc_126(m_unk_15c == 0, 0) (:541) puts it in group 4, or 5 with the row's capsule ignore. The PC's sweep
-        // (0x399) stops at group 4 unless the move leaves it out (a skill motion's ignoreCollisionGroups).
-        // STILL-OPEN: vfunc_126 returns first for an npc with a quest mask when b is 0 (m_nEB8, QuestMaskTable::HasNpcMask
-        // at the load, :2106; the return at :849), so such an npc keeps the controller's group from its creation; that
-        // group and the quest mask table are not ported, so it gets 4 or 5 here as well
-        i.Capsule = World.NpcPresence.CapsuleBody(row, World.NpcPresence.ControllerGroup(true, row));
+        // CNpc's load makes the controller (PCBase::vfunc_10, pcbase.cpp:914-917) and keeps whether the field's quest mask
+        // table has the npc (m_nEB8, unit_14108e1e0_npcactorandvibrate.cpp:2106); the spawn's vfunc_126(m_unk_15c == 0, 0)
+        // (:541) puts it in group 4, or 5 with the row's capsule ignore, and returns first for a masked npc, whose group
+        // UpdateQuestVisibility (:542) sets right after it (Ms2.Ui.NpcControllerGroup). The PC's sweep (0x399) stops at
+        // group 4 unless the move leaves it out (a skill motion's ignoreCollisionGroups).
+        i.QuestMasked = QuestMasks?.Invoke() is { } qm && qm.HasMask(n.NpcId);
+        // a pet's vfunc_126 (CPet, unit_140b0f4c0_petactor.cpp:250-253) always sets group 5
+        i.CapsuleIgnore = i.Pet || World.NpcPresence.ControllerGroup(true, row) != World.NpcPresence.NpcGroup;
+        i.CapsuleGroup = Ms2.Ui.NpcControllerGroup.Spawn(i.QuestMasked, i.CapsuleIgnore) ?? World.NpcPresence.NpcGroup;
+        i.Capsule = World.NpcPresence.CapsuleBody(row, i.CapsuleGroup);
         root.AddChild(i.Capsule);
         parent.AddChild(root);
         root.Position = i.Target;
         Tags?.AddNpc(root, i.Placeholder ? null : i.Visual, row, e.Pet);
-        // CNpc init (:2106) keeps whether the field's quest mask table has the npc; CNpc::vfunc_10 (:542) runs the mask once
-        i.QuestMasked = QuestMasks?.Invoke() is { } qm && qm.HasMask(n.NpcId);
         UpdateQuestVisibility(i);
         if (!i.Placeholder) i.Visual.Rotation = new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0);
         // CNpc::BuildCollision ends with NxTerrainPhsyx (:1688): the spawn's pose, in the field beside the npc
@@ -1382,7 +1385,7 @@ public sealed partial class NpcLayer
         var a = Anim(i.Model, seqId, i.Baked != null);
         // the play sets the height off the ground from the name first (animationmanager.cpp:266-271), 0 for one the body lacks
         i.LiftDropped = a == null;
-        if (a == null) { SequencesMissing++; return; }
+        if (a == null) { SequencesMissing++; LiftSet(i); return; }
         var (name, key) = SeqName(seqId);
         if (force || i.Playing != name)
             i.SeqEnd = i.Model.Ends.TryGetValue(seqId, out var end)
@@ -1399,6 +1402,7 @@ public sealed partial class NpcLayer
         i.PlayedAt = Now; i.PlaySpeed = speed;
         Widen(i, seqId, a);
         i.Playing = name; i.Sequence = seqId; SequencesPlayed++;
+        LiftSet(i);
         // kept once per play, so the skill state's end (SkillEnd) reads no animation state each frame; from the player's
         // position, since a Play of the animation already playing goes on from where it is rather than from its start.
         // A looping kf's "end" key is thrown once per pass (NiControllerSequence.cpp:542-589), so its first pass ends there too
@@ -1713,7 +1717,7 @@ public sealed partial class NpcLayer
     {
         if (!inst.TryGetValue(id, out var i) || i.Model == null || i.Dead) return null;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id);
         return i.Sequence == seq.Id ? i.Playing : null;
     }
@@ -1735,7 +1739,7 @@ public sealed partial class NpcLayer
         i.CastSpeed = Ms2.Net.Replay.AttackSpeedRate.NpcMotion(i.AttackSpeed, motion.SequenceSpeed, motion.MoveType);
         i.LastCastSequence = name;
         var seq = i.Model.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = true; return null; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return null; }   // animationmanager.cpp:266-271: the height is 0 first
         Play(i, seq.Id, i.CastSpeed, force);
         if (LiveSession.LiveCheck) GD.Print($"live: npc {id} cast {name} at speed {i.CastSpeed:0.###} (attack speed {i.AttackSpeed}, sequenceSpeed {motion.SequenceSpeed}){(force ? ", from its start" : "")}");
         return i.Sequence == seq.Id ? i.Playing : null;
@@ -1852,9 +1856,9 @@ public sealed partial class NpcLayer
         var seq = i.Model.Kfm.ByName(name);
         // PlayAnimation of a sequence the model lacks plays nothing, but it has set the height off the ground for that name
         // first (animationmanager.cpp:267-271: GetHeightFromGround of a name with no item is 0)
-        if (seq == null) { i.LiftDropped = true; return; }
+        if (seq == null) { i.LiftDropped = true; LiftSet(i); return; }
         var a = Anim(i.Model, seq.Id, i.Baked != null);
-        if (a == null) { SequencesMissing++; i.LiftDropped = true; return; }
+        if (a == null) { SequencesMissing++; i.LiftDropped = true; LiftSet(i); return; }
         Play(i, seq.Id, 1f, force: true, hold: true);
         i.LiftDropped = false;
         CorpseHits++;
@@ -2534,7 +2538,7 @@ public sealed partial class NpcLayer
         if (!string.IsNullOrEmpty(dead)) FieldAudio.Instance?.PlayEventAt(dead, i.Root.GlobalPosition);
         BossGone(id, i);
         if (i.HpMat != null) { i.HpBarNode?.QueueFree(); i.HpMat = null; i.HpBarNode = null; }
-        if (i.Capsule != null) World.NpcPresence.SetGroup(i.Capsule, World.NpcPresence.DeadGroup);
+        SetCapsuleGroup(i, World.NpcPresence.DeadGroup);   // StateDeadNPC::vfunc_4 (statedead.cpp:248)
         ReleaseTerrainBox(i);                       // CNpc::vfunc_125 (:2126): FUN_141099ab0
         i.DeadAnim = row?.DeadSequence(show, i.DeadAction);   // StateDeadNPC::vfunc_4: m_strAnim
         i.DeadFinished = false;
@@ -2563,6 +2567,7 @@ public sealed partial class NpcLayer
         i.Player.SpeedScale = 1f;      // StateDeadNPC::vfunc_4 plays it at 1.0 (statedead.cpp:250), whatever the last block's speed
         SyncBaked(i, 0.1f);
         i.Playing = name; i.Sequence = seq.Id;
+        LiftSet(i);
         // EndOfSequence of the death sequence (statedead.cpp:291-309) at the end of its first pass, looping kf or not
         // (DeadStep); a body without a death sequence never gets there
         i.DeadPass.Start();
@@ -2728,7 +2733,24 @@ public sealed partial class NpcLayer
     void UpdateQuestVisibility(Inst i)
     {
         if (!i.QuestMasked || QuestMasks?.Invoke() is not { } qm) return;
-        SetHideReason(i, Ms2.Ui.NpcQuestVisibility.HideReasonQuest, !qm.Shows(i.NpcId));
+        bool shows = qm.Shows(i.NpcId);
+        SetHideReason(i, Ms2.Ui.NpcQuestVisibility.HideReasonQuest, !shows);
+        SetCapsuleGroup(i, Ms2.Ui.NpcControllerGroup.Quest(true, shows, i.Dead, i.CapsuleIgnore));
+    }
+
+    /// <summary>CNpc::vfunc_43 (@0x1410945c0, unit_14108e1e0_npcactorandvibrate.cpp:1414-1423) after a PlayAnimation set the
+    /// height off the ground (<see cref="SequenceLift"/>): the controller leaves group 4 while the sequence lifts the npc
+    /// (<see cref="Ms2.Ui.NpcControllerGroup.Lift"/>); a masked npc keeps its group.</summary>
+    void LiftSet(Inst i) => SetCapsuleGroup(i, Ms2.Ui.NpcControllerGroup.Lift(i.QuestMasked, SequenceLift(i), i.Dead, i.CapsuleIgnore));
+
+    /// <summary>GameObjectController::SetCollisionGroup on the npc's capsule; nothing for vfunc_126's early return (null)
+    /// or the group it already has.</summary>
+    void SetCapsuleGroup(Inst i, int? group)
+    {
+        if (group is not { } g || g == i.CapsuleGroup) return;
+        i.CapsuleGroup = g;
+        if (i.Capsule != null) World.NpcPresence.SetGroup(i.Capsule, g);
+        if (LiveSession.LiveCheck) GD.Print($"live: npc {i.NpcId} controller group {g}");
     }
 
     /// <summary>WorldService::FUN_141bd3ae0 (worldservice_1.cpp:7152-7158): every npc's quest mask again, on the quest
@@ -2914,7 +2936,7 @@ public sealed partial class NpcLayer
     bool PlayNamed(Inst i, string name, float speed, bool force)
     {
         var seq = i.Model?.Kfm.ByName(name);
-        if (seq == null) { i.LiftDropped = i.Model != null; return false; }   // animationmanager.cpp:266-271: the height is 0 first
+        if (seq == null) { i.LiftDropped = i.Model != null; LiftSet(i); return false; }   // animationmanager.cpp:266-271: the height is 0 first
         if (!force && seq.Id == i.Sequence) return false;
         int before = SequencesPlayed;
         Play(i, seq.Id, speed, force);
