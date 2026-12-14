@@ -252,6 +252,14 @@ public partial class HudScene
         return OpenMeratMarket(8, text);
     }
 
+    /// <summary>UIMessenger::vfunc_45 "searchFromMeratmarket" (uimessenger.cpp:4721-4730): UIMeratMarketDialog::SearchByKey
+    /// (@0x14130f9e0) on the market dialog 0x4ec1; a closed market opens on tab 8 and holds the query for its load.</summary>
+    void SearchMeratMarketByKey(string key, bool exact, string text, int value)
+    {
+        var market = meratMarket is { IsClosed: false } open ? open : OpenMeratMarket(8);
+        market?.SearchByKey(key, exact, text, value);
+    }
+
     static readonly int[] MarketJobGroups = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
 
     static IReadOnlyList<(int Code, string Name)> MarketJobDropdown(GameTables t)

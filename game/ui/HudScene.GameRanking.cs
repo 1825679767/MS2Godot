@@ -134,6 +134,17 @@ public partial class HudScene
             });
     }
 
+    /// <summary>
+    /// UIMessenger::vfunc_45 "moveToHome" (uimessenger.cpp:4699-4713): FUN_1418fd330 for the character, then FUN_1418fde20 kind 4
+    /// with the account as the box's param; its yes (OnReportConfirm :1329) is FUN_1418fd740 -> SendRequestMoveFieldMode2(0, 0, 0, account, "").
+    /// </summary>
+    void RequestChatHomeVisit(string name, long account, long character) =>
+        HomeVisitGate.TryRequestVisit(
+            BuildHomeVisitState(), account, character, 4, name,
+            code => hudModel.Tables.Common(code),
+            msg => SystemText?.ShowMessage(msg, SystemTextController.Warning, 0),
+            NewHomeVisitMove().Move);
+
     void UnwatchGameRanking()
     {
         unwatchGameRanking?.Invoke();

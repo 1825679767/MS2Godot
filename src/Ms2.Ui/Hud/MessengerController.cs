@@ -1295,8 +1295,13 @@ public sealed class MessengerController : UiController
     /// "whisper": a whisper to the argument's name (FUN_141a14bb0, <see cref="WhisperTo"/>), nothing returned.
     /// "hyperLinkLeft": a click on a party link, <see cref="PartyLinks.Handle(string)"/> (nothing without the browser's links).
     /// "getAchieve": a click on a trophy link, <see cref="Achieve"/>.
-    /// STILL-OPEN: "menu", "moveToHome", "billDialog", "searchFromMeratmarket", "itemSelect" and the rest are not ported
-    /// and answer nothing.
+    /// "moveToHome" (:4699): name, account and character (_wtoi64) to <see cref="MessengerBrowser.MoveToHome"/>, the home
+    /// visit gate and confirm box. "billDialog" (:4714): the product id (the first, unsigned) to
+    /// <see cref="MessengerBrowser.OpenCashBill"/>. "searchFromMeratmarket" (:4721): key, exact flag, text and value to
+    /// <see cref="MessengerBrowser.SearchMeratMarket"/>. "itemSelect" (:4731): the link's comma list ("itemSelect,HongBao,id");
+    /// with "HongBao" and an id the red envelope request <see cref="Ms2.Net.Packets.ItemBillboardRequest.Envelope"/>, any
+    /// other list nothing. "hyperLinkRight" (:4762) hands the list to FUN_141a16b90, whose body is empty (nothing).
+    /// STILL-OPEN: "moveToWeddingHall" (:4791) needs the wedding manager (not ported); it answers nothing.
     /// </summary>
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
@@ -1318,6 +1323,40 @@ public sealed class MessengerController : UiController
             Browser.PartyLinks?.Handle(args.Length > 0 ? Rt.ToString(args[0]) : "");
             return null;
         }
+        if (string.Equals(name, "moveToHome", StringComparison.OrdinalIgnoreCase))     // :4699-4713
+        {
+            string who = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            string accountText = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
+            string charText = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
+            long account = accountText.Length > 0 ? NumberText.ParseInt64W(accountText) : 0;
+            long charId = charText.Length > 0 ? NumberText.ParseInt64W(charText) : 0;
+            Browser.MoveToHome?.Invoke(who, account, charId);
+            return null;
+        }
+        if (string.Equals(name, "billDialog", StringComparison.OrdinalIgnoreCase))    // :4714-4720 -> FUN_141a16bb0
+        {
+            int product = (int)(uint)NumberText.ParseInt64W(args.Length > 0 ? Rt.ToString(args[0]) : "");
+            Browser.OpenCashBill?.Invoke(product);
+            return null;
+        }
+        if (string.Equals(name, "searchFromMeratmarket", StringComparison.OrdinalIgnoreCase))   // :4721-4730
+        {
+            string key = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
+            string exactText = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
+            bool exact = exactText.Equals("true", StringComparison.OrdinalIgnoreCase) || Formats.World.ReservedWords.Atoi(exactText) != 0;
+            string text = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
+            int value = (int)(uint)NumberText.ParseInt64W(args.Length > 3 ? Rt.ToString(args[3]) : "");
+            Browser.SearchMeratMarket?.Invoke(key, exact, text, value);
+            return null;
+        }
+        if (string.Equals(name, "itemSelect", StringComparison.OrdinalIgnoreCase))    // :4731-4750
+        {
+            var parts = (args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "").Split(',');
+            if (parts.Length > 2 && parts[1] == "HongBao")
+                Browser.SendEnvelopeOpen?.Invoke(Ms2.Net.Packets.ItemBillboardRequest.Envelope(Formats.World.ReservedWords.Atoi(parts[2])));
+            return null;
+        }
+        if (string.Equals(name, "hyperLinkRight", StringComparison.OrdinalIgnoreCase)) return null;   // :4762, FUN_141a16b90 is empty
         if (string.Equals(name, "joinUGCEvent", StringComparison.OrdinalIgnoreCase))   // :4771-4790
         {
             string hostName = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";

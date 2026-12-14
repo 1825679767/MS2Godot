@@ -1082,6 +1082,18 @@ public sealed class MessengerBrowser
     /// <summary>UIMessenger::vfunc_45 "joinUGCEvent" (@0x141a0a900, uimessenger.cpp:4771-4790): (accountId, characterId, rules);
     /// checks FUN_1418fd330 and opens the UGC OX move-home confirmation (FUN_140dff3a0).</summary>
     public Action<long, long, Ms2.Net.Packets.UgcOxRules> JoinUgcEvent;
+    /// <summary>UIMessenger::vfunc_45 "moveToHome" (@0x141a0a900, uimessenger.cpp:4699-4713): (name, accountId, characterId);
+    /// FUN_1418fd330 then FUN_1418fde20 kind 4 (the home visit confirm box; its yes is OnReportConfirm -> FUN_1418fd740).</summary>
+    public Action<string, long, long> MoveToHome;
+    /// <summary>UIMessenger::vfunc_45 "billDialog" (uimessenger.cpp:4714-4720) -> FUN_141a16bb0 (:2338): the product id; the
+    /// cash shop dialog's OpenBillDialog("OnUserBillDialog", {id}, false).</summary>
+    public Action<int> OpenCashBill;
+    /// <summary>UIMessenger::vfunc_45 "searchFromMeratmarket" (uimessenger.cpp:4721-4730): (key, exact, text, value) ->
+    /// UIMeratMarketDialog::SearchByKey (@0x14130f9e0).</summary>
+    public Action<string, bool, string, int> SearchMeratMarket;
+    /// <summary>UIMessenger::vfunc_45 "itemSelect,HongBao,id" (uimessenger.cpp:4731-4750): SendOp::ItemBillboard mode 1 with
+    /// the envelope id.</summary>
+    public Action<Ms2.Net.Packets.ItemBillboardRequest> SendEnvelopeOpen;
 
     public IReadOnlyList<(long Time, string Line)> TimedLogs => timedLogs;
     public IReadOnlyCollection<ReportLog> Reports => reports;

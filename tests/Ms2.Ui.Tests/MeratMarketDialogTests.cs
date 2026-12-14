@@ -1897,6 +1897,46 @@ public partial class MeratMarketDialogTests
     }
 
     [Test, GameData]
+    public void SearchByKeyHoldsTheKeyAndExactFlagAsMarketSnAndIsUgc()
+    {
+        var (_, model) = Tables();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = _ => { } };
+        var (h, errs, _) = Load(c, model);
+        c.CloseAtOnce();
+
+        // SearchByKey (@0x14130f9e0, uimeratmarketdialog.cpp:6539): the sort key is marketSN, the exact flag isUgc, tab 8, index 0.
+        c.SearchByKey("30004567", true, "", 40600);
+        var q = c.BuildQueryObject();
+        Assert.That(Ms2.Avm2.Rt.ToString(h.Get(q, "marketSN")), Is.EqualTo("30004567"));
+        Assert.That(Ms2.Avm2.Rt.ToBoolean(h.Get(q, "isUgc")), Is.True);
+        Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedTab")), Is.EqualTo(8));
+        Assert.That((int)Ms2.Avm2.Rt.ToNumber(h.Get(q, "selectedCategoryIndex")), Is.EqualTo(0));
+        Assert.That(Ms2.Avm2.Rt.IsNullish(h.Get(q, "searchText")), Is.True, "category 0: no searchText (:1681)");
+    }
+
+    [Test, GameData]
+    public void SearchByKeyOnALoadedMarketSendsThePremiumSearch()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        sent.Clear();
+
+        c.SearchByKey("30004567,30004568", false, "", 1);
+        tick();
+        c.Tick();
+
+        // The movie's searchFromItemLink answers onSearchItemLink once per step (the same two calls reach OnSearchItemLink for
+        // a text search too, see the .Last() above), so the request is read as "at least one, every one the same ids".
+        var reqs = sent.OfType<MeretMarketPremiumIdsRequest>().ToList();
+        Assert.That(reqs, Is.Not.Empty);
+        Assert.That(reqs.Select(r => r.Ids), Is.All.EqualTo(new[] { 30004567, 30004568 }));
+        Assert.That(sent.OfType<MeretMarketUgcIdsRequest>(), Is.Empty, "exact false = premium ids, not the UGC list");
+    }
+
+    [Test, GameData]
     public void MarketControllersIdleTickAllocatesZeroBytes()
     {
         var (_, model) = Tables();

@@ -288,6 +288,27 @@ public sealed partial class MeratMarketDialogController : UiController
     }
 
     /// <summary>
+    /// SearchByKey (@0x14130f9e0, uimeratmarketdialog.cpp:6539-6548), the chat's 'event:searchFromMeratmarket' link
+    /// (UIMessenger::vfunc_45 :4719-4729): no Clear (the earlier query's other fields stay), category 0, the sort key (the
+    /// market serial list, movie field marketSN), the text, the value (m_30, which makes the query active), tab 8 and the
+    /// exact flag (movie field isUgc), then RunQuery (:5216); a text lifts it to value 1 and sets m_2f3 (:5218-5223).
+    /// Held for the first load when the movie is not ready.
+    /// </summary>
+    public void SearchByKey(string key, bool exact, string text, int value)
+    {
+        queryKind = 0;
+        queryMarketSn = key ?? "";
+        queryText = text ?? "";
+        queryCategory = value;
+        queryTab = 8;
+        queryIsUgc = exact;
+        if (queryText.Length > 0) { queryTab = 8; queryCategory = 1; queryOpened = true; }
+        queryActive = queryCategory != 0;
+        OpenTab = 8;
+        RunQuery();
+    }
+
+    /// <summary>
     /// CUIService::FUN_141add520 (@0x141add520, uiservice.cpp:1129-1138) and its callback FUN_141add880 (@0x141add880,
     /// :1437-1451): shows a type-1 confirm box with <paramref name="text"/>; on OK (result 0), opens the Meret Market
     /// (0x4ec1) when <paramref name="searchArg"/> is empty, else runs SearchByText(<paramref name="searchArg"/>).

@@ -669,6 +669,9 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
         return true;
     }
 
+    /// <summary>FUN_141a16bb0 (uimessenger.cpp:2338): OpenBillDialog("OnUserBillDialog", {product}, false), a chat link's product.</summary>
+    public bool OpenProductBill(int productId) => OpenBillDialog("OnUserBillDialog", new[] { productId }, false);
+
     static long CashTotal(IReadOnlyDictionary<int, long> pay) =>
         pay != null && pay.TryGetValue(0, out long v) ? v : 0;     // FUN_141037ea0 (:1027): the pay type 0 sum
 
