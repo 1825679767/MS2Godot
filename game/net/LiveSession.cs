@@ -2089,6 +2089,7 @@ public partial class LiveSession : Node
             pickedServer = serverName ?? entry?.Name ?? "";
             channelTabs = channels;
             if (configured) (serverHost, serverPort) = (host, (ushort)port);
+            else serverHost = GameClient.HostOf(serverHost, host);   // a 0.0.0.0 world address means the login host (ConnectToServer's ConnectTo)
             if (string.IsNullOrEmpty(serverHost) || serverPort == 0) { GD.PushWarning("live: the picked server has no address"); return false; }
             NoteServer(serverHost);
             // the single-server auto pick skips the dialog, but the client's list always goes through UIServerListDialog::ReceiveServerList,

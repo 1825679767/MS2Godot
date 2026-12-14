@@ -177,6 +177,18 @@ public class LoginReturnTests {
         Assert.That(GameClient.EndpointText("203.0.113.7", 20001), Is.EqualTo("203.0.113.7:20001"));
     }
 
+    // ServerList (0x0B) carries the world address as text (Login.cs:266,280). A server bound to 0.0.0.0 leaves the
+    // address wildcard, so the type-2 connect (UIServerListDialog::ConnectToServer) must fall back to the login host,
+    // the same 0.0.0.0 rule as the move packets' HostOf. A real address is kept as-is.
+    [Test] public void AServerListWildcardAddressConnectsToTheLoginHost() {
+        Assert.That(GameClient.HostOf("0.0.0.0", "play.example.com"), Is.EqualTo("play.example.com"), "0.0.0.0: the login host");
+        Assert.That(GameClient.HostOf("", "play.example.com"), Is.EqualTo("play.example.com"), "no address: the login host");
+        Assert.That(GameClient.HostOf((string)null, "play.example.com"), Is.EqualTo("play.example.com"));
+        Assert.That(GameClient.HostOf("0.0.0.0", null), Is.EqualTo("127.0.0.1"), "no login host either: loopback");
+        Assert.That(GameClient.HostOf("203.0.113.7", "play.example.com"), Is.EqualTo("203.0.113.7"), "a real address is kept");
+        Assert.That(GameClient.HostOf("game.example.net", "play.example.com"), Is.EqualTo("game.example.net"), "a hostname is kept");
+    }
+
     static IPAddress NonLoopbackV4() =>
         System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
