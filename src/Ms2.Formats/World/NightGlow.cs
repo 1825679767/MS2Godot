@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Ms2.Formats.Model;
 
 namespace Ms2.Formats.World;
@@ -35,14 +34,38 @@ public static class NightGlow
     /// <summary>The map model archive: only its models are lamps.</summary>
     public const string Archive = "Resource/Model/Map";
 
-    static readonly Regex LampName = new(@"lamp|lantern|(^|_)(street|white|drill)?light(_|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>Whether a map model's file name (no folder, no extension) says it is a lamp: "lamp" or "lantern" anywhere in it, or
+    /// "light" as a whole word between underscores (or the name's ends), optionally prefixed "street", "white" or "drill", any case.
+    /// It reads the name in place and allocates nothing, on any thread: the regex it replaces
+    /// (<c>lamp|lantern|(^|_)(street|white|drill)?light(_|$)</c>, ignore case) kept one cached matcher per instance, and a thread that
+    /// found it taken by another built its own, a few kilobytes a call, while models load on several threads.</summary>
+    internal static bool LampName(ReadOnlySpan<char> name)
+    {
+        if (name.Contains("lamp", StringComparison.OrdinalIgnoreCase) || name.Contains("lantern", StringComparison.OrdinalIgnoreCase)) return true;
+        for (int at = 0; at < name.Length; at++)
+        {
+            if (at > 0 && name[at - 1] != '_') continue;
+            var rest = name[at..];
+            foreach (var prefix in WordPrefixes)
+                if (rest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && LightWord(rest[prefix.Length..])) return true;
+            if (LightWord(rest)) return true;
+        }
+        return false;
+    }
+
+    static readonly string[] WordPrefixes = { "street", "white", "drill" };
+
+    /// <summary>"light" then an underscore or the end of the name (also before a final line feed, as a regex's <c>$</c> does).</summary>
+    static bool LightWord(ReadOnlySpan<char> s) =>
+        s.StartsWith("light", StringComparison.OrdinalIgnoreCase)
+        && (s.Length == 5 || s[5] == '_' || s.Length == 6 && s[5] == '\n');
 
     /// <summary>Whether a map model (its entry in <see cref="Archive"/>, e.g. "kerningcity/field/ke_fi_prop_light_a01.nif")
     /// is a lamp by its file name.</summary>
     public static bool LampModel(string archive, string entry)
     {
         if (entry == null || !string.Equals(archive, Archive, StringComparison.OrdinalIgnoreCase)) return false;
-        return LampName.IsMatch(Path.GetFileNameWithoutExtension(entry.AsSpan()));
+        return LampName(Path.GetFileNameWithoutExtension(entry.AsSpan()));
     }
 
     /// <summary>A lamp head: the glass material, or an alpha-blended (not additive) mesh with an emissive colour and no glow map.</summary>

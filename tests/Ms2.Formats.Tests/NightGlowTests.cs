@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Ms2.Formats.Model;
 using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
@@ -36,6 +39,103 @@ public class NightGlowTests
                      "xx_fi_prop_torch_a01.nif", "ry_floor_window_a01.nif" })
             Assert.That(NightGlow.LampModel(NightGlow.Archive, e), Is.False, e);
         Assert.That(NightGlow.LampModel("Resource/Model/Item", "ca_fi_prop_lamp_a01.nif"), Is.False);
+    }
+
+    /// <summary>The lamp-name check allocates nothing on any thread: models load on several threads, and a check that took a
+    /// shared cached matcher (the one .NET keeps per Regex) made every other thread build its own, a few kilobytes a call.
+    /// Several threads check names at once while this one counts.</summary>
+    [Test]
+    public void LampNameCheckAllocatesNothingWhileOtherThreadsCheckToo()
+    {
+        string[] names = { "kerningcity/field/ke_fi_prop_light_a01.nif", "xx_fi_prop_tree_a01.nif", "ca_fi_prop_lamp_a01.nif",
+                           "xx_fi_prop_spotlight_a01.nif", "co_fi_prop_whitelight_c01.nif", "ry_floor_window_a01.nif" };
+        bool[] lamp = { true, false, true, false, true, false };
+        foreach (var n in names) NightGlow.LampModel(NightGlow.Archive, n);
+        using var stop = new CancellationTokenSource();
+        int bad = 0;
+        var workers = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() =>
+        {
+            while (!stop.IsCancellationRequested)
+                for (int i = 0; i < names.Length; i++)
+                    if (NightGlow.LampModel(NightGlow.Archive, names[i]) != lamp[i]) Interlocked.Increment(ref bad);
+        }, TaskCreationOptions.LongRunning)).ToArray();
+        long bytes;
+        try
+        {
+            bytes = Alloc.Least(() =>
+            {
+                for (int i = 0; i < 2000; i++)
+                    for (int j = 0; j < names.Length; j++) NightGlow.LampModel(NightGlow.Archive, names[j]);
+            });
+        }
+        finally
+        {
+            stop.Cancel();
+            Task.WaitAll(workers);
+        }
+        Assert.That(bad, Is.Zero, "the answers while other threads check");
+        Assert.That(bytes, Is.Zero, "a lamp-name check beside other threads checking");
+    }
+
+    /// <summary>The rule the allocation-free name check replaced, kept here as its reference.</summary>
+    static readonly Regex OldLampName = new(@"lamp|lantern|(^|_)(street|white|drill)?light(_|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    static bool Old(string entry) => OldLampName.IsMatch(Path.GetFileNameWithoutExtension(entry.AsSpan()));
+
+    /// <summary>The span matcher gives the regex's answer on edge names: each word at the start, the end, between underscores and
+    /// inside another word, the three prefixes, other cases, a prefix without the word, doubled and trailing underscores, a line
+    /// feed at the end (a regex's end anchor), and every other character in place of each letter of the names that match.</summary>
+    [Test]
+    public void LampNameMatchesTheRegexOnEdgeNames()
+    {
+        var names = new List<string> { "", "_", "__", "light", "LIGHT", "Light_", "_light", "_light_", "a_light_b", "a_light", "light_b", "lighthouse",
+            "lights", "sunlight", "spotlight", "torchlight", "a_spotlight_b", "streetlight", "whitelight", "drilllight", "StreetLight_a01",
+            "a_streetlight_b", "a_street_light_b", "street", "white", "drill", "street_", "_street", "streetlamp", "drilllamp", "xwhitelight",
+            "xstreetlight", "a__light", "light__", "light\n", "light\n\n", "a_light\n", "light\nx", "\nlight", "a\nlight", "lamp", "LAMP", "Lantern",
+            "lanter", "lan", "lam", "lamplight", "a_lamp_b", "xlampx", "xlanternx", "ligh", "ligh_t", "lig_ht", "whitewhitelight", "streetwhitelight",
+            "_whitelight", "_streetlight_", "drill_light", "wh_light", "ke_fi_prop_light_a01", "ca_fi_prop_lamp_a01.nif", "dir/light.nif",
+            "a.b.light", "light.b", "a_light.nif.nif" };
+        var lampy = new[] { "lamp", "lantern", "light", "streetlight", "whitelight", "drilllight", "a_light_b", "x_streetlight_" };
+        foreach (var n in lampy)
+            for (int i = 0; i < n.Length; i++)
+                for (char c = '\0'; c < 0x3000; c++)
+                    if (c != n[i]) names.Add(n[..i] + c + n[(i + 1)..]);
+        // every character, alone at the end of "light" and of "_light"
+        for (char c = '\0'; c < 0xFFFF; c += (char)1)
+        {
+            names.Add("light" + c);
+            names.Add("_light" + c);
+            names.Add(c + "light");
+        }
+        int lamps = 0;
+        foreach (var n in names)
+        {
+            bool want = Old(n + ".nif");
+            if (want) lamps++;
+            Assert.That(NightGlow.LampModel(NightGlow.Archive, n + ".nif"), Is.EqualTo(want), "[" + n + "]");
+        }
+        TestContext.Progress.WriteLine($"{names.Count} edge names, {lamps} lamps, none differ from the regex");
+        Assert.That(lamps, Is.GreaterThan(50));
+    }
+
+    /// <summary>The span matcher gives the regex's answer on every map model name of the data set: the counts are logged.</summary>
+    [Test]
+    [GameData]
+    public void LampNameMatchesTheRegexOnEveryMapModel()
+    {
+        var (packs, _) = NifEnv.Open();
+        int n = 0, lamps = 0;
+        var diff = new List<string>();
+        foreach (var en in packs.List(NightGlow.Archive))
+        {
+            n++;
+            bool want = Old(en);
+            if (want) lamps++;
+            if (NightGlow.LampModel(NightGlow.Archive, en) != want) diff.Add(en);
+        }
+        TestContext.Progress.WriteLine($"{DataSets.Var}: {n} map models, {lamps} lamps, {diff.Count} differ from the regex");
+        Assert.That(diff, Is.Empty);
+        Assert.That(lamps, Is.GreaterThan(0));
     }
 
     [Test]
