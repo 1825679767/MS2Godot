@@ -79,9 +79,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public Func<string> PlayerName = () => null;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
-    /// <summary>CStringTable::FUN_141811980(6, job): the job name; (3, map): the map name.</summary>
     /// <summary>FUN_141028be0(character id, code, 1, ""): the member's profile picture, the card of the master and expel boxes.</summary>
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
+    /// <summary>CStringTable::FUN_141811980(6, job): the job name; (3, map): the map name.</summary>
     public Func<int, string> JobName = id => id.ToString(), MapName = id => id.ToString();
     /// <summary>GetServerTime (seconds).</summary>
     public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
