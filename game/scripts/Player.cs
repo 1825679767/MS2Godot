@@ -503,6 +503,7 @@ public partial class Player : CharacterBody3D
         {
             case MoveState.Idle:
                 kVel = Vector3.Zero;
+                IdleTick();     // StateIdle::vfunc_8's subs and UpdateIdleTimers (stateidle.cpp:222-292)
                 if (SwingJump(skill)) break;
                 if (input.Y > 0 && upPressed && (TryLadder(1) || TryRope(1))) break;
                 if (input.Y < 0 && downPressed && TryLadder(2)) break;
@@ -817,6 +818,7 @@ public partial class Player : CharacterBody3D
         landRunX = s == MoveState.Land && RunX;
         // StateIdle::vfunc_4 (stateidle.cpp:187-189) and StateDead::vfunc_4 (statedead.cpp:150-153) reset the own PC's push
         if (s is MoveState.Idle or MoveState.Dead) Push.Reset();
+        if (s == MoveState.Idle && old != s) IdleEntered();   // StateIdle::vfunc_4's sub and timers (stateidle.cpp:166-186)
         // StateIdle::vfunc_4 ends with the rest face, FUN_14166f8f0(0, 1) (stateidle.cpp:190); ChangeState into the state the pc
         // is in already runs no vfunc_4 (statemanager.cpp:300-325). A mounted pc's idle and walk are the mount's: the rider
         // stays in StateRide (OwnPcState.CurStateId), so the mount's stop rests nothing. Inside a server state (StateStun's
@@ -1493,6 +1495,7 @@ public partial class Player : CharacterBody3D
         switch (State)
         {
             case MoveState.Idle:
+                if (IdleHeldAnimation()) break;   // the bore subs 2-5 and the equip poses (PlayerIdle)
                 // StateIdle::PlayStandAnimation (@0x1417ce6f0, stateidle.cpp:518-531): BATTLE_IDLE (Attack_Idle_A) while
                 // in battle stance on land, IDLE (Idle_A) otherwise
                 // StateIdle::vfunc_9 (stateidle.cpp:320-334): on land, cube mode 1 takes substate 9 (UGC_CRAFT_IDLE,

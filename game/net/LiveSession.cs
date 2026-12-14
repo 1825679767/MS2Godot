@@ -3435,6 +3435,9 @@ public partial class LiveSession : Node
         player.EmotionLearned = id => Emotions.IsLearned(id, 1, ServerTime);
         player.BoreWaitingTickMs = Constants()?.Int("BoreWaitingTick", 20000) ?? 20000;
         player.EmotionBoreChance = Constants()?.Int("EmotionBoreAnimProbability", 100) ?? 100;
+        // StateIdle::UpdateIdleTimers' cinematic hold: GFxSceneService::FUN_1422b9ea0 (sub scene 0x6200041 cutscene cinematic or
+        // 0x620007f game cinematic) or GFxManager::FUN_1422ae940 (UICutSceneMovie's flag, uicutscenemovie.cpp:87/121)
+        player.IdleBusy = () => Ui.MovieLayerHost.Layers.CurrentSubScene is 0x6200041 or 0x620007f || Movie.IsPlaying;
         // their state effects (StateEffectMgr::GetEffects): kept on the own PC (FUN_1411a49c0, SetActor) in this field's layer
         player.StateEffects.Table = () => remote?.StateEffects;
         player.StateEffects.Spawn = fx =>
@@ -4067,6 +4070,8 @@ public partial class LiveSession : Node
                 bool ownEquipment = Me.Apply(o, WornLayer, ItemExists);
                 if (ownEquipment) RedressOwn();
                 else if (o.ObjectId != selfObject) remote?.PutOn(o, WornLayer, ItemExists);
+                // MyPC::vfunc_127 (mypc.cpp:4883-4892): a put-on item with an ItemPreset tells UIInventoryDialog::vfunc_26, the pose
+                if (ownEquipment && ItemDataOf(o.Item.Id) is { ItemPreset: not 0 } putOn) player?.OwnEquipPose(putOn.EquipSubtype);
                 if (LiveCheck) GD.Print($"live: item put on {o.Item.Id} uid {o.Item.Uid} slot {o.Item.Slot} kind {o.Kind} by {o.ObjectId}{(ownEquipment ? " (own equipment)" : "")}");
             }
             else if (game.Is(p, Inbound.ItemPutOff))

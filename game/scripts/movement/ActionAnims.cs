@@ -183,6 +183,9 @@ public sealed class ActionAnims
         return Sequence(list[index].ToLowerInvariant());
     }
 
+    /// <summary>The action's list length (PCActionGroupDefault's count, FUN_141679120's modulus).</summary>
+    public int Count(Act a) => lists.TryGetValue(a, out var list) ? list.Length : 0;
+
     /// <summary>PCBase::FUN_141679170(type, index)'s name as the action table has it (the name a state passes to
     /// PlayAnimation, which puts the weapon prefix in front, <see cref="Played"/>); null past the list's end.</summary>
     public string EntryName(Act a, int index) =>
