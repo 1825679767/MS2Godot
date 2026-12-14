@@ -1936,6 +1936,32 @@ public partial class MeratMarketDialogTests
         Assert.That(sent.OfType<MeretMarketUgcIdsRequest>(), Is.Empty, "exact false = premium ids, not the UGC list");
     }
 
+    /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5216-5242) keeps m_query after sending searchFromItemLink (it clears
+    /// only when BuildQuery fails, which it never does); ShowSearchPage (@0x14130d390, :6101) reads m_query.IsActive() for the
+    /// item-link flag and the empty-result notice (0xa12 / 0xa11), then clears it. A chat link search that finds nothing shows both.</summary>
+    [Test, GameData]
+    public void AChatLinkSearchWithNoResultShowsTheNoticeAndTheItemLinkFlag()
+    {
+        var (_, model) = Tables();
+        var sent = new List<IOutPacket>();
+        var c = new MeratMarketDialogController { Categories = ShopCategoryTable.Of(packs), Send = sent.Add };
+        var (_, errs, tick) = Load(c, model);
+        tick();
+        c.Held.SearchResultArrived += c.ShowSearchPage;
+
+        c.SearchByKey("", false, "NoSuchProduct", 1);          // searchFromMeratmarket with a name
+        tick();
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
+
+        Assert.That(c.LastSearchPage.IsItemLink, Is.True, "m_query.IsActive() when the result arrives");
+        Assert.That(c.LastSearchPage.Notice, Is.Not.Null.And.Not.Empty, "the empty-result notice");
+        Assert.That(errs, Is.Empty);
+
+        // the query is spent by its page: the next result (a search the player typed) is not an item link
+        c.Held.Apply(new MeretMarketBrowse { Mode = 0x1b, Page = 1, Count = 0, Total = 0, Products = new List<MeratProduct>() });
+        Assert.That(c.LastSearchPage.IsItemLink, Is.False);
+    }
+
     [Test, GameData]
     public void MarketControllersIdleTickAllocatesZeroBytes()
     {

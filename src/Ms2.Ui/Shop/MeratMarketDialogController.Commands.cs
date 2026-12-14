@@ -210,9 +210,14 @@ public sealed partial class MeratMarketDialogController
             ("isSearchItemLink", isLink),
             ("isEndPage", endPage));
         Host.Invoke(pageObj, "buildItemList", ToArray(rows), count, true, info);
-        if (firstPage && count == 0 && notice.Length > 0) Host.Invoke(pageObj, "updateNoticeText", notice);
+        bool showNotice = firstPage && count == 0 && notice.Length > 0;
+        if (showNotice) Host.Invoke(pageObj, "updateNoticeText", notice);
+        LastSearchPage = (isLink, showNotice ? notice : null);
         if (queryActive) ClearQuery();
     }
+
+    /// <summary>What the last search page was given: the item-link flag (m_query.IsActive) and the empty-result notice, null when none.</summary>
+    internal (bool IsItemLink, string Notice) LastSearchPage { get; private set; }
 
     // ---- query entry points (uimeratmarketdialog.cpp:1665, 3702, 5216, 6563) -------------------------------------------
 
@@ -268,14 +273,17 @@ public sealed partial class MeratMarketDialogController
     }
 
     /// <summary>RunQuery (@0x141308de0, uimeratmarketdialog.cpp:5216-5242): when the movie is loaded, clears pending
-    /// searches and invokes searchFromItemLink with BuildQueryObject() so Flash highlights selectedCategoryIndex.</summary>
+    /// searches and invokes searchFromItemLink with BuildQueryObject() so Flash highlights selectedCategoryIndex. The query stays
+    /// held (it clears only when BuildQuery fails, which it never does) until the result page: ShowSearchPage reads it for the
+    /// item-link flag and the empty-result notice, then clears it.</summary>
     void RunQuery()
     {
         if (IsClosed || !loadDone || Host?.Entity == null) return;
         SendPending = SearchPending = false;
         var obj = BuildQueryObject();
         Host.Invoke(Host.Entity, "searchFromItemLink", obj);
-        ClearQuery();
+        // no ClearQuery here: BuildQuery (@0x14130b8a0) never fails, so the client keeps m_query until ShowSearchPage ends with
+        // m_query.Clear() (:6101); clearing it now made every result page see queryActive false (no item-link flag, no 0xa11/0xa12 notice)
     }
 
     /// <summary>OnSearchItemLink (@0x1412ff230, uimeratmarketdialog.cpp:3702): text search, comma-separated product id

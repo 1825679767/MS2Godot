@@ -144,8 +144,8 @@ public sealed partial class MeratMarketDialogController : UiController
     }
     /// <summary>m_2f3: the dialog was opened on a query (<see cref="SearchByCategory"/>, <see cref="SearchByText"/>).</summary>
     bool queryOpened;
-    /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): pending text search on tab 8.</summary>
-    public string PendingSearchText => queryActive && queryKind == 4 ? queryText : null;
+    /// <summary>m_query.m_strText for SearchByText (@0x14130fa40, uimeratmarketdialog.cpp:6551): text search on tab 8, held while the movie is not loaded (once it is, the query is sent and kept only until its result page).</summary>
+    public string PendingSearchText => queryActive && queryKind == 4 && !loadDone ? queryText : null;
     /// <summary>OnClickPreview (@0x141301710): GetInteriorPreviewDialog(0x4ee3)->FUN_140f4cd90(item id).</summary>
     public Action<int> OpenInteriorPreview;
 
@@ -947,8 +947,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 AddGenderJob(data, true);
                 if (queryActive && queryTab == tab)
                 {
-                    data.Add(("searchItemLinkData", BuildQueryObject()));
-                    ClearQuery();
+                    data.Add(("searchItemLinkData", BuildQueryObject()));   // m_query stays held for ShowSearchPage (:1395-1399, :1416-1420)
                 }
                 data.Add(("bestPageClsName", shop == 0 ? "UIMeratMarketDialog_shop_bestpage" : "UIMeratMarketDialog_shop_bestpage_2"));
                 break;
@@ -957,8 +956,7 @@ public sealed partial class MeratMarketDialogController : UiController
                 AddGenderJob(data, false);
                 if (queryActive && queryTab == 8)
                 {
-                    data.Add(("searchItemLinkData", BuildQueryObject()));
-                    ClearQuery();
+                    data.Add(("searchItemLinkData", BuildQueryObject()));   // m_query stays held for ShowSearchPage (:1395-1399, :1416-1420)
                 }
                 break;
         }
