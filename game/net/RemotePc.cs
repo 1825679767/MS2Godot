@@ -459,7 +459,9 @@ public sealed partial class RemotePc : IRemotePc
     /// The flat direction (length cos tilt) is made unit length here with the same distance, as CPhysXHelper::CastRay
     /// normalizes the ray's direction and keeps m_maxDist (physxhelper.cpp:198-207); a vertical move casts no flat ray
     /// (CastRay returns on a zero direction).
-    /// STILL-OPEN: each IntersectRay returns a Godot Dictionary (up to 4 per moving remote PC per frame, as Ray does).
+    /// The up to 4 casts per moving remote PC per frame allocate nothing on the 4.8 SDK the game builds with: RayQuery.Cast
+    /// takes IntersectRayInto into its one shared result (GODOT4_8_OR_GREATER); only the 4.7.2 fallback build gets a
+    /// Dictionary per cast, disposed at once.
     /// </summary>
     public bool LedgeAhead(System.Numerics.Vector3 dir, float dist, float height, float up) =>
         LedgeAhead(Body.GlobalPosition, dir, dist, height, up, blocked ??= Blocked);
