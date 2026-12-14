@@ -26,11 +26,27 @@ namespace Ms2Godot.Tests;
 /// <item>with the camera turned away, switches do not step it either.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
+/// <para>
+/// Perf mode, in a window (draw counts are 0 headless): MS2_IPC_PERF=&lt;field id&gt;:&lt;model name part&gt; (for example
+/// 2200001:soulbead) builds that field and switches its trigger meshes of that model. It runs three windows of 300 frames
+/// after a warm-up: "on" (camera on them, a switch every 0.1 s), "away" (camera turned away, the same switches) and "quiet"
+/// (camera on them, no switch). Each window prints the median and 99th-percentile process ms, the mean draws and
+/// primitives, main-thread bytes per frame, and the instancings' steps and step µs per frame. MS2_IPC_OFF=1 builds the
+/// field without the instancings (every static particle entity not run, as before them), the baseline the "on" run is
+/// compared with.
+/// </para>
 /// </summary>
 public partial class InstancedParticlesCheck : Node
 {
-    const int FieldId = 2000331;
-    const string Model = "eff_light_footprint";
+    const int Window = 300, Warmup = 60;
+    static readonly string Perf = System.Environment.GetEnvironmentVariable("MS2_IPC_PERF") ?? "";
+    static readonly bool Off = System.Environment.GetEnvironmentVariable("MS2_IPC_OFF") == "1";
+    static readonly int FieldId = Perf.Length > 0 ? int.Parse(Perf.Split(':')[0]) : 2000331;
+    static readonly string Model = Perf.Length > 0 ? Perf.Split(':')[1] : "eff_light_footprint";
+    readonly Dictionary<int, (byte[] show, byte[] hide)> packets = new();
+    readonly List<FieldInstancedParticles> perfBatches = new();
+    readonly float[] frameMs = new float[Window];
+    long bytesAt, ticksAt, drawsSum, primsSum; int stepsAt;
 
     FieldTriggers triggers;
     Camera3D cam;
@@ -68,7 +84,9 @@ public partial class InstancedParticlesCheck : Node
         copies = new Dictionary<FieldEntity, (FieldInstancedParticles batch, int copy)>();
         particlesRoot = new Node3D { Name = "Particles" };
         AddChild(particlesRoot);
-        particlesRoot.AddChild(FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), copies));
+        var batches = fb.InstancedParticleBatches();
+        if (Off) batches.Clear();
+        particlesRoot.AddChild(FieldEffects.BuildInstancedParticles(builder, batches, copies));
         triggers.BindInstancedParticles(copies);
         particlesRoot.AddChild(FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(copies)));
         var assets = AssetIndex.For(packs);
@@ -84,6 +102,8 @@ public partial class InstancedParticlesCheck : Node
         foreach (var e in prints) { var p = FieldBuilder.ToGodotPoint(e.Position); lo = lo.Min(p); hi = hi.Max(p); }
         centre = (lo + hi) * 0.5f;
         spread = (hi - lo).Length();
+        spread = Math.Max(spread, 600f);
+        foreach (int id in ids) packets[id] = (Packet(id, true), Packet(id, false));
         cam = new Camera3D { Far = 10000f };
         AddChild(cam);
         Look(true);
@@ -124,9 +144,9 @@ public partial class InstancedParticlesCheck : Node
     void Switch()
     {
         // the field's trigger: one random footprint hidden, the one before shown again
-        if (hiddenId >= 0) triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(hiddenId, true)));
+        if (hiddenId >= 0) triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(packets[hiddenId].show));
         hiddenId = ids[rng.Next(ids.Count)];
-        triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(hiddenId, false)));
+        triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(packets[hiddenId].hide));
         switches++;
     }
 
@@ -134,7 +154,7 @@ public partial class InstancedParticlesCheck : Node
     {
         if (done) return;
         if (triggers == null || fails.Count > 0) { Done(); return; }
-        try { Step(delta); }
+        try { if (Perf.Length > 0) PerfStep(delta); else Step(delta); }
         catch (Exception e) { fails.Add(e.ToString()); Done(); }
     }
 
@@ -189,6 +209,53 @@ public partial class InstancedParticlesCheck : Node
     }
 
     void NextPhase() { phase++; phaseFrames = 0; }
+
+    // perf mode: warm-up (switching, camera on), then the "on", "away" and "quiet" windows
+    void PerfStep(double delta)
+    {
+        clock += delta;
+        if (phase == 0 && phaseFrames == 0)
+            perfBatches.AddRange(particlesRoot.FindChildren("*", "", true, false).OfType<FieldInstancedParticles>());
+        bool switching = phase <= 1;
+        if (switching && clock >= nextSwitch) { Switch(); nextSwitch = clock + 0.1; }
+        int f = phaseFrames - (phase == 0 ? Warmup : 0);
+        phaseFrames++;
+        if (f < 0) return;
+        if (f == 0) WindowStart(phase == 0 ? "on" : phase == 1 ? "away" : "quiet");
+        else if (f <= Window)
+        {
+            frameMs[f - 1] = (float)(Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000);
+            drawsSum += (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
+            primsSum += (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame);
+        }
+        if (f < Window) return;
+        WindowEnd(phase == 0 ? "on" : phase == 1 ? "away" : "quiet");
+        phase++; phaseFrames = 0;
+        if (phase == 1) Look(false);
+        else if (phase == 2) Look(true);
+        else Done();
+    }
+
+    void WindowStart(string name)
+    {
+        drawsSum = primsSum = 0;
+        stepsAt = 0; ticksAt = 0;
+        foreach (var b in perfBatches) { stepsAt += b.Steps; ticksAt += b.StepTicks; }
+        bytesAt = GC.GetAllocatedBytesForCurrentThread();
+    }
+
+    void WindowEnd(string name)
+    {
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - bytesAt;
+        int steps = -stepsAt; long ticks = -ticksAt;
+        foreach (var b in perfBatches) { steps += b.Steps; ticks += b.StepTicks; }
+        var ms = (float[])frameMs.Clone();
+        Array.Sort(ms);
+        GD.Print($"instanced particles perf {FieldId} {Model} {(Off ? "off" : "on")}: {name}: process ms median {ms[Window / 2]:0.000} p99 {ms[Window - 4]:0.000}; " +
+                 $"draws {drawsSum / (double)Window:0.0}, primitives {primsSum / (double)Window:0}; {bytes / (double)Window:0} B/frame main; " +
+                 $"{perfBatches.Count} instancings ({string.Join(",", perfBatches.Select(b => b.Drawn))} copies), {steps} steps, " +
+                 $"{ticks * 1e6 / System.Diagnostics.Stopwatch.Frequency / Window:0.0} µs/frame stepping ({(steps > 0 ? ticks * 1e6 / System.Diagnostics.Stopwatch.Frequency / steps : 0):0.0} µs/step); {switches} switches");
+    }
 
     void Report(List<FieldInstancedParticles> batches)
     {

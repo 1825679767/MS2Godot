@@ -47,11 +47,13 @@ public sealed partial class FieldInstancedParticles : Node3D
     readonly Transform3D[] drawn;      // the copies now in the instancing, for SetCopies
     readonly bool everyFrame;          // UseInstancingUpdate
     readonly Vector3 centre; readonly float radius;   // the copies' bounding sphere here, grown by the systems' reach
-    bool dirty; ulong last;
+    bool dirty, copiesChanged; ulong last;
 
     /// <summary>Steps taken (each one update of the instancing source), for the scene checks.</summary>
     public int Steps { get; private set; }
-    /// <summary>The copies drawn now.</summary>
+    /// <summary>Stopwatch ticks spent in the steps (Stopwatch.Frequency per second), for the perf check.</summary>
+    public long StepTicks { get; private set; }
+    /// <summary>The copies drawn, as of the last step.</summary>
     public int Drawn { get; private set; }
     public EffectInstance Effect => fx;
 
@@ -80,23 +82,24 @@ public sealed partial class FieldInstancedParticles : Node3D
             ProcessMode = ProcessModeEnum.Disabled,
         };
         AddChild(fx);
-        Redraw();
+        Copies();
         SetProcess(everyFrame);
     }
 
     /// <summary>Copy <paramref name="i"/> joins (a fade that shows it ended, or a switch) or leaves (a fade that hides it
-    /// started, or a switch) the instancing: the batch is dirty.</summary>
+    /// started, or a switch) the instancing: the batch is dirty, and the next step draws the copies now in it.</summary>
     public void Set(int i, bool shown)
     {
         if (inBatch[i] == shown) return;
         inBatch[i] = shown;
-        Redraw();
+        copiesChanged = true;
         dirty = true;
         SetProcess(true);
     }
 
-    void Redraw()
+    void Copies()
     {
+        copiesChanged = false;
         int k = 0;
         for (int i = 0; i < inBatch.Length; i++) if (inBatch[i]) drawn[k++] = delta[i];
         Drawn = k;
@@ -113,7 +116,10 @@ public sealed partial class FieldInstancedParticles : Node3D
         ulong now = Time.GetTicksUsec();
         float dt = (now - last) / 1e6f;
         last = now;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (copiesChanged) Copies();
         fx.StepBy(dt);
+        StepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         Steps++;
         dirty = false;
         if (!everyFrame) SetProcess(false);

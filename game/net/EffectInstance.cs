@@ -2608,6 +2608,8 @@ void fragment() {
 
     // the copies this effect is drawn at (SetCopies), each in z's space; null when it draws once, at its own place
     Transform3D[] copies; int copyCount;
+    // the drawn copies' origins' box and their largest basis scale, for DrawCopies' culling box
+    Aabb copyOrigins; float copyScale;
 
     /// <summary>
     /// The effect draws as an instancing's shared particle systems (world/FieldInstancedParticles): each system's particles,
@@ -2617,12 +2619,21 @@ void fragment() {
     /// the instancing source's (EntityInstancing::FUN_1411c58d0, entityinstancing.cpp:226-262; MeshInstancing::Init collects
     /// every NiMesh of the source, the particle systems with them, meshinstancing.cpp:80-87), so every copy draws the
     /// source's particles at its own transform. Quad systems only: STILL-OPEN, a mesh-particle system (ps.Clones) still draws
-    /// at the effect's own place (none in an instancing that a trigger switches, in either data set).
+    /// at the effect's own place (none in an instancing that a trigger switches, in either data set). The copies are drawn
+    /// at the next step: the client's instancing updates its instances when it updates its source (UpdateNodes), and the
+    /// owner steps on the frame the copies change while in view, so a copy is drawn or dropped by the next frame.
     /// </summary>
     public void SetCopies(Transform3D[] places, int count)
     {
         copies = places; copyCount = count;
-        foreach (var ps in systems) if (ps.Clones == null) DrawCopies(ps);
+        copyScale = 0;
+        for (int c = 0; c < count; c++)
+        {
+            var b = places[c].Basis;
+            copyScale = Math.Max(copyScale, Math.Max(b.X.Length(), Math.Max(b.Y.Length(), b.Z.Length())));
+            var o = new Aabb(places[c].Origin, Vector3.Zero);
+            copyOrigins = c == 0 ? o : copyOrigins.Merge(o);
+        }
     }
 
     /// <summary>The transform in z's space that draws what this effect has at its own place at another placement: both as
@@ -2638,7 +2649,8 @@ void fragment() {
 
     /// <summary>
     /// The quads of the last step (ps.Buf, ps.Count) written once per copy, each composed with the copy's transform, with a
-    /// culling box over every copy's. Runs on a step and when the copies change, never per frame by itself.
+    /// culling box over every copy's: the copies' origins grown by the system's box reach, scaled by the largest copy
+    /// scale (a bound for any rotation, without a box per copy). Runs on a step, never per frame by itself.
     /// </summary>
     void DrawCopies(PSys ps)
     {
@@ -2649,17 +2661,19 @@ void fragment() {
             if (ps.LastCount != 0) { ps.MM.VisibleInstanceCount = 0; ps.LastCount = 0; }
             return;
         }
-        // sized as the system's own buffer: its capacity (ps.Cap) once per member of the instancing, so a switch or a step
-        // with another live count draws fewer (VisibleInstanceCount) without a new buffer
-        bool resized = false;
-        if (ps.CopyBuf == null || ps.CopyBuf.Length != ps.Cap * copies.Length * 20)
+        // sized by the quads drawn, grown by doubling and shrunk under a quarter as the system's own buffer (ps.Cap):
+        // multimesh_set_buffer copies and uploads the whole buffer, so one sized by the capacity once per member of the
+        // instancing (16 quads x 159 footprints a system) cost 0.56 ms a step for about 160 quads a system
+        int cap = ps.CopyBuf == null ? 0 : ps.CopyBuf.Length / 20;
+        if (total > cap) cap = Math.Max(16, Math.Max(total, cap * 2));
+        else if (cap > 16 && total * 4 < cap) cap = Math.Max(16, cap / 2);
+        bool resized = ps.CopyBuf == null || cap * 20 != ps.CopyBuf.Length;
+        if (resized)
         {
-            ps.CopyBuf = new float[ps.Cap * copies.Length * 20];
-            ps.MM.InstanceCount = ps.Cap * copies.Length;
-            resized = true;
+            ps.CopyBuf = new float[cap * 20];
+            ps.MM.InstanceCount = cap;
         }
         float[] src = ps.Buf, dst = ps.CopyBuf;
-        var box = new Aabb(); bool haveBox = false;
         for (int c = 0; c < copyCount; c++)
         {
             var dx = copies[c];
@@ -2680,14 +2694,13 @@ void fragment() {
                 }
                 for (int k = 12; k < 20; k++) dst[di + k] = src[si + k];
             }
-            if (ps.HasBox)
-            {
-                var cb = dx * ps.Box;
-                box = haveBox ? box.Merge(cb) : cb; haveBox = true;
-            }
         }
         ps.MM.Buffer = dst;
-        if (haveBox) ps.MM.CustomAabb = box;
+        if (ps.HasBox)
+        {
+            var reach = ps.Box.Position.Abs().Max((ps.Box.Position + ps.Box.Size).Abs()).Length() * copyScale;
+            ps.MM.CustomAabb = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
+        }
         if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
     }
 
