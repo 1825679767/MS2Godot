@@ -216,6 +216,11 @@ public static class DamageHitEffects
     /// trace return its start, and then the point goes 100 along the direction (:896-899). Here the point always takes that
     /// no-hit path; without the owner the point stays the packet's.
     /// STILL-OPEN: the pick (the point stays above the target's position; a fixed big monster's point skips the first pick hit).
+    /// GameObject::vfunc_38 (@0x14123d250, gameobject.cpp:801-835) picks the entity's root from start - dir * range along dir
+    /// (PickService vfunc_16, flags true/false/false) and keeps, of the hits within range of the ray's start, the one nearest the given point;
+    /// none within range gives the first hit. NiPick tests a skinned mesh's triangles unskinned at the mesh's world transform, then its bone
+    /// bounds (the route world/FieldFade's prop pick ports, ModelMesh.PickToRoot / BoneBounds); the actor models (an npc's,
+    /// a PC's equipment meshes, a mount's) have no pick set up yet, and the bound hit's point is not ported.
     /// </summary>
     internal static void Aim(in DamageHitObject target, bool hasOwner, in DamageHitObject owner, int direction, float moveDistance,
         Func<int> rand, ref Vector3 pos, ref Vector3 dir)
