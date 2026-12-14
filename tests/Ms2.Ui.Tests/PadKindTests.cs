@@ -121,7 +121,8 @@ public class PadKindTests
     }
     // Godot's joypad names are SDL's gamepad names (drivers/sdl/joypad_sdl.cpp: SDL_GetGamepadName). The client's DetectGamePad takes
     // an XInput pad (kind 1) first, else the DirectInput8 one (kind 2): Steam Input's virtual pad is an XInput pad on Windows, and the
-    // Steam Controller / Deck have the Xbox face layout; the PlayStation pads and generic ones (SDL names them by VID/PID) are kind 2
+    // Steam Controller / Deck have the Xbox face layout; Linux's xpad driver names unmapped Xbox pads "... X-Box ... pad"; the
+    // PlayStation pads and generic ones (SDL names them by VID/PID) are kind 2
     [TestCase("PS4 Controller", PadKinds.Dual)]
     [TestCase("PS5 Controller", PadKinds.Dual)]
     [TestCase("DualSense Wireless Controller", PadKinds.Dual)]
@@ -135,6 +136,9 @@ public class PadKindTests
     [TestCase("Steam Virtual Gamepad", PadKinds.XInput)]
     [TestCase("Steam Controller", PadKinds.XInput)]
     [TestCase("Steam Deck", PadKinds.XInput)]
+    [TestCase("Microsoft X-Box 360 pad", PadKinds.XInput)]
+    [TestCase("Microsoft X-Box One pad", PadKinds.XInput)]
+    [TestCase("Generic X-Box pad", PadKinds.XInput)]
     public void SdlPadNamesGiveTheClientsPadKind(string name, int kind) =>
         Assert.That(new PadKindCache(() => new[] { name }).Kind, Is.EqualTo(kind), name);
 

@@ -25,13 +25,15 @@ public static class PadKinds
     /// <summary>
     /// Whether a pad named <paramref name="name"/> (Godot's joypad name, SDL's gamepad name) is one the client would have opened through
     /// XInput (DetectGamePad slots 0..3, kind 1): an Xbox or XInput pad, or Steam's (Steam Input's "Steam Virtual Gamepad" is an XInput
-    /// pad on Windows; the Steam Controller and Deck have the Xbox face layout). Every other pad, the DualShock 4 ("PS4 Controller"),
+    /// pad on Windows; the Steam Controller and Deck have the Xbox face layout). Linux's xpad driver spells it "X-Box" ("Microsoft X-Box
+    /// 360 pad", "Generic X-Box pad"), which SDL passes on for a pad with no gamepad mapping. Every other pad, the DualShock 4 ("PS4 Controller"),
     /// the DualSense ("PS5 Controller", "DualSense Wireless Controller") and generic pads, is a DirectInput8 pad (kind 2).
     /// </summary>
     public static bool IsXInputName(string name)
     {
         if (string.IsNullOrEmpty(name)) return false;
         return name.Contains("xbox", System.StringComparison.OrdinalIgnoreCase)
+            || name.Contains("x-box", System.StringComparison.OrdinalIgnoreCase)
             || name.Contains("xinput", System.StringComparison.OrdinalIgnoreCase)
             || name.Contains("steam", System.StringComparison.OrdinalIgnoreCase);
     }
