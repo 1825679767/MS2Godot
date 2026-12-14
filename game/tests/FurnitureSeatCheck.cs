@@ -184,8 +184,10 @@ public partial class FurnitureSeatCheck : Node3D
         var have = pc.Visual.Quaternion;
         float deg = Mathf.RadToDeg(2f * Mathf.Acos(Mathf.Min(1f, Mathf.Abs(want.Dot(have)))));
         if (deg > RotTolDeg) fails.Add($"{what}: body {deg:0.00} degrees off the pose (pose euler {pose.EulerDeg.X:0.0} {pose.EulerDeg.Y:0.0} {pose.EulerDeg.Z:0.0})");
+        float yawErr = Mathf.Abs(Mathf.Wrap(pc.FacingRotZ - pose.EulerDeg.Z, -180f, 180f));
+        if (yawErr > RotTolDeg) fails.Add($"{what}: FacingRotZ {pc.FacingRotZ:0.00} vs pose yaw {pose.EulerDeg.Z:0.00} (err {yawErr:0.00}, pose euler {pose.EulerDeg.X:0.0} {pose.EulerDeg.Y:0.0} {pose.EulerDeg.Z:0.0})");
         // the pelvis on the seat's up axis (row 2 of the row-vector rotation: the image of Z)
-        var up = N.Vector3.Normalize(new N.Vector3(pose.Rotation.M31, pose.Rotation.M32, pose.Rotation.M33));
+        var up = N.Vector3.Normalize(UseFurnitureState.Row(pose.Rotation, 2));
         var pel = Pelvis(pc);
         var dv = pel - pose.Position;
         float off = (dv - N.Vector3.Dot(dv, up) * up).Length();

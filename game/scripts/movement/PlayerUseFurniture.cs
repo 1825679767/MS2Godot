@@ -165,10 +165,11 @@ public partial class Player
     }
 
     /// <summary>vfunc_21(kDir) with the bone's full rotation (:274): the facing turns by its pitch and roll too; the yaw is
-    /// its Z, which a fixed Z rotation replaces (PCBase::vfunc_21, pcbase.cpp:930-936) before EulerToMatrix. The target yaw
-    /// is the same Z, so PCBase::TurnTowardTargetYaw returns before vfunc_21 (pcbase.cpp:1393) and the tilt stays: the
-    /// frame's turn (<see cref="TurnTowardTargetYaw"/>) keeps this whole rotation as it keeps HoldPlace's, and the state's
-    /// exit (<see cref="Enter(MoveState)"/>) turns the body by its yaw alone again.</summary>
+    /// its Z, which a fixed Z rotation replaces (PCBase::vfunc_21, pcbase.cpp:930-936) before EulerToMatrix. StateUseFurniture
+    /// never calls vfunc_68 (pcbase.cpp:1864-1870), so no turn step runs on the client while the furniture is in use; and
+    /// PCBase::TurnTowardTargetYaw (pcbase.cpp:1390-1414) starts from vfunc_20() and changes only its Z, so the pitch and roll
+    /// stay. Here the frame's turn (<see cref="TurnTowardTargetYaw"/>) keeps this whole rotation as it keeps HoldPlace's, and
+    /// the state's exit (<see cref="Enter(MoveState)"/>) turns the body by its yaw alone again.</summary>
     void FaceFurniture(in UseFurnitureState.BonePose pose)
     {
         yawDeg = FixRotZ(targetYawDeg = pose.EulerDeg.Z);

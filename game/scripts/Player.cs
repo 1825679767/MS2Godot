@@ -358,6 +358,7 @@ public partial class Player : CharacterBody3D
     {
         get
         {
+            if (nodeTurn) return yawDeg;   // a held rotation may be pitched or rolled: its Basis.Z is not horizontal, the stored Z angle is the facing
             var f = (Mount?.Visual ?? Visual)?.GlobalBasis.Z ?? Forward;     // godot forward; MS2 (x, -z)
             return Mathf.RadToDeg(Mathf.Atan2(f.X, f.Z));
         }
