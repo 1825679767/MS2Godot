@@ -8,7 +8,9 @@ namespace Ms2Godot.Tests;
 /// embedded window above every canvas layer, the software cursor's included, so while one is shown the system cursor must
 /// show and the cursor movie hide (the client's mode 2 under an OS modal dialog, CFileDialog::DoModal); once it hides or
 /// leaves, the software cursor comes back. Steps: Godot's own file dialog shown, hidden, shown again and freed while shown;
-/// an option list (PopupMenu) shown and hidden. Quits with 0 when every step holds, else 1.
+/// an option list (PopupMenu) shown and hidden; then the game's own file picker (UgcFileService.PickFile, the display reservation's
+/// open file: a native dialog request), which on a platform with no native file dialog (no desktop portal on the session bus) is
+/// Godot's own dialog and must show the system cursor too, cancelled again by hiding it. Quits with 0 when every step holds, else 1.
 /// </summary>
 public partial class MouseCursorPopupCheck : Node
 {
@@ -16,6 +18,8 @@ public partial class MouseCursorPopupCheck : Node
     ulong startMs;
     FileDialog dialog;
     PopupMenu menu;
+    bool native;
+    string picked;
 
     public override void _Ready()
     {
@@ -75,6 +79,20 @@ public partial class MouseCursorPopupCheck : Node
                 step = 6; return;
             case 6:
                 Expect(true, "option list hidden");
+                native = DisplayServer.HasFeature(DisplayServer.Feature.NativeDialogFile);
+                GD.Print($"mouse cursor popup: platform native file dialog: {native}");
+                Ms2Godot.Net.UgcFileService.PickFile(this, "./", "*.png ; PNG", false, p => picked = p);
+                step = 7; return;
+            case 7:
+                // a native dialog is the OS's own window, whose cursor is the OS's: only the fallback is ours to check
+                if (!native) Expect(false, "game file picker shown (no native dialog)");
+                else GD.Print("mouse cursor popup: game file picker is the platform's native dialog (not checked here)");
+                foreach (var c in GetChildren())
+                    if (c is FileDialog f) f.Hide();
+                step = 8; return;
+            case 8:
+                if (!native) Expect(true, "game file picker hidden");
+                if (!native && picked != null) { failures++; GD.Print("mouse cursor popup: FAIL a hidden picker answered '" + picked + "'"); }
                 Finish(); return;
         }
     }
@@ -82,6 +100,6 @@ public partial class MouseCursorPopupCheck : Node
     void Finish()
     {
         GD.Print($"mouse cursor popup: {checks} steps checked, {failures} failed");
-        GetTree().Quit(failures == 0 && checks >= 7 ? 0 : 1);
+        GetTree().Quit(failures == 0 && checks >= (native ? 7 : 9) ? 0 : 1);
     }
 }
