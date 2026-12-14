@@ -1610,6 +1610,12 @@ public partial class LiveSession
                 await frames(30);
                 continue;
             }
+            if (step == "facing")      // the own pc's facing, its target yaw and the own buff list's fixed Z rotation (PCBase::vfunc_21)
+            {
+                if (live.player != null && GodotObject.IsInstanceValid(live.player))
+                    GD.Print($"live: combat facing: rotation z {live.player.FacingRotZ:F1}, target yaw {live.player.TargetRotZ:F1}, fixed z {Player.OwnFixedZRotation():F1}");
+                continue;
+            }
             if (step.StartsWith('~') && int.TryParse(step.AsSpan(1), out int waitSecs))      // ~N: N seconds
             {
                 await frames(60 * waitSecs);

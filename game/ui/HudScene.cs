@@ -5894,6 +5894,7 @@ public partial class HudScene : Node, IUiStageHost
         live.OwnBuffStun = () => buffs.StunEntry(true);          // AdditionalCliList::FUN_1409713b0's stun, each frame
         Ms2.Ui.InputBlock.OwnStunned = () => buffs.IsStunned;   // FUN_1409709b0 in Unk_PCMove::FUN_141683ef0 (unit_141682f80.cpp:509)
         Ms2.Ui.ConfusionMove.Own = () => buffs.ConfusionMove;   // FUN_140970a40 in Unk_PCMove's move reads (unit_141682f80.cpp:347)
+        Player.OwnFixedZRotation = () => buffs.FixedZRotation;  // PCBase::vfunc_21's TryGetFixedZRotation (pcbase.cpp:930-936)
         Action<Ms2.Net.Packets.BuffPacket> onBuff = b =>
         {
             ownBuffs.UpperTargetId = live.UpperTargetId;
@@ -5929,6 +5930,7 @@ public partial class HudScene : Node, IUiStageHost
             live.OwnBuffStun = () => null;
             Ms2.Ui.InputBlock.OwnStunned = () => false;
             Ms2.Ui.ConfusionMove.Own = () => false;
+            Player.OwnFixedZRotation = () => 0f;
             live.OwnAbilityRate = _ => 0f;
             live.OwnEventBuff = _ => false;
             // the list goes with the HUD: its keep effects are removed (ClearAll), the panel is not touched

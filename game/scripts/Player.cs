@@ -307,7 +307,7 @@ public partial class Player : CharacterBody3D
     /// mode turns its player target (localtargetcameramode.cpp:267-269, 291-293): the facing and the yaw to turn to at once.</summary>
     public void SetRotZ(float rotZ)
     {
-        yawDeg = targetYawDeg = rotZ;
+        yawDeg = FixRotZ(targetYawDeg = rotZ);
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
 
@@ -324,16 +324,28 @@ public partial class Player : CharacterBody3D
     /// SetTargetYaw with vfunc_21, the facing and the target yaw at once.</summary>
     public void FaceRotZ(float rotZ)
     {
-        yawDeg = targetYawDeg = rotZ;
+        yawDeg = FixRotZ(targetYawDeg = rotZ);
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
 
     public void Face(Vector3 dir)
     {
         if (dir.LengthSquared() < 1e-6f) return;
-        yawDeg = targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z));
+        yawDeg = FixRotZ(targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z)));
         (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
+
+    /// <summary>
+    /// The own buff list's fixed Z rotation (AdditionalCliList::TryGetFixedZRotation @0x140970eb0, additionalcli_2.cpp:686-691:
+    /// given only when not 0), set by the HUD that holds the list; 0 = none.
+    /// </summary>
+    public static System.Func<float> OwnFixedZRotation = () => 0f;
+
+    /// <summary>
+    /// PCBase::vfunc_21 (@0x14166bb60, pcbase.cpp:930-936; Ridee::vfunc_21, ridee.cpp:575-584, reads the rider's list): every
+    /// facing the PC is given takes the own list's fixed Z rotation in place of its z; the target yaw (m_f934) keeps its own.
+    /// </summary>
+    float FixRotZ(float z) => OwnFixedZRotation() is var f && f != 0f ? f : z;
 
     /// <summary>
     /// PCBase::vfunc_20().z: the facing as an MS2 Z rotation in degrees (forward = (sin z, -cos z) in MS2 axes); while riding
@@ -1182,7 +1194,9 @@ public partial class Player : CharacterBody3D
         if (TurnsTowardTargetYaw != null && !TurnsTowardTargetYaw()) return;
         float diff = Mathf.Wrap(targetYawDeg - yawDeg, -180f, 180f);
         float step = MoveConfig.TurnSpeedDeg * dt;
-        yawDeg = Mathf.Abs(diff) <= step ? targetYawDeg : yawDeg + Mathf.Sign(diff) * step;
+        // PCBase::TurnTowardTargetYaw (@0x14166d630, pcbase.cpp:1390-1416) steps vfunc_20's z toward m_f934 and gives it to
+        // vfunc_21 (the fixed Z rotation in place of it); a facing already at the target yaw returns before vfunc_21
+        if (diff != 0f) yawDeg = FixRotZ(Mathf.Abs(diff) <= step ? targetYawDeg : yawDeg + Mathf.Sign(diff) * step);
         if (nodeTurn) (Mount?.Visual ?? Visual).Quaternion = nodeTurnRotation;    // HoldPlace's x / y angles
         else (Mount?.Visual ?? Visual).Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
