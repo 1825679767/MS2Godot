@@ -663,9 +663,10 @@ public class LampHeadTests
     }
 
     /// <summary>No cell edge of the lamp grid shows with the heads and sights the lamps now get: crowds of real lamp models
-    /// (the Tria street lamp, open all round, and lamps whose canopies cut the light going up, whose sights the
-    /// source's places now give in part), each at its head's height and reach, close enough that the cells leave lamps out,
-    /// step under a display step at every edge (<see cref="LampGrid.Seams"/>).</summary>
+    /// (the Tria street lamp and the field lights, whose floor plates cut the light going down, and lamps whose canopies cut
+    /// the light going up), each at its head's height and reach, close enough that the cells leave lamps out, step under a
+    /// display step at every edge (<see cref="LampGrid.Seams"/>); in a crowd of the field lights alone, every lamp keeps a
+    /// slot in its own cell.</summary>
     [Test]
     [GameData]
     public void RealLampSightsShowNoSeam()
@@ -682,23 +683,39 @@ public class LampHeadTests
             kinds.Add((name, head, size, SightOf(parts, head, light)));
         }
         Assert.That(kinds, Has.Count.GreaterThanOrEqualTo(4));
-        Assert.That(kinds.Count(k => k.Sight != null), Is.GreaterThanOrEqualTo(1), "lamps whose canopy cuts the light going up");
-        foreach (var gap in new[] { 70, 40 })
-        {
-            var lamps = Enumerable.Range(0, 30).Select(i =>
+        Assert.That(kinds.Count(k => k.Sight != null), Is.GreaterThanOrEqualTo(1), "lamps whose own model cuts their light");
+        Assert.That(kinds.Any(k => k.Sight is { Length: 8 }), "a lamp whose floor plate cuts the light going down (LampGrid.PlateCut)");
+        LampGrid Crowd(IReadOnlyList<(string Name, Vector3 Head, float Size, float[] Sight)> of, int gap) => LampGrid.Build(
+            Enumerable.Range(0, 30).Select(i =>
             {
-                var k = kinds[i % kinds.Count];
+                var k = of[i % of.Count];
                 double drop = Math.Max(k.Head.Z, 20);
                 return new NightLamps.Lamp(new Vec3(i % 6 * gap + k.Head.X, i / 6 * gap + k.Head.Y, drop), NightLamps.RangeFor((float)drop),
                     Size: k.Size, Emit: new[] { 0.02f, 0.02f, 0.02f }, Sight: k.Sight) with { Drop = (float)drop };
-            }).ToList();
-            var g = LampGrid.Build(lamps);
+            }).ToList());
+        static List<int> LeftOutOfOwnCell(LampGrid g) =>
+            Enumerable.Range(0, g.Lights.Count).Where(i => !g.CellAt(g.Lights[i].At.X, g.Lights[i].At.Z).Contains(i)).ToList();
+        var plated = kinds.Where(k => k.Sight is { Length: 8 }).ToList();
+        foreach (var gap in new[] { 70, 40 })
+        {
+            var g = Crowd(kinds, gap);
             var now = g.Seams();
-            TestContext.Progress.WriteLine($"{DataSets.Var}: {gap} apart: cell {g.Cell} {g.Nx}x{g.Nz} overflow {g.Overflow}; now {now}");
+            TestContext.Progress.WriteLine($"{DataSets.Var}: {gap} apart: cell {g.Cell} {g.Nx}x{g.Nz} overflow {g.Overflow}; now {now}; "
+                + $"lamps left out of their own cell {LeftOutOfOwnCell(g).Count} of {g.Lights.Count}");
             Assert.That(g.Overflow, Is.GreaterThan(0), $"{gap} apart: the case needs cells that leave lamps out");
             Assert.That(now.Edges, Is.GreaterThan(20));
             Assert.That(now.Seams, Is.Zero, $"{gap} apart: {now}");
             Assert.That(now.Worst, Is.LessThan(0.05f), $"{gap} apart: the worst edge step, in display steps");
+            // a crowd of lamps whose floor plates leave the ground round their own feet dark: each still keeps a slot in the
+            // cell its foot stands in, its light at the head's height (walls, characters, its own head) exact beside it
+            var p = Crowd(plated, gap);
+            var left = LeftOutOfOwnCell(p);
+            var seams = p.Seams();
+            TestContext.Progress.WriteLine($"{DataSets.Var}: {gap} apart, floor plates: overflow {p.Overflow}; now {seams}; "
+                + $"lamps left out of their own cell {left.Count} of {p.Lights.Count}");
+            Assert.That(p.Overflow, Is.GreaterThan(0), $"{gap} apart, floor plates: the case needs cells that leave lamps out");
+            Assert.That(left, Is.Empty, $"{gap} apart, floor plates: lamps left out of the cell under their own head");
+            Assert.That(seams.Seams, Is.Zero, $"{gap} apart, floor plates: {seams}");
         }
     }
 }

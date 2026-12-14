@@ -312,15 +312,18 @@ public sealed class LampGrid
     static float Score(in Light l, double x, double z) => Score(l, x, l.At.Y - l.Drop, z);
 
     /// <summary>What lamp <paramref name="l"/> gives a surface facing it at (<paramref name="x"/>, <paramref name="y"/>,
-    /// <paramref name="z"/>), its brightest channel: how the cells rank the lamps at a floor.</summary>
-    static float Score(in Light l, double x, double y, double z)
+    /// <paramref name="z"/>), its brightest channel; with <paramref name="plate"/> false, as if its floor plate were open (the
+    /// F term left out): how the cells rank the lamps at a floor. A lamp's plate darkens the ground round its own foot, but its
+    /// light at the head's height (walls, characters, its own head) is brightest there, so it ranks as before the cut and
+    /// keeps its slot in its own cell.</summary>
+    static float Score(in Light l, double x, double y, double z, bool plate = true)
     {
         float dx = (float)(x - l.At.X), dz = (float)(z - l.At.Z), dy = (float)(y - l.At.Y);
         float d2 = dx * dx + dy * dy + dz * dz, r2 = l.Range * l.Range;
         if (d2 >= r2) return 0;
         float q = d2 / r2, w = 1f - q * q, d = MathF.Max(MathF.Sqrt(d2), 1e-6f);
-        float seen = Math.Clamp(l.V0 + (l.Vx * dx + l.Vy * dy + l.Vz * dz) / d, 0f, 1f)
-            * Math.Clamp(l.F0 + (l.Fx * dx + l.Fy * dy + l.Fz * dz) / d, 0f, 1f);
+        float seen = Math.Clamp(l.V0 + (l.Vx * dx + l.Vy * dy + l.Vz * dz) / d, 0f, 1f);
+        if (plate) seen *= Math.Clamp(l.F0 + (l.Fx * dx + l.Fy * dy + l.Fz * dz) / d, 0f, 1f);
         return MathF.Max(l.R, MathF.Max(l.G, l.B)) * seen * w * w / MathF.Max(d2, l.Size * l.Size);
     }
 
@@ -617,7 +620,8 @@ public sealed class LampGrid
     }
 
     // what light i gives a surface facing it at the cell (x0, z0) of side c at height y, its brightest channel, the most of
-    // the cell's point nearest it and its four corners (Place's rank); lens: the lights it ranks by (Lenses), null its own
+    // the cell's point nearest it and its four corners, its floor plate left open (Place's rank, Score); lens: the lights it
+    // ranks by (Lenses), null its own
     static float CellScore(in Light l, Light[] lens, double x0, double z0, double c, double y)
     {
         if (lens == null) return CellScore(l, x0, z0, c, y);
@@ -629,8 +633,8 @@ public sealed class LampGrid
     static float CellScore(in Light l, double x0, double z0, double c, double y)
     {
         double nx = Math.Clamp(l.At.X, x0, x0 + c), nz = Math.Clamp(l.At.Z, z0, z0 + c);
-        return MathF.Max(MathF.Max(Score(l, nx, y, nz), Score(l, x0, y, z0)),
-            MathF.Max(MathF.Max(Score(l, x0 + c, y, z0), Score(l, x0, y, z0 + c)), Score(l, x0 + c, y, z0 + c)));
+        return MathF.Max(MathF.Max(Score(l, nx, y, nz, false), Score(l, x0, y, z0, false)),
+            MathF.Max(MathF.Max(Score(l, x0 + c, y, z0, false), Score(l, x0, y, z0 + c, false)), Score(l, x0 + c, y, z0 + c, false)));
     }
 
     // the grid over every lamp's reach, its cells filled with the lamps reaching them brightest at their nearest point
