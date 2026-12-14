@@ -304,6 +304,7 @@ public class GameMakerProjectTests
             rig.C.OnReply(Answer(sub, code));
             Assert.That(rig.Chat, Has.Count.EqualTo(1), $"sub {sub:x}");
             Assert.That(rig.Chat[0], Is.Not.Empty);
+            Assert.That(rig.Chat[0], Is.Not.EqualTo(GameMakerText.Unknown((byte)code)), $"{code} has its own notice, not the fallback");
             Assert.That(rig.Chat[0].All(ch => ch < 0x80), Is.True, "plain English text");
             seen.Add(rig.Chat[0]);
         }
