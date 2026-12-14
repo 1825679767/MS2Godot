@@ -16,6 +16,7 @@ namespace Ms2Godot.Tests;
 /// - a pet in another state (StateSummonRevive) takes no sub-state and says nothing;
 /// - OnTombstone's pet part (scenestategame.cpp:9655-9659): sub 0x11 with the pet voice 0x60 (PlayReviveAnimation, :971-980);
 ///   the revive sequence's end puts it back to 1.
+/// - StateSummonExpire (0x31): the tired line 0x5b at the entry and each PetTiredTime (statesummon.cpp:854-875).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PetVoiceCheck : Node3D
@@ -161,6 +162,30 @@ public partial class PetVoiceCheck : Node3D
         before = voices.Count;
         npcs.PetSkillSub(ClampObj);
         Check(voices.Count == before + 1 && voices[^1] == Ms2.Ui.Items.PetVoice.Skill, $"the skill use after the clamped revive: voices [{Voices()}], no new 0x5e");
+
+        // StateSummonExpire (0x31, statesummon.cpp:854-875): a 0x31 block enters it; the tired line (FUN_140b114e0(0x5b), no
+        // m_nVoiced) comes at once, then each PetTiredTime; the idle sub-state's voice is not used; a new entry speaks at once again
+        var tired = new List<long>();
+        npcs.PetSayLine = (id, kind) => { if (id == ClampObj && kind == Ms2.Ui.Items.PetVoice.Tired) tired.Add((long)(npcs.Now * 1000.0)); return "tired"; };
+        npcs.PetTiredTimeMs = () => 10000;
+        void ClampBlock(byte state) => npcs.Move(new NpcMovedEvent(0, new NpcSync { ObjectId = ClampObj, State = state, Sequence = -1, Serial = ++serial }));
+        ClampBlock(PetExpireState.StateId);
+        npcs.Process(0.05f);
+        Check(npcs.StateOf(ClampObj) == PetExpireState.StateId, $"a 0x31 block left the pet in state 0x{npcs.StateOf(ClampObj):x}");
+        Check(tired.Count == 1, $"the entry into StateSummonExpire said {tired.Count} tired lines, not 1");
+        Run(9.8f);
+        Check(tired.Count == 1, $"under PetTiredTime the pet said {tired.Count} tired lines, not 1");
+        Run(0.4f);
+        Check(tired.Count == 2 && tired[1] - tired[0] >= 10000 && tired[1] - tired[0] < 10100, $"tired lines at [{string.Join(",", tired)}] ms, not 10 s apart");
+        ClampBlock(PetExpireState.StateId);
+        npcs.Process(0.05f);
+        Check(tired.Count == 2, "the same state again (no entry) said the tired line again");
+        ClampBlock(1);
+        npcs.Process(0.05f);
+        ClampBlock(PetExpireState.StateId);
+        npcs.Process(0.05f);
+        Check(tired.Count == 3, $"a new entry into StateSummonExpire said {tired.Count - 2} tired lines, not 1");
+        GD.Print($"pet voice: tired lines at [{string.Join(",", tired)}] ms");
 
         GD.Print($"pet voice: npc {npcId}, SKILL sequences {skillSeqs}, {ends} sequence ends, voices [{Voices()}], "
             + (fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails)));

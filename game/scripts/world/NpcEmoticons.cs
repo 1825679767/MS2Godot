@@ -335,6 +335,23 @@ public sealed partial class NpcEmoticons : CanvasLayer
         return x.Voice.Shown == kind && x.Balloon != null ? balloons.NpcBalloon(x.Balloon)?.Text : null;
     }
 
+    /// <summary>
+    /// CPet::FUN_140b114e0(<paramref name="kind"/>) on the field pet of this object id (<see cref="Ms2.Ui.Items.PetVoice.Say"/>):
+    /// the call StateSummonExpire::vfunc_3 makes (statesummon.cpp:874), with no m_nVoiced. Returns the text the balloon shows for
+    /// the kind (null when nothing shows, or the pet is not on the field).
+    /// </summary>
+    public string PetSayLine(int objectId, int kind)
+    {
+        if (petVoice == null || NpcOf(objectId) is not { } x) return null;
+        if (x.Voice == null) byPetVoice[x.Voice = new Ms2.Ui.Items.PetVoice.Pet { ObjectId = x.Actor.ObjectId, NpcId = x.Actor.NpcId }] = x;
+        petVoice.Say(x.Voice, kind);
+        return x.Voice.Shown == kind && x.Balloon != null ? balloons.NpcBalloon(x.Balloon)?.Text : null;
+    }
+
+    /// <summary>PetTiredTime in ms (Client::Constants +0x7e38, a plain uint; the client's default 10000).</summary>
+    public uint PetTiredTimeMs => constants?.UInt("PetTiredTime", Ms2.Net.Replay.PetExpireState.DefaultTiredTimeMs)
+        ?? Ms2.Net.Replay.PetExpireState.DefaultTiredTimeMs;
+
     /// <summary>StateIdlePet::EndOfSequence's voice part on the field pet of this object id (<see cref="Ms2.Ui.Items.PetVoice.SequenceEnded"/>):
     /// true when the sub-state goes back to 1; also true for a pet with no voice state here (no balloon of it shows).</summary>
     public bool PetSequenceEnded(int objectId) =>

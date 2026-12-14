@@ -15,7 +15,7 @@ public class PetVoiceTests
     static NpcScriptTable scripts { get => scriptsBySet.Value; set => scriptsBySet.Value = value; }
     static readonly PerDataSet<NpcScriptTable> scriptsBySet = new();
 
-    static readonly int[] Kinds = { PetVoice.Idle, PetVoice.Sub2To5, PetVoice.Sub0F, PetVoice.Skill, PetVoice.Hungry, PetVoice.Revive, PetVoice.Sub13 };
+    static readonly int[] Kinds = { PetVoice.Idle, PetVoice.Sub2To5, PetVoice.Sub0F, PetVoice.Skill, PetVoice.Hungry, PetVoice.Revive, PetVoice.Sub13, PetVoice.Tired };
 
     static void Data()
     {
@@ -103,6 +103,38 @@ public class PetVoiceTests
                 checkedLines++;
             }
         TestContext.Progress.WriteLine($"pet voice ({DataSets.Name}): {checkedLines} npc/kind pairs checked");
+    }
+
+    /// <summary>
+    /// StateSummonExpire (Ms2.Net.Replay.PetExpireState) over every pet with a tired line (0x5b): the line shows at the entry,
+    /// closes after MonologueShowTime, and shows again at PetTiredTime (10000 ms in both tables) with no m_nVoiced between.
+    /// </summary>
+    [Test, GameData]
+    public void EveryTiredPetSpeaksAtTheEntryAndEachTiredTime()
+    {
+        Data();
+        var tired = VoiceLines().TryGetValue(PetVoice.Tired, out var l) ? l.Select(x => x.Npc).Distinct().ToList() : new List<int>();
+        TestContext.Progress.WriteLine($"tired pets ({DataSets.Name}): {tired.Count}");
+        int spoke = 0;
+        foreach (int npc in tired)
+        {
+            var first = scripts.Monologues(npc).FirstOrDefault(s => s.PopupState == PetVoice.Tired && s.PopupProp > 0);
+            if (first?.Contents.Count is not > 0 || string.IsNullOrEmpty(first.Contents[0].Text)) continue;
+            var log = new Log();
+            var v = Voice(log);
+            var p = new PetVoice.Pet { NpcId = npc };
+            var state = new Ms2.Net.Replay.PetExpireState();
+            state.Sync(true);
+            for (long ms = 0; ms <= 25000; ms += 50)
+            {
+                if (state.Update(ms, Ms2.Net.Replay.PetExpireState.DefaultTiredTimeMs)) v.Say(p, PetVoice.Tired);
+                v.Update(p, 0.05f);
+            }
+            Assert.That(log.Balloons, Is.EqualTo(Enumerable.Repeat(first.Contents[0].Text, 3)), $"{npc}: lines at 0, 10 and 20 s");
+            Assert.That(log.Hides, Is.EqualTo(3), $"{npc}: each closed after MonologueShowTime");
+            spoke++;
+        }
+        TestContext.Progress.WriteLine($"tired pets ({DataSets.Name}): {spoke} spoke");
     }
 
     /// <summary>

@@ -170,7 +170,12 @@ public sealed partial class NpcLayer
         public byte State
         {
             get => state;
-            set { if (value != Ms2.Net.Replay.PetReviveState.StateId) Revive.LeaveNow(); state = value; }
+            set
+            {
+                if (value != Ms2.Net.Replay.PetReviveState.StateId) Revive.LeaveNow();
+                if (value != Ms2.Net.Replay.PetExpireState.StateId) Expire.LeaveNow();
+                state = value;
+            }
         }
         /// <summary>A pet (FieldAddPet, a CPet): it also has StateSummonRevive (<see cref="Ms2.Net.Replay.NpcStates.BlockEntersPet"/>).</summary>
         public bool Pet;
@@ -180,6 +185,8 @@ public sealed partial class NpcLayer
         public bool TamingMax;                       // CPet IsTamingPointMax: the tag carries the tamed prefix
         /// <summary>The pet's StateSummonRevive timer, and whether the state was entered (<see cref="PetReviveStep"/>).</summary>
         public readonly Ms2.Net.Replay.PetReviveState Revive = new();
+        /// <summary>The pet's StateSummonExpire timer (<see cref="PetExpireStep"/>).</summary>
+        public readonly Ms2.Net.Replay.PetExpireState Expire = new();
         /// <summary>StateSummonRevive::vfunc_9's sequences, found on its first frame: Tired_A's id (-1: none) and the IDLE action's
         /// (vfunc_123(0)'s names, FUN_14166de90's key 0 list).</summary>
         public int ReviveTiredSeq = -2;
@@ -2953,6 +2960,11 @@ public sealed partial class NpcLayer
     /// <summary>StateIdlePet::PlayPetVoice(kind) on the pet of this object id (<see cref="World.NpcEmoticons.PetVoiceLine"/>): the
     /// text the balloon shows, null for none.</summary>
     public Func<int, int, string> PetVoiceLine = (id, kind) => World.NpcEmoticons.Live?.PetVoiceLine(id, kind);
+    /// <summary>CPet::FUN_140b114e0(kind) on the pet of this object id (<see cref="World.NpcEmoticons.PetSayLine"/>), the call
+    /// StateSummonExpire makes: the text the balloon shows, null for none.</summary>
+    public Func<int, int, string> PetSayLine = (id, kind) => World.NpcEmoticons.Live?.PetSayLine(id, kind);
+    /// <summary>PetTiredTime in ms (<see cref="World.NpcEmoticons.PetTiredTimeMs"/>).</summary>
+    public Func<uint> PetTiredTimeMs = () => World.NpcEmoticons.Live?.PetTiredTimeMs ?? Ms2.Net.Replay.PetExpireState.DefaultTiredTimeMs;
     /// <summary>StateIdlePet::EndOfSequence's voice part on the pet of this object id (<see cref="World.NpcEmoticons.PetSequenceEnded"/>):
     /// true when m_nVoiced was set and no balloon shows (the sub-state goes back to 1).</summary>
     public Func<int, bool> PetSequenceEnded = id => World.NpcEmoticons.Live?.PetSequenceEnded(id) ?? true;
@@ -3474,6 +3486,22 @@ public sealed partial class NpcLayer
         if (name.Length > 0 && PlayNamed(i, name, 1f, false)) PetSkillReactions++;
     }
 
+    /// <summary>
+    /// A pet in StateSummonExpire (0x31), once a frame: the entry sets the timer anew (vfunc_4 @0x1417f98c0) and the update
+    /// (vfunc_3 @0x1417f9900, statesummon.cpp:862-875) of a pet with its pet row says the tired line (CPet::FUN_140b114e0(0x5b),
+    /// <see cref="PetSayLine"/>) at once and then each PetTiredTime (<see cref="Ms2.Net.Replay.PetExpireState.Update"/>).
+    /// The state plays no sequence of its own.
+    /// </summary>
+    void PetExpireStep(Inst i, long nowMs)
+    {
+        if (!i.Expire.Sync(i.State == Ms2.Net.Replay.PetExpireState.StateId && !i.Dead) || i.PetAdd == null) return;
+        if (!i.Expire.Update(nowMs, PetTiredTimeMs())) return;
+        int kind = Ms2.Net.Replay.PetExpireState.TiredVoice;
+        string text = PetSayLine?.Invoke(i.Talk.ObjectId, kind);
+        PetVoiceGiven?.Invoke(kind, i.NpcId, text);
+        if (LiveSession.LiveCheck) GD.Print($"live: pet voice 0x{kind:x} pet {i.Talk.ObjectId} npc {i.NpcId}: {(text != null ? "\"" + text + "\"" : "no line")}");
+    }
+
     /// <summary>StateIdlePet::PlayPetVoice(kind) for the pet (<see cref="PetVoiceLine"/>): once per sub-state (m_nVoiced, stateidle.cpp:996-1002).</summary>
     void PetVoice(Inst i, int kind)
     {
@@ -3593,7 +3621,7 @@ public sealed partial class NpcLayer
             if (i.DeadPassing) DeadStep(i);
             if (i.Pet)
             {
-                PetReviveStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
+                PetReviveStep(i, nowMs); PetExpireStep(i, nowMs); PetOptionStep(i); PetIdleStep(i, dt);
                 if (i.State == Ms2.Net.Replay.NpcStates.PetItemPickState && !i.Dead) PetItemPickFrame(i.Talk.ObjectId, i.PetOwner);
             }
             if (i.Stun != null)
