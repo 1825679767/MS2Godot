@@ -1836,10 +1836,14 @@ public sealed partial class RemoteLayer : Node3D
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
                     // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
                     // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602).
-                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39, whose kind is its
-                    // rider's, ridee.cpp:539; CGuideObject; CubeSpawnObject) takes its attack's material with no weapon
-                    // fallback; it counts as nothing here. No server we run sends one: every damage record's caster is a
-                    // player or an npc actor (pets included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
+                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39; CGuideObject;
+                    // CubeSpawnObject) takes its attack's material with no weapon fallback (GetAttackMaterial, skillrecord.cpp:
+                    // 586-602: neither cast matches, the attack's material stays), and a ridee's relation is its rider's kind,
+                    // else 3 (Ridee::vfunc_58, ridee.cpp:539-545). It counts as nothing here (material 1, kind 0): telling one
+                    // by its id needs the field's ridee object ids (the ride-on action's object id, RideOnAction.ObjectId,
+                    // is read but not kept) and the guide and cube spawn objects as field objects, which this port does not
+                    // have. No server we run sends one: every damage record's caster is a player or an npc actor (pets
+                    // included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
                     var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
