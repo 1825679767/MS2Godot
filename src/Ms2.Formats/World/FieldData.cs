@@ -65,6 +65,9 @@ public sealed class FieldData
     /// <summary>&lt;ui fallDamage&gt; (CFieldDataCli m_nFallDamage, fielddatacli.cpp:227; default 1): where it is 0
     /// PCBase::SendFallDamage sends no StateFallDamage (pcbase.cpp:4357).</summary>
     public bool FallDamage = true;
+    /// <summary>&lt;ui showHitEffect&gt; (CFieldDataCli m_nShowHitEffect +0x1e4, default 1, fielddatacli.cpp:71,233): COptimizer's
+    /// m_nUpdateOn2 at the field's load (WorldService::FUN_141bcda90 -&gt; COptimizer::FUN_141c1ca80, worldservice_1.cpp:6695).</summary>
+    public bool ShowHitEffect = true;
     /// <summary>&lt;property homeReturnable&gt; (CFieldData m_nHomeReturnable, fielddata.cpp:546,680; default 1): the game menu's home
     /// button is enabled in a field where it is not 0 (UIGameMenuDialog::UpdateContractAndHomeMenu, uigamemenudialog.cpp:1173).</summary>
     public bool HomeReturnable = true;
@@ -276,6 +279,7 @@ public sealed class FieldData
         o.UseRidee = QueryInt(ui, "useRidee", 1) != 0;
         o.FallDamage = QueryInt(ui, "fallDamage", 1) != 0;
         o.UsePet = QueryInt(ui, "usePet", 1) != 0;
+        o.ShowHitEffect = QueryInt(ui, "showHitEffect", 1) != 0;
         o.AutoFindTaxiStation = QueryInt(ui, "autoFindTaxiStation", 1) != 0;
         o.ApplyCameraOption = QueryInt(ui, "applyCameraOption", 1) != 0;
         if (ui != null) Read(ui, "cameraExtraDistance", ref o.CameraExtraDistance);

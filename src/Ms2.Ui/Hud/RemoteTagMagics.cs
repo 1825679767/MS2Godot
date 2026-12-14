@@ -109,6 +109,18 @@ public sealed class RemoteTagMagics
     }
     Func<bool> bounceEffectShutdown;
 
+    /// <summary>COptimizer::IsUpdateEnabled for every owner's bounce-off effect (<see cref="OwnTagMagics.UpdateEnabled"/>).</summary>
+    public Func<bool> UpdateEnabled
+    {
+        get => updateEnabled;
+        set
+        {
+            updateEnabled = value;
+            foreach (var o in owners.Values) o.Magics.UpdateEnabled = value;
+        }
+    }
+    Func<bool> updateEnabled;
+
     /// <summary>The magics of <paramref name="ownerId"/> still kept (0 for an unknown owner).</summary>
     public int Count(int ownerId) => owners.TryGetValue(ownerId, out var o) ? o.Magics.Count : 0;
 
@@ -178,6 +190,7 @@ public sealed class RemoteTagMagics
             owners[ownerId] = o = new Owner();
             if (hitEffects != null) o.Magics.HitEffects = hitEffects;
             o.Magics.BounceEffectShutdown = bounceEffectShutdown;
+            o.Magics.UpdateEnabled = updateEnabled;
             o.Magics.NodePosition = NodeOf(ownerId);
             o.Magics.Guides = guides;
         }

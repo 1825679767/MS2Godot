@@ -148,7 +148,9 @@ public partial class Player : ISkillMotionOwner
         castSkill = skill;
         skillSpeed = speed;
         skillHeld = false;
-        // the state's enter, vfunc_4 (stateskill.cpp:438-449): the move direction (m_pos98) is cleared, not the controller's
+        skillMoveEnter = true;
+        // the state's enter, vfunc_4 (stateskill.cpp:438-449): the move direction (m_pos98) is cleared (skillMoveEnter: the
+        // next step zeroes it, so this frame's jump steer still reads the last one, unless a sync set it first), not the controller's
         // velocity, so a jump's drift goes on (Integrate keeps it while the body is jumping, PCBase::vfunc_68); the body
         // takes the record's rotation at once, its target yaw and its facing (SetTargetYaw, vfunc_21; camera mode 10's aim
         // is not ported), not at the turn rate
@@ -231,6 +233,27 @@ public partial class Player : ISkillMotionOwner
         if (input) d += dir * (RatedSpeed(baseSpeed) * dt);
         return d;
     }
+
+    /// <summary>StateSkill::vfunc_3 @0x1417e6820 (stateskill.cpp:605-614), first in the skill state's update, before the attach
+    /// step (FUN_1417efbe0) and the motion step (FUN_1417edc20): a body whose hit report is a water entity
+    /// (PCBase::FUN_141675ed0, pcbase.cpp:4328-4346: kind 8, the ridee's own when riding) sends SendSkillMode4 and leaves the
+    /// skill state for StateSwim (vfunc_7(0x1b)). The frame's text keys come first (pcbase.cpp:3730-3732). The HUD's
+    /// <see cref="SkillLeavesForWater"/> sends the mode 4 and ends its state; then the sequence stops and the body swims. True
+    /// when the state was left.</summary>
+    bool SkillWaterExit()
+    {
+        if (!OnWater) return false;
+        SkillKeysBeforeMove?.Invoke();
+        if (!SkillSequencePlaying()) return false;
+        SkillLeavesForWater?.Invoke();
+        CancelSkillSequence();
+        Enter(MoveState.Swim);
+        return true;
+    }
+
+    /// <summary>The HUD's part of <see cref="SkillWaterExit"/>: SendSkillMode4 of the running own cast and the skill state's
+    /// exit (vfunc_7(0x1b), stateskill.cpp:576-591, then vfunc_5).</summary>
+    public System.Action SkillLeavesForWater;
 
     /// <summary>StateSkill::TextKeyEvent's other keys (the HUD's attack points, combo and tag keys) for the sequence time
     /// the move keys are about to be read up to, asked in each physics step before <see cref="SkillMotionKeys"/> and the
@@ -317,6 +340,25 @@ public partial class Player : ISkillMotionOwner
 
     /// <summary>The own cast's sequence while it plays, else null.</summary>
     public string SkillSequence => skillSequence;
+
+    /// <summary>
+    /// The body's move vector (GameObject m_pos98, FUN_14123c360, gameobject.cpp:467-469): the move input, x +1 left,
+    /// y +1 forward, z 0. The skill state's sync sends it as its fourth vector (StateSkill::SendChargeState,
+    /// stateskill.cpp:1275-1291).
+    /// </summary>
+    public Vector3 MoveVector => moveDir;
+
+    /// <summary>
+    /// MyPC::vfunc_22 @0x1415213b0 (mypc.cpp:987-994, GameObject::vfunc_22 gameobject.cpp:474-477): the move vector set, here
+    /// from the server's sync of the own running cast (OnSkillSync, scenestategame.cpp:3397). The skill state keeps it until
+    /// its update writes the move input again, which only a stateAttr moveType 2 / 3 skill does (vfunc_8,
+    /// stateskill.cpp:642-647). The moving flag MyPC keeps beside it (m_n15d8) has no reader.
+    /// </summary>
+    public void SetMoveVector(Vector3 move) { moveDir = move; skillMoveEnter = false; }
+
+    /// <summary>A skill state was entered (PlaySkillSequence) and its vfunc_4's zero move vector (stateskill.cpp:438) is not
+    /// applied yet: the next step applies it, unless a move vector was set (<see cref="SetMoveVector"/>) after the enter.</summary>
+    bool skillMoveEnter;
 
     /// <summary>The own cast's sequence time in seconds (the kf's time, the one its text keys use), or -1 when it does not play.</summary>
     public double SkillSequencePosition =>

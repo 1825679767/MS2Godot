@@ -6566,6 +6566,7 @@ public partial class HudScene : Node, IUiStageHost
         TickCameraZoomKeys();                                 // CTargetCameraMode / CHomeCameraMode::vfunc_9: the zoom actions held
         TickItemPreviewHud();                                 // UISceneGamePlay::vfunc_15: ItemPreviewMgr::SetHudMode from the itemPreview key
         TickAutoEquip();                                      // MyPC::vfunc_53: Unk_Inventory::ProcessAutoEquipQueue
+        TickPetAutoPotion();                                  // StateIdlePet::vfunc_3: CPet::FUN_140b11180, the pet's auto potion
         TickObserving();                                      // MyPC's per-frame spectate check (mypc.cpp:2982-2988)
         TickStateObserver();                                  // StateObserver::vfunc_3 (stateobserver.cpp:304-316)
         ChatLog.Process();                                    // UIMessengerBrowser::vfunc_15

@@ -208,7 +208,7 @@ public partial class HudScene
     /// <summary>
     /// A clicked quick slot (SkillSlot::vfunc_13, skillslot.cpp:448): WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724)
     /// queues its key (<see cref="Ms2.Ui.ClickedKeyQueue"/>); a slot without a key gives FUN_14092f4e0's skill
-    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request.
+    /// (<see cref="QuickSlotEdit.UseSkillById"/>) to the cast request.
     /// </summary>
     void ClickedSlotKey(int dik) => clickedKeys.Queue(dik);
 
@@ -222,8 +222,10 @@ public partial class HudScene
     /// (<see cref="Ms2.Ui.ClickedKeyQueue.Tick"/>). An injected press is read like a typed one through Unk_PCMove::WasKeyPressed,
     /// so it casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0, unit_141682f80.cpp:507-511,
     /// <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>), else it goes the key's way (<see cref="CastKey"/>); the key stays
-    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued.
-    /// STILL-OPEN: InjectKeyPress's g_bAppActive test (ms2inputservice.cpp:391) and its combo key split are not kept.
+    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued. The press injects nothing
+    /// while the window has no focus (CInputKeyHandler::InjectKeyPress / MS2InputService::InjectKeyPress's g_bAppActive test,
+    /// unit_14116d540_inputkeyhandler.cpp:312, ms2inputservice.cpp:391), and a combo key goes in as its two pad keys
+    /// (InjectComboKeyPress, ms2inputservice.cpp:558-573), recorded only with a pad (<see cref="Ms2.Ui.ClickedKeyQueue.InjectRecords"/>).
     /// </summary>
     void TickClickedKeys()
     {
@@ -232,6 +234,8 @@ public partial class HudScene
         clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
         clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
         clickedRelease ??= _ => { };
+        clickedKeys.AppActive = Ms2.Formats.Options.SoundMix.Shared.AppActive;   // g_bAppActive
+        clickedKeys.PadPresent = Ms2.Ui.PadInput.Shared.Present;                 // m_spGamePad
         clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
 
@@ -260,6 +264,10 @@ public partial class HudScene
     /// no local player, false; the yes uses the item confirmed (false when the bag has none); else true.</summary>
     bool ConfirmBagBindPet(long uid, int button) => hudModel is { HasLocalPlayer: true } && (button != 0 || UseBagPet(uid, true));
 
+    /// <summary>
+    /// Unk_Inventory::FUN_140a635f0 (inventory.cpp:1379-1400), a used bag item's skill: its record goes to MyPC::vfunc_102
+    /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs (not StateSkill::FUN_1417eeb10's press).
+    /// </summary>
     void CastItemSkill(Ms2.Ui.Items.Item item)
     {
         if (item == null) return;
@@ -273,7 +281,7 @@ public partial class HudScene
         var req = OwnCastRequest(me, 0, 1, 0);
         FillCastWorld(w, me, false);   // the bag's use runs outside any state's input step: the ctor's flags
         var res = SkillCast.ItemRequest(w, castWorld, req, (uint)skill, item.Uid);
-        if (res.Record is { } r) RouteOwn(r);
+        if (res.Record is { } r) UseOwnRecord(me, r);
         else
         {
             if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skill} refused, reason {res.Why}{(res.Notice != null ? " " + res.Notice : "")}");
@@ -316,53 +324,52 @@ public partial class HudScene
     }
 
     /// <summary>
-    /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp
-    /// :314) -> MyPC::FUN_141525480 (mypc.cpp:2379) -> vfunc_102. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
+    /// A clicked quick slot without a key (SkillSlot::vfunc_13, skillslot.cpp:423-445): after its checks
+    /// (<see cref="SkillSlotState.Click"/>) it calls FUN_14092f4e0(GetSkillId()) (skillslot.cpp:444), the same skill by id as
+    /// <see cref="UseSkillById"/>: the bag item's skill through FUN_140a62d30 (no MyPC::FUN_141526c80 swap, unlike the
+    /// double-clicked item's FUN_140a635f0), else the job skill. No key read is made, so Unk_PCMove::FUN_141683ef0 (vfunc_63,
     /// the stun) is not asked: a held state flag does not refuse it; vfunc_102's FUN_141525580 (states 0x2b / 0x2f, the
-    /// 0x20 state's FUN_1417cd060, mypc.cpp:2434-2443) does (<see cref="OwnUseAllowed"/>).
+    /// 0x20 state's FUN_1417cd060, mypc.cpp:2434-2443) does (<see cref="OwnUseAllowed"/>). The record goes to vfunc_102
+    /// (<see cref="UseOwnRecord"/>) directly, also while the own skill state runs: StateSkill::FUN_1417eeb10's press filter
+    /// (stateskill.cpp:2996-3016) is only on the key route.
     /// </summary>
     void ClickedSlotSkill(uint skillId)
     {
-        var w = QuickSlotWorld();
-        var outcome = QuickSlotEdit.ResolveSlotSkill(
-            w, skillId,
-            itemRestricted: () => hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true,
-            restrictedNotice: _ => hudModel?.Keys?.ShortcutsRestrictedNotice?.Invoke());
-        if (outcome.Kind == QuickSlotEdit.SlotUseKind.ItemSkill)
-        {
-            if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
-            var req = OwnCastRequest(me, 0, 1, 0);
-            FillCastWorld(w, me, false);
-            var res = SkillCast.ItemRequest(w, castWorld, req, outcome.SkillId, outcome.ItemUid);
-            if (res.Record is { } r) RouteOwn(r);
-            else if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
-            return;
-        }
-        if (outcome.Kind != QuickSlotEdit.SlotUseKind.JobSkill) return;
-        var held = w.Weapon is { } h ? weaponActions.FindAction(h.Right, h.Left) : null;
-        CastOwn(w, skillId, held, 0);
+        UseSkillById(skillId);
+    }
+
+    /// <summary>
+    /// The record part of MyPC::FUN_141525480 @0x141525480 (mypc.cpp:2379-2387, <see cref="SkillCast.OwnUse"/>): a request of
+    /// the own pc without a key, CreateSkillRecord's refusal notice (FUN_141769440 with m_nShowError) on a refusal. It is not
+    /// asked from the skill state's input step, so a cooling skill is refused with its notice. The record, or null.
+    /// </summary>
+    CastRecord RequestOwnUse(Player me, SlotWorld w, uint skillId, bool remap)
+    {
+        var req = OwnCastRequest(me, 0, 1, 0);
+        FillCastWorld(w, me, false);
+        var res = SkillCast.OwnUse(w, castWorld, req, skillId, remap);
+        if (res.Record is { } r) return r;
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {skillId} refused, reason {res.Why}");
+        if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
+        return null;
     }
     /// <summary>
-    /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335) as CFishingManager::Update calls it for the bait's skill
-    /// (fishingmanager.cpp:993): Unk_Inventory::FUN_140a62d30 (inventory.cpp:1310-1329) first, a bag item of the skill
-    /// (<see cref="QuickSlotEdit.BagItemOfSkill"/>) refused by the guide's item limit (IsRestricted(8), notice 2184 =
-    /// <c>ShortcutsRestrictedNotice</c>), else a consumable, skill or ride item casts the skill at level 1 with its uid
-    /// (<see cref="UseInventoryItemSkill"/>); when that gives 0, a skill the job knows (<see cref="ClickedSlotSkill"/>).
+    /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335), the skill by id of a clicked keyless quick slot
+    /// (<see cref="ClickedSlotSkill"/>) and of CFishingManager::Update's bait (fishingmanager.cpp:993):
+    /// <see cref="QuickSlotEdit.UseSkillById"/> with Unk_Inventory::FUN_140a62d30 (inventory.cpp:1310-1329) as the item use
+    /// (<see cref="UseInventoryItemSkill"/>, the guide's item limit IsRestricted(8) with notice 2184 =
+    /// <c>ShortcutsRestrictedNotice</c>) and MyPC::FUN_141525480 (:320-331) as the job skill, which runs whenever the item use
+    /// gives 0.
     /// </summary>
     void UseSkillById(uint skillId)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
         var w = QuickSlotWorld();
-        if (QuickSlotEdit.BagItemOfSkill(w, skillId) is { } item && w.ItemData(item.Id) is { } d)
-        {
-            if (hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true) hudModel.Keys.ShortcutsRestrictedNotice?.Invoke();
-            else if ((d.IsConsumable || d.IsSkillItem || d.IsRideItem) && UseInventoryItemSkill(me, w, item.Uid, skillId)) return;
-        }
-        if (QuickSlotEdit.UseSkill(w, skillId))
-        {
-            var held = w.Weapon is { } h ? weaponActions.FindAction(h.Right, h.Left) : null;
-            CastOwn(w, skillId, held, 0);
-        }
+        QuickSlotEdit.UseSkillById(w, skillId,
+            itemRestricted: () => hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true,
+            restrictedNotice: _ => hudModel?.Keys?.ShortcutsRestrictedNotice?.Invoke(),
+            useItem: item => UseInventoryItemSkill(me, w, item.Uid, skillId),
+            useJob: remap => RequestOwnUse(me, w, skillId, remap) is { } r && UseOwnRecord(me, r));
     }
 
     SlotWorld castKeyWorld;
@@ -377,8 +384,8 @@ public partial class HudScene
     /// the cooldown gate (<see cref="SkillCast.CooldownGate"/>), the mode 0 send, FUN_141766cc0's reuse record, the record's
     /// motion on the own body, the cast's cooldown (FUN_141525ff0) and the charge use (OnRechargeSkillUsed), then the motion
     /// effect.
-    /// STILL-OPEN, not fired here: the pet inventory lookup of a storage item record (:1173, m_bStorageItem, which nothing sets);
-    /// NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
+    /// The pet bag lookup of a storage item record (:1172-1174, m_bStorageItem) is <see cref="ItemSkillBind.Find"/>.
+    /// STILL-OPEN, not fired here: NotifyUseSKill (:1206); CDPSMeterSystem::AddSkillUse (:1210) is the developer-only log (only the GfxDebug.m2d DPS dialog
     /// starts it), nothing to port; a level with a sequence while riding, and a level without one's
     /// ridee FUN_141706650 / FUN_141524a80 (:1220-1224); its StateSkill::FireFirstAttack (:1225) is
     /// <see cref="FireOwnAttack"/>.
@@ -507,8 +514,10 @@ public partial class HudScene
     /// A record attached to an actor (m_nB0) also polls FUN_1417f0230 (:3003) after the keys, its record over theirs
     /// (<see cref="PollHoldAttack"/>, <see cref="HoldAttack.KeyPollRuns"/>).
     /// A press this frame that the request refused polls the auto change too (<see cref="SkillCast.AutoChangePoll.AfterPress"/>).
-    /// STILL-OPEN: a record a motion other than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
-    /// m_spNext).
+    /// A record accepted in a motion other than the last stays the next cast until that motion ends: the end casts the next
+    /// motion instead (FUN_1417ee120 :2965-2980, <see cref="OwnNextMotion"/>, m_spNext left), whose state enter drops it
+    /// (StateSkill::vfunc_2 :488 -> FUN_1417f0940 :2211 m_spNext = 0, <see cref="StartOwnAttacks"/>); a chain type started it
+    /// before (<see cref="TryChainOwn"/>).
     /// </summary>
     bool OwnPress(CastRecord r, bool log = true)
     {
@@ -1180,6 +1189,10 @@ public partial class HudScene
     Ms2.Ui.Items.Item OwnItemByUid(long uid) =>
         Net.LiveSession.Instance?.Inventory?.FindByUid(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null;
 
+    /// <summary>CPetInventory::GetItemByUid (the summoned pet's bag): the pet bag item of the uid, null when it is not there.</summary>
+    Ms2.Ui.Items.Item OwnPetItemByUid(long uid) =>
+        Net.LiveSession.Instance?.Pets.Inventory?.ItemByUid(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, hudModel.Tables.Items) : null;
+
     /// <summary>
     /// MyPC::vfunc_121 case 1 (mypc.cpp:3374-3390): after riding off for a skill, tries g_143ab2a90.FUN_140a62d30(skillId)
     /// (inventory.cpp:1310-1329, skill/ride/glide item with that skill), else builds the skill request with the queued
@@ -1224,6 +1237,11 @@ public partial class HudScene
         UseInventoryItemSkill(me, w, item.Uid, (uint)skillId);
     }
 
+    /// <summary>
+    /// The cast part of Unk_Inventory::FUN_140a62d30 (inventory.cpp:1318-1326): the skill's level 1 row (none: 0), a request at
+    /// level 1 with that row's sequence flag and the item uid (no skill swap, no itemUse), CreateSkillRecord (its refusal
+    /// notice with m_nShowError, as <see cref="RequestOwnUse"/>; 0), then MyPC::vfunc_102's result.
+    /// </summary>
     bool UseInventoryItemSkill(Player me, SlotWorld w, long itemUid, uint skillId)
     {
         if (w.Tables.Skills.GetSkillLevelData(skillId, 1) is not { } row) return false;
@@ -1231,19 +1249,25 @@ public partial class HudScene
         req.HasSequence = row.HasSequenceName;
         req.ItemUid = itemUid;
         FillCastWorld(w, me, false);
-        if (SkillCast.CreateRecord(w, castWorld, req).Record is not { } r) return false;
-        return UseOwnRecord(me, r);
+        var res = SkillCast.CreateRecord(w, castWorld, req);
+        if (res.Record is { } r) return UseOwnRecord(me, r);
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: item skill {skillId} refused, reason {res.Why}");
+        if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
+        return false;
     }
 
     /// <summary>
     /// UIMessageBox::HandleUseBindItemSkillButton's yes (uimessagebox.cpp:1836-1865): the item (none: 0), the skill's level 1 row
     /// (none: 0), CreateSkillRecord of a request for it at level 1 with the sequence flag of that row and the item uid (no
     /// skill swap), its bind check switched off (m_bItemSkill shares +0xac with m_bNoBindCheck), then MyPC::vfunc_102.
+    /// The item is looked up in the bag only (g_143ab2a90.FindItemByUid, uimessagebox.cpp:1846-1848), not the pet bag that
+    /// vfunc_102's check also reads with m_bStorageItem (mypc.cpp:1172-1174), and the request has no itemUse: a pet bag
+    /// item's box yes does nothing in the client either.
     /// </summary>
     bool UseBindItemSkill(long uid, uint skillId)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return false;
-        if (OwnItemByUid(uid) is not { } item) return false;
+        if (OwnItemByUid(uid) is not { } item) return false;   // the bag only (uimessagebox.cpp:1846)
         var w = QuickSlotWorld();
         if (w.Tables.Skills.GetSkillLevelData(skillId, 1) is not { } row) return false;
         var req = OwnCastRequest(me, skillId, 1, 0);
@@ -1287,11 +1311,11 @@ public partial class HudScene
             }
         }
         // :1168-1193: an item kind skill needs its item; an item that binds on use asks first (the yes casts it again, unchecked)
-        switch (ItemSkillBind.Check(r, OwnItemByUid))
+        switch (ItemSkillBind.Check(r, OwnItemByUid, OwnPetItemByUid))
         {
             case ItemSkillBind.Step.Refused: return false;
             case ItemSkillBind.Step.Ask:
-                Ms2.Ui.Hud.MessageBoxQueue.Show(ItemSkillBind.Box(hudModel, OwnItemByUid(r.ItemUid), r.Skill.Id));
+                Ms2.Ui.Hud.MessageBoxQueue.Show(ItemSkillBind.Box(hudModel, ItemSkillBind.Find(r, OwnItemByUid, OwnPetItemByUid), r.Skill.Id));
                 return true;
         }
         // :1197-1203: the running skill state's elapsed time (StateSkill m_nElapsed, FUN_14028d280: ms to seconds)
@@ -1459,7 +1483,7 @@ public partial class HudScene
         Net.LiveSession.Instance?.HeldItem.EnterSkill(r.Skill.ReleaseObjectWeapon);
         ownQueued = null;                          // StateSkill::vfunc_4 (stateskill.cpp:416)
         ownChainType = 0;                          // :412
-        ownNext = null;                            // the enter clears m_spNext and the combo flags (:403-412)
+        ownNext = null;                            // the motion's start clears m_spNext (vfunc_2 :488 -> FUN_1417f0940 :2211)
         ownWindow = default;                       // m_b11c-m_b11e too (:413-415)
         ownSwing.Reset();                          // the motion's start (FUN_1417f0940 :2215-2216)
         ownAuto.Clear();
@@ -1483,6 +1507,7 @@ public partial class HudScene
         ownPollWorld = null;
         me.SkillSequenceEnding = ownEndingStep ??= OwnSequenceEnding;
         me.SkillKeysBeforeMove = ownKeysBeforeMove ??= OwnKeysBeforeMove;
+        me.SkillLeavesForWater = ownLeavesForWater ??= OwnLeavesForWater;
         ownSync.Reset(new System.Numerics.Vector3(0, 0, me.FacingRotZ));   // vfunc_4 (:484-487): the owner's rotation
         ownAttack = 0;
         ownSequence = me.SkillSequence;
@@ -1604,6 +1629,19 @@ public partial class HudScene
     }
 
     System.Action ownKeysBeforeMove;
+    System.Action ownLeavesForWater;
+
+    /// <summary>StateSkill::vfunc_3's water exit (stateskill.cpp:605-614, <see cref="Player.SkillLeavesForWater"/>) for the own
+    /// cast: SendSkillMode4 of its id (<see cref="Net.LiveSession.SendSkillStop"/>), then vfunc_7(0x1b) and the state's exit
+    /// (<see cref="EndOwnState"/>: the held item, the cast's magics, its tag effects with notKeepEffect, the pause, the
+    /// casting bar). The held state after the sequence's end (m_b48) tests the water too.</summary>
+    void OwnLeavesForWater()
+    {
+        if (ownCast == null || player == null || (object)player.SkillSequence != ownSequence) return;
+        if (Net.LiveSession.LiveCheck) GD.Print($"cast: own {ownCast.Skill.Id} left for the swim on water, mode 4 {ownCast.CastId}");
+        Net.LiveSession.Instance?.SendSkillStop(ownCast.CastId);
+        EndOwnState();
+    }
     bool ownKeysStopped;   // a physics step's key read stopped the state's read this frame (OwnKeys' false)
     uint ownIdleMs;        // the tick of the HUD's last idle frame (TickOwnAttacks), the one the AnimationPlayer last moved in
 
@@ -1941,7 +1979,8 @@ public partial class HudScene
 
     /// <summary>
     /// Each frame while the own skill state runs: StateSkill::SendChargeState @0x1417ec2f0 (stateskill.cpp:1271, from vfunc_8
-    /// :724), the mode 2 sync once the state starts and whenever the owner moves (<see cref="SkillCast.SyncIfChanged"/>).
+    /// :724), the mode 2 sync whenever the owner's move vector (m_pos98), the record's rotation or a flag changes
+    /// (<see cref="SkillCast.SyncIfChanged"/>).
     /// Before it the continue skill's hold check (vfunc_8 :649-694, <see cref="SkillLoop.Hold"/>): a key bound to the skill's
     /// origin id held (<see cref="OwnSkillKeyHeld"/>), the loop keys, the charging skill flag (m_b111 = the skill's
     /// chargingSkill, :766) and FUN_141765a70 (<see cref="CastGate.CanCast"/>, only asked while a key is held).
@@ -1974,8 +2013,8 @@ public partial class HudScene
         }
         var live = Net.LiveSession.Instance;
         if (live == null) return;
-        var g = player.GlobalPosition;
-        var req = SkillCast.SyncIfChanged(ownSync, ownCast, new System.Numerics.Vector3(g.X, -g.Z, g.Y), ownLoop.Charging, ownLoop.Loop);
+        var m = player.MoveVector;   // FUN_14123c360: m_pos98, the move vector, not the position (:1275, :1291)
+        var req = SkillCast.SyncIfChanged(ownSync, ownCast, new System.Numerics.Vector3(m.X, m.Y, m.Z), ownLoop.Charging, ownLoop.Loop);
         if (req != null) live.SendSync(req);
     }
 
@@ -2283,10 +2322,9 @@ public partial class HudScene
     /// OnSkillSync @0x141718150 (scenestategame.cpp:3378) for the own player: another cast than the own running one (no record,
     /// another uid or motion, or the sequence no longer playing) makes the packet's record (<see cref="SkillCast.FromServer"/>)
     /// and starts it (<see cref="StartServerOwnCast"/>).
-    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), then StateSkill::FUN_1417ec630 with the packet's
-    /// two flags (<see cref="OwnSyncStep"/>).
-    /// STILL-OPEN: MyPC::vfunc_22(move) (mypc.cpp:987-994, the move vector and its moving flag) is not kept: the own move is
-    /// read from the keys each frame.
+    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), the packet's move vector into the body
+    /// (MyPC::vfunc_22, mypc.cpp:987-994, <see cref="Player.SetMoveVector"/>), then StateSkill::FUN_1417ec630 with the
+    /// packet's two flags (<see cref="OwnSyncStep"/>).
     /// </summary>
     void OwnSkillSync(Ms2.Net.Packets.SkillSync s)
     {
@@ -2295,6 +2333,7 @@ public partial class HudScene
         if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion)
         {
             ownCast.Rotation = s.Rotation;
+            player.SetMoveVector(new Vector3(s.Move.X, s.Move.Y, s.Move.Z));
             OwnSyncStep(player, s.A, s.B);
             return;
         }

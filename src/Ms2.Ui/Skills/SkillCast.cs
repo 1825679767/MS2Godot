@@ -23,7 +23,7 @@ public sealed class CastRequest
     public bool HasSequence = true;
     /// <summary>m_b39: skip the aim (CreateSkillRecord calls PCBase::vfunc_100 only when clear).</summary>
     public bool NoAim;
-    /// <summary>m_b3a: copied to the record's +0xae, sent as the payload's flag.</summary>
+    /// <summary>m_b3a (Unk_InventorySkillRequest itemUse): copied to the record's +0xae, sent as the payload's flag.</summary>
     public bool Flag;
     /// <summary>m_n40: the quick slot item's uid.</summary>
     public long ItemUid;
@@ -46,7 +46,7 @@ public sealed class CastRecord
     /// <summary>+0x74: the auto target's distance (PCBase::vfunc_101), or the packet's speed of a server cast's record
     /// (<see cref="SkillCast.FromServer"/>); 0 otherwise.</summary>
     public float TargetDistance;
-    /// <summary>m_bAE (request b3a), m_bAD (request b38).</summary>
+    /// <summary>m_bAE (request b3a; m_bStorageItem: vfunc_102 also looks for the item in the pet bag), m_bAD (request b38).</summary>
     public bool Flag, HasSequence;
     /// <summary>m_nAttack (+0x90, 0 or 1): CSkillRecord::FUN_141759fc0 sets it when the skill state is done with the motion
     /// (StateSkill::FUN_1417ee120 after the sequence's end, stateskill.cpp:2895; a chained next cast with a sequence,
@@ -461,6 +461,48 @@ public static class SkillCast
         req.Level = level;
         req.HasSequence = data.HasSequenceName;
         req.ItemUid = itemUid;
+        return CreateRecord(w, c, req);
+    }
+
+    /// <summary>
+    /// The record of a consumable's use by id: CPetInventory::UseItemSkill @0x140c88f70 (petmanager.cpp:644-667) for a pet bag
+    /// item and Unk_Inventory::FUN_140a63000 (inventory.cpp:1333-1352) for a bag item, past their guide limit test. The item
+    /// must be a consumable (FUN_14053d270) whose skill has a level 1 row (none: nothing); the request is that skill at level 1
+    /// (no MyPC::FUN_141526c80 swap) with m_b38 from the row, itemUse (m_b3a, the record's m_bStorageItem) set and the item uid.
+    /// <paramref name="req"/> brings the cast id, tick and aim.
+    /// </summary>
+    public static Result ConsumableRequest(SlotWorld w, CastWorld c, CastRequest req, Ms2.Ui.Items.ItemData data, long itemUid)
+    {
+        if (data == null || !data.IsConsumable) return new(null, 0, null);
+        uint skillId = (uint)data.SkillId;
+        var row = w.Tables.Skills.GetSkillLevelData(skillId, 1);
+        if (row == null) return new(null, 0, null);
+        req.SkillId = skillId;
+        req.Level = 1;
+        req.HasSequence = row.HasSequenceName;
+        req.Flag = true;
+        req.ItemUid = itemUid;
+        return CreateRecord(w, c, req);
+    }
+
+    /// <summary>
+    /// MyPC::FUN_141525480 @0x141525480 (mypc.cpp:2379-2388), the own cast of a skill by id: the skill's level
+    /// (MyPC::GetSkillLevel, mypc.cpp:2727-2733: the book's level, else 1), MyPC::FUN_141526c80's swap (<see cref="ChangeSkill"/>,
+    /// the id and level by reference), then CreateSkillRecord of a request of the swapped skill and level with remap (m_b38)
+    /// = <paramref name="remap"/>. It never goes through CSkillSystem::FUN_141764e30, so there is no learnt test, no key item and
+    /// no useDefaultSkill fallback; with remap false a level that has a sequence name is refused (FUN_141769b70's first test,
+    /// skillslot.cpp:3011-3012). Callers: the emotion and action windows (uicoupleactiondialog.cpp:418,
+    /// uidynamicactiondialog.cpp:456) and the messenger's emotion command (uimessenger.cpp:2015) with remap 0; a learnt job
+    /// skill of FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:327-331) with its level's HasSequenceName, true without
+    /// a level row. <paramref name="req"/> brings the cast id, tick and aim; its skill, level and m_b38 are set here.
+    /// </summary>
+    public static Result OwnUse(SlotWorld w, CastWorld c, CastRequest req, uint skillId, bool remap)
+    {
+        ushort level = w.Jobs?.SkillLevel(skillId) ?? 1;
+        ChangeSkill(w, ref skillId, ref level);
+        req.SkillId = skillId;
+        req.Level = level;
+        req.HasSequence = remap;
         return CreateRecord(w, c, req);
     }
 
@@ -951,29 +993,31 @@ public static class SkillCast
 
     /// <summary>
     /// StateSkill::SendChargeState @0x1417ec2f0 (stateskill.cpp:1271), from the skill state's update (vfunc_8 :724): the mode 2
-    /// sync when the record's rotation, the owner's position, the charging or the loop flag differs from the last one sent
-    /// (<see cref="ChargeSync"/>, which takes the new values); null otherwise.
+    /// sync when the record's rotation, the owner's move vector (m_pos98, FUN_14123c360: the move input, x +1 left, y +1
+    /// forward), the charging or the loop flag differs from the last one sent (<see cref="ChargeSync"/>, which takes the new
+    /// values); null otherwise.
     /// </summary>
-    public static SkillSyncRequest SyncIfChanged(ChargeSync sent, CastRecord r, Vector3 ownerPosition, bool charging, bool loop)
+    public static SkillSyncRequest SyncIfChanged(ChargeSync sent, CastRecord r, Vector3 ownerMove, bool charging, bool loop)
     {
-        if (!sent.Take(r.Rotation, ownerPosition, charging, loop)) return null;
+        if (!sent.Take(r.Rotation, ownerMove, charging, loop)) return null;
         return new SkillSyncRequest(r.CastId, (int)r.Skill.Id, (short)r.Level.Level, r.Motion, r.Position, r.Direction, r.Rotation,
-            ownerPosition, charging, loop, r.TargetDistance);
+            ownerMove, charging, loop, r.TargetDistance);
     }
 }
 
 /// <summary>The outcome of <see cref="SkillCast.CooldownGate"/>: cast, queued in the skill state (vfunc_102 returns true), refused.</summary>
 public enum CoolGate { Cast, Queued, Refused }
 
-/// <summary>StateSkill's last sent sync: m_ptSentRot, m_ptSentPos, m_bSentCharging, m_bSentLoop.</summary>
+/// <summary>StateSkill's last sent sync: m_ptSentRot, m_ptSentPos (the owner's move vector, despite the name), m_bSentCharging,
+/// m_bSentLoop.</summary>
 public sealed class ChargeSync
 {
     Vector3 rot, pos;
     bool charging, loop;
 
     /// <summary>
-    /// The state's enter (StateSkill::vfunc_2, stateskill.cpp:484-487): the owner's rotation, a zero position and both flags
-    /// off, so the first update sends unless the owner stands at the origin.
+    /// The state's enter (StateSkill::vfunc_2, stateskill.cpp:484-487): the owner's rotation, a zero move and both flags
+    /// off, so the first update sends only when the owner moves or a flag or the rotation changed.
     /// </summary>
     public void Reset(Vector3 ownerRotation) { rot = ownerRotation; pos = Vector3.Zero; charging = false; loop = false; }
 
@@ -981,10 +1025,10 @@ public sealed class ChargeSync
     public void ClearCharging() => charging = false;
 
     /// <summary>SendChargeState's test (:1275-1281): true when any value differs, and then the values are kept as sent.</summary>
-    public bool Take(Vector3 recordRotation, Vector3 ownerPosition, bool charging, bool loop)
+    public bool Take(Vector3 recordRotation, Vector3 ownerMove, bool charging, bool loop)
     {
-        if (rot == recordRotation && pos == ownerPosition && this.charging == charging && this.loop == loop) return false;
-        rot = recordRotation; pos = ownerPosition; this.charging = charging; this.loop = loop;
+        if (rot == recordRotation && pos == ownerMove && this.charging == charging && this.loop == loop) return false;
+        rot = recordRotation; pos = ownerMove; this.charging = charging; this.loop = loop;
         return true;
     }
 }

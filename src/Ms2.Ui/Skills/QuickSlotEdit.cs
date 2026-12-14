@@ -218,50 +218,42 @@ public static class QuickSlotEdit
     /// <summary>FUN_141275260(2184, 1, 1): guide restriction 8 notice when using an item skill (inventory.cpp:1315).</summary>
     public const int ItemRestrictedNotice = 2184;
 
-    /// <summary>Which path FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314) took for a clicked keyless quick slot.</summary>
-    public enum SlotUseKind { None, Restricted, ItemSkill, JobSkill }
-
-    /// <summary>Result of <see cref="ResolveSlotSkill"/>: an item skill (with its bag item uid and sequence flag), a job skill,
-    /// a guide-restricted item skill, or nothing.</summary>
-    public readonly record struct SlotUseOutcome(SlotUseKind Kind, uint SkillId, long ItemUid, bool HasSequence);
-
     /// <summary>
-    /// FUN_14092f4e0 @0x14092f4e0 (unit_14092f420_accountsessionstate.cpp:314) and Unk_Inventory::FUN_140a62d30
-    /// @0x140a62d30 (inventory.cpp:1310-1329):
-    /// 1. Look up the first bag item whose data has SkillId == <paramref name="skillId"/> (FindItemBySkillId).
-    ///    When found: check guide limit 8 (notice 2184); require IsConsumable (FUN_14053d270), IsSkillItem or IsRideItem;
-    ///    require SkillLevelData(skillId, 1); return <see cref="SlotUseKind.ItemSkill"/> with item uid and HasSequenceName.
-    /// 2. Otherwise check JobSystemCli::IsLearned and refuse a charging skill (Combo.ChargingSkill); return
-    ///    <see cref="SlotUseKind.JobSkill"/>.
+    /// FUN_14092f4e0 @0x14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335), the skill by id that a clicked keyless quick
+    /// slot (SkillSlot::vfunc_13, skillslot.cpp:444) and the fishing bait (fishingmanager.cpp:993) use:
+    /// 1. g_143ab2a90.FUN_140a62d30 (inventory.cpp:1310-1329): the bag item of the skill (FindItemBySkillId,
+    ///    <see cref="BagItemOfSkill"/>); guide limit 8 gives notice 2184 and 0; a consumable, skill or ride item is cast by
+    ///    <paramref name="useItem"/> (the skill at level 1 with the row's sequence flag and the item uid, no skill swap, then
+    ///    vfunc_102); its result when not 0 ends here (:316-317).
+    /// 2. Every 0 of step 1 (no item, the limit, another item kind, no row, a refused record or vfunc_102's 0) falls through to
+    ///    the job skill (:318-331, <see cref="JobSkillUse"/>): <paramref name="useJob"/> with the remap (MyPC::FUN_141525480).
+    /// True when either went.
     /// </summary>
-    public static SlotUseOutcome ResolveSlotSkill(SlotWorld w, uint skillId,
-        Func<bool> itemRestricted = null, Action<int> restrictedNotice = null)
+    public static bool UseSkillById(SlotWorld w, uint skillId, Func<bool> itemRestricted, Action<int> restrictedNotice,
+        Func<EquipItem, bool> useItem, Func<bool, bool> useJob)
     {
-        if (skillId == 0) return default;
-        var item = FindItem(w, i => w.ItemData(i.Id) is { } d && d.SkillId == (int)skillId);
-        if (item != null)
+        if (BagItemOfSkill(w, skillId) is { } item && w.ItemData(item.Id) is { } d)
         {
-            if (itemRestricted?.Invoke() == true)
-            {
-                restrictedNotice?.Invoke(ItemRestrictedNotice);
-                return new SlotUseOutcome(SlotUseKind.Restricted, 0, 0, false);
-            }
-            var d = w.ItemData(item.Id);
-            if (d != null && (d.IsConsumable || d.IsSkillItem || d.IsRideItem))
-            {
-                var lv = w.Tables?.Skills?.GetSkillLevelData(skillId, 1);
-                if (lv != null)
-                    return new SlotUseOutcome(SlotUseKind.ItemSkill, skillId, item.Uid, lv.HasSequenceName);
-            }
+            if (itemRestricted?.Invoke() == true) restrictedNotice?.Invoke(ItemRestrictedNotice);   // inventory.cpp:1315
+            else if ((d.IsConsumable || d.IsSkillItem || d.IsRideItem) && useItem(item)) return true;
         }
-        if (w.Jobs != null && w.Jobs.IsLearned(skillId) && w.Jobs.LevelData(skillId) is not { Combo.ChargingSkill: true })
-            return new SlotUseOutcome(SlotUseKind.JobSkill, skillId, 0, false);
-        return default;
+        return JobSkillUse(w, skillId, out bool remap) && useJob(remap);
     }
 
-    /// <summary>True when <see cref="ResolveSlotSkill"/> resolves to an item skill or a castable job skill.</summary>
-    public static bool UseSkill(SlotWorld w, uint skillId) =>
-        ResolveSlotSkill(w, skillId).Kind is SlotUseKind.ItemSkill or SlotUseKind.JobSkill;
+    /// <summary>
+    /// The job branch of FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:320-331): a skill JobSystemCli has learnt
+    /// (vfunc_2) whose level row's skill is not blocked (m_bBlocked, the charging skill flag, Combo.ChargingSkill) casts through
+    /// MyPC::FUN_141525480 with <paramref name="remap"/> = that level's HasSequenceName, true when the book has no level row.
+    /// </summary>
+    public static bool JobSkillUse(SlotWorld w, uint skillId, out bool remap)
+    {
+        remap = false;
+        if (w.Jobs == null || !w.Jobs.IsLearned(skillId)) return false;
+        var lv = w.Jobs.LevelData(skillId);
+        if (lv is { Combo.ChargingSkill: true }) return false;
+        remap = lv?.HasSequenceName ?? true;
+        return true;
+    }
 
     /// <summary>
     /// MyPC::vfunc_104 @0x1415219d0 (client/ms2/mypc.cpp:1687-1700), a key's quick slot item: a non-zero

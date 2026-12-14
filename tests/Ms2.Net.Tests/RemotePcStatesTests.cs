@@ -15,6 +15,9 @@ public class RemotePcStatesTests {
     sealed class Body : IRemotePc {
         public Vector3 Position { get; set; }
         public float RotationZ { get; set; }
+        /// <summary>Each GameObject::vfunc_21 with all three angles (degrees).</summary>
+        public readonly List<Vector3> Angles = new();
+        public void SetRotation(Vector3 angles) { Angles.Add(angles); RotationZ = angles.Z; }
         public float WaterFromX = float.MaxValue;
         public bool OnGround { get; private set; }
         bool hitWater;                                   // the hit report's entity is water
@@ -1770,6 +1773,93 @@ public class RemotePcStatesTests {
         Assert.That(b.Sequences[^1], Is.EqualTo("spRun"));
     }
 
+    // efd::Matrix3's MakeXRotation / MakeYRotation / MakeZRotation (Matrix3_Win32.cpp:76-126) and their product X * (Y * Z)
+    // (FromEulerAnglesXYZ, :1146-1154), as rows: written out here so the test does not lean on the code under test
+    static (Vector3, Vector3, Vector3) GbRot(float x, float y, float z) {
+        static float[,] Mul(float[,] a, float[,] b) {
+            var m = new float[3, 3];
+            for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) m[i, j] += a[i, k] * b[k, j];
+            return m;
+        }
+        float sx = MathF.Sin(x), cx = MathF.Cos(x), sy = MathF.Sin(y), cy = MathF.Cos(y), sz = MathF.Sin(z), cz = MathF.Cos(z);
+        var rx = new float[,] { { 1, 0, 0 }, { 0, cx, sx }, { 0, -sx, cx } };
+        var ry = new float[,] { { cy, 0, -sy }, { 0, 1, 0 }, { sy, 0, cy } };
+        var rz = new float[,] { { cz, sz, 0 }, { -sz, cz, 0 }, { 0, 0, 1 } };
+        var m = Mul(rx, Mul(ry, rz));
+        return (new Vector3(m[0, 0], m[0, 1], m[0, 2]), new Vector3(m[1, 0], m[1, 1], m[1, 2]), new Vector3(m[2, 0], m[2, 1], m[2, 2]));
+    }
+
+    // an npc node tilted by x 0.3, y 0.2, z -0.5 rad: vfunc_21 gets (0.3, 0.2, -0.5) * -57.2957764 degrees
+    static HoldTarget TiltedNode() {
+        var t = NpcNode();
+        (t.NodeRow0, t.NodeRow1, t.NodeRow2) = GbRot(0.3f, 0.2f, -0.5f);
+        return t;
+    }
+    static readonly Vector3 TiltedAngles = new Vector3(0.3f, 0.2f, -0.5f) * -57.2957764f;
+
+    static void AssertAngles(Vector3 got, Vector3 want) {
+        Assert.That(got.X, Is.EqualTo(want.X).Within(1e-2), "x");
+        Assert.That(got.Y, Is.EqualTo(want.Y).Within(1e-2), "y");
+        Assert.That(got.Z, Is.EqualTo(want.Z).Within(1e-2), "z");
+    }
+
+    [TestCase("grab")]
+    [TestCase("hold")]
+    [TestCase("cast")]
+    public void ANodePlacementTurnsTheRemotePcByAllThreeAngles(string path) {
+        // StateGrabTarget::vfunc_3 (statedatagrabtarget.cpp:134-139), StateHold::vfunc_3 (stateholddata.cpp:233-238) and
+        // StateSkill::FUN_1417efbe0 (stateskill.cpp:3203-3209): ToEulerAnglesXYZ(x, y, z), each times -57.2957764, into
+        // vfunc_21; the x and y angles reach the body too (the old port kept only z)
+        var b = new Body { Grab = TiltedNode(), Hold = TiltedNode() };
+        RemotePcStates sm;
+        if (path == "grab") sm = Grabbed(b);
+        else {
+            sm = new RemotePcStates(b);
+            sm.Spawn(); Run(sm, 0.5f);
+            sm.Cast(10700252, false, new Vector3(40, 0, 0), 0f, 4242, "Bip01 Spine", move: new CastMove(0, 0, 300f, 30f, 0, false, false, default));
+            if (path == "hold") sm.CastSequenceEnded();
+        }
+        Run(sm, 0.1f);
+        Assert.That(sm.Cur, Is.EqualTo(path switch { "grab" => RemotePcStates.StateGrabTarget, "hold" => RemotePcStates.StateHold, _ => RemotePcStates.StateSkill }));
+        Assert.That(b.Angles, Is.Not.Empty, "vfunc_21 with the three angles");
+        AssertAngles(b.Angles[^1], TiltedAngles);
+        Assert.That(b.RotationZ, Is.EqualTo(TiltedAngles.Z).Within(1e-2));
+    }
+
+    [Test] public void APcSeatTurnsThePassengerByAllThreeAngles() {
+        // Ridee::FUN_1417083a0 (ridee.cpp:1275-1290): FUN_140a0b1f0 (beameffect.cpp:223-229) of the seat rotation, all three
+        // angles times -57.295776, into vfunc_21
+        var hold = PcSeat();
+        (hold.SeatRow0, hold.SeatRow1, hold.SeatRow2) = GbRot(-0.25f, 0.1f, 1.2f);
+        var b = new Body { Hold = hold };
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Push(Rec(RemotePcStates.StateHold, 0, Vector3.Zero, Vector2.Zero, 0.05f, hold: 777, holdNode: "Ride_B"));
+        sm.Update(1 / 60f);
+        Run(sm, 0.1f);
+        Assert.That(b.Angles, Is.Not.Empty);
+        AssertAngles(b.Angles[^1], new Vector3(-0.25f, 0.1f, 1.2f) * -57.295776f);
+    }
+
+    [Test] public void EulerXYZRoundTripsThroughFromEulerXYZ() {
+        // ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-973) inverts FromEulerAnglesXYZ (:1146-1154) inside the unique range; at
+        // the edge it says false with z 0 and x from m[1][0], m[1][1]
+        foreach (var a in new[] { new Vector3(0.3f, 0.2f, -0.5f), new Vector3(-1.2f, 1.1f, 2.9f), new Vector3(0, 0, 0.7f) }) {
+            var rows = GbRot(a.X, a.Y, a.Z);
+            Assert.That(RemotePcStates.FromEulerXYZ(a), Is.EqualTo(rows).Using<(Vector3, Vector3, Vector3)>((p, q) =>
+                Vector3.Distance(p.Item1, q.Item1) < 1e-5f && Vector3.Distance(p.Item2, q.Item2) < 1e-5f && Vector3.Distance(p.Item3, q.Item3) < 1e-5f));
+            Assert.That(RemotePcStates.EulerXYZ(rows.Item1, rows.Item2, rows.Item3, out var back), Is.True);
+            Assert.That(Vector3.Distance(back, a), Is.LessThan(1e-4f));
+        }
+        var edge = GbRot(0.4f, MathF.PI / 2, 0.3f);
+        Assert.That(RemotePcStates.EulerXYZ(edge.Item1, edge.Item2, edge.Item3, out var e), Is.False);
+        Assert.That(e.Z, Is.EqualTo(0f));
+        Assert.That(e.X, Is.EqualTo(MathF.Atan2(edge.Item2.X, edge.Item2.Y)).Within(1e-6), "y = -asin(m[0][2]) = +pi/2: the outer else");
+        var low = GbRot(0.4f, -MathF.PI / 2, 0.3f);
+        Assert.That(RemotePcStates.EulerXYZ(low.Item1, low.Item2, low.Item3, out var l), Is.False);
+        Assert.That(l.X, Is.EqualTo(-MathF.Atan2(low.Item2.X, low.Item2.Y)).Within(1e-6), "y = -pi/2: the inner else negates");
+    }
+
     [Test] public void HoldOnAPcWithoutASeatStaysPut() {
         // vfunc_3 / vfunc_9 return for a PC without a ridee, data or seat model: no move, no sequence, no fallback
         var b = new Body { Hold = PcSeat(seat: false) };
@@ -1861,6 +1951,7 @@ public class RemotePcStatesTests {
         sm.CastSequenceEnded();
         for (int i = 0; i < 60; i++) sm.Update(1 / 60f);
         b.Moves.Capacity = b.Moves.Count + 3500; b.MoveFlags.Capacity = b.MoveFlags.Count + 3500;   // the double's own logs: 5 windows of 600 moves
+        b.Angles.Capacity = b.Angles.Count + 3500;                                                  // and its vfunc_21 log
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 600; i++) sm.Update(1 / 60f); }), Is.LessThan(256));
     }
 

@@ -1583,6 +1583,26 @@ public partial class LiveSession
                 Shot("breakhit_end.png");
                 continue;
             }
+            // shore:x y z: a run from where the pc stands toward the map point until the body is on water, then back toward the
+            // start until it is off the water and 10 frames more: the pc stands on the shore facing away from the water (a
+            // faceto: and a move skill's cast after it carry the body onto the water, Player.SkillLeavesForWater)
+            if (step.StartsWith("shore:"))
+            {
+                var c = step[6..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                var to = new Vector3(float.Parse(c[0]), float.Parse(c[2]), -float.Parse(c[1]));
+                var pc = live.player;
+                var back = pc.GlobalPosition;
+                string At() => $"{FieldPortals.ToMs2(pc.GlobalPosition)}, state 0x{live.OwnCurStateIdNow:x}, water {pc.OnWater}";
+                int n = 0;
+                for (; n < 60 * 15 && !pc.OnWater; n++) { hud.DriveTowardScripted(to, false); await frames(1); }
+                Check($"shore: on water after {n} frames, at {At()}", pc.OnWater);
+                for (n = 0; n < 60 * 10 && pc.OnWater; n++) { hud.DriveTowardScripted(back, false); await frames(1); }
+                for (int i = 0; i < 10; i++) { hud.DriveTowardScripted(back, false); await frames(1); }
+                hud.DriveEnd();
+                await frames(30);
+                Check($"shore: off the water after {n} frames, at {At()}", !pc.OnWater && live.OwnCurStateIdNow is not (0x1b or 0x1c));
+                continue;
+            }
             if (step.StartsWith("faceto:"))      // faceto:x y z: the player turned to the map point where it stands
             {
                 var c = step[7..].Split(' ', StringSplitOptions.RemoveEmptyEntries);

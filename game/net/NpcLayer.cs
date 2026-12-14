@@ -256,6 +256,8 @@ public sealed partial class NpcLayer
     public Action<World.FieldNpcs.Placed> Added;
     /// <summary>The field's skill effect preload, which takes each added npc's skills (<see cref="EffectPreload.AddNpc"/>).</summary>
     public EffectPreload Preload;
+    /// <summary>The field's COptimizer update switch: boss npcs enter and leave its suppressor set (CNpc::vfunc_10 / vfunc_14).</summary>
+    public Ms2.Ui.Hud.OptimizerUpdate Optimizer;
     public Action<int> Removed;
 
     /// <summary>The npcs of the field as the talk finds them, dead or not.</summary>
@@ -515,7 +517,7 @@ public sealed partial class NpcLayer
         // OnFieldAddNpc for a present object id: WorldService::OnObjectCreated only SetAt's the id maps over the old
         // object (@0x141718cf0); here the old npc is freed, so its id is dropped first like OnFieldRemoveNpc's
         // NotifyRemoveNpc, or a marker keyed by it outlives the npc
-        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
+        if (inst.TryGetValue(n.ObjectId, out var old)) { inst.Remove(n.ObjectId); ReleasePushBody(old); ReleaseOwnerEffect(old); StopKeepEffect(old); StopCorpseEffect(old); ReleaseTerrainBox(old); BossGone(n.ObjectId, old); if (old.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, old.Life)); TargetBar?.Invoke()?.Untrack(n.ObjectId); Removed?.Invoke(n.ObjectId); Tags?.Remove(old.Root); Bars?.Remove(old.Root); old.Root.QueueFree(); }
         var row = table.Find(n.NpcId);
         if (LiveSession.LiveCheck) Godot.GD.Print($"live: npc add object {n.ObjectId} npc {n.NpcId} row {(row == null ? "no" : "yes")}");
         if (row == null) { NoRow++; return; }
@@ -600,7 +602,13 @@ public sealed partial class NpcLayer
         i.AccumDamage = n.AccumulatedDamage;       // :3577, FUN_141095240, 0 without the tag
         i.Life = lives[n.ObjectId] = lives.GetValueOrDefault(n.ObjectId, -1) + 1;
         inst[n.ObjectId] = i;
-        if (row.IsBoss) { i.BossRow = row; FieldAudio.Instance?.BossAdded((ulong)n.ObjectId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId); }   // CNpc::vfunc_10 (:534): AddCombatBgmTracker; :529-533 the boss camera
+        if (row.IsBoss)
+        {
+            // CNpc::vfunc_10 (unit_14108e1e0_npcactorandvibrate.cpp:527-537): :529-533 the boss camera, :534 AddCombatBgmTracker,
+            // :535-537 COptimizer AddSuppressor and, for class 3/4, the update switch off
+            i.BossRow = row; FieldAudio.Instance?.BossAdded((ulong)n.ObjectId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId);
+            Optimizer?.BossAdded(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, i.Life), row.Class);
+        }
         ActorAdded?.Invoke(n.ObjectId);            // WorldService::OnActorAdded: the field's effect nif of this id (m_848)
         Spawned++;
         Preload?.AddNpc(n.NpcId);                 // an npc the field's list did not name: its skill effects build a few ms per frame
@@ -816,6 +824,8 @@ public sealed partial class NpcLayer
             // CNpc::vfunc_14 (unit_14108e1e0_npcactorandvibrate.cpp:613-622), the timed list's expiry: a boss's music tracker goes
             // (kept when a new boss of the id is in the field: the tracker is keyed by the id), then the terrain box
             if (!(inst.TryGetValue(l.RemovedId, out var now) && now.BossRow != null)) BossGone(l.RemovedId, l);
+            // :614 COptimizer::RemoveSuppressor: keyed by the entity, so this body's own key whatever is in the field now
+            if (l.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(l.RemovedId, l.Life));
             ReleaseTerrainBox(l);
             ReleaseOwnerEffect(l);                  // CNpc::~CNpc (:519-521), with the body gone
             StopKeepEffect(l);                      // CNpc::~CNpc (:518-519): m_nE54
@@ -3308,6 +3318,38 @@ public sealed partial class NpcLayer
         }
         return false;
     }
+
+    /// <summary>
+    /// The pet part of OnSkillUse after the pet effect (scenestategame.cpp:3343-3347): pLinked->FUN_14166cc40(0x10) sets the
+    /// running state's sub (PCBase::FUN_14166cc40, pcbase.cpp:1207 → CStateManager::FUN_1417db230, statemanager.cpp:331 →
+    /// State::vfunc_2, state.cpp:580). Only StateIdlePet reads sub 0x10: its vfunc_9 (stateidle.cpp:832-873) runs the switch only
+    /// when CPet::FUN_140b10360 (unit_140b0f4c0_petactor.cpp:436, DynamicCast&lt;MyPC&gt; of the owner) finds the owner is the own
+    /// PC, and case 0x10 (FUN_1417d02e0, :961-969) plays the pet's action 0x43 ("SKILL", vfunc_123) unless a sequence of that action
+    /// already plays (FUN_14166de90(0x43, nSeq), pcbase.cpp:3515). The sub goes back to 1 at the sequence's end
+    /// (EndOfSequence :876-903, the voice taken), and the port's play queues Idle_A after it (<see cref="Play"/>).
+    /// Another PC's pet, a pet not in the idle state (1) and a dead pet play nothing. Returns whether a sequence started.
+    /// The owner dead with revival blocked plays Tired_A instead (:840-844); the own PC casts no skill then.
+    /// STILL-OPEN: the pet voice 0x5e (PlayPetVoice :994-1003 → CPet::FUN_140b114e0, :718-743, the pet's monologue balloon
+    /// and voice) is not ported, as for 0x60 (<see cref="PetTombHit"/>).
+    /// </summary>
+    public bool PetSkillReaction(int petObjectId)
+    {
+        if (petObjectId == 0 || !inst.TryGetValue(petObjectId, out var i) || !i.Pet || i.Dead || i.State != 1) return false;
+        if (i.PetOwner == 0 || i.PetOwner != SelfObjectId()) return false;
+        string type = Movement.ActionAnims.TypeName(PetSkillAction);
+        string cur = i.Sequence < 0 ? null : i.Model?.Kfm.ById(i.Sequence)?.Name;
+        if (cur != null && type != null && Actions().TryGetValue(type, out var names))
+            foreach (var n in names) if (string.Equals(n, cur, StringComparison.OrdinalIgnoreCase)) return false;
+        string name = ActionName(PetSkillAction);
+        if (string.IsNullOrEmpty(name) || !PlayNamed(i, name, 1f, false)) return false;
+        PetSkillReactions++;
+        return true;
+    }
+
+    /// <summary>StateIdlePet sub 0x10's action (stateidle.cpp:963, vfunc_123(0x43)): "SKILL" in pcactiondata.</summary>
+    const int PetSkillAction = 0x43;
+    /// <summary>The own pet's SKILL sequences <see cref="PetSkillReaction"/> started, for the checks.</summary>
+    public int PetSkillReactions { get; private set; }
 
     /// <summary>
     /// OnTombstone's pet part (@0x1417215a0, scenestategame.cpp:9655-9659): a Tombstone packet with the pet flag puts the pc's pet

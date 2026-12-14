@@ -102,9 +102,10 @@ public readonly record struct MagicRaySegment(int Key, int Slot, string File, Ve
 /// registered for its cast id) and faces the guide's forward, and the end check ends it once the guide is gone 1 s after
 /// its state tick; the guide's remove drops the cast's magics at once with their end effects (<see cref="RemoveCaster"/>).
 /// A record that is not an arrow one of such a skill takes the same flight and guide end (one tick, FUN_14145de80, for both).
-/// STILL-OPEN: the links of a record other than an arrow one,
-/// CFunctionCubeService::SetTagArea and MyPC::FUN_14152e0c0 after a fill are not
-/// ported.
+/// Each record's bounce links (SkillTargetRecord m_spLinked) get their models for every record kind that has one, as the
+/// client makes a link CMagicModel for every link of a picked record (stateskill.cpp:1356-1367) and of a received root
+/// (scenestategame.cpp:5578-5592) without a record kind test.
+/// STILL-OPEN: CFunctionCubeService::SetTagArea and MyPC::FUN_14152e0c0 after a fill are not ported.
 /// </summary>
 public sealed class OwnTagMagics
 {
@@ -186,9 +187,9 @@ public sealed class OwnTagMagics
     /// (every FUN_14146c990 caller reads the object's state); its own instance by default.</summary>
     public HitEffectThrottle HitEffects { get; set; } = new();
     /// <summary>COptimizer::IsUpdateEnabled (optimizer.cpp:639-650), read by an arrow's bounce-off effect for another owner
-    /// (<see cref="BounceOff"/>). True by default; the optimizer's switch (off near a boss of class 3 or 4, the field's
-    /// m_1e4) is not ported, so the live caller leaves it true (as <c>RemotePc</c>'s update gate).</summary>
-    public bool UpdateEnabled { get; set; } = true;
+    /// (<see cref="BounceOff"/>): the field's <see cref="OptimizerUpdate"/> (off while a boss of class 3 or 4 is in the field or
+    /// where the field's showHitEffect is 0). Null is on.</summary>
+    public Func<bool> UpdateEnabled { get; set; }
     /// <summary>CContentShutdown 0x73 (<see cref="BounceOff"/>'s branch): true takes the bounce-off effect without the sight,
     /// target and throttle tests. Null is off.</summary>
     public Func<bool> BounceEffectShutdown { get; set; }
@@ -301,9 +302,9 @@ public sealed class OwnTagMagics
             m.ControlEnable = (byte)control;
             live.Add(m);
             n++;
-            if (!arrow) continue;
-            // the bounce chain's links (stateskill.cpp:1356-1367): each a model whose caster is the record before it; with no
-            // row for a link it has no model, so it and the links after it never start
+            // the bounce chain's links (stateskill.cpp:1356-1367): each a model whose caster is the record before it, for every
+            // record kind (an arrow bounceCount chains a non-arrow record too, SkillHit.PickTargets); with no row for a link it
+            // has no model, so it and the links after it never start
             var prev = m;
             foreach (var link in t.Links)
             {
@@ -311,7 +312,7 @@ public sealed class OwnTagMagics
                 if (ld == null) break;
                 var lm = Make(attack, ld, r, link.Serial, link.TargetId, link.Hit, 0, dir, nodePosition, onHit, id);
                 lm.Waiting = true;
-                InitArrow(lm, ld, dir, ownerId, ownerPosition, rayCast, startMs, objects);
+                InitArrow(lm, ld, dir, ownerId, ownerPosition, rayCast, startMs, objects, arrow);
                 lm.ControlEnable = (byte)control;
                 live.Add(lm);
                 prev.Linked = lm;
@@ -358,7 +359,6 @@ public sealed class OwnTagMagics
                 m.ControlEnable = (byte)control;
                 live.Add(m);
                 n++;
-                if (!arrow) { pending?.Add((attackIndex, m)); continue; }
                 var prev = m;
                 foreach (var link in t.Links)
                 {
@@ -366,7 +366,7 @@ public sealed class OwnTagMagics
                     if (ld == null) break;
                     var lm = Make(attack, ld, castId, 0, attackIndex, start, link.Serial, link.TargetId, link.Hit, 0, dir, null, null, default);
                     lm.Waiting = true;
-                    InitArrow(lm, ld, dir, ownerId, start, rayCast, nowMs, objects);
+                    InitArrow(lm, ld, dir, ownerId, start, rayCast, nowMs, objects, arrow);
                     lm.ControlEnable = (byte)control;
                     live.Add(lm);
                     prev.Linked = lm;
@@ -1477,7 +1477,7 @@ public sealed class OwnTagMagics
         if (endEffects == null) return;
         string effect = m.Attack.EffectHit;
         // IsUpdateEnabled 0: only the local player's magic or one whose target is the local player (:2020-2029, :3016-3018)
-        bool updateGate = UpdateEnabled || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
+        bool updateGate = (UpdateEnabled?.Invoke() ?? true) || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
         if (BounceEffectShutdown?.Invoke() == true)
         {
             if (updateGate && effect.Length != 0)
@@ -1581,9 +1581,11 @@ public sealed class OwnTagMagics
     /// Kind 1 turns by FUN_141467f60 (<see cref="AlongAxes"/> of the direction); kind 0 by the magic scene's rotation
     /// (<see cref="LookAt"/>).
     /// The path segment magic's cull (magicdata.cpp:1291-1293) is <see cref="TickRay"/>'s and the scene's (UpdateCulling, :2250)
-    /// <see cref="MagicSceneEffect.Hidden"/>. The link magic's cull (FUN_141463960, :1662-1664) belongs to the mode 8 tag's
-    /// CMagicModel (Init with m_n53C 1, scenestategame.cpp:7171), which is not ported (the decode's STILL-OPEN in
-    /// <c>SkillDamage</c>).
+    /// <see cref="MagicSceneEffect.Hidden"/>.
+    /// STILL-OPEN: the link magic's cull (FUN_141463960, :1662-1664) belongs to the mode 8 tag's CMagicModel (Init with m_n53C 1,
+    /// scenestategame.cpp:7171), which is not ported (the decode's STILL-OPEN in <c>SkillDamage</c>). Its beam is the attack's
+    /// &lt;chain effect&gt; (SkillChain::Load, skillattackdata.cpp:465-469) played between two points (a CEffectService points
+    /// request, FUN_1411a49c0 with m_bFlag 1), which the effect player has no form of; 3 KMS attacks name one, no GMS2 attack.
     /// </summary>
     static void EndEffects(Magic m, bool lifeEnd, List<MagicEndEffect> endEffects)
     {

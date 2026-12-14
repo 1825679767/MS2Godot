@@ -59,6 +59,63 @@ public class SkillCastTests
         Assert.That(SkillCast.ItemRequest(w, c, new CastRequest(0, 0, 80, 5000), 999, 0x99).Record, Is.Null, "no level 1 row");
     }
 
+    /// <summary>The pet's auto potion's record (CPetInventory::UseItemSkill, petmanager.cpp:644-667; Unk_Inventory::FUN_140a63000,
+    /// inventory.cpp:1333-1352): a consumable's item skill at level 1 with the row's sequence flag, the item uid and itemUse set
+    /// (the record's m_bStorageItem, so vfunc_102 finds a pet bag item), no skill swap; a non-consumable or a skill with no level 1
+    /// row gives nothing.</summary>
+    [Test]
+    public void AConsumablesUseByIdSetsItemUseOnItsLevel1Record()
+    {
+        var w = World(Skills(Attack, JumpAttack));
+        var c = new CastWorld();
+        var potion = new Ms2.Ui.Items.ItemData { Type = 2, SkillId = 100, SkillLevel = 3 };
+        var r = SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 81, 5000), potion, 0x77).Record;
+        Assert.That(r, Is.Not.Null);
+        Assert.That((r.Skill.Id, r.Level.Level, r.ItemUid, r.Flag, r.HasSequence), Is.EqualTo((100u, (ushort)1, 0x77L, true, true)));
+        Assert.That(SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 83, 5000), new Ms2.Ui.Items.ItemData { Type = 5, SkillId = 100 }, 0x77).Record,
+            Is.Null, "not a consumable (FUN_14053d270)");
+        Assert.That(SkillCast.ConsumableRequest(w, c, new CastRequest(0, 0, 84, 5000), new Ms2.Ui.Items.ItemData { Type = 2, SkillId = 999 }, 0x77).Record,
+            Is.Null, "no level 1 row");
+        Assert.That(SkillCast.ItemRequest(w, c, new CastRequest(0, 0, 85, 5000), 100, 0x77).Record?.Flag, Is.False, "a double-clicked bag item's record has no itemUse");
+    }
+
+    /// <summary>MyPC::FUN_141525480 (mypc.cpp:2379-2388), the emotion and action windows' cast, is CreateSkillRecord only, with
+    /// the caller's remap as m_b38: with remap 0 a level with a sequence name is refused by FUN_141769b70's first test
+    /// (skillslot.cpp:3011-3012) where the quick slot chain's request casts it, and a refusal has no useDefaultSkill fallback
+    /// (no FUN_141764e30). The level is the book's (GetSkillLevel, 1 without a row).</summary>
+    [Test]
+    public void AnOwnUseByIdIsCreateSkillRecordWithTheCallersRemap()
+    {
+        var w = World(Skills(Attack, JumpAttack, Costly, SeqEmotion));
+        var c = new CastWorld();
+        Assert.That(SkillCast.Request(w, c, Req(90000001), _ => 100).Record, Is.Not.Null, "the quick slot chain casts it");
+        var seq = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 81, 5000), 90000001, false);
+        Assert.That((seq.Record, seq.Why), Is.EqualTo(((CastRecord)null, 1)), "remap 0 against a sequence");
+
+        var r = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 82, 5000), 100, true).Record;
+        Assert.That(r, Is.Not.Null);
+        Assert.That((r.Skill.Id, r.Level.Level, r.HasSequence, r.CastId), Is.EqualTo((100u, (ushort)1, true, 82L)));
+
+        Assert.That(SkillCast.Request(w, c, Req(300), _ => 100).Record?.Skill.Id, Is.EqualTo(100u), "the quick slot chain falls back");
+        var cost = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 83, 5000), 300, true);
+        Assert.That(cost.Record, Is.Null, "no fallback");
+        Assert.That(cost.Why, Is.Not.Zero, "the sp refusal itself");
+    }
+
+    /// <summary>FUN_14092f4e0's job branch (unit_14092f420_accountsessionstate.cpp:320-331): a learnt skill casts through
+    /// FUN_141525480 with its level's HasSequenceName as the remap, so a keyless click of a sequence skill casts and one of an
+    /// instant skill casts too; a skill the book has not learnt does nothing.</summary>
+    [Test]
+    public void AClickedJobSkillTakesItsLevelsSequenceAsTheRemap()
+    {
+        var w = World(Skills(Attack, Instant));
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 100, out bool seqRemap) && seqRemap, Is.True);
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 400, out bool instantRemap) && !instantRemap, Is.True);
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 999, out _), Is.False, "no such skill");
+        var c = new CastWorld();
+        Assert.That(SkillCast.OwnUse(w, c, new CastRequest(0, 0, 84, 5000), 100, seqRemap).Record, Is.Not.Null);
+    }
+
     // a potion skill (main type 3) listing recovery effects in order: 900 heals hp, 901 sp, 902 ep, 903 nothing
     const string Potion = "<skill id=\"700\"><basic mainType=\"3\"/><level value=\"1\">"
         + "<actionAdditional additionalID=\"903\" level=\"1\"/><actionAdditional additionalID=\"901\" level=\"1\"/>"
@@ -640,20 +697,21 @@ public class SkillCastTests
         var r = SkillCast.Request(w, c, Req(100), _ => 100).Record;
         r.TargetDistance = 4.5f;
         var sent = new ChargeSync();
-        // StateSkill::vfunc_4 (stateskill.cpp:484-487): the owner's rotation, a zero position: the first update sends (:1275)
+        // StateSkill::vfunc_4 (stateskill.cpp:484-487): the owner's rotation, a zero move vector (m_ptSentPos); the move
+        // vector (m_pos98, the move input x +1 left, y +1 forward) differing sends (:1275)
         sent.Reset(new Vector3(0, 0, 90));
-        var at = new Vector3(1, 2, 3);
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at, false, false), Is.EqualTo(new SkillSyncRequest(77, 100, 1, 0,
-            new Vector3(1, 2, 3), new Vector3(0, 1, 0), new Vector3(0, 0, 90), at, false, false, 4.5f)));
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at, false, false), Is.Null, "nothing changed");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, false, false)?.OwnerPosition, Is.EqualTo(at + Vector3.UnitX), "the owner moved");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, false)?.Charging, Is.True, "charging");
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, true)?.Loop, Is.True, "the loop");
+        var move = new Vector3(0, 1, 0);
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move, false, false), Is.EqualTo(new SkillSyncRequest(77, 100, 1, 0,
+            new Vector3(1, 2, 3), new Vector3(0, 1, 0), new Vector3(0, 0, 90), move, false, false, 4.5f)));
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move, false, false), Is.Null, "nothing changed");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, false, false)?.Move, Is.EqualTo(move + Vector3.UnitX), "the move input turned");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, false)?.Charging, Is.True, "charging");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, true)?.Loop, Is.True, "the loop");
         r.Rotation = new Vector3(0, 0, 45);
-        Assert.That(SkillCast.SyncIfChanged(sent, r, at + Vector3.UnitX, true, true)?.Rotation, Is.EqualTo(r.Rotation), "the record turned");
+        Assert.That(SkillCast.SyncIfChanged(sent, r, move + Vector3.UnitX, true, true)?.Rotation, Is.EqualTo(r.Rotation), "the record turned");
         sent.Reset(new Vector3(0, 0, 45));
         Assert.That(SkillCast.SyncIfChanged(sent, new CastRecord { Skill = r.Skill, Level = r.Level, Rotation = r.Rotation }, Vector3.Zero, false, false),
-            Is.Null, "an owner at the origin with the same rotation: the first update sends nothing");
+            Is.Null, "no move input with the same rotation: the first update sends nothing");
 
         Assert.That(Alloc.Least(() => { for (int i = 0; i < 100000; i++) SkillCast.SyncIfChanged(sent, r, Vector3.Zero, false, false); }), Is.LessThan(512), "100000 unchanged updates");
     }

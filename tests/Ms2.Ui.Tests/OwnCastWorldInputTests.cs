@@ -232,4 +232,32 @@ public class OwnCastWorldInputTests
         boxes.data = null;
         Assert.That(boxes.HandlePlainTag(0, ItemSkillBind.Tag), Is.True, "no box record: 1");
     }
+
+    /// <summary>MyPC::vfunc_102's item lookup (mypc.cpp:1172-1176): the bag first, then, only for a record with itemUse
+    /// (m_bStorageItem), the pet bag. A pet bag potion with itemUse goes on (or asks when it binds on use and is not bound); without
+    /// itemUse it is refused; a bag item is found either way.</summary>
+    [Test]
+    [GameData]
+    public void AnItemUseRecordFindsItsItemInThePetBag()
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        int plain = Enumerable.Range(20000000, 2000).First(id => tables.Items.Get(id) is { IsPetItem: false });
+        var pet = Ms2.Ui.Items.Item.Create(tables.Items, plain, 1);
+        pet.Uid = 21;
+        var bag = Ms2.Ui.Items.Item.Create(tables.Items, plain, 1);
+        bag.Uid = 22;
+        var skill = tables.Skills.Skills.Values.First(x => x.IsItemKind);
+        Func<long, Ms2.Ui.Items.Item> find = uid => uid == 22 ? bag : null;
+        Func<long, Ms2.Ui.Items.Item> findPet = uid => uid == 21 ? pet : null;
+
+        Assert.That(ItemSkillBind.Check(new CastRecord { Skill = skill, ItemUid = 21 }, find, findPet), Is.EqualTo(ItemSkillBind.Step.Refused), "no itemUse: the bag only");
+        var use = new CastRecord { Skill = skill, ItemUid = 21, Flag = true };
+        Assert.That(ItemSkillBind.Check(use, find, findPet), Is.EqualTo(ItemSkillBind.Step.Go), "itemUse: the pet bag's item");
+        Assert.That(ItemSkillBind.Find(use, find, findPet), Is.SameAs(pet));
+        pet.Record = new EquipItem { Id = plain, Uid = 21, Transfer = { Rule = 8 } };
+        Assert.That(ItemSkillBind.Check(use, find, findPet), Is.EqualTo(ItemSkillBind.Step.Ask), "a pet bag item that binds on use asks first");
+        Assert.That(ItemSkillBind.Check(new CastRecord { Skill = skill, ItemUid = 22, Flag = true }, find, findPet), Is.EqualTo(ItemSkillBind.Step.Go), "the bag first");
+        Assert.That(ItemSkillBind.Check(new CastRecord { Skill = skill, ItemUid = 22 }, find, findPet), Is.EqualTo(ItemSkillBind.Step.Go));
+        Assert.That(ItemSkillBind.Check(new CastRecord { Skill = skill, ItemUid = 23, Flag = true }, find, findPet), Is.EqualTo(ItemSkillBind.Step.Refused), "in neither");
+    }
 }

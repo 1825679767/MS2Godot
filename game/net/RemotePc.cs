@@ -64,6 +64,8 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>A step's or landing's ground effects that passed PlayEffects' tests: action, ground material, feet (Godot)
     /// and facing (radians about up).</summary>
     public Action<string, string, Vector3, float> Effects;
+    /// <summary>COptimizer::IsUpdateEnabled for the ground effects (<see cref="PlayEffects"/>); null is on.</summary>
+    public Func<bool> OptimizerUpdate;
 
     // GameObjectController
     float gravity;
@@ -232,6 +234,24 @@ public sealed partial class RemotePc : IRemotePc
             rotZ = value; Visual.Rotation = new Vector3(0, Mathf.DegToRad(value), 0);
         }
     }
+
+    /// <summary>GameObject::vfunc_21 with all three angles (gameobject.cpp:417-426): the body takes
+    /// FromEulerAnglesXYZ(angles / -57.2957764), the MS2 rotation in Godot axes (as the own Player's HoldPlace), and keeps
+    /// the z angle as its yaw; the next <see cref="RotationZ"/> turns it upright again. PCBase::vfunc_21's fixed Z rotation
+    /// (pcbase.cpp:930-936) replaces z first, x and y kept.</summary>
+    public void SetRotation(System.Numerics.Vector3 angles)
+    {
+        if (FixedZBuffs != null) angles.Z = FixedZBuffs.FixRotationZ(angles.Z);
+        if (Ms2Godot.Net.LiveSession.LiveCheck && (angles.X != 0f || angles.Y != 0f))
+            GD.Print($"remote pc turn: x {angles.X:0.0} y {angles.Y:0.0} z {angles.Z:0.0}");
+        rotZ = angles.Z;
+        var (r0, r1, r2) = RemotePcStates.FromEulerXYZ(angles * (1f / -57.2957764f));
+        var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
+        Visual.Quaternion = (Ms2ToGodot * m * GodotToMs2).Orthonormalized().GetRotationQuaternion();
+    }
+
+    static readonly Basis GodotToMs2 = new(new Vector3(1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, -1, 0));   // (x, y, z) -> (x, -z, y)
+    static readonly Basis Ms2ToGodot = GodotToMs2.Transposed();
 
     /// <summary>GameObjectController::IsOnGround (gameobjectcontrollerphysxhelpers.cpp:487-490): the last move touched down
     /// and the controller is neither jumping nor lifted.</summary>
@@ -532,14 +552,13 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>
     /// CGroundEffectDataManager::PlayEffects (groundeffectdata.cpp:275-305) for this PC: its tests
     /// (<see cref="GroundEffectGate.Allows"/>; this PC is not MyPC, not flagged by vfunc_23), then the effect files.
-    /// STILL-OPEN: COptimizer::IsUpdateEnabled is taken as on: m_nUpdateOn2 comes from the field's setting
-    /// (WorldService::FUN_141bcda90, worldservice_1.cpp:6695, m_298->m_1e4) and m_nUpdateOn goes off for a class 3/4 boss
-    /// (unit_14108e1e0_npcactorandvibrate.cpp:537); neither is ported.
+    /// COptimizer::IsUpdateEnabled (groundeffectdata.cpp:287) is <see cref="OptimizerUpdate"/> (the field's
+    /// <c>Ms2.Ui.Hud.OptimizerUpdate</c>; null is on).
     /// </summary>
     public void PlayEffects(string action)
     {
         string g = ground.Material;
-        if (!GroundEffectGate.Allows(true, JobGroup, BattleStance, action, g, false, true, false)) return;
+        if (!GroundEffectGate.Allows(true, JobGroup, BattleStance, action, g, false, OptimizerUpdate?.Invoke() ?? true, false)) return;
         Effects?.Invoke(action, g, Body.GlobalPosition, Visual.Rotation.Y);
     }
 

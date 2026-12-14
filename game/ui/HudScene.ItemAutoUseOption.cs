@@ -65,6 +65,15 @@ public partial class HudScene
 
     internal bool OpenItemAutoUseScripted() => OpenItemAutoUse() && ItemAutoUseOpen;
 
+    /// <summary>The live run's step: the bag item dragged from its bag slot onto a row (the controller's SlotDroppedOn with the bag as
+    /// the source); true when the row then holds the item.</summary>
+    internal bool ItemAutoUseDropScripted(int row, int itemId, int tab)
+    {
+        if (!ItemAutoUseOpen || BagSlotScripted(itemId, tab) is not { } from) return false;
+        itemAutoUse.SlotDroppedOn(ItemAutoUseOptionController.SlotName(row), from, inventory);
+        return itemAutoUse.ItemIdOf(row) == itemId;
+    }
+
     /// <summary>The live run's step: the dropdown of a row set to a threshold row through the movie's own list, then OK.</summary>
     internal bool ApplyItemAutoUseScripted(int row, int selected)
     {

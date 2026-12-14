@@ -16,6 +16,9 @@ namespace Ms2Godot.Tests;
 /// - another PC whose pet OnPetSummoned named later (FUN_141676a50, petmanager.cpp:797);
 /// - the own PC (its session pet id);
 /// and nothing for the same cast without the flag, a PC with no pet, or a pet id that names no placed pet.
+/// Then the pet's FUN_14166cc40(0x10) (StateIdlePet sub 0x10, stateidle.cpp:961-969, run only for the own PC's pet by vfunc_9
+/// :832-873): the own idle pet starts a sequence of action 0x43 ("SKILL", pcactiondata group 0), once while one plays; another
+/// PC's pet and a cast without the flag start none.
 /// The constant names a file of the effect pack on the loaded data (its doubled backslash taken as one separator).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -46,10 +49,10 @@ public partial class PetSkillEffectCheck : Node3D
         Check(packs.Exists("Xml", entry), $"PetEffectSkill {fx} names no effect file ({entry})");
 
         var table = new Ms2.Formats.World.NpcTable(packs);
-        int npcId = 0;
-        foreach (int id in new[] { 61000001, 21000001, 11000001 })
-            if (table.Find(id) != null) { npcId = id; break; }
-        Check(npcId != 0, "no npc row");
+        var skillNames = SkillNames(packs);
+        Check(skillNames.Count > 0, "pcactiondata group 0 has no SKILL names");
+        int npcId = SkillPetNpc(packs, table, skillNames);
+        Check(npcId != 0, "no pet npc whose kfm has a SKILL sequence");
 
         foreach (var (id, pet) in new[] { (WithPet, AddPet), (Later, 0), (NoPet, 0), (Gone, GonePet) })
         {
@@ -64,7 +67,13 @@ public partial class PetSkillEffectCheck : Node3D
             layer.Tracker.Events.Enqueue(new NpcAddedEvent(0, p.AsNpc()) { Pet = p });
         }
         layer._Process(0);
+        // the pets' idle: the server's sync block of state 1 (ApplySyncBlock enters it)
+        foreach (int obj in new[] { AddPet, LaterPet, SelfPet })
+            layer.Tracker.Events.Enqueue(new NpcMovedEvent(0, new NpcSync { ObjectId = obj, State = 1, Sequence = -1, Serial = (ushort)obj }));
+        layer._Process(0);
 
+        foreach (int obj in new[] { AddPet, LaterPet, SelfPet })
+            Check(layer.NpcStunView(obj)?.State == 1, $"pet {obj} is not in the idle state 1 ({layer.NpcStunView(obj)?.State})");
         Cast(WithPet, true, 1, "a PC with a FieldAddUser pet");
         Cast(WithPet, false, 0, "the same cast without the pet flag");
         Cast(Later, true, 0, "a PC before OnPetSummoned named its pet");
@@ -72,20 +81,63 @@ public partial class PetSkillEffectCheck : Node3D
         Cast(Later, true, 1, "a PC whose pet OnPetSummoned named");
         Cast(NoPet, true, 0, "a PC with no pet");
         Cast(Gone, true, 0, "a PC whose pet id names no placed pet");
-        Cast(Self, true, 1, "the own PC");
+        foreach (int obj in new[] { AddPet, LaterPet })
+            Check(!skillNames.Contains(layer.NpcStunView(obj)?.Playing ?? ""), $"another PC's pet {obj} plays {layer.NpcStunView(obj)?.Playing}");
+        Cast(Self, false, 0, "the own PC without the pet flag", 0);
+        Cast(Self, true, 1, "the own PC", 1);
+        string playing = layer.NpcStunView(SelfPet)?.Playing ?? "";
+        Check(skillNames.Contains(playing), $"the own pet plays {playing}, not a SKILL sequence ({string.Join(",", skillNames)})");
+        Cast(Self, true, 1, "the own PC again while SKILL plays", 0);
+        GD.Print($"pet skill effect: pet npc {npcId}, own pet plays {playing}, reactions {layer.PetSkillReactions}");
 
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? $"pet skill effect: ok ({fx})" : $"pet skill effect: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 
-    void Cast(int actor, bool petFlag, int want, string what)
+    /// <summary>The npc of the lowest pet id (Table/petProperty.xml) whose kfm (in the npc archive) has a SKILL name.</summary>
+    static int SkillPetNpc(PackSet packs, Ms2.Formats.World.NpcTable table, HashSet<string> skillNames)
     {
-        int before = layer.PetSkillEffects;
+        var kfms = new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var e in packs.List(NpcLayer.NpcArchive))
+            if (e.EndsWith(".kfm", System.StringComparison.OrdinalIgnoreCase)) kfms[System.IO.Path.GetFileNameWithoutExtension(e)] = e;
+        var pets = new Ms2.Ui.Items.PetDataTable(packs);
+        var ids = new List<uint>(pets.Ids);
+        ids.Sort();
+        foreach (uint pid in ids)
+        {
+            if (pets.NpcIdOf(pid) is not uint nid || table.Find((int)nid) is not { } row || string.IsNullOrEmpty(row.Kfm)) continue;
+            if (!kfms.TryGetValue(row.Kfm, out var entry)) continue;
+            var kfm = Ms2.Formats.Model.KfmFile.Load(packs, NpcLayer.NpcArchive, entry);
+            foreach (var n in skillNames) if (kfm.ByName(n) != null) return (int)nid;
+        }
+        return 0;
+    }
+
+    static HashSet<string> SkillNames(PackSet packs)
+    {
+        var x = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/pcactiondata.xml"));
+        var set = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var g in x.Root?.Elements("group") ?? System.Linq.Enumerable.Empty<System.Xml.Linq.XElement>())
+        {
+            if ((string)g.Attribute("groupID") != "0") continue;
+            foreach (var v in g.Elements("v"))
+                if (string.Equals((string)v.Attribute("type"), "SKILL", System.StringComparison.OrdinalIgnoreCase))
+                    foreach (var n in ((string)v.Attribute("names") ?? "").Split(',')) if (n.Trim().Length > 0) set.Add(n.Trim());
+            break;
+        }
+        return set;
+    }
+
+    void Cast(int actor, bool petFlag, int want, string what, int wantReactions = 0)
+    {
+        int before = layer.PetSkillEffects, reactBefore = layer.PetSkillReactions;
         layer.Tracker.Events.Enqueue(new SkillUsedEvent(0, new SkillUse(900 + serial, serial++, actor, Skill, Level, 0, default,
             new System.Numerics.Vector3(0, 1, 0), default, 0f, petFlag, false, 0, null)));
         layer._Process(0);
         int got = layer.PetSkillEffects - before;
         Check(got == want, $"{what}: {got} pet effects, not {want}");
+        int react = layer.PetSkillReactions - reactBefore;
+        Check(react == wantReactions, $"{what}: {react} pet SKILL sequences, not {wantReactions}");
     }
 }

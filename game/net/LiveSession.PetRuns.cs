@@ -49,13 +49,17 @@ public partial class LiveSession
             check($"pet item {id}: {expect}", Done());
             return true;
         }
-        if (step.StartsWith("petautouse:"))    // petautouse:<row>:<threshold row>: the auto-use dialog with the row's dropdown set, OK; RequestPet 5 is sent and the options update comes back
+        if (step.StartsWith("petautouse:"))    // petautouse:<row>:<threshold row>[:<item id>]: the auto-use dialog with the row's dropdown set, OK; RequestPet 5 is sent and the options update comes back; with an item id, the item (given when missing) is dropped from its bag slot onto the row first
         {
             var parts = step[11..].Split(':');
             int row = int.Parse(parts[0]), sel = int.Parse(parts[1]);
+            int rowItem = parts.Length > 2 ? int.Parse(parts[2]) : 0;
+            bool Has() { foreach (var e in Items.All) if (e.Id == rowItem) return true; return false; }
+            if (rowItem != 0 && !Has()) { hud.SubmitChatLine($"/item {rowItem} -a 20"); await until(Has, 60 * 5); await frames(30); }
             var before = Pets.Options;
             check("the auto use dialog opens", hud.OpenItemAutoUseScripted());
             await frames(60);
+            if (rowItem != 0) check($"item {rowItem} dropped on row {row}", hud.ItemAutoUseDropScripted(row, rowItem, Items.TabOf(rowItem)));
             shot("petautouse_open.png");
             long sentBefore = PetOptionsSent;
             check("OK sends the rows", hud.ApplyItemAutoUseScripted(row, sel));

@@ -124,6 +124,24 @@ public class OwnArrowMagicTests
     }
 
     [Test]
+    public void ANonArrowRecordsBounceLinkAlsoGetsAMagic()
+    {
+        // stateskill.cpp:1356-1367: every link of a picked record gets a CMagicModel (Init with the record before it), with no
+        // record kind test; an arrow bounceCount chains a non-arrow record too (SkillHit.PickTargets)
+        var r = Record(nonTarget: false, attackMethodType: 0);
+        var attack = SkillAttackFire.AttackAt(r, 0);
+        Assert.That(attack.ArrowRecord, Is.False);
+        var objects = new[] { Me, Mob(9, 0, -300), Mob(10, 300, -300) };
+        var m = new OwnTagMagics();
+        var tags = new List<SkillDamageTarget> { new SkillDamageTarget(7, 9, 0, new[] { new SkillDamageLink(8, 10, 1, 0) }) };
+        Assert.That(m.Add(r.Skill, attack, r, tags, T, Paths(Linear), _ => Vector3.Zero, ownerId: 42, objects: objects),
+            Is.EqualTo(2), "the record and its bounce link each get a magic");
+        var link = m.At(1);
+        Assert.That((link.Waiting, link.Arrow, link.TargetId), Is.EqualTo((true, false, 10)),
+            "the link waits for the record's end and keeps the record's kind");
+    }
+
+    [Test]
     public void ABounceLinkWaitsThenFliesFromWhereTheRecordBeforeItEnded()
     {
         // stateskill.cpp:1356: the link's model starts with m_nStartTick 0, so its tick does nothing (magicdata.cpp:758);
@@ -837,6 +855,45 @@ public class OwnArrowMagicTests
         Assert.That(fx.Count, Is.EqualTo(1));
     }
 
+    /// <summary>Every non-arrow attack with an arrow bounceCount (its picked records get bounce links, SkillHit.PickTargets) of
+    /// a skill whose magic control enable is not 2, with a magic path row: an own record and a received root with one link
+    /// each make two magics, the link waiting with the record's kind (stateskill.cpp:1356-1367, scenestategame.cpp:5578-5592).</summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void EveryNonArrowBounceAttackMakesItsLinksMagics(string variable)
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.DirOf(variable)), "en");
+        var paths = tables.MagicPaths;
+        var objects = new[] { Me, Mob(9, 0, -300), Mob(10, 300, -300) };
+        var tags = new List<SkillDamageTarget> { new SkillDamageTarget(7, 9, 0, new[] { new SkillDamageLink(8, 10, 1, 0) }) };
+        int attacks = 0, noPath = 0;
+        var skills = new HashSet<uint>();
+        var bad = new List<string>();
+        foreach (var skill in tables.Skills.Skills.Values)
+            foreach (var lv in skill.Levels)
+                for (int mo = 0; mo < lv.Motions.Count; mo++)
+                    foreach (var a in lv.Motions[mo].Attacks)
+                    {
+                        if (a.ArrowRecord || a.Arrow.BounceCount <= 0 || skill.MagicControlEnable == 2) continue;
+                        if (paths.Get(a.MagicPathId, 0) == null) { noPath++; continue; }
+                        attacks++;
+                        skills.Add(skill.Id);
+                        var r = new CastRecord { Skill = skill, Level = lv, CastId = 0x1122334455L, Motion = (byte)mo, SendCount = 1 };
+                        var own = new OwnTagMagics();
+                        int n = own.Add(skill, a, r, tags, T, paths, _ => Vector3.Zero, ownerId: 42, objects: objects);
+                        var remote = new OwnTagMagics();
+                        int nr = remote.AddRemote(skill, a, r.CastId, 0, Vector3.Zero, new Vector3(0, -1, 0), tags, true, T, paths, 77,
+                            null, objects, null);
+                        if (n != 2 || nr != 2 || !own.At(1).Waiting || own.At(1).Arrow || !remote.At(1).Waiting)
+                            bad.Add($"{skill.Id} level {lv.Level} motion {mo}: own {n}, remote {nr}");
+                    }
+        TestContext.Progress.WriteLine($"non-arrow bounce links {variable}: {attacks} attacks of {skills.Count} skills, " +
+            $"{noPath} without a magic path row");
+        Assert.That(attacks, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty, string.Join("\n", bad.Take(20)));
+    }
+
     [Test]
     [GameData]
     public void TheDataNamesTheStarsBall()
@@ -888,12 +945,12 @@ public class OwnArrowMagicTests
         // FUN_14146c990 :3016-3018 and the 0x73 branch :2020-2029: IsUpdateEnabled 0 lets another owner's effect through only
         // when the record's target (m_nCasterId) is of kind 1
         var effects = new List<MagicEndEffect>();
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote, T, 7, effects), Is.Zero, "target 9 is not the local player");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote with { MyPcId = 9 }, T, 7, effects), Is.EqualTo(1),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Remote, T, 7, effects), Is.Zero, "target 9 is not the local player");
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Remote with { MyPcId = 9 }, T, 7, effects), Is.EqualTo(1),
             "target 9 is the local player");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Owner, T, 7, effects), Is.EqualTo(1),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false }, Owner, T, 7, effects), Is.EqualTo(1),
             "the local player's own magic");
-        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false, BounceEffectShutdown = () => true }, Remote, T, 7, effects),
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = () => false, BounceEffectShutdown = () => true }, Remote, T, 7, effects),
             Is.Zero, "the 0x73 branch keeps the same test");
     }
 
