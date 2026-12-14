@@ -165,7 +165,10 @@ public partial class Player
     }
 
     /// <summary>vfunc_21(kDir) with the bone's full rotation (:274): the facing turns by its pitch and roll too; the yaw is
-    /// its Z, which a fixed Z rotation replaces (PCBase::vfunc_21, pcbase.cpp:930-936) before EulerToMatrix.</summary>
+    /// its Z, which a fixed Z rotation replaces (PCBase::vfunc_21, pcbase.cpp:930-936) before EulerToMatrix. The target yaw
+    /// is the same Z, so PCBase::TurnTowardTargetYaw returns before vfunc_21 (pcbase.cpp:1393) and the tilt stays: the
+    /// frame's turn (<see cref="TurnTowardTargetYaw"/>) keeps this whole rotation as it keeps HoldPlace's, and the state's
+    /// exit (<see cref="Enter(MoveState)"/>) turns the body by its yaw alone again.</summary>
     void FaceFurniture(in UseFurnitureState.BonePose pose)
     {
         yawDeg = FixRotZ(targetYawDeg = pose.EulerDeg.Z);
@@ -176,8 +179,10 @@ public partial class Player
             rot = System.Numerics.Matrix4x4.CreateRotationZ(yawDeg * Rad) * System.Numerics.Matrix4x4.CreateRotationY(pose.EulerDeg.Y * Rad)
                 * System.Numerics.Matrix4x4.CreateRotationX(pose.EulerDeg.X * Rad);
         }
+        nodeTurnRotation = Ms2Rotation(rot).GetRotationQuaternion();
+        nodeTurn = true;
         var v = Mount?.Visual ?? Visual;
-        if (v != null) v.Quaternion = Ms2Rotation(rot).GetRotationQuaternion();
+        if (v != null) v.Quaternion = nodeTurnRotation;
     }
 
     /// <summary>An MS2 rotation (row-vector, Z up) as a Godot basis: Godot (x, y, z) = MS2 (x, z, -y), so the basis
