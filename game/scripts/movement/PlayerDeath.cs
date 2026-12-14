@@ -98,10 +98,17 @@ public partial class Player
     }
 
     /// <summary>PC::vfunc_23(!shown) on the body: the character root hidden or shown. Leaving StateDead shows it again
-    /// (StateDead::vfunc_5, statedead.cpp:181: vfunc_23(0)), for the revival and any other next state.</summary>
+    /// (StateDead::vfunc_5, statedead.cpp:181: vfunc_23(0)), for the revival and any other next state. The equipment is
+    /// tagged with the default reason on the hide (CEquipment::FUN_1411e8eb0) and untagged on the show (FUN_1411e9020,
+    /// pc.cpp:4633-4638), so the worn item effects stop and start again from their start
+    /// (<see cref="Look.PlayerLook.SetItemEffectsShown"/>), as for the other players' bodies.</summary>
     void SetBodyShown(bool shown)
     {
-        if (Visual != null && Visual.Visible != shown) Visual.Visible = shown;
+        if (Visual != null && Visual.Visible != shown)
+        {
+            Visual.Visible = shown;
+            Look.PlayerLook.SetItemEffectsShown(this, shown);
+        }
         BodyShownSet?.Invoke(shown);
     }
 

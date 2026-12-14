@@ -155,6 +155,18 @@ public static class PlayerLook
         return rebuilt;
     }
 
+    /// <summary>The own body's worn item effects across PC::vfunc_23's equipment tag (pc.cpp:4633-4638: CEquipment::FUN_1411e8eb0
+    /// on the hide, FUN_1411e9020 on the show, equipment.cpp:1865-1896): a tagged model stops its effects and the untag starts
+    /// them again (CEquipModel::vfunc_17, equipmodel.cpp:434-441; EquipApplier.SetItemEffectsShown). False when this body was
+    /// not built here.</summary>
+    public static bool SetItemEffectsShown(Player player, bool shown)
+    {
+        var visual = player?.Visual;
+        if (visual == null || !GodotObject.IsInstanceValid(visual) || !dressers.TryGetValue(visual, out var d)) return false;
+        d.Equip.SetItemEffectsShown(visual, shown);
+        return true;
+    }
+
     /// <summary>The enchant glow option's toggle on every body <see cref="Build"/> dressed that is still alive
     /// (WorldService FUN_141bd41d0 / FUN_141bd4260, worldservice_1.cpp:7271-7292, over the field's PCs; EquipApplier.RefreshEnchantGlow).</summary>
     public static int RefreshEnchantGlows(bool on)

@@ -18,7 +18,9 @@ namespace Ms2Godot.Tests;
 /// <item>the optimizer's model hide stops the effects, its show starts new ones;</item>
 /// <item>the optimizer mode that keeps the model (<c>model</c> false) leaves them running;</item>
 /// <item>with the body hidden too, the optimizer's show starts nothing until the body shows (both tags gone);</item>
-/// <item>20 hide/show rounds leave the engine's node count where it was.</item>
+/// <item>20 hide/show rounds leave the engine's node count where it was;</item>
+/// <item>the own pc (PlayerLook's body; MyPC takes PC::vfunc_23 as it is): the ride hide, the taxi hide, a death that hides
+/// the body and the revival, and a death that keeps it shown, each stop and restart the effects the same way.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// </summary>
@@ -99,6 +101,80 @@ public partial class ItemHideRestartCheck : Node
         double after = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
         if (after != before) fails.Add($"20 hide/show rounds: nodes {before} -> {after}");
         if (Running(v).Count != first.Count) fails.Add($"after the rounds {Running(v).Count} effect nodes, not {first.Count}");
+        pc.Body.Free();
+
+        await OwnPc(fails, mb, packs);
+    }
+
+    /// <summary>The own pc's body hides (Player.SetBodyShown, PC::vfunc_23 pc.cpp:4632-4639): each stops the hat's effects
+    /// and its show starts new ones.</summary>
+    async System.Threading.Tasks.Task OwnPc(List<string> fails, ModelBuilder mb, PackSet packs)
+    {
+        static List<EquipItem> WithHat(IReadOnlyList<EquipItem> items) =>
+            items.Where(i => i.Slot != EquipSlot.CP).Append(new EquipItem { Id = Hat, Uid = Hat, Slot = EquipSlot.CP }).ToList();
+        var (v, anim, _, bodyDir) = Look.PlayerLook.Build(mb, packs, WithHat, enchantGlow: true);
+        var pc = Player.Create(v, anim, new NxController.FaceGrids());
+        pc.Gender = bodyDir == "male" ? 0 : 1;
+        pc.Weapons = EquipApplier.RigOf(v);
+        AddChild(pc);
+        pc.SetProcess(false); pc.SetPhysicsProcess(false);
+        await Settle();
+        var first = Running(v);
+        if (first.Count == 0) { fails.Add($"own pc: hat {Hat}: no effect node when dressed"); pc.Free(); return; }
+
+        async System.Threading.Tasks.Task Round(string what, Action hide, Action show)
+        {
+            var before = Running(v);
+            hide();
+            await Settle();
+            if (v.Visible) fails.Add($"own pc, {what}: the hide left the body shown");
+            if (Running(v).Count != 0) fails.Add($"own pc, {what}: the hide left {Running(v).Count} effect nodes running");
+            show();
+            await Settle();
+            var again = Running(v);
+            if (!v.Visible) fails.Add($"own pc, {what}: the show left the body hidden");
+            if (again.Count != first.Count) fails.Add($"own pc, {what}: the show started {again.Count} effect nodes, not {first.Count}");
+            if (again.Any(n => before.Contains(n))) fails.Add($"own pc, {what}: the show kept the old effect nodes, not new ones from their start");
+        }
+
+        await Round("ride", () => pc.SetHideReason(Player.HideReasonRide, true), () => pc.SetHideReason(Player.HideReasonRide, false));
+        await Round("field HideMyPC", () => pc.SetHideReason(Player.HideReasonField, true), () => pc.SetHideReason(Player.HideReasonField, false));
+        await Round("taxi", () => pc.ShowBody(false), () => pc.ShowBody(true));
+        await Round("death and revival", () => pc.EnterDead(false, 0), pc.EnterRevival);
+        await Round("death and leaving it", () => pc.EnterDead(false, 0), pc.LeaveDeath);
+
+        // two reasons: the effects come back only with the last one gone
+        pc.SetHideReason(Player.HideReasonRide, true);
+        pc.SetHideReason(Player.HideReasonField, true);
+        pc.SetHideReason(Player.HideReasonRide, false);
+        await Settle();
+        if (v.Visible || Running(v).Count != 0) fails.Add("own pc: one of two hide reasons gone started the effects");
+        pc.SetHideReason(Player.HideReasonField, false);
+        await Settle();
+        if (Running(v).Count != first.Count) fails.Add($"own pc: both reasons gone started {Running(v).Count} effect nodes, not {first.Count}");
+
+        // a death in place keeps the body shown: the effects keep running
+        var kept = Ids(Running(v));
+        pc.EnterDead(true, 0);
+        await Settle();
+        if (!v.Visible || Ids(Running(v)) != kept) fails.Add("own pc: a death that keeps the body shown changed the effects");
+        pc.LeaveDeath();
+        await Settle();
+        if (Ids(Running(v)) != kept) fails.Add("own pc: leaving a shown death changed the effects");
+
+        await Settle();
+        double nodes = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+        for (int i = 0; i < 20; i++)
+        {
+            pc.ShowBody(false);
+            await Settle();
+            pc.ShowBody(true);
+            await Settle();
+        }
+        await Settle();
+        double after = Performance.GetMonitor(Performance.Monitor.ObjectNodeCount);
+        if (after != nodes) fails.Add($"own pc: 20 hide/show rounds: nodes {nodes} -> {after}");
+        pc.Free();
     }
 
     async System.Threading.Tasks.Task Settle()
