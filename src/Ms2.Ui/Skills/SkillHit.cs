@@ -977,6 +977,14 @@ public static class SkillHit
         HitBox.Pose(new Vector3(70, 35, 150), new Vector3(0, 35, 0), pos, new Vector3(0, 0, rotZDegrees));
 
     /// <summary>
+    /// The body box of a riding player: PCBase::vfunc_26 (@0x14166bd70, pcbase.cpp:969-974) answers the ridee's box, which
+    /// Ridee::vfunc_10 (@0x141704750, ridee.cpp:455-457) builds from the riding row's collision the way an npc's is built
+    /// (<see cref="NpcBody"/>): size (width, depth / 2, height), add (0, depth / 2, 0), at the ridee's position and facing.
+    /// </summary>
+    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees) =>
+        NpcBody(width, depth, height, pos, rotZDegrees);
+
+    /// <summary>
     /// The body box of an npc with a box collision (CNpc::BuildCollision, unit_14108e1e0_npcactorandvibrate.cpp:1648): size
     /// (width, depth / 2, height), add (0, depth / 2, 0).
     /// </summary>

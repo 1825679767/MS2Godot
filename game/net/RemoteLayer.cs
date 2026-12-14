@@ -1047,7 +1047,8 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// The other players' and the npcs' bodies for an own attack's area pick, in client space (z up): a player's body box is
-    /// PC::SetDefaultBoundingBox's (<see cref="Ms2.Ui.Skills.SkillHit.PlayerBody"/>), the npcs' come from
+    /// PC::SetDefaultBoundingBox's (<see cref="Ms2.Ui.Skills.SkillHit.PlayerBody"/>), a riding one's its ridee's
+    /// (<see cref="Ms2.Ui.Skills.SkillHit.RideeBody"/>, PCBase::vfunc_26), the npcs' come from
     /// <see cref="NpcLayer.HitCandidates"/>. A player is a pc of its PvP team (PC::vfunc_116, <see cref="Ms2.Ui.Skills.PvpInfo.PcTeam"/>)
     /// and HasPvPPoint with its stat pair's hp, for <see cref="Ms2.Ui.Skills.SkillHit.FilterTarget"/>.
     /// Its party id is the own party's when CPartyManager has it as a member (PC::FUN_141661bc0, pc.cpp:4438), else 0; its
@@ -1078,7 +1079,9 @@ public sealed partial class RemoteLayer : Node3D
         var p = r.Pc.Position;
         long partyId = party is { PartyId: not 0 } && party.Find(r.CharacterId) != null ? party.PartyId : 0;
         int team = live != null ? live.PcTeamOf(id, r.Pvp) : r.Pvp.PcTeam;
-        return new Ms2.Ui.Skills.HitCandidate { Id = id, Position = p, Body = Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ),
+        return new Ms2.Ui.Skills.HitCandidate { Id = id, Position = p, Body = r.Ridee?.Mount?.Data is { } rd   // PCBase::vfunc_26: the ridee's box, at the ridee
+                ? Ms2.Ui.Skills.SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, r.Ridee.Position, r.Ridee.RotationZ)
+                : Ms2.Ui.Skills.SkillHit.PlayerBody(p, r.Pc.RotationZ),
             Kind = Ms2.Ui.Skills.HitKind.Pc, Team = team, PvPPoint = r.Pvp.HasPoint, Hp = r.HpCur, HpMax = r.HpMax,
             Buffs = r.Buffs, GuildName = r.GuildName, PartyId = partyId,
             PvpOnOff = r.Buffs.IsPvpOnOff,
