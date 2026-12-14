@@ -114,10 +114,11 @@ public class WebHostPagesTests
     {
         service.AddAllowedUrls("^https?://h/");
         pages.Open(0, "http://h/a", "", 1);
+        pages.Open(2, "http://h/n", "", 1);
         links[0].Ready();
-        links[0].Events.Enqueue(L("blocked", 1, "http://h/b"));
-        links[0].Events.Enqueue(L("blocked", 1, "http://evil/x"));
-        links[0].Events.Enqueue(L("popup", 1, "http://h/pop"));
+        links[0].Events.Enqueue(L("blocked", 1, "http://h/b", 0));
+        links[0].Events.Enqueue(L("blocked", 1, "http://evil/x", 1));
+        links[0].Events.Enqueue(L("popup", 2, "http://h/pop", 1));
         pages.Poll();
         Assert.That(links[0].Sent.Last(), Is.EqualTo(L("go", 1, "http://h/b")));
         Assert.That(external, Is.EqualTo(new[] { "http://evil/x", "http://h/pop" }));
@@ -140,6 +141,18 @@ public class WebHostPagesTests
         Assert.That(sent.Single(s => s.StartsWith("open\t", StringComparison.Ordinal)), Does.EndWith("\tabout:blank"));
         Assert.That(sent.Where(s => s.StartsWith("go\t", StringComparison.Ordinal)), Is.EqualTo(new[] { L("go", 1, "HTTPS://h/ok") }));
         Assert.That(external, Is.SupersetOf(new[] { "file:///etc/passwd", "javascript:alert(1)", "chrome://settings" }));
+    }
+
+    [Test]
+    public void TheSystemBrowserOpensOnAClickAtMostOnceASecondPerPage()
+    {
+        pages.Open(0, "http://h/a", "", 1);
+        links[0].Ready();
+        links[0].Events.Enqueue(L("popup", 1, "http://x/script", 0));
+        links[0].Events.Enqueue(L("blocked", 1, "http://x/redirect", 0));
+        for (int i = 0; i < 20; i++) links[0].Events.Enqueue(L("popup", 1, "http://x/" + i, 1));
+        pages.Poll();
+        Assert.That(external, Is.EqualTo(new[] { "http://x/0" }), "no gesture: nothing; a burst: the first only");
     }
 
     [Test]

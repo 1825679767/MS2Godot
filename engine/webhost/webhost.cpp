@@ -20,10 +20,12 @@
 //   key <id> <0 down|1 up|2 char> <windows key code> <character> <mods>
 //   close <id>    quit
 // Events (host -> game):
-//   ready | nosandbox | nav <id> <url> | blocked <id> <url> | popup <id> <url> | loaded <id> <url> | cursor <id> <type>
+//   ready | nosandbox | nav <id> <url> | blocked <id> <url> <gesture 0|1> | popup <id> <url> <gesture 0|1>
+//   loaded <id> <url> | cursor <id> <type>
 //   crashed <id> | closed <id> | error <id> <what> | bye (after quit, the last line)
 // "nav" is an allowed page the browser goes to (m_onNavigate), "blocked" one it did not go to (the game opens it here with
-// "go" when its allow list takes it, else in the system browser), "popup" a new window the page asked for.
+// "go" when its allow list takes it, else in the system browser), "popup" a new window the page asked for. The gesture flag
+// says the player clicked for it: the game opens the system browser only then.
 //
 // The sandbox stays on: Chromium's namespace sandbox needs unprivileged user namespaces. Without them the host says
 // "nosandbox" and ends; the game then keeps every page in the system browser. It never runs a setuid helper and never
@@ -187,12 +189,13 @@ public:
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override;
     void OnBeforeClose(CefRefPtr<CefBrowser> browser) override;
     bool OnBeforePopup(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, int, const CefString& target_url, const CefString&,
-                       CefLifeSpanHandler::WindowOpenDisposition, bool, const CefPopupFeatures&, CefWindowInfo&, CefRefPtr<CefClient>&,
-                       CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
-        Emit("popup\t" + std::to_string(id_) + "\t" + target_url.ToString());
+                       CefLifeSpanHandler::WindowOpenDisposition, bool user_gesture, const CefPopupFeatures&, CefWindowInfo&,
+                       CefRefPtr<CefClient>&, CefBrowserSettings&, CefRefPtr<CefDictionaryValue>&, bool*) override {
+        Emit("popup\t" + std::to_string(id_) + "\t" + target_url.ToString() + (user_gesture ? "\t1" : "\t0"));
         return true;  // the game opens it (in a page window when allowed, else in the system browser)
     }
-    bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool, bool is_redirect) override;
+    bool OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture,
+                        bool is_redirect) override;
     CefRefPtr<CefResourceRequestHandler> GetResourceRequestHandler(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest>,
                                                                    bool, bool, const CefString&, bool&) override { return this; }
     ReturnValue OnBeforeResourceLoad(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefRefPtr<CefRequest> request,
@@ -466,7 +469,8 @@ void Client::OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, c
 // each one (m_onNavigate); any other main-frame navigation is cancelled and handed to the game, which opens it here (go)
 // or in the system browser. A frame inside the page loads only from a server an allowed page came from; any other is
 // cancelled (only allow-listed servers draw in the window).
-bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool, bool is_redirect) {
+bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, CefRefPtr<CefRequest> request, bool user_gesture,
+                            bool is_redirect) {
     Page* p = g_host->Find(id_);
     std::string url = request->GetURL().ToString();
     if (!p || url == "about:blank") return false;
@@ -476,7 +480,7 @@ bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, Ce
         Emit("nav\t" + std::to_string(id_) + "\t" + url);
         return false;
     }
-    Emit("blocked\t" + std::to_string(id_) + "\t" + url);
+    Emit("blocked\t" + std::to_string(id_) + "\t" + url + (user_gesture ? "\t1" : "\t0"));
     return true;
 }
 

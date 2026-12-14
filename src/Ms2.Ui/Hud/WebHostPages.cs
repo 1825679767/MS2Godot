@@ -28,13 +28,15 @@ public readonly record struct WebLogin(long AccountId, long CharacterId, string 
 /// still quitting) wait and go to the next one in order.
 /// The page stays on addresses the game allowed: a navigation the renderer did not take comes back as "blocked" and goes on
 /// here when the allow list takes it (IsAllowedURL), else to the system browser (OnBeforeBrowse); a new window a page asks for
-/// goes to the system browser (OnBeforePopup). When the renderer cannot run (no sandbox, ends before it is ready, or keeps
+/// goes to the system browser (OnBeforePopup). The system browser opens only on a click and at most once a second per page. When the renderer cannot run (no sandbox, ends before it is ready, or keeps
 /// crashing) the backend turns itself off once (<see cref="Unavailable"/>) and the pages go back to the system browser.
 /// </summary>
 public sealed class WebHostPages : IWebPages
 {
     /// <summary>SetViewSize (@0x1416123d0): a page view is at most 2048 x 1024.</summary>
     public const int MaxViewWidth = 2048, MaxViewHeight = 1024;
+    /// <summary>A page opens the system browser at most once in this many milliseconds.</summary>
+    public const int ExternalIntervalMs = 1000;
     /// <summary>The renderer may end this many times while pages are open before the backend turns itself off.</summary>
     public const int MaxCrashes = 3;
 
@@ -63,6 +65,7 @@ public sealed class WebHostPages : IWebPages
         public string Url = "";
         public int Cursor;
         public bool Crashed;
+        public long LastExternal = long.MinValue;   // when it last opened the system browser (Environment.TickCount64)
     }
 
     readonly Page[] pages = new Page[WebBrowserService.MaxBrowsers];
@@ -363,10 +366,10 @@ public sealed class WebHostPages : IWebPages
             case "blocked":
                 if (!live) return;
                 if (WebScheme(arg) && service.IsAllowedUrl(arg)) Send("go", p, arg);
-                else OpenExternal(arg);
+                else External(p, arg, f.Length >= 4 && f[3] == "1");
                 return;
             case "popup":
-                if (live) OpenExternal(arg);
+                if (live) External(p, arg, f.Length >= 4 && f[3] == "1");
                 return;
             case "cursor":
                 if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) p.Cursor = c;
@@ -383,6 +386,18 @@ public sealed class WebHostPages : IWebPages
                 byHost.Remove(hostId);
                 return;
         }
+    }
+
+    /// <summary>OnBeforeBrowse / OnBeforePopup's system browser: only for an address the player clicked (the renderer's user
+    /// gesture flag), and at most once a second for each page, so a page script cannot open system browser windows without end
+    /// (the client opens every one).</summary>
+    void External(Page p, string url, bool gesture)
+    {
+        if (!gesture) return;
+        long now = Environment.TickCount64;
+        if (p.LastExternal != long.MinValue && now - p.LastExternal < ExternalIntervalMs) return;
+        p.LastExternal = now;
+        OpenExternal(url);
     }
 
     void Fail(string why)
