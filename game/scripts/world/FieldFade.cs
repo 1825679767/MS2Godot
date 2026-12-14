@@ -125,9 +125,11 @@ public partial class FieldFade : Node
         public Vector3 Centre => pick != null ? pick.WC : centre;
         public void SetFade(float a) => ModelBuilder.SetFade(mat, shell, model, a, ref TestRef);
 
-        /// <summary>The faded draw goes: the copy is freed, or the prop mesh's override is taken off.</summary>
+        /// <summary>The faded draw goes: the copy is freed, or the prop mesh's override is taken off. Its shell is let go
+        /// first, also when another fade has replaced it (TriggerFade then does not put it back).</summary>
         public void Free()
         {
+            ModelBuilder.ReleaseFadeShell(shell);
             if (draw != null) node.QueueFree();
             else if (GodotObject.IsInstanceValid(prop) && prop.MaterialOverride == shell) prop.MaterialOverride = null;
         }

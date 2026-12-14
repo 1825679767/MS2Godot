@@ -27,8 +27,8 @@ namespace Ms2Godot.Tests;
 /// <item>A show and a hide with a fade of 10 (1 s) ramp the meshes' alpha (WorldService::FadeEntity, worldservice_1.cpp:8393-8424:
 /// CEntityShower / CEntityHider over the entity's scene graph): at the start a shown node at alpha 0, half way half its
 /// material alpha, at the end the own material back, shown or hidden. The fader is stepped by hand (0.5 s, then 0.6 s).</item>
-/// <item>The same hide and show over meshes a camera fade holds (world/FieldFade's shell as their override) end with no
-/// override, not the shell put back for good.</item>
+/// <item>The same hide and show over meshes a camera fade holds (world/FieldFade's shell as their override) end with the
+/// shell back while that fade holds them, and with no override when it lets go meanwhile (not the shell on for good).</item>
 /// </list>
 /// MS2_CHECK_FIELD picks another field.
 /// </summary>
@@ -159,14 +159,33 @@ public partial class TriggerPropMeshCheck : Node
         Step(0.5f); Ramp("show half", mobj, true, 0.5f);
         Step(0.6f); Ramp("show end", mobj, true, -1f);
 
-        // 4. a trigger fade while a camera fade holds the meshes (world/FieldFade puts its shell on as their override): the
-        // trigger fade takes the mesh over and that fade lets go, so its end leaves no override, not the shell back
-        foreach (var (_, e) in mobj)
+        // 4a. a trigger fade over meshes a camera fade holds (world/FieldFade's shell as their override): at its end the shell
+        // goes back, as the camera fade does not apply a target it holds again (FieldFade.Apply)
+        var shells = Shells(mobj);
+        foreach (var (node, shell) in shells) baseline[node] = shell;
+        Send(ids, false, 10); Step(0.5f); Step(0.6f); Ramp("camera fade held, hide end", mobj, false, -1f);
+        Send(ids, true, 10); Step(0.5f); Step(0.6f); Ramp("camera fade held, show end", mobj, true, -1f);
+        foreach (var (node, shell) in shells) { ModelBuilder.ReleaseFadeShell(shell); node.MaterialOverride = null; }
+
+        // 4b. the camera fade lets go during the trigger fade (FieldFade's Part.Free, which leaves an override not its own):
+        // the end leaves no override, not the let-go shell on for good
+        shells = Shells(mobj);
+        foreach (var (node, _) in shells) baseline[node] = null;
+        Send(ids, false, 10); Step(0.5f);
+        foreach (var (_, shell) in shells) ModelBuilder.ReleaseFadeShell(shell);
+        Step(0.6f); Ramp("camera fade let go, hide end", mobj, false, -1f);
+        Send(ids, true, 10); Step(0.5f); Step(0.6f); Ramp("camera fade let go, show end", mobj, true, -1f);
+    }
+
+    /// <summary>A camera fade's shell (FieldFade: FadeShell over FadeMaterial) set as each mesh's override.</summary>
+    Dictionary<MeshInstance3D, ShaderMaterial> Shells(List<(int Id, FieldEntity E)> objs)
+    {
+        var shells = new Dictionary<MeshInstance3D, ShaderMaterial>();
+        foreach (var (_, e) in objs)
             foreach (var pm in props.MeshesOf(e))
                 if (pm.Node.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial colour)
-                    pm.Node.MaterialOverride = ModelBuilder.FadeShell(ModelBuilder.FadeMaterial(colour, pm.Mesh), pm.Mesh);
-        Send(ids, false, 10); Step(0.5f); Step(0.6f); Ramp("camera fade, hide end", mobj, false, -1f);
-        Send(ids, true, 10); Step(0.5f); Step(0.6f); Ramp("camera fade, show end", mobj, true, -1f);
+                    pm.Node.MaterialOverride = shells[pm.Node] = ModelBuilder.FadeShell(ModelBuilder.FadeMaterial(colour, pm.Mesh), pm.Mesh);
+        return shells;
     }
 
     void Send(List<int> ids, bool show, int fade) => triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(ids, show, fade)));

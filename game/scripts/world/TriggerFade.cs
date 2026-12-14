@@ -60,12 +60,17 @@ public sealed partial class TriggerFade : Node
     {
         public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; public ModelMesh Model;
         public MeshInstance3D Prop; public Material Was;
+        /// <summary><see cref="Was"/> is a camera fade's shell (world/FieldFade).</summary>
+        public bool WasShell;
 
-        /// <summary>The fade's draw goes: the copy is freed, or the prop mesh's override is put back (unless replaced since).</summary>
+        /// <summary>The fade's draw goes: the copy is freed, or the prop mesh's override is put back (unless replaced since).
+        /// A camera fade's shell goes back only while that fade still holds the mesh, which then takes it off itself; one
+        /// it has let go meanwhile would stay on for good, so the mesh gets no override.</summary>
         public void Free()
         {
             if (Node != null) Node.QueueFree();
-            else if (GodotObject.IsInstanceValid(Prop) && Prop.MaterialOverride == Mat) Prop.MaterialOverride = Was;
+            else if (GodotObject.IsInstanceValid(Prop) && Prop.MaterialOverride == Mat)
+                Prop.MaterialOverride = WasShell && !ModelBuilder.IsFadeShell(Was) ? null : Was;
         }
     }
 
@@ -218,10 +223,9 @@ public sealed partial class TriggerFade : Node
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;
             var mat = ModelBuilder.FadeMaterial(colour, pm.Mesh);
             mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
-            // a camera fade's shell (world/FieldFade) is not kept: that fade lets go of the mesh once this override replaces
-            // its shell, so putting the shell back would leave it on for good
+            // a camera fade's shell (world/FieldFade) goes back at the end only if that fade still holds the mesh (Part.Free)
             var was = pm.Node.MaterialOverride;
-            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = ModelBuilder.IsFadeShell(was) ? null : was });
+            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = was, WasShell = ModelBuilder.IsFadeShell(was) });
             pm.Node.MaterialOverride = mat;
         }
     }
