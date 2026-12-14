@@ -627,9 +627,10 @@ public sealed class ModelBuilder
     }
 
     /// <summary>A line list mesh (<see cref="ModelMesh.Lines"/>) as the client draws it: D3DPT_LINELIST of its index pairs
-    /// (NiDX9Renderer::DrawPrimitive, NiDX9Renderer.cpp:4711-4740), one pixel wide. Such a mesh has positions only (no
-    /// normals or uvs), so the lit colour is the material's emissive term; the ambient term times the scene ambient is not
-    /// added (the only placed line mesh, the spotlight proxy, has black ambient, diffuse and emissive). Main thread.</summary>
+    /// (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905), one pixel wide. Such a mesh has
+    /// positions only (no normals or uvs), so the client lights it with no lights but the ambient: the emissive plus, under
+    /// LIGHTING_E_A_D, the material ambient times the scene ambient (line_lit.gdshaderinc, NiStandardMaterial.cpp:664-675,
+    /// 3442-3486). Main thread.</summary>
     public static ArrayMesh BuildLineMesh(ModelMesh m)
     {
         int nv = m.Positions.Length / 3;
@@ -641,16 +642,29 @@ public sealed class ModelBuilder
         arrays[(int)Mesh.ArrayType.Index] = m.Indices;
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays);
-        var e = m.Emissive ?? new float[3];
-        float a = m.AlphaBlendOn ? m.MaterialAlpha : 1f;
-        mesh.SurfaceSetMaterial(0, new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(e[0], e[1], e[2], a),
-            Transparency = a < 1f ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
-        });
+        mesh.SurfaceSetMaterial(0, LineMaterial(m));
         return mesh;
     }
+
+    /// <summary>The material of a line list mesh (<see cref="BuildLineMesh"/>): line_lit, blended when the mesh's alpha
+    /// blend is on and its material alpha is below 1. The ambient is 0 under LIGHTING_E (<see cref="ModelMesh.LightingE"/>:
+    /// the vertex colour property's lighting bit, NiVertexColorProperty::GetLightingMode), the material's under
+    /// LIGHTING_E_A_D (the default without the property).</summary>
+    public static ShaderMaterial LineMaterial(ModelMesh m)
+    {
+        var e = m.Emissive ?? Zero3;
+        var amb = !m.LightingE && m.Ambient != null ? m.Ambient : Zero3;
+        float a = m.AlphaBlendOn ? m.MaterialAlpha : 1f;
+        var mat = new ShaderMaterial { Shader = a < 1f ? (lineBlendShader ??= GD.Load<Shader>("res://shaders/line_lit_blend.gdshader")) : (lineShader ??= GD.Load<Shader>("res://shaders/line_lit.gdshader")) };
+        mat.SetShaderParameter(LineEmissiveParam, new Vector3(e[0], e[1], e[2]));
+        mat.SetShaderParameter(LineAmbientParam, new Vector3(amb[0], amb[1], amb[2]));
+        mat.SetShaderParameter(LineAlphaParam, a);
+        return mat;
+    }
+
+    static Shader lineShader, lineBlendShader;
+    static readonly float[] Zero3 = new float[3];
+    public static readonly StringName LineEmissiveParam = "mat_emissive", LineAmbientParam = "mat_ambient", LineAlphaParam = "mat_alpha";
 
     /// <summary>The model mesh each mesh <see cref="BuildMesh"/> made with its defaults came from (as long as the mesh
     /// lives): a mesh's arrays from the model, not read back from the renderer.</summary>
