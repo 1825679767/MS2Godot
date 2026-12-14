@@ -1715,7 +1715,8 @@ public sealed class EquipApplier
         // A replace item whose target is not a body node (hair on "HR") hangs on Bip01 Head instead. Observed rule, not
         // the client's: CNifModel::vfunc_13 (nifmodel.cpp:260-283) attaches the self nodes of any replace="1" asset to
         // Bip01 Head (to the NIF root when the asset's ani is set) when CEquipment::FUN_1411e99a0 allows it; it does not
-        // test whether the target is a body node.
+        // test whether the target is a body node. FUN_1411e99a0 (equipment.cpp:2492-2533) returns 0 only when the wearer
+        // has no actor manager or NIF root, so the replace attribute is the whole gate.
         string selfName = (string)asset.Attribute("selfnode");
         bool replace = (string)asset.Attribute("replace") == "1";
         Transform3D? selfInv = null;
@@ -2554,8 +2555,17 @@ public sealed class EquipApplier
     /// length from the slot's &lt;scale&gt; (the client picks at random between min and max; min here).</item>
     /// </list>
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
-    /// STILL-OPEN: FUN_1411e99a0, the inner allow check the replace path calls, is not recovered; the gate itself is the asset's replace attribute
-    /// (CKfmModel::vfunc_13), which is what is read here.
+    /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
+    /// is read here: its allow check CEquipment::FUN_1411e99a0 (equipment.cpp:2492-2533) returns 1 whenever the wearer has an
+    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name + "", ":0" to ":3" into
+    /// the slot's replaced list (the only place that list is filled; FUN_1411e9fa0 puts them back when the model goes,
+    /// FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a usable item, equipment.cpp:1779-1802),
+    /// but only for a hair (slot 1), or for an item of equip subtype 0x16 (CItemData::FUN_14053d2b0, itemdata.cpp:848)
+    /// whose part name's slot holds no usable item; any other item returns early because it sits in its own slot
+    /// (FUN_1411e1860 with layer 6, which skips none of layers 0-5).
+    /// STILL-OPEN: the body hide here is the slot-name rule of <see cref="WornEquips.Replaces"/> (CL hides CL_Skin, an
+    /// observed rule), not that detach; moving to it needs the body nifs' "&lt;part&gt;:N" mesh names swept against what
+    /// the rule hides now, and a capture of a replace item that is not hair.
     /// </summary>
     List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index,
         out List<WeaponHook> hooks)
