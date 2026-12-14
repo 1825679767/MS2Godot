@@ -469,6 +469,25 @@ public partial class TextNode : Node2D
         Place();
     }
 
+    /// <summary>
+    /// A CLIK Label with autoSize "center" (the uinametag NameTag sets it on m_name and m_guild): Label.alignForAutoSize takes
+    /// the width ceil(textWidth + left + right + 5) (calculateWidth, left and right 0 for a text field that fills its label)
+    /// and keeps the label's centre (x + oldWidth / 2 - newWidth / 2); Constraints.update then sets the text field to that
+    /// width. The label's scale is reset to 1 first, so the widths are stage pixels: <paramref name="scaleX"/> is the
+    /// accumulated x scale the field sits under (m_name is placed at scale 2) and the text's width is taken in it. A long name
+    /// grows the field about its centre instead of being cut at both ends. The label keeps its vertical place
+    /// (<see cref="AlignCenter"/>).
+    /// </summary>
+    public void AutoSizeCenter(float scaleX)
+    {
+        float sx = Math.Max(scaleX, 0.001f);
+        float width = (MathF.Ceiling(TextWidth * sx) + 5) / sx;
+        float y = Label.Position.Y;
+        Resize(new Rect2(Bounds.Position.X + (Bounds.Size.X - width) / 2, Bounds.Position.Y, width, Bounds.Size.Y));
+        Label.Position = new Vector2(Label.Position.X, y);
+        RefreshClip();
+    }
+
     readonly Node2D lineShift = new();
     readonly Node2D snap = new();
     readonly TextClip clip = new();

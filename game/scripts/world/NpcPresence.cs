@@ -271,6 +271,7 @@ public sealed partial class NpcPresence : CanvasLayer, IMovieLayer
                 t.Label.LabelSettings = (LabelSettings)t.Label.LabelSettings.Duplicate();
                 t.Label.LabelSettings.FontColor = color;
                 if (size != null) t.Label.LabelSettings.FontSize = size.Value;
+                t.AutoSizeCenter(Math.Abs(c.Scale.X));   // NameTag sets autoSize "center" on both lines
             }
     }
 
