@@ -139,7 +139,7 @@ public static class DamageHitEffects
     }
 
     /// <summary>The point of <paramref name="points"/> nearest <paramref name="from"/> (the first of equals); false when empty.</summary>
-    static bool Nearest(List<Vector3> points, Vector3 from, out Vector3 best)
+    internal static bool Nearest(List<Vector3> points, Vector3 from, out Vector3 best)
     {
         best = from;
         float bestSq = float.MaxValue;

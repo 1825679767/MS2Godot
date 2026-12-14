@@ -74,8 +74,12 @@ public static class DamageNumbers
     /// object) at motion 0 and the packet's attack, its owner the packet's owner; mode 6's is the packet's skill and level at
     /// motion 0, attack 0, owner 0 (Init(id, 0, ...)). A target that is no object of the field gets none (FindObjectById,
     /// :5751 / :7790). A skill or level the table lacks fails Init and ends the packet (:5743 / :7784).
-    /// STILL-OPEN: mode 5's npc with property tag 0x1d and no collision anchors ends the packet (:7799-7800); its
-    /// FUN_141671c20 route (CNpc::vfunc_35) gives the same numbers.</para>
+    /// Mode 5 on an npc with property tag 0x1d (<paramref name="anchors"/>, <see cref="DamageHitAnchors"/>): one with no
+    /// collision anchors ends the whole packet before its record reaches the magic service (:7799-7800; the targets after it
+    /// get nothing, whatever the sight); else the record's point (+0x78) is the anchor box center nearest the target's origin
+    /// (:7801-7812), and CNpc::vfunc_35 (@0x141098940, unit_14108e1e0_npcactorandvibrate.cpp:1960) runs FUN_141671c20 on it,
+    /// which hands that point to vfunc_111 (pcbase.cpp:3939): the number's <see cref="DamageNumber.HitPos"/>. Mode 6's record
+    /// keeps the point zero (Init fills only +0x60 / +0x6c), so its numbers stay at the anchor.</para>
     /// <para>Mode 4 (CSceneStateGame::FUN_14171d820 @0x14171d820, scenestategame.cpp:5685-5726): nothing when the owner is
     /// no object of the field (FUN_141bd1200, <paramref name="isObject"/>; a null test means none is); with the show byte,
     /// each nonzero value of the three in order is one number of type 5, 6 and 7 (FUN_1417403b0 @0x1417403b0, :9005) on the
@@ -88,7 +92,8 @@ public static class DamageNumbers
     /// </summary>
     public static void Records(SkillDamage d, List<DamageNumber> into, System.Func<int, bool> isObject, SkillDamageTable damage,
         System.Func<int, System.Numerics.Vector3?> targetPosition = null, FieldSight sight = default,
-        System.Func<int, (int Skill, short Level)?> regionSkill = null, Dictionary<int, System.Numerics.Vector3> hitPoints = null)
+        System.Func<int, (int Skill, short Level)?> regionSkill = null, Dictionary<int, System.Numerics.Vector3> hitPoints = null,
+        DamageHitAnchors anchors = null, List<System.Numerics.Vector3> anchorScratch = null)
     {
         if (d.Mode is 5 or 6)
         {
@@ -105,9 +110,16 @@ public static class DamageNumbers
             foreach (var t in d.Targets)
             {
                 if (isObject == null || !isObject(t.TargetId)) continue;
+                System.Numerics.Vector3 point = default;
+                if (d.Mode == 5 && anchors != null)
+                {
+                    anchorScratch ??= new List<System.Numerics.Vector3>();
+                    if (anchors(t.TargetId, anchorScratch) && !DamageHitEffects.Nearest(anchorScratch, t.Origin.ToVector3(), out point))
+                        return;
+                }
                 if (targetPosition?.Invoke(t.TargetId) is System.Numerics.Vector3 hitAt && sight.IsOutside(hitAt)) continue;
                 foreach (var h in t.Hits)
-                    into.Add(new DamageNumber(t.TargetId, h.Damage < 0 ? -h.Damage : h.Damage, h.Flag == 8 ? 3 : h.Flag, owner));
+                    into.Add(new DamageNumber(t.TargetId, h.Damage < 0 ? -h.Damage : h.Damage, h.Flag == 8 ? 3 : h.Flag, owner, point));
             }
             return;
         }

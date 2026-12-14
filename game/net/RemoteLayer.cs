@@ -1001,7 +1001,8 @@ public sealed partial class RemoteLayer : Node3D
         isObject ??= Tracker.HasObject;
         UpdateMagicPlayerPos();
         targetPosition ??= TargetPosition;
-        Ms2.Ui.Hud.DamageNumbers.Records(d, numbers, isObject, SkillDamage, targetPosition, MagicSight(), RegionSkillOf, damageHitPoints);
+        Ms2.Ui.Hud.DamageNumbers.Records(d, numbers, isObject, SkillDamage, targetPosition, MagicSight(), RegionSkillOf, damageHitPoints,
+            hitAnchors ??= npcs.CollisionAnchors, anchorScratch);
         var o = GameOptions.Current?.BattleOption ?? defaultBattle;
         var actors = DamageActorsOf();
         foreach (var n in numbers)
