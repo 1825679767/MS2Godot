@@ -255,6 +255,7 @@ class PackageCheckTest(unittest.TestCase):
 
     def test_the_web_pages_folder_is_optional_but_whole(self):
         webview = {f"{pc.WEBVIEW_DIR}/{n}": (ELF if n == "ms2-webhost" else b"our file\n") for n in pc.WEBVIEW}
+        webview["THIRD-PARTY-NOTICES.txt"] = "\n\n".join(pc.CEF_NOTICE).encode()
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "a"), package=True), package=True))
         self.assertEqual([], self.run_check(export(os.path.join(self.root, "b"), package=True, extra=webview), package=True))
         part = {k: v for k, v in webview.items() if not k.endswith("cef-pin.txt")}
@@ -269,6 +270,24 @@ class PackageCheckTest(unittest.TestCase):
         self.assert_fails(self.run_check(win, "windows", package=True), "webview/cef-pin.txt: not on the allow-list")
         self.assert_fails(self.run_check(export(os.path.join(self.root, "e"), extra={"webview/cef-pin.txt": b"x"})),
                           "webview/cef-pin.txt: not on the allow-list")
+
+    def test_a_package_with_the_page_renderer_carries_the_cef_licence_text(self):
+        webview = {f"{pc.WEBVIEW_DIR}/{n}": (ELF if n == "ms2-webhost" else b"our file\n") for n in pc.WEBVIEW}
+        bad = self.run_check(export(os.path.join(self.root, "a"), package=True, extra=webview), package=True)
+        self.assert_fails(bad, "THIRD-PARTY-NOTICES.txt: no CEF wrapper licence text")
+        # a link alone is not the text
+        link = {**webview, "THIRD-PARTY-NOTICES.txt": b"libcef_dll_wrapper: https://github.com/chromiumembedded/cef/blob/master/LICENSE.txt\n"}
+        self.assert_fails(self.run_check(export(os.path.join(self.root, "b"), package=True, extra=link), package=True),
+                          "THIRD-PARTY-NOTICES.txt: no CEF wrapper licence text")
+        # the real notices pass, folded and with Windows line ends too
+        with open(os.path.join(os.path.dirname(__file__), "THIRD-PARTY-NOTICES.txt"), "rb") as f:
+            real = f.read()
+        for i, text in enumerate((real, real.replace(b"\n", b"\r\n"))):
+            ok = self.run_check(export(os.path.join(self.root, f"r{i}"), package=True,
+                                       extra={**webview, "THIRD-PARTY-NOTICES.txt": text}), package=True)
+            self.assertEqual([], ok)
+        # no renderer, no rule
+        self.assertEqual([], self.run_check(export(os.path.join(self.root, "c"), package=True), package=True))
 
     def test_cef_files_fail_anywhere(self):
         names = ["libcef.so", "chrome-sandbox", "chrome_100_percent.pak", "resources.pak", "v8_context_snapshot.bin",

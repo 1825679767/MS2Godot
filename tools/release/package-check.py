@@ -56,6 +56,12 @@ DENOISER_DIR = "denoiser-setup"
 # machine. Exactly these files when the folder is there (a package whose renderer build failed has none)
 WEBVIEW = ["ms2-webhost", "cef-pin.txt", "setup-webview.sh"]
 WEBVIEW_DIR = "webview"
+# webview/ms2-webhost links CEF's C++ wrapper (BSD 3-clause): a package that holds it carries the licence's own text in
+# THIRD-PARTY-NOTICES.txt; compared with the white space folded
+CEF_NOTICE = ["Copyright (c) 2008-2020 Marshall A. Greenblatt. Portions Copyright (c) 2006-2009 Google Inc. All rights reserved.",
+              "Neither the name of Google Inc. nor the name Chromium Embedded Framework nor the names of its contributors",
+              "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES",
+              "EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."]
 DATA_DIR = {"linux": "data_MS2Godot_linuxbsd_x86_64", "windows": "data_MS2Godot_windows_x86_64"}
 
 # the .NET folder: the runtime (framework assemblies and native libraries), our assemblies and their packages
@@ -287,7 +293,7 @@ def check(path, platform, package, tracked):
     data_dir = DATA_DIR[platform]
     binary = PE if platform == "windows" else ELF
     seen = set()
-    dotnet, deps = [], None
+    dotnet, deps, notices = [], None, None
     for e in es:
         if getattr(e, "unsafe", False):
             bad.append(f"{e.path}: an absolute or ../ path")
@@ -324,6 +330,8 @@ def check(path, platform, package, tracked):
             dotnet.append(e.path)
         elif e.path == f"{data_dir}/MS2Godot.deps.json":
             deps = e
+        elif e.path == "THIRD-PARTY-NOTICES.txt":
+            notices = e
         low = name.lower()
         if low.endswith((".dll", ".exe")) and not head.startswith(PE):
             bad.append(f"{e.path}: not a PE image")
@@ -352,6 +360,10 @@ def check(path, platform, package, tracked):
     webview = [f"{WEBVIEW_DIR}/{f}" for f in WEBVIEW]
     if any(n in seen for n in webview):   # the web pages' folder is optional, but whole
         need += webview
+        if notices is not None:
+            text = " ".join(notices.data().decode("utf-8", "replace").split())
+            if not all(" ".join(n.split()) in text for n in CEF_NOTICE):
+                bad.append("THIRD-PARTY-NOTICES.txt: no CEF wrapper licence text (webview/ms2-webhost links it)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
