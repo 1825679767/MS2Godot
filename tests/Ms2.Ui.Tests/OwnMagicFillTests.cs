@@ -173,6 +173,32 @@ public class OwnMagicFillTests
     }
 
     [Test]
+    public void EmptyingThePointGroupsEachRoundAllocatesNothingAfterTheFirst()
+    {
+        // a held skill empties its groups every round (CSkillRecord::SendSkill, skillrecord.cpp:450): the sets are reused
+        var r = new CastRecord();
+        r.AddTarget(3, 7);
+        r.AddTarget(3, 9);
+        r.RemoveAllTargets();
+        r.AddTarget(3, 7);
+        r.AddTarget(3, 9);
+        long bytes = Ms2Godot.Tests.Alloc.Least(() =>
+        {
+            for (int round = 0; round < 10; round++)
+            {
+                r.RemoveAllTargets();
+                r.AddTarget(3, 7);
+                r.AddTarget(3, 9);
+            }
+        });
+        Assert.That(bytes, Is.EqualTo(0));
+        Assert.That(r.TargetGroup(3), Is.Not.Null);
+        r.RemoveAllTargets();
+        Assert.That(r.TargetGroup(3), Is.Null, "an emptied group reads as none");
+        Assert.That(r.HasTarget(3, 7), Is.False);
+    }
+
+    [Test]
     public void AnEarlierCastsMagicKeepsItsPointGroupWhileItsRecordIsKept()
     {
         // MyPC::vfunc_102 (mypc.cpp:1214) keeps every started cast with a sequence; the fill finds the magic's cast by its id
