@@ -114,7 +114,8 @@ public class EffectCasterKindSiteTests
             "3: a user's magic end effect (CMagic, magicdata.cpp:2151)"),
         new("net/LiveSession.CashCall.cs", "s.remote?.PlayEffect(path, owner.Body.GlobalPosition + new Vector3(dx, 0, -dy),", "CasterOtherPc",
             "3: another PC's cash-call vehicle effect (StateCashCall::SpawnEffect @0x1410238d0, statecashcalldata.cpp:417-419: 1 for the own PC, 3 otherwise)"),
-        new("net/RemoteLayer.Ride.cs", "combat.PlayEffect(path, r.Pc.Body.GlobalPosition,", "CasterOtherPc", "3: a user's mount effect (Ridee::vfunc_58, the rider's)"),
+        new("net/RemoteLayer.Ride.cs", "ReleaseKeptEffect(SpawnKeptEffect(path, r.Visual,", "CasterOtherPc",
+            "3: another PC's ride-on, ride-off and ride-off-by-skill effects inserted on the rider (PCBase::vfunc_120 / vfunc_121, pcbase.cpp:3324-3330, 3416-3429; GetObjectKind 3)"),
         new("net/RemoteLayer.Ride.cs", "ReleaseKeptEffect(SpawnKeptEffect(path, actor,", "CasterOtherPc",
             "3: EFFECT_LEVEL_UP (scenestategame.cpp:9520-9540) and EFFECT_ADVENTURE_LEVEL_UP (:8838-8849) inserted on another PC or its ridee; the kind is GetObjectKind of the PC (PCBase::vfunc_58), not the ridee"),
         // npcs
