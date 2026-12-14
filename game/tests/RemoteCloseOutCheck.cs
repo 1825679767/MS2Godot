@@ -299,6 +299,21 @@ public partial class RemoteCloseOutCheck : Node3D
         Check(tags.ShownGuild(a) == "second", $"a maid change after the first drawn frame retitled the tag to '{tags.ShownGuild(a)}'");
         tags.TitleOnShow(plain);
         Check(tags.ShownGuild(plain) == "Fn", $"an npc with no maid shows '{tags.ShownGuild(plain)}', want its function name");
+        var all = (IDictionary)typeof(LiveNameTags).GetField("tags", Private).GetValue(tags);
+        foreach (var t in all.Values)
+            Kinds("an npc tag", (Node)t.GetType().GetField("Node").GetValue(t));
+    }
+
+    /// <summary>Every text field under the node is plain and takes a new scale in place: RescaleTree keeps none.</summary>
+    void Kinds(string what, Node node)
+    {
+        var list = new List<Ui.TextNode>();
+        TextNodes(node, list);
+        int odd = list.Count(t => t.Readable || t.HasSizedRuns || t.HasImages);
+        Check(list.Count > 0 && odd == 0, $"{what}: {odd} of {list.Count} text fields are readability text, sized runs or images");
+        Check(Ui.TextNode.RescaleTree(node, 1.5) == 0, $"{what}: a text field kept its raster on a scale change");
+        Ui.TextNode.RescaleTree(node, 1 / 1.5);
+        GD.Print($"remote close out: {what}: {list.Count} text field(s), all plain, all rescale in place");
     }
 
     void GlyphRescale()
@@ -330,6 +345,9 @@ public partial class RemoteCloseOutCheck : Node3D
             Check(now.SequenceEqual(fresh), $"resized to {w}: {string.Join(" | ", now)}  vs built there: {string.Join(" | ", fresh)}");
             Check(!before.SequenceEqual(fresh) || w == w1, $"the rasters at {w} are the same as at {w1}: the check proves nothing");
         }
+        // the kinds of field the client's glyph cache redraws that a field here keeps only scaled (readability text, sized runs,
+        // images: TextNode.Rescale): none is on the own tag or the npc tag, so a resize redraws every glyph either shows
+        Kinds("the own tag", small);
         small.Resize(w1);
         Check(Look(small).SequenceEqual(before), "a round trip does not return to the first window's rasters");
         var bar = new Ui.UiMovie(ui, "uihpbar").BuildClass("hpbar_entity_HPBar", 1);
