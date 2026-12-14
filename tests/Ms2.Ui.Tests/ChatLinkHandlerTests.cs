@@ -58,8 +58,13 @@ public class ChatLinkHandlerTests
 
         win.GetUserData("searchFromMeratmarket", new object[] { "30004567", "1", "", "40600" });
         win.GetUserData("searchFromMeratmarket", new object[] { "88", "0", "text", "7" });
+        // FUN_140718390 (packetlogger.cpp:180) is true when the text holds any of 1 o O t T, not for any non-zero number
+        foreach (var t in new[] { "true", "t", "T", "on", "O", "-1" }) win.GetUserData("searchFromMeratmarket", new object[] { "5", t, "", "1" });
+        foreach (var f in new[] { "2", "-2", "", "false" }) win.GetUserData("searchFromMeratmarket", new object[] { "6", f, "", "1" });
 
-        Assert.That(got, Is.EqualTo(new[] { ("30004567", true, "", 40600), ("88", false, "text", 7) }));
+        Assert.That(got.Take(2), Is.EqualTo(new[] { ("30004567", true, "", 40600), ("88", false, "text", 7) }));
+        Assert.That(got.Skip(2).Take(6).Select(g => g.Item2), Is.All.True);
+        Assert.That(got.Skip(8).Select(g => g.Item2), Is.All.False);
     }
 
     [Test]
@@ -71,11 +76,12 @@ public class ChatLinkHandlerTests
         var win = Chat(b);
 
         win.GetUserData("itemSelect", new object[] { "itemSelect,HongBao,258" });
+        win.GetUserData("itemSelect", new object[] { "itemSelect,,HongBao,259" });    // empty tokens are skipped (FUN_14025a680)
         win.GetUserData("itemSelect", new object[] { "itemSelect,HongBao" });       // no id (:4738)
         win.GetUserData("itemSelect", new object[] { "itemSelect,Other,5" });        // another kind (:4742)
         win.GetUserData("itemSelect", new object[] { "itemSelect" });                 // one part (:4735)
 
-        Assert.That(sent, Is.EqualTo(new[] { ItemBillboardRequest.Envelope(258) }));
+        Assert.That(sent, Is.EqualTo(new[] { ItemBillboardRequest.Envelope(258), ItemBillboardRequest.Envelope(259) }));
     }
 
     [Test]

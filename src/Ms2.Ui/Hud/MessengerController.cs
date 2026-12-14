@@ -1315,6 +1315,8 @@ public sealed class MessengerController : UiController
     /// other list nothing. "hyperLinkRight" (:4762) hands the list to FUN_141a16b90, whose body is empty (nothing).
     /// STILL-OPEN: "moveToWeddingHall" (:4791) needs the wedding manager (not ported); it answers nothing.
     /// </summary>
+    static readonly char[] ExactTrueChars = { '1', 'o', 'O', 't', 'T' };
+
     public override IDictionary<string, object> GetUserData(string name, object[] args)
     {
         if (Model?.HasLocalPlayer != true) return null;
@@ -1355,7 +1357,7 @@ public sealed class MessengerController : UiController
         {
             string key = args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "";
             string exactText = args.Length > 1 ? Rt.ToString(args[1]) ?? "" : "";
-            bool exact = exactText.Equals("true", StringComparison.OrdinalIgnoreCase) || Formats.World.ReservedWords.Atoi(exactText) != 0;
+            bool exact = exactText.IndexOfAny(ExactTrueChars) >= 0;   // FUN_140718390 (packetlogger.cpp:180): any of 1 o O t T
             string text = args.Length > 2 ? Rt.ToString(args[2]) ?? "" : "";
             int value = (int)(uint)NumberText.ParseInt64W(args.Length > 3 ? Rt.ToString(args[3]) : "");
             Browser.SearchMeratMarket?.Invoke(key, exact, text, value);
@@ -1363,7 +1365,7 @@ public sealed class MessengerController : UiController
         }
         if (string.Equals(name, "itemSelect", StringComparison.OrdinalIgnoreCase))    // :4731-4750
         {
-            var parts = (args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "").Split(',');
+            var parts = (args.Length > 0 ? Rt.ToString(args[0]) ?? "" : "").Split(',', StringSplitOptions.RemoveEmptyEntries);   // FUN_14025a680 tokenizes: empty tokens are skipped
             if (parts.Length > 2 && parts[1] == "HongBao")
                 Browser.SendEnvelopeOpen?.Invoke(Ms2.Net.Packets.ItemBillboardRequest.Envelope(Formats.World.ReservedWords.Atoi(parts[2])));
             return null;

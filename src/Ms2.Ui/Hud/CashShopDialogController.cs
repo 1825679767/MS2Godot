@@ -210,6 +210,7 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
 
     void OnUnloaded()
     {
+        pendingBillProduct = null;
         ResetWaiting();
         ClearChildren();
         if (imagesSubscribed != null) imagesSubscribed.Ready -= OnBannerImage;
@@ -267,6 +268,11 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     void OnSaleListChanged()
     {
         if (Loaded) RefreshSaleProducts();
+        if (pendingBillProduct is int product && Loaded && !CloseAsked)
+        {
+            pendingBillProduct = null;
+            OpenBillDialog("OnUserBillDialog", new[] { product }, false);
+        }
     }
 
     void OnBalanceChanged(int amount)
@@ -670,7 +676,21 @@ public sealed class CashShopDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>FUN_141a16bb0 (uimessenger.cpp:2338): OpenBillDialog("OnUserBillDialog", {product}, false), a chat link's product.</summary>
-    public bool OpenProductBill(int productId) => OpenBillDialog("OnUserBillDialog", new[] { productId }, false);
+    public bool OpenProductBill(int productId)
+    {
+        // The client's shop already holds its catalog; here the controller is created by the click and its SaleProducts reply
+        // (sent on load) has not arrived yet, so the bill waits for the first list instead of opening with no rows.
+        if (state.SaleProducts.Count == 0 && state.FindSaleProduct(productId) == null)
+        {
+            pendingBillProduct = productId;
+            return true;
+        }
+        pendingBillProduct = null;
+        return OpenBillDialog("OnUserBillDialog", new[] { productId }, false);
+    }
+
+    /// <summary>The chat link's product waiting for the first SaleProducts list (<see cref="OpenProductBill"/>).</summary>
+    int? pendingBillProduct;
 
     static long CashTotal(IReadOnlyDictionary<int, long> pay) =>
         pay != null && pay.TryGetValue(0, out long v) ? v : 0;     // FUN_141037ea0 (:1027): the pay type 0 sum
