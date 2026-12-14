@@ -219,6 +219,11 @@ public class UgcBannerDialogTests
         Assert.That(dlg.OnCallback("onTimeReserve", new object[] { 12, true }), Is.True);
         Assert.That(dlg.PickedHours, Contains.Item(12));
         Assert.That(dlg.TotalPrice(), Is.EqualTo(firstAd.GetHourly(12)));
+        // GitHub issue #140: SetPriceText (uiugcbannerdialog.cpp:766-774) puts FUN_1418fec00(pay type 3, price, false) in
+        // m_labelMeso, the number with the merat icon (s_common_payment, uicommon.cpp:912-922)
+        Assert.That(dlg.PayType(), Is.EqualTo(3));
+        string fee = Ms2.Avm2.Rt.ToString(host.Get(host.Get(host.Entity, "m_labelMeso"), "htmlText"));
+        Assert.That(fee, Does.Contain("export_common_icon_merat"), "the fee label: " + fee);
 
         // ReserveBannerHours sends UgcBannerReserveRequest (mode 0x13)
         Assert.That(mgr.ReserveBannerHours(new[] { 12, 13 }, 20261207), Is.True);
@@ -237,6 +242,9 @@ public class UgcBannerDialogTests
         // Tooltip for time reserve slot returns formatted text
         var tip = dlg.GetTooltip(new object[] { "m_timeSlot12" });
         Assert.That(tip, Is.Not.Null);
+        // uiugcbannerdialog.cpp:472-475: the hour tooltip is 0x9b6 of the same FUN_1418fec00 price, with the merat icon
+        string tipText = (string)((AsTooltip)tip!)["text"];
+        Assert.That(tipText, Does.Contain("export_common_icon_merat"), "the hour tooltip: " + tipText);
     }
 
     /// <summary>Lists one 256x256 image in the banner folder.</summary>

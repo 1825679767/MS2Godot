@@ -434,8 +434,9 @@ public sealed class MeratMarketRegisterDialogController : ModalDialogController
         if (Selected != null)
         {
             long t = RegisterFee(addBase, Selected, feeStale);
-            feeText = UgcItemEditDialogController.FormatPrice(fee);
-            total = UgcItemEditDialogController.FormatPrice(t);
+            // uimeratmarketregisterdialog.cpp:920-921: FUN_1418fec00(3, fee/total, false), the merat icon
+            feeText = UgcItemEditDialogController.FormatPrice(Model, 3, fee);
+            total = UgcItemEditDialogController.FormatPrice(Model, 3, t);
         }
         else
         {

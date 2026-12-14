@@ -196,6 +196,8 @@ public class UgcBlueprintCreateDialogTests
         r.Type("Plan"); r.Pick(true); r.UploadUp = 0; r.Pick(false);
         Assert.That(r.C.OnCreateClick(), Is.True);
         Assert.That(r.Terms, Has.Count.EqualTo(1));
+        // uiitemblueprintcreatedialog.cpp:5409: FUN_1418fec00(fee currency 3, cost, false), the merat icon by the fee
+        Assert.That(r.Terms[0].Title, Does.Contain("export_common_icon_merat").And.Contain("3,000"));
         Assert.That(r.Closed, Does.Contain(UgcManager.UploadDialogId));
         r.Terms[0].Callback(1, r.Terms[0]);   // no keeps the form
         Assert.That(r.Sent, Is.Empty);

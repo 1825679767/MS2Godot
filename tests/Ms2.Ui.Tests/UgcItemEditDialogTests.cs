@@ -335,10 +335,28 @@ public class UgcItemEditDialogTests
         Assert.That(r.Terms, Has.Count.EqualTo(1));
         var box = r.Terms[0];
         Assert.That(box.ArgLong(0, -1), Is.EqualTo(100L * count));
+        // uiugcitemeditdialog.cpp:1809: FUN_1418fec00(design price type 1, price, false) puts the meso icon by the number
+        Assert.That(box.Title, Does.Contain("export_common_icon_meso_h21").And.Contain((100L * count).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)));
         Assert.That(r.Sent, Is.Empty, "nothing before the answer");
         box.InvokeCallback(0, null);
         Assert.That(r.Sent, Is.EqualTo(new[] { (1, count, "", 100L * count, 0) }));
         Assert.That(r.Sounds, Is.EqualTo(1));
+    }
+
+    /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926, FUN_1418fec90 :912-922), the price text of the item edit,
+    /// blueprint and merat market register fees (GitHub issue #140): the number with the currency's icon, meso 1, merat 3, and
+    /// pay type 10 the red merat icon only with feature 0x43.</summary>
+    [GameData]
+    [Test] public void ThePriceTextCarriesTheCurrencyIcon() {
+        Packs();
+        var model = new UiModel(GameTables.Shared(packs, "en"));
+        Assert.That(model.Tables.Common("s_common_payment"), Does.Contain("<img").IgnoreCase, "s_common_payment is the img markup");
+        string merat = UgcItemEditDialogController.FormatPrice(model, 3, 1500);
+        Assert.That(merat, Does.Contain("export_common_icon_merat").And.Contain("1,500"));
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 1, 20000), Does.Contain("export_common_icon_meso_h21").And.Contain("20,000"));
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 10, 5), Does.Contain("export_common_icon_merat"));
+        model.Features.Add(Feature.RedMerat);
+        Assert.That(UgcItemEditDialogController.FormatPrice(model, 10, 5), Does.Contain("export_common_icon_rbmerat"));
     }
 
     [GameData]

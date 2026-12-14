@@ -760,7 +760,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         }
         if (!Manager.IsCurrentUploadFile(image)) { Manager.Box?.Invoke(0x2e2, this, "noexist"); return false; }
         string voucher = price > 0 ? Voucher() : null;
-        string priceText = EditItemUid == 0 ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(price)) : "";
+        string priceText = EditItemUid == 0 ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), FormatPrice(Model, design.PriceType, price)) : "";   // uiugcitemeditdialog.cpp:1809
         string title = ClientFormat.Format(Model.Tables.Common(0x9d3) ?? "", priceText);
         string text = Model.Tables.Common(0x9cf) ?? "";
         var box = ShowTermsBox(0, title, text, voucher != null ? OnMeratPriceBox : OnMesoPriceBox);
@@ -779,8 +779,10 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
         return false;
     }
 
-    /// <summary>FUN_1418fec00(type, price): the price text. STILL-OPEN: the currency icon markup; the number only.</summary>
-    internal static string FormatPrice(long price) => price.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>FUN_1418fec00(type, price, false) (uicommon.cpp:926): the price text, the number with the currency's icon through
+    /// FUN_1418fec90 (s_common_payment, uicommon.cpp:912-922); the red merat icon only with feature 0x43.</summary>
+    internal static string FormatPrice(UiModel model, int type, long price) =>
+        Ms2.Ui.Shop.ShopController.FormatCurrencyPrice(model.Tables, model.IsFeatureEnabled(Feature.RedMerat), type, price);
 
     /// <summary>OnMesoPriceBox (@0x141b459d0): yes in the screenshot mode asks the screenshot box (FUN_141b461b0); else the upload sent.</summary>
     bool OnMesoPriceBox(int button, MessageBoxData box)

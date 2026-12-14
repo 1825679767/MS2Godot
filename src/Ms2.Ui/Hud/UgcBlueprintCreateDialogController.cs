@@ -157,7 +157,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         {
             ["ugcNameDefaultText"] = ClientFormat.Format(ByKey("s_ugc_itemedit_input_name"), min, max),
             ["ugcNameLengthMax"] = max,
-            ["createFee"] = UgcItemEditDialogController.FormatPrice(Fee.Cost),
+            ["createFee"] = UgcItemEditDialogController.FormatPrice(Model, Fee.Currency, Fee.Cost),
         };
         Host.Invoke(Host.Entity, "initData", (object)data);
         Viewer = new UgcBlueprintImageViewer(Manager);
@@ -292,7 +292,7 @@ public sealed class UgcBlueprintCreateDialogController : UiController
         string name = Name();
         if (BanText(name) is { } banned) { ShowData(MessageBoxQueue.Create(0, banned, null, "")); return false; }
         var item = Upload.ItemUid > 0 ? FindItem(Upload.ItemUid) : null;
-        string price = item == null ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), UgcItemEditDialogController.FormatPrice(Fee.Cost)) : "";
+        string price = item == null ? ClientFormat.Format(ByKey("s_ugc_item_edit_terms_price"), UgcItemEditDialogController.FormatPrice(Model, Fee.Currency, Fee.Cost)) : "";
         ShowTermsBox(10, ClientFormat.Format(ByKey("s_ugc_item_edit_terms"), price), ByKey("s_ugc_edit_terms_text_content"), OnTermsAnswer);
         return true;
     }
