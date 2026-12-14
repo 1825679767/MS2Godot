@@ -91,6 +91,21 @@ public partial class NpcMoveCheck : Node3D
             int first = npcs.WalkReplays;
             npcs.Process(0.016f);
             Check(npcs.WalkReplays == first, $"the walk state played Run_ again on its second frame: replays {npcs.WalkReplays - first}");
+
+            // a pet takes CPet::vfunc_97 (petactor.cpp:263-284): its own scale against its row's model scale, so a pet of row scale
+            // 0.45 added at scale 1 (the row's) runs Run_ at the row's anispeed, where PCBase's rate (1 against 0.45) gave 0.5; one
+            // added at 0.9, twice its row's, runs at 0.5 (PCBase's: 1 against 0.9, 0.944)
+            foreach (var (obj, petScale, rateWant) in new[] { (3, 1f, 1f), (4, 0.9f, 0.5f) })
+            {
+                row.Scale = 0.45f;
+                var pet = new FieldAddPet(obj, npcId, npcId, System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, petScale, 9000 + obj);
+                npcs.Add(new NpcAddedEvent(0, pet.AsNpc()) { Pet = pet });
+                row.Scale = scale0;
+                Block(0, 0, obj: obj);
+                Block(0, 100, (short)run, obj: obj);
+                Check(Mathf.Abs(npcs.AnimSpeed(obj) - row.AniSpeed * rateWant) < 0.001f,
+                    $"the pet of row scale 0.45 at scale {petScale} runs Run_ at {npcs.AnimSpeed(obj)}, want anispeed {row.AniSpeed} x {rateWant}");
+            }
         }
         // the scale rate's branches (buff scale against model scale)
         foreach (var (buff, model, rateWant) in new[] { (1f, 1f, 1f), (1f, 3f, 1.5f), (1f, 1.5f, 2f - 1f / 1.5f), (1f, 0.5f, 0.5f), (1f, 0.8f, 1f - 0.2f / 1.6f), (1f, 0.4f, 0.5f) })

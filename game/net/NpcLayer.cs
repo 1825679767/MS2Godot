@@ -77,6 +77,8 @@ public sealed partial class NpcLayer
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
+        /// <summary>The npc row's model scale (m_spNpcData's m_model.m_fScale), the base of a pet's scale rate (<see cref="ScaleRateOf"/>).</summary>
+        public float RowScale = 1f;
         public Godot.Vector3 Target; public float TargetYaw; public int Sequence = -1; public string Playing = "";
         public short AnimKey;                     // m_nDE8: the last sync block's sequence key, 0 until one came (CNpc ctor, :509)
         public string OwnerEffect = "";           // m_strEC8: the owner effect (NpcNotice mode 1)
@@ -102,7 +104,7 @@ public sealed partial class NpcLayer
         public Func<string, float> SequenceLength;                   // GetAnimationDuration on this body, made on the first spawn
         public float RowAniSpeed = 1f, BuffA8 = 1f, BuffRatio = 1f;   // the row's anispeed; the buff list's scale multiplier (m_fScaleA8) and the eased scale ratio
         public readonly Ms2.Ui.Skills.NpcRegenState Regen = new();   // StateRegen (0x17): the hide, Regen_A, the regen effect and line, then idle
-        public float AniSpeed = 1f, TurnCap;      // the Run_ speed (the row's anispeed times ScaleRate) and rotationSpeed (the turn cap, degrees per second)
+        public float AniSpeed = 1f, TurnCap;      // the Run_ speed (the row's anispeed times ScaleRateOf) and rotationSpeed (the turn cap, degrees per second)
         public bool Placeholder, Dead;
         public bool QuestMasked;                  // m_nEB8: the field's quest mask table has a mask for the npc (CNpc init, :2106)
         public bool OptionHidden;                 // CPet::vfunc_53 (:293-297): FUN_140b10150 held at the last once-a-second check (the pet options)
@@ -548,7 +550,8 @@ public sealed partial class NpcLayer
         var model = ModelFor(row, kfm);
         var root = new Node3D { Name = $"Npc{n.ObjectId}" };
         float scaleAc = e.Pet?.ScaleAc(row.Scale) ?? row.Scale;
-        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, AniSpeed = row.AniSpeed * ScaleRate(1f, scaleAc), RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
+        var i = new Inst { Root = root, Model = model, Kfm = kfm, NpcId = n.NpcId, Target = Placed(n.Position), TargetYaw = n.Rotation.Z, RowAniSpeed = row.AniSpeed, TurnCap = row.RotationSpeed, ScaleAc = scaleAc, RowScale = row.Scale, Pet = e.Pet != null, PetOwner = e.Pet?.OwnerId ?? 0, PetAdd = e.Pet };
+        i.AniSpeed = row.AniSpeed * ScaleRateOf(i, 1f);
         i.DeadAction = row.RandomDeadDefaultAction(crtRand);
         i.Level = n.Level == 0 ? row.Level : (ushort)n.Level;
         if (model != null)
@@ -1787,7 +1790,7 @@ public sealed partial class NpcLayer
     /// in the state plays the block's sequence again at 1.</summary>
     void WalkStep(Inst i)
     {
-        if (!i.Walk.Tick(i.MoveRate, ScaleRate(i.BuffA8, i.ScaleAc)) || i.Model == null || i.Sequence < 0) return;
+        if (!i.Walk.Tick(i.MoveRate, ScaleRateOf(i, i.BuffA8)) || i.Model == null || i.Sequence < 0) return;
         Play(i, i.Sequence, Ms2.Net.Replay.NpcWalkRate.ReplaySpeed, true);
         WalkReplays++;
         if (LiveSession.LiveCheck) GD.Print($"live: npc {i.Talk.ObjectId} walk replay {i.Playing} at {Ms2.Net.Replay.NpcWalkRate.ReplaySpeed} (move rate {i.MoveRate:0.###}, scale rate {i.Walk.Scale:0.###})");
@@ -2169,7 +2172,7 @@ public sealed partial class NpcLayer
     public void SetBuffScale(int id, float a8, float dt)
     {
         if (!inst.TryGetValue(id, out var i) || i.Visual == null || i.Placeholder) return;
-        if (a8 != i.BuffA8) { i.BuffA8 = a8; i.AniSpeed = i.RowAniSpeed * ScaleRate(a8, i.ScaleAc); }
+        if (a8 != i.BuffA8) { i.BuffA8 = a8; i.AniSpeed = i.RowAniSpeed * ScaleRateOf(i, a8); }
         if (i.BuffRatio == a8) return;
         i.BuffRatio = Ms2.Ui.Skills.BuffScale.Ease(i.BuffRatio, a8, dt);
         i.Visual.Scale = Godot.Vector3.One * (i.ScaleAc * i.BuffRatio);
@@ -3660,14 +3663,15 @@ public sealed partial class NpcLayer
     /// (:790-806), its other reader, is reached only through a state's vfunc_10 (StateWalkNPC::vfunc_10, statewalk.cpp:466-469), which
     /// State::vfunc_4 does not call for a CNpc (state.cpp:603-608) and nothing else calls for one.
     /// </summary>
-    public static float ScaleRate(float buff, float model)
-    {
-        if (buff == model) return 1f;
-        if (model / 2f > buff) return 1.5f;
-        if (buff < model) return 2f - buff / model;
-        if (model * 2f < buff) return 0.5f;
-        return 1f - (buff - model) / (model * 2f);
-    }
+    public static float ScaleRate(float buff, float model) => Ms2.Net.Replay.NpcScaleRate.Pc(buff, model);
+
+    /// <summary>
+    /// The npc's vfunc_97 at the buff multiplier <paramref name="a8"/>: PCBase's (<see cref="ScaleRate"/>) for an npc, CPet's
+    /// (@0x140b0f9d0, unit_140b0f4c0_petactor.cpp:263-284, <see cref="Ms2.Net.Replay.NpcScaleRate.Pet"/>) for a pet, whose base is
+    /// its row's model scale and whose current scale is its own unless a scale buff is on.
+    /// </summary>
+    static float ScaleRateOf(Inst i, float a8) =>
+        i.Pet ? Ms2.Net.Replay.NpcScaleRate.Pet(a8, i.ScaleAc, i.RowScale) : Ms2.Net.Replay.NpcScaleRate.Pc(a8, i.ScaleAc);
 
     /// <summary>
     /// CNpc::TurnTowardTargetYaw (@0x141099170): the yaw turns toward the target at the rate that would close the gap in 0.1 s, capped by the
