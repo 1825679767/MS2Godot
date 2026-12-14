@@ -2058,6 +2058,14 @@ public sealed class EquipApplier
             if (GodotObject.IsInstanceValid(f.Player)) yield return (f.Player, f.Playing);
     }
 
+    /// <summary>The kfm file and the sequence id each kfm model worn on <paramref name="bodyModel"/> plays; for checks.</summary>
+    internal static IEnumerable<(AnimationPlayer Player, KfmFile Kfm, int PlayingId)> KfmStates(Node bodyModel)
+    {
+        if (bodyModel == null || !kfmFollows.TryGetValue(bodyModel, out var list)) yield break;
+        foreach (var f in list)
+            if (GodotObject.IsInstanceValid(f.Player)) yield return (f.Player, f.Kfm, f.PlayingId);
+    }
+
     /// <summary>
     /// A worn kfm model (CKfmModel) and its sequences by the name its actor manager gives them: NiSequenceData::GetName of
     /// each sequence it loaded (AnimationService::CacheSequenceNames, AnimationService.cpp:1785-1820). A kfm row with a
@@ -2072,6 +2080,7 @@ public sealed class EquipApplier
         public string Playing;
         public int PlayingId = -1;
         readonly KfmFile kfm;
+        public KfmFile Kfm => kfm;
         readonly ModelData md;
         readonly Func<KfmFile.Sequence, KfAnimation> load;
         readonly string what;
@@ -2082,6 +2091,7 @@ public sealed class EquipApplier
         {
             Player = player; this.kfm = kfm; this.md = md; this.load = load; this.what = what;
             has = n => names.ContainsKey(n);
+            endHold = Callable.From(EndHold);
         }
 
         public void Follow(string weaponSequence, string prefix, string name, float speed)
@@ -2102,11 +2112,35 @@ public sealed class EquipApplier
                 lib.AddAnimation(seq, anim);
                 names[seq] = (s, null);
             }
-            // the kfm's transition from the sequence it plays (NiKFMTool::GetTransition); STILL-OPEN: a BLEND is crossfaded
-            // here, not held on the destination's first frame as the body's PlaySequence does
-            float blend = PlayingId < 0 ? 0 : kfm.GetTransition(PlayingId, s.Id)?.Duration ?? 0;
-            Player.Play(seq, blend, speed);
+            // the kfm's transition from the sequence it plays (NiKFMTool::GetTransition, NiActorManager.cpp:624). A BLEND
+            // starts the destination as TRANSDEST on its first frame while the source eases out (NiControllerSequence::
+            // StartBlend, NiControllerSequence.cpp:1096-1117); it plays from that frame when the blend ends
+            // (NiControllerSequence.cpp:389-406), as the body's PlaySequence holds it. A CROSSFADE plays both.
+            var tr = PlayingId < 0 ? null : kfm.GetTransition(PlayingId, s.Id);
+            float blend = tr?.Duration ?? 0;
+            holding = tr?.Type == KfmFile.TransitionType.Blend && blend > 0 && Player.IsInsideTree();
+            Player.Play(seq, blend, holding ? 0 : speed);
             Playing = seq; PlayingId = s.Id;
+            if (!holding) return;
+            holdSpeed = speed;
+            pendingHolds++;
+            Player.GetTree().CreateTimer(blend).Connect(SceneTreeTimer.SignalName.Timeout, endHold, (uint)GodotObject.ConnectFlags.OneShot);
+        }
+
+        // a BLEND's held destination: whether the last play holds, the speed it then plays at, and the hold timers not yet
+        // run out (a later play while one runs starts its own; only the last one to end starts the destination)
+        bool holding;
+        float holdSpeed;
+        int pendingHolds;
+        readonly Callable endHold;
+
+        /// <summary>The end of a BLEND: the held destination starts from its first frame at its rate.</summary>
+        void EndHold()
+        {
+            if (--pendingHolds > 0 || !holding || !GodotObject.IsInstanceValid(Player)) return;
+            holding = false;
+            Player.Play(Playing, 0, holdSpeed);
+            Player.Seek(0, true);
         }
 
         Dictionary<string, (KfmFile.Sequence, KfAnimation)> Names()

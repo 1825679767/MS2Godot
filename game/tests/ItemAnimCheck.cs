@@ -92,6 +92,7 @@ public partial class ItemAnimCheck : Node
             v.Free();
         }
         await Stance(packs, mb, md, fails);
+        await BlendHold(packs, mb, md, fails);
         await Cost(packs, mb, md, fails);
     }
 
@@ -170,6 +171,59 @@ public partial class ItemAnimCheck : Node
         GD.Print($"stance cost: {rigs.Count} rigs toggled 100 times, {sbytes} managed bytes");
         if (sbytes > 0) fails.Add($"stance: toggling the stance allocates {sbytes} managed bytes");
         foreach (var v in crowd) v.Free();
+    }
+
+    /// <summary>
+    /// A worn kfm model follows the body's sequences with its own kfm's transitions (CKfmModel's actor manager,
+    /// NiActorManager.cpp:624). A BLEND holds the destination on its first frame while the source eases out
+    /// (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117) and plays it from that frame when the blend
+    /// ends (:389-406). The pilot meow helmet (11300136, a kfm cap whose Idle_A and Attack_Idle_A change by a BLEND of 0.1 s;
+    /// ItemKfmBlendSweepTests counts them all) follows a list of sequences; at each change whose transition is a BLEND the
+    /// destination must stand at 0 with play speed 0 half way through the blend, and play on from 0 after it. Before, the
+    /// destination played at once (crossfaded), so it stood past 0 half way through.
+    /// </summary>
+    async System.Threading.Tasks.Task BlendHold(PackSet packs, ModelBuilder mb, ModelData md, List<string> fails)
+    {
+        var v = mb.Build(md, "Holder"); AddChild(v);
+        new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = 11300136, Uid = 11300136, Slot = EquipSlot.CP } });
+        await Frames(2);
+        var body = v.GetNode("Model");
+        int blends = 0, others = 0;
+        long bytes = 0; int follows = 0;
+        foreach (string seq in new[] { "Idle_A", "Attack_Idle_A", "Idle_A", "Attack_Idle_A", "Idle_A" })
+        {
+            var before = EquipApplier.KfmStates(body).ToList();
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            EquipApplier.FollowKfms(body, "", "", seq, 1f);
+            bytes += GC.GetAllocatedBytesForCurrentThread() - b0; follows++;
+            var after = EquipApplier.KfmStates(body).ToList();
+            float hold = 0;
+            for (int i = 0; i < after.Count && i < before.Count; i++)
+            {
+                if (before[i].PlayingId < 0 || after[i].PlayingId == before[i].PlayingId) continue;
+                var tr = after[i].Kfm.GetTransition(before[i].PlayingId, after[i].PlayingId);
+                if (tr?.Type == Ms2.Formats.Model.KfmFile.TransitionType.Blend && tr.Duration > 0) hold = Math.Max(hold, tr.Duration);
+                else others++;
+            }
+            if (hold <= 0) { await Frames(3); continue; }
+            blends++;
+            await ToSignal(GetTree().CreateTimer(hold * 0.5), SceneTreeTimer.SignalName.Timeout);
+            foreach (var (p, _, _) in after)
+            {
+                double pos = p.CurrentAnimationPosition; float sp = p.GetPlayingSpeed();
+                if (pos > 0.0001 || sp != 0) fails.Add($"blend hold {seq}: half way through the {hold:0.###} s blend the destination is at {pos:0.###} playing at {sp}");
+            }
+            await ToSignal(GetTree().CreateTimer(hold * 0.5 + 0.2), SceneTreeTimer.SignalName.Timeout);
+            foreach (var (p, _, _) in after)
+            {
+                double pos = p.CurrentAnimationPosition; float sp = p.GetPlayingSpeed();
+                GD.Print($"blend hold {seq}: {hold:0.###} s blend, 0.2 s after it {p.CurrentAnimation} at {pos:0.###} playing at {sp}");
+                if (pos <= 0.0001 || sp != 1) fails.Add($"blend hold {seq}: after the blend the destination is at {pos:0.###} playing at {sp}");
+            }
+        }
+        GD.Print($"blend hold: {blends} BLEND changes held, {others} other changes; {bytes / Math.Max(1, follows)} managed bytes per follow");
+        if (blends == 0) fails.Add("blend hold: the helmet's sequence changes had no BLEND transition");
+        v.Free();
     }
 
     /// <summary>
