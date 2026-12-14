@@ -157,12 +157,15 @@ public sealed class QuestGuideController : UiController
     }
 
     /// <summary>vfunc_43 (uiquesteventlistener.cpp:381): UIDialog's, then ApplyAlignment (:1073) with CAlignmentInfo(6, 0, 330):
-    /// top right, 330 down, by the dialog's size.</summary>
+    /// top right, <see cref="TopOffset"/> down, by the dialog's size.</summary>
     public override void Layout(double stageW, double stageH)
     {
         base.Layout(stageW, stageH);
-        Host.Align(Host.Entity, 6, 0, 330);
+        Host.Align(Host.Entity, 6, 0, TopOffset);
     }
+
+    /// <summary>CAlignmentInfo(6, 0, 330) (uiquesteventlistener.cpp:1073): how far down the stage the guide's top sits.</summary>
+    public const int TopOffset = 330;
 
     /// <summary>
     /// BuildAll (uiquesteventlistener.cpp:730): clearAll, AddMission, then buildAll with every tracked quest in progress
