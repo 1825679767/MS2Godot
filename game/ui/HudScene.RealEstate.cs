@@ -48,6 +48,9 @@ public partial class HudScene
         {
             homeOpenListPending = true;
             minimapSide?.SetReportVisible(MinimapController.IsPlotReportable(live.CubeMap?.Owner ?? 0, live.OwnAccountId));
+            // the game menu's home entry reads the owner too (UpdateContractAndHomeMenu, uigamemenudialog.cpp:1162-1175): the menu
+            // loads after LoadUgcMap in the client, here it is up already with the owner still 0 from the field reset
+            gameMenu?.UpdateHomeMenu();
             if (HomeMenuOpen) HomeMenuEntry.RefreshOnUgcMap(homeMenu);
         };
         live.HomeInfoApplied += onInfo;
