@@ -5676,6 +5676,7 @@ public partial class HudScene : Node, IUiStageHost
         c.BankAllowed = item => store?.Storable(item) ?? true;       // the open bank heads the right-click dialogs (0x4e47)
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);
+        c.FittingDollCanEquip = item => fittingDoll?.CanEquipFromInventory(item) ?? false;   // FUN_14140d350
         c.ItemDragStarted += item => fittingDoll?.OnInventoryDragStart(item);
         c.ItemDragEnded += () => fittingDoll?.OnInventoryDragEnd();
         c.LockSelect = item => itemLock?.SelectFromInventory(item);

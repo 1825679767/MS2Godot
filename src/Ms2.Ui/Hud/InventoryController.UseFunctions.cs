@@ -44,7 +44,7 @@ public sealed partial class InventoryController
 
     /// <summary>
     /// The ported handlers of RegisterItemUseFuncs by the item's function name: their result (UseItem returns it), or null
-    /// for a name whose use opens a window of its own (UseItem then raises it; the names are the function sweep's reviewed list).
+    /// for a name with no handler here or whose host delegate is unset (UseItem then raises notifySlotUse; the game scene wires every one, see the function sweep).
     /// </summary>
     internal bool? OwnUse(Item item)
     {

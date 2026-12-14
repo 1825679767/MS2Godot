@@ -52,7 +52,7 @@ public sealed class EquipmentSlots
     /// FUN_1411ec190's loop: for each of the model's group types, the slot FUN_141420990 gives (the type itself; 0x13 the item's
     /// own slot; 0 skipped) gets the item at the layer, a later item replacing an earlier one; the slot is marked shown for the
     /// first group only (m_bShown[layer] = i == 0, equipment.cpp:2191). An 0x13 group of an
-    /// item whose m_68 is 0 would take FUN_141420b30's slot (the ring pair 4 or 5, unit_141420a70.cpp); a worn record item never
+    /// item whose m_68 is 0 would take FUN_141420b30's slot (the hand pair 4 (LH) or 5 (RH), unit_141420a70.cpp); a worn record item never
     /// has m_68 0: the client sets it from the packet's slot byte before the item is worn (scenestategame.cpp:3101, :11239), so
     /// <paramref name="ownSlot"/> is always the slot and that branch is not reached.
     /// </summary>

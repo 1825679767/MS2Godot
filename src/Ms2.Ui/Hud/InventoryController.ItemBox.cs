@@ -11,7 +11,7 @@ namespace Ms2.Ui.Hud;
 /// @0x140d22430. Nothing is sent or used up here before the server answers: the plain use goes through
 /// <see cref="RequestUseItem"/>, the multi open to the window of <see cref="OpenMultiBox"/>.
 /// The shut down drop box list (CGameEventValueManager::ShutdownDropBox) only gates the drop table's box lists, not this use path:
-/// it is the note of <see cref="Ms2.Ui.Items.IndividualDropTable"/> (itemdroptable.cpp:1094-1298 are its only readers).
+/// it is the note of <see cref="Ms2.Ui.Items.IndividualDropTable"/> (itemdroptable.cpp:1094, :1174, :1214, :1247, :1298, :1431 and :1664 are its only readers).
 /// </summary>
 public sealed partial class InventoryController
 {

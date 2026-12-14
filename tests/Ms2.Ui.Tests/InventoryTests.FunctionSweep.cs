@@ -1,4 +1,5 @@
 using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -7,50 +8,114 @@ namespace Ms2.Ui.Tests;
 public partial class InventoryTests
 {
     /// <summary>
-    /// Every function name of the data (restore and GMS2), used through UseItem with no window wired: a name the client's
+    /// Every function name of the data (restore and GMS2), used through UseItem with no host delegate wired: a name the client's
     /// RegisterItemUseFuncs lacks is the plain use request FUN_140a63880(item, "") (UseItem, unit_140d1ae30_itemfunctiondispatch.cpp:526),
-    /// so the server does the rest; a name it has runs its own handler, which the controller either ran (a box, a send, a
-    /// window hook) or raised for its window to answer (<see cref="ItemFunctionSweepTests"/> lists the table).
+    /// so the server does the rest; a name it has runs its ported handler, which with its host delegate unset (an unwired test,
+    /// offline) raises "notifySlotUse" instead (<see cref="ItemFunctionSweepTests"/> lists the table). The raised ones must be
+    /// <see cref="HostHookNames"/>, the names whose handler needs a host delegate.
     /// </summary>
     [Test]
     [GameData]
     public void EveryItemFunctionNameOfTheDataIsUsedThroughItsHandlerOrThePlainRequest()
+    {
+        var plainWrong = new List<string>();
+        var raisedNames = new List<string>();
+        foreach (var (name, id) in FirstItemPerFunction())
+        {
+            var (c, _, item, sent, _, raised) = UseSetup(name, id);
+            InventoryController.ClearLimitedUses();
+            c.UseItem(item, true);
+            if (!InventoryController.OwnUseFunctions.Contains(name))
+            {
+                if (!sent.SequenceEqual(new[] { (50L, "") }) || raised.Count != 0) plainWrong.Add($"{name} (sent {sent.Count}, raised {raised.Count})");
+            }
+            else if (raised.Contains("notifySlotUse")) raisedNames.Add(name);
+        }
+        TestContext.Out.WriteLine("raised with no host delegate wired: " + string.Join(", ", raisedNames));
+        Assert.That(plainWrong, Is.Empty, "a name outside the client's table is the plain use request");
+        Assert.That(raisedNames.Except(HostHookNames), Is.Empty, "a name raised with no host delegate must be one whose ported handler needs one");
+    }
+
+    /// <summary>
+    /// The same names with the host delegates HudScene.OpenInventory wires (stubs here): every name of the client's table the data
+    /// uses has a ported handler that answers, so nothing is raised ("notifySlotUse" is only the unwired fallback; the game
+    /// scene does not answer it). A blueprint gets a UGC record, as the client's handler reads it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryRegisteredItemFunctionNameOfTheDataHasAPortedHandlerThatAnswers()
+    {
+        var unanswered = new List<string>();
+        var used = 0;
+        foreach (var (name, id) in FirstItemPerFunction())
+        {
+            if (!InventoryController.OwnUseFunctions.Contains(name)) continue;
+            var (c, _, item, _, _, raised) = UseSetup(name, id);
+            WireHostHooks(c);
+            if (name == "BlueprintImport") { item.Record.HasUgc = true; item.Record.Ugc = new UgcLook { Uid = 5 }; }
+            InventoryController.ClearLimitedUses();
+            c.UseItem(item, true);
+            used++;
+            if (raised.Contains("notifySlotUse")) unanswered.Add(name);
+        }
+        Assert.That(used, Is.GreaterThan(0), "the data has items of the client's table");
+        Assert.That(unanswered, Is.Empty, "a registered name with its host delegates wired is answered by its ported handler");
+    }
+
+    static SortedDictionary<string, int> FirstItemPerFunction()
     {
         var packs = Packs();
         var items = NewModel().Tables.Items;
         var first = new SortedDictionary<string, int>(StringComparer.Ordinal);
         foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
             if (items.Get(id) is { HasFunction: true } d && !first.ContainsKey(d.FunctionName)) first[d.FunctionName] = id;
-        var plainWrong = new List<string>();
-        var raisedNames = new List<string>();
-        foreach (var (name, id) in first)
-        {
-            var (c, _, item, sent, _, raised) = UseSetup(name, id);
-            InventoryController.ClearLimitedUses();
-            c.UseItem(item, true);
-            bool own = InventoryController.OwnUseFunctions.Contains(name);
-            if (!own)
-            {
-                if (!sent.SequenceEqual(new[] { (50L, "") }) || raised.Count != 0) plainWrong.Add($"{name} (sent {sent.Count}, raised {raised.Count})");
-            }
-            else if (raised.Contains("notifySlotUse")) raisedNames.Add(name);
-        }
-        TestContext.Out.WriteLine("raised with no window wired: " + string.Join(", ", raisedNames));
-        Assert.That(plainWrong, Is.Empty, "a name outside the client's table is the plain use request");
-        Assert.That(raisedNames.Except(WindowNames), Is.Empty, "a name raised with no window must be one reviewed to have its window hook in the game scene");
+        return first;
     }
 
-    /// <summary>The names of the client's table (RegisterItemUseFuncs, itemfunctiondispatch.cpp:373) whose handler opens a
-    /// window or starts a mode the controller does not own (UseItem :490 looks the name up, the handler runs
-    /// there): the controller raises "notifySlotUse" and the game scene's hook (HudScene) answers. The restore and GMS2 data
-    /// each use a subset (QuestStart only in GMS2, ItemMergeRevert and the Lullu boxes only in restore).</summary>
-    static readonly string[] WindowNames =
+    /// <summary>The host delegates of the ported handlers (HudScene.OpenInventory, WireQuestItems, WireOpenMassive), as stubs.</summary>
+    static void WireHostHooks(InventoryController c)
+    {
+        c.RevertOpen = _ => { };
+        c.OpenMultiBox = (_, _, _, _) => { };
+        c.OpenSelectBox = _ => { };
+        c.BlueprintOpenAnswer = (_, _) => true;
+        c.OpenBlueprintCreate = _ => { };
+        c.CallAirTaxi = () => { };
+        c.CashCallUse = (_, _) => true;
+        c.RecallGuild = _ => true;
+        c.RecallWedding = _ => true;
+        c.SelectSuperChat = _ => { };
+        c.ToggleFishing = _ => { };
+        c.CheckCreateReactor = _ => 0;
+        c.OpenGachaBox = _ => { };
+        c.OpenLulluBox = _ => { };
+        c.OpenPetExtraction = _ => { };
+        c.OpenInteriorBuild = _ => { };
+        c.OpenPetBox = _ => { };
+        c.OpenPetTraining = _ => { };
+        c.OpenExchangeScroll = _ => { };
+        c.OpenExtractionScroll = _ => { };
+        c.OpenBillboard = _ => { };
+        c.OpenInstrument = _ => { };
+        c.DungeonRewardCount = _ => (0, 1);
+        c.CanAcceptQuest = _ => true;
+        c.QuestStateKnown = () => true;
+        c.OpenWebPageHost = (_, _) => { };
+        c.OpenMassiveWorld = () => new OpenMassiveFacts(false, true, 0, 0, true, 0, 0, 0, 0, 0);
+        c.ChangeBeautyWorld = () => new ChangeBeautyFacts(true, 1f, false, false, false, false, false, 0, 0);
+    }
+
+    /// <summary>The names of the client's table (RegisterItemUseFuncs, itemfunctiondispatch.cpp:373) whose ported handler runs
+    /// through a host delegate of the game scene (a window to open, a send, a world fact): with the delegate unset the
+    /// controller raises "notifySlotUse" and the use is not answered. The restore and GMS2 data each use a subset (QuestStart only
+    /// in GMS2, ItemMergeRevert and the Lullu boxes only in restore).</summary>
+    static readonly string[] HostHookNames =
     {
         "BlueprintImport", "CallAirTaxi", "CallBlackMarket", "CallMedic", "CreateReactor", "FishingRod", "InstallBillBoard",
         "ItemChangeBeauty", "ItemExchangeScroll", "ItemExtraction", "ItemMergeRevert", "OpenBank", "OpenDungeonItemBox",
-        "OpenGachaBox", "OpenInstrument", "OpenItemBox", "OpenItemBoxLullu", "OpenItemBoxLulluSimple", "OpenMassive", "OpenWebPage",
-        "PetExtraction", "PetTraining", "QuestScroll", "QuestStart", "RecallGuild", "RecallWedding", "SelectItemBox", "SuperWorldChat",
-        "UGCMapPackage", "WeddingChat",
+        "OpenGachaBox", "OpenInstrument", "OpenItemBox", "OpenItemBoxLullu", "OpenItemBoxLulluSimple", "OpenMassive", "OpenPetBox",
+        "OpenWebPage", "PetExtraction", "PetTraining", "QuestScroll", "QuestStart", "RecallGuild", "RecallWedding", "SelectItemBox",
+        "SuperWorldChat", "UGCMapPackage", "WeddingChat",
     };
 
     /// <summary>InvenSlot::vfunc_0 (invenslot.cpp:1521-1548): an ItemExchangeScroll item's tooltip is the compare tooltip of its

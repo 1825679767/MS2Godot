@@ -304,6 +304,34 @@ public class FittingDollDialogTests
         Assert.That(r.C.IsDragSlot("FittingDollDialog.99"), Is.False);
     }
 
+    /// <summary>InvenSlot::FUN_14140d350 (invenslot.cpp:1938-1950) on the male non-skin doll: an equipment item whose skin kind
+    /// and gender fit is taken; a skin item, a female only item, a non-equipment item and no item are not.</summary>
+    [GameData]
+    [Test]
+    public void TheDollTakesAnItemOfItsSkinKindAndGenderOnly()
+    {
+        var r = new Rig();
+        int fits = 0, skin = 0, female = 0, plain = 0;
+        for (int id = 11400001; id <= 11400400; id++)
+        {
+            var d = r.T.Items.Get(id);
+            if (d == null || d.Type != 1) continue;
+            if (fits == 0 && !d.HasSkinType && d.IsGenderAllowed(1)) fits = id;
+            if (skin == 0 && d.HasSkinType && d.IsGenderAllowed(1)) skin = id;
+            if (female == 0 && !d.HasSkinType && !d.IsGenderAllowed(1)) female = id;
+        }
+        for (int id = 20000001; id <= 20000400 && plain == 0; id++)
+            if (r.T.Items.Get(id) is { Type: not 1 }) plain = id;
+        Assert.That(fits, Is.Not.EqualTo(0), "an item the doll takes in this data");
+        Items.Item Make(int id) => Items.Item.Create(r.T.Items, id, 1);
+        Assert.That(r.C.CanEquipFromInventory(Make(fits)), Is.True);
+        Assert.That(r.C.CanEquipFromInventory(null), Is.False);
+        if (plain != 0) Assert.That(r.C.CanEquipFromInventory(Make(plain)), Is.False, "not an equipment item");
+        if (skin != 0) Assert.That(r.C.CanEquipFromInventory(Make(skin)), Is.False, "a skin item on a game doll");
+        if (female != 0) Assert.That(r.C.CanEquipFromInventory(Make(female)), Is.False, "a female only item on a male doll");
+        Assert.That(plain != 0 || skin != 0 || female != 0, Is.True, "at least one refused kind exists in this data");
+    }
+
     [GameData]
     [Test]
     public void SingleSlotDragBagToDollAndDollToBagSendsMode2AndMode7()
