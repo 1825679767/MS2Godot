@@ -71,7 +71,9 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// OnSkillSync @0x141718150 (:3361): another cast than the actor's running one is started as OnSkillUse starts it (serial 0,
     /// the packet's float speed in the new record's +0x74, :3391); the
     /// running one takes the record rotation (m_kRot), PCBase::vfunc_22(move) and, in StateSkill, FUN_1417ec630(A, B) (<see cref="RemotePcStates.SkillSync"/>).
-    /// STILL-OPEN: an npc's sync plays its sequence again even for the cast record it holds (<see cref="NpcLayer.BeginCast"/>).
+    /// An npc's sync goes through <see cref="PlayCast"/>, which plays nothing for a cast the npc has recorded; the held-cast update
+    /// is not ported for npcs, as retail never sends an npc SkillSync (NpcSkillSyncCensusTests: none in the KMS2 and GMS2 sniffs,
+    /// and both servers send it only from a player's own skill packet).
     /// </summary>
     void OnSkillSync(SkillSync s)
     {
