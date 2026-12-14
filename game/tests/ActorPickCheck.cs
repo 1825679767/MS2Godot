@@ -146,7 +146,7 @@ public partial class ActorPickCheck : Node3D
         fill();
         into.Clear();
         nowMs += 1000;
-        DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, () => 16383, into, default, null, traced ? trace : null);
+        DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, () => 16383, into, default, null, trace: traced ? trace : null);
         foreach (var fx in into) if (fx.ActorId == 0) return fx.At;
         return null;
     }
@@ -563,6 +563,7 @@ public partial class ActorPickCheck : Node3D
             Check(ActorPick.PartsMade == made, $"bench {name}: repeat picks made pick data ({ActorPick.PartsMade - made})");
             GD.Print($"actor pick bench: {name}: {cold[30]:F0} ns first pick in a frame (median of 60), {best:F0} ns a repeat pick, {ActorPick.LastMeshes} mesh(es), {ActorPick.LastRecords} record(s), {bytes} B per 200");
         }
+        await CrowdCold();
         // a whole record with the trace, as the layer runs it
         var d = new SkillDamage { Mode = 1, OwnerId = Self, SkillId = skill, Level = 1, Motion = 0, AttackPoint = 0 };
         d.Targets.Add(new HitTarget(BlackBean, new[] { new Hit(0, 10) }, default, default));
@@ -573,7 +574,7 @@ public partial class ActorPickCheck : Node3D
             {
                 into.Clear();
                 nowMs += 1000;
-                DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, () => 16383, into, default, null, traced ? trace : null);
+                DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, () => 16383, into, default, null, trace: traced ? trace : null);
             }
         }
         Records(true);
@@ -586,6 +587,44 @@ public partial class ActorPickCheck : Node3D
             return best;
         }
         GD.Print($"actor pick bench: a record on Black Bean: {Us(false):F0} ns without the trace, {Us(true):F0} ns with; bytes per 200 {off} / {on}");
+    }
+
+    /// <summary>The crowd's case (an area skill's hits on many actors in one frame): each crowd actor picked once a frame for
+    /// 60 frames, every pick the first on its actor that frame; the µs per pick (median, p95), its nodes visited and bone
+    /// poses made, and its bytes.</summary>
+    async System.Threading.Tasks.Task CrowdCold()
+    {
+        var picks = new List<(Node3D Node, V3 Dir, V3 Pos)>();
+        for (int i = 0; i < Crowd; i++)
+        {
+            var node = NodeOf(CrowdBase + i);
+            if (node == null || !find(CrowdBase + i, out var t)) continue;
+            var dir = new V3(1, 0.3f, 0);
+            picks.Add((node, V3.Normalize(dir), t.Position + new V3(0, 0, t.Extent.Z * 0.6f)));
+        }
+        if (picks.Count == 0) return;
+        var us = new List<double>(60 * picks.Count);
+        long bytes = 0, records = 0;
+        ActorPick.ResetCounts();
+        for (int f = 0; f < 60; f++)
+        {
+            await Frame();
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            foreach (var (node, dir, pos) in picks)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                ActorPick.Trace(node, dir, pos, 2000f);
+                us.Add((Stopwatch.GetTimestamp() - t0) * 1e6 / Stopwatch.Frequency);
+                records += ActorPick.LastRecords;
+            }
+            bytes += GC.GetAllocatedBytesForCurrentThread() - b0;
+        }
+        us.Sort();
+        int n = us.Count;
+        Check(bytes == 0, $"crowd cold: {n} picks allocated {bytes} B");
+        GD.Print($"actor pick bench: crowd, each of {picks.Count} actors once a frame: {us[n / 2]:F1} µs a pick (median), p95 {us[n * 95 / 100]:F1} µs, "
+            + $"{ActorPick.NodesVisited / (double)n:F1} nodes visited, {ActorPick.Decodes / (double)n:F1} bone poses made, {ActorPick.BoundsTested / (double)n:F1} bounds tested, "
+            + $"{ActorPick.BoundsCulled / (double)n:F1} culled, {records / (double)n:F2} records a pick, {bytes} B");
     }
 
     /// <summary>600 frames with 20 records a frame (and 2, 5, 10 with the carry) on Black Bean alone, on Blue Rook alone and over the bosses and the crowd
@@ -612,7 +651,7 @@ public partial class ActorPickCheck : Node3D
             d.Targets.Add(new HitTarget(id, hit, default, default));
             into.Clear();
             nowMs += 200;
-            DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, rand, into, default, null, traced ? trace : null);
+            DamageHitEffects.Records(d, attack, false, 3, 0f, find, throttle, nowMs, rand, into, default, null, trace: traced ? trace : null);
         }
         var carry = new PickCarry<int>((id, late) => Record(id));
         foreach (var (setName, ids) in sets)

@@ -171,7 +171,7 @@ public class FixedBigMonsterHitTests
         var into = new List<DamageHitEffect>();
         var attack = new SkillAttackDamage { EffectHit = "Hit.xml", EffectRemain = "" };
         DamageHitEffects.Records(Packet(PlainId), attack, false, 3, 0f, Find, new HitEffectThrottle(), 5000, RandMax, into, default, null,
-            tr.Trace);
+            trace: tr.Trace);
         Assert.That(tr.Calls, Has.Count.EqualTo(1));
         Assert.That(into.Exists(e => e.ActorId == 0 && Vector3.Distance(e.At, new Vector3(70, 0, 60)) < 1e-3f),
             $"no effect at the traced point: {string.Join(", ", into.Select(e => e.At))}");
