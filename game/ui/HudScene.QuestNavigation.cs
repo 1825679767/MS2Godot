@@ -409,4 +409,13 @@ public partial class HudScene
         questLogSide.OnCallback("onRegister", new object[] { (uint)questId, tracked });
         return true;
     }
+
+    /// <summary>For the live run: the quest guide's trace button of <paramref name="questId"/> pressed (onTrace), which selects the
+    /// quest in the navigator and so shows its ring and distance at the pc; false while the guide is not open.</summary>
+    public bool QuestTraceScripted(int questId, bool on)
+    {
+        if (questGuideSide == null) return false;
+        questGuideSide.OnCallback("onTrace", new object[] { (uint)questId, on });
+        return true;
+    }
 }
