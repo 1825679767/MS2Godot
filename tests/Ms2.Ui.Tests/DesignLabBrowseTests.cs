@@ -371,4 +371,38 @@ public class DesignLabBrowseTests
         Assert.That((rig.C.Selected, rig.Actions.Count), Is.EqualTo((0L, 0)));
         Assert.That(rig.H.RT.Errors, Is.Empty);
     }
+
+    static long SteadyBytesPerFrame(Ms2.Avm2.Flash.Player p)
+    {
+        for (int i = 0; i < 600; i++) p.Tick();   // the movie's own frame cost settles within these
+        long least = long.MaxValue;
+        for (int round = 0; round < 3; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) p.Tick();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        return least / 100;
+    }
+
+    /// <summary>Steady frames with the dialog open: the controller has no frame work of its own (it acts on clicks and answers), so
+    /// a frame costs what the mail list movie's own frame costs under the mail list's own controller, nothing more.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnOpenDialogsSteadyFrameAllocatesNothingOfOurs(string set)
+    {
+        var (packs, src) = Data();
+        var model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
+        var mail = new MailListController(new MailBook(MailTexts.Empty()));
+        var (rt, p) = src.Open(mail.Movie, x => x.Budget = 40_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        Assert.That(new UiHost(p, mail, model).Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        long movie = SteadyBytesPerFrame(p);
+        var rig = new Rig();
+        rig.Page(UgdBrowseSort.Newest, 0, 3, Entry(1, "A", "Me"), Entry(2, "B"));
+        rig.Select(0);
+        long ours = SteadyBytesPerFrame(rig.H.Player);
+        TestContext.Out.WriteLine($"{set}: browse {ours} B/frame, the mail list movie under its own controller {movie} B/frame");
+        Assert.That(ours, Is.LessThanOrEqualTo(movie));
+    }
 }

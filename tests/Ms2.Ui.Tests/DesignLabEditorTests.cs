@@ -221,4 +221,25 @@ public class DesignLabEditorTests
         rig.C.OnNotice("[lab] script stopped: too many steps");
         Assert.That(rig.C.Errors, Is.EqualTo(new[] { "script stopped: too many steps" }));
     }
+
+    /// <summary>Steady frames with the dialog open: the controller has no frame work of its own (it acts on clicks, typing and
+    /// answers), so a frame allocates only what the movie's own frame does; the CLIK tween ticker's 72 bytes are the most.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnOpenDialogsSteadyFrameAllocatesNothingOfOurs(string set)
+    {
+        var rig = new Rig(initial: "x = 1\ny = 2");
+        rig.C.OnNotice("[lab] line 1: bad");
+        var p = rig.H.Player;
+        for (int i = 0; i < 60; i++) p.Tick();
+        long least = long.MaxValue;
+        for (int round = 0; round < 3; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) p.Tick();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        TestContext.Out.WriteLine($"{set}: {least / 100.0:F1} B/frame over 100 steady frames");
+        Assert.That(least / 100, Is.LessThanOrEqualTo(72));
+    }
 }

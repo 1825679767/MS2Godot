@@ -14,4 +14,15 @@ public static class GameMakerEntry
     /// The GMS2 profile never opens it: that game has no Design Lab, and its server does not know the Ugd packets.</summary>
     public static bool Decide(int mapId, int? instanceType, bool hasLocalPlayer, bool open, bool isGms2 = false)
         => !isGms2 && hasLocalPlayer && !open && DesignLabField.IsDesignLab(mapId, instanceType);
+
+    /// <summary>Whether the browse dialog or the script editor opens: only from the open console, never on the GMS2 profile (the
+    /// console stays shut there, and its server does not know the Ugd packets).</summary>
+    public static bool MayOpenLabDialog(bool consoleOpen, bool isGms2) => consoleOpen && !isGms2;
+
+    /// <summary>Whether a Ugd answer belongs to the browse dialog (the published subs 0x28-0x2D); the rest are the console's.</summary>
+    /// <summary>Whether the player's GM grade (the field enter's byte) is a GM's: 50 or more, as the server grades its GM accounts.
+    /// Only a GM is offered Hide and Unhide in the browse dialog (the server refuses anyone else).</summary>
+    public static bool IsGmGrade(int grade) => grade >= 50;
+
+    public static bool IsBrowseAnswer(short sub) => sub >= Ms2.Net.Packets.UgdSub.Browse && sub <= Ms2.Net.Packets.UgdSub.Hide;
 }
