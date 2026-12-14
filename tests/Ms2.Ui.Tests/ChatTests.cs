@@ -1,5 +1,6 @@
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -174,6 +175,33 @@ public class ChatTests
 
         b.BindClubs(null);
         Assert.That((b.ClubName(77), b.ClubIdByName("StarClub"), b.HasClub(77)), Is.EqualTo(("", 0L, false)));
+    }
+}
+
+public class ChatGuildGateTests
+{
+    [Test]
+    public void BindGuildWiresTheGuildChatGates()
+    {
+        var b = new MessengerBrowser();
+        Assert.That((b.IsInGuild(), b.HasGuildPermission("Ma", 0x800)), Is.EqualTo((false, false)));
+
+        var guild = new GuildBook();
+        b.BindGuild(guild);
+        Assert.That(b.IsInGuild(), Is.False, "no guild yet");
+
+        var info = new GuildInfo { Id = 7, Name = "Gd", MaxMembers = 50, MasterCharId = 12 };
+        info.Members.Add(new GuildMember { Mode = 3, Name = "Ma", CharId = 12, Grade = 0 });
+        info.Members.Add(new GuildMember { Mode = 3, Name = "bo", CharId = 13, Grade = 1 });
+        info.Grades.Add(new GuildGrade(0, "Master", 4095));
+        info.Grades.Add(new GuildGrade(1, "Member", 8));
+        guild.Apply(new GuildMessage((byte)0) { GuildId = 7, Info = info });
+        Assert.That(b.IsInGuild(), Is.True);
+        Assert.That((b.HasGuildPermission("Ma", 0x800), b.HasGuildPermission("bo", 0x800), b.HasGuildPermission("zz", 0x800)),
+            Is.EqualTo((true, false, false)), "the megaphone bit 0x800: the master has it, a plain member does not");
+
+        b.BindGuild(null);
+        Assert.That((b.IsInGuild(), b.HasGuildPermission("Ma", 0x800)), Is.EqualTo((false, false)));
     }
 }
 

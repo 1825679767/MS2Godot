@@ -1560,7 +1560,7 @@ public partial class HudScene : Node, IUiStageHost
             live.MessengerBrowserStamped += onStamp;
             WatchCommunityPopup(live);
             var unwireSuperChat = WireSuperChat(live);
-            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); unwireSuperChat(); };
+            unwatchChat = () => { live.UserChat -= onChat; live.UserChatItemLink -= onLinks; live.MessengerBrowserStamped -= onStamp; ChatLog.SendPacket = null; ChatLog.SendSticker = null; ChatLog.ChatBalloon = null; ChatLog.OpenUserMenu = null; ChatLog.BindClubs(null); ChatLog.BindGuild(null); unwireSuperChat(); };
         }
     }
     Action unwatchGemErrors, unwatchNotices, unwatchChat;
@@ -1638,6 +1638,7 @@ public partial class HudScene : Node, IUiStageHost
         };
         ChatLog.IsInParty = () => live.Party.IsInParty;
         ChatLog.BindClubs(live.Clubs);
+        ChatLog.BindGuild(live.Guilds);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
             EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
         live.MasteryTable = hudModel.Tables.MasteryRecipes;   // OnMastery's grade of an exp value

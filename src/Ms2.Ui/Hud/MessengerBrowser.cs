@@ -652,10 +652,19 @@ public sealed class MessengerBrowser
     public Func<bool> IsInParty = () => false;
     /// <summary>HandlePartyLink's world (the party manager, the dungeon table and the sends); null = the links do nothing.</summary>
     public PartyLinks PartyLinks;
-    /// <summary>CGuildManager::IsInGuild. STILL-OPEN: the guild manager is not ported, so not in a guild.</summary>
+    /// <summary>CGuildManager::IsInGuild (@0x1413b6160); <see cref="BindGuild"/> wires it to the guild book, false without one.</summary>
     public Func<bool> IsInGuild = () => false;
-    /// <summary>CGuildManager::HasMemberPermission(name, permission). STILL-OPEN: not ported, so none.</summary>
+    /// <summary>CGuildManager::HasMemberPermission(name, permission) (@0x1404d06a0); <see cref="BindGuild"/> wires it, false without a guild book.</summary>
     public Func<string, int, bool> HasGuildPermission = (_, _) => false;
+    /// <summary>
+    /// Wires the guild chat gates (the guild line and the guild megaphone in FUN_141a11e30's send, uimessenger.cpp) to
+    /// the guild book, the CGuildManager of the client; null resets them to "not in a guild".
+    /// </summary>
+    public void BindGuild(GuildBook guild)
+    {
+        IsInGuild = guild != null ? () => guild.InGuild : () => false;
+        HasGuildPermission = guild != null ? guild.HasMemberPermission : (_, _) => false;
+    }
     /// <summary>CClubClientManager::GetClubIdByName (@0x140b14fc0, uimessenger.cpp:4400); 0 = no such established club.</summary>
     public Func<string, long> ClubIdByName = _ => 0;
     /// <summary>CClubClientManager::GetClub(id) is not null (@0x140b14d80, uimessenger.cpp:4341).</summary>
