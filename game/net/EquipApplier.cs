@@ -2542,8 +2542,8 @@ public sealed class EquipApplier
                 bool toHand = Ms2.Ui.Items.WeaponStance.UsesHandNode(primary, b.EffectiveSlot == EquipSlot.LH, b.HasWorldDummy,
                     b.EffectiveSlot != EquipSlot.LH || (worn is { } w ? table.IsAllowed(w.Rh, w.Lh) : table.IsAllowed(rhSubtype, b.Subtype)));
                 string bone = toHand ? b.HeldBone : b.SheathedBone;
-                // the bone each attach was last given, compared by reference: reading BoneName back makes a new string
-                if (!ReferenceEquals(boneNow[i], bone)) { b.Attach.BoneName = bone; boneNow[i] = bone; ActorPick.AttachmentsChanged++; }
+                // the bone each attach was last given, compared by value (reading BoneName back makes a new string each time)
+                if (!string.Equals(boneNow[i], bone, StringComparison.Ordinal)) { b.Attach.BoneName = bone; boneNow[i] = bone; ActorPick.AttachmentsChanged++; }
                 b.Mesh.Transform = toHand ? b.HeldTransform : b.SheathedTransform;
             }
         }
