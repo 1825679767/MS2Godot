@@ -88,7 +88,7 @@ public sealed partial class RemoteLayer : Node3D
         /// each one an add) and its OnBuff packets. Only what the target filter reads of it is used.</summary>
         public Ms2.Ui.Skills.AdditionalBuffList Buffs;
         /// <summary>The sight band's last result for the pc (PCBase m_unk_c0c) and the alpha and buff alpha it last set.</summary>
-        public int SightState; public float SightAlpha = 1f, SightBuff = 1f;
+        public readonly Ms2.Ui.SightMemo Sight = new();
         /// <summary>The revival flag and count, the tomb and its bar.</summary>
         public readonly RemoteDeath Death = new();
         /// <summary>The pc's cube mode and craft (m_nCubeModeFFC, m_pCubeCraft): only the mode and the craft's record, the

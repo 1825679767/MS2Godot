@@ -66,7 +66,7 @@ public sealed partial class NpcLayer
         public Node3D Root, Visual; public AnimationPlayer Player; public Model Model;
         public int NpcId, Life, Moves;
         /// <summary>The sight band's last result for the npc (PCBase m_unk_c0c) and the alpha it set (1 when it set none).</summary>
-        public int SightState; public float SightAlpha = 1f, SightBuff = 1f;
+        public readonly Ms2.Ui.SightMemo Sight = new();
         /// <summary>GameObject m_fScaleAC, the scale GameObject::vfunc_9 sets the made actor to (gameobject.cpp:240): the row's
         /// m_model.m_fScale, or a FieldAddPet's scale when it is not 1 (SetScaleAC, scenestategame.cpp:9701-9702).</summary>
         public float ScaleAc = 1f;
@@ -1472,7 +1472,7 @@ public sealed partial class NpcLayer
     /// </summary>
     public void ApplySightBand(System.Numerics.Vector3 viewer, float sight, float up, float down, float edge)
     {
-        foreach (var i in inst.Values)
+        foreach (var (id, i) in inst)
         {
             if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
             var g = i.Root.GlobalPosition;
@@ -1481,13 +1481,8 @@ public sealed partial class NpcLayer
             bool special = objState is Ms2.Ui.FieldSightBand.StateDead or Ms2.Ui.FieldSightBand.StateObserver;
             bool had = HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason);
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, Ms2.Ui.FieldSightBand.HidesObject(state, objState, true));
-            float buff = BuffAlpha(i.NpcId);
-            if (Ms2.Ui.FieldSightBand.Alpha(state, i.SightState, had, special, fade, buff, out float alpha) && (alpha != i.SightAlpha || buff != i.SightBuff))
-            {
-                i.SightAlpha = alpha; i.SightBuff = buff;   // the buff list's own SetAlpha on a change of it is put right again
-                NodeFade.Set(i.Root, alpha, true);
-            }
-            i.SightState = state;   // FUN_141679090 (:7938)
+            // the buff lists are kept by object id (id), not by the template id (i.NpcId)
+            if (Ms2.Ui.SightFade.Step(BuffAlpha, id, i.Sight, state, had, special, fade, out float alpha)) NodeFade.Set(i.Root, alpha, true);
         }
     }
 
@@ -1495,12 +1490,11 @@ public sealed partial class NpcLayer
     /// (FUN_141bd6810 returns without a property, worldservice_1.cpp:7786-7792); here the npcs are shown again.</summary>
     public void ClearSightBand()
     {
-        foreach (var i in inst.Values)
+        foreach (var (id, i) in inst)
         {
             if (i.Root == null || !GodotObject.IsInstanceValid(i.Root)) continue;
             SetHideReason(i, Ms2.Ui.FieldSightBand.HideReason, false);
-            i.SightState = 0;
-            if (i.SightAlpha != 1f) { i.SightAlpha = 1f; NodeFade.Set(i.Root, BuffAlpha(i.NpcId), true); }   // the edge fade ends with the band
+            if (Ms2.Ui.SightFade.End(BuffAlpha, id, i.Sight, out float alpha)) NodeFade.Set(i.Root, alpha, true);   // the edge fade ends with the band
         }
     }
 

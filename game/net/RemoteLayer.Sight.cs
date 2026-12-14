@@ -25,13 +25,7 @@ public partial class RemoteLayer
     /// the value or the buff list's alpha changed. The state is kept for the next frame (FUN_141679090).</summary>
     void SightAlpha(Remote r, int state, bool had, bool special, float fade)
     {
-        float buff = r.Buffs?.ComputeAlphaBlending() ?? 1f;
-        if (FieldSightBand.Alpha(state, r.SightState, had, special, fade, buff, out float alpha) && (alpha != r.SightAlpha || buff != r.SightBuff))
-        {
-            r.SightAlpha = alpha; r.SightBuff = buff;   // the buff list's own SetAlpha on a change of it is put right again
-            SetBodyAlpha(r, alpha);
-        }
-        r.SightState = state;
+        if (SightFade.Step(r.Buffs?.ComputeAlphaBlending() ?? 1f, r.Sight, state, had, special, fade, out float alpha)) SetBodyAlpha(r, alpha);
     }
 
     /// <summary>The body alpha as PC::vfunc_42 sets it: the visual and the tail loop (pc.cpp:4564-4568).</summary>
@@ -84,8 +78,7 @@ public partial class RemoteLayer
             {
                 if (r.Pc == null) continue;
                 r.Pc.SetHideReason(FieldSightBand.HideReason, false);
-                r.SightState = 0;
-                if (r.SightAlpha != 1f) { r.SightAlpha = 1f; SetBodyAlpha(r, r.Buffs?.ComputeAlphaBlending() ?? 1f); }   // the edge fade ends with the band
+                if (SightFade.End(r.Buffs?.ComputeAlphaBlending() ?? 1f, r.Sight, out float alpha)) SetBodyAlpha(r, alpha);   // the edge fade ends with the band
             }
             npcs.ClearSightBand();
         }

@@ -209,6 +209,57 @@ public class FieldSightBandTests
         Assert.That(bytes, Is.EqualTo(0), $"sum {sum}");
     }
 
+    // The npc layer keeps its buff lists by OBJECT id; the npc's template id is a different number (the old lookup used it).
+    const int ObjectId = 4711, TemplateId = 11000010;
+    static float BuffByObject(int id) => id == ObjectId ? 0.3f : 1f;
+
+    [Test]
+    public void TheBuffAlphaIsReadByTheObjectIdNotTheTemplateId()
+    {
+        var m = new SightMemo();
+        // edge band: min(buff, fade) of THIS object's buff list
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.7f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.1f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.1f));
+        // the same npc looked up by its template id would read no buff list at all
+        var other = new SightMemo();
+        Assert.That(SightFade.Step(BuffByObject, TemplateId, other, FieldSightBand.Fading, false, false, 0.7f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.7f), "the control: a wrong key reads the default 1");
+    }
+
+    [Test]
+    public void AnObjectWithABuffAlphaKeepsItInsideTheBandAndAfterIt()
+    {
+        var m = new SightMemo();
+        // on the way in (hide reason 7 was set): min(buff, 1) = the buff alpha
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Shown, true, false, 1f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        // steady inside: nothing to write again
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Shown, false, false, 1f, out _), Is.False);
+        // out to the edge and the band goes away: the fade ends at the buff alpha, not at 1
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.5f, out _), Is.False, "min(0.3, 0.5) is the 0.3 already on the body");
+        Assert.That(SightFade.Step(BuffByObject, ObjectId, m, FieldSightBand.Fading, false, false, 0.2f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.2f));
+        Assert.That(SightFade.End(BuffByObject, ObjectId, m, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.3f));
+        Assert.That(SightFade.End(BuffByObject, ObjectId, m, out _), Is.False, "ended once");
+        Assert.That(m.State, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void AChangedBuffAlphaIsWrittenAgainInTheEdgeBand()
+    {
+        var m = new SightMemo();
+        float buff = 1f;
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out float a), Is.True);
+        Assert.That(a, Is.EqualTo(0.6f));
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out _), Is.False, "same value");
+        buff = 0.4f;
+        Assert.That(SightFade.Step(buff, m, FieldSightBand.Fading, false, false, 0.6f, out a), Is.True);
+        Assert.That(a, Is.EqualTo(0.4f));
+    }
+
     [Test, GameData]
     public void TheSurvivalFieldHasItsBushes()
     {
