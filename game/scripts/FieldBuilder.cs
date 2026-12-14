@@ -41,6 +41,8 @@ public sealed partial class FieldBuilder
     public int Instances, MultiMeshes, Boxes, Meshes, Whiteboxes, Missing, OwnShells, SplitObjects;
     /// <summary>The field's shimmer meshes (ModelMesh.Shimmer), each one draw on <see cref="Field.ShimmerLayer"/>.</summary>
     public int ShimmerDraws;
+    /// <summary>The field's line list meshes (ModelMesh.Lines), each one MultiMesh of its group.</summary>
+    public int LineDraws;
     /// <summary>GeneratePhysX entities whose NIF has PhysX meshes the client does not build (their box stands in).</summary>
     public int SkippedNifMeshes;
     /// <summary>The field's &lt;ui instancingGrid&gt; (FieldData.InstancingGrid): the instancing cell edge, 0 = one cell.</summary>
@@ -490,6 +492,7 @@ public sealed partial class FieldBuilder
     {
         public ModelData Data;
         public List<(ModelMesh mesh, Transform3D local)> Meshes;
+        public List<(ModelMesh mesh, Transform3D local)> Lines;    // the line list meshes (ModelData.Lines), placed as Meshes
         public Aabb Bounds;              // union of the mesh bounds in model space
         public List<Shape3D> Collision;  // cooked PhysX meshes of the NIF, model space
         public List<Shape3D> Overlap;    // the same meshes for the overlap tests (TwoSidedSpace), by index
@@ -1074,7 +1077,7 @@ public sealed partial class FieldBuilder
             if (asset != null)
             {
                 if (asset.ControllersError != null) GD.PushWarning($"controllers {llid}: {asset.ControllersError}");
-                me = new ModelEntry { Data = asset.Data, Meshes = asset.Meshes, Bounds = asset.Bounds, Collision = asset.Collision,
+                me = new ModelEntry { Data = asset.Data, Meshes = asset.Meshes, Lines = asset.Lines, Bounds = asset.Bounds, Collision = asset.Collision,
                                       Overlap = asset.Overlap, Elsewhere = DrawsInstance?.Invoke(llid, asset.Data, asset.Controllers) == true,
                                       AnimatesMaterial = asset.Data.Meshes.Any(m => m.AnimatesMaterial), Particles = asset.Particles };
                 (me.SphereCenter, me.SphereRadius) = ModelSphere(asset.Meshes);
@@ -1157,6 +1160,7 @@ public sealed partial class FieldBuilder
     {
         public ModelData Data;
         public readonly List<(ModelMesh mesh, Transform3D local)> Meshes = new();
+        public readonly List<(ModelMesh mesh, Transform3D local)> Lines = new();
         public Aabb Bounds;
         public readonly List<Shape3D> Collision = new();
         public readonly List<Shape3D> Overlap = new();
@@ -1182,6 +1186,7 @@ public sealed partial class FieldBuilder
         int kept = 0;
         for (int i = 0; i < sc.Meshes.Count; i++) { at[i] = sc.Meshes[i].Master ? kept : -1; if (sc.Meshes[i].Master) sc.Meshes[kept++] = sc.Meshes[i]; }
         sc.Meshes.RemoveRange(kept, sc.Meshes.Count - kept);
+        sc.Lines.Clear();   // the entity's line list meshes draw with its other meshes (BuildLineMesh), not again here
         foreach (var d in sc.Systems)
             for (int g = 0; g < d.MasterMeshes.Length; g++)
                 for (int j = 0; j < d.MasterMeshes[g].Length; j++) d.MasterMeshes[g][j] = at[d.MasterMeshes[g][j]];
@@ -1236,14 +1241,14 @@ public sealed partial class FieldBuilder
                 pa.Shapes.Add((faces, cm.Convex));
             }
             bool first = true;
-            foreach (var m0 in md.Meshes)
+            foreach (var m0 in md.Meshes.Concat(md.Lines))
             {
                 // a skinned mesh is drawn at the file's node pose (nothing animates it here), not at its bind shape
                 var m = m0.Skinned ? md.Posed(m0) : m0;
                 var world = m.Skinned ? Xform.Identity
                           : (m.ParentBone >= 0 ? md.Bones[m.ParentBone].World : Xform.Identity).Compose(m.Local);
                 var local = ModelBuilder.ToGodot(md.RootLocal.Compose(world));
-                me.Meshes.Add((m, local));
+                (m.Lines ? me.Lines : me.Meshes).Add((m, local));
                 for (int i = 0; i < m.Positions.Length; i += 3)
                 {
                     var p = local * new Vector3(m.Positions[i], m.Positions[i + 1], m.Positions[i + 2]);
@@ -1787,6 +1792,22 @@ public sealed partial class FieldBuilder
                     visuals.AddChild(gn);
                     SortBlended(gn, mesh, shell, ents, local);
                 }
+                MultiMeshes++;
+                Instances += ents.Count;
+            }
+            // the line list meshes (D3DPT_LINELIST, ModelBuilder.BuildLineMesh): an opaque line casts no shadow (D3D9 has none
+            // for lines; the shadow pass draws triangles), and each instance joins its entity's draws as the colour ones do
+            foreach (var (mesh, local) in me.Lines)
+            {
+                var lm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = ModelBuilder.BuildLineMesh(mesh), InstanceCount = ents.Count };
+                for (int i = 0; i < ents.Count; i++)
+                {
+                    var xf = ModelBuilder.ToGodot(ents[i].Transform) * local;
+                    InstanceRows.SetTransform(lm, i, xf);
+                    AddTriggerDraw(ents[i], lm, i, xf);
+                }
+                visuals.AddChild(new MultiMeshInstance3D { Name = $"{ents[0].ModelName}{mi++}_lines", Multimesh = lm, Layers = LampShadows.StaticLayers, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                LineDraws++;
                 MultiMeshes++;
                 Instances += ents.Count;
             }

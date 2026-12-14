@@ -93,7 +93,10 @@ public sealed class ModelMesh
     public float[] Uvs;                   // uv per vertex, or null
     public int[] Joints;                  // 4 bone indices per vertex (into ModelData.Bones), skinned only
     public float[] Weights;               // 4 weights per vertex, sum 1, skinned only
-    public int[] Indices;                 // triangle list, file winding
+    public int[] Indices;                 // triangle list, file winding; a line mesh (Lines): one pair per line
+    /// <summary>A line list (NiPrimitiveType::PRIMITIVE_LINES): <see cref="Indices"/> holds two per line. Such a mesh is in
+    /// <see cref="ModelData.Lines"/>, never in <see cref="ModelData.Meshes"/>, whose users all read triangles.</summary>
+    public bool Lines;
     public bool Skinned;
     public Dictionary<int, Xform> SkinBinds;  // skinned only: bone index -> scene root -> bone at this skin's bind
     /// <summary>Skinned meshes: the bones its vertices are weighted to and its joints renumbered into them (<see cref="SkinJointMap"/>),
@@ -538,6 +541,10 @@ public sealed class ModelData
     public Xform RootLocal;
     public List<ModelBone> Bones = new();
     public List<ModelMesh> Meshes = new();
+    /// <summary>The line list meshes (<see cref="ModelMesh.Lines"/>): NiMesh blocks of PRIMITIVE_LINES, which the client draws
+    /// as D3DPT_LINELIST (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). Read as the triangle
+    /// meshes are (streams, material, node, transform), kept out of <see cref="Meshes"/>.</summary>
+    public List<ModelMesh> Lines = new();
     /// <summary>What the load read on an assumption the file broke, one line per mesh and case: another vertex stream whose
     /// submesh regions are not the position stream's (only the position stream's are read), or two submeshes whose vertex
     /// regions overlap under different bone palettes (the later submesh's palette is kept). Empty on every KMS2, KMS2_DEV
@@ -1674,8 +1681,12 @@ public sealed class ModelData
                 if (masters.Contains(i)) continue;                       // drawn only as mesh particles (MasterParticleBlocks)
                 if (!keepCulledSubtrees && UnderCulledNode(B, parent, i)) continue;
             }
-            long primitive = b.Int("Primitive Type");                  // 0 triangles, 1 triangle strips
-            if (primitive != 0 && primitive != 1) throw new NotSupportedException("only triangle lists and strips");
+            // NiPrimitiveType (NiPrimitiveType.h): 0 triangles, 1 triangle strips, 2 lines, 3 line strips, 4 quads, 5 points.
+            // Lines are drawn as a line list (ModelData.Lines); the other three are in no NIF of either data set
+            // (NifPrimitiveCensusTests), so one is still refused: the model does not load and the warning names it
+            long primitive = b.Int("Primitive Type");
+            bool lines = primitive == 2;
+            if (primitive != 0 && primitive != 1 && !lines) throw new NotSupportedException($"primitive type {primitive} (only triangle lists, strips and lines)");
             var s = MeshStreams(nif, i);
             int si = -1;
             foreach (var m in b.Ints("Modifiers"))
@@ -1857,7 +1868,8 @@ public sealed class ModelData
                 }
             }
             ReadEnvMap(nif, parent, root, i, md, boneOf, mesh);
-            md.Meshes.Add(mesh);
+            mesh.Lines = lines;
+            (lines ? md.Lines : md.Meshes).Add(mesh);
         }
         return md;
     }

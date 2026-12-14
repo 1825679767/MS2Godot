@@ -72,8 +72,11 @@ public static class AtlasCache
     }
 
     /// <summary>The image of a decoded body (null when the file is one Godot can't read either).</summary>
-    static Image ToImage((ImageBlob.Kind kind, int w, int h, byte[] bytes) b) =>
-        b.kind == ImageBlob.Kind.Rgba ? Image.CreateFromData(b.w, b.h, false, Image.Format.Rgba8, b.bytes) : DdsLoader.Load(b.bytes);
+    static Image ToImage((ImageBlob.Kind kind, int w, int h, byte[] bytes) b, string entry) =>
+        b.kind == ImageBlob.Kind.Rgba ? Image.CreateFromData(b.w, b.h, false, Image.Format.Rgba8, b.bytes) : DdsLoader.Load(b.bytes, GfxName(entry));
+
+    /// <summary>The archive path of Gfx entry <paramref name="entry"/>, the key a failed decode is warned once under.</summary>
+    static string GfxName(string entry) => "Resource/Gfx/" + entry;
 
     /// <summary>
     /// An atlas's cache file read and decoded (<see cref="ReadPixels"/>): the pixels are the first bytes of the reused
@@ -154,7 +157,7 @@ public static class AtlasCache
     {
         var s = Of(packs);
         var mode = CacheStore.Mode;
-        if (s.Store == null || mode == "off") { ahead?.Release(); return DdsLoader.Load(packs.Read("Resource/Gfx", entry)); }
+        if (s.Store == null || mode == "off") { ahead?.Release(); return DdsLoader.Load(packs.Read("Resource/Gfx", entry), GfxName(entry)); }
         (ImageBlob.Kind kind, int w, int h, byte[] bytes)? cached = null;
         string diff;
         if (mode != "check")
@@ -170,7 +173,7 @@ public static class AtlasCache
                 try
                 {
                     img = px.Kind == ImageBlob.Kind.Rgba ? Image.CreateFromData(px.W, px.H, false, Image.Format.Rgba8, px.Bytes.AsSpan())
-                        : DdsLoader.Load(px.Bytes.ToArray());
+                        : DdsLoader.Load(px.Bytes.ToArray(), GfxName(entry));
                 }
                 catch (Exception e) { diff = "unreadable: " + e.GetType().Name + ": " + e.Message; }
                 finally { px.Release(); }
@@ -194,9 +197,9 @@ public static class AtlasCache
             try { diff = ImageCache.Compare(k, dds); }
             catch (Exception e) { diff = "the archive's file does not convert: " + e.GetType().Name + ": " + e.Message; }
             EngineCalls.Print($"atlas cache: {entry}: check" + (diff != null ? " DIFF " + diff : ""));
-            return ToImage(k);
+            return ToImage(k, entry);
         }
-        var image = DdsLoader.Load(dds);
+        var image = DdsLoader.Load(dds, GfxName(entry));
         if (PerfLog.On || diff != null)
             EngineCalls.Print($"atlas cache: {entry}: " + (diff ?? "miss") + $", archive read and decode {sw2.Elapsed.TotalMilliseconds:F1} ms");
         return image;

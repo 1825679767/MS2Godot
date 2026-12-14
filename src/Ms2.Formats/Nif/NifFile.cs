@@ -34,7 +34,7 @@ public sealed class NifFile
         o += 1;                                      // endian
         n.UserVersion = U32();
         int nb = (int)U32();
-        Sized();                                     // metadata
+        if (n.Version >= 0x14090001u) Sized();       // metadata: only from 20.9.0.1 on (NiStream.cpp:867, :1046)
         int nt = U16();
         for (int i = 0; i < nt; i++) n.Types.Add(Latin1.GetString(Sized()));
         var idx = new ushort[nb];

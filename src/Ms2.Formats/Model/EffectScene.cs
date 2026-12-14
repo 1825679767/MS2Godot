@@ -846,6 +846,11 @@ public sealed class EffectScene
 {
     public List<EffectNode> Nodes = new();
     public List<EffectMesh> Meshes = new();
+    /// <summary>The line list meshes (ModelMesh.Lines, ModelData.Lines) with their node: drawn as D3DPT_LINELIST of their index
+    /// pairs (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). The fields place them
+    /// only as portal models (the spotlight and sound trigger proxies), which play as field effects (their entities are
+    /// EffectMeshes) and are drawn while the portal is shown.</summary>
+    public List<(ModelMesh Mesh, int Node)> Lines = new();
     /// <summary>The "Texture Slot" of each flip controller left out because a mesh's texturing property has no map there
     /// (one entry per mesh; FlipSlot); kept so the slot census lists them.</summary>
     public List<long> UnmappedFlipSlots = new();
@@ -1100,6 +1105,8 @@ public sealed class EffectScene
             if (m.Skinned) SkinBones(sc, model, em, n.Roots.Count > 0 ? n.Roots[0] : -1);
             sc.Meshes.Add(em); meshOf[m.Block] = em;
         }
+        foreach (var m in model.Lines)
+            if (m.Block >= 0 && sc.NodeOfBlock.TryGetValue(m.Block, out int node)) sc.Lines.Add((m, node));
         if (n.Roots.Count > 0)
         {
             var stack = new List<long> { n.Roots[0] };

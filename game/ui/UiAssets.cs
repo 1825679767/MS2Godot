@@ -689,7 +689,7 @@ public sealed class UiAssets
                 if (file == null) { ImageArchiveReads++; file = Packs.Read("Resource/Image", name); }
                 Image img;
                 if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) { img = new Image(); if (img.LoadPngFromBuffer(file) != Error.Ok) img = null; }
-                else img = DdsLoader.Load(file);
+                else img = DdsLoader.Load(file, $"Resource/Image/{name}");
                 if (img != null) { bytes = img.GetDataSize(); tex = ImageTexture.CreateFromImage(img); img.Dispose(); }   // the texture copies the pixels
             }
         }
@@ -834,10 +834,26 @@ public sealed class UiAssets
 /// <summary>DDS reader for the UI images: uncompressed formats are converted by <see cref="Ms2.Formats.Pixels.DdsPixels.ToRgba"/>, block-compressed ones go through Godot.</summary>
 public static class DdsLoader
 {
-    public static Image Load(byte[] d)
+    /// <summary>The image of DDS file <paramref name="d"/>; null when neither reader takes it (or Godot's loads it empty),
+    /// warned once per <paramref name="name"/>.</summary>
+    public static Image Load(byte[] d, string name)
     {
-        if (Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(d)) { var img = new Image(); return img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(d)) == Error.Ok ? img : null; }
-        var rgba = Ms2.Formats.Pixels.DdsPixels.ToRgba(d, out int w, out int h);
-        return rgba == null ? null : Image.CreateFromData(w, h, false, Image.Format.Rgba8, rgba);
+        Error err;
+        if (Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(d))
+        {
+            var img = new Image();
+            err = img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(d));
+            if (err == Error.Ok && !img.IsEmpty()) return img;
+            img.Dispose();
+            if (err == Error.Ok) err = Error.FileCorrupt;
+        }
+        else
+        {
+            var rgba = Ms2.Formats.Pixels.DdsPixels.ToRgba(d, out int w, out int h);
+            if (rgba != null) return Image.CreateFromData(w, h, false, Image.Format.Rgba8, rgba);
+            err = Error.FileUnrecognized;
+        }
+        EngineCalls.WarnOnce(name, $"dds {name}: {err}");
+        return null;
     }
 }

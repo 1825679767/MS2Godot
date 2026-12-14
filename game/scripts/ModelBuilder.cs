@@ -626,6 +626,46 @@ public sealed class ModelBuilder
         return mesh;
     }
 
+    /// <summary>A line list mesh (<see cref="ModelMesh.Lines"/>) as the client draws it: D3DPT_LINELIST of its index pairs
+    /// (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905), one pixel wide. Such a mesh has
+    /// positions only (no normals or uvs), so the client lights it with no lights but the ambient: the emissive plus, under
+    /// LIGHTING_E_A_D, the material ambient times the scene ambient (line_lit.gdshaderinc, NiStandardMaterial.cpp:664-675,
+    /// 3442-3486). Main thread.</summary>
+    public static ArrayMesh BuildLineMesh(ModelMesh m)
+    {
+        int nv = m.Positions.Length / 3;
+        var pos = new Vector3[nv];
+        for (int i = 0; i < nv; i++) pos[i] = new Vector3(m.Positions[i * 3], m.Positions[i * 3 + 1], m.Positions[i * 3 + 2]);
+        using var arrays = new Godot.Collections.Array();   // AddSurfaceFromArrays copies it
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = pos;
+        arrays[(int)Mesh.ArrayType.Index] = m.Indices;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays);
+        mesh.SurfaceSetMaterial(0, LineMaterial(m));
+        return mesh;
+    }
+
+    /// <summary>The material of a line list mesh (<see cref="BuildLineMesh"/>): line_lit, blended when the mesh's alpha
+    /// blend is on and its material alpha is below 1. The ambient is 0 under LIGHTING_E (<see cref="ModelMesh.LightingE"/>:
+    /// the vertex colour property's lighting bit, NiVertexColorProperty::GetLightingMode), the material's under
+    /// LIGHTING_E_A_D (the default without the property).</summary>
+    public static ShaderMaterial LineMaterial(ModelMesh m)
+    {
+        var e = m.Emissive ?? Zero3;
+        var amb = !m.LightingE && m.Ambient != null ? m.Ambient : Zero3;
+        float a = m.AlphaBlendOn ? m.MaterialAlpha : 1f;
+        var mat = new ShaderMaterial { Shader = a < 1f ? (lineBlendShader ??= GD.Load<Shader>("res://shaders/line_lit_blend.gdshader")) : (lineShader ??= GD.Load<Shader>("res://shaders/line_lit.gdshader")) };
+        mat.SetShaderParameter(LineEmissiveParam, new Vector3(e[0], e[1], e[2]));
+        mat.SetShaderParameter(LineAmbientParam, new Vector3(amb[0], amb[1], amb[2]));
+        mat.SetShaderParameter(LineAlphaParam, a);
+        return mat;
+    }
+
+    static Shader lineShader, lineBlendShader;
+    static readonly float[] Zero3 = new float[3];
+    public static readonly StringName LineEmissiveParam = "mat_emissive", LineAmbientParam = "mat_ambient", LineAlphaParam = "mat_alpha";
+
     /// <summary>The model mesh each mesh <see cref="BuildMesh"/> made with its defaults came from (as long as the mesh
     /// lives): a mesh's arrays from the model, not read back from the renderer.</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ArrayMesh, ModelMesh> Sources = new();
@@ -2105,12 +2145,19 @@ public sealed class ModelBuilder
         var img = new Image();
         // a header Godot's reader refuses yet the client's takes (an unflagged linear size: textures/effect/none002.dds)
         // goes over with that field cleared (PackedBytes.LoadTexture)
+        // an image that loads empty comes back as FileCorrupt (PackedBytes.LoadTexture): null here, so no empty image reaches
+        // ImageTexture.CreateFromImage
         var err = PackedBytes.LoadTexture(img, bytes);
         if (err == Error.Ok) return img;
-        EngineCalls.Warn($"texture {entry}: {err}");
+        bool first;
+        lock (warnedTextures) first = warnedTextures.Add(entry);
+        if (first) EngineCalls.Warn($"texture {entry}: {err}");
         img.Dispose();
         return null;
     }
+
+    /// <summary>The texture entries that failed to decode, each warned once (a model's preload and its build both decode).</summary>
+    static readonly HashSet<string> warnedTextures = new(StringComparer.Ordinal);
 
     /// <summary>The node name <see cref="Build"/> gives mesh <paramref name="m"/>'s MeshInstance3D: its nif name with each
     /// character a node name cannot hold (. : @ / " %, the exporter's "Editable Poly@#3") made '_', as the engine's own

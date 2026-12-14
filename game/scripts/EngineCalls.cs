@@ -32,6 +32,17 @@ public static class EngineCalls
 
     public static void Warn(string text) => Log(true, text);
 
+    /// <summary>A warning logged once for <paramref name="key"/> (a file that fails to decode, read again by each user of it);
+    /// any thread.</summary>
+    public static void WarnOnce(string key, string text)
+    {
+        bool first;
+        lock (warnedOnce) first = warnedOnce.Add(key);
+        if (first) Warn(text);
+    }
+
+    static readonly System.Collections.Generic.HashSet<string> warnedOnce = new(StringComparer.Ordinal);
+
     static void Log(bool warning, string text)
     {
         if (closed) { Console.Error.WriteLine(text); return; }
