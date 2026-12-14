@@ -627,6 +627,23 @@ public class RemotePcStatesTests {
         Assert.That(b.RotationZ, Is.EqualTo(90f).Within(1e-3f));
     }
 
+    [Test] public void TheTurnEndsOnTheWholeDegreeOfTheTargetYaw() {
+        // PCBase::TurnTowardTargetYaw (pcbase.cpp:1395): NormalizeDegrees cuts m_f934 to whole degrees (commonutil.cpp:1520),
+        // so the body stops on 90, not 90.7; a negative target wraps after the cut (-0.6 -> 0, -45.5 -> 315)
+        var b = new Body();
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.1f);
+        sm.TargetYaw = 90.7f;
+        Run(sm, 0.5f);
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((90f, 90f)));
+        sm.TargetYaw = -45.5f;
+        Run(sm, 0.5f);
+        Assert.That((b.RotationZ, sm.TargetYaw), Is.EqualTo((315f, 315f)));
+        sm.SetRotationAndTargetYaw(123.4f);
+        Run(sm, 0.2f);
+        Assert.That(b.RotationZ, Is.EqualTo(123.4f).Within(1e-4f), "facing on the target: the early return keeps the fraction");
+    }
+
     [Test] public void TheTurnGateFollowsTheCameraMode() {
         // IsLocalTargetMode (camera.cpp:1362-1365: mode 0x10), FUN_140a38d60 == this and FUN_140aed3e0 (vfunc_34)
         Assert.That(RemotePcStates.CameraLetsTurn(2, false, false), Is.True, "the follow camera: every PC turns");

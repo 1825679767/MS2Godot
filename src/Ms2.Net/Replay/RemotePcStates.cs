@@ -4697,13 +4697,21 @@ public sealed class RemotePcStates
         return l > 1e-6f ? v / l : Vector3.Zero;    // efd::Point3::Unitize leaves a zero vector at zero
     }
 
-    /// <summary>PCBase::TurnTowardTargetYaw (@0x14166d630, pcbase.cpp:1390-1414): the body turns toward the target yaw at
-    /// the turn speed, the short way, and stops on it; the result is normalised (FUN_140291bc0).</summary>
+    /// <summary>
+    /// PCBase::TurnTowardTargetYaw (@0x14166d630, pcbase.cpp:1390-1414): the body turns toward the target yaw at the turn
+    /// speed, the short way, and stops on it. NormalizeDegrees (@0x140291b70, commonutil.cpp:1518-1525) cuts m_f934 to
+    /// whole degrees in place (:1395), so the turn ends on the whole degree (<see cref="WholeDegrees"/>): a fractional
+    /// target only stays when the facing already equals it (the early return, :1393, as SetRotationAndTargetYaw leaves it).
+    /// FUN_140291bc0 (:1412) also cuts each frame's facing to whole degrees; that cut is left out on purpose. At
+    /// 60 fps and the turn speeds here a frame's step is several degrees and the cut changes the facing by less than a
+    /// degree on the way. At a high frame rate a step under one degree is cut back to the facing it started from on the
+    /// increasing side, so the turn stops short of its target. The end facing is the same either way.
+    /// </summary>
     void TurnTowardTargetYaw(float dt)
     {
         float z = pc.RotationZ;
         if (z == TargetYaw) return;
-        float target = Normalize(TargetYaw);
+        float target = WholeDegrees(TargetYaw);
         TargetYaw = target;
         float step = pc.TurnSpeed * dt;
         if (z < target)
@@ -4719,8 +4727,7 @@ public sealed class RemotePcStates
         Turn(Normalize(z));
     }
 
-    /// <summary>Into [0, 360); unlike NormalizeDegrees it keeps the fraction (STILL-OPEN: TurnTowardTargetYaw truncates,
-    /// pcbase.cpp:1390-1414).</summary>
+    /// <summary>Into [0, 360), keeping the fraction (the turn's frame facing, <see cref="TurnTowardTargetYaw"/>).</summary>
     static float Normalize(float d)
     {
         while (d < 0f) d += 360f;
