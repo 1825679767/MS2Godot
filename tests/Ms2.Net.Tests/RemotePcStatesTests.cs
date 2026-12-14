@@ -29,7 +29,9 @@ public class RemotePcStatesTests {
         public int FallTimeMs => (int) (fallTime * 1000f);
         Vector3 kVel;
         public void StopJump() { Jumping = false; fallTime = 0; fallRunning = false; }
-        public void ClearHits() { OnGround = false; hitWater = false; }
+        /// <summary>The hit report clears so far (FUN_140cfaf30), and the count when the last marker ray ran.</summary>
+        public int Clears, ClearsAtMarkerRay = -1;
+        public void ClearHits() { OnGround = false; hitWater = false; Clears++; }
         public void StartJump(float height, Vector3 dir, float speed) { v0 = MathF.Sqrt(2f * 2f * height * -Gravity); jumpT = 0; jumpH = 0; Jumping = true; kVel = dir * speed; }
         public void SetVelocity(Vector3 v) => kVel = v;
         public readonly List<(Vector3 move, uint exclude)> Moves = new();   // each vfunc_68 with its nFlags
@@ -158,6 +160,7 @@ public class RemotePcStatesTests {
         public readonly List<(Vector3 from, bool up)> MarkerRays = new();
         public bool ClimbMarkerRay(Vector3 from, bool up, out float velocityZ, out float dist) {
             MarkerRays.Add((from, up));
+            ClearsAtMarkerRay = Clears;
             var hit = up ? MarkerUp : MarkerDown;
             (velocityZ, dist) = hit ?? (0f, 0f);
             return hit != null;
@@ -4269,6 +4272,22 @@ public class RemotePcStatesTests {
         b2.MarkerUp = (-1f, 45f);
         sm2.Update(1 / 60f);
         Assert.That(sm2.Cur, Is.EqualTo(RemotePcStates.StateIdle));
+    }
+
+    [Test] public void AClimbFrameEndsWithTheHitReportCleared() {
+        // StateClimb::vfunc_3 (state.cpp:1076-1079): after FUN_1417bd6c0 the frame clears the hit report (FUN_140cfaf30,
+        // gameobjectcontrollerhitreport.cpp:88-92), so the marker test only skips a marker touched in that frame's move
+        var b = new Body { WallAhead = (new Vector3(0, 0, 300), 90f), WallFront = true, Facing = 90f };
+        var (_, sm, _) = OnClimb(b, true);
+        for (int i = 0; i < 3; i++)
+        {
+            int before = b.Clears, rays = b.MarkerRays.Count;
+            sm.Update(1 / 60f);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateClimb));
+            Assert.That(b.MarkerRays.Count - rays, Is.EqualTo(2));
+            Assert.That(b.ClearsAtMarkerRay, Is.EqualTo(before), "the marker rays run before the clear");
+            Assert.That(b.Clears, Is.EqualTo(before + 1), "one clear a frame");
+        }
     }
 
     [Test] public void ClimbUpOverTheTopLandsOnTheGroundAbove() {

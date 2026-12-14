@@ -35,6 +35,9 @@ public sealed class TaxiCallState
     public bool Finished { get; private set; }
     /// <summary>StateTaxiCallData::m_nTaxiId, the station field to ride to.</summary>
     public int TaxiId { get; private set; }
+    /// <summary><see cref="TaxiId"/> as text (StateTaxiCallData::vfunc_1, statetaxicalldata.cpp:136-140, the own record's data), made once
+    /// in <see cref="Begin"/>; the own idle record reads it every frame.</summary>
+    public string TaxiIdText { get; private set; } = "";
     /// <summary>FUN_1417b8560: the owner is the local player (the send and the casting bar apply to it only).</summary>
     public bool Local { get; private set; }
 
@@ -92,6 +95,7 @@ public sealed class TaxiCallState
     {
         if (!hasData) { Finished = true; EnterIdle?.Invoke(); return; }
         Phase = Call;
+        if (taxiId != TaxiId || TaxiIdText.Length == 0) TaxiIdText = taxiId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         TaxiId = taxiId;
         Local = local;
         elapsed = 0;

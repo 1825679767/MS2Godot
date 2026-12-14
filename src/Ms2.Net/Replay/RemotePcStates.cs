@@ -3502,7 +3502,9 @@ public sealed class RemotePcStates
     /// StateClimb::vfunc_3 (@0x1417bc390, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
     /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
     /// on the record's move; MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), is <see cref="ClimbByInput"/>.
-    /// FUN_1417bd6c0 (a marker moving onto the climber ends the climb) is <see cref="ClimbMarkerEnds"/>.
+    /// FUN_1417bd6c0 (a marker moving onto the climber ends the climb) is <see cref="ClimbMarkerEnds"/>. The frame ends with the
+    /// hit report cleared (GetHitReport()->FUN_140cfaf30, :1078-1079, gameobjectcontrollerhitreport.cpp:88-92), so the marker
+    /// test only skips a marker touched in that frame's move and no marker hit before the climb carries the climber.
     /// </summary>
     void ClimbMove(float dt)
     {
@@ -3511,6 +3513,7 @@ public sealed class RemotePcStates
         ClimbByPhase(dt);
         if (Cur == StateClimb) ClimbCheck();
         if (ClimbMarkerEnds()) ChangeState(StateIdle);
+        pc.ClearHits();
     }
 
     /// <summary>StateClimb::FUN_1417bd6c0 (@0x1417bd6c0, state.cpp:1303-1335), which vfunc_3 runs after FUN_1417bda60 and

@@ -293,7 +293,7 @@ public partial class LiveSession
         Player.IdleStateRecord r = default;
         if (cashCall is { Finished: false } c) r = new Player.IdleStateRecord { Id = CashCall.StateId, Sub = (byte)c.Phase, Text = IntText(c.Kind) };
         else if (homeCall is { Finished: false } h) r = new Player.IdleStateRecord { Id = HomeConvenient.StateId, Sub = (byte)h.Phase, Text = IntText(h.Kind) };
-        else if (taxiCall is { Finished: false } t) r = new Player.IdleStateRecord { Id = CashCall.StateTaxiCall, Sub = (byte)t.Phase, Text = IntText(t.TaxiId) };
+        else if (taxiCall is { Finished: false } t) r = new Player.IdleStateRecord { Id = CashCall.StateTaxiCall, Sub = (byte)t.Phase, Text = t.TaxiIdText };
         else if (io != null && io.OwnSub != 0) r = new Player.IdleStateRecord { Id = 0x19, Sub = (byte)io.OwnSub, Data = io.OwnRow, Text = io.OwnAnim };
         player.IdleState = r;
     }
