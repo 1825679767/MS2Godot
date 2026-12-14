@@ -210,7 +210,10 @@ public class GuildFlagTooltipTests
         public readonly GuildFlagTooltipController C;
         public readonly LiveInteractObjects Live;
         public int Hides, Shows;
-        bool current;
+        ActionKeyPoll keys;
+        readonly Action<ActionKeyTarget, ActionKeyTarget> leaveOld;
+        /// <summary>PortalAction::vfunc_4 (the polled portal's accept): true unless the test refuses it.</summary>
+        public Func<bool> AcceptPortal = () => true;
         readonly Vec3 near = new(0, 0, 0), far = new(5000, 0, 0);
 
         public WalkRig(GuildFlagTooltipController c, InteractObjectRow row, Dictionary<string, LiveInteractObject> props)
@@ -229,14 +232,16 @@ public class GuildFlagTooltipTests
             d.GuildName = "Guild"; d.GuildRank = 3; d.GuildTrophy = 1200; d.GuildScore = 4500;
             d.CharName = "Char"; d.CharRank = 7; d.CharTrophy = 800; d.CharBuildPoint = 950; d.CharScore = 2100;
             props["flag"] = o;
+            // InteractAction::vfunc_3 through the manager's change of the current action
+            leaveOld = (was, now) => { if (was == ActionKeyTarget.Interact && now != ActionKeyTarget.Interact) Live.LeaveAction(billBoard: false); };
         }
 
-        /// <summary>One 100 ms poll and its three frames.</summary>
-        public void Poll(bool atFlag)
+        /// <summary>One 100 ms poll and its three frames; <paramref name="inPortal"/>: the player stands in a portal when no
+        /// interact object is in range (the manager offers it, and <see cref="AcceptPortal"/> may refuse it).</summary>
+        public void Poll(bool atFlag, bool inPortal = false)
         {
-            bool was = current;
-            current = Live.PollInteractAction(atFlag ? near : far);
-            if (was && !current) Live.LeaveAction(billBoard: false);
+            bool onInteract = Live.PollInteractAction(atFlag ? near : far);
+            keys.Update(onInteract ? ActionKeyTarget.Interact : inPortal ? ActionKeyTarget.Portal : ActionKeyTarget.None, AcceptPortal, leaveOld);
             for (int i = 0; i < 3; i++) { C.Host.Player.Tick(); C.Process(); }
         }
 
@@ -338,6 +343,27 @@ public class GuildFlagTooltipTests
         }
         Assert.That(hides, Is.EqualTo(1), "stale removed billboard must not re-fire HideFlagTooltip");
         Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)), "hide must complete to OnEndHide");
+    }
+
+    /// <summary>Unk_ActionKeyManager::Update (actionkeyobject.cpp:572-586) runs the old action's vfunc_3 before the polled action's
+    /// vfunc_4, so a portal that refuses (PortalAction::vfunc_4 returns 0, the current action stays) still ends the interact pick of
+    /// the display image the player walked off: one hide, not one at every poll while the player stands in the refused portal.</summary>
+    [Test, GameData]
+    public void StepOffToARefusedPortalHidesOnce()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        var rig = new WalkRig(c, new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 2 }, props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        rig.AcceptPortal = () => false;
+
+        rig.Polls(atFlag: true, 12);
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((true, true)));
+        rig.Hides = 0;
+        for (int i = 0; i < 30; i++) rig.Poll(atFlag: false, inPortal: true);
+        Assert.That(rig.Hides, Is.EqualTo(1), "one hide while the refused portal is polled");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)), "the hide ran to OnEndHide");
+        Assert.That(rt.Errors, Is.Empty);
     }
 
     /// <summary>The same walk for every display image row of the data set (the personal trophy ranking, the guild trophy and arena
