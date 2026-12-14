@@ -94,8 +94,9 @@ public class GuideWorld
     public virtual bool? EnchantHasItem => null;
     /// <summary>The UGC management dialog (0x4ec5) is there and not hidden.</summary>
     public virtual bool UgcManagementShown => false;
-    /// <summary>The cube palette: the selected item id; null when there is none.</summary>
-    public virtual int? CubePaletteSelection => null;
+    /// <summary>CubeHolderManager::GetSelectedItemId (@0x1410b5bc0, cubemapinformationservice_2.cpp:169-172): the selected
+    /// cube's item id, 0 when none is selected. The manager lives for the whole session, so there is always an answer.</summary>
+    public virtual int CubePaletteSelection => 0;
 
     // ---- the player ----------------------------------------------------------------------------------------------
 

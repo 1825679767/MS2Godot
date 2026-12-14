@@ -309,6 +309,10 @@ public partial class LiveSession
         public override bool Migrating => s.Migrating;
         /// <summary>PC::IsCubeMode1 (pc.cpp:1848), ConstructMode's read (unit_1413a7bc0.cpp:258): cube mode 1, building.</summary>
         public override bool CubeMode => s.CubeCraft.CubeMode == 1;
+        /// <summary>GetUGCCubePalette()->GetSelectedItemId(): the client keeps one CubeHolderManager; here the open palette's
+        /// holder holds the build mode's selection and, without the palette, the build entry's holder (<see cref="CraftHolder"/>,
+        /// its SelectFirstAllowed cube) stands for the manager.</summary>
+        public override int CubePaletteSelection => s.GuideHud?.CubePaletteSelectedItemId ?? s.craftHolder?.SelectedItemId ?? 0;
         /// <summary>EquipSkill (unit_1413a8370.cpp:130): CKeyTable::FindQuickSlotBySkillAndItemUid(skill, 0) on the current page.</summary>
         public override int FindQuickSlotBySkill(int skillId) => s.KeyTable.FindQuickSlotBySkillAndItemUid(skillId, 0);
         /// <summary>ExistShortcut (unit_1413a9df0.cpp:361): CKeyTable::GetQuickSlotSkillId (keytable.cpp:1478), the skill in
@@ -439,4 +443,7 @@ public interface IGuideHudState
     /// <summary>The item table's type and cube texture mesh of an item id (0 and false for an unknown id).</summary>
     int ItemType(int itemId);
     bool ItemHasCubeTextureMesh(int itemId);
+    /// <summary>The open cube palette's holder (UIUGCCubePaletteDialog 0x4f16): the selected cube's item id, 0 when none;
+    /// null while the palette is not open.</summary>
+    int? CubePaletteSelectedItemId { get; }
 }

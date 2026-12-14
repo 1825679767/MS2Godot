@@ -28,6 +28,9 @@ public partial class HudScene : Ms2Godot.Net.IGuideHudState
     /// <summary>CItemData's type and HasCubeTextureMesh, as the inventory's arrows read them (<see cref="GuideInventoryOf"/>).</summary>
     public int ItemType(int itemId) => hudModel?.Tables.Items.Get(itemId)?.Type ?? 0;
     public bool ItemHasCubeTextureMesh(int itemId) => hudModel?.Tables.Items.Get(itemId)?.HasCubeTextureMesh ?? false;
+    /// <summary>The open cube palette's CubeHolder selection (GetUGCCubePalette()->GetSelectedItemId, the guide's
+    /// CubeHolderSelectItem); null without the palette.</summary>
+    public int? CubePaletteSelectedItemId => cubePalette is { IsClosed: false, Holder: { } h } ? h.SelectedItemId : null;
     public string ItemFunctionScripted(int itemId) => hudModel?.Tables.Items.Get(itemId)?.FunctionName ?? "";
 
     // ---- guide arrow kinds 7-12 (uiguideeventarrow.cpp:582-587, :781-871) -----------------------------------------------

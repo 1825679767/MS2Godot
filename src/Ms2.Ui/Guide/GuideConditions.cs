@@ -651,9 +651,15 @@ public sealed class UgcManagementTabCondition : GuideCondition
     public override int Check(GuideManager g) => g.World.UgcManagementShown ? ApplyNot(1) : 0;
 }
 
+/// <summary>
+/// CGuideConditionCubeHolderSelectItem::vfunc_3 (@0x1413ae7e0, unit_1413a9df0_2.cpp:679-684): GetUGCCubePalette's
+/// GetSelectedItemId against the value. The palette is the CubeHolderManager singleton, made at start-up (ms2.cpp:1918) and
+/// dropped only at exit (DestroyCubeHolderManager, ms2.cpp:2171), so its null test never fails while the guide runs and
+/// nothing selected (0) answers 1 under not="1".
+/// </summary>
 public sealed class CubeHolderSelectItemCondition : GuideCondition
 {
-    public override int Check(GuideManager g) => g.World.CubePaletteSelection is int id ? ApplyNotBool(id == Value) : 0;
+    public override int Check(GuideManager g) => ApplyNotBool(g.World.CubePaletteSelection == Value);
 }
 
 // ---- the player --------------------------------------------------------------------------------------------------------------
