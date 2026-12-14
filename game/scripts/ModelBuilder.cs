@@ -1914,8 +1914,17 @@ public sealed class ModelBuilder
     /// has it; a warning then when <paramref name="warn"/>).</summary>
     internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false)
     {
+        var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
+        if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
+        return (archive, entry);
+    }
+
+    /// <summary>The archive entry of a NIF's texture name in the first of <paramref name="archives"/> that has it (null archive
+    /// and entry when none has it); no engine call.</summary>
+    internal static (string Archive, string Entry) FindTexture(PackSet packs, string[] archives, string fileName)
+    {
         string entry = null, archive = null;
-        foreach (var a in TextureArchives)
+        foreach (var a in archives)
             if ((entry = packs.FindByFileName(a, fileName)) != null) { archive = a; break; }
         // Packed raster assets are .dds only; a NIF embeds the source name (.psd/.tga), looked up here under the same base name as
         // .dds. Observed in the data, not cited: no client code that maps a NIF texture name to .dds was found (the Gamebryo
@@ -1924,10 +1933,9 @@ public sealed class ModelBuilder
         if (entry == null && !fileName.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
         {
             var dds = System.IO.Path.ChangeExtension(fileName, ".dds");
-            foreach (var a in TextureArchives)
+            foreach (var a in archives)
                 if ((entry = packs.FindByFileName(a, dds)) != null) { archive = a; break; }
         }
-        if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
         return (archive, entry);
     }
 
