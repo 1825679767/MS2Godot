@@ -42,8 +42,6 @@ public sealed class MailListController : UiController
     public Func<long> Milliseconds = () => Environment.TickCount64;
     /// <summary>The client language GetDateString reads (MailTexts.DateString).</summary>
     public Func<int> Language = () => 0;
-    /// <summary>FUN_1422dc430, the test SendMailMode0 makes before it sends. STILL-OPEN: what it tests; true here.</summary>
-    public Func<bool> CanRequest = () => true;
     /// <summary>FUN_1419e9400(type, amount) (uimaillistdialog.cpp:254): a benefit amount as price text, FUN_1418fec00(GetPayType(type),
     /// amount, false) (uicommon.cpp:905-945), the shop's currency price text.</summary>
     public string PriceText(int type, long amount) =>
@@ -460,10 +458,13 @@ public sealed class MailListController : UiController
         if (Child("m_checkAll") is { } all) Host.Set(all, "selected", false);
     }
 
-    /// <summary>SendMailMode0 (@0x1419e90d0): the list request (u8 0) while the movie is there, and no refresh due.</summary>
+    /// <summary>SendMailMode0 (@0x1419e90d0): the list request (u8 0) while the movie is there, and no refresh due. Its second
+    /// test, FUN_1422dc430, is UISwfEntity's "movie loaded" flag (m_54): set in UISwfEntityManager just before OnLoadComplete
+    /// (uiswfentitymanager.cpp:552) and cleared by Unload (uiswfentity.cpp:249). Both callers (OnLoadComplete and the refresh timer) run only
+    /// while the movie is loaded, so it is always true there and the entity check is the whole test.</summary>
     void SendListRequest()
     {
-        if (Host?.Entity == null || !CanRequest()) return;
+        if (Host?.Entity == null) return;
         Send(new MailListRequest());
         refresh = false;
     }
