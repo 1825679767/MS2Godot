@@ -26,12 +26,23 @@ public partial class Player
     /// <summary>The idle sub that lasts past the frame (bore or pose), else -1.</summary>
     int HeldIdleSub => idle.IsBore || idle.IsPose ? idle.Sub : -1;
 
-    /// <summary>StateIdle::vfunc_4's sub and timers on the move into idle.</summary>
-    void IdleEntered() => idle.Enter(RunX, OnWater);
+    /// <summary>StateIdle::vfunc_4's sub and timers on the move into idle (stateidle.cpp:166-190); no bore sequence of
+    /// the last idle is left.</summary>
+    void IdleEntered() { idle.Enter(RunX, OnWater); boreKey = null; }
 
-    /// <summary>StateIdle::vfunc_8 / vfunc_9's sub rules, then UpdateIdleTimers off water and not mounted.</summary>
+    /// <summary>
+    /// StateIdle::vfunc_8 / vfunc_9's sub rules, then UpdateIdleTimers off water and not mounted. A server state, an own
+    /// cast or an interact motion keeps the move state idle here while the client is in another state, where StateIdle's
+    /// vfunc_8 and UpdateIdleTimers (stateidle.cpp:222-292, 638-670) do not run: the sub and the timers stay as a new
+    /// StateIdle::vfunc_4 leaves them, so the first bore after it needs a full wait.
+    /// </summary>
     void IdleTick()
     {
+        if (ServerStateRuns?.Invoke() == true || StateSequenceHolds || interactAnim != null || SkillSequencePlaying())
+        {
+            IdleEntered();
+            return;
+        }
         idle.Frame(RunX, OnWater, WaterRunner, Craft.CubeMode1, Craft.HoldsLift);
         if (OnWater || Mount != null) return;
         idle.UpdateTimers((long)(gameTime * 1000), InBattle, IdleBusy?.Invoke() == true, false, BoreWaitingTickMs, BoreIndex);
