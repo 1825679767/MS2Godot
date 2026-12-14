@@ -124,7 +124,20 @@ public class UgcBannerDialogTests
     }
 
     [Test]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
     public void UgcManagerBannerFlowBuildsTimeReserveRowsAndPreReserves()
+    {
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            // the rows read the hours in the server's zone (CMsTime), here KST
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            UgcManagerBannerFlowRows();
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
+    }
+
+    static void UgcManagerBannerFlowRows()
     {
         var bannerXml = XDocument.Parse("""
             <ms2>
@@ -143,7 +156,7 @@ public class UgcBannerDialogTests
             HasLocalPlayer = () => true,
             InField = () => true,
             PlayerName = () => "Hero",
-            ServerTime = () => new DateTimeOffset(2026, 12, 7, 10, 0, 0, DateTimeOffset.Now.Offset).ToUnixTimeSeconds(),
+            ServerTime = () => new DateTimeOffset(2026, 12, 7, 10, 0, 0, TimeSpan.FromHours(9)).ToUnixTimeSeconds(),
         };
 
         // Apply loaded banner reservations (hour 14 confirmed, hour 15 pending)
@@ -253,6 +266,89 @@ public class UgcBannerDialogTests
                   price="110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110,110" />
         </ms2>
         """));
+
+    /// <summary>GitHub issue #137: FUN_14088e170 takes the date parts from CMsTime (GetLocalTm, mstime.cpp:238), the zone the
+    /// server gave, never the PC's zone; the same instant gives the same parts on every PC.</summary>
+    [Test]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void BannerDatePartsUseTheServerZoneNotThePcZone()
+    {
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            long t = new DateTimeOffset(2026, 12, 7, 20, 30, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);   // KST: 2026-12-08 05:30, a Tuesday
+            var kst = UgcReserveDate.FromUnixSeconds(t, 0);
+            Assert.That((kst.Date, kst.Hour, kst.Minute, kst.DayOfWeek), Is.EqualTo((20261208, 5, 30, 2)));
+            Assert.That(UgcReserveDate.FromUnixSeconds(t, 1).Hour, Is.EqualTo(6), "the hour offset (check time) moves the parts");
+            Ms2.Net.MsTime.SetTimeZone(21600, 0);    // CST: 2026-12-07 14:30, a Monday
+            var cst = UgcReserveDate.FromUnixSeconds(t, 0);
+            Assert.That((cst.Date, cst.Hour, cst.DayOfWeek), Is.EqualTo((20261207, 14, 1)));
+            Ms2.Net.MsTime.SetTimeZone(0, 0);        // UTC
+            var utc = UgcReserveDate.FromUnixSeconds(t, 0);
+            Assert.That((utc.Date, utc.Hour), Is.EqualTo((20261207, 20)));
+            Assert.That(UgcReserveDate.FromUnixSeconds(0, 0), Is.EqualTo(default(UgcReserveDate)), "no time, no parts");
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
+    }
+
+    /// <summary>GitHub issue #137: the dialog's day and the hours of the 0x13 request are in the server's zone, so the server
+    /// (which reads them in the zone it gave) keeps every picked hour and the 0x14 answer has as many reserves as were
+    /// picked (FUN_141b35540, uiugcbannerdialog.cpp:508: else 0x2b, "image registration failed. code = 43").</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void BannerDialogReservesTheServerZoneDayAndHours(string set)
+    {
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);
+            var (packs, src) = Data();
+            var tables = GameTables.Shared(packs, "en");
+            tables.UseFieldBanners(TestBanners());
+            var reserves = new List<UgcBannerReserveRequest>();
+            var sent = new List<UgcUploadCtrl>();
+            var mgr = new UgcManager(new OneImageFiles(), tables)
+            {
+                HasLocalPlayer = () => true,
+                InField = () => true,
+                PlayerName = () => "Hero",
+                CanPay = (_, _) => true,
+                Box = (_, _, _) => { },
+                SendBannerReserve = reserves.Add,
+                SendUpload = sent.Add,
+                Post = (_, _) => true,
+                // 2026-12-07 20:00 UTC = 2026-12-08 05:00 KST
+                ServerTime = () => new DateTimeOffset(2026, 12, 7, 20, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+            };
+            Assert.That(mgr.OpenBannerUpload(101, 2000062, playerLevel: 50), Is.True);
+            mgr.DialogOpen = id => id == UgcManager.BannerDialogId;
+            var dlg = new UgcBannerDialogController(mgr);
+            mgr.BannerDialog = () => dlg;
+            var (rt, p) = src.Open(dlg.Movie, x => x.Budget = 40_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            var host = new UiHost(p, dlg, new UiModel(tables) { HasLocalPlayer = true });
+            Assert.That(host.Load(), Is.True, dlg.Movie + " load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 30; i++) p.Tick();
+
+            // the rows of the server's day: the check time cutoff is KST 05:00 + UgcBannerCheckTime
+            int cutoff = 5 + tables.UgcBannerCheckTime;
+            var rows = mgr.BuildTimeReserveRows(101, 20261208, new HashSet<int>());
+            Assert.That(rows[cutoff - 1]["state"], Is.EqualTo(3), "an hour before the cutoff is past on " + set);
+            Assert.That(rows[cutoff]["state"], Is.EqualTo(0), "the cutoff hour is free on " + set);
+
+            mgr.RefreshLocalFiles(UgcManager.BannerKind);
+            Assert.That(dlg.PreviewFile(0), Is.True, "the listed image previews on " + set);
+            Assert.That(dlg.OnCallback("onTimeReserve", new object[] { cutoff, true }), Is.True);
+            Assert.That(dlg.UploadFile(0), Is.True);
+            Assert.That(dlg.OnMessageBox(null, 0, "terms,true"), Is.True);
+            Assert.That(reserves.Count, Is.EqualTo(1));
+            Assert.That(reserves[0].Date, Is.EqualTo(20261208), "the server zone's day, not the PC's");
+            Assert.That(reserves[0].Hours, Is.EqualTo(new[] { cutoff }));
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
+    }
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
