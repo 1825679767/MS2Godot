@@ -61,10 +61,16 @@ public sealed partial class NpcLayer
         return m.GetUpId;
     }
 
+    static ulong lastEntityId;     // the last body's entity id (Inst.EntityId)
+
     sealed class Inst
     {
         public Node3D Root, Visual; public AnimationPlayer Player; public Model Model;
         public int NpcId, Life, Moves;
+        /// <summary>GameObject::GetEntityID (@0x14123c460): the body's own entity id, given at its creation and never taken by
+        /// another body. The boss music tracker is keyed by it (CNpc::vfunc_10, unit_14108e1e0_npcactorandvibrate.cpp:534), so a
+        /// removed body still on its stay and a new npc of the same object id are two entries.</summary>
+        public ulong EntityId = ++lastEntityId;
         /// <summary>The sight band's last result for the npc (PCBase m_unk_c0c) and the alpha it set (1 when it set none).</summary>
         public readonly Ms2.Ui.SightMemo Sight = new();
         public readonly List<MeshInstance3D> SightMeshes = new();   // the meshes the edge fade sets (NodeFade.SetCached)
@@ -612,7 +618,7 @@ public sealed partial class NpcLayer
         {
             // CNpc::vfunc_10 (unit_14108e1e0_npcactorandvibrate.cpp:527-537): :529-533 the boss camera, :534 AddCombatBgmTracker,
             // :535-537 COptimizer AddSuppressor and, for class 3/4, the update switch off
-            i.BossRow = row; FieldAudio.Instance?.BossAdded((ulong)n.ObjectId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId);
+            i.BossRow = row; BossTrackerAdd(i.EntityId); ShimmerPass.BossAdded(n.ObjectId, i.Root); BossTargeted?.Invoke(n.ObjectId);
             Optimizer?.BossAdded(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(n.ObjectId, i.Life), row.Class);
         }
         ActorAdded?.Invoke(n.ObjectId);            // WorldService::OnActorAdded: the field's effect nif of this id (m_848)
@@ -827,9 +833,9 @@ public sealed partial class NpcLayer
             if (!Ms2.Net.Replay.NpcSpawnFade.Expired(l.RemovedAt, Now)) continue;
             leaving.RemoveAt(k);
             if (LiveSession.LiveCheck) GD.Print($"live: npc {l.NpcId} body freed {Now - l.RemovedAt:0.000} s after its removal");
-            // CNpc::vfunc_14 (unit_14108e1e0_npcactorandvibrate.cpp:613-622), the timed list's expiry: a boss's music tracker goes
-            // (kept when a new boss of the id is in the field: the tracker is keyed by the id), then the terrain box
-            if (!(inst.TryGetValue(l.RemovedId, out var now) && now.BossRow != null)) BossGone(l.RemovedId, l);
+            // CNpc::vfunc_14 (unit_14108e1e0_npcactorandvibrate.cpp:613-622), the timed list's expiry: the body's music tracker
+            // goes (its own entity id: a new boss of the object id keeps its entry), then the terrain box
+            BossGone(l.RemovedId, l);
             // :614 COptimizer::RemoveSuppressor: keyed by the entity, so this body's own key whatever is in the field now
             if (l.BossRow != null) Optimizer?.BossRemoved(Ms2.Ui.Hud.OptimizerUpdate.EntityKey(l.RemovedId, l.Life));
             ReleaseTerrainBox(l);
@@ -3260,13 +3266,22 @@ public sealed partial class NpcLayer
     /// <summary>Where the busiest npc is (the one that has had the most sync blocks), for a camera that follows the action.</summary>
     public Godot.Vector3? ActivePosition() => inst.Count == 0 ? null : inst.Values.MaxBy(i => i.Moves).Root.Position;
 
-    /// <summary>A boss npc's RemoveCombatBgmTracker (its death, removal or replacement); nothing for another npc.</summary>
-    static void BossGone(int id, Inst i)
+    /// <summary>A boss npc's RemoveCombatBgmTracker by its entity id (its death, removal or replacement); nothing for another
+    /// npc. The shimmer pass's boss goes by the object id, so not while a new npc holds the id.</summary>
+    void BossGone(int id, Inst i)
     {
         if (i.BossRow == null) return;
-        FieldAudio.Instance?.BossRemoved((ulong)id);
-        ShimmerPass.BossGone(id);
+        BossTrackerRemove(i.EntityId);
+        if (!(inst.TryGetValue(id, out var now) && now != i)) ShimmerPass.BossGone(id);
     }
+
+    /// <summary>WorldService's boss music tracker (AddCombatBgmTracker @0x141bc7ec0, RemoveCombatBgmTracker @0x141bc7f10,
+    /// worldservice_1.cpp:4899-4918; CNpc::vfunc_53's distance, :2354-2359), keyed by the body's entity id
+    /// (<see cref="Inst.EntityId"/>). The field's music by default; a check sets its own.</summary>
+    public Action<ulong> BossTrackerAdd = id => FieldAudio.Instance?.BossAdded(id);
+    public Action<ulong> BossTrackerRemove = id => FieldAudio.Instance?.BossRemoved(id);
+    public Action BossTrackerTick = () => FieldAudio.Instance?.BossTick();
+    public Action<ulong, float, float, float> BossTrackerDistance = (id, d, start, end) => FieldAudio.Instance?.BossDistance(id, d, start, end);
 
     /// <summary>The pet's owner pc: whether it is dead and whether its revival is blocked (PC::IsDead, PC::IsRevivalBlocked,
     /// pc.cpp:2009), by the owner's object id. Only the local pc's are known: another owner reads as not dead.</summary>
@@ -3434,7 +3449,6 @@ public sealed partial class NpcLayer
         Now += dt;
         AnimClock.Tick(dt);
         long nowMs = NowMs;
-        var audio = FieldAudio.Instance;
         Vector3? me = null; bool viewerRead = false;
         if (leaving.Count > 0) Leave();
         foreach (var i in inst.Values)
@@ -3450,11 +3464,11 @@ public sealed partial class NpcLayer
             // CNpc::vfunc_53 (:2354-2359): a live boss's distance from the camera point (GameObject m_unk_c4,
             // Ms2.Audio.BossBgmTracker.MusicPoint) against its bossSoundDistance / bossSoundEndDistance. The port's camera
             // target is the own player (no entity camera on an npc, no observer); without one, the camera's eye.
-            if (i.BossRow != null && !i.Dead && audio != null)
+            if (i.BossRow != null && !i.Dead)
             {
                 if (!viewerRead) { me = MusicPoint(); viewerRead = true; }
                 if (me is { } at)
-                    audio.BossDistance((ulong)i.Talk.ObjectId, i.Root.GlobalPosition.DistanceTo(at), i.BossRow.BossSoundDistance, i.BossRow.BossSoundEndDistance);
+                    BossTrackerDistance(i.EntityId, i.Root.GlobalPosition.DistanceTo(at), i.BossRow.BossSoundDistance, i.BossRow.BossSoundEndDistance);
             }
             // the root is written only when the point changes: each write moves the capsule body in the physics server and
             // every model node under it, and a standing npc's point (velocity 0, or a corpse eased onto its block) stays
@@ -3529,7 +3543,7 @@ public sealed partial class NpcLayer
             }
         }
         // the world update after the actors' (worldservice_1.cpp:9717-9731): the field's music again once no boss is in range
-        audio?.BossTick();
+        BossTrackerTick();
     }
 
     /// <summary>
