@@ -1157,7 +1157,8 @@ public sealed class EquipApplier
     /// a rigid mesh of the model; a bone of its own skeleton (a kfm's wing, a model kept whole); a node of a rigid nif, as an
     /// empty node at its place on the attach node (the self node's own transform there and the node relative to it, as the
     /// meshes are placed, SelfRootOf). Null when the self nodes hold no such node.
-    /// STILL-OPEN: the empty node of a rigid nif's node does not move with the nif's controllers (as SelfNodes).
+    /// The empty node stays at its rest place; the client's node moves with the nif's controllers, but no item effect names a
+    /// node in a self subtree of a nif with controllers, both data sets (SelfNodeSweepTests: restore 34 such names, GMS2 32).
     /// </summary>
     static Node3D SlotNode(Part p, string name, string prefix)
     {
@@ -1686,12 +1687,25 @@ public sealed class EquipApplier
         // update runs their controllers (NiNode::UpdateDownwardPass calls UpdateObjectControllers, NiNode.cpp:194-203), so a
         // self node keeps playing its controllers under the attach node. A rigid self mesh a controller moves gets a carrier node at its placement and draws at the
         // carrier times its motion (MotionKeys), sampled into one clip per item. No worn rigid weapon has a controller (the census).
-        // STILL-OPEN: the empty nodes SelfNodes makes for effect parts do not move with their controllers.
+        // The empty nodes SelfNodes makes for effect parts keep their rest place: no item effect names a self node of a nif with
+        // controllers (SelfNodeSweepTests.NoItemEffectNodeOfARigidItemIsMovedByAController).
         var controllers = weaponHooks == null ? ModelBuilder.ControllersOf(md) : null;
         Animation motionClip = null;
         Node motionHost = null;
-        foreach (var m in md.Meshes)
+        // only the objects FUN_141422110 collects are attached (CNifModel::vfunc_12 / vfunc_13, nifmodel.cpp:232-290); the
+        // nif's root is in no scene, so the rest never draws (ModelData.SelfCollected): the PA meshes in a CL asset's file
+        // (the PA asset of the same item draws them), the Biped Object helpers of gloves and shoes, the skinned MT mesh beside
+        // a tail's Point01
+        var collected = md.SelfCollected(selfName);
+        // STILL-OPEN: an asset whose self node collects no mesh at all draws nothing on the client (the halloween tail 11800371,
+        // MT_Point01 empty with its skins on the root; the GMS2 tiger tails and fairies, Point01 empty or missing), but no client
+        // capture shows it and the GMS2 files were remade with the skin on the root, so such an asset keeps drawing its whole
+        // file as before (SelfNodeSweepTests lists them per data set)
+        if (collected != null && Array.IndexOf(collected, true) < 0) collected = null;
+        for (int mk = 0; mk < md.Meshes.Count; mk++)
         {
+            if (collected != null && !collected[mk]) continue;
+            var m = md.Meshes[mk];
             string meshName = $"eq{item.Id}_{m.Name}";
             if (skel.GetNodeOrNull(meshName) != null || skel.GetNodeOrNull(meshName + "_attach") != null)
                 meshName = $"eq{item.Id}_{item.Slot}_{m.Name}";
@@ -1727,8 +1741,8 @@ public sealed class EquipApplier
                 var att = new BoneAttachment3D { Name = mi.Name + "_attach", BoneName = bone };
                 skel.AddChild(att);
                 var parentWorld = m.ParentBone >= 0 ? ModelBuilder.ToGodot(md.Bones[m.ParentBone].World) : Transform3D.Identity;
-                // a mesh outside the self nodes keeps the earlier placement: on the self node's frame, or on its own parent
-                // node when the declared self node is not in the item; no selfnode keeps identity
+                // a drawn mesh with no self root (no selfnode, or a root whose name only starts with the selfnode): on the
+                // self node's frame, or on its own parent node; no selfnode keeps identity
                 var selfFallback = selfName != null ? parentWorld.AffineInverse() : Transform3D.Identity;
                 var baseLocal = rel is { } r ? r : (selfInv ?? selfFallback) * parentWorld * ModelBuilder.ToGodot(m.Local);
                 Node3D placed = mi;
@@ -1819,8 +1833,10 @@ public sealed class EquipApplier
     /// binds the same either way, as the 8 GMS2 clothes with ani unset do). <see cref="Own.Root"/>: the self node is the
     /// nif's root (the hats, MT wings and clouds, the halloween spellbook). <see cref="Own.Missing"/>: no node is named like
     /// the self node (cphalloween04's CP), so FUN_141422110 (itemugcmesh.cpp:293-318) collects nothing and vfunc_12 hangs
-    /// nothing. STILL-OPEN: a self node below the root (the MT tails and fairies' Point01, whose skinned MT mesh sits beside
-    /// it, not under it) keeps the body-bone path.
+    /// nothing. A self node below the root (the MT tails and fairies' Point01) keeps the body-bone path: Attach draws only the
+    /// collected objects (<see cref="ModelData.SelfCollected"/>), so the skinned MT mesh beside such a Point01, not under it,
+    /// is not drawn, as in the client (vfunc_12 attaches the collected nodes only; the nif's root is in no scene, its kfm
+    /// counterpart is: CKfmModel is its own entity, kfmmodel.cpp:356-418, so a kfm asset draws its whole file).
     /// </summary>
     static Own OwnSkeleton(ModelData md, Skeleton3D skel, XElement asset)
     {

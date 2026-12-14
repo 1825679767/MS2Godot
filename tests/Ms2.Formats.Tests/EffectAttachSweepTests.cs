@@ -297,6 +297,27 @@ public class EffectAttachSweepTests
             }
         }
 
+        /// <summary>An item's model assets (all genders) with their loaded nif (null when it has none).</summary>
+        public IEnumerable<(XElement Asset, ModelData Model)> AssetsOf(int id)
+        {
+            var im = Model(preset.GetValueOrDefault(id, id));
+            foreach (var a in im?.Element("slots")?.Elements("slot").SelectMany(s => s.Elements("asset")) ?? Enumerable.Empty<XElement>())
+                yield return (a, Nif((string)a.Attribute("name") ?? ""));
+        }
+
+        /// <summary>Every item model's slot assets with their loaded nif (null when it has none), by item model id.</summary>
+        public IEnumerable<(int Id, string Slot, XElement Asset, ModelData Model)> Assets()
+        {
+            for (int prefix = 100; prefix < 1000; prefix++)
+            {
+                Model(prefix * 100000);
+                foreach (var (id, im) in models[prefix].OrderBy(kv => kv.Key))
+                    foreach (var slot in im.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
+                        foreach (var a in slot.Elements("asset"))
+                            yield return (id, (string)slot.Attribute("name"), a, Nif((string)a.Attribute("name") ?? ""));
+            }
+        }
+
         /// <summary>Every RH / LH nif asset of the item models 130-159 (the weapons), by item id and hand.</summary>
         public IEnumerable<(int Id, string Hand, ModelData Model)> Weapons()
         {

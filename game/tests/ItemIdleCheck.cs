@@ -131,6 +131,47 @@ public partial class ItemIdleCheck : Node
         WorkerLookupKeepsOutOfEffectBuilds(packs, mb, fails);
         await Strips(packs, mb, md, fails);
         await Crowd(packs, mb, md, fails);
+        await SelfNodeParts(packs, mb, md, fails);
+    }
+
+    /// <summary>
+    /// A nif asset draws only what the client collects for its self node (ModelData.SelfCollected; FUN_141422110,
+    /// itemugcmesh.cpp:293-318, attached by CNifModel::vfunc_12/13, nifmodel.cpp:232-290). A dress whose CL and PA assets name
+    /// the same nif (12200368, 12200024) draws each of its meshes once, the CL asset the CL meshes and the PA asset the PA mesh;
+    /// before, each asset drew the whole file, so every mesh was drawn twice. Also times the equip of the two dresses on four
+    /// players (the equip cost of the self node walk).
+    /// </summary>
+    async System.Threading.Tasks.Task SelfNodeParts(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
+    {
+        var report = new List<string>();
+        foreach (int id in new[] { 12200368, 12200024 })
+        {
+            var v = mb.Build(md, "Male"); AddChild(v);
+            new EquipApplier(packs, mb).Apply(v, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = EquipSlot.CL } });
+            await Settle();
+            var names = v.FindChildren($"eq{id}*", "MeshInstance3D", true, false).OfType<MeshInstance3D>()
+                .Select(m => m.HasMeta("mesh") ? (string)m.GetMeta("mesh") : m.Name.ToString()).ToList();
+            var twice = names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            if (names.Count == 0) fails.Add($"dress {id}: draws no mesh");
+            if (twice.Count > 0) fails.Add($"dress {id}: meshes drawn more than once: {string.Join(" ", twice)} (of {names.Count})");
+            report.Add($"{id}:{names.Count}[{string.Join(",", names)}]");
+            v.Free();
+        }
+        var wear = new[] { new EquipItem { Id = 12200368, Uid = 12200368, Slot = EquipSlot.CL } };
+        var warm = mb.Build(md, "Male"); AddChild(warm);
+        new EquipApplier(packs, mb).Apply(warm, md, 0, wear);
+        warm.Free();
+        var crowd = new Node3D { Name = "crowd_self" }; AddChild(crowd);
+        var models = new List<Node3D>();
+        for (int i = 0; i < 4; i++) { var m = mb.Build(md, "Male"); crowd.AddChild(m); models.Add(m); }
+        var applier = new EquipApplier(packs, mb);
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var m in models) applier.Apply(m, md, 0, wear);
+        sw.Stop();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+        crowd.Free();
+        GD.Print($"item idle: self node parts {string.Join(" ", report)}; dress crowd 4 equips {sw.Elapsed.TotalMilliseconds / 4:0.00} ms, {bytes / 4 / 1024.0:0.0} KB each");
     }
 
     /// <summary>Four players wearing the swoosh hat, cape and dagger: the equip cost of each (after one warm-up equip loads the

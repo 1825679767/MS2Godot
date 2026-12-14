@@ -551,6 +551,46 @@ public sealed class ModelData
     public int BoneIndex(string name) => Bones.FindIndex(b => b.Name == name);
 
     /// <summary>
+    /// Which meshes an attached nif asset draws: the client attaches only the objects FUN_141422110 (@0x141422110,
+    /// itemugcmesh.cpp:293-318) collects for the self node <paramref name="prefix"/> (CNifModel::vfunc_12 and the replace path
+    /// vfunc_13, nifmodel.cpp:232-290); the asset's own root is in no scene (vfunc_14 = m_unk_f0, cached or cloned only by
+    /// CNifLoadingService::Load, nifeffectparam.cpp:2376-2420), so a mesh that is not collected and has no collected ancestor
+    /// is never drawn. Collected: GetObjectByName(prefix), the first object of that exact name; then a walk from the root
+    /// (Unk_NodeQueue, alphaanimation.cpp:344-388, the root included) that stops at every name starting with the prefix,
+    /// collecting it unless the name is the prefix itself. A root starting with the prefix, or an empty prefix, collects the
+    /// root: everything draws, and null is returned. Otherwise one flag per <see cref="Meshes"/> entry. The exact-name pick
+    /// takes the first node in the depth-first order <see cref="Bones"/> keeps, then the first mesh; GetObjectByName visits a
+    /// node's mesh children in the file's child order among its nodes, which differs only with two objects of that name.
+    /// </summary>
+    public bool[] SelfCollected(string prefix)
+    {
+        if (string.IsNullOrEmpty(prefix) || (RootName ?? "").StartsWith(prefix, StringComparison.Ordinal)) return null;
+        int pickBone = Bones.FindIndex(b => b.FileName == prefix);
+        int pickMesh = pickBone < 0 ? Meshes.FindIndex(m => m.FileName == prefix) : -1;
+        var boneOfBlock = new Dictionary<int, int>(Bones.Count);
+        for (int i = 0; i < Bones.Count; i++) boneOfBlock[Bones[i].Block] = i;
+        // per bone: 1 = collected (or under a collected node), 0 = walked into, not collected, -1 = not reached by the walk
+        var state = new sbyte[Bones.Count];
+        for (int i = 0; i < Bones.Count; i++)   // Bones is depth-first: a parent comes before its children
+        {
+            int p = Bones[i].Parent;
+            sbyte up = p < 0 ? (sbyte)0 : state[p];
+            state[i] = i == pickBone ? (sbyte)1 : up != 0 ? up : Stop(Bones[i].FileName);
+        }
+        var drawn = new bool[Meshes.Count];
+        for (int k = 0; k < Meshes.Count; k++)
+        {
+            var m = Meshes[k];
+            sbyte up = boneOfBlock.TryGetValue(m.NodeParent, out int b) ? state[b] : (sbyte)0;
+            drawn[k] = k == pickMesh || up == 1 || (up == 0 && Stop(m.FileName) == 1);
+        }
+        return drawn;
+
+        // a walked object: its name starting with the prefix collects it (1) or, equal to it, stops the walk uncollected (-1)
+        sbyte Stop(string name) => !(name ?? "").StartsWith(prefix, StringComparison.Ordinal) ? (sbyte)0 : name == prefix ? (sbyte)-1 : (sbyte)1;
+    }
+
+    /// <summary>
     /// FUN_141422f30 (@0x141422f30, itemugcmesh.cpp:455), the test behind CNifModel::vfunc_15 (@0x1415664f0, nifmodel.cpp:293) and
     /// CKfmModel::vfunc_15 (@0x14143ed00, kfmmodel.cpp:598), run over a parsed file's scene graph: true when some object, a node or
     /// a mesh, has no MS2CharacterSkinMaterial among ALL of its materials and its own NiTexturingProperty (GetProperty(8)) has an

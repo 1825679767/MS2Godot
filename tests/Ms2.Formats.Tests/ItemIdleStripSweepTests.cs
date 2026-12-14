@@ -82,7 +82,7 @@ public class ItemIdleStripSweepTests
     }
 
     /// <summary>Each item's four idle effect names (empty when unset), from itemdata/ and the per-item item/ files.</summary>
-    static IEnumerable<(int Id, string[] Names)> IdleNames(PackSet packs)
+    internal static IEnumerable<(int Id, string[] Names)> IdleNames(PackSet packs)
     {
         var names = new SortedDictionary<int, string[]>();
         foreach (var entry in packs.List("Xml").Where(e => (e.StartsWith("itemdata/", StringComparison.Ordinal) || e.StartsWith("item/", StringComparison.Ordinal)) && e.EndsWith(".xml", StringComparison.Ordinal)))
