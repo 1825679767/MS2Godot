@@ -4957,7 +4957,7 @@ public partial class LiveSession
                 else sent = live.SendCraftModeEnter();
                 await until(() => live.CubeCraft.InCubeMode && live.PaletteHotKey != null, 60 * 10); await frames(90);
                 Check($"{step}: the build mode (sent {sent}, cube mode {live.CubeCraft.CubeMode}, craft {live.CubeCraft.Current?.Mode})", live.CubeCraft.InCubeMode);
-                Check($"{step}: the palette opened", live.PaletteHotKey != null);
+                Check($"{step}: the palette opened (item {live.CubeCraft.Current?.Item?.ItemId ?? 0})", live.PaletteHotKey != null);
                 Shot("palette_open.png");
                 if (flow.GetTree().GetFirstNodeInGroup(FieldContents.Group) is FieldContents { Talk.Open: true } talkOn)
                 {

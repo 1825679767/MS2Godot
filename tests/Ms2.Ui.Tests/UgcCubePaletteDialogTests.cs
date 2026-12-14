@@ -591,4 +591,47 @@ public class UgcCubePaletteDialogTests
         Assert.That((Num(h, list, "rowCount"), Num(h, list, "columnCount"), Num(h, list, "rowHeight")), Is.EqualTo((2.0, 10.0, 94.0)));
         Assert.That(Rt.IsNullish(h.Invoke(list, "getRendererAt", 19)), Is.False, "the second row's last cell is drawn");
     }
+    /// <summary>The build mode entry's cube (MyPC::FUN_14152feb0 → CubeHolderManager::FUN_1410b50d0, the first cube of the
+    /// default list the space allows) on a new player's trophies: sort type 5 (FUN_140df1090, ugccubepalette.cpp:498-526)
+    /// puts the cubes MyPC::FUN_1415302e0 locks (a housing row trophy whose grade is not cleared, mypc.cpp:4484-4494) after
+    /// the unlocked ones, so the restored data's first cube is the sleep capsule, not the trophy's brown heart bed.</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheBuildModeEntryTakesTheFirstUnlockedCube(string set)
+    {
+        var (packs, _, tables) = Data();
+        bool cleared = false;
+        var craft = new CubeCraftState();
+        craft.NewPc();
+        craft.Locks = new CubeLock
+        {
+            Housing = new HousingTable(packs), Interiors = new CubeInteriorTable(packs), IsGradeCleared = (_, _) => cleared,
+        };
+        var ctx = new CubePaletteContext
+        {
+            Tables = tables, HasPc = () => true, InOwnersHouse = () => false, PcVip = () => 0,
+            CubeLocked = craft.IsItemLocked,
+            Field = () => new FieldData { Id = 1, IndoorMask = 2 },
+            PlacedById = _ => 0, PlacedByIdAndOwner = (_, _) => 0, PlacedByUid = _ => 0,
+        };
+        var holder = new CubeHolder(ctx);
+        holder.LoadCubes(new CubePaletteFilter());
+        var cubes = holder.Cubes;
+        int locked = cubes.Count(c => c.IsLocked), firstLocked = cubes.ToList().FindIndex(c => c.IsLocked);
+        Assert.That(locked, Is.GreaterThan(0), "the default list has trophy cubes");
+        Assert.That(cubes.Skip(firstLocked).All(c => c.IsLocked), Is.True, "every locked cube sorts after the unlocked ones");
+        var first = holder.SelectFirstAllowed();
+        Assert.That(first, Is.Not.Null);
+        Assert.That(cubes.First(c => c.ItemId == first.ItemId).IsLocked, Is.False, "the entry's cube is unlocked");
+        if (set == "restore")
+        {
+            Assert.That(cubes.First(c => c.ItemId == 50200299).IsLocked, Is.True, "the brown heart bed's trophy grade is not cleared");
+            Assert.That(first.ItemId, Is.EqualTo(50200418), "the sleep capsule");
+        }
+
+        cleared = true;
+        holder.LoadCubes(new CubePaletteFilter());
+        Assert.That(holder.Cubes.Any(c => c.IsLocked), Is.False, "every trophy grade cleared: nothing locked (no housing grade test)");
+        if (set == "restore") Assert.That(holder.SelectFirstAllowed().ItemId, Is.EqualTo(50200299), "the brown heart bed again");
+    }
 }

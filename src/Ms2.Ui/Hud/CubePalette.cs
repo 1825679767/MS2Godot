@@ -172,7 +172,8 @@ public sealed class CubePaletteContext
     public Func<bool> HasPc;
     /// <summary>PC::FUN_141663080, the player's VIP level.</summary>
     public Func<int> PcVip;
-    /// <summary>MyPC::FUN_1415302e0 (ugccubepalette.cpp:179): the player's own lock on the item. STILL-OPEN: not recovered, false.</summary>
+    /// <summary>MyPC::FUN_1415302e0 (ugccubepalette.cpp:179): the player's own lock on the item (<see cref="CubeCraftState.IsItemLocked"/>);
+    /// null locks nothing.</summary>
     public Func<int, bool> CubeLocked;
     /// <summary>CGameRule::FUN_14047bc50(filter, priceCount, price) (ugccubepalette.cpp UGCCube::FUN_140def620): the sale price.
     /// STILL-OPEN: the sale table is not recovered; null = the row's price.</summary>
