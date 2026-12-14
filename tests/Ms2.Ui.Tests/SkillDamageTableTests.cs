@@ -403,4 +403,38 @@ public class SkillDamageTableTests
         Assert.That(tables.SkillDamage.Get(40600128, 1, 1, 0).GrabNodeCategory, Is.EqualTo(new[] { "Head" }));
         Assert.That(tables.SkillDamage.Get(40600306, 1, 1, 0).GrabNodeCategory, Is.EqualTo(new[] { "RHand" }));
     }
+
+    /// <summary>The whole list of attacks whose hit on a grabbed PC (StateGrabTarget 0x2b) plays its hit sound with no health
+    /// taken (PC::vfunc_33's bPush, pc.cpp:885-963): the type 2 releases, and every pushing attack that is not a grab, off a
+    /// ground field and on one (GetPush reads pushApplyField).</summary>
+    [GameData]
+    [DataCase("MS2_DATA", "attacks 35267: release 44, grab push off a ground field 6922, on one 6148; pushing grabs 2")]
+    [DataCase("MS2_GMS2_DATA", "attacks 34574: release 44, grab push off a ground field 6609, on one 5834; pushing grabs 2")]
+    public void EveryAttackThatPushesAGrabbedPcIsCounted(string variable, string expected)
+    {
+        var tables = GameTables.Shared(TestData.Packs(DataSets.Dir()), "en");
+        int attacks = 0, releases = 0, off = 0, on = 0, grabs = 0;
+        foreach (var id in tables.SkillDamage.SkillIds)
+        {
+            var s = tables.Skills.GetSkillData(id);
+            for (int level = 0; level <= s.MaxLevelRaw + 1; level++)
+            {
+                var lv = s.GetLevelData(level);
+                if (lv == null) continue;
+                for (int m = 0; m < lv.Motions.Count; m++)
+                    for (int a = 0; a < lv.Motions[m].Attacks.Count; a++)
+                    {
+                        var dmg = tables.SkillDamage.Get((int)id, level, m, a);
+                        attacks++;
+                        if (dmg.GrabTargetType == 2) releases++;
+                        if (dmg.GrabTargetType == 1 && dmg.GetPush(false) != 0) grabs++;
+                        if (PcHitFeedback.GrabPush(dmg, HitReaction.StateGrabTarget, false)) off++;
+                        if (PcHitFeedback.GrabPush(dmg, HitReaction.StateGrabTarget, true)) on++;
+                    }
+            }
+        }
+        string got = $"attacks {attacks}: release {releases}, grab push off a ground field {off}, on one {on}; pushing grabs {grabs}";
+        TestContext.Out.WriteLine($"{variable} {got}");
+        Assert.That(got, Is.EqualTo(expected));
+    }
 }

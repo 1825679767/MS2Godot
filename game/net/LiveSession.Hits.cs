@@ -60,6 +60,7 @@ public partial class LiveSession : IOwnHitField
             uint armor = HitReaction.SuperArmor(player.ClientStateId, player.CastSuperArmor(mapType == 9), OwnBuffSuperArmor(mapType == 9));
             ownHitData.Clear();
             bool flashes = PcHitFeedback.Flashes(record.Attack, total, player.ClientStateId, ground);   // the state before the change
+            if (PcHitFeedback.GrabPush(record.Attack, player.ClientStateId, ground)) remote?.NoteOwnGrabPush(d);   // its hit sound's bPush
             var change = OwnHitRecords.React(record, total, player, this, armor, Invincible.Active, ground, OwnPushResistLevel(),
                 ownHitData, out string grabNode);
             if (LiveCheck)

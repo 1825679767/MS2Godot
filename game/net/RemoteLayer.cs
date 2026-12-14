@@ -97,6 +97,9 @@ public sealed partial class RemoteLayer : Node3D
         public readonly Ms2.Ui.HeldItem Held = new();
         /// <summary>The PC's mount (PCBase m_spB10, RemoteLayer.Ride.cs), null when not riding.</summary>
         public RemotePc Ridee;
+        /// <summary>The last record whose reaction pushed this PC out of the grab state (bPush, PcHitFeedback.GrabPush), for
+        /// its hit sound (PlayRecordSounds); default once played.</summary>
+        public Ms2.Ui.Skills.CombatVoice.RecordKey GrabPushRecord;
         /// <summary>PCBase m_mapB28: the seat of each passenger's object id on this PC's mount (ResponseRide modes 3-5).</summary>
         public readonly Dictionary<int, int> Passengers = new();
         /// <summary>PC m_b1224 (PC::FUN_1416642c0, ResponseRide mode 6): no boarding this PC's mount.</summary>
@@ -990,6 +993,8 @@ public sealed partial class RemoteLayer : Node3D
             remoteHitData.Clear();
             long total = Ms2.Ui.Skills.OwnHitRecords.Total(t);
             bool flashes = Ms2.Ui.Skills.PcHitFeedback.Flashes(record.Attack, total, r.Pc.ClientStateId, ground);   // the state before the change
+            if (Ms2.Ui.Skills.PcHitFeedback.GrabPush(record.Attack, r.Pc.ClientStateId, ground))
+                r.GrabPushRecord = Ms2.Ui.Skills.CombatVoice.RecordKey.Of(d);
             var change = Ms2.Ui.Skills.OwnHitRecords.React(record, total, r.Pc, this, armor,
                 r.Invincible.Blink.Active, ground, AbilityTotal(r, 0x27), remoteHitData, out string grabNode);
             if (change == Ms2.Ui.Skills.HitReaction.Change.Hit) r.Pc.EnterHit(remoteHitData, remoteHitData.Duration > 0f);

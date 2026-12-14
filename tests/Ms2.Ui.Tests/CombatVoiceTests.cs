@@ -37,6 +37,28 @@ public class CombatVoiceTests
     }
 
     [Test]
+    public void AGrabPushPlaysThePcsHitSoundWithNoHealthTaken()
+    {
+        // PC::vfunc_33 (pc.cpp:900-906, :923-957) and vfunc_35 (:1022-1029, :1046-1080): in StateGrabTarget (0x2b) a pushing
+        // attack without grabTargetType 1, or one of grabTargetType 2, sets bPush, and the hit sound's block runs on
+        // GetTotalDamage() < 0 || bPush
+        Assert.That(CombatVoice.PcHitSound(1, 0, 1, 20, 0, null, grabPush: true), Is.EqualTo(((int, float)?)(20, 1f)), "cast, no health taken");
+        Assert.That(CombatVoice.PcHitSound(5, 0, 3, 20, 0, null, grabPush: true), Is.EqualTo(((int, float)?)(20, 0.5f)), "splash on another PC");
+        Assert.That(CombatVoice.PcHitSound(1, 0, 1, 20, 0, null, grabPush: false), Is.Null, "no push, no health taken");
+        Assert.That(CombatVoice.PcHitSound(1, 0, 1, -1, 0, null, grabPush: true), Is.Null, "an attack material not known");
+        var push = new SkillAttackDamage { Push = 1 };
+        Assert.That(PcHitFeedback.GrabPush(push, HitReaction.StateGrabTarget, false), Is.True, "a push in the grab state");
+        Assert.That(PcHitFeedback.GrabPush(push, 0xd, false), Is.False, "not in the grab state");
+        Assert.That(PcHitFeedback.GrabPush(new SkillAttackDamage { Push = 1, GrabTargetType = 1 }, HitReaction.StateGrabTarget, false), Is.False, "grabTargetType 1");
+        Assert.That(PcHitFeedback.GrabPush(new SkillAttackDamage { GrabTargetType = 2 }, HitReaction.StateGrabTarget, false), Is.True, "grabTargetType 2 without a push");
+        var d = new Ms2.Net.Packets.SkillDamage { Mode = 1, CastUid = 77, OwnerId = 5, SkillId = 100, AttackPoint = 1 };
+        var e = new Ms2.Net.Packets.SkillDamage { Mode = 1, CastUid = 77, OwnerId = 5, SkillId = 100, AttackPoint = 1 };
+        Assert.That(CombatVoice.RecordKey.Of(e), Is.EqualTo(CombatVoice.RecordKey.Of(d)), "the same record read twice");
+        e.AttackPoint = 2;
+        Assert.That(CombatVoice.RecordKey.Of(e), Is.Not.EqualTo(CombatVoice.RecordKey.Of(d)), "the next attack point");
+    }
+
+    [Test]
     public void APcsHitSoundByRecordMode()
     {
         Assert.That(CombatVoice.PcHitSound(1, -10, 1, 20, 0, null), Is.EqualTo(((int, float)?)(20, 1f)), "a cast taking health from the own PC");

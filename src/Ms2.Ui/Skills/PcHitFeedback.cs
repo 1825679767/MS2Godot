@@ -20,9 +20,16 @@ public static class PcHitFeedback
     public static bool Flashes(SkillAttackDamage attack, long totalDamage, int state, bool ground)
     {
         if (totalDamage < 0) return true;
-        if (attack == null || state != HitReaction.StateGrabTarget) return false;
-        return (attack.GetPush(ground) != 0 && attack.GrabTargetType != 1) || attack.GrabTargetType == 2;
+        return GrabPush(attack, state, ground);
     }
+
+    /// <summary>
+    /// bPush of PC::vfunc_33 (pc.cpp:900-906) and vfunc_35 (:1022-1029): the PC is in StateGrabTarget (0x2b) and the attack
+    /// pushes without grabTargetType 1, or has grabTargetType 2. Read off the state before the record's change.
+    /// </summary>
+    public static bool GrabPush(SkillAttackDamage attack, int state, bool ground) =>
+        attack != null && state == HitReaction.StateGrabTarget
+        && ((attack.GetPush(ground) != 0 && attack.GrabTargetType != 1) || attack.GrabTargetType == 2);
 
     /// <summary>PCActionList::RandomIndex: -1 for a list with no names, else rand() % count.</summary>
     public static int RandomIndex(int count, Func<int> rand) => count <= 0 ? -1 : rand() % count;
