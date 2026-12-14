@@ -50,8 +50,9 @@ public class PartyDpsController : UiController
 
     /// <summary>The local player's character id (PCBase::FUN_141656a80), 0 without a local player.</summary>
     public Func<long> SelfCharacterId = () => 0;
-    /// <summary>CMsTime(GetServerTime()): the server time as the client's local clock shows it.</summary>
-    public Func<DateTime> ServerNow = () => DateTime.Now;
+    /// <summary>GetServerTime(): the server's Unix time. The notice reads it through CMsTime (uipartydialog.cpp:1344,
+    /// uichaosdpsdialog.cpp:240), so its hour is in the zone the server gave (<see cref="Ms2.Net.MsTime.LocalTm"/>), not the PC's.</summary>
+    public Func<long> ServerNow = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     /// <summary>FUN_141276f80 with a CommandChat of kind 7 (the party chat).</summary>
     public Action<string> PartyChat = _ => { };
 
@@ -172,7 +173,7 @@ public class PartyDpsController : UiController
     /// </summary>
     public string NoticeText()
     {
-        var now = ServerNow();
+        var now = Ms2.Net.MsTime.LocalTm(ServerNow());
         var text = new System.Text.StringBuilder(CommonKeyF(KeyPrefix + "_notice_history_prefix", now.Hour, now.Minute, now.Second, ModeName(Mode)));
         string row = CommonByKey(KeyPrefix + "_notice_history_row");
         for (int i = 0; i < ranking.Count && i < ShownRows; i++)

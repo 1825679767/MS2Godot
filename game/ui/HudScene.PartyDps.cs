@@ -49,7 +49,7 @@ public partial class HudScene
                 ChatLog.SendUserChat(new UserChatRequest(7, text, "", 0));
             },
         };
-        if (live?.GameSession is { } gs) c.ServerNow = () => DateTimeOffset.FromUnixTimeSeconds(gs.ServerTime).LocalDateTime;
+        if (live?.GameSession is { } gs) c.ServerNow = () => gs.ServerTime;
         var m = new MovieDialog(assets, c, menuModel, ScreenMode.PixelSize(GetWindow()));
         c.Unloaded += () =>
         {

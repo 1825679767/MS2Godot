@@ -55,7 +55,7 @@ public class ChaosDpsDialogTests
         var c = new ChaosDpsController(e.Book, e.Records)
         {
             SelfCharacterId = () => 2,
-            ServerNow = () => new DateTime(2026, 11, 21, 13, 4, 5),
+            ServerNow = () => new DateTimeOffset(2026, 11, 21, 13, 4, 5, TimeSpan.Zero).ToUnixTimeSeconds(),
             PartyChat = e.Chat.Add,
             MeterOn = () => e.On,
             FeatureEnabled = () => e.Feature,

@@ -55,7 +55,7 @@ public class PartyDpsDialogTests
         var c = new PartyDpsController(e.Book, e.Records)
         {
             SelfCharacterId = () => 2,
-            ServerNow = () => new DateTime(2026, 11, 21, 13, 4, 5),
+            ServerNow = () => new DateTimeOffset(2026, 11, 21, 13, 4, 5, TimeSpan.Zero).ToUnixTimeSeconds(),
             PartyChat = e.Chat.Add,
         };
         Open(c);
@@ -148,6 +148,29 @@ public class PartyDpsDialogTests
 
         Assert.That(c.OnCallbackBeforeDialog("OnCloseDialog", Array.Empty<object>()), Is.True);
         Assert.That((c.Closing, e.Records.IsGroupActive(1)), Is.EqualTo((true, false)), "the close stops the group");
+    }
+
+    /// <summary>The notice's time is CMsTime(GetServerTime()) (uipartydialog.cpp:1344): the hour in the zone the server
+    /// gave, the same on every PC.</summary>
+    [Test]
+    [GameData]
+    [NonParallelizable]   // sets the process-wide CMsTime zone
+    public void TheNoticeTimeIsInTheServerZone()
+    {
+        var zone = Ms2.Net.MsTime.Save();
+        try
+        {
+            var e = new Env();
+            var c = Dialog(e);
+            string prefix = c.Model.Tables.Common("s_partydps_notice_history_prefix") ?? "";
+            Assume.That(prefix, Does.Contain("{0"), "the notice prefix has the hour");
+            string mode = c.Model.Tables.Common(BattleRecordManager.ModeKey(c.Mode)) ?? "";
+            Ms2.Net.MsTime.SetTimeZone(-32400, 0);   // 13:04:05 UTC is 22:04:05 KST
+            Assert.That(c.NoticeText(), Does.StartWith(Ms2.Quest.ClientFormat.Format(prefix, 22, 4, 5, mode)));
+            Ms2.Net.MsTime.SetTimeZone(21600, 0);    // and 07:04:05 CST
+            Assert.That(c.NoticeText(), Does.StartWith(Ms2.Quest.ClientFormat.Format(prefix, 7, 4, 5, mode)));
+        }
+        finally { Ms2.Net.MsTime.Restore(zone); }
     }
 
     [Test]
