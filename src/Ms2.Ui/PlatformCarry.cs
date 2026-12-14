@@ -48,6 +48,17 @@ public sealed class PlatformCarry
         last = marker.Position;
     }
 
+    /// <summary>
+    /// PCBase::vfunc_121's anchor copy (pcbase.cpp:3373-3374): FUN_141678240 reads the ridee's m_unk_ae0 / m_posAE8 as they
+    /// are, FUN_141678290 writes them to the rider, so the rider's first frame carries only the marker's move since the
+    /// ridee's last one.
+    /// </summary>
+    public void Take(PlatformCarry other)
+    {
+        id = other.id;
+        last = other.last;
+    }
+
     /// <summary>m_unk_ae0: the marker the body stands by, null for none.</summary>
     public string Id => id;
 

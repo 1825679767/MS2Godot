@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using Godot;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2.Net.Replay;
 using Ms2Godot.Net;
@@ -18,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// - OnUserBattle's emotion on the ridee (PCBase::SetEmotion, scenestategame.cpp:3279-3281) changes nothing the ridee shows: its
 ///   stand of key 1 is the sequence of key 0 in every riding row; on the own target, the portrait PC (FUN_141bd3620), it puts
 ///   the weapons in the hands, the face on its battle rest and plays Attack_Idle_A.
+/// - the ride off's field object anchor (pcbase.cpp:3367-3376): a ridee stood on a marker puts the rider on the marker's top + 10
+///   (when it was on the ground) and hands it its moving platform anchor.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -48,7 +51,7 @@ public partial class RemoteCloseOutCheck : Node3D
         var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
-        if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); }
+        if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); RideOffAnchor(); }
         PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
@@ -159,6 +162,58 @@ public partial class RemoteCloseOutCheck : Node3D
         Check(idle != null && idle == battle, $"the ridee's stand '{idle}' differs from its battle stand '{battle}'");
         int rows = packs.List("Xml").Count(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase) && int.TryParse(Path.GetFileNameWithoutExtension(e), out _));
         GD.Print($"remote close out: ridee stand '{idle}' = battle stand '{battle}' for {rows} riding row(s)");
+    }
+
+    /// <summary>PCBase::vfunc_121 (pcbase.cpp:3367-3376) over every marker of a field with moving platforms: the ridee's touched
+    /// entity is that marker, so the rider stands on the marker's top + 10 when the ridee was on the ground (else where the
+    /// ridee was) and takes the ridee's anchor; a ridee on no marker changes nothing.</summary>
+    void RideOffAnchor()
+    {
+        const int FieldId = 2000142;
+        string xblock = FieldData.XBlockOf(packs, FieldId);
+        var map = FieldMap.Load(packs, new FlatLibrary(packs), xblock);
+        var markers = new Ms2.Ui.BreakableObjects { Pick = _ => 0 };
+        markers.AttachField(map.Entities);
+        layer.OnRide(new ResponseRide(0, User, new RideOnAction(0, RideId, 5006, false, 0, 0, 0, 0), null, 0, 0, 0, 0, false));
+        var ridee = Field<RemotePc>("Ridee");
+        var rider = Field<RemotePc>("Pc");
+        Check(ridee != null && rider != null, "no ridee after the ride on");
+        if (ridee == null || rider == null) return;
+        ridee.Platforms = markers;
+        var hit = typeof(RemotePc).GetField("hitBreakable", Private);
+        var n = 0;
+        foreach (var m in markers.Sorted)
+        {
+            n++;
+            foreach (bool ground in new[] { true, false })
+            {
+                var at = new Vector3(100 + n, 30, -200);
+                rider.Body.Position = at;
+                hit.SetValue(ridee, m.Name);
+                ridee.Carry.Anchor(m.Name, m.Position);
+                rider.Carry.Anchor("other", default);
+                bool took = rider.TakeMarkerAnchor(ridee, ground);
+                float top = (float)(m.Position.Z + m.Size.Z) + 10f;
+                Check(took, $"marker {m.Name}: not taken");
+                Check(rider.Carry.Id == m.Name, $"marker {m.Name}: the rider's anchor is '{rider.Carry.Id}'");
+                var want = ground ? new Vector3(at.X, top, at.Z) : at;
+                Check(rider.Body.Position.IsEqualApprox(want), $"marker {m.Name} ground {ground}: rider at {rider.Body.Position}, wanted {want}");
+            }
+        }
+        hit.SetValue(ridee, null);
+        var stay = new Vector3(5, 6, 7);
+        rider.Body.Position = stay;
+        rider.Carry.Anchor("other", default);
+        Check(!rider.TakeMarkerAnchor(ridee, true) && rider.Body.Position == stay && rider.Carry.Id == "other", "a ridee on no marker changed the rider");
+        Check(n > 0, "the field has no marker");
+        // and through the layer's ride off: the ridee's marker is the rider's anchor afterwards
+        var first = markers.Sorted[0];
+        hit.SetValue(ridee, first.Name);
+        ridee.Carry.Anchor(first.Name, first.Position);
+        rider.Carry.Anchor("other", default);
+        layer.OnRide(new ResponseRide(1, User, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
+        Check(rider.Carry.Id == first.Name, $"after the ride off the rider's anchor is '{rider.Carry.Id}', not '{first.Name}'");
+        GD.Print($"remote close out: ride off anchor over {n} marker(s) of {xblock}, ground and air");
     }
 
     /// <summary>The own target of OnUserBattle (the portrait PC): battle on puts the weapons in the hands, the face on its battle

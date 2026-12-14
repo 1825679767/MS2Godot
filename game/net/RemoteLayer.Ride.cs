@@ -22,10 +22,9 @@ namespace Ms2Godot.Net;
 /// the kept ride-on action's m_b28, which only a later PCBase::vfunc_120 of that action reads; a remote PC's ride is re-sent
 /// with it.
 /// The ride off gives the rider the ridee's touched entity (pcbase.cpp:3364-3366, <see cref="RemotePc.TakeHitReport"/>).
-/// STILL-OPEN: the rest of the ride off's field object anchor (pcbase.cpp:3367-3376). When that entity is a field object's
-/// marker (WorldService::FindMarkerByEntity), the rider goes to the marker's top + 10 if the ridee stood on the ground, and
-/// takes the ridee's moving platform anchor (m_unk_ae0 / m_posAE8). It needs the field's breakable markers to have
-/// colliders that map back to their entity, and the remote platform carry (see <see cref="RemotePc"/>).
+/// When that entity is a field object's marker (WorldService::FindMarkerByEntity) the rider goes to the marker's top + 10 if
+/// the ridee stood on the ground and takes the ridee's moving platform anchor (<see cref="RemotePc.TakeMarkerAnchor"/>,
+/// pcbase.cpp:3367-3376).
 /// </summary>
 public sealed partial class RemoteLayer
 {
@@ -270,6 +269,7 @@ public sealed partial class RemoteLayer
         bool ground = ridee.OnGround;
         rider.Body.Position = ridee.Body.Position;
         rider.TakeHitReport(ridee);
+        rider.TakeMarkerAnchor(ridee, ground);   // pcbase.cpp:3367-3376
         riderVisual.Transform = new Transform3D(Basis.FromScale(riderVisual.Scale), Vector3.Zero);   // the body keeps its (buff) scale
         rider.RotationZ = ridee.RotationZ;
         rider.States.TargetYaw = ridee.RotationZ;

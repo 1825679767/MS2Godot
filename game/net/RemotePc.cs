@@ -532,6 +532,22 @@ public sealed partial class RemotePc : IRemotePc
         ground.Entity = ridee.ground.Entity;
     }
 
+    /// <summary>PCBase::vfunc_121's field object anchor (pcbase.cpp:3367-3376), after <see cref="TakeHitReport"/>: when the
+    /// ridee's touched entity is a field object's marker (FindMarkerByEntity), the rider goes to the marker's top + 10 if
+    /// the ridee <paramref name="rideeOnGround"/> and takes the ridee's moving platform anchor. False when it is no marker.</summary>
+    public bool TakeMarkerAnchor(RemotePc ridee, bool rideeOnGround)
+    {
+        var marker = ridee.hitBreakable != null ? ridee.Platforms?.Find(ridee.hitBreakable) : null;
+        if (marker == null) return false;
+        if (rideeOnGround)
+        {
+            var p = Body.Position;
+            Body.Position = new Vector3(p.X, (float)(marker.Position.Z + marker.Size.Z) + 10f, p.Z);   // field z is Godot y
+        }
+        carry.Take(ridee.carry);
+        return true;
+    }
+
     bool OnOrAboveGround => OnGround || groundDistance < float.MaxValue;
 
     /// <summary>StateLand::vfunc_4 (stateland.cpp:83-93): RayCastFixedDirection from 30 above the feet, length 50; a hit
