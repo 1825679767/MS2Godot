@@ -476,6 +476,76 @@ public partial class HudScene
 
     static void GameMakerClick(Ms2.Ui.UiHost h, string button) =>
         h.Invoke(h.Child(button), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+    /// <summary>The console's Browse or Script button; true when that dialog is open after it.</summary>
+    internal bool LabOpenScripted(bool browse)
+    {
+        if (!GameMakerOpen || !gameMaker.ClickLabelScripted(browse ? GameMakerText.Browse : GameMakerText.Editor)) return false;
+        return browse ? LabBrowseOpen : LabEditorOpen;
+    }
+
+    /// <summary>Publish of the held project's row in the open list, the description typed, then the box's Publish.</summary>
+    internal bool LabPublishHeldScripted(string description)
+    {
+        if (!GameMakerOpen || !gameMaker.ListOpen || gameMaker.HeldId == 0) return false;
+        int nth = -1;
+        for (int i = 0; i < gameMaker.Projects.Count; i++) if (gameMaker.Projects[i].Id == gameMaker.HeldId) { nth = i; break; }
+        if (nth < 0 || !gameMaker.ClickLabelScripted(GameMakerText.Publish, nth)) return false;
+        return gameMaker.TypeDescriptionScripted(description) && gameMaker.ClickLabelScripted(GameMakerText.Publish, 0);
+    }
+
+    /// <summary>One browse dialog action: tab=i, search=text, clearsearch, next, prev, pick=name (the row of that entry), or a
+    /// page or choice button by its label.</summary>
+    internal bool LabBrowseScripted(string what)
+    {
+        if (!LabBrowseOpen) return false;
+        int eq = what.IndexOf('=');
+        string key = eq < 0 ? what : what[..eq], arg = eq < 0 ? "" : what[(eq + 1)..];
+        switch (key)
+        {
+            case "tab": return labBrowse.SelectTabScripted(int.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
+            case "search": return labBrowse.TypeSearchScripted(arg) && labBrowse.ClickLabelScripted(GameMakerText.Search);
+            case "clearsearch": return labBrowse.ClickLabelScripted(GameMakerText.Clear);
+            case "next": return labBrowse.PageScripted(true);
+            case "prev": return labBrowse.PageScripted(false);
+            case "pick":
+                for (int i = 0; i < labBrowse.Entries.Count; i++)
+                    if (labBrowse.Entries[i].Name == arg) return labBrowse.SelectRowScripted(i);
+                return false;
+            default: return labBrowse.ClickLabelScripted(what);
+        }
+    }
+
+    /// <summary>The editor: type=text (\n as line ends), save, run.</summary>
+    internal bool LabEditorScripted(string what)
+    {
+        if (!LabEditorOpen) return false;
+        if (what.StartsWith("type=")) return labEditor.TypeScripted(what[5..]);
+        return what switch
+        {
+            "save" => labEditor.ClickScripted(GameMakerText.Save),
+            "run" => labEditor.ClickScripted(GameMakerText.Run),
+            _ => false,
+        };
+    }
+
+    /// <summary>The lab dialogs as the live log shows them.</summary>
+    internal string LabStateScripted()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"console={GameMakerOpen} held={(gameMaker?.HeldId ?? 0)}:'{gameMaker?.HeldName}' ");
+        if (LabBrowseOpen)
+        {
+            sb.Append($"browse sort={labBrowse.Sort} page={labBrowse.Page + 1}/{labBrowse.Pages} search='{labBrowse.SearchText}' selected={labBrowse.Selected} rows=[");
+            foreach (var e in labBrowse.Entries)
+                sb.Append($"{e.Id}:{e.Name}/{e.Author} v{e.Version} r{e.RatingCount}@{e.Average100} c{e.Clears}{(e.Hidden ? " hidden" : "")}{(e.ClearedByMe ? " cleared" : "")} s{e.MyScore}; ");
+            sb.Append("] ");
+        }
+        else sb.Append("browse=closed ");
+        if (LabEditorOpen) sb.Append($"editor bytes={labEditor.Bytes} errors=[{string.Join(" | ", labEditor.Errors)}]");
+        else sb.Append("editor=closed");
+        return sb.ToString();
+    }
+
     internal bool ArcadeMainOpenScripted() { ToggleArcadeMain(); return ArcadeMainOpen; }
     internal bool ArcadeSelectGameScripted(int index) { if (!ArcadeMainOpen) return false; arcadeMain.OnGameButton(index); return true; }
     internal string ArcadeBoardSummaryScripted()
