@@ -552,7 +552,8 @@ public partial class FieldContents : Node3D
                 var text = new GameStrings(packs, GameOptions.StringLanguage);
                 tipTable = new LoadingTipTable(packs, text, new ReservedWords(text, null), Ms2.Ui.LobbyFeatures.LocaleOf(packs));
             }
-            return tipTable.Pick(new Random()) ?? "";
+            // GetRandomTip's CMsTime now(_time64(0)): the PC's clock in the server's zone (loadingdescription.cpp:134-150)
+            return tipTable.Pick(new Random(), Ms2.Net.MsTime.LocalTm(DateTimeOffset.UtcNow.ToUnixTimeSeconds())) ?? "";
         }
         catch { return ""; }
     }
