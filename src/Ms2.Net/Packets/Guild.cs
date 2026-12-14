@@ -10,7 +10,9 @@ namespace Ms2.Net.Packets;
 /// <summary>
 /// One guild search result, CSearchGuildJoin (ReadStream @0x1404c8be0): i64 the guild id (f18), the name (f20), the mark
 /// (f28), the trophy counts (f38, Unk_IntTriple), i32 the member count (f44), i32 the capacity (f30), i32 the guild exp (f34),
-/// i64 the master's character id (f48) and account id (f50), the master's name (f58).
+/// i64 the master's account id (f48) and character id (f50), the master's name (f58). The two are named by the guild dialog's
+/// master popup (uiguilddialog.cpp:1333-1340), which hands f50 to FUN_141a7f090 in the character slot and f48 in the account slot
+/// (the ranking dialog and the member popup fill the same slots with the character id, then the account id).
 /// </summary>
 public sealed class GuildSearchEntry {
     public long GuildId;            // f18
@@ -20,8 +22,8 @@ public sealed class GuildSearchEntry {
     public int MemberCount;         // f44
     public int Capacity;            // f30
     public int Exp;                 // f34
-    public long MasterId;           // f48
-    public long MasterAccountId;    // f50
+    public long MasterId;           // f50: the master's character id
+    public long MasterAccountId;    // f48
     public string MasterName = "";  // f58
 
     /// <summary>Unk_IntTriple::Sum.</summary>
@@ -31,7 +33,7 @@ public sealed class GuildSearchEntry {
         GuildId = r.ReadLong(), Name = r.ReadUnicodeString(), Mark = r.ReadUnicodeString(),
         Trophy = (r.ReadInt(), r.ReadInt(), r.ReadInt()),
         MemberCount = r.ReadInt(), Capacity = r.ReadInt(), Exp = r.ReadInt(),
-        MasterId = r.ReadLong(), MasterAccountId = r.ReadLong(), MasterName = r.ReadUnicodeString(),
+        MasterAccountId = r.ReadLong(), MasterId = r.ReadLong(), MasterName = r.ReadUnicodeString(),
     };
 }
 

@@ -99,7 +99,7 @@ public class GuildPacketTests {
         Assert.That(search.Results, Has.Count.EqualTo(1));
         var g = search.Results[0];
         Assert.That((g.GuildId, g.Name, g.TrophyTotal, g.MemberCount, g.Capacity, g.Exp, g.MasterId, g.MasterAccountId, g.MasterName),
-            Is.EqualTo((9L, "Gd", 6, 4, 50, 600, 11L, 12L, "Ma")));
+            Is.EqualTo((9L, "Gd", 6, 4, 50, 600, 12L, 11L, "Ma")), "f48 is the account id, f50 the character id (the popup's slots)");
         var mine = GuildMessage.Read(R(w => {
             w.WriteByte(0x56); w.WriteInt(1); w.WriteByte(1);
             w.WriteLong(4); w.WriteLong(9); w.WriteUnicodeString("Gd"); w.WriteInt(600); w.WriteUnicodeString("mark");

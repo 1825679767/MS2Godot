@@ -153,7 +153,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
 
     /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342): the popup 0x4e39 at (x, y) for the master's name
     /// (Unk_PopupMenuInfo(x, y, 3, 0x3f3fe), then FUN_141a7f090 with type 0xd). The search result of that master name
-    /// (FindSearchResultByName) gives the master's character id (f48), 0 when no result has it: the client opens the menu all the same.
+    /// (FindSearchResultByName) gives the master's character id (f50), 0 when no result has it: the client opens the menu all the same.
     /// Its guild id, name and mark (SetGuildInfo) only feed the report data, which the report window here does not read.</summary>
     public event Action<float, float, long, string> PopupRequested;
 
