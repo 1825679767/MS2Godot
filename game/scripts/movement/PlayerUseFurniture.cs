@@ -46,10 +46,27 @@ public partial class Player
         if (!string.IsNullOrEmpty(enter.EmotionId))
             PlayFace(enter.EmotionId, true);
         if (!string.IsNullOrEmpty(enter.Animation))
-            PlaySequence(enter.Animation, 1f, true);
+            PlayFurnitureAnimation(enter.Animation);
         if (!string.IsNullOrEmpty(enter.StartEffect) && StartFurnitureEffect != null)
             Furniture.ActiveEffectHandle = StartFurnitureEffect(enter.StartEffect);
         return true;
+    }
+
+    /// <summary>
+    /// <c>PlayAnimation(m_strModel /*firstAnimation*/, 1.0f, false, false)</c> (stateusefurnituredata.cpp:186-188):
+    /// PCBase::PlayAnimation (@0x14166dd20, pcbase.cpp:1521) to CAnimationManager::PlayAnimation (animationmanager.cpp:238-290),
+    /// which takes the weapon prefix plus the name first, else the bare name, and does not restart a sequence already
+    /// playing (bForce false). The body's clips are keyed by the lower-case kf name and loaded on first use
+    /// (<see cref="ActionAnims.Played"/>), so the data's mixed-case name is resolved, not played as given. Returns the
+    /// played key, null when the body lacks the name (the client's false: the pose stays).
+    /// </summary>
+    public string PlayFurnitureAnimation(string name)
+    {
+        if (Anims == null || Anim == null) return null;
+        string key = Anims.Played(name, WeaponPrefix);
+        if (key == null) return null;
+        PlaySequence(key, 1f, restart: false);
+        return key;
     }
 
     /// <summary>vfunc_59(1) from StateUseFurniture: the server's flag 0 for the own PC (functioncubeobject.cpp:2453-2456), the

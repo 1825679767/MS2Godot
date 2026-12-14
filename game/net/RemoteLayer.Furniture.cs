@@ -30,7 +30,7 @@ public partial class RemoteLayer
         if (!string.IsNullOrEmpty(enter.EmotionId))
             r.Pc.Face(enter.EmotionId);
         if (!string.IsNullOrEmpty(enter.Animation))
-            r.Pc.PlaySequence(enter.Animation, 1f);
+            r.Pc.PlayNamed(enter.Animation, 1f);
         if (!string.IsNullOrEmpty(enter.StartEffect) && r.Visual != null)
             st.ActiveEffectHandle = SpawnKeptEffect(enter.StartEffect, r.Visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
         RemoteFurnitureFrame(r);
