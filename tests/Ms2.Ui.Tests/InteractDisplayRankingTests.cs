@@ -222,7 +222,10 @@ public class InteractDisplayRankingTests
         Assert.That(rows, Has.Count.EqualTo(15));
         Assert.That(bad, Is.Empty);
     }
-    /// <summary>The ranking board maps (the KMS fields holding display image objects).</summary>
+    /// <summary>The ranking board maps (the KMS fields holding display image objects). Source: a scan of every xblock finds 87
+    /// display image objects on 15 xblocks; the other 5 are locale copies (02000001_tw_tria_cn, 02000064_tw_triatown02_cn, _jp
+    /// and _na, 02010002_bf_cn) that no map row loads. A board on another map shows as a display image row placed on none of
+    /// these (<see cref="EveryPlacedRankingBoardNamesADecalMeshItsModelHas"/>).</summary>
     static readonly string[] BoardMaps =
     {
         "02000001_tw_tria", "02000023_tw_ellinia", "02000036_tw", "02000051_tw_perion", "02000064_tw_triatown02",
@@ -245,6 +248,7 @@ public class InteractDisplayRankingTests
         var lines = new List<string>();
         var bad = new List<string>();
         int boards = 0;
+        var placed = new HashSet<int>();
         foreach (var name in BoardMaps)
         {
             var map = FieldMap.Load(packs, flats, name);
@@ -252,6 +256,7 @@ public class InteractDisplayRankingTests
             {
                 if (row.Type != InteractObjectMessage.KindDisplayImage) continue;
                 boards++;
+                placed.Add(row.Id);
                 string mesh = e.Get(InteractDisplayRanking.DecalMeshProperty) ?? "";
                 string llid = FieldCollision.NifLlid(e);
                 var (archive, entry) = assets.Resolve(llid ?? "");
@@ -267,6 +272,9 @@ public class InteractDisplayRankingTests
         TestContext.WriteLine($"{boards} placed boards:\n" + string.Join("\n", lines));
         Assert.That(boards, Is.EqualTo(45));
         Assert.That(bad, Is.Empty);
+        var rows = table.Rows.Where(r => r.Type == InteractObjectMessage.KindDisplayImage).Select(r => r.Id).ToList();
+        Assert.That(rows, Is.Not.Empty);
+        Assert.That(rows.Where(id => !placed.Contains(id)), Is.Empty, "a display image row placed on none of the board maps");
     }
 
     /// <summary>The guild houses (66100001_gd to 66100015_gd), which hold the guild posters.</summary>
