@@ -139,6 +139,24 @@ public sealed partial class RemoteLayer
         return Ms2.Ui.Items.WornEquipment.AbilityTotal(worn, type, r.Buffs, HotTimes, r.PcBangGrade > 0);
     }
 
+    /// <summary>
+    /// The attackMaterial of the weapon a hit's owner wears (CDamageRecord::GetAttackMaterial's CEquipment::FUN_1411e1860(5, 6, 0),
+    /// skillrecord.cpp:593-595): the own PC's from the worn refresh (<see cref="FieldAudio.OwnWeaponMaterial"/>), another
+    /// player's from its worn items (usable at the server time, kept until its items or level change), 0 for a weapon-less PC;
+    /// -1 for an owner that is no PC here. A record of an attack with material 0 takes it (<see cref="NpcHitSound.AttackMaterial"/>).
+    /// </summary>
+    int OwnerWeaponMaterial(int ownerId, bool byLocal)
+    {
+        if (byLocal) return FieldAudio.OwnWeapon;
+        if (!users.TryGetValue(ownerId, out var r)) return -1;
+        if (r.WornWeapon is { } kept) return kept;
+        var t = Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage);
+        long now = ServerNow();
+        var info = new Ms2.Net.Packets.PcInfo { Level = (ushort)r.Level, Equips = r.Equips };
+        r.WornWeapon = Ms2.Ui.Items.WornEquipment.Of(info, t.Items)?.WeaponMaterial(it => Ms2.Ui.Items.ItemLevels.Usable(it, now)) ?? 0;
+        return r.WornWeapon.Value;
+    }
+
     /// <summary>The game rule's special ability hot times (CGameRule::FUN_1404774a0); null adds none.</summary>
     public Ms2.Ui.SpecialAbilityHotTimes HotTimes;
 
@@ -149,7 +167,7 @@ public sealed partial class RemoteLayer
         if (!users.TryGetValue(objectId, out var r)) return null;
         int old = r.Level;
         r.Level = (short)level;
-        r.WornAbilities = null;
+        r.WornAbilities = null; r.WornWeapon = null;
         tags.SetLevels(r.Root, r.Level, r.AdventureLevel);     // vfunc_131 refreshes the name tag (FUN_141a60f00)
         return old;
     }

@@ -1695,7 +1695,7 @@ public sealed partial class NpcLayer
     ///   GfxDebug.m2d, not in the retail KMS2 or GMS2 data; the GMS2 x64 client has neither class.
     /// </summary>
     public bool Hit(int id, NpcHitKind kind, long totalDamage, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner,
-        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false)
+        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1)
     {
         if (!inst.TryGetValue(id, out var i)) return false;
         var row = table.Find(i.NpcId);
@@ -1706,7 +1706,7 @@ public sealed partial class NpcLayer
         if (cast && row != null && totalDamage < 0 && byLocalPlayer && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
         bool armed = cast && row != null
             && i.Vibrate.OnHit(Now, totalDamage, byLocalPlayer, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
-        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss);
+        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {
             i.PushSkill = push.Skill;
@@ -1790,9 +1790,9 @@ public sealed partial class NpcLayer
     /// A boss owner's kind is 6 (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655), another npc's 5.
     /// </summary>
     void PlayHitSound(Inst i, NpcRow row, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner, Ms2.Ui.Skills.SkillAttackDamage attack,
-        bool ownerBoss)
+        bool ownerBoss, int ownerWeapon)
     {
-        int material = Ms2.Ui.Skills.NpcHitSound.AttackMaterial(owner, attack);
+        int material = Ms2.Ui.Skills.NpcHitSound.AttackMaterial(owner, attack, ownerWeapon);
         if (material < 0 || i.Root == null) return;
         int relation = Ms2.Ui.Skills.NpcHitSound.Relation(owner, byLocalPlayer, ownerBoss);
         constants ??= Ms2Godot.World.FieldContents.Constants(packs);

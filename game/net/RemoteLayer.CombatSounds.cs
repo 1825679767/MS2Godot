@@ -23,7 +23,7 @@ public partial class RemoteLayer
     /// STILL-OPEN: the dead flag is the one the dead user / user state packets set, and the server sends the killing record
     /// before its DeadUser, so the killing record finds the PC alive and plays no death voice.
     /// </summary>
-    void PlayRecordSounds(Ms2.Net.Packets.SkillDamage d, Ms2.Net.Packets.HitTarget t, HitOwner owner, bool byLocal, bool ownerBoss)
+    void PlayRecordSounds(Ms2.Net.Packets.SkillDamage d, Ms2.Net.Packets.HitTarget t, HitOwner owner, bool byLocal, bool ownerBoss, int ownerWeapon = -1)
     {
         var audio = FieldAudio.Instance;
         if (audio == null || t.TargetId == 0) return;
@@ -51,7 +51,7 @@ public partial class RemoteLayer
         Node3D body = self ? live?.OwnPlayer : target.Visual;
         if (body == null || !IsInstanceValid(body)) return;
         int targetKind = self ? 1 : 3;
-        int attack = d.Mode == 3 ? 0 : NpcHitSound.AttackMaterial(owner, NpcHitSound.RecordAttack(d, RegionSkillOf, attackOf));
+        int attack = d.Mode == 3 ? 0 : NpcHitSound.AttackMaterial(owner, NpcHitSound.RecordAttack(d, RegionSkillOf, attackOf), ownerWeapon);
         long total = Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits);
         if (CombatVoice.PcHitSound(d.Mode, total, targetKind, attack, dotMaterial, constants) is not { } hit)
         {

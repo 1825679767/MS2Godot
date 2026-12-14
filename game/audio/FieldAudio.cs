@@ -1686,6 +1686,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds
     /// The own PC's worn weapon's attackMaterial (HudScene's worn refresh): the material of its attacks of material 0
     /// (<see cref="PredecodeHitSounds"/>), kept across fields; a new one queues its hit sounds against the field's listed npcs.
     /// </summary>
+    /// <summary>The own PC's worn weapon's attackMaterial last given to <see cref="OwnWeaponMaterial"/>.</summary>
+    public static int OwnWeapon => hitWeapon;
+
     public static void OwnWeaponMaterial(int material)
     {
         if (material == hitWeapon) return;
