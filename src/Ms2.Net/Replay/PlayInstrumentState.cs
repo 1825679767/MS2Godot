@@ -48,6 +48,39 @@ public sealed class PlayInstrumentState
     public float AnimSpeed { get; private set; } = 1.0f;
     public InstrumentAnimations Anims { get; private set; }
 
+    /// <summary>The CommonResource keys START_MUSIC (+0x588) and STOP_MUSIC (+0x590): the one-shots of the state's enter and exit
+    /// (stateplayinstrumentdata.cpp:227-330 and the exit; commonresource.cpp:248-249).</summary>
+    public const string StartMusicKey = "EFFECT_INSTRUMENT_START_MUSIC", StopMusicKey = "EFFECT_INSTRUMENT_STOP_MUSIC";
+
+    /// <summary>
+    /// The commonResource.xml key of the state effect StatePlayInstrument::FUN_140ddfc00 (@0x140ddfc00,
+    /// stateplayinstrumentdata.cpp:481-587) starts on each sub change: 0x7e PLAY_DIRECT (+0x518, expensive +0x550), 0x7f PLAY_SCORE_SOLO
+    /// (+0x520 / +0x558), 0x80 WAIT_SCORE_ENSEMBLE (+0x528 / +0x560), 0x81 PLAY_SCORE_ENSEMBLE (+0x530 / +0x568); the player being a
+    /// buddy swaps 0x7e, 0x7f and 0x81 to the MUTE_ variants (+0x538 / +0x570, +0x540 / +0x578, +0x548 / +0x580). Sub 0x7d has none;
+    /// null.
+    /// </summary>
+    public static string StateEffectKey(int sub, bool expensive, bool buddy)
+    {
+        string name = sub switch
+        {
+            SubNotes => buddy ? "MUTE_DIRECT" : "PLAY_DIRECT",
+            SubScore => buddy ? "MUTE_SCORE_SOLO" : "PLAY_SCORE_SOLO",
+            SubEnsemble => "WAIT_SCORE_ENSEMBLE",
+            SubRemote => buddy ? "MUTE_SCORE_ENSEMBLE" : "PLAY_SCORE_ENSEMBLE",
+            _ => null,
+        };
+        return name == null ? null : "EFFECT_INSTRUMENT_" + name + (expensive ? "_EXPENSIVE" : "");
+    }
+
+    /// <summary>The instrument row's own effect of a sub (FUN_140ddfc00 :555-582): the ready effect for 0x7d and 0x80, the play effect
+    /// for 0x7e, 0x7f and 0x81; "" when the row has none for it.</summary>
+    public static string RowEffect(int sub, string readyEffect, string playEffect) => sub switch
+    {
+        SubIdle or SubEnsemble => readyEffect ?? "",
+        SubNotes or SubScore or SubRemote => playEffect ?? "",
+        _ => "",
+    };
+
     /// <summary>StatePlayInstrument::vfunc_4 @0x140dde460 (stateplayinstrumentdata.cpp:227-330): enters state 0x2f at sub 0x7d
     /// and returns the initial ready animation sequence name.</summary>
     public string Enter(int itemId, int instrumentId, InstrumentAnimations anims, Vector3 enterPos)

@@ -47,9 +47,11 @@ public sealed class ItemPreviewHudMode
 /// FUN_1418bce80), an instrument item its instrument's solo score (<see cref="InstrumentRow"/>, FUN_1418bcfc0 -> AvatarPC::PlayInstrument).
 /// The top-most layer (UIItemPreviewDialog::vfunc_65, uiitempreviewdialog.cpp:97: SetTopMostLayer on a dialog that is already open) comes
 /// of the host: it closes the open window and builds a new movie, which is added last and so is on top.
-/// STILL-OPEN: the skill item's glide trigger (FUN_1418bced0 -> AvatarPC::FUN_1409f42a0, state 0x1e): StateGlide needs a world to fall and
-/// drift through and the preview avatar has no state machine host; what retail shows of it needs a client capture. And the music-note
-/// effect StatePlayInstrument spawns on the actor for the solo score (FUN_140ddfc00): the effect service has no actor in the preview.
+/// A skill item (type 5) takes ApplyItemToAvatar's first branch: FUN_1418bced0 -> AvatarPC::FUN_1409f42a0 enters StateGlide (state 0x1e) with
+/// the item's glide row (<see cref="IsGlideItem"/>, <see cref="GlideItemId"/>): the idle sequence and the row's idle effect. Nothing more
+/// plays of it: the glide's move is ClonePC::vfunc_68 (@0x141086ea0, clonepc.cpp:312) = false, which AvatarPC does not override, so the
+/// preview avatar neither falls nor drifts and stays at its place. CAPTURE-ONLY: what retail's glide row looks like on screen (the
+/// idle effect on the avatar); the route is a same-camera client capture (work/coord/tools/clientshot).
 /// </summary>
 public sealed class ItemPreviewController : UiController
 {
@@ -118,6 +120,10 @@ public sealed class ItemPreviewController : UiController
     /// preview PC enters StatePlayInstrument; null for any other item or an instrument without a row.</summary>
     public InstrumentTable.Instrument? InstrumentRow { get; private set; }
     public int InstrumentItemId { get; private set; }
+    /// <summary>ApplyItemToAvatar's first branch (itempreview.cpp:604-605): a skill item (type 5) enters the glide state on the PC avatar
+    /// (FUN_1418bced0) with <see cref="GlideItemId"/> (CItemData::GetGlideItemId, itemdata.cpp:1189), its Table/glideData.xml row.</summary>
+    public bool IsGlideItem { get; private set; }
+    public int GlideItemId { get; private set; }
     /// <summary>Pet preview state for Pet views (reuses PetAvatarView).</summary>
     public PetPreviewAvatar PetAvatar { get; private set; }
     /// <summary>The message the window shows (m_message), "" before the movie is up.</summary>
@@ -168,6 +174,8 @@ public sealed class ItemPreviewController : UiController
         EmotionSkill = null;
         InstrumentRow = null;
         InstrumentItemId = 0;
+        IsGlideItem = false;
+        GlideItemId = 0;
         StepsDone = 0;
 
         if (IsPackageItem(itemData))
@@ -200,8 +208,9 @@ public sealed class ItemPreviewController : UiController
             AvatarControl = new AvatarControl(RotateLimit ?? new AvatarRotateLimit(0f, 360f), 0f, 0f, AvatarControl.PlayerStartZ);
             if (ItemPreviewCamera.Angle(resolvedData, model.Tables) is { } angle) AvatarControl.Face(angle);
             StepsDone = ItemPreviewCamera.StepsDone(resolvedData);
-            if (resolvedData.IsEmotionItem) EmotionSkill = model.Tables.Skills.GetSkillData((uint)resolvedData.SkillId);
-            if (ItemPreviewCamera.IsInstrumentItem(resolvedData) && resolvedData.InstrumentId > 0)
+            if (resolvedData.IsSkillItem) { IsGlideItem = true; GlideItemId = resolvedData.GlideItemId; }
+            else if (resolvedData.IsEmotionItem) EmotionSkill = model.Tables.Skills.GetSkillData((uint)resolvedData.SkillId);
+            if (!resolvedData.IsSkillItem && !resolvedData.IsEmotionItem && ItemPreviewCamera.IsInstrumentItem(resolvedData) && resolvedData.InstrumentId > 0)
             {
                 InstrumentRow = model.Tables.Instruments.FindInstrument(resolvedData.InstrumentId);
                 InstrumentItemId = resolvedData.Id;
@@ -416,7 +425,7 @@ public sealed class ItemPreviewController : UiController
     /// coupon whose package has items.</summary>
     static bool WearsOnPc(ItemData d, GameTables tables)
     {
-        if (d.IsEquip || d.IsEmotionItem || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem || d.GemSubtype is 5 or 8 or 6)
+        if (d.IsEquip || d.IsEmotionItem || d.IsSkillItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem || d.GemSubtype is 5 or 8 or 6)
             return true;
         if (d.FunctionName == "ItemChangeBeauty" && tables != null && d.FunctionArgs.Count > 0)
         {
@@ -427,7 +436,7 @@ public sealed class ItemPreviewController : UiController
     }
 
     /// <summary>FUN_141b48710 (uiugcitemeditdialog.cpp:2300): type 0x18, a skill item, type 0x17 or a ride item.</summary>
-    static bool IsActionItem(ItemData d) => d.IsEmotionItem || d.IsSkillItem || d.Type == 0x17 || d.IsRideItem;
+    static bool IsActionItem(ItemData d) => d.IsEmotionItem || d.IsSkillItem || ItemPreviewCamera.IsInstrumentItem(d) || d.IsRideItem;
 
     /// <summary>FUN_141b487f0 (uiugcitemeditdialog.cpp:2311): no action list for FUN_141b48710's kinds or a gem of subtype 5, 8
     /// or 6; true for anything else.</summary>
@@ -540,6 +549,8 @@ public sealed class ItemPreviewController : UiController
         EmotionSkill = null;
         InstrumentRow = null;
         InstrumentItemId = 0;
+        IsGlideItem = false;
+        GlideItemId = 0;
         StepsDone = 0;
         base.Close();
         Closed?.Invoke();

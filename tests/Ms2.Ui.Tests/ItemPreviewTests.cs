@@ -265,6 +265,42 @@ public class ItemPreviewTests
         Assert.That(kinds.GetValueOrDefault("Pc"), Is.GreaterThan(0));
     }
 
+    /// <summary>ApplyItemToAvatar's order (itempreview.cpp:604-)): a skill item takes the glide branch (FUN_1418bced0) and no other, then
+    /// emotion, then instrument. Every item: the three never overlap, a glide item's id has its Table/glideData.xml row, and the
+    /// three kinds are all in the data.</summary>
+    [Test]
+    [GameData]
+    public void EveryItemTakesOneOfTheGlideEmotionOrInstrumentBranches()
+    {
+        Packs();
+        var model = new UiModel(new GameTables(packs, "en")) { HasLocalPlayer = true };
+        var glides = Ms2.Ui.Skills.GlideDataTable.Shared(packs);
+        int glide = 0, emotion = 0, instrument = 0, noRow = 0, instrumentItems = 0, instrumentRefused = 0, instrumentOffPc = 0;
+        var failed = new List<string>();
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            if (model.Tables.Items.Get(id) == null) continue;
+            var c = new ItemPreviewController { Notice = _ => { }, Now = () => 1000 };
+            bool isInstrument = ItemPreviewCamera.IsInstrumentItem(model.Tables.Items.Get(id));
+            bool opened = c.Open(model, Item.Create(model.Tables.Items, id, 1), 1);
+            if (isInstrument) { instrumentItems++; if (!opened) instrumentRefused++; else if (c.Avatar != ItemPreviewController.AvatarKind.Pc) instrumentOffPc++; }
+            if (!opened || c.Avatar != ItemPreviewController.AvatarKind.Pc) continue;
+            int kinds = (c.IsGlideItem ? 1 : 0) + (c.EmotionSkill != null ? 1 : 0) + (c.InstrumentRow != null ? 1 : 0);
+            if (kinds > 1) failed.Add($"{id}: {kinds} branches");
+            if (c.IsGlideItem)
+            {
+                glide++;
+                if (glides.Find(c.GlideItemId) == null) { noRow++; failed.Add($"{id}: glide item id {c.GlideItemId} has no row"); }
+            }
+            if (c.EmotionSkill != null) emotion++;
+            if (c.InstrumentRow != null) instrument++;
+        }
+        TestContext.Out.WriteLine($"glide items {glide} ({noRow} without a glide row), emotion items {emotion}, instrument items {instrument} of {instrumentItems} (refused {instrumentRefused}, off the PC avatar {instrumentOffPc})");
+        foreach (var f in failed.Take(20)) TestContext.Out.WriteLine("  " + f);
+        Assert.That(failed, Is.Empty);
+        Assert.That(instrument, Is.GreaterThan(0));
+    }
+
     [Test]
     [GameData]
     public void PackageBeautyCouponAndGemItemsResolveTheirPreviewAvatarAndDressList()

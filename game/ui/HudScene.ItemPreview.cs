@@ -153,7 +153,8 @@ public partial class HudScene
         }
         if (built != null) AddChild(built);
         if (built is AvatarView avatarView && c.EmotionSkill is { } emotionRow) avatarView.PlayEmotion(emotionRow);   // FUN_1418bce80
-        if (built is AvatarView instrumentView && c.InstrumentRow is { } instrumentRow) instrumentView.PlayInstrument(c.InstrumentItemId, instrumentRow);   // FUN_1418bcfc0
+        if (built is AvatarView instrumentView && c.InstrumentRow is { } instrumentRow) instrumentView.PlayInstrument(c.InstrumentItemId, instrumentRow, hudModel.Tables.CommonResource);   // FUN_1418bcfc0
+        if (built is AvatarView glideView && c.IsGlideItem) glideView.PreviewSkinGlide((slotGlides ??= Ms2.Ui.Skills.GlideDataTable.Shared(assets.Packs)).Find(c.GlideItemId));   // FUN_1418bced0
         double viewMs = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         long viewBytes = System.GC.GetAllocatedBytesForCurrentThread() - alloc0;
         GD.Print($"item preview view: kind={c.Avatar} node={built?.GetType().Name ?? "none"} size={size.X}x{size.Y} buildMs={viewMs:F2} allocBytes={viewBytes}");

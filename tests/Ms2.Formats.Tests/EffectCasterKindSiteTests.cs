@@ -84,6 +84,8 @@ public class EffectCasterKindSiteTests
             "0: the window avatar's mount loopEffect, AvatarRidee::vfunc_12 @0x1409f98e0 with kind 0 and the ridee as the actor (avatarpc.cpp:1365-1371)"),
         new("ui/AvatarView.SkinPreview.cs", "glideEffect = EffectLayer().SpawnOn(row.EffectIdle, copy,", "CasterSystem",
             "0: the window avatar's glide idle effect, StateGlide's request with kind 0 and the owner as the actor (stateglide.cpp:144-149), entered by AvatarPC::FUN_1409f42a0"),
+        new("ui/AvatarView.cs", "EffectLayer().SpawnOn(path, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc)", "CasterOtherPc",
+            "3: the window avatar's instrument effects (the enter's START_MUSIC and FUN_140ddfc00's state and row effects): the actor is the preview avatar, not the own PC (FUN_1417b8560 = 0), so kind 3 (stateplayinstrumentdata.cpp:481-587)"),
         new("scripts/world/RegionSkills.cs", "=> SpawnOn(effect, actor, casterKind, noCull: false)", "casterKind", PassThrough),
         new("net/LiveSession.CubeLift.cs", "LiftEffectAt = (at, yaw) => PlayFieldEffect(ConstructionGuideLiftEffect(), at, yaw,", "CasterBackground",
             "7: a build guide's lift effect on the guide as its model comes in (CConstructionGuideObject::vfunc_11 @0x1410a36c0, cubecraft_1.cpp:800-805)"),

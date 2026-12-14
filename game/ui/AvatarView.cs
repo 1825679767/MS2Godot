@@ -160,7 +160,7 @@ public sealed partial class AvatarView : Node
         (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, dress, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit();
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); StopInstrumentEffects();
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -306,17 +306,60 @@ public sealed partial class AvatarView : Node
     /// sub: the instrument row's play-idle sequence, and at every end of it PlayStateAnimation's random level (mastery grade 1, as
     /// a remote PC's). The same entry again does nothing (the state already plays this instrument).
     /// </summary>
-    public void PlayInstrument(int itemId, Ms2.Ui.InstrumentTable.Instrument? row)
+    public void PlayInstrument(int itemId, Ms2.Ui.InstrumentTable.Instrument? row, Func<string, string> commonResource = null)
     {
         if (copy == null || anim == null || row is not { } d) return;
         if (instrument.Active && instrument.InstrumentId == d.Id) return;
+        StopInstrumentEffects();
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         EnsureFace(false);
         string first = instrument.Enter(itemId, d.Id,
             new Ms2.Net.Replay.InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4),
             System.Numerics.Vector3.Zero);
+        // the enter inserts START_MUSIC (CommonResource +0x588, fire and forget), then FUN_140ddfc00 runs for sub 0x7d and again for 0x7f
+        // (its state effect and the row's effect; the ready effect of 0x7d is replaced at once, so only the 0x7f pair stays)
+        instrumentEffectsFrom = commonResource;
+        if (commonResource != null) instrumentStartEffect = SpawnInstrumentEffect(commonResource(Ms2.Net.Replay.PlayInstrumentState.StartMusicKey));
         string sub = instrument.SetSub(Ms2.Net.Replay.PlayInstrumentState.SubScore);
+        PlayInstrumentEffects(d);
         PlaySequence(string.IsNullOrEmpty(sub) ? first : sub, true);
+    }
+
+    Func<string, string> instrumentEffectsFrom;
+    int instrumentStateEffect, instrumentRowEffect, instrumentStartEffect;
+    /// <summary>The instrument preview's effects alive now (for the checks): the START_MUSIC one-shot, the state effect and the row's.</summary>
+    public (bool Start, bool State, bool Row) InstrumentEffectsAlive =>
+        (effects != null && effects.IsKept(instrumentStartEffect), effects != null && effects.IsKept(instrumentStateEffect), effects != null && effects.IsKept(instrumentRowEffect));
+
+    /// <summary>StatePlayInstrument::FUN_140ddfc00 (stateplayinstrumentdata.cpp:481-587) for the current sub: the old pair stops, the
+    /// state effect (a CommonResource key by sub, expensive and buddy) and the row's ready or play effect start with the avatar as
+    /// the actor and kind 3 (the preview avatar is not the own PC, FUN_1417b8560 = 0). The preview avatar is nobody's buddy.</summary>
+    void PlayInstrumentEffects(Ms2.Ui.InstrumentTable.Instrument d)
+    {
+        StopInstrumentEffects(false);
+        if (instrumentEffectsFrom == null) return;
+        int sub = instrument.Sub;
+        if (Ms2.Net.Replay.PlayInstrumentState.StateEffectKey(sub, d.IsExpensive, false) is { } key)
+            instrumentStateEffect = SpawnInstrumentEffect(instrumentEffectsFrom(key));
+        instrumentRowEffect = SpawnInstrumentEffect(Ms2.Net.Replay.PlayInstrumentState.RowEffect(sub, d.ReadyEffect, d.PlayEffect));
+    }
+
+    int SpawnInstrumentEffect(string path)
+    {
+        if (string.IsNullOrEmpty(path) || copy == null) return 0;
+        try { return EffectLayer().SpawnOn(path, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc); }
+        catch (Exception ex) { GD.PushWarning($"avatar view: instrument effect {path}: {ex.Message}"); return 0; }
+    }
+
+    /// <summary>The state's effects stop (StatePlayInstrument exit and FUN_1411a6060 of each re-run).</summary>
+    internal void StopInstrumentEffects(bool leaving = true)
+    {
+        if (instrumentStateEffect != 0) effects?.FadeOut(instrumentStateEffect, 0);
+        if (instrumentRowEffect != 0) effects?.FadeOut(instrumentRowEffect, 0);
+        instrumentStateEffect = instrumentRowEffect = 0;
+        if (!leaving) return;
+        if (instrumentStartEffect != 0) effects?.FadeOut(instrumentStartEffect, 0);
+        instrumentStartEffect = 0;
     }
 
     static readonly Func<int, int, int> InstrumentLevel = static (range, baseValue) => baseValue + (range <= 0 ? 0 : Random.Shared.Next(range));

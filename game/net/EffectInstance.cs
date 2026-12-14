@@ -1026,6 +1026,11 @@ void fragment() {
         for (int i = 0; i < scene.Nodes.Count; i++)
         {
             rest[i] = ModelBuilder.ToGodot(scene.Nodes[i].Local);
+            // a nif node whose stored transform is not finite (the pink bean guitar's play effect has one) collapses its subtree to a
+            // point, as a NaN matrix draws nothing; Basis.Scale throws on it
+            if (!float.IsFinite(rest[i].Basis.X.X + rest[i].Basis.X.Y + rest[i].Basis.X.Z + rest[i].Basis.Y.X + rest[i].Basis.Y.Y + rest[i].Basis.Y.Z
+                + rest[i].Basis.Z.X + rest[i].Basis.Z.Y + rest[i].Basis.Z.Z + rest[i].Origin.X + rest[i].Origin.Y + rest[i].Origin.Z))
+                rest[i] = new Transform3D(new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero), Vector3.Zero);
             restBasis[i] = rest[i].Basis.Orthonormalized(); restScale[i] = rest[i].Basis.Scale.X;
         }
         var dyn = new bool?[scene.Nodes.Count];
