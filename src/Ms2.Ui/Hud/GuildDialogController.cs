@@ -15,11 +15,9 @@ namespace Ms2.Ui.Hud;
 /// events: neither is in this client).
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
-/// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
-/// (CMsgBoxData::SetCharacterInfo), the master popup
-/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the web guide button (UIDialog::BindWebGuideButton, uidialog.cpp:997), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
-/// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
-/// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
+/// (CreateHousePage and the following). The event buttons follow the 0x8a handler FUN_141968140 (modes 0x76/0x77, <see cref="UpdateEventButtons"/>),
+/// the game menu's notify count follows the requests for the guild (UIGameMenuDialog::FUN_1419381c0, <see cref="GuildBook.GameMenuGuildRefresh"/>)
+/// and the tab and member sort are kept in the character's settings file (vfunc_54 / vfunc_53, <see cref="LoadSettings"/>).
 /// </summary>
 public sealed class GuildDialogController : UiController, IMessageBoxListener
 {
@@ -62,6 +60,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>m_requests (a multimap of the tick an open event stops being shown → the event id): kept in key order, equal keys in the order added.</summary>
     readonly List<(uint Expire, int Id)> requests = new();
     readonly SortedSet<int> activeSkills = new();   // m_1b0
+    readonly List<int> personalActive = new();   // m_1c0: the personal skills whose own effect runs, in id order (a list: the per-frame walk allocates nothing)
+    readonly Dictionary<int, int> lastPersonalRemain = new();   // the seconds UpdatePersonalSkillInfo last pushed per skill
     long lastSkillInfoSecond = long.MinValue;       // the server second UpdateSkillInfo last pushed
     int memberSort;             // m_nMemberSort (0 in the ctor)
     string masterTarget = "";   // m_strName: the member the changeMaster box names
@@ -79,6 +79,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public Func<string> PlayerName = () => null;
     /// <summary>CFeatureManager::IsFeatureEnabled.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
+    /// <summary>FUN_141028be0(character id, code, 1, ""): the member's profile picture, the card of the master and expel boxes.</summary>
+    public Func<long, string, string> ProfileImagePath = (_, _) => "";
     /// <summary>CStringTable::FUN_141811980(6, job): the job name; (3, map): the map name.</summary>
     public Func<int, string> JobName = id => id.ToString(), MapName = id => id.ToString();
     /// <summary>GetServerTime (seconds).</summary>
@@ -90,6 +92,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_141029590(guildId, code, "", "") (ugcimagepath.cpp:488): the guild mark image path (the downloaded file, else
     /// the no-guild image). Empty: no path known, the mark is left as it is.</summary>
     public Func<long, string, string> GuildMarkPath = (_, _) => "";
+    /// <summary>CWebBrowserService::ExpandUrlPrefix (@0x141b794e0): the address of a "api:" text; null when the server sent no web api
+    /// address (the request is then not made).</summary>
+    public Func<string, string> ExpandWebUrl = _ => null;
+    /// <summary>The GET of RequestHistoryGuildMarkToWeb (@0x141976b60, CWinHttpClient): the address, then the answer body to the callback
+    /// (any thread, once); a failed request never calls it.</summary>
+    public Action<string, Action<string>> WebGet = (_, _) => { };
     /// <summary>CUgcManager::OpenGuildMarkUpload (@0x14187ffe0), the "OnChangeMark" call (:761).</summary>
     public Action OpenGuildMarkUpload;
     /// <summary>CGuildXmlData::GetAccumExp and GetMaxLevel.</summary>
@@ -128,13 +136,26 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>
     /// onOpenDungeonDialog (uiguilddialog.cpp:1230-1243): OpenDialog(0x4ebd) on the dungeon room window, then, when it exists,
     /// SetGroupType(6). The host opens it with the group type given; it sets no portal id and no room.
-    /// STILL-OPEN: FUN_141924630, the guard of the refresh before SetGroupType (vfunc_68), is not recovered (treated as true).
+    /// The client's guard FUN_141924630 (@0x141924630, uidialog.cpp:437) is vfunc_55() == 0, "not closed" (vfunc_55 @0x1419247d0 =
+    /// m_68 and m_c0 == 2); when true it calls vfunc_68 (close request), and after SetGroupType FUN_141924680 closes the popup and
+    /// reopens the dialog. The host's OpenDungeonRoom does the same sequence as one step: it closes an open dungeon room window first,
+    /// then opens a fresh one with the group type set.
     /// </summary>
     public Action<int> OpenDungeonRoomDialog;
 
-    /// <summary>OnSearchGuildMasterPopupMenu: the popup 0x4e39 at (x, y) for the master's name (Unk_PopupMenuInfo(x, y, 3,
-    /// 0x3f3fe), SetGuildInfo from FindSearchResultByName). STILL-OPEN.</summary>
-    public event Action<float, float, string> PopupRequested;
+    /// <summary>CMsgBoxData::SetCharacterInfo (@0x141a022a0) with the member's record (uiguilddialog.cpp:868, :910): the name, the
+    /// detail text of string 0xaa0 (level, job name) and the profile picture of the character id and picture code.</summary>
+    void SetCharacterCard(MessageBoxData box, GuildMember m)
+    {
+        if (box == null || m == null) return;
+        box.SetCharacterInfo(m.Name, ClientFormat.Format(Common(0xaa0), m.Level, JobName(m.JobCode)), ProfileImagePath(m.CharId, m.Code));
+    }
+
+    /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342): the popup 0x4e39 at (x, y) for the master's name
+    /// (Unk_PopupMenuInfo(x, y, 3, 0x3f3fe), then FUN_141a7f090 with type 0xd). The search result of that master name
+    /// (FindSearchResultByName) gives the master's character id (f50), 0 when no result has it: the client opens the menu all the same.
+    /// Its guild id, name and mark (SetGuildInfo) only feed the report data, which the report window here does not read.</summary>
+    public event Action<float, float, long, string> PopupRequested;
 
     /// <summary>OpenUpgradePopup (uiguilddialog.cpp:1182): CUIService::ToggleDialog(0x4f2e), the guild house upgrade dialog
     /// (<see cref="GuildHouseUpgradeDialogController"/>).</summary>
@@ -188,6 +209,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public object SkillPage => skillPage;
     /// <summary>m_skillPage2.</summary>
     public object SkillPage2 => skillPage2;
+
+    /// <summary>m_1c0 (+0x1c0): the personal skills whose own effect runs, for the tests.</summary>
+    public IReadOnlyCollection<int> PersonalActiveSkills => personalActive;
 
     bool NoMovie => Host?.Entity == null;
 
@@ -264,12 +288,34 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         OnRequestsForGuild();                                   // FUN_14196da70: setAcceptMemberCount(the requests' count)
     }
 
+    /// <summary>vfunc_54 (@0x141961e40, uiguilddialog.cpp:408-415): after UIDialog's own, the saved tab (child "Histroy", attribute
+    /// lastTabIndex) and member sort (child "History", lastMemberSortindex; both spellings are the client's); a file without them
+    /// keeps the values.</summary>
+    protected override void LoadSettings(DialogSettings s)
+    {
+        s.Get("Histroy", "lastTabIndex", ref tab);
+        s.Get("History", "lastMemberSortindex", ref memberSort);
+    }
+
+    /// <summary>vfunc_53 (@0x141961ec0, :418-431): the category bar's selected index becomes the tab and, once the member page is
+    /// made, its sort dropdown's selected index the member sort; then they are written under the same two children as
+    /// <see cref="LoadSettings"/> reads. The file is written when the dialog is dragged or closed (UIDialog::vfunc_4).</summary>
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (Host.Child("m_category") is { } bar) tab = Rt.ToInt32(Host.Get(bar, "selectedIndex"));
+        if (memberPage != null && Host.Child("m_sortDropdown", memberPage) is { } sort) memberSort = Rt.ToInt32(Host.Get(sort, "selectedIndex"));
+        s.Set("Histroy", "lastTabIndex", tab);
+        s.Set("History", "lastMemberSortindex", memberSort);
+    }
+
     /// <summary>vfunc_67 (:297): ClosePopup on the root, UIDialog's close, ClearSearchResults. The pages stay
     /// until the movie is dropped (vfunc_26 clears them).</summary>
     public override void Close()
     {
         if (!NoMovie) Host.Invoke(Host.Entity, "ClosePopup");
         base.Close();
+        marksPending = false;       // vfunc_67 (:305)
+        lock (marksLock) { marksGeneration++; marks = new(); }   // a web answer still on its way is for a request that is gone
         Book.SearchRefresh -= OnSearchRefresh;
         Book.MyRequestsRefresh -= BuildSearchMy;
         Book.RequestsForGuildRefresh -= OnRequestsForGuild;
@@ -308,6 +354,19 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         pvpHistoryPage = null;
         loadingSeasons = false;
         acceptRequestPage = null;
+        // the rest of vfunc_26 (@0x1419617e0, uiguilddialog.cpp:340-367): m_1b0, m_1c0, m_requests and the skill and event pointers
+        activeSkills.Clear();
+        personalActive.Clear();
+        lastPersonalRemain.Clear();
+        requests.Clear();
+        skillPage = null;
+        skillPage2 = null;
+        eventPage = null;
+        eventVsGame = null;
+        eventLoader = null;
+        eventImageArea = null;
+        eventRegisterButton = null;
+        eventUnregisterButton = null;
     }
 
     /// <summary>The loaded movie's setupCategory takes the championship flag (the KMS movie, whose client calls it). The GMS2
@@ -318,7 +377,10 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>InitializeGuildDialog (:2945).</summary>
     void InitializeGuildDialog()
     {
-        // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton: STILL-OPEN (WebGuideTable)
+        // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton (uidialog.cpp:997-1026): the button shows only for a
+        // Table/WebGuide.xml row named "GuildDialog" (with feature 0x5f on); else it is hidden (:1016). Neither the KMS table (no rows) nor
+        // the NA table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it and the click is unreachable.
+        if (Host.Child("m_webGuideButton") is { } webGuide) Host.SetVisible(webGuide, false);
         // SetupCategory: IsGuildChampionshipOpen && IsInGuild (the setupCategory call @0x14196b2b9). The GMS2 client has no such call
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
@@ -333,7 +395,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>UpdateAttendBackground (@0x141973a70, :2163): m_attendBG shown while CGuildManager::CanAttend. Also after the own
-    /// type 0x24 (<see cref="OnAttendRefresh"/>). STILL-OPEN: the client also calls it on a day change (FUN_1413b5e80).</summary>
+    /// type 0x24 (<see cref="OnAttendRefresh"/>) and on a day change: GuildBook.Update (FUN_1413b5e80 @0x1413b5e80, guildmanager.cpp:218-235) raises AttendRefresh.</summary>
     void UpdateAttendBackground()
     {
         if (Host.Child("m_attendBG") is { } attend) Host.SetVisible(attend, Book.CanAttend);
@@ -394,11 +456,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CreateInfoPage (@0x141969f60): made now, UpdateGuildInfo, SetMasterInfo, UpdateGuildExp, the fund and the
-    /// player's rights. STILL-OPEN: SetGuildMark of the guild's own mark.</summary>
+    /// player's rights; SetGuildMark of the guild's own mark follows UpdateGuildInfo (uiguilddialog.cpp:1571).</summary>
     void CreateInfoPage()
     {
         if (!EnsurePageCreated("guild_info_page", ref infoPage)) return;
         UpdateGuildInfo();
+        SetOwnGuildMark();                       // SetGuildMark(FUN_14016a730(FUN_1404ccdb0(), 0), 1)
         SetMasterInfo();
         UpdateGuildExp();
         SetGuildFund();
@@ -414,13 +477,20 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CreateManagePage (@0x14196a1b0, uiguilddialog.cpp:1591): made now, SetGradeInfo, then the member rows (FUN_141975620).
-    /// STILL-OPEN: in the NA region the edit grade popup's grade name takes 15 characters (SetMaxChars 0xf); the port has no region flag.</summary>
+    /// In the NA region (IsRegionNA) the edit grade popup's grade name takes 15 characters (SetMaxChars 0xf, :1599-1609).</summary>
     void CreateManagePage()
     {
         if (!EnsurePageCreated("guild_manage_page", ref managePage)) return;
         SetGradeInfo();
         BuildMembers();
+        if (RegionNA && Host.Child("m_editGradePopup", managePage) is { } popup && Host.Child("m_gradeName", popup) is { } gradeName)
+            Host.Set(gradeName, "maxChars", (double)NaGradeNameMaxChars);
     }
+
+    /// <summary>CFeatureManager::IsRegionNA: the NA client's grade name allows <see cref="NaGradeNameMaxChars"/> characters.</summary>
+    public bool RegionNA;
+    /// <summary>The NA grade name's SetMaxChars (0xf, uiguilddialog.cpp:1608).</summary>
+    public const int NaGradeNameMaxChars = 15;
 
     /// <summary>The House feature (IsFeatureEnabled 0x5b): both parts of the House page do nothing without it.</summary>
     public const int HouseFeature = 0x5b;
@@ -586,7 +656,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>OnChangedInformArenaMatching (:1073): the etc flag m_n00 set, then CGameOption::SaveCharacterSettings.</summary>
     public Action<bool> SetInformArena = _ => { };
     /// <summary>Unk_GdConfig m_flags.Get(CContentShutdown 0x19): the championship content is shut down (notice 0x2f7).
-    /// STILL-OPEN: there is no content shutdown store, so the host leaves it false.</summary>
+    /// The host reads it from ContentShutdown.IsShutdown(0x19) (uiguilddialog.cpp:1021).</summary>
     public Func<bool> PvpShutdown = () => false;
     /// <summary>OnRegistPVP keeps its member count: the GMS2 client (@0x140d68645) does, the KMS exe overwrites it with 10
     /// (uiguilddialog.cpp:1040). The host sets it from the session's protocol profile.</summary>
@@ -694,14 +764,74 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>FUN_141974240 (@0x141974240, :2806): the battle rows, newest first, to buildHistory. Nothing without the battle page.
-    /// STILL-OPEN: the guild marks of the rows' guilds are fetched from the web (RequestHistoryGuildMarkToWeb) and handed to the page afterwards.</summary>
+    /// Then the rows' guilds' marks are asked from the web ("api:/data/guild?guilds=" and the ascending ids, :2828-2842), and the answer is
+    /// handed to the page by <see cref="Tick"/> (RequestHistoryGuildMarkToWeb @0x141976b60, FUN_141976e00 @0x141976e00, vfunc_72 @0x1419614e0).</summary>
     void UpdatePvpHistory()
     {
         if (pvpHistoryPage == null) return;
         var rows = new List<object>();
-        foreach (var h in Book.PvpHistoryNewestFirst) rows.Add(PvpHistoryRow(h));
+        var guildIds = new SortedSet<long>();
+        foreach (var h in Book.PvpHistoryNewestFirst)
+        {
+            rows.Add(PvpHistoryRow(h));            // FillPvpHistoryRow always returns 1 (:3434)
+            guildIds.Add(h.FirstGuildId);
+            guildIds.Add(h.SecondGuildId);
+        }
         PvpHistoryRowsBuilt?.Invoke(rows);
         Host.Invoke(pvpHistoryPage, "buildHistory", rows);
+        if (guildIds.Count == 0) return;
+        RequestHistoryGuildMarks(guildIds);
+    }
+
+    // m_marks / m_bMarksPending / m_lock: the answer comes on the request's thread, Tick applies it
+    readonly object marksLock = new();
+    SortedSet<(ulong Id, string Mark)> marks = new();
+    bool marksPending;
+    int marksGeneration;        // an answer of an earlier request (or one that came after Close) is not for the dialog's current one
+
+    void RequestHistoryGuildMarks(SortedSet<long> guildIds)
+    {
+        string url = ExpandWebUrl("api:/data/guild?guilds=" + string.Join(",", guildIds.Select(i => ((ulong)i).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        if (string.IsNullOrEmpty(url)) return;
+        int generation;
+        lock (marksLock) { generation = ++marksGeneration; marks = new(); }
+        marksPending = true;
+        WebGet(url, body => OnGuildMarksAnswer(body, generation));
+    }
+
+    /// <summary>FUN_141976e00 (@0x141976e00, :3262): the answer "&lt;guilds&gt;&lt;guild sn=".." mark=".."/&gt;..&lt;/guilds&gt;" replaces the held
+    /// marks (a guild without the attributes is id 0 and an empty mark); an answer that does not parse leaves them.</summary>
+    void OnGuildMarksAnswer(string body, int generation)
+    {
+        var found = new SortedSet<(ulong, string)>();
+        try
+        {
+            var root = System.Xml.Linq.XDocument.Parse(body ?? "").Root;
+            if (root == null) return;
+            foreach (var g in root.Elements("guild"))
+            {
+                ulong.TryParse((string)g.Attribute("sn"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong id);
+                found.Add((id, (string)g.Attribute("mark") ?? ""));
+            }
+        }
+        catch (System.Xml.XmlException) { return; }
+        lock (marksLock) { if (generation == marksGeneration) marks = found; }
+    }
+
+    /// <summary>The marks part of vfunc_72 (@0x1419614e0, :308-338): while a request is pending and an answer is held, each (guild, mark) goes to the
+    /// battle page's setGuildMark with the guild id and FUN_141029590's path; then the held marks are dropped and the request is done.</summary>
+    void ApplyHistoryGuildMarks()
+    {
+        if (!marksPending) return;
+        lock (marksLock)
+        {
+            if (marks.Count == 0) return;
+            if (pvpHistoryPage != null)
+                foreach (var (id, mark) in marks)
+                    Host.Invoke(pvpHistoryPage, "setGuildMark", id.ToString(System.Globalization.CultureInfo.InvariantCulture), GuildMarkPath((long)id, mark));
+            marks = new();
+            marksPending = false;
+        }
     }
 
     /// <summary>FUN_141974640 (@0x141974640, :2847): the finished seasons, newest first, to buildPrevHistory and their summed result to
@@ -975,8 +1105,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public event Action<IReadOnlyList<object>> EventRowsBuilt;
 
     /// <summary>FUN_141970f00 (@0x141970f00, uiguilddialog.cpp:2429): the vs game part's title, user count, description (feature 0x78 on, else the
-    /// closed text) and its image; m_eventInfo goes right of the title. STILL-OPEN: GetIconUrl's body (FUN_140d011c0 @0x140d011c0 loads the url it
-    /// returns; "img://icon:" and the path is assumed).</summary>
+    /// closed text) and its image; m_eventInfo goes right of the title. The image: FUN_140d011c0 (@0x140d011c0, gfxutilwrappers.cpp:515) is
+    /// unloadAndStop(true) and a load of GetIconUrl(path) (@0x1422e5b80, asurlrequest.cpp:37) = "img://icon:" + the path.</summary>
     void SetVsGame()
     {
         if (eventVsGame == null) return;
@@ -990,7 +1120,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         SetChildText(eventVsGame, "m_eventDesc", CommonByKey(FeatureEnabled(VsGameFeature) ? "s_guild_ui_vsGame_description" : "s_guild_ui_vsGame_description_close"));
         if (eventLoader != null)
         {
-            // ASSUMED (FUN_140d011c0 body not read): unloadAndStop, then a load of "img://icon:" + path
+            // FUN_140d011c0: UnloadAndStop(true), Load(ASURLRequest(GetIconUrl(path), 2))
             Host.Invoke(eventLoader, "unloadAndStop", true);
             var req = Host.RT.GetClass("flash.net.URLRequest");
             if (req != null)
@@ -1110,8 +1240,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     bool CanUseSkills() => Book.Me is { } me && Book.ServerTime() >= me.Fc8 + 86400;
 
     /// <summary>FUN_14196e590 (@0x14196e590): the guild skills of the skill page: the fund texts, one row per skill with a record, its
-    /// row and its effect, then buildGuildSkill(bCanUse, rows), setSimpleActiveIcon and UpdateSkillInfo. STILL-OPEN: the game
-    /// event's sale rate is 0 (GuildBook.GuildSkillSaleRate).</summary>
+    /// row and its effect, then buildGuildSkill(bCanUse, rows), setSimpleActiveIcon and UpdateSkillInfo. The game event's sale
+    /// rate is GuildBook.GuildSkillSaleRate (GuildGameEvents, gameevent.cpp:3205).</summary>
     void BuildGuildSkills()
     {
         if (NoMovie || skillPage == null) return;
@@ -1175,31 +1305,39 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Host.Invoke(skillPage, "updateSkillInfo", rows);
     }
 
-    /// <summary>The per-frame part of vfunc_72 (@0x1419614e0) that is ported: UpdateSkillInfo.</summary>
+    /// <summary>The per-frame part of vfunc_72 (@0x1419614e0): UpdateSkillInfo, FUN_141975c80, PurgeExpiredRequests and the pending marks.</summary>
     public void Tick()
     {
         UpdateSkillInfo();
+        UpdatePersonalSkillInfo();
         PurgeExpiredRequests();
+        ApplyHistoryGuildMarks();
     }
 
-    /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos.
-    /// STILL-OPEN: the remaining time of the player's own buff (AdditionalCli::GetRemainTicks) is not ported, so a personal skill is
-    /// never shown as in use; the game event's sale rate is 0; the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
+    /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos. A skill whose
+    /// own effect still runs (AdditionalCli::GetRemainTicks / 1000, uiguilddialog.cpp:2334-2336) is state 3 with its icon in the
+    /// active list and its id in m_1c0; the game event's sale rate is GuildBook.GuildPersonalSkillSaleRate (gameevent.cpp:3262);
+    /// the ids are GetPersonalSkillIds (@0x1404d7730).</summary>
     void BuildPersonalSkills()
     {
         if (NoMovie || skillPage2 == null) return;
+        personalActive.Clear();                     // m_1c0
+        lastPersonalRemain.Clear();
         long meso = Book.Mesos();
         SetChildText(skillPage2, "m_guildFund", GroupText(meso));
         if (Book.Level() == null) return;           // GetLocalPlayer() == 0
         bool master = Book.PlayerName() is { } me && Book.IsMaster(me);
         var rows = new List<object>();
+        var active = new List<object>();
         foreach (int id in Book.SkillTable?.PersonalSkillIds() ?? Enumerable.Empty<int>())
         {
             int level = Book.SkillLevel(id);
             if (Book.SkillTable.Get(id, level) is not { IsPersonal: true } s) continue;
             if (EffectIcon((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) is not { } icon) continue;
             long require = Book.PersonalSkillDiscountedCost(id, level);
-            var (state, stateText) = SkillState(s, 0, 0);
+            int remainDuration = Book.PersonalSkillRemainSec(s);
+            var (state, stateText) = SkillState(s, remainDuration, 0);
+            if (remainDuration != 0) active.Add(Host.Obj(("imgpath", icon)));
             rows.Add(Host.Obj(
                 ("id", id), ("type", 1),
                 ("skillName", EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "name")),
@@ -1210,12 +1348,50 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("skillInfo", SkillInfoText(s, true)),
                 ("skillDesc", EffectText((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel, "tooltipDescription")),
                 ("state", state), ("stateString", stateText), ("imgpath", icon),
-                ("remainCoolSec", 0), ("remainDurationSec", 0),
-                ("rate", SkillRate(s.Duration, 0))));
+                ("remainCoolSec", 0), ("remainDurationSec", remainDuration),
+                ("rate", SkillRate(s.Duration, remainDuration))));
+            if (remainDuration > 0) AddPersonalActive(id);
         }
         if (Book.Me == null) return;
         Host.Invoke(skillPage2, "buildGuildSkill", CanUseSkills(), rows);
-        Host.Invoke(skillPage2, "setSimpleActiveIcon", new List<object>());
+        Host.Invoke(skillPage2, "setSimpleActiveIcon", active);
+    }
+
+    /// <summary>m_1c0 is a set: an id already there stays once, the ids stay in order.</summary>
+    void AddPersonalActive(int id)
+    {
+        int at = personalActive.BinarySearch(id);
+        if (at < 0) personalActive.Insert(~at, id);
+    }
+
+    /// <summary>FUN_141975c80 (@0x141975c80, called by vfunc_72 each frame): the remaining seconds of the running personal skills to
+    /// the second page's updateSkillInfo; the first one that ran out rebuilds the page (FUN_14196f830) and nothing is pushed.
+    /// Every input is a whole second, so the rows are pushed only when a remaining time changed.</summary>
+    public void UpdatePersonalSkillInfo()
+    {
+        if (NoMovie || skillPage2 == null || personalActive.Count == 0) return;
+        if (Book.Level() == null) return;           // GetLocalPlayer() == 0
+        bool changed = false;
+        for (int i = 0; i < personalActive.Count; i++)
+        {
+            int id = personalActive[i];
+            if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
+            int remain = Book.PersonalSkillRemainSec(s);
+            if (remain == 0) { BuildPersonalSkills(); return; }
+            if (!lastPersonalRemain.TryGetValue(id, out int last) || last != remain) changed = true;
+        }
+        if (!changed) return;
+        var rows = new List<object>();
+        for (int i = 0; i < personalActive.Count; i++)
+        {
+            int id = personalActive[i];
+            if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
+            int remain = Book.PersonalSkillRemainSec(s);
+            lastPersonalRemain[id] = remain;
+            rows.Add(Host.Obj(("id", id), ("remainCoolSec", 0), ("remainDurationSec", remain),
+                ("rate", SkillRate(s.Duration, remain))));
+        }
+        Host.Invoke(skillPage2, "updateSkillInfo", rows);
     }
 
     /// <summary>FUN_14196da70 (@0x14196da70): the requests' count to the root, then (with the accept page up) its rows,
@@ -1247,8 +1423,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("requestSn", MailTexts.IdText(r.Id)),
                 ("imgpath", ImagePath(r.CharId, r.Picture))));
         }
-        // the auto-accept check box is the guild's "listed in the search" flag (FUN_1404d1860): STILL-OPEN, so false
-        Host.Invoke(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, false, rows);
+        // FUN_14028d780(CGuildManager::FUN_1404d1860()) (uiguilddialog.cpp:2041): the guild's "listed in the search" flag (CGuildInfo f154), as an unsigned char
+        bool bAuto = (byte)Book.PropensityFocus != 0;
+        Host.Invoke(acceptRequestPage, "buildRequestMemberPage", acceptPage, pages, bAuto, rows);
     }
 
     void OnGuildInfoRefresh()
@@ -1261,8 +1438,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public event Action<string> MemberRowDrawn;
 
     /// <summary>FUN_141973b20 (@0x141973b20): one member's row to the root and the member page, then the master's info and
-    /// the player's rights when the row's member is the master or the player. FUN_14196e590 (the skill page's fund) is
-    /// STILL-OPEN with the skill page.</summary>
+    /// the player's rights when the row's member is the master or the player.</summary>
     void OnMemberRefresh(string name)
     {
         if (IsClosed || NoMovie || Book.FindMemberByName(name) is not { } m) return;
@@ -1399,8 +1575,108 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         Total("m_totalTrophy", "trophy", Book.TotalTrophy);
         Total("m_totalItemLevel", "itemLevel", Book.TotalItemLevel);
         Total("m_totalCharLevel", "charLevel", Book.TotalCharLevel);
-        // SetGuildExpEvent(IsGuildExpEventRunning()): STILL-OPEN, never running
-        Host.Invoke(infoPage, "setGuildExpEvent", false);
+        SetGuildExpEvent(IsGuildExpEventRunning());   // :1808
+    }
+
+    /// <summary>UIGuildDialog::IsGuildExpEventRunning (uiguilddialog.cpp:3171): CGameEventValueGuildExp::GetRate() above 0 as an unsigned value
+    /// (<see cref="GuildGameEvents.ExpEventRunning"/>). Default: no event.</summary>
+    public Func<bool> GuildExpEventRunning = () => false;
+    bool IsGuildExpEventRunning() => GuildExpEventRunning();
+
+    /// <summary>CGameEventValueGuildExp::GetRate (gameevent.cpp:3290), read as an unsigned value by the gauge tooltip. Default: no event.</summary>
+    public Func<int> GuildExpRate = () => 0;
+    /// <summary>The tooltip's raid line is added with this feature (IsFeatureEnabled(0x79)).</summary>
+    public const int RaidFeature = 0x79;
+
+    /// <summary>
+    /// vfunc_45 (@0x141962650, uiguilddialog.cpp:431-562): the movie's "getTooltip" by the name of the control: campionship_grade (the
+    /// seven grades' names and points of the season, none without one), member_memo (the member's memo, align 5), m_expInfo and
+    /// m_goldInfo (the info texts, with the raid line under feature 0x79; align 1), m_guildLevelGauge (the exp of the level, with the
+    /// event bonus; align 1) and m_participate (the local player's two counts).
+    /// </summary>
+    public override IDictionary<string, object> GetTooltip(object[] args)
+    {
+        if (args == null || args.Length == 0) return null;
+        switch (Rt.ToString(args[0]))
+        {
+            case "campionship_grade":
+            {
+                var obj = new AsTooltip { ["tooltip"] = "guild_champion_ship_tooltip" };
+                obj.SetTooltipAlign(7);
+                for (int grade = 1; grade < 8; grade++)
+                {
+                    var season = Book.GetSeason();
+                    if (season.Id == 0) return null;
+                    obj["rankName" + grade] = ClientFormat.Format("{0}", StringTableText(0x2d, grade));
+                    obj["score" + grade] = ClientFormat.Format(Common(0x3f7), season.GetRankPoints(grade));
+                }
+                return obj;
+            }
+            case "member_memo":
+            {
+                if (args.Length < 2 || Book.FindMemberByName(Rt.ToString(args[1])) is not { } member || member.Memo.Length < 1) return null;
+                return TextTooltip(member.Memo, 5);
+            }
+            case "m_expInfo":
+            {
+                string text = CommonByKey("s_guild_ui_info_guild_exp_tooltip");
+                if (FeatureEnabled(RaidFeature)) text += CommonByKey("s_guild_ui_info_guild_raid_tooltip");
+                return TextTooltip(text, 1);
+            }
+            case "m_goldInfo":
+            {
+                if (Book.Property(Book.GuildLevel) is not { } property) return null;
+                string text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_fund_tooltip"), GroupText((int)property.FundMax));
+                if (FeatureEnabled(RaidFeature)) text += CommonByKey("s_guild_ui_info_guild_raid_tooltip");
+                return TextTooltip(text, 1);
+            }
+            case "m_guildLevelGauge": return GuildLevelGaugeTooltip();
+            case "m_participate":
+            {
+                if (PlayerName() is not { } name || Book.FindMemberByName(name) is not { } member) return null;
+                return TextTooltip(ClientFormat.Format(Common(0x3f6), member.Fe0, member.Fe4), -1);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>ASTooltip(1, 2) with the text: the align is set when given (-1: not set); none for an empty text.</summary>
+    static AsTooltip TextTooltip(string text, int align)
+    {
+        var tip = new AsTooltip();
+        if (align >= 0) tip.SetTooltipAlign(align);
+        return tip.ApplyTextTooltip(text) ? tip : null;
+    }
+
+    /// <summary>The "m_guildLevelGauge" case (uiguilddialog.cpp:504-538): the exp the guild has of its level and what the level needs;
+    /// with a guild exp event the bonus factor (1 + rate / 10000, one decimal unless whole) is in the text; the last level says it is the max.</summary>
+    AsTooltip GuildLevelGaugeTooltip()
+    {
+        int exp = Book.Info?.Exp ?? 0;
+        int level = LevelByExp(exp);
+        if (level <= 0) return null;
+        int prev = AccumExp(level - 1), next = AccumExp(level);
+        int need = next - prev, have = exp - prev;
+        float bonus = 1.0f + (float)(uint)GuildExpRate() / (float)GuildBook.BonusRateScale;
+        string text;
+        if (bonus > 1.0f)
+        {
+            int tenth = (int)(bonus * 10.0f);
+            string shown = tenth % 10 > 0 ? bonus.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
+                                          : bonus.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+            text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_exp_event"), shown, have, need);
+        }
+        else text = ClientFormat.Format(CommonByKey("s_guild_ui_info_guild_exp"), have, need);
+        if (MaxLevel() == level) text = CommonByKey("s_guild_ui_info_guild_exp_max");
+        return TextTooltip(text, 1);
+    }
+
+    /// <summary>UIGuildDialog::SetGuildExpEvent (@0x14196e270, uiguilddialog.cpp:2073): "setGuildExpEvent"(show) on the Info page when it
+    /// exists. CGuildManager::SetGuildExpEvent (@0x1413bd640) calls it from GameEventGuildExp::OnStart and vfunc_6 (gameevent.cpp:3350-3362).</summary>
+    public void SetGuildExpEvent(bool show)
+    {
+        if (infoPage == null) return;
+        Host.Invoke(infoPage, "setGuildExpEvent", show);
     }
 
     /// <summary>UpdateGuildExp (@0x14196e0a0, uiguilddialog.cpp:2046): setGuildExp(level, max, rate) on the Info page.</summary>
@@ -1692,7 +1968,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (args.Length > 0) RequestPopupRequested?.Invoke(Float(0), Float(1), unchecked((long)ReservedWords.ParseUInt64(Str(2))), Str(3));
                 return true;
             case "onsearchguildmasterpopupmenu":
-                if (args.Length > 0) PopupRequested?.Invoke(Float(0), Float(1), Str(2));
+                // :1313: x, y, the name; FindSearchResultByName(name) gives the master's id (0 without a result)
+                if (args.Length > 0) PopupRequested?.Invoke(Float(0), Float(1), Book.FindSearchResultByName(Str(2))?.MasterId ?? 0, Str(2));
                 return true;
             case "onopendungeondialog":
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);
@@ -1827,7 +2104,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 string target = Str(0);
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 masterTarget = target;
-                ShowBox(MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster"));
+                var masterBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e2), masterTarget), this, "changeMaster");
+                SetCharacterCard(masterBox, Book.FindMemberByName(target));       // :858
+                ShowBox(masterBox);
                 return true;
             }
             case "onchangemembergrade":
@@ -1841,7 +2120,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 string target = Str(0);
                 if (IsMasterName(target) || Book.FindMemberByName(target) == null) return true;
                 expelTarget = target;
-                ShowBox(MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember"));
+                var expelBox = MessageBoxQueue.Create(0x14, ClientFormat.Format(Common(0x3e3), expelTarget), this, "expelMember");
+                SetCharacterCard(expelBox, Book.FindMemberByName(target));        // :910
+                ShowBox(expelBox);
                 return true;
             }
             case "onclickopenmayview": return OpenRanks(1, RankUrl);

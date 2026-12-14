@@ -22,7 +22,7 @@ public class GuildDialogTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null, Action<GuildDialogController> before = null)
+    static GuildDialogController Load(GuildBook book, Func<string, string> translate = null, Action<GuildDialogController> before = null, ICharacterFolder folder = null)
     {
         var d = DataSets.Dir();
         packs ??= TestData.Packs(d);
@@ -48,9 +48,46 @@ public class GuildDialogTests
         if (translate != null) p.Translate = translate;
         before?.Invoke(c);
         var h = new UiHost(p, c, new UiModel(t));
+        if (folder != null) { h.Folder = folder; h.ClientStageW = 1920; h.ClientStageH = 1080; }
         Assert.That(h.Load(), Is.True, c.Movie + " load: " + string.Join("; ", rt.Errors));
         for (int i = 0; i < 5; i++) p.Tick();
         return c;
+    }
+
+    sealed class MemoryFolder : ICharacterFolder
+    {
+        public readonly Dictionary<string, string> Files = new();
+        public string Read(string file) => Files.TryGetValue(file, out var t) ? t : null;
+        public void Write(string file, string text) => Files[file] = text;
+    }
+
+    /// <summary>vfunc_53 / vfunc_54 (@0x141961ec0, @0x141961e40): closing the dialog writes the category bar's tab and the member page's sort
+    /// under "Histroy" lastTabIndex and "History" lastMemberSortindex; the next open reads them back and opens on that tab and sort.</summary>
+    [Test]
+    [GameData]
+    public void TheTabAndTheMemberSortAreKeptInTheSettingsFile()
+    {
+        var folder = new MemoryFolder();
+        var c = Load(InGuild(), folder: folder);
+        c.OpenCategoryPage("Member");
+        c.Host.Set(c.Host.Child("m_category"), "selectedIndex", 2);
+        c.Host.Set(c.Host.Child("m_sortDropdown", c.MemberPage), "selectedIndex", 1);
+        c.Close();
+        var s = DialogSettings.Parse("GuildDialog", folder.Read("GuildDialog.xml"));
+        Assert.That(s, Is.Not.Null, "the file is written when the dialog closes");
+        int tab = -1, sort = -1;
+        s.Get("Histroy", "lastTabIndex", ref tab);
+        s.Get("History", "lastMemberSortindex", ref sort);
+        Assert.That((tab, sort), Is.EqualTo((2, 1)));
+
+        var again = Load(InGuild(), folder: folder);
+        Assert.That(Rt.ToInt32(again.Host.Get(again.Host.Child("m_category"), "selectedIndex")), Is.EqualTo(2), "opens on the saved tab");
+        again.OpenCategoryPage("Member");
+        Assert.That(Rt.ToInt32(again.Host.Get(again.Host.Child("m_sortDropdown", again.MemberPage), "selectedIndex")), Is.EqualTo(1), "and the saved sort");
+
+        folder.Files["GuildDialog.xml"] = "<GuildDialog><Histroy lastTabIndex=\"x\"/></GuildDialog>";
+        var kept = Load(InGuild(), folder: folder);
+        Assert.That(Rt.ToInt32(kept.Host.Get(kept.Host.Child("m_category"), "selectedIndex")), Is.EqualTo(0), "an unreadable value keeps the ctor's 0");
     }
 
     /// <summary>InitializeGuildDialog outside a guild on each data set: the KMS client calls setupCategory(false) (@0x14196b2b9), the
@@ -240,6 +277,113 @@ public class GuildDialogTests
         Assert.That(c.SkillPage2, Is.Not.Null);
         Assert.That(c.SkillPage2, Is.Not.SameAs(c.SkillPage));
         Assert.That(c.Host.Get(c.Host.Child("m_guildFund", c.SkillPage2), "text")?.ToString(), Is.EqualTo("g4242"));
+    }
+
+    /// <summary>vfunc_26 (@0x1419617e0, uiguilddialog.cpp:340-367): the dialog drops every page it made, the skill pages and the event page
+    /// among them, with the lists of the skills in use (m_1b0, m_1c0): the controller outlives its movie, so a page it kept would be
+    /// the old movie's and the next open would show nothing.</summary>
+    [Test]
+    [GameData]
+    public void ClosingTheDialogDropsTheSkillAndEventPages()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(SkillBoxXml));
+        b.Info.Skills.Add(new GuildSkillState(1, 1, 0));
+        b.Mesos = () => 4242;
+        b.Level = () => 50;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.OpenCategoryPage("Skill");
+        c.OpenCategoryPage("MemberSkill");
+        c.OpenCategoryPage("Event");
+        Assert.That(c.SkillPage, Is.Not.Null);
+        Assert.That(c.SkillPage2, Is.Not.Null);
+        Assert.That(c.EventPage, Is.Not.Null);
+        c.Close();
+        Assert.That(c.SkillPage, Is.Null, "m_skillPage");
+        Assert.That(c.SkillPage2, Is.Null, "m_skillPage2");
+        Assert.That(c.EventPage, Is.Null, "m_eventPage");
+        Assert.That(c.PersonalActiveSkills, Is.Empty, "m_1c0");
+    }
+
+    /// <summary>FUN_14196f830 / FUN_141975c80 (@0x14196f830, @0x141975c80): a personal skill whose own effect still runs
+    /// (AdditionalCli::GetRemainTicks / 1000 of the first record of its effect id and level) is in use, is kept in m_1c0 and is
+    /// pushed once a second; the first one that ran out rebuilds the page.</summary>
+    [Test]
+    [GameData]
+    public void ThePersonalSkillShowsTheRemainingTimeOfItsOwnEffect()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Mesos = () => 5000;
+        b.Level = () => 50;
+        uint remainMs = 90500;
+        var asked = new List<(uint, ushort)>();
+        b.OwnEffectRemainTicks = (id, level) => { asked.Add((id, level)); return remainMs; };
+        var c = Load(b);
+        int built = 0;
+        c.EffectIcon = (_, _) => "icon.png";
+        c.EffectText = (_, _, _) => { built++; return "n"; };
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(asked.Distinct(), Is.EqualTo(new[] { (900u, (ushort)3) }), "the effect of the skill row, not the skill id");
+        Assert.That(c.PersonalActiveSkills, Is.EqualTo(new[] { 20000 }), "90 s left: in use");
+        int afterOpen = built;
+        c.Tick();
+        Assert.That(built, Is.EqualTo(afterOpen), "still running: the page is not rebuilt");
+        remainMs = 500;                                 // under a second: GetRemainTicks / 1000 = 0
+        c.Tick();
+        Assert.That(built, Is.GreaterThan(afterOpen), "ran out: the page is rebuilt");
+        Assert.That(c.PersonalActiveSkills, Is.Empty);
+    }
+
+    /// <summary>The per-frame walk of m_1c0 (FUN_141975c80, run by Tick while a personal skill runs) allocates nothing once the
+    /// second's rows are pushed: the ids are a list walked by index, not a tree enumerated each frame.</summary>
+    [Test]
+    [GameData]
+    public void TheRunningPersonalSkillWalkAllocatesNothingPerFrame()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Mesos = () => 5000;
+        b.Level = () => 50;
+        b.OwnEffectRemainTicks = (_, _) => 90500;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.EffectText = (_, _, _) => "n";
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(c.PersonalActiveSkills, Is.EqualTo(new[] { 20000 }));
+        for (int i = 0; i < 50; i++) c.UpdatePersonalSkillInfo();          // warm up: the first call pushes the second's rows
+        long least = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) c.UpdatePersonalSkillInfo();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.LessThan(100 * 8), "bytes over 100 frames");
+    }
+
+    /// <summary>A personal skill without a running effect stays idle, and a record at another level does not count.</summary>
+    [Test]
+    [GameData]
+    public void ThePersonalSkillWithoutARunningEffectIsNotInUse()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Level = () => 50;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(c.PersonalActiveSkills, Is.Empty);
     }
 
     const string EventXml = "<ms2><guildEvent id=\"1\" mapCode=\"2000001\" imagePath=\"a.png\"/><guildEvent id=\"2\" mapCode=\"2000002\" imagePath=\"b.png\"/></ms2>";
@@ -764,6 +908,41 @@ public class GuildDialogTests
 
     static GuildJoinRequestForGuild Request(long id) => new() { Id = id, GuildId = 7, CharId = 13, Name = $"bo{id}", Job = 200, Level = 20 };
 
+    /// <summary>FUN_14196da70 (@0x14196da70, uiguilddialog.cpp:2041): buildRequestMemberPage's flag is
+    /// FUN_14028d780(CGuildInfo f154), the guild's "listed in the search" flag the page's m_registSearchGuildCheckBox shows.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptPageChecksTheListedInSearchBoxFromTheGuildsFlag()
+    {
+        var b = InGuild();
+        var c = Load(b);
+        c.OpenCategoryPage("AcceptMember");
+        var box = c.Host.Child("m_registSearchGuildCheckBox", c.AcceptRequestPage);
+        Assert.That(box, Is.Not.Null);
+        void Refresh() => b.Apply(new GuildMessage(0x55) { GuildRequests = new List<GuildJoinRequestForGuild>() });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(b.PropensityFocus != 0), "the flag as the guild has it");
+        b.Apply(new GuildMessage(0x44) { Focus = 1, Value = 0x204 });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(true), "listed");
+        b.Apply(new GuildMessage(0x44) { Focus = 0, Value = 0x204 });
+        Refresh();
+        Assert.That(c.Host.Get(box, "selected"), Is.EqualTo(false), "not listed");
+    }
+
+    /// <summary>BindWebGuideButton (uidialog.cpp:997-1026) hides m_webGuideButton without a WebGuide.xml row for the dialog: neither the KMS
+    /// table (empty) nor the NA one (ItemLulluBoxDialog, ShopDialog) has a GuildDialog row. Both movies already ship the button hidden, so
+    /// this guards the hide rather than failing on the old code.</summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonStaysHiddenWithoutATableRow()
+    {
+        var c = Load(InGuild(), before: d => { });
+        var web = c.Host.Child("m_webGuideButton");
+        Assert.That(web, Is.Not.Null, DataSets.Name);
+        Assert.That(Rt.ToBoolean(c.Host.Get(web, "visible")), Is.False);
+    }
+
     [Test]
     [GameData]
     public void TheAcceptPagePagesSevenRequests()
@@ -808,7 +987,7 @@ public class GuildDialogTests
         var sent = new List<IOutPacket>(); var notices = new List<string>();
         b.Send = sent.Add;
         b.Notice += (t, _, _) => notices.Add(t);
-        var c = Load(b);
+        var c = Load(b, before: d => { d.ProfileImagePath = (id, code) => $"pic/{id}/{code}"; d.JobName = j => $"job{j}"; });
         var boxes = new List<MessageBoxData>();
         c.ShowBox = boxes.Add;
         var t = tables;
@@ -820,11 +999,15 @@ public class GuildDialogTests
 
         c.OnCallback("onExpelMember", new object[] { "Bo" });          // m_strDesc, the box 0x14 of FormatStringId(0x3e3)
         Assert.That((boxes[0].Type, boxes[0].Msg), Is.EqualTo((0x14, ClientFormat.Format(t.Common(0x3e3), "Bo"))));
+        var card = boxes[0].FillObj(false);               // FillCharProfileObj: the member's character card
+        Assert.That((card["charName"], card["charDetail"], card["profile"]),
+            Is.EqualTo(("Bo", ClientFormat.Format(t.Common(0xaa0), 20, "job0"), "pic/13/" + b.Info.Members[1].Code)));
         c.OnMessageBox(null, 0, "expelMember");
         Assert.That(sent.Single(), Is.EqualTo(new GuildExpelRequest("Bo")));
 
         c.OnCallback("onChangeMaster", new object[] { "Bo" });
         Assert.That(boxes[1].Msg, Is.EqualTo(ClientFormat.Format(t.Common(0x3e2), "Bo")));
+        Assert.That((boxes[1].CharName, boxes[1].CharDetail), Is.EqualTo(("Bo", ClientFormat.Format(t.Common(0xaa0), 20, "job0"))));
         c.OnMessageBox(null, 0, "changeMaster");
         Assert.That(sent.Last(), Is.EqualTo(new GuildChangeMasterRequest("Bo")));
 
@@ -1157,6 +1340,45 @@ public class GuildDialogTests
             Is.EqualTo(new[] { ("S2", "c3ee|4|2|2", "c3ef|1|{1}|{2}", (object)6), ("S1", "c3ee|5|4|1", "c3ef|3|{1}|{2}", 5) }.Select(x => ((object)x.Item1, (object)x.Item2, (object)x.Item3, x.Item4))));
     }
 
+    static string VisibleTree(AsDisplayObject o, int depth = 0)
+    {
+        var sb = new System.Text.StringBuilder();
+        void Walk(AsDisplayObject x, int d)
+        {
+            if (d > 10) return;
+            sb.Append(x.InstanceName).Append(x.IsVisible ? '+' : '-').Append(x is AsMovieClip mc ? mc.currentFrame.ToString() : "").Append(' ');
+            if (x is AsContainer k) foreach (var ch in k.Children) Walk(ch, d + 1);
+        }
+        Walk(o, depth);
+        return sb.ToString();
+    }
+
+    /// <summary>GameEventGuildExp::OnStart / vfunc_6 (gameevent.cpp:3350-3362) call CGuildManager::SetGuildExpEvent (@0x1413bd640) which
+    /// calls UIGuildDialog::SetGuildExpEvent (@0x14196e270, uiguilddialog.cpp:2073): the Info page's "setGuildExpEvent"(show). Opening the Info
+    /// page asks IsGuildExpEventRunning (:1808, :3171).</summary>
+    [Test]
+    [GameData]
+    public void TheGuildExpEventShowsOnTheInfoPageWhenItRunsAtOpenAndWhenItStartsAndEnds()
+    {
+        bool running = false;
+        var c = Load(InGuild(), before: d => d.GuildExpEventRunning = () => running);
+        c.OpenCategoryPage("Info");
+        var idle = VisibleTree((AsDisplayObject)c.InfoPage);
+        // One data set's Info movie declares no setGuildExpEvent: the client's call is then a no-op there, so the page stays as it is.
+        bool declared = c.Host.Has(c.InfoPage, "setGuildExpEvent");
+        c.SetGuildExpEvent(true);
+        var shown = VisibleTree((AsDisplayObject)c.InfoPage);
+        if (declared) Assert.That(shown, Is.Not.EqualTo(idle), "the page shows the event");
+        else Assert.That(shown, Is.EqualTo(idle), "a movie without the member is left alone");
+        c.SetGuildExpEvent(false);
+        Assert.That(VisibleTree((AsDisplayObject)c.InfoPage), Is.EqualTo(idle), "its end hides it again");
+
+        running = true;
+        var again = Load(InGuild(), before: d => d.GuildExpEventRunning = () => running);
+        again.OpenCategoryPage("Info");
+        Assert.That(VisibleTree((AsDisplayObject)again.InfoPage), Is.EqualTo(shown), "opened with the event running: UpdateGuildInfo shows it");
+    }
+
     [Test]
     public void TheMemberMarksAreTheSecondPartOfEachIdAndMarkPairAndAnOddEntryIsLeftOut()
     {
@@ -1218,18 +1440,20 @@ public class GuildDialogTests
     public void TheUnreadModesRedrawTheOpenDialog()
     {
         var b = InGuild();
+        b.Info.Code = "own";
         b.Info.Members.Add(new GuildMember { Mode = 3, Grade = 1, Name = "bo", CharId = 13, Level = 20, Triple = (0, 0, 0) });
         b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(SkillBoxXml));
         b.Mesos = () => 0;
         b.Level = () => 50;
         b.Info.Skills.Add(new GuildSkillState(1, 1, 0));
-        var c = Load(b);
         var marks = new List<(long, string)>();
-        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code + ".png"; };
+        var c = Load(b, before: d => d.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code + ".png"; });
         c.EffectIcon = (_, _) => "icon.png";
         int built = 0;
         c.EffectText = (_, _, _) => { built++; return "n"; };
         c.OpenCategoryPage("Info");
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "own") }), "CreateInfoPage draws the guild's own mark (SetGuildMark(f48, 1))");
+        marks.Clear();
         string Text(string child, object page) => c.Host.Get(c.Host.Child(child, page), "text")?.ToString();
 
         b.Apply(new GuildMessage((byte) 0x22) { Name = "Renamed" });
@@ -1334,6 +1558,101 @@ public class GuildDialogTests
         c.OnGuildMarkReceived(7, "k7");
         Assert.That(marks, Is.EqualTo(new[] { (9L, "k9"), (7L, "k7"), (7L, "k7") }));
     }
+    /// <summary>The battle history's guild marks (FUN_141974240 @0x141974240 :2828-2842, RequestHistoryGuildMarkToWeb @0x141976b60, FUN_141976e00 @0x141976e00,
+    /// vfunc_72 @0x1419614e0): the rows' guilds are asked as "api:/data/guild?guilds=" with the ascending ids; the answer's marks go to the page's
+    /// setGuildMark on the next tick, once; no web api address means no request; a closed dialog drops the pending request.</summary>
+    [Test]
+    [GameData]
+    public void TheBattleHistoryAsksTheWebForTheGuildMarksAndHandsThemToThePage()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        var asked = new List<string>(); Action<string> answer = null;
+        c.ExpandWebUrl = u => u.StartsWith("api:") ? "http://web" + u.Substring(4) : u;
+        c.WebGet = (url, done) => { asked.Add(url); answer = done; };
+        var marks = new List<(long, string)>();
+        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code; };
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 90000), Battle(7, 12, "WLLWW", 4_000_000_000 - 7300) } });
+        Assert.That(asked, Is.EqualTo(new[] { "http://web/data/guild?guilds=7,9,12" }), "the ascending guild ids once each");
+        c.Tick();
+        Assert.That(marks, Is.Empty, "nothing before the answer");
+        answer("<guilds><guild sn=\"9\" mark=\"k9\"/><guild sn=\"7\" mark=\"k7\"/></guilds>");
+        c.Tick();
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "k7"), (9L, "k9") }), "each guild's mark, FUN_141029590's path to setGuildMark");
+        marks.Clear(); c.Tick();
+        Assert.That(marks, Is.Empty, "the held marks are dropped once handed over");
+        // a body that does not parse leaves nothing to hand over
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new GuildPvpHistory[0] });
+        Assert.That(asked.Count, Is.EqualTo(2), "a refreshed history asks again");
+        answer("not xml"); c.Tick();
+        Assert.That(marks, Is.Empty);
+        // closing drops the pending request: a late answer is not applied by a reopened dialog's next tick
+        c.Close(); answer("<guilds><guild sn=\"7\" mark=\"k7\"/></guilds>"); c.Tick();
+        Assert.That(marks, Is.Empty);
+    }
+
+    /// <summary>An answer of a request from before the dialog was closed is not the answer of the reopened dialog's request: only the
+    /// answer of the current request reaches the page.</summary>
+    [Test]
+    [GameData]
+    public void ALateWebAnswerAfterCloseDoesNotReachTheReopenedDialog()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        var answers = new List<Action<string>>();
+        c.ExpandWebUrl = u => u.StartsWith("api:") ? "http://web" + u.Substring(4) : u;
+        c.WebGet = (url, done) => answers.Add(done);
+        var marks = new List<(long, string)>();
+        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code; };
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 90000) } });
+        Assert.That(answers, Has.Count.EqualTo(1));
+        c.Close();
+        c.OnLoadComplete();                                    // the reopened window: the book's events are wired again
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 80000) } });
+        Assert.That(answers, Has.Count.EqualTo(2), "the reopened dialog asks again");
+        marks.Clear();                                         // the own guild's mark shown by the reopened window is not the web's
+        answers[0]("<guilds><guild sn=\"7\" mark=\"old7\"/></guilds>");     // the first request's answer, late
+        c.Tick();
+        Assert.That(marks, Is.Empty, "the late answer is not applied");
+        answers[1]("<guilds><guild sn=\"7\" mark=\"new7\"/></guilds>");
+        c.Tick();
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "new7") }));
+    }
+
+    [Test]
+    [GameData]
+    public void TheBattleHistoryAsksNothingWithoutAWebApiAddress()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        int asked = 0;
+        c.ExpandWebUrl = _ => null;
+        c.WebGet = (_, _) => asked++;
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(7, 9, "WWLWL", 4_000_000_000 - 90000) } });
+        Assert.That(asked, Is.Zero);
+    }
+
+    /// <summary>CreateManagePage (@0x14196a1b0, uiguilddialog.cpp:1591-1609): in the NA region the edit grade popup's grade name gets maxChars 15 (0xf);
+    /// in the others it is left as the movie has it. A movie without the popup or the input is left alone.</summary>
+    [Test]
+    [GameData]
+    public void TheManagePageLetsTheNaGradeNameTakeFifteenCharacters()
+    {
+        foreach (bool na in new[] { false, true })
+        {
+            var c = Load(InGuild(), before: d => d.RegionNA = na);
+            c.OpenCategoryPage("Manager");
+            Assert.That(c.ManagePage, Is.Not.Null, DataSets.Name);
+            var popup = c.Host.Child("m_editGradePopup", c.ManagePage);
+            var input = popup == null ? null : c.Host.Child("m_gradeName", popup);
+            if (input == null) { Assert.Ignore(DataSets.Name + " has no m_editGradePopup/m_gradeName"); }
+            double max = Rt.ToNumber(c.Host.Get(input, "maxChars"));
+            if (na) Assert.That(max, Is.EqualTo(15), DataSets.Name + " NA");
+            else Assert.That(max, Is.Not.EqualTo(15), DataSets.Name + " not NA keeps the movie's own limit");
+        }
+    }
+
     /// <summary>OnChangeMark (uiguilddialog.cpp:761) opens the guild mark upload (CUgcManager::OpenGuildMarkUpload @0x14187ffe0);
     /// SetGuildMarkIfOpen (:3190) does nothing while the dialog is closed.</summary>
     [Test]

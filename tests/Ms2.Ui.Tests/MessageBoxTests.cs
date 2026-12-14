@@ -57,6 +57,18 @@ public class MessageBoxTests
     }
 
     [Test]
+    public void TheCharacterBoxCarriesTheCardAndOtherTypesDoNot()
+    {
+        var box = MessageBoxQueue.Create(0x14, "x", new Listener(), "");
+        box.SetCharacterInfo("Bo", "Lv 20 Job", "pic.png");
+        var o = box.FillObj(false);
+        Assert.That((o["charName"], o["charDetail"], o["profile"]), Is.EqualTo(("Bo", "Lv 20 Job", "pic.png")));
+        var plain = MessageBoxQueue.Create(0, "x", new Listener(), "");
+        plain.SetCharacterInfo("Bo", "d", "p");
+        Assert.That(plain.FillObj(false).ContainsKey("charName"), Is.False);
+    }
+
+    [Test]
     [GameData]
     public void TheHyperLinkClickOpensTheBoxLinkInTheExternalBrowser()
     {

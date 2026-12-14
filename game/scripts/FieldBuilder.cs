@@ -278,8 +278,8 @@ public sealed partial class FieldBuilder
     /// colour draw of the mesh its Index00MeshName names, which CUgcManager::FUN_141888770 gives the picture as decal map 0
     /// (ugcmanager_4.cpp:2409-2436). A board draws in a group of its own (<see cref="BatchKey"/>), so the draw is its alone;
     /// world/FieldRankingBoards sets its material. The guild posters in guild houses (CInteractGuildPosterObject, kind 7) have
-    /// a decal mesh name too and are recorded here the same way; nothing fills them yet.
-    /// STILL-OPEN: the guild poster picture (CInteractGuildPosterObject::UpdatePoster and FUN_141403180, interactobject.cpp:1616-1651).
+    /// a decal mesh name too and are recorded here the same way; world/FieldRankingBoards.BindPosters fills them
+    /// (CInteractGuildPosterObject::UpdatePoster and FUN_141403180, interactobject.cpp:1616-1651; Ms2.Ui.GuildPosterObjects).
     /// </summary>
     public readonly Dictionary<FieldEntity, MultiMeshInstance3D> RankingBoardDecals = new();
     // the board picture meshes' MultiMeshes by board, until their colour draw is made (NoteBoardDecal)

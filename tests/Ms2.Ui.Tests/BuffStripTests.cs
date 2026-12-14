@@ -80,6 +80,19 @@ public class BuffStripTests
     }
 
     [Test]
+    public void FindAnyGivesTheFirstRecordOfTheIdWhoseRemainTicksTheGuildSkillPageReads()
+    {
+        // FUN_14096fe60 with bAll set, then GetRemainTicks (uiguilddialog.cpp:2334-2336)
+        var list = new AdditionalBuffList(Level) { ServerTick = () => 400 };
+        list.Apply(new BuffPacket(BuffPacket.Add, 5, 11, 5, 0, new BuffState(0, 1000, 1, 1, 1, 0), 0));
+        Assert.That(list.FindAny(1, 0)?.RemainTicks, Is.EqualTo(600u));
+        Assert.That(list.FindAny(1, 2), Is.Null, "another level");
+        Assert.That(list.FindAny(2, 0), Is.Null, "another id");
+        list.ServerTick = () => 1500;
+        Assert.That(list.FindAny(1, 1)?.RemainTicks, Is.EqualTo(0u), "past the end tick");
+    }
+
+    [Test]
     public void EventBuffTypeNeedsAnEnabledEffectWithThatType()
     {
         // AdditionalCliList::HasEnabledWithEventBuffType (additionalcli_2.cpp:407)

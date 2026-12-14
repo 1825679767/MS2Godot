@@ -57,6 +57,11 @@ public class PoolThreadEngineCallTests
             "PrefetchScripts, the npc script table read ahead of the first talk check: NpcScriptTable, GameStrings and " +
             "FeatureElements (Ms2.Formats, PackSet reads: no engine); the string language (an options read) is taken on the " +
             "main thread first, and a failed read is built again on the main thread at the first use"),
+        new("net/WebApiGet.cs", "client.GetAsync(url)", null,
+            "WebApiGet.Get, the guild dialog's marks request (RequestHistoryGuildMarkToWeb): HttpClient and the callback only; the " +
+            "callback (GuildDialogController.OnGuildMarksAnswer) parses the body (XDocument) into its own set under marksLock, " +
+            "ignoring an answer of an older request (marksGeneration), and makes no engine call; the next Tick on the main thread " +
+            "hands the marks to the page (ApplyHistoryGuildMarks)"),
         new("ui/WindowTables.cs", "WorldMap(packs, language)", null,
             "Prefetch, the window tables read ahead in the field's loading step: WorldMapTable, FieldMissionTable, the guild " +
             "tables, SeasonDataTable, BanTextChecker, MailTexts, GameTables and QuestMapGraph (Ms2.Ui/Ms2.Quest/Ms2.Formats, " +

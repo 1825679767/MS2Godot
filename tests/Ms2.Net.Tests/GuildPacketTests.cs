@@ -99,7 +99,7 @@ public class GuildPacketTests {
         Assert.That(search.Results, Has.Count.EqualTo(1));
         var g = search.Results[0];
         Assert.That((g.GuildId, g.Name, g.TrophyTotal, g.MemberCount, g.Capacity, g.Exp, g.MasterId, g.MasterAccountId, g.MasterName),
-            Is.EqualTo((9L, "Gd", 6, 4, 50, 600, 11L, 12L, "Ma")));
+            Is.EqualTo((9L, "Gd", 6, 4, 50, 600, 12L, 11L, "Ma")), "f48 is the account id, f50 the character id (the popup's slots)");
         var mine = GuildMessage.Read(R(w => {
             w.WriteByte(0x56); w.WriteInt(1); w.WriteByte(1);
             w.WriteLong(4); w.WriteLong(9); w.WriteUnicodeString("Gd"); w.WriteInt(600); w.WriteUnicodeString("mark");
@@ -147,6 +147,41 @@ public class GuildPacketTests {
         Assert.That((b.Mode, b.Grade, b.Name, b.JobCode, b.Level, b.Code, b.Offline), Is.EqualTo((1, 1, "Bo", 200, 20, "img2", 1)));
         Assert.That(g.Grades.Select(x => (x.Grade, x.Name, x.Permissions)), Is.EqualTo(new[] { (0, "Master", 4095), (1, "Member", 8) }));
         Assert.That(g.Skills.Single(), Is.EqualTo(new GuildSkillState(3, 2, 0)));
+    }
+
+    /// <summary>The string records of the guild info (CGuildInfo::FUN_1404cf1e0 f170.SetAt): the poster keys of the guild house.
+    /// A record of a key already there replaces it. The GMS2 info packet kept none before.</summary>
+    [Test]
+    public void TheInfoPacketKeepsItsPosterRecordsOnBothProfiles() {
+        Action<ByteWriter> records = w => {
+            w.WriteInt(3);
+            w.WriteInt(1); w.WriteUnicodeString("s/a/b/c/d/e"); w.WriteLong(5); w.WriteUnicodeString("x");
+            w.WriteInt(2); w.WriteUnicodeString("s/f/g/h/i/j"); w.WriteLong(6); w.WriteUnicodeString("");
+            w.WriteInt(1); w.WriteUnicodeString("s/k/l/m/n/o"); w.WriteLong(7); w.WriteUnicodeString("y");
+        };
+        var gms2 = GuildInfo.Read(R(w => {
+            w.WriteLong(7); w.WriteUnicodeString("Gd"); w.WriteUnicodeString("mark"); w.WriteByte(50);
+            w.WriteUnicodeString("tag"); w.WriteUnicodeString("hello"); w.WriteLong(11); w.WriteLong(12); w.WriteUnicodeString("Ma"); w.WriteLong(1000);
+            w.WriteByte(0); w.WriteInt(1000); for (int i = 0; i < 7; i++) w.WriteInt(i);
+            w.WriteByte(0); w.WriteInt(0); w.WriteInt(600); w.WriteInt(70); w.WriteBool(false); w.WriteInt(0);
+            w.WriteByte(0); w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);   // members, grades, skills, events
+            w.WriteInt(1); w.WriteInt(1); records(w);
+            w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+            w.WriteInt(0); w.WriteUnicodeString(""); w.WriteLong(0); w.WriteLong(0); for (int i = 0; i < 7; i++) w.WriteInt(0);
+        }), ProtocolProfile.Gms2);
+        Assert.That(gms2.Records.Select(x => (x.Key, x.Text, x.Value)), Is.EqualTo(new[] { (1, "s/k/l/m/n/o", 7L), (2, "s/f/g/h/i/j", 6L) }));
+        Assert.That((gms2.RecordText(1), gms2.RecordText(2), gms2.RecordText(3)), Is.EqualTo(("s/k/l/m/n/o", "s/f/g/h/i/j", "")));
+
+        var kms = GuildInfo.Read(R(w => {
+            w.WriteLong(7); w.WriteUnicodeString("Gd"); w.WriteUnicodeString("mark"); w.WriteByte(50);
+            w.WriteUnicodeString("tag"); w.WriteUnicodeString("hello"); w.WriteLong(11); w.WriteLong(12); w.WriteUnicodeString("Ma"); w.WriteLong(1000);
+            w.WriteByte(0); for (int i = 0; i < 8; i++) w.WriteInt(i);
+            w.WriteByte(0); w.WriteInt(0); w.WriteInt(600); w.WriteInt(70); w.WriteInt(8); w.WriteBool(false); w.WriteInt(0);
+            w.WriteByte(0); w.WriteByte(0); w.WriteByte(0);
+            w.WriteByte(0); w.WriteInt(1); w.WriteInt(1); records(w);
+            w.WriteByte(0); w.WriteBool(false); w.WriteInt(0);
+        }), ProtocolProfile.Kms2525);
+        Assert.That(kms.Records.Select(x => (x.Key, x.Text, x.Value)), Is.EqualTo(new[] { (1, "s/k/l/m/n/o", 7L), (2, "s/f/g/h/i/j", 6L) }));
     }
 
     [Test]

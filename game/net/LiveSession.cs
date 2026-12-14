@@ -2526,6 +2526,7 @@ public partial class LiveSession : Node
         SaleEvents.Clear();
         BeautySales.Clear();
         EnchantEvents.Clear();
+        GuildEvents.GameEventManagerClear();
         MesoRevivals.Clear();
         MasteryReduce.Clear();
         LapenshardUpgradeSales.Clear();
@@ -5629,14 +5630,19 @@ public partial class LiveSession : Node
                 {
                     await Until(() => Instance?.Guilds.SearchResults.Count > 0, 60 * 20); await Frames(120);
                     Shot("guild_search_list.png");
-                    GD.Print($"live: guild search {(Instance?.Guilds.SearchResults.Count ?? 0)} result(s), join row {(guildHud.ClickGuild(guildHud.GuildDialog.JoinPage, "m_searchGuild", "m_list", "row:0", "m_joinButton") ? "clicked" : "not there")}");
+                    // the row of the guild this run made (MS2_LIVE_GUILD_NAME) when the list has it, else the first
+                    var found = Instance?.Guilds.SearchResults;
+                    int at = 0;
+                    for (int i = 0; found != null && i < found.Count; i++) if (found[i].Name == TestHooks.Env(Hook.LIVE_GUILD_NAME)) { at = i; break; }
+                    GD.Print($"live: guild search {(found?.Count ?? 0)} result(s), join row {at} {(guildHud.ClickGuild(guildHud.GuildDialog.JoinPage, "m_searchGuild", "m_list", $"row:{at}", "m_joinButton") ? "clicked" : "not there")}");
                     await Until(() => Instance?.Guilds.MyRequests.Count > 0, 60 * 10); await Frames(120);
                     Shot("guild_applied.png");
                     break;
                 }
                 case "accept":
                 {
-                    await Until(() => Instance?.Guilds.RequestsForGuild.Count > 0, 60 * 20); await Frames(120);
+                    await Until(() => Instance?.Guilds.RequestsForGuild.Count > 0, 60 * 240); await Frames(120);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                     await Frames(180);
                     Shot("guild_accept_list.png");
@@ -5671,6 +5677,7 @@ public partial class LiveSession : Node
                     Shot("menu_before.png");
                     if (step == "menuaccept")
                     {
+                        if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                         guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                         await Frames(180);
                         GD.Print($"live: guild accept row {(guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:0", "m_accept") ? "clicked" : "not there")}");
@@ -5694,6 +5701,7 @@ public partial class LiveSession : Node
                 case "look":
                 {
                     await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10); await Frames(60);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     Shot("guild_info.png");
                     guildHud.GuildDialog.OpenCategoryPage("Member");
                     await Frames(180);
@@ -5705,6 +5713,7 @@ public partial class LiveSession : Node
                     // the root's m_attendButton (onClickAttend, SendGuildMode15); the server answers with the exp and the
                     // fund (modes 0x32 / 0x33), which redraw the Info page's level gauge and fund and the Skill page's fund
                     await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("Info");
                     await Frames(180);
                     var gi = Instance?.Guilds.Info;
@@ -5720,6 +5729,89 @@ public partial class LiveSession : Node
                     guildHud.GuildDialog.OpenCategoryPage("Skill");
                     await Frames(180);
                     Shot("guild_checkin_skill.png");
+                    break;
+                }
+                case "cardmaster":
+                case "cardexpel":
+                {
+                    // the member page's change-master / expel entry (onChangeMaster / onExpelMember with another member's name):
+                    // the box that opens shows that member's character card; cancelled after the shot
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    string me = Instance?.Guilds.Me?.Name;
+                    await Until(() => Instance?.Guilds.Info?.Members.Any(m => m.Name != me) ?? false, 60 * 60);
+                    string other = Instance?.Guilds.Info?.Members.FirstOrDefault(m => m.Name != me)?.Name;
+                    guildHud.GuildDialog.OpenCategoryPage("Member");
+                    await Frames(180);
+                    bool master = step == "cardmaster";
+                    GD.Print($"live: guild {step} for {other}: {guildHud.GuildDialog.OnCallback(master ? "onChangeMaster" : "onExpelMember", new object[] { other })}");
+                    await Frames(60);
+                    await BoxUp();
+                    Shot(master ? "guild_card_master.png" : "guild_card_expel.png");
+                    MessageBoxLayer.Instance?.Click(1);
+                    await Frames(60);
+                    break;
+                }
+                case "searchmaster":
+                {
+                    // the join page's search list: the master's name opens the player menu (onSearchGuildMasterPopupMenu)
+                    await Until(() => Instance?.Guilds.SearchResults.Count > 0, 60 * 20); await Frames(120);
+                    string master = Instance?.Guilds.SearchResults[0].MasterName;
+                    GD.Print($"live: guild searchmaster {master}: {guildHud.GuildDialog.OnCallback("onSearchGuildMasterPopupMenu", new object[] { 600.0, 300.0, master })}");
+                    await Frames(60);
+                    Shot("guild_search_master_menu.png");
+                    break;
+                }
+                case "tooltip":
+                {
+                    // the Info page while a guild exp event runs (the level gauge's tooltip text with the bonus), then the events page
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    await Until(() => Instance?.GuildEvents.ExpEventRunning == true, 60 * 30);
+                    GD.Print($"live: guild exp event running {Instance?.GuildEvents.ExpEventRunning} rate {Instance?.GuildEvents.ExpRate}");
+                    guildHud.GuildDialog.OpenCategoryPage("Info");
+                    await Frames(180);
+                    var tip = guildHud.GuildDialog.GetTooltip(new object[] { "m_guildLevelGauge" });
+                    GD.Print($"live: guild gauge tooltip {(tip == null ? "none" : string.Join(" | ", tip.Select(kv => kv.Key + "=" + kv.Value)))}");
+                    Shot("guild_info_expevent.png");
+                    guildHud.GuildDialog.OpenCategoryPage("Event");
+                    await Frames(180);
+                    Shot("guild_events_page.png");
+                    break;
+                }
+                case "useskill":
+                {
+                    // the personal skill page (MemberSkill) after the 24 h wait: the page, a personal skill used over the player's mesos,
+                    // then the page again with the running skill's remaining time
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    guildHud.GuildDialog.OpenCategoryPage("MemberSkill");
+                    await Frames(180);
+                    Shot("guild_personal_before.png");
+                    var gb = Instance.Guilds;
+                    int pid = gb.SkillTable?.PersonalSkillIds().FirstOrDefault(i => gb.SkillTable.Get(i, gb.SkillLevel(i)) is { } sk && gb.GuildLevel >= sk.RequireLevel) ?? 0;
+                    GD.Print($"live: guild personal skill {pid} (can use {gb.Me != null && gb.ServerTime() >= gb.Me.Fc8 + 86400}, join {gb.Me?.Fc8}, now {gb.ServerTime()}) use {(pid != 0 && gb.UsePersonalSkill(pid) ? "sent" : "not sent")}");
+                    await Frames(60 * 8);
+                    var usedSkill = gb.SkillTable?.Get(pid, gb.SkillLevel(pid));
+                    GD.Print($"live: guild personal skill {pid} after: effect {usedSkill?.AdditionalEffectId} level {usedSkill?.AdditionalEffectLevel}, mesos {gb.Mesos()}, remain {(usedSkill is { } us ? gb.PersonalSkillRemainSec(us) : -1)} s, own effect {(usedSkill is { } u2 && gb.HasOwnEffect?.Invoke((uint)u2.AdditionalEffectId, (ushort)u2.AdditionalEffectLevel) == true)}");
+                    // the page is made once per window: a new window builds the list again with the running skill
+                    guildHud.GuildDialog.Close();
+                    await Frames(60);
+                    guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180);
+                    guildHud.GuildDialog.OpenCategoryPage("MemberSkill");
+                    await Frames(180);
+                    Shot("guild_personal_after.png");
+                    await Frames(600);
+                    Shot("guild_personal_after2.png");
+                    break;
+                }
+                case "skill":
+                {
+                    // the Skill page, as it is now (the 24 h lock of the personal skills, a running skill's remaining time)
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    await Until(() => Instance?.Guilds.InGuild ?? false, 60 * 10);
+                    guildHud.GuildDialog.OpenCategoryPage("Skill");
+                    await Frames(180);
+                    Shot("guild_skill_page.png");
                     break;
                 }
                 case "leave":

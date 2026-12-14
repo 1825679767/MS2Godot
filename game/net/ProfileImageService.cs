@@ -21,6 +21,9 @@ public sealed partial class ProfileImageService : Node
     /// <summary>The guild mark folder (Custom/Download/Guild, GetGuildMarkPath @0x141029440).</summary>
     public const string GuildDir = "user://ugc/guild/";
 
+    /// <summary>The guild house poster folder (Custom/Download/Guild/Poster, GetGuildPosterPath @0x1410298b0).</summary>
+    public const string PosterDir = "user://ugc/guildposter/";
+
     /// <summary>The wedding profile folder (Custom/Download/WeddingProfile, GetWeddingProfileImagePath @0x141029090).</summary>
     public const string WeddingDir = "user://ugc/weddingprofile/";
 
@@ -43,6 +46,7 @@ public sealed partial class ProfileImageService : Node
     // a texture the cache lets go has its wrapper disposed (a view still showing it holds the engine texture itself)
     static readonly LruCache<string, ImageTexture> textures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> markTextures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
+    static readonly LruCache<string, ImageTexture> posterTextures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> weddingTextures = new(ProfileImages.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> iconTextures = new(UgcProductIcons.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
     static readonly LruCache<string, ImageTexture> blueprintIconTextures = new(UgcProductIcons.TextureCacheSize, StringComparer.OrdinalIgnoreCase, t => t?.Dispose());
@@ -307,7 +311,7 @@ public sealed partial class ProfileImageService : Node
     }
 
     static LruCache<string, ImageTexture> CacheOf(string dir) =>
-        dir == Dir ? textures : dir == GuildDir ? markTextures : dir == WeddingDir ? weddingTextures : null;
+        dir == Dir ? textures : dir == GuildDir ? markTextures : dir == PosterDir ? posterTextures : dir == WeddingDir ? weddingTextures : null;
 
     /// <summary>The downloaded wedding profile picture of a file name, or null while it is not there.</summary>
     public static Texture2D WeddingTexture(string name) => Load(WeddingDir, name, weddingTextures);

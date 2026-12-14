@@ -416,15 +416,22 @@ public sealed class GuildBook
     /// <summary>CGuildXmlData's guildBuff.xml rows (GetSkill), or null when the data is not loaded.</summary>
     public GuildSkillTable SkillTable;
     /// <summary>CGameEventValueGuildSkillSale GetRate(): the guild skill sale of the game events (1/BonusRateScale).
-    /// STILL-OPEN: the game events are read but not kept, so 0.</summary>
+    /// The host reads <see cref="GuildGameEvents"/> (GameEventMessage kept per type); 0 when no event runs.</summary>
     public Func<int> GuildSkillSaleRate = () => 0;
-    /// <summary>CGameEventValueGuildPersonalSkillSale GetRate(). STILL-OPEN: as <see cref="GuildSkillSaleRate"/>.</summary>
+    /// <summary>CGameEventValueGuildPersonalSkillSale GetRate(); as <see cref="GuildSkillSaleRate"/>.</summary>
     public Func<int> GuildPersonalSkillSaleRate = () => 0;
     /// <summary>Unk_GuildGameEventMgr::GetBonusRateScale; the donate bonus above divides by the same 10000.</summary>
     public const int BonusRateScale = 10000;
 
     /// <summary>CGuildInfo::GetSkillLevel (@0x1404d26f0): the level of the guild's skill record, 0 without one.</summary>
-    public int SkillLevel(int id) => Info?.Skills.FirstOrDefault(s => s.Id == id)?.Level ?? 0;
+    public int SkillLevel(int id)
+    {
+        var skills = Info?.Skills;
+        if (skills == null) return 0;
+        for (int i = 0; i < skills.Count; i++)      // by index: the personal skill walk asks once per running skill each frame
+            if (skills[i].Id == id) return skills[i].Level;
+        return 0;
+    }
 
     /// <summary>CGuildInfo::GetSkillCost (@0x1404d2510): the row's cost, 0x7fffffff without the row.</summary>
     public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is { } s ? s.Cost : 0x7fffffff;
@@ -597,6 +604,20 @@ public sealed class GuildBook
         return true;
     }
 
+    /// <summary>CGuildManager::UpdateGuildPoster(poster id, show) (@0x1413baef0, guildmanager.cpp:997): with feature 0x5b, every
+    /// guild poster object of the field with this house poster id draws its poster (<see cref="GuildPosterObjects"/>).</summary>
+    public event Action<int, bool> PosterChanged;
+
+    /// <summary>UpdateGuildPoster (@0x1413baef0): nothing without feature 0x5b.</summary>
+    public void UpdateGuildPoster(int posterId, bool show)
+    {
+        if (!FeatureEnabled(HouseFeature)) return;
+        PosterChanged?.Invoke(posterId, show);
+    }
+
+    /// <summary>CGuildInfo::FUN_1404d2220: the poster key the guild keeps for a house poster id ("" for none).</summary>
+    public string PosterKey(int posterId) => Info?.RecordText(posterId) ?? "";
+
     /// <summary>CFeatureManager::IsFeatureEnabled, for the house sends (feature 0x5b); off when unset.</summary>
     public Func<int, bool> FeatureEnabled = _ => false;
 
@@ -716,6 +737,14 @@ public sealed class GuildBook
     /// record of the effect id at the level, enabled or not. Unset means no list, so no effect is up.</summary>
     public Func<uint, ushort, bool> HasOwnEffect;
 
+    /// <summary>The local player's own effect of the id and level: AdditionalCli::GetRemainTicks (@0x14096d2e0, milliseconds; 0 for
+    /// none, unlimited or over) of the first record FUN_14096fe60 finds (uiguilddialog.cpp:2334, :2618). Unset = no effects.</summary>
+    public Func<uint, ushort, uint> OwnEffectRemainTicks = (_, _) => 0;
+
+    /// <summary>The personal skill's seconds left in its own effect: GetRemainTicks / 1000 (uiguilddialog.cpp:2336).</summary>
+    public int PersonalSkillRemainSec(GuildSkillTable.Skill s)
+        => (int)(OwnEffectRemainTicks((uint)s.AdditionalEffectId, (ushort)s.AdditionalEffectLevel) / 1000);
+
     /// <summary>FUN_1413b96e0 (@0x1413b96e0, guildmanager.cpp:795-812): use a personal skill: the guild level, then the meso
     /// (s_err_lack_meso), the local player, then s_guild_err_cannot_use_skill while the skill's effect is already on the player.</summary>
     public bool UsePersonalSkill(int id)
@@ -790,6 +819,11 @@ public sealed class GuildBook
 
     /// <summary>FUN_1413c8000 (@0x1413c8000): the request of this character to the guild, or null.</summary>
     public GuildJoinRequest FindRequestByGuild(long guildId) => myRequests.FirstOrDefault(r => r.GuildId == guildId);
+
+    /// <summary>FindSearchResultByName (@0x1413c7dc0, guildmanager.cpp:3194): the search result whose master name (f58) is
+    /// <paramref name="masterName"/> (CStringW ==, case-sensitive), else null. Despite its name it compares the master's name.</summary>
+    public GuildSearchEntry FindSearchResultByName(string masterName) =>
+        results.FirstOrDefault(r => string.Equals(r.MasterName, masterName, StringComparison.Ordinal));
 
     /// <summary>ClearSearchResults: the guild dialog's close clears the results.</summary>
     public void ClearSearchResults() => results.Clear();
@@ -1547,10 +1581,13 @@ public sealed class GuildBook
                     ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_gain_contribution"), m.Value), 0xd);
                 break;
             case 0x3a:
-                // FUN_1413c3c40 (:2576): i64 the character, the user, i32 the poster, the text; vfunc_2 keeps them and
-                // UpdateGuildPoster(poster, 1) draws the guild house's poster (both STILL-OPEN: no guild house poster in the
-                // port). A named user is the line s_guild_notify_change_poster, kind 0xd. No in-guild check.
+                // FUN_1413c3c40 (:2576): i64 the character, the user, i32 the poster, the text; vfunc_2 (@0x1404d2150) keeps
+                // them (the text is the poster's file key, the character the value, the user the second string), a named user
+                // is the line s_guild_notify_change_poster, kind 0xd, and UpdateGuildPoster(poster, 1) draws the guild house's
+                // poster (PosterChanged). No in-guild check.
+                Info?.SetRecord(m.Value, m.Text, m.GuildId, m.Name);
                 if (m.Name.Length > 0) ChatLine?.Invoke(ClientFormat.Format(CommonByKey("s_guild_notify_change_poster"), m.Name), 0xd);
+                UpdateGuildPoster(m.Value, true);
                 break;
             case 0x23:
                 // OnPacketMemberAchievement (:2303): the line 0x3b6 / 0x3b7 with FUN_140d2d8a0(achieve, grade, text, date),

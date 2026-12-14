@@ -7,7 +7,7 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The guild dialog: UIGuildDialog (0x4e4f, movie uiguilddialog) over CGuildManager's state. Live, the book is the session's
 /// (the Guild packets, 0x8A) and the sends go out (Guild 0x4B). Offline, an empty book, and the sends are logged. The C++
-/// side is kept between opens, as the client keeps its dialogs. STILL-OPEN: the master popup (0x4e39) is logged.
+/// side is kept between opens, as the client keeps its dialogs.
 /// </summary>
 public partial class HudScene
 {
@@ -44,6 +44,7 @@ public partial class HudScene
         book.NameLengthMin = t.GuildNameLengthMin;
         book.CreateMinLevel = t.GuildCreateMinLevel;
         book.HasOwnEffect = (id, level) => ownBuffs?.HasAny(id, level) == true;
+        book.OwnEffectRemainTicks = (id, level) => ownBuffs?.FindAny(id, level)?.RemainTicks ?? 0;
         book.DialogOpen = () => GuildOpen;
         book.EffectName = (id, level) => t.AdditionalDescription(id, level, "name");
         book.IdText = x => Notices?.Text(x) ?? x?.Text ?? "";
@@ -52,6 +53,10 @@ public partial class HudScene
         book.PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null;
         book.ServerTime = GuildServerTime;
         book.GuildChampionshipOpen = ChampionshipOpen;
+        var guildEvents = Ms2Godot.Net.LiveSession.Instance?.GuildEvents;
+        // CGameEventValueGuildSkillSale / GuildPersonalSkillSale GetRate (gameevent.cpp:3205-3262): the game events' rates
+        book.GuildSkillSaleRate = () => guildEvents?.SkillSaleRate ?? 0;
+        book.GuildPersonalSkillSaleRate = () => guildEvents?.PersonalSkillSaleRate ?? 0;
         book.LevelByExp = t.GuildLevelByExp;
         book.Property = level => t.GuildProperties.TryGetValue(level, out var p) ? p : null;
         book.DonateMeso = t.GuildDonateMeso;
@@ -69,7 +74,7 @@ public partial class HudScene
         book.InformArena = () => GameOptions.Etc.InformGuildArenaMatching;   // CGameOption::GetEtc m_promptArenaJoin
         var checker = CommunityChecker();
         book.CheckName = name => checker.CheckGuildName(name, t.GuildNameLengthMin, t.GuildNameLengthMax, out var msg) == 0 ? null : msg ?? "";
-        book.CheckGradeName = name => checker.CheckGuildGradeName(name, regionNa: false, out var msg) == 0 ? null : msg ?? "";
+        book.CheckGradeName = name => checker.CheckGuildGradeName(name, regionNa: Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA", out var msg) == 0 ? null : msg ?? "";
         book.CheckContent = text => checker.CheckContentText(text, out var msg) == 0 ? null : msg ?? "";
         book.CheckMailTitle = title => checker.CheckMailTitleText(title, out var msg) == 0 ? null : msg ?? "";   // SendGuildMail's ban check
         // CheckName (uihelpers.cpp:873): FUN_140225210(name, message, 0), the long form
@@ -123,11 +128,15 @@ public partial class HudScene
         void OwnEffect(int id, int level) => book.OwnEffectAdded(id, level);
         var buffs = ownBuffs;
         book.GameMenuGuildRefresh += MenuCount;
+        var guildEvents = Ms2Godot.Net.LiveSession.Instance?.GuildEvents;
+        void ExpEvent(bool show) => guild?.SetGuildExpEvent(show);   // GameEventGuildExp::OnStart / vfunc_6 -> CGuildManager::SetGuildExpEvent
+        if (guildEvents != null) guildEvents.ExpEventChanged += ExpEvent;
         if (buffs != null) buffs.OwnEffectAdded += OwnEffect;
         unwatchGuild = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Box -= Box; book.Sound -= Sound; book.DialogClose -= CloseDialog;
             book.InviteBox -= InviteBox; book.ChampionGuildConfirmRequested -= ChampionConfirm; book.ArenaJoinBoxRequested -= ArenaJoinBox; book.GameMenuGuildRefresh -= MenuCount;
+            if (guildEvents != null) guildEvents.ExpEventChanged -= ExpEvent;
             if (buffs != null) buffs.OwnEffectAdded -= OwnEffect;
             guildWatched = false;
         };
@@ -172,6 +181,8 @@ public partial class HudScene
                 PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : null,
                 FeatureEnabled = hudModel.IsFeatureEnabled,
                 GuildChampionshipOpen = ChampionshipOpen,
+                GuildExpEventRunning = () => Ms2Godot.Net.LiveSession.Instance?.GuildEvents.ExpEventRunning == true,   // IsGuildExpEventRunning
+                GuildExpRate = () => Ms2Godot.Net.LiveSession.Instance?.GuildEvents.ExpRate ?? 0,   // CGameEventValueGuildExp::GetRate
                 OpenDungeonRoomDialog = type => OpenDungeonRoom(d => { d.SetGroupType(type); return true; }),   // uiguilddialog.cpp:1230
                 JobName = t.JobName,
                 MapName = id => t.MapName(id) ?? id.ToString(),
@@ -190,6 +201,9 @@ public partial class HudScene
                 ImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
                 GuildMarkPath = (id, code) => Ms2Godot.Net.ProfileImageService.Marks.Path(id, code, ""),   // FUN_141029590(id, code, "", "")
                 OpenGuildMarkUpload = () => Ugc().OpenGuildMarkUpload(),
+                RegionNA = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA",   // CFeatureManager::IsRegionNA
+                ExpandWebUrl = url => Ms2Godot.Ui.WebBrowser.Service.ExpandUrlPrefix(url),   // ExpandUrlPrefix(.., "api:/data/guild?guilds=")
+                WebGet = Ms2Godot.Net.WebApiGet.Get,                                          // RequestHistoryGuildMarkToWeb
                 AccumExp = level => t.GuildAccumExp.TryGetValue(level, out var v) ? v : 0,
                 MaxLevel = () => t.GuildAccumExp.Count == 0 ? 0 : t.GuildAccumExp.Keys.Last(),
                 InformArena = () => GameOptions.Etc.InformGuildArenaMatching,   // CGameOption::GetEtc m_bInformGuildArenaMatching
@@ -197,12 +211,14 @@ public partial class HudScene
                 PvpShutdown = () => Ms2Godot.Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x19) == true,   // uiguilddialog.cpp:1021
                 RegistCountsMembers = () => Ms2Godot.Net.LiveSession.Instance?.GameProfile.IsGms2 == true,   // the GMS2 OnRegistPVP's member count
             };
+            c.ProfileImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true);   // FUN_141028be0(id, code, 1)
             c.MemberPopupRequested += (x, y, member) => EnsurePopupMenu().OpenForGuildMember(x, y, member);   // PopUpMenuFromGuildMember
             c.RequestPopupRequested += (x, y, id, name) =>   // OnAcceptGuildMemeberPopupMenu: FUN_141a7f090 on the 0x4e39 menu
                 EnsurePopupMenu().OpenForGuildRequest(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.RankingRequested += category => OpenGameRanking(category);   // SelectCategory(category, 0) then OpenDialog(0x4f24)
             c.RankPageRequested += WebBrowser.Navigate;
-            c.PopupRequested += (x, y, name) => GD.Print($"guild: master popup for {name} (0x4e39 is not in this HUD)");
+            c.PopupRequested += (x, y, masterId, name) =>   // OnSearchGuildMasterPopupMenu: FUN_141a7f090 on the 0x4e39 menu
+                EnsurePopupMenu().OpenForGuildMaster(x, y, masterId, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.UpgradePopupRequested += ToggleGuildHouseUpgrade;   // openUpgradePopup: CUIService::ToggleDialog(0x4f2e)
             c.Unloaded += () => { guildMovie?.Host.Unload(); guildMovie?.QueueFree(); guildMovie = null; };
             guild = c;

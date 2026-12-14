@@ -470,6 +470,15 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     }
 
     /// <summary>
+    /// UIGuildDialog::OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342), the right click on a guild's master in the search
+    /// results: SetGuildInfo (the result's guild, which only feeds the report data) and FUN_141a7f090 with the same info as the
+    /// join request menu (mode 3, <see cref="GuildRequestFlags"/>, type 0, "") and menu type 0xd, so it opens as
+    /// <see cref="OpenForGuildRequest"/> does, with the master's name and character id.
+    /// </summary>
+    public void OpenForGuildMaster(float x, float y, long masterId, string name, PlayerState self) =>
+        OpenForGuildRequest(x, y, masterId, name, self);
+
+    /// <summary>
     /// The mentoring pages' OnPopupMenu (uimentoringmenteepage.cpp vfunc_5 @0x140c6ecf0, uimentoringmentorpage.cpp vfunc_5
     /// @0x140c71870, uiinvitementoringdialog.cpp vfunc_28 @0x140c2e340): FUN_141a7f090 (@0x141a7f090) with the info (mode 3,
     /// <see cref="MentoringFlags"/>, type 0, ""): ClosePopup; no local player, nothing; ApplyMenuInfo; OpenFromCharName with
