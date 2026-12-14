@@ -233,6 +233,22 @@ public sealed partial class RemotePc : IRemotePc
         }
     }
 
+    /// <summary>GameObject::vfunc_21 with all three angles (gameobject.cpp:417-426): the body takes
+    /// FromEulerAnglesXYZ(angles / -57.2957764), the MS2 rotation in Godot axes (as the own Player's HoldPlace), and keeps
+    /// the z angle as its yaw; the next <see cref="RotationZ"/> turns it upright again. PCBase::vfunc_21's fixed Z rotation
+    /// (pcbase.cpp:930-936) replaces z first, x and y kept.</summary>
+    public void SetRotation(System.Numerics.Vector3 angles)
+    {
+        if (FixedZBuffs != null) angles.Z = FixedZBuffs.FixRotationZ(angles.Z);
+        rotZ = angles.Z;
+        var (r0, r1, r2) = RemotePcStates.FromEulerXYZ(angles * (1f / -57.2957764f));
+        var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
+        Visual.Quaternion = (Ms2ToGodot * m * GodotToMs2).Orthonormalized().GetRotationQuaternion();
+    }
+
+    static readonly Basis GodotToMs2 = new(new Vector3(1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, -1, 0));   // (x, y, z) -> (x, -z, y)
+    static readonly Basis Ms2ToGodot = GodotToMs2.Transposed();
+
     /// <summary>GameObjectController::IsOnGround (gameobjectcontrollerphysxhelpers.cpp:487-490): the last move touched down
     /// and the controller is neither jumping nor lifted.</summary>
     public bool OnGround => (nxHit & NxController.Hit.Down) != 0 && !jumping && !lift.Active;

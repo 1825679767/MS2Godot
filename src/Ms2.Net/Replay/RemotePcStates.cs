@@ -11,8 +11,14 @@ public interface IRemotePc : ISkillMotionOwner
 {
     /// <summary>vfunc_18 / vfunc_19: the feet position.</summary>
     new Vector3 Position { get; set; }
-    /// <summary>vfunc_20().z / vfunc_21: the body's Z rotation in degrees.</summary>
+    /// <summary>vfunc_20().z / vfunc_21: the body's Z rotation in degrees; setting it turns the body upright by that yaw
+    /// (the x and y angles 0).</summary>
     float RotationZ { get; set; }
+    /// <summary>GameObject::vfunc_21 (@0x14123c1f0, gameobject.cpp:417-426) with all three angles of m_pos34 (degrees, MS2
+    /// axes, the node rotation's ToEulerAnglesXYZ times -57.2957764): the body takes the rotation
+    /// <see cref="RemotePcStates.FromEulerXYZ"/> of the angles over -57.2957764, and <see cref="RotationZ"/> the z
+    /// angle. The default keeps the z angle only.</summary>
+    void SetRotation(Vector3 angles) => RotationZ = angles.Z;
     /// <summary>FUN_141671a30: the controller stands on something (its last move touched down).</summary>
     bool OnGround { get; }
     /// <summary>FUN_141675ed0: the entity in the controller's hit report is water (kind 8).</summary>
@@ -334,7 +340,8 @@ public struct HoldTarget
 /// statemanager.cpp:610-620) puts the body at the marker plus the offset and anchors its carry there, pushed or not
 /// (<see cref="IRemotePc.FindMarker"/>, <see cref="IRemotePc.AnchorMarker"/>). The fixed Z rotation of PCBase::vfunc_21
 /// (AdditionalCliList::TryGetFixedZRotation, pcbase.cpp:930-936; the rider's buffs on a ridee, ridee.cpp:575-584) is the
-/// body's own rotation setter. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs 0xc / 0x17 / 0x27 / 0x87) is 0
+/// body's own rotation setter. The node and seat placements give vfunc_21 all three angles (<see cref="TurnByNode"/>,
+/// <see cref="IRemotePc.SetRotation"/>). FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs 0xc / 0x17 / 0x27 / 0x87) is 0
 /// on every remote pc: only Ridee::UpdateRunEffects sets it (ridee.cpp:717-734), from StateRide::vfunc_8
 /// (statemanager.cpp:1108-1116), and State::vfunc_8 runs only from the own MyPC's update (mypc.cpp:2966) and the own ridee
 /// (ridee.cpp:712); the PC constructor sets 0 (pcbase.cpp:791). The viewer's camera local-target mode
@@ -568,7 +575,7 @@ public sealed class RemotePcStates
     /// local trigger camera turns its pc target (localtargetcameramode.cpp:267-269, 291-293), here a watched pc.</summary>
     public void SetRotationAndTargetYaw(float rotZ)
     {
-        pc.RotationZ = rotZ;
+        Turn(rotZ);
         TargetYaw = rotZ;
     }
 
@@ -1279,7 +1286,7 @@ public sealed class RemotePcStates
                 if (castRepeat > 0) castRepeat--;
                 castInLoop = true;   // :905
                 TargetYaw = castRotZ;
-                pc.RotationZ = castRotZ;
+                Turn(castRotZ);
                 castAttack = 0;
                 castCharging = false;
                 // m_n134 = FUN_14028d260((m_fLoopEnd - m_fLoopStart) / m_fSpeed), m_nChargeTick (:907-912)
@@ -1351,7 +1358,7 @@ public sealed class RemotePcStates
         {
             if (!castLoopEnded) return;
             TargetYaw = castRotZ;
-            pc.RotationZ = castRotZ;
+            Turn(castRotZ);
             castAttack = 0;
             castLoopEnded = false;
             castCharging = false;
@@ -1422,7 +1429,7 @@ public sealed class RemotePcStates
         if (!pc.Pushed && CorrectionAllowed(Cur))
         {
             Correct(r);
-            pc.RotationZ = r.RotationZ;              // vfunc_21(m_dir2c)
+            Turn(r.RotationZ);              // vfunc_21(m_dir2c)
             TargetYaw = r.TargetYaw;                 // SetTargetYaw(m_f58)
         }
         // statemanager.cpp:610-620: the marker the sender stood by (m_str88), pushed or not: the marker's position plus the
@@ -1836,9 +1843,9 @@ public sealed class RemotePcStates
     /// (ToEulerAnglesXYZ times -57.2957764 through vfunc_21, only when the angles are unique); a PC target with the asker's
     /// seat on its ridee puts the PC on the seat (Ridee::FUN_1417083a0: vfunc_19 and vfunc_21 of FUN_140a0b1f0's angles,
     /// unique or not), a PC target without one leaves it; else the fallback state (StateMoveSkill m_nFallbackState 6,
-    /// m_nFallbackSub 0x22: StateJump). No vfunc_68 runs: no gravity, no turn.
-    /// STILL-OPEN: the x / y angles of vfunc_21 (the body keeps only its Z rotation); efd::FastATan2 is taken as the exact
-    /// atan2.
+    /// m_nFallbackSub 0x22: StateJump). No vfunc_68 runs: no gravity, no turn. vfunc_21 gets all three angles
+    /// (<see cref="TurnByNode"/>; ridee.cpp:1275-1290 for the seat, FUN_140a0b1f0 beameffect.cpp:223-229).
+    /// STILL-OPEN: efd::FastATan2 is taken as the exact atan2.
     /// </summary>
     void HoldMove()
     {
@@ -1851,14 +1858,62 @@ public sealed class RemotePcStates
         if (t.Kind == HoldKind.Pc)
         {
             if (!t.HasSeat) return;
-            if (!EulerZ(t.SeatRow0, out float z)) z = 0f;    // the non-unique branch sets z to 0
+            EulerXYZ(t.SeatRow0, t.SeatRow1, t.SeatRow2, out var seat);   // FUN_140a0b1f0, unique or not (z 0 when not)
             pc.Position = t.SeatPosition;
-            pc.RotationZ = z * -57.2957764f;
+            Turn(seat * -57.295776f);
             return;
         }
         if (t.Kind == HoldKind.Ridee) return;
-        if (EulerZ(t.NodeRow0, out float zn)) pc.RotationZ = zn * -57.2957764f;
+        TurnByNode(t);
         pc.Position = t.NodePosition;
+    }
+
+    /// <summary>PCBase::vfunc_21 (@0x14166bb60, pcbase.cpp:930-936) with the z angle alone: the body upright. The fixed Z
+    /// rotation (TryGetFixedZRotation) is the body's own setter.</summary>
+    void Turn(float z) => pc.RotationZ = z;
+
+    /// <summary>PCBase::vfunc_21 (@0x14166bb60, pcbase.cpp:930-936) with all three angles (degrees), then
+    /// GameObject::vfunc_21 (<see cref="IRemotePc.SetRotation"/>; the body's setter replaces z by the fixed Z rotation).</summary>
+    void Turn(Vector3 angles) => pc.SetRotation(angles);
+
+    /// <summary>The node placements' turn (StateGrabTarget::vfunc_3 statedatagrabtarget.cpp:134-139, StateHold::vfunc_3
+    /// stateholddata.cpp:233-238, StateSkill::FUN_1417efbe0 stateskill.cpp:3203-3209): ToEulerAnglesXYZ of the node's world
+    /// rotation and, only when it is unique, vfunc_21(angles * -57.2957764), all three angles.</summary>
+    void TurnByNode(in HoldTarget t)
+    {
+        if (EulerXYZ(t.NodeRow0, t.NodeRow1, t.NodeRow2, out var a)) Turn(a * -57.2957764f);
+    }
+
+    /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-973), radians: y = -asin(m[0][2]); inside
+    /// (-pi/2, pi/2) by EE_RIGHT_ANGLE_EPSILON x = atan2(m[1][2], m[2][2]), z = atan2(m[0][1], m[0][0]) and true; past
+    /// +pi/2 x = -atan2(m[1][0], m[1][1]), past -pi/2 x = atan2(m[1][0], m[1][1]), z = 0 and false (not unique).</summary>
+    public static bool EulerXYZ(Vector3 row0, Vector3 row1, Vector3 row2, out Vector3 angles)
+    {
+        float y = -MathF.Asin(Math.Clamp(row0.Z, -1f, 1f));
+        const float Edge = MathF.PI / 2 - 1e-3f;     // EE_HALF_PI - EE_RIGHT_ANGLE_EPSILON
+        if (y < Edge && y > -Edge)
+        {
+            angles = new Vector3(MathF.Atan2(row1.Z, row2.Z), y, MathF.Atan2(row0.Y, row0.X));
+            return true;
+        }
+        float x = MathF.Atan2(row1.X, row1.Y);
+        angles = new Vector3(y > -Edge ? x : -x, y, 0f);   // +x past +pi/2, -x past -pi/2
+        return false;
+    }
+
+    /// <summary>efd::Matrix3::FromEulerAnglesXYZ (Matrix3_Win32.cpp:1146-1154), radians: MakeXRotation(x) *
+    /// (MakeYRotation(y) * MakeZRotation(z)), returned as its rows; the body's rotation for vfunc_21's angles over
+    /// -57.2957764 (<see cref="IRemotePc.SetRotation"/>).</summary>
+    public static (Vector3 Row0, Vector3 Row1, Vector3 Row2) FromEulerXYZ(Vector3 radians)
+    {
+        float sx = MathF.Sin(radians.X), cx = MathF.Cos(radians.X);
+        float sy = MathF.Sin(radians.Y), cy = MathF.Cos(radians.Y);
+        float sz = MathF.Sin(radians.Z), cz = MathF.Cos(radians.Z);
+        // Y * Z: rows (cy cz, cy sz, -sy), (-sz, cz, 0), (sy cz, sy sz, cy); X rows (1,0,0), (0,cx,sx), (0,-sx,cx)
+        var yz0 = new Vector3(cy * cz, cy * sz, -sy);
+        var yz1 = new Vector3(-sz, cz, 0f);
+        var yz2 = new Vector3(sy * cz, sy * sz, cy);
+        return (yz0, cx * yz1 + sx * yz2, -sx * yz1 + cx * yz2);
     }
 
     /// <summary>efd::Matrix3::ToEulerAnglesXYZ (Matrix3_Win32.cpp:938-951) from row 0: y = -asin(m[0][2]), and when y is
@@ -1921,8 +1976,8 @@ public sealed class RemotePcStates
     /// (FUN_1409709b0) drops the PC into StateFall (vfunc_59(5)); with its node found the PC is turned by the node's world
     /// rotation (ToEulerAnglesXYZ times -57.2957764 through vfunc_21, only when the angles are unique), put on the node's
     /// world translation (vfunc_19) and plays STUN (0x28, PlayAnimationById: FUN_1416713c0's rate, no restart); without the
-    /// node it stays as it is. No vfunc_68 runs: no gravity, no turn. vfunc_8 (no input) is empty.
-    /// STILL-OPEN: the x / y angles of vfunc_21 (the body keeps only its Z rotation), as in <see cref="HoldMove"/>.
+    /// node it stays as it is. No vfunc_68 runs: no gravity, no turn. vfunc_8 (no input) is empty. vfunc_21 gets all three
+    /// angles (<see cref="TurnByNode"/>).
     /// </summary>
     void GrabMove()
     {
@@ -1933,7 +1988,7 @@ public sealed class RemotePcStates
             return;
         }
         if (!t.HasNode) return;
-        if (EulerZ(t.NodeRow0, out float z)) pc.RotationZ = z * -57.2957764f;
+        TurnByNode(t);
         pc.Position = t.NodePosition;
         if (!pc.IsAction(ActStun)) pc.PlayAction(ActStun, pc.AnimSpeed, false);
     }
@@ -2158,7 +2213,7 @@ public sealed class RemotePcStates
                 MoveInput = Vector2.Zero;
                 pc.Position = castPos;
                 TargetYaw = castRotZ;
-                pc.RotationZ = castRotZ;
+                Turn(castRotZ);
                 EffectObjectTurn?.Invoke(castRotZ);   // FUN_141663d00(m_ptRot) (:449-450)
                 // vfunc_4 (stateskill.cpp:457-480): the move phases armed, the controller by the motion's movetype
                 skillMotion.Enter(pc, castHoldId != 0);
@@ -2417,7 +2472,7 @@ public sealed class RemotePcStates
                 // StateCoupleEmotion::vfunc_5(n) @0x140b80d10: the saved angles only when n is 0x3a again (a forced
                 // record, :474-478, SetRotationAndTargetYaw); into any other state the PC keeps its facing
                 CoupleLeft?.Invoke();
-                if (next == StateCoupleEmotion) { pc.RotationZ = coupleSavedRotZ; TargetYaw = coupleSavedRotZ; }
+                if (next == StateCoupleEmotion) { Turn(coupleSavedRotZ); TargetYaw = coupleSavedRotZ; }
                 break;
             case StatePlayInstrument:
                 // StatePlayInstrument::vfunc_5 (@0x140ddf110, stateplayinstrumentdata.cpp:333-382): cleans up and resets anim speed
@@ -2434,14 +2489,14 @@ public sealed class RemotePcStates
                 // StateHold::vfunc_5 (@0x1417cbe70, stateholddata.cpp:188-201): StopJump, the shadow back on
                 // (vfunc_31(true)), the rotation from before the hold (vfunc_21(m_kDir)); the rest is MyPC's
                 pc.StopJump();
-                pc.RotationZ = holdDir;
+                Turn(holdDir);
                 break;
             case StateGrabTarget:
                 // StateGrabTarget::vfunc_5 (@0x1410245e0, statedatagrabtarget.cpp:109-115): StopJump, the shadow back on,
                 // vfunc_21(m_kDir)
                 pc.StopJump();
                 ShadowVisible?.Invoke(true);
-                pc.RotationZ = grabDir;
+                Turn(grabDir);
                 break;
             case StateFishing:
                 // StateFishing::vfunc_5 (@0x140dda770, statefishingdata.cpp:225-259): unequip rod and clear sub
@@ -2644,8 +2699,8 @@ public sealed class RemotePcStates
     /// StateSkill::FUN_1417efbe0 (@0x1417efbe0, stateskill.cpp:3189-3215) for a record attached to an actor (m_nB0 /
     /// m_strB8, the SkillUse extra the client reads only with feature 0xae on, which every record attached here had): with
     /// the node found on the actor, the actor alive and a CNpc (0x6200028) the PC takes the node's world translation
-    /// (vfunc_19) and, when its Euler angles are unique, its rotation turned by -57.2957764 (vfunc_21; another PC keeps
-    /// the z angle only, as <see cref="HoldMove"/>); else it leaves for StateJump sub 0x22 (vfunc_59(6, 0, 0x22, 0)).
+    /// (vfunc_19) and, when its Euler angles are unique, its rotation turned by -57.2957764 (vfunc_21 with all three angles,
+    /// <see cref="TurnByNode"/>); else it leaves for StateJump sub 0x22 (vfunc_59(6, 0, 0x22, 0)).
     /// FUN_1417edc20 is skipped either way. False (the cast moves) for a record not attached.
     /// </summary>
     bool CastAttachPlace()
@@ -2657,7 +2712,7 @@ public sealed class RemotePcStates
             ChangeState(StateJump, 0x22);
             return true;
         }
-        if (EulerZ(t.NodeRow0, out float z)) pc.RotationZ = z * -57.2957764f;
+        TurnByNode(t);
         pc.Position = t.NodePosition;
         return true;
     }
@@ -3048,7 +3103,7 @@ public sealed class RemotePcStates
         {
             float yaw = RpsFacing(pc.Position, ropeBase);     // DirectionToYawDegrees(m_pos54 - pos)
             ropeAngle = -(yaw * MathF.PI / 180f);
-            pc.RotationZ = yaw;
+            Turn(yaw);
         }
         ShadowVisible?.Invoke(false);
     }
@@ -3070,7 +3125,7 @@ public sealed class RemotePcStates
         {
             var target = ropeFrom + (RopeGrip(ropeBase.Z + 50f) - ropeFrom) * ropeTake.Ratio(bodyTime);
             if (!pc.CapsuleOverlapsAt(target)) pc.Position = target;
-            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+            Turn(-(ropeAngle * 180f / MathF.PI));
             if (ropeTake.Expired(bodyTime)) { ropeTake.Reset(); sub = SubRopeIdle; }
         }
         else
@@ -3153,7 +3208,7 @@ public sealed class RemotePcStates
             var grip = RopeGrip(target.Z);
             target.X = grip.X;
             target.Y = grip.Y;
-            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+            Turn(-(ropeAngle * 180f / MathF.PI));
         }
         if (pc.Position != target && !pc.CapsuleOverlapsAt(target)) pc.Position = target;
     }
@@ -4286,7 +4341,7 @@ public sealed class RemotePcStates
             return;
         }
         pc.Position = npc.Pos;
-        pc.RotationZ = TargetYaw = npc.RotZ;
+        Turn(TargetYaw = npc.RotZ);
         short key = npc.AnimKey;
         if (key == 0 || key == followAnim) return;
         followAnim = key;
@@ -4550,7 +4605,7 @@ public sealed class RemotePcStates
             if (z - target > 180f) z += step; else z -= step;
             if (z < target) z = target;
         }
-        pc.RotationZ = Normalize(z);
+        Turn(Normalize(z));
     }
 
     /// <summary>Into [0, 360); unlike NormalizeDegrees it keeps the fraction (STILL-OPEN: TurnTowardTargetYaw truncates,
