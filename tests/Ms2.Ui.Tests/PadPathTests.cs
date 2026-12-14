@@ -62,7 +62,7 @@ public class PadPathTests
     /// <summary>The mapping pad 0 ends with: none for a known pad (SDL maps it), <see cref="PadMapping.DualShockLine"/> when
     /// <see cref="PadMapping.NeedsDualShockMapping"/> says so, else none (raw numbers).</summary>
     static string MappingOf(bool known, Os os, string name) =>
-        known ? null : PadMapping.NeedsDualShockMapping(known, os == Os.Windows, name) ? PadMapping.DualShockLine("guid", name) : null;
+        known ? null : PadMapping.NeedsDualShockMapping(known, os == Os.Windows, "guid", name) ? PadMapping.DualShockLine("guid", name) : null;
 
     static int PhysicalJoyButton(bool known, Os os, string name, int[] rawOrder, int place) =>
         known ? Positional[place] : JoyButtonOf(MappingOf(known, os, name), rawOrder[place]);
@@ -104,14 +104,16 @@ public class PadPathTests
     public void UnknownDualShockOtherButtonsReachTheirKeys(int raw, int key) =>
         Assert.That(GamePadKeys.KeyOfButton(JoyButtonOf(MappingOf(false, Os.Windows, "Wireless Controller"), raw), PadKinds.Dual), Is.EqualTo(key));
 
-    [TestCase(true, true, "PS4 Controller", false, PadMapping.Sdl)]
-    [TestCase(false, true, "Wireless Controller", true, PadMapping.DualShock)]
-    [TestCase(false, true, "Xbox One Wired Controller", false, PadMapping.Raw)]
-    [TestCase(false, false, "Wireless Controller", false, PadMapping.Raw)]
-    public void OnlyUnknownNonXInputPadsOnWindowsGetTheDualShockRow(bool known, bool windows, string name, bool mapped, string mapping)
+    [TestCase(true, true, "guid", "PS4 Controller", false, PadMapping.Sdl)]
+    [TestCase(false, true, "guid", "Wireless Controller", true, PadMapping.DualShock)]
+    [TestCase(false, true, "guid", "Xbox One Wired Controller", false, PadMapping.Raw)]
+    [TestCase(false, false, "guid", "Wireless Controller", false, PadMapping.Raw)]
+    [TestCase(false, true, "", "", false, PadMapping.Raw)]                      // no GUID: a row with an empty uid would match every empty joypad slot
+    [TestCase(false, true, "", "Wireless Controller", false, PadMapping.Raw)]
+    public void OnlyUnknownNonXInputPadsOnWindowsGetTheDualShockRow(bool known, bool windows, string guid, string name, bool mapped, string mapping)
     {
-        Assert.That(PadMapping.NeedsDualShockMapping(known, windows, name), Is.EqualTo(mapped));
-        Assert.That(PadMapping.MappingOf(known, windows, name), Is.EqualTo(mapping));
+        Assert.That(PadMapping.NeedsDualShockMapping(known, windows, guid, name), Is.EqualTo(mapped));
+        Assert.That(PadMapping.MappingOf(known, windows, guid, name), Is.EqualTo(mapping));
     }
 
     [Test]

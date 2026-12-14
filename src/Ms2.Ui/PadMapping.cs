@@ -32,9 +32,11 @@ public static class PadMapping
     public const string Sdl = "sdl", DualShock = "dualshock-raw-order", Raw = "raw";
 
     /// <summary>Whether the pad gets <see cref="DualShockRawLayout"/>: Godot does not know it (Input.is_joy_known false), the game
-    /// runs on Windows (DirectInput's order) and the name is not an XInput one (an XInput pad is already in the positional order).</summary>
-    public static bool NeedsDualShockMapping(bool known, bool windows, string name) =>
-        !known && windows && !PadKinds.IsXInputName(name);
+    /// runs on Windows (DirectInput's order), the name is not an XInput one (an XInput pad is already in the positional order) and the
+    /// pad has a GUID: Input.add_joy_mapping with an empty uid would also match every empty joypad slot (core/input/input.cpp
+    /// add_joy_mapping with update_existing, a disconnected slot's uid is "") and rename it.</summary>
+    public static bool NeedsDualShockMapping(bool known, bool windows, string guid, string name) =>
+        !known && windows && !string.IsNullOrEmpty(guid) && !PadKinds.IsXInputName(name);
 
     /// <summary>The mapping line for Input.add_joy_mapping: the pad's GUID, its own name (so the name the kind is read from stays;
     /// Input._set_joypad_mapping takes the line's name) and <see cref="DualShockRawLayout"/>.</summary>
@@ -46,8 +48,8 @@ public static class PadMapping
 
     /// <summary>The kind of a pad's buttons for the log: <see cref="Sdl"/> when Godot knows the pad, else <see cref="DualShock"/>
     /// when <see cref="NeedsDualShockMapping"/> says so, else <see cref="Raw"/>.</summary>
-    public static string MappingOf(bool known, bool windows, string name) =>
-        known ? Sdl : NeedsDualShockMapping(false, windows, name) ? DualShock : Raw;
+    public static string MappingOf(bool known, bool windows, string guid, string name) =>
+        known ? Sdl : NeedsDualShockMapping(false, windows, guid, name) ? DualShock : Raw;
 
     /// <summary>The joypad info keys whose value is not written to the log (a pad's serial number names the device).</summary>
     public static bool HiddenInfoValue(string key) => key == "serial_number";

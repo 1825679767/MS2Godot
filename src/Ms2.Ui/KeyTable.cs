@@ -353,7 +353,7 @@ public sealed class KeyTable : IKeyTable
     }
 
     /// <summary>The layout rows: the game pad keys whose rows differ between DefaultXboxKey.xml and DefaultPSKey.xml (the face
-    /// buttons 0x9b, 0x9c, 0x9d); empty without both files.</summary>
+    /// buttons 0x9b, 0x9c, 0x9d and the 0xf005xx, 0xf006xx, 0xf008xx shoulder combinations of them, 12 keys); empty without both files.</summary>
     public List<int> PadLayoutKeys()
     {
         var list = new List<int>();

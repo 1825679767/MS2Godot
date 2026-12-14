@@ -81,14 +81,15 @@ public static class PadPoll
     {
         string name = Input.GetJoyName(device), guid = Input.GetJoyGuid(device);
         bool known = Input.IsJoyKnown(device), windows = OS.GetName() == "Windows";
-        if (PadMapping.NeedsDualShockMapping(known, windows, name))
+        if (PadMapping.NeedsDualShockMapping(known, windows, guid, name))
         {
             Input.AddJoyMapping(PadMapping.DualShockLine(guid, name), true);
             mappedGuids.Add(guid);
         }
         // the row stays in Godot's mapping list: the same pad plugged in again finds it there and comes known (Input's
         // joy_connection_changed), so the line names the row added here
-        string mapping = mappedGuids.Contains(guid) ? PadMapping.DualShock : PadMapping.MappingOf(known, windows, name);
+        string mapping = !string.IsNullOrEmpty(guid) && mappedGuids.Contains(guid) ? PadMapping.DualShock
+            : PadMapping.MappingOf(known, windows, guid, name);
         var info = new System.Collections.Generic.List<(string, string)>();
         foreach (var (key, value) in Input.GetJoyInfo(device)) info.Add((key.ToString(), value.ToString()));
         LastConnectLine = PadMapping.ConnectLine(device, name, guid, known, info, kinds.Kind, mapping);
