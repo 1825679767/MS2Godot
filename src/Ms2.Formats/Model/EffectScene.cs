@@ -847,8 +847,9 @@ public sealed class EffectScene
     public List<EffectNode> Nodes = new();
     public List<EffectMesh> Meshes = new();
     /// <summary>The line list meshes (ModelMesh.Lines, ModelData.Lines) with their node: drawn as D3DPT_LINELIST of their index
-    /// pairs (NiDX9Renderer::DrawPrimitive, NiDX9Renderer.cpp:4711-4740). The one placed in a field is the spotlight proxy, the
-    /// model of the portal to 03000014 on 02000146_bf, which plays as a field effect (its entity is an EffectMesh).</summary>
+    /// pairs (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905). The fields place them
+    /// only as portal models (the spotlight and sound trigger proxies), which play as field effects (their entities are
+    /// EffectMeshes) and are drawn while the portal is shown.</summary>
     public List<(ModelMesh Mesh, int Node)> Lines = new();
     /// <summary>The "Texture Slot" of each flip controller left out because a mesh's texturing property has no map there
     /// (one entry per mesh; FlipSlot); kept so the slot census lists them.</summary>

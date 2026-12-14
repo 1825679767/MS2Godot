@@ -8,10 +8,10 @@ namespace Ms2.Formats.Tests;
 
 /// <summary>
 /// The NiMesh primitive types of every NIF (NiPrimitiveType, NiPrimitiveType.h: 0 triangles, 1 triangle strips, 2 lines,
-/// 3 line strips, 4 quads, 5 points). The client draws a line mesh as D3DPT_LINELIST (NiDX9Renderer::DrawPrimitive's type
-/// switch, NiDX9Renderer.cpp:4711-4740); ModelData reads it into <see cref="ModelData.Lines"/>. No NIF of either set has
+/// 3 line strips, 4 quads, 5 points). The client draws a line mesh as D3DPT_LINELIST
+/// (NiDX9Renderer::GetDX9PrimitiveFromNiMeshPrimitiveType, NiDX9Renderer.cpp:4876-4905); ModelData reads it into <see cref="ModelData.Lines"/>. No NIF of either set has
 /// line strips, quads or points, so the model loader still refuses those: a new kind fails here first.
-/// The line meshes are tool and editor models; the only one a field places is the spotlight proxy, the model of a portal.
+/// The line meshes are tool and editor models; two fields place one, each as the model of a portal (TwoPortalsPlaceALineModel).
 /// </summary>
 [DataFixture]
 public class NifPrimitiveCensusTests
@@ -34,7 +34,28 @@ public class NifPrimitiveCensusTests
         ["Resource/Model/Map/common/etc/phyxbox_proxy.nif"] = 1,
         ["Resource/Model/Map/test/phyx/whitebox_proxy.nif"] = 1,
         ["Resource/Model/Map/test/phyx/whitebox_proxy_02.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/props/spawnproxy.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_battle.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_fire.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_peace.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_sound.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_spawn.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_sun.nif"] = 1,
+        ["Resource/Library/triggerslibrary/gamebryodata/generic/triggerproxy_target.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_fire.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_peace.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_sound.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_spawn.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_sun.nif"] = 1,
+        ["Resource/Model/Tool/triggerproxy_target.nif"] = 1,
     };
+
+    /// <summary>The one NIF of either set this loader cannot read, a 20.5.0.0 file (its
+    /// blocks misparse here: a count read off the layout asks for an array past the supported range). The client's NiStream
+    /// reads files from 10.1.0.114 on (NiStream.cpp:56), but no field places this one (TwoPortalsPlaceALineModel), so
+    /// nothing of it is drawn.</summary>
+    const string Unreadable = "Resource/Library/triggerslibrary/gamebryodata/generic/props/door.nif";
 
     [Test, GameData]
     public void EveryNifPrimitiveIsTrianglesStripsOrLines()
@@ -45,15 +66,19 @@ public class NifPrimitiveCensusTests
         var root = Path.GetFullPath(dir);
         var lines = new Dictionary<string, int>(StringComparer.Ordinal);
         var other = new List<string>();
-        int nifs = 0;
+        int nifs = 0, unreadable = 0;
         foreach (var m2d in Directory.EnumerateFiles(Path.Combine(root, "Resource"), "*.m2d", SearchOption.AllDirectories))
         {
             var archive = Path.GetRelativePath(root, m2d)[..^4].Replace('\\', '/');
             foreach (var name in packs.List(archive).Where(n => n.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
             {
-                NifFile nif;
-                // the old trigger proxy NIFs (Library triggerslibrary, Tool triggerproxy_*) are not read by the NIF reader
-                try { nif = NifFile.Load(spec, packs.Read(archive, name)); } catch (ArgumentOutOfRangeException) { continue; }
+                if ($"{archive}/{name}" == Unreadable)
+                {
+                    Assert.Catch(() => NifFile.Load(spec, packs.Read(archive, name)), Unreadable);
+                    unreadable++;
+                    continue;
+                }
+                var nif = NifFile.Load(spec, packs.Read(archive, name));
                 nifs++;
                 foreach (var b in nif.Blocks)
                 {
@@ -65,6 +90,7 @@ public class NifPrimitiveCensusTests
             }
         }
         Assert.That(nifs, Is.GreaterThan(28000), "NIFs read");
+        Assert.That(unreadable, Is.EqualTo(1), Unreadable);
         Assert.That(other, Is.Empty, "a primitive type the model loader refuses (line strips, quads, points)");
         Assert.That(lines, Is.EquivalentTo(LineNifs), "the NIFs with line meshes");
         foreach (var (path, count) in LineNifs)
@@ -111,11 +137,36 @@ public class NifPrimitiveCensusTests
             Assert.That(sc.Nodes[k].Anim == null && !sc.Nodes[k].Billboard && !sc.Nodes[k].Culled && sc.Nodes[k].Vis == null, $"node {k}");
     }
 
-    /// <summary>The fields that draw a model with line meshes: only the portal to 03000014 on 02000146_bf, whose model is the
-    /// spotlight proxy (a Portal_cube entity, IsVisible on), in both sets. It plays as a field effect (a portal whose model is
-    /// an effect model, FieldBuilder), so its lines are drawn by the effect (EffectScene.Lines).</summary>
+    /// <summary>The sound trigger proxy, the model of the portal to 02000179 on 02000066_bf (a 20.9.0.0 NIF, so its header has
+    /// no metadata, NiStream.cpp:867): its triangle box is app-culled, and its one line mesh is 140 blue segments (emissive
+    /// 0 0 1, ambient 0) over 148 positions, on nodes with no keys, billboard or culling.</summary>
     [Test, GameData]
-    public void OnlyOnePortalPlacesALineModel()
+    public void SoundTriggerProxyIsOneBlueLineMesh()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var nif = NifFile.Load(new NifSpec(NifEnv.NifXml()), packs.Read("Resource/Model/Tool", "triggerproxy_sound.nif"));
+        Assert.That(nif.Version, Is.EqualTo(0x14090000u));
+        var md = ModelData.Load(nif);
+        Assert.That(md.Meshes, Is.Empty);
+        Assert.That(md.Lines, Has.Count.EqualTo(1));
+        var l = md.Lines[0];
+        Assert.That(l.Indices, Has.Length.EqualTo(280));
+        Assert.That(l.Positions, Has.Length.EqualTo(3 * 148));
+        Assert.That(l.Emissive, Is.EqualTo(new float[] { 0, 0, 1 }));
+        var sc = EffectScene.Load(nif);
+        Assert.That(sc.Lines, Has.Count.EqualTo(1));
+        for (int k = sc.Lines[0].Node; k >= 0; k = sc.Nodes[k].Parent)
+            Assert.That(sc.Nodes[k].Anim == null && !sc.Nodes[k].Billboard && !sc.Nodes[k].Culled && sc.Nodes[k].Vis == null, $"node {k}");
+    }
+
+    /// <summary>The fields that place a model with line meshes, in both sets: two portals, each IsVisible on and played as a
+    /// field effect (a portal whose model is an effect model, FieldBuilder), so their lines are drawn by the effect
+    /// (EffectScene.Lines) while the portal is shown (PortalDraws). The portal to 03000014 on 02000146_bf has the spotlight
+    /// proxy. The portal to 02000179 on 02000066_bf has the sound trigger proxy (a 20.9.0.0 NIF); the field's main trigger hides
+    /// that portal in its first state (set_portal 1, visible 0) until its event ends, and the client draws the lines only in
+    /// the load frames before that (a capture at the portal: no line draw once the field is shown).</summary>
+    [Test, GameData]
+    public void TwoPortalsPlaceALineModel()
     {
         using var packs = new PackSet(DataSets.Dir());
         var flats = new FlatLibrary(packs);
@@ -133,6 +184,7 @@ public class NifPrimitiveCensusTests
                 var llid = e.Get("NifAsset");
                 if (llid == null || !llid.StartsWith("urn:llid:", StringComparison.Ordinal)) continue;
                 var (archive, entry) = assets.Resolve(llid);
+                if (archive != null && entry != null && $"{archive}/{entry}".Replace('\\', '/') == Unreadable) placed.Add($"{field}\t{e.Name}\t{Unreadable}");
                 if (archive != null && entry != null && LineNifs.ContainsKey($"{archive}/{entry}".Replace('\\', '/')))
                 {
                     var md = ModelData.Load(NifFile.Load(new NifSpec(NifEnv.NifXml()), packs.Read(archive, entry)));
@@ -140,6 +192,10 @@ public class NifPrimitiveCensusTests
                 }
             }
         }
-        Assert.That(placed, Is.EqualTo(new[] { "02000146_bf\t99_to_03000014\tResource/Model/Tool/spotlight.nif\tPortal_cube\tTrue\tTrue" }));
+        Assert.That(placed, Is.EqualTo(new[]
+        {
+            "02000066_bf\t01_to_02000179\tResource/Model/Tool/triggerproxy_sound.nif\tPortal_memberance_A\tTrue\tTrue",
+            "02000146_bf\t99_to_03000014\tResource/Model/Tool/spotlight.nif\tPortal_cube\tTrue\tTrue",
+        }));
     }
 }
