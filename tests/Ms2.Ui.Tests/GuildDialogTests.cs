@@ -1397,6 +1397,52 @@ public class GuildDialogTests
         c.OnGuildMarkReceived(7, "k7");
         Assert.That(marks, Is.EqualTo(new[] { (9L, "k9"), (7L, "k7"), (7L, "k7") }));
     }
+    /// <summary>The battle history's guild marks (FUN_141974240 @0x141974240 :2828-2842, RequestHistoryGuildMarkToWeb @0x141976b60, FUN_141976e00 @0x141976e00,
+    /// vfunc_72 @0x1419614e0): the rows' guilds are asked as "api:/data/guild?guilds=" with the ascending ids; the answer's marks go to the page's
+    /// setGuildMark on the next tick, once; no web api address means no request; a closed dialog drops the pending request.</summary>
+    [Test]
+    [GameData]
+    public void TheBattleHistoryAsksTheWebForTheGuildMarksAndHandsThemToThePage()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        var asked = new List<string>(); Action<string> answer = null;
+        c.ExpandWebUrl = u => u.StartsWith("api:") ? "http://web" + u.Substring(4) : u;
+        c.WebGet = (url, done) => { asked.Add(url); answer = done; };
+        var marks = new List<(long, string)>();
+        c.GuildMarkPath = (id, code) => { marks.Add((id, code)); return "mark/" + code; };
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(9, 7, "WWLWL", 4_000_000_000 - 90000), Battle(7, 12, "WLLWW", 4_000_000_000 - 7300) } });
+        Assert.That(asked, Is.EqualTo(new[] { "http://web/data/guild?guilds=7,9,12" }), "the ascending guild ids once each");
+        c.Tick();
+        Assert.That(marks, Is.Empty, "nothing before the answer");
+        answer("<guilds><guild sn=\"9\" mark=\"k9\"/><guild sn=\"7\" mark=\"k7\"/></guilds>");
+        c.Tick();
+        Assert.That(marks, Is.EqualTo(new[] { (7L, "k7"), (9L, "k9") }), "each guild's mark, FUN_141029590's path to setGuildMark");
+        marks.Clear(); c.Tick();
+        Assert.That(marks, Is.Empty, "the held marks are dropped once handed over");
+        // a body that does not parse leaves nothing to hand over
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new GuildPvpHistory[0] });
+        Assert.That(asked.Count, Is.EqualTo(2), "a refreshed history asks again");
+        answer("not xml"); c.Tick();
+        Assert.That(marks, Is.Empty);
+        // closing drops the pending request: a late answer is not applied by a reopened dialog's next tick
+        c.Close(); answer("<guilds><guild sn=\"7\" mark=\"k7\"/></guilds>"); c.Tick();
+        Assert.That(marks, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void TheBattleHistoryAsksNothingWithoutAWebApiAddress()
+    {
+        var (c, b, _, _, _) = ChampionPage();
+        int asked = 0;
+        c.ExpandWebUrl = _ => null;
+        c.WebGet = (_, _) => asked++;
+        c.OpenCategoryPage("ChampionShipHistroy");
+        b.Apply(new GuildMessage((byte)0x4a) { PvpHistory = new[] { Battle(7, 9, "WWLWL", 4_000_000_000 - 90000) } });
+        Assert.That(asked, Is.Zero);
+    }
+
     /// <summary>OnChangeMark (uiguilddialog.cpp:761) opens the guild mark upload (CUgcManager::OpenGuildMarkUpload @0x14187ffe0);
     /// SetGuildMarkIfOpen (:3190) does nothing while the dialog is closed.</summary>
     [Test]

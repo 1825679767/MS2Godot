@@ -199,6 +199,8 @@ public partial class HudScene
                 ImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
                 GuildMarkPath = (id, code) => Ms2Godot.Net.ProfileImageService.Marks.Path(id, code, ""),   // FUN_141029590(id, code, "", "")
                 OpenGuildMarkUpload = () => Ugc().OpenGuildMarkUpload(),
+                ExpandWebUrl = url => Ms2Godot.Ui.WebBrowser.Service.ExpandUrlPrefix(url),   // ExpandUrlPrefix(.., "api:/data/guild?guilds=")
+                WebGet = Ms2Godot.Net.WebApiGet.Get,                                          // RequestHistoryGuildMarkToWeb
                 AccumExp = level => t.GuildAccumExp.TryGetValue(level, out var v) ? v : 0,
                 MaxLevel = () => t.GuildAccumExp.Count == 0 ? 0 : t.GuildAccumExp.Keys.Last(),
                 InformArena = () => GameOptions.Etc.InformGuildArenaMatching,   // CGameOption::GetEtc m_bInformGuildArenaMatching

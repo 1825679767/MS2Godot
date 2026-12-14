@@ -90,6 +90,12 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>FUN_141029590(guildId, code, "", "") (ugcimagepath.cpp:488): the guild mark image path (the downloaded file, else
     /// the no-guild image). Empty: no path known, the mark is left as it is.</summary>
     public Func<long, string, string> GuildMarkPath = (_, _) => "";
+    /// <summary>CWebBrowserService::ExpandUrlPrefix (@0x141b794e0): the address of a "api:" text; null when the server sent no web api
+    /// address (the request is then not made).</summary>
+    public Func<string, string> ExpandWebUrl = _ => null;
+    /// <summary>The GET of RequestHistoryGuildMarkToWeb (@0x141976b60, CWinHttpClient): the address, then the answer body to the callback
+    /// (any thread, once); a failed request never calls it.</summary>
+    public Action<string, Action<string>> WebGet = (_, _) => { };
     /// <summary>CUgcManager::OpenGuildMarkUpload (@0x14187ffe0), the "OnChangeMark" call (:761).</summary>
     public Action OpenGuildMarkUpload;
     /// <summary>CGuildXmlData::GetAccumExp and GetMaxLevel.</summary>
@@ -273,6 +279,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         if (!NoMovie) Host.Invoke(Host.Entity, "ClosePopup");
         base.Close();
+        marksPending = false;       // vfunc_67 (:305)
         Book.SearchRefresh -= OnSearchRefresh;
         Book.MyRequestsRefresh -= BuildSearchMy;
         Book.RequestsForGuildRefresh -= OnRequestsForGuild;
@@ -698,14 +705,71 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>FUN_141974240 (@0x141974240, :2806): the battle rows, newest first, to buildHistory. Nothing without the battle page.
-    /// STILL-OPEN: the guild marks of the rows' guilds are fetched from the web (RequestHistoryGuildMarkToWeb) and handed to the page afterwards.</summary>
+    /// Then the rows' guilds' marks are asked from the web ("api:/data/guild?guilds=" and the ascending ids, :2828-2842), and the answer is
+    /// handed to the page by <see cref="Tick"/> (RequestHistoryGuildMarkToWeb @0x141976b60, FUN_141976e00 @0x141976e00, vfunc_72 @0x1419614e0).</summary>
     void UpdatePvpHistory()
     {
         if (pvpHistoryPage == null) return;
         var rows = new List<object>();
-        foreach (var h in Book.PvpHistoryNewestFirst) rows.Add(PvpHistoryRow(h));
+        var guildIds = new SortedSet<long>();
+        foreach (var h in Book.PvpHistoryNewestFirst)
+        {
+            rows.Add(PvpHistoryRow(h));            // FillPvpHistoryRow always returns 1 (:3434)
+            guildIds.Add(h.FirstGuildId);
+            guildIds.Add(h.SecondGuildId);
+        }
         PvpHistoryRowsBuilt?.Invoke(rows);
         Host.Invoke(pvpHistoryPage, "buildHistory", rows);
+        if (guildIds.Count == 0) return;
+        RequestHistoryGuildMarks(guildIds);
+    }
+
+    // m_marks / m_bMarksPending / m_lock: the answer comes on the request's thread, Tick applies it
+    readonly object marksLock = new();
+    SortedSet<(ulong Id, string Mark)> marks = new();
+    bool marksPending;
+
+    void RequestHistoryGuildMarks(SortedSet<long> guildIds)
+    {
+        string url = ExpandWebUrl("api:/data/guild?guilds=" + string.Join(",", guildIds.Select(i => ((ulong)i).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        if (string.IsNullOrEmpty(url)) return;
+        marksPending = true;
+        WebGet(url, OnGuildMarksAnswer);
+    }
+
+    /// <summary>FUN_141976e00 (@0x141976e00, :3262): the answer "&lt;guilds&gt;&lt;guild sn=".." mark=".."/&gt;..&lt;/guilds&gt;" replaces the held
+    /// marks (a guild without the attributes is id 0 and an empty mark); an answer that does not parse leaves them.</summary>
+    void OnGuildMarksAnswer(string body)
+    {
+        var found = new SortedSet<(ulong, string)>();
+        try
+        {
+            var root = System.Xml.Linq.XDocument.Parse(body ?? "").Root;
+            if (root == null) return;
+            foreach (var g in root.Elements("guild"))
+            {
+                ulong.TryParse((string)g.Attribute("sn"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong id);
+                found.Add((id, (string)g.Attribute("mark") ?? ""));
+            }
+        }
+        catch (System.Xml.XmlException) { return; }
+        lock (marksLock) marks = found;
+    }
+
+    /// <summary>The marks part of vfunc_72 (@0x1419614e0, :308-338): while a request is pending and an answer is held, each (guild, mark) goes to the
+    /// battle page's setGuildMark with the guild id and FUN_141029590's path; then the held marks are dropped and the request is done.</summary>
+    void ApplyHistoryGuildMarks()
+    {
+        if (!marksPending) return;
+        lock (marksLock)
+        {
+            if (marks.Count == 0) return;
+            if (pvpHistoryPage != null)
+                foreach (var (id, mark) in marks)
+                    Host.Invoke(pvpHistoryPage, "setGuildMark", id.ToString(System.Globalization.CultureInfo.InvariantCulture), GuildMarkPath((long)id, mark));
+            marks = new();
+            marksPending = false;
+        }
     }
 
     /// <summary>FUN_141974640 (@0x141974640, :2847): the finished seasons, newest first, to buildPrevHistory and their summed result to
@@ -1184,6 +1248,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         UpdateSkillInfo();
         PurgeExpiredRequests();
+        ApplyHistoryGuildMarks();
     }
 
     /// <summary>FUN_14196f830 (@0x14196f830): the personal skills of the second skill page, over the player's mesos.
