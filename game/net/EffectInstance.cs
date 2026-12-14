@@ -92,6 +92,8 @@ public sealed partial class EffectInstance : Node3D
         // the client's alpha key (AlphaKeys): Keyed for a blended, sorted quad system; its world bound in this effect's space
         // (QuadBound; HasKey once one is made) and the SortingOffset last written
         public bool Keyed, HasKey; public Vector3 KeyC; public float KeyR, Offset = float.NaN;
+        // drawn at copies (SetCopies): the copies' culling box, the MultiMesh's CustomAabb and the key's bound (DrawCopies)
+        public Aabb CopyBox; public bool HasCopyBox;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -1676,6 +1678,14 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
             }
+            else if (ps.Keyed && ps.HasCopyBox && ps.Shown && ps.Count > 0)
+            {
+                // one draw for every copy (DrawCopies): keyed on the copies' box, Godot's sort point being its centre.
+                // STILL-OPEN: each copy's systems are their own draws in the client, each sorted on its own bound.
+                var cc = ps.CopyBox.GetCenter();
+                float o = KeyOffset(zg, zs, eye, fwd, cc, ps.CopyBox.Size.Length() * 0.5f, cc);
+                if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
+            }
             else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
             {
                 float o = KeyOffset(zg, zs, eye, fwd, ps.KeyC, ps.KeyR, ps.Box.GetCenter());
@@ -1716,6 +1726,8 @@ void fragment() {
                         foreach (var ms in cl.Meshes)
                             if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
             }
+            else if (ps.Keyed && ps.HasCopyBox && ps.Shown && ps.Count > 0)
+                into.Add((ps.Node, zg * ps.CopyBox.GetCenter(), ps.CopyBox.Size.Length() * 0.5f * zs, zg * ps.CopyBox.GetCenter(), "copies", ps.Def.Bound));
             else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
                 into.Add((ps.Node, zg * ps.KeyC, ps.KeyR * zs, zg * ps.Box.GetCenter(),
                           (ps.Def.WorldSpace ? "world quads" : "local quads") + (ps.Def.HasBoundUpdater ? "" : " stored bound") + (ps.Def.Aligned ? " aligned" : ""),
@@ -2699,7 +2711,8 @@ void fragment() {
         if (ps.HasBox)
         {
             var reach = ps.Box.Position.Abs().Max((ps.Box.Position + ps.Box.Size).Abs()).Length() * copyScale;
-            ps.MM.CustomAabb = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
+            ps.MM.CustomAabb = ps.CopyBox = new Aabb(copyOrigins.Position - new Vector3(reach, reach, reach), copyOrigins.Size + new Vector3(2 * reach, 2 * reach, 2 * reach));
+            ps.HasCopyBox = true;
         }
         if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
     }
