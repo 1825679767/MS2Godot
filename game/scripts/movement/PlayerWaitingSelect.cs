@@ -84,7 +84,11 @@ public partial class Player
         SetBattleStance(r.BattleStance);
         if (r.Sub == WaitingSelectState.SubWeapon)
         {
-            // StateWaitingSelect::vfunc_2(0x55): SetEmotion(1), UpdateWeaponAction, PlayAnimationById(1)
+            // StateWaitingSelect::vfunc_2(0x55) (statewaitingselect.cpp:127-131): SetEmotion(1), UpdateWeaponAction,
+            // PlayAnimationById(1). PC::UpdateWeaponAction (pc.cpp:2838-2874) finds the action of the hands (layer 5, else
+            // layer 0) and preloads its combo skill when it changes (PreloadComboSkill, a load only). The own rig already
+            // re-resolves that action at every hands change (put-on, put-off, held item: FUN_141656710's UpdateWeaponAction
+            // points), so at 0x55 it is the same action and BattleIdle plays from it; nothing else is to port here.
             PlayAct(Act.BattleIdle, restart: false);
             return;
         }
