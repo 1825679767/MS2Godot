@@ -55,7 +55,7 @@ public partial class Player
         kVel = Godot.Vector3.Zero;
         if (FindNpc?.Invoke(followNpc) is not { } npc) { Enter(MoveState.Idle); return; }
         GlobalPosition = new Godot.Vector3(npc.Pos.X, npc.Pos.Z, -npc.Pos.Y);
-        yawDeg = targetYawDeg = npc.RotZ;
+        yawDeg = FixRotZ(targetYawDeg = npc.RotZ);   // vfunc_21 (stateemotionidle.cpp:538)
         short key = npc.AnimKey;
         if (key == 0 || key == followAnim) return;
         followAnim = key;

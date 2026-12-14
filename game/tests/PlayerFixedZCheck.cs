@@ -14,7 +14,9 @@ namespace Ms2Godot.Tests;
 /// - the per-frame turn toward the target yaw (PCBase::TurnTowardTargetYaw @0x14166d630, pcbase.cpp:1390-1416, from
 ///   PCBase::vfunc_68) keeps facing the fixed rotation, frame after frame;
 /// - once the rotation is gone the pc turns from it toward its target yaw at the turn speed, not at once;
-/// - a facing already at its target yaw is not given to vfunc_21 (TurnTowardTargetYaw returns first), so it stays.
+/// - a facing already at its target yaw is not given to vfunc_21 (TurnTowardTargetYaw returns first), so it stays;
+/// - the states that face at once (ladder/climb, hold, grab, couple, trigger follow, hold seat, furniture seat) take it too,
+///   the seats with their whole rotation's x and y angles kept.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PlayerFixedZCheck : Node3D
@@ -110,6 +112,79 @@ public partial class PlayerFixedZCheck : Node3D
         fixedZ = 45f;
         Steps(30);
         Expect(Off(pc.FacingRotZ, -60f) < 0.5f, $"fixed 45 at the target yaw: facing {pc.FacingRotZ}, want -60 (no vfunc_21)");
+        fixedZ = 0f;
+
+        DirectStates();
+    }
+
+    object Call(string name, params object[] args) =>
+        typeof(Player).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pc, args);
+
+    void Set(string name, object value) =>
+        typeof(Player).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(pc, value);
+
+    T Get<T>(string name) => (T)typeof(Player).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(pc);
+
+    void ExpectFixed(string what)
+    {
+        float yaw = Get<float>("yawDeg");   // the facing vfunc_21 set; the visual takes it on the next frame
+        Expect(Off(yaw, 90f) < 0.5f, $"fixed 90, {what}: facing {yaw}, want 90");
+        Expect(Off(pc.TargetRotZ, -45f) < 0.01f, $"fixed 90, {what}: target yaw {pc.TargetRotZ}, want -45");
+    }
+
+    /// <summary>The states that set the facing at once (vfunc_21 with SetTargetYaw or SetRotationAndTargetYaw): the
+    /// ladder/climb wall facing (stateladder.cpp:178, pc.cpp:3877), the hold, grab and couple exits (stateholddata.cpp:193,
+    /// statedatagrabtarget.cpp:114, statecoupleemotion.cpp:478), the trigger follow (stateemotionidle.cpp:538), the hold
+    /// seat (stateholddata.cpp:237) and the furniture seat (stateusefurnituredata.cpp:274), whose whole rotation keeps
+    /// its x and y angles and takes the fixed z.</summary>
+    void DirectStates()
+    {
+        fixedZ = 90f;
+        // MS2 rotation z -45 = godot direction (sin -45, 0, cos -45)
+        Call("FaceNow", new Vector3(Mathf.Sin(Mathf.DegToRad(-45f)), 0, Mathf.Cos(Mathf.DegToRad(-45f))));
+        ExpectFixed("climb FaceNow");
+        Set("holdEntryYaw", -45f); Call("HoldExit"); ExpectFixed("hold exit");
+        Set("grabEntryYaw", -45f); Call("GrabExit"); ExpectFixed("grab exit");
+        Set("coupleSavedRotZ", -45f); Call("CoupleExit", Player.MoveState.CoupleEmotion); ExpectFixed("couple exit into 0x96");
+
+        var savedFind = pc.FindNpc;
+        pc.FindNpc = id => (new System.Numerics.Vector3(0, 0, 5), -45f, (short)0);
+        Set("followNpc", 1);
+        Call("TriggerFollowNpcUpdate");
+        ExpectFixed("trigger follow npc");
+        pc.FindNpc = savedFind;
+
+        // hold seat: x 10 degrees, z -45 (vfunc_21's angles over -57.2957764)
+        var (r0, r1, r2) = Ms2.Net.Replay.RemotePcStates.FromEulerXYZ(new System.Numerics.Vector3(10f, 0f, -45f) / -57.2957764f);
+        Call("HoldPlace", new System.Numerics.Vector3(0, 0, 5), -45f, r0, r1, r2);
+        ExpectFixed("hold seat");
+        var q = Get<Quaternion>("nodeTurnRotation");
+        var gm = new Basis(new Vector3(1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, -1, 0));   // godot -> MS2
+        var m = gm * new Basis(q) * gm.Transposed();
+        var row0 = new System.Numerics.Vector3(m.X.X, m.Y.X, m.Z.X);
+        var row1 = new System.Numerics.Vector3(m.X.Y, m.Y.Y, m.Z.Y);
+        var row2 = new System.Numerics.Vector3(m.X.Z, m.Y.Z, m.Z.Z);
+        Ms2.Net.Replay.RemotePcStates.EulerXYZ(row0, row1, row2, out var held);
+        held *= -57.2957764f;
+        Expect(Off(held.Z, 90f) < 0.5f && Off(held.X, 10f) < 0.5f, $"fixed 90, hold seat body rotation: angles {held}, want x 10, z 90");
+        Set("nodeTurn", false);
+
+        // furniture seat: x 10 degrees, yaw -45
+        var pose = Ms2.Ui.UseFurnitureState.ComputeBonePose(System.Numerics.Vector3.Zero, -45f, System.Numerics.Vector3.Zero, new System.Numerics.Vector3(10f, 0f, 0f));
+        Call("FaceFurniture", pose);
+        Expect(Off(pose.EulerDeg.Z, -45f) < 0.5f, $"furniture pose yaw {pose.EulerDeg.Z}, want -45");
+        Expect(Off(Get<float>("yawDeg"), 90f) < 0.5f, $"fixed 90, furniture seat: facing {Get<float>("yawDeg")}, want 90");
+        Expect(Off(pc.TargetRotZ, pose.EulerDeg.Z) < 0.01f, $"fixed 90, furniture seat: target yaw {pc.TargetRotZ}, want {pose.EulerDeg.Z}");
+        var b = new Basis(pc.Visual.Quaternion);   // columns = MS2 X, Z, -Y in godot axes (Player.Ms2Rotation)
+        var seat = new System.Numerics.Matrix4x4(
+            b.X.X, -b.X.Z, b.X.Y, 0,
+            -b.Z.X, b.Z.Z, -b.Z.Y, 0,
+            b.Y.X, -b.Y.Z, b.Y.Y, 0,
+            0, 0, 0, 1);
+        var e = Ms2.Ui.UseFurnitureState.EulerXyzDeg(seat);
+        Expect(Off(e.Z, 90f) < 0.5f && Off(e.X, pose.EulerDeg.X) < 0.5f && Off(e.Y, pose.EulerDeg.Y) < 0.5f,
+            $"fixed 90, furniture seat body rotation: angles {e}, want ({pose.EulerDeg.X}, {pose.EulerDeg.Y}, 90)");
+        pc.Visual.Quaternion = Quaternion.Identity;
         fixedZ = 0f;
     }
 }

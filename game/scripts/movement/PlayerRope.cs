@@ -65,7 +65,7 @@ public partial class Player
         {
             float yaw = Mathf.RadToDeg(Mathf.Atan2(toRope.X, toRope.Z));
             ropeAngle = -Mathf.DegToRad(yaw);
-            yawDeg = targetYawDeg = yaw;
+            yawDeg = FixRotZ(targetYawDeg = yaw);   // vfunc_21 (statemanager.cpp:1255)
         }
     }
 
@@ -106,7 +106,7 @@ public partial class Player
             var top = RopePoint(ropeBase.Y + MoveConfig.RopeGrip);
             var target = ropeFrom + (top - ropeFrom) * r;
             if (!Overlaps(target)) GlobalPosition = target;
-            yawDeg = targetYawDeg = -Mathf.RadToDeg(ropeAngle);
+            yawDeg = FixRotZ(targetYawDeg = -Mathf.RadToDeg(ropeAngle));   // vfunc_21 (statemanager.cpp:1299, :1507)
             if (r >= 1f) rsub = RopeSub.Idle;
         }
         else
@@ -192,7 +192,7 @@ public partial class Player
             var p = RopePoint(target.Y);
             target.X = p.X;
             target.Z = p.Z;
-            yawDeg = targetYawDeg = -Mathf.RadToDeg(ropeAngle);
+            yawDeg = FixRotZ(targetYawDeg = -Mathf.RadToDeg(ropeAngle));   // vfunc_21 (statemanager.cpp:1299, :1507)
         }
         if (target != GlobalPosition && !Overlaps(target)) GlobalPosition = target;
     }

@@ -64,7 +64,7 @@ public partial class Player
     {
         StopJump();
         FieldShadows.SetShadowVisible(this, true);
-        yawDeg = targetYawDeg = grabEntryYaw;
+        yawDeg = FixRotZ(targetYawDeg = grabEntryYaw);   // vfunc_21 (statedatagrabtarget.cpp:114)
     }
 
     /// <summary>

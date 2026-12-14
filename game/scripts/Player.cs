@@ -1216,7 +1216,7 @@ public partial class Player : CharacterBody3D
         ladder = l;
         // face the ladder: rotation z + 180
         var faceDir = Climbables.Direction(l.YawDeg + 180f);
-        yawDeg = targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(faceDir.X, faceDir.Z));
+        yawDeg = FixRotZ(targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(faceDir.X, faceDir.Z)));   // vfunc_21 (stateladder.cpp:178)
         var basePos = l.Position - faceDir * l.Extrude;
         basePos.Y = RungHeight(l);
         var pos = GlobalPosition;

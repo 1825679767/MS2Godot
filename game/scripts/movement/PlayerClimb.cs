@@ -149,7 +149,7 @@ public partial class Player
     {
         dir.Y = 0;
         if (dir.LengthSquared() < 1e-6f) return;
-        yawDeg = targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z));
+        yawDeg = FixRotZ(targetYawDeg = Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z)));   // vfunc_21 (pc.cpp:3877)
     }
 
     void ClimbEnter(ClimbSub sub)
