@@ -63,6 +63,7 @@ public partial class RemoteCloseOutCheck : Node3D
         BodyEmoKeys(builder);
         GlyphRescale();
         PortraitBattle();
+        PortraitFaceKeys();
         PortraitAllocation();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
@@ -415,6 +416,54 @@ public partial class RemoteCloseOutCheck : Node3D
         Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
         Check(kfField.GetValue(pv) != null, "portrait out of battle: the idle stand has no kf (idle_a.kf's keys are not read)");
         GD.Print("remote close out: portrait battle on and off");
+    }
+
+    /// <summary>
+    /// The portrait's emo_ feed changes the face (PCBase::TextKeyEvent, pcbase.cpp:1032-1039): a sequence with a key the face's group
+    /// holds plays that face when the key is crossed, once per pass (the face put back to rest is not played again by the frames
+    /// after the key), again from the start when the sequence is played again (PlayAnimation throws its keys from 0).
+    /// </summary>
+    void PortraitFaceKeys()
+    {
+        var pv = Ui.PortraitView.Create(packs, Settings.NifXml);
+        if (pv == null) return;
+        AddChild(pv);
+        var anim = (AnimationPlayer)typeof(Ui.PortraitView).GetField("anim", Private).GetValue(pv);
+        var rest = (Ms2Godot.Look.FaceRest)typeof(Ui.PortraitView).GetField("faceRest", Private).GetValue(pv);
+        var seqs = (ActionAnims)typeof(Ui.PortraitView).GetField("anims", Private).GetValue(pv);
+        var read = (TextKeyReader)typeof(Ui.PortraitView).GetField("keyRead", Private).GetValue(pv);
+        var playKey = typeof(Ui.PortraitView).GetMethod("PlayKey", Private);
+        Check(anim != null && rest?.Face != null && seqs != null, "portrait without its player, face or sequences");
+        if (anim == null || rest?.Face == null || seqs == null) return;
+        string seq = null, name = null;
+        foreach (var cand in new[] { "bore_a", "bore_b", "bore_c", "dead_a", "emotion_angry_a", "emotion_smile_a" })
+        {
+            if (seqs.Sequence(cand) is not { } key) continue;
+            foreach (var (_, text) in seqs.Kf[key].TextKeys)
+                if (text.Length > 4 && text.StartsWith("emo_", StringComparison.Ordinal) && rest.Face.Group?.Find(text[4..]) != null) { seq = key; name = text[4..]; break; }
+            if (seq != null) break;
+        }
+        Check(seq != null, "no body sequence of the candidates has an emo_ key the portrait's face holds");
+        if (seq == null) return;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            playKey.Invoke(pv, new object[] { seq, null });
+            Check(read.Mark == TextKeyPass.FromStart, $"pass {pass}: the key read did not restart with the sequence");
+            rest.Face.ToRest(true, (long)Time.GetTicksMsec());
+            int fires = 0;
+            double length = anim.GetAnimation(seq).Length;
+            for (double t = 0; t < length - 0.05; t += 1 / 60.0)
+            {
+                anim.Advance(1 / 60.0);
+                pv._Process(1 / 60.0);
+                if (rest.Face.Current == name) { fires++; rest.Face.ToRest(true, (long)Time.GetTicksMsec()); }
+            }
+            Check(fires >= 1, $"pass {pass}: '{seq}' never played its face '{name}'");
+            int keys = seqs.Kf[seq].TextKeys.Count(k => k.text == "emo_" + name);
+            Check(fires == keys, $"pass {pass}: '{seq}' played '{name}' {fires} time(s), want once per key ({keys})");
+        }
+        GD.Print($"remote close out: portrait '{seq}' plays its face '{name}' once per key, again after the sequence is played again");
+        pv.QueueFree();
     }
 
     /// <summary>The 0 B/frame check of the portrait's per-frame work (godot-csharp-perf): after a warm-up, PortraitView._Process (the

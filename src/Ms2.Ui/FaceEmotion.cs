@@ -157,10 +157,19 @@ public sealed class FaceEmotion
     {
         if (!TextKeys || key == null || key.Length <= 4 || !key.StartsWith("emo_", StringComparison.Ordinal)) return false;
         // a body's keys are the same string objects each time the sequence loops: the name after "emo_" is cut once per key
-        if (!ReferenceEquals(key, lastKey)) { lastKey = key; lastName = key[4..]; }
-        return Play(lastName, false, nowMs);
+        keyNames ??= new Dictionary<string, string>(ReferenceEqualityComparer.Instance);
+        if (!keyNames.TryGetValue(key, out var name))
+        {
+            name = key[4..];
+            if (keyNames.Count < MaxKeyNames) keyNames[key] = name;
+        }
+        return Play(name, false, nowMs);
     }
-    string lastKey, lastName;
+    /// <summary>The keys whose cut name is kept (a body's sequences hold a few emo_ keys each; a stream of new strings stops growing it).</summary>
+    public const int MaxKeyNames = 32;
+    Dictionary<string, string> keyNames;
+    /// <summary>The cut names held (the test's view).</summary>
+    public int KeyNamesHeld => keyNames?.Count ?? 0;
 
     /// <summary>
     /// The trigger's Ui sub 9 (CTriggerService::FUN_1418641e0 @0x1418641e0, triggerservice.cpp:1052-1068) on this pc: a
