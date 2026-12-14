@@ -733,7 +733,8 @@ public sealed partial class RemotePc : IRemotePc
     public void PlaySkill(string name, float speed, int skillId, bool chargingSkill, System.Numerics.Vector3 pos, float rotZ,
         int holdId = 0, string holdNode = "", int motion = 0, int motionCount = 1, int loopCount = 0,
         IReadOnlyList<string> attackPoints = null, CastMove move = default, IReadOnlyDictionary<string, string> tagEffects = null,
-        bool notKeepEffect = false, Ms2.Net.Replay.SkillTagEffects.MotionEffects effects = default, string weaponSequence = "")
+        bool notKeepEffect = false, Ms2.Net.Replay.SkillTagEffects.MotionEffects effects = default, string weaponSequence = "",
+        Ms2.Formats.World.SkillMotion castMotion = null, bool immediateActive = false)
     {
         States.Cast(skillId, chargingSkill, pos, rotZ, holdId, holdNode, motion, motionCount, speed, loopCount, attackPoints, move,
             tagEffects, notKeepEffect, effects);
@@ -741,9 +742,13 @@ public sealed partial class RemotePc : IRemotePc
         SkillPlays++;
 #endif
         bool again = name == currentName;
-        Anim.Play(name, 0.05, speed);
+        // FUN_1417f0940 (stateskill.cpp:2241-2250) on this body's own StateSkill (a PC's, pc.cpp:682, or a ridee's,
+        // ridee.cpp:370): bNoBlend cuts with no crossfade
+        double blend = Ms2.Formats.Model.SequenceStart.RemoteCast(currentName, name,
+            lastCastSequence.Start(castMotion, castMotion?.SequenceName ?? name, immediateActive));
+        Anim.Play(name, blend, speed);
         EndBlendHold();
-        playedBlend = 0.05f;
+        playedBlend = (float)blend;
         if (again) Anim.Seek(0, true);           // the same sequence again (a forced re-entry): Play alone would go on
         Anim.SpeedScale = 1f;
         currentAct = -1; currentName = name; castSpeed = speed;
@@ -754,6 +759,8 @@ public sealed partial class RemotePc : IRemotePc
 
     // the cast's play speed (SeekCast plays it again at it)
     float castSpeed = 1f;
+    // this body's StateSkill m_strSequence (stateskill.cpp:2241, :2249)
+    readonly Ms2.Formats.World.CastSequenceMemory lastCastSequence = new();
 
     public float CastKeyTime(string key) => Mount != null ? Mount.TextKeyTime(currentAct < 0 ? currentName : null, key)
         : Anims?.TextKey(currentAct < 0 ? currentName : null, key) ?? -1f;

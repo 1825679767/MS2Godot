@@ -13,6 +13,14 @@ public static class SequenceStart
     /// again.</summary>
     public static bool Cuts(string current, string name, bool forced) => forced || string.IsNullOrEmpty(current) || name == current;
 
+    /// <summary>The crossfade a remote PC's cast takes (RemotePc.PlaySkill).</summary>
+    public const double RemoteCastBlend = 0.05;
+
+    /// <summary>A remote PC's or ridee's cast start (StateSkill::FUN_1417f0940, stateskill.cpp:2241-2250, the same state as the
+    /// own PC's): no blend when it <see cref="Cuts"/> (bNoBlend forced, the first sequence or the one playing again), else
+    /// <see cref="RemoteCastBlend"/>.</summary>
+    public static double RemoteCast(string current, string name, bool forced) => Cuts(current, name, forced) ? 0 : RemoteCastBlend;
+
     /// <summary>The seconds the destination holds its first frame under <paramref name="transition"/> (null: a cut, 0).</summary>
     public static float Hold(KfmFile.Transition transition) =>
         transition is { Type: KfmFile.TransitionType.Blend } ? transition.Duration : 0f;

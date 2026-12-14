@@ -155,7 +155,8 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
                     motion.SequenceSpeed, motion.MoveType);
                 body.PlaySkill(seqKey, play, skillId, skillMotions.ChargingSkill(skillId, level), pos, rotZ, holdId, holdNode,
                     motionIndex, skillMotions.MotionCount(skillId, level), motion.LoopCount, motion.AttackPoints, move, motion.TagEffects,
-                    skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.WeaponSequenceName);
+                    skillMotions.NotKeepEffect(skillId), EffectsOf(motion), motion.WeaponSequenceName, motion,
+                    skillMotions.ImmediateActive(skillId));
                 CastsPlayed++;
             }
             else if (string.IsNullOrEmpty(motion.SequenceName) && !string.IsNullOrEmpty(motion.MotionEffect))

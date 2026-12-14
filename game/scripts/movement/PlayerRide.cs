@@ -251,6 +251,9 @@ public sealed class Mount
     public double Length(string key) =>
         key != null && Anim.GetAnimationLibrary("").GetAnimation(key) is { } a ? a.Length : 0;
 
+    /// <summary>The ridee's own StateSkill m_strSequence (ridee.cpp:370, stateskill.cpp:2241, :2249), not the rider's.</summary>
+    public readonly Ms2.Formats.World.CastSequenceMemory LastCastSequence = new();
+
     /// <summary>
     /// StateSkill::FUN_1417f0940 (stateskill.cpp:2206-2251) on the ridee: PlayAnimation of the cast's sequence at the
     /// state's speed on the mount's own model (a cast while riding runs the mount's StateSkill, PCBase::vfunc_59,

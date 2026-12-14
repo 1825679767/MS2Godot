@@ -137,11 +137,12 @@ public partial class Player : ISkillMotionOwner
         else if (State == MoveState.UseFurniture) Enter(MoveState.Idle);
         // a forced/item cast in StateBanner runs StateBanner::vfunc_5 (@0x140b7f150), taking the banner down
         else if (State == MoveState.Banner) Enter(MoveState.Idle);
-        // FUN_1417f0940 (stateskill.cpp:2225-2251): bNoBlend from the state's last sequence (m_strSequence), then m_strSequence
+        // FUN_1417f0940 (stateskill.cpp:2241-2250): bNoBlend from the state's last sequence (m_strSequence), then m_strSequence
         // takes this one; a forced play has no transition (SetTargetAnimation's Reset), so the motion's keys and its end come
-        // from the start, not a blend's hold later (GitHub issue #143: an immediate dash's end 0.1 s late, so fewer dashes)
-        bool forced = motion != null ? motion.StartsForced(lastCastSequence, skill is { ImmediateActive: not 0 }) : sequenceName == lastCastSequence;
-        lastCastSequence = sequenceName;
+        // from the start, not a blend's hold later (GitHub issue #143: an immediate dash's end 0.1 s late, so fewer dashes).
+        // A cast while riding runs the ridee's StateSkill (ridee.cpp:370), whose m_strSequence is not the PC's (pc.cpp:682).
+        bool forced = Ms2.Formats.World.CastSequenceMemory.Owner(lastCastSequence, Mount?.LastCastSequence)
+            .Start(motion, sequenceName, skill is { ImmediateActive: not 0 });
         if (Mount != null) Mount.PlayCast(key, speed, forced);
         else
         {
@@ -399,7 +400,8 @@ public partial class Player : ISkillMotionOwner
     bool skillHeld;         // the ended sequence's last frame held: the skill state lasts past its sequence (HoldSkillSequence)
     bool skillEnding;       // SkillSequenceEnding runs
     float skillSpeed;       // the own cast's sequenceSpeed (PlaySkillSequence), for the held end's restart
-    string lastCastSequence; // StateSkill m_strSequence: the last cast's sequence name, kept past the state (PlaySkillSequence)
+    // the PC's StateSkill m_strSequence (pc.cpp:682): the last cast's sequence name, kept past the state (PlaySkillSequence)
+    readonly Ms2.Formats.World.CastSequenceMemory lastCastSequence = new();
     SequencePass skillPass; // the own cast's EndOfSequence: a clamped motion's end, a looping one's first pass
 
     /// <summary>The skill state stays after its sequence ended (a cooling next cast queued, FUN_1417ee120's per-frame poll):

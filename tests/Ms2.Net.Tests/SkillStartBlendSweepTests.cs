@@ -20,7 +20,10 @@ namespace Ms2.Net.Tests;
 /// For every motion of every skill the jobs name (and the skills they change or combo into), on the male and the female
 /// body, from the run and the idle sequence, after a cast of the same sequence and from the level's previous motion, the
 /// port's start (<see cref="SkillMotion.StartsForced"/> and <see cref="SequenceStart"/>, as Player.PlaySkillSequence and
-/// Player.PlaySequence take them) puts the end where the client does.
+/// Player.PlaySequence take them) puts the end where the client does. A remote PC's or ridee's cast (RemotePc.PlaySkill,
+/// the same StateSkill) cuts exactly where the client's bNoBlend does (<see cref="SequenceStart.RemoteCast"/>), and each body
+/// keeps its own m_strSequence (<see cref="CastSequenceMemory"/>: a PC's, pc.cpp:682, and its ridee's, ridee.cpp:370), so a
+/// cast on a mount leaves the rider's repeat cut as it was.
 /// </summary>
 [DataFixture]
 public class SkillStartBlendSweepTests
@@ -31,15 +34,26 @@ public class SkillStartBlendSweepTests
     const string Archive = "Resource/Model/Character";
     // the body's run and idle (kf files of the body folder, no KFM rows: a start from them takes the KFM's DEFAULT_NONSYNC)
     const string Run = "Run_A", Idle = "Idle_A";
+    // a sequence the ridee's StateSkill plays (a mount's cast)
+    const string MountCast = "Mount_Skill_A";
 
-    /// <summary>The client's bNoBlend (stateskill.cpp:2225-2246), from the record's motion and skill rows.</summary>
+    /// <summary>The client's bNoBlend (stateskill.cpp:2241-2247), from the record's motion and skill rows.</summary>
     static bool ClientNoBlend(string sequence, string stateSequence, SkillMotion motion, int immediateActive)
     {
-        bool noBlend = stateSequence == sequence;          // :2225 m_strSequence == strAnim
-        if (motion.StartNoneBlendDelay != 0) noBlend = true;   // :2240-2241
-        if (!motion.DoesPlayIdleOnSkillEnd) noBlend = true;    // :2242-2243
-        if (immediateActive != 0) noBlend = true;          // :2244-2245
+        bool noBlend = stateSequence == sequence;          // :2241 m_strSequence == strAnim
+        if (motion.StartNoneBlendDelay != 0) noBlend = true;   // :2242-2243
+        if (!motion.DoesPlayIdleOnSkillEnd) noBlend = true;    // :2244-2245
+        if (immediateActive != 0) noBlend = true;          // :2246-2247
         return noBlend;
+    }
+
+    /// <summary>The port's StateSkill start through a body's own memory (<see cref="CastSequenceMemory"/>) whose last start
+    /// was <paramref name="last"/> (null: none yet).</summary>
+    static bool PortForced(SkillMotion motion, string last, bool immediateActive)
+    {
+        var memory = new CastSequenceMemory();
+        if (last != null) memory.Start(null, last, false);
+        return memory.Start(motion, motion.SequenceName, immediateActive);
     }
 
     /// <summary>The client's start hold: none for bNoBlend (Reset, then ActivateSequence at the next Update), else the KFM
@@ -68,8 +82,10 @@ public class SkillStartBlendSweepTests
         var rows = SkillTable.For(packs);
         var ids = JobSkills(tables).OrderBy(x => x).ToList();
         var fails = new List<string>();
+        var remoteFails = new List<string>();
+        var mountFails = new List<string>();
         var seen = new HashSet<string>();
-        int cases = 0, noBlend = 0;
+        int cases = 0, noBlend = 0, mountCases = 0;
         foreach (string bodyName in new[] { "male", "female" })
         {
             var kfm = KfmFile.LoadEntry(packs, Archive, $"{bodyName}/{bodyName}.kfm");
@@ -101,17 +117,38 @@ public class SkillStartBlendSweepTests
                             bool nb = ClientNoBlend(seq, last, mo, skill.ImmediateActive);
                             if (nb) noBlend++;
                             float client = ClientHold(nb, kfm, from, seq) + end / speed;
-                            float port = PortHold(from, seq, mo.StartsForced(last, skill.ImmediateActive != 0), kfm) + end / speed;
+                            bool forced = PortForced(mo, last, skill.ImmediateActive != 0);
+                            float port = PortHold(from, seq, forced, kfm) + end / speed;
                             if (Math.Abs(client - port) > 1e-4f)
                                 fails.Add($"{bodyName} skill {id} lv {lv.Level} motion {m} {seq} from {from}{(last == seq ? " (again)" : "")}: "
                                     + $"end {port:0.###} s after the play, client {client:0.###} s");
+                            // a remote PC's cast of the same record: no crossfade exactly where the client cuts
+                            double remote = SequenceStart.RemoteCast(from, seq, forced);
+                            bool remoteCuts = nb || from == seq;
+                            if (remote != (remoteCuts ? 0 : SequenceStart.RemoteCastBlend))
+                                remoteFails.Add($"{bodyName} remote skill {id} lv {lv.Level} motion {m} {seq} from {from}{(last == seq ? " (again)" : "")}: "
+                                    + $"crossfade {remote:0.###} s, client {(remoteCuts ? "cut" : "blend")}");
+                        }
+                        // the motion cast again on foot after a cast on the mount: the PC's own m_strSequence is still this one
+                        // (the ridee's StateSkill took the mount's), so the repeat cuts as the client's does
+                        if (bodyName == "male")
+                        {
+                            mountCases++;
+                            var pc = new CastSequenceMemory();
+                            var ridee = new CastSequenceMemory();
+                            CastSequenceMemory.Owner(pc, null).Start(mo, seq, skill.ImmediateActive != 0);
+                            CastSequenceMemory.Owner(pc, ridee).Start(null, MountCast, false);
+                            if (pc.Last != seq || !CastSequenceMemory.Owner(pc, null).Start(mo, seq, skill.ImmediateActive != 0))
+                                mountFails.Add($"skill {id} lv {lv.Level} motion {m} {seq}: after a mount cast the PC's last sequence is "
+                                    + $"{pc.Last ?? "none"}, the repeat does not cut");
                         }
                         previous = seq;
                     }
                 }
             }
         }
-        TestContext.WriteLine($"{variable}: {ids.Count} skills, {cases} motion starts, {noBlend} of them bNoBlend, {fails.Count} off");
+        TestContext.WriteLine($"{variable}: {ids.Count} skills, {cases} motion starts, {noBlend} of them bNoBlend, {fails.Count} off, "
+            + $"remote {remoteFails.Count} off, {mountCases} repeats after a mount cast, {mountFails.Count} off");
         Assert.That(cases, Is.GreaterThan(1000), "the sweep found the job skills' motions");
         Assert.That(noBlend, Is.GreaterThan(0), "some starts are bNoBlend");
         if (kms)
@@ -125,5 +162,7 @@ public class SkillStartBlendSweepTests
             Assert.That(port, Is.EqualTo(0.4f).Within(1e-4f), "Wizard_Teleport_A from a run");
         }
         Assert.That(fails, Is.Empty, $"{fails.Count} of {cases} starts off, first: {string.Join("\n", fails.Take(20))}");
+        Assert.That(remoteFails, Is.Empty, $"{remoteFails.Count} of {cases} remote starts off, first: {string.Join("\n", remoteFails.Take(20))}");
+        Assert.That(mountFails, Is.Empty, $"{mountFails.Count} of {mountCases} repeats after a mount cast off, first: {string.Join("\n", mountFails.Take(20))}");
     }
 }
