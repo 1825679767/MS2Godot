@@ -129,8 +129,9 @@ Details: [Launcher](https://github.com/riyukuro/MS2Godot/wiki/Launcher).
 The input-mode button at the top of the HUD switches between the two key sets (the client's `DefaultKey.xml` and
 `DefaultMouseControlKey.xml`); movement follows whatever the key table binds.
 
-Click to move (`--mouse-move`) and gamepad (`--gamepad`) are off by default. Skills, quick slots and dialogs use the
-keys the client's own key table gives them. See [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
+Click to move (`--mouse-move`) and gamepad are off by default. Turn the gamepad on with the gamepad option in the game
+options; `--gamepad` is a test switch of development builds only. Skills, quick slots and dialogs use the keys the
+client's own key table gives them. See [Movement](https://github.com/riyukuro/MS2Godot/wiki/Movement).
 
 ## Tests
 

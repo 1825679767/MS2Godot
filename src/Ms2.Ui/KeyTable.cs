@@ -311,19 +311,35 @@ public sealed class KeyTable : IKeyTable
 
     /// <summary>The pad file load of SetGamePadEnabled's enable path (ms2inputservice.cpp:615-621): when no key carries
     /// <see cref="PadMarkerAction"/> at priority 2, kind 2 loads the PS file and every other kind the Xbox one.</summary>
-    /// <remarks>Also (a fix beyond the client, GitHub issue #128): with a pad of a known kind (1 or 2) whose pad rows are still the
-    /// other kind's untouched default file, that kind's file loads. The table's default load at login (OnKeyTable mode 0) follows
-    /// GetPadKind, which is 0 while the pad option is off or no pad is found, so a PlayStation pad player who turned the pad on later
-    /// kept the Xbox rows: read on the PlayStation layout, Cross cancelled, Square jumped, Circle interacted. The face buttons of
-    /// the two files differ only by the layout (DefaultXboxKey 0x9b jump / 0x9c interact / 0x9d cancel, DefaultPSKey 0x9d / 0x9b /
-    /// 0x9c), so each file is right only for its own kind. A table the player changed is left as it is.</remarks>
+    /// <remarks>Also (a fix beyond the client, GitHub issue #128): with a pad of a known kind (1 or 2) whose layout rows
+    /// (<see cref="PadLayoutKind"/>) are the other kind's, the own kind's file gives those rows (<see cref="LoadPadLayoutRows"/>).
+    /// The table's default load at login (OnKeyTable mode 0) follows GetPadKind, which is 0 while the pad option is off or no pad
+    /// is found, so a PlayStation pad player who turned the pad on later kept the Xbox rows: read on the PlayStation layout, Cross
+    /// cancelled, Square jumped, Circle interacted, and the interact prompt drew the Circle. The two files differ only by the face
+    /// buttons' layout (DefaultXboxKey 0x9b jump / 0x9c interact / 0x9d cancel, DefaultPSKey 0x9d / 0x9b / 0x9c), so each file
+    /// is right only for its own kind. Only those rows move: a change the player made to any other pad key stays, and layout rows
+    /// the player changed (neither file's) are left as they are.</remarks>
     public bool LoadDefaultPadKeysIfUnset(int padKind)
     {
-        if (FindKeyByActionAndPriority(PadMarkerAction, 2) == 0) return LoadDefaultPadKeys(padKind == 2 ? 2 : 1);
-        if (padKind != 1 && padKind != 2) return false;
-        int other = padKind == 2 ? 1 : 2;
-        return PadRowsAreDefault(other) && !PadRowsAreDefault(padKind) && LoadDefaultPadKeys(padKind);
+        bool padRows = FindKeyByActionAndPriority(PadMarkerAction, 2) != 0;
+        int layout = padRows ? PadLayoutKind() : 0;
+        bool untouched = layout != 0 && PadRowsAreDefault(layout);
+        bool loaded = !padRows ? LoadDefaultPadKeys(padKind == 2 ? 2 : 1)
+            : (padKind == 1 || padKind == 2) && layout == (padKind == 2 ? 1 : 2) && LoadPadLayoutRows(padKind);
+        PadCheckLog?.Invoke(PadCheckLine(padKind, padRows, layout, untouched, loaded));
+        return loaded;
     }
+
+    /// <summary>The log of each pad row check (<see cref="LoadDefaultPadKeysIfUnset"/>, <see cref="PadCheckLine"/>); null: none.</summary>
+    public Action<string> PadCheckLog { get; set; }
+
+    /// <summary>The pad row check's log line (GitHub issue #128: it tells a table on the other kind's layout from one the player
+    /// changed): the pad kind, what the pad rows held (none, the Xbox or PlayStation layout, changed) and whether a file's rows loaded.</summary>
+    public static string PadCheckLine(int padKind, bool padRows, int layout, bool untouched, bool loaded) =>
+        $"pad keys: pad kind {padKind} ({PadKinds.KindName(padKind)}), rows "
+        + (!padRows ? "none" : layout == 1 ? "xbox layout" : layout == 2 ? "playstation layout" : "changed by the player")
+        + (padRows && layout != 0 ? (untouched ? " (untouched)" : " (other keys changed)") : "")
+        + (loaded ? ", the pad file's rows loaded" : ", kept");
 
     /// <summary>Whether every game pad key holds the type, code and priority of the default pad file of <paramref name="padKind"/>
     /// (a key the file lacks: unbound), as <see cref="LoadDefaultPadKeys"/> leaves them and the server gives them back.</summary>
@@ -332,14 +348,66 @@ public sealed class KeyTable : IKeyTable
         var rows = DefaultPadRows(padKind);
         if (rows == null) return false;
         foreach (var (k, key) in keys)
-        {
-            if (!IsGamepadKey(k)) continue;
-            var want = rows.TryGetValue(k, out var r) ? r : default;
-            if (key.Code == 0 && want.Code == 0) continue;   // unbound both: ClearAllBindings keeps a stale priority
-            if ((key.Type, key.Code, key.Priority) != want) return false;
-        }
+            if (IsGamepadKey(k) && !SamePadRow((key.Type, key.Code, key.Priority), RowOf(rows, k))) return false;
         return true;
     }
+
+    /// <summary>The layout rows: the game pad keys whose rows differ between DefaultXboxKey.xml and DefaultPSKey.xml (the face
+    /// buttons 0x9b, 0x9c, 0x9d and the 0xf005xx, 0xf006xx, 0xf008xx shoulder combinations of them, 12 keys); empty without both files.</summary>
+    public List<int> PadLayoutKeys()
+    {
+        var list = new List<int>();
+        var xbox = DefaultPadRows(1);
+        var ps = DefaultPadRows(2);
+        if (xbox == null || ps == null) return list;
+        foreach (int k in keys.Keys)
+            if (IsGamepadKey(k) && !SamePadRow(RowOf(xbox, k), RowOf(ps, k))) list.Add(k);
+        return list;
+    }
+
+    /// <summary>The pad kind whose default file the layout rows (<see cref="PadLayoutKeys"/>) hold: all as the Xbox file (1) or all
+    /// as the PS file (2); 0 when they hold neither (the player changed one), or without both files.</summary>
+    public int PadLayoutKind()
+    {
+        var layoutKeys = PadLayoutKeys();
+        if (layoutKeys.Count == 0) return 0;
+        var xbox = DefaultPadRows(1);
+        var ps = DefaultPadRows(2);
+        bool asXbox = true, asPs = true;
+        foreach (int k in layoutKeys)
+        {
+            var key = keys[k];
+            var have = (key.Type, key.Code, key.Priority);
+            asXbox &= SamePadRow(have, RowOf(xbox, k));
+            asPs &= SamePadRow(have, RowOf(ps, k));
+        }
+        return asXbox ? 1 : asPs ? 2 : 0;
+    }
+
+    /// <summary>The layout rows (<see cref="PadLayoutKeys"/>) take the rows of <paramref name="padKind"/>'s file; the table is dirty
+    /// and sent to the server, as <see cref="LoadDefaultPadKeys"/>.</summary>
+    bool LoadPadLayoutRows(int padKind)
+    {
+        var own = DefaultPadRows(padKind);
+        var layoutKeys = PadLayoutKeys();
+        if (own == null || layoutKeys.Count == 0) return false;
+        foreach (int k in layoutKeys)
+        {
+            var key = keys[k];
+            (key.Type, key.Code, key.Priority) = RowOf(own, k);
+        }
+        IsDirty = true;
+        RebuildActionKeyMaps();
+        SendKeysToServer();
+        return true;
+    }
+
+    static (int Type, long Code, int Priority) RowOf(Dictionary<int, (int Type, long Code, int Priority)> rows, int key) =>
+        rows.TryGetValue(key, out var r) ? r : default;
+
+    /// <summary>Two pad rows bind the same: equal, or both unbound (ClearAllBindings keeps a stale priority).</summary>
+    static bool SamePadRow((int Type, long Code, int Priority) a, (int Type, long Code, int Priority) b) =>
+        (a.Code == 0 && b.Code == 0) || a == b;
 
     /// <summary>The rows of DefaultPSKey.xml (pad kind 2) or DefaultXboxKey.xml (any other kind) by keyCode; null without the file.</summary>
     Dictionary<int, (int Type, long Code, int Priority)> DefaultPadRows(int padKind)

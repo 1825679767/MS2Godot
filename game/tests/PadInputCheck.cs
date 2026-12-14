@@ -15,6 +15,8 @@ namespace Ms2Godot.Tests;
 /// - the game scene's start with the pad on loads the pad file over a saved key table without pad rows (UISceneGamePlay::vfunc_11);
 /// - the left stick pushed up is a forward move of the own player (<see cref="MoveInput.Read"/>);
 /// - the bottom face button reads down as its key id (the held casts' and camera's key read, HudScene.KeyIdDown);
+/// - GitHub issue #128: the pad row check logs its decision; a PlayStation pad over the Xbox rows with another pad key changed
+///   gets the PlayStation face rows and keeps that change, and back (KeyTable.LoadDefaultPadKeysIfUnset);
 /// - the right d-pad button with the left trigger held is the quick slot combo, not the inventory's row: the inventory stays shut;
 /// - the right d-pad button alone opens the inventory (400001);
 /// - the select button switches the cursor mode and its cursor, type 10 (ToggleCursorMode, ms2inputservice.cpp:643/649); the pad
@@ -22,7 +24,7 @@ namespace Ms2Godot.Tests;
 /// - the keyboard's and the pad's held attack / pickup are apart: a pad release keeps a held key's level, a pad pickup held over
 ///   the field's leave (the live state's clear) is put back;
 /// - a pulled pad (Godot's joy_connection_changed) gives a held pad click its mouse up and keeps the cursor mode, the pad cursor
-///   hidden until the pad is back;
+///   hidden until the pad is back; the pad's connect writes its line to the log (PadPoll, name, GUID, known, kind, mapping);
 /// - the HUD's exit in the cursor mode unlocks the cursor and shows the hand; the next HUD shows the pad cursor again, and the
 ///   option going off leaves the mode with the hand, unlocked;
 /// - with a chosen character and the option off, the pad option read allocates nothing.
@@ -119,6 +121,43 @@ public partial class PadInputDriver : Node
         finally { Ms2Godot.Flow.Session.Chosen = prev; }
     }
 
+    // the pad row check's log lines, beside the HUD's own log line
+    static List<string> WatchPadCheck(KeyTable keys)
+    {
+        var lines = new List<string>();
+        var log = keys.PadCheckLog;
+        keys.PadCheckLog = line => { lines.Add(line); log?.Invoke(line); };
+        return lines;
+    }
+
+    // GitHub issue #128: the Xbox rows with North changed: a PlayStation pad gets the PlayStation face rows (Cross jumps, Square
+    // interacts, Circle cancels) and North stays; an Xbox pad again gets the Xbox face rows back
+    void FaceRowsFollowThePad()
+    {
+        var keys = ((UiModel)typeof(HudScene).GetField("hudModel", Private)!.GetValue(hud)).Keys;
+        var log = keys.PadCheckLog;
+        var logged = WatchPadCheck(keys);
+        if (keys.PadLayoutKind() != PadKinds.XInput || !keys.TryGetBinding(GamePadKeys.North, out var north))
+        {
+            Check(false, $"the pad file at the start is not the Xbox one (layout {keys.PadLayoutKind()})");
+            keys.PadCheckLog = log;
+            return;
+        }
+        keys.SetBinding(GamePadKeys.North, north.Type, 300002, north.Slot, north.Priority);
+        bool toDual = keys.LoadDefaultPadKeysIfUnset(PadKinds.Dual);
+        Check(toDual && keys.GetKeyAction(GamePadKeys.KeyOfButton(0, PadKinds.Dual)) == 300001
+            && keys.GetKeyAction(GamePadKeys.KeyOfButton(2, PadKinds.Dual)) == 300002
+            && keys.GetKeyAction(GamePadKeys.KeyOfButton(1, PadKinds.Dual)) == 300041,
+            "a PlayStation pad over the Xbox rows with North changed did not get the PlayStation face rows");
+        Check(keys.GetKeyAction(GamePadKeys.North) == 300002, "the face rows' load lost the changed North");
+        bool toXbox = keys.LoadDefaultPadKeysIfUnset(PadKinds.XInput);
+        Check(toXbox && keys.PadLayoutKind() == PadKinds.XInput, "an Xbox pad again did not get the Xbox face rows back");
+        keys.SetBinding(GamePadKeys.North, north.Type, north.Code, north.Slot, north.Priority);
+        Check(logged.Count == 2 && logged[0].Contains("rows xbox layout (other keys changed)")
+            && logged[1].Contains("rows playstation layout (other keys changed)"), $"the pad row check's log lines: {string.Join(" | ", logged)}");
+        keys.PadCheckLog = log;
+    }
+
     static bool KeyIdDown(int id) => (bool)typeof(HudScene).GetMethod("KeyIdDown", PrivateStatic)!.Invoke(null, new object[] { id })!;
 
     public override void _Process(double delta)
@@ -145,9 +184,12 @@ public partial class PadInputDriver : Node
                     System.Array.Empty<IReadOnlyList<(int, Ms2.Net.Packets.QuickSlotEntry)>>())));
                 model.Keys.Apply(saved);
                 Check(model.Keys.FindKeyByActionAndPriority(KeyTable.PadMarkerAction, 2) == 0, "the saved table has a pad key");
+                var logged = WatchPadCheck(model.Keys);
                 typeof(HudScene).GetMethod("EnterScenePad", Private)?.Invoke(hud, null);
                 Check(model.Keys.FindKeyByActionAndPriority(KeyTable.PadMarkerAction, 2) != 0,
                     "the game scene's start with the pad on loaded no pad key file over a saved table without pad rows");
+                Check(logged.Count == 1 && logged[0].StartsWith("pad keys: pad kind ") && logged[0].Contains(", rows none,")
+                    && logged[0].EndsWith("the pad file's rows loaded"), $"the pad row check's log line: {string.Join(" | ", logged)}");
                 if (hud.InventoryOpen) typeof(HudScene).GetMethod("ToggleInventory", Private)!.Invoke(hud, null);
                 Axis(JoyAxis.LeftY, -1f);
                 break;
@@ -161,6 +203,7 @@ public partial class PadInputDriver : Node
                 Check(MoveInput.Read().Move == Vector2.Zero, "the stick let go still moves");
                 Check(KeyIdDown(GamePadKeys.South), "the bottom face button does not read down as key 0x9b");
                 Button(JoyButton.A, false);
+                FaceRowsFollowThePad();
                 Axis(JoyAxis.TriggerLeft, 1f);
                 break;
             case 3:
@@ -251,6 +294,8 @@ public partial class PadInputDriver : Node
                 break;
             case 18:
                 Check(PadInput.Shared.CursorMode && CursorType == 10, $"the pad back: mode {PadInput.Shared.CursorMode}, type {CursorType}");
+                Check(PadPoll.LastConnectLine is { } line && line.StartsWith("pad 0 connected: name='") && line.Contains(" known=")
+                    && line.Contains(" kind=") && line.Contains(" mapping="), $"the pad's connect line: {PadPoll.LastConnectLine}");
                 // the HUD goes (a log out, a scene change) in the cursor mode, a new one comes
                 oldHud = hud;
                 oldHud.TreeExited += () => { exitType = CursorType; exitUnlocked = CursorUnlocked(); };

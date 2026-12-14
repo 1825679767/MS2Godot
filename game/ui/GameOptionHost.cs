@@ -337,7 +337,8 @@ public sealed class GameOptionHost : IGameOptionDialogHost
         {
             if (Ms2.Ui.PadKinds.IsXInputName(Input.GetJoyName(id))) xinput = true; else other = true;
         }
-        return Ms2.Ui.PadKinds.Detect(GameOptions.GamePad.Use, padFeature, xinput, other);
+        // the pad switch: the option, or the --gamepad switch that reads the pad as the option does (PadPoll.Enabled)
+        return Ms2.Ui.PadKinds.Detect(Ms2Godot.Movement.PadPoll.Enabled, padFeature, xinput, other);
     }
 
     public void ResetMessageBox(string padArg, Func<int, string, bool> callback)
