@@ -22,6 +22,8 @@ namespace Ms2Godot.Tests;
 /// at rest (the pick reads the current pose, as FUN_141424d00 skins the hair before it picks);</item>
 /// <item>the horn caps without capAttach (11300050, 11300349) draw their "Editable Mesh" morph at CCapExtraData m_f58
 /// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph).</item>
+/// <item>the items drawn follow the client's Lower and Expired tags: an outfit overall hides the gear top and pants, outfit
+/// pants hide a gear overall, an expired cap lets the hat under it show (CheckLayerPick).</item>
 /// </list>
 /// Positions are the drawn vertices in the skeleton's space (skinned ones through the Godot skin and pose).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
@@ -127,6 +129,78 @@ public partial class CapPlaceCheck : Node3D
         await CheckTwentyReapplies(fails, builder, packs, md, gender, start,
             new EquipItem { Id = NonCapAttachHat, Uid = 9003, Slot = EquipSlot.CP, Appearance = customApp }, "non-capAttach hat");
         foreach (var horn in HornCaps) await CheckHornMorph(fails, builder, packs, md, gender, start, horn);
+        await CheckLayerPick(fails, builder, packs, md, gender, start);
+    }
+
+    /// <summary>
+    /// The items drawn are the client's (EquipApplier.Drawn, WornEquips.Drawn: the Lower and Expired tags of
+    /// CEquipment::FUN_1411e46b0, equipment.cpp:1290-1320, and FUN_1411e2e40's per-slot pick, :970-985):
+    /// an outfit overall (CL+PA) over the starter top and pants draws neither of them; outfit pants over a gear overall hide
+    /// the whole overall (CL draws nothing); an expired outfit cap over a gear hat draws the hat (the cap the hair and ears
+    /// take their variant from), and the same cap not expired draws itself. The last item per primary slot drew the pants
+    /// under the overall, the overall under the pants, and the expired cap.
+    /// </summary>
+    async System.Threading.Tasks.Task CheckLayerPick(List<string> fails, ModelBuilder builder, PackSet packs,
+        Ms2.Formats.Model.ModelData md, int gender, List<EquipItem> start)
+    {
+        var top = start.FirstOrDefault(i => i.Slot == EquipSlot.CL);
+        var pants = start.FirstOrDefault(i => i.Slot == EquipSlot.PA);
+        if (top == null || pants == null) { fails.Add("layer pick: the starter look has no separate top and pants"); return; }
+        var v = builder.Build(md, "LayerPick");
+        AddChild(v);
+        var equip = new EquipApplier(packs, builder) { ServerNow = () => 1000 };
+        var skel = v.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        var overalls = packs.Exists("Xml", "itemmodel/122.xml") ? PackXml.Parse(packs.Read("Xml", "itemmodel/122.xml"))
+            : Ms2.Formats.World.PerFileTable.ItemModels(packs, 122);
+        // the first overall that draws on this body
+        int overallId = 0;
+        bool applied = false;
+        foreach (var id in (overalls?.Descendants("ItemModel") ?? Enumerable.Empty<System.Xml.Linq.XElement>()).Select(e => (int)e.Attribute("id")).Take(40))
+        {
+            var probe = start.Where(i => i.Slot != EquipSlot.CL && i.Slot != EquipSlot.PA).Append(new EquipItem { Id = id, Uid = 9400 + id % 100, Slot = EquipSlot.CL }).ToList();
+            if (!applied) { equip.Apply(v, md, gender, probe); applied = true; } else equip.Reapply(v, probe);
+            await Settle();
+            if (Meshes(skel, id).Count > 0) { overallId = id; break; }
+        }
+        if (overallId == 0) { fails.Add("layer pick: no overall of itemmodel/122 draws on the starter body"); v.Free(); return; }
+        var overall = new EquipItem { Id = overallId, Uid = 9501, Slot = EquipSlot.CL };
+
+        // an outfit overall over the gear top and pants (the outfit layer is listed after the gear, WornEquips.Look)
+        long bytes = GC.GetAllocatedBytesForCurrentThread(), t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        equip.Reapply(v, start.Append(overall));
+        GD.Print($"cap place layer pick: overall {overallId} over top {top.Id} and pants {pants.Id}: {System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds:0.00} ms, {(GC.GetAllocatedBytesForCurrentThread() - bytes) / 1024.0:0.0} KB");
+        await Settle();
+        int pa = equip.BuiltItem(v, EquipSlot.PA), cl = equip.BuiltItem(v, EquipSlot.CL);
+        GD.Print($"cap place layer pick: outfit overall: CL {cl}, PA {pa}, pants meshes {Meshes(skel, pants.Id).Count}, top meshes {Meshes(skel, top.Id).Count}");
+        if (cl != overallId) fails.Add($"layer pick: the outfit overall {overallId} is not drawn in CL ({cl})");
+        if (pa != 0 || Meshes(skel, pants.Id).Count > 0) fails.Add($"layer pick: the gear pants {pants.Id} under the outfit overall are drawn (PA {pa})");
+        if (Meshes(skel, top.Id).Count > 0) fails.Add($"layer pick: the gear top {top.Id} under the outfit overall is drawn");
+
+        // outfit pants over a gear overall
+        var gearOverall = new EquipItem { Id = overallId, Uid = 9502, Slot = EquipSlot.CL };
+        var outfitPants = new EquipItem { Id = pants.Id, Uid = 9503, Slot = EquipSlot.PA };
+        equip.Reapply(v, start.Where(i => i.Slot != EquipSlot.CL && i.Slot != EquipSlot.PA).Append(gearOverall).Append(outfitPants));
+        await Settle();
+        pa = equip.BuiltItem(v, EquipSlot.PA); cl = equip.BuiltItem(v, EquipSlot.CL);
+        GD.Print($"cap place layer pick: outfit pants over a gear overall: CL {cl}, PA {pa}, overall meshes {Meshes(skel, overallId).Count}");
+        if (pa != pants.Id) fails.Add($"layer pick: the outfit pants {pants.Id} are not drawn over the gear overall (PA {pa})");
+        if (cl != 0 || Meshes(skel, overallId).Count > 0) fails.Add($"layer pick: the gear overall {overallId} under the outfit pants is drawn (CL {cl})");
+
+        // an expired outfit cap over a gear hat, then the same cap not expired
+        var hat = new EquipItem { Id = NonCapAttachHat, Uid = 9504, Slot = EquipSlot.CP };
+        var expired = new EquipItem { Id = Crown, Uid = 9505, Slot = EquipSlot.CP, ExpiryTime = 500 };
+        equip.Reapply(v, start.Append(hat).Append(expired));
+        await Settle();
+        int cp = equip.BuiltItem(v, EquipSlot.CP);
+        GD.Print($"cap place layer pick: expired cap {Crown} over hat {NonCapAttachHat}: CP {cp}");
+        if (cp != NonCapAttachHat || Meshes(skel, Crown).Count > 0) fails.Add($"layer pick: the expired cap {Crown} is drawn over the hat (CP {cp})");
+        var live = new EquipItem { Id = Crown, Uid = 9506, Slot = EquipSlot.CP, ExpiryTime = 2000 };
+        equip.Reapply(v, start.Append(hat).Append(live));
+        await Settle();
+        cp = equip.BuiltItem(v, EquipSlot.CP);
+        GD.Print($"cap place layer pick: cap {Crown} expiring later over hat: CP {cp}");
+        if (cp != Crown) fails.Add($"layer pick: the cap {Crown} not expired is not drawn over the hat (CP {cp})");
+        v.Free();
     }
 
     /// <summary>The caps whose "Editable Mesh" has a morph, both data sets (CapMorphSweepTests): the junior evil horn and the

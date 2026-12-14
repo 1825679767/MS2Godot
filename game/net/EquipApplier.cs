@@ -257,12 +257,30 @@ public sealed class EquipApplier
 
     static bool ForGender(XElement asset, int gender) => AssetGender.Matches((string)asset.Attribute("gender"), gender);
 
-    /// <summary>The visible item per slot: the last one listed for each slot.</summary>
-    public static List<EquipItem> Visible(IEnumerable<EquipItem> items)
+    /// <summary>The server time (seconds) a worn item's expiry is checked against (CItem::IsExpired); 0 checks none.</summary>
+    public Func<long> ServerNow = () => LiveSession.Instance?.ServerTime ?? 0;
+
+    /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
+    /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons); the held item counts in RH only
+    /// (FUN_1411ec190 shows its first group alone, WornEquips.WithHeld). An expired item is not usable (CanUseItem).</summary>
+    List<EquipItem> Drawn(BuiltLook look, IEnumerable<EquipItem> items)
     {
-        var bySlot = new Dictionary<EquipSlot, EquipItem>();
-        foreach (var it in items) bySlot[it.Slot] = it;
-        return bySlot.Values.ToList();
+        long now = ServerNow?.Invoke() ?? 0;
+        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(),
+            it => ReferenceEquals(it, look.Held) ? HeldSlots : GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
+    }
+
+    static readonly EquipSlot[] HeldSlots = { EquipSlot.RH };
+    readonly Dictionary<int, EquipSlot[]> groupSlots = new();
+
+    /// <summary>The slots of an item model's groups (CItem::GetEquipSlot: each group's type), read once per item.</summary>
+    EquipSlot[] GroupSlots(int id)
+    {
+        if (groupSlots.TryGetValue(id, out var g)) return g;
+        var l = new List<EquipSlot>(2);
+        foreach (var slot in FindItem(id)?.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
+            if (Enum.TryParse<EquipSlot>((string)slot.Attribute("name"), true, out var s) && !l.Contains(s)) l.Add(s);
+        return groupSlots[id] = l.ToArray();
     }
 
     public Look.ColorPalettes Palettes;   // optional: default dye of items whose record has no colour
@@ -395,7 +413,7 @@ public sealed class EquipApplier
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
-        var list = Visible(items);
+        var list = Drawn(look, items);
         look.Shown = list;
         foreach (var item in list) AddPart(look, item);
         Hide(look);
@@ -420,7 +438,7 @@ public sealed class EquipApplier
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
-        var list = Visible(items);
+        var list = Drawn(look, items);
         var now = WornEquips.Shown(list);
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
@@ -768,11 +786,11 @@ public sealed class EquipApplier
     ///   Expired, PCBang, VIP, Customize; the port tags no cap).
     /// - The ear item and the face (FUN_1411eacf0, :2300-2350): the "_D" model when the ears fold, when packed. The client
     ///   folds the face only with an ear item worn and swaps neither while the fold has not changed from 0 (its m_00).
-    /// STILL-OPEN: the cap, hair and ear come from <see cref="Visible"/>, the last item per primary slot. The client takes
-    /// FUN_1411e1860(slot, 6, 0) (equipment.cpp:816: the top layer item that passes CanUseItem, a multi-slot item's group
-    /// slot included) and FUN_1411dc670 (equipitem.cpp:234) skips models a hide tag covers (Lower, Expired, ...;
-    /// equipment.cpp:1283-1320), so a multi-slot outfit over CP or an expired cap can pick another cap than the client
-    /// (multi-slot groups: WornEquips.cs).
+    /// The cap, hair and ear are the drawn ones (<see cref="Drawn"/>): FUN_1411e1860(slot, 6, 0) (equipment.cpp:816) takes the
+    /// top layer item of the slot that passes CanUseItem, which is the drawn one, as no item model groups CP, HR, ER or FA with
+    /// another slot (ItemSlotPickSweepTests), and the hair asks FUN_1411dc670 (no hide tag) of it too.
+    /// STILL-OPEN: a cap hidden by Customize::Equipment::HideSlot is left out of the look (<see cref="WornEquips.Look"/>), while
+    /// the client's ear fold (FUN_1411eacf0, no FUN_1411dc670 check) still reads that cap's fold.
     /// </summary>
     string VariantName(BuiltLook look, EquipItem item, string name)
     {
@@ -1073,7 +1091,7 @@ public sealed class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Visible(items)) IdleEffectsOf(model, look, item, names, inBattle);
+        foreach (var item in Drawn(look, items)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>

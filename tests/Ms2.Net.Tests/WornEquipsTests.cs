@@ -83,4 +83,40 @@ public class WornEquipsTests {
         Assert.That(WornEquips.Replaces("CL", "PA_Skin"), Is.False);
         Assert.That(WornEquips.Replaces("cl", "CL_Bra"), Is.True);
     }
+    // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH)
+    static IReadOnlyList<EquipSlot> Groups(EquipItem it) =>
+        it.Id / 100000 == 122 ? new[] { EquipSlot.CL, EquipSlot.PA } : it.Uid == 9 ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot };
+    static List<long> DrawnUids(long now, params EquipItem[] look) =>
+        WornEquips.Drawn(look, Groups, it => !WornEquips.Expired(it, now)).Select(e => e.Uid).ToList();
+
+    [Test] public void AnOutfitOverallHidesTheGearPantsUnderIt() {
+        // gear top and pants, then the outfit overall: both gear items are under it in one of its slots (Lower)
+        Assert.That(DrawnUids(0, It(11400001, 1, EquipSlot.CL), It(11500001, 2, EquipSlot.PA), It(12200001, 3, EquipSlot.CL), It(11100001, 4, EquipSlot.SH)),
+            Is.EqualTo(new long[] { 3, 4 }));
+    }
+
+    [Test] public void OutfitPantsOverAGearOverallHideTheWholeOverall() {
+        // the overall is under the pants in PA, so its CL group is hidden too and CL draws nothing
+        Assert.That(DrawnUids(0, It(12200001, 1, EquipSlot.CL), It(11500001, 2, EquipSlot.PA)), Is.EqualTo(new long[] { 2 }));
+    }
+
+    [Test] public void AnExpiredTopItemLetsTheUsableOneUnderItShow() {
+        var gear = It(11300001, 1, EquipSlot.CP);
+        var outfit = new EquipItem { Id = 11300000, Uid = 2, Slot = EquipSlot.CP, ExpiryTime = 500 };
+        Assert.That(DrawnUids(1000, gear, outfit), Is.EqualTo(new long[] { 1 }));
+        Assert.That(DrawnUids(400, gear, outfit), Is.EqualTo(new long[] { 2 }));
+        Assert.That(DrawnUids(0, gear, outfit), Is.EqualTo(new long[] { 2 }), "no server time: nothing expires");
+        gear.ExpiryTime = 600;
+        Assert.That(DrawnUids(1000, gear, outfit), Is.Empty, "every item of the slot expired: the slot draws none");
+        // an expired overall does not cover the pants under it
+        var overall = new EquipItem { Id = 12200001, Uid = 3, Slot = EquipSlot.CL, ExpiryTime = 500 };
+        Assert.That(DrawnUids(1000, It(11500001, 4, EquipSlot.PA), overall), Is.EqualTo(new long[] { 4 }));
+    }
+
+    [Test] public void TheLastItemOfASlotIsDrawnInTheOrderItsSlotFirstAppears() {
+        Assert.That(DrawnUids(0, It(11400001, 1, EquipSlot.CL), It(11100001, 2, EquipSlot.SH), It(11400002, 3, EquipSlot.CL)),
+            Is.EqualTo(new long[] { 3, 2 }));
+        // a two-hander (RH+LH) put on over a shield: the shield is under it in LH
+        Assert.That(DrawnUids(0, It(14000001, 5, EquipSlot.LH), It(15000001, 9, EquipSlot.RH)), Is.EqualTo(new long[] { 9 }));
+    }
 }
