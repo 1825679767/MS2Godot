@@ -2482,10 +2482,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             bool targetSubMode = UsesTriggerCameraYaw(TriggerCamera);
             // the local mode's zoom steps took the wheel (FUN_140a38d00); the boss and look-center modes have no wheel zoom
             if (targetSubMode) zoomInput = 0;
+            Basis? modeShown = null;   // the mode's shown rotation (m_setting.m_18), before a cameraMove path takes the camera
             if (TriggerCamera?.Shown is { } s)
             {
                 // a lock or fly-by mode (CameraMgr::Update, camera.cpp:819-825) places the camera; the follow mode waits
                 camera.GlobalTransform = s.Transform();
+                modeShown = camera.GlobalBasis;
                 // the projection is a Frustum one (RasterOrigin): its window is the near-plane height of the fov, so a new
                 // fov takes a new window, else the old fov stays on screen
                 if (camera.Fov != s.Fov) { camera.Fov = s.Fov; RasterOrigin(); }
@@ -2524,11 +2526,17 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
             if (TriggerCamera?.MoveOn == true) MoveCamera((float)delta);
             else if (cameraMoveShown) MoveFovBack();
-            if (targetSubMode)
+            if (targetSubMode && modeShown is { } shownBasis)
             {
-                // STILL-OPEN: what the client's move input reads of the camera in the local mode; here the shown camera's
-                // turn, as the follow mode's (Show) gives it, read after this frame's placement (not the last frame's)
-                var f = -camera.GlobalBasis.Z;
+                // the move input's camera: MyPC::vfunc_67 (mypc.cpp:1254-1258) takes CameraMgr::FUN_140af8290, the current
+                // mode's m_setting.m_18 (camera.h:262, cameramode.h:191), and PCBase::vfunc_67 (pcbase.cpp:1321-1335) moves along
+                // its Euler column 0 (the view direction) laid flat. The local and boss modes' vfunc_39 sets m_setting.m_18 to
+                // the shown rotation m_c0 (targetcameramode.cpp:871-875), the look-center mode's too (vfunc_4 of m_c0,
+                // targetlookcentercameramode.cpp:366); the shake moves only the eye (vfunc_3), and a cameraMove path places the
+                // NiCamera, not the mode (camera.cpp:838-839), so neither turns the move. MyPC::vfunc_53 (mypc.cpp:2942-2946)
+                // runs in WorldService's actor loop (worldservice_1.cpp:9690-9704) before CameraMgr::Update (:9734-9735): the
+                // move takes the last frame's rotation, as ours, whose player steps before the field (priority -1)
+                var f = -shownBasis.Z;
                 if (f.X != 0 || f.Z != 0) player.CameraYaw = Mathf.Atan2(-f.X, -f.Z);
             }
             // the listener at the camera target, turned as the camera (soundservice.cpp:975-999); without a target the client
