@@ -472,6 +472,9 @@ public partial class Player
         ResetRunX();
         baseSpeed = RideSpeed();
         Enter(MoveState.Idle);
+        // the rider leaves StateIdle for StateRide (statemanager.cpp:1088-1097), also from a standing idle: no bore or pose
+        // sub of the last StateIdle is left on the mount
+        IdleEntered();
         FaceEmotion?.ToRest(false, FaceMs);   // StateRide::vfunc_4: FUN_14166f8f0(0, 0), not forced (statemanager.cpp:1097)
         if (m.Data.HideRider) SetHideReason(HideReasonRide, true);   // PCBase::vfunc_120 (pcbase.cpp:3331-3333)
         if (HasHideReason(HideReasonField)) m.SetHidden(true);       // :3334-3335: a hidden rider's ridee is hidden too
@@ -510,7 +513,9 @@ public partial class Player
             // (stateidle.cpp:190), also when the mount stood idle already
             bool mountIdle = State == MoveState.Idle;
             Enter(MoveState.Idle);
-            if (mountIdle) RestFace();
+            // a mount that stood idle already: Enter runs no StateIdle::vfunc_4, so its sub, timers and rest face here
+            // (stateidle.cpp:166-190); the first bore after the ride needs a full wait
+            if (mountIdle) { IdleEntered(); RestFace(); }
         }
         else
         {

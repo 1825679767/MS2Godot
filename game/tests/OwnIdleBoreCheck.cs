@@ -14,6 +14,9 @@ namespace Ms2Godot.Tests;
 ///   picks no bore, and its end is a new StateIdle::vfunc_4 (stateidle.cpp:166-190) whose timer needs a full wait again;
 /// - the bore sequence's end (StateIdle::EndOfSequence, stateidle.cpp:458-464) plays the stand through PlayStandAnimation,
 ///   whose FUN_14166f8f0(0, 1) (stateidle.cpp:529) rests the face;
+/// - a mount ends the own StateIdle (StateRide::vfunc_4, statemanager.cpp:1088-1097) and a ride off on the ground enters a
+///   new one (PCBase::vfunc_121 -> vfunc_59(1), pcbase.cpp:3409-3410): no bore sub is left on the mount, and the first
+///   bore after the ride needs a full wait;
 /// - the idle frame (IdleTick) and an equip pose's held frame (IdleHeldAnimation) allocate 0 B.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -22,11 +25,14 @@ public partial class OwnIdleBoreCheck : Node3D
     readonly NxController.FaceGrids faceGrids = new();
     readonly List<string> fails = new();
     Player pc;
+    PackSet packs;
+    ModelBuilder builder;
     MethodInfo step;
     PropertyInfo heldSub;
     int frames;
     const float Dt = 1f / 60;
     const int WaitMs = 500;
+    const int RideId = 21000021;     // a riding row with a body (own_mount_effect_keys' Ovis)
     static readonly Func<int, int> FirstBore = _ => 0;
     static readonly Func<bool> Runs = () => true, Stopped = () => false;
 
@@ -39,7 +45,7 @@ public partial class OwnIdleBoreCheck : Node3D
     {
         if (++frames != 3) return;
         SetProcess(false);
-        try { Setup(); ServerState(); BoreEnd(); Allocations(); }
+        try { Setup(); ServerState(); BoreEnd(); Ride(); Allocations(); }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "own idle bore: ok" : $"own idle bore: {fails.Count} FAILED");
@@ -48,8 +54,8 @@ public partial class OwnIdleBoreCheck : Node3D
 
     void Setup()
     {
-        var packs = PackSet.Shared(Settings.DataDir);
-        var builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
+        packs = PackSet.Shared(Settings.DataDir);
+        builder = new ModelBuilder(ModelBuilder.SharedSpec(Settings.NifXml), packs);
         builder.TextureArchives = builder.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var sb = new StaticBody3D { Position = new Vector3(0, -50, 0) };
         sb.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(4000, 100, 4000) } });
@@ -106,6 +112,33 @@ public partial class OwnIdleBoreCheck : Node3D
             return;
         }
         fails.Add($"bore end: {seq} did not end in 30 s");
+    }
+
+    /// <summary>Mount mid-bore, stand on the mount past the wait, ride off on the ground: the mount leaves no bore sub, and
+    /// the ride off starts the bore wait again.</summary>
+    void Ride()
+    {
+        pc.IdleBusy = null;
+        for (int i = 0; i < 2 * WaitMs * 60 / 1000 && Held < 0; i++) StepOnce();
+        if (Held < 0) { fails.Add("ride: no bore started before the mount"); return; }
+        int boreSub = Held;
+        pc.RideOn(Mount.Load(packs, builder, RideId));
+        int onSub = Held;
+        Expect(onSub == -1, $"ride on mid-bore: sub {onSub} kept (bore {boreSub}; want none)");
+        for (int i = 0; i < 600 && !(pc.State == Player.MoveState.Idle && pc.Grounded); i++) StepOnce();
+        Steps(2 * WaitMs * 60 / 1000);
+        if (pc.State != Player.MoveState.Idle || !pc.Grounded) { fails.Add($"ride: mount not standing ({pc.State})"); return; }
+        pc.RideOff();
+        Expect(pc.Mount == null && pc.State == Player.MoveState.Idle, $"ride off: mount {pc.Mount}, state {pc.State}");
+        int early = -1;
+        for (int i = 0; i < WaitMs * 60 / 1000 - 6; i++) { StepOnce(); early = Math.Max(early, Held); }
+        Expect(early == -1, $"ride off: bore sub {early} before a full wait (want none)");
+        int late = -1;
+        for (int i = 0; i < 12 && late < 0; i++) { StepOnce(); late = Held; }
+        Expect(late == 2, $"ride off: sub {late} after a full wait (want bore 2)");
+        GD.Print($"own idle bore: ride on mid-bore {boreSub}: sub {onSub} after the ride on, after the ride off {early} early, {late} after a full wait");
+        pc.IdleBusy = Runs;     // that bore plays out, no next one before the allocation checks
+        for (int i = 0; i < 60 * 30 && Held >= 0; i++) StepOnce();
     }
 
     /// <summary>0 B for the idle frame and for a held equip pose's frame.</summary>
