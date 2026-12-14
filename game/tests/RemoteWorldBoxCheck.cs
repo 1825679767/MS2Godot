@@ -84,7 +84,7 @@ public partial class RemoteWorldBoxCheck : Node3D
     int frame;
     float upTop = float.MinValue, lowTop = float.MinValue, airStart;
     long boxBytes = -1;
-    double boxUs = -1, moveUs = -1;
+    double boxUs = -1, insideUs = -1, moveUs = -1;
 
     static void Step(RemotePc pc, System.Numerics.Vector3 move, float dt) => pc?.Move(move, dt, false, false, 0);
 
@@ -124,6 +124,13 @@ public partial class RemoteWorldBoxCheck : Node3D
                 long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 for (int k = 0; k < 1000; k++) step(new Vector3(1, 0, 0), 1f / 60f, 0);
                 boxUs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                // inside the box: back off the side, then steps of +1 and -1 that stay in (one move, no take-back)
+                step(new Vector3(-10, 0, 0), 1f / 60f, 0);
+                long insideBytes = CheckAlloc.Least(() => { for (int k = 0; k < 1000; k++) step(new Vector3((k & 1) == 0 ? 1 : -1, 0, 0), 1f / 60f, 0); });
+                boxBytes = System.Math.Max(boxBytes, insideBytes);
+                t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int k = 0; k < 1000; k++) step(new Vector3((k & 1) == 0 ? 1 : -1, 0, 0), 1f / 60f, 0);
+                insideUs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
                 t0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 for (int k = 0; k < 1000; k++) cm(new Vector3(1, 0, 0), 1f / 60f, 0);
                 moveUs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
@@ -145,7 +152,7 @@ public partial class RemoteWorldBoxCheck : Node3D
         GD.Print($"remote world box: low top: the up player's top {lowTop:0.#}; the airborne one from z {airStart:0.#} to {fell.Z:0.#}");
         Check(lowTop <= 5, $"the player moved up under a top below the floor reached z {lowTop:0.#}");
         Check(fell.Z <= 5, $"the player in the air under a top below the floor is at z {fell.Z:0.#}, not fallen to the floor");
-        GD.Print($"remote world box: 1000 box steps {boxUs:0.###} ms ({moveUs:0.###} ms for the 1000 same controller moves without the box), {boxBytes} bytes");
+        GD.Print($"remote world box: 1000 box steps {boxUs:0.###} ms at the side (move + take-back), {insideUs:0.###} ms inside ({moveUs:0.###} ms for the 1000 same controller moves without the box), {boxBytes} bytes");
         Check(boxBytes == 0, $"1000 box steps of a shown player allocated {boxBytes} bytes");
 
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
