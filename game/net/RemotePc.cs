@@ -13,8 +13,10 @@ namespace Ms2Godot.Net;
 /// (RemotePcFace.cs).
 /// The moving platform carry of PCBase::vfunc_68 (pcbase.cpp:1797-1817) runs here as in the local player (<see cref="Ms2.Ui.PlatformCarry"/>): every PCBase rides.
 /// The force zones of WorldService::FUN_141bc8420 push it in its move (<see cref="Move"/>), as they push the local player.
-/// STILL-OPEN: the world box slide of PCBase::vfunc_68 (WorldService::FUN_141bd36f0) and the TRANSDEST hold frame of a KFM blend
-/// (the local player's PlaySequence) are not ported for remote PCs. A hit's StateHit, lift and push are (RemotePcHit).
+/// The world box of PCBase::vfunc_68 (WorldService::FUN_141bd36f0) slides its move back as the local player's (<see cref="WorldBox"/>).
+/// A KFM BLEND holds its destination's first frame while the source eases out, as the local player's PlaySequence
+/// (<see cref="PlayBlended"/>).
+/// A hit's StateHit, lift and push are (RemotePcHit).
 /// </summary>
 public sealed partial class RemotePc : IRemotePc
 {
@@ -73,6 +75,11 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.BreakableObjects Platforms;
     // the sequence the states asked for
     int currentAct = -1; string currentName; bool currentSetFirst;
+
+    /// <summary>GameObject m_unk_108 of this PC: the playing sequence's height off the ground (vfunc_43 from AnimationManager's
+    /// play, animationmanager.cpp:267-269, <see cref="Ms2.Ui.Skills.SkillHit.HeightFromGround"/>), 0 with none.</summary>
+    public float SequenceLift => currentName != null && Anims != null && Anims.Kf.TryGetValue(currentName, out var kf)
+        ? Ms2.Ui.Skills.SkillHit.HeightFromGround(kf.TextKeys) : 0f;
     readonly TextKeyReader textKeys = new();   // the keys of the playing sequence read so far (one pass for every body, TextKeyPass)
 
     RemotePc(CharacterBody3D body, Node3D visual, AnimationPlayer anim, ActionAnims anims, Mount mount, float gravity, NxController.FaceGrids faces)
@@ -84,6 +91,10 @@ public sealed partial class RemotePc : IRemotePc
         nx = new NxController(body, collision, faces) { ShapeHit = NoteHit };
         States = new RemotePcStates(this, (int)body.GetInstanceId(), mount != null);
         States.ShadowVisible = shown => FieldShadows.SetShadowVisible(body, shown);
+        States.HideReason = SetHideReason;
+        States.BodyShown = SetBodyShown;
+        States.BodyIsShown = () => Visual.Visible;
+        States.ShadowEnabled = on => FieldShadows.SetShadowEnabled(body, on);
         WireEffectObjects();
         anim.AnimationFinished += OnAnimationFinished;
         WireHit();
@@ -138,6 +149,7 @@ public sealed partial class RemotePc : IRemotePc
         DyeCycles?.Tick(Time.GetTicksMsec());         // PC::vfunc_53 -> CEquipment::FUN_1411e76c0 -> CEquipModel::FUN_1411ffee0
         TickFace();                                   // the face first (FUN_14166f940, pcbase.cpp:3729)
         ProbeGround();
+        TickBlendHold(dt);
         SequencePassTick();
         States.Update(dt);
         flash.Tick(gameTime);                         // UpdateBoosts (pcbase.cpp:3733)
@@ -291,7 +303,35 @@ public sealed partial class RemotePc : IRemotePc
             if (Ms2.Ui.PlatformCarry.SetsAtOnce(c)) Body.GlobalPosition += g;
             else disp += g;
         }
-        if (disp != Vector3.Zero) ControllerMove(disp, dt, exclude);
+        if (disp != Vector3.Zero) MoveInBox(disp, dt, exclude);
+    }
+
+    /// <summary>WorldService's world box (m_boundsMin / m_boundsMax, field axes x, y, z up) every PC's move reads; null:
+    /// none (a PC made outside a layer).</summary>
+    public Func<(Vector3 Min, Vector3 Max)> WorldBox;
+
+    /// <summary>
+    /// PCBase::vfunc_68 (@0x14166e100, pcbase.cpp:1820-1866), as the local player's MoveStep: the controller's move, then the
+    /// world box. Feet left outside the box's x or y sides, or above its top, take the frame's move back on those axes
+    /// (WorldService::FUN_141bd36f0 @0x141bd36f0, worldservice_1.cpp:7072-7083: no test against the floor; the up/down part
+    /// is dropped while the move goes down) with one more controller move. Both moves leave out <paramref name="exclude"/>.
+    /// A ridee is a PCBase (ridee.h:39) and slides the same.
+    /// </summary>
+    void MoveInBox(Vector3 delta, float dt, uint exclude)
+    {
+        ControllerMove(delta, dt, exclude);
+        if (WorldBox == null) return;
+        var (min, max) = WorldBox();
+        var p = Body.GlobalPosition;                                                // field axes: x, -z, y
+        float fx = p.X, fy = -p.Z, fz = p.Y;
+        var mask = Vector3.Zero;
+        if (fx < min.X || !(fx <= max.X)) mask.X = 1;
+        if (fy < min.Y || !(fy <= max.Y)) mask.Z = 1;
+        if (!(fz <= max.Z)) mask.Y = 1;
+        if (mask.Y != 0 && delta.Y < 0) mask.Y = 0;
+        if (mask == Vector3.Zero) return;
+        var slide = -delta * mask;
+        if (slide != Vector3.Zero) ControllerMove(slide, 0, exclude);
     }
 
     /// <summary>
@@ -476,10 +516,89 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (paused == StunPausedNow || Anim == null) return;
         StunPausedNow = paused;
-        if (paused) Anim.Pause();
+        if (paused) { Anim.Pause(); EndBlendHold(); }   // the resume plays on at its own speed
         else Anim.Play();
     }
     public bool StunPausedNow { get; private set; }
+
+    /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878), m_spAnimMgr-&gt;StopAnimation: the sequence held where it is (the
+    /// pose kept); the next play of it starts it from 0 (<see cref="PlayAction"/>).</summary>
+    public void StopAnimation()
+    {
+        if (Anim == null || currentName == null) return;
+        Anim.Pause();
+        EndBlendHold();                          // held where it is, also a held destination
+        stoppedSequence = true;
+    }
+    bool stoppedSequence;
+
+    /// <summary>GameObjectController::IsCapsuleOverlapping (gameobjectcontrollerphysxhelpers.cpp:538-558): the capsule at
+    /// <paramref name="feet"/> against groups 0x389, as the own player's rope and ladder test it.</summary>
+    public bool CapsuleOverlapsAt(System.Numerics.Vector3 feet)
+    {
+        if (!Body.IsInsideTree()) return false;
+        var at = Body.GlobalPosition + (G(feet) - Body.Position) + new Vector3(0, 2, 0);
+        return nx.OverlapsAt(new Transform3D(Basis.Identity, at), CapsuleOverlapGroups);
+    }
+    const uint CapsuleOverlapGroups = 0x389;
+
+    public System.Numerics.Vector3? CastDown(System.Numerics.Vector3 from, uint groups)
+    {
+        if (!Body.IsInsideTree()) return null;
+        var at = Body.GlobalPosition + (G(from) - Body.Position);
+        var h = rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, at, at + Vector3.Down * MoveConfig.UnlimitedRay, Body.GetRid(), groups);
+        return h is { } hit ? M(hit.Position - Body.GlobalPosition + Body.Position) : null;
+    }
+
+    public float ClimbSpeedV => MoveConfig.ClimbVelocityV * 100f;
+    public float ClimbSpeedH => MoveConfig.ClimbVelocityH * 100f;
+
+    /// <summary>The climb's wall tests on this body's rays and the field's cubes (the own player's grid).</summary>
+    ClimbProbe Probe => new(rayQ, Body.GetWorld3D().DirectSpaceState, Body.GetRid(), LiveSession.Instance?.OwnPlayer?.Cubes);
+    Vector3 WorldOf(System.Numerics.Vector3 feet) => Body.GlobalPosition + (G(feet) - Body.Position);
+    static Vector3 GodotForward(float rotZ)
+    {
+        float a = Mathf.DegToRad(rotZ);
+        return new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+    }
+    // the Z rotation whose forward is the Godot direction (SetLookDirection, the height left out); a vertical one keeps it
+    static float RotZOf(Vector3 dir, float keep) =>
+        dir.X * dir.X + dir.Z * dir.Z < 1e-6f ? keep : Mathf.RadToDeg(Mathf.Atan2(dir.X, dir.Z));
+
+    public (System.Numerics.Vector3 Feet, float RotZ)? ClimbWallAhead(System.Numerics.Vector3 feet, float rotZ)
+    {
+        if (!Body.IsInsideTree()) return null;
+        var probe = Probe;
+        var w = WorldOf(feet);
+        var f = GodotForward(rotZ);
+        for (int i = 0; i < ClimbProbe.WallAheadTries; i++)
+        {
+            if (probe.WallAhead(w, f, rotZ, i) is not var (t, n)) continue;
+            if (nx.OverlapsAt(new Transform3D(Basis.Identity, t + new Vector3(0, 2, 0)), CapsuleOverlapGroups)) continue;
+            return (M(t - Body.GlobalPosition + Body.Position), RotZOf(-n, rotZ));
+        }
+        return null;
+    }
+
+    public bool ClimbWallInFront(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.WallInFront(WorldOf(feet), GodotForward(rotZ));
+
+    public bool ClimbSideCube(System.Numerics.Vector3 feet, float rotZ, bool left)
+    {
+        if (!Body.IsInsideTree()) return false;
+        var f = GodotForward(rotZ);
+        var right = new Vector3(-f.Z, 0, f.X);   // facing x up (MS2 UnitCross with +Z)
+        return Probe.SideCube(WorldOf(feet), f, left ? -right : right);
+    }
+
+    public bool ClimbableWallAhead(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.HasClimbableWallAhead(WorldOf(feet), GodotForward(rotZ));
+
+    public bool ClimbTopClear(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.TopClear(WorldOf(feet), GodotForward(rotZ));
+
+    public float? ClimbWallFacing(System.Numerics.Vector3 feet, float rotZ) =>
+        Body.IsInsideTree() && Probe.WallNormal(WorldOf(feet), GodotForward(rotZ)) is { } n ? RotZOf(-n, rotZ) : null;
 
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
@@ -497,11 +616,14 @@ public sealed partial class RemotePc : IRemotePc
 
     /// <summary>The blend into <paramref name="to"/>: NiActorManager's KFM transition from the current sequence (the local
     /// player's PlaySequence), or a mount's 0.15 s (<see cref="Mount.Play"/>).</summary>
-    double Blend(string to)
+    double Blend(string to, out bool holdsDest)
     {
+        holdsDest = false;
         if (currentName == null || to == currentName) return 0;
         if (Anims == null) return MountBlend;
-        return (Anims.Transition(currentName, to) ?? Anims.DefaultTransition)?.Duration ?? 0;
+        var tr = Anims.Transition(currentName, to) ?? Anims.DefaultTransition;
+        holdsDest = tr?.Type == Ms2.Formats.Model.KfmFile.TransitionType.Blend;
+        return tr?.Duration ?? 0;
     }
     const double MountBlend = 0.15;
 
@@ -550,6 +672,7 @@ public sealed partial class RemotePc : IRemotePc
 #endif
         bool again = name == currentName;
         Anim.Play(name, 0.05, speed);
+        EndBlendHold();
         playedBlend = 0.05f;
         if (again) Anim.Seek(0, true);           // the same sequence again (a forced re-entry): Play alone would go on
         Anim.SpeedScale = 1f;
@@ -565,6 +688,11 @@ public sealed partial class RemotePc : IRemotePc
     public float CastKeyTime(string key) => Mount != null ? Mount.TextKeyTime(currentAct < 0 ? currentName : null, key)
         : Anims?.TextKey(currentAct < 0 ? currentName : null, key) ?? -1f;
 
+    /// <summary>The cast sequence's length (NiSequenceData::GetDuration), -1 without one (<see cref="IRemotePc.CastLength"/>).</summary>
+    public float CastLength => currentAct >= 0 || currentName == null ? -1f
+        : Mount != null ? (Mount.Length(currentName) is var l && l > 0 ? (float)l : -1f)
+        : Anims != null && Anims.Kf.TryGetValue(currentName, out var kf) ? (float)kf.Duration : -1f;
+
     /// <summary>The body a cast of this PC plays on (<see cref="RemotePcStates.CastOwner"/>): its ridee while it rides, else
     /// itself. <see cref="PlaySkill"/> is called on it, with a sequence key of its own model.</summary>
     public RemotePc CastBody => Ridee != null && States.CastOwner == Ridee.States ? Ridee : this;
@@ -578,6 +706,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (currentAct >= 0 || currentName == null) return;
         if (!Anim.IsPlaying() || Anim.CurrentAnimation != currentName) Anim.Play(currentName, 0, castSpeed);
+        EndBlendHold();
         Anim.Seek(Math.Max(time, 0f), true);
         textKeys.Restart();                      // the throw of this frame's pass is taken; the next frame throws from 0
         SequenceBegun();
@@ -599,8 +728,11 @@ public sealed partial class RemotePc : IRemotePc
         PlayingSetSequence = setNameFirst && name != ActionKey(action);
         bool wasPlaying = Anim.IsPlaying();
         if (name == currentName && !restart && wasPlaying) { Anim.SpeedScale = rate; currentAct = action; return true; }
+        bool stopped = stoppedSequence && name == currentName;
+        stoppedSequence = false;
         PlayBlended(name);
         if (restart && name == currentName && wasPlaying) Anim.Seek(0, true);   // a forced play of the playing sequence reactivates it from 0 (animationmanager.cpp:274-284)
+        else if (stopped) Anim.Seek(0, true);     // a stopped sequence (StopAnimation) plays again from 0, not from where it was held
         Anim.SpeedScale = rate;
         currentAct = action; currentName = name; textKeys.Restart();
         SequenceBegun();
@@ -630,6 +762,30 @@ public sealed partial class RemotePc : IRemotePc
         return PlayKey(seqKey, rate);
     }
     string seqName, seqKey;
+
+    /// <summary>PCBase::PlayAnimation by name through CAnimationManager::PlayAnimation (animationmanager.cpp:248-265): the
+    /// weapon prefix in front when the body has that sequence (<see cref="ActionAnims.Played"/>, remembered per prefix and
+    /// name), else the name.</summary>
+    public bool PlayNamed(string name, float rate) => Mount == null ? PlayKey(Anims?.Played(name, WeaponPrefix), rate) : PlaySequence(name, rate);
+    /// <summary>PCBase::FUN_14166f8f0(0, 1) (StateWaitingSelect's idle pose): the face rests.</summary>
+    public void RestFace() => FaceEmotion?.ToRest(true, FaceMs);
+    /// <summary>FUN_141679170(action, index) played by name (StatePvPWinLose::vfunc_4): the action table's entry through
+    /// <see cref="PlayNamed"/>; false past the list's end.</summary>
+    public bool PlayActionEntry(int action, int index, float rate)
+    {
+        string name = Anims?.EntryName((Act)action, index);
+        return name != null && PlayNamed(name, rate);
+    }
+    /// <summary>The sequence playing is the one <see cref="PlayNamed"/> plays for <paramref name="name"/>.</summary>
+    public bool IsNamed(string name) => currentName != null && Mount == null && Anims?.Played(name, WeaponPrefix) == currentName;
+    /// <summary>FUN_14166de90(action, current): the sequence playing is the action's, or one of its names under the weapon
+    /// prefix played by name (<see cref="ActionAnims.IsActionSequence"/>).</summary>
+    public bool SequenceOfAction(int action) => currentName != null && (currentAct == action
+        || Mount == null && Anims != null && Anims.IsActionSequence((Act)action, currentName, WeaponPrefix));
+    /// <summary>The text key's time in the sequence playing (s, unscaled), -1 without one.</summary>
+    public float PlayingKeyTime(string key) => Mount != null ? Mount.TextKeyTime(currentName, key) : Anims?.TextKey(currentName, key) ?? -1f;
+    /// <summary>PC::GetGender: the user block's gender (0 male, 1 female).</summary>
+    public int Gender { get; set; }
 
     /// <summary>A loaded sequence by its AnimationPlayer key, outside the action table: the default transition from the
     /// current sequence; nothing when it is already playing or the body lacks it.</summary>
@@ -674,6 +830,11 @@ public sealed partial class RemotePc : IRemotePc
         if (Visual.Visible != shown) Visual.Visible = shown;
         BodyShownSet?.Invoke(shown);
     }
+
+    /// <summary>StateNurturing's m_spTarget: the nurturing cube whose pet the PC is tending, null outside the state.</summary>
+    public Ms2.Ui.FunctionCubes.Cube NurturingTarget;
+    /// <summary>StateTaxiCall's phases while this player calls a taxi (<see cref="LiveSession.RemoteTaxiCall"/>).</summary>
+    public Ms2.Ui.TaxiCallState TaxiCall;
 
     /// <summary>The rest of PC::vfunc_23(!shown) (pc.cpp:4640-4653): the tails shown or hidden.</summary>
     public System.Action<bool> BodyShownSet;
@@ -746,6 +907,8 @@ public sealed partial class RemotePc : IRemotePc
     public float RunSpeed => Mount == null ? MoveConfig.RunSpeed
         : (float)((double)Mount.Data.RunSpeed * (double)(1.0f + (RiderAbilityRate?.Invoke(Player.RunXSameSpeedAbility) ?? 0f)) + 0.000001) * 100f;
     public float SwimSpeed => Mount == null ? MoveConfig.SwimSpeed : Mount.Data.SwimSpeed * 100f;
+    /// <summary>Client::Constants SwimDashSpeed (table/constants.xml), StateSwimDash's speed (stateswimdash.cpp:124).</summary>
+    public float SwimDashSpeed => MoveConfig.SwimDashSpeed * 100f;
     /// <summary>The row's run speed with no ability rate (m_unk_180.m_z, ridee.cpp:431), StateSwim sub 0x84's.</summary>
     public float RowRunSpeed => Mount == null ? MoveConfig.RunSpeed : Mount.Data.RunSpeed * 100f;
     /// <summary>Ridee::GetRideSpeed @0x1417070a0 (ridee.cpp:1014-1025): the row's runXSpeed times 1 + the rider's
@@ -800,6 +963,7 @@ public sealed partial class RemotePc : IRemotePc
         SequenceEnds++;
         if (currentAct >= 0) States.SequenceEnded(currentAct);
         else if (States.Cur == RemotePcStates.StateSkill) States.CastSequenceEnded();
+        else States.NamedSequenceEnded();
     }
 
     /// <summary>The current sequence's pass (<see cref="SequencePass"/>), restarted at each play and seek.</summary>
@@ -822,13 +986,40 @@ public sealed partial class RemotePc : IRemotePc
     // the blend of the last play, for the baked route's follow of it (SequenceBegun)
     float playedBlend;
 
-    /// <summary>Plays <paramref name="key"/> with the transition from the current sequence (<see cref="Blend"/>).</summary>
+    /// <summary>
+    /// Plays <paramref name="key"/> with the transition from the current sequence (<see cref="Blend"/>). A BLEND holds the
+    /// destination on its first frame while the source eases out (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117:
+    /// TRANSDEST, m_bHoldDestFrame); it starts from that frame when the blend ends (NiControllerSequence.cpp:389-406,
+    /// <see cref="TickBlendHold"/>), as the local player's PlaySequence. The play speed is the SpeedScale's (custom speed 1).
+    /// </summary>
     void PlayBlended(string key)
     {
-        double b = Blend(key);
-        Anim.Play(key, b);
+        double b = Blend(key, out bool hold);
+        hold &= b > 0;
+        Anim.Play(key, b, hold ? 0f : 1f);
+        blendHold = hold ? (float)b : -1f;
         playedBlend = (float)b;
     }
+
+    // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none.
+    // STILL-OPEN: Gamebryo's TRANSDEST blend runs on the sequence time at the play's frequency, so a remote at rate 1.3 holds
+    // (and fades) 1/1.3 as long here; hold and fade stay in step. Passing b * |rate| as the blend to Anim.Play would take
+    // the client's time at any rate.
+    float blendHold = -1f;
+
+    /// <summary>The end of a BLEND: the held destination starts from its first frame.</summary>
+    void TickBlendHold(float dt)
+    {
+        if (blendHold < 0 || StunPausedNow) return;
+        blendHold -= dt * Math.Abs((float)Anim.SpeedScale);
+        if (blendHold > 0) return;
+        blendHold = -1f;
+        Anim.Play(currentName, 0, 1f);
+        Anim.Seek(0, true);
+    }
+
+    /// <summary>A play or stop outside <see cref="PlayBlended"/> ends the hold (its own speed replaces it).</summary>
+    void EndBlendHold() => blendHold = -1f;
 
     /// <summary>A looping kf throws its "end" key once per pass (NiControllerSequence.cpp:542-589) and never finishes, so its
     /// EndOfSequence is read here, when its position wraps; a clamped one ends by <see cref="OnAnimationFinished"/>.</summary>
@@ -883,6 +1074,7 @@ public sealed partial class RemotePc : IRemotePc
             if (pc.Mount == null) pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031)
             pc.FaceTextKey(key);                      // the emo_ keys of the target sequence (pcbase.cpp:1032-1039)
             if (Cast) pc.States.CastTextKey(key, (float)time);
+            else pc.States.StateTextKey(key);         // the state's TextKeyEvent (StateCrawl::TextKeyEvent)
             return true;                              // a key that took the sequence back restarted the reader; the rest go on
         }
     }
@@ -894,7 +1086,7 @@ public sealed partial class RemotePc : IRemotePc
     /// releases its actor (FUN_1417082c0, ridee.cpp:407), so a sweep later in the same frame does not meet it.</summary>
     public void Free()
     {
-        States.SwimTubes.Free();                      // ~StateSwim, ~StateIdle: the kept swim effects stop
+        States.SwimTubes.Free();                      // ~StateSwim, ~StateIdle, ~StateSwimDash: the kept swim effects stop
         States.FreeStateEffects();                    // ~State (state.h:104): the kept state effects stop
         FreeFace();                                   // ~PCBase: ClearEffects (pcbase.cpp:830)
         EffectKeys.Clear();                           // ~PCBase: FUN_141679e90 (pcbase.cpp:831)

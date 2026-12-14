@@ -1000,18 +1000,9 @@ public sealed class OwnTagMagics
     /// (<see cref="PartPoint"/>), else its position plus extent (<see cref="Extent"/>).</summary>
     static Vector3 RayHitPoint(Magic m, in HitCandidate o) => o.Parts ? PartPoint(m, o) : o.Position + Extent(o);
 
-    /// <summary>vfunc_37 (GameObject's zero; PCBase::vfunc_37, pcbase.cpp:958: vfunc_51's offset plus half the body box's
-    /// height): an npc's turned collision offset (<see cref="DamageHitEffects.NpcExtent"/>, at its body box's facing), else
-    /// (0, 0, half the height).
-    /// STILL-OPEN: vfunc_43's height (NpcExtent's) and a riding PC's ridee box (vfunc_26 of the ridee) are not taken: a
-    /// rider's half height is its own body box's.</summary>
-    internal static Vector3 Extent(in HitCandidate o)
-    {
-        float half = (o.Body.MaxZ - o.Body.MinZ) * 0.5f;
-        if (o.Kind != HitKind.Npc) return new Vector3(0, 0, half);
-        float rotZ = MathF.Atan2(o.Body.AxisX.Y, o.Body.AxisX.X) * (180f / MathF.PI);
-        return DamageHitEffects.NpcExtent(o.CollisionOffset, rotZ, half, o.BoundOffset);
-    }
+    /// <summary>vfunc_37 (<see cref="DamageHitEffects.Extent"/>), an npc's turned at its body box's facing.</summary>
+    internal static Vector3 Extent(in HitCandidate o) =>
+        DamageHitEffects.Extent(o, o.Kind == HitKind.Npc ? MathF.Atan2(o.Body.AxisX.Y, o.Body.AxisX.X) * (180f / MathF.PI) : 0f);
 
     /// <summary>
     /// CMagic::FUN_141467100 @0x141467100 (magicdata.cpp:2420-2452) on a target with collision parts: each part's posed centre

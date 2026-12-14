@@ -25,13 +25,16 @@ public static class SkillBookItem
     /// <summary>
     /// The job system's check @0x14057d8b0: 10 without the owner PC, the item's data or a skill book (@0x140343fa0); 3 a job
     /// <see cref="ItemData.IsGms2JobAllowed"/> refuses (@0x140350640); 1 a level below levelLimit; an item CItem's use test
-    /// refuses (@0x14033af40, <see cref="ItemUse.Usable"/>): 5 when expired (@0x14033af00), else 9; 6 a PC bang item outside
+    /// refuses (@0x14033af40, <see cref="ItemUse.IsUsable"/>): 5 when expired (@0x14033af00), else 9; 6 a PC bang item outside
     /// one (@0x140343ae0); 7 a VIP item without VIP (limit +0x84); 8 a wedding item outside a wedding (limit +0x88); 4 the
     /// item's skill learned already (the job system's vfunc_2 on [itemData+0x260], slot 2 @0x14057cc50, the shape of KMS
     /// JobSystemCli::vfunc_2 @0x140a6da90 but with the GMS2 kinds short-cut, <see cref="Skills.JobSystem.IsLearnedGms2"/>); else 0.
     /// <paramref name="isLearned"/> null counts the skill not learned.
-    /// STILL-OPEN: the use test's later part (@0x14033af8c on, the +0x7f4 flag), which <see cref="ItemUse.Usable"/> keeps
-    /// open as the music score checks; so 9 is never returned here.
+    /// The use test @0x14033af40 is KMS CItem::FUN_140528980 (item.cpp:1717-1737) instruction for instruction: the expiry with the
+    /// pet (@0x140343920) and maid id (@0x140343ac0) exceptions, then for a score item (@0x1403439c0, data type 0xc) the
+    /// custom-note flag (data +0x7f4), the empty custom score (music block +0x160, @0x1403ad660), the remaining uses (+0xb0) and
+    /// the music state (block +0x38 at most 1). So 9 is a score item with no uses left or a bad custom note; no skill book of the
+    /// GMS2 data is a score item, so the client never shows it either (it shows no box for 9).
     /// </summary>
     public static int Check(Item item, Owner? owner, long serverTime, Func<uint, bool> isLearned)
     {
@@ -39,8 +42,7 @@ public static class SkillBookItem
         if (!d.IsGms2JobAllowed(pc.Job)) return WrongJob;
         if ((ushort)pc.Level < (uint)d.LevelLimit) return LowLevel;
         bool expired = item.ExpiryTime > 0 && item.ExpiryTime <= serverTime;
-        bool usable = !(expired && !d.IsPetItem && !d.HasMaidId);      // ItemUse.Usable's rule
-        if (!usable) return expired ? Expired : NotUsable;
+        if (!ItemUse.IsUsable(item, expired)) return expired ? Expired : NotUsable;
         if (d.PCBang && !pc.InPcBang) return PcBang;
         if (d.Vip && !pc.IsVip) return Vip;
         if (d.Wedding && !pc.WeddingInProgress) return Wedding;

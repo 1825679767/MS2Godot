@@ -38,6 +38,9 @@ public class WebBrowserDialogTests
         public void Show(int id, bool show) => Calls.Add($"show {id} {show}");
         public void Resize(int id, int width, int height) => Calls.Add($"size {id} {width}x{height}");
         public void Close(int id) => Calls.Add($"close {id}");
+        /// <summary>SetBrowserKeyboard calls, apart from <see cref="Calls"/>.</summary>
+        public readonly List<string> Keys = new();
+        public void SetKeyboard(int id, bool on) => Keys.Add($"keys {id} {on}");
     }
 
     static (WebBrowserDialogController c, Pages pages, List<string> news) Open(Action<WebBrowserDialogController> before = null)

@@ -62,6 +62,13 @@ public partial class PetReviveCheck : Node3D
         var cands = new System.Collections.Generic.List<Ms2.Ui.Skills.HitCandidate>();
         npcs.HitCandidates(cands);
         Check(cands.Exists(c => c.Id == PetObj && c.Team == Ms2.Ui.Items.PetActor.Team && c.Kind == Ms2.Ui.Skills.HitKind.Pet && c.PetOwned), "the pet is not an owned pet hit candidate of team 1");
+        // CPet::vfunc_58: the hit effects' object kind is 2 only for a pet of the local player
+        Check(cands.Exists(c => c.Id == PetObj && !c.PetOfSelf), "another player's pet is marked the local player's");
+        npcs.SelfObjectId = () => Owner;
+        cands.Clear();
+        npcs.HitCandidates(cands);
+        Check(cands.Exists(c => c.Id == PetObj && c.PetOfSelf), "the local player's pet is not marked its own");
+        npcs.SelfObjectId = () => 0;
         Block(PetReviveState.StateId);
         npcs.Process(0.016f);
         Run(3.2f);

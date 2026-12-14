@@ -120,9 +120,23 @@ jobs:
           MS2_GC: ${{ steps.satori.outputs.gc }}
           MS2_SATORI_DIR: ${{ steps.satori.outputs.dir }}
         run: tools/release/export.sh ${{ matrix.platform }} "$RUNNER_TEMP/engine" "$RUNNER_TEMP/export" "$RUNNER_TEMP/export-logs"
+      # the optional in-client web pages' renderer (engine/webhost), Linux only: built against the pinned CEF archive
+      # (SHA-256 checked) in the runner's temp folder; no CEF file is cached, uploaded or packaged. A failed build gives
+      # a warning and a package without the webview/ folder, whose pages then open in the system browser
+      - name: Page renderer
+        id: webhost
+        if: matrix.platform == 'linux'
+        run: |
+          command -v ninja > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q ninja-build; } || true
+          if engine/webhost/build.sh --work "$RUNNER_TEMP/webhost" --out "$RUNNER_TEMP/webhost-out"; then
+            echo "path=$RUNNER_TEMP/webhost-out/ms2-webhost" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Page renderer::The page renderer did not build: the package has no in-client web pages."
+          fi
       - name: Package
         env:
           MS2_GC: ${{ steps.satori.outputs.gc }}
+          MS2_WEBHOST: ${{ steps.webhost.outputs.path }}
         run: |
           python -I tools/release/package.py ${{ matrix.platform }} "$RUNNER_TEMP/export" dist "${SHA:0:9}"
           echo "${{ steps.satori.outputs.gc }}" > "dist/gc-${{ matrix.platform }}.txt"

@@ -23,6 +23,16 @@ public sealed partial class RemoteLayer
     MagicRayCast remoteMagicRayCast;
     // STILL-OPEN: the client's CRT rand (FUN_14109a9e0); Random.Shared gives the same range (0..32767) from another generator
     static readonly Func<int> magicRand = () => Random.Shared.Next(0x8000);
+
+    /// <summary>CReactorDataTable::GetReactorData and the sub's random animation (ReactorData::GetCreateAnimation /
+    /// GetReactAnimation, reactordata.cpp:223-238) for another PC's StateReact: null for an unknown reactor.</summary>
+    string ReactorAnimation(int reactorId, int sub)
+    {
+        var data = LiveSession.Instance?.Reactors?.DataOf(reactorId);
+        if (data == null) return null;
+        var list = sub == Ms2.Ui.ReactState.KindCreate ? data.CreateAnimations : sub == Ms2.Ui.ReactState.KindReact ? data.ReactAnimations : null;
+        return list != null && list.Count > 0 ? list[Random.Shared.Next(list.Count)] : "";
+    }
     static readonly StringName PlayerGroup = Player.Group;
     Player magicPlayer;
     System.Numerics.Vector3? magicPlayerPos;   // client space, FillMagicObjects; null without a local player
@@ -290,6 +300,9 @@ public sealed partial class RemoteLayer
     /// </summary>
     void HookRideeSkill(Remote r, RemotePc ridee) => HookSkillState(r, ridee.States, ridee, ridee.Visual);
 
+    string dashEffect;   // GetCommonResource()->m_strDashEffect, read once
+    string talkSuccessEffect, talkFailEffect;   // GetCommonResource() +0x290 / +0x298, read once
+
     /// <summary>A skill state's hooks for a cast record of the PC <paramref name="r"/>: its magics (by the PC's id), the cast's
     /// effects on <paramref name="actor"/>, the node of the state's owner <paramref name="owner"/>.</summary>
     void HookSkillState(Remote r, Ms2.Net.Replay.RemotePcStates st, RemotePc owner, Node3D actor)
@@ -304,6 +317,47 @@ public sealed partial class RemoteLayer
         st.TagEffect = (_, fx) => KeepOnRemote(owner, actor, fx);
         st.KeepEffect = fx => KeepOnRemote(owner, actor, fx);
         st.InsertEffect = fx => InsertOnRemote(owner, actor, fx);
+        // StateTalk's and StateTransform's effects kept on the state's owner (SetActor) with no sight test: object kind 0 or
+        // the owner's
+        st.ActorEffect = (fx, kind) => SpawnKeptEffect(fx, actor, kind == 0 ? Ms2.Audio.SoundMusicEffectState.CasterSystem : Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        st.SetEmotion = e => SetEmotion(r, e);   // StateWaitingSelect's poses
+        st.PvpTeam = () => r.Pvp.Team;   // StatePvPWinLose's MODEPVP entry
+        st.ReactorAnimation = ReactorAnimation;   // StateReact's animation
+        // StateWeddingEmotion's row: WeddingEmotionTable::FindByCode, read at the state's enter only
+        st.WeddingEmotionNames = code => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).WeddingEmotions?.FindByCode(unchecked((uint)code));
+        // StateTriggerFollowNpc's npc (FindNpcById) and the sequence of its key on the rider's body (a ridee's GetRider)
+        st.FollowNpcPose = npcs.FollowPoseOf;
+        st.FollowSequenceName = key => r.Pc?.Anims?.SequenceName(key);
+        // StateNurturing's sequence and the nearest nurturing cube's pet (m_spTarget, kept on the PC until the state ends)
+        st.NurturingAnimation = Ms2.Ui.NurturingState.ActionAnimation;
+        st.NurturingEntered = (sub, pos) => owner.NurturingTarget = LiveSession.Instance?.RemoteNurturingEntered(pos, sub);
+        st.NurturingExited = () =>
+        {
+            LiveSession.RemoteNurturingExited(owner.NurturingTarget);
+            owner.NurturingTarget = null;
+        };
+        // StateTaxiCall's phases (the own call's state with no bar, voice or request), by the player's level at the enter
+        st.TaxiCallEntered = () => owner.TaxiCall = LiveSession.Instance?.RemoteTaxiCall(st, owner, r.Level);
+        st.TaxiCallFrame = dt =>
+        {
+            var call = owner.TaxiCall;
+            if (call == null) return;
+            call.Tick(dt);
+            if (call.Finished && owner.TaxiCall == call) owner.TaxiCall = null;
+        };
+        st.TaxiCallLeft = () =>
+        {
+            var call = owner.TaxiCall;
+            owner.TaxiCall = null;
+            call?.LeaveState();
+        };
+        // StateTaxiCall::vfunc_6 (statetaxicalldata.cpp:319-326): a hit sends a running call outside 0x69 to Idle, whose
+        // exit (TaxiCallLeft) shows the body
+        st.TaxiCallHurt = () => owner.TaxiCall is { Finished: false } call && call.Phase != Ms2.Ui.TaxiCallState.Leave;
+        st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
+        st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
+        st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";
+        st.TalkFailEffect = talkFailEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Fail") ?? "";
         st.StopEffect = FxTrace ? h => { GD.Print($"fx: remote stop {h} at {Time.GetTicksMsec()}"); StopKeptEffect(h); } : StopKeptEffect;
         st.ReleaseEffect = FxTrace ? h => { GD.Print($"fx: remote release {h} at {Time.GetTicksMsec()}"); ReleaseStateEffect(h); } : ReleaseStateEffect;
     }
@@ -481,7 +535,7 @@ public sealed partial class RemoteLayer
         if (!filled) FillMagicObjects();   // HitPushOf filled them for this packet (positions and facings unchanged since)
         damageHitEffects.Clear();
         DamageHitEffects.Records(d, attack, data?.ArrowRecord ?? false, data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject,
-            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints);
+            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches());
         foreach (var fx in damageHitEffects)
         {
             PlayDamageHitEffect(fx);
@@ -541,13 +595,19 @@ public sealed partial class RemoteLayer
         FillMagicObjects();
         damageHitEffects.Clear();
         DamageHitEffects.SplashRecords(d, attack, findHitObject ??= FindHitObject, hitEffects, (uint)Time.GetTicksMsec(),
-            damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight());
+            damageHitEffects, hitAnchors ??= npcs.CollisionAnchors, anchorScratch, MagicSight(), HitSwitches());
         foreach (var fx in damageHitEffects)
         {
             PlayDamageHitEffect(fx);
         }
         damageHitEffects.Clear();
     }
+
+    /// <summary>The hit effects' switches (<see cref="HitEffectSwitches"/>): CContentShutdown 0x73 from the server's flags.
+    /// The update is on and no owner is hidden: COptimizer's update flags are not ported (see RemotePc.PlayEffects) and the
+    /// "optimalHide" game option is not applied (<see cref="Ms2.Ui.Skills.IBuffMotionEffects.OptimalHidden"/>).</summary>
+    static HitEffectSwitches HitSwitches() =>
+        new(LiveSession.Instance?.ContentShutdown.IsShutdown(DamageHitEffects.ShutdownContent) == true);
 
     /// <summary>
     /// What one record gives an npc target's death push (CNpc::vfunc_33 :1873-1890 for a cast, vfunc_35 :1983-1984 for a
@@ -587,7 +647,7 @@ public sealed partial class RemoteLayer
     /// <summary>WorldService::FindObjectById over <see cref="magicObjects"/>: the position, the facing (the local player's or
     /// <see cref="PoseOf"/>), vfunc_37's extent (half the body box's height, an npc's collision offset turned,
     /// <see cref="DamageHitEffects.NpcExtent"/>) and the object kind (<see cref="DamageHitEffects.KindOf"/>).
-    /// STILL-OPEN: vfunc_43's height and a riding PC's ridee box are not added.</summary>
+    /// With vfunc_43's height (<see cref="HitCandidate.Lift"/>) and a riding PC's ridee box (<see cref="DamageHitEffects.Extent"/>).</summary>
     bool FindHitObject(int id, out DamageHitObject o)
     {
         foreach (var c in magicObjects)
@@ -595,10 +655,9 @@ public sealed partial class RemoteLayer
             if (c.Id != id) continue;
             bool self = id == Tracker.SelfObjectId;
             float rot = self ? magicPlayer.FacingRotZ : PoseOf(id)?.RotZ ?? 0f;
-            float half = (c.Body.MaxZ - c.Body.MinZ) * 0.5f;
-            var extent = c.Kind == HitKind.Npc ? DamageHitEffects.NpcExtent(c.CollisionOffset, rot, half, c.BoundOffset)
-                : new System.Numerics.Vector3(0, 0, half);
-            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss), c.FixedBig);
+            var extent = DamageHitEffects.Extent(c, rot);
+            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss, c.PetOfSelf), c.FixedBig,
+                c.Kind == HitKind.Pc && c.Dead);
             return true;
         }
         o = default;
@@ -620,9 +679,12 @@ public sealed partial class RemoteLayer
         var own = live?.OwnPvp ?? default;   // PC::vfunc_116 and HasPvPPoint of the own CPvPInfo
         int ownTeam = live?.OwnPcTeam ?? 1;
         float above = OwnGroundDistance();
-        var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = SkillHit.PlayerBody(pos, magicPlayer.FacingRotZ),
+        var me = new HitCandidate { Id = Tracker.SelfObjectId, Position = pos, Body = magicPlayer.Mount?.Data is { } rd
+                ? SkillHit.RideeBody(rd.Width, rd.Depth, rd.Height, pos, magicPlayer.FacingRotZ)   // PCBase::vfunc_26: the ridee's box
+                : SkillHit.PlayerBody(pos, magicPlayer.FacingRotZ),
             Ground = above == float.MaxValue ? default : pos - new System.Numerics.Vector3(0, 0, above), Kind = HitKind.Pc, Team = ownTeam, PvPPoint = own.HasPoint,
-            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName };
+            PartyId = live?.Party?.PartyId ?? 0, GuildName = live?.Me.GuildName,
+            Lift = magicPlayer.SequenceLift, Riding = magicPlayer.Riding, RideeHeight = magicPlayer.Mount?.Data?.Height ?? 0f };
         var stat = Ms2Godot.Ui.StubHudData.Instance.Player;   // the own Stat's hp pair (LiveSession.ApplyStat)
         SkillHit.OwnPcStats(ref me, stat.HpCurrent, stat.HpMax, live?.OwnBuffList, live?.OwnCurStateIdNow ?? 0, live?.Me.Dead ?? false);
         magicObjects.Add(me);

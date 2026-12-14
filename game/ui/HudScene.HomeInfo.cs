@@ -175,6 +175,7 @@ public partial class HudScene
         // CWebBrowserService::SendNewsNotification(true, browser id)
         c.NewsRequested += (flag, id) => live.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
         var m = visitorsBookMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
+        if (WebHost.Pages != null) WebHostNode.Attach(m, VisitorsBookDialogController.BrowserId);
         c.Unloaded += () =>
         {
             m.Host.Unload();

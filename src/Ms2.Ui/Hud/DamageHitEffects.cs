@@ -9,9 +9,22 @@ namespace Ms2.Ui.Hud;
 /// (vf20, GameObject::GetForwardDirection), its extent (PCBase::vfunc_37 @0x14166bcc0, pcbase.cpp:958: vfunc_51's offset plus
 /// half its box collision's height in z, CBoxCollision::vfunc_6 m_ptBox.z; see <see cref="DamageHitEffects.NpcExtent"/>) and
 /// its kind (WorldService::GetObjectKind, vfunc_58; <see cref="DamageHitEffects.KindOf"/>); <paramref name="FixedBig"/> is an
-/// npc's property tag 0x11 (fixed_big_monster).
+/// npc's property tag 0x11 (fixed_big_monster). <paramref name="DeadPc"/> is a PC's vf25_IsDead (PCBase m_unk_15c; false for
+/// an npc, which is not a PC).
 /// </summary>
-public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vector3 Extent, int Kind, bool FixedBig = false);
+public readonly record struct DamageHitObject(Vector3 Position, float RotZ, Vector3 Extent, int Kind, bool FixedBig = false,
+    bool DeadPc = false);
+
+/// <summary>
+/// The switches the hit effects read besides the record (CMagicService::FUN_14146b440, FUN_14146bc80, FUN_14146c990):
+/// <paramref name="Shutdown"/> is CContentShutdown content 0x73 (the server's shut-down flags), which takes the branch without
+/// the hit effect throttle; <paramref name="UpdateOff"/> is COptimizer::IsUpdateEnabled 0 (optimizer.cpp:639-650), with which
+/// the effectHit plays only for an owner or a hit object of kind 1 (the own PC); <paramref name="OwnerHidden"/> is
+/// COptimizer::FUN_14161ce60 (optimizer.cpp:559-573: the owner PC's vfunc_25 while the optimizer has flags), with which a cast
+/// record plays neither effect (null: no owner is hidden). The default is the client's with no shut-down, the update on and
+/// the optimizer off.
+/// </summary>
+public readonly record struct HitEffectSwitches(bool Shutdown = false, bool UpdateOff = false, Func<int, bool> OwnerHidden = null);
 
 /// <summary>
 /// One effect the damage's hit inserts (CEffectService::InsertEffect from CMagicService::FUN_14146b440): the file at
@@ -44,11 +57,19 @@ public delegate bool DamageHitAnchors(int id, List<Vector3> into);
 /// object's hit effect throttle lets it through (<see cref="HitEffectThrottle"/>, the target's state).
 /// With an owner of a kind other than 1 and a point outside the field's sight range (<paramref name="sight"/>,
 /// IsOutsideSightRange), FUN_14146c990 returns (false, false) before the throttle: neither effect plays.
-/// STILL-OPEN: FUN_14146c990's optimizer hide of the owner (FUN_14161ce60), IsUpdateEnabled's check (taken as on), the effects' IgnoreOptimalHide flags;
-/// the shut-down branch (0x73 on).
+/// <paramref name="switches"/>: an owner the optimizer hides (FUN_14161ce60, tested first) plays neither effect; with the
+/// update off (IsUpdateEnabled 0, tested after the effectHit's number and before the throttle) the effectHit plays only when
+/// the owner or the hit object is of kind 1, the effectRemain still plays. With CContentShutdown 0x73 on, b440's other branch
+/// (magicdata.cpp:2790-2828) makes the same hide, sight and update tests but no throttle: the effectHit plays on every hit.
+/// The effects' IgnoreOptimalHideHitEffect / IgnoreOptimalHideRemainEffect (m_bFlag31) only keep the parts of an effect whose
+/// owner the optimizer hides (<see cref="Ms2.Formats.World.EffectOwner.OptimalHidden"/>); the effectHit's owner is never
+/// hidden once it plays, and the effectRemain's actor is the hit object, which the port's player does not hide.
 /// </summary>
 public static class DamageHitEffects
 {
+    /// <summary>The CContentShutdown content b440 and bc80 test (0x73): on, the hit effects take the branch without the throttle.</summary>
+    public const int ShutdownContent = 0x73;
+
     /// <summary>
     /// The effects of <paramref name="d"/> into <paramref name="into"/> (in the client's order), at <paramref name="nowMs"/>.
     /// <paramref name="damage"/> is the packet's attack damage (null: CDamageRecord::Init fails or the attack is missing,
@@ -58,7 +79,7 @@ public static class DamageHitEffects
     /// </summary>
     public static int Records(SkillDamage d, SkillAttackDamage damage, bool arrowRecord, int direction, float moveDistance, DamageHitFind find,
         HitEffectThrottle throttle, uint nowMs, Func<int> rand, List<DamageHitEffect> into, FieldSight sight = default,
-        Dictionary<int, Vector3> hitPoints = null)
+        Dictionary<int, Vector3> hitPoints = null, HitEffectSwitches switches = default)
     {
         if (d.Mode != 1 || damage == null || d.Targets == null) return 0;
         int n = into.Count;
@@ -78,8 +99,13 @@ public static class DamageHitEffects
             if (t.Hits == null || t.Hits.Length == 0) continue;
             // FUN_14146c990 null-tests only the hit object; the kind is FUN_141bd19d0(owner), 0 without one
             int kind = hasOwner ? owner.Kind : 0;
+            // FUN_14161ce60 (magicdata.cpp:2998, :2791): an owner the optimizer hides, neither effect
+            if (switches.OwnerHidden?.Invoke(d.OwnerId) == true) continue;
             if (kind != 1 && sight.IsOutside(pos)) continue;   // the point is kXform.m_Translate, the aimed hit point
-            if (throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs))
+            // IsUpdateEnabled 0 (:3009-3014, :2806-2814): the effectHit only for an owner or a hit object of kind 1
+            bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
+            // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022)
+            if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0 : hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs))
             {
                 OwnTagMagics.AlongAxes(dir, out var ax, out var ay, out var az);
                 into.Add(new DamageHitEffect(damage.EffectHit, 0, pos, ax, ay, az, kind));
@@ -105,12 +131,17 @@ public static class DamageHitEffects
     /// CSplashDamageRecord::Init (0x14175b1c0) fills only +0x60 and +0x6c, so the point stays the ctor's Point3::ZERO: the
     /// effect plays at the world origin. That is a client quirk, kept as is.
     /// Outside the sight range (<paramref name="sight"/>) at the effectHit's point with an owner kind other than 1, the record
-    /// plays nothing (FUN_14146c990), and its throttle is not touched.
-    /// STILL-OPEN: the region object's PlayHitEffect, vf35_End, the shut-down branch (0x73 on).
+    /// plays nothing (FUN_14146c990), and its throttle is not touched. <paramref name="switches"/> as for
+    /// <see cref="Records"/> (the hide, then the sight, then the update test). With CContentShutdown 0x73 on, bc80's other
+    /// branch (magicdata.cpp:2881-2918) has no hide, sight or throttle test: a hit PC that is dead (vf25_IsDead) plays nothing,
+    /// else the effectHit plays (with the update off only for an owner or a hit object of kind 1) and the effectRemain.
+    /// Not here: the region object's own PlayHitEffect plays as the packet is read (RegionSkills.PlayHit), and the hit object's
+    /// vf35_End after the effects is the combat layer's (CNpc::vfunc_35's death push and tag 0x1d point, PC::vfunc_35's hit
+    /// state: <see cref="Ms2.Ui.OwnCallHits"/>).
     /// </summary>
     public static int SplashRecords(SkillDamage d, SkillAttackDamage damage, DamageHitFind find, HitEffectThrottle throttle,
         uint nowMs, List<DamageHitEffect> into, DamageHitAnchors anchors = null, List<Vector3> anchorScratch = null,
-        FieldSight sight = default)
+        FieldSight sight = default, HitEffectSwitches switches = default)
     {
         if (d.Mode is not (5 or 6) || damage == null || d.Targets == null) return 0;
         int n = into.Count;
@@ -128,8 +159,20 @@ public static class DamageHitEffects
                     else if (!Nearest(anchorScratch, t.Origin.ToVector3(), out at)) break;
                 }
             }
-            if (kind != 1 && sight.IsOutside(at)) continue;
-            if (throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs))
+            bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
+            bool hit;
+            if (switches.Shutdown)
+            {
+                if (target.DeadPc) continue;   // :2882-2884
+                hit = hitShown && damage.EffectHit.Length != 0;
+            }
+            else
+            {
+                if (switches.OwnerHidden?.Invoke(d.OwnerId) == true) continue;   // c990 :2998 (the owner 0 is no PC)
+                if (kind != 1 && sight.IsOutside(at)) continue;
+                hit = hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs);
+            }
+            if (hit)
                 into.Add(new DamageHitEffect(damage.EffectHit, 0, at, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, kind));
             if (damage.EffectRemain.Length != 0)
                 into.Add(new DamageHitEffect(damage.EffectRemain, t.TargetId, target.Position, Vector3.UnitX, Vector3.UnitY,
@@ -139,7 +182,7 @@ public static class DamageHitEffects
     }
 
     /// <summary>The point of <paramref name="points"/> nearest <paramref name="from"/> (the first of equals); false when empty.</summary>
-    static bool Nearest(List<Vector3> points, Vector3 from, out Vector3 best)
+    internal static bool Nearest(List<Vector3> points, Vector3 from, out Vector3 best)
     {
         best = from;
         float bestSq = float.MaxValue;
@@ -173,6 +216,11 @@ public static class DamageHitEffects
     /// trace return its start, and then the point goes 100 along the direction (:896-899). Here the point always takes that
     /// no-hit path; without the owner the point stays the packet's.
     /// STILL-OPEN: the pick (the point stays above the target's position; a fixed big monster's point skips the first pick hit).
+    /// GameObject::vfunc_38 (@0x14123d250, gameobject.cpp:801-835) picks the entity's root from start - dir * range along dir
+    /// (PickService vfunc_16, flags true/false/false) and keeps, of the hits within range of the ray's start, the one nearest the given point;
+    /// none within range gives the first hit. NiPick tests a skinned mesh's triangles unskinned at the mesh's world transform, then its bone
+    /// bounds (the route world/FieldFade's prop pick ports, ModelMesh.PickToRoot / BoneBounds); the actor models (an npc's,
+    /// a PC's equipment meshes, a mount's) have no pick set up yet, and the bound hit's point is not ported.
     /// </summary>
     internal static void Aim(in DamageHitObject target, bool hasOwner, in DamageHitObject owner, int direction, float moveDistance,
         Func<int> rand, ref Vector3 pos, ref Vector3 dir)
@@ -218,11 +266,11 @@ public static class DamageHitEffects
     /// <summary>
     /// WorldService::GetObjectKind (FUN_141bd19d0, vfunc_58) of a field object: MyPC::vfunc_58 1 (mypc.cpp:1247), PCBase::vfunc_58 3
     /// for another PC (pcbase.cpp:1092), CNpc::vfunc_58 6 for a boss (CNpcData::IsBoss) else 5
-    /// (unit_14108e1e0_npcactorandvibrate.cpp:654), CPet::vfunc_58 4 (unit_140b0f4c0_petactor.cpp:375). No object is 0.
-    /// STILL-OPEN: a pet whose owner is the local player is 2 there; the pet's owner is not known here.
+    /// (unit_14108e1e0_npcactorandvibrate.cpp:654), CPet::vfunc_58 (unit_140b0f4c0_petactor.cpp:375-381) 2 for a pet whose
+    /// owner is MyPC (<paramref name="petOfSelf"/>, class 0x6200004) else 4. No object is 0.
     /// </summary>
-    public static int KindOf(bool self, HitKind kind, bool boss) =>
-        self ? 1 : kind switch { HitKind.Pc => 3, HitKind.Npc => boss ? 6 : 5, _ => 4 };
+    public static int KindOf(bool self, HitKind kind, bool boss, bool petOfSelf = false) =>
+        self ? 1 : kind switch { HitKind.Pc => 3, HitKind.Npc => boss ? 6 : 5, _ => petOfSelf ? 2 : 4 };
 
     /// <summary>
     /// An npc's vfunc_37 (PCBase's, pcbase.cpp:958, CNpc keeps it): CNpc::vfunc_51 (unit_14108e1e0_npcactorandvibrate.cpp:2215),
@@ -230,14 +278,29 @@ public static class DamageHitEffects
     /// height offset) turned by MakeZRotation(DirectionToNegYawRadians(forward) + pi), counter-clockwise by rotZ - 180 degrees;
     /// then plus <paramref name="halfBox"/> (half the box's height) in z. An npc bound to an owner whose actor is here
     /// (m_nF20, :2217-2222) has <paramref name="bound"/>, the owner's position minus its own, as the offset, unturned.
-    /// STILL-OPEN: vfunc_43's height.
+    /// <paramref name="lift"/> is vfunc_43's height (m_unk_108, <see cref="HitCandidate.Lift"/>): GameObject::vfunc_51's z
+    /// (gameobject.cpp:1044-1049) and added to the height offset (:2231); the bound offset does not take it.
     /// </summary>
-    public static Vector3 NpcExtent(Vector3 offset, float rotZ, float halfBox, Vector3? bound = null)
+    public static Vector3 NpcExtent(Vector3 offset, float rotZ, float halfBox, Vector3? bound = null, float lift = 0f)
     {
         if (bound is { } b) return new Vector3(b.X, b.Y, b.Z + halfBox);
-        if (offset == Vector3.Zero) return new Vector3(0, 0, halfBox);
+        if (offset == Vector3.Zero) return new Vector3(0, 0, lift + halfBox);
         float a = (rotZ - 180f) * 3.1415927f / 180f, s = MathF.Sin(a), c = MathF.Cos(a);
-        return new Vector3(c * offset.X - s * offset.Y, s * offset.X + c * offset.Y, offset.Z + halfBox);
+        return new Vector3(c * offset.X - s * offset.Y, s * offset.X + c * offset.Y, offset.Z + lift + halfBox);
+    }
+
+    /// <summary>
+    /// vfunc_37 of a hit candidate (GameObject's zero; PCBase::vfunc_37 @0x14166bcc0, pcbase.cpp:958-965, which CNpc keeps):
+    /// vfunc_51's offset plus half the height of vfunc_26's box. An npc's offset is <see cref="NpcExtent"/>'s at
+    /// <paramref name="rotZ"/>; a PC's is (0, 0, m_unk_108). A riding PC's vfunc_26 is its ridee's box (PCBase::vfunc_26
+    /// @0x14166bd70), so the half height is the ridee's (<see cref="HitCandidate.RideeHeight"/>), and none while the ridee
+    /// has no box.
+    /// </summary>
+    public static Vector3 Extent(in HitCandidate o, float rotZ)
+    {
+        float half = (o.Riding ? o.RideeHeight : o.Body.MaxZ - o.Body.MinZ) * 0.5f;
+        if (o.Kind != HitKind.Npc) return new Vector3(0, 0, o.Lift + half);
+        return NpcExtent(o.CollisionOffset, rotZ, half, o.BoundOffset, o.Lift);
     }
 
     /// <summary>efd::Point3::UnitCross: the cross product, unit (zero stays zero).</summary>

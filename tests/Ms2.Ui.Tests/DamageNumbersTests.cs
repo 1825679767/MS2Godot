@@ -232,4 +232,51 @@ public class DamageNumbersTests
         DamageNumbers.Records(splash, list, objects, Damage);
         Assert.That(list, Is.Empty, "level 2's attack has no damage");
     }
+
+    [Test]
+    public void ARegionSkillOnACollisionPositionNpcNumbersAtTheNearestAnchorAndOneWithoutAnchorsEndsThePacket()
+    {
+        // OnRegionSkillDamage (scenestategame.cpp:7795-7812): an npc with property tag 0x1d takes the anchor center nearest
+        // the record's origin as +0x78, and CNpc::vfunc_35 runs FUN_141671c20, whose vfunc_111 gets that point
+        // (pcbase.cpp:3939); with no anchors the handler returns, so the targets after it get nothing. Mode 6 leaves +0x78 zero.
+        const int Tagged = 6, Bare = 7;
+        System.Func<int, (int, short)?> regions = id => id == 9 ? (100, (short)1) : null;
+        System.Func<int, bool> objects = id => id is 5 or Tagged or Bare;
+        var scratch = new List<System.Numerics.Vector3>();
+        DamageHitAnchors anchors = (id, into) =>
+        {
+            into.Clear();
+            if (id == Tagged) { into.Add(new(50, 0, 0)); into.Add(new(1, 2, 13)); into.Add(new(1, 2, -7)); return true; }
+            return id == Bare;
+        };
+        var region = new SkillDamage { Mode = 5, OwnerId = 77, RegionId = 9, AttackPoint = 0 };
+        var origin = new Vector3S(1, 2, 3);
+        region.Targets.Add(new HitTarget(5, new[] { new Hit(0, 10) }, origin, default));
+        region.Targets.Add(new HitTarget(Tagged, new[] { new Hit(0, 20) }, origin, default));
+        var list = new List<DamageNumber>();
+        DamageNumbers.Records(region, list, objects, Damage, null, default, regions, null, anchors, scratch);
+        Assert.That(list, Is.EqualTo(new[]
+        {
+            new DamageNumber(5, 10, 0, 77), new DamageNumber(Tagged, 20, 0, 77, new System.Numerics.Vector3(1, 2, 13)),
+        }), "an untagged target keeps the anchor (zero); the tagged npc's number is at the nearest anchor, the first of equals");
+
+        list.Clear();
+        region.Targets.Clear();
+        region.Targets.Add(new HitTarget(5, new[] { new Hit(0, 10) }, origin, default));
+        region.Targets.Add(new HitTarget(Bare, new[] { new Hit(0, 30) }, origin, default));
+        region.Targets.Add(new HitTarget(Tagged, new[] { new Hit(0, 20) }, origin, default));
+        System.Func<int, System.Numerics.Vector3?> far = id => id == Bare ? new System.Numerics.Vector3(5000, 0, 0) : null;
+        DamageNumbers.Records(region, list, objects, Damage, far, new FieldSight(999f, System.Numerics.Vector3.Zero), regions, null,
+            anchors, scratch);
+        Assert.That(list, Is.EqualTo(new[] { new DamageNumber(5, 10, 0, 77) }),
+            "a tagged npc without anchors ends the packet before the sight test; the targets after it get nothing");
+
+        list.Clear();
+        var splash = new SkillDamage { Mode = 6, SkillId = 100, Level = 1 };
+        splash.Targets.Add(new HitTarget(Bare, new[] { new Hit(0, 30) }, origin, default));
+        splash.Targets.Add(new HitTarget(Tagged, new[] { new Hit(0, 20) }, origin, default));
+        DamageNumbers.Records(splash, list, objects, Damage, null, default, null, null, anchors, scratch);
+        Assert.That(list, Is.EqualTo(new[] { new DamageNumber(Bare, 30, 0, 0), new DamageNumber(Tagged, 20, 0, 0) }),
+            "mode 6 does not read the anchors: its point stays zero and nothing ends the packet");
+    }
 }

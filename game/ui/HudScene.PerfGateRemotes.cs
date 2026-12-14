@@ -22,7 +22,13 @@ public partial class HudScene
     /// load). Off by default: the gate's players then carry no tab.</summary>
     static readonly bool GateRemoteJobs = TestHooks.Env(Hook.PERF_GATE_REMOTE_JOBS) == "1";
     static readonly int[] GateJobs = { 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110 };
-    const int GateRemoteSettle = 120, GateRemoteBase = 0x10000;
+    /// <summary>The players' spawn frame (after the move window), the fewest frames from it to the remotes window, and the
+    /// most frames it waits past those for the spawn to settle (<see cref="GateRemotesSettled"/>).</summary>
+    const int GateRemotesAt = 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30;
+    const int GateRemoteSettle = 120, GateRemoteSettleCap = 3600, GateRemoteBase = 0x10000;
+    /// <summary>The remotes window's start frame, set once the spawn settled.</summary>
+    int? gateRemoteStartAt;
+    JsonObject gateRemoteSettle;
     Net.RemoteLayer gateRemotes;
     System.Numerics.Vector3[] gateRemoteAt;      // each player's place, in the packets' coordinates (z up)
     int gateRemoteSkill, gateRemoteFrame, gateRemoteTabSkills;
@@ -95,6 +101,26 @@ public partial class HudScene
         gateOut["remotes_spawn"] = o;
     }
 
+    /// <summary>
+    /// Whether the spawn's own work is done, so the remotes window starts: every player swapped onto the pose bake and no body
+    /// bake being made (<see cref="Net.RemoteBakes.Settled"/>), and the effect files their casts queued built
+    /// (<see cref="Net.EffectPreload.Queued"/>, RemoteLayer.PrefetchCasts). Both run partly on workers: on a loaded machine
+    /// they finished after a fixed 120 frames, and the window took all 20 swaps (objects 1215, jit 239 against 429 and 169)
+    /// or the preload's last effects (2 effects kept until drawn, which a headless run never frees: nodes 180 against 155).
+    /// Checked each frame from GateRemoteSettle - GateQuiet on; at GateRemoteSettleCap frames more the window starts anyway,
+    /// and the result says so (remotes.settle.capped).
+    /// </summary>
+    bool GateRemotesSettled(int t)
+    {
+        int waited = t - (GateRemotesAt + GateRemoteSettle - GateQuiet);
+        bool settled = (gateRemotes?.Bakes is not { } b || b.Settled) && Net.EffectPreload.Queued == 0;
+        bool capped = !settled && waited >= GateRemoteSettleCap;
+        if (!settled && !capped) return false;
+        if (capped) GD.PushWarning($"perf gate: the other players' spawn did not settle in {GateRemoteSettleCap} frames");
+        gateRemoteSettle = new JsonObject { ["frames"] = GateRemoteSettle + waited, ["capped"] = capped };
+        return true;
+    }
+
     void GateRemotesStart()
     {
         GateCollect();
@@ -110,6 +136,7 @@ public partial class HudScene
         GateIdleEnd();
         var o = (JsonObject)gateOut["remotes"];
         o["remotes"] = GateRemoteCount;
+        o["settle"] = gateRemoteSettle;
         // the first-cast prefetch (RemoteLayer.PrefetchCasts): sequences queued, taken ready, found not ready, bytes still held
         o["cast_prefetch"] = new JsonObject
         {

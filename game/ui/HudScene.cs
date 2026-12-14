@@ -99,6 +99,9 @@ public partial class HudScene : Node, IUiStageHost
         UiAudio.Ensure(this);   // the UI sounds' players outlive the field (the flow's when it runs, else the HUD's own)
         WebBrowser.InClient = NavigateInClient;
         WebBrowser.InstallTestPages();
+        // the page renderer, when set up: its node outlives the HUD (the renderer is the process's, as the service)
+        if (WebHost.Install() is { } webHost) GetTree().Root.CallDeferred(Node.MethodName.AddChild, webHost);
+        WebHost.Off = CloseWebWindows;
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.HUDSHOT) shotDir = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
@@ -122,8 +125,10 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
-        // stage (main.gfx) takes typing, or a Godot text control does
-        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping;
+        // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
+        // (CWebBrowserService, webbrowserservice.cpp:219)
+        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping
+            || WebHost.Pages is { AnyEditing: true };
         questFixture = args.Contains(Flag.QUESTLOG_FIXTURE);
         damageShot = args.Contains(Flag.DAMAGESHOT);
         partyFixture = args.Contains(Flag.PARTY_FIXTURE);
@@ -2069,6 +2074,7 @@ public partial class HudScene : Node, IUiStageHost
             nc.ToggleWebBrowser += ToggleWebBrowser;     // OnMaviewButtonClick (uinoticedialog.cpp:260)
             nc.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
             notice = new MovieDialog(assets, nc, hudModel, ScreenMode.PixelSize(GetWindow()));
+            if (WebHost.Pages != null) WebHostNode.Attach(notice, NoticeDialogController.BrowserId);
         }
         ui.AddChild(notice);
     }
@@ -5658,13 +5664,7 @@ public partial class HudScene : Node, IUiStageHost
             c.CanOpenShop = () => !GuideRefusesOpen("ShopDialog");
             c.CloseShop = () => { if (ShopOpen) shop.RequestClose(); };   // RequestCloseDialog(0x4e3b): vfunc_67 only
             // the own player's PC bang grade, premium time, wedding state and character id: the item requirements (invenslot.cpp:2090-2120)
-            var usePc = new Ms2.Ui.Hud.PcItemUse.Pc { ServerTime = () => live.ServerTime };
-            c.UsePc = () =>
-            {
-                usePc.PcBangGrade = live.Me.User?.PcBangGrade ?? 0; usePc.PremiumTime = live.Me.PremiumTime;
-                usePc.Manager = live.Wedding; usePc.CharacterId = live.CharacterId;
-                return usePc;
-            };
+            c.UsePc = live.OwnItemUsePc;
         }
         // Unk_Inventory::SendEmotion: the own skill system's emotions, Emote mode 1
         c.Emotions = live?.Emotions;
@@ -6102,6 +6102,9 @@ public partial class HudScene : Node, IUiStageHost
             Inventory = live != null ? live.Items.All : (OfflineInventory() != null ? offlineBook.All : Array.Empty<Ms2.Net.Packets.EquipItem>()), TabOf = slotKinds.TabOf,
             Field = slotField,
             SkillSetActive = hudModel.SkillSets.Current != null,                 // FUN_140930d70
+            // MyPC::CanUseItem = PC::CanUseItem (pc.cpp:4683) on the own player: the PC bang grade, the premium time, the wedding
+            // manager and the character id, as the bag reads them (offline the record-only default)
+            CanUseItem = live?.CanUseOwnItem,
         };
         SetSlotWorldRide(world);
         slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
@@ -6252,6 +6255,8 @@ public partial class HudScene : Node, IUiStageHost
             IsQuestRewarded = id => live?.Quests.Get((int)id)?.State == 2,
             TabPrice = () => (uint)Ms2.Ui.FeatureElements.Constants(assets.Packs).Int("SkillBookTreeAddTabFeeMerat", 1000),
             CanPayTab = price => Ms2.Ui.Shop.CurrencyWallet.Merat(hudModel.Player) >= price,   // HasMeret: GetMeratBalance, the wallet sum
+            GmLevel = () => ChatLog?.GmLevel() ?? 0,
+            RedMeratBalance = () => hudModel.Player.RedMerat,                                    // HasMoney: GetRedMeratBalance
             HasTabCoupon = () => BagHasUsableTag(SkillTabCouponTag),
             CheckEntryName = name => CommunityChecker().CheckAutoDistributeEntryName(name, out var msg) != 0 ? msg : null,
             FieldLimitsSkillSet = () => live?.FieldHasLimitContent(0x10) ?? false,   // uiskillbookautodistributedialog.cpp:625
@@ -6271,6 +6276,8 @@ public partial class HudScene : Node, IUiStageHost
         };
         c.AutoTable = Ms2.Ui.Skills.AutoDistributeTable.Load(assets.Packs);
         c.OpenAutoDistribute = presets => OpenSkillAutoDistribute(c, presets);
+        c.AutoDistributeClosed = () => skillAutoDistribute == null || skillAutoDistribute.IsClosed;
+        c.CloseAutoDistribute = () => skillAutoDistribute?.Close();
         c.RegisterShortcut = skill => playerInfo?.AddSkillFromBook(skill);      // RegisterShortcut: FUN_14092fac0 on the key table's page
         c.InBattle = () => live?.SelfInBattle ?? false;
         c.Sound += key => FieldAudio.Instance?.PlayUi(key);

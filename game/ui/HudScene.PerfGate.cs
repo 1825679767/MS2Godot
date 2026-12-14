@@ -58,6 +58,7 @@ public partial class HudScene
     static void GateFrameClock()
     {
         if (GatePath != null) Ms2.Avm2.Flash.Player.TestClock = p => () => p.RT.TimerMs;
+        if (GatePath != null) GateDumpInit();
     }
 
     int gateFrame = -1;
@@ -282,13 +283,15 @@ public partial class HudScene
         else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet) GateLiveStart("move", true);
         else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle) { GateLiveEnd(); GateIdleEnd(); }
         // the other players (HudScene.PerfGateRemotes.cs): their spawn, then the remotes window GateQuiet frames after a collection
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30) GateRemotesSpawn();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + 10) GateRemotesSpawnEnd();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle - GateQuiet) GateCollect();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle) GateRemotesStart();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle + GateIdle) GateRemotesEnd();
-        else if (t == 100 + GateIdle + 30 + GateQuiet + GateIdle + GateQuiet + GateIdle + 30 + GateRemoteSettle + GateIdle + 30)
+        // once the spawn's own work is done (GateRemotesSettled)
+        else if (t == GateRemotesAt) GateRemotesSpawn();
+        else if (t == GateRemotesAt + 10) GateRemotesSpawnEnd();
+        else if (gateRemoteStartAt == null && t >= GateRemotesAt + GateRemoteSettle - GateQuiet && GateRemotesSettled(t)) { GateCollect(); gateRemoteStartAt = t + GateQuiet; }
+        else if (t == gateRemoteStartAt) GateRemotesStart();
+        else if (t == gateRemoteStartAt + GateIdle) GateRemotesEnd();
+        else if (t == gateRemoteStartAt + GateIdle + 30)
         {
+            GateDumpFinish();
             gateOut["opens"] = gateOpens;
             System.IO.File.WriteAllText(GatePath, gateOut.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             GD.Print($"perf gate: {GatePath}");
@@ -327,6 +330,7 @@ public partial class HudScene
         gateIdleName = name;
         StallRecorder.Step = "start " + name;   // the start frame (census, forced collections) is the harness's, not the window's
         gateCensus = GateCensus();   // before the mark: its allocation is not the window's
+        GateDumpStart();
         gateIdle = GateMark.Now();
         gateFrameMs.Clear();
         gateRender?.Reset();
@@ -428,6 +432,7 @@ public partial class HudScene
     {
         StallRecorder.Step = "";   // the closing census and collection are the harness's
         var m = GateMark.Now();
+        var dumpTo = GateDumpMark();
         var o = GateDelta(gateIdle, m);
         if (TestHooks.Env(Hook.PERF_GATE_ATTRIB) == "1")
         {
@@ -441,6 +446,7 @@ public partial class HudScene
         GateFinalized(o, m);
         o["objects"] = (long)(Performance.GetMonitor(Performance.Monitor.ObjectCount) - gateIdle.Objects);
         o["nodes"] = (long)(Performance.GetMonitor(Performance.Monitor.ObjectNodeCount) - gateIdle.Nodes);
+        GateDumpEnd(o, gateIdleName, dumpTo);
         o["frames"] = GateIdle;
         long fxInst = m.FxInstances - gateIdle.FxInstances;
         o["fx_effect_frames"] = fxInst;

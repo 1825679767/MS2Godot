@@ -12,8 +12,9 @@ namespace Ms2.Ui;
 /// default or the no-guild image.</item>
 /// <item>A finished download raises <see cref="Ready"/> for every guild that asked for the key (CUgcDownloadGuildMark::ProcessResult
 /// @0x1418720c0): the guild window, the guild battle HUD and the guild battle result set the mark again.</item>
+/// <item>The ranking boards that show the guild's mark draw it too (CInteractDisplayImage::FUN_1414017b0;
+/// <see cref="InteractDisplayRanking.PictureArrived"/>).</item>
 /// </list>
-/// STILL-OPEN: ProcessResult's display image props (CInteractDisplayImage::FUN_1414017b0, the field's guild banners) are not ported.
 /// </summary>
 public sealed class GuildMarks
 {

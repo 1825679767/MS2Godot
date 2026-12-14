@@ -96,8 +96,17 @@ public sealed class FieldProps
                 // RandomStartDelay: the entity starts its controllers up to that many seconds late
                 double delay = e.Number("RandomStartDelay");
                 if (delay > 0) player.Seek(rng.NextDouble() * Math.Min(delay, player.CurrentAnimationLength), true);
-                // a static entity is updated once when it is added (FieldBuilder.IsStatic): its nodes hold that pose
-                if (frozen) { player.Seek(player.CurrentAnimationPosition, true); player.Pause(); Frozen++; }
+                // a static entity is updated once when it is added (FieldBuilder.IsStatic): its nodes hold that pose. The
+                // update is at the game time (EntityEnterWorld -> AddToUpdateOnce, scenegraphservice.cpp:849-850, 1495), long
+                // past a clamped clip's stop, where an APP_TIME controller holds its last key (ComputeScaledTime,
+                // NiTimeController.cpp:110-142; an APP_INIT one starts there): the footprint sets' grown glow planes
+                // (eff_light_footprint, GitHub issue #134)
+                if (frozen)
+                {
+                    double at = player.GetAnimation(Ctrl).LoopMode == Godot.Animation.LoopModeEnum.None && !m.anim.AppInit ? player.CurrentAnimationLength
+                                                                                                         : player.CurrentAnimationPosition;
+                    player.Seek(at, true); player.Pause(); Frozen++;
+                }
                 else { Animated++; players[e] = player; Gate?.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim)); }
             }
         }

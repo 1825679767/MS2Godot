@@ -100,6 +100,7 @@ public static class Hook
     public const string LIVE_GUILD_SHOTS = "MS2_LIVE_GUILD_SHOTS";
     public const string LIVE_GUILD_STEP = "MS2_LIVE_GUILD_STEP";
     public const string LIVE_HOLD = "MS2_LIVE_HOLD";
+    public const string LIVE_WEB_MEASURE = "MS2_LIVE_WEB_MEASURE";
     public const string LIVE_KILL_SECS = "MS2_LIVE_KILL_SECS";
     public const string LIVE_LIFT_AT = "MS2_LIVE_LIFT_AT";
     public const string LIVE_LOCK_ITEM = "MS2_LIVE_LOCK_ITEM";
@@ -157,6 +158,7 @@ public static class Hook
     public const string PERF_GATE = "MS2_PERF_GATE";
     public const string PERF_GATE_ATTRIB = "MS2_PERF_GATE_ATTRIB";
     public const string PERF_GATE_CASE = "MS2_PERF_GATE_CASE";
+    public const string PERF_GATE_DUMP = "MS2_PERF_GATE_DUMP";
     public const string PERF_GATE_GPU = "MS2_PERF_GATE_GPU";
     public const string PERF_GATE_INPUTS = "MS2_PERF_GATE_INPUTS";
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
@@ -177,6 +179,7 @@ public static class Hook
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
     public const string WEB_PAGES_LOG = "MS2_WEB_PAGES_LOG";
+    public const string WEBVIEW_DIR = "MS2_WEBVIEW_DIR";
 #else
     public const string GC_GEN0SIZE = null;
     public const string ANIM_BAKE_WAIT = null;
@@ -239,6 +242,7 @@ public static class Hook
     public const string LIVE_GUILD_SHOTS = null;
     public const string LIVE_GUILD_STEP = null;
     public const string LIVE_HOLD = null;
+    public const string LIVE_WEB_MEASURE = null;
     public const string LIVE_KILL_SECS = null;
     public const string LIVE_LIFT_AT = null;
     public const string LIVE_LOCK_ITEM = null;
@@ -296,6 +300,7 @@ public static class Hook
     public const string PERF_GATE = null;
     public const string PERF_GATE_ATTRIB = null;
     public const string PERF_GATE_CASE = null;
+    public const string PERF_GATE_DUMP = null;
     public const string PERF_GATE_GPU = null;
     public const string PERF_GATE_INPUTS = null;
     public const string PERF_GATE_REMOTES = null;
@@ -316,6 +321,7 @@ public static class Hook
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
     public const string WEB_PAGES_LOG = null;
+    public const string WEBVIEW_DIR = null;
 #endif
 }
 

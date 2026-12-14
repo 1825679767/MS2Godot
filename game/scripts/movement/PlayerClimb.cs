@@ -95,8 +95,6 @@ public partial class Player
     static readonly Vector3 PlusY = FieldBuilder.ToGodotPoint(new Ms2.Formats.Model.Vec3(0, 1, 0));
     static readonly Vector3[] EdgeOut = { PlusY, Vector3.Right, -PlusY, Vector3.Left };
     static readonly (Vector3 Dir, int Dx, int Dy)[] EdgeFaces = { (PlusY, 0, -1), (Vector3.Right, -1, 0) };
-    static readonly Vector3[] WallDirsY = { PlusY, Vector3.Right }, WallDirsX = { Vector3.Right, PlusY };
-    static readonly (int Dx, int Dy)[] TopSidesX = { (0, 1), (0, -1) }, TopSidesY = { (-1, 0), (1, 0) };
 
     bool ClimbDownEdge(bool snap)
     {
@@ -134,17 +132,11 @@ public partial class Player
 
     bool ClimbWallAhead(bool snap)
     {
-        if (Cubes == null) return false;
-        var dirs = Mathf.PosMod(yawDeg, 360f) < 135f ? WallDirsX : WallDirsY;
-        var origin = GlobalPosition + new Vector3(0, MoveConfig.ClimbHigh, 0);
-        foreach (var d in dirs)
+        var probe = Probe;
+        for (int i = 0; i < ClimbProbe.WallAheadTries; i++)
         {
-            if (Ray(origin, d, MoveConfig.ClimbSnapReach, ClimbGroups) is not var (_, n1)) continue;
-            if (Ray(origin, -n1, MoveConfig.ClimbSnapReach, ClimbGroups) is not var (p2, n2)) continue;
-            if (Cubes.CubeAt(p2 - n2) == null) continue;
-            var target = p2 + n2 * MoveConfig.ClimbSnapGap - new Vector3(0, MoveConfig.ClimbHigh, 0);
-            // PC::FUN_14165c090: a wall ahead at +54 along the current facing, and room for the body
-            if (Ray(target + new Vector3(0, MoveConfig.ClimbLow, 0), Forward, MoveConfig.ClimbRay, ClimbGroups) == null || Overlaps(target)) continue;
+            // PC::FUN_14165c090's room for the body last
+            if (probe.WallAhead(GlobalPosition, Forward, yawDeg, i) is not var (target, n2) || Overlaps(target)) continue;
             if (!snap) return true;
             GlobalPosition = target;
             FaceNow(-n2);
@@ -174,18 +166,10 @@ public partial class Player
         moveCheck.Init();   // StateMoveSkill::vfunc_4's m_tick.Init (statemanager.cpp:676)
     }
 
-    /// <summary>
-    /// StateClimb::FUN_1417bc010: the PhysX collision groups the climb rays test, 0x201 = groups 0 and 9 (cubes and
-    /// props). Group 8 (water) is not among them, so a fluid cube is no climbing wall.
-    /// </summary>
-    const uint ClimbGroups = 0x201;
+    const uint ClimbGroups = ClimbProbe.ClimbGroups, GroundGroups = ClimbProbe.GroundGroups;
 
-    /// <summary>StateClimb::FUN_1417bda60's top-of-wall rays set m_groups = 1: group 0 only, so a cube (group 9) or water
-    /// (group 8) above the hands is no more wall there.</summary>
-    const uint TopGroups = 1;
-
-    /// <summary>CPhysXHelper::GetGroundDistance casts on 0x389: groups 0, 3, 7, 8 and 9 (water included).</summary>
-    const uint GroundGroups = 0x389;
+    /// <summary>The climb's wall tests on this body's rays and the field's cubes.</summary>
+    ClimbProbe Probe => new(rayQ, GetWorld3D().DirectSpaceState, GetRid(), Cubes);
 
     /// <summary>The nearest hit of a ray on a collider whose PropCollisionGroup bit is in <paramref name="groups"/>
     /// (a collider without one is group 0); the client's CastRay passes the groups to raycastAllShapes. A direction that
@@ -208,9 +192,6 @@ public partial class Player
         return rayQ.Nearest(GetWorld3D().DirectSpaceState, from, from + d * len, GetRid(), groups) is { } hit
             ? (GodotObject.InstanceFromId(hit.ColliderId), hit.Shape) : null;
     }
-
-    bool IsCubeRay(Vector3 from, Vector3 dir, float len) =>
-        Ray(from, dir, len, ClimbGroups) is var (p, n) && Cubes.CubeAt(p - n) != null;
 
     // the facing as the client compares it: exactly +-1 on an axis after the snap (MS2 axes)
     bool FacingNegYOrNegX()
@@ -308,8 +289,7 @@ public partial class Player
     void ClimbSideways(bool left, float h, float dt)
     {
         var side = left ? -Right3 : Right3;
-        var from = GlobalPosition + side * MoveConfig.ClimbSide + new Vector3(0, MoveConfig.ClimbLow, 0);
-        if (!IsCubeRay(from, Forward, MoveConfig.ClimbRay)) return;
+        if (!Probe.SideCube(GlobalPosition, Forward, side)) return;
         ClimbMove(side * h * dt);
     }
 
@@ -319,25 +299,23 @@ public partial class Player
         if (delta != Vector3.Zero) MoveStep(delta);
     }
 
-    bool IsWallInFront() => Ray(GlobalPosition + new Vector3(0, MoveConfig.ClimbHigh, 0), Forward, MoveConfig.ClimbRay, ClimbGroups) != null;
+    bool IsWallInFront() => Probe.WallInFront(GlobalPosition, Forward);
 
     /// <summary>StateClimb::FUN_1417bda60: the bottom, the top of the wall, or still a wall ahead.</summary>
     void ClimbCheck()
     {
         var feet = GlobalPosition;
+        var probe = Probe;
         switch (csub)
         {
             case ClimbSub.Down or ClimbSub.DownLeft or ClimbSub.DownRight:
-                // GetGroundDistance(feet, 5): ground within 5 under the feet
-                if (Ray(feet, Vector3.Down, 5f, GroundGroups) != null) { csub = ClimbSub.DownLand; return; }
+                if (probe.GroundWithin5(feet)) { csub = ClimbSub.DownLand; return; }
                 break;
             case ClimbSub.Up or ClimbSub.UpLeft or ClimbSub.UpRight:
-                if (HasClimbableWallAhead())
+                if (probe.HasClimbableWallAhead(feet, Forward))
                 {
-                    // rays at +99, and 5 to either side along MS2 x, find more group-0 wall: keep climbing
-                    var o = GlobalPosition + new Vector3(0, MoveConfig.ClimbTopRay, 0);
-                    if (Ray(o, Forward, MoveConfig.ClimbRay, TopGroups) != null || Ray(o + Vector3.Right * 5f, Forward, MoveConfig.ClimbRay, TopGroups) != null
-                        || Ray(o + Vector3.Left * 5f, Forward, MoveConfig.ClimbRay, TopGroups) != null) return;
+                    // more group-0 wall at the top rays: keep climbing
+                    if (!probe.TopClear(feet, Forward)) return;
                     csub = ClimbSub.OverTop;
                     return;
                 }
@@ -346,30 +324,8 @@ public partial class Player
                 return;
         }
         // FUN_1417bd310: a wall at +54 keeps the climb (facing its normal); none drops into StateFall
-        if (Ray(feet + new Vector3(0, MoveConfig.ClimbLow, 0), Forward, MoveConfig.ClimbRay, ClimbGroups) is var (_, n)) FaceNow(-n);
+        if (probe.WallNormal(feet, Forward) is { } n) FaceNow(-n);
         else Enter(MoveState.Fall);
-    }
-
-    /// <summary>HasClimbableWallAhead: a cube with no cube on it, whose top the hands (feet + 90) reach.</summary>
-    bool HasClimbableWallAhead()
-    {
-        if (Ray(GlobalPosition + new Vector3(0, MoveConfig.ClimbLow, 0), Forward, MoveConfig.ClimbRay, ClimbGroups) is not var (p, n)) return false;
-        if (Cubes.CubeAt(p - n) is not { } wall) return false;
-        if (Cubes.Neighbour(wall, 0, 0, 1) != null) return false;
-        var top = Cubes.Position(wall);
-        if (GlobalPosition.Y + MoveConfig.ClimbHigh < top.Z + MoveConfig.CubeSize) return false;
-        // FUN_1417bd420: no cube up and to the side within 100 of the hands
-        var f = CubeGrid.Ms2(Forward);
-        var offs = f.X > 0.999f ? TopSidesX : TopSidesY;
-        var my = CubeGrid.Ms2(GlobalPosition);
-        foreach (var (dx, dy) in offs)
-        {
-            if (Cubes.Neighbour(wall, dx, dy, 1) is not { } edge) continue;
-            var e = Cubes.Position(edge);
-            if (dy != 0) e.X = my.X; else e.Y = my.Y;
-            if (new Vector2(e.X - my.X, e.Y - my.Y).Length() < 100f) return false;
-        }
-        return true;
     }
 
     /// <summary>TextKeyEvent ("upLanding") and EndOfSequence of the climb sequences.</summary>
@@ -400,16 +356,11 @@ public partial class Player
     }
     bool climbRestart;
 
-    /// <summary>ClimbOverTop: onto the ground GetGroundDistance finds from 1 + 2 above the hands and 52 ahead (150 down at
-    /// most). Its forward ray record (0x201, 77) only gives that point; it is never cast.</summary>
+    /// <summary>ClimbOverTop (<see cref="ClimbProbe.OverTopY"/>), then StateIdle.</summary>
     void ClimbOverTop()
     {
         var pos = GlobalPosition;
-        var origin = pos + new Vector3(0, MoveConfig.ClimbHigh + 1f + 2f, 0);
-        var probe = origin + Forward * 52f;
-        float dist = 0;
-        if (Ray(probe, Vector3.Down, 150f, GroundGroups) is var (hp, _)) dist = probe.Y - hp.Y - 2f;
-        GlobalPosition = new Vector3(pos.X, probe.Y - dist, pos.Z);
+        GlobalPosition = new Vector3(pos.X, Probe.OverTopY(pos, Forward), pos.Z);
         Enter(MoveState.Idle);
     }
 

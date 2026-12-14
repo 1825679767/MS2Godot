@@ -7,8 +7,10 @@ The archive is <out dir>/MS2Godot-<short sha>-<platform>-x86_64.tar.xz (Linux, k
 (Windows). It holds a single folder of the same name: the export (tools/release/export.sh), LICENSE.txt,
 THIRD-PARTY-NOTICES.txt and README.txt (which names the GC: Satori, or stock when MS2_GC=stock). It also holds the
 denoiser-setup/ folder: our scripts that fetch NVIDIA's DLSS SDK on the player's machine and build the optional Ray
-Reconstruction plugin (docs/dlss-ray-reconstruction.md), with the plugin source. No NVIDIA file goes in. Prints the
-archive path. tools/release/package-check.py checks the result.
+Reconstruction plugin (docs/dlss-ray-reconstruction.md), with the plugin source. No NVIDIA file goes in. A Linux
+package also holds the webview/ folder when MS2_WEBHOST names a built page renderer (engine/webhost/build.sh): the
+renderer, its CEF pin and setup-webview.sh, which fetches CEF on the player's machine for the optional in-client web
+pages. No CEF file goes in. Prints the archive path. tools/release/package-check.py checks the result.
 """
 import io
 import os
@@ -28,6 +30,8 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 # tools/release/package-check.py (DENOISER_SETUP); the scripts are programs.
 DENOISER_SETUP = ["setup-denoiser.sh", "setup-denoiser.ps1", "sdk-pin.txt", "build.sh", "pt_denoiser_api.h",
                   "ngx/pt_denoiser_ngx.cpp", "ngx/LICENSE-EXCEPTION.txt"]
+# webview/ (Linux): engine/webhost files beside the built renderer; package-check.py's WEBVIEW is the whole folder
+WEBVIEW_SETUP = ["cef-pin.txt", "setup-webview.sh"]
 
 
 def main():
@@ -61,6 +65,13 @@ def main():
             print(f"package.py: {full}: missing", file=sys.stderr)
             return 1
         setup.append((full, f"denoiser-setup/{rel}"))
+    host = os.environ.get("MS2_WEBHOST", "")
+    if host and platform == "linux":
+        for full, rel in [(host, "ms2-webhost")] + [(os.path.join(REPO, "engine", "webhost", r), r) for r in WEBVIEW_SETUP]:
+            if not os.path.isfile(full):
+                print(f"package.py: {full}: missing", file=sys.stderr)
+                return 1
+            setup.append((full, f"webview/{rel}"))
     os.makedirs(out, exist_ok=True)
     if platform == "windows":
         path = os.path.join(out, name + ".zip")
@@ -89,7 +100,7 @@ def main():
                 ti = t.gettarinfo(full, f"{name}/{rel}")
                 ti.uid = ti.gid = 0
                 ti.uname = ti.gname = ""
-                ti.mode = 0o755 if rel.endswith(".sh") else 0o644
+                ti.mode = 0o755 if rel.endswith((".sh", "/ms2-webhost")) else 0o644
                 with open(full, "rb") as f:
                     t.addfile(ti, f)
             for k, v in texts.items():

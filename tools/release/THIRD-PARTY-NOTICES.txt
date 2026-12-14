@@ -32,6 +32,34 @@ pl_mpeg (the MPEG-1 decoder that Ms2.Video ports to C#), MIT licence: https://gi
 MapLoader (mettaursp): the ray traced shadow structure layout follows it in part; used with the owner's
 permission, no licence.
 
+Linux only, the optional in-client web pages: webview/ms2-webhost holds the Chromium Embedded Framework's C++
+wrapper (libcef_dll_wrapper), BSD 3-clause licence (https://github.com/chromiumembedded/cef), whose text follows:
+
+  Copyright (c) 2008-2020 Marshall A. Greenblatt. Portions Copyright (c) 2006-2009 Google Inc. All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+  following conditions are met:
+
+     * Redistributions of source code must retain the above copyright notice, this list of conditions and the
+       following disclaimer.
+     * Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+       following disclaimer in the documentation and/or other materials provided with the distribution.
+     * Neither the name of Google Inc. nor the name Chromium Embedded Framework nor the names of its contributors may
+       be used to endorse or promote products derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+CEF and Chromium themselves are not part of this build: webview/setup-webview.sh downloads the CEF build named in
+webview/cef-pin.txt on your machine. CEF is under the BSD 3-clause licence and Chromium under a BSD-style licence with
+the third-party licences it lists; the installed folder holds both texts (LICENSE.txt and CREDITS.html):
+  https://chromium.googlesource.com/chromium/src/+/main/LICENSE
+
 Windows only: the Direct3D 12 Agility SDK runtime (D3D12Core.dll, d3d12SDKLayers.dll), redistributed under the
 Microsoft DirectX Agility SDK licence: https://www.nuget.org/packages/Microsoft.Direct3D.D3D12
 

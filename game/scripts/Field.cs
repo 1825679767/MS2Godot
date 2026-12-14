@@ -105,6 +105,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public World.FieldLiftables Liftables { get; private set; }
     /// <summary>The field's ugc banner draws and colliders (UgcBannerObject::SetVisible); null before the build reaches them.</summary>
     public World.FieldBannerDraws Banners { get; private set; }
+    /// <summary>The ranking boards' pictures (CInteractDisplayImage's decal mesh).</summary>
+    public World.FieldRankingBoards RankingBoards { get; private set; }
     /// <summary>The portal entities' effects, by entity; <see cref="PortalDraws"/> shows them by their CPortal's flag.</summary>
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
@@ -383,6 +385,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         SearchProps.UseProps(contents.Props);
         Interacts = new World.FieldInteractDraws(fb.InteractMeshDraws, fb.Colliders, fb.InteractReactableDraws, fb.InteractColliders) { Fade = Fade, OutlineParent = fb.Visuals, Player = () => player, CubeDraws = key => fb.MapCubes.TryGetValue(key, out var c) ? c.Draws : null };
         Interacts.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);   // the animated ones, built with the contents
+        Triggers.UseProps(contents.Props, fb.DrawnElsewhere);   // trigger meshes, ropes and cubes drawn as animated props
         Fade.UseProps(contents.Props, fb.DrawnElsewhere, fb.ReactableElsewhere);       // BGTransparencyMgr fades those too
         Fade.Warm();   // the draws' fade passes built behind the loading screen, not in the first fade's frame
         AddChild(Interacts.Fader);
@@ -394,6 +397,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (Liftables.Count + liftsElsewhere > 0) GD.Print($"MS2Godot lifts: {Liftables.Count} drawn, {liftsElsewhere} drawn as props (no fade)");
         Banners = new World.FieldBannerDraws(Net.LiveSession.Instance?.BannerRegistry, fb.BannerMeshDraws, fb.BannerOutlineDraws, fb.BannerColliders);
         Interacts.BannerDraws = Banners.DrawsOf;   // RegistUgcAction::HighlightUgcEntity's outline
+        RankingBoards = new World.FieldRankingBoards(fb.RankingBoardDecals);
         contents.Props.Entities.AddRange(fb.DrawnElsewhere);
         contents.Props.NotReceiving.UnionWith(fb.NotReceivingElsewhere);
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
@@ -502,6 +506,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             AddChild(BuildGuides = new World.PlotBuildGuideDraws(fb));   // the build guide lines
             Interacts.Bind(lsInteract.InteractObjects, contents.InteractActors);
             BindInteracts(lsInteract, Interacts);
+            RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();
@@ -792,6 +797,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         }
         Liftables?.Detach();
         Banners?.Detach();
+        RankingBoards?.Detach();
         LiftMarkers?.Detach();
         portalDraws?.Detach();
         FieldLights.Clear(lightSet);

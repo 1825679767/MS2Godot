@@ -464,6 +464,15 @@ public class SkillBookTreeTests
         c.OnLevelChanged(20);
         Assert.That(c.OnCallback("onAutoDistribute", Array.Empty<object>()), Is.True);
         Assert.That(opened!.Select(p => p.Name), Is.EqualTo(new[] { "s_a" }), "the preset of another sub job is left out");
+        // FUN_1419246f0 (uidialog.cpp:455): with the dialog open (not vfunc_55) the button closes it and fills no names
+        opened = null;
+        int closes = 0;
+        c.AutoDistributeClosed = () => false;
+        c.CloseAutoDistribute = () => closes++;
+        Assert.That(c.OnCallback("onAutoDistribute", Array.Empty<object>()), Is.True);
+        Assert.That(opened, Is.Null, "an open dialog is not refilled");
+        Assert.That(closes, Is.EqualTo(1));
+        c.AutoDistributeClosed = () => true;
         // no presets for the job group: nothing opens
         opened = null;
         c.AutoTable = AutoDistributeTable.Empty;
@@ -515,7 +524,8 @@ public class SkillBookTreeTests
         };
         var applied = new List<int>();
         var boxes = new List<MessageBoxData>();
-        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add };
+        bool treeClosed = false;
+        var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add, TreeClosed = () => treeClosed };
         var (rt, p) = OpenMovie(src, c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         var h = new UiHost(p, c, model);
@@ -541,6 +551,33 @@ public class SkillBookTreeTests
         boxes.Clear();
         c.OnCallback("onDistribute", new object[] { 3 });
         Assert.That(boxes, Is.Empty);
+    }
+
+    /// <summary>OnMessage @0x140ec4660 (uiskillbookautodistributedialog.cpp:236-237): the yes applies only while the skill window
+    /// is there and not closed (UIDialog::vfunc_55, m_68 &amp;&amp; m_c0 == 2); the window closes either way.</summary>
+    [Test]
+    [GameData]
+    public void TheAutoDistributeYesAppliesOnlyWhileTheSkillWindowIsOpen()
+    {
+        var model = new UiModel(Tables()) { FeatureEnabledByName = f => LobbyFeatures.IsEnabled(Packs(), f), HasLocalPlayer = true };
+        var presets = new[] { new AutoDistributePreset("s_skillbook_auto_distribute_kngiht_type_a_jobChange01", "", 0, new uint[] { 1 }, new uint[] { 1 }) };
+        foreach (bool? closed in new bool?[] { true, null, false })
+        {
+            var applied = new List<int>();
+            var boxes = new List<MessageBoxData>();
+            var c = new SkillBookAutoDistributeController { Presets = presets, ApplyDistribute = applied.Add, ShowBox = boxes.Add };
+            if (closed is { } v) c.TreeClosed = () => v;
+            var (rt, p) = OpenMovie(src, c.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            var h = new UiHost(p, c, model);
+            Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 10; i++) p.Tick();
+            c.OnCallback("onDistribute", new object[] { 1 });
+            boxes.Single().Callback(0, boxes[0]);
+            Assert.That(applied, closed == false ? Is.EqualTo(new[] { 0 }) : Is.Empty, $"skill window closed={closed?.ToString() ?? "none"}");
+            for (int i = 0; i < 60; i++) p.Tick();
+            Assert.That(c.IsClosed, Is.True, "the window closes either way");
+        }
     }
 
     [Test]
@@ -1360,6 +1397,50 @@ public class SkillBookTreeTests
         Assert.That(c.WaitServer, Is.False);
         Assert.That(c.Tabs.Count, Is.EqualTo(tabsBefore + 1));
         Assert.That(notices.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    [GameData]
+    public void PaidAddTabPaysWithRedMeratOnlyForAGmWithTheFeatureAndShowsTheRainbowIcon()
+    {
+        // HasMoney (vfunc_41 @0x140c75c80): feature 0x43, GM level 52 and up, red merat balance >= price; the icon of currency 10
+        // with feature 0x43 (FUN_14036d6d0), else of 3
+        var (h, c, _) = Load();
+        h.Model.Player.Level = 20;
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        var boxes = new List<MessageBoxData>();
+        c.Send = Sink(sent);
+        c.ShowBox = boxes.Add;
+        c.OnSkillBookTree(NoTabs());
+        c.OnLevelChanged(20);
+        var byName = h.Model.FeatureEnabledByName;
+        h.Model.FeatureEnabledByName = f => f != "RedMerat" && byName(f);
+        c.TabPrice = () => 1000;
+        c.CheckboxChecked = (b, n) => false;
+        c.CanPayTab = _ => false;
+        int shorts = 0;
+        c.PaymentShort += () => shorts++;
+        c.GmLevel = () => 52;
+        c.RedMeratBalance = () => 1000;
+        c.OnCallback("onAddTab", Array.Empty<object>());
+        var box = boxes.Last();
+        Assert.That(box.Msg, Does.Contain("Src='export_common_icon_merat'").IgnoreCase);
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((1, 0)), "without the feature the red merat is not read");
+        h.Model.FeatureEnabledByName = f => f == "RedMerat" || byName(f);
+        c.OnCallback("onAddTab", Array.Empty<object>());
+        box = boxes.Last();
+        Assert.That(box.Msg, Does.Contain("Src='export_common_icon_rbmerat'").IgnoreCase);
+        c.GmLevel = () => 51;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((2, 0)), "below GM level 52");
+        c.GmLevel = () => 52;
+        c.RedMeratBalance = () => 999;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.Count), Is.EqualTo((3, 0)), "short by one");
+        c.RedMeratBalance = () => 1000;
+        box.Callback(0, box);
+        Assert.That((shorts, sent.OfType<SkillBookTreeAddPaid>().Count(), c.WaitServer), Is.EqualTo((3, 1, true)));
     }
 
     [Test]

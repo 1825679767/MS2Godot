@@ -452,6 +452,8 @@ public struct HitCandidate
     public bool CorpseHit;
     /// <summary>A pet with an owner (CPet::GetOwner).</summary>
     public bool PetOwned;
+    /// <summary>A pet whose owner is the local player (CPet::vfunc_58's GetOwner()->GetClassID() == 0x6200004, MyPC).</summary>
+    public bool PetOfSelf;
     /// <summary>PC::FUN_141661bc0, m_nFF0: the party id (CPartyManager::GetPartyId, pc.cpp:4438), 0 with no party.</summary>
     public long PartyId;
     /// <summary>PC::FUN_1416749a0()-&gt;IsPvpOnOff (<see cref="AdditionalBuffList.IsPvpOnOff"/>).</summary>
@@ -481,6 +483,16 @@ public struct HitCandidate
     /// <summary>An npc bound to an owner (CNpc m_nF20, NpcRide mode 1): CNpc::vfunc_51's offset is then the owner's position
     /// minus the npc's, unturned (unit_14108e1e0_npcactorandvibrate.cpp:2217-2222); null when not bound or the owner is not here.</summary>
     public Vector3? BoundOffset;
+    /// <summary>GameObject m_unk_108, set by vfunc_43 from the playing sequence's height off the ground
+    /// (<see cref="HeightFromGround"/>, animationmanager.cpp:267-269): GameObject::vfunc_51's z (gameobject.cpp:1044-1049) and
+    /// added to an npc's height offset (CNpc::vfunc_51, unit_14108e1e0_npcactorandvibrate.cpp:2231); an npc's or a PC's.</summary>
+    public float Lift;
+    /// <summary>A PC on a mount (PCBase::IsRiding): its vfunc_26 is then the ridee's box (PCBase::vfunc_26 @0x14166bd70), whose height
+    /// is <see cref="RideeHeight"/>.</summary>
+    public bool Riding;
+    /// <summary>The ridee's box height (Ridee::vfunc_10, ridee.cpp:456-458: the riding row's &lt;collision&gt; height,
+    /// CBoxCollision::vfunc_6); 0 while the mount's row is not loaded (no box, so no half height is added).</summary>
+    public float RideeHeight;
     /// <summary>vfunc_27's collision parts are there: an npc with &lt;nodeCollisions&gt; rows (CNpc::BuildCollision's m_arrE68);
     /// a magic's target point is then its nearest part (CMagic::FUN_141467100), else its position plus extent.</summary>
     public bool Parts;
@@ -965,6 +977,14 @@ public static class SkillHit
         HitBox.Pose(new Vector3(70, 35, 150), new Vector3(0, 35, 0), pos, new Vector3(0, 0, rotZDegrees));
 
     /// <summary>
+    /// The body box of a riding player: PCBase::vfunc_26 (@0x14166bd70, pcbase.cpp:969-974) answers the ridee's box, which
+    /// Ridee::vfunc_10 (@0x141704750, ridee.cpp:455-457) builds from the riding row's collision the way an npc's is built
+    /// (<see cref="NpcBody"/>): size (width, depth / 2, height), add (0, depth / 2, 0), at the ridee's position and facing.
+    /// </summary>
+    public static HitBox RideeBody(float width, float depth, float height, Vector3 pos, float rotZDegrees) =>
+        NpcBody(width, depth, height, pos, rotZDegrees);
+
+    /// <summary>
     /// The body box of an npc with a box collision (CNpc::BuildCollision, unit_14108e1e0_npcactorandvibrate.cpp:1648): size
     /// (width, depth / 2, height), add (0, depth / 2, 0).
     /// </summary>
@@ -1014,8 +1034,9 @@ public static class SkillHit
     {
         const string Prefix = "HeightFromGround_";
         if (keys == null) return 0;
-        foreach (var (_, text) in keys)
+        for (int i = 0; i < keys.Count; i++)   // by index: a foreach over the interface boxes the list's enumerator per call
         {
+            string text = keys[i].text;
             if (text == null || !text.StartsWith(Prefix, StringComparison.Ordinal)) continue;
             float h = Atof(text.AsSpan(Prefix.Length));
             if (Math.Abs(h) > 1e-6f) return h;   // IsNearlyEqual(m_fHeight, 0) holds until one sets it

@@ -66,6 +66,8 @@ public interface IRemotePc : ISkillMotionOwner
     float WalkSpeed { get; }
     float RunSpeed { get; }
     float SwimSpeed { get; }
+    /// <summary>Client::Constants SwimDashSpeed (+0x56a8, constantsblocks.cpp:982; table/constants.xml), units/s.</summary>
+    float SwimDashSpeed => 640f;
     /// <summary>StateSwim::FUN_1417fb370 (stateswim.cpp:304-310): a ridee that runs on water (Ridee::FUN_1417075e0), which
     /// swims at its row's run speed (sub 0x84); false for a PC.</summary>
     bool WaterRunner { get; }
@@ -108,13 +110,81 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>PlayAnimation(name, rate, false, false): a sequence by its name; nothing when the sequence is playing or the
     /// body has no such sequence (false).</summary>
     bool PlaySequence(string name, float rate);
+    /// <summary>PCBase::PlayAnimation(name, rate, false, false) through CAnimationManager::PlayAnimation
+    /// (animationmanager.cpp:248-265): the weapon prefix (PC::vfunc_60) in front of <paramref name="name"/> when the body
+    /// has that sequence, else the name; nothing when it is playing already (false when the body has neither).</summary>
+    bool PlayNamed(string name, float rate) => PlaySequence(name, rate);
+    /// <summary>FUN_14166dc50 compared with <paramref name="name"/>: the sequence playing is the one
+    /// <see cref="PlayNamed"/> plays for the name.</summary>
+    bool IsNamed(string name) => false;
+    /// <summary>FUN_14166de90(<paramref name="action"/>, current) for a sequence played by name too: the sequence playing
+    /// is one of the action's names under the vfunc_60 prefix (pcbase.cpp:3515-3534).</summary>
+    bool SequenceOfAction(int action) => IsAction(action);
+    /// <summary>The time (s, unscaled) of the text key <paramref name="key"/> in the sequence playing, -1 without one.</summary>
+    float PlayingKeyTime(string key) => -1f;
+    /// <summary>PC::GetGender (pc.cpp): 0 male, 1 female.</summary>
+    int Gender => 0;
     /// <summary>SetTargetAnimation(seq, speed, true) (a forced restart: NiActorManager::Reset first), Update and
     /// SetOffset: the cast's sequence again from <paramref name="time"/> (s); the next frame throws its text keys from 0
     /// to the new time.</summary>
     void SeekCast(float time);
+    /// <summary>The cast sequence's length (s, NiSequenceData::GetDuration), -1 without a sequence: what FUN_141b6fe90 gives
+    /// for a key the sequence lacks (FUN_141b6fee0, util.cpp:806-807); see <see cref="RemotePcStates.CastKeyOrLength"/>.</summary>
+    float CastLength => -1f;
     /// <summary>GetPushControl()-&gt;m_pos18 != ZERO (FUN_1417dc4c0, statemanager.cpp:600): a push moves the PC, so a record
     /// does not correct its position.</summary>
     bool Pushed { get; }
+    /// <summary>GameObjectController::IsCapsuleOverlapping(<paramref name="feet"/>, extent.y * 0.5) (StateRope::vfunc_3 and MoveAlongRope,
+    /// statemanager.cpp:1297, :1512): the body's capsule at the feet position would overlap the world.</summary>
+    bool CapsuleOverlapsAt(Vector3 feet) => false;
+    /// <summary>PCBase::FUN_14166e0a0 (pcbase.cpp:1875-1878): m_spAnimMgr-&gt;StopAnimation, the sequence held where it is, so
+    /// the next play of it starts it from 0.</summary>
+    void StopAnimation() { }
+    /// <summary>PlayAnimation(FUN_141679170(<paramref name="action"/>, <paramref name="index"/>), rate, false, false): the
+    /// action's <paramref name="index"/>-th sequence name played by name (<see cref="PlayNamed"/>); nothing (false) past the
+    /// list's end or when the body lacks it.</summary>
+    bool PlayActionEntry(int action, int index, float rate) => false;
+    /// <summary>PCBase::FUN_14166f8f0(0, 1): the face goes to its rest face.</summary>
+    void RestFace() { }
+    /// <summary>CPhysXHelper::CastRay straight down from <paramref name="from"/> with no length limit (m_maxDist 0) on
+    /// <paramref name="groups"/>, the PC left out (StateLadder::FUN_1417d99e0, stateladder.cpp:580-597): the hit point,
+    /// null for none.</summary>
+    Vector3? CastDown(Vector3 from, uint groups) => null;
+    /// <summary>Client::Constants climbSpeedV and climbSpeedH (StateClimb::vfunc_4, state.cpp:1034-1035), units per second.</summary>
+    float ClimbSpeedV => 300f;
+    float ClimbSpeedH => 100f;
+    /// <summary>PC::FUN_14165b500(1) (pc.cpp:3839-3880) from <paramref name="feet"/> facing <paramref name="rotZ"/>: a cube
+    /// wall 58 around the hands with room for the body; the feet 28 off it and the Z rotation facing it, else null.</summary>
+    (Vector3 Feet, float RotZ)? ClimbWallAhead(Vector3 feet, float rotZ) => null;
+    /// <summary>StateClimb::IsWallInFront: a wall within 50 ahead of the hands (feet + 90), groups 0x201.</summary>
+    bool ClimbWallInFront(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bd030: a cube within 50 ahead from 30 to the <paramref name="left"/> (else right) and 54 up.</summary>
+    bool ClimbSideCube(Vector3 feet, float rotZ, bool left) => false;
+    /// <summary>StateClimb::HasClimbableWallAhead (with FUN_1417bd420): a cube ahead at +54 with none on it, whose top the
+    /// hands reach.</summary>
+    bool ClimbableWallAhead(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bda60's top rays: no group-0 wall ahead at +99 (and 5 to either side along x).</summary>
+    bool ClimbTopClear(Vector3 feet, float rotZ) => false;
+    /// <summary>StateClimb::FUN_1417bd310 (state.cpp:1254-1266): the Z rotation facing a wall within 50 ahead at +54
+    /// (SetLookDirection(-normal)), else null.</summary>
+    float? ClimbWallFacing(Vector3 feet, float rotZ) => null;
+}
+
+/// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
+public interface IRemoteClimbs
+{
+    /// <summary>PC::FUN_141659b80 (@0x141659b80, pc.cpp:3168-3214) from <paramref name="feet"/>: kind 2 probes 75 under the feet
+    /// with a 70 reach, any other kind <paramref name="height"/> over them with a 50 reach; the entity of the model
+    /// (<paramref name="rope"/>: the rope, else the ladder) whose base the probe is within 150 over, usable. -1 for none.</summary>
+    int Find(Vector3 feet, int kind, bool rope, float height);
+    /// <summary>The entity's position (property 0xfd95ca52).</summary>
+    Vector3 Position(int climb);
+    /// <summary>The entity's climbable flag (property 0x4df0c0de).</summary>
+    bool Usable(int climb);
+    /// <summary>The entity's Z rotation in degrees (property 0x68c7c29d).</summary>
+    float Yaw(int climb);
+    /// <summary>The entity's ExtrudeOffset (property 0xf8b99313).</summary>
+    float Extrude(int climb);
 }
 
 /// <summary>
@@ -201,11 +271,35 @@ public struct HoldTarget
 /// Ported states: StateIdle (1), StateWalk (2), StateLand (4), StateFall (5), StateJump (6), StateSwim (0x1b), StateFallDamage (0x1f), and StateSkill
 /// (0x10) as far as the queue and the next state go (<see cref="Cast"/>, <see cref="CastSequenceEnded"/>, <see cref="EndSkill"/>), StateHold (0x20, on
 /// the held actor's node: <see cref="Hold"/>), StateGrabTarget (0x2b, on the grabber's node: <see cref="Release"/>), and
-/// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>.
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: crawl, ladder, rope, dash, climb, swim
-/// dash, ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
+/// StateEmotion (0xb) and StateEmotionIdle (0xf) on <see cref="Emotion"/>, and StateGlide (0x1e) on <see cref="Glide"/>,
+/// StateCrawl (3, state.cpp:1640-1745) and StateDash (0x14, state.cpp:1782-1945): <see cref="CrawlFrame"/>, <see cref="DashMove"/>,
+/// StateSwimDash (0x1c, stateswimdash.cpp): <see cref="SwimDashEnter"/>, StateRope (9, statemanager.cpp:1222-1530):
+/// <see cref="RopeEnter"/>, StateLadder (8, stateladder.cpp:140-597): <see cref="LadderEnter"/>, StateJumpTo (7,
+/// statejumpto.cpp:52-117: without its data it goes to Idle at the first move), StatePush (0x15, statemanager.cpp:869-890:
+/// KNOCK_BACK), StateRevival (0x18, statedead.cpp:324-336: REVIVAL, its end to Idle), StateTalk (0x16,
+/// statetalk.cpp:101-247: IDLE held, the enchant result effect of subs 0x4a / 0x4b), StateSpawn (0x11, statespawn.cpp:65-135:
+/// hidden for the seeded 100-399 ms, then Idle), StateTransform (0x22, statetransform.cpp:54-86: the fitting doll effect
+/// and Equip_Change_Mantle_A, its end to Idle), StateSummon (0x26, statesummon.cpp:199-395: the pet-on effect, Object_React_A
+/// or Emotion_Pet_A), StateRecall (0x2c, statesummon.cpp:489-531: Object_React_A), StateTreeWatering (0x3e,
+/// unit_140ad5280_statetreewateringcontext.cpp:96-226: the record's sequence), StatePvPWinLose (0x28,
+/// statepvpwinlose.cpp:37-70: the team's MODEPVP_WIN / MODEPVP_DEAD entry, its end to Idle), StateWaitingSelect (0xe,
+/// statewaitingselect.cpp:62-240: the Equip_Change poses, back to the idle pose at their end; STILL-OPEN: sub 0x54's
+/// normal attack preview, which no sender here plays), StateReact (0x3d, statereact.cpp:135-190, 276-355: the record's
+/// reactor animation, each record entering it again, and a zero move; the cast, its end and the target checks are MyPC's),
+/// StateClimb (0x1d, state.cpp:1029-1593: the take, hanging, up, down, sideways, over the top and the landing on the
+/// wall rays of <see cref="IRemotePc.ClimbWallAhead"/> and the rest), StateWeddingEmotion (0x47,
+/// stateweddingemotiondata.cpp:116-253: the table row's animations in turn or the record's own, looped for the record's
+/// duration, then Idle), StateTriggerEmotion (0x35, stateemotionidle.cpp:384-461: a record carries no emotions, so the
+/// playing sequence goes on and its end goes to Idle), StateTriggerFollowNpc (0x46, :497-583: the npc's position,
+/// rotation and sequence each frame), StateObserver (0x3f, stateobserver.cpp:268-317: the body and its shadow hidden,
+/// no move, shown again on the way out), StateNurturing (0x40, statenurturing.cpp:171-308: the sub's sequence, again at
+/// each end, no move, the nearest nurturing cube's pet interacting until the state ends), StateTaxiCall (0x25,
+/// statetaxicalldata.cpp:167-379: the call sequence, then the call, arrive and leave effects with the body hidden between,
+/// no move, Idle at the end; <see cref="TaxiCallEntered"/>).
+/// STILL-OPEN: every other registered state (pc.cpp:668-721: the cash call, interaction,
+/// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
 /// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
-/// StateGrabTarget, StateGlide and the two emotion states only. The push
+/// StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc and the two emotion states only. The push
 /// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
 /// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
 /// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
@@ -218,7 +312,40 @@ public sealed class RemotePcStates
     public const int StateNone = 0, StateIdle = 1, StateWalk = 2, StateLand = 4, StateFall = 5, StateJump = 6,
         StateSkill = 0x10, StateHold = 0x20, StateRide = 0x21, StateSwim = 0x1b, StateDead = 0xc, StateHit = 0xd,
         StateStun = 0x12, StateEmotion = 0xb, StateEmotionIdle = 0xf, StateCoupleEmotion = 0x3a, StateGrabTarget = 0x2b,
-        StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e;
+        StateFallDamage = 0x1f, StateUseFurniture = 0x29, StatePlayInstrument = 0x2f, StateBanner = 0x3b, StateMicroGameRps = 0x3c, StateFishing = 0x2d, StateMicroGameCoupleDance = 0x45, StateGlide = 0x1e,
+        StateCrawl = 3, StateDash = 0x14, StateSwimDash = 0x1c, StateRope = 9, StateLadder = 8, StateJumpTo = 7,
+        StatePush = 0x15, StateRevival = 0x18, StateTalk = 0x16,
+        StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
+        StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
+        StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
+        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25;
+    /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
+    /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
+    public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
+    /// <summary>StateSummon's subs (m_n10, statesummon.cpp:199-395): a ridee, a pet.</summary>
+    public const int SubSummonRide = 0x82, SubSummonPet = 0x83;
+    /// <summary>StateTreeWatering's subs (m_n10, unit_140ad5280_statetreewateringcontext.cpp:96-226): watering, the
+    /// watering emotion.</summary>
+    public const int SubTreeWater = 0xa0, SubTreeEmotion = 0xa1;
+    /// <summary>StatePvPWinLose's subs (m_n10, statepvpwinlose.cpp:46-53): the win, the loss.</summary>
+    public const int SubPvpWin = 0x73, SubPvpLose = 0x74;
+    /// <summary>StateWaitingSelect's subs (m_n10, statewaitingselect.cpp:66-162): the Equip_Change poses (cap, idle, body,
+    /// head, hair, glove, mantle, shoes), the normal attack preview and the battle idle.</summary>
+    public const int SubEquipCap = 0x4c, SubEquipIdle = 0x4d, SubEquipShoes = 0x53, SubEquipAttack = 0x54, SubEquipWeapon = 0x55;
+    /// <summary>StateRope's subs (m_n10, statemanager.cpp:1222-1530): idle, up, down, the end of a climb cycle, turning,
+    /// taking hold, letting go.</summary>
+    public const int SubRopeIdle = 0x33, SubRopeUp = 0x34, SubRopeDown = 0x35, SubRopeCycleEnd = 0x36, SubRopeTurn = 0x37,
+        SubRopeTake = 0x38, SubRopeLetGo = 0x39;
+    /// <summary>StateLadder's subs (m_n10, stateladder.cpp:140-597): holding on, up, down, landing at the top, landing at
+    /// the bottom, the takes from below, from the top and from the air, letting go.</summary>
+    public const int SubLadderIdle = 0x2a, SubLadderUp = 0x2b, SubLadderDown = 0x2c, SubLadderUpLand = 0x2d,
+        SubLadderDownLand = 0x2e, SubLadderTakeUp = 0x2f, SubLadderTakeDown = 0x30, SubLadderTakeAir = 0x31,
+        SubLadderLetGo = 0x32;
+    /// <summary>StateClimb's subs (m_n10, state.cpp:1029-1593): hanging, up (straight, left, right), down (straight, left,
+    /// right), left, right, over the top, the takes from below and from the top, landing at the bottom.</summary>
+    public const int SubClimbHang = 0x56, SubClimbUp = 0x57, SubClimbUpLeft = 0x58, SubClimbUpRight = 0x59,
+        SubClimbDown = 0x5a, SubClimbDownLeft = 0x5b, SubClimbDownRight = 0x5c, SubClimbLeft = 0x5d, SubClimbRight = 0x5e,
+        SubClimbOverTop = 0x5f, SubClimbTakeUp = 0x60, SubClimbTakeDown = 0x61, SubClimbDownLand = 0x62;
     /// <summary>StateFishing sub-states (statefishingdata.cpp:205,314,370,406,410).</summary>
     public const int SubFishingStart = 0x75, SubFishingIdle = 0x76, SubFishingBore = 0x77, SubFishingReelIn = 0x78, SubFishingEnd = 0x79;
     /// <summary>StateBanner::vfunc_2's subs (@0x140b7eff0): 0x97 shows the banner, 0x98 takes it down.</summary>
@@ -348,7 +475,14 @@ public sealed class RemotePcStates
         ActRun = 0x1c, ActWalk = 0x1d, ActRunX = 0x1f, ActTalkIdle = 0x2e, ActSpecialJumpUp = 0x2a, ActSpecialJumpDown = 0x2b,
         ActWaterIdle = 0x30, ActWaterSwim = 0x31, ActHoldIdle = 0x3e, ActStun = 0x28, ActFallDamage = 0x3f,
         ActUgcCraftIdle = 0x36, ActCraftIdle = 0x37, ActCraftRun = 0x38, ActCraftWalk = 0x39, ActCraftJumpUp = 0x3a,
-        ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c;
+        ActCraftJumpDown = 0x3b, ActCraftJumpLand = 0x3c, ActJumpDashDown = 6, ActJumpDashLand = 7, ActCrawlIdle = 0x20,
+        ActCrawlCrawling = 0x21, ActHit = 0x35, ActWaterDash = 0x32, ActPoleUp = 0x22, ActPoleDown = 0x23, ActPoleIdle = 0x24,
+        ActPoleTurn = 0x25, ActPoleTake = 0x26, ActLadderLDown = 8, ActLadderRDown = 9, ActLadderDownLand = 10,
+        ActLadderDownTake = 0xb, ActLadderIdle = 0xc, ActLadderLUp = 0xd, ActLadderRUp = 0xe, ActLadderUpLand = 0xf,
+        ActLadderUpTake = 0x10, ActKnockBack = 0x29, ActRevival = 0x33,
+        ActModePvpDead = 0x40, ActModePvpWin = 0x41, ActClimbIdle = 0x11, ActClimbLUp = 0x12, ActClimbLCenter = 0x13,
+        ActClimbLDown = 0x14, ActClimbRUp = 0x15, ActClimbRCenter = 0x16, ActClimbRDown = 0x17, ActClimbUpLand = 0x18,
+        ActClimbUpTake = 0x19, ActClimbDownLand = 0x1a, ActClimbDownTake = 0x1b;
 
     /// <summary>The ids PC::vfunc_10's RegisterState calls name (pc.cpp:668-721) and StateNone (statemanager.cpp:197):
     /// ChangeState returns on any other (statemanager.cpp:304).</summary>
@@ -423,6 +557,36 @@ public sealed class RemotePcStates
     /// <summary>GameObject::SetShadowVisible: StateRide::vfunc_4 turns the PC's simple shadow off and vfunc_5 back on
     /// (statemanager.cpp:1095, :1103).</summary>
     public Action<bool> ShadowVisible;
+    /// <summary>PC::vfunc_23 (GameObject::vfunc_23, gameobject.cpp:532): the body shown (true) or hidden; StateObserver
+    /// hides it.</summary>
+    public Action<bool> BodyShown;
+    /// <summary>GameObject::FUN_14123c660: whether the body is shown (m_unk_b0 clear); StateObserver::vfunc_3 hides it
+    /// again when something showed it.</summary>
+    public Func<bool> BodyIsShown;
+    /// <summary>PC::vfunc_31 (GameObject::vfunc_31, gameobject.cpp:638): the shadow enabled or not.</summary>
+    public Action<bool> ShadowEnabled;
+    /// <summary>StateNurturing::GetActionAnimation (@0x140ac13a0, statenurturing.cpp:314-324): the sequence name of the
+    /// nurturing sub (m_n10: gift, feed, play, else Object_React_C).</summary>
+    public Func<int, string> NurturingAnimation;
+    /// <summary>StateNurturing::vfunc_4's cube part (statenurturing.cpp:190-226) for the sub and the PC's position: the
+    /// nearest nurturing cube within MasteryObjectInteractionDistance on the PC's layer (FUN_1408a1360) is the target, its
+    /// pet takes state 0x19 with the sub (vfunc_59(0x19, 0, m_n10)).</summary>
+    public Action<int, Vector3> NurturingEntered;
+    /// <summary>StateNurturing::vfunc_5's target pet back to its idle (vfunc_59(1, 0, 0xa2), statenurturing.cpp:255-264).</summary>
+    public Action NurturingExited;
+    /// <summary>StateTaxiCall::vfunc_4 (@0x1417fd1d0, statetaxicalldata.cpp:167-215) on another PC: a record always carries a
+    /// StateTaxiCallData (vfunc_27), so phase 0x65 starts for the owner's level's duration with Object_React_B; the bar, the
+    /// voice and the held item's cube request are MyPC's (FUN_1417b8560 / FUN_1417b84b0).</summary>
+    public Action TaxiCallEntered;
+    /// <summary>StateTaxiCall::vfunc_3 (@0x1417fd690, :239-300) with the frame's seconds: the phases 0x65-0x6a (the call, arrive
+    /// and leave effects, the body hidden at 0x67, Idle after 0x6a); RequestTaxi at 0x69 is MyPC's.</summary>
+    public Action<float> TaxiCallFrame;
+    /// <summary>StateTaxiCall::vfunc_5 (@0x1417fd600, :222-233): the body shown (vfunc_23(0)); the bar is MyPC's.</summary>
+    public Action TaxiCallLeft;
+    /// <summary>StateTaxiCall::vfunc_6 (@0x1417fdae0, statetaxicalldata.cpp:319-326), the hit reaction: true when the owner's
+    /// call goes back to Idle (vfunc_59(1)) with its body shown (vfunc_23(0), which <see cref="TaxiCallLeft"/> does on the way
+    /// out), i.e. while a call runs outside phase 0x69.</summary>
+    public Func<bool> TaxiCallHurt;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -479,6 +643,10 @@ public sealed class RemotePcStates
     /// (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 -> FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset.</summary>
     public int StandCell { get; private set; } = 0x7fffffff;
     int pendingGlideSkill, pendingGlideLevel, pendingGlideId;
+    int pendingMoveSkill, pendingMoveLevel;
+    /// <summary>StateMoveSkill::vfunc_38 (statemanager.cpp:745-754): SkillDataTableCli::GetSkillLevelData of the record's
+    /// skill and level is found. Null: found.</summary>
+    public Func<int, int, bool> HasSkillLevel;
     int glideAnim = 99, glideEffect;
     object glideEffectScope;
     /// <summary>An effect of the cast's motion kept on the caster (CEffectService::FUN_1411a49c0 with SetActor): the motion
@@ -490,6 +658,69 @@ public sealed class RemotePcStates
     /// SetActor): the loop end effect ("endLoopKeepEffect", PlayLoopEndEffect :2376-2388) and the end effect (the state's
     /// exit, :536-545); the effect xml.</summary>
     public Action<string> InsertEffect;
+    /// <summary>GetCommonResource()-&gt;m_strDashEffect (+0x270, commonresource.cpp:156: the common resource key
+    /// "jump_Dash"), the effect StateDash::vfunc_4 inserts on the PC (<see cref="InsertEffect"/>); empty for none.</summary>
+    public string DashEffect = "";
+    /// <summary>GetCommonResource()-&gt;+0x290 and +0x298 (the common resource keys "enchant_Success" and "enchant_Fail"),
+    /// the effects StateTalk::vfunc_9 keeps on the PC for subs 0x4a and 0x4b (<see cref="KeepEffect"/>); empty for none.</summary>
+    public string TalkSuccessEffect = "", TalkFailEffect = "";
+    int talkShown, talkEffect;   // StateTalk m_n40 (the sub the frame last showed), m_n44 (its kept effect)
+    object talkEffectScope;
+    /// <summary>An effect a state keeps on the PC itself (CEffectService::FUN_1411a49c0 with SetActor, no sight test):
+    /// the effect xml and the query's object kind (m_nObject: 0 none, else the PC's, WorldService::GetObjectKind); the kept
+    /// effect's id, 0 for none. StateTalk (kind 0) and StateTransform (the PC's kind).</summary>
+    public Func<string, int, int> ActorEffect;
+    /// <summary>GameObject::GetObjectId: the PC's object id, StateSpawn's random seed (statespawn.cpp:72).</summary>
+    public int ObjectId;
+    /// <summary>PCBase::AddHideReason / RemoveHideReason (pcbase.cpp): the reason bit set (true) or cleared.</summary>
+    public Action<int, bool> HideReason;
+    /// <summary>StateSpawn's hide reason (statespawn.cpp:71).</summary>
+    public const int HideReasonSpawn = 10;
+    float spawnWait, spawnElapsed;   // StateSpawn m_timer (s left), m_fElapsed
+    /// <summary>StateTransform::vfunc_4 (statetransform.cpp:56-63): the effect and the sequence by name.</summary>
+    public const string TransformEffect = "CH/Common/Eff_FittingDoll.xml", TransformSequence = "Equip_Change_Mantle_A";
+    int transformEffect;   // StateTransform m_nEffect
+    /// <summary>StateSummon::vfunc_4 (statesummon.cpp:241-255): the effect inserted on the PC for a pet.</summary>
+    public const string SummonPetEffect = "CH/Common/Eff_PetOn.xml";
+    /// <summary>CGameOption status +0x12 (DisplayShowOnlyMyPet): another PC's pet-on effect is not shown while it is on.</summary>
+    public Func<bool> ShowOnlyMyPet;
+    /// <summary>StateTreeWateringData m_strAnim (the record's m_str70): the sequence StateTreeWatering::vfunc_9 plays.</summary>
+    public string WateringAnim { get; private set; } = "";
+    string pendingWateringAnim = "";
+    /// <summary>PCBase::SetEmotion (pcbase.cpp:1268-1273) with PC::vfunc_66 (pc.cpp:1236-1260): the battle stance, the
+    /// weapons in the hands, the hp bar, as the remote's battle packet sets them.</summary>
+    public Action<int> SetEmotion;
+    /// <summary>The PC's CPvPInfo m_nTeam (PC::GetPvPInfo): the MODEPVP entry StatePvPWinLose::vfunc_4 plays.</summary>
+    public Func<int> PvpTeam;
+    /// <summary>CReactorDataTable::GetReactorData(id) with ReactorData::GetCreateAnimation (sub 0x9e) / GetReactAnimation
+    /// (0x9f) (reactordata.cpp:223-238): a random entry of the sub's list, "" for any other sub or an empty list, null for
+    /// an unknown reactor.</summary>
+    public Func<int, int, string> ReactorAnimation;
+    /// <summary>StateReactData m_strAnim as StateReact::FUN_140b8e030 played it, "" when it played none.</summary>
+    public string ReactAnim { get; private set; } = "";
+    int pendingReactId;
+    string pendingReactAnim = "";
+    /// <summary>WeddingEmotionTable::FindByCode(code)'s animation list (GetWeddingEmotionTable, weddingemotiondata.cpp:110),
+    /// null for an unknown code.</summary>
+    public Func<int, IReadOnlyList<string>> WeddingEmotionNames;
+    /// <summary>The sequence StateWeddingEmotion played last, "" before any.</summary>
+    public string WeddingAnim { get; private set; } = "";
+    WeddingEmotionSyncTail wedding, pendingWedding;
+    string weddingRecordAnim = "", pendingWeddingAnim = "";
+    IReadOnlyList<string> weddingNames;
+    int weddingIndex;
+    double weddingStart;
+    /// <summary>StateTriggerFollowNpc's npc (WorldService::FindNpcById): its position (vfunc_18, client z-up), its Z rotation
+    /// in degrees (vfunc_20) and its sync sequence key (CNpc::FUN_141093510); null when no npc of the id is in the field.</summary>
+    public Func<int, (Vector3 Pos, float RotZ, short AnimKey)?> FollowNpcPose;
+    /// <summary>NiActorManager::GetSequenceData(key)'s name on StateTriggerFollowNpc::vfunc_3's actor (the rider for a ridee,
+    /// FUN_141468360 / GetRider, stateemotionidle.cpp:525-527, 541-549); null when its kfm has no sequence of the key.</summary>
+    public Func<short, string> FollowSequenceName;
+    /// <summary>The npc StateTriggerFollowNpc follows (m_spData2->m_nNpc), 0 outside the state.</summary>
+    public int FollowedNpc => Cur == StateTriggerFollowNpc ? followNpc : 0;
+    int followNpc, pendingFollowNpc;
+    short followAnim;                             // m_nAnim: the last npc sequence key played
+    object transformEffectScope;
     /// <summary>A key of the cast's sequence containing "EventSound" (TextKeyEvent :834-841, <see cref="CastTextKey"/>): the
     /// key, for the PC's event voice (CEffectService::PlayEventVoice, Ms2.Audio.EventSoundTable).</summary>
     public Action<string> EventSound;
@@ -600,6 +831,10 @@ public sealed class RemotePcStates
 
     // StateWalk (statewalk.h:29-33: m_fSpeed1/m_fSpeed2 store vfunc_96/vfunc_97; m_n50 is only set by MyPC's vfunc_8)
     float walkSpeed1, walkSpeed2; int walkRun = 1; readonly int walkChanged = 0;
+    bool crawling;                                // StateCrawl m_bCrawling
+    float dashDist;                               // StateDash m_fDist
+    Vector3 dashLast, dashDir;                    // StateDash m_posLast, m_dir
+    float dashStopDuration = -1f, dashStopElapsed; // StateDash m_timerStop (s; unarmed below 0)
     // StateJump
     Vector3 jumpDir; int jumpFirstSteer; float jumpSavedSpeed; bool jumpHadInput; static int jumpToggle;
     static readonly int[] JumpSubs = { 0x21, 0x23, 0x22, 0x24 };   // m_aSub (@0x1417d5160, statejump.cpp:82-85): {0x21, 0x23}, +2 {0x22, 0x24}
@@ -941,7 +1176,7 @@ public sealed class RemotePcStates
     {
         if (Cur != StateSkill) return;
         if (castTags != null && castTags.TryGetValue(key, out var fx) && SkillTagEffects.Plays(pc.CastKeyTime(key), castInLoop,
-                false, castLoop, pc.CastKeyTime("loopstart"), pc.CastKeyTime("loopend"), pc.CastKeyTime("charging_attack")))
+                false, castLoop, CastKeyOrLength("loopstart"), CastKeyOrLength("loopend"), CastKeyOrLength("charging_attack")))
             castTagIds.Set(key, TagEffect?.Invoke(key, fx) ?? 0);   // the record's m_n9c stays 0 for this PC
         if (SkillTagEffects.IsEventSoundKey(key)) EventSound?.Invoke(key);   // :834-841, the PC's event voice
         if (key == "loopstart") castInLoop = true;   // :844, before the m_bLoop test
@@ -1045,14 +1280,25 @@ public sealed class RemotePcStates
         }
         else if (!castLoop && start)
         {
-            float at = pc.CastKeyTime("charging_attack");
-            if (at < 0) return;       // STILL-OPEN: FUN_141b6fe90 gives -FLT_MAX for a missing key, SetOffset far before 0
+            // FUN_141b6fe90: the key's time, the sequence's length without the key (util.cpp:806-807); below 0 only
+            // without a sequence, where the client returns before (GetActiveSequence null, :1467-1469)
+            float at = CastKeyOrLength("charging_attack");
+            if (at < 0) return;
             pc.SeekCast(at);
             castLoop = true;
             castCharging = false;
             castRepeat = 0;
             castLoopStart = at;
         }
+    }
+
+    /// <summary>FUN_141b6fe90(m_pSequence, <paramref name="key"/>, 1.0f) (@0x141b6fe90, util.cpp:793-808): the key's time
+    /// in the cast's sequence, else FUN_141b6fee0's GetDuration (:806-807), so a missing key is the sequence's end; -1 (the
+    /// client's -FLT_MAX) only without a sequence.</summary>
+    float CastKeyOrLength(string key)
+    {
+        float t = pc.CastKeyTime(key);
+        return t >= 0f ? t : pc.CastLength;
     }
 
     /// <summary>
@@ -1114,8 +1360,25 @@ public sealed class RemotePcStates
         // StateGlideData::vfunc_2 (@0x1417c1160, state.cpp:2089-2093): StateSkillData's skill (m_n64) and level (m_n6c),
         // then m_n20 = m_n68, the glide id
         if (r.State == StateGlide) { pendingGlideSkill = r.SkillId; pendingGlideLevel = r.Level; pendingGlideId = r.GlideId; }
+        // StateMoveSkill::vfunc_27 is a StateSkillData (state.cpp:1604-1608), whose vfunc_2 reads the skill and level
+        // (state.cpp:2067)
+        if (r.State is StateSwimDash or StateClimb) { pendingMoveSkill = r.SkillId; pendingMoveLevel = r.Level; }
         // StateUseFurnitureData::vfunc_2 (@0x141282b60, stateusefurnituredata.cpp:147): m_strKey = m_str70
         if (r.State == StateUseFurniture) pendingFurnitureKey = r.GrabNode ?? "";
+        // StateTreeWateringData::vfunc_2 (@0x140ad5380): m_strAnim = m_str70
+        if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
+        // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
+        if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
+        // StateDataTriggerFollowNpc::vfunc_2 (@0x1417c4a60, stateemotionidle.cpp:479-482): m_nNpc = m_n64. StateTriggerEmotion's
+        // StateTriggerEmotionData (vfunc_27, :587-591) has no vfunc_1 / vfunc_2 of its own, so a record carries no emotions
+        if (r.State == StateTriggerFollowNpc) pendingFollowNpc = r.SkillId;
+        // StateWeddingEmotionData::vfunc_2 (@0x140ac65d0, stateweddingemotiondata.cpp:81-98): the tail's flags, duration,
+        // code and keep flag, the record's m_str70 without the table
+        if (r.State == StateWeddingEmotion)
+        {
+            WeddingEmotionSyncTail.TryRead(r.SpecialTail, out pendingWedding);
+            pendingWeddingAnim = pendingWedding.UseTable ? "" : r.GrabNode ?? "";
+        }
         // StateCoupleEmotionData::vfunc_2 (@0x140b7fbe0, statecoupleemotion.cpp:190-205): the emotion (m_n64) and the
         // StateSyncObjectCoupleEmotion fields (requester, partner, animation, end angles, start)
         if (r.State == StateCoupleEmotion) { CoupleEmotion = r.SkillId; CoupleTail = r.SpecialTail; }
@@ -1128,7 +1391,12 @@ public sealed class RemotePcStates
         // pActor->vfunc_59 (statemanager.cpp:637) -> PCBase::vfunc_59 (pcbase.cpp:1098-1112), the PC taken as ready (m_unk_b4):
         // in StateRide with a ridee (m_spB10) the record's state goes to the ridee's vfunc_59 and the rider keeps its own
         // (the ridee's manager takes only the ids it registered, ridee.cpp:365-374)
-        if (Cur == StateRide && Ridee != null) Ridee.ChangeState(r.State, r.Sub, force);
+        if (Cur == StateRide && Ridee != null)
+        {
+            // the ridee's manager runs its own ChangeState on the record's data: its running state decides the re-enter
+            Ridee.pendingFollowNpc = pendingFollowNpc;
+            Ridee.ChangeState(r.State, r.Sub, Ridee.Cur == r.State && Ridee.StateForces(r));
+        }
         else ChangeState(r.State, r.Sub, force);
         pendingGrab = false;                         // the record's StateData goes with the vfunc_59 call that made it
     }
@@ -1176,6 +1444,8 @@ public sealed class RemotePcStates
         : Cur == StateGlide ? Glide == null || Glide.RowId == 0 || Glide.RowId != r.GlideId   // StateGlide::vfunc_28 @0x1417c9660 (stateglide.cpp:268-273)
         : Cur == StateMicroGameRps ? subs[StateMicroGameRps] != r.Sub || !RpsSame(r.SpecialTail)   // StateMicroGameRps::vfunc_28 @0x140b87100
         : Cur == StateMicroGameCoupleDance ? subs[StateMicroGameCoupleDance] != r.Sub || !CoupleDanceSame(r.SpecialTail)   // StateMicroGameCoupleDance::vfunc_28 @0x140b89350
+        : Cur == StateWeddingEmotion ? WeddingDiffers(r)
+        : Cur == StateTriggerFollowNpc ? followNpc != r.SkillId           // StateTriggerFollowNpc::vfunc_25 @0x1417c4fe0 (:568-578)
         : Cur == StateEmotion && (!emotionData || emotionId != r.SkillId);
 
     /// <summary>FUN_140b87210 -> StateMicroGameRpsData::FUN_1417c16b0: the kept data's card, mode and action are the record's
@@ -1188,6 +1458,15 @@ public sealed class RemotePcStates
     bool CoupleDanceSame(byte[] tail) =>
         coupleDanceRead && CoupleDanceSyncTail.TryRead(tail, out var b) && coupleDance.Action == b.Action;
 
+    /// <summary>StateWeddingEmotion::vfunc_22 (@0x140ac7090, stateweddingemotiondata.cpp:233-253): the record wants another
+    /// animation: the table flag differs, or with the table another code, else another m_str70.</summary>
+    bool WeddingDiffers(SyncRecord r)
+    {
+        WeddingEmotionSyncTail.TryRead(r.SpecialTail, out var t);
+        if (wedding.UseTable != t.UseTable) return true;
+        return wedding.UseTable ? wedding.Code != t.Code : !string.Equals(weddingRecordAnim, r.GrabNode ?? "", StringComparison.Ordinal);
+    }
+
     /// <summary>A swim gem put on this PC: the current state's vfunc_29 (SwimEffects.SwimGemEquipped).</summary>
     public void SwimGemEquipped() => SwimTubes.SwimGemEquipped(Cur, subs[Cur]);
 
@@ -1199,8 +1478,10 @@ public sealed class RemotePcStates
     public void ChangeState(int state, int sub = 0, bool force = false)
     {
         if (state < 0 || state > 255 || !registered[state]) return;
-        if (state == Cur && !force)
+        // StateReact::vfunc_25 returns false (statereact.cpp:276-280): the same state enters again
+        if (state == Cur && !force && Cur != StateReact)
         {
+            if (sub != 0 && Cur == StateWaitingSelect) { WaitingSelectSub(sub); NotifyWeaponKey(); return; }   // State::vfunc_25 -> vfunc_2
             if (sub != 0) subs[Cur] = sub;
             if (sub != 0 && Cur == StateStun) { Stun.SetSub(sub); StunShow(); }   // StateStun::vfunc_2 (statestun.cpp:202-210)
             if (sub != 0 && Cur == StateBanner) BannerSub(sub);                  // StateBanner::vfunc_2 (@0x140b7eff0)
@@ -1592,6 +1873,148 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StatePush:
+                // StatePush::vfunc_4 (@0x1417dfbe0, statemanager.cpp:880-885): PlayAnimationById(0x29), KNOCK_BACK; the state
+                // has no move or frame of its own (State::vfunc_3 is empty, state.cpp:594-596), so the body holds the
+                // sequence until the next record
+                pc.PlayAction(ActKnockBack, pc.AnimSpeed, false);
+                break;
+            case StateRevival:
+                // StateRevival::vfunc_4 (@0x1417c32a0, statedead.cpp:324-329): PlayAnimation(vfunc_123(0x33), 1, false),
+                // REVIVAL at rate 1
+                pc.PlayAction(ActRevival, 1f, false);
+                break;
+            case StateSpawn:
+                // StateSpawn::vfunc_4 (@0x1417f6140, statespawn.cpp:65-76): the shadow off, hide reason 10, and the timer
+                // at Unk_Random(GetObjectId()).FUN_1407684c0() % 300 + 100 ms; a record carries no StateSpawnData
+                spawnElapsed = 0;
+                ShadowVisible?.Invoke(false);
+                HideReason?.Invoke(HideReasonSpawn, true);
+                spawnWait = (SeededNext(ObjectId) % 300 + 100) / 1000f;
+                break;
+            case StateTransform:
+                // StateTransform::vfunc_4 (@0x1417fe4d0, statetransform.cpp:54-64): the fitting doll effect kept on the PC
+                // (its object kind, SetActor), then PlayAnimation("Equip_Change_Mantle_A", 1, false, false); the id before
+                // is overwritten, not stopped
+                transformEffect = ActorEffect?.Invoke(TransformEffect, 1) ?? 0;
+                transformEffectScope = transformEffect != 0 ? StateEffectScope?.Invoke() : null;
+                pc.PlayNamed(TransformSequence, 1f);
+                break;
+            case StateSummon:
+                // StateSummon::vfunc_4 (@0x1417f7630, statesummon.cpp:199-272): a record carries no StateSummonData
+                // (StateSummon has no vfunc_27), so the item tests do nothing and m_n10 stays the record's sub; for 0x83 the
+                // pet-on effect is inserted on the PC (its object kind, SetActor), for another PC only while
+                // DisplayShowOnlyMyPet is off; the casting bar is MyPC's
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
+                if (subs[s] == SubSummonPet && ShowOnlyMyPet?.Invoke() != true) InsertEffect?.Invoke(SummonPetEffect);
+                break;
+            case StateRecall:
+                // StateRecall::vfunc_4 (@0x1417f86a0, statesummon.cpp:489-517): PlayAnimation("Object_React_A", 1, false,
+                // false); the cube request and the casting bar are MyPC's
+                pc.PlayNamed("Object_React_A", 1f);
+                break;
+            case StateTreeWatering:
+                // StateTreeWatering::vfunc_4 (@0x140ad5510): m_spWatering from the record's data; the casting bar is MyPC's
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
+                WateringAnim = pendingWateringAnim;
+                break;
+            case StateWaitingSelect:
+            {
+                // CStateManager::ChangeState (statemanager.cpp:306-312) runs vfunc_2(sub) before StateWaitingSelect::vfunc_4
+                // (@0x1417ff2e0, statewaitingselect.cpp:166-172): flag 0x10, vfunc_22(ZERO), vfunc_2(0x4d)
+                int first = subs[s];
+                subs[s] = 0;
+                if (first != 0) WaitingSelectSub(first);
+                WaitingSelectSub(SubEquipIdle);
+                break;
+            }
+            case StateReact:
+            {
+                // StateReact::vfunc_4 (@0x140b8d680, statereact.cpp:135-171) -> FUN_140b8e030 (@0x140b8e030,
+                // statereact.cpp:320-355): with the reactor's data (else nothing), the data's m_strAnim, else the sub's
+                // pick (0x9e create, 0x9f react), through PlayAnimation(name, 1, false, false); the 0x9f cast after it is
+                // MyPC's (FUN_1417b84b0)
+                string pick = ReactorAnimation?.Invoke(pendingReactId, pendingReactAnim.Length > 0 ? 0 : subs[s]);
+                ReactAnim = pick == null ? "" : pendingReactAnim.Length > 0 ? pendingReactAnim : pick;
+                if (ReactAnim.Length != 0) pc.PlayNamed(ReactAnim, 1f);
+                break;
+            }
+            case StateWeddingEmotion:
+                WeddingEnter();
+                break;
+            case StateTriggerFollowNpc:
+                // StateTriggerFollowNpc::vfunc_4 (@0x1417c4b40, stateemotionidle.cpp:497-519): the record's data (vfunc_27
+                // always makes one, :593-597), m_nAnim 0, Idle when no npc of the id is here; the cube request is MyPC's
+                followNpc = pendingFollowNpc;
+                followAnim = 0;
+                if (FollowNpcPose?.Invoke(followNpc) == null) ChangeState(StateIdle);
+                break;
+            case StateNurturing:
+                // StateNurturing::vfunc_4 (@0x140ac09e0, statenurturing.cpp:171-232): PlayAnimation(GetActionAnimation(), 1,
+                // false, false), then the nearest cube's pet; the casting bar, the held item's cube request, the feed-item
+                // test (FUN_14122bda0) and SendFunctionCubeMode4 are MyPC's (FUN_1417b84b0). The cubes' usable flag
+                // (FUN_1412277d0) the client sets from any PC's distance is not set for another PC: it is the own action
+                // key's state.
+                if (NurturingAnimation?.Invoke(subs[s]) is { Length: > 0 } nurture) pc.PlayNamed(nurture, 1f);
+                NurturingEntered?.Invoke(subs[s], pc.Position);
+                break;
+            case StateTaxiCall:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statetaxicalldata.cpp:170)
+                TaxiCallEntered?.Invoke();
+                break;
+            case StateObserver:
+                // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
+                // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
+                // goes (the HUD culls state 0x3f), vfunc_23(1) hides the body and vfunc_31(false) turns its shadow off
+                BodyShown?.Invoke(false);
+                ShadowEnabled?.Invoke(false);
+                break;
+            case StateTriggerEmotion:
+                // StateTriggerEmotion::vfunc_4 (@0x1417c4500, stateemotionidle.cpp:384-415) on the record's default data: no
+                // emotion names, mode 0, flag 0, so nothing plays and the sequence playing goes on; vfunc_3 is State's (no
+                // move); the cube request is MyPC's
+                break;
+            case StatePvpWinLose:
+            {
+                // StatePvPWinLose::vfunc_4 (@0x1412824c0, statepvpwinlose.cpp:37-54): the owner's PvP team picks the entry of
+                // MODEPVP_WIN (0x41, sub 0x73) or MODEPVP_DEAD (0x40, sub 0x74), PlayAnimation(FUN_141679170(type, team),
+                // 1, false, false); any other sub plays nothing
+                int team = PvpTeam?.Invoke() ?? 0;
+                if (subs[s] == SubPvpWin) pc.PlayActionEntry(ActModePvpWin, team, 1f);
+                else if (subs[s] == SubPvpLose) pc.PlayActionEntry(ActModePvpDead, team, 1f);
+                break;
+            }
+            case StateTalk:
+                // StateTalk::vfunc_4 (@0x1417fc0a0, statetalk.cpp:101-136): the talk anims are MyPC's (FUN_1417b8560), so
+                // another PC takes sub 0x49 whatever the record's and plays IDLE (vfunc_123(0)) at rate 1 unforced; m_n40
+                // is the sub, so a record's 0x4a / 0x4b shows only when it comes after the enter
+                subs[s] = SubTalkNone;
+                pc.PlayAction(ActIdle, 1f, false);
+                talkShown = SubTalkNone;
+                break;
+            case StateCrawl:
+                // StateCrawl::vfunc_4 (@0x1417befc0, state.cpp:1640-1646): the crawl sub whatever the record's, not
+                // crawling, the face rests; State::vfunc_4 first sets the rate to 1 (State::vfunc_10)
+                pc.AnimSpeed = 1f;
+                subs[s] = 0x1c;
+                crawling = false;
+                Emotion?.FaceRest();                          // FUN_14166f8f0(0, 1)
+                break;
+            case StateDash:
+                DashEnter();
+                break;
+            case StateSwimDash:
+                SwimDashEnter();
+                break;
+            case StateRope:
+                RopeEnter();
+                break;
+            case StateLadder:
+                LadderEnter();
+                break;
+            case StateClimb:
+                ClimbEnter();
+                break;
             case StateSkill:
                 // StateSkill::vfunc_4 (stateskill.cpp:390-500): vfunc_22(ZERO), vfunc_19(m_ptPos), and, for a PC whose
                 // FUN_141489940 is not 10, SetTargetYaw(m_ptRot.z) and vfunc_21(m_ptRot); the motion's start
@@ -1745,6 +2168,59 @@ public sealed class RemotePcStates
     {
         switch (s)
         {
+            case StateNurturing:
+                // StateNurturing::vfunc_5 (@0x140ac0f80, statenurturing.cpp:245-265): the casting bar is MyPC's; vfunc_23(0)
+                // shows the body, the target pet goes back to idle
+                BodyShown?.Invoke(true);
+                NurturingExited?.Invoke();
+                break;
+            case StateTaxiCall:
+                TaxiCallLeft?.Invoke();
+                break;
+            case StateObserver:
+                // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
+                // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
+                // current state is 0x3f, and ChangeState runs vfunc_5 before m_nCur changes (statemanager.cpp:295-310),
+                // so the client leaves the shadow off until something else enables it. A visible bug: here it comes back.
+                if (next != StateObserver)
+                {
+                    BodyShown?.Invoke(true);
+                    ShadowEnabled?.Invoke(true);
+                }
+                break;
+            case StateCrawl:
+                // StateCrawl::vfunc_5 (@0x1417bf020, state.cpp:1650-1656): the crawl sub, the row's run speed
+                subs[s] = 0x1c;
+                Speed = pc.RunSpeed;
+                break;
+            case StateSpawn:
+                // StateSpawn::vfunc_5 (@0x1417f6260, statespawn.cpp:79-90): hide reason 10 off, the shadow on (the mount id
+                // it reads is unused); StateTransform::vfunc_5 does nothing of its own, its effect runs on
+                HideReason?.Invoke(HideReasonSpawn, false);
+                ShadowVisible?.Invoke(true);
+                spawnElapsed = 0;
+                break;
+            case StateSummon:
+            case StateRecall:
+            case StateTreeWatering:
+                // StateSummon / StateRecall / StateTreeWatering::vfunc_5 (@0x1417f7af0, @0x1417f88b0, @0x140ad5830):
+                // FUN_14166e0a0, the sequence held where it is (the casting bar is MyPC's)
+                pc.StopAnimation();
+                break;
+            case StateTalk:
+                // StateTalk::vfunc_5 (@0x1417fc460, statetalk.cpp:140-147): the kept effect stops (the talk mode packet is
+                // MyPC's)
+                StopTalkEffect();
+                break;
+            case StateDash:
+                Speed = pc.RunSpeed;                          // StateDash::vfunc_5 (@0x1417bfb70, state.cpp:1799-1804)
+                break;
+            case StateSwimDash:
+                // StateSwimDash::vfunc_5 (@0x1417fb6d0, stateswimdash.cpp:102-108): StateMoveSkill::vfunc_5, the run speed
+                // (m_z), StopEffect
+                Speed = pc.RunSpeed;
+                SwimTubes.StopDash();
+                break;
             case StateWalk:
                 // StateWalk::vfunc_5 (statewalk.cpp:157-163)
                 subs[s] = 0x18;
@@ -1837,6 +2313,29 @@ public sealed class RemotePcStates
             case StateGlide:
                 GlideExit();
                 break;
+            case StateRope:
+                // StateRope::vfunc_5 (@0x1417e1330, statemanager.cpp:1266-1275): the shadow back on, the target yaw the Z
+                // rotation. STILL-OPEN: PC::SetEntityId(the rope's entity id) is not ported.
+                ShadowVisible?.Invoke(true);
+                TargetYaw = pc.RotationZ;
+                break;
+            case StateLadder:
+                // StateLadder::vfunc_5 (@0x1417d82a0, stateladder.cpp:206-216): the target yaw the Z rotation, StopJump,
+                // the shadow back on, holding on as the sub, no touched entity, no ladder
+                TargetYaw = pc.RotationZ;
+                pc.StopJump();
+                ShadowVisible?.Invoke(true);
+                subs[StateLadder] = SubLadderIdle;
+                pc.ClearHits();
+                ladder = -1;
+                break;
+            case StateClimb:
+                // StateClimb::vfunc_5 (@0x1417bc340, state.cpp:1059-1064): StateMoveSkill::vfunc_5 (statemanager.cpp:678-686,
+                // FUN_141671960 of the row's run speed m_n8, as the dash and swim exits), StopJump, the shadow back on
+                Speed = pc.RunSpeed;
+                pc.StopJump();
+                ShadowVisible?.Invoke(true);
+                break;
         }
     }
 
@@ -1845,14 +2344,57 @@ public sealed class RemotePcStates
     {
         switch (Cur)
         {
+            case StateCrawl: CrawlMove(dt); break;
+            case StateDash: DashMove(dt); break;
+            case StateSwimDash: SwimDashMove(dt); break;
+            case StateRope: RopeMove(dt); break;
+            case StateLadder: LadderMove(); break;
+            case StateClimb: ClimbMove(dt); break;
+            case StateSpawn: SpawnMove(dt); break;
+            case StateTriggerFollowNpc: FollowNpcMove(); break;
+            case StateTaxiCall:
+                // StateTaxiCall::vfunc_3 (@0x1417fd690): State::vfunc_3 (empty, state.cpp:594-596) and the phases; no
+                // vfunc_68, so no move; vfunc_8's move input is MyPC's (FUN_1417b84b0)
+                TaxiCallFrame?.Invoke(dt);
+                break;
+            case StateObserver:
+                // StateObserver::vfunc_3 (@0x140ac3f50, stateobserver.cpp:304-317): no move (State::vfunc_3 is empty,
+                // state.cpp:594-596); a body shown again (FUN_14123c660() == 0) is hidden and its shadow turned off; the
+                // target follow and the camera are MyPC's
+                if (BodyIsShown?.Invoke() == true)
+                {
+                    BodyShown?.Invoke(false);
+                    ShadowEnabled?.Invoke(false);
+                }
+                break;
+            case StateJumpTo:
+                // StateJumpTo::vfunc_3 (@0x1417d7090, statejumpto.cpp:99-117) with m_n10 0x29: a record carries no
+                // StateJumpToData (StateJumpTo has no vfunc_27, statejumpto.h:21-25; State::vfunc_27 returns null,
+                // state.cpp:767-770, so FUN_1417dc9a0 passes none, statemanager.cpp:641-651), so vfunc_4 starts no arc
+                // (statejumpto.cpp:52-80) and the first move goes to Idle (vfunc_59(1)). vfunc_9 does nothing for 0x29 and
+                // vfunc_5 nothing without the data.
+                ChangeState(StateIdle);
+                break;
             case StateIdle:
             case StateLand:
             case StateDead:
             case StateFallDamage:
             case StatePlayInstrument:
             case StateFishing:
-                // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing::vfunc_3
-                // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300): vfunc_68 with a zero move
+            case StateTalk:
+            case StateSummon:
+            case StateTreeWatering:
+            case StatePvpWinLose:
+            case StateWaitingSelect:
+            case StateReact:
+            case StateNurturing:
+                // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
+                // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact / StateNurturing::vfunc_3
+                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar)
+                // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
+                // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188,
+                // @0x140b8d900 statereact.cpp:174-190): vfunc_68 with a zero move (StateReact's 0x9f target check is
+                // MyPC's)
                 MoveBy(Vector3.Zero, dt);
                 break;
             case StateMicroGameRps:
@@ -2011,6 +2553,22 @@ public sealed class RemotePcStates
                 break;
             }
             case StateWalk: WalkFrame(); break;
+            case StateCrawl: CrawlFrame(); break;
+            case StateTalk: TalkFrame(); break;
+            case StateSummon:
+                // StateSummon::vfunc_9 (@0x1417f8060, statesummon.cpp:374-387): each frame by the sub, at FUN_1416713c0
+                if (Sub == SubSummonRide) pc.PlayNamed("Object_React_A", pc.AnimSpeed);
+                else if (Sub == SubSummonPet) pc.PlayNamed("Emotion_Pet_A", pc.AnimSpeed);
+                break;
+            case StateTreeWatering:
+                // StateTreeWatering::vfunc_9 (@0x140ad5a80): subs 0xa0 / 0xa1 play m_strAnim at FUN_1416713c0
+                if ((Sub == SubTreeWater || Sub == SubTreeEmotion) && WateringAnim.Length != 0) pc.PlayNamed(WateringAnim, pc.AnimSpeed);
+                break;
+            case StateDash: DashFrame(); break;
+            case StateSwimDash: SwimDashFrame(); break;
+            case StateRope: RopeFrame(); break;
+            case StateLadder: LadderFrame(); break;
+            case StateClimb: ClimbFrame(); break;
             case StateLand: LandFrame(); break;
             case StateFall:
                 // StateFall::vfunc_9 (statefall.cpp:193-226): touching down lands (the chair test is MyPC's)
@@ -2200,9 +2758,1207 @@ public sealed class RemotePcStates
         if (!pc.IsAction(key)) pc.PlayAction(key, 1f, false);
     }
 
+    // ---- StateRope (9) -----------------------------------------------------------------------------------------------
+
+    /// <summary>The field's ladders and ropes (null: none, so StateRope finds none and goes to StateIdle).</summary>
+    public IRemoteClimbs Climbs;
+    // m_pRope (-1 none), m_pos54 (the rope entity's position), m_pos48 (the position at the take), m_fAngle
+    int rope = -1;
+    Vector3 ropeBase, ropeFrom;
+    float ropeAngle;
+    // m_timer68 (the take) and m_timerA0 (a climb cycle's step), on the body clock
+    ClientTimer ropeTake, ropeStep;
+
+    /// <summary>Timer (timer.cpp:39-175) on <see cref="bodyTime"/>: Start, Reset, GetRatio, GetRatioDelta, IsRunning,
+    /// IsExpired. A reset timer is neither running nor expired, its ratio 0.</summary>
+    struct ClientTimer
+    {
+        double start;
+        int period;
+        float last;
+        public void Start(double now, int ms) { period = ms; last = 0f; start = now; }
+        public void Reset() { period = 0; last = 0f; }
+        readonly double Elapsed(double now) => period == 0 ? 0 : (now - start) * 1000.0;
+        public readonly bool Expired(double now) => period != 0 && Elapsed(now) >= period;
+        public readonly bool Running(double now) => period != 0 && Elapsed(now) < period;
+        public readonly float Ratio(double now) => Expired(now) ? 1f : (float)(Elapsed(now) / (period == 0 ? 1 : period));
+        public float RatioDelta(double now) { float d = Ratio(now) - last; last += d; return d; }
+    }
+
+    /// <summary>GameObject::GetForwardDirection (gameobject.cpp:662-676): -UNIT_Y turned by the Z rotation.</summary>
+    static Vector3 ForwardOf(float rotZ)
+    {
+        float a = rotZ * MathF.PI / 180f;
+        return new Vector3(MathF.Sin(a), -MathF.Cos(a), 0f);
+    }
+
+    /// <summary>The point 20 out from the rope at m_fAngle (FUN_1409f25a0 = sin for x, FUN_1409f2310 = cos for y,
+    /// autofindtaxistation.cpp:166-168), at <paramref name="z"/>.</summary>
+    Vector3 RopeGrip(float z) =>
+        new(20f * MathF.Sin(ropeAngle) + ropeBase.X, 20f * MathF.Cos(ropeAngle) + ropeBase.Y, z);
+
+    /// <summary>
+    /// StateRope::vfunc_4 (@0x1417e1170, statemanager.cpp:1222-1263): State::vfunc_4, StopJump, the take sub (0x38), the
+    /// step timer reset, the take timer 200 ms over the animation speed, the position kept, then the rope by
+    /// FUN_141659af0(3) (pc.cpp:3154-3165: a ladder, else a rope, 90 over the feet; none in cube mode). With one, its
+    /// position; a rope before the facing plane keeps the facing as the angle, one behind it turns the PC to it. Without
+    /// one, StateIdle. The shadow goes off (the input key timer m_time110 and the cube request are MyPC's vfunc_8).
+    /// The client turns the shadow off after the move to StateIdle too, so a PC that finds no rope stands in StateIdle
+    /// without a shadow until a state's exit shows it; here only a PC still on the rope hides it.
+    /// STILL-OPEN: IsInCubeMode (no rope in cube mode) is not read for another player.
+    /// </summary>
+    void RopeEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        pc.StopJump();
+        subs[StateRope] = SubRopeTake;
+        ropeStep.Reset();
+        ropeTake.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+        ropeFrom = pc.Position;
+        ropeBase = Vector3.Zero;
+        rope = -1;
+        if (Climbs != null)
+        {
+            rope = Climbs.Find(pc.Position, 3, false, 90f);
+            if (rope < 0) rope = Climbs.Find(pc.Position, 3, true, 90f);
+        }
+        if (rope < 0) { ChangeState(StateIdle); return; }
+        ropeBase = Climbs.Position(rope);
+        var forward = ForwardOf(pc.RotationZ);
+        // NiPlane(forward, pos).Distance(m_pos54) >= 0
+        if (Vector3.Dot(forward, ropeBase - pc.Position) >= 0f)
+            ropeAngle = -(pc.RotationZ * MathF.PI / 180f);    // DirectionToNegYawRadians(forward)
+        else
+        {
+            float yaw = RpsFacing(pc.Position, ropeBase);     // DirectionToYawDegrees(m_pos54 - pos)
+            ropeAngle = -(yaw * MathF.PI / 180f);
+            pc.RotationZ = yaw;
+        }
+        ShadowVisible?.Invoke(false);
+    }
+
+    /// <summary>
+    /// StateRope::vfunc_3 (@0x1417e1400, statemanager.cpp:1278-1339), on the record's move (vfunc_22): no rope does nothing.
+    /// The take moves from the kept position to 50 over the rope's base, 20 out at the angle, by the take timer's ratio
+    /// where the capsule fits, faces the rope and, at the timer's end, holds on (0x33). Holding on, up starts a climb up
+    /// from the idle or a cycle's end, down a climb down; a side input turns the angle 2 rad/s (left adds) and, with no
+    /// up or down, turns (0x37) with the step reset; a cycle's end with no input and no step left is the idle. Then the
+    /// step (<see cref="RopeStepLength"/>) along the rope (<see cref="RopeAlong"/>).
+    /// </summary>
+    void RopeMove(float dt)
+    {
+        if (rope < 0) return;
+        var input = MoveInput;
+        ref int sub = ref subs[StateRope];
+        if (sub == SubRopeTake)
+        {
+            var target = ropeFrom + (RopeGrip(ropeBase.Z + 50f) - ropeFrom) * ropeTake.Ratio(bodyTime);
+            if (!pc.CapsuleOverlapsAt(target)) pc.Position = target;
+            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+            if (ropeTake.Expired(bodyTime)) { ropeTake.Reset(); sub = SubRopeIdle; }
+        }
+        else
+        {
+            if (input.Y > 0f) { if (sub is SubRopeCycleEnd or SubRopeIdle) sub = SubRopeUp; }
+            else if (input.Y < 0f) sub = SubRopeDown;
+            if (input.X != 0f)
+            {
+                ropeAngle += input.X < 0f ? 2f * dt : -2f * dt;
+                if (MathF.Abs(input.Y) < 1e-6f) { sub = SubRopeTurn; ropeStep.Reset(); }   // IsNearlyEqual(y, 0)
+            }
+            if (sub == SubRopeCycleEnd && input == Vector2.Zero && !ropeStep.Running(bodyTime)) sub = SubRopeIdle;
+        }
+        RopeAlong(RopeStepLength(), input.X);
+    }
+
+    /// <summary>
+    /// StateRope::FUN_1417e1e60 (@0x1417e1e60, statemanager.cpp:1431-1482): a rope no longer climbable lets go (0x39) over
+    /// ground (GetGroundDistance unlimited). Climbing up, the step is 150 times the step timer's ratio since the last
+    /// frame; the next rope 150 over the feet is taken (SetRope: another one, its position), and without one the top
+    /// (50 over the base) ends the climb at the idle. Climbing down, the same with the rope 75 under the feet, and
+    /// without one the base drops the PC into StateFall.
+    /// </summary>
+    float RopeStepLength()
+    {
+        var pos = pc.Position;
+        ref int sub = ref subs[StateRope];
+        float step = 0f;
+        if (!Climbs.Usable(rope))
+        {
+            if (GroundDistance?.Invoke(0f) is float g && g != float.MaxValue) sub = SubRopeLetGo;
+        }
+        else if (sub == SubRopeUp)
+        {
+            step = 150f * ropeStep.RatioDelta(bodyTime);
+            int next = Climbs.Find(pos, 1, true, 150f);
+            if (next < 0)
+            {
+                if (pos.Z + step > ropeBase.Z + 50f) { sub = SubRopeIdle; ropeStep.Reset(); }
+            }
+            else SetRope(next);
+        }
+        else if (sub == SubRopeDown)
+        {
+            step = 150f * ropeStep.RatioDelta(bodyTime);
+            int next = Climbs.Find(pos, 2, true, 90f);
+            if (next < 0)
+            {
+                if (pos.Z - step < ropeBase.Z) { ChangeState(StateFall); return 0f; }
+            }
+            else SetRope(next);
+        }
+        return step;
+    }
+
+    /// <summary>StateRope::SetRope (@0x1417e1df0, statemanager.cpp:1419-1428): another rope than the held one, and its position.</summary>
+    void SetRope(int next)
+    {
+        if (rope >= 0 && rope != next) { rope = next; ropeBase = Climbs.Position(next); }
+    }
+
+    /// <summary>
+    /// StateRope::MoveAlongRope (@0x1417e20d0, statemanager.cpp:1485-1515): the step up or down; letting go steps down and
+    /// goes to StateFall; a side input puts the PC 20 out at the angle, facing the rope; the PC goes to the target where
+    /// the capsule fits.
+    /// </summary>
+    void RopeAlong(float dz, float turn)
+    {
+        var target = pc.Position;
+        int sub = subs[StateRope];
+        if (sub == SubRopeUp && dz != 0f) target.Z += dz;
+        else if (sub == SubRopeDown && dz != 0f) target.Z -= dz;
+        else if (sub == SubRopeLetGo)
+        {
+            target.Z -= dz;
+            ChangeState(StateFall);
+        }
+        if (turn != 0f)
+        {
+            var grip = RopeGrip(target.Z);
+            target.X = grip.X;
+            target.Y = grip.Y;
+            pc.RotationZ = -(ropeAngle * 180f / MathF.PI);
+        }
+        if (pc.Position != target && !pc.CapsuleOverlapsAt(target)) pc.Position = target;
+    }
+
+    /// <summary>StateRope::vfunc_9 (@0x1417e1ba0, statemanager.cpp:1374-1385): PlayAnimationById of the sub's action: the
+    /// idle POLE_IDLE, up POLE_UP, down POLE_DOWN, the turn POLE_TURN, the take POLE_TAKE; a cycle's end and letting go
+    /// play nothing.</summary>
+    void RopeFrame()
+    {
+        int act = subs[StateRope] switch
+        {
+            SubRopeIdle => ActPoleIdle,
+            SubRopeUp => ActPoleUp,
+            SubRopeDown => ActPoleDown,
+            SubRopeTurn => ActPoleTurn,
+            SubRopeTake => ActPoleTake,
+            _ => -1,
+        };
+        if (act >= 0 && !pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateRope::TextKeyEvent (@0x1417e1c70, statemanager.cpp:1388-1396): the "begin" key of POLE_UP or POLE_DOWN
+    /// starts the step timer, 400 ms over the animation speed (FUN_1417e23c0, :1518-1521).</summary>
+    void RopeTextKey(string key)
+    {
+        if (key == "begin" && (pc.SequenceOfAction(ActPoleUp) || pc.SequenceOfAction(ActPoleDown)))
+            ropeStep.Start(bodyTime, (int)(400f / pc.AnimSpeed));
+    }
+
+    /// <summary>StateRope::EndOfSequence (@0x1417e1d00, statemanager.cpp:1399-1416): the end of a climb cycle (POLE_UP or
+    /// POLE_DOWN) is the cycle's end with the animation stopped (FUN_14166e0a0), so the next cycle starts from 0; the end
+    /// of the turn or the take is the idle.</summary>
+    void RopeEndOfSequence(int action)
+    {
+        if (action is ActPoleUp or ActPoleDown)
+        {
+            subs[StateRope] = SubRopeCycleEnd;
+            pc.StopAnimation();
+        }
+        else if (action is ActPoleTurn or ActPoleTake) subs[StateRope] = SubRopeIdle;
+    }
+
+    // ---- StateLadder (8) ---------------------------------------------------------------------------------------------
+
+    // m_pLadder (-1 none), m_timerUp / m_timerDown (a climb cycle's step up / down), m_bUpFlip / m_bDownFlip (which
+    // hand leads the next cycle)
+    int ladder = -1;
+    ClientTimer ladderUp, ladderDown;
+    bool ladderUpFlip, ladderDownFlip;
+    // m_step0 (the take from below), m_step1 (the take from the top), m_step2 (the take from the air), m_step3 (the
+    // landing at the top)
+    LadderStep ladderTakeUp, ladderTakeDown, ladderTakeAir, ladderLand;
+
+    /// <summary>Unk_LadderStep (stateladder.cpp:96-123): three points and a timer; FUN_1417d79e0 sets the points with the
+    /// timer reset, FUN_1417d7a60 clears them, FUN_1417d7ad0 starts the timer, FUN_1417d7b00 is its ratio.</summary>
+    struct LadderStep
+    {
+        public Vector3 A, B, C;
+        public ClientTimer Timer;
+        public void Set(Vector3 a, Vector3 b, Vector3 c) { Timer.Reset(); A = a; B = b; C = c; }
+        public void Clear() => Set(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+    }
+
+    /// <summary>
+    /// StateLadder::vfunc_4 (@0x1417d7ce0, stateladder.cpp:140-203): State::vfunc_4, StopJump, both step timers reset, the
+    /// four steps cleared, the hands back. The take sub picks the side (from below 0x2f: 1, from the top 0x30: 2, else 3)
+    /// for FUN_141659af0 (a ladder, else a rope, 90 over the feet). With one the PC faces it (its Z rotation + 180 in whole
+    /// degrees, as the rotation and the target yaw), its base is the entity's position less the new facing times
+    /// its extrude offset at the rung height (<see cref="LadderRung"/>), and the take starts: from below a straight
+    /// 150 ms move to the base, from the top a 200 ms move over the base at the feet' height then down to it, from the
+    /// air (any other sub, which becomes 0x31) a straight 100 ms move. Without one, StateIdle. The shadow goes off.
+    /// The client turns the shadow off after the move to StateIdle too (as <see cref="RopeEnter"/>); here only a PC
+    /// on the ladder hides it. MyPC's input timer (m_timerPos) and the cube request are not another player's.
+    /// </summary>
+    void LadderEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        pc.StopJump();
+        ladderUp.Reset();
+        ladderDown.Reset();
+        ladderTakeUp.Clear();
+        ladderTakeDown.Clear();
+        ladderTakeAir.Clear();
+        ladderLand.Clear();
+        ladderUpFlip = ladderDownFlip = false;
+        ref int sub = ref subs[StateLadder];
+        int side = sub == SubLadderTakeUp ? 1 : sub == SubLadderTakeDown ? 2 : 3;
+        ladder = -1;
+        if (Climbs != null)
+        {
+            ladder = Climbs.Find(pc.Position, side, false, 90f);
+            if (ladder < 0) ladder = Climbs.Find(pc.Position, side, true, 90f);
+        }
+        if (ladder < 0) { ChangeState(StateIdle); return; }
+        float rot = WholeDegrees(Climbs.Yaw(ladder) + 180f);  // FUN_140291bc0 (commonutil.cpp:1527-1533)
+        SetRotationAndTargetYaw(rot);
+        var basePos = Climbs.Position(ladder) - ForwardOf(rot) * Climbs.Extrude(ladder);
+        basePos.Z = LadderRung(ladder);
+        var pos = pc.Position;
+        var mid = new Vector3(basePos.X, basePos.Y, pos.Z);
+        ladderTakeUp.Set(pos, Vector3.Zero, basePos);
+        ladderLand.Set(pos, mid, basePos);
+        ladderTakeDown.Set(pos, mid, basePos);
+        ladderTakeAir.Set(pos, Vector3.Zero, basePos);
+        if (sub == SubLadderTakeUp) ladderTakeUp.Timer.Start(bodyTime, 150);
+        else if (sub == SubLadderTakeDown) ladderTakeDown.Timer.Start(bodyTime, 200);
+        else
+        {
+            sub = SubLadderTakeAir;
+            ladderTakeAir.Timer.Start(bodyTime, 100);
+        }
+        ShadowVisible?.Invoke(false);
+    }
+
+    /// <summary>NormalizeDegrees (@0x140291b70, commonutil.cpp:1518-1525) as FUN_140291bc0 applies it: the whole degrees
+    /// (truncated) into [0, 360).</summary>
+    static float WholeDegrees(float deg)
+    {
+        int n = (int)deg % 360;
+        if (n < 0) n += 360;
+        return n;
+    }
+
+    /// <summary>StateLadder::FUN_1417d9880 (@0x1417d9880, stateladder.cpp:563-577): of the rungs 56 and 131 over the
+    /// entity's position, the one whose offset from the hands (90 over the feet) is the smaller, less 5.</summary>
+    float LadderRung(int climb)
+    {
+        float above = pc.Position.Z + 90f, at = Climbs.Position(climb).Z;
+        float near = MathF.Abs(above - at + 56f), far = MathF.Abs(above - at + 131f);
+        return (near < far ? at + 56f : at + 131f) - 5f;
+    }
+
+    /// <summary>
+    /// StateLadder::vfunc_3 (@0x1417d8370, stateladder.cpp:219-243), on the record's move (vfunc_22): no ladder does
+    /// nothing. A climb cycle whose step is over puts the PC where it is and holds on (0x2a); holding on, up climbs up and
+    /// down climbs down; then the step (<see cref="LadderClimb"/>) places the PC (<see cref="LadderPlace"/>).
+    /// </summary>
+    void LadderMove()
+    {
+        if (ladder < 0) return;
+        ref int sub = ref subs[StateLadder];
+        if (sub == SubLadderUp && !ladderUp.Running(bodyTime)) { LadderPlace(0f); sub = SubLadderIdle; }
+        if (sub == SubLadderDown && !ladderDown.Running(bodyTime)) { LadderPlace(0f); sub = SubLadderIdle; }
+        if (sub == SubLadderIdle)
+        {
+            float y = MoveInput.Y;
+            if (y > 0f) sub = SubLadderUp;
+            else if (y < 0f) sub = SubLadderDown;
+        }
+        LadderPlace(LadderClimb());
+    }
+
+    /// <summary>StateLadder::FUN_1417d8b20 (@0x1417d8b20, stateladder.cpp:347-367): the ladder 90 over (side 1) or 75 under
+    /// (side 2) the feet, -1 for none or for another one turned otherwise than the held one.</summary>
+    int NextLadder(int side)
+    {
+        int found = Climbs.Find(pc.Position, side, false, 90f);
+        if (found < 0) return -1;
+        if (found != ladder && Climbs.Yaw(found) != Climbs.Yaw(ladder)) return -1;
+        return found;
+    }
+
+    /// <summary>
+    /// StateLadder::UpdateClimb (@0x1417d8c00, stateladder.cpp:370-470): a ladder no longer climbable lets go (0x32) over
+    /// ground (GetGroundDistance unlimited). Climbing up, the step is 75 times the up timer's ratio since the last frame;
+    /// the next ladder up is taken, and without one the top (<see cref="LadderTop"/>, 5 over the hit, none: no step)
+    /// within 150 of the stepped feet where the capsule fits starts the 200 ms landing over it (0x2d), else the PC holds
+    /// on. Climbing down, the same with the down timer and the next ladder down; without one, ground under the feet
+    /// that the step reaches lands at the bottom (0x2e, the PC lifted 1 over it when below), else a step under the
+    /// ladder's position drops the PC into StateFall; with no ground at all the bottom is the ladder's position.
+    /// </summary>
+    float LadderClimb()
+    {
+        ref int sub = ref subs[StateLadder];
+        float move = 0f;
+        if (!Climbs.Usable(ladder))
+        {
+            if (GroundDistance?.Invoke(0f) is float g && g != float.MaxValue) sub = SubLadderLetGo;
+        }
+        else if (sub == SubLadderUp)
+        {
+            move = 75f * ladderUp.RatioDelta(bodyTime);
+            int next = NextLadder(1);
+            if (next < 0)
+            {
+                if (LadderTop() is not Vector3 top) return 0f;
+                top.Z += 5f;
+                var pos = pc.Position;
+                pos.Z += move;
+                if (Vector3.Distance(pos, top) > 150f) sub = SubLadderIdle;
+                else if (!pc.CapsuleOverlapsAt(top))
+                {
+                    ladderLand.Set(pos, new Vector3(pos.X, pos.Y, top.Z), top);
+                    ladderLand.Timer.Start(bodyTime, 200);
+                    sub = SubLadderUpLand;
+                }
+                else sub = SubLadderIdle;
+            }
+            else if (next != ladder) ladder = next;
+        }
+        else if (sub == SubLadderDown)
+        {
+            move = 75f * ladderDown.RatioDelta(bodyTime);
+            int next = NextLadder(2);
+            if (next < 0)
+            {
+                var pos = pc.Position;
+                float at = Climbs.Position(ladder).Z;
+                if (GroundDistance?.Invoke(0f) is float g)
+                {
+                    float hit = pos.Z - g;
+                    if (pos.Z - move <= hit && g != float.MaxValue)
+                    {
+                        sub = SubLadderDownLand;
+                        if (pos.Z < hit) pc.Position = new Vector3(pos.X, pos.Y, hit + 1f);
+                    }
+                    else if (pos.Z - move <= at) ChangeState(StateFall);
+                }
+                else if (MathF.Abs(pos.Z - at) <= 1e-6f) sub = SubLadderDownLand;   // IsNearlyEqual
+            }
+            else if (next != ladder) ladder = next;
+        }
+        return move;
+    }
+
+    /// <summary>StateLadder::FUN_1417d99e0 (@0x1417d99e0, stateladder.cpp:580-597): the hit of an unlimited ray straight
+    /// down from 75 ahead of the feet and 500 over them, on groups 0x201 with the PC left out; null for none (ZERO).</summary>
+    Vector3? LadderTop()
+    {
+        var from = pc.Position + ForwardOf(pc.RotationZ) * 75f;
+        from.Z += 500f;
+        return pc.CastDown(from, 0x201) is Vector3 hit && hit != Vector3.Zero ? hit : null;
+    }
+
+    /// <summary>
+    /// StateLadder::FUN_1417d9240 (@0x1417d9240, stateladder.cpp:473-560): climbing up or down steps the feet; letting go
+    /// steps down and goes to StateFall; the landing at the top goes to the point over the top in the first half of its
+    /// timer, to the top in the second, and at the end stands there in StateIdle; the takes from below and from the air
+    /// move straight to the base, the take from the top over it then down, and at the end hold on (0x2a). Any other sub
+    /// leaves the PC where it is. The position is set without a capsule test (vfunc_19).
+    /// </summary>
+    void LadderPlace(float dist)
+    {
+        var pos = pc.Position;
+        ref int sub = ref subs[StateLadder];
+        switch (sub)
+        {
+            case SubLadderUp: pos.Z += dist; break;
+            case SubLadderDown: pos.Z -= dist; break;
+            case SubLadderLetGo:
+                pos.Z -= dist;
+                ChangeState(StateFall);
+                break;
+            case SubLadderUpLand:
+            {
+                float r = ladderLand.Timer.Ratio(bodyTime);
+                if (r <= 0.5f) pos = ladderLand.A + (ladderLand.B - ladderLand.A) * (r * 2f);
+                else if (r < 1f) pos = ladderLand.B + (ladderLand.C - ladderLand.B) * ((r - 0.5f) * 2f);
+                else if (r == 1f)
+                {
+                    pos = ladderLand.C;
+                    ChangeState(StateIdle);
+                }
+                break;
+            }
+            case SubLadderTakeUp:
+            {
+                float r = ladderTakeUp.Timer.Ratio(bodyTime);
+                if (r == 1f) { pos = ladderTakeUp.C; sub = SubLadderIdle; }
+                else pos = ladderTakeUp.A + (ladderTakeUp.C - ladderTakeUp.A) * r;
+                break;
+            }
+            case SubLadderTakeDown:
+            {
+                float r = ladderTakeDown.Timer.Ratio(bodyTime);
+                if (r <= 0.5f) pos = ladderTakeDown.A + (ladderTakeDown.B - ladderTakeDown.A) * (r * 2f);
+                else if (r < 1f) pos = ladderTakeDown.B + (ladderTakeDown.C - ladderTakeDown.B) * ((r - 0.5f) * 2f);
+                else if (r == 1f) { pos = ladderTakeDown.C; sub = SubLadderIdle; }
+                break;
+            }
+            case SubLadderTakeAir:
+            {
+                float r = ladderTakeAir.Timer.Ratio(bodyTime);
+                if (r == 1f) { pos = ladderTakeAir.C; sub = SubLadderIdle; }
+                else pos = ladderTakeAir.A + (ladderTakeAir.C - ladderTakeAir.A) * r;
+                break;
+            }
+            default:
+                return;
+        }
+        pc.Position = pos;
+    }
+
+    /// <summary>StateLadder::vfunc_9 (@0x1417d86d0, stateladder.cpp:266-308): PlayAnimationById of the sub's action: holding
+    /// on LADDER_IDLE with the hands back; up LADDER_L_UP or LADDER_R_UP and down LADDER_L_DOWN or LADDER_R_DOWN by the
+    /// leading hand; the landings LADDER_UP_LAND and LADDER_DOWN_LAND; the takes from the top LADDER_DOWN_TAKE and from
+    /// below LADDER_UP_TAKE; the take from the air and letting go play nothing.</summary>
+    void LadderFrame()
+    {
+        int act;
+        switch (subs[StateLadder])
+        {
+            case SubLadderIdle: act = ActLadderIdle; ladderUpFlip = ladderDownFlip = false; break;
+            case SubLadderUp: act = ladderUpFlip ? ActLadderLUp : ActLadderRUp; break;
+            case SubLadderDown: act = ladderDownFlip ? ActLadderLDown : ActLadderRDown; break;
+            case SubLadderUpLand: act = ActLadderUpLand; break;
+            case SubLadderDownLand: act = ActLadderDownLand; break;
+            case SubLadderTakeDown: act = ActLadderDownTake; break;
+            case SubLadderTakeUp: act = ActLadderUpTake; break;
+            default: return;
+        }
+        if (!pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateLadder::TextKeyEvent (@0x1417d8840, stateladder.cpp:311-324): the "begin" key of a climb up starts the
+    /// up timer, of a climb down the down timer, 200 ms over the animation speed.</summary>
+    void LadderTextKey(string key)
+    {
+        if (key != "begin") return;
+        if (pc.SequenceOfAction(ActLadderLUp) || pc.SequenceOfAction(ActLadderRUp))
+            ladderUp.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+        else if (pc.SequenceOfAction(ActLadderLDown) || pc.SequenceOfAction(ActLadderRDown))
+            ladderDown.Start(bodyTime, (int)(200f / pc.AnimSpeed));
+    }
+
+    /// <summary>StateLadder::EndOfSequence (@0x1417d8980, stateladder.cpp:327-344): the end of a climb cycle with the move
+    /// still up or down stops the animation (FUN_14166e0a0), so the next cycle starts from 0, and the other hand leads
+    /// it; the end of LADDER_DOWN_LAND is StateIdle.</summary>
+    void LadderEndOfSequence(int action)
+    {
+        if (action is ActLadderLUp or ActLadderRUp)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            ladderUpFlip = !ladderUpFlip;
+        }
+        else if (action is ActLadderLDown or ActLadderRDown)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            ladderDownFlip = !ladderDownFlip;
+        }
+        else if (action == ActLadderDownLand) ChangeState(StateIdle);
+    }
+
+    // ---- StateClimb (0x1d) -------------------------------------------------------------------------------------------
+
+    bool climbAltUp, climbAltSide;
+    float climbHang;   // m_timerHang's run since its last start (100 ms)
+    float climbDt;     // the last frame's time (CMainSystem::GetLastGameTimeDelta for the text key's move)
+
+    /// <summary>
+    /// StateClimb::vfunc_4 (@0x1417bc180, state.cpp:1029-1056): StateMoveSkill::vfunc_4 (State::vfunc_4, then without a
+    /// level row of the record's skill the fallback, StateIdle, state.cpp:1008), the alt flags and the hang timer reset, the
+    /// shadow off, the sub the take from below (0x60) when PC::FUN_14165b500(1) finds a wall ahead (which puts the feet
+    /// 28 off it facing it, pc.cpp:3874-3877) and the take from the top (0x61) otherwise, then StopJump. The record's sub
+    /// gives way to it, as in the client.
+    /// </summary>
+    void ClimbEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        // Deviation: the client's StateMoveSkill::vfunc_4 sends the PC to its fallback (StateIdle) and then runs the rest of
+        // this enter, so that PC idles with its shadow off; the port stops here and keeps the shadow on
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel)) { ChangeState(StateIdle); return; }
+        climbAltUp = climbAltSide = false;
+        climbHang = 0f;
+        ShadowVisible?.Invoke(false);
+        if (pc.ClimbWallAhead(pc.Position, pc.RotationZ) is var (feet, rot))
+        {
+            pc.Position = feet;
+            SetRotationAndTargetYaw(rot);
+            subs[StateClimb] = SubClimbTakeUp;
+        }
+        else subs[StateClimb] = SubClimbTakeDown;
+        pc.StopJump();
+    }
+
+    /// <summary>
+    /// StateClimb::vfunc_3 (@0x1417bc390, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
+    /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
+    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), moves any climbing
+    /// PC by its input while the viewer's own CMouseController has a move; that path is not ported. FUN_1417bd6c0 (a marker
+    /// ceiling or floor ends the climb) is not ported here nor for the own player.
+    /// </summary>
+    void ClimbMove(float dt)
+    {
+        climbDt = dt;
+        ClimbPhaseFromInput();
+        ClimbByPhase(dt);
+        if (Cur == StateClimb) ClimbCheck();
+    }
+
+    /// <summary>StateClimb::UpdatePhaseFromInput (@0x1417bdee0, state.cpp:1392-1430): the takes, over the top and the landing
+    /// keep their sub; otherwise the move input (x left, y up; x reversed when facing -Y or -X) picks hanging, up, down,
+    /// left, right or a diagonal.</summary>
+    void ClimbPhaseFromInput()
+    {
+        ref int sub = ref subs[StateClimb];
+        if (sub is SubClimbTakeUp or SubClimbOverTop or SubClimbTakeDown or SubClimbDownLand) return;
+        var input = MoveInput;
+        var f = ForwardOf(pc.RotationZ);
+        if (f.Y < -0.999f || f.X < -0.999f) input.X = -input.X;
+        if (input == Vector2.Zero) sub = SubClimbHang;
+        else if (input.X == 0f) { if (input.Y > 0f) sub = SubClimbUp; else if (input.Y < 0f) sub = SubClimbDown; }
+        else if (input.Y == 0f) { if (input.X > 0f) sub = SubClimbLeft; else if (input.X < 0f) sub = SubClimbRight; }
+        else if (input.Y > 0f) sub = input.X > 0f ? SubClimbUpLeft : SubClimbUpRight;
+        else sub = input.X > 0f ? SubClimbDownLeft : SubClimbDownRight;
+    }
+
+    /// <summary>
+    /// StateClimb::MoveByPhase (@0x1417be120, state.cpp:1433-1492) with MoveUp / MoveDown / MoveLeft / MoveRight
+    /// (state.cpp:1497-1529): up at climbSpeedV while a wall is in front of the hands, down at climbSpeedV, sideways at
+    /// climbSpeedH while a cube is 30 to that side; over the top 170 up and 105 forward per second, the take from the top
+    /// 170 down per second; hanging, each 100 ms with no wall in front goes to StateIdle. All move by vfunc_68 with no
+    /// gravity (the last argument 1).
+    /// </summary>
+    void ClimbByPhase(float dt)
+    {
+        climbHang += dt;
+        float v = pc.ClimbSpeedV, h = pc.ClimbSpeedH;
+        switch (subs[StateClimb])
+        {
+            case SubClimbUp: ClimbUp(v, dt); break;
+            case SubClimbDown: ClimbStep(new Vector3(0, 0, -v * dt), dt); break;
+            case SubClimbLeft: ClimbSide(true, h, dt); break;
+            case SubClimbRight: ClimbSide(false, h, dt); break;
+            case SubClimbUpLeft: ClimbUp(v, dt); ClimbSide(true, h, dt); break;
+            case SubClimbUpRight: ClimbUp(v, dt); ClimbSide(false, h, dt); break;
+            case SubClimbDownLeft: ClimbStep(new Vector3(0, 0, -v * dt), dt); ClimbSide(true, h, dt); break;
+            case SubClimbDownRight: ClimbStep(new Vector3(0, 0, -v * dt), dt); ClimbSide(false, h, dt); break;
+            case SubClimbOverTop: ClimbStep((new Vector3(0, 0, 170f) + ForwardOf(pc.RotationZ) * 105f) * dt, dt); break;
+            case SubClimbTakeDown: ClimbStep(new Vector3(0, 0, -170f * dt), dt); break;
+            case SubClimbHang:
+                if (climbHang >= 0.1f)
+                {
+                    climbHang = 0f;
+                    if (!pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ChangeState(StateIdle);
+                }
+                break;
+        }
+    }
+
+    void ClimbUp(float v, float dt)
+    {
+        if (pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ClimbStep(new Vector3(0, 0, v * dt), dt);
+    }
+
+    // kLeft = -facing x Z, kRight = facing x Z
+    void ClimbSide(bool left, float h, float dt)
+    {
+        if (!pc.ClimbSideCube(pc.Position, pc.RotationZ, left)) return;
+        var f = ForwardOf(pc.RotationZ);
+        var right = new Vector3(f.Y, -f.X, 0f);
+        ClimbStep((left ? -right : right) * h * dt, dt);
+    }
+
+    void ClimbStep(Vector3 move, float dt) => MoveBy(move, dt, noVelocity: true);
+
+    /// <summary>
+    /// StateClimb::FUN_1417bda60 (@0x1417bda60, state.cpp:1340-1390): climbing down, ground within 5 lands (0x62); climbing
+    /// up, a climbable wall ahead keeps the climb, or goes over the top (0x5f) when the top rays find no more wall; hanging,
+    /// over the top and the takes stop here. Otherwise FUN_1417bd310: a wall at +54 turns the PC to face it, none lets go
+    /// (StopJump, StateFall).
+    /// </summary>
+    void ClimbCheck()
+    {
+        ref int sub = ref subs[StateClimb];
+        var feet = pc.Position;
+        float rot = pc.RotationZ;
+        switch (sub)
+        {
+            case SubClimbDown or SubClimbDownLeft or SubClimbDownRight:
+                if (GroundDistance?.Invoke(5f) != null) { sub = SubClimbDownLand; return; }
+                break;
+            case SubClimbUp or SubClimbUpLeft or SubClimbUpRight:
+                if (pc.ClimbableWallAhead(feet, rot))
+                {
+                    if (pc.ClimbTopClear(feet, rot)) sub = SubClimbOverTop;
+                    return;
+                }
+                break;
+            case SubClimbHang or SubClimbOverTop or SubClimbTakeUp or SubClimbTakeDown:
+                return;
+        }
+        if (pc.ClimbWallFacing(feet, rot) is float face) SetRotationAndTargetYaw(face);
+        else
+        {
+            pc.StopJump();
+            ChangeState(StateFall);
+        }
+    }
+
+    /// <summary>StateClimb::vfunc_9 (@0x1417bc6e0, state.cpp:1106-1145): PlayAnimationById of the sub's action: hanging
+    /// CLIMB_IDLE with the alt flags reset; up CLIMB_L_UP or CLIMB_R_UP and down CLIMB_L_DOWN or CLIMB_R_DOWN by the alt
+    /// flags; left CLIMB_L_CENTER, right CLIMB_R_CENTER; over the top CLIMB_UP_LAND, the takes CLIMB_UP_TAKE and
+    /// CLIMB_DOWN_TAKE, the landing CLIMB_DOWN_LAND.</summary>
+    void ClimbFrame()
+    {
+        int act;
+        switch (subs[StateClimb])
+        {
+            case SubClimbHang: act = ActClimbIdle; climbAltUp = climbAltSide = false; break;
+            case SubClimbUp or SubClimbUpLeft or SubClimbUpRight: act = climbAltUp ? ActClimbLUp : ActClimbRUp; break;
+            case SubClimbDown or SubClimbDownLeft or SubClimbDownRight: act = climbAltSide ? ActClimbLDown : ActClimbRDown; break;
+            case SubClimbLeft: act = ActClimbLCenter; break;
+            case SubClimbRight: act = ActClimbRCenter; break;
+            case SubClimbOverTop: act = ActClimbUpLand; break;
+            case SubClimbTakeUp: act = ActClimbUpTake; break;
+            case SubClimbTakeDown: act = ActClimbDownTake; break;
+            case SubClimbDownLand: act = ActClimbDownLand; break;
+            default: return;
+        }
+        if (!pc.IsAction(act)) pc.PlayAction(act, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateClimb::TextKeyEvent (@0x1417bc8a0, state.cpp:1148-1157): "upLanding" in CLIMB_UP_LAND moves the PC 2
+    /// along its facing (vfunc_68 with no gravity).</summary>
+    void ClimbTextKey(string key)
+    {
+        if (key == "upLanding" && pc.SequenceOfAction(ActClimbUpLand)) MoveBy(ForwardOf(pc.RotationZ) * 2f, climbDt, noVelocity: true);
+    }
+
+    /// <summary>StateClimb::EndOfSequence (@0x1417bc9b0, state.cpp:1160-1186): the end of a climb up or down cycle with the
+    /// move still up or down stops the animation (FUN_14166e0a0), so the next cycle starts from 0, and the other hand
+    /// leads it; a sideways cycle with the move still sideways stops too; CLIMB_UP_LAND's end climbs over the top, the
+    /// takes' end hangs, CLIMB_DOWN_LAND's end is StateIdle.</summary>
+    void ClimbEndOfSequence(int action)
+    {
+        ref int sub = ref subs[StateClimb];
+        if (action is ActClimbLUp or ActClimbRUp)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            climbAltUp = !climbAltUp;
+        }
+        else if (action is ActClimbLDown or ActClimbRDown)
+        {
+            if (MoveInput.Y != 0f) pc.StopAnimation();
+            climbAltSide = !climbAltSide;
+        }
+        else if (action is ActClimbLCenter or ActClimbRCenter) { if (MoveInput.X != 0f) pc.StopAnimation(); }
+        else if (action == ActClimbUpLand) ClimbOverTop();
+        else if (action is ActClimbUpTake or ActClimbDownTake) sub = SubClimbHang;
+        else if (action == ActClimbDownLand) ChangeState(StateIdle);
+    }
+
+    /// <summary>StateClimb::ClimbOverTop (@0x1417beb40, state.cpp:1571-1593): the ground GetGroundDistance finds within 150
+    /// under a point 90 + 1 + 2 above the feet and 52 ahead (less the 2 margin; none: that point's height) at the feet's
+    /// x and y, then StateIdle. The camera shake is MyPC's (FUN_1417b84b0).</summary>
+    void ClimbOverTop()
+    {
+        var pos = pc.Position;
+        var probe = pos + new Vector3(0, 0, 90f + 1f + 2f) + ForwardOf(pc.RotationZ) * 52f;
+        float dist = 0f;
+        if (pc.CastDown(probe, 0x389) is Vector3 hit && probe.Z - hit.Z <= 150f) dist = probe.Z - hit.Z - 2f;
+        pc.Position = new Vector3(pos.X, pos.Y, probe.Z - dist);
+        ChangeState(StateIdle);
+    }
+
+    // ---- StateCrawl (3) and StateDash (0x14) ---------------------------------------------------------------------------
+
+    /// <summary>
+    /// StateSwimDash::vfunc_4 (@0x1417fb670, stateswimdash.cpp:92-99): StateMoveSkill::vfunc_4 (statemanager.cpp:670-690):
+    /// State::vfunc_4, then, when vfunc_38 finds no level row of the record's skill and level (FUN_1417df370), the fallback
+    /// StateSwim (m_nFallbackState 0x1b, stateswimdash.cpp:82) at once; then FUN_1417fbec0 starts the dash effect, on the
+    /// fallback's path too, where it stays kept on the left state until its next exit or the PC is freed. SendRequestCube is
+    /// MyPC's (FUN_1417b84b0).
+    /// </summary>
+    void SwimDashEnter()
+    {
+        pc.AnimSpeed = 1f;                                // State::vfunc_4 -> State::vfunc_10
+        if (HasSkillLevel != null && !HasSkillLevel(pendingMoveSkill, pendingMoveLevel))
+            ChangeState(StateSwim);                       // FUN_1417df370: vfunc_59(m_nFallbackState)
+        SwimTubes.StartDash();
+    }
+
+    /// <summary>
+    /// StateSwimDash::vfunc_3 (@0x1417fb730, stateswimdash.cpp:111-127): FUN_1417df6a0 (the EP and skill use checks) is
+    /// MyPC's and true for another PC, vfunc_63 is 1 for it (pcbase.cpp:1248); the move direction (CalcMoveDirectionNoYaw)
+    /// at the speed it has now (vfunc_95), then the speed set to Client::Constants SwimDashSpeed, so the first frame moves
+    /// at the speed the left state's exit set; the controller's velocity and the frame's move.
+    /// </summary>
+    void SwimDashMove(float dt)
+    {
+        var v = MoveDirection() * EffectiveSpeed;
+        Speed = pc.SwimDashSpeed;
+        pc.SetVelocity(v);
+        MoveBy(v * dt, dt);
+    }
+
+    /// <summary>
+    /// StateSwimDash::vfunc_9 (@0x1417fbb50, stateswimdash.cpp:167-189): unless the sequence playing is of WATER_DASH (0x32,
+    /// FUN_14166de90), WATER_DASH at the rate of vfunc_10(vfunc_95, swim speed m_w, walk speed m_y) (:184); a start of it
+    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). STILL-OPEN: the costume's swim name
+    /// (PC::GetSwimAnimName), as for StateSwim.
+    /// </summary>
+    void SwimDashFrame()
+    {
+        if (pc.SequenceOfAction(ActWaterDash)) return;
+        pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
+        if (pc.PlayAction(ActWaterDash, pc.AnimSpeed, false)) SwimTubes.StartDash();
+    }
+
+    /// <summary>
+    /// StateCrawl::vfunc_3 (@0x1417bf080, state.cpp:1660-1674): vfunc_63 is 1 for a PC that is not MyPC
+    /// (pcbase.cpp:1248, m_unk_158 0). In the crawl sub (0x1c) the move direction (CalcMoveDirectionNoYaw) at vfunc_95
+    /// while the sequence is between its begin_crawling and end_crawling keys, else at 0.0001 m/s, as the controller's
+    /// velocity and the frame's move; the still sub (0x1b) moves by zero.
+    /// </summary>
+    void CrawlMove(float dt)
+    {
+        var move = Vector3.Zero;
+        if (subs[StateCrawl] == 0x1c)
+        {
+            var dir = MoveDirection();
+            float speed = crawling ? EffectiveSpeed : 0.01f;   // 0.0001 m/s in units
+            pc.SetVelocity(dir * speed);
+            move = dir * (speed * dt);
+        }
+        MoveBy(move, dt);
+    }
+
+    /// <summary>
+    /// StateCrawl::vfunc_9 (@0x1417bf3f0, state.cpp:1697-1731): on water StateSwim, in the air past the fall delay
+    /// StateFall; the still sub (0x1b) plays CRAWL_IDLE (0x20), the crawl sub plays Prostrate_Crawl_A, or
+    /// Prostrate_Crawl_B for a female PC (GetGender 1), by name, setting the speed to 0.807 or 0.84 m/s when the name is
+    /// not the one playing (FUN_14166dc50). The input test of vfunc_8 that changes the sub is MyPC's (mypc.cpp:2966): a
+    /// remote PC's sub comes from its records.
+    /// </summary>
+    void CrawlFrame()
+    {
+        if (pc.OnWater) { ChangeState(StateSwim); return; }
+        int delay = Ms(MathF.Sqrt(3f / MathF.Abs(pc.Gravity / 100f)));
+        if (pc.InAirFor(delay)) { ChangeState(StateFall); return; }
+        switch (subs[StateCrawl])
+        {
+            case 0x1b:
+                if (!pc.IsAction(ActCrawlIdle)) pc.PlayAction(ActCrawlIdle, pc.AnimSpeed, false);
+                break;
+            case 0x1c:
+            {
+                string name = pc.Gender == 1 ? CrawlFemale : CrawlMale;
+                if (!pc.IsNamed(name))
+                {
+                    Speed = name == CrawlMale ? 80.7f : 84f;
+                    pc.PlayNamed(name, pc.AnimSpeed);
+                }
+                break;
+            }
+        }
+    }
+    const string CrawlMale = "Prostrate_Crawl_A", CrawlFemale = "Prostrate_Crawl_B";
+
+    /// <summary>
+    /// A text key of the body's sequence: StateCrawl::TextKeyEvent (@0x1417bf760, state.cpp:1734-1743), in a sequence of
+    /// CRAWL_CRAWLING (0x21, FUN_14166de90) begin_crawling starts the crawl's move and end_crawling stops it.
+    /// </summary>
+    public void StateTextKey(string key)
+    {
+        if (Cur == StateRope) { RopeTextKey(key); return; }
+        if (Cur == StateLadder) { LadderTextKey(key); return; }
+        if (Cur == StateClimb) { ClimbTextKey(key); return; }
+        if (Cur != StateCrawl || !pc.SequenceOfAction(ActCrawlCrawling)) return;
+        if (key == "begin_crawling") crawling = true;
+        else if (key == "end_crawling") crawling = false;
+    }
+
+    /// <summary>
+    /// StateDash::vfunc_4 (@0x1417bf9f0, state.cpp:1782-1797): the distance cleared, the position and the facing
+    /// (GetForwardDirection: -UNIT_Y turned by the Z rotation) kept, the speed 20 m/s, the jump stopped, the stop timer
+    /// disarmed, then the dash effect (GetCommonResource()-&gt;m_strDashEffect) inserted on the PC.
+    /// </summary>
+    void DashEnter()
+    {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10 (state.cpp:1784)
+        dashDist = 0f;
+        dashLast = pc.Position;
+        float z = pc.RotationZ * 3.1415927f / 180f;
+        dashDir = new Vector3(MathF.Sin(z), -MathF.Cos(z), 0);
+        Speed = 2000f;
+        pc.StopJump();
+        dashStopDuration = -1f;
+        if (DashEffect.Length != 0) InsertEffect?.Invoke(DashEffect);
+    }
+
+    /// <summary>
+    /// StateDash::vfunc_3 (@0x1417bfbd0, state.cpp:1807-1848): in the rush (0x1d) and the hit rush (0x20) the facing at
+    /// vfunc_95; a step under 2 units (a frame at the client's 60 fps) is blocked and goes to StateIdle, touching the
+    /// ground starts the skid (0x1f), 600 units past the start goes on (0x1e) until the ground. The skid moves at full
+    /// speed until the stop timer is armed, then at 20 m/s times (1 - its ratio), and not at all once it ran out.
+    /// </summary>
+    void DashMove(float dt)
+    {
+        int sub = subs[StateDash];
+        switch (sub)
+        {
+            case 0x1d:
+            case 0x20:
+            {
+                MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                var p = pc.Position;
+                float step = MathF.Sqrt((p.X - dashLast.X) * (p.X - dashLast.X) + (p.Y - dashLast.Y) * (p.Y - dashLast.Y));
+                dashDist += step;
+                dashLast = p;
+                if (step < DashMinStep * dt * 60f) ChangeState(StateIdle);
+                else if (pc.OnGround) subs[StateDash] = 0x1f;
+                else if (dashDist >= 600f) subs[StateDash] = 0x1e;
+                break;
+            }
+            case 0x1e:
+                if (pc.OnGround) subs[StateDash] = 0x1f;
+                else MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                break;
+            case 0x1f:
+                if (dashStopDuration < 0f) MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                else if (dashStopElapsed < dashStopDuration)
+                {
+                    dashStopElapsed += dt;
+                    Speed = 2000f * (1f - MathF.Min(dashStopElapsed / dashStopDuration, 1f));
+                    MoveBy(dashDir * (EffectiveSpeed * dt), dt);
+                }
+                break;
+        }
+    }
+    /// <summary>StateDash::vfunc_3's blocked step (units per client frame).</summary>
+    const float DashMinStep = 2f;
+
+    /// <summary>
+    /// StateDash::vfunc_9 (@0x1417c0180, state.cpp:1852-1868): the skid plays JUMP_DASH_LAND (7) when it is not playing,
+    /// refreshes the ground material (vfunc_93(true)) and plays the ground's "land" effects; the rush plays
+    /// JUMP_DASH_DOWN (6). StateDash::AnimActivated (@0x1417c0320, :1878-1888) arms the stop timer at the start of 7 to
+    /// its "stop" key (the time left at the played rate).
+    /// </summary>
+    void DashFrame()
+    {
+        switch (subs[StateDash])
+        {
+            case 0x1f:
+                if (!pc.IsAction(ActJumpDashLand))
+                {
+                    if (pc.PlayAction(ActJumpDashLand, pc.AnimSpeed, false))
+                    {
+                        float stop = pc.PlayingKeyTime("stop");
+                        if (stop >= 0f) { dashStopDuration = stop / MathF.Max(pc.AnimSpeed, 1e-6f); dashStopElapsed = 0f; }
+                    }
+                    pc.RefreshGround();
+                    pc.PlayEffects("land");
+                }
+                break;
+            case 0x1d:
+                if (!pc.IsAction(ActJumpDashDown)) pc.PlayAction(ActJumpDashDown, pc.AnimSpeed, false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The current state's vfunc_6, which PC::vfunc_33 / vfunc_35 call after a hit of damage that changed no state
+    /// (pc.cpp:925-952, :1048-1075: pState is the state before the reaction then). StateDash::vfunc_6 (@0x1417c0470,
+    /// state.cpp:1900-1909): in the rush the PC goes on hit (0x20) and plays HIT (0x35). StateTaxiCall::vfunc_6
+    /// (@0x1417fdae0, statetaxicalldata.cpp:319-326): outside phase 0x69 the call goes to Idle (<see cref="TaxiCallHurt"/>).
+    /// State::vfunc_6 does nothing.
+    /// </summary>
+    public void Hurt()
+    {
+        if (Cur == StateTaxiCall)
+        {
+            if (TaxiCallHurt?.Invoke() == true) ChangeState(StateIdle);
+            return;
+        }
+        if (Cur != StateDash || subs[StateDash] != 0x1d) return;
+        subs[StateDash] = 0x20;
+        if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);
+    }
+
+    /// <summary>StateTalk::vfunc_9 (@0x1417fc560, statetalk.cpp:160-197), another PC's part (the talk anims are MyPC's): a sub
+    /// changed since the last frame stops the kept effect (FUN_1411a6060), then 0x4a keeps the enchant success effect and
+    /// 0x4b the fail effect on the PC (FUN_1411a49c0, object 0, SetActor).</summary>
+    void TalkFrame()
+    {
+        int sub = subs[StateTalk];
+        if (talkShown == sub) return;
+        StopTalkEffect();
+        string fx = sub == SubTalkSuccess ? TalkSuccessEffect : sub == SubTalkFail ? TalkFailEffect : "";
+        if (fx.Length != 0)
+        {
+            talkEffect = ActorEffect?.Invoke(fx, 0) ?? 0;
+            talkEffectScope = talkEffect != 0 ? StateEffectScope?.Invoke() : null;
+        }
+        talkShown = sub;
+    }
+
+    /// <summary>StateSpawn::vfunc_3 (@0x1417f62f0, statespawn.cpp:93-128): nothing while the timer runs; at the first move
+    /// after it hide reason 10 comes off (a record has no StateSpawnData, so no sequence and m_fDuration 0; the mount effect
+    /// is a CNpc owner's, FUN_1417b8480), then m_fElapsed += dt reaches the duration and the PC goes to Idle.</summary>
+    void SpawnMove(float dt)
+    {
+        if (spawnWait > 0) { spawnWait -= dt; if (spawnWait > 0) return; }
+        if (MathF.Abs(spawnElapsed) < 1e-6f) HideReason?.Invoke(HideReasonSpawn, false);
+        spawnElapsed += dt;
+        if (spawnElapsed >= 0) ChangeState(StateIdle);
+    }
+
+    /// <summary>Unk_Random(int nSeed) (@0x140768210, questmasktable.cpp:400-407) and its first FUN_1407684c0
+    /// (:451-460): three steps of the LCG x * 0x343fd + 0x269ec3 as the state (each or'ed with 0x100000, 0x1000, 0x10),
+    /// then one step of the three-part xorshift. The same generator as the drop motion's (Ms2.Formats has it; Ms2.Net does
+    /// not reference it).</summary>
+    static uint SeededNext(int seed)
+    {
+        uint a = unchecked((uint)seed); seed = unchecked(seed * 0x343fd + 0x269ec3);
+        uint b = unchecked((uint)seed); seed = unchecked(seed * 0x343fd + 0x269ec3);
+        uint c = unchecked((uint)seed);
+        uint s1 = a | 0x100000, s2 = b | 0x1000, s3 = c | 0x10;
+        s1 = (s1 & 0xfffffffe) << 12 ^ (s1 << 13 ^ s1) >> 19;
+        s2 = (s2 & 0xfffffff8) << 4 ^ (s2 << 2 ^ s2) >> 25;
+        s3 = (s3 & 0xfffffff0) << 17 ^ (s3 << 3 ^ s3) >> 11;
+        return s1 ^ s2 ^ s3;
+    }
+
+    /// <summary>StateWaitingSelect::vfunc_2 (@0x1417feae0, statewaitingselect.cpp:63-163; FUN_1417b8370 is the owner as
+    /// a PC). 0x4d: SetEmotion(0), "Equip_Change_Idle_A", the rest face (FUN_14166f8f0(0, 1)). A pose (0x4c, 0x4e..0x53)
+    /// other than the current sub: SetEmotion(0), its "Equip_Change_*_A" (played again when it is the playing one, the
+    /// FUN_14166dc50 compare; PlayPartChangeAnimation for the hair). 0x55: SetEmotion(1), UpdateWeaponAction,
+    /// PlayAnimationById(BATTLE_IDLE). 0x54: SetEmotion(1); its normal attack record (vfunc_102) is not ported.</summary>
+    void WaitingSelectSub(int n)
+    {
+        string pose = n switch
+        {
+            SubEquipCap => "Equip_Change_Cap_A",
+            0x4e => "Equip_Change_Body_A",
+            0x4f => "Equip_Change_Head_A",
+            0x50 => "Equip_Change_Hair_A",
+            0x51 => "Equip_Change_Glove_A",
+            0x52 => "Equip_Change_Mantle_A",
+            SubEquipShoes => "Equip_Change_Shoes_A",
+            _ => null,
+        };
+        if (n == SubEquipIdle)
+        {
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(0);
+            pc.PlayNamed("Equip_Change_Idle_A", 1f);
+            pc.RestFace();
+        }
+        else if (pose != null)
+        {
+            if (subs[StateWaitingSelect] == n) return;
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(0);
+            if (pc.IsNamed(pose)) pc.StopAnimation();   // bRestart: the playing pose plays from its start
+            pc.PlayNamed(pose, 1f);
+        }
+        else if (n == SubEquipWeapon || n == SubEquipAttack)
+        {
+            subs[StateWaitingSelect] = n;
+            SetEmotion?.Invoke(1);
+            if (n == SubEquipWeapon) pc.PlayAction(ActBattleIdle, 1f, false);
+        }
+    }
+
+    /// <summary>The end of a sequence played by name (outside the action table and the cast): StateTransform::EndOfSequence
+    /// (@0x1417fe670, statetransform.cpp:78-86) stops its effect (FUN_1411a6060) and goes to Idle;
+    /// StatePvPWinLose::EndOfSequence (@0x1412826f0, statepvpwinlose.cpp:64-70) goes to Idle when the sequence is one of
+    /// MODEPVP_WIN's or MODEPVP_DEAD's (FUN_14166de90).</summary>
+    public void NamedSequenceEnded()
+    {
+        // StateWaitingSelect::EndOfSequence (@0x1417ff470, statewaitingselect.cpp:191-208): a pose's end (0x4c, 0x4e..0x53)
+        // goes back to the idle pose
+        if (Cur == StateWaitingSelect)
+        {
+            int n = subs[StateWaitingSelect];
+            if (n == SubEquipCap || n > SubEquipIdle && n <= SubEquipShoes) WaitingSelectSub(SubEquipIdle);
+            return;
+        }
+        if (Cur == StateWeddingEmotion)
+        {
+            WeddingEndOfSequence();
+            return;
+        }
+        if (Cur == StateTriggerEmotion)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
+        if (Cur == StateNurturing)
+        {
+            // StateNurturing::EndOfSequence (@0x140ac12c0, statenurturing.cpp:301-308): the action's sequence again
+            if (NurturingAnimation?.Invoke(subs[StateNurturing]) is not { Length: > 0 } nurture) return;
+            if (pc.IsNamed(nurture)) pc.StopAnimation();
+            pc.PlayNamed(nurture, 1f);
+            return;
+        }
+        if (Cur == StatePvpWinLose)
+        {
+            if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
+            return;
+        }
+        if (Cur != StateTransform) return;
+        if (transformEffect != 0 && ReferenceEquals(transformEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(transformEffect);
+        transformEffect = 0;
+        transformEffectScope = null;
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateWeddingEmotion::vfunc_4 (@0x140ac67e0, stateweddingemotiondata.cpp:116-151): the record's data, the start
+    /// (m_n50), then with the table the row's first animation, else the record's own, at FUN_1416713c0's rate without a
+    /// restart; no row, an empty row or no animation goes to Idle. The held item's cube request (SendRequestCube) is
+    /// MyPC's (FUN_1417b84b0). vfunc_3 is State's (no move) and vfunc_5 State's.
+    /// </summary>
+    void WeddingEnter()
+    {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10 (stateweddingemotiondata.cpp:118)
+        wedding = pendingWedding;
+        weddingRecordAnim = pendingWeddingAnim;
+        weddingStart = bodyTime;
+        weddingNames = null;
+        if (wedding.UseTable)
+        {
+            weddingNames = WeddingEmotionNames?.Invoke(wedding.Code);
+            if (weddingNames is { Count: > 0 })
+            {
+                weddingIndex = 0;
+                WeddingAnim = weddingNames[0];
+                pc.PlayNamed(WeddingAnim, pc.AnimSpeed);
+                return;
+            }
+        }
+        else if (weddingRecordAnim.Length != 0)
+        {
+            WeddingAnim = weddingRecordAnim;
+            pc.PlayNamed(WeddingAnim, pc.AnimSpeed);
+            return;
+        }
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateWeddingEmotion::EndOfSequence (@0x140ac6d10, stateweddingemotiondata.cpp:192-228): a loop past its duration
+    /// goes to Idle; with the table the row's next animation from its start at rate 1, Idle after the last one unless it
+    /// loops (no row: Idle); without it a loop plays the record's animation again from its start, else Idle.
+    /// </summary>
+    void WeddingEndOfSequence()
+    {
+        if (wedding.Loop && weddingStart + wedding.DurationMs / 1000.0 < bodyTime)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
+        if (wedding.UseTable)
+        {
+            if (weddingNames is not { Count: > 0 })
+            {
+                ChangeState(StateIdle);
+                return;
+            }
+            int next = (weddingIndex + 1) % weddingNames.Count;
+            if (!wedding.Loop && next <= weddingIndex)
+            {
+                ChangeState(StateIdle);
+                return;
+            }
+            weddingIndex = next;
+            WeddingRestart(weddingNames[next]);
+            return;
+        }
+        if (wedding.Loop)
+        {
+            WeddingRestart(weddingRecordAnim);
+            return;
+        }
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateTriggerFollowNpc::vfunc_3 (@0x1417c4c90, stateemotionidle.cpp:521-562): with the npc gone, StateIdle; else the PC
+    /// stands at the npc's position (vfunc_19), takes its rotation at once (SetRotationAndTargetYaw), and when the npc's
+    /// sequence key is set and differs from the last one plays Jump_Down_A for the jump keys (-2, -3), else the actor's own
+    /// sequence of that key, by name at rate 1 without a restart (PlayAnimation(name, 1, false, false)). No vfunc_68 runs.
+    /// </summary>
+    void FollowNpcMove()
+    {
+        if (FollowNpcPose?.Invoke(followNpc) is not { } npc)
+        {
+            ChangeState(StateIdle);
+            return;
+        }
+        pc.Position = npc.Pos;
+        pc.RotationZ = TargetYaw = npc.RotZ;
+        short key = npc.AnimKey;
+        if (key == 0 || key == followAnim) return;
+        followAnim = key;
+        string name = key is -2 or -3 ? "Jump_Down_A" : FollowSequenceName?.Invoke(key);
+        if (!string.IsNullOrEmpty(name)) pc.PlayNamed(name, 1f);
+    }
+
+    /// <summary>PlayAnimation(name, 1, true, ...): the sequence from its start even when it is playing.</summary>
+    void WeddingRestart(string name)
+    {
+        WeddingAnim = name;
+        if (pc.IsNamed(name)) pc.StopAnimation();
+        pc.PlayNamed(name, 1f);
+    }
+
+    /// <summary>FUN_1411a6060(m_n44): the talk's kept effect stops, in the field it was kept in.</summary>
+    void StopTalkEffect()
+    {
+        if (talkEffect != 0 && ReferenceEquals(talkEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(talkEffect);
+        talkEffect = 0;
+        talkEffectScope = null;
+    }
+
     /// <summary>NiActorManager's end of sequence (PCBase -> CStateManager::OnEndOfSequence -> the state's EndOfSequence).</summary>
     public void SequenceEnded(int action)
     {
+        // StateDash::EndOfSequence (@0x1417c0400, state.cpp:1891-1896): the end of JUMP_DASH_LAND goes to StateIdle
+        if (Cur == StateDash && action == ActJumpDashLand) ChangeState(StateIdle);
+        // StateRevival::EndOfSequence (@0x1417c3350, statedead.cpp:332-337): REVIVAL's end goes to StateIdle
+        if (Cur == StateRevival && action == ActRevival) ChangeState(StateIdle);
+        if (Cur == StateRope) RopeEndOfSequence(action);
+        if (Cur == StateLadder) LadderEndOfSequence(action);
+        if (Cur == StateClimb) ClimbEndOfSequence(action);
+        // StateTriggerEmotion::EndOfSequence (@0x1417c47d0, stateemotionidle.cpp:431-461): mode 0 steps past the record's
+        // empty list, so the end of the sequence that was playing goes to StateIdle
+        if (Cur == StateTriggerEmotion) ChangeState(StateIdle);
         if (Cur == StateLand && action is ActJumpLand or ActCraftJumpLand) ChangeState(StateIdle);   // stateland.cpp:165-186
         // StateFallDamage::EndOfSequence (@0x1417c8150, statefalldamage.cpp:105-110): FALL_DAMAGE's end goes to StateIdle; a
         // set sequence played with the weapons held is not one of the action's names under vfunc_60's prefix
@@ -2433,7 +4189,8 @@ public sealed class RemotePcStates
         pc.RotationZ = Normalize(z);
     }
 
-    /// <summary>NormalizeDegrees: into [0, 360).</summary>
+    /// <summary>Into [0, 360); unlike NormalizeDegrees it keeps the fraction (STILL-OPEN: TurnTowardTargetYaw truncates,
+    /// pcbase.cpp:1390-1414).</summary>
     static float Normalize(float d)
     {
         while (d < 0f) d += 360f;

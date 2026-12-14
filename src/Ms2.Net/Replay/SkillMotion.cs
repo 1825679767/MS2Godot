@@ -11,7 +11,10 @@ public interface ISkillMotionOwner
     bool InAirFor(int ms);
     /// <summary>GameObjectController::IsJumping.</summary>
     bool Jumping { get; }
-    /// <summary>FUN_141b6fe90(m_pSequence, key, 1f): the time (s) of a text key in the cast's sequence, or -1 without it.</summary>
+    /// <summary>The time (s) of a text key in the cast's sequence, or -1 without it. FUN_141b6fe90(m_pSequence, key, 1f) gives
+    /// the sequence's length for a missing key (FUN_141b6fee0, util.cpp:806-807) and -FLT_MAX only without a sequence;
+    /// RemotePcStates.CastKeyOrLength adds that fallback. STILL-OPEN: the move key readers here (CalcSkillDuration,
+    /// ArmMovePhases) still take a missing "move1" / "move3" / "loopend" as -FLT_MAX.</summary>
     float CastKeyTime(string key);
     /// <summary>
     /// PCBase::FUN_1416725c0 (pcbase.cpp): true when a skill move of <paramref name="dist"/> units along

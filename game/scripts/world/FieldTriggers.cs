@@ -65,7 +65,7 @@ public interface ITriggerSounds
 /// (NpcGroundSpace keeps it; the client casts no npc ground: OnFieldAddNpc @0x141718cf0, scenestategame.cpp:3533-3584,
 /// and CNpc::ApplySyncBlock, npcactorandvibrate.cpp:913,965, place an npc at the packet's position + 4 z, so the
 /// server decides); the actor sequence's blend (PlayAnimation's 1.0f and false go to the client's own
-/// NiActorManager::SetTargetAnimation, whose body is not in the recomp); the sound Effect kind (<see cref="ApplySound"/>); the camera parts listed at <see cref="TriggerCamera"/>; a trigger mesh drawn as an animated prop (FieldProps); a hidden
+/// NiActorManager::SetTargetAnimation, whose body is not in the recomp); the sound Effect kind (<see cref="ApplySound"/>); the camera parts listed at <see cref="TriggerCamera"/>; a hidden
 /// mesh that BGTransparencyMgr fades back in (FieldFade restores its transform).
 /// </summary>
 public sealed class FieldTriggers
@@ -173,6 +173,28 @@ public sealed class FieldTriggers
 
     // the attached effects of trigger objects without a fade target (an actor, a mesh without draws), by object id
     readonly Dictionary<int, List<Node3D>> attachedOther = new();
+
+    /// <summary>
+    /// The mesh, rope / ladder and cube objects whose model animates itself are drawn by <paramref name="props"/>
+    /// (FieldBuilder.DrawnElsewhere), not in a MultiMesh: each becomes a fade target on its prop (TriggerFade.Target.Props),
+    /// so a mesh or rope event fades the prop's meshes and shows or hides its node, and a cube event switches it, as
+    /// FadeEntity and IsVisible act on the entity's scene graph whatever draws it (TriggerObjectMesh::vfunc_2,
+    /// triggeractioncli.cpp:643-651; TriggerObjectCube::vfunc_2, :818-822). FieldBuilder builds them whatever their load
+    /// IsVisible; one loaded hidden starts hidden here. The footprint sets an event shows (bg/common/eff_light_footprint.nif,
+    /// a kf-animated model; its alpha: ModelData.ReadAlphaHold) were never built nor switched before.
+    /// </summary>
+    public void UseProps(FieldProps props, IEnumerable<FieldEntity> drawnByProps)
+    {
+        foreach (var e in drawnByProps)
+        {
+            if (TriggerObjects.KindOf(e.HasMixin) is not (TriggerObjectKind.Mesh or TriggerObjectKind.Rope or TriggerObjectKind.Cube)) continue;
+            int id = (int)e.Number("TriggerObjectID");
+            if (!entities.TryGetValue(id, out var owner) || owner != e) continue;
+            var t = meshes[id] = new TriggerFade.Target { Props = props, PropEntity = e };
+            if (!e.Bool("IsVisible", true)) TriggerFade.Switch(t, false);
+        }
+    }
+
 
     /// <summary>
     /// The trigger objects' attached effects (world/FieldEffects.BuildAttached): children of the entity's scene root, so they
@@ -345,7 +367,7 @@ public sealed class FieldTriggers
             // WorldService::FadeEntity(id, bShow, nFade * 0.1f), triggeractioncli.cpp:650-651 (rope: :743-744)
             // it is true when the entity's show state starts to change (FUN_141bd8860 / FUN_141bd8ae0)
             bool faded = false;
-            if (drawn && Fader != null && t.Draws.Count > 0) faded = Fader.FadeEntity(ev.Id, t, ev.Show, ev.Fade * 0.1f);
+            if (drawn && Fader != null && (t.Draws.Count > 0 || t.Props != null)) faded = Fader.FadeEntity(ev.Id, t, ev.Show, ev.Fade * 0.1f);
             else if (drawn) { faded = t.Shown != ev.Show; TriggerFade.Switch(t, ev.Show); }
             else ShowAttached(ev.Id, ev.Show);
             // SetCachedBoolProperty(entity, 0x4df0c0de, bFlag), triggeractioncli.cpp:745
