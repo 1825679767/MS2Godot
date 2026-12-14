@@ -121,6 +121,9 @@ public class CoupleEmotionTableTests
         var placed = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var noPath = new SortedSet<string>(StringComparer.Ordinal);
         int sets = 0, anis = 0;
+        var loopKeys = new SortedSet<string>(StringComparer.Ordinal);
+        int keys = 0;
+        var keyRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var d in rows)
             foreach (var (g1, g2, a) in d.All())
             {
@@ -163,7 +166,14 @@ public class CoupleEmotionTableTests
                     foreach (var name in list)
                     {
                         anis++;
-                        if (!BodySequences.Exists(packs, body, name)) noSeq.Add($"{d.Id}:{body}/{name}");
+                        if (!BodySequences.Exists(packs, body, name)) { noSeq.Add($"{d.Id}:{body}/{name}"); continue; }
+                        if (spec != null && keyRead.Add($"{body}/{name}"))
+                        {
+                            var kfa = Ms2.Formats.Model.KfAnimation.Load(Ms2.Formats.Nif.NifFile.Load(spec, packs.Read(BodySequences.Archive, BodySequences.Entry(body, name))));
+                            keys += kfa.TextKeys.Count;
+                            foreach (var (t, k) in kfa.TextKeys)
+                                if (k != null && k.StartsWith("loop", StringComparison.Ordinal)) loopKeys.Add($"{d.Id}:{body}/{name}@{t:0.###}:{k}");
+                        }
                     }
             }
         var couples = tables.Skills.Skills.Rows.Where(s => s.MainType == 0xf).OrderBy(s => s.Id).ToList();
@@ -171,6 +181,7 @@ public class CoupleEmotionTableTests
         TestContext.WriteLine($"{variable}: {rows.Count} rows ({table.InvalidCount} left out by Validate), {sets} sets, {anis} anis, "
             + $"{nifs.Count} nifs read; {couples.Count} couple skills; no nif: {Show(noNif)}; nif without A/B: {Show(noNode)}; "
             + $"nif without Eff_center: {Show(noCenter)}; nif CouplePath cannot place: {Show(noPath)}; no body sequence: {Show(noSeq)}; skill without row: {Show(noRow)}");
+        TestContext.WriteLine($"{variable}: {keys} text keys in the couple sequences; loop keys: {Show(loopKeys)}");
         Assert.That(rows, Has.Count.GreaterThan(20));
         Assert.That(table.InvalidCount, Is.EqualTo(0));
         Assert.That(couples, Has.Count.GreaterThan(20));
@@ -179,6 +190,13 @@ public class CoupleEmotionTableTests
         Assert.That(noNode, Is.Empty);
         Assert.That(noPath, Is.Empty);
         Assert.That(noSeq, Is.Empty);
+        if (spec != null)
+        {
+            // StateCoupleEmotion::TextKeyEvent (@0x140b81a30, statecoupleemotion.cpp:701-730) reads only loopstart_effect_ /
+            // loopend_effect_ / loopreset_effect_ keys: no couple sequence has one, so AddEffect / RemoveEffect never run
+            Assert.That(keys, Is.GreaterThan(0));
+            Assert.That(loopKeys, Is.Empty);
+        }
     }
 
     static string Show(IEnumerable<string> s) => s.Any() ? string.Join(", ", s) : "none";

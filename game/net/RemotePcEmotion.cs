@@ -9,7 +9,8 @@ namespace Ms2Godot.Net;
 /// Another PC's body side of StateEmotion / StateEmotionIdle (<see cref="RemotePcStates"/>, stateemotionidle.cpp:196-870):
 /// the skill row, the face item's emotion group (m_spD10, PC::vfunc_69's face item), the body's emotion sequences and the
 /// name tag offset. The face is the PC's own face emotion (<see cref="FaceEmotion"/>, RemotePcFace.cs).
-/// STILL-OPEN: the HP bar offset (m_f174), as another PC's HP bar is not drawn here.
+/// The HP bar offset m_f174 (<see cref="HpBarOffset"/>) moves the PC's world HP bar and its party bar
+/// (PCBase::FUN_141670390, pcbase.cpp:2327-2334, read by uihpbar.cpp:243, uishieldbar.cpp:197 and uitamingbar.cpp:177).
 /// </summary>
 public sealed partial class RemotePc : IEmotionBody
 {
