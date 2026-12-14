@@ -465,6 +465,18 @@ public partial class MovieClipNode : Node2D
         GotoFrame(Frame);
     }
 
+    /// <summary>AS3 child.width = <paramref name="width"/> on a direct child clip: the Flash setter scales x so the child's box is that wide
+    /// (scaleX = width / (box width / scaleX)). <paramref name="contentWidth"/> is the box at scale 1 when it holds content added by code,
+    /// which <see cref="ChildWidth"/> does not see; zero takes the timeline's box. A child with no box is left.</summary>
+    public void SetChildWidth(Child c, float width, float contentWidth = 0)
+    {
+        if (c == null) return;
+        float natural = contentWidth > 0 ? contentWidth : ChildWidth(c) / Math.Max(Math.Abs(c.Base.X.X), 0.0001f);
+        if (natural <= 0.0001f) return;
+        var b = c.Base; c.Base = new Transform2D(new Vector2(Math.Sign(b.X.X == 0 ? 1 : b.X.X) * width / natural, b.X.Y), b.Y, b.Origin);
+        GotoFrame(Frame);
+    }
+
     /// <summary>
     /// The bounding box of what is shown at the current frame, in this clip's coordinates (AS3 getBounds(this)).
     /// With <paramref name="fitText"/> text fields count only as wide as their text plus the 2 px gutters (autoSize).

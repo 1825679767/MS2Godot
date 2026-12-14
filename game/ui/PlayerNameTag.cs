@@ -103,8 +103,23 @@ public sealed partial class PlayerNameTag : CanvasLayer
             NpcPresence.SetLabel(nameClip, name, null, color);
             Shown = name;
             TextWidthCeil = NameTextWidth(nameClip);
+            if (skinId.Length > 0) skin.Set(node, movie, u, skinId);
         }
     }
+
+    readonly NameTagSkin skin = new();
+    string skinId = "";
+
+    /// <summary>The own PC's name tag gem skin (CGemNametag -> UINameTag::Entity::FUN_141a5f040, uinametag.cpp:374; setData's setSkin): the
+    /// gem id as text, empty when it comes off (<see cref="NameTagSkin"/>).</summary>
+    public void SetSkin(string gemId)
+    {
+        skinId = gemId ?? "";
+        skin.Set(node, movie, u, skinId);
+    }
+
+    /// <summary>The skin id the tag shows (the test's view).</summary>
+    public string Skin => skinId;
 
     /// <summary>UINameTag::Entity's m_68 (vfunc_5, uinametag.cpp): ceil(getTextWidth()), the name line's text width in stage
     /// units, measured when the name is set.</summary>

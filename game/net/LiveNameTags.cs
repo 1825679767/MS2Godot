@@ -44,6 +44,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         public int Level, PrestigeLevel; public bool GuildLine;
         public byte Team, PvpMode; public int PvpPoint;      // players: m_unk_af8 and the PvP info (FieldAddUser)
         public readonly NameTagSymbolLine Symbol = new();   // players: m_symbol
+        public readonly NameTagSkin SkinLine = new(); public string Skin = "";   // players: m_bgSkin and the name tag gem's skin id
         public (int Level, int Rarity)? BestEnchant;   // players: best qualifying shown game-layer item (the enchant symbol)
     }
 
@@ -367,7 +368,31 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         root != null && tags.TryGetValue(root, out var t) && t.Node.FindClip("m_symbol")?.FindClip("m_mark") is { } mark ? mark.GetChildCount() : -1;
 
     /// <summary>The tag's symbol line (<see cref="NameTagSymbolLine"/>).</summary>
-    void Symbol(Tag t) =>
+    void Symbol(Tag t)
+    {
+        SymbolLine(t);
+        t.SkinLine.Set(t.Node, movie, u, t.Skin);
+    }
+
+    /// <summary>
+    /// The name tag gem's skin (CGemNametag -> UINameTag::Entity::FUN_141a5f040, uinametag.cpp:374): the gem id as text, empty when
+    /// the gem comes off; setSkin builds the background behind the name line (<see cref="NameTagSkin"/>). False when the player has no tag.
+    /// </summary>
+    public bool SetSkin(Node3D root, string skin)
+    {
+        if (root == null || !tags.TryGetValue(root, out var t) || t.Row != null) return false;
+        t.Skin = skin ?? "";
+        t.SkinLine.Set(t.Node, movie, u, t.Skin);
+        return true;
+    }
+
+    /// <summary>A tag's clip (the test's view), null without a tag.</summary>
+    public MovieClipNode TagNode(Node3D root) => root != null && tags.TryGetValue(root, out var t) ? t.Node : null;
+
+    /// <summary>The skin id a player's tag shows (the test's view), null without a tag.</summary>
+    public string SkinOf(Node3D root) => root != null && tags.TryGetValue(root, out var t) ? t.Skin : null;
+
+    void SymbolLine(Tag t) =>
         t.Symbol.Set(t.Node, movie, u, tables.NametagSymbols, t.Insignia, t.InsigniaShown, t.Level, t.PrestigeLevel, t.GuildLine,
                      NameTagSymbolLine.FieldOrTeam(FieldSymbol(), t.Team, t.PvpPoint, t.PvpMode), ProxyTrophy?.Invoke(t.ObjectId), t.BestEnchant);
 
@@ -398,6 +423,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
     {
         string name = t.Ride is { ShowRideeNameTag: true } ride ? tables.StringTableText(0x31, ride.Id) : t.Name;
         if (t.Node.FindClip("m_name") is { } clip) NpcPresence.SetLabel(clip, t.Title + name, null, t.Color);
+        if (t.Skin.Length > 0) t.SkinLine.Set(t.Node, movie, u, t.Skin);      // setData ends with setSkin: the width follows the name
     }
 
     /// <summary>

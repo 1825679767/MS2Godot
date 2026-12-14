@@ -648,6 +648,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
                 gems.Effects = effectGems ??= EffectGems.Load(assets.Packs);
                 gems.SpawnEffect = g => s.SpawnKeptEffect(g, root, Ms2.Audio.SoundMusicEffectState.CasterSystem);
                 gems.StopEffect = s.StopKeptEffect;
+                gems.NameTag = skin => s.SetNameTagSkin(id, skin);
                 // CGemTransparency (type 1): the hidden slots out of the PC's look
                 gems.TransparencyChanged += () => s.SetGemTransparency(id, gems.TransparentSlots);
                 byPcBalloon[b] = x;

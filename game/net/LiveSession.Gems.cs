@@ -25,4 +25,25 @@ public partial class LiveSession
         }
         return remote?.SetGemTransparency(objectId, slots) == true;
     }
+
+    /// <summary>The own name tag gem's skin id (empty for none); the HUD's tag shows it.</summary>
+    public string OwnNameTagSkin { get; private set; } = "";
+
+    /// <summary>The own name tag gem's skin changed (<see cref="OwnNameTagSkin"/>).</summary>
+    public event System.Action OwnNameTagSkinChanged;
+
+    /// <summary>
+    /// CGemNametag::vfunc_6 / vfunc_7 on a player (itemgem.cpp @0x1405a4ed0 / @0x1405a5060: UINameTag::Entity::FUN_141a5f040,
+    /// uinametag.cpp:374, with the gem id as text, or empty): the tag's background skin. False when the player has no tag here.
+    /// </summary>
+    public bool SetNameTagSkin(int objectId, string skin)
+    {
+        if (objectId != 0 && objectId == SelfObjectId)
+        {
+            OwnNameTagSkin = skin ?? "";
+            OwnNameTagSkinChanged?.Invoke();
+            return true;
+        }
+        return remote?.SetNameTagSkin(objectId, skin) == true;
+    }
 }

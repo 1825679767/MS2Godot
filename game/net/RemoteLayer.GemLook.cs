@@ -16,4 +16,11 @@ public sealed partial class RemoteLayer
         Redress(r);
         return true;
     }
+
+    /// <summary>The name tag gem's skin on another player (<see cref="LiveNameTags.SetSkin"/>); false when the player is not here.</summary>
+    public bool SetNameTagSkin(int objectId, string skin)
+    {
+        CatchUp(objectId, npc: false);
+        return users.TryGetValue(objectId, out var r) && tags.SetSkin(r.Root, skin);
+    }
 }

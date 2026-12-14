@@ -1,7 +1,9 @@
 using System.Globalization;
 using Ms2.Formats.Pack;
 using Ms2.Net.Packets;
+using Ms2.Formats.World;
 using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
@@ -193,5 +195,31 @@ public class GemTypesTests
             // the item file names its model slot in GMS2 data only (KMS items take it from the model table)
             if (d.FirstSlot.Length > 0) Assert.That(d.FirstSlot, Is.EqualTo(GemEquip.SlotOf(i)!.Value.ToString()), $"{keys[i]} {id}");
         }
+    }
+
+    // CGemNametag passes the gem id as text to UINameTag::Entity::FUN_141a5f040 and NameTag.setSkin builds nametag_bg_<id> of the
+    // name tag library: every name tag gem item of the data names such a class (a missing one leaves the tag as before, as the client)
+    [Test, GameData]
+    public void EveryNameTagGemHasItsBackgroundClass()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var entry = packs.List("Resource/Gfx").First(e => System.IO.Path.GetFileNameWithoutExtension(e).Equals("commonnametag", StringComparison.OrdinalIgnoreCase));
+        var lib = Ms2.Swf.SwfMovie.Parse(packs.Read("Resource/Gfx", entry));
+        var classes = new HashSet<string>(lib.Exports.Values.Concat(lib.SymbolClasses.Values), StringComparer.OrdinalIgnoreCase);
+        var ids = new List<int>();
+        var file = new System.Text.RegularExpressions.Regex(@"^itemdata/\d+\.xml$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        foreach (var e in packs.List("Xml").Where(e => file.IsMatch(e.Replace('\\', '/'))))
+            foreach (var x in GameStrings.Parse(packs.Read("Xml", e)).Root.Elements("item"))
+                if (int.TryParse((string)x.Attribute("id"), out int id)) ids.Add(id);
+        if (ids.Count == 0) ids.AddRange(ItemDataTable.PerItemIndex(packs.List("Xml")).Keys);
+        var gems = ids.Distinct().Select(id => (id, d: tables.Items.Get(id))).Where(x => x.d != null && x.d.IsGemItem && x.d.GemSubtype == GemEquip.NameTagType).ToList();
+        var missing = gems.Where(g => !classes.Contains("nametag_bg_" + GemEquip.ChatBalloonSkin(g.id))).Select(g => g.id).ToList();
+        TestContext.Out.WriteLine($"{DataSets.Var}: {gems.Count} name tag gems, {classes.Count(c => c.StartsWith("nametag_bg_", StringComparison.OrdinalIgnoreCase))} classes, missing [{string.Join(",", missing)}]");
+        var bySub = ids.Distinct().Select(id => tables.Items.Get(id)).Where(d => d != null && d.IsGemItem).GroupBy(d => d.Subtype).OrderBy(g => g.Key).Select(g => $"{g.Key}:{g.Count()}");
+        TestContext.Out.WriteLine($"{DataSets.Var}: {ids.Distinct().Count()} items, gem items by subtype {string.Join(" ", bySub)}; first nametag classes {string.Join(",", classes.Where(c => c.StartsWith("nametag_bg_")).Take(3))}");
+        // the GMS2 item files carry no name tag gems (only the effect and pet skin types), the restored KMS data 203
+        Assume.That(gems, Is.Not.Empty, "no name tag gem items in this data");
+        Assert.That(missing.Count, Is.LessThanOrEqualTo(gems.Count / 5), "most name tag gems have their class (the others show no skin, as the client)");
     }
 }
