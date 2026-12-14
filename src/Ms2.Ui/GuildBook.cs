@@ -424,7 +424,14 @@ public sealed class GuildBook
     public const int BonusRateScale = 10000;
 
     /// <summary>CGuildInfo::GetSkillLevel (@0x1404d26f0): the level of the guild's skill record, 0 without one.</summary>
-    public int SkillLevel(int id) => Info?.Skills.FirstOrDefault(s => s.Id == id)?.Level ?? 0;
+    public int SkillLevel(int id)
+    {
+        var skills = Info?.Skills;
+        if (skills == null) return 0;
+        for (int i = 0; i < skills.Count; i++)      // by index: the personal skill walk asks once per running skill each frame
+            if (skills[i].Id == id) return skills[i].Level;
+        return 0;
+    }
 
     /// <summary>CGuildInfo::GetSkillCost (@0x1404d2510): the row's cost, 0x7fffffff without the row.</summary>
     public int SkillCost(int id, int level) => SkillTable?.Get(id, level) is { } s ? s.Cost : 0x7fffffff;

@@ -60,7 +60,7 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>m_requests (a multimap of the tick an open event stops being shown → the event id): kept in key order, equal keys in the order added.</summary>
     readonly List<(uint Expire, int Id)> requests = new();
     readonly SortedSet<int> activeSkills = new();   // m_1b0
-    readonly SortedSet<int> personalActive = new();   // m_1c0: the personal skills whose own effect runs
+    readonly List<int> personalActive = new();   // m_1c0: the personal skills whose own effect runs, in id order (a list: the per-frame walk allocates nothing)
     readonly Dictionary<int, int> lastPersonalRemain = new();   // the seconds UpdatePersonalSkillInfo last pushed per skill
     long lastSkillInfoSecond = long.MinValue;       // the server second UpdateSkillInfo last pushed
     int memberSort;             // m_nMemberSort (0 in the ctor)
@@ -1346,11 +1346,18 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 ("state", state), ("stateString", stateText), ("imgpath", icon),
                 ("remainCoolSec", 0), ("remainDurationSec", remainDuration),
                 ("rate", SkillRate(s.Duration, remainDuration))));
-            if (remainDuration > 0) personalActive.Add(id);
+            if (remainDuration > 0) AddPersonalActive(id);
         }
         if (Book.Me == null) return;
         Host.Invoke(skillPage2, "buildGuildSkill", CanUseSkills(), rows);
         Host.Invoke(skillPage2, "setSimpleActiveIcon", active);
+    }
+
+    /// <summary>m_1c0 is a set: an id already there stays once, the ids stay in order.</summary>
+    void AddPersonalActive(int id)
+    {
+        int at = personalActive.BinarySearch(id);
+        if (at < 0) personalActive.Insert(~at, id);
     }
 
     /// <summary>FUN_141975c80 (@0x141975c80, called by vfunc_72 each frame): the remaining seconds of the running personal skills to
@@ -1361,8 +1368,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         if (NoMovie || skillPage2 == null || personalActive.Count == 0) return;
         if (Book.Level() == null) return;           // GetLocalPlayer() == 0
         bool changed = false;
-        foreach (int id in personalActive)
+        for (int i = 0; i < personalActive.Count; i++)
         {
+            int id = personalActive[i];
             if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
             int remain = Book.PersonalSkillRemainSec(s);
             if (remain == 0) { BuildPersonalSkills(); return; }
@@ -1370,8 +1378,9 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
         }
         if (!changed) return;
         var rows = new List<object>();
-        foreach (int id in personalActive)
+        for (int i = 0; i < personalActive.Count; i++)
         {
+            int id = personalActive[i];
             if (Book.SkillTable?.Get(id, Book.SkillLevel(id)) is not { IsPersonal: true } s) continue;
             int remain = Book.PersonalSkillRemainSec(s);
             lastPersonalRemain[id] = remain;

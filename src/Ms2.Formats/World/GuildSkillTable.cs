@@ -47,8 +47,13 @@ public sealed class GuildSkillTable
     }
 
     /// <summary>GetSkill(id, level): the first row of that id whose level matches, else null.</summary>
-    public Skill Get(int id, int level) =>
-        skills.TryGetValue(id, out var list) ? list.FirstOrDefault(s => s.Level == level) : null;
+    public Skill Get(int id, int level)
+    {
+        if (!skills.TryGetValue(id, out var list)) return null;
+        for (int i = 0; i < list.Count; i++)        // by index: asked each frame while a personal skill runs
+            if (list[i].Level == level) return list[i];
+        return null;
+    }
 
     /// <summary>GetGuildSkillIds: ids ascending (the client's std::map), whose first row is a guild skill.</summary>
     public IEnumerable<int> GuildSkillIds() => skills.Where(k => k.Value.Count > 0 && k.Value[0].IsGuild).Select(k => k.Key);

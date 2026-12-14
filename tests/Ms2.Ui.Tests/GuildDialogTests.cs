@@ -339,6 +339,36 @@ public class GuildDialogTests
         Assert.That(c.PersonalActiveSkills, Is.Empty);
     }
 
+    /// <summary>The per-frame walk of m_1c0 (FUN_141975c80, run by Tick while a personal skill runs) allocates nothing once the
+    /// second's rows are pushed: the ids are a list walked by index, not a tree enumerated each frame.</summary>
+    [Test]
+    [GameData]
+    public void TheRunningPersonalSkillWalkAllocatesNothingPerFrame()
+    {
+        var b = InGuild();
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><guildBuff id=\"20000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"2\" cooltime=\"0\" " +
+            "additionalEffectId=\"900\" additionalEffectLevel=\"3\"/></ms2>"));
+        b.Info.Skills.Add(new GuildSkillState(20000, 1, 0));
+        b.Mesos = () => 5000;
+        b.Level = () => 50;
+        b.OwnEffectRemainTicks = (_, _) => 90500;
+        var c = Load(b);
+        c.EffectIcon = (_, _) => "icon.png";
+        c.EffectText = (_, _, _) => "n";
+        c.OpenCategoryPage("MemberSkill");
+        Assert.That(c.PersonalActiveSkills, Is.EqualTo(new[] { 20000 }));
+        for (int i = 0; i < 50; i++) c.UpdatePersonalSkillInfo();          // warm up: the first call pushes the second's rows
+        long least = long.MaxValue;
+        for (int round = 0; round < 5; round++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) c.UpdatePersonalSkillInfo();
+            least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.That(least, Is.LessThan(100 * 8), "bytes over 100 frames");
+    }
+
     /// <summary>A personal skill without a running effect stays idle, and a record at another level does not count.</summary>
     [Test]
     [GameData]
