@@ -1306,8 +1306,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     }
 
     // CTargetCameraMode::vfunc_11 (@0x14183ba70, targetcameramode.cpp:402-408) on the follow mode: m_setting.m_0, and the
-    // camera's fov while this mode places it. STILL-OPEN: the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle
-    // toggle m_240, camera.cpp:1241-1248, 1440-1445) is not ported, so the fov is always the given one.
+    // camera's fov while this mode places it. STILL-OPEN: the m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle
+    // m_240, camera.cpp:1241-1248, 1440-1445; set by the key action 0x493f6, uiscenegame.cpp:1455-1458, a row of the options input
+    // page 13 with no default key) is not ported: the toggle also makes vfunc_16 and vfunc_33 read m_b0 (+0xb0), which the client
+    // never writes (ctor @0x14183a020), so the camera it shows has no recoverable distance and the fov is always the given one.
     void SetFollowFov(float fov)
     {
         modeFov = fov;

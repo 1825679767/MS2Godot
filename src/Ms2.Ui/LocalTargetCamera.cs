@@ -307,8 +307,9 @@ public sealed class LocalTargetCamera
     /// m_setting.m_0), its loose (CameraMgr::FUN_140aeb880 -> CTargetCameraMode::vfunc_29 @0x14183cca0,
     /// targetcameramode.cpp:676-681: m_9c, m_a0, m_a4) and FUN_140d4fa10 (@0x140d4fa10, localtargetcameramode.cpp:401-407:
     /// the setup's fov m_108.m_setting.m_0, the previous mode's m_1c4.m_0 and the start fov m_190).
-    /// STILL-OPEN: vfunc_11's m_ac branch (CameraMgr::FUN_140af01d0, the changeCameraAngle toggle m_240) is not ported,
-    /// so the fov is always the given one.</summary>
+    /// STILL-OPEN: vfunc_11's m_ac branch (m_ac = 40, ctor @0x14183a020) with the changeCameraAngle toggle on (CameraMgr::FUN_140af01d0,
+    /// m_240; key action 0x493f6, option input page 13) is not ported: its sibling vfunc_16 reads m_b0, which no client code writes
+    /// (see the follow mode's note in the field), so the fov is always the given one.</summary>
     public void ApplyOption(float fov, float looseFinal, float looseNow, float looseUpdate)
     {
         setting.Fov = fov;
