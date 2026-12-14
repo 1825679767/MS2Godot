@@ -132,6 +132,40 @@ public class MailListTests
         Assert.That(first, Is.Not.EqualTo(second.Replace("40", "12,345")), "each pay type has its own icon");
     }
 
+    /// <summary>WeddingManager::ReadTicketMail (weddingmanager.cpp:1094): a kind 0x70 mail's xml becomes the nested "wedding"
+    /// member, set before the sender (uimaillistdialog.cpp:508-512).</summary>
+    [Test]
+    [GameData]
+    public void ATicketMailCarriesItsWeddingMember()
+    {
+        var m = M(0x70, 9, 5);
+        var (_, c, _) = Load(Book(m));
+        var halls = tables.WeddingHalls;
+        int package = 0, hall = 0;
+        for (int p = 1; p < 20 && hall == 0; p++)
+            for (int h = 1; h < 20; h++)
+                if (halls.FieldId(p, h, false) != 0) { package = p; hall = h; break; }
+        if (hall == 0) { Assert.Ignore("no wedding hall in this data"); return; }
+        long date = 1_700_000_000;
+        m.Text68 = $"<ms2><wedding groom=\"Ann\" bride=\"Bo\" date=\"{date}\" package=\"{package}\" hall=\"{hall}\" cancelMail=\"1\"/></ms2>";
+        var info = c.MailInfoMembers(9);
+        Assert.That(info[0].Item1, Is.EqualTo("wedding"), "set before the sender");
+        var w = c.ReadTicketMail(m).ToDictionary(x => x.Item1, x => x.Item2);
+        var tm = Ms2.Net.MsTime.LocalTm(date);
+        Assert.That(w["groom"], Is.EqualTo("Ann"));
+        Assert.That(w["bride"], Is.EqualTo("Bo"));
+        Assert.That(w["cancelMail"], Is.EqualTo(true));
+        Assert.That(w["date"], Is.EqualTo(Ms2.Quest.ClientFormat.Format(tables.Common("s_common_year_month_day_hour"), tm.Year, tm.Month, tm.Day, tm.Hour)));
+        Assert.That(w["hall"], Is.EqualTo(tables.MapName(halls.FieldId(package, hall, WeddingHallTable.IsNight(date)))));
+        Assert.That((string)w["hall"], Is.Not.Empty);
+        // a body that is not the ticket xml, or a mail of another kind, has none of it
+        m.Text68 = "no xml";
+        Assert.That(c.ReadTicketMail(m), Is.Empty);
+        Assert.That(c.MailInfoMembers(9)[0].Item1, Is.EqualTo("wedding"));
+        var other = M(101, 4, 5);
+        Assert.That(Load(Book(other)).Item2.MailInfoMembers(4).Select(x => x.Item1), Does.Not.Contain("wedding"));
+    }
+
     // ---- the movie ----
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }

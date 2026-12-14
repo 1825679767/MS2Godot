@@ -12,8 +12,7 @@ namespace Ms2.Ui.Hud;
 /// uimaillistdialog. The list is the player's mails (<see cref="MailBook"/>, CUserMail): tab 1 the player mails (kinds 1..3),
 /// any other tab the system mails (kinds 100..0x70) and the ad mails (200), 14 rows a page. The mail sends (read, take,
 /// delete; SendOp::Mail 0x2D) go through <see cref="Send"/>.
-/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70) and the wedding ticket of kind 0x70
-/// (WeddingManager::ReadTicketMail) are not ported; they are left out as noted below.
+/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70) is not ported; it is left out as noted below.
 /// </summary>
 public sealed class MailListController : UiController
 {
@@ -184,8 +183,8 @@ public sealed class MailListController : UiController
     /// <summary>
     /// SetMailInfo (@0x1419e5a10): the movie's setMailInfo with the mail's view (an empty object when not found). The
     /// system kinds' (100..0x70) sender, title and content go through ReplaceObjectAndValueWords; a player's (see
-    /// <see cref="IsPlayerText"/>) three texts are escaped, so only the server's own text can carry a link. Not ported: kind 0x70's "wedding"
-    /// member (ReadTicketMail, STILL-OPEN).
+    /// <see cref="IsPlayerText"/>) three texts are escaped, so only the server's own text can carry a link. Kind 0x70 adds the ticket's "wedding"
+    /// member (<see cref="ReadTicketMail"/>) first.
     /// </summary>
     public void SetMailInfo(long id)
     {
@@ -217,6 +216,7 @@ public sealed class MailListController : UiController
                 title = MessengerController.Escape(title);
                 content = MessengerController.Escape(content);
             }
+            if (m.Kind == 0x70) info.Add(("wedding", Host.Obj(ReadTicketMail(m).ToArray())));
             info.Add(("sender", sender));
             info.Add(("title", title));
             info.Add(("content", content));
@@ -247,6 +247,40 @@ public sealed class MailListController : UiController
         }
         return info;
     }
+
+    /// <summary>WeddingManager::ReadTicketMail (@0x141b873c0, weddingmanager.cpp:1094) for a kind 0x70 ticket mail: the mail's
+    /// xml (CMailInfo::FUN_141b8ecc0, m_str68) is &lt;ms2&gt;&lt;wedding groom bride date package hall cancelMail/&gt;&lt;/ms2&gt;; the members are the
+    /// two names, the date as s_common_year_month_day_hour, the hall's map name (GetHallFieldId for the package, hall and
+    /// whether the date is at night) and the cancelMail flag. A body that does not parse, or has no such node, gives no
+    /// members (the client's empty ASObj).</summary>
+    public List<(string, object)> ReadTicketMail(MailInfo m)
+    {
+        var members = new List<(string, object)>();
+        System.Xml.Linq.XElement node;
+        try { node = System.Xml.Linq.XDocument.Parse(m.Text68).Root?.Element("wedding"); }
+        catch (System.Xml.XmlException) { return members; }
+        if (node == null || node.Parent.Name.LocalName != "ms2") return members;
+        long time = AttrNumber(node, "date");
+        int package = (int)AttrNumber(node, "package"), hall = (int)AttrNumber(node, "hall");
+        string groom = (string)node.Attribute("groom") ?? "", bride = (string)node.Attribute("bride") ?? "";
+        bool cancelMail = AttrBool(node, "cancelMail");
+        var tables = Model.Tables;
+        int field = tables.WeddingHalls.FieldId(package, hall, WeddingHallTable.IsNight(time));
+        var tm = Ms2.Net.MsTime.LocalTm(time);
+        members.Add(("groom", groom));
+        members.Add(("bride", bride));
+        members.Add(("date", Ms2.Quest.ClientFormat.Format(tables.Common("s_common_year_month_day_hour") ?? "", tm.Year, tm.Month, tm.Day, tm.Hour)));
+        members.Add(("hall", tables.MapName(field) ?? ""));
+        members.Add(("cancelMail", cancelMail));
+        return members;
+    }
+
+    static long AttrNumber(System.Xml.Linq.XElement e, string name) =>
+        long.TryParse((string)e.Attribute(name), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long v) ? v : 0;
+
+    /// <summary>XmlGetAttr(bool) (FUN_1408730a0): ParseBoolW, not empty and holding one of "1oOtT".</summary>
+    static bool AttrBool(System.Xml.Linq.XElement e, string name) =>
+        (string)e.Attribute(name) is { Length: > 0 } v && v.IndexOfAny("1oOtT".ToCharArray()) >= 0;
 
     /// <summary>GetMesoAmount (@0x1419e9160): the unclaimed meso range (a begin other than 0, no claim: not IsUnclaimed's
     /// begin above 0) plus the meso benefit (type 0, sub 0).</summary>
