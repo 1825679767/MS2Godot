@@ -823,6 +823,9 @@ public partial class FieldContents : Node3D
             if (actionKeys.Due((uint)Time.GetTicksMsec()))
             {
                 var wasCurrent = actionKeys.Current;
+                // the interact and billboard keys share ActionKeyTarget values with others: read the key before the poll moves its flags
+                int wasCode = wasCurrent is Ms2.Ui.ActionKeyTarget.Interact or Ms2.Ui.ActionKeyTarget.BillBoard
+                    && Ms2Godot.Net.LiveSession.Instance is { } wls ? wls.ActionKeyCode(wasCurrent) : -1;
                 if (cubeMode)
                 {
                     bool onPutDown = LivePutDownPoll(playerMs2);
@@ -875,6 +878,8 @@ public partial class FieldContents : Node3D
                     Ms2Godot.Net.LiveSession.Instance?.ClearFunctionCubePoll();
                 else if (wasCurrent == Ms2.Ui.ActionKeyTarget.RegistUgc && actionKeys.Current != wasCurrent)
                     Ms2Godot.Net.LiveSession.Instance?.LeaveUgcBanner();   // RegistUgcAction::vfunc_3 (:1756-1760)
+                else if (wasCode >= 0)
+                    Ms2Godot.Net.LiveSession.Instance?.LeaveActionKey(wasCode, actionKeys.Current);   // InteractAction::vfunc_3 (:1501-1509)
                 RefreshActionTooltip();
             }
             LiveInteractTick(playerMs2, player.State != Player.MoveState.Idle);

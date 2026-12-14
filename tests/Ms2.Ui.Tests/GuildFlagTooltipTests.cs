@@ -201,6 +201,118 @@ public class GuildFlagTooltipTests
         Assert.That(arena.GetGradeOfRating(int.MaxValue).Id, Is.EqualTo(7));
     }
 
+    /// <summary>One action key manager and tooltip around a single display image: the poll every 100 ms (three frames at 30 fps)
+    /// with the player at <c>near</c> or <c>far</c>, the manager's vfunc_3 when the interact action stops being current
+    /// (Unk_ActionKeyManager::Update, actionkeyobject.cpp:575-588), the tooltip's frames in between (Process places it, the
+    /// movie's hide runs to OnEndHide).</summary>
+    sealed class WalkRig
+    {
+        public readonly GuildFlagTooltipController C;
+        public readonly LiveInteractObjects Live;
+        public int Hides, Shows;
+        bool current;
+        readonly Vec3 near = new(0, 0, 0), far = new(5000, 0, 0);
+
+        public WalkRig(GuildFlagTooltipController c, InteractObjectRow row, Dictionary<string, LiveInteractObject> props)
+        {
+            C = c;
+            var host = new LiveInteractObjectsTests.Host
+            {
+                FlagHidden = () => { Hides++; C.HideTooltip(); },
+                FlagShown = n => { Shows++; C.ShowTooltip(n); },
+            };
+            Live = new LiveInteractObjects(host, LiveInteractObjectsTests.MakeTable(row));
+            Live.Attach(new[] { LiveInteractObjectsTests.XblockEntity("flag", row.Id, new Vec3(10, 0, 0)) });
+            Live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeAllState, State = 1 });
+            var o = Live.ByName("flag");
+            var d = o.Display;
+            d.GuildName = "Guild"; d.GuildRank = 3; d.GuildTrophy = 1200; d.GuildScore = 4500;
+            d.CharName = "Char"; d.CharRank = 7; d.CharTrophy = 800; d.CharBuildPoint = 950; d.CharScore = 2100;
+            props["flag"] = o;
+        }
+
+        /// <summary>One 100 ms poll and its three frames.</summary>
+        public void Poll(bool atFlag)
+        {
+            bool was = current;
+            current = Live.PollInteractAction(atFlag ? near : far);
+            if (was && !current) Live.LeaveAction(billBoard: false);
+            for (int i = 0; i < 3; i++) { C.Host.Player.Tick(); C.Process(); }
+        }
+
+        public void Polls(bool atFlag, int n) { for (int i = 0; i < n; i++) Poll(atFlag); }
+    }
+
+    /// <summary>GitHub issue #147: walking away from a display image hid its tooltip at every poll, which restarted the movie's hide
+    /// before it ended, so the panel never took itself down. The first poll that loses the pick hides once, the hide runs to its
+    /// OnEndHide (the state clears), the walk back shows it again, and a quick out and in ends shown, not stuck.</summary>
+    [Test, GameData]
+    public void WalkingAwayHidesOnceAndTheHideEnds()
+    {
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        var rig = new WalkRig(c, new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200, DisplayUrlType = 1 }, props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+
+        rig.Polls(atFlag: true, 12);
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "at the flag");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 30);   // 3 s away
+        Assert.That(rig.Hides, Is.EqualTo(1), "one hide for the walk away");
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((false, false, "")), "the hide ran to OnEndHide");
+
+        rig.Polls(atFlag: true, 12);   // the walk back
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "shown again");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 1);   // out and in again at once
+        rig.Polls(atFlag: true, 20);
+        Assert.That(rig.Hides, Is.EqualTo(1));
+        Assert.That((c.Showing, Visible(c), c.ObjectName), Is.EqualTo((true, true, "flag")), "fast out and in ends shown");
+
+        rig.Hides = 0;
+        rig.Polls(atFlag: false, 1);   // fast in and out: the hide of the first poll is the only one
+        rig.Polls(atFlag: true, 1);
+        rig.Polls(atFlag: false, 30);
+        Assert.That(rig.Hides, Is.EqualTo(2), "one hide for each of the two walks away");
+        Assert.That((c.Showing, Visible(c)), Is.EqualTo((false, false)));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>The same walk for every display image row of the data set (the personal trophy ranking, the guild trophy and arena
+    /// banners and the others, displayURL types 1..5): shown at the flag, one hide on the walk away that ends hidden, shown again on
+    /// the walk back.</summary>
+    [Test, GameData]
+    public void EveryDisplayImageRowShowsAndHidesOnce()
+    {
+        Setup();
+        var rows = InteractObjectTable.Load(packs).Rows
+            .Where(r => r.Type == InteractObjectMessage.KindDisplayImage && r.DisplayUrlType is >= 1 and <= 5).ToList();
+        Assert.That(rows, Is.Not.Empty);
+        var props = new Dictionary<string, LiveInteractObject>();
+        var (c, rt) = Open(props);
+        c.FindProp = n => props.GetValueOrDefault(n);
+        var bad = new List<string>();
+        foreach (var row in rows)
+        {
+            var near = new InteractObjectRow { Id = row.Id, Type = row.Type, InteractionDistance = 200, DisplayUrlType = row.DisplayUrlType };
+            var rig = new WalkRig(c, near, props);
+            rig.Polls(atFlag: true, 8);
+            bool shown = c.Showing && c.ObjectName == "flag";
+            rig.Hides = 0;
+            rig.Polls(atFlag: false, 25);
+            bool hid = rig.Hides == 1 && !c.Showing && !Visible(c);
+            rig.Polls(atFlag: true, 8);
+            bool again = c.Showing && Visible(c);
+            rig.Polls(atFlag: false, 25);
+            if (!(shown && hid && again && !c.Showing)) bad.Add($"{row.Id} type {row.DisplayUrlType}: shown {shown} hid {hid} again {again}");
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {rows.Count} display image rows ({string.Join(" ", rows.GroupBy(r => r.DisplayUrlType).OrderBy(g => g.Key).Select(g => $"{g.Key}:{g.Count()}"))}), {bad.Count} failing");
+        Assert.That(bad, Is.Empty);
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     /// <summary>GetGradeOfRating (@0x140769000) on a table: the first grade above the rating less one, grade 1 at the bottom,
     /// grade 7 at the top; a table without every grade is not loaded.</summary>
     [Test]

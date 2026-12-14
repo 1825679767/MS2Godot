@@ -112,8 +112,10 @@ public class LiveInteractObjectsTests
         public readonly List<(string name, bool on)> Highlights = new();
         public void OnHighlightChanged(LiveInteractObject obj, bool on) => Highlights.Add((obj.Name, on));
         public List<string> FlagTooltip;   // set to record the flag tooltip calls (unset: the zero-allocation polls)
-        public void HideFlagTooltip() => FlagTooltip?.Add("hide");
-        public void ShowFlagTooltip(string name) => FlagTooltip?.Add("show " + name);
+        public Action FlagHidden;           // runs on each hide / show ask (a test wires the real tooltip controller here)
+        public Action<string> FlagShown;
+        public void HideFlagTooltip() { FlagTooltip?.Add("hide"); FlagHidden?.Invoke(); }
+        public void ShowFlagTooltip(string name) { FlagTooltip?.Add("show " + name); FlagShown?.Invoke(name); }
         public readonly List<(string name, string effect)> RemoveEffects = new();
         public void OnObjectRemoveEffect(LiveInteractObject obj, string effect) => RemoveEffects.Add((obj.Name, effect));
         public readonly List<string> Removed = new();
@@ -141,7 +143,7 @@ public class LiveInteractObjectsTests
         public bool HoldOtherPcWeapon(int pcId, int weaponId) { OtherHolds.Add((pcId, weaponId)); return true; }
     }
 
-    static FieldEntity XblockEntity(string id, int rowId, Vec3 pos)
+    internal static FieldEntity XblockEntity(string id, int rowId, Vec3 pos)
     {
         var raw = new XEntity { Id = id, ModelName = "MS2InteractObject", Name = "obj_" + id };
         raw.Props["interactID"] = rowId.ToString();
@@ -153,7 +155,7 @@ public class LiveInteractObjectsTests
         return new FieldEntity { Raw = raw, Flat = flat };
     }
 
-    static InteractObjectTable MakeTable(params InteractObjectRow[] rows) =>
+    internal static InteractObjectTable MakeTable(params InteractObjectRow[] rows) =>
         new(rows.ToDictionary(r => r.Id));
 
     [Test]
@@ -783,10 +785,40 @@ public class LiveInteractObjectsTests
         host.FlagTooltip.Clear();
         Assert.That(live.PollInteractAction(new Vec3(5000, 0, 0)), Is.False);
         Assert.That(host.FlagTooltip, Is.EqualTo(new[] { "hide" }), "nothing in range");
+        live.LeaveAction(billBoard: false);   // the action key manager's vfunc_3 once the current action changed (actionkeyobject.cpp:577)
 
         host.FlagTooltip.Clear();
         Assert.That(live.PollInteractAction(new Vec3(1000, 0, 0)), Is.False);
-        Assert.That(host.FlagTooltip, Is.EqualTo(new[] { "hide" }), "a gathering object is not the interact action's: no show; the kept old pick name (m_strObjectId) differs, so it hides again");
+        Assert.That(host.FlagTooltip, Is.Empty, "a gathering object is not the interact action's: no show; vfunc_3 emptied the object name, so no hide either");
+    }
+
+    /// <summary>InteractAction::vfunc_3 (@0x140958cb0, actionkeyobject.cpp:1501-1509): the pick's name is emptied only while
+    /// FindProp still finds the object, so the polls after it find no previous pick to hide (vfunc_1, :1456-1478). The
+    /// billboard action keeps its own pick.</summary>
+    [Test]
+    public void LeavingTheActionForgetsThePickOnlyWhileItsObjectIsInTheField()
+    {
+        var host = new Host { FlagTooltip = new() };
+        var tbl = MakeTable(
+            new InteractObjectRow { Id = 1, Type = InteractObjectMessage.KindDisplayImage, InteractionDistance = 200 },
+            new InteractObjectRow { Id = 2, Type = InteractObjectMessage.KindBillBoard, InteractionDistance = 200 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("flag", 1, new Vec3(10, 0, 0)), XblockEntity("board", 2, new Vec3(1000, 0, 0)) });
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeAllState, State = 1 });
+
+        Assert.That(live.PollInteractAction(new Vec3(0, 0, 0)), Is.True);
+        Assert.That(live.PollBillBoard(new Vec3(1000, 0, 0)), Is.True);
+        Assert.That(live.ActionPick(false), Is.SameAs(live.ByName("flag")));
+        Assert.That(live.ActionPick(true), Is.SameAs(live.ByName("board")));
+
+        live.LeaveAction(billBoard: false);
+        Assert.That(live.ActionPick(false), Is.Null, "the interact action forgot its pick");
+        Assert.That(live.ActionPick(true), Is.SameAs(live.ByName("board")), "the billboard action keeps its own");
+
+        // without a pick, walking off hides nothing: the hide ran in the poll that lost the pick, once
+        host.FlagTooltip.Clear();
+        for (int i = 0; i < 5; i++) Assert.That(live.PollInteractAction(new Vec3(5000, 0, 0)), Is.False);
+        Assert.That(host.FlagTooltip, Is.Empty);
     }
 
     [Test]

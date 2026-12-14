@@ -1103,6 +1103,19 @@ public sealed class LiveInteractObjects : ICastingEventListener
     }
     (LiveInteractObject Obj, int Row, string Board, string Text) interactCaption, boardCaption;
 
+    /// <summary>
+    /// InteractAction::vfunc_3 (@0x140958cb0, actionkeyobject.cpp:1501-1509), which BillBoardInteractAction inherits: the action key
+    /// manager runs it when the current action changes away from key 0x12 (0x18), Unk_ActionKeyManager::Update
+    /// (@0x140952ef0, :575-588). It empties the picked object's name (m_strObjectId) when WorldService::FindProp still finds
+    /// it, so the next polls find no previous pick and InteractAction::vfunc_1 (:1456-1478) hides the guild flag tooltip once
+    /// instead of at every poll. Sends nothing and moves no highlight.
+    /// </summary>
+    public void LeaveAction(bool billBoard)
+    {
+        ref var pick = ref billBoard ? ref boardPick : ref interactPick;
+        if (pick != null && ByName(pick.Name) == pick) pick = null;
+    }
+
     readonly List<int> gatherCaptionRows = new();
     string gatherCaption;
 
