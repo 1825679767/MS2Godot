@@ -74,6 +74,8 @@ public class MountSweepTests
         // rider's actor manager and plays that name on the ridee (stateemotionidle.cpp:525-559)
         var pcNames = KfmFile.Load(packs.Read("Resource/Model/Character", "male/male.kfm")).Sequences.Select(q => q.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var keyScanned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kfRead = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var ids = packs.List("Xml").Where(e => e.StartsWith("riding/") && e.Count(c => c == '/') == 1 && e.EndsWith(".xml"))
             .Select(e => int.TryParse(e[7..^4], out var id) ? id : -1).Where(id => id > 0).OrderBy(id => id).ToList();
         foreach (var id in ids)
@@ -128,6 +130,23 @@ public class MountSweepTests
                 if (!string.IsNullOrEmpty(d.IdleXMotion)) t.Add("mount idleXMotion", Has(d.IdleXMotion), $"{id}:{d.IdleXMotion}");
                 if (!string.IsNullOrEmpty(d.RunXMotion)) t.Add("mount runXMotion", Has(d.RunXMotion), $"{id}:{d.RunXMotion}");
                 if (!string.IsNullOrEmpty(d.RunXMotion) && Has(d.RunXMotion)) t.Add("mount runXMotion resolved: runXSpeed > 0", d.RunXSpeed > 0, $"{id}:{d.RunXSpeed}");
+                if (keyScanned.Add(entry))
+                {
+                    var xmlEntry = KfCompanionKeys.XmlEntry(entry);
+                    var xml = packs.Exists(ka, xmlEntry) ? KfCompanionKeys.Parse(PackXml.Parse(packs.Read(ka, xmlEntry))) : null;
+                    foreach (var q in kfm.Sequences)
+                    {
+                        string kfName = Path.GetFileName(q.KfPath.Replace('\\', '/'));
+                        string kfEntry = $"{folder}/{kfName.ToLowerInvariant()}";
+                        if (!kfRead.Add(kfEntry) || !packs.Exists(ka, kfEntry)) continue;
+                        var keys = new List<(double time, string text)>(KfAnimation.Load(NifFile.Load(spec, packs.Read(ka, kfEntry)), q.Name).TextKeys);
+                        if (xml != null && xml.TryGetValue(Path.GetFileNameWithoutExtension(kfName), out var extra)) keys.AddRange(extra);
+                        // the ridee plays these through PCBase::TextKeyEvent (pcbase.cpp:1009-1031, Ridee::vfunc_58 ridee.cpp:539-545)
+                        foreach (var (_, k) in keys)
+                            if (k != null && (k.StartsWith(PcEffectKeysPrefix.Effect, StringComparison.Ordinal) || k.StartsWith(PcEffectKeysPrefix.Kept, StringComparison.Ordinal)))
+                                t.Add("mount sequence effect key", true, $"{id}:{q.Name}:{k}");
+                    }
+                }
                 var shared = kfm.Sequences.Where(q => pcNames.Contains(q.Name) && Has(q.Name)).Select(q => q.Name).ToList();
                 t.Add("follow npc: no pc sequence name in the mount kfm", shared.Count == 0, $"{id}:{string.Join("/", shared.Take(4))}");
             }
@@ -138,6 +157,12 @@ public class MountSweepTests
                             t.Add("rider " + body, BodySequences.Exists(packs, body, seq), $"{who}:{seq}");
         }
         return t;
+    }
+
+    /// <summary>PcEffectKeys' prefixes (PCBase::TextKeyEvent, pcbase.cpp:1009-1031).</summary>
+    static class PcEffectKeysPrefix
+    {
+        public const string Effect = Ms2.Net.Replay.PcEffectKeys.EffectPrefix, Kept = Ms2.Net.Replay.PcEffectKeys.KeptPrefix;
     }
 
     static string Why(ModelData md, NifFile nf, string bone)
@@ -183,6 +208,7 @@ public class MountSweepTests
             Assert.That(t.Checks["mount runXMotion"].ok, Is.GreaterThanOrEqualTo(300), "rows whose runXMotion resolves");
         }
         Assert.That(t.Bad("follow npc: no pc sequence name in the mount kfm"), Is.GreaterThan(0), "mounts that play a followed npc's sequence");
+        Assert.That(t.Checks["mount sequence effect key"].ok, Is.GreaterThanOrEqualTo(500), "effect_ keys in the mount sequences (KMS 602, GMS2 535)");
     }
 
     /// <summary>The rows whose rideBone is neither a node of the model nor a dummy, so the client makes no RideeInterpolator:

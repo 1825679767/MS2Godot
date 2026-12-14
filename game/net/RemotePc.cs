@@ -1129,8 +1129,10 @@ public sealed partial class RemotePc : IRemotePc
     }
 
     /// <summary>The body's effect_ and ani_eff_ keys (PCBase::TextKeyEvent, pcbase.cpp:1009-1031), played on this PC with its
-    /// object kind 3; set by the remote layer. STILL-OPEN: on a mount the keys read are the mount's sequence's, whose effect
-    /// keys are not played here (whether the ridee's keys reach PCBase::TextKeyEvent is not traced).</summary>
+    /// object kind 3; set by the remote layer. A ridee plays its mount sequence's keys the same way: Ridee (ridee.h:39) keeps
+    /// PCBase::TextKeyEvent in its CallbackObject slot (vftable 0x142f5bb20 slot 4 = 0x14166bf40), Unk_AnimTable::FUN_140996bc0
+    /// (animationcallbackmanager.cpp:121-173) registers every key of every sequence of an object's actor with the object as
+    /// the callback, and the insert's actor is the ridee with the rider's kind (Ridee::vfunc_58, ridee.cpp:539-545).</summary>
     public readonly PcEffectKeys EffectKeys = new();
     string effectKeySequence;
 
@@ -1143,7 +1145,7 @@ public sealed partial class RemotePc : IRemotePc
         {
             var pc = Pc;
             if (GroundEffectGate.StepKey(key, pc.States.Cur, ClassPc)) pc.PlayEffects(key);
-            if (pc.Mount == null) pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031)
+            pc.EffectKeys.Key(key, pc.currentName);   // effect_ / ani_eff_ (pcbase.cpp:1009-1031), a ridee's too
             pc.FaceTextKey(key);                      // the emo_ keys of the target sequence (pcbase.cpp:1032-1039)
             if (Cast) pc.States.CastTextKey(key, (float)time);
             else pc.States.StateTextKey(key);         // the state's TextKeyEvent (StateCrawl::TextKeyEvent)
