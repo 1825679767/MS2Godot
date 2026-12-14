@@ -11,7 +11,8 @@ namespace Ms2Godot.Tests;
 /// sequences: the Ridee's text keys reach PCBase::TextKeyEvent (its CallbackObject slot, vftable 0x142f5bb20 slot 4 =
 /// 0x14166bf40), whose effect_ branch (pcbase.cpp:1009-1018) inserts the effect at the ridee. Riding row 21000021's Run_A
 /// carries an effect_ step key (NPC/Skill/Ovis/Eff_Ovis_Step_Grass.xml): the own player riding it with Run_A playing on the
-/// mount hands that key to <see cref="Player.MountEffectKeys"/> while it reads its body keys. Quits with 0 when all hold, else 1.
+/// mount hands that key to <see cref="Player.MountEffectKeys"/> while it reads its body keys; riding off removes a kept
+/// ani_eff_ effect of the mount and forgets its key sequence. Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OwnMountEffectKeysCheck : Node3D
 {
@@ -61,5 +62,18 @@ public partial class OwnMountEffectKeysCheck : Node3D
         }
         Check(seen.Contains(Expected), $"{Sequence} ({length:0.###} s) inserted [{string.Join(", ", seen)}], expected {Expected}");
         GD.Print($"own mount effect keys: riding {RideId} {Sequence} inserted [{string.Join(", ", seen)}]");
+
+        // the ridee's ~PCBase (FUN_141679e90, pcbase.cpp:831; ~Ridee, ridee.cpp:402-406): riding off removes the mount's
+        // kept ani_eff_ effects, and the next mount's sequence is a new activation even under the same name
+        var removed = new System.Collections.Generic.List<int>();
+        pc.MountEffectKeys.Spawn = _ => 77;
+        pc.MountEffectKeys.Remove = removed.Add;
+        pc.MountEffectKeys.Key("ani_eff_NPC/Skill/Ovis/Eff_Ovis_Step_Grass.xml", m.Current);
+        Check(pc.MountEffectKeys.KeptCount == 1, $"ani_eff_ on {m.Current}: kept {pc.MountEffectKeys.KeptCount}, want 1");
+        pc.RideOff();
+        Check(pc.MountEffectKeys.KeptCount == 0 && removed.Contains(77),
+            $"ride off: kept {pc.MountEffectKeys.KeptCount}, removed [{string.Join(", ", removed)}] (want 0 kept, 77 removed)");
+        var keyAnim = typeof(Player).GetField("mountKeyAnim", BindingFlags.Instance | BindingFlags.NonPublic);
+        Check(keyAnim.GetValue(pc) == null, $"ride off: the mount's key sequence {keyAnim.GetValue(pc)} left (want none)");
     }
 }

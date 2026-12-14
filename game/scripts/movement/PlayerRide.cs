@@ -490,6 +490,8 @@ public partial class Player
         if (Mount.Data.HideRider) SetHideReason(HideReasonRide, false);   // PCBase::vfunc_121 (pcbase.cpp:3402-3404)
         FieldShadows.SetShadowVisible(this, true);                       // StateRide::vfunc_5 (statemanager.cpp:1103)
         Mount.LoopFx.Stop(RideEffectScope?.Invoke(), StopRideEffect);   // ~Ridee (ridee.cpp:402-406)
+        MountEffectKeys.Clear();     // the ridee's ~PCBase: FUN_141679e90, its kept ani_eff_ effects (pcbase.cpp:831)
+        mountKeyAnim = null;         // the next mount's sequence is a new activation
         RemoveChild(Mount.Visual);
         Mount.Visual.QueueFree();
         Mount = null;
