@@ -74,6 +74,7 @@ public sealed partial class EffectInstance : Node3D
         public ShimmerWatch Watch;                                // a shimmer system's (ShimmerPass.Watch), on the culling box
         public float OutsideShown;                                // a shimmer system's shimmer_outside (WithShimmer)
         public Aabb Box; public bool HasBox;                      // the MultiMesh's CustomAabb: every quad drawn so far, grown only (Step)
+        public float[] CopyBuf;                                   // the quads once per copy (DrawCopies), when the effect draws at copies
         public MeshState Shading;                                 // the system's material (ParticleSystemDef.Material) and its shader parameters
         public ParticleColliders.Collider[] Colliders; public int[] Tried; // the active colliders on this step (Step), and the kernel's scratch
         // a mesh-particle system (ParticleSystemDef.MeshParticles; no MultiMesh, no Shading): each live particle's clone, kept
@@ -2438,7 +2439,7 @@ void fragment() {
         if (ps.Count > cap) cap = Math.Min(ps.Pos.Length, Math.Max(16, Math.Max(ps.Count, cap * 2)));
         else if (cap > 16 && ps.Count * 4 < cap) cap = Math.Max(16, cap / 2);
         bool resized = cap != ps.Cap;
-        if (resized) { ps.Cap = cap; ps.MM.InstanceCount = cap; ps.Buf = new float[cap * 20]; }
+        if (resized) { ps.Cap = cap; if (copies == null) ps.MM.InstanceCount = cap; ps.Buf = new float[cap * 20]; }
         var buf = ps.Buf;
         // The system's constants are read once and the per-particle math is written out in floats: the game assembly is built
         // without the optimizer, so each Vector3/Basis operator would be a call. The operations and their order are Godot's
@@ -2564,7 +2565,7 @@ void fragment() {
         }
         if (ProbeOn) seg[4] += System.Diagnostics.Stopwatch.GetTimestamp() - qd;
         long qb = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        if (ps.Count > 0) ps.MM.Buffer = buf;
+        if (ps.Count > 0 && copies == null) ps.MM.Buffer = buf;
         if (key) QuadBound(ps, kf, kRot, k0, k1);
         else if (ps.Keyed && !d.HasBoundUpdater && Usable(sysWorld))
         {
@@ -2597,11 +2598,97 @@ void fragment() {
             float mx = (bx1 - bx0) * 0.25f, my = (by1 - by0) * 0.25f, mz = (bz1 - bz0) * 0.25f;
             ps.Box = new Aabb(new Vector3(bx0 - mx, by0 - my, bz0 - mz), new Vector3(bx1 - bx0 + 2 * mx, by1 - by0 + 2 * my, bz1 - bz0 + 2 * mz));
             ps.HasBox = true;
-            ps.MM.CustomAabb = ps.Box;
+            if (copies == null) ps.MM.CustomAabb = ps.Box;
             if (ps.Watch != null) ps.Watch.Aabb = ps.Box;
         }
         if (ProbeOn) { seg[3] += System.Diagnostics.Stopwatch.GetTimestamp() - qb; seg[5] += ps.Count; }
-        if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
+        if (copies != null) DrawCopies(ps);
+        else if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
+    }
+
+    // the copies this effect is drawn at (SetCopies), each in z's space; null when it draws once, at its own place
+    Transform3D[] copies; int copyCount;
+
+    /// <summary>
+    /// The effect draws as an instancing's shared particle systems (world/FieldInstancedParticles): each system's particles,
+    /// as this effect simulates them at its own place, are drawn once at each of <paramref name="count"/> places, given in
+    /// z's space (<see cref="CopyDelta"/>), and never at its own place unless one of them is the identity. The client's
+    /// instanced copies hold no particle system of their own: each copy's systems are swapped for an NiMeshHWInstance of
+    /// the instancing source's (EntityInstancing::FUN_1411c58d0, entityinstancing.cpp:226-262; MeshInstancing::Init collects
+    /// every NiMesh of the source, the particle systems with them, meshinstancing.cpp:80-87), so every copy draws the
+    /// source's particles at its own transform. Quad systems only: STILL-OPEN, a mesh-particle system (ps.Clones) still draws
+    /// at the effect's own place (none in an instancing that a trigger switches, in either data set).
+    /// </summary>
+    public void SetCopies(Transform3D[] places, int count)
+    {
+        copies = places; copyCount = count;
+        foreach (var ps in systems) if (ps.Clones == null) DrawCopies(ps);
+    }
+
+    /// <summary>The transform in z's space that draws what this effect has at its own place at another placement: both as
+    /// <see cref="Placed"/> gives them, under the same parent.</summary>
+    public static Transform3D CopyDelta(Transform3D own, Transform3D other) => own.AffineInverse() * other;
+
+    /// <summary>z's transform under the effect's parent for an effect at <paramref name="position"/> with
+    /// <paramref name="fileSpace"/> (the effect node takes only the position, z the file-space placement).</summary>
+    public static Transform3D Placed(Vector3 position, Transform3D fileSpace) => new Transform3D(Basis.Identity, position) * (ZUpT * fileSpace);
+
+    /// <summary>Steps the effect by <paramref name="dt"/> seconds now, for one whose owner runs it (process disabled).</summary>
+    public void StepBy(float dt) => Tick(dt);
+
+    /// <summary>
+    /// The quads of the last step (ps.Buf, ps.Count) written once per copy, each composed with the copy's transform, with a
+    /// culling box over every copy's. Runs on a step and when the copies change, never per frame by itself.
+    /// </summary>
+    void DrawCopies(PSys ps)
+    {
+        if (ps.MM == null) return;
+        int n = ps.Count, total = n * copyCount;
+        if (total == 0)
+        {
+            if (ps.LastCount != 0) { ps.MM.VisibleInstanceCount = 0; ps.LastCount = 0; }
+            return;
+        }
+        // sized as the system's own buffer: its capacity (ps.Cap) once per member of the instancing, so a switch or a step
+        // with another live count draws fewer (VisibleInstanceCount) without a new buffer
+        bool resized = false;
+        if (ps.CopyBuf == null || ps.CopyBuf.Length != ps.Cap * copies.Length * 20)
+        {
+            ps.CopyBuf = new float[ps.Cap * copies.Length * 20];
+            ps.MM.InstanceCount = ps.Cap * copies.Length;
+            resized = true;
+        }
+        float[] src = ps.Buf, dst = ps.CopyBuf;
+        var box = new Aabb(); bool haveBox = false;
+        for (int c = 0; c < copyCount; c++)
+        {
+            var dx = copies[c];
+            var b = dx.Basis; var o = dx.Origin;
+            // the 3x4 rows of the copy transform; a buffer row r is (basis row r, origin r)
+            float a00 = b.X.X, a01 = b.Y.X, a02 = b.Z.X, a03 = o.X;
+            float a10 = b.X.Y, a11 = b.Y.Y, a12 = b.Z.Y, a13 = o.Y;
+            float a20 = b.X.Z, a21 = b.Y.Z, a22 = b.Z.Z, a23 = o.Z;
+            for (int i = 0; i < n; i++)
+            {
+                int si = i * 20, di = (c * n + i) * 20;
+                for (int col = 0; col < 4; col++)
+                {
+                    float m0 = src[si + col], m1 = src[si + 4 + col], m2 = src[si + 8 + col];
+                    float t0 = a00 * m0 + a01 * m1 + a02 * m2, t1 = a10 * m0 + a11 * m1 + a12 * m2, t2 = a20 * m0 + a21 * m1 + a22 * m2;
+                    if (col == 3) { t0 += a03; t1 += a13; t2 += a23; }
+                    dst[di + col] = t0; dst[di + 4 + col] = t1; dst[di + 8 + col] = t2;
+                }
+                for (int k = 12; k < 20; k++) dst[di + k] = src[si + k];
+            }
+            if (ps.HasBox)
+            {
+                var cb = dx * ps.Box;
+                box = haveBox ? box.Merge(cb) : cb; haveBox = true;
+            }
+        }
+        ps.MM.Buffer = dst;
+        if (haveBox) ps.MM.CustomAabb = box;
+        if (total != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = total; ps.LastCount = total; }
     }
 
     /// <summary>

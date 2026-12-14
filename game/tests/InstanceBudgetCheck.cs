@@ -130,7 +130,9 @@ public partial class InstanceBudgetCheck : Node3D
             foreach (var _ in fb.BuildSteps(map)) { }
             world.AddChild(fb.World);
             world.AddChild(FieldEffects.Build(packs, builder, fb.EffectEntities, new Dictionary<FieldEntity, Node3D>()));
-            world.AddChild(FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModels));
+            var particleCopies = new Dictionary<FieldEntity, (FieldInstancedParticles batch, int copy)>();
+            world.AddChild(FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), particleCopies));
+            world.AddChild(FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies)));
             // as Field's load: the animated props the static build left to the contents
             contents.Props.Entities.AddRange(fb.DrawnElsewhere);
             contents.Props.NotReceiving.UnionWith(fb.NotReceivingElsewhere);

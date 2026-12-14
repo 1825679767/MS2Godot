@@ -411,7 +411,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Triggers.BindAttached(attachedEffects);
         if (fb.AttachedNotPlaced > 0) GD.Print($"MS2Godot attached nifs: {fb.AttachedNotPlaced} not placed");
         if (fb.PortalsNotFollowing > 0) GD.Print($"MS2Godot portals: {fb.PortalsNotFollowing} without an effect model, drawn by their load IsVisible");
-        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModels));
+        var particleCopies = new Dictionary<FieldEntity, (World.FieldInstancedParticles batch, int copy)>();
+        AddChild(World.FieldEffects.BuildInstancedParticles(builder, fb.InstancedParticleBatches(), particleCopies));
+        Triggers.BindInstancedParticles(particleCopies);
+        AddChild(World.FieldEffects.BuildParticles(builder, fb.ParticleEntities, fb.StaticParticleModelsNotIn(particleCopies)));
         weatherPacks = packs;
         weatherBuilder = builder;
         rainHeights = Ms2.Ui.RainCubeHeights.Build(map.Entities);
