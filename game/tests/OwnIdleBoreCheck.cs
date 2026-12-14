@@ -12,6 +12,8 @@ namespace Ms2Godot.Tests;
 /// Headless check (res://tests/own_idle_bore.tscn, game data) of the own PC's bore subs (PlayerIdle) with a short bore wait:
 /// - StateIdle::UpdateIdleTimers runs only in StateIdle (stateidle.cpp:222-292, 638-670): a server state past the wait
 ///   picks no bore, and its end is a new StateIdle::vfunc_4 (stateidle.cpp:166-190) whose timer needs a full wait again;
+/// - the bore sequence's end (StateIdle::EndOfSequence, stateidle.cpp:458-464) plays the stand through PlayStandAnimation,
+///   whose FUN_14166f8f0(0, 1) (stateidle.cpp:529) rests the face;
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class OwnIdleBoreCheck : Node3D
@@ -36,7 +38,7 @@ public partial class OwnIdleBoreCheck : Node3D
     {
         if (++frames != 3) return;
         SetProcess(false);
-        try { Setup(); ServerState(); }
+        try { Setup(); ServerState(); BoreEnd(); }
         catch (Exception e) { fails.Add($"{e.InnerException ?? e}"); }
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "own idle bore: ok" : $"own idle bore: {fails.Count} FAILED");
@@ -84,5 +86,24 @@ public partial class OwnIdleBoreCheck : Node3D
         int late = -1;
         for (int i = 0; i < 12 && late < 0; i++) { StepOnce(); late = Held; }
         Expect(late == 2, $"server state end: sub {late} after a full wait (want bore 2)");
+    }
+
+    /// <summary>The bore sequence plays to its end, where the face rests once.</summary>
+    void BoreEnd()
+    {
+        if (Held < 0) { for (int i = 0; i < 120 && Held < 0; i++) StepOnce(); }
+        if (Held < 0) { fails.Add("bore end: no bore started"); return; }
+        pc.IdleBusy = Runs;     // no second bore after this one (UpdateIdleTimers' cinematic check)
+        string seq = pc.CurrentAnim;
+        for (int i = 0; i < 60 * 30; i++)
+        {
+            int rests = pc.FaceRests;
+            StepOnce();
+            if (Held >= 0) continue;
+            Expect(pc.FaceRests == rests + 1, $"bore end ({seq}): face rests {rests} -> {pc.FaceRests} (want +1)");
+            GD.Print($"own idle bore: {seq} ended after {i + 1} frames, face rests {rests} -> {pc.FaceRests}");
+            return;
+        }
+        fails.Add($"bore end: {seq} did not end in 30 s");
     }
 }

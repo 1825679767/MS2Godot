@@ -70,6 +70,7 @@ public partial class Player
                 if (!idleSeqPass.Ended(Anim)) return true;
                 idle.SequenceEnded(true);
                 boreKey = null;
+                RestFace();     // EndOfSequence -> PlayStandAnimation's FUN_14166f8f0(0, 1) (stateidle.cpp:458-464, :529)
                 return false;
             }
             if (SkillSequencePlaying()) return true;
