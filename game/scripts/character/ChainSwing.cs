@@ -32,10 +32,13 @@ namespace Ms2Godot.Look;
 /// cone, not PhysX 2.8's rigid bodies and joint solve (a port of that solver is its own job), so the lag and the settle look
 /// alike but are not stepped as PhysX steps them;</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
-/// carries them (PhysXChainTests), so the nif's anchors are the client's too;</item>
-/// <item>NPC kfm chains (11000041_warrior, 4 bodies) are not swung: only worn items build a swing (EquipApplier); the NPC
-/// model is built by NpcLayer, which another change is reworking now.</item>
+/// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
+/// Chains in npc nifs (11000041_warrior, 4 bodies) get no swing, as in the client: only an entity whose flat model contains
+/// PhysXProp gets its nif's PhysX prop (PropService::HandleSceneGraphAddedMessage), a field actor's model is "GameObject"
+/// (WorldService::CreateObjectEntity @0x141bbaf00, worldservice_1.cpp:3042-3045; pcbase.cpp:795), which has none, and a worn
+/// item's is MS2EquipItem (CEquipModel::FUN_141201780, equipmodel.cpp:852), which has it
+/// (PhysXChainTests.OnlyWornItemModelsCarryThePhysXProp).
 /// No allocation per frame: one skeleton transform read, a pose read per kinematic bone and a pose write per dynamic bone.
 /// </summary>
 public sealed partial class ChainSwing : SkeletonModifier3D
