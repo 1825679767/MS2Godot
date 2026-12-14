@@ -5357,6 +5357,17 @@ public partial class HudScene : Node, IUiStageHost
     }
 
     /// <summary>
+    /// The messenger movie's getUserData callback for a chat link kind (what the movie calls after a click on the link),
+    /// answered by the first chat window. For the log: the kind and the answer's keys.
+    /// </summary>
+    public string ChatUserDataScripted(string kind, params string[] args)
+    {
+        if (messengers.Count == 0) return "no chat window";
+        var answer = messengers[0].Side.GetUserData(kind, args);
+        return kind + " " + string.Join(",", args) + " -> " + (answer == null ? "nothing" : string.Join(",", answer.Keys));
+    }
+
+    /// <summary>
     /// A left click on a chat link in the first chat window, as the messenger movie's showTooltipTextLinkEvent runs it (scripted
     /// for the log; a real click on the link dispatches the TextEvent.LINK, Player.LinkClick): the movie's TooltipManager destroyTooltipByOwner, then
     /// createTooltip with MS2DataModel.getUserData of <paramref name="request"/> and <paramref name="args"/>, on the chat

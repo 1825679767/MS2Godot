@@ -6056,6 +6056,14 @@ public partial class LiveSession : Node
                     if (!string.IsNullOrEmpty(chatShots))
                         flow.GetViewport().GetTexture().GetImage().SavePng(System.IO.Path.Combine(chatShots, $"pintip_{n}_closed.png"));
                 }
+                else if (line.StartsWith("@userdata:"))
+                {
+                    // "@userdata:<kind>:<arg>:<arg>...": the chat link kind the movie hands to getUserData after a click (moveToHome, billDialog,
+                    // searchFromMeratmarket, itemSelect,HongBao): the first chat window answers it as the client does. Shot after 3 s.
+                    var ud = line.Substring(10).Split(':');
+                    GD.Print($"live: chat link {n}: {chatHud.ChatUserDataScripted(ud[0], ud.Skip(1).ToArray())}");
+                    await Frames(60 * 3);
+                }
                 else if (line == "@preview")
                 {
                     // "@preview": the preview of the item "@link" sent, with the itemPreview key held (Shift in the default
