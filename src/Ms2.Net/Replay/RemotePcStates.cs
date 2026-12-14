@@ -144,6 +144,12 @@ public interface IRemotePc : ISkillMotionOwner
     /// target mode (CameraMgr::IsLocalTargetMode) and this body is not its target, or the mode keeps its target still
     /// (FUN_140aed3e0); see <see cref="RemotePcStates.CameraLetsTurn"/>.</summary>
     bool CameraLetsTurn => true;
+    /// <summary>PC::IsInCubeMode (@0x1416595d0, pc.cpp:1845): m_nCubeModeFFC, which PC::vfunc_135 (pc.cpp:3068-3082) sets for
+    /// any pc from OnSetCraftMode (scenestategame.cpp:7827-7844) and OnAddUser (:11189-11192).</summary>
+    bool InCubeMode => false;
+    /// <summary>PC::GetSwimGem (pc.cpp:3015-3025) with its data: the worn swim gem's "kf" (CGemSwimData m_strKf), null
+    /// without a swim gem.</summary>
+    string SwimKf => null;
     /// <summary>GameObjectController::IsCapsuleOverlapping(<paramref name="feet"/>, extent.y * 0.5) (StateRope::vfunc_3 and MoveAlongRope,
     /// statemanager.cpp:1297, :1512): the body's capsule at the feet position would overlap the world.</summary>
     bool CapsuleOverlapsAt(Vector3 feet) => false;
@@ -178,6 +184,10 @@ public interface IRemotePc : ISkillMotionOwner
     /// <summary>StateClimb::FUN_1417bd310 (state.cpp:1254-1266): the Z rotation facing a wall within 50 ahead at +54
     /// (SetLookDirection(-normal)), else null.</summary>
     float? ClimbWallFacing(Vector3 feet, float rotZ) => null;
+    /// <summary>StateClimb::FUN_1417bd6c0's rays (state.cpp:1305-1316, 1320-1331): 50 from <paramref name="from"/> down (or
+    /// <paramref name="up"/>), groups 0x201 (FUN_1417bc010); true when the hit has an entity other than the hit report's and
+    /// WorldService::FindMarkerByEntity finds its marker, with that marker's GetPtVelocity z and the hit distance.</summary>
+    bool ClimbMarkerRay(Vector3 from, bool up, out float velocityZ, out float dist) { velocityZ = dist = 0f; return false; }
 }
 
 /// <summary>The field's ladder (model 0xbadf0a13) and rope (model 0xc13e30c8) entities a climbing state reads, by index.</summary>
@@ -663,6 +673,9 @@ public sealed class RemotePcStates
     /// <summary>AdditionalCliList::IsStunned (@0x1409709d0) of the PC's buffs: the stun its list keeps (the layer's
     /// AdditionalBuffList.UpdateStun each frame); false by default.</summary>
     public Func<bool> Stunned = static () => false;
+    /// <summary>TSingleton&lt;CMouseController&gt;::HasMove (@0x140ad21f0) of the viewer: the own click-to-move has a move
+    /// (StateClimb::FUN_1417be990); null is none.</summary>
+    public Func<bool> ViewerClickMoves;
     /// <summary>GameObject::FUN_14123d7a0("stun", 1 / 0) (gameobject.cpp:902-909): the body's animation paused while
     /// StateStun runs sub 0x41 (statestun.cpp:99-102, :118, :140, :206-207).</summary>
     public Action<bool> StunPaused;
@@ -2425,7 +2438,9 @@ public sealed class RemotePcStates
                 break;
             case StateRope:
                 // StateRope::vfunc_5 (@0x1417e1330, statemanager.cpp:1266-1275): the shadow back on, the target yaw the Z
-                // rotation. STILL-OPEN: PC::SetEntityId(the rope's entity id) is not ported.
+                // rotation. PC::SetEntityId (@0x141658fc0, pc.cpp:1833) is not ported: it only stores PC m_entityDB0,
+                // whose one reader, PC::FUN_1416599b0 (pc.cpp:3136-3151, from the update at :4449), only clears it again
+                // more than 70 units away; no other code of the exe reads +0xdb0 of a PC.
                 ShadowVisible?.Invoke(true);
                 TargetYaw = pc.RotationZ;
                 break;
@@ -2722,9 +2737,15 @@ public sealed class RemotePcStates
             case StateSwim:
                 // StateSwim::vfunc_9 (@0x1417fac90, stateswim.cpp:228-263), no ridee: StateSwim::vfunc_10
                 // (@0x1417fafb0, stateswim.cpp:266-270) sets m_f938 and PlayAnimation passes FUN_1416713c0().
-                // STILL-OPEN: the costume's swim name (PC::GetSwimAnimName).
-                // A sequence started again restarts the run effect (stateswim.cpp:259-260) on that path only.
-                if (!pc.IsAction(ActWaterSwim))
+                // A swim gem's name (PC::GetSwimAnimName(0x31), :247) is played by name every frame, which starts it only
+                // when it is not playing; without one WATER_SWIM unless it is playing (:250-251). A sequence started
+                // again restarts the run effect (stateswim.cpp:259-260) on that path only.
+                if (SwimSequence(ActWaterSwim) is { } swimName)
+                {
+                    pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
+                    if (!pc.IsNamed(swimName) && pc.PlayNamed(swimName, pc.AnimSpeed) && !pc.WaterRunner) SwimTubes.SwimPlayed(true);
+                }
+                else if (!pc.IsAction(ActWaterSwim))
                 {
                     pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
                     pc.PlayAction(ActWaterSwim, pc.AnimSpeed, false);
@@ -2794,10 +2815,16 @@ public sealed class RemotePcStates
                 break;
             }
             case 7:
-                // PlayBoreWaitAnimation (stateidle.cpp:573-597). STILL-OPEN: PC::GetSwimAnimName's costume name.
+                // PlayBoreWaitAnimation (stateidle.cpp:573-597): a swim gem's name (PC::GetSwimAnimName(0x30), :587) by
+                // name, started only when it is not playing; without one WATER_IDLE unless it is playing (:589-590)
             {
-                bool played = !pc.IsAction(ActWaterIdle);
-                if (played) pc.PlayAction(ActWaterIdle, pc.AnimSpeed, false);
+                bool played;
+                if (SwimSequence(ActWaterIdle) is { } idleName) played = !pc.IsNamed(idleName) && pc.PlayNamed(idleName, pc.AnimSpeed);
+                else
+                {
+                    played = !pc.IsAction(ActWaterIdle);
+                    if (played) pc.PlayAction(ActWaterIdle, pc.AnimSpeed, false);
+                }
                 SwimTubes.WaterIdlePlayed(played);                       // stateidle.cpp:592-596
                 break;
             }
@@ -2938,7 +2965,6 @@ public sealed class RemotePcStates
     /// one, StateIdle. The shadow goes off (the input key timer m_time110 and the cube request are MyPC's vfunc_8).
     /// The client turns the shadow off after the move to StateIdle too, so a PC that finds no rope stands in StateIdle
     /// without a shadow until a state's exit shows it; here only a PC still on the rope hides it.
-    /// STILL-OPEN: IsInCubeMode (no rope in cube mode) is not read for another player.
     /// </summary>
     void RopeEnter()
     {
@@ -2952,8 +2978,8 @@ public sealed class RemotePcStates
         rope = -1;
         if (Climbs != null)
         {
-            rope = Climbs.Find(pc.Position, 3, false, 90f);
-            if (rope < 0) rope = Climbs.Find(pc.Position, 3, true, 90f);
+            rope = FindClimb(pc.Position, 3, false, 90f);
+            if (rope < 0) rope = FindClimb(pc.Position, 3, true, 90f);
         }
         if (rope < 0) { ChangeState(StateIdle); return; }
         ropeBase = Climbs.Position(rope);
@@ -3023,7 +3049,7 @@ public sealed class RemotePcStates
         else if (sub == SubRopeUp)
         {
             step = 150f * ropeStep.RatioDelta(bodyTime);
-            int next = Climbs.Find(pos, 1, true, 150f);
+            int next = FindClimb(pos, 1, true, 150f);
             if (next < 0)
             {
                 if (pos.Z + step > ropeBase.Z + 50f) { sub = SubRopeIdle; ropeStep.Reset(); }
@@ -3033,7 +3059,7 @@ public sealed class RemotePcStates
         else if (sub == SubRopeDown)
         {
             step = 150f * ropeStep.RatioDelta(bodyTime);
-            int next = Climbs.Find(pos, 2, true, 90f);
+            int next = FindClimb(pos, 2, true, 90f);
             if (next < 0)
             {
                 if (pos.Z - step < ropeBase.Z) { ChangeState(StateFall); return 0f; }
@@ -3161,8 +3187,8 @@ public sealed class RemotePcStates
         ladder = -1;
         if (Climbs != null)
         {
-            ladder = Climbs.Find(pc.Position, side, false, 90f);
-            if (ladder < 0) ladder = Climbs.Find(pc.Position, side, true, 90f);
+            ladder = FindClimb(pc.Position, side, false, 90f);
+            if (ladder < 0) ladder = FindClimb(pc.Position, side, true, 90f);
         }
         if (ladder < 0) { ChangeState(StateIdle); return; }
         float rot = WholeDegrees(Climbs.Yaw(ladder) + 180f);  // FUN_140291bc0 (commonutil.cpp:1527-1533)
@@ -3223,11 +3249,37 @@ public sealed class RemotePcStates
         LadderPlace(LadderClimb());
     }
 
+    /// <summary>PC::FUN_141659b80 (@0x141659b80, pc.cpp:3167-3214), which FUN_141659af0 (:3153-3165) runs too: nothing
+    /// (-1) in cube mode (IsInCubeMode, :3170 and :3156), else the field's climb.</summary>
+    int FindClimb(Vector3 feet, int kind, bool rope, float height) => pc.InCubeMode ? -1 : Climbs.Find(feet, kind, rope, height);
+
+    string swimKf, swimIdleName, swimRunName, swimDashName;
+
+    /// <summary>
+    /// PC::GetSwimAnimName (@0x14165e2a0, pc.cpp:3509-3527), which StateIdle's water idle, StateSwim and StateSwimDash ask of
+    /// any PC (FUN_1417b8370): with a swim gem (<see cref="IRemotePc.SwimKf"/>) its CGemSwimData name, GetIdleAnimName
+    /// "SwimIdle_{kf}" for 0x30, GetDashAnimName "SwimDash_{kf}" for 0x32, GetRunAnimName "SwimRun_{kf}" for any other
+    /// (itemgempropertytable.cpp:193-209); null without one. The names are built once per gem.
+    /// </summary>
+    internal string SwimSequence(int action)
+    {
+        string kf = pc.SwimKf;
+        if (kf == null) return null;
+        if (!ReferenceEquals(kf, swimKf))
+        {
+            swimKf = kf;
+            swimIdleName = "SwimIdle_" + kf;
+            swimRunName = "SwimRun_" + kf;
+            swimDashName = "SwimDash_" + kf;
+        }
+        return action == ActWaterIdle ? swimIdleName : action == ActWaterDash ? swimDashName : swimRunName;
+    }
+
     /// <summary>StateLadder::FUN_1417d8b20 (@0x1417d8b20, stateladder.cpp:347-367): the ladder 90 over (side 1) or 75 under
     /// (side 2) the feet, -1 for none or for another one turned otherwise than the held one.</summary>
     int NextLadder(int side)
     {
-        int found = Climbs.Find(pc.Position, side, false, 90f);
+        int found = FindClimb(pc.Position, side, false, 90f);
         if (found < 0) return -1;
         if (found != ladder && Climbs.Yaw(found) != Climbs.Yaw(ladder)) return -1;
         return found;
@@ -3449,9 +3501,8 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateClimb::vfunc_3 (@0x1417bc390, state.cpp:1068-1081): StateMoveSkill::FUN_1417df6a0 (the EP and skill use checks)
     /// is MyPC's and true for another PC (statemanager.cpp:782), so UpdatePhaseFromInput, MoveByPhase and FUN_1417bda60 run
-    /// on the record's move. STILL-OPEN: MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), moves any climbing
-    /// PC by its input while the viewer's own CMouseController has a move; that path is not ported. FUN_1417bd6c0 (a marker
-    /// ceiling or floor ends the climb) is not ported here nor for the own player.
+    /// on the record's move; MoveByPhase's first test, FUN_1417be990 (state.cpp:1541-1567), is <see cref="ClimbByInput"/>.
+    /// FUN_1417bd6c0 (a marker moving onto the climber ends the climb) is <see cref="ClimbMarkerEnds"/>.
     /// </summary>
     void ClimbMove(float dt)
     {
@@ -3459,6 +3510,17 @@ public sealed class RemotePcStates
         ClimbPhaseFromInput();
         ClimbByPhase(dt);
         if (Cur == StateClimb) ClimbCheck();
+        if (ClimbMarkerEnds()) ChangeState(StateIdle);
+    }
+
+    /// <summary>StateClimb::FUN_1417bd6c0 (@0x1417bd6c0, state.cpp:1303-1335), which vfunc_3 runs after FUN_1417bda60 and
+    /// on true goes to Idle (vfunc_59(1), :1076-1077): a marker moving up within 50 below the feet, or one moving down above
+    /// the hands (feet + 90, the ray 50 long, the test 140), ends the climb.</summary>
+    bool ClimbMarkerEnds()
+    {
+        var feet = pc.Position;
+        if (pc.ClimbMarkerRay(feet, false, out float vz, out float d) && vz > 0f && d <= 50f) return true;
+        return pc.ClimbMarkerRay(feet + new Vector3(0f, 0f, 90f), true, out vz, out d) && vz < 0f && d <= 140f;
     }
 
     /// <summary>StateClimb::UpdatePhaseFromInput (@0x1417bdee0, state.cpp:1392-1430): the takes, over the top and the landing
@@ -3487,6 +3549,7 @@ public sealed class RemotePcStates
     /// </summary>
     void ClimbByPhase(float dt)
     {
+        if (ClimbByInput(dt)) return;
         climbHang += dt;
         float v = pc.ClimbSpeedV, h = pc.ClimbSpeedH;
         switch (subs[StateClimb])
@@ -3514,6 +3577,23 @@ public sealed class RemotePcStates
     void ClimbUp(float v, float dt)
     {
         if (pc.ClimbWallInFront(pc.Position, pc.RotationZ)) ClimbStep(new Vector3(0, 0, v * dt), dt);
+    }
+
+    /// <summary>
+    /// StateClimb::FUN_1417be990 (@0x1417be990, state.cpp:1541-1567), MoveByPhase's first test: while the viewer's own
+    /// CMouseController has a move (HasMove, unit_140ad1860_mousecontroller.cpp:433-437: m_vMove not zero) and the sub is a
+    /// climb (0x57-0x5e), the PC moves by its move buffer (m_pos98) instead: x to the side (-facing x Z) at climbSpeedH and
+    /// y up at climbSpeedV, by vfunc_68 with no gravity, with no wall or cube test; true then, and the phase moves skip.
+    /// </summary>
+    bool ClimbByInput(float dt)
+    {
+        int sub = subs[StateClimb];
+        if (sub < SubClimbUp || sub > SubClimbRight || ViewerClickMoves?.Invoke() != true) return false;
+        var f = ForwardOf(pc.RotationZ);
+        var side = new Vector3(-f.Y, f.X, 0f);                  // -(facing x Z)
+        var input = MoveInput;
+        ClimbStep(side * (input.X * dt * pc.ClimbSpeedH) + new Vector3(0, 0, input.Y * dt * pc.ClimbSpeedV), dt);
+        return true;
     }
 
     // kLeft = -facing x Z, kRight = facing x Z
@@ -3661,14 +3741,16 @@ public sealed class RemotePcStates
     /// <summary>
     /// StateSwimDash::vfunc_9 (@0x1417fbb50, stateswimdash.cpp:167-189): unless the sequence playing is of WATER_DASH (0x32,
     /// FUN_14166de90), WATER_DASH at the rate of vfunc_10(vfunc_95, swim speed m_w, walk speed m_y) (:184); a start of it
-    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). STILL-OPEN: the costume's swim name
-    /// (PC::GetSwimAnimName), as for StateSwim.
+    /// (PlayAnimation true) starts the dash effect again (FUN_1417fbec0). With a swim gem its name (PC::GetSwimAnimName(0x32),
+    /// :174) is played by name every frame instead, which starts it only when it is not playing.
     /// </summary>
     void SwimDashFrame()
     {
-        if (pc.SequenceOfAction(ActWaterDash)) return;
+        string dashName = SwimSequence(ActWaterDash);
+        if (dashName == null && pc.SequenceOfAction(ActWaterDash)) return;
         pc.AnimSpeed = pc.Gait(EffectiveSpeed, pc.SwimSpeed, pc.WalkSpeed, out _);
-        if (pc.PlayAction(ActWaterDash, pc.AnimSpeed, false)) SwimTubes.StartDash();
+        bool played = dashName != null ? !pc.IsNamed(dashName) && pc.PlayNamed(dashName, pc.AnimSpeed) : pc.PlayAction(ActWaterDash, pc.AnimSpeed, false);
+        if (played) SwimTubes.StartDash();
     }
 
     /// <summary>

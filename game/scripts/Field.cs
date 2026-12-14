@@ -1263,6 +1263,10 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// applies (GetCameraFovStep @0x14125b6e0).</summary>
     public bool MouseMode => mouseMove != null && IsInstanceValid(mouseMove);
 
+    /// <summary>CMouseController::HasMove (@0x140ad21f0, unit_140ad1860_mousecontroller.cpp:433-437): the click-to-move
+    /// has a move (m_vMove is not zero).</summary>
+    public bool MouseMoving => MouseMode && mouseMove.Moving;
+
     /// <summary>CMouseController::SetEnabled (@0x140ad20f0, unit_140ad1860_mousecontroller.cpp:409-421; called from
     /// gameoptionstruct.cpp:1321-1328): toggles click-to-move on the active field, then puts the fov of the new mode's
     /// fov step on the camera when it differs (FUN_141bcfc50, FUN_140ad4b40, FUN_140ad4ff0).</summary>

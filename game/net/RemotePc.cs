@@ -54,6 +54,13 @@ public sealed partial class RemotePc : IRemotePc
     /// <summary>In cube mode with the craft's carried model built (IsInCubeMode, HasGuide2): the craft walk, jump and land
     /// sequences.</summary>
     public bool CarriesGuide2 { get; set; }
+    /// <summary>The pc's craft state (PC m_nCubeModeFFC and the craft), for IsInCubeMode.</summary>
+    public Ms2.Ui.CubeCraftState CubeState;
+    public bool InCubeMode => CubeState?.InCubeMode == true;
+    /// <summary>PC::GetSwimGem's data for this pc (feature, worn usable gem of type 6, its swim table row): the gem's kf,
+    /// null without one (LiveSession.SwimGemOf).</summary>
+    public System.Func<string> SwimKfOf;
+    public string SwimKf => SwimKfOf?.Invoke();
     /// <summary>A step's or landing's ground effects that passed PlayEffects' tests: action, ground material, feet (Godot)
     /// and facing (radians about up).</summary>
     public Action<string, string, Vector3, float> Effects;
@@ -625,6 +632,24 @@ public sealed partial class RemotePc : IRemotePc
 
     public float? ClimbWallFacing(System.Numerics.Vector3 feet, float rotZ) =>
         Body.IsInsideTree() && Probe.WallNormal(WorldOf(feet), GodotForward(rotZ)) is { } n ? RotZOf(-n, rotZ) : null;
+
+    /// <summary>StateClimb::FUN_1417bd6c0's ray (state.cpp:1305-1316): the hit's owner other than the hit report's
+    /// (<see cref="SetHitEntity"/>) and its marker among <see cref="Platforms"/>.</summary>
+    public bool ClimbMarkerRay(System.Numerics.Vector3 from, bool up, out float velocityZ, out float dist)
+    {
+        velocityZ = dist = 0f;
+        if (Platforms == null || !Body.IsInsideTree()) return false;
+        var w = WorldOf(from);
+        var to = w + (up ? Vector3.Up : Vector3.Down) * 50f;
+        if (rayQ.Nearest(Body.GetWorld3D().DirectSpaceState, w, to, Body.GetRid(), ClimbProbe.ClimbGroups) is not { } h) return false;
+        var collider = GodotObject.InstanceFromId(h.ColliderId);
+        if (!ColliderTags.Owner(collider, h.Shape, out ulong id, out int sub) || (id == hitOwner && sub == hitSub)) return false;
+        var marker = Platforms.Find(ColliderTags.Of(collider, h.Shape).Breakable);
+        if (marker == null) return false;
+        velocityZ = (float)marker.Velocity.Z;
+        dist = w.DistanceTo(h.Position);
+        return true;
+    }
 
     public bool IsAction(int action) => currentAct == action && Anim.IsPlaying();
     /// <summary>ActionAnims names an action only once its sequence is in the (shared) library, so no per-call name lookup
