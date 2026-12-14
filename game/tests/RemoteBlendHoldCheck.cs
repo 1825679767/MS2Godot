@@ -21,12 +21,15 @@ namespace Ms2Godot.Tests;
 /// - The baked route: a baked player's blend into a held destination fades over the blend (not a cut) with the destination
 ///   held, and plays on when the hold ends.
 /// - The per-frame hold step allocates nothing.
+/// The timed steps run at <see cref="TimeScale"/> (the frame delta and the AnimationPlayer both scale), so a 0.1 s hold spans
+/// several frames at a loaded box's frame rate; <see cref="Done"/> puts the time scale back.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteBlendHoldCheck : Node3D
 {
     const BindingFlags Private = BindingFlags.NonPublic | BindingFlags.Instance;
     const int Id = 5, SettleFrames = 10;
+    const double TimeScale = 0.25;
     const double TimeoutSeconds = 240;
     readonly List<string> fails = new();
     void Check(bool ok, string what) { if (!ok) fails.Add(what); }
@@ -124,6 +127,8 @@ public partial class RemoteBlendHoldCheck : Node3D
                 ((int[])typeof(RemotePcStates).GetField("subs", Private).GetValue(pc.States))[RemotePcStates.StateIdle] = 0;
                 pc.PlayAction((int)ActionAnims.Act.Idle, 1f, true);
                 idleAt = frame;
+                Engine.TimeScale = TimeScale;
+                GD.Print($"remote blend hold: time scale {TimeScale}, max fps {Engine.MaxFps}");
                 phase = 1;
                 return;
             case 1:
@@ -200,6 +205,7 @@ public partial class RemoteBlendHoldCheck : Node3D
 
     void Done()
     {
+        Engine.TimeScale = 1;
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote blend hold: ok" : $"remote blend hold: {fails.Count} FAILED");
         layer = null;
