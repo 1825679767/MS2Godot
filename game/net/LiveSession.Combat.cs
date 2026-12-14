@@ -4988,6 +4988,15 @@ public partial class LiveSession
                 GD.Print($"live: combat {step}: hot keys reached {string.Join(" ", seen)}; item {live.CubeCraft.Current?.Item?.ItemId ?? 0}");
                 Check($"{step}: the 1, 2 and F keys reach the palette ({seen.Count} of 3)", seen.Count == 3);
                 Shot("palette_keys.png");
+                foreach (bool down in new[] { true, false })      // GitHub issue #144: Esc passes the panels the client marks always on
+                {
+                    Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = down });
+                    await frames(2);
+                }
+                await frames(60);
+                GD.Print($"live: combat {step}: after Esc help:{hud.WindowOpenScripted("constructhelp")} palette:{live.PaletteHotKey != null} cube mode:{live.CubeCraft.InCubeMode}");
+                Check($"{step}: Esc keeps the interior design rank and the architect score panels open", hud.WindowOpenScripted("housingpoint") && hud.WindowOpenScripted("homeinfo"));
+                Shot("palette_esc.png");
                 live.SendCraftModeOff();
                 await until(() => !live.CubeCraft.InCubeMode && live.PaletteHotKey == null, 60 * 10); await frames(60);
                 Check($"{step}: the build mode off closes the palette", live.PaletteHotKey == null);
