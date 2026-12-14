@@ -34,7 +34,7 @@ public class GameMenuGotoTests
             Assert.That(GameMenuBindings.StateOf(def), Is.EqualTo(GameMenuBindings.State.Bound), $"entry {id} {def.Name}");
             Assert.That(GameMenuBindings.NotPorted.ContainsKey(id), Is.False, $"entry {id}");
         }
-        Assert.That(GameMenuBindings.NotPorted.Keys.OrderBy(k => k), Is.EqualTo(new[] { 14, 36, 40 }));
+        Assert.That(GameMenuBindings.NotPorted.Keys.OrderBy(k => k), Is.EqualTo(new[] { 40 }), "14 and 36 open the web browser and the visitors book");
     }
 
     [Test]
