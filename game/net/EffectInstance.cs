@@ -50,6 +50,10 @@ public sealed partial class EffectInstance : Node3D
         public bool Static, Placed;                               // no node from it to the root animates or faces the camera: placed once
         public EffectMorph Morph; public int MorphTargets;        // the drawn morph and its offset targets (CUSTOM0-3), 0 for none
         public Vector4 LastW;                                     // the morph weights last set (morph_w)
+        // the client's alpha key (AlphaKeys): Keyed for a blended, sorted mesh with a bound, keyed on its bones' spheres
+        // (EffectMesh.BoundNodes) with Bones; its box centre (Godot's sort point, in the mesh's space), and at the last
+        // placement its bound sphere and that sort point in this effect's space; the SortingOffset last written
+        public bool Keyed, Bones; public Vector3 BoxMid, KeyC, SortAt; public float KeyR, Offset = float.NaN;
         // the last value set on each per-frame shader parameter: a parameter is set again only when its value changes
         public Vector4 LastTint = Vector4.One; public Vector3 LastAmb, LastDif; public float LastAlpha;
         // base r0 r1, glow r0 r1, detail r0 r1, normal r0 r1, dark r0 r1, decal r0 r1 (the shader defaults)
@@ -84,6 +88,9 @@ public sealed partial class EffectInstance : Node3D
         // a local-space system whose node moves in the file (a keyframed or billboard node on the way to the root): its
         // particles are carried with the node (Carry), from the node's place in this effect's space at the last step
         public bool FollowNode, HaveSys; public Transform3D LastSys;
+        // the client's alpha key (AlphaKeys): Keyed for a blended, sorted quad system; its world bound in this effect's space
+        // (QuadBound; HasKey once one is made) and the SortingOffset last written
+        public bool Keyed, HasKey; public Vector3 KeyC; public float KeyR, Offset = float.NaN;
     }
 
     /// <summary>One particle's clone of a master particle (NiPSMeshParticleSystem::InitializeParticle,
@@ -1031,6 +1038,7 @@ void fragment() {
             bool moving = em.SkinNodes != null && (Dyn(em.SkinRoot) || Array.Exists(em.SkinNodes, Dyn));
             bool follow = moving || (em.SkinNodes != null && em.SkinPosed);
             var ms = BuildMeshState(em, null, follow);
+            KeyOf(ms, false);
             ms.Static = !Dyn(em.Node) && !moving;
             ms.Node.Visible = false;              // shown by the first Place
             if (follow)
@@ -1059,6 +1067,11 @@ void fragment() {
             var ho = d.Material.Ho;
             var mat = Own(new ShaderMaterial { Shader = PartShader(d, mirrored) });
             if (d.Material.Mesh.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
+            // a SORTING_OFF system (an NiSortAdjustNode above it, ReadDrawState) goes to the no-sort list with the meshes
+            // (BuildMeshState); the others are keyed in the alpha list (AlphaKeys, QuadBound)
+            if (d.Material.Mesh.NoSort) mat.RenderPriority = NoSortPriority;
+            ps.Keyed = !d.Material.Mesh.NoSort && !d.Material.Mesh.Shimmer && d.Material.Mesh.Blend != BlendForm.Opaque
+                       && (d.HasBoundUpdater || d.Bound != null);
             var tex = d.Texture != null ? mb.Texture(d.Texture) : null;
             if (ps.Tex.On) mat.SetShaderParameter(FxParam.Frames, new Vector2(d.FramesAcross, d.FramesDown));
             ps.Mat = mat;
@@ -1146,6 +1159,9 @@ void fragment() {
             z.AddChild(ps.Node);
             systems.Add(ps);
         }
+        foreach (var ms in meshes) anyKeyed |= ms.Keyed;
+        foreach (var ps in systems) anyKeyed |= ps.Keyed;
+        foreach (var em in scene.Meshes) anyKeyed |= em.Master && !em.Mesh.NoSort && !em.Mesh.Shimmer && em.Mesh.Blend != BlendForm.Opaque && em.Mesh.Bound != null;
         Advance(0);
     }
 
@@ -1170,7 +1186,7 @@ void fragment() {
         foreach (var ms in meshes) ms.Placed = false;
         foreach (var ps in systems)
         {
-            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity;
+            ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false;
         }
         Advance(0);
     }
@@ -1199,10 +1215,10 @@ void fragment() {
         var mat = Own(new ShaderMaterial { Shader = ShaderOf(em, add, mirrored, ms.MorphTargets) });
         if (m.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
         // SORTING_OFF meshes are drawn unsorted after the opaque buckets and before the depth-sorted alpha list
-        // (MS2RenderListProcessor: RenderNoSortList then RenderAlphaList, ms2renderlistprocessor.cpp:264-266, :368-370): a
-        // lower priority puts them ahead of the field's other transparent objects. STILL-OPEN: their order among
-        // themselves is the culling (scene) order in the client; Godot sorts them by depth within the priority.
-        if (m.NoSort) mat.RenderPriority = -1;
+        // (NoSortPriority): ahead of the field's other transparent objects, the fluid's depth and colour passes included.
+        // STILL-OPEN: their order among themselves is the culling (scene) order in the client; Godot sorts them by depth
+        // within the priority.
+        if (m.NoSort) mat.RenderPriority = NoSortPriority;
         ms.BaseKey = m.Textures.ContainsKey("base") ? "base" : "shader0";
         ms.Base = m.Textures.TryGetValue(ms.BaseKey, out var bn) ? mb.Texture(bn) : null;
         ms.BaseMap = m.Maps.GetValueOrDefault(ms.BaseKey);
@@ -1538,6 +1554,7 @@ void fragment() {
     public override void _EnterTree()
     {
         inTree = true;
+        if (anyKeyed) KeysOn();
         groundHost = GetParent() as Node3D;
         GlowEnter();   // a glowing effect's light under the path tracer (EffectInstance.Glow)
         // the mesh and particle shaders' culled side for the world the effect is placed in (RenderModes): checked on entering the tree,
@@ -1570,7 +1587,148 @@ void fragment() {
             if (!ps.Def.MeshParticles && ps.Def.Material.Mesh.Cull != FaceCull.None) ps.Mat.Shader = PartShader(ps.Def, mirrored);
     }
     bool mirrored;
-    public override void _ExitTree() { inTree = false; groundHost = null; GlowLeave(); }
+    public override void _ExitTree() { inTree = false; groundHost = null; GlowLeave(); KeysOff(); }
+
+    /// <summary>The render priority of SORTING_OFF meshes and quad systems: the client draws its no-sort list before the whole
+    /// depth-sorted alpha list (MS2RenderListProcessor: RenderNoSortList then RenderAlphaList, ms2renderlistprocessor.cpp:264-266,
+    /// :368-370), the biased fluid composites included, so it sits below the fluid shell's depth pass (-2) and colour pass (-1)
+    /// of ModelBuilder.MakeFluidShell: a SORTING_OFF splash under the water surface draws before the water's depth.</summary>
+    internal const int NoSortPriority = -3;
+
+    // ---- the client's alpha key for the effect's blended draws (AlphaKeys) ----
+    bool anyKeyed;                       // a mesh, a master mesh's clones or a quad system is keyed (KeyOf, PSys.Keyed)
+    int keyedAt = -1;                    // this effect's slot in keyedFx while in the tree
+    static readonly List<EffectInstance> keyedFx = new();
+    static bool keysHooked;
+    /// <summary>Effects keyed and offsets written by <see cref="AlphaKeys"/> so far (checks, the perf probe).</summary>
+    public static long KeyEffects, KeyWrites, KeyTicks;
+#if MS2_TESTHOOKS
+    /// <summary>Perf check only (EffectAlphaSortCheck MS2_EAS_PERF): no key is made or written, the cost before the keys.</summary>
+    internal static bool KeysPaused;
+#else
+    const bool KeysPaused = false;
+#endif
+
+    void KeysOn()
+    {
+        if (keyedAt >= 0) return;
+        keyedAt = keyedFx.Count; keyedFx.Add(this);
+        if (!keysHooked) { RenderingServer.FramePreDraw += AlphaKeys; keysHooked = true; }
+    }
+
+    void KeysOff()
+    {
+        if (keyedAt < 0) return;
+        var last = keyedFx[^1];
+        keyedFx[keyedAt] = last; last.keyedAt = keyedAt;
+        keyedFx.RemoveAt(keyedFx.Count - 1);
+        keyedAt = -1;
+    }
+
+    /// <summary>
+    /// The client's order for the effects' blended draws. The render list processor puts every alpha object in one list,
+    /// effects, characters and the field alike (MS2RenderViewRenderListProcessor::PreRenderProcessList, @0x1414DDCE0,
+    /// ms2renderlistprocessor.cpp:646-893), and sorts it on ComputeDepth = WorldBound.Center . dir - WorldBound.Radius, the
+    /// larger first (CompareAlpha, @0x1414DEE00); SORTING_OFF objects go to the no-sort list drawn before it (a lower
+    /// priority here), and a shimmer is drawn by its own pass. A mesh-particle system is left out, its clones are drawn as
+    /// meshes (each keyed on its own bound). So each keyed mesh (Key), clone and quad system (QuadBound) of each effect in
+    /// the tree gets the offset that makes Godot's depth (|camera - sort point| - offset, AlphaSort) that key, once per frame
+    /// after the camera has moved (FramePreDraw), against the camera of the effect's viewport. The bounds and sort points
+    /// are kept in the effect's space by its step, so per effect only its world transform is read, and per draw only a
+    /// changed offset is written; a hidden draw writes nothing. A glow-mask twin (GlowTwin) is drawn into the mask, not the
+    /// scene, and keeps its own order.
+    /// </summary>
+    internal static void AlphaKeys()
+    {
+        if (KeysPaused) return;
+        long s0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        Viewport vp0 = null; Camera3D cam = null; Vector3 eye = default, fwd = default;
+        for (int i = 0; i < keyedFx.Count; i++)
+        {
+            var fx = keyedFx[i];
+            if (!fx.shown || fx.Finished) continue;
+            var vp = fx.GetViewport();
+            if (vp != vp0)
+            {
+                vp0 = vp; cam = vp?.GetCamera3D();
+                if (cam != null) { var x = cam.GlobalTransform; eye = x.Origin; fwd = -x.Basis.Z.Normalized(); }
+            }
+            if (cam == null) continue;
+            fx.WriteKeys(eye, fwd);
+            KeyEffects++;
+        }
+        KeyTicks += System.Diagnostics.Stopwatch.GetTimestamp() - s0;
+    }
+
+    void WriteKeys(Vector3 eye, Vector3 fwd)
+    {
+        var zg = z.GlobalTransform;
+        float zs = zg.Basis.Column0.Length();
+        foreach (var ms in meshes)
+            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+        foreach (var ps in systems)
+        {
+            if (ps.Clones != null)
+            {
+                for (int i = 0; i < ps.Count; i++)
+                    if (ps.Clones[i] is { Shown: true } cl)
+                        foreach (var ms in cl.Meshes)
+                            if (ms.Keyed && ms.Shown) WriteKey(ms, zg, zs, eye, fwd);
+            }
+            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+            {
+                float o = KeyOffset(zg, zs, eye, fwd, ps.KeyC, ps.KeyR, ps.Box.GetCenter());
+                if (o != ps.Offset) { ps.Node.SortingOffset = ps.Offset = o; KeyWrites++; }
+            }
+        }
+    }
+
+    static void WriteKey(MeshState ms, in Transform3D zg, float zs, Vector3 eye, Vector3 fwd)
+    {
+        float o = KeyOffset(zg, zs, eye, fwd, ms.KeyC, ms.KeyR, ms.SortAt);
+        if (o != ms.Offset) { ms.Node.SortingOffset = ms.Offset = o; KeyWrites++; }
+    }
+
+    /// <summary>The offset that makes Godot's depth of a draw whose sort point is <paramref name="sortAt"/> the client's key of
+    /// the bound sphere (<paramref name="c"/>, <paramref name="r"/>), both in this effect's space under <paramref name="zg"/>
+    /// (its world transform, <paramref name="zs"/> its scale), for the camera at <paramref name="eye"/> looking along
+    /// <paramref name="fwd"/>.</summary>
+    static float KeyOffset(in Transform3D zg, float zs, Vector3 eye, Vector3 fwd, Vector3 c, float r, Vector3 sortAt)
+        => eye.DistanceTo(zg * sortAt) - ((zg * c - eye).Dot(fwd) - r * zs);
+
+#if MS2_TESTHOOKS
+    /// <summary>Each keyed draw of this effect drawn now: its node, its bound in world space, its sort point in world space,
+    /// its form and its model bound (checks: the key the written offset must give).</summary>
+    internal void KeyedDraws(List<(GeometryInstance3D node, Vector3 c, float r, Vector3 sortAt, string kind, float[] bound)> into)
+    {
+        var zg = z.GlobalTransform;
+        float zs = zg.Basis.Column0.Length();
+        foreach (var ms in meshes)
+            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt,
+                                                         ms.Bones ? "skin" : ms.HasSkinFrame ? "mesh skin frame" : "mesh", ms.Def.Mesh.Bound));
+        foreach (var ps in systems)
+        {
+            if (ps.Clones != null)
+            {
+                for (int i = 0; i < ps.Count; i++)
+                    if (ps.Clones[i] is { Shown: true } cl)
+                        foreach (var ms in cl.Meshes)
+                            if (ms.Keyed && ms.Shown) into.Add((ms.Node, zg * ms.KeyC, ms.KeyR * zs, zg * ms.SortAt, "clone", ms.Def.Mesh.Bound));
+            }
+            else if (ps.Keyed && ps.HasKey && ps.Shown && ps.Count > 0 && ps.HasBox)
+                into.Add((ps.Node, zg * ps.KeyC, ps.KeyR * zs, zg * ps.Box.GetCenter(),
+                          (ps.Def.WorldSpace ? "world quads" : "local quads") + (ps.Def.HasBoundUpdater ? "" : " stored bound") + (ps.Def.Aligned ? " aligned" : ""),
+                          ps.Def.Bound));
+        }
+    }
+
+    /// <summary>Whether a quad system's quads take the client's key (PSys.Keyed), and its file name (checks).</summary>
+    internal IEnumerable<(MultiMeshInstance3D node, bool keyed, bool noSort, int priority)> QuadSystems()
+    {
+        foreach (var ps in systems)
+            if (ps.Node != null) yield return (ps.Node, ps.Keyed, ps.Def.Material.Mesh.NoSort, ps.Mat.RenderPriority);
+    }
+#endif
 
     // The Godot objects this effect made (its nodes, materials, quad meshes, multimeshes, skins), each left with a tracked C#
     // wrapper; a wrapper keeps its resource alive and stays in GodotSharp's DisposablesTracker until a GC finalizes it, so an
@@ -1654,7 +1812,11 @@ void fragment() {
         if (ms.Skel != null) { PlaceBones(ms, node, hide); return; }
         var w = ms.HasSkinFrame ? node * ms.SkinFrame : node;
         bool finite = w.IsFinite();
-        if (finite) ms.Node.Transform = w;
+        if (finite)
+        {
+            ms.Node.Transform = w;
+            if (ms.Keyed && !KeysPaused) Key(ms, w, ms.Bones ? w * World(ms.Def.SkinRoot, t, camLocalFx).AffineInverse() : node);
+        }
         ms.NotFinite = !finite;
         Show(ms, finite && !hide);
     }
@@ -1699,6 +1861,7 @@ void fragment() {
         {
             bool all = !ms.Placed || ms.Repose || ms.NotFinite;
             if (all || frame != ms.LastFrame) { ms.Skel.Transform = frame; ms.LastFrame = frame; }
+            if (ms.Keyed && !KeysPaused) Key(ms, frame, frame);
             for (int k = 0; k < em.SkinNodes.Length; k++)
             {
                 if (!all && !ms.SkinDyn[k]) continue;
@@ -1711,6 +1874,55 @@ void fragment() {
         }
         ms.NotFinite = !finite;
         Show(ms, finite);
+    }
+
+    /// <summary>
+    /// Whether a mesh takes the client's alpha key (AlphaKeys), and its box centre: a blended mesh (not Opaque) out of the
+    /// no-sort list and drawn in the main pass (not a shimmer), with its model bound, or a skin's bone spheres
+    /// (EffectMesh.BoundNodes; every keyed skin in both data sets has them, EffectAlphaSortCensusTests). A particle's clone
+    /// (<paramref name="clone"/>) takes its model bound at its own place: its bones are the clone's nodes, not the scene's.
+    /// The box is read here, once: the mesh does not change after it is built.
+    /// </summary>
+    static void KeyOf(MeshState ms, bool clone)
+    {
+        var em = ms.Def; var m = em.Mesh;
+        if (m.NoSort || m.Shimmer || m.Blend == BlendForm.Opaque) return;
+        ms.Bones = !clone && em.BoundNodes != null;
+        ms.Keyed = ms.Bones || m.Bound != null;
+        if (ms.Keyed) ms.BoxMid = ms.Node.Mesh.GetAabb().GetCenter();
+    }
+
+    /// <summary>
+    /// A keyed mesh's bound sphere and Godot's sort point at this placement, in this effect's space: <paramref name="drawn"/>
+    /// is the mesh node's transform here (its box centre there is the point Godot sorts on), <paramref name="frame"/> the
+    /// bound's: the model bound at the mesh's world (NiBound::Update), or for a skin the bones' spheres each at its bone's
+    /// world, merged in skin bone order (NiSkinningMeshModifier::UpdateModelBounds, NiSkinningMeshModifier.cpp:1036-1056)
+    /// and mapped by the skin frame times the skeleton root's world inverse (EffectMesh.BoundNodes). NiBound::Merge keeps
+    /// its result under a rotation, a uniform scale and a move, so merging in this effect's space gives the client's world
+    /// sphere once the effect's world transform maps it (AlphaKeys).
+    /// STILL-OPEN: a mesh drawn on its bones (FollowBones) is sorted by Godot on its skinned box; its rest box under the
+    /// skeleton stands in for that point here, as for a character's skin (CharacterAlphaSort).
+    /// </summary>
+    void Key(MeshState ms, in Transform3D drawn, in Transform3D frame)
+    {
+        ms.SortAt = drawn * ms.BoxMid;
+        var em = ms.Def;
+        Vector3 c; float r;
+        if (ms.Bones)
+        {
+            var nodes = em.BoundNodes; var sp = em.BoundSpheres;
+            c = default; r = 0;
+            for (int k = 0; k < nodes.Length; k++)
+            {
+                var bw = World(nodes[k], t, camLocalFx);
+                var bc = bw * new Vector3(sp[k * 4], sp[k * 4 + 1], sp[k * 4 + 2]);
+                float br = bw.Basis.Column0.Length() * sp[k * 4 + 3];
+                if (k == 0) { c = bc; r = br; }
+                else (c, r) = AlphaSort.Merge(c, r, bc, br);
+            }
+        }
+        else { var b = em.Mesh.Bound; c = new Vector3(b[0], b[1], b[2]); r = b[3]; }
+        ms.KeyC = frame * c; ms.KeyR = frame.Basis.Column0.Length() * r;
     }
 
     /// <summary>Bone k's pose; a bone keyed to scale 0 (no rotation to read back) takes its place and the zero scale only.</summary>
@@ -2282,6 +2494,12 @@ void fragment() {
         Vector3[] ppos = ps.Pos, pvel = ps.Vel;
         // the bounds of this frame's quads (a quad reaches |x axis| + |y axis| from its centre), for the culling box below
         float bx0 = float.MaxValue, by0 = float.MaxValue, bz0 = float.MaxValue, bx1 = float.MinValue, by1 = float.MinValue, bz1 = float.MinValue;
+        // the client's world bound of the quads (QuadBound): the particles' box in the bound's axes, kf from this effect's
+        // space to them
+        bool key = ps.Keyed && !KeysPaused && d.HasBoundUpdater && ps.Count > 0;
+        var kf = key ? (d.WorldSpace ? zWorld.Basis : sysWorld.Basis.Transposed()).Orthonormalized() : Basis.Identity;
+        bool kRot = kf != Basis.Identity;
+        var k0 = key ? (kRot ? kf * ppos[0] : ppos[0]) : default; var k1 = k0;
         for (int i = 0; i < ps.Count; i++)
         {
             float n = life[i] > 0 ? age[i] / life[i] : 1f;     // a zero lifespan is drawn once at its end
@@ -2291,6 +2509,12 @@ void fragment() {
             float cr = 1f, cg = 1f, cb = 1f, ca = 1f;
             if (colorKeys) ColorAt(d.ColorKeys, n, out cr, out cg, out cb, out ca);
             var pos = ppos[i];
+            if (key)
+            {
+                var q = kRot ? kf * pos : pos;
+                k0 = new Vector3(MathF.Min(k0.X, q.X - size), MathF.Min(k0.Y, q.Y - size), MathF.Min(k0.Z, q.Z - size));
+                k1 = new Vector3(MathF.Max(k1.X, q.X + size), MathF.Max(k1.Y, q.Y + size), MathF.Max(k1.Z, q.Z + size));
+            }
             // toCam: camera direction from the particle (Vector3.Back when on it)
             float tx = cx - pos.X, ty = cy - pos.Y, tz = cz - pos.Z, l2 = tx * tx + ty * ty + tz * tz;
             if (l2 > 1e-6f) { float l = MathF.Sqrt(l2); tx /= l; ty /= l; tz /= l; } else { tx = 0f; ty = 0f; tz = 1f; }
@@ -2341,6 +2565,13 @@ void fragment() {
         if (ProbeOn) seg[4] += System.Diagnostics.Stopwatch.GetTimestamp() - qd;
         long qb = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         if (ps.Count > 0) ps.MM.Buffer = buf;
+        if (key) QuadBound(ps, kf, kRot, k0, k1);
+        else if (ps.Keyed && !d.HasBoundUpdater && Usable(sysWorld))
+        {
+            // no bound updater (20 KMS systems): the file's bound at the system's world (NiPSParticleSystem::UpdateWorldBound)
+            var b = d.Bound;
+            ps.KeyC = sysWorld * new Vector3(b[0], b[1], b[2]); ps.KeyR = psScale * b[3]; ps.HasKey = true;
+        }
         // The culling box: the quads drawn so far, grown only, by a quarter of its size past the new quads when they leave it,
         // so it is set a few times per system and not per frame. A fixed 10 km box kept every system of a field drawn
         // wherever the camera was (165 field-model systems on 02020120). Without it Godot would recompute the box from the
@@ -2371,6 +2602,25 @@ void fragment() {
         }
         if (ProbeOn) { seg[3] += System.Diagnostics.Stopwatch.GetTimestamp() - qb; seg[5] += ps.Count; }
         if (ps.Count != ps.LastCount || resized) { ps.MM.VisibleInstanceCount = ps.Count; ps.LastCount = ps.Count; }
+    }
+
+    /// <summary>
+    /// NiPSBoundUpdater::UpdateBound (NiPSBoundUpdater.cpp:39-165) and NiPSParticleSystem::UpdateWorldBound for a keyed quad
+    /// system: the box of the live particles, each reaching its radius times its size from its position (the size the quad
+    /// is drawn at), in the particles' space; the sphere around that box (its centre, half its diagonal) is the system's
+    /// model bound, set only when its radius is not 0, and the world bound is it at the system's world transform. A
+    /// world-space system's particles live in world axes, a local-space one's in its node's; here they are kept in this
+    /// effect's space, so the box is taken in those axes (<paramref name="kf"/> turns this effect's space to them) and its
+    /// centre turned back. The client bounds every particle when its update skip is 1 (the skip it computes from 0,
+    /// max(1, min(skip, count / 50 + 1))); every system of both data sets has skip 0 (EffectAlphaSortCensusTests), so the
+    /// staggered form is not ported. With no live particle the bound stays (the updater returns early; nothing is drawn).
+    /// </summary>
+    static void QuadBound(PSys ps, in Basis kf, bool kRot, Vector3 k0, Vector3 k1)
+    {
+        float r = (k1 - k0).Length() * 0.5f;
+        if (r == 0 || !float.IsFinite(r)) return;
+        var c = (k0 + k1) * 0.5f;
+        ps.KeyC = kRot ? kf.Transposed() * c : c; ps.KeyR = r; ps.HasKey = true;
     }
 
     /// <summary>A mesh-particle system's clone tables (PSys.Clones): per generation each master node's parent slot and each
@@ -2439,6 +2689,7 @@ void fragment() {
             var em = scene.Meshes[mi[j]];
             bool anim = MeshAnimated(em);
             var ms = BuildMeshState(em, anim ? null : shared[j]);
+            KeyOf(ms, true);
             if (!anim && shared[j] == null) shared[j] = ms.Mat;
             var gm = GlowTwin(ms, anim ? null : sharedGlow[j]);
             if (!anim && sharedGlow[j] == null) sharedGlow[j] = gm;

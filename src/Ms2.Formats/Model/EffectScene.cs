@@ -211,6 +211,14 @@ public sealed class EffectMesh
     /// 891-908), so such a skin is drawn on its bones though none of them moves (the pet traps' cages, the wedding car's
     /// streamers, the broken opera's drumsticks).</summary>
     public bool SkinPosed;
+    /// <summary>A skin with RECOMPUTE_BOUNDS (ModelMesh.BoneBounds): each bone bound's bone as this scene's node, in the skin's
+    /// bone order, and its sphere (centre xyz, radius; 4 floats per bone) in that bone's space. The client rebuilds the mesh's
+    /// model bound every update from the bones' world transforms (NiSkinningMeshModifier::UpdateModelBounds,
+    /// NiSkinningMeshModifier.cpp:1036-1056): each bone's sphere at its bone's world, merged in this order (NiBound::Merge),
+    /// then mapped by SkeletonTransform * RootBoneParentWorld^-1 (NiSkinningMeshModifier.inl:58-65), so the world bound is
+    /// the mesh's world times <see cref="SkinFrame"/> times <see cref="SkinRoot"/>'s world inverse times the merged sphere.
+    /// Null without RECOMPUTE_BOUNDS or when a bone is not one of this scene's nodes.</summary>
+    public int[] BoundNodes; public float[] BoundSpheres;
 
     /// <summary>The material alpha at effect time t: an NiAlphaController's value replaces the NiMaterialProperty alpha (its
     /// m_fAlpha, the controller's target), else the static alpha read from the file (1 without a material: NiMaterialProperty's
@@ -788,6 +796,13 @@ public sealed class ParticleSystemDef
     /// whatever its opacity.</summary>
     public BlendForm Blend => BlendForms.Of(AlphaFlags);
     public int MaxParticles = 100; public bool WorldSpace;
+    /// <summary>The system's NiPSBoundUpdater (its "Generator" field): whether it has one, its "Update Skip" (-1 = auto,
+    /// NiPSBoundUpdater::AUTO_SKIP_UPDATE), and the system's stored model bound ("Bounding Sphere": centre xyz, radius; null
+    /// if absent). With the updater the client rebuilds the model bound from the live particles at each simulation
+    /// (NiPSBoundUpdater::UpdateBound, NiPSBoundUpdater.cpp:39-165; ParticleBound); without it the stored bound stays.</summary>
+    public bool HasBoundUpdater; public short BoundSkip; public float[] Bound;
+    /// <summary>The "Max Num Particles" as the file has it (the auto skip reads it, NiPSBoundUpdater.cpp:62-65).</summary>
+    public long MaxParticlesInFile = 100;
     public bool PreRpi = true;                   // "Pre RPI": the emitters' direction method (EmitterDef.Direction)
     /// <summary>An NiPSResetOnLoopCtlr on the system: its time always loops (it sets the LOOP cycle at each update), and when
     /// it wraps the system is reset, every particle gone (NiPSResetOnLoopCtlr::Update, NiPSResetOnLoopCtlr.cpp;
@@ -1019,6 +1034,18 @@ public sealed class EffectScene
             binds[k] = m.SkinBinds != null && m.SkinBinds.TryGetValue(b, out var bind) ? bind : w.S == 0 ? Xform.Identity : w.Inverse();
         }
         em.SkinNodes = nodes; em.SkinBinds = binds; em.SkinRoot = root;
+        if (m.BoneBounds is { Count: > 0 } bb)
+        {
+            var bn = new int[bb.Count]; var sp = new float[bb.Count * 4];
+            bool all = true;
+            for (int k = 0; k < bb.Count && all; k++)
+            {
+                int b = bb[k].Bone;
+                all = b >= 0 && b < model.Bones.Count && sc.NodeOfBlock.TryGetValue(model.Bones[b].Block, out bn[k]);
+                Array.Copy(bb[k].Bound, 0, sp, k * 4, 4);
+            }
+            if (all) { em.BoundNodes = bn; em.BoundSpheres = sp; }
+        }
         // a bone whose pose in the file puts its vertices away from the held place (the held positions take the first bone's
         // pose for every vertex); a zero-scale bone keeps the held place (its bind stands in, as in ModelData)
         var rootInv = FileWorld(sc, root).Inverse();
@@ -1338,6 +1365,14 @@ public sealed class EffectScene
     {
         var B = n.Blocks; var b = B[blk];
         var d = new ParticleSystemDef { Node = node, Name = n.Name(blk), MaxParticles = (int)Math.Clamp(b.IntOr("Max Num Particles", 100), 1, 2000), WorldSpace = b.IntOr("World Space", 0) != 0, PreRpi = b.IntOr("Pre RPI", 1) != 0, Spawners = (int)b.IntOr("Num Spawners", 0) };
+        d.MaxParticlesInFile = b.IntOr("Max Num Particles", 100);
+        // the bound updater (NiPSParticleSystem::LoadBinary reads it as the system's "Generator") and the stored model bound
+        if (b.IntOr("Generator", -1) is long bu && bu >= 0 && bu < B.Count && B[(int)bu].Type == "NiPSBoundUpdater")
+        {
+            d.HasBoundUpdater = true;
+            d.BoundSkip = unchecked((short)B[(int)bu].IntOr("Update Skip", 0));
+        }
+        d.Bound = ModelData.BoundOf(b);
         d.HasRotations = b.IntOr("Has Rotations", 1) != 0;
         d.HasRotationAxes = b.IntOr("Has Rotation Axes", 0) != 0;
         d.AnimatedTextures = b.IntOr("Has Animated Textures", 0) != 0;
