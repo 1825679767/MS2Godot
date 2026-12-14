@@ -51,9 +51,10 @@ public sealed class EquipmentSlots
     /// <summary>
     /// FUN_1411ec190's loop: for each of the model's group types, the slot FUN_141420990 gives (the type itself; 0x13 the item's
     /// own slot; 0 skipped) gets the item at the layer, a later item replacing an earlier one; the slot is marked shown for the
-    /// first group only (m_bShown[layer] = i == 0, equipment.cpp:2191). STILL-OPEN: an 0x13 group of an
-    /// item with no slot of its own (m_68 0) takes FUN_141420b30's slot; a worn record item always has its slot, so it is
-    /// skipped here.
+    /// first group only (m_bShown[layer] = i == 0, equipment.cpp:2191). An 0x13 group of an
+    /// item whose m_68 is 0 would take FUN_141420b30's slot (the hand pair 4 (LH) or 5 (RH), unit_141420a70.cpp); a worn record item never
+    /// has m_68 0: the client sets it from the packet's slot byte before the item is worn (scenestategame.cpp:3101, :11239), so
+    /// <paramref name="ownSlot"/> is always the slot and that branch is not reached.
     /// </summary>
     public void Apply(Item item, int ownSlot, int layer, IReadOnlyList<int> groupTypes)
     {
@@ -78,6 +79,18 @@ public sealed class EquipmentSlots
         if (layer < 0 || layer >= LayerCount) yield break;
         for (int slot = 0; slot < SlotCount; slot++)
             if (items[slot, layer] is { } item && shown[slot, layer]) yield return item;
+    }
+
+    /// <summary>
+    /// CEquipment::CollectShownItems (@0x1411e1b80, equipment.cpp:850-862): per slot in m_slots order, the item of each layer whose
+    /// shown flag is set (the client walks 6 layers; layers 3 to 5 are never loaded here, so these are 0 to 2). A worn item
+    /// answers once, by its first model group's slot.
+    /// </summary>
+    public IEnumerable<Item> Shown()
+    {
+        for (int slot = 0; slot < SlotCount; slot++)
+            for (int layer = 0; layer < LayerCount; layer++)
+                if (items[slot, layer] is { } item && shown[slot, layer]) yield return item;
     }
 
     /// <summary>CEquipment::GetItemAt(slot, layer): the item in the slot at the layer, null when none.</summary>

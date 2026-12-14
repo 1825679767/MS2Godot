@@ -226,6 +226,12 @@ public sealed class FittingDollDialogController : UiController, IFittingDollSlot
         return true;
     }
 
+    /// <summary>InvenSlot::FUN_14140d350 (@0x14140d350, invenslot.cpp:1938-1950): the item may be put on the doll, an equipment
+    /// item (FUN_14053cbc0) whose skin kind and gender FittingDollPC::FUN_14121c910 (fittingdollslot_1.cpp:490-499) accepts.</summary>
+    public bool CanEquipFromInventory(Item item) =>
+        item?.Data is { Type: 1 } d && Doll(DollId) is { } doll
+        && d.HasSkinType == doll.Skin && d.IsGenderAllowed(doll.Gender);
+
     /// <summary>
     /// InvenSlot::FUN_141405a60 (@0x141405a60, invenslot.cpp:676-714): equips a single inventory item onto the fitting doll
     /// (called from FittingDollSlot::vfunc_18 on drag drop with the target slot, or InvenSlot::vfunc_14 case 4 on right-click

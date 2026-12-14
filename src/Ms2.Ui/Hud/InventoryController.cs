@@ -537,6 +537,10 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>InvenSlot::vfunc_14 case 4 (invenslot.cpp:953-959): right-clicking an equip item while FittingDollDialog leads.</summary>
     public Action<Item> FittingDollEquip;
 
+    /// <summary>FUN_14140d350 (invenslot.cpp:1938-1950): the fitting doll takes the item (an equipment item whose skin kind and
+    /// gender fit the doll). Unset: no.</summary>
+    public Func<Item, bool> FittingDollCanEquip = _ => false;
+
     /// <summary>
     /// InvenSlot::vfunc_20 (invenslot.cpp:1299) for a slot with an item: the item's new flag cleared (SetNew(0)) and
     /// UIDialogEventDispatcher::vfunc_3 broadcast to listening dialogs (e.g. UIFittingDollDialog::vfunc_dl_3).
@@ -1038,7 +1042,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>
     /// The functions with a handler of their own (RegisterItemUseFuncs, unit_140d1ae30_itemfunctiondispatch.cpp:373): UseItem
     /// runs it in place of the plain use request. The ported ones are in <see cref="OwnUse"/> and UseItem's item box,
-    /// blueprint, merge revert, air taxi and party recall lines; the use of the others is raised.
+    /// blueprint, merge revert, air taxi and party recall lines. All of them are ported; the handler of a name that needs the game scene
+    /// (a window, a send, a world fact) runs through a host delegate, and only with that delegate unset (an unwired test, offline) is the use
+    /// raised (notifySlotUse, which the game scene does not answer). The function sweep in the tests checks that no name raises with them wired.
     /// </summary>
     public static readonly IReadOnlySet<string> OwnUseFunctions = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -2082,7 +2088,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// item whose look state is 2 (CItem::FUN_140525fc0, CUgcItemLook::FUN_140893520), 6 an equipment item
     /// (CItemData::FUN_14053cbc0), 7 a quick slot item (FUN_14053e460), 12 a gem, else 0.
     /// The head is <see cref="UiModel.OpenDialogHead"/>, the dialog opened or raised last of those that register (UIDialog m_164). The
-    /// mode 4 test (FUN_14140d350, fitting doll) is not read: its two answers differ only in the hint (0 against 4), and mode 4 has no hint.
+    /// mode 4 test is FUN_14140d350 (invenslot.cpp:1938, <see cref="FittingDollCanEquip"/>): 4 when the doll takes the item, else 0 for the hint and 4 for the click.
     /// </summary>
     internal int UseMode(Item item, bool hint)
     {
@@ -2094,7 +2100,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (head == StoreDialogController.UiId || head == ObjectStoreDialogController.UiId)     // 0x4e47 and 0x4e78 (invenslot.cpp:1974)
             return BankAllowed(item) ? 3 : hint ? 0 : 3;
         if (head == FittingDollDialogController.UiId)
-            return 4;
+            return FittingDollCanEquip(item) ? 4 : hint ? 0 : 4;
         if (head == ItemBreakDialogController.UiId || head == ItemBreakDialogController.DonationUiId)
             return BreakCanBreak(item) ? 8 : hint ? 0 : 8;
         if (head == ItemLockDialogController.UiId)       // 0x4f08: CanBeItemLocked ? 10 : hint ? 0 : 10
@@ -2127,7 +2133,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// InvenSlot::vfunc_22 (@0x14140b030): the use mode's right-click hint. Mode 6: with feature 0x8e and a skin item
     /// s_msg_rclick_puton_equip_to_coditab, then, when action 0x4940d has a key (CKeyTable::GetActionKeyName(0x4940d, 0)),
     /// a line s_msg_rclick_puton_equip_to_skintab_with_key with it; else s_msg_rclick_puton_equip (0x751). Mode 7:
-    /// s_msg_rclick_puton_qslot (0x75a). Mode 1 (the trade dialog): GetStringCommon(0x74f). The other modes with a hint come only from the dialogs of DAT_143af2258; the rest "".
+    /// s_msg_rclick_puton_qslot (0x75a). Mode 1 (the trade dialog): GetStringCommon(0x74f). Modes 2 to 5, 8 to 11, 13, 17 and 18: their common string, shown only when <see cref="UseMode"/> gives the mode for the hint (mode 4: when the doll takes the item); the rest "".
     /// </summary>
     string UseHint(Item item)
     {
@@ -2150,6 +2156,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
                 return Common("s_msg_rclick_puton_equip");
             case 7:
                 return Common("s_msg_rclick_puton_qslot");
+            case 3: return Model.Tables.Common(0x753);
+            case 4: return Model.Tables.Common(0x75b);
+            case 5: return Common("s_msg_rclick_puton_equip_to_skintab");
+            case 8: case 9: case 10: return Model.Tables.Common(0x75f);
+            case 11: return Model.Tables.Common(0x760);
+            case 13: return Model.Tables.Common(0x761);
+            case 17: return Common("s_msg_rclick_item_merge_revert");
+            case 18: return Common("s_msg_rclick_item_extraction");
         }
         return "";
     }

@@ -10,8 +10,8 @@ namespace Ms2.Ui.Hud;
 /// "do not ask again" timers m_n10Time / m_n18Time), OpenItemBoxContents, BlueprintImport @0x140d1f6d0, and SelectItemBox
 /// @0x140d22430. Nothing is sent or used up here before the server answers: the plain use goes through
 /// <see cref="RequestUseItem"/>, the multi open to the window of <see cref="OpenMultiBox"/>.
-/// STILL-OPEN: content flag 0x6e (shutdown, FUN_140d1d3f0), the xml "notifyBox" common string of the confirm (ItemData does
-/// not parse the xml function form; the default key is used), the ShutdownDropBox list, the multi-count box's spBox->FUN_141a024a0(0) call.
+/// The shut down drop box list (CGameEventValueManager::ShutdownDropBox) only gates the drop table's box lists, not this use path:
+/// it is the note of <see cref="Ms2.Ui.Items.IndividualDropTable"/> (itemdroptable.cpp:1094, :1174, :1214, :1247, :1298, :1431 and :1664 are its only readers).
 /// </summary>
 public sealed partial class InventoryController
 {
@@ -24,6 +24,11 @@ public sealed partial class InventoryController
         ClassWarningSound = "system_notice_error_warningClass",     // s_warningClass (inventory.cpp:223)
         LevelWarningSound = "system_notice_error_warningLevel",     // s_warningLevel (inventory.cpp:225)
         BagWarningSound = "system_notice_error_warningBag";         // s_warningBag (inventory.cpp:219, invenslot.cpp:1182)
+
+    /// <summary>CContentShutdown content 0x6e (<see cref="OpenBoxShutdownContent"/>) is shut down: OpenItemBoxContents sends the plain use
+    /// without the count box (itemfunctiondispatch.cpp:694-698). Default: not shut down.</summary>
+    public Func<bool> OpenBoxShutdown = () => false;
+    public const int OpenBoxShutdownContent = 0x6e;
 
     /// <summary>FUN_140c3f9d0 (the multi open window): item id, rarity (the request's slot), the arguments, the count.</summary>
     public Action<int, int, string, int> OpenMultiBox;
@@ -209,7 +214,9 @@ public sealed partial class InventoryController
             return;
         }
         int have = BagCount(item.ItemId);
-        string text = Model.Tables.Common(OpenBoxKey) ?? "";
+        // :645: the xml function form may name its own common string (notifyBox), the default is s_msg_item_open_item_box
+        string key = item.Data.HasFunctionXmlKey("notifyBox") ? item.Data.FunctionXmlString("notifyBox") : OpenBoxKey;
+        string text = Model.Tables.Common(key) ?? "";
         if (count > 1) text = ClientFormat.Format(Model.Tables.Common(OpenBoxMultiKey) ?? "", have, count);
         var box = MessageBoxQueue.Create(0x1a, text, null, "");
         box.Callback = (button, b) => OnOpenItemBoxConfirm(button, b);
@@ -265,6 +272,7 @@ public sealed partial class InventoryController
     /// else the plain use with the arguments.</summary>
     public void OpenItemBoxContents(Item item, string strArgs)
     {
+        if (OpenBoxShutdown()) { RequestUseItem(item, strArgs ?? ""); return; }   // :694: content 0x6e shut down: no count box
         int multi = item.Data.FunctionArgInt(4, 1);
         int count = Math.Clamp(BagCountSameRarity(item), 0, Model.Tables.ItemBoxMultiOpenLimitCount);
         if ((uint)(item.Record?.GachaDismantleId ?? 0) > 0) count = 1;   // unit_140d1ae30_itemfunctiondispatch.cpp:700: a dismantle gacha item opens one at a time
@@ -277,6 +285,7 @@ public sealed partial class InventoryController
             box.Args.Add(strArgs ?? "");
             box.ItemUid = item.Uid;
             box.Callback = (button, b) => OnOpenItemBoxMulti(button, b);
+            box.EnterAllowed = false;      // FUN_141a024a0(0)
             ShowBox(box);
             return;
         }
