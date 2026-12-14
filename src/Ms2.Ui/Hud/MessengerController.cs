@@ -19,7 +19,10 @@ namespace Ms2.Ui.Hud;
 /// The window saves itself to the character folder (<see cref="SaveTransform"/>, vfunc_4 :638) where the client does, and
 /// <see cref="MessengerBrowser.SavedWindows"/> reads the saved windows back (LoadWindows :3689, FUN_141a27570); the tab
 /// settings dialog (0x4e62) is <see cref="TalkPanelSettingController"/>.
-/// Not ported yet: the extra components (m_2e0 / m_2f0).
+/// The extra components (m_2e0 / m_2f0, "export_input_textarea_for_scroll" / "export_scroll") are the slash command popup that
+/// vfunc_74 (@0x141a0cab0, :4107) fills from s_debugCommands; those come only from ./Data/XmlDebug/DebugChatCommand.xml
+/// (LoadDebugChatCommand :902), and the XmlDebug pack is an empty file in every install (the dev build included), so the list
+/// stays empty, the popup's html stays empty and SetExtraComponentsVisible(false) is the only outcome: not reachable.
 /// </summary>
 public sealed class MessengerController : UiController
 {
@@ -833,8 +836,8 @@ public sealed class MessengerController : UiController
     /// (<see cref="RemoveUnlistedLinks"/>), the text with "&lt;" / "&gt;" escaped (FUN_141842320) and the html text
     /// without its P, BR, TEXTFORMAT and FONT tags (FUN_140d2c650); the trimmed text, unless empty, goes to
     /// <see cref="SubmitLine"/>; then the input is released (FUN_141a12260). The IME composition string the client
-    /// appends (GetImeCompositionString(2)) is not kept here. Not focused (after vfunc_78,
-    /// the extra components, not ported): after a whisper (the browser's last channel 4) the input starts a whisper to
+    /// appends (GetImeCompositionString(2)) is not kept here. Not focused (after vfunc_78, UIDialog's
+    /// BringToFront, <see cref="UiController.BringToFront"/>): after a whisper (the browser's last channel 4) the input starts a whisper to
     /// its target, after a club line (0x1a) a talk to its club, else it takes the focus with the caret after its text.
     /// </summary>
     void Submit()
@@ -849,6 +852,7 @@ public sealed class MessengerController : UiController
             Release();
             return;
         }
+        BringToFront();
         if (Browser.LastChannel == 4) { SetFocused(textInput, 1); BeginWhisper(Browser.WhisperTarget); return; }
         if (Browser.LastChannel == 0x1a) { SetFocused(textInput, 1); BeginTalk(Browser.TalkTarget); return; }
         int length = Rt.ToString(Host.Get(textInput, "text")).Length;
@@ -866,7 +870,7 @@ public sealed class MessengerController : UiController
     /// UIMessenger::AppendToInput (@0x141a0ec30, :1164): nothing when the input's text is already maxChars long (GetMaxChars)
     /// or the html with the link and a space would be longer without its tags (FUN_141a14ce0, :2046); else that html is
     /// set and validated, the caret goes after the text (FocusAndSetSelection) when there is text, and the link is kept.
-    /// STILL-OPEN: the vfunc_78 call before the caret (the extra components) is not ported.
+    /// The vfunc_78 before the caret (:1180) is UIDialog's BringToFront (<see cref="UiController.BringToFront"/>).
     /// </summary>
     public void AppendToInput(string link)
     {
@@ -878,7 +882,7 @@ public sealed class MessengerController : UiController
         Host.Set(textInput, "htmlText", html);
         Validate(textInput);
         int length = Rt.ToString(Host.Get(textInput, "text")).Length;
-        if (length > 0) FocusAndSetSelection(length, length);
+        if (length > 0) { BringToFront(); FocusAndSetSelection(length, length); }
         Validate(textInput);
         inputLinks.Add(link);
     }

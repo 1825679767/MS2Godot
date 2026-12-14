@@ -3577,6 +3577,33 @@ public partial class HudTests
 
     [Test]
     [GameData]
+    public void MessengerLinkIntoTheInputAndAnUnfocusedReturnBringTheWindowToFront()
+    {
+        var (c, h, m, _, _) = ChatWindow();
+        var held = Item.Create(m.Tables.Items, 15000001, 3);
+        held.Uid = 7;
+        c.Browser.FindHeldItem = uid => uid == 7 ? held : null;
+        c.AddToLayer();
+        long placed = c.LayerPlace;
+        Assert.That(placed, Is.GreaterThan(0));
+
+        // AppendToInput (@0x141a0ec30, uimessenger.cpp:1180): vfunc_78 = UIDialog BringToFront before the caret moves
+        c.Browser.LinkItem(held);
+        long afterLink = c.LayerPlace;
+        Assert.That(afterLink, Is.GreaterThan(placed), "vfunc_78 before FocusAndSetSelection");
+
+        // Return with the input focused submits the line and takes the focus away: no vfunc_78 on that path (:1536-1552)
+        c.OnKey(MessengerController.DikReturn, false);
+        Assert.That(c.LayerPlace, Is.EqualTo(afterLink));
+
+        // Return with the input not focused: vfunc_78 first (:1556), then the input takes the focus
+        c.OnKey(MessengerController.DikReturn, false);
+        Assert.That(c.LayerPlace, Is.GreaterThan(afterLink));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void MessengerLinkTextGoesIntoTheLogInputAndTheGroupMessengersInput()
     {
         // FUN_140d2cca0 (chatlinkhelpers.cpp:540, a trophy's OnUseLink): the link text into the chat log's input, then the group messenger's
