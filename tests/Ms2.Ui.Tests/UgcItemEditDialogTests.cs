@@ -377,6 +377,36 @@ public class UgcItemEditDialogTests
         Assert.That(edit.ContainsKey("price") || edit.ContainsKey("salePrice") || edit.ContainsKey("eventSale"), Is.False);
     }
 
+    /// <summary>SetSaleTag (unit_141347b10.cpp:640-653) from SetDesignPrice (uiugcitemeditdialog.cpp:1015): every design row carries
+    /// its saleTag; a discount tag (4) below the list price adds s_common_saletag_sale with the whole percent off; no "n% off" for
+    /// another tag, a sale price not below the list price or a percent that rounds to 0; nothing while an item is edited. The
+    /// table's saleTag reaches the row through the design info.</summary>
+    [GameData]
+    [Test] public void ADesignRowCarriesItsSaleTag() {
+        var r = new Rig();
+        int id = r.DesignId();
+        string fmt = r.C.Model.Tables.Common("s_common_saletag_sale");
+        Assert.That(fmt, Is.Not.Null.And.Not.Empty, "s_common_saletag_sale in the string table");
+        var off = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
+        Assert.That(off["saleTag"], Is.EqualTo(4));
+        Assert.That(off["saleTagText"], Is.EqualTo(Ms2.Quest.ClientFormat.Format(fmt, 25)));
+        var tag1 = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 1));
+        Assert.That(tag1["saleTag"], Is.EqualTo(1));
+        Assert.That(tag1.ContainsKey("saleTagText"), Is.False);
+        var full = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 1000, Price: 1000, SaleTag: 4));
+        Assert.That(full["saleTag"], Is.EqualTo(4));
+        Assert.That(full.ContainsKey("saleTagText"), Is.False, "no discount");
+        var tiny = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 999, Price: 1000, SaleTag: 4));
+        Assert.That(tiny.ContainsKey("saleTagText"), Is.False, "0% off");
+        var none = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000));
+        Assert.That(none["saleTag"], Is.EqualTo(0));
+        var t = r.C.Model.Tables.UgcDesigns.Get(id);
+        Assert.That(t.Info.SaleTag, Is.EqualTo(t.SaleTag));
+        r.C.EditItemUid = 5;
+        var edit = r.C.FillDesignEntry(new UgcDesignInfo(id, 1, 3, 750, Price: 1000, SaleTag: 4));
+        Assert.That(edit.ContainsKey("saleTag") || edit.ContainsKey("saleTagText"), Is.False);
+    }
+
     [GameData]
     [Test] public void ANoAnswerSendsNothing() {
         var r = new Rig();

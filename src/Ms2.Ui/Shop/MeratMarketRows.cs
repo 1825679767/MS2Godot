@@ -141,11 +141,7 @@ public static class MeratMarketRows
         long price = m.Price;
         long sale = env.SalePrice(m);
         bool onSale = price > sale;
-        if (m.SaleTag == 4 && price > 0 && onSale)
-        {
-            int rate = (int)((price - sale) * 100 / price);
-            if (rate > 0) row["saleTagText"] = Ms2.Quest.ClientFormat.Format(model.Tables.Common("s_common_saletag_sale") ?? "", rate);
-        }
+        SaleTag.Set(row, model.Tables, m.SaleTag, sale, price);
         int payType = MoneyKind(m.Currency);
         row["price"] = onSale ? AchieveTexts.Group(price) : "";
         row["salePrice"] = ShopController.FormatCurrencyPrice(model.Tables, model.IsFeatureEnabled(Feature.RedMerat), payType, sale);

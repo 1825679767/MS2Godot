@@ -21,7 +21,7 @@ public sealed class UgcDesignTable
     public sealed record Row(int ItemId, int ItemGrade, bool Visible, int PriceType, long Price, long SalePrice, long MarketMinPrice,
         long MarketMaxPrice, int SaleTag, int Category, int DpOrder)
     {
-        public UgcDesignInfo Info => new(ItemId, ItemGrade, PriceType, SalePrice, Visible, Price, Category, DpOrder);
+        public UgcDesignInfo Info => new(ItemId, ItemGrade, PriceType, SalePrice, Visible, Price, Category, DpOrder, SaleTag);
     }
 
     readonly Dictionary<int, Row> rows = new();

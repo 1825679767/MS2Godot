@@ -3,9 +3,9 @@ using Ms2.Quest;
 
 namespace Ms2.Ui.Hud;
 
-/// <summary>CUGCDesignData's fields the dialog reads: the design's item, its grade, its price type and the sale price.</summary>
+/// <summary>CUGCDesignData's fields the dialog reads: the design's item, its grade, its price type, the sale price and the sale tag.</summary>
 public sealed record UgcDesignInfo(int ItemId, int ItemGrade, int PriceType, long SalePrice, bool Visible = true, long Price = 0,
-    int Category = 0, int DpOrder = 0);
+    int Category = 0, int DpOrder = 0, int SaleTag = 0);
 
 /// <summary>One category of the dialog's category drop down (ShopCategoryTable's SortTabInfo): label, id and whether it sorts by gender.</summary>
 public sealed record UgcCategory(string Label, int Id, bool SortGender);
@@ -271,8 +271,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     /// design grade, count 1); else iconData, itemID, itemName (FUN_141811980(1, id)), slotMax 1, gender (FUN_140222b30 of the item's
     /// genderLimit), category and displayOrder, then SetDesignPrice (@0x141b3f960, uiugcitemeditdialog.cpp:1000-1016): only for a
     /// new design (no edit item), the list price grouped when it differs from the sale price (else ""), the sale price as the
-    /// price text with its currency's icon (FUN_1418fec00) and eventSale. STILL-OPEN: SetSaleTag (the sale tag is not in
-    /// <see cref="UgcDesignInfo"/>).
+    /// price text with its currency's icon (FUN_1418fec00), eventSale, then SetSaleTag(design saleTag, sale price, list price)
+    /// (<see cref="Ms2.Ui.Shop.SaleTag.Set"/>).
     /// </summary>
     internal Dictionary<string, object> FillDesignEntry(UgcDesignInfo d)
     {
@@ -291,6 +291,7 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
             row["price"] = d.Price != sale ? AchieveTexts.Group(d.Price) : "";
             row["salePrice"] = FormatPrice(Model, d.PriceType, sale);
             row["eventSale"] = EventSale;
+            Ms2.Ui.Shop.SaleTag.Set(row, Model.Tables, d.SaleTag, sale, d.Price);
         }
         return row;
     }
