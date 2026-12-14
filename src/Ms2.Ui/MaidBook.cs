@@ -96,6 +96,22 @@ public sealed class MaidBook
     /// <summary>CFieldMaidManager::RemoveAllMaids: the world's unload (worldservice_1.cpp:10017) empties the field maids.</summary>
     public void ClearField() => field.Clear();
 
+    /// <summary>
+    /// CNpc::GetTitle (@0x141093980, unit_14108e1e0_npcactorandvibrate.cpp:1237-1246), the second row of an npc's name tag: the
+    /// npc's maid, when it has one, gives its own profile title if that is not empty, else the title of its maid row
+    /// (CMaidDescTable::Find, the row's title as it is, empty too) when the table has the row; with no maid, or no row, the
+    /// npc's function name (<paramref name="function"/>, string table 10).
+    /// </summary>
+    public static string NpcTitle(MaidRecord maid, Func<int, MaidDescData> desc, string function)
+    {
+        if (maid != null)
+        {
+            if (!string.IsNullOrEmpty(maid.Profile?.Title)) return maid.Profile.Title;
+            if (desc?.Invoke(maid.MaidId) is { } d) return d.Title ?? "";
+        }
+        return function ?? "";
+    }
+
     /// <summary>CNpc::GetMaid (@0x141093800): the field maid of the uid, else the user maid, else null.</summary>
     public MaidRecord Find(long uid)
     {

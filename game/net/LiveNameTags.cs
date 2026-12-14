@@ -93,6 +93,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         var (hr, hg, hb) = constants.Color("NameTagColorPCHostile", (pcColor.R, pcColor.G, pcColor.B));   // no key: the plain colour
         hostileColor = new Color(hr, hg, hb);
         tables = GameTables.Shared(packs, GameOptions.StringLanguage);
+        MaidTitle = (uid, function) => LiveSession.Instance is { } s ? Ms2.Ui.MaidBook.NpcTitle(s.Maids.Find(uid), tables.MaidDesc, function) : function;
         try { movie = new UiMovie(FieldContents.Ui(packs), "uinametag"); }
         catch (Exception e) { GD.PushWarning("live name tags: " + e.Message); }
     }
@@ -122,11 +123,16 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         foreach (var t in tags.Values) t.Node.Scale = new Vector2(u, u);
     }
 
+    /// <summary>CNpc::GetTitle of an npc with a maid uid (<see cref="Ms2.Ui.MaidBook.NpcTitle"/>), given the function name it falls
+    /// back to; the live session's maids by default.</summary>
+    public Func<long, string, string> MaidTitle;
+
     /// <summary>An npc's tag (FieldAddNpc), hung from its model's Eff_UI dummy. A pet's name is the packet's, or the pet name table's
     /// for its pet id when that is empty (CPet::FUN_140b10c80, <see cref="Ms2.Ui.Items.PetActor.TagText"/>); the pet's taming point
     /// is 0 when it is made, and CPet::SetTamingPoint (@0x140b10a10) builds the tag again with <paramref name="tamingPointMax"/>
     /// when the point reaches or leaves TamingPetMaxPoint.</summary>
-    public void AddNpc(Node3D root, Node3D visual, NpcRow row, Ms2.Net.Packets.FieldAddPet pet = null, bool tamingPointMax = false)
+    public void AddNpc(Node3D root, Node3D visual, NpcRow row, Ms2.Net.Packets.FieldAddPet pet = null, bool tamingPointMax = false,
+        long maidUid = 0)
     {
         Remove(root);
         if (movie == null || row == null || !row.Nametag || string.IsNullOrEmpty(row.Name)) return;
@@ -134,7 +140,8 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
         if (pet != null && Ms2.Ui.Items.PetActor.TagText(pet.Name, tables.StringTableText(Ms2.Ui.Items.PetActor.PetNameTable, pet.NpcId), row.Nametag,
                 pet.OwnerId, tamingPointMax, tables.Common) is { } petName) name = petName;
         var color = NpcPresence.TagColor(constants, row, false);
-        var node = NpcPresence.BuildTag(movie, u, name, row.NameTagGuild, color);
+        string guild = maidUid > 0 && MaidTitle != null ? MaidTitle(maidUid, row.NameTagGuild) : row.NameTagGuild;   // CNpc::GetTitle
+        var node = NpcPresence.BuildTag(movie, u, name, guild, color);
         if (node == null) return;
         var model = visual?.GetNodeOrNull<Node3D>("Model");
         Add(new Tag
