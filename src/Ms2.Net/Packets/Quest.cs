@@ -49,7 +49,7 @@ public abstract record QuestMessage {
     public sealed record Counts(bool Weekly, bool Drop, IReadOnlyList<int> Ids) : QuestMessage;
     /// <summary>Mode 0x12: i32 npc id, i32 target object, i32 request tick — the quest summon portal (questmanager_2.cpp:1125-1128:
     /// the client looks the target object up among the field's portals and highlights it with the common resource's portal effect,
-    /// which the quest manager's members keep until the summon time is past). The effect is not ported (no effect service for it).</summary>
+    /// once as a one-shot effect at the portal, <c>QuestSummonPortalEffect</c>, and raises the guide trigger 0x1a).</summary>
     public sealed record SummonPortal(int NpcId, int TargetObject, int RequestTick) : QuestMessage;
     /// <summary>Mode 0x1a: i32 group, the exploration round last rewarded (questmanager_2.cpp:1108: m_group, then the world map's
     /// UpdateFieldMission and the round's reward notice).</summary>

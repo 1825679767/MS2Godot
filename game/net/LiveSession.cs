@@ -3973,6 +3973,7 @@ public partial class LiveSession : Node
                 bool had = q switch { QuestMessage.Complete done => Quests.Get(done.Id) != null, QuestMessage.Update upd => Quests.Get(upd.Id) != null, _ => known };
                 Quests.Apply(q);
                 RecountAfterQuestMessage(q);
+                if (q is QuestMessage.SummonPortal summon) SpawnQuestSummonPortalEffect(summon.TargetObject);   // mode 0x12 spawns before its guide trigger
                 GuideOnQuest(q, known);
                 QuestReceived?.Invoke(q, had);
                 if (LiveCheck) GD.Print($"live: quest {q.GetType().Name} ({Quests.All.Count} quests)");

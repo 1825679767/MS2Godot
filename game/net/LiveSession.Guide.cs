@@ -2,6 +2,7 @@ using Godot;
 using Ms2.Net;
 using Ms2.Net.Packets;
 using Ms2.Quest;
+using Ms2.Ui;
 using Ms2.Ui.Guide;
 
 namespace Ms2Godot.Net;
@@ -151,9 +152,23 @@ public partial class LiveSession
     /// xblock's here (FieldPortals.ById); a portal the server alone knows (an object it adds at runtime, not in the
     /// xblock) is not found, and the client's registry of server-added field objects is STILL-OPEN with the live
     /// world's own object list.</summary>
-    bool TargetPortalExists(int id) =>
+    bool TargetPortalExists(int id) => FieldPortalById(id) != null;
+
+    Ms2Godot.World.FieldPortals.Portal FieldPortalById(int id) =>
         GetTree().GetFirstNodeInGroup(Ms2Godot.World.FieldContents.Group) is Ms2Godot.World.FieldContents { Portals: { } fc }
-        && fc.ById(id) != null;
+            ? fc.ById(id) : null;
+
+    /// <summary>CQuestManager::OnQuest mode 0x12 (questmanager_2.cpp:1125-1141): the common resource's portal effect, once, at the target
+    /// portal (<see cref="QuestSummonPortalEffect"/>); no portal in the field, no effect.</summary>
+    void SpawnQuestSummonPortalEffect(int targetObject)
+    {
+        if (remote == null || FieldPortalById(targetObject) is not { } portal) return;
+        string path = CommonEffectPath(QuestSummonPortalEffect.CommonKey);
+        if (string.IsNullOrEmpty(path)) return;
+        var xf = QuestSummonPortalEffect.Placement(portal.Position, portal.Entity?.RotationDeg ?? default);
+        if (LiveCheck) GD.Print($"live: quest summon portal {targetObject} effect at {xf.T.X:0.0} {xf.T.Y:0.0} {xf.T.Z:0.0}");
+        remote.InsertEffectAt(path, xf, Ms2.Audio.SoundMusicEffectState.CasterSystem);
+    }
 
     /// <summary>
     /// What the guide reads from the live session. The scene is the game scene (0x620000c) once the field is entered;
