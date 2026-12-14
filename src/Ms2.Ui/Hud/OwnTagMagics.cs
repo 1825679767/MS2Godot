@@ -12,9 +12,11 @@ namespace Ms2.Ui.Hud;
 /// <paramref name="Sight"/> is the field's sight range and the local player's position, the end effects' distance cull.
 /// <paramref name="Pc"/> is whether the owner is a PC (WorldService::FUN_141bd19d0 kind 1 or 3), which alone stops a flight at
 /// the row's distance (CMagic::FUN_14145ec50, magicdata.cpp:983-996); false for an npc, a pet or a gone owner. Every caller
-/// names it: a new owner kind must not take the PC stop by default.</summary>
+/// names it: a new owner kind must not take the PC stop by default.
+/// <paramref name="MyPcId"/> is the local player's object id (0 when unknown): a record's target of that id is of object kind 1
+/// (WorldService::FUN_141bd19d0), which the bounce-off's effect tests for another owner (<see cref="OwnTagMagics.UpdateEnabled"/>).</summary>
 public readonly record struct MagicOwner(Vector3 Position, float RotZ, bool LocalPlayer, bool Dead, bool Stunned, bool Pc,
-    int WeaponMaterial = 0, FieldSight Sight = default);
+    int WeaponMaterial = 0, FieldSight Sight = default, int MyPcId = 0);
 
 /// <summary>One hit sound an own magic's fill plays (CEffectService::PlayHitSound, effectservice.cpp:1355): the attack and
 /// defence materials the hit sound table pairs, at the hit object's position (client space), at <paramref name="Volume"/>.</summary>
@@ -41,7 +43,11 @@ public readonly record struct MagicEndEffect(string File, bool Along, Vector3 At
 /// rotation columns (UpdateLookAtRotation), client space. The effect goes with the magic (FUN_141460640 :1367-1376 at the
 /// destroy state, the dtor :400).
 /// </summary>
-public readonly record struct MagicSceneEffect(int Key, string File, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ);
+/// <paramref name="Hidden"/> is the scene's app-culled flag (CMagic::UpdateCulling, magicdata.cpp:2250-2259): set at each
+/// SetPosition from ShouldCullByDistance, and the effect's parts shown or hidden with it (CEffectService::FUN_1411a68f0, the
+/// effects' vfunc_10).
+public readonly record struct MagicSceneEffect(int Key, string File, Vector3 At, Vector3 AxisX, Vector3 AxisY, Vector3 AxisZ,
+    bool Hidden = false);
 
 /// <summary>
 /// A magic's target keep effect (CMagic m_nEffectId2, CMagic::FUN_141464b40, magicdata.cpp:2134-2155): the arrow's
@@ -95,9 +101,8 @@ public readonly record struct MagicRaySegment(int Key, int Slot, string File, Ve
 /// FUN_1414607e0 instead (<see cref="FollowGuide"/>): it sits on the cast's skill guide (<see cref="Guides"/>, the one
 /// registered for its cast id) and faces the guide's forward, and the end check ends it once the guide is gone 1 s after
 /// its state tick; the guide's remove drops the cast's magics at once with their end effects (<see cref="RemoveCaster"/>).
-/// STILL-OPEN: a record that is not an arrow one of a skill with enable 1 is made and flies to its target as with enable 0
-/// (no data row has one: the one skill with the block, 10600211, fires arrows); the bounce-off's effect for
-/// an owner other than the local player; the links of a record other than an arrow one,
+/// A record that is not an arrow one of such a skill takes the same flight and guide end (one tick, FUN_14145de80, for both).
+/// STILL-OPEN: the links of a record other than an arrow one,
 /// CFunctionCubeService::SetTagArea and MyPC::FUN_14152e0c0 after a fill are not
 /// ported.
 /// </summary>
@@ -109,6 +114,8 @@ public sealed class OwnTagMagics
         public readonly int Key = System.Threading.Interlocked.Increment(ref nextKey);
         // FUN_14145e960 started the arrow's effect (m_nEffectId)
         public bool SceneEffect;
+        // SetPosition ran since the last UpdateCulling, and the scene's app-culled flag (UpdateCulling, magicdata.cpp:2250)
+        public bool Moved, Culled;
         public TagRecord Tag;
         public SkillAttackData Attack;
         public int Start, Delay, Spawn, Life;
@@ -178,6 +185,13 @@ public sealed class OwnTagMagics
     /// <summary>The hit effect throttle's state of the objects (FUN_14146c990), the field's one when the caller shares it
     /// (every FUN_14146c990 caller reads the object's state); its own instance by default.</summary>
     public HitEffectThrottle HitEffects { get; set; } = new();
+    /// <summary>COptimizer::IsUpdateEnabled (optimizer.cpp:639-650), read by an arrow's bounce-off effect for another owner
+    /// (<see cref="BounceOff"/>). True by default; the optimizer's switch (off near a boss of class 3 or 4, the field's
+    /// m_1e4) is not ported, so the live caller leaves it true (as <c>RemotePc</c>'s update gate).</summary>
+    public bool UpdateEnabled { get; set; } = true;
+    /// <summary>CContentShutdown 0x73 (<see cref="BounceOff"/>'s branch): true takes the bounce-off effect without the sight,
+    /// target and throttle tests. Null is off.</summary>
+    public Func<bool> BounceEffectShutdown { get; set; }
 
     /// <summary>The field's skill guides (WorldService's ref objects) a magic control magic follows; null finds none.</summary>
     public SkillMagicGuides Guides { get; set; }
@@ -212,7 +226,7 @@ public sealed class OwnTagMagics
     public void SceneEffects(List<MagicSceneEffect> into)
     {
         foreach (var m in live)
-            if (m.SceneEffect) into.Add(new MagicSceneEffect(m.Key, MagicEffect(m.Attack), m.Current, m.SceneX, m.SceneY, m.SceneZ));
+            if (m.SceneEffect) into.Add(new MagicSceneEffect(m.Key, MagicEffect(m.Attack), m.Current, m.SceneX, m.SceneY, m.SceneZ, m.Culled));
     }
 
     /// <summary>Adds the target keep effect of each kept magic that has one (<see cref="MagicTargetKeepEffect"/>) to
@@ -269,8 +283,11 @@ public sealed class OwnTagMagics
         int control = skill?.MagicControlEnable ?? 0;
         bool arrow = attack.ArrowRecord;
         if (!arrow && control == 2) return 0;
-        // STILL-OPEN: FUN_1417ecce0's direction for a PC whose FUN_141489940 is 10 (stateskill.cpp:1335-1342: -x turned by the
-        // record's euler rotation) is not ported; the record's z rotation's forward is used.
+        // FUN_1417ecce0's direction (stateskill.cpp:1335-1346): the record's z rotation's forward. A PC whose FUN_141489940 (its
+        // camera mode, m_unk_c00, set by CameraMgr::SetMode, camera.cpp:2190, and from StateSync m_n54) is 10 takes -x turned by
+        // the record's euler rotation instead; mode 10 (CFPSCameraMode) is entered only by the developer camera keys and the
+        // camera cubes 30000003-30000008, which no item installs (FunctionCubesTests), and the map camera is 2 or 0x12
+        // (LoadMapCamera, camera.cpp:1865-1897), so no player reaches it.
         var dir = Vector3.Zero;
         if (r != null) SkillHit.Axes(r.Rotation.Z, out dir, out _);
         int n = 0;
@@ -615,6 +632,17 @@ public sealed class OwnTagMagics
     {
         m.Last = m.Current;
         m.Current = p;
+        m.Moved = true;
+    }
+
+    /// <summary>CMagic::UpdateCulling @0x141464160 (magicdata.cpp:2250-2259) after a SetPosition: the scene is hidden while
+    /// ShouldCullByDistance holds (:2263-2277: never for the local player's own magic or without a sight range, else the current
+    /// point farther than the range from the local player), its effect with it (<see cref="MagicSceneEffect.Hidden"/>).</summary>
+    static void UpdateCulling(Magic m, in MagicOwner owner)
+    {
+        if (!m.Moved) return;
+        m.Moved = false;
+        m.Culled = !owner.LocalPlayer && owner.Sight.IsOutside(m.Current);
     }
 
     /// <summary>
@@ -797,8 +825,9 @@ public sealed class OwnTagMagics
     /// <item>Then the state goes 0 to 1 (FUN_14145e960, the magic scene's effect) and 1 to 2 once spawnTime passed, as an
     /// arrow's.</item>
     /// <item>In state 2 a lifeTime that ran out ends it (m_n52C 1, :786-790) without the fill; else the flight (FUN_14145ec50,
-    /// nothing at vel 0), the fill and registration once, and the end check (FUN_141463fb0, :2216-2246): once the flight's
-    /// remaining time is 0 and moveEndHoldDuration passed, the end.</item>
+    /// nothing at vel 0; with magic control the guide follow, <see cref="FollowGuide"/>), the fill and registration once, and
+    /// the end check (FUN_141463fb0, :2216-2246): with magic control the guide's end; once the flight's remaining time is 0 and
+    /// moveEndHoldDuration passed, the end.</item>
     /// <item>The end is CMagic::FUN_14145f570 (<see cref="End"/>), as for an arrow: its end effects, and for an attack with a
     /// cubeMagicPathID, an explosion (explosionByDestroy, a ray stop or the fill done, :1151-1153) and the local player as
     /// owner, the splash (<see cref="SkillSplashRequest"/>, Skill 1/2, :1154-1165). An attack without a magicPathID takes id 0,
@@ -848,8 +877,18 @@ public sealed class OwnTagMagics
                 End(m, owner, splashes, endEffects, lifeEnd: true, nowMs, objects);
                 return Ended(m, nowMs);
             }
-            Fly(m, nowMs, objects, rayCast, owner.Pc);
+            if (m.Control) FollowGuide(m);
+            else Fly(m, nowMs, objects, rayCast, owner.Pc);
+            UpdateCulling(m, owner);
             FillOnce(m, owner, objects, own, pass, sends, rand, rayBlocked, pkMode, hitSounds, ref registered);
+            // FUN_141463fb0 (magicdata.cpp:2224-2230): with magic control the guide's end, as for an arrow (TickArrow: state 3,
+            // the state tick kept, then the tests below)
+            if (m.Control && m.State != 3 && (Guides == null || !Guides.Find(m.CastId, out _, out _))
+                && (uint)(m.StateTick + 1000) < (uint)nowMs)
+            {
+                m.State = 3;
+                End(m, owner, splashes, endEffects, lifeEnd: false, nowMs, objects);
+            }
             if (m.Remain <= 0f)
             {
                 int hold = m.Row.MoveEndHoldDuration;
@@ -1126,6 +1165,7 @@ public sealed class OwnTagMagics
             }
             if (m.Control) FollowGuide(m);
             else Fly(m, nowMs, objects, rayCast, owner.Pc);
+            UpdateCulling(m, owner);
             // FUN_141461bd0 (magicdata.cpp:2063-2067): no fill for magicControl enable 2, so such a magic sends no hit and,
             // with no fill, no piercing splash; its damage is the server's
             if (!m.Filled && m.ControlEnable != 2)
@@ -1408,14 +1448,20 @@ public sealed class OwnTagMagics
     /// the reverse direction turned by MakeZRotation(FUN_14109ace0() * (FUN_141198810() * pi/4 + pi/4)), the first a CRT
     /// rand() in [-1, 1], the second one in [0, 1] (called in that order), unit; vel 1.2 times; the target the current point
     /// plus the side at that vel for the time left; no curve (m_n26C).
-    /// Then, with CContentShutdown 0x73 off, the damage's effectHit (row +0x188) at the current point, not turned, into
-    /// <paramref name="endEffects"/> for a local owner when the record's target (m_nCasterId, FindObjectById: among
-    /// <paramref name="objects"/>) lets it through the hit effect throttle (<see cref="HitEffectThrottle"/>, its key the
-    /// effectHit's number m_n180). The local owner's hit sounds were played before the send, so PlayHitEffects is not called
-    /// again (FUN_141464410).
-    /// STILL-OPEN: for an owner other than the local player, the optimizer's hide, the sight range, IsUpdateEnabled's check and
-    /// the hit sounds after the effect; the shut-down branch (0x73 on, no throttle); the effect's IgnoreOptimalHideDamageHitEffect
-    /// flag (m_b19c, only read by the optimizer's hide of another owner's effect).
+    /// Then the damage's effectHit at the current point, not turned, into <paramref name="endEffects"/> (magicdata.cpp:1977-2034):
+    /// <list type="bullet">
+    /// <item>CContentShutdown 0x73 off: CMagicService::FUN_14146c990 (:2990-3027) with the record's target (m_nCasterId,
+    /// FindObjectById: among <paramref name="objects"/>), else nothing; for an owner other than the local player (object kind
+    /// not 1) nothing when the current point is outside the sight range (<see cref="MagicOwner.Sight"/>); nothing for an empty
+    /// effectHit (key m_n180 0); with <see cref="UpdateEnabled"/> off, nothing for another owner unless the target is the local
+    /// player (<see cref="MagicOwner.MyPcId"/>); then the hit effect throttle (<see cref="HitEffectThrottle"/>).</item>
+    /// <item>0x73 on: no sight, target or throttle test; with <see cref="UpdateEnabled"/> off the same owner-or-target test.</item>
+    /// </list>
+    /// The local owner's hit sounds were played before the send, so PlayHitEffects is not called again (FUN_141464410). For
+    /// another owner FUN_141464410 is 0 (m_n530 set, :2293-2303) but PlayHitEffects plays only for object kind 1
+    /// (magicdata.cpp:1699-1700), so another owner's bounce plays no hit sound.
+    /// STILL-OPEN: the optimizer's preload hide (COptimizer::FUN_14161ce60, optimizer.cpp:559-573, not ported: every owner is
+    /// shown) and with it the effect's IgnoreOptimalHideDamageHitEffect flag (m_b19c, read only by that hide).
     /// </summary>
     void BounceOff(Magic m, Func<int> rand, int nowMs, in MagicOwner owner, ReadOnlySpan<HitCandidate> objects,
         List<MagicEndEffect> endEffects)
@@ -1428,12 +1474,25 @@ public sealed class OwnTagMagics
         m.Velocity *= 1.2f;
         m.Target = m.Current + side * m.Velocity * m.Remain;
         m.Curve = false;
-        if (endEffects == null || !owner.LocalPlayer || m.TargetId == 0) return;
+        if (endEffects == null) return;
+        string effect = m.Attack.EffectHit;
+        // IsUpdateEnabled 0: only the local player's magic or one whose target is the local player (:2020-2029, :3016-3018)
+        bool updateGate = UpdateEnabled || owner.LocalPlayer || (owner.MyPcId != 0 && m.TargetId == owner.MyPcId);
+        if (BounceEffectShutdown?.Invoke() == true)
+        {
+            if (updateGate && effect.Length != 0)
+                endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+            return;
+        }
+        if (m.TargetId == 0) return;
         bool found = false;
         foreach (ref readonly var o in objects)
             if (o.Id == m.TargetId) { found = true; break; }
-        if (found && HitEffects.TryPlay(m.TargetId, m.Attack.EffectHit, (uint)nowMs))
-            endEffects.Add(new MagicEndEffect(m.Attack.EffectHit, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
+        if (!found) return;
+        if (!owner.LocalPlayer && owner.Sight.IsOutside(m.Current)) return;
+        if (effect.Length == 0 || !updateGate) return;
+        if (HitEffects.TryPlay(m.TargetId, effect, (uint)nowMs))
+            endEffects.Add(new MagicEndEffect(effect, false, m.Current, Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ));
     }
 
     /// <summary>
@@ -1465,9 +1524,9 @@ public sealed class OwnTagMagics
     /// FUN_141464410 holds (the owner the local player).</item>
     /// </list>
     /// The client first looks up a cast record of the magic's serial (CMagicService::FindCast @0x14146ce30); with one it plays that
-    /// record's hit at the end point (FUN_14146b440) instead of these effects. The map is filled only in FUN_14146b440's
-    /// bTracked 0 branch (magicdata.cpp:2760), and both calls of it in the exe (0x14145fa75 here, 0x14171d532 the 0x3d mode 1
-    /// hits) pass 1, so the lookup never finds one and is not ported.
+    /// record's hit at the end point (FUN_14146b440) instead of these effects. That path is dead in the client: the map is filled
+    /// only in FUN_14146b440's bTracked 0 branch (magicdata.cpp:2760), and both calls of it in the exe (0x14145fa75 here,
+    /// 0x14171d532 the 0x3d mode 1 hits) pass 1, so the lookup never finds one.
     /// Then the bounce chain's next record (m_spLinked) starts from the current point (<see cref="Restart"/>) when its model is
     /// there (a waiting link here) and its target is among <paramref name="objects"/>; otherwise it never starts (here it is
     /// dropped, with the links after it).
@@ -1521,8 +1580,10 @@ public sealed class OwnTagMagics
     /// </list>
     /// Kind 1 turns by FUN_141467f60 (<see cref="AlongAxes"/> of the direction); kind 0 by the magic scene's rotation
     /// (<see cref="LookAt"/>).
-    /// STILL-OPEN: the client tests relation 1 by the owner's object kind; a ridee the local player rides is taken as the local
-    /// player here. The beam and link magics' culls (magicdata.cpp:1293, :1664) and UpdateCulling (:2254) are not ported.
+    /// The path segment magic's cull (magicdata.cpp:1291-1293) is <see cref="TickRay"/>'s and the scene's (UpdateCulling, :2250)
+    /// <see cref="MagicSceneEffect.Hidden"/>. The link magic's cull (FUN_141463960, :1662-1664) belongs to the mode 8 tag's
+    /// CMagicModel (Init with m_n53C 1, scenestategame.cpp:7171), which is not ported (the decode's STILL-OPEN in
+    /// <c>SkillDamage</c>).
     /// </summary>
     static void EndEffects(Magic m, bool lifeEnd, List<MagicEndEffect> endEffects)
     {

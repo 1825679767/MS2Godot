@@ -49,7 +49,10 @@ public interface IRegionSkillEffects
 /// owner's vfunc_58, 1 the own PC, 3 another PC, 5 an npc, 6 a boss, 0 when the owner is not in the field), so a part out
 /// of view of the camera's actor is not made (EffectSkipMgr). A point whose motion effect did not spawn (or waits for
 /// SplashCastEffectStartDelay) is pending, a point whose loop effect did not spawn is waiting; UpdateEffects retries them.
-/// STILL-OPEN: the collision shapes (DAT_143ae95e1/e0) are not ported.
+/// Init's collision shapes (:173-205) and Reset's touches of them (:257-261) are the developer skill range preview: they are
+/// made only while DAT_143ae95e0 / DAT_143ae95e1 are set, which only UIRangePreviewDialog's OnCheckSkillRange sets
+/// (uirangepreviewdialog.cpp:109-113); that dialog opens only from the debug center menu (uidialogcenterdialog.cpp:228), and
+/// neither movie is in the retail data (AdditionalControlMovieTests), so the list stays empty and is not kept.
 /// STILL-OPEN: m_bLocal is COptimizer::FUN_14161ce60(owner) == 0 (optimizer.cpp:559-573), nonzero only in the optimizer's
 /// preload mode for a PC; that mode has no port, so the caller passes true.
 /// </summary>
@@ -214,7 +217,8 @@ public sealed class RegionSkillObject
     }
 
     /// <summary>Reset (@0x1416f6b90, :255-285): SplashEndEffect once at every point (local or IgnoreOptimalHideCastEffect).
-    /// The collision touches before it are not ported.</summary>
+    /// The collision touches before it (:257-261) walk the developer range preview's shapes, never made in retail (see the
+    /// class notes).</summary>
     public void Reset(IRegionSkillEffects fx)
     {
         if (string.IsNullOrEmpty(Attr.SplashEndEffect)) return;

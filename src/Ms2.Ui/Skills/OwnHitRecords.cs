@@ -42,8 +42,8 @@ public readonly record struct OwnHitRecord(SkillAttackDamage Attack, Vector3 Pos
 /// gives. Mode 1 (FUN_14171cdf0, scenestategame.cpp:5607) builds a CDamageRecord for PC::vfunc_33
 /// (<see cref="HitReaction.OnSkillHit"/>). Mode 5 (OnRegionSkillDamage @0x14171dc40) and mode 6 (OnSplashDamage
 /// @0x14171e440, :5730) build a CSplashDamageRecord for PC::vfunc_35 (<see cref="HitReaction.OnSplashHit"/>).
-/// STILL-OPEN: mode 3 (the dot record, PC::vfunc_34) takes no push and its hitImmuneBreak comes from the caster's buff,
-/// which is not read (<see cref="HitReaction.DotEntersHit"/>); it makes no record here.
+/// Mode 3 (the dot record, PC::vfunc_34) takes no push and makes no record here: its state change is
+/// <see cref="HitReaction.DotEntersHit"/> with the hit PC's buff (<see cref="HitReaction.DotHitImmuneBreak"/>).
 /// </summary>
 public static class OwnHitRecords
 {

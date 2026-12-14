@@ -11,6 +11,9 @@ namespace Ms2.Ui.Tests;
 /// nothing to build from and is not ported; the packet it sends (RequestAdditionalEffect 0x5C) stays in the net layer. Both
 /// movies, the tool's (debug_uiadditionaleffectcontroldialog) and the debug center menu's (debug_uidialogcenterdialog), are in the
 /// developer GfxDebug.m2d only, which the retail KMS2 and GMS2 data do not ship; a developer tool, not ported.
+/// The center menu's skill range preview (UIRangePreviewDialog, UI type 0x4eb5, uidialogcenterdialog.cpp:228) is the only
+/// writer of the region skill objects' collision flags (OnCheckSkillRange, uirangepreviewdialog.cpp:109-113); its movie is
+/// not in the data either.
 /// </summary>
 [DataFixture]
 public class AdditionalControlMovieTests
@@ -21,7 +24,7 @@ public class AdditionalControlMovieTests
     {
         var packs = TestData.Packs(DataSets.Dir());
         var names = packs.List("Resource/Gfx").Select(n => Path.GetFileNameWithoutExtension(n).ToLowerInvariant()).ToHashSet();
-        var found = names.Where(n => n.Contains("additionalcontrol") || n.Contains("additionaleffectcontrol") || n.Contains("dialogcenter")).OrderBy(n => n).ToList();
+        var found = names.Where(n => n.Contains("additionalcontrol") || n.Contains("additionaleffectcontrol") || n.Contains("dialogcenter") || n.Contains("rangepreview")).OrderBy(n => n).ToList();
         TestContext.Out.WriteLine($"developer tool movies: [{string.Join(",", found)}]");
         Assert.That(found, Is.Empty, "a movie of the tool would need its controller");
     }

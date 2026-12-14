@@ -78,6 +78,23 @@ public class SkillLoopTests
     }
 
     [Test]
+    public void TheSequencesEndTurnsTheLoopOnUnlessItHoldsTheEnd()
+    {
+        // EndOfSequence (stateskill.cpp:1054-1070): m_bCharging or m_nRepeat > 0 returns first (:1056-1060), else m_bLoop on (:1066)
+        var l = new SkillLoop();
+        Assert.That(l.Loop, Is.False);
+        l.StartSequence(1);
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((false, false)), "a repeat left");
+        l.Reset();
+        l.Charging = true;
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((false, false)), "charging");
+        l.Charging = false;
+        Assert.That((l.EndOfSequence(), l.Loop), Is.EqualTo((true, true)));
+        l.Reset();
+        Assert.That(l.Loop, Is.False, "the next enter clears it");
+    }
+
+    [Test]
     public void TheLateTimeCountsAfterTheFirst16MsUpTo50()
     {
         // ClampedElapsedAfter16ms @0x1417f1a10 (:1611)
@@ -333,5 +350,25 @@ public class SkillLoopTests
         Assert.That((t.Combo, t.SelfCombo, t.StartTick), Is.EqualTo((1250u, 1125u, 3000u)), "round 2: from the enter's tick, at the new speed");
         t.Restart(5000, 0.5f, 0.25f, -1f, 2f);
         Assert.That((t.Combo, t.SelfCombo, t.StartTick), Is.EqualTo((3250u, 3125u, 5000u)), "round 3: from round 2's restart");
+    }
+
+    [Test]
+    public void TheRunningCastsSyncPlaysTheLoopAgainAfterALoopEndOrSkipsToTheChargingAttack()
+    {
+        // FUN_1417ec630 (stateskill.cpp:1419-1480): charging before a loopend keeps the round (m_fChargeTime 0, :1426)
+        var l = new SkillLoop();
+        Assert.That(l.Sync(true, false, 2f), Is.EqualTo(SkillLoop.SyncStep.None));
+        Assert.That(l.Charging, Is.True, "m_bCharging the packet's (:1423)");
+        l.OnLoopStart(0.5f, 1000);
+        l.Charging = false;
+        l.OnLoopEnd(1.5f, 1.5f, 1f, 1500);   // no hold: the round ends, m_fChargeTime the loopend's time
+        Assert.That(l.Sync(true, false, 2f), Is.EqualTo(SkillLoop.SyncStep.Loop));
+        Assert.That((l.ChargeTime, l.Charging, l.InLoop, l.LoopStart), Is.EqualTo((0f, false, true, 0.5f)), ":1443-1446");
+        // not charging: the start flag outside m_bLoop skips to charging_attack (:1459-1477), once
+        l.Repeat = 2;
+        Assert.That(l.Sync(false, false, 2f), Is.EqualTo(SkillLoop.SyncStep.None), "no start flag");
+        Assert.That(l.Sync(false, true, 2f), Is.EqualTo(SkillLoop.SyncStep.ChargingAttack));
+        Assert.That((l.Loop, l.Charging, l.Repeat, l.LoopStart), Is.EqualTo((true, false, 0, 2f)));
+        Assert.That(l.Sync(false, true, 2f), Is.EqualTo(SkillLoop.SyncStep.None), "m_bLoop on");
     }
 }

@@ -104,6 +104,15 @@ public sealed class NpcCastLoop
     /// <summary>EndOfSequence returns while a repeat is left.</summary>
     public bool HoldsEnd => Loop.HoldsEnd;
 
+    /// <summary>EndOfSequence @0x1417e9130 (stateskill.cpp:1054-1070): false while a repeat is left, else m_bLoop on and
+    /// m_nAttack 0 (:1066-1067) and true (<see cref="SkillLoop.EndOfSequence"/>).</summary>
+    public bool EndOfSequence()
+    {
+        if (!Loop.EndOfSequence()) return false;
+        attack = 0;
+        return true;
+    }
+
     /// <summary>The speed the sequence plays at now (m_fSpeed): the entry's, or the one the last next round took.</summary>
     public float Speed => speed;
 

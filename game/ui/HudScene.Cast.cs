@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 
@@ -205,19 +206,33 @@ public partial class HudScene
     ulong framePressFrame = ulong.MaxValue;
 
     /// <summary>
-    /// A clicked quick slot (SkillSlot::vfunc_13): its key, which WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724) queues as
-    /// pressed, goes the key's way (<see cref="CastKey"/>); a slot without a key gives FUN_14092f4e0's skill
-    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request. The queued key is injected as a press
-    /// (WorldService::FUN_141bcd960, worldservice_1.cpp:5736-5740) and read like a typed one through Unk_PCMove::WasKeyPressed,
-    /// so a click on a keyed slot casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0,
-    /// unit_141682f80.cpp:507-511, <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>).
-    /// STILL-OPEN: the queue itself (the press is read on the next world tick there, at once here); the gate's focus and
-    /// loading terms (<see cref="Ms2.Ui.InputBlock.Active"/>) at that tick, after the click has moved the focus.
+    /// A clicked quick slot (SkillSlot::vfunc_13, skillslot.cpp:448): WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724)
+    /// queues its key (<see cref="Ms2.Ui.ClickedKeyQueue"/>); a slot without a key gives FUN_14092f4e0's skill
+    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request.
     /// </summary>
-    void ClickedSlotKey(int dik)
+    void ClickedSlotKey(int dik) => clickedKeys.Queue(dik);
+
+    /// <summary>The clicked keys (WorldService m_9d0); static as the key state <see cref="KeyIdDown"/> reads.</summary>
+    static readonly Ms2.Ui.ClickedKeyQueue clickedKeys = new();
+    Func<int, bool> clickedKeyDown, clickedQuickSlotKey;
+    Action<int> clickedPress, clickedRelease;
+
+    /// <summary>
+    /// WorldService::OnTick's FUN_141bcd960 @0x141bcd960 (worldservice_1.cpp:5722-5745, :9583): the queued keys are injected
+    /// (<see cref="Ms2.Ui.ClickedKeyQueue.Tick"/>). An injected press is read like a typed one through Unk_PCMove::WasKeyPressed,
+    /// so it casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0, unit_141682f80.cpp:507-511,
+    /// <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>), else it goes the key's way (<see cref="CastKey"/>); the key stays
+    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued.
+    /// STILL-OPEN: InjectKeyPress's g_bAppActive test (ms2inputservice.cpp:391) and its combo key split are not kept.
+    /// </summary>
+    void TickClickedKeys()
     {
-        if (Ms2.Ui.InputBlock.ClickedKeyBlocked) return;
-        CastKey(dik);
+        if (clickedKeys.Empty) return;
+        clickedKeyDown ??= KeyIdDown;
+        clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
+        clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
+        clickedRelease ??= _ => { };
+        clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
 
     /// <summary>
@@ -227,6 +242,24 @@ public partial class HudScene
     /// the quick slot chain (CSkillSystem::FUN_141764e30), then the record to the state (<see cref="RouteOwn"/>, the port's
     /// MyPC::vfunc_102); a ride item's record reaches the ride item use.
     /// </summary>
+    /// <summary>UseStateSkill kind 0x26's pet branch (stateskill.cpp:2018-2019): MyPC::FUN_14152aa90(item, 0) for the record's
+    /// bag item (a pet item on a keyed quick slot, <see cref="RideItemUse.StateSkillItemKind"/>).</summary>
+    void StateSkillPet(long uid) => UseBagPet(uid, false);
+
+    /// <summary>MyPC::FUN_14152aa90(item, bConfirmed) for the bag item <paramref name="uid"/> (FindItemByUid) through the
+    /// session (InventoryController.UsePetItem, the bag dialog's use), its bind box on the box layer. False when the bag has no such item.</summary>
+    bool UseBagPet(long uid, bool confirmed)
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is not { } live || hudModel == null) return false;
+        if (live.Items.Get(uid) is not { } e || InventoryController.ToItem(e, hudModel.Tables.Items) is not { } item) return false;
+        InventoryController.UsePetItem(hudModel, item, confirmed, (i, c, b) => live.UsePetItem(i.Uid, c, b), MessageBoxQueue.Show);
+        return true;
+    }
+
+    /// <summary>UIMessageBox::HandleSummonBindPetButton (uimessagebox.cpp:1669-1686) past the record test, with the bag's item:
+    /// no local player, false; the yes uses the item confirmed (false when the bag has none); else true.</summary>
+    bool ConfirmBagBindPet(long uid, int button) => hudModel is { HasLocalPlayer: true } && (button != 0 || UseBagPet(uid, true));
+
     void CastItemSkill(Ms2.Ui.Items.Item item)
     {
         if (item == null) return;
@@ -418,23 +451,26 @@ public partial class HudScene
     /// <summary>
     /// StateSkill::FUN_1417f0570 @0x1417f0570 (stateskill.cpp:2161) for the own skill state: the running record's auto change
     /// (<see cref="SkillCast.AutoChangePoll"/>), which sets the window's m_b11d / m_b11e; null for none. 0 B for a running
-    /// skill without an autoChange or with its window closed.
+    /// skill without an autoChange or with its window closed. With <paramref name="afterPress"/>, the key step after a press
+    /// this frame (<see cref="SkillCast.AutoChangePoll.AfterPress"/> of <see cref="framePress"/>).
     /// </summary>
-    CastRecord OwnAutoChange(int kind)
+    CastRecord OwnAutoChange(int kind, bool afterPress = false)
     {
         if (ownCast == null || player == null || !SkillFollow.AutoChangeWanted(ownCast, kind, ownWindow)) return null;
         var w = OwnPollWorld();
         FillCastWorld(w, player, true);   // FUN_1417f0570 runs in the skill state's key step and end poll
         ownAutoCastId ??= Net.LiveSession.NewCastId;
         ownAutoTick ??= Net.LiveSession.CastTick;
-        return ownAuto.Get(w, castWorld, ownCast, kind, ref ownWindow, ownAutoCastId, ownAutoTick);
+        return afterPress
+            ? ownAuto.AfterPress(framePress, w, castWorld, ownCast, ref ownWindow, ownAutoCastId, ownAutoTick)
+            : ownAuto.Get(w, castWorld, ownCast, kind, ref ownWindow, ownAutoCastId, ownAutoTick);
     }
 
     /// <summary>FUN_1417eeb10 (stateskill.cpp:3008-3015) with no record polled: the auto change FUN_1417f0570(0) as the
     /// press would go (<see cref="OwnPress"/>). The same record queued again is left as it is (the per-frame chain runs).</summary>
-    void OwnAutoPress()
+    void OwnAutoPress(bool afterPress = false)
     {
-        var r = OwnAutoChange(0);
+        var r = OwnAutoChange(0, afterPress);
         if (r == null || r == ownNext) return;
         OwnPress(r, false);
     }
@@ -470,8 +506,8 @@ public partial class HudScene
     /// With no record polled the auto change goes instead (<see cref="OwnAutoPress"/>, :3009).
     /// A record attached to an actor (m_nB0) also polls FUN_1417f0230 (:3003) after the keys, its record over theirs
     /// (<see cref="PollHoldAttack"/>, <see cref="HoldAttack.KeyPollRuns"/>).
-    /// STILL-OPEN: the auto change after a press this frame that the request refused is not ported; a record a motion other
-    /// than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
+    /// A press this frame that the request refused polls the auto change too (<see cref="SkillCast.AutoChangePoll.AfterPress"/>).
+    /// STILL-OPEN: a record a motion other than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
     /// m_spNext).
     /// </summary>
     bool OwnPress(CastRecord r, bool log = true)
@@ -535,7 +571,11 @@ public partial class HudScene
             }
         }
         int dik = PollOwnKey(out bool pressed);
-        if (pressed) return;
+        if (pressed)
+        {
+            OwnAutoPress(afterPress: true);   // a press the request refused (stateskill.cpp:3009)
+            return;
+        }
         if (dik == 0) { OwnAutoPress(); return; }
         var s = OwnKeySkill(dik);
         if (s == null) { OwnAutoPress(); return; }
@@ -561,7 +601,7 @@ public partial class HudScene
     readonly HeldKeyPoll heldKeys = new();          // MyPC m_map17c0, m_n15ec / m_n15f0
     readonly System.Collections.Generic.List<int> boundKeys = new();
     Func<int, bool> pollKeyDown, pollNoPress, pollShortKey;
-    Func<int, SkillData> pollKeySkill;
+    Func<int, SkillData> pollKeySkill, pollAutoKeySkill;
     /// <summary>
     /// The own hands changed: a held item taken or let go (PC::FUN_14165f1f0, pc.cpp:3447, :3457) or a worn item put on or off
     /// (PC::vfunc_127 / vfunc_128, pc.cpp:1400-1427, whose FUN_141656710 runs UpdateWeaponAction at once, :1454-1459). The
@@ -633,18 +673,32 @@ public partial class HudScene
         pollKeyDown ??= CastKeyDown;
         pollNoPress ??= _ => false;
         pollKeySkill ??= OwnKeySkill;
+        pollAutoKeySkill ??= OwnAutoKeySkill;
         pollShortKey ??= k => hudModel?.Keys?.IsShortKey(k) == true;   // CKeyTable::IsShortKey (mypc.cpp:1779/1799/1819)
-        return heldKeys.Pick(boundKeys, true, pollKeyDown, pollNoPress, pollKeySkill, true, (uint)Time.GetTicksMsec(), pollShortKey);
+        return heldKeys.Pick(boundKeys, true, pollKeyDown, pollNoPress, pollKeySkill, true, (uint)Time.GetTicksMsec(), pollShortKey,
+            pollAutoKeySkill);
     }
 
-    /// <summary>GetSkillIdByKey and the skill table's row (FUN_141526730 :1820-1829), null for none.</summary>
+    /// <summary>GetSkillIdByKey and the skill table's row (FUN_141526730 :1803-1806), null for none.</summary>
     SkillData OwnKeySkill(int dik)
     {
-        if (hudModel?.Keys is not { } keys || ownPollWorld == null) return null;
+        int id = OwnKeySkillId(dik);
+        return id == 0 ? null : ownPollWorld.Tables.GetSkillData((uint)id);
+    }
+
+    /// <summary>The auto loop's row (FUN_141526730 :1820-1829): <see cref="SkillCast.AutoPickSkill"/> of the key's skill.</summary>
+    SkillData OwnAutoKeySkill(int dik)
+    {
+        int id = OwnKeySkillId(dik);
+        return id == 0 ? null : SkillCast.AutoPickSkill(ownPollWorld, id);
+    }
+
+    int OwnKeySkillId(int dik)
+    {
+        if (hudModel?.Keys is not { } keys || ownPollWorld == null) return 0;
         castKeyWorld = ownPollWorld;
         castKeyHeld = ownPollHeld;
-        int id = keys.GetSkillIdByKey(dik, ownPollWorld.HasPc, CastAttackSkill, CastHeldItemSkill, hudModel.ServerKeys, null, false);
-        return id == 0 ? null : ownPollWorld.Tables.GetSkillData((uint)id);
+        return keys.GetSkillIdByKey(dik, ownPollWorld.HasPc, CastAttackSkill, CastHeldItemSkill, hudModel.ServerKeys, null, false);
     }
 
     /// <summary>
@@ -668,7 +722,8 @@ public partial class HudScene
 
     /// <summary>
     /// The own sequence reached its end (<see cref="Player.SkillSequenceEnding"/>, before any movement frame): the text keys
-    /// left up to the end, EndOfSequence @0x1417e9130 (stateskill.cpp:1062-1070: m_b48, m_b49, m_b112, m_b116, m_fStartTime),
+    /// left up to the end, EndOfSequence @0x1417e9130 (stateskill.cpp:1062-1070: m_b48, m_b49, m_b112, m_b116, m_bLoop,
+    /// m_nAttack 0, m_fStartTime),
     /// then FUN_1417ee120's end step (<see cref="OwnEndStep"/>) while still in the skill state. True when the state goes on.
     /// While charging or with a repeat left (<see cref="SkillLoop.HoldsEnd"/>: a loopCount motion without loopstart / loopend
     /// keys) EndOfSequence returns before any of that (:1056-1060), so m_b48 stays clear and FUN_1417ee120 only chains
@@ -680,8 +735,9 @@ public partial class HudScene
     {
         if (ownCast == null || ownEnded || player == null || (object)player.SkillSequence != ownSequence) return false;
         if (!OwnKeys(Math.Max(ownKeyPos, ownSequenceLength))) return ownCast != null;
-        if (ownLoop.HoldsEnd) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
+        if (!ownLoop.EndOfSequence()) { player.HoldSkillSequence(); return true; }   // EndOfSequence :1056-1060
         ownWindow.EndOfSequence();
+        ownAttack = 0;   // :1067
         ownEnded = true;
         ownEndMs = Time.GetTicksMsec();
         if (OwnEndStep()) return true;
@@ -2082,6 +2138,7 @@ public partial class HudScene
         var live = Net.LiveSession.Instance;
         if (player == null || live == null) { ownTagMagics.Clear(); return; }
         ownTagMagics.HitEffects = live.HitEffects;
+        ownTagMagics.BounceEffectShutdown ??= () => Net.LiveSession.Instance?.ContentShutdown.IsShutdown(0x73) == true;
         ownTagMagics.Guides = live.MagicGuides;   // FindRefObject: the field's magic guides the magic control arrows follow
         int now = (int)Time.GetTicksMsec();
         int lead = OwnTagMagics.Lead(live.GameSession?.Latency);
@@ -2226,16 +2283,58 @@ public partial class HudScene
     /// OnSkillSync @0x141718150 (scenestategame.cpp:3378) for the own player: another cast than the own running one (no record,
     /// another uid or motion, or the sequence no longer playing) makes the packet's record (<see cref="SkillCast.FromServer"/>)
     /// and starts it (<see cref="StartServerOwnCast"/>).
-    /// STILL-OPEN: the running cast's update (m_kRot, vfunc_22(move), StateSkill::FUN_1417ec630's charge flags) is not ported.
+    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), then StateSkill::FUN_1417ec630 with the packet's
+    /// two flags (<see cref="OwnSyncStep"/>).
+    /// STILL-OPEN: MyPC::vfunc_22(move) (mypc.cpp:987-994, the move vector and its moving flag) is not kept: the own move is
+    /// read from the keys each frame.
     /// </summary>
     void OwnSkillSync(Ms2.Net.Packets.SkillSync s)
     {
         if (player == null) return;
         bool running = ownCast != null && (object)player.SkillSequence == ownSequence;
-        if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion) return;
+        if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion)
+        {
+            ownCast.Rotation = s.Rotation;
+            OwnSyncStep(player, s.A, s.B);
+            return;
+        }
         var r = SkillCast.FromServer(hudModel?.Tables.Skills.GetSkillData((uint)s.SkillId), s.Level, s.CastUid, s.Motion, s.Position,
             s.Direction, s.Rotation.Z, s.Speed, Net.LiveSession.CastTick());
         if (r != null) StartServerOwnCast(r, running, true);
+    }
+
+    /// <summary>
+    /// StateSkill::FUN_1417ec630 @0x1417ec630 (stateskill.cpp:1419-1480) for the own running cast (<see cref="SkillLoop.Sync"/>):
+    /// charging after a loopend turns the owner to the record's rotation (SetTargetYaw / vfunc_21, :1439-1440), m_nAttack 0
+    /// and plays the loop sequence again from m_fLoopStart (no charge tick, :1451) at m_fSpeed, forced, so AnimActivated's
+    /// combo ticks come again from the state's start tick, FUN_1417f1a90 arms the loop's move phases (:1453) and the PC's effect
+    /// objects play from their loopstart (PC::FUN_141663be0, :1455); the start flag outside m_bLoop plays the sequence from its
+    /// "charging_attack" key (:1465-1472) with m_b112 off (:1474).
+    /// Left out: the camera mode 10 yaw (FUN_141489940 == 10, FUN_1417f4ea0, :1432-1435) is unreachable. Mode 10
+    /// (CFPSCameraMode, camera.cpp:2039) is entered only by the developer camera keys (CameraMgr::FUN_140aea7f0,
+    /// camera.cpp:1952-1988) and by camera cubes that no item installs, and the map camera is 2 or 0x12 (LoadMapCamera,
+    /// camera.cpp:1865-1897); see <see cref="Ms2.Ui.Hud.OwnTagMagics"/>.Add and Field.cs's ground effect gate.
+    /// </summary>
+    void OwnSyncStep(Player me, bool charge, bool start)
+    {
+        float chargingAttack = ownChargingAttackKey >= 0 ? ownChargingAttackKey : (float)(me.Anim?.CurrentAnimationLength ?? 0);
+        switch (ownLoop.Sync(charge, start, chargingAttack))
+        {
+            case SkillLoop.SyncStep.Loop:
+                float rad = Mathf.DegToRad(ownCast.Rotation.Z);   // MS2 forward (sin z, -cos z) is godot (sin z, 0, cos z)
+                me.Face(new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad)));
+                ownAttack = 0;
+                ActivateOwnComboTicks(me, ownLoop.Speed, false);
+                me.SeekSkillSequence(ownLoop.LoopStart, true);
+                me.SeekEffectObjects(ownLoop.Speed);
+                ownKeyPos = Ms2.Net.Replay.SkillMotion.KeysFromStart;
+                ownPointTime = OwnPointTime(me);
+                break;
+            case SkillLoop.SyncStep.ChargingAttack:
+                ownWindow.Ended = false;
+                SeekOwnRelease(chargingAttack);
+                break;
+        }
     }
 
     /// <summary>

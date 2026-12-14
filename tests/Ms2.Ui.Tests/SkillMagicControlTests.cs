@@ -71,6 +71,7 @@ public class SkillMagicControlTests
     [GameData]
     public void TheIonCannonReadsItsMagicControlRow(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row (enable 2, duration 5)");
         // KMS: enable 2, moveSpeed 450, duration 5, no maxDistance; GMS2: enable 1, moveSpeed 450, duration 10, maxDistance 1200
         var (skill, _, attack) = Cannon(env);
         bool kms = env == "MS2_DATA";
@@ -120,6 +121,7 @@ public class SkillMagicControlTests
     [GameData]
     public void TheMagicFollowsTheSteeredGuideWithinMaxDistance(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row has no maxDistance");
         var (_, g, m) = Steered(env);
         Tick(m, T);
         var east = new Vector3(1, 0, 0);
@@ -221,6 +223,7 @@ public class SkillMagicControlTests
     [GameData]
     public void OnlyAnEnableOneGuideMagicHitsAndSplashes(string env)
     {
+        DataSets.IgnoreWhenKmsSlotHoldsGms2Data("the KMS ion cannon row is enable 2");
         // FUN_141461bd0 (magicdata.cpp:2063-2067) returns for magicControl enable 2 before any fill: the KMS ion cannon's magic
         // sits on its guide over a mob and sends nothing (no hit, so no piercing splash; explosionByDestroy 0, so no end
         // splash either); the GMS2 row (enable 1, bounceType 3, piercingAttackInterval 500) hits and splashes at the guide
@@ -246,6 +249,38 @@ public class SkillMagicControlTests
             Assert.That(splashes, Has.Count.GreaterThanOrEqualTo(3), "a splash each 500 ms piercing interval");
             Assert.That(splashes.All(sp => sp.CastId == Tag && Vector3.Distance(sp.Position, g.Position) < 1e-3f), Is.True, "at the guide");
         }
+    }
+
+    /// <summary>
+    /// A record that is not an arrow one of a magic control skill (enable 1): CMagic::FUN_14145de80 runs the same flight
+    /// (FUN_14145ec50, magicdata.cpp:950-955) and end check (FUN_141463fb0, :2224-2230) for it, so it sits on the guide and
+    /// ends a second after the guide is gone, as an arrow does.
+    /// </summary>
+    [Test]
+    public void ARegionRecordOfAMagicControlSkillFollowsTheGuide()
+    {
+        var paths = new MagicPathTable(System.Xml.Linq.XDocument.Parse(
+            "<ms2><type id=\"9\"><move delayTime=\"0\" spawnTime=\"0\" lifeTime=\"0\" destroyTime=\"0\" vel=\"100\" distance=\"5000\"/></type></ms2>"));
+        var skill = new SkillData { Id = 77, MagicControlEnable = 1 };
+        var attack = new SkillAttackData { MagicPathId = 9, BrokenOffence = 0 };
+        attack.Range.Shape = 1; attack.Range.Width = 100; attack.Range.Distance = 100; attack.Range.Height = 100;
+        var guides = new SkillMagicGuides();
+        var g = guides.Create(7, Me, true, At, Facing, new GuideMagic(Tag, 77, 1, 0, 0, new List<(long, byte)> { (0x7701, 0) }), skill, out _);
+        var m = new OwnTagMagics { Guides = guides };
+        var tags = new List<SkillDamageTarget> { new(0x7701, 0, 0, Array.Empty<SkillDamageLink>()) };
+        Assert.That(m.Add(skill, attack, new CastRecord { CastId = Tag, Position = Vector3.Zero }, tags, T, paths, _ => Vector3.Zero,
+            ownerId: Me, objects: Objects), Is.EqualTo(1), "a region record with magic control");
+        int t = T;
+        for (; t <= T + 500; t += 16) Tick(m, t);
+        Assert.That(Vector3.Distance(m.Flight(0).Current, At), Is.LessThan(1e-3f), $"on the guide, not flying at the target: {m.Flight(0).Current}");
+        g.Position = At + new Vector3(50, 0, 0);
+        Tick(m, t += 16);
+        Assert.That(Vector3.Distance(m.Flight(0).Current, g.Position), Is.LessThan(1e-3f), "follows the guide's move");
+        for (; t <= T + 3000; t += 16) Tick(m, t);
+        Assert.That(m.Flight(0).State, Is.EqualTo(2), "flying while the guide is there");
+        guides.Clear();
+        Tick(m, t += 16);
+        Assert.That(m.Count == 0 || m.Flight(0).State >= 3, Is.True, "the guide gone a second after its state tick: it ends");
     }
 
     [Test]

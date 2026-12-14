@@ -8,6 +8,21 @@ namespace Ms2Godot.Net;
 // are Ms2.Ui.Skills.CombatVoice's.
 public partial class RemoteLayer
 {
+    /// <summary>The own PC's <see cref="Remote.GrabPushRecord"/>: set by the own reaction (LiveSession.ReactToHits) at the
+    /// packet, read by its hit sound here.</summary>
+    CombatVoice.RecordKey ownGrabPush;
+
+    /// <summary>The own reaction pushed the own PC out of the grab state with this record (PC::vfunc_33 / vfunc_35 bPush).</summary>
+    public void NoteOwnGrabPush(Ms2.Net.Packets.SkillDamage d) => ownGrabPush = CombatVoice.RecordKey.Of(d);
+
+    /// <summary>Whether <paramref name="noted"/> is this record's grab push; clears it when it is.</summary>
+    static bool TakeGrabPush(ref CombatVoice.RecordKey noted, Ms2.Net.Packets.SkillDamage d)
+    {
+        if (noted != CombatVoice.RecordKey.Of(d)) return false;
+        noted = default;
+        return true;
+    }
+
     /// <summary>
     /// A record's sounds on <paramref name="t"/>, after its hit on the target:
     /// - on the own PC or another PC: the hit sound (<see cref="CombatVoice.PcHitSound"/>: the record's attack material, or a
@@ -20,6 +35,8 @@ public partial class RemoteLayer
     /// A cast's or splash's hit sound needs its total below 0 (the client's sign for health taken, PC::vfunc_33
     /// pc.cpp:923 GetTotalDamage() &lt; 0, CDamageRecord::AddDamage skillrecord.cpp:554 storing the raw amounts); a server that
     /// writes those amounts positive is read as health taken on the GMS2 profile (SkillDamage.Read), so its hits play it too.
+    /// A record that pushed the PC out of the grab state (bPush, noted by the reaction off the state before its change,
+    /// <see cref="TakeGrabPush"/>) plays it whatever its total.
     /// STILL-OPEN: the dead flag is the one the dead user / user state packets set, and the server sends the killing record
     /// before its DeadUser, so the killing record finds the PC alive and plays no death voice.
     /// </summary>
@@ -53,14 +70,15 @@ public partial class RemoteLayer
         int targetKind = self ? 1 : 3;
         int attack = d.Mode == 3 ? 0 : NpcHitSound.AttackMaterial(owner, NpcHitSound.RecordAttack(d, RegionSkillOf, attackOf), ownerWeapon);
         long total = Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits);
-        if (CombatVoice.PcHitSound(d.Mode, total, targetKind, attack, dotMaterial, constants) is not { } hit)
+        bool grabPush = d.Mode != 3 && TakeGrabPush(ref self ? ref ownGrabPush : ref target.GrabPushRecord, d);
+        if (CombatVoice.PcHitSound(d.Mode, total, targetKind, attack, dotMaterial, constants, grabPush) is not { } hit)
         {
             if (LiveSession.LiveCheck) GD.Print($"audio: pc hit sound {t.TargetId} mode {d.Mode} none: material {attack} total {total} skill {d.SkillId}");
         }
         else
         {
             bool played = audio.PlayHitSound(hit.Attack, CombatVoice.PcDefenceMaterial, ownerKind, body.GlobalPosition, hit.Volume, ViewerPosition, HitSoundRand);
-            if (LiveSession.LiveCheck) GD.Print($"audio: pc hit sound {t.TargetId} mode {d.Mode} material {hit.Attack} owner kind {ownerKind} target kind {targetKind} volume {hit.Volume:F2} played {played}");
+            if (LiveSession.LiveCheck) GD.Print($"audio: pc hit sound {t.TargetId} mode {d.Mode} material {hit.Attack} owner kind {ownerKind} target kind {targetKind} volume {hit.Volume:F2} grab push {grabPush} played {played}");
         }
         bool dead = self ? live?.Me.Dead ?? false : target.Pc?.States.Dead ?? false;
         if (!dead) return;

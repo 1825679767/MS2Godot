@@ -12,8 +12,8 @@ public sealed class SkillLoop
     /// <summary>m_bCharging: a key of the skill is held inside the loop; the next loopend plays the loop again.</summary>
     public bool Charging;
     /// <summary>m_bLoop: sent with the mode 2 sync. Only the charging skill paths (<see cref="Release"/>,
-    /// <see cref="OnChargingAttack"/>, <see cref="OnAttackPoint"/>, <see cref="OnChargingCombo"/>) and EndOfSequence set it.
-    /// STILL-OPEN: EndOfSequence's set (stateskill.cpp:1061-1068) is not ported.</summary>
+    /// <see cref="OnChargingAttack"/>, <see cref="OnAttackPoint"/>, <see cref="OnChargingCombo"/>) and
+    /// <see cref="EndOfSequence"/> set it.</summary>
     public bool Loop;
     /// <summary>m_nRepeat: the rounds left that play without a held key (<see cref="StartSequence"/>).</summary>
     public int Repeat;
@@ -141,6 +141,38 @@ public sealed class SkillLoop
         return true;
     }
 
+    /// <summary>What <see cref="Sync"/> plays: nothing, the loop again from its start, or the sequence from its
+    /// "charging_attack" key.</summary>
+    public enum SyncStep { None, Loop, ChargingAttack }
+
+    /// <summary>
+    /// StateSkill::FUN_1417ec630 @0x1417ec630 (stateskill.cpp:1419-1480), from OnSkillSync for the running cast
+    /// (scenestategame.cpp:3398-3401): m_bCharging the packet's charge flag; charging after a loopend (m_fChargeTime above
+    /// 0, :1426) the attack index (the caller's), m_fChargeTime and m_bCharging cleared and inside the loop (m_b117, :1442-1445),
+    /// the loop played again from m_fLoopStart; not charging, the start flag outside m_bLoop plays the sequence from its
+    /// "charging_attack" key (<paramref name="chargingAttackKey"/>, FUN_141b6fe90 at 1: the sequence's length without the
+    /// key, util.cpp:806-807), m_bLoop on, m_bCharging off, no repeat left and the loop's start that key (:1473-1477). Its
+    /// m_b112 clear (:1474) is the caller's (the window's <see cref="SkillFollow.Window.Ended"/>).
+    /// </summary>
+    public SyncStep Sync(bool charge, bool start, float chargingAttackKey)
+    {
+        Charging = charge;
+        if (charge)
+        {
+            if (ChargeTime <= 0f) return SyncStep.None;
+            ChargeTime = 0f;
+            Charging = false;
+            InLoop = true;
+            return SyncStep.Loop;
+        }
+        if (Loop || !start) return SyncStep.None;
+        Loop = true;
+        Charging = false;
+        Repeat = 0;
+        LoopStart = chargingAttackKey;
+        return SyncStep.ChargingAttack;
+    }
+
     /// <summary>
     /// StateSkill::vfunc_8 @0x1417e6990 (stateskill.cpp:698-722), after the hold check: a charging skill (m_b111) outside
     /// m_bLoop whose cast key (the record's m_nA4, <paramref name="keyHeld"/>) is up is released: m_bCharging off, no repeats
@@ -208,6 +240,16 @@ public sealed class SkillLoop
     /// <summary>EndOfSequence @0x1417e9130 (stateskill.cpp:1056-1060): the sequence's end does not end the state while
     /// charging or with a repeat left.</summary>
     public bool HoldsEnd => Charging || Repeat > 0;
+
+    /// <summary>EndOfSequence @0x1417e9130 (stateskill.cpp:1054-1070) for the target sequence: false while it holds the end
+    /// (<see cref="HoldsEnd"/>, :1056-1060), else m_bLoop on (:1066) and true; the caller sets the window's flags (m_b116,
+    /// m_b49, m_b112), m_b48, m_nAttack 0 and m_fStartTime (:1062-1068).</summary>
+    public bool EndOfSequence()
+    {
+        if (HoldsEnd) return false;
+        Loop = true;
+        return true;
+    }
 
     /// <summary>
     /// The sequence's text keys reach TextKeyEvent one at a time in time order (NiActorManager's text key callbacks): the

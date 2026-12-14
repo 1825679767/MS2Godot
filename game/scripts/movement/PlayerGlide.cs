@@ -11,11 +11,14 @@ namespace Ms2Godot;
 /// a glide item's skill is cast. <see cref="StartGlide"/> is that entry; the move is <see cref="GlideMotion"/>.
 /// StateMoveSkill::vfunc_8's mode 1 exit on the skill key's press (vfunc_37) is the HUD's GlideKeyExit, ahead of the key
 /// poll. The start height is the cell of the entity stood on last (<see cref="GlideStartZ"/>).
-/// STILL-OPEN: m_unk_af4's other writers: the field enter's int (scenestategame.cpp:11288), a ride's end copying the
-/// ridee's (pcbase.cpp:3361) and a state request's m_nA0 (statemanager.cpp:623); the pc stands on an entity after any of
-/// them before it can glide, which sets it again.
-/// vfunc_47(false / true) (the owner's flag the enter clears and the exit sets), the hit report's FUN_140cfaf30 and the
-/// sequence rate FUN_1416713c0 are not ported (the sequences play at rate 1).
+/// m_unk_af4's other writers: the field enter's int (scenestategame.cpp:11288, <see cref="SetStandCell"/>); a ride's end
+/// copying the ridee's (pcbase.cpp:3361), which is the one body here: the stand report runs on it while riding; and a state
+/// request's m_nA0 (statemanager.cpp:623), which reaches the own pc only through an own UserSync (scenestategame.cpp:2490-2502)
+/// the server never sends (it relays a user's sync to the others only).
+/// vfunc_47(false / true) (the owner's flag the enter clears and the exit sets) and the hit report's FUN_140cfaf30 are not
+/// ported. The sequence rate FUN_1416713c0 (m_f938) is 1 here: the enter's State::vfunc_4 (through StateMoveSkill::vfunc_4)
+/// calls vfunc_10(vfunc_95, ..., 1.0, 0) on an unmounted owner (state.cpp:600-608), and StateGlide keeps the base vfunc_10
+/// that stores that 1.0 (:649-652); only StateWalk, StateSwim and StateSwimDash put the gait rate there.
 /// </summary>
 public partial class Player
 {
@@ -48,6 +51,10 @@ public partial class Player
     /// <summary>StateGlide::vfunc_4's m_fStartZ (stateglide.cpp:118-120): FUN_1408a15b0(FUN_1408a0400(PCBase::FUN_1416782e0())),
     /// the z of PCBase m_unk_af4's cell, each byte a signed cell times 150; -150 before any entity was stood on (0x7fffffff's
     /// z byte is -1).</summary>
+    /// <summary>The own FieldAddUser's FUN_141678300(int) (scenestategame.cpp:11288): m_unk_af4 until the body stands on an
+    /// entity.</summary>
+    public void SetStandCell(int cell) => standCell = cell;
+
     public float GlideStartZ => Ms2.Ui.CubeCell.Unpack(standCell).Z * Ms2.Ui.CubeCell.Size;
     /// <summary>The glide's clock and flags, for the checks.</summary>
     public GlideMotion Glide => glide;

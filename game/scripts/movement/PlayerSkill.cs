@@ -82,7 +82,7 @@ public partial class Player : ISkillMotionOwner
             StartJump(Vector3.Zero, false, 0x22);
             return true;
         }
-        HoldPlace(t.NodePosition, Ms2.Net.Replay.RemotePcStates.EulerZ(t.NodeRow0, out float z) ? z * -57.2957764f : yawDeg);
+        HoldPlaceOnNode(t);     // stateskill.cpp:3204-3209: the node's whole rotation when its angles are unique
         return true;
     }
 
@@ -219,7 +219,9 @@ public partial class Player : ISkillMotionOwner
             if (!SkillSequencePlaying()) return Vector3.Zero;
         }
         SkillMotionKeys();
-        if (skillMotion.NoMove || SkillPauseHoldsMotion) return Vector3.Zero;
+        // the hit pause comes before the magicControl test (stateskill.cpp:2849-2855): its air time grows either way
+        if (SkillPauseHoldsMotion) { skillMotion.HitPauseStep(this, dt); return Vector3.Zero; }
+        if (skillMotion.NoMove) return Vector3.Zero;
         bool input = skillMotion.TakesInput;
         var dir = WorldDir(rawInput);
         skillMotionMoved = skillMotion.Step(this, dt, Ms2N(dir));
@@ -244,7 +246,7 @@ public partial class Player : ISkillMotionOwner
     }
 
     /// <summary>FUN_1417edc20 (stateskill.cpp:2846-2853): with feature 0xca and the skill state's hit pause running, the
-    /// motion does not move (set by the HUD where the pause starts or stops and each frame).</summary>
+    /// motion does not move (its air time still adds to the record's m_f80, SkillMotion.HitPauseStep) (set by the HUD where the pause starts or stops and each frame).</summary>
     public bool SkillPauseHoldsMotion;
 
     AnimationPlayer skillPausedAnim;   // the cast's AnimationPlayer held by the hit pause
@@ -375,6 +377,7 @@ public partial class Player : ISkillMotionOwner
         skillSequence = null;
         skillHeld = false;
         skillAttachId = 0;
+        nodeTurn = false;
         SetSkillPaused(false);   // every exit of the skill state stops its pause (StateSkill::vfunc_5, stateskill.cpp:512)
         return false;
     }
@@ -382,7 +385,7 @@ public partial class Player : ISkillMotionOwner
     /// skill state's vfunc_5 stops its pause there (StopPause, stateskill.cpp:512), so the speed scale comes back at once.</summary>
     public void CancelSkillSequence()
     {
-        skillSequence = null; skillHeld = false; skillAttachId = 0;
+        skillSequence = null; skillHeld = false; skillAttachId = 0; nodeTurn = false;
         SetSkillPaused(false);
     }
 

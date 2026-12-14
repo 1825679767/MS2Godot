@@ -531,7 +531,8 @@ public class FunctionCubesTests
     /// Every item of MS2_DATA and MS2_GMS2_DATA with an install object that has a function cube, placed in a cube map: its
     /// cube is made under "objCode_cell" with the object's kind and a state in 0-5; a kind 3 cube with a sub-kind answers
     /// its own use reply with its dialog in state 2 and with nothing after the servers' InUse update (state 4); a furniture
-    /// cube with the furniture use; then the cell's removal takes the cube away. Prints the counts by kind.
+    /// cube with the furniture use; then the cell's removal takes the cube away. No item installs a camera cube (the FPS camera
+    /// mode 10 has no player entry). Prints the counts by kind.
     /// </summary>
     [Test, GameData]
     public void EveryInstallItemsFunctionCubeIsPlacedSwitchedAndRemoved()
@@ -560,6 +561,8 @@ public class FunctionCubesTests
             if (d == null || d.InstallObjCode == 0) continue;
             var o = ObjectOf(d.InstallObjCode);
             if (o == null || !o.Cube.Enabled) continue;
+            // UpdateCameraEffect's modes 9-14 (camera mode 10 is the FPS one a PC's skill direction reads, stateskill.cpp:1335)
+            if (o.Cube.Camera != 0) bad.Add($"{id}: installs camera cube {d.InstallObjCode} ({o.Cube.Camera})");
             var map = new CubeCellMap { InstallObjectOf = i => i == id ? (d.Subtype, o) : null };
             key = (key + 1) & 0xffff;
             if (!map.Place(key, new CubeItemInfo { ItemId = id }, _ => true)) { bad.Add($"{id}: not placed"); continue; }

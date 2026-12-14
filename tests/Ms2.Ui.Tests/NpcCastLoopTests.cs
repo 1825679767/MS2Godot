@@ -37,6 +37,16 @@ public class NpcCastLoopTests
         Assert.That(l.HoldsEnd, Is.False);
     }
 
+    [Test] public void TheSequencesEndTurnsTheLoopOnOnceNoRepeatIsLeft()
+    {
+        // EndOfSequence (stateskill.cpp:1054-1070): a repeat left returns first (:1056-1060), else m_bLoop on (:1066)
+        var l = new NpcCastLoop();
+        l.Begin(1, false, 0, 0f, 1f, 0.2f, 0.6f);
+        Assert.That((l.EndOfSequence(), l.Loop.Loop), Is.EqualTo((false, false)), "a repeat left");
+        Run(l, 1f, 1f);
+        Assert.That((l.EndOfSequence(), l.Loop.Loop), Is.EqualTo((true, true)));
+    }
+
     [Test] public void TheSpeedScalesTheLoop()
     {
         var l = new NpcCastLoop();

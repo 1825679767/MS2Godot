@@ -42,6 +42,10 @@ public sealed class SkillMotion
     public float Speed = 1f;
     /// <summary>The record's m_fDuration and m_fElapsed (m_fPad7c), seconds.</summary>
     public float Duration, Elapsed;
+    /// <summary>The record's m_f80 (+0x80, seconds; m_fDistance in the motion data): the time the PC spent in the air while
+    /// a feature 0xca hit pause held the cast (<see cref="HitPauseStep"/>). The linear controller waits that much longer
+    /// before the air test stops its step. Cleared with the move time.</summary>
+    public float PausedAir;
     /// <summary>StateSkill m_n10 == 0x3c: magicControl without a held actor, FUN_1417edc20 moves nothing.</summary>
     public bool NoMove;
     /// <summary>
@@ -61,13 +65,13 @@ public sealed class SkillMotion
     /// <summary>The controller's direction (m_kDir).</summary>
     public Vector3 Direction => dir;
 
-    /// <summary>A new record (CSkillRecord's constructor, skillrecord.cpp:164): m_fDuration = m_fElapsed = 0.</summary>
+    /// <summary>A new record (CSkillRecord's constructor, skillrecord.cpp:164): m_fDuration = m_fElapsed = m_f80 = 0.</summary>
     public void Record(CastMove data, float speedScale, float rotZ)
     {
         Move = data;
         Speed = speedScale;
         RotZ = rotZ;
-        Duration = Elapsed = 0f;
+        Duration = Elapsed = PausedAir = 0f;
         KeyMark = KeysFromStart;   // the record's sequence is activated anew
     }
 
@@ -94,14 +98,14 @@ public sealed class SkillMotion
         if (move0 && key == "move0")
         {
             move0 = false;
-            Elapsed = Duration = 0f;
+            Elapsed = Duration = PausedAir = 0f;
             CalcSkillDuration(owner.CastKeyTime("move0"), owner.CastKeyTime("move1"));
             return true;
         }
         if (move2 && key == "move2")
         {
             move2 = false;
-            Elapsed = Duration = 0f;
+            Elapsed = Duration = PausedAir = 0f;
             CalcSkillDuration(owner.CastKeyTime("move2"), owner.CastKeyTime("move3"));
             return true;
         }
@@ -175,7 +179,7 @@ public sealed class SkillMotion
         if (m0 >= 0f && ls <= m0 && m0 <= le) { any = true; move0 = true; }
         if (m2 >= 0f && ls <= m2 && m2 <= le) { any = true; move2 = true; }
         if (!any) return;
-        Duration = Elapsed = 0f;
+        Duration = Elapsed = PausedAir = 0f;
         float start = move0 ? m0 : m2, end = owner.CastKeyTime(move0 ? "move1" : "move3");
         if (NearlyEqual(start, ls) && NearlyEqual(end, le)) CalcSkillDuration(start, end);
     }
@@ -232,7 +236,11 @@ public sealed class SkillMotion
     /// both when set); the direction is the record's m_kStart when both movedistance and the target distance are 0, else the
     /// record rotation's forward (GameObject::RotationToDirection) turned by moveangle about Z and, for a positive angle,
     /// tilted by it about forward x Z.
-    /// STILL-OPEN: IsDashModel's equipment speed (FUN_1411e0f50) and the FUN_141489940 == 10 euler base are not ported.
+    /// A PC playing a "Dash" animation (PCBase::IsDashModel, pcbase.cpp:2522-2528) adds its special ability 4 total
+    /// (dashDistance, CEquipment::FUN_1411e0f50, equipment.cpp:698-700) to m_fSpeed; no data grants that ability (no additional
+    /// effect, item option, set item or table row on either data set, DashDistanceSweepTests), so it adds 0 and is left out.
+    /// The FUN_141489940 == 10 euler base is camera mode 10, which only the developer keys and camera cubes enter; no item
+    /// installs a camera cube (FunctionCubesTests' install sweep), so the record rotation is the base.
     /// </summary>
     void MotionBase(float dt)
     {
@@ -271,20 +279,37 @@ public sealed class SkillMotion
     /// controller 0) or jumping, or without a speed or direction; a step that would end over a ledge
     /// (FUN_1416725c0(dir, speed * 100, 750, 0)) clears the record's move time instead. True once past the speed and
     /// direction checks, whether the ledge probe let the step through or not (:324-325, 404-405).
-    /// STILL-OPEN: the blocked test's IsLift term (GameObjectController::IsLift, :303-304, 385-386) is not asked.
+    /// The blocked test's IsLift term (GameObjectController::IsLift, :303-304, 385-386) is never true here: m_bLift is
+    /// set only by StartLift (gameobjectcontrollerphysxhelpers.cpp:409-413), whose one caller is StateHit's air launch
+    /// entry (statehit.cpp:87-92), and StateHit's exit always ends the lift (StateHit::vfunc_5, statehit.cpp:136-145);
+    /// these controllers step only inside StateSkill (stateskill.cpp:464/473 create, :2859 step), so it is not asked.
     /// </summary>
     bool LinearStep(ISkillMotionOwner owner, float dt, bool useInput, Vector3 input)
     {
         MotionBase(dt);
         move = Vector3.Zero;
-        if (owner.InAirFor(useInput ? 0 : 100) || owner.Jumping) return false;
+        if (owner.InAirFor(useInput ? 0 : AirProbe) || owner.Jumping) return false;
         if (NearlyEqual(speed, 0f)) return false;
         if (useInput) dir = input;
         if (dir == Vector3.Zero) return false;
         float dist = speed * 100f;
         if (!owner.LedgeAhead(dir, dist, 750f, 0f)) move = dir * dist;
-        else Elapsed = Duration = 0f;
+        else Elapsed = Duration = PausedAir = 0f;
         return true;
+    }
+
+    /// <summary>CLinearMotionController::vfunc_5's air probe (motioncontroller.cpp:297-301): 100 ms, plus the record's
+    /// <see cref="PausedAir"/> in whole ms (FUN_14028d260, commonutil.cpp:609) when it is above 0.</summary>
+    int AirProbe => PausedAir > 0f ? 100 + (int)(PausedAir * 1000f) : 100;
+
+    /// <summary>
+    /// FUN_1417edc20's hit pause branch (stateskill.cpp:2849-2853): with feature 0xca and the skill state's pause running,
+    /// the controller does not step; a PC whose fall timer has passed 1 ms (vfunc_99(1)) adds the frame to the record's
+    /// m_f80 (<see cref="PausedAir"/>). The caller tests the feature and the pause.
+    /// </summary>
+    public void HitPauseStep(ISkillMotionOwner owner, float dt)
+    {
+        if (owner.InAirFor(1)) PausedAir += dt;
     }
 
     /// <summary>

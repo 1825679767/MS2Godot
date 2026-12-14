@@ -566,20 +566,7 @@ public sealed class ActionAnims
         return -1;
     }
 
-    /// <summary>
-    /// PC::vfunc_115: the walk / run animation rate for a speed a, run speed b and walk speed c; isRun is the
-    /// RUN (1) or WALK (0) sequence choice.
-    /// </summary>
-    public static float GaitRate(float a, float b, float c, out bool isRun)
-    {
-        isRun = true;
-        if (a <= c / 3f) { isRun = false; return 0.2f; }
-        if (a < c) { isRun = false; return 1f - (c - a) / (c * 0.85f); }
-        if (a == c) { isRun = false; return 1f; }
-        if (a < (c + b) / 2.5f) { isRun = false; return 1f - (c - a) / (c * 1.35f); }
-        if (a < b) return 1f - (b - a) / (b * 1.65f);
-        if (a == b) return 1f;
-        if (a < 2f * b) return 1f - (b - a) / (b * 1.25f);
-        return 1.8f;
-    }
+    /// <summary>PC::vfunc_115 (pc.cpp:4347), the gait rate times the scale rate: <see cref="Ms2.Net.Replay.RemotePcStates.GaitRate"/>.</summary>
+    public static float GaitRate(float a, float b, float c, float scale, out bool isRun) =>
+        Ms2.Net.Replay.RemotePcStates.GaitRate(a, b, c, scale, out isRun);
 }

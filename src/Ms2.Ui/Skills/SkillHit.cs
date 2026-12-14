@@ -624,10 +624,16 @@ public static class SkillHit
     /// <see cref="HitCandidate.PartBoxes"/> is, the first one hit giving the metric (basecollision.cpp:259-276); else its body
     /// box (vfunc_26). The caster is never a Ridee here (the Ridee objects are skipped first, :232), so the m_bRideToRider
     /// branch puts the caster itself first.
-    /// STILL-OPEN: the all-anchors boxes (m_bUseAllAnchors, vfunc_28 / m_arrE88, the npc's &lt;nodeServerCollisions&gt;) are
-    /// asked for only by a magic's pick whose m_n534 is set (magicdata.cpp:1774, :1900); the magic picks take m_n534 as 0 and
-    /// those rows are not read, so such a magic tests the node parts as well; a row's box whose node the model lacks is never posed in the client
-    /// (vfunc_50 :2169, its NxBox unset) and is left out here.
+    /// The all-anchors boxes (m_bUseAllAnchors, vfunc_28 / m_arrE88, the npc's &lt;nodeServerCollisions&gt;) are asked for only by
+    /// a magic's pick whose m_n534 is set (magicdata.cpp:1774, :1900, :2426). CMagicModel::Init sets it for a bServer mode 0
+    /// (FUN_14171c1d0, scenestategame.cpp:5584/5594), a mode 8 create (FUN_14171e9a0, :7171) and a guide's magics
+    /// (CSkillMagicControlGuide::vfunc_127, cubecraft_1.cpp:1343); an own attack's magics take 0 (stateskill.cpp:1354/1365).
+    /// The picks run only for a lock-on owner (CMagic::FUN_141464410, magicdata.cpp:2294-2302), the local player
+    /// (OwnTagMagics.Fill), and the guide makes its magics only when it is not the local player's (!m_bLocal, :1338), so the
+    /// two that reach a pick with m_n534 set are the local player's bServer echo and its mode 8 create, neither of which makes
+    /// magics here yet (RemoteLayer.OnRemoteMagics and SkillDamage's mode 8 notes); those rows are read once they do.
+    /// A row's box whose node the model lacks is never posed in the client (vfunc_50 :2169, its NxBox unset) and is left out
+    /// here.
     /// </summary>
     public static void Detect(in SkillHitShape shape, Vector3 pos, Vector3 rotDegrees, int sortMode, bool includeCaster,
         bool ownerAfterTest, ReadOnlySpan<HitCandidate> objects, Func<int> rand, List<int> targets, SkillRange range = null,
@@ -780,8 +786,10 @@ public static class SkillHit
     /// function 1 swaps when pA's current stat (GetStat(2, stat)) is above j's, 2 when below; 3 and 4 the same on the float
     /// ratio current / total (GetStat(0, stat)). pA is not taken again after a swap, as in the client, so the order is not
     /// a full sort: hp 5, 1, 3 by function 1 ends 3, 1, 5.
-    /// STILL-OPEN: only stat 4 (hp) is carried by the candidates; with another stat nothing is swapped (the skill data has
-    /// only 0 and 4, and 0 only with function 0; see the range sweep test).
+    /// Only stat 4 (hp) is carried by the candidates: every skill attack's range on KMS2_DEV, restore and GMS2 data has
+    /// targetStatCompareStat 0 or 4, and 0 only with function 0, which sorts by distance instead
+    /// (SkillRangeFilterSweepTests asserts no row compares another stat), so the early return for another stat is never
+    /// taken by the data.
     /// </summary>
     static void StatSort(int stat, int function, ReadOnlySpan<HitCandidate> objects, List<Entry> hits)
     {

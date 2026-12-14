@@ -252,7 +252,7 @@ public sealed partial class RemoteLayer
         return true;
     }
 
-    /// <summary>The node's world translation and rotation row 0 in MS2 axes, and with a seat model Ridee::FUN_1417083a0's
+    /// <summary>The node's world translation and rotation rows in MS2 axes, and with a seat model Ridee::FUN_1417083a0's
     /// seat on the node (the passenger's translation and rotation).</summary>
     static void SetNode(ref HoldTarget t, in Transform3D godotWorld, RideSeat model)
     {
@@ -263,10 +263,14 @@ public sealed partial class RemoteLayer
         t.HasNode = true;
         t.NodePosition = new System.Numerics.Vector3(w.Origin.X, w.Origin.Y, w.Origin.Z);
         t.NodeRow0 = new System.Numerics.Vector3(b.Column0.X / s, b.Column1.X / s, b.Column2.X / s);
+        t.NodeRow1 = new System.Numerics.Vector3(b.Column0.Y / s, b.Column1.Y / s, b.Column2.Y / s);
+        t.NodeRow2 = new System.Numerics.Vector3(b.Column0.Z / s, b.Column1.Z / s, b.Column2.Z / s);
         if (model == null) return;
         Mount.ClientSeat(godotWorld, model.Translation, model.Rotation, out var p, out var r);
         t.SeatPosition = new System.Numerics.Vector3(p.X, p.Y, p.Z);
         t.SeatRow0 = new System.Numerics.Vector3(r.Column0.X, r.Column1.X, r.Column2.X);
+        t.SeatRow1 = new System.Numerics.Vector3(r.Column0.Y, r.Column1.Y, r.Column2.Y);
+        t.SeatRow2 = new System.Numerics.Vector3(r.Column0.Z, r.Column1.Z, r.Column2.Z);
     }
 
     /// <summary>Godot world to the client's Z-up world, (x, y, z) to (x, -z, y) (DummyAnchor's ToClient).</summary>

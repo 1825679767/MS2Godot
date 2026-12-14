@@ -73,8 +73,10 @@ public static class SkillAttackFire
     /// (PC::vfunc_122's hostility).
     /// The record keeps the attack as its m_nAttackIndex (FireCurrentAttack, stateskill.cpp:2264).
     /// The castTarget kind (FUN_1417e95a0's m_n60) and the context's extra kind flags are 0 on this path, as here.
-    /// STILL-OPEN: class 10's direction (FUN_141489940: -UNIT_X through the record's full euler rotation; the FPS camera mode
-    /// CFPSCameraMode, camera.cpp:2039, is not ported), the magic models,
+    /// Camera mode 10's direction (FUN_141489940: -UNIT_X through the record's full euler rotation) is left out: the FPS camera
+    /// mode (CFPSCameraMode, camera.cpp:2039) is entered only by the developer camera keys and camera cubes no item installs
+    /// (see <see cref="Ms2.Ui.Hud.OwnTagMagics"/>.Add).
+    /// STILL-OPEN: the magic models,
     /// SetTargetStartTicks and the record's attack ticks (m_mapC0) are not ported; the send is made whenever the caller is the
     /// own player (vfunc_108).
     /// </summary>

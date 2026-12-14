@@ -1,4 +1,5 @@
 using Godot;
+using Ms2.Ui;
 using Ms2.Ui.Skills;
 
 namespace Ms2Godot.Net;
@@ -22,11 +23,28 @@ public partial class LiveSession
     public bool SendCast(CastRecord r, bool holdAttackFeature)
     {
         if (game == null) return false;
-        // UseStateSkill kind 0x26 (stateskill.cpp:2009-2021): MyPC's class takes UseRideeItem for the record's item
-        if (!r.Skill.IsEmotion && r.Skill.ActionKind == 0x26 && r.ItemUid != 0) { UseRideeItem(r.ItemUid); return true; }
+        // UseStateSkill kind 0x26 (stateskill.cpp:2009-2021): MyPC's class uses the record's item, no send
+        if (!r.Skill.IsEmotion && r.Skill.ActionKind == 0x26 && r.ItemUid != 0) { UseStateSkillItem(r.ItemUid); return true; }
         if (SkillCast.Use(r, game.Session.ServerTick, game.Session.ElapsedMs, holdAttackFeature) is { } pk) { Send(pk); CastsSent++; }
         return true;
     }
+
+    /// <summary>UseStateSkill kind 0x26's item (<see cref="RideItemUse.StateSkillItemKind"/>): a ride item to UseRideeItem
+    /// (mypc.cpp:4627), a pet item to MyPC::FUN_14152aa90(item, 0) through <see cref="StateSkillPet"/> (the HUD shows its bind
+    /// box), else nothing.</summary>
+    void UseStateSkillItem(long uid)
+    {
+        var data = Items.Get(uid) is { } item ? ItemDataOf(item.Id) : null;
+        switch (RideItemUse.StateSkillItemKind(data))
+        {
+            case SummonItemKind.Ride: UseRideeItem(uid); break;
+            case SummonItemKind.Pet: StateSkillPet?.Invoke(uid); break;
+        }
+    }
+
+    /// <summary>The HUD's MyPC::FUN_14152aa90(item, 0) for a pet item of UseStateSkill's kind 0x26: <see cref="UsePetItem"/>
+    /// with the item's bind rule, and the bind box on <see cref="PetItemUse.Outcome.BindConfirm"/>.</summary>
+    public System.Action<long> StateSkillPet;
 
     /// <summary>SendOp RequestAdditionalEffect 0x5C of the GM additional-effect dialog (uiadditionalcontroldialog.cpp:139-160).
     /// The dialog (UIAdditionalControlDialog, a developer tool of the debug hotkeys) has no port: no data set has its movie

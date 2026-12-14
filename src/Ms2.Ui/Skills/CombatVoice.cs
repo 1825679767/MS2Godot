@@ -43,16 +43,27 @@ public static class CombatVoice
     /// <summary>
     /// The attack material and volume of the hit sound a record of <paramref name="mode"/> plays on a PC (against
     /// <see cref="PcDefenceMaterial"/>), null for none: a cast's (PC::vfunc_33, mode 1) or a splash's (vfunc_35, modes 5 and 6)
-    /// when its total is below 0, with the record's attack material (<see cref="NpcHitSound.AttackMaterial"/>; -1, not known
-    /// here, plays none); a dot's (vfunc_34, pc.cpp:990-998, mode 3) whatever its total, with its buff level's
-    /// &lt;DotDamage soundMaterial&gt; (0 plays none). The volume is <see cref="PcHitVolume"/> of the hit PC's kind.
-    /// STILL-OPEN: the cast's push in the grab state (bPush, state 0x2b) with no health taken plays none here.
+    /// when its total is below 0 or it pushes the PC out of the grab state (<paramref name="grabPush"/>, bPush of
+    /// <see cref="PcHitFeedback.GrabPush"/>; the same block as the flash, pc.cpp:923-957 and :1046-1080), with the record's
+    /// attack material (<see cref="NpcHitSound.AttackMaterial"/>; -1, not known here, plays none); a dot's (vfunc_34,
+    /// pc.cpp:990-998, mode 3) whatever its total, with its buff level's &lt;DotDamage soundMaterial&gt; (0 plays none). The
+    /// volume is <see cref="PcHitVolume"/> of the hit PC's kind.
     /// </summary>
     public static (int Attack, float Volume)? PcHitSound(int mode, long total, int targetKind, int attackMaterial, int dotMaterial,
-        ClientConstants constants)
+        ClientConstants constants, bool grabPush = false)
     {
         if (mode == 3) return dotMaterial == 0 ? null : (dotMaterial, PcHitVolume(targetKind, constants));
-        return total < 0 && attackMaterial >= 0 ? (attackMaterial, PcHitVolume(targetKind, constants)) : null;
+        return (total < 0 || grabPush) && attackMaterial >= 0 ? (attackMaterial, PcHitVolume(targetKind, constants)) : null;
+    }
+
+    /// <summary>
+    /// A damage record as its hit reaction and its hit sound both see it: the reaction reads the grab push off the state
+    /// before the change (<see cref="PcHitFeedback.GrabPush"/>), the sound plays later from the field's event queue, which
+    /// reads the packet apart. Equal keys are the same record (one target's entry of one packet).
+    /// </summary>
+    public readonly record struct RecordKey(byte Mode, long CastUid, int OwnerId, int SkillId, byte AttackPoint, int RegionId)
+    {
+        public static RecordKey Of(Ms2.Net.Packets.SkillDamage d) => new(d.Mode, d.CastUid, d.OwnerId, d.SkillId, d.AttackPoint, d.RegionId);
     }
 
     /// <summary>

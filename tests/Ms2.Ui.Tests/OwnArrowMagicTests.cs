@@ -846,4 +846,90 @@ public class OwnArrowMagicTests
         var s = GameTables.Shared(Ms2.Formats.Pack.PackSet.Shared(data), "en").Skills.GetSkillData(900021);
         Assert.That(s?.GetLevelData(1)?.Motions[0].Attacks[0].Arrow.Effect, Is.EqualTo("CH/Weapon/Star/Eff_Star_Attack01_Ball_01.xml"));
     }
+
+    // another owner's (a remote PC's) arrow at the invincible PC 9 250 units ahead, ticked to its bounce-off
+    static int OtherBounce(OwnTagMagics m, MagicOwner owner, int start, long serial, List<MagicEndEffect> effects)
+    {
+        var r = Record(nonTarget: false, children: "<damage effectHit=\"Hit.xml\"/>");
+        var objects = new[] { Me, Pc(9, 0, -250, invincible: 2) };
+        var tags = new List<SkillDamageTarget> { new SkillDamageTarget(serial, 9, 0, Array.Empty<SkillDamageLink>()) };
+        m.Add(r.Skill, SkillAttackFire.AttackAt(r, 0), r, tags, start, Paths(Linear), _ => Vector3.Zero, ownerId: 77, objects: objects);
+        int before = effects.Count;
+        m.Tick(start, 0, owner, objects, KeptCastRecords.Of(r), null, null, () => 0, null, endEffects: effects);
+        m.Tick(start + 100, 0, owner, objects, KeptCastRecords.Of(r), null, null, () => 0, null, endEffects: effects);
+        Assert.That(Math.Abs(m.Flight(m.Count - 1).Target.X), Is.GreaterThan(1f), "it bounced");
+        return effects.Count - before;
+    }
+
+    static readonly MagicOwner Remote = new(Vector3.Zero, 0, false, false, false, Pc: true, MyPcId: 42);
+
+    [Test]
+    public void AnotherOwnersBounceOffPlaysItsEffectInsideTheSightRangeThroughTheThrottle()
+    {
+        // magicdata.cpp:1990-2008 + FUN_14146c990 (:2990-3027): another owner's bounce effect goes through the sight range
+        // (object kind not 1), the key and the throttle; it plays no hit sound (PlayHitEffects only for kind 1, :1699-1700)
+        var effects = new List<MagicEndEffect>();
+        var m = new OwnTagMagics();
+        Assert.That(OtherBounce(m, Remote with { Sight = new FieldSight(1000f, Vector3.Zero) }, T, 7, effects), Is.EqualTo(1),
+            "inside the sight range");
+        Assert.That(effects[0].File, Is.EqualTo("Hit.xml"));
+        Assert.That(OtherBounce(m, Remote with { Sight = new FieldSight(1000f, Vector3.Zero) }, T + 200, 8, effects), Is.Zero,
+            "the throttle: 200 ms after the key's last play on the target");
+        Assert.That(OtherBounce(new OwnTagMagics(), Remote with { Sight = new FieldSight(100f, Vector3.Zero) }, T, 7, effects),
+            Is.Zero, "outside the sight range");
+        Assert.That(OtherBounce(new OwnTagMagics(), Remote, T, 7, effects), Is.EqualTo(1), "no sight range: no cull");
+        Assert.That(OtherBounce(new OwnTagMagics(), Owner with { Sight = new FieldSight(100f, Vector3.Zero) }, T, 7, effects),
+            Is.EqualTo(1), "the local player's own magic is never culled (kind 1)");
+    }
+
+    [Test]
+    public void WithUpdatesOffAnotherOwnersBounceOffPlaysOnlyOnTheLocalPlayer()
+    {
+        // FUN_14146c990 :3016-3018 and the 0x73 branch :2020-2029: IsUpdateEnabled 0 lets another owner's effect through only
+        // when the record's target (m_nCasterId) is of kind 1
+        var effects = new List<MagicEndEffect>();
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote, T, 7, effects), Is.Zero, "target 9 is not the local player");
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Remote with { MyPcId = 9 }, T, 7, effects), Is.EqualTo(1),
+            "target 9 is the local player");
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false }, Owner, T, 7, effects), Is.EqualTo(1),
+            "the local player's own magic");
+        Assert.That(OtherBounce(new OwnTagMagics { UpdateEnabled = false, BounceEffectShutdown = () => true }, Remote, T, 7, effects),
+            Is.Zero, "the 0x73 branch keeps the same test");
+    }
+
+    [Test]
+    public void WithContent0x73ShutTheBounceOffEffectSkipsTheSightAndTheThrottle()
+    {
+        // magicdata.cpp:2010-2034: 0x73 on inserts the effect for a shown owner with no FUN_14146c990 (no sight, target or
+        // throttle test)
+        var effects = new List<MagicEndEffect>();
+        var m = new OwnTagMagics { BounceEffectShutdown = () => true };
+        var far = Remote with { Sight = new FieldSight(100f, Vector3.Zero) };
+        Assert.That(OtherBounce(m, far, T, 7, effects), Is.EqualTo(1), "outside the sight range");
+        Assert.That(OtherBounce(m, far, T + 200, 8, effects), Is.EqualTo(1), "200 ms later: no throttle");
+    }
+
+    [Test]
+    public void AnotherOwnersMagicSceneIsHiddenWhileOutsideTheSightRange()
+    {
+        // CMagic::UpdateCulling (magicdata.cpp:2250-2259) at each SetPosition: ShouldCullByDistance (:2263-2277) sets the
+        // scene's app-culled flag; the local player's own magic is never culled
+        var r = Record(" effect=\"CH/Ball.xml\"");
+        var objects = new[] { Me };
+        var fx = new List<MagicSceneEffect>();
+        bool HiddenAt(MagicOwner owner, int ms)
+        {
+            var m = Add(r, Paths("vel=\"1000\" distance=\"800\""));
+            for (int t = 0; t <= ms; t += 50) m.Tick(T + t, 0, owner, objects, KeptCastRecords.Of(r), null, null, () => 0, null);
+            fx.Clear();
+            m.SceneEffects(fx);
+            Assert.That(fx.Count, Is.EqualTo(1));
+            return fx[0].Hidden;
+        }
+        var other = Remote with { Sight = new FieldSight(300f, Vector3.Zero) };
+        Assert.That(HiddenAt(other, 100), Is.False, "100 units out: inside");
+        Assert.That(HiddenAt(other, 500), Is.True, "500 units out: hidden");
+        Assert.That(HiddenAt(Owner with { Sight = new FieldSight(300f, Vector3.Zero) }, 500), Is.False, "the local player's own");
+        Assert.That(HiddenAt(Remote, 500), Is.False, "no sight range");
+    }
 }

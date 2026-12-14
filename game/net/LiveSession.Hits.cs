@@ -45,7 +45,7 @@ public partial class LiveSession : IOwnHitField
     /// A mode 1 record that reaches the PC ends the auto-find first (PC::vfunc_33, pc.cpp:895-896); vfunc_35 does not.
     /// The ground of GetPush is a map type of 9 or 3; the buffs' super armor counts as on map type 9 for type 9.
     /// STILL-OPEN: the magic service's delivery time (FUN_14146b440) is taken as at once; an npc caster with property tag
-    /// 0x11 moves the record's position to the aimed one (needs FUN_14145e1a0); mode 3 (vfunc_34) does not react yet.
+    /// 0x11 moves the record's position to the aimed one (needs FUN_14145e1a0). Mode 3 is PC::vfunc_34 (<see cref="ReactToDot"/>).
     /// The super armor is GetSuperArmor's: the cast's (<see cref="Player.CastSuperArmor"/>) in StateSkill and the buffs'. The buffs' invoke effects of the hit
     /// (event 1, pc.cpp:891 and :1016) play in the remote layer (RemoteLayer.PlayHitInvokeEffects), not here.
     /// </summary>
@@ -55,6 +55,7 @@ public partial class LiveSession : IOwnHitField
         foreach (var t in d.Targets)
         {
             if (t.TargetId != selfObject) continue;
+            if (d.Mode == 3) { ReactToDot(d, t); continue; }
             if (!OwnHitRecords.TryRecord(d, t, this, out var record)) return;
             if (d.Mode == 1) autoFind?.CancelUnlessFound();   // PC::vfunc_33 (pc.cpp:895-896): a record on the own pc ends the auto-find
             long total = OwnHitRecords.Total(t);
@@ -63,6 +64,7 @@ public partial class LiveSession : IOwnHitField
             uint armor = HitReaction.SuperArmor(player.ClientStateId, player.CastSuperArmor(mapType == 9), OwnBuffSuperArmor(mapType == 9));
             ownHitData.Clear();
             bool flashes = PcHitFeedback.Flashes(record.Attack, total, player.ClientStateId, ground);   // the state before the change
+            if (PcHitFeedback.GrabPush(record.Attack, player.ClientStateId, ground)) remote?.NoteOwnGrabPush(d);   // its hit sound's bPush
             var change = OwnHitRecords.React(record, total, player, this, armor, Invincible.Active, ground, OwnPushResistLevel(),
                 ownHitData, out string grabNode);
             if (LiveCheck)
@@ -99,6 +101,34 @@ public partial class LiveSession : IOwnHitField
             }
             if (flashes) player.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
+    }
+
+    /// <summary>
+    /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-985) on the own PC: a dot (a total below 0) with no super armor
+    /// (GetSuperArmor, the cast's in StateSkill and the buffs'), a state that takes hits and its buff's hitImmuneBreak above
+    /// PC::vfunc_64's 0 (pc.cpp:1294) enters StateHit with no data (vfunc_59(0xd, 0, 0, 0)); every dot then flashes
+    /// (AddColorBoost, pc.cpp:986-989). The buff is the own list's entry of the packet's key at its arrival.
+    /// </summary>
+    void ReactToDot(SkillDamage d, HitTarget t)
+    {
+        long total = OwnHitRecords.Total(t);
+        bool mapType9 = HitMapType() == 9;
+        uint armor = HitReaction.SuperArmor(player.ClientStateId, player.CastSuperArmor(mapType9), OwnBuffSuperArmor(mapType9));
+        int hib = HitReaction.DotHitImmuneBreak(OwnBuffList?.Find(d.BuffId));
+        bool enters = HitReaction.DotEntersHit(total, armor, player.StateTakesHits, hib);
+        if (LiveCheck)
+        {
+            LiveOwnHits++;
+            if (enters) LiveOwnHitStates++;
+            Godot.GD.Print($"live: mode 3 dot on the own player: {(enters ? "Hit" : "None")}, total {total}, buff {d.BuffId} hitImmuneBreak {hib}, armor {armor}, state 0x{player.ClientStateId:x}");
+        }
+        if (enters)
+        {
+            LeaveCallsByHit();   // vfunc_59 runs the left state's vfunc_5 before the new one
+            InteractKey.LeaveForHit(InteractObjects, InteractNpcs, reactState, summonCast, recallCast);
+            player.EnterHit(null, false);
+        }
+        player.HitFlash();
     }
 
     SkillAttackDamage IOwnHitField.AttackDamage(int skillId, short level, int motion, int attack) =>

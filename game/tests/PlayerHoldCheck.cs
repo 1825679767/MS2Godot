@@ -104,9 +104,10 @@ public partial class PlayerHoldCheck : Node3D
         target = new HoldTarget
         {
             Kind = HoldKind.Pc, HasNode = true, HasRidee = true, RideeZ = 40f, HasSeat = true,
-            SeatPosition = new System.Numerics.Vector3(100f, 200f, 70f), SeatRow0 = new System.Numerics.Vector3(0f, 1f, 0f),
+            SeatPosition = new System.Numerics.Vector3(100f, 200f, 70f),
             RideeState = RemotePcStates.StateIdle, RideeAnimSpeed = 1f,
         };
+        PlayerGrabCheck.Rows(PlayerGrabCheck.YawOnly, out target.SeatRow0, out target.SeatRow1, out target.SeatRow2);
         float yaw = RemotePcStates.EulerZ(target.SeatRow0, out float z) ? z * -57.2957764f : 0f;
         sent.Clear();
         pc.HoldOn(Owner, Node);
@@ -136,12 +137,20 @@ public partial class PlayerHoldCheck : Node3D
         Steps(5);
         Expect(pc.State == Player.MoveState.Hold, $"jump left the hold while the owner rides: {pc.State}");
         Expect(leaves == 0, $"{leaves} mode 4 leaves while held");
+        // a tilted seat: the passenger takes its whole rotation (ridee.cpp:1276-1291), also with angles that are not unique
+        PlayerGrabCheck.Rows(PlayerGrabCheck.Tilted, out target.SeatRow0, out target.SeatRow1, out target.SeatRow2);
+        Steps(1);
+        Expect(PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Tilted) == null, $"tilted seat: {PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Tilted)}");
+        PlayerGrabCheck.Rows(PlayerGrabCheck.Steep, out target.SeatRow0, out target.SeatRow1, out target.SeatRow2);
+        Steps(1);
+        Expect(PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Steep) == null, $"steep seat: {PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Steep)}");
         target.HasNode = false;                              // the owner rode off: the seat node is gone
         Steps(1);
         Expect(pc.State != Player.MoveState.Hold && pc.HoldTargetId == 0, $"lost seat: state {pc.State}");
         Expect(leaves == 1, $"lost seat: {leaves} mode 4 leaves, want 1");
         Expect(shadow.Enabled, "the shadow stays off after the hold");   // vfunc_31(true)
         Expect(cameraOwn == 1, $"lost seat: camera back on the own pc {cameraOwn} times, want 1");
+        Expect(PlayerGrabCheck.Upright(pc.Visual), $"lost seat: the body still tilted, up {pc.Visual.GlobalBasis.Orthonormalized().Column1}");
         Steps(90);
         GD.Print($"player hold: seat at {at} yaw {seatYaw:0.#} (want {yaw:0.#}), exit yaw {pc.Visual.RotationDegrees.Y:0.#}, {holds.Count} hold records, after the seat {pc.State}");
     }
@@ -183,6 +192,7 @@ public partial class PlayerHoldCheck : Node3D
         Expect(pc.GlideStartZ == -150f, $"start z before any entity: {pc.GlideStartZ}");
         // a hold on a node over the box, let go: the jump lands on the box (a warp alone keeps the last move's flags)
         target = new HoldTarget { Kind = HoldKind.Npc, NpcId = 23000001, HasNode = true, NodePosition = new System.Numerics.Vector3(1000f, 0f, 600f) };
+        PlayerGrabCheck.Rows(Basis.Identity, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
         pc.HoldOn(Owner, Node);
         Steps(2);
         pc.HoldLetGo();
@@ -215,8 +225,9 @@ public partial class PlayerHoldCheck : Node3D
         target = new HoldTarget
         {
             Kind = HoldKind.Npc, NpcId = 23000001, HasNode = true,
-            NodePosition = new System.Numerics.Vector3(300f, 400f, 90f), NodeRow0 = new System.Numerics.Vector3(0f, 1f, 0f),
+            NodePosition = new System.Numerics.Vector3(300f, 400f, 90f),
         };
+        PlayerGrabCheck.Rows(PlayerGrabCheck.YawOnly, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
         float yaw = RemotePcStates.EulerZ(target.NodeRow0, out float z) ? z * -57.2957764f : 0f;
         pc.HoldOn(Owner, Node);
         Steps(5);
@@ -233,6 +244,10 @@ public partial class PlayerHoldCheck : Node3D
         var want = new Vector3(320f, 95f, -380f);
         Expect(pc.GlobalPosition.DistanceTo(want) < 0.01f, $"attached cast: at {pc.GlobalPosition}, want {want}");
         Expect(Mathf.Abs(Mathf.Wrap(pc.Visual.RotationDegrees.Y - yaw, -180f, 180f)) < 0.5f, $"attached cast rotation {pc.Visual.RotationDegrees.Y:0.#}, want {yaw:0.#}");
+        PlayerGrabCheck.Rows(PlayerGrabCheck.Tilted, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);   // stateskill.cpp:3204-3209
+        Steps(1);
+        Expect(PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Tilted) == null, $"attached cast on a tilted node: {PlayerGrabCheck.TurnMismatch(pc.Visual, PlayerGrabCheck.Tilted)}");
+        PlayerGrabCheck.Rows(PlayerGrabCheck.YawOnly, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
         var casts = sent.FindAll(r => r.State == 0x10);
         Expect(casts.Count > 0, $"attached cast sync states: {string.Join(",", sent.ConvertAll(r => r.State))}");
         foreach (var r in casts)
@@ -260,6 +275,7 @@ public partial class PlayerHoldCheck : Node3D
         var landed = pc.GlobalPosition;
         Expect(landed.IsFinite() && landed.Y > -1f && landed.Y < 5f && pc.State is not (Player.MoveState.Jump or Player.MoveState.Fall or Player.MoveState.Hold),
             $"refused attached cast: at {landed}, state {pc.State}, want on the floor under the node");
+        Expect(PlayerGrabCheck.Upright(pc.Visual), $"refused attached cast: the body still tilted, up {pc.Visual.GlobalBasis.Orthonormalized().Column1}");
         // the first packet still carries the cast's records made before the cancel; none after the first other state
         int after = sent.FindIndex(r => r.State != 0x10);
         Expect(after >= 0 && !sent.GetRange(after, sent.Count - after).Exists(r => r.State == 0x10 || r.SubState == 0x3b || r.Flags.HasFlag(StateSync.Flag.Flag6)),

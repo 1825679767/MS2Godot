@@ -1029,8 +1029,10 @@ public class RemotePcStatesTests {
     }
 
     [Test] public void MagicControlKeepsThePlaceUnlessTheCastHoldsAnActor() {
-        // vfunc_4: m_n10 = 0x3c for magicControl without m_nB0, and FUN_1417edc20 returns at once; with m_nB0 it is 0x3b
-        var b = new Body();
+        // vfunc_4: m_n10 = 0x3c for magicControl without m_nB0, and FUN_1417edc20 returns at once; with m_nB0 it is 0x3b,
+        // but vfunc_3 asks FUN_1417efbe0 first, which for a record with m_nB0 (only made with feature 0xae on) places the
+        // PC on the actor's node and skips FUN_1417edc20
+        var b = new Body { Hold = NpcNode() };
         b.CastKeys["move0"] = 0.2f; b.CastKeys["move1"] = 0.7f;
         var sm = new RemotePcStates(b);
         sm.Spawn(); Run(sm, 0.5f);
@@ -1041,7 +1043,7 @@ public class RemotePcStatesTests {
         sm.Cast(10200001, false, Vector3.Zero, 90f, 4242, "n", move: Linear(300f, magic: true));
         sm.CastTextKey("move0", 0.2f);
         Run(sm, 1f);
-        Assert.That(b.Position.X, Is.EqualTo(300f).Within(0.01f));
+        Assert.That(b.Position, Is.EqualTo(new Vector3(100, 200, 300)));
     }
 
     [Test] public void MoveTypeTwoSkillsWalkByTheInputUnlessAMoveKeySkillRanOut() {
@@ -1345,10 +1347,60 @@ public class RemotePcStatesTests {
         var b = new Body();
         var sm = new RemotePcStates(b);
         sm.Spawn(); Run(sm, 0.5f);
+        int stops = 0;
+        sm.SkillStopSent = () => stops++;
         sm.Cast(10200001, false, new Vector3(40, 0, 0), 0f);
+        Run(sm, 0.1f);
+        Assert.That(stops, Is.EqualTo(0), "no send off the water");
         b.WaterFromX = 0f;
         Run(sm, 0.1f);
         Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSwim));
+        // SendSkillMode4 (stateskill.cpp:613) once, before vfunc_7(0x1b)
+        Assert.That(stops, Is.EqualTo(1));
+    }
+
+    [Test] public void AnAttachedCastStandsOnItsNpcsNode() {
+        // StateSkill::vfunc_3 -> FUN_1417efbe0 for a record with m_nB0: the node's translation (vfunc_19) and, unique Euler
+        // angles, its rotation by -57.2957764 (vfunc_21, z here); FUN_1417edc20 (the cast's move) is skipped
+        var b = new Body { Hold = NpcNode() };
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Cast(10700252, false, new Vector3(40, 0, 0), 0f, 4242, "Bip01 Spine", move: new CastMove(0, 0, 300f, 30f, 0, false, false, default));
+        Run(sm, 0.1f);
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSkill));
+        Assert.That(b.HoldAsked, Is.EqualTo((4242, "Bip01 Spine")));
+        Assert.That(b.Position, Is.EqualTo(new Vector3(100, 200, 300)));
+        Assert.That(b.RotationZ, Is.EqualTo(30f).Within(1e-3));
+        b.Hold.NodePosition = new Vector3(150, 200, 320);
+        Run(sm, 1 / 60f);
+        Assert.That(b.Position, Is.EqualTo(new Vector3(150, 200, 320)), "the node moves: the PC follows it");
+        Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateSkill));
+    }
+
+    [Test] public void AnAttachedCastWithoutALiveNpcNodeFallsToTheJump() {
+        // FUN_1417efbe0's else: no actor, no node, a dead actor or one that is not a CNpc -> vfunc_59(6, 0, 0x22, 0)
+        foreach (var t in new[] { default, NpcNode() with { HasNode = false }, NpcNode() with { Dead = true }, NpcNode() with { Kind = HoldKind.Pc },
+                     NpcNode() with { Kind = HoldKind.Other } }) {
+            var b = new Body { Hold = t };
+            var sm = new RemotePcStates(b);
+            sm.Spawn(); Run(sm, 0.5f);
+            sm.Cast(10700252, false, Vector3.Zero, 0f, 4242, "n");
+            var seen = new List<(int, int)>();
+            sm.StateChanged = st => seen.Add((st, sm.Sub));
+            sm.Update(1 / 60f);
+            Assert.That(seen, Is.Not.Empty, $"{t.Kind} node {t.HasNode} dead {t.Dead}");
+            Assert.That(seen[0], Is.EqualTo((RemotePcStates.StateJump, 0x22)), $"{t.Kind} node {t.HasNode} dead {t.Dead}");
+        }
+    }
+
+    [Test] public void ACastNotAttachedNeverAsksForANode() {
+        var b = new Body { Hold = NpcNode() };
+        var sm = new RemotePcStates(b);
+        sm.Spawn(); Run(sm, 0.5f);
+        sm.Cast(10200001, false, new Vector3(40, 0, 0), 0f);
+        Run(sm, 0.1f);
+        Assert.That(b.HoldAsked, Is.EqualTo((0, (string) null)));
+        Assert.That(b.Position, Is.EqualTo(new Vector3(40, 0, 0)));
     }
 
     [Test] public void RepeatedMotionLoopsBetweenItsKeysThenEnds() {

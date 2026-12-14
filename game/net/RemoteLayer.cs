@@ -34,6 +34,9 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>The minimap's view of it, made once.</summary>
         public ShownPc Shown;
         public int ObjectId; public long CharacterId; public string Picture = "";
+        /// <summary>The summoned pet's field object id (PCBase m_unk_b70): FieldAddUser's (scenestategame.cpp:11285), then
+        /// OnPetSummoned's (FUN_141676a50, petmanager.cpp:797, <see cref="SetPcPet"/>); 0 for none.</summary>
+        public int PetObjectId;
         /// <summary>The PC's CPvPInfo: FieldAddUser's (scenestategame.cpp:11282), then Pvp 'd' (<see cref="SetPvpInfo"/>).</summary>
         public Ms2.Ui.Skills.PvpInfo Pvp;
         /// <summary>The guild name over the head (PC::GetGuildName): FieldAddUser's, then the guild packets' (<see cref="SetGuildName"/>).</summary>
@@ -99,6 +102,9 @@ public sealed partial class RemoteLayer : Node3D
         public readonly Ms2.Ui.HeldItem Held = new();
         /// <summary>The PC's mount (PCBase m_spB10, RemoteLayer.Ride.cs), null when not riding.</summary>
         public RemotePc Ridee;
+        /// <summary>The last record whose reaction pushed this PC out of the grab state (bPush, PcHitFeedback.GrabPush), for
+        /// its hit sound (PlayRecordSounds); default once played.</summary>
+        public Ms2.Ui.Skills.CombatVoice.RecordKey GrabPushRecord;
         /// <summary>PCBase m_mapB28: the seat of each passenger's object id on this PC's mount (ResponseRide modes 3-5).</summary>
         public readonly Dictionary<int, int> Passengers = new();
         /// <summary>PC m_b1224 (PC::FUN_1416642c0, ResponseRide mode 6): no boarding this PC's mount.</summary>
@@ -987,6 +993,7 @@ public sealed partial class RemoteLayer : Node3D
         foreach (var t in d.Targets)
         {
             if (!users.TryGetValue(t.TargetId, out var r) || r.Pc == null) continue;
+            if (d.Mode == 3) { ReactToDot(d, t, r); continue; }
             if (!Ms2.Ui.Skills.OwnHitRecords.TryRecord(d, t, this, out var record)) return;
             int mapType = HitMapType();
             bool ground = mapType is 9 or 3;
@@ -994,6 +1001,8 @@ public sealed partial class RemoteLayer : Node3D
             remoteHitData.Clear();
             long total = Ms2.Ui.Skills.OwnHitRecords.Total(t);
             bool flashes = Ms2.Ui.Skills.PcHitFeedback.Flashes(record.Attack, total, r.Pc.ClientStateId, ground);   // the state before the change
+            if (Ms2.Ui.Skills.PcHitFeedback.GrabPush(record.Attack, r.Pc.ClientStateId, ground))
+                r.GrabPushRecord = Ms2.Ui.Skills.CombatVoice.RecordKey.Of(d);
             var change = Ms2.Ui.Skills.OwnHitRecords.React(record, total, r.Pc, this, armor,
                 r.Invincible.Blink.Active, ground, AbilityTotal(r, 0x27), remoteHitData, out string grabNode);
             if (change == Ms2.Ui.Skills.HitReaction.Change.Hit) r.Pc.EnterHit(remoteHitData, remoteHitData.Duration > 0f);
@@ -1002,6 +1011,19 @@ public sealed partial class RemoteLayer : Node3D
             else if (total < 0) r.Pc.States.Hurt();   // pState->vfunc_6() on the state kept (pc.cpp:952, :1075)
             if (flashes) r.Pc.HitFlash();   // AddColorBoost(0.7, 0.1, 0.1), pc.cpp:953-954, :1074-1075
         }
+    }
+
+    /// <summary>
+    /// PC::vfunc_34 (@0x1416529f0, pc.cpp:968-989) on another PC: a dot with no super armor, a state that takes hits and the
+    /// PC's own buff of the packet's key with a hitImmuneBreak above 0 enters StateHit with no data; every dot flashes.
+    /// </summary>
+    void ReactToDot(SkillDamage d, HitTarget t, Remote r)
+    {
+        long total = Ms2.Ui.Skills.OwnHitRecords.Total(t);
+        uint armor = SuperArmorOf(r, HitMapType() == 9);
+        int hib = Ms2.Ui.Skills.HitReaction.DotHitImmuneBreak(r.Buffs.Find(d.BuffId));
+        if (Ms2.Ui.Skills.HitReaction.DotEntersHit(total, armor, r.Pc.StateTakesHits, hib)) r.Pc.EnterHit(null, false);
+        r.Pc.HitFlash();
     }
 
     /// <summary>
@@ -1332,6 +1354,7 @@ public sealed partial class RemoteLayer : Node3D
         }
         // OnAddUser (scenestategame.cpp:11185-11186): no current health after the stats -> FUN_14166ce50(1), the dead flag
         if (r.HpCur == 0) pc.States.SetDead(true);
+        pc.States.SetStandCell(u.StandCell);   // FUN_141678300 (scenestategame.cpp:11288)
         levelOf ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).Additional.GetLevel;
         r.Buffs = new Ms2.Ui.Skills.AdditionalBuffList(levelOf)
         {
@@ -1405,6 +1428,8 @@ public sealed partial class RemoteLayer : Node3D
         r.Damage = new Ui.DamageTarget(root, () => r.Ridee != null ? r.Ridee.Mount?.EffectPoint("Eff_Damage") ?? root.GlobalPosition
             : World.DummyAnchor.Point(dummies, "Eff_Damage", model, md.RootName) ?? root.GlobalPosition, true);
         pc.States.DeadEntered = () => EnterDead(r);
+        // StateSkill::vfunc_3's SendSkillMode4 (stateskill.cpp:613): the cast's id, as the PC's state sends it
+        pc.States.SkillStopSent = () => LiveSession.Instance?.SendSkillStop(r.Cast.Uid);
         pc.States.Stunned = () => r.Buffs?.IsStunned ?? false;   // IsStunned at StateSkill::vfunc_5 (stateskill.cpp:517)
         pc.States.StunPaused = pc.SetStunPaused;                   // StateStun sub 0x41's FUN_14123d7a0("stun", 1 / 0)
         // StateEmotion / StateEmotionIdle: the emotion skill's row, the face item's group (PC::vfunc_69), the tag offset
@@ -1624,6 +1649,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); users.Remove(add.User.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                     var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
+                    added.PetObjectId = add.User.PetObjectId;
                     TargetBar()?.Track(added.ObjectId);
                     SyncTargetBar(added);
                     // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
@@ -1742,7 +1768,7 @@ public sealed partial class RemoteLayer : Node3D
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
-                    if (dmg.Damage.Mode is 1 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_35 (pc.cpp:1010)
+                    if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                     if (dmg.Damage.Mode != 1 || Ms2.Ui.Hud.DamageNumbers.HasDamage(dmg.Damage, SkillDamage))
                     {

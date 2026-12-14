@@ -239,6 +239,9 @@ public struct HoldTarget
     /// <summary>The node's world rotation as rows 0 of its matrix (m[0][0], m[0][1], m[0][2]), MS2 axes: what
     /// NiMatrix3::ToEulerAnglesXYZ reads for the y and z angles.</summary>
     public Vector3 NodeRow0;
+    /// <summary>Rows 1 and 2 of the node's world rotation (m[1][*], m[2][*]), MS2 axes: with <see cref="NodeRow0"/> the
+    /// whole rotation the own pc's vfunc_21 takes as Euler angles (the x angle too, statedatagrabtarget.cpp:134-139).</summary>
+    public Vector3 NodeRow1, NodeRow2;
     /// <summary>A PC target has a ridee (GetRidee, StateHold::FUN_1417cd060).</summary>
     public bool HasRidee;
     /// <summary>With <see cref="HasRidee"/>: the ridee's feet z (vfunc_18().z), MS2 axes.</summary>
@@ -252,6 +255,9 @@ public struct HoldTarget
     /// <summary>With <see cref="HasSeat"/> and <see cref="HasNode"/>: row 0 of the node's world rotation times the seat's
     /// EulerToMatrix(rotation), MS2 axes (what FUN_140a0b1f0 reads for the y and z angles).</summary>
     public Vector3 SeatRow0;
+    /// <summary>Rows 1 and 2 of that seat rotation, MS2 axes: with <see cref="SeatRow0"/> the whole rotation the own pc's
+    /// vfunc_21(kAngles) takes (ridee.cpp:1276-1291).</summary>
+    public Vector3 SeatRow1, SeatRow2;
     /// <summary>With <see cref="HasSeat"/>: the ridee's GetCurStateId, FUN_14166cc80 (its sub), FUN_1416713c0 (its animation
     /// speed) and FUN_141676b70 (m_unk_b80 set, which only the own ridee's UpdateRunEffects sets, so false for a remote
     /// ridee: see RemoteLayer.Ride).</summary>
@@ -589,6 +595,10 @@ public sealed class RemotePcStates
     public Func<bool> TaxiCallHurt;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
+    /// <summary>StateSkill::SendSkillMode4 (@0x1417f4e10, stateskill.cpp:1691) from vfunc_3 (:613): a cast that meets water
+    /// sends skill mode 4 with its record's cast id through the plain send (FUN_140710590), for any PC's skill state, not
+    /// only the own one. The server finds no such cast of the sender's and drops it.</summary>
+    public Action SkillStopSent;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
     public Action SkillExited;
     /// <summary>PC::FUN_141663d00(m_ptRot) (pc.cpp:2389-2403) from StateSkill::vfunc_4 (stateskill.cpp:449-450): the PC's
@@ -639,9 +649,15 @@ public sealed class RemotePcStates
     public Func<float, float?> GroundDistance;
     /// <summary>AdditionalCliList::FUN_140970a00 (stateglide.cpp:182): a buff that forbids the glide is on the PC.</summary>
     public Func<bool> GlideNoFly;
-    /// <summary>PCBase m_unk_af4 (FUN_1416782e0): the cube cell the PC stood on last, set by each record's cell
-    /// (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 -> FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset.</summary>
+    /// <summary>PCBase m_unk_af4 (FUN_1416782e0): the cube cell the PC stood on last, set by the FieldAddUser's int
+    /// (<see cref="SetStandCell"/>) and by each record's cell (CStateManager::FUN_1417dc4c0 statemanager.cpp:622-623 ->
+    /// FUN_141678300, pcbase.cpp:2177); 0x7fffffff unset. The ride end's copy of the ridee's (PCBase::vfunc_121,
+    /// pcbase.cpp:3361) is the ridee's own stand on an entity (pcbase.cpp:1801), which a remote ridee's records do not carry:
+    /// the PC's next record with a cell sets it again.</summary>
     public int StandCell { get; private set; } = 0x7fffffff;
+
+    /// <summary>OnAddUser's FUN_141678300(packet int) (scenestategame.cpp:11288).</summary>
+    public void SetStandCell(int cell) => StandCell = cell;
     int pendingGlideSkill, pendingGlideLevel, pendingGlideId;
     int pendingMoveSkill, pendingMoveLevel;
     /// <summary>StateMoveSkill::vfunc_38 (statemanager.cpp:745-754): SkillDataTableCli::GetSkillLevelData of the record's
@@ -2473,17 +2489,39 @@ public sealed class RemotePcStates
                 StunFrame(dt);
                 break;
             case StateSkill:
-                // StateSkill::vfunc_3 (@0x1417e6820, stateskill.cpp:605-631): on water (FUN_141675ed0) the cast gives way
-                // to StateSwim (vfunc_7(0x1b)); else FUN_1417edc20 moves the PC
-                // STILL-OPEN: SendSkillMode4 before the swim (a remote PC sends nothing here), and the npc-node follow
-                // of FUN_1417efbe0 (feature 0xae, m_nB0) that skips FUN_1417edc20, are not ported.
-                if (pc.OnWater) { ChangeState(StateSwim); break; }
-                SkillMotion(dt);
+                // StateSkill::vfunc_3 (@0x1417e6820, stateskill.cpp:605-631): on water (FUN_141675ed0) SendSkillMode4 and
+                // the cast gives way to StateSwim (vfunc_7(0x1b)); else a record attached to an actor stands on its node
+                // (FUN_1417efbe0), any other moves by FUN_1417edc20
+                if (pc.OnWater) { SkillStopSent?.Invoke(); ChangeState(StateSwim); break; }
+                if (!CastAttachPlace()) SkillMotion(dt);
+                else if (Cur != StateSkill) break;
                 castLoopMs += dt * 1000.0;
                 // FUN_1417ee120's tail: 5 s after an earlier motion's sequence end the state ends
                 if (castEndAge >= 0f && (castEndAge += dt) > 5f) EndSkill();
                 break;
         }
+    }
+
+    /// <summary>
+    /// StateSkill::FUN_1417efbe0 (@0x1417efbe0, stateskill.cpp:3189-3215) for a record attached to an actor (m_nB0 /
+    /// m_strB8, the SkillUse extra the client reads only with feature 0xae on, which every record attached here had): with
+    /// the node found on the actor, the actor alive and a CNpc (0x6200028) the PC takes the node's world translation
+    /// (vfunc_19) and, when its Euler angles are unique, its rotation turned by -57.2957764 (vfunc_21; another PC keeps
+    /// the z angle only, as <see cref="HoldMove"/>); else it leaves for StateJump sub 0x22 (vfunc_59(6, 0, 0x22, 0)).
+    /// FUN_1417edc20 is skipped either way. False (the cast moves) for a record not attached.
+    /// </summary>
+    bool CastAttachPlace()
+    {
+        if (castHoldId == 0) return false;
+        var t = pc.FindHoldTarget(castHoldId, castHoldNode);
+        if (t.Kind != HoldKind.Npc || !t.HasNode || t.Dead)
+        {
+            ChangeState(StateJump, 0x22);
+            return true;
+        }
+        if (EulerZ(t.NodeRow0, out float z)) pc.RotationZ = z * -57.2957764f;
+        pc.Position = t.NodePosition;
+        return true;
     }
 
     /// <summary>
@@ -2708,6 +2746,25 @@ public sealed class RemotePcStates
             else if (baseScale * 2f < cur) rate = 0.5f;
         }
         return rate;
+    }
+
+    /// <summary>
+    /// PC::vfunc_115 (pc.cpp:4347): the walk / run animation rate for a speed a, run speed b and walk speed c, times
+    /// <paramref name="scale"/> = vfunc_97 (the scale rate): every branch multiplies by it for nFlag 0, which is the only
+    /// value the gait writers pass (StateWalk statewalk.cpp:367, StateSwim stateswim.cpp:238/:257, StateSwimDash
+    /// stateswimdash.cpp:184, the enter's State::vfunc_4 state.cpp:607). isRun is the RUN (1) or WALK (0) sequence choice.
+    /// </summary>
+    public static float GaitRate(float a, float b, float c, float scale, out bool isRun)
+    {
+        isRun = true;
+        if (a <= c / 3f) { isRun = false; return 0.2f * scale; }
+        if (a < c) { isRun = false; return (1f - (c - a) / (c * 0.85f)) * scale; }
+        if (a == c) { isRun = false; return scale; }
+        if (a < (c + b) / 2.5f) { isRun = false; return (1f - (c - a) / (c * 1.35f)) * scale; }
+        if (a < b) return (1f - (b - a) / (b * 1.65f)) * scale;
+        if (a == b) return scale;
+        if (a < 2f * b) return (1f - (b - a) / (b * 1.25f)) * scale;
+        return 1.8f * scale;
     }
 
     void WalkGait()

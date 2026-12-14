@@ -182,4 +182,18 @@ public class FieldAddUserRecordedTests
         me.Apply(decoded);
         Assert.That((me.PvpPoint, me.PvpMode, me.Team), Is.EqualTo((0xca, (byte) 3, (byte) 1)));
     }
+
+    /// <summary>The i32 between the premium time and the team byte is the stand cell (PCBase::FUN_141678300 = m_unk_af4,
+    /// scenestategame.cpp:11288), which a glide takes its start height from.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void TheStandCellIntIsReadIntoTheRecord(bool gms) {
+        var payload = (byte[]) (gms ? Gms2FieldAddUser : KmsFieldAddUser).Clone();
+        var profile = gms ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
+        int extra = gms ? 8 : 0, l = payload.Length;
+        BitConverter.GetBytes(20 << 16).CopyTo(payload, l - 7 - extra);
+        payload[l - 3 - extra] = 1;
+        var decoded = FieldAddUser.Read(new ByteReader(payload), profile);
+        Assert.That((decoded.StandCell, decoded.Team), Is.EqualTo((20 << 16, (byte) 1)));
+    }
 }

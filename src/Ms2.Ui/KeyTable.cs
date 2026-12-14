@@ -405,6 +405,16 @@ public sealed class KeyTable : IKeyTable
     /// <summary>FindQuickSlotActionIndex @0x14142e220 (:1616): the action's index in m_quickSlotActions, -1 when none.</summary>
     public static int FindQuickSlotActionIndex(long code) => IsQuickSlotAction(code) ? (int)(code - FirstQuickSlotAction) : -1;
 
+    /// <summary>IsQuickSlotKey @0x14142ce10 (keytable.cpp:1269-1281): a quick slot action's priority 0, 1 or 2 key is
+    /// <paramref name="key"/> (no pair key, unlike <see cref="FindQuickSlotIndexByKey"/>).</summary>
+    public bool IsQuickSlotKey(int key)
+    {
+        for (int i = 0; i < QuickSlotActionCount; i++)
+            for (int priority = 0; priority < 3; priority++)
+                if (FindKeyByActionAndPriority(FirstQuickSlotAction + i, priority) == key) return true;
+        return false;
+    }
+
     /// <summary>
     /// FindQuickSlotIndexByKey @0x14142dcb0 (:1488): the first quick slot whose priority 0, 1 or 2 key is <paramref name="key"/>
     /// or that key's pair key (GetPairKey); -1 when none.

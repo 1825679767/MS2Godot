@@ -408,7 +408,7 @@ public partial class HudScene : Node, IUiStageHost
         StanceBar?.Hide();                  // (uiservice.cpp:898): UIStanceBar::vfunc_3
         KillCount?.Reset();                 // UIKillCount::vfunc_3 (@0x1419df1f0): nothing shown
         GuideEvent?.Hide();                 // UIGuideEvent::vfunc_3 (:877): the tips are dropped with the scene
-        if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
+        if (Ms2Godot.Net.LiveSession.Instance is { } liveSession) { liveSession.GuidePane = null; liveSession.FindDialogOf = null; liveSession.OpenDialogById = null; liveSession.StateSkillPet = null; liveSession.OpenDialogByName = null; liveSession.SetVisibleUiOf -= ApplySetVisibleUi; liveSession.DungeonRoomOf = null; liveSession.LimitAchieveName = null; liveSession.LimitEffectName = null; liveSession.DungeonRecords.Rooms = null;
             liveSession.GuideKeysOf = null; liveSession.GuideKeyDownOf = null; if (liveSession.GuideHud == this) liveSession.GuideHud = null; if (liveSession.TargetBar == TargetBar) liveSession.TargetBar = null; if (liveSession.StanceBar == StanceBar) liveSession.StanceBar = null; if (liveSession.KillCount == KillCount) liveSession.KillCount = null; }
         unwatchNotices?.Invoke();
         unwatchNotices = null;
@@ -1353,6 +1353,7 @@ public partial class HudScene : Node, IUiStageHost
             }
             live.FindDialogOf = guideDialogLookup;      // the guide's dialog conditions over the HUD's dialogs
             live.OpenDialogById = OpenGuideDialogById;
+            live.StateSkillPet = StateSkillPet;
             live.OpenDialogByName = OpenGuideDialogByName;
             live.SetVisibleUiOf -= ApplySetVisibleUi;
             live.SetVisibleUiOf += ApplySetVisibleUi;
@@ -5438,10 +5439,11 @@ public partial class HudScene : Node, IUiStageHost
     /// NiInputKeyboard::KeyIsDown of a client key id: its physical key is held, and for a key with a left and a right id
     /// (Ctrl, Shift, Alt, Windows) the id's own side is (<see cref="Ms2.Ui.KeySides"/>): a binding on the left Ctrl is not held
     /// while only the right Ctrl is down. A game pad key or combo key reads the pad (<see cref="Ms2.Ui.PadInput"/>, gated as
-    /// IsKeyDownGated: a button under a held modifier is up); false for any other id.
+    /// IsKeyDownGated: a button under a held modifier is up); false for any other id. A clicked quick slot's key is down
+    /// from its injected press to its release (<see cref="TickClickedKeys"/>).
     /// </summary>
-    static bool KeyIdDown(int id) => GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
-        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id);   // a pad key or combo: MS2InputService::IsKeyDownGated
+    static bool KeyIdDown(int id) => clickedKeys.Down(id) || (GodotKeyOfId(id) is { } g ? keySides.IsDown(id, Input.IsPhysicalKeyPressed(g))
+        : id > 0x91 && Ms2.Ui.PadInput.Shared.IsKeyDownGated(id));   // a pad key or combo: MS2InputService::IsKeyDownGated
 
     /// <summary>A key event is the press or release of client key <paramref name="id"/>: its physical key, and its side when
     /// the event names one.</summary>
@@ -5505,7 +5507,8 @@ public partial class HudScene : Node, IUiStageHost
         boxes.RemakeOptionBindPet = remakeOptionBindPet;
         Action<long> learnEmotion = uid => inventory?.ConfirmLearnEmotion(uid);
         boxes.LearnEmotion = learnEmotion;
-        Func<long, int, bool> summonBindPet = (uid, button) => inventory?.ConfirmSummonBindPet(uid, button) ?? false;   // HandleSummonBindPetButton
+        // HandleSummonBindPetButton: the bag dialog's item, else the bag's by uid (the slot's kind 0x26 pet box, an inventory not open)
+        Func<long, int, bool> summonBindPet = (uid, button) => inventory?.ConfirmSummonBindPet(uid, button) == true || ConfirmBagBindPet(uid, button);
         boxes.SummonBindPet = summonBindPet;
         Action<long> learnSkill = uid => inventory?.ConfirmLearnSkill(uid);     // HandleLearnSkillButton
         boxes.LearnSkill = learnSkill;
@@ -6526,6 +6529,7 @@ public partial class HudScene : Node, IUiStageHost
         GameRankingTick();                                    // CGameRankingCli::Update + UIGameRankingDialog::vfunc_72
         rewardNotify?.Update();                               // UIRewardNotify::vfunc_15: the held toasts
         gameMenu?.Update();                                   // UIGameMenuDialog::vfunc_15: a dirty menu refreshed
+        TickClickedKeys();                                    // WorldService::OnTick's FUN_141bcd960: the clicked keys injected
         TickPad(delta);                                       // MS2InputService::OnTick + the pad keys' presses (HudScene.Pad)
         TickOwnQueued();                                      // StateSkill::FUN_1417f11d0: the queued press
         TickOwnPause();                                       // StateSkill::vfunc_3's UpdatePause (stateskill.cpp:624)
