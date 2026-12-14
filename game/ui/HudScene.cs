@@ -61,6 +61,7 @@ public partial class HudScene : Node, IUiStageHost
     public Ms2.Ui.Hud.CastingBarController CastingBar { get; private set; }
     MovieDialog guideEvent;                 // uiguideevent
     CanvasLayer guideEventLayer;            // CommonDepth.GuideEvent (35): over the dialogs, under the tooltip and the cursor
+    CanvasLayer cartoonOverModalLayer;      // CommonDepth.PopupModal (34): a story book over a modal box, under the guide
     readonly Ms2.Ui.KeptEffectHandle guideLoopEffect = new();   // UIGuideEvent's m_sound with the field effect service it is of
     /// <summary>The canvas layer of the guide movie: over the message box layer (12), under <see cref="TooltipLayer"/> (14).</summary>
     public const int GuideEventCanvasLayer = 13;
@@ -96,6 +97,8 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Ready()
     {
         UiAudio.Ensure(this);   // the UI sounds' players outlive the field (the flow's when it runs, else the HUD's own)
+        WebBrowser.InClient = NavigateInClient;
+        WebBrowser.InstallTestPages();
         var args = TestHooks.Args();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.HUDSHOT) shotDir = args[i + 1];
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == Flag.FRAMETIME) frameCase = args[i + 1];
@@ -264,6 +267,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
+        if (WebBrowser.InClient == (System.Action<string>)NavigateInClient) WebBrowser.InClient = null;
         // the dialogs go with the scene without their hide (UiHost.Unload fires no Unloaded): the layers they hold are given
         // back here, or the next login starts with the action keys off and the next modal leaves the own pc frozen
         KeyInput.ReleaseAll();
@@ -1318,6 +1322,12 @@ public partial class HudScene : Node, IUiStageHost
         // over the dialog layers (25, 26, 29) and the message box (34), under the system text (36), tooltip (37) and cursor
         // (39). Here that is its own canvas layer over the HUD (10), the dialogs (11), the message box and massive event (12),
         // under the tooltip (14); a movie in the HUD's layer drew under every dialog added after it.
+        // CommonDepth.PopupModal (34) for a story book opened over a modal box (the UGC terms guide's book, FUN_141900a90
+        // uicommon.cpp:1370-1380): the same canvas layer value as the guide, added first, so it draws over the message box
+        // (12, the box's depth 25) and under the guide (35); Godot orders same-value canvas layers by tree order
+        cartoonOverModalLayer = new CanvasLayer { Layer = GuideEventCanvasLayer, Offset = UiScale.MovieOrigin };
+        MovieLayerHost.Bind(cartoonOverModalLayer, Ms2.Ui.CommonDepth.PopupModal);
+        AddChild(cartoonOverModalLayer);
         guideEventLayer = new CanvasLayer { Layer = GuideEventCanvasLayer, Offset = UiScale.MovieOrigin };
         MovieLayerHost.Bind(guideEventLayer, Ms2.Ui.CommonDepth.GuideEvent);
         AddChild(guideEventLayer);
@@ -2055,7 +2065,8 @@ public partial class HudScene : Node, IUiStageHost
         noticeOpenTicks = (uint)constants.Int("NoticeDialogOpenSeconds", 0);     // added raw to the tick (SetHideAt @0x141009950)
         if (notice == null)
         {
-            var nc = new NoticeDialogController { NoticeUrl = constants.String("NoticeDialogUrl", "") };
+            var nc = new NoticeDialogController { NoticeUrl = constants.String("NoticeDialogUrl", ""), ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix, Service = WebBrowser.Service };
+            nc.ToggleWebBrowser += ToggleWebBrowser;     // OnMaviewButtonClick (uinoticedialog.cpp:260)
             nc.NewsRequested += (flag, id) => Ms2Godot.Net.LiveSession.Instance?.SendTalk(new Ms2.Net.Packets.NewsNotificationRequest(flag, id));
             notice = new MovieDialog(assets, nc, hudModel, ScreenMode.PixelSize(GetWindow()));
         }
@@ -3960,11 +3971,34 @@ public partial class HudScene : Node, IUiStageHost
         feed.OnCurrencyToken(new Ms2.Net.Packets.CurrencyTokenUpdate(5, 1990, 150, 0, 40));
     }
 
+    WebOpenRouter webOpen;
+
+    /// <summary>OnWebOpen's router: ranking dialog 0x4f24, the web browser, and the world service's external open on the next frame.</summary>
+    WebOpenRouter WebOpen => webOpen ??= MakeWebOpenRouter();
+
+    WebOpenRouter MakeWebOpenRouter()
+    {
+        var r = new WebOpenRouter
+        {
+            FeatureEnabled = hudModel.IsFeatureEnabled,
+            ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix,
+            OpenRankingByUrl = url => { EnsureGameRanking().SelectCategoryByUrl(url); OpenGameRanking(null); return true; },
+            Navigate = WebBrowser.Navigate,
+            OpenExternal = WebBrowser.OpenExternal,
+        };
+        var tick = Callable.From(r.Tick);
+        r.ScheduleTick = () => tick.CallDeferred();
+        return r;
+    }
+
     NewsNotificationRouter MakeNewsRouterFor()
     {
         var r = newsRouter;
-        r.Register(NewsNotificationRouter.Notice, url => (notice?.Host.Controller as NoticeDialogController)?.OpenUrl(url));
-        r.Register(NewsNotificationRouter.VisitorsBook, url => { if (VisitorsBookOpen) visitorsBook.OpenUrl(url); });
+        // UIWebBrowser::vfunc_89: the token opens the maview page in the open window
+        r.Register(NewsNotificationRouter.WebBrowser, token => { if (WebBrowserLoaded) webBrowser.OpenPage(token); });
+        r.Register(NewsNotificationRouter.Notice, token => (notice?.Host.Controller as NoticeDialogController)?.OpenUrl(token));
+        r.Register(NewsNotificationRouter.Popup, token => { if (WebPopupLoaded) webPopup.OpenPage(token); });
+        r.Register(NewsNotificationRouter.VisitorsBook, token => { if (VisitorsBookOpen) visitorsBook.OpenUrl(token); });
         return r;
     }
 
@@ -4019,13 +4053,16 @@ public partial class HudScene : Node, IUiStageHost
         var news = MakeNewsRouterFor();
         Action<Ms2.Net.Packets.NewsNotification> onNews = news.Handle;
         Action<Ms2.Net.Packets.NoticeDialogMessage> onNotice = m => (notice?.Host.Controller as NoticeDialogController)?.OnNoticeDialog(m.Flag, (uint)Time.GetTicksMsec(), noticeOpenTicks);
+        Action<Ms2.Net.Packets.WebOpenMessage> onWebOpen = m => WebOpen.Handle(m.Type, m.Url);
         live.NewsNotificationReceived += onNews; live.NoticeDialogReceived += onNotice;
+        live.WebOpenReceived += onWebOpen;
         unwatchMeso = () =>
         {
             live.MesoChanged -= onMeso; live.ItemDropNoticed -= onDrop; live.BossKillNoticed -= onBossKill; live.BossAssistNoticed -= onBossAssist; live.Emotions.Learned -= onEmotion;
             live.MeretReceived -= onMeret; live.MeretUseReceived -= onMeretUse; live.CurrencyTokenReceived -= onToken;
             live.SystemSoundReceived -= onSound; live.SmartPushReceived -= onPush;
             live.NewsNotificationReceived -= onNews; live.NoticeDialogReceived -= onNotice;
+            live.WebOpenReceived -= onWebOpen;
         };
     }
 
@@ -4608,6 +4645,7 @@ public partial class HudScene : Node, IUiStageHost
     {
         if (id == 0x4e21) { if (systemMenu == null || systemMenu.IsClosed) OpenSystemMenu(); else systemMenu.Close(); }
         else if (id == 0x4e3e) ToggleQuestLog();
+        else if (id == WebBrowserDialogController.UiId) ToggleWebBrowser();    // entries 14 / 36 "maver", key row 400015
         else if (id == 0x4e42) ToggleWorldMap();
         else if (id == 0x4e2d) ToggleInventory();
         else if (id == 0x4e97) ToggleBlackMarket();     // entry 18 "blackmarket", key row 400021
@@ -4978,8 +5016,8 @@ public partial class HudScene : Node, IUiStageHost
     /// The game menu design entry, UIGameMenuDialog::FUN_14193bbe0 (uigamemenudialog.cpp:1881): close the item design dialog when it is
     /// open, else open it when the terms were agreed, else the ugc terms box ("$s_msgbox_ugc_turms_content", type 0x1e, title
     /// "$s_msgbox_ugc_turms_title"; the movie resolves the keys). Its answer FUN_14193d8a0 (:2256) opens the dialog on button 0 and marks the
-    /// terms agreed. STILL-OPEN: the guide book and web buttons 2/3 of FUN_141900c80 (uicommon.cpp:1416) read client constants m_d358 /
-    /// m_d2f8 that are not decoded, and ResetUgcTermsAgreed (the ResetOpendUgcTerms user command) is not wired.
+    /// terms agreed, after <see cref="Ms2.Ui.Hud.UgcTermsGuide"/> (FUN_141900c80: buttons 2/3 open the story book and the web page and keep the
+    /// box). STILL-OPEN: ResetUgcTermsAgreed (the ResetOpendUgcTerms user command) is not wired.
     /// </summary>
     void ToggleUgcDesign()
     {
@@ -4987,13 +5025,25 @@ public partial class HudScene : Node, IUiStageHost
         if (ugcTermsAgreed) { OpenUgcItemEdit(); return; }
         var box = MessageBoxQueue.CreateWithCallback("$s_msgbox_ugc_turms_content", 0x1e, (button, _) =>
         {
+            bool close = NewUgcTermsGuide().Answer(button);
             if (button == 0) { OpenUgcItemEdit(); ugcTermsAgreed = true; }
-            return button is not (2 or 3);
+            return close;
         });
         box.Title = "$s_msgbox_ugc_turms_title";
         MessageBoxQueue.Show(box);
     }
     MovieDialog ugcItemEditMovie;
+
+    /// <summary>FUN_141900c80 for this hud: the UGCInfo constants, the cartoon dialog and the external browser.</summary>
+    Ms2.Ui.Hud.UgcTermsGuide NewUgcTermsGuide() => new()
+    {
+        StoryBookId = hudModel.Tables.UgcInfoStoryBookId,
+        DetailViewPage = hudModel.Tables.UgcInfoDetailViewPage ?? "",
+        ExpandUrlPrefix = WebBrowser.Service.ExpandUrlPrefix,
+        OpenExternal = WebBrowser.OpenExternal,
+        OpenBook = id => CartoonBookState.OpenBook(id, 0x22, 0, CartoonOpen ? cartoon : null, OpenCartoon),
+        CloseBookIfShown = id => { if (CartoonOpen && CartoonBookState.BookId == id) cartoon.Close(); },
+    };
 
     /// <summary>CBanTextChecker::FUN_140225630: the UGC item name check bounded by UgcNameLengthMin / UgcNameLengthMax; null when it passes.</summary>
     string UgcItemNameError(string text) =>

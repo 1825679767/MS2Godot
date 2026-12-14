@@ -233,6 +233,46 @@ public class CartoonBookTests
         Assert.That((book.BookId, book.Page, book.Layer, book.EntityLayer), Is.EqualTo((0, 0, CommonDepth.Dialog, 4)));
     }
 
+    /// <summary>A book opened at 0x22 (the UGC terms guide's, FUN_141900a90) loads over the modal message box; a packet open,
+    /// an open at the dialog layer and the state after the close stay with the dialogs.</summary>
+    [Test]
+    public void OnlyABookOpenedAtThePopupModalLayerGoesOverTheModalBox()
+    {
+        var t = Table((1, "sketchbook", new[] { 1, 2 }));
+        var book = new CartoonBook(() => t);
+        Assert.That(book.OverModal, Is.False, "the ctor's layer 0x19");
+        book.OnPacket(1, null, () => { });
+        Assert.That(book.OverModal, Is.False, "the book packet keeps the layer");
+        book.OpenBook(1, CommonDepth.Dialog, 4, null, () => { });
+        Assert.That(book.OverModal, Is.False);
+        book.OpenBook(1, 0x22, 0, null, () => { });
+        Assert.That((book.Layer, book.OverModal), Is.EqualTo((CommonDepth.PopupModal, true)));
+        book.Reset();
+        Assert.That(book.OverModal, Is.False, "the close gives layer 0x19 back");
+    }
+
+    /// <summary>FUN_1418dfb30 with the viewer already open: a layer other than 0 moves the open dialog there (RemoveFromLayer,
+    /// AddToLayer, SwapDepthLayer), so a book open with the dialogs goes over the modal box when the terms guide opens it at
+    /// 0x22, and the host hears of the move once; layer 0 keeps the open dialog where it is.</summary>
+    [Test]
+    public void AnOpenBookTheTermsGuideOpensMovesOverTheModalBox()
+    {
+        var t = Table((1, "sketchbook", new[] { 1, 2 }));
+        var book = new CartoonBook(() => t);
+        int moved = 0;
+        book.LayerChanged += () => moved++;
+        var v = new Recorder();
+        book.OnPacket(1, null, () => { });
+        Assert.That(book.OverModal, Is.False, "opened by the packet, with the dialogs");
+        book.OpenBook(1, 0x22, 0, v, () => Assert.Fail("an open viewer is not opened again"));
+        Assert.That((book.Layer, book.EntityLayer, book.OverModal, moved), Is.EqualTo((CommonDepth.PopupModal, 0, true, 1)));
+        Assert.That((v.Left, book.Page), Is.EqualTo(((int?)1, 1)), "and redrawn from the first page");
+        book.OpenBook(1, 0x22, 0, v, () => { });
+        Assert.That(moved, Is.EqualTo(1), "the same layer again is no move");
+        book.OpenBook(1, 0, 4, v, () => { });
+        Assert.That((book.Layer, book.EntityLayer, moved), Is.EqualTo((CommonDepth.PopupModal, 0, 1)), "layer 0 keeps the open dialog's layers");
+    }
+
     /// <summary>The pack read of a page image (CPackFile::Read): the entry with the locale folder before the file name when the
     /// archive has it, else the entry as given, else none.</summary>
     [Test]

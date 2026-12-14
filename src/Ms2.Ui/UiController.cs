@@ -154,14 +154,22 @@ public abstract class UiController
     public virtual bool PlaysDialogSound => true;
 
     /// <summary>m_c8 and m_d0 (UIDialog's ctor, uidialog.cpp:203-204: s_strDialogOpen "dialog_open", s_strDialogClose
-    /// "dialog_close"); no subclass ctor changes them.</summary>
+    /// "dialog_close").</summary>
     public const string OpenSound = "dialog_open", CloseSound = "dialog_close";
+
+    /// <summary>m_c8, the sound vfunc_65 plays on open: <see cref="OpenSound"/> unless a subclass ctor sets its own (UIWebBrowser's
+    /// ctor @0x141b4f220: "System_MaviewOpen").</summary>
+    protected virtual string DialogOpenSound => OpenSound;
+
+    /// <summary>m_d0, the sound the close plays: <see cref="CloseSound"/> unless a subclass ctor sets its own (UIWebBrowser:
+    /// "System_MaviewClose").</summary>
+    protected virtual string DialogCloseSound => CloseSound;
 
     /// <summary>vfunc_65 (uidialog.cpp:587), after the dialog is added to its layer: PlaySystemSound(m_c8, "") when its entity
     /// shows on load (m_58), it is not always on and its sound is on.</summary>
     internal void PlayOpenSound()
     {
-        if (VisibleOnLoad && !AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(OpenSound, Host?.Id);
+        if (VisibleOnLoad && !AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(DialogOpenSound, Host?.Id);
     }
 
     bool closeAtOnce;
@@ -521,7 +529,7 @@ public abstract class UiController
             StopDrag();
             LayerPlace = 0;            // FUN_141924190 (:378): RemoveFromLayer(this, m_e0)
             Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0);   // FUN_141924190 (uidialog.cpp:380)
-            if (!AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(CloseSound, Host?.Id);                   // (:382) PlaySystemSound(m_d0, "")
+            if (!AlwaysOn && PlaysDialogSound) UiSound.PlayDialog(DialogCloseSound, Host?.Id);                   // (:382) PlaySystemSound(m_d0, "")
         }
         if (!TweenEnabled || closeAtOnce)
         {

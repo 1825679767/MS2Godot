@@ -161,19 +161,28 @@ public class HomeInfoEditDialogTests
 
     [GameData]
     [Test]
-    public void TheVisitorsBookShowsTheHomesNameAndAsksForTheOwnersPage()
+    public void TheVisitorsBookShowsTheHomesNameAndOpensTheOwnersPageWithTheNewsToken()
     {
         var map = House(77, "Their home", "");
         var news = new List<(bool, int)>();
-        var c = new VisitorsBookDialogController { CubeMap = () => map };
+        var pages = new WebBrowserDialogTests.Pages();
+        var web = new WebBrowserService { Pages = pages };
+        web.ServerEnter("http://h:1", "", "");
+        var c = new VisitorsBookDialogController { CubeMap = () => map, ExpandUrlPrefix = web.ExpandUrlPrefix, Service = web };
         c.NewsRequested += (f, id) => news.Add((f, id));
         Load(c);
         Assert.That(Get(c, "m_homeOwnerName", "text"), Is.EqualTo("Their home"));
         Assert.That(news, Is.EqualTo(new[] { (true, 1) }));
-        Assert.That(c.PendingUrl, Is.EqualTo("maview:/Guestbook?s=77"));
+        Assert.That(c.PendingUrl, Is.EqualTo("http://h:1/Guestbook?s=77"), "uiupperhuddialog.cpp:1264: ExpandUrlPrefix");
         Assert.That(c.BrowserVisible, Is.True);
         Assert.That((VisitorsBookDialogController.UiId, c.TypeName), Is.EqualTo((0x4ed9, "VisitorsBookDialog")));
-        c.OpenUrl("https://example.com/book");
-        Assert.That((c.Url, c.PendingUrl), Is.EqualTo(("https://example.com/book", "")));
+        Assert.That(pages.Calls, Is.EqualTo(new[] { "show 1 True" }), "no page before the news token");
+        pages.Calls.Clear();
+        c.OpenUrl("tok");                                     // UIWebBrowserBase::vfunc_89: the news reply is the login token
+        Assert.That((c.Url, c.Token, c.PendingUrl), Is.EqualTo(("http://h:1/Guestbook?s=77", "tok", "")));
+        Assert.That(pages.Calls, Is.EqualTo(new[] { "open 1 http://h:1/Guestbook?s=77 tok 0", "size 1 560x700", "show 1 True" }));
+        pages.Calls.Clear();
+        c.Close();
+        Assert.That(pages.Calls, Is.EqualTo(new[] { "show 1 False", "close 1" }));
     }
 }

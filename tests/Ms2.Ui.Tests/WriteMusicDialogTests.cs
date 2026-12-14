@@ -503,6 +503,10 @@ public class WriteMusicDialogTests
         Assert.That(msg, Is.EqualTo(t.Common("s_ban_check_title_err_min_length").Replace("{0}", "3")));
         Assert.That(t.WriteMusicDetailWebPage, Is.Not.Null);
         TestContext.Out.WriteLine($"{set}: WriteMusicDetailWebPage=\"{t.WriteMusicDetailWebPage}\" WriteMusicStoryBookID={t.WriteMusicStoryBookId}");
+        // the UGC terms box's guide constants (constantsblocks.cpp:1502-1503)
+        Assert.That(t.UgcInfoDetailViewPage, Is.Not.Null);
+        TestContext.Out.WriteLine($"{set}: UGCInfoDetailViewPage=\"{t.UgcInfoDetailViewPage}\" UGCInfoStoryBookID={t.UgcInfoStoryBookId}"
+            + $" UGCAttention={t.UgcAttention} UGCInfringementCenter={t.UgcInfringementCenter}");
     }
 
     [TestCaseSource(nameof(Sets))]

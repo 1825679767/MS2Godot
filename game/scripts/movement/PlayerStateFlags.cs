@@ -50,6 +50,15 @@ public partial class Player
         };
     }
 
+    /// <summary>WorldService::GetLocalPlayer then PCBase::AddStateFlags / RemoveStateFlags: the own player's flags, when one is
+    /// in the field.</summary>
+    public static void SetOwnStateFlags(uint flags, bool on)
+    {
+        if (own is not { } p || !IsInstanceValid(p)) return;
+        if (on) p.AddStateFlags(flags);
+        else p.RemoveStateFlags(flags);
+    }
+
     public override void _ExitTree()
     {
         if (own == this) own = null;

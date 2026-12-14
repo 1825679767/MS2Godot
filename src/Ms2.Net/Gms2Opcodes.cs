@@ -213,6 +213,7 @@ static class Gms2Opcodes {
         [Inbound.BlackMarket] = 0x9A,
         [Inbound.MesoMarket] = 0x9B,
         [Inbound.TeamPvp] = 0x9C,          // upstream SendOp TeamPvp, after MesoMarket (KMS2 0x98-0x9A run +2 here)
+        [Inbound.WebOpen] = 0x9D,          // upstream SendOp WebOpen, after TeamPvp (KMS2 0x9B +2)
         [Inbound.Guild] = 0x8C,
         [Inbound.GroupChat] = 0x8D,
         [Inbound.RecallUser] = 0x8E,

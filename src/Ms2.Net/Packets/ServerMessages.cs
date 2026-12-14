@@ -40,6 +40,17 @@ public sealed record NewsNotification(byte Mode, string Url, bool InGame, int Ty
     }
 }
 
+/// <summary>Inbound WebOpen (CSceneStateGame::OnWebOpen @0x141733140, scenestategame.cpp:3743): u8 type, unicode address.
+/// Type 0 opens the address in the external browser, 1 in the ranking dialog or the maview browser, 2 in the adventure bar
+/// browser (<c>Ms2.Ui.Hud.WebOpenRouter</c>). The server fork has no writer.</summary>
+public sealed record WebOpenMessage(byte Type, string Url) {
+    public static WebOpenMessage Read(ByteReader r) {
+        var m = new WebOpenMessage(r.ReadByte(), r.ReadUnicodeString());
+        r.ExpectEnd("WebOpen");
+        return m;
+    }
+}
+
 /// <summary>Inbound SmartPush (CSceneStateGame::OnSmartPush, scenestategame.cpp:7335): bool positional; true reads i32 x, i32 y
 /// for the push marker; false reads a u8 mode, and mode 1 opens the smart push list while any other mode reads an i32
 /// string id shown as a centre notice. The server fork has no writer.</summary>

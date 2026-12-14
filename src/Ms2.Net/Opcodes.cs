@@ -135,6 +135,7 @@ public enum Inbound : ushort {
     MeretUse = 0x117,           // RecvOp MeretUse: CSceneStateGame::OnMeretUse (scenestategame.cpp:7053)
     UiText = 0x94,              // RecvOp UiText: CSceneStateGame::FUN_141731190 (scenestategame.cpp:7878)
     NewsNotification = 0x9F,    // RecvOp NewsNotification: CSceneStateGame::OnNewsNotification (scenestategame.cpp:3789)
+    WebOpen = 0x9B,             // RecvOp WebOpen (commonfiles/opcodes.h:163): CSceneStateGame::OnWebOpen (scenestategame.cpp:3743); GMS2 0x9D
     PlaySystemSound = 0xC3,     // RecvOp PlaySystemSound: CSceneStateGame::OnPlaySystemSound (scenestategame.cpp:4389)
     RecallScroll = 0xBC,        // RecvOp RecallScroll (commonfiles/opcodes.h:195): CSceneStateGame::OnRecallScroll (scenestategame.cpp:8038)
     UserConditionEvent = 0xBD,  // RecvOp UserConditionEvent (commonfiles/opcodes.h:196): UISystemMailNotifyDialog::FUN_1412a53e0 (scenestategame.cpp:1783)

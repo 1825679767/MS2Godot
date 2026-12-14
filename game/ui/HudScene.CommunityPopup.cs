@@ -26,7 +26,7 @@ public partial class HudScene
         {
             LoadMovie = LoadCommunityPopup,
             UnloadMovie = UnloadCommunityPopup,
-            OpenUrl = WebBrowser.Navigate,      // UIWebBrowserPopup (0x4f40) Navigate(url, 1)
+            OpenUrl = NavigatePopup,   // UIWebBrowserPopup (0x4f40) Navigate(url, 1)
         };
         if (communityPopup != null && !IsInstanceValid(communityPopup)) communityPopup = null;
         if (CommunityPopup.IsOpen && communityPopup == null) LoadCommunityPopup();

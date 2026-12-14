@@ -53,8 +53,16 @@ public sealed class CartoonBook
     /// <summary>m_2c: the CommonDepth layer the next open loads into (<see cref="CommonDepth.Dialog"/> from the UIDialog ctor).</summary>
     public int Layer { get; private set; } = CommonDepth.Dialog;
 
+    /// <summary>The next open loads at <see cref="CommonDepth.PopupModal"/> or above: over a modal message box (depth 25),
+    /// as the UGC terms guide's book (layer 0x22, uicommon.cpp:1370-1380) is.</summary>
+    public bool OverModal => Layer >= CommonDepth.PopupModal;
+
     /// <summary>m_e0: the entity manager layer the next open joins (4 from the UIDialog ctor).</summary>
     public int EntityLayer { get; private set; } = 4;
+
+    /// <summary>The open dialog moved to another layer (<see cref="OpenBook"/> on an open viewer): its host puts the loaded
+    /// movie where <see cref="OverModal"/> now says.</summary>
+    public event Action LayerChanged;
 
     StoryBookTable.Data Book => books()?.GetData(BookId);
 
@@ -83,17 +91,28 @@ public sealed class CartoonBook
 
     /// <summary>
     /// FUN_1418dfb30 (:690), the open other dialogs ask for (the UGC info and guide buttons, the music composer): book 0
-    /// refuses. An open dialog takes the book from page 0 and redraws; a closed one keeps the layers for its open
-    /// (m_e0 = <paramref name="entityLayer"/>, m_2c = <paramref name="layer"/>) and is opened. STILL-OPEN: with the dialog open
-    /// and <paramref name="layer"/> not 0 the client moves it (RemoveFromLayer(m_e0), AddToLayer(<paramref name="entityLayer"/>),
-    /// SwapDepthLayer(<paramref name="layer"/>)); the port has no move of a loaded dialog between layers, so it stays where it is.
+    /// refuses. An open dialog takes the book from page 0 and redraws; with <paramref name="layer"/> not 0 it is first moved
+    /// there (RemoveFromLayer(m_e0), AddToLayer(<paramref name="entityLayer"/>), SwapDepthLayer(<paramref name="layer"/>)). The
+    /// client leaves m_e0 / m_2c as they were on this path; the port keeps the new layers so the HUD can place the movie, and
+    /// <see cref="LayerChanged"/> tells the host when the layer differs. A closed one keeps
+    /// the layers for its open (m_e0 = <paramref name="entityLayer"/>, m_2c = <paramref name="layer"/>) and is opened.
     /// </summary>
     public bool OpenBook(int bookId, int layer, int entityLayer, ICartoonPages open, Action openDialog)
     {
         if (bookId == 0) return false;
         BookId = bookId;
         Page = 0;
-        if (open != null) Show(open);
+        if (open != null)
+        {
+            if (layer != 0)
+            {
+                bool moved = layer != Layer;
+                EntityLayer = entityLayer;
+                Layer = layer;
+                if (moved) LayerChanged?.Invoke();
+            }
+            Show(open);
+        }
         else
         {
             EntityLayer = entityLayer;

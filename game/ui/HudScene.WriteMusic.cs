@@ -74,10 +74,9 @@ public partial class HudScene
             Session = writeMusic, Table = t.Instruments,
             CheckTitle = title => checker.CheckMusicTitle(title, out var msg) != 0 ? msg ?? "" : null,
             ClipboardSet = SystemClipboard.Instance.SetText,                  // GFxManager SetClipboardText (:541)
-            // ExpandUrlPrefix is not ported: the constant goes out as given (a plain address is unchanged by it); the KMS data's
-            // "maview:/News/..." needs the launcher's maview address (SetMaviewUrl), which this client has none of, so it opens nothing
             WebPageUrl = t.WriteMusicDetailWebPage ?? "",
-            OpenUrl = WebBrowser.OpenExternal,                                 // FUN_1418fe1c0
+            // onClickHelpWebPage (uiwritemusicdialog.cpp:486): ExpandUrlPrefix, then FUN_1418fe1c0
+            OpenUrl = url => WebBrowser.OpenExternal(WebBrowser.Service.ExpandUrlPrefix(url)),
             StoryBookId = t.WriteMusicStoryBookId,
             OpenBook = id => CartoonBookState.OpenBook(id, 0x22, c.EntityLayer, CartoonOpen ? cartoon : null, OpenCartoon),
             CloseStoryBook = id => { if (CartoonOpen && CartoonBookState.BookId == id) cartoon.Close(); },

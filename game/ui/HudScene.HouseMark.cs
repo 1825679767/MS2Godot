@@ -68,7 +68,12 @@ public partial class HudScene
             ToggleContract = group => { if (Net.LiveSession.Instance?.FieldId is int f) ToggleRealEstate(group, f); },
             TermsBox = (text, title, ok) =>
             {
-                var box = MessageBoxQueue.CreateWithCallback(text, 0x1e, (r, _) => { if (r == 0) ok(); return true; });
+                var box = MessageBoxQueue.CreateWithCallback(text, 0x1e, (r, _) =>
+                {
+                    bool close = NewUgcTermsGuide().Answer(r);   // OnTermsResult (uihousemark.cpp:577): FUN_141900c80, then the action on 0
+                    if (r == 0) ok();
+                    return close;
+                });
                 box.Title = title;
                 MessageBoxQueue.Show(box);
             },

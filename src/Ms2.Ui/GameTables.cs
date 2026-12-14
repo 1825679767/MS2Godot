@@ -170,6 +170,19 @@ public sealed partial class GameTables
         RideeCameraMinDistance = k.Float("UgcshopRideeCameraMinDistance", RideeCameraMinDistance);
         RideeCameraZoomVelocity = k.Float("UgcshopRideeCameraZoomVelocity", RideeCameraZoomVelocity);
         WriteMusicStoryBookId = k.Int("WriteMusicStoryBookID", WriteMusicStoryBookId);
+        UgcInfoDetailViewPage = k.String("UGCInfoDetailViewPage", UgcInfoDetailViewPage);
+        UgcInfoStoryBookId = k.Int("UGCInfoStoryBookID", UgcInfoStoryBookId);
+        UgcAttention = k.Int("UGCAttention", UgcAttention);
+        UgcInfringementCenter = k.Int("UGCInfringementCenter", UgcInfringementCenter);
+        WebBrowserSizeWidthMin = k.Int("WebBrowserSizeWidthMin", WebBrowserSizeWidthMin);
+        WebBrowserSizeWidthMax = k.Int("WebBrowserSizeWidthMax", WebBrowserSizeWidthMax);
+        WebBrowserSizeHeightMin = k.Int("WebBrowserSizeHeightMin", WebBrowserSizeHeightMin);
+        WebBrowserSizeHeightMax = k.Int("WebBrowserSizeHeightMax", WebBrowserSizeHeightMax);
+        WebBrowserEnableSizingButton = k.Bool("WebBrowserEnableSizingButton", WebBrowserEnableSizingButton);
+        WebBrowserPopupSizeWidthMin = k.Int("WebBrowserPopupSizeWidthMin", WebBrowserPopupSizeWidthMin);
+        WebBrowserPopupSizeWidthMax = k.Int("WebBrowserPopupSizeWidthMax", WebBrowserPopupSizeWidthMax);
+        WebBrowserPopupSizeHeightMin = k.Int("WebBrowserPopupSizeHeightMin", WebBrowserPopupSizeHeightMin);
+        WebBrowserPopupSizeHeightMax = k.Int("WebBrowserPopupSizeHeightMax", WebBrowserPopupSizeHeightMax);
         MusicListenInRadius = k.Float("MusicListenInRadius", MusicListenInRadius);
         MusicListenOutRadius = k.Float("MusicListenOutRadius", MusicListenOutRadius);
         WeddingInvitationMeso = k.Long("WeddingInvitationMeso", WeddingInvitationMeso);
@@ -835,6 +848,23 @@ public sealed partial class GameTables
     }
 
     public int WriteMusicStoryBookId;
+    /// <summary>ClientConstants UGCInfoDetailViewPage and UGCInfoStoryBookID (Define defaults "http://maplestory2.nexon.com/" and 0,
+    /// unit_1402ab440_constantsblocks.cpp:1502-1503): the UGC terms box's web page and story book (<see cref="Hud.UgcTermsGuide"/>).</summary>
+    public string UgcInfoDetailViewPage = "http://maplestory2.nexon.com/";
+    public int UgcInfoStoryBookId;
+    /// <summary>ClientConstants UGCAttention (+0xdf30) and UGCInfringementCenter (+0xdf88) (Define defaults 1 and 1,
+    /// unit_1402ab440_constantsblocks.cpp:1537-1538): the UGC terms box shows its story book and web page buttons when they are set
+    /// (CMsgBoxData::FillUgcNoticeObj @0x141a058c0, MessageBoxUgcTerms.setBoxType).</summary>
+    public int UgcAttention = 1, UgcInfringementCenter = 1;
+    /// <summary>ClientConstants WebBrowserSizeWidthMin / WidthMax / HeightMin / HeightMax and WebBrowserEnableSizingButton (Define
+    /// defaults 438, 1700, 708, 1003 and true, unit_1402ab440_constantsblocks.cpp:1114-1118): the web browser window's small and large
+    /// sizes and whether its size buttons show (UIWebBrowser::OnLoadInit @0x141b4f690).</summary>
+    public int WebBrowserSizeWidthMin = 438, WebBrowserSizeWidthMax = 1700, WebBrowserSizeHeightMin = 708, WebBrowserSizeHeightMax = 1003;
+    public bool WebBrowserEnableSizingButton = true;
+    /// <summary>ClientConstants WebBrowserPopupSizeWidthMin / WidthMax / HeightMin / HeightMax (Define defaults 800, 850, 1000, 1003,
+    /// unit_1402ab440_constantsblocks.cpp:1123-1126): the pop-up browser's sizes (UIWebBrowserPopup::OnLoadInit @0x140fc1ee0).</summary>
+    public int WebBrowserPopupSizeWidthMin = 800, WebBrowserPopupSizeWidthMax = 850, WebBrowserPopupSizeHeightMin = 1000,
+        WebBrowserPopupSizeHeightMax = 1003;
     /// <summary>ClientConstants MusicListenInRadius / MusicListenOutRadius (Define defaults 900 and 2200,
     /// unit_1402ab440_constantsblocks.cpp:1506-1507): CInstrumentManager::UpdateVolume distance falloff (instrumentmanager.cpp:1294-1340).</summary>
     public float MusicListenInRadius = 900f, MusicListenOutRadius = 2200f;
