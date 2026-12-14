@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-using System.Linq;
 using Ms2.Net.Replay;
 using Ms2.Net.Wire;
 using NUnit.Framework;
@@ -14,45 +11,50 @@ namespace Ms2.Net.Tests;
 /// SkillSync for an npc: the KMS2 ones only for players, the GMS2 ones none at all (the servers too send it only from a
 /// player's own skill packet). A sync of
 /// another cast than the held one starts it as SkillUse does, and the npc cast path already plays nothing for a cast it has
-/// recorded (NpcLayer.CastRecorded), so the held-cast update is never reached by an npc. Ignored without MS2_SNIFFS.
+/// recorded (NpcLayer.CastRecorded), so the held-cast update is never reached by an npc. The census reads the data set's npc
+/// rows (<see cref="RetailNpcSniffs"/>), so the bosses' casts count and a sync of an actor the field does not hold fails it.
+/// Ignored without MS2_SNIFFS.
 /// </summary>
+[DataFixture]
 public class NpcSkillSyncCensusTests
 {
-    [TestCase("kms2"), TestCase("gms2")]
-    public void RetailNeverSendsAnNpcSkillSync(string set)
+    [Test, GameData]
+    public void RetailNeverSendsAnNpcSkillSync()
     {
-        string root = Environment.GetEnvironmentVariable("MS2_SNIFFS");
-        if (string.IsNullOrEmpty(root)) Assert.Ignore("MS2_SNIFFS needed");
-        string dir = Path.Combine(root, set + "-sniffs");
-        if (!Directory.Exists(dir)) Assert.Ignore($"MS2_SNIFFS has no {set}-sniffs folder");
-        var profile = set == "gms2" ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
-        int files = 0, npcUse = 0, npcSync = 0, pcSync = 0, rawSync = 0;
-        foreach (var path in Directory.GetFiles(dir, "*.msb", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+        using var sniffs = new RetailNpcSniffs();
+        int files = 0, npcUse = 0, bossUse = 0, npcSync = 0, pcSync = 0, unknownSync = 0, rawSync = 0;
+        foreach (var f in sniffs.Files())
         {
-            MsbFile f;
-            try { f = MsbFile.Read(path); } catch (Exception) { continue; }
-            if (set == "kms2" && f.Build < 2520) continue;
             files++;
-            var t = new FieldTracker { Profile = profile };
+            var t = sniffs.Tracker();
             foreach (var p in f.Packets)
             {
                 if (!p.ServerToClient) continue;
-                if (profile.TryInbound(p.Opcode, out var op) && op == Inbound.SkillSync) rawSync++;
-                try { t.Inbound(new RawPacket(p.Opcode, p.Data)); } catch (Exception) { continue; }
+                if (sniffs.Profile.TryInbound(p.Opcode, out var op) && op == Inbound.SkillSync) rawSync++;
+                if (!sniffs.Feed(t, p)) continue;
                 while (t.Events.TryDequeue(out var e))
                 {
-                    if (e is SkillUsedEvent u && t.NpcIdOf(u.Use.ActorId) != 0) npcUse++;
+                    if (e is SkillUsedEvent u && t.NpcIdOf(u.Use.ActorId) is var useNpc && useNpc != 0)
+                    {
+                        npcUse++;
+                        if (sniffs.IsBoss(useNpc)) bossUse++;
+                    }
                     else if (e is SkillSyncedEvent s)
                     {
                         if (t.NpcIdOf(s.Sync.ActorId) != 0) npcSync++;
-                        else pcSync++;
+                        else if (t.HasActor(s.Sync.ActorId)) pcSync++;
+                        else unknownSync++;
                     }
                 }
             }
         }
-        TestContext.Out.WriteLine($"{set}: {files} sniffs, npc SkillUse {npcUse}, SkillSync packets {rawSync}: npc {npcSync}, player {pcSync}");
+        TestContext.Out.WriteLine($"{sniffs.Set}: {files} sniffs, {sniffs.AddNpcFail} FieldAddNpc unread, npc SkillUse {npcUse} ({bossUse} boss), " +
+            $"SkillSync packets {rawSync}: npc {npcSync}, player {pcSync}, unknown actor {unknownSync}");
+        Assert.That(sniffs.AddNpcFail, Is.Zero, "FieldAddNpc packets that did not read");
         Assert.That(npcUse, Is.GreaterThan(0), "the sniffs hold npc casts");
-        Assert.That(npcSync + pcSync, Is.EqualTo(rawSync), "every SkillSync packet read");
+        Assert.That(bossUse, Is.GreaterThan(0), "the sniffs hold boss casts");
+        Assert.That(npcSync + pcSync + unknownSync, Is.EqualTo(rawSync), "every SkillSync packet read");
+        Assert.That(unknownSync, Is.Zero, "a SkillSync of an actor the field does not hold");
         Assert.That(npcSync, Is.Zero, "an npc SkillSync in retail");
     }
 }

@@ -1,8 +1,4 @@
-using Ms2.Formats.Pack;
-using Ms2.Formats.World;
-using Ms2.Net.Packets;
 using Ms2.Net.Replay;
-using Ms2.Net.Wire;
 using NUnit.Framework;
 
 namespace Ms2.Net.Tests;
@@ -56,30 +52,19 @@ public class NpcScaleRateTests
     [Test, GameData]
     public void RetailPetsRunAtTheirRowsScale()
     {
-        string root = Environment.GetEnvironmentVariable("MS2_SNIFFS");
-        if (string.IsNullOrEmpty(root)) Assert.Ignore("MS2_SNIFFS needed");
-        string set = DataSets.Name == "gms2" ? "gms2" : "kms2";
-        string dir = Path.Combine(root, set + "-sniffs");
-        if (!Directory.Exists(dir)) Assert.Ignore($"MS2_SNIFFS has no {set}-sniffs folder");
-        using var packs = new PackSet(DataSets.Dir());
-        var table = new NpcTable(packs);
-        var profile = set == "gms2" ? ProtocolProfile.Gms2 : ProtocolProfile.Kms2525;
+        using var sniffs = new RetailNpcSniffs();
         int pets = 0, noRow = 0, rowScaleNot1 = 0, otherRate = 0, ownScale = 0;
-        foreach (var path in Directory.GetFiles(dir, "*.msb", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+        foreach (var f in sniffs.Files())
         {
-            MsbFile f;
-            try { f = MsbFile.Read(path); } catch (Exception) { continue; }
-            if (set == "kms2" && f.Build < 2520) continue;
-            var t = new FieldTracker { Profile = profile, NpcLayoutOf = id => { var r = table.Find(id); return r == null ? default : new NpcLayout(r.IsBoss, r.HasDamagedHpBarTag); } };
+            var t = sniffs.Tracker();
             foreach (var p in f.Packets)
             {
-                if (!p.ServerToClient) continue;
-                try { t.Inbound(new RawPacket(p.Opcode, p.Data)); } catch (Exception) { continue; }
+                if (!p.ServerToClient || !sniffs.Feed(t, p)) continue;
                 while (t.Events.TryDequeue(out var e))
                 {
                     if (e is not NpcAddedEvent { Pet: { } pet }) continue;
                     pets++;
-                    var row = table.Find(pet.NpcId);
+                    var row = sniffs.Npcs.Find(pet.NpcId);
                     if (row == null) { noRow++; continue; }
                     float ac = pet.ScaleAc(row.Scale);
                     if (row.Scale != 1f) rowScaleNot1++;
@@ -88,7 +73,7 @@ public class NpcScaleRateTests
                 }
             }
         }
-        TestContext.Out.WriteLine($"{set}: {pets} FieldAddPet, {noRow} without a row, {rowScaleNot1} with a row scale other than 1, " +
+        TestContext.Out.WriteLine($"{sniffs.Set}: {pets} FieldAddPet, {noRow} without a row, {rowScaleNot1} with a row scale other than 1, " +
             $"{ownScale} at a scale other than the row's, {otherRate} whose CPet rate is not PCBase's");
         Assert.That(pets, Is.GreaterThan(0), "the sniffs hold pets");
         Assert.That(otherRate, Is.GreaterThan(0), "pets whose Run_ speed PCBase's rate gets wrong");
