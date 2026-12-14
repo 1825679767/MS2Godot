@@ -255,8 +255,9 @@ public partial class HudScene : Node, IUiStageHost
         if (ScenePadKind() is { } kind) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(kind());
     }
 
-    /// <summary>The pad kind the game scene checks the pad rows against (<see cref="EnterScenePad"/>), null with the pad option off.</summary>
-    Func<int> ScenePadKind() => GameOptions.GamePad.Use ? () => GameOptionHost.DetectPadKind(PadFeature()) : null;
+    /// <summary>The pad kind the game scene checks the pad rows against (<see cref="EnterScenePad"/>), null while the pad is not read
+    /// (<see cref="Ms2Godot.Movement.PadPoll.Enabled"/>: the pad option, or the --gamepad switch, which reads the pad as the option does).</summary>
+    Func<int> ScenePadKind() => Ms2Godot.Movement.PadPoll.Enabled ? () => GameOptionHost.DetectPadKind(PadFeature()) : null;
 
     /// <summary>A pad joining or leaving with the pad on: the kind can change (DetectGamePad runs on every device change), so the pad
     /// rows are checked against it again (<see cref="Ms2.Ui.KeyTable.LoadDefaultPadKeysIfUnset"/>: a PlayStation pad plugged in after
@@ -265,7 +266,7 @@ public partial class HudScene : Node, IUiStageHost
 
     void OnJoyConnection(long device, bool connected)
     {
-        if (GameOptions.GamePad.Use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        if (Ms2Godot.Movement.PadPoll.Enabled) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
     }
 
     /// <summary>SetGamepadEnabled's HUD calls: MainPlayerInfo ChangeSkillSlot, then UpperHud SetGamePadMode.</summary>
@@ -1160,6 +1161,7 @@ public partial class HudScene : Node, IUiStageHost
         GameOptions.GamepadSearchNotice += OnGamepadSearchNotice;
         // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
         if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
+        Ms2Godot.Movement.PadPoll.Watch();   // the pads' mapping and connect lines, also with the pad option off
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
@@ -4305,6 +4307,7 @@ public partial class HudScene : Node, IUiStageHost
             // GetKeyName's game pad icons: feature 0xb5 and GetPadKindName's pad kind
             PadFeature = PadFeature,
             PadKind = () => GameOptionHost.DetectPadKind(PadFeature()),
+            PadCheckLog = static line => GD.Print(line),
         };
         // GetKeyTable() and GetGamepadState(CGameOption)->m_bUse: the prompts outside a dialog name this table's keys, the
         // pad's while the pad option is on (the option, not PadPoll, so the prompts agree with SlotExpand and GamePadMode)
