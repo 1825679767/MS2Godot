@@ -277,4 +277,20 @@ public class ChangeJobTests
         Assert.That(t.Rows, Is.Not.Empty);
         Assert.That(withTalk, Is.GreaterThan(0), "a job row's start quest has the talk the button opens");
     }
+
+    /// <summary>ShowJobChangeNotice's decision: with quest data the talk begins without an npc on the quest's start npc; without it
+    /// nothing begins. (Before the fix the button only logged.)</summary>
+    [Test]
+    public void TheNoticeBeginsTheStartQuestTalkOnTheQuestsStartNpc()
+    {
+        var begun = new List<(int Quest, int Npc)>();
+        var data = new Ms2.Quest.QuestData { StartNpc = 11000111 };
+        bool Begin(int q, int npc) { begun.Add((q, npc)); return true; }
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100010, q => q == 50100010 ? data : null, Begin), Is.True);
+        Assert.That(begun, Is.EqualTo(new[] { (50100010, 11000111) }));
+        begun.Clear();
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100020, q => q == 50100010 ? data : null, Begin), Is.False, "no quest data: nothing begins");
+        Assert.That(begun, Is.Empty);
+        Assert.That(ChangeJobDialogController.StartQuestTalk(50100010, _ => data, (_, _) => false), Is.False, "no talk 100: the begin refuses");
+    }
 }

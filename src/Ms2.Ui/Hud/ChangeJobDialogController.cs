@@ -35,6 +35,11 @@ public sealed class ChangeJobDialogController : UiController
     /// <summary>ShowJobChangeNotice(GetStartQuestId(m_nJobCode)) @0x140bd89d0: the quest whose talk 100 starts.</summary>
     public event Action<int> JobChangeNotice;
 
+    /// <summary>ShowJobChangeNotice's body (@0x140bd89d0): GetQuestData(quest), then BeginTalkWithoutNpc(script, the start npc m_2e8, 4, 0)
+    /// (the begin finds the quest's talk 100 itself). No quest data does nothing. Returns whether the talk began.</summary>
+    public static bool StartQuestTalk(int quest, Func<int, Ms2.Quest.QuestData> questData, Func<int, int, bool> beginWithoutNpc)
+        => questData(quest) is { } qd && beginWithoutNpc(quest, qd.StartNpc);
+
     /// <summary>m_nJobCode: the sub job the window was filled for (0 before).</summary>
     public int JobCode { get; private set; }
 

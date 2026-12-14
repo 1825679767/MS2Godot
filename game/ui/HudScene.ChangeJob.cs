@@ -124,9 +124,9 @@ public partial class HudScene
         // BeginTalkWithoutNpc(script, the start npc m_2e8, 4, 0); no quest data or no talk 100 does nothing
         c.JobChangeNotice += quest =>
         {
-            if (World.NpcTalk.ClientQuests(assets.Packs).Quest(quest) is not { } qd) return;
-            bool begun = World.NpcTalk.Current?.BeginTalkWithoutNpc(quest, qd.StartNpc) == true;
-            GD.Print($"change job: start quest {quest}'s talk 100 {(begun ? "begun" : "not begun")} (npc {qd.StartNpc})");
+            var qd = World.NpcTalk.ClientQuests(assets.Packs).Quest(quest);
+            bool begun = ChangeJobDialogController.StartQuestTalk(quest, _ => qd, (q, npc) => World.NpcTalk.Current?.BeginTalkWithoutNpc(q, npc) == true);
+            if (qd != null) GD.Print($"change job: start quest {quest}'s talk 100 {(begun ? "begun" : "not begun")} (npc {qd.StartNpc})");
         };
         c.Unloaded += () => { changeJobMovie?.Host.Unload(); changeJobMovie?.QueueFree(); changeJobMovie = null; };
         var m = changeJobMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
