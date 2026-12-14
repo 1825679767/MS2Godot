@@ -55,7 +55,7 @@ public sealed class DungeonRoomHooks
     /// <summary>CGameRule::FUN_14047b300(roomId, groupType) (RefreshRewardPreview :976): the custom drop boxes of the running dungeon
     /// bonus reward events (<see cref="DungeonRoomEventValues.EventBoxIds"/>); none without the hook.</summary>
     public Func<uint, int, List<uint>> EventBoxIds;
-    /// <summary>CInputKeyHandler::IsKeyDown(key, true, 0) for a client key id (RefreshRewardPreview's keys 0x2a and 0x1d, :985); none held without the hook.</summary>
+    /// <summary>CInputKeyHandler::IsKeyDown(key, true, 0) for a client key id (RefreshRewardPreview's keys 0x2a and 0x1d, :985): whether the key is held; the panel applies the debug-only gate. None held without the hook.</summary>
     public Func<int, bool> KeyDown;
     /// <summary>CGameEventValueDungeonHelperBonus::GetBonus (RefreshFindHelper :841, (unsigned) > 0, so any bonus but 0 shows m_dungeonHelpEvent;
     /// <see cref="DungeonRoomEventValues.HelperBonus"/>).</summary>
@@ -711,7 +711,8 @@ public sealed class DungeonRoomInfoPanel
     /// The box path counts job group 1 as 10 (:974) and also lists the items of each round of the room's round group
     /// (RewardContentsTable::GetReward at the room's dungeon level, each item kept by its percent roll, as the client rolls it on every open).
     /// With the keys 0x2a and 0x1d both held (<see cref="DungeonRoomHooks.KeyDown"/>) the preview row is dropped and the box path is taken
-    /// (:984-987; the client does not test for a developer). A tradable entry's item has its trade count set to 0
+    /// (:984-987). Each key is read with CInputKeyHandler::IsKeyDown(key, true, 0), whose bDebugOnly flag answers false while the debug mode
+    /// is off (unit_14116d540_inputkeyhandler.cpp:180, <see cref="InputKeyHandler.IsKeyDown"/>), so a normal player never takes the box path. A tradable entry's item has its trade count set to 0
     /// (SetTransferCount(0), :1040; <see cref="Item.MadeTransferCount"/>), so its tooltip shows the made item's trade lines with no count left.
     /// </summary>
     void RefreshRewardPreview()
@@ -720,7 +721,7 @@ public sealed class DungeonRoomInfoPanel
         slotBinder.Clear();
         if (owner.LocalPlayer() is not { } me || Room == null) return;
         var tables = Model.Tables;
-        bool boxes = Hooks.KeyDown is { } down && down(0x2a) && down(0x1d);                       // :984-987 spPreview.AssignRaw(NULL)
+        bool boxes = Hooks.KeyDown is { } down && InputKeyHandler.IsKeyDown(down(0x2a), true) && InputKeyHandler.IsKeyDown(down(0x1d), true);   // :984-987 spPreview.AssignRaw(NULL)
         var items = PreviewItems(tables, Room, owner.LocalJobGroup(), me.Level, Hooks.EventBoxIds?.Invoke(Room.Id, Room.GroupType), boxes);
         for (int i = 0; i < rewardItems.Length; i++)
         {

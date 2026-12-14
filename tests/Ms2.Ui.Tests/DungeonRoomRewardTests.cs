@@ -293,12 +293,13 @@ public class DungeonRoomRewardTests
     }
 
     /// <summary>
-    /// Both of the keys 0x2a and 0x1d held (RefreshRewardPreview :984-987) drop the preview row: every room that has one lists what the box
-    /// path lists (its drop boxes' unique items and its round rewards), not the row's items.
+    /// The box path (RefreshRewardPreview :984-987 with the preview row dropped): every room that has a preview row lists what its drop boxes'
+    /// unique items and round rewards hold, not the row's items. The keys and the debug gate that choose this path are tested through the
+    /// panel, in <see cref="DungeonRoomRewardSlotTests"/>.
     /// </summary>
     [Test]
     [GameData]
-    public void HoldingTheTwoKeysListsTheBoxPathInsteadOfThePreviewRow()
+    public void TheBoxPathListsWhatTheBoxesAndRoundsHoldInsteadOfThePreviewRow()
     {
         var t = Tables();
         t.RewardContents.PercentRoll = _ => true;
@@ -331,17 +332,17 @@ public class DungeonRoomRewardTests
     }
 
     /// <summary>
-    /// SetTransferCount(0) on a tradable entry's item (:1040) acts on the transfer block every made CItem has (CItemTransfer::InitFromItem
-    /// through FUN_140523c40), so a made item's tooltip has its trade lines. Every item the rooms list: the made item's tooltip has the
-    /// "notExchange" text, and for a counted transfer type (3 and 5) the count set to 0 changes it from the made item's own count of 1.
+    /// Every made CItem has a transfer block (CItemTransfer::InitFromItem through FUN_140523c40), so a made item's tooltip has its trade
+    /// lines. Every item the rooms list: the made item's tooltip has the "notExchange" text. The tradable entry's count of 0 (:1040) is
+    /// checked through the panel, in <see cref="DungeonRoomRewardSlotTests"/>.
     /// </summary>
     [Test]
     [GameData]
-    public void AMadeItemsTooltipHasTradeLinesAndTheTradableCountIsZero()
+    public void AMadeItemsTooltipHasTradeLines()
     {
         var t = Tables();
         var model = new UiModel(t);
-        int items = 0, counted = 0, tradable = 0;
+        int items = 0, counted = 0;
         var seen = new HashSet<int>();
         foreach (var room in t.DungeonRooms.RoomList)
             foreach (bool boxes in new[] { false, true })
@@ -355,18 +356,9 @@ public class DungeonRoomRewardTests
                     items++;
                     if (item.Data.IsPetItem) continue;          // the dismantle check is not ported: the member is left out
                     Assert.That(tip.Data.ContainsKey("notExchange"), Is.True, "item " + entry.ItemId + " (transfer type " + item.Data.TransferType + ")");
-                    if (item.Data.TransferType is 3 or 5)
-                    {
-                        counted++;
-                        var zero = Item.Create(t.Items, entry.ItemId, entry.Rank);
-                        zero.MadeTransferCount = 0;
-                        var tip0 = new ItemTooltip(model, 0x200);
-                        tip0.Fill(zero);
-                        Assert.That(tip0.Data["notExchange"], Is.Not.EqualTo(tip.Data["notExchange"]), "item " + entry.ItemId + ": no count left vs the made count of 1");
-                    }
-                    if (entry.Tradable) tradable++;
+                    if (item.Data.TransferType is 3 or 5) counted++;
                 }
-        TestContext.Out.WriteLine($"made items listed by the rooms: {items}, counted transfer types: {counted}, tradable entries: {tradable}");
+        TestContext.Out.WriteLine($"made items listed by the rooms: {items}, counted transfer types: {counted}");
         if (items == 0) Assert.Ignore("this data lists no items");
     }
 

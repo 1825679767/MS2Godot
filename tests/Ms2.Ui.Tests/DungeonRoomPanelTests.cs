@@ -23,7 +23,7 @@ public class DungeonRoomPanelTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static GameTables Tables()
+    internal static GameTables Tables()
     {
         var d = DataSets.Dir();
         packs ??= new PackSet(d);
@@ -31,7 +31,7 @@ public class DungeonRoomPanelTests
         return tables ??= new GameTables(packs, "en");
     }
 
-    sealed class Env
+    internal sealed class Env
     {
         public readonly List<string> Notices = new(), NoticeTexts = new();
         public readonly List<IOutPacket> Sent = new();
@@ -44,7 +44,7 @@ public class DungeonRoomPanelTests
         public DungeonRoomInfoPanel Panel => C.Panel;
     }
 
-    static Env Make(DungeonRoomData room, ushort level = 60, uint gear = 0, PartyBook book = null, Action<Env> before = null, int portal = 0)
+    internal static Env Make(DungeonRoomData room, ushort level = 60, uint gear = 0, PartyBook book = null, Action<Env> before = null, int portal = 0)
     {
         var t = Tables();
         var e = new Env();
@@ -70,7 +70,7 @@ public class DungeonRoomPanelTests
         return e;
     }
 
-    static DungeonRoomTable Rooms() => Tables().DungeonRooms;
+    internal static DungeonRoomTable Rooms() => Tables().DungeonRooms;
 
     static DungeonRoomData Room(Func<DungeonRoomData, bool> pred, string what)
     {
@@ -960,7 +960,7 @@ public class DungeonRoomPanelTests
 
     // ---- reward preview and description ----
 
-    static List<Ms2.Ui.Items.ItemInfoSlot> RewardSlots(Env e) =>
+    internal static List<Ms2.Ui.Items.ItemInfoSlot> RewardSlots(Env e) =>
         e.Model.ItemSlots.Where(k => k.Key.StartsWith("DungeonRoomDialog_", StringComparison.Ordinal))
             .OrderBy(k => int.Parse(k.Key.Substring("DungeonRoomDialog_".Length))).Select(k => k.Value).ToList();
 
