@@ -1379,7 +1379,7 @@ public sealed partial class NpcLayer
                 PartsPosed = parts >= 0, PartBoxes = parts > 0 ? i.PartBoxes.AsMemory(0, parts) : default,
                 Id = id, Position = p,
                 Body = corpse ? corpseBox : Ms2.Ui.Skills.SkillHit.NpcBody(row.CollisionWidth, row.CollisionDepth, row.CollisionHeight, p, i.TargetYaw),
-                Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
+                Kind = i.Pet ? Ms2.Ui.Skills.HitKind.Pet : Ms2.Ui.Skills.HitKind.Npc, PetOwned = i.Pet && i.PetOwner != 0, PetOfSelf = i.Pet && i.PetOwner != 0 && i.PetOwner == SelfObjectId(), Team = Ms2.Ui.Items.PetActor.TeamOf(i.Pet, row.Friendly), Hp = i.Dead ? 0 : i.HpCur, HpMax = i.HpMax, NpcClass = row.Class,
                 CorpseHit = corpse, Dead = i.Dead, DefenceMaterial = row.DefenceMaterial, Boss = row.IsBoss, FixedBig = row.FixedBigMonster,
                 CollisionOffset = new System.Numerics.Vector3(row.CollisionWidthOffset, row.CollisionDepthOffset, row.CollisionHeightOffset),
                 BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,

@@ -37,9 +37,10 @@ public class DamageHitEffectTests
         [OwnerId] = new DamageHitObject(Vector3.Zero, 0f, new Vector3(0, 0, 75), 3),
         [TargetId] = new DamageHitObject(new Vector3(100, 0, 0), 0f, new Vector3(0, 0, 50), 5),
         [Self] = new DamageHitObject(new Vector3(0, 300, 0), 0f, new Vector3(0, 0, 75), 1),
+        [OwnPetId] = new DamageHitObject(new Vector3(100, 50, 0), 0f, new Vector3(0, 0, 25), DamageHitEffects.KindOf(false, HitKind.Pet, false, true)),
         [DeadPcId] = new DamageHitObject(new Vector3(200, 0, 0), 0f, new Vector3(0, 0, 75), 3, DeadPc: true),
     };
-    const int DeadPcId = 11;
+    const int DeadPcId = 11, OwnPetId = 12;
     static bool Find(int id, out DamageHitObject o) => Field.TryGetValue(id, out o);
 
     static List<DamageHitEffect> Run(SkillDamage d, SkillAttackDamage a, HitEffectThrottle t, uint now = 5000, int direction = 3,
@@ -88,6 +89,18 @@ public class DamageHitEffectTests
         Assert.That(DamageHitEffects.KindOf(false, HitKind.Pc, false), Is.EqualTo(3), "another PC");
         Assert.That(DamageHitEffects.KindOf(false, HitKind.Npc, false), Is.EqualTo(5), "an npc");
         Assert.That(DamageHitEffects.KindOf(false, HitKind.Npc, true), Is.EqualTo(6), "a boss");
+    }
+
+    [Test]
+    public void APetIsKind2ForTheOwnPlayersElse4()
+    {
+        Assert.That(DamageHitEffects.KindOf(false, HitKind.Pet, false, petOfSelf: true), Is.EqualTo(2), "CPet::vfunc_58: owner MyPC");
+        Assert.That(DamageHitEffects.KindOf(false, HitKind.Pet, false), Is.EqualTo(4), "another's or a wild pet");
+        var d = Damage(1, OwnPetId);
+        d.OwnerId = OwnPetId;
+        Assert.That(Run(d, Attack(), new HitEffectThrottle(), sight: new FieldSight(1, Far)), Is.Empty,
+            "an own pet's hit is not kind 1: outside the sight range it is culled");
+        Assert.That(Run(d, Attack(), new HitEffectThrottle())[0].CasterKind, Is.EqualTo(2), "the effect's kind");
     }
 
     [Test]

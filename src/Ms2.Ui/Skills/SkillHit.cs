@@ -452,6 +452,8 @@ public struct HitCandidate
     public bool CorpseHit;
     /// <summary>A pet with an owner (CPet::GetOwner).</summary>
     public bool PetOwned;
+    /// <summary>A pet whose owner is the local player (CPet::vfunc_58's GetOwner()->GetClassID() == 0x6200004, MyPC).</summary>
+    public bool PetOfSelf;
     /// <summary>PC::FUN_141661bc0, m_nFF0: the party id (CPartyManager::GetPartyId, pc.cpp:4438), 0 with no party.</summary>
     public long PartyId;
     /// <summary>PC::FUN_1416749a0()-&gt;IsPvpOnOff (<see cref="AdditionalBuffList.IsPvpOnOff"/>).</summary>

@@ -261,11 +261,11 @@ public static class DamageHitEffects
     /// <summary>
     /// WorldService::GetObjectKind (FUN_141bd19d0, vfunc_58) of a field object: MyPC::vfunc_58 1 (mypc.cpp:1247), PCBase::vfunc_58 3
     /// for another PC (pcbase.cpp:1092), CNpc::vfunc_58 6 for a boss (CNpcData::IsBoss) else 5
-    /// (unit_14108e1e0_npcactorandvibrate.cpp:654), CPet::vfunc_58 4 (unit_140b0f4c0_petactor.cpp:375). No object is 0.
-    /// STILL-OPEN: a pet whose owner is the local player is 2 there; the pet's owner is not known here.
+    /// (unit_14108e1e0_npcactorandvibrate.cpp:654), CPet::vfunc_58 (unit_140b0f4c0_petactor.cpp:375-381) 2 for a pet whose
+    /// owner is MyPC (<paramref name="petOfSelf"/>, class 0x6200004) else 4. No object is 0.
     /// </summary>
-    public static int KindOf(bool self, HitKind kind, bool boss) =>
-        self ? 1 : kind switch { HitKind.Pc => 3, HitKind.Npc => boss ? 6 : 5, _ => 4 };
+    public static int KindOf(bool self, HitKind kind, bool boss, bool petOfSelf = false) =>
+        self ? 1 : kind switch { HitKind.Pc => 3, HitKind.Npc => boss ? 6 : 5, _ => petOfSelf ? 2 : 4 };
 
     /// <summary>
     /// An npc's vfunc_37 (PCBase's, pcbase.cpp:958, CNpc keeps it): CNpc::vfunc_51 (unit_14108e1e0_npcactorandvibrate.cpp:2215),

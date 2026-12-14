@@ -604,7 +604,7 @@ public sealed partial class RemoteLayer
             float half = (c.Body.MaxZ - c.Body.MinZ) * 0.5f;
             var extent = c.Kind == HitKind.Npc ? DamageHitEffects.NpcExtent(c.CollisionOffset, rot, half, c.BoundOffset)
                 : new System.Numerics.Vector3(0, 0, half);
-            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss), c.FixedBig,
+            o = new DamageHitObject(c.Position, rot, extent, DamageHitEffects.KindOf(self, c.Kind, c.Boss, c.PetOfSelf), c.FixedBig,
                 c.Kind == HitKind.Pc && c.Dead);
             return true;
         }

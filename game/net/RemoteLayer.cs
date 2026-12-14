@@ -409,14 +409,16 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>
     /// WorldService::FUN_141bd19d0 (GetObjectKind, worldservice_1.cpp:6304) of an object id (DamageHitEffects.KindOf's
-    /// kinds): 1 the own PC, 3 another player, 6 a boss npc, 5 any other npc, 0 none here.
-    /// STILL-OPEN: a pet (4, or 2 for the own player's) is 0 here; the field's pets are not looked up by object id.
+    /// kinds): 1 the own PC, 3 another player, 2 a pet of the own PC and 4 any other pet (CPet::vfunc_58,
+    /// unit_140b0f4c0_petactor.cpp:375-381), 6 a boss npc, 5 any other npc, 0 none here.
     /// </summary>
     public int ObjectKind(int objectId, int selfObjectId)
     {
         if (objectId == selfObjectId && selfObjectId != 0) return 1;
         if (users.ContainsKey(objectId)) return 3;
         if (npcs.Placed(objectId) == null) return 0;
+        if (npcs.PetOwnerOrNone(objectId) is var petOwner and >= 0)
+            return petOwner != 0 && petOwner == selfObjectId ? 2 : 4;
         return Tracker.NpcLayoutOf(Tracker.NpcIdOf(objectId)).IsBoss ? 6 : 5;
     }
 
