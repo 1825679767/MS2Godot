@@ -141,6 +141,38 @@ public sealed class SkillLoop
         return true;
     }
 
+    /// <summary>What <see cref="Sync"/> plays: nothing, the loop again from its start, or the sequence from its
+    /// "charging_attack" key.</summary>
+    public enum SyncStep { None, Loop, ChargingAttack }
+
+    /// <summary>
+    /// StateSkill::FUN_1417ec630 @0x1417ec630 (stateskill.cpp:1419-1480), from OnSkillSync for the running cast
+    /// (scenestategame.cpp:3398-3401): m_bCharging the packet's charge flag; charging after a loopend (m_fChargeTime above
+    /// 0, :1426) the attack index (the caller's), m_fChargeTime and m_bCharging cleared and inside the loop (m_b117, :1442-1445),
+    /// the loop played again from m_fLoopStart; not charging, the start flag outside m_bLoop plays the sequence from its
+    /// "charging_attack" key (<paramref name="chargingAttackKey"/>, FUN_141b6fe90 at 1: the sequence's length without the
+    /// key, util.cpp:806-807), m_bLoop on, m_bCharging off, no repeat left and the loop's start that key (:1473-1477). Its
+    /// m_b112 clear (:1474) is the caller's (the window's <see cref="SkillFollow.Window.Ended"/>).
+    /// </summary>
+    public SyncStep Sync(bool charge, bool start, float chargingAttackKey)
+    {
+        Charging = charge;
+        if (charge)
+        {
+            if (ChargeTime <= 0f) return SyncStep.None;
+            ChargeTime = 0f;
+            Charging = false;
+            InLoop = true;
+            return SyncStep.Loop;
+        }
+        if (Loop || !start) return SyncStep.None;
+        Loop = true;
+        Charging = false;
+        Repeat = 0;
+        LoopStart = chargingAttackKey;
+        return SyncStep.ChargingAttack;
+    }
+
     /// <summary>
     /// StateSkill::vfunc_8 @0x1417e6990 (stateskill.cpp:698-722), after the hold check: a charging skill (m_b111) outside
     /// m_bLoop whose cast key (the record's m_nA4, <paramref name="keyHeld"/>) is up is released: m_bCharging off, no repeats

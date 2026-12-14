@@ -205,19 +205,33 @@ public partial class HudScene
     ulong framePressFrame = ulong.MaxValue;
 
     /// <summary>
-    /// A clicked quick slot (SkillSlot::vfunc_13): its key, which WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724) queues as
-    /// pressed, goes the key's way (<see cref="CastKey"/>); a slot without a key gives FUN_14092f4e0's skill
-    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request. The queued key is injected as a press
-    /// (WorldService::FUN_141bcd960, worldservice_1.cpp:5736-5740) and read like a typed one through Unk_PCMove::WasKeyPressed,
-    /// so a click on a keyed slot casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0,
-    /// unit_141682f80.cpp:507-511, <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>).
-    /// STILL-OPEN: the queue itself (the press is read on the next world tick there, at once here); the gate's focus and
-    /// loading terms (<see cref="Ms2.Ui.InputBlock.Active"/>) at that tick, after the click has moved the focus.
+    /// A clicked quick slot (SkillSlot::vfunc_13, skillslot.cpp:448): WorldService::FUN_141bc9fd0 (worldservice_1.cpp:724)
+    /// queues its key (<see cref="Ms2.Ui.ClickedKeyQueue"/>); a slot without a key gives FUN_14092f4e0's skill
+    /// (<see cref="QuickSlotEdit.UseSkill"/>) to the cast request.
     /// </summary>
-    void ClickedSlotKey(int dik)
+    void ClickedSlotKey(int dik) => clickedKeys.Queue(dik);
+
+    /// <summary>The clicked keys (WorldService m_9d0); static as the key state <see cref="KeyIdDown"/> reads.</summary>
+    static readonly Ms2.Ui.ClickedKeyQueue clickedKeys = new();
+    Func<int, bool> clickedKeyDown, clickedQuickSlotKey;
+    Action<int> clickedPress, clickedRelease;
+
+    /// <summary>
+    /// WorldService::OnTick's FUN_141bcd960 @0x141bcd960 (worldservice_1.cpp:5722-5745, :9583): the queued keys are injected
+    /// (<see cref="Ms2.Ui.ClickedKeyQueue.Tick"/>). An injected press is read like a typed one through Unk_PCMove::WasKeyPressed,
+    /// so it casts nothing while the pc holds a state flag or is stunned (FUN_141683ef0, unit_141682f80.cpp:507-511,
+    /// <see cref="Ms2.Ui.InputBlock.ClickedKeyBlocked"/>), else it goes the key's way (<see cref="CastKey"/>); the key stays
+    /// down (<see cref="KeyIdDown"/>) until its release at the next tick. 0 B with nothing queued.
+    /// STILL-OPEN: InjectKeyPress's g_bAppActive test (ms2inputservice.cpp:391) and its combo key split are not kept.
+    /// </summary>
+    void TickClickedKeys()
     {
-        if (Ms2.Ui.InputBlock.ClickedKeyBlocked) return;
-        CastKey(dik);
+        if (clickedKeys.Empty) return;
+        clickedKeyDown ??= KeyIdDown;
+        clickedQuickSlotKey ??= k => hudModel?.Keys?.IsQuickSlotKey(k) == true;
+        clickedPress ??= k => { if (!Ms2.Ui.InputBlock.ClickedKeyBlocked) CastKey(k); };
+        clickedRelease ??= _ => { };
+        clickedKeys.Tick(clickedKeyDown, clickedQuickSlotKey, clickedPress, clickedRelease);
     }
 
     /// <summary>
@@ -470,8 +484,8 @@ public partial class HudScene
     /// With no record polled the auto change goes instead (<see cref="OwnAutoPress"/>, :3009).
     /// A record attached to an actor (m_nB0) also polls FUN_1417f0230 (:3003) after the keys, its record over theirs
     /// (<see cref="PollHoldAttack"/>, <see cref="HoldAttack.KeyPollRuns"/>).
-    /// STILL-OPEN: the auto change after a press this frame that the request refused is not ported; a record a motion other
-    /// than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
+    /// A press this frame that the request refused polls the auto change too (<see cref="SkillFollow.PressPollsAuto"/>).
+    /// STILL-OPEN: a record a motion other than the last would chain is kept until the next motion starts (<see cref="OwnNextMotion"/>; the state's enter clears
     /// m_spNext).
     /// </summary>
     bool OwnPress(CastRecord r, bool log = true)
@@ -535,7 +549,11 @@ public partial class HudScene
             }
         }
         int dik = PollOwnKey(out bool pressed);
-        if (pressed) return;
+        if (pressed)
+        {
+            if (SkillFollow.PressPollsAuto(framePress)) OwnAutoPress();   // a press the request refused (stateskill.cpp:3009)
+            return;
+        }
         if (dik == 0) { OwnAutoPress(); return; }
         var s = OwnKeySkill(dik);
         if (s == null) { OwnAutoPress(); return; }
@@ -2226,16 +2244,55 @@ public partial class HudScene
     /// OnSkillSync @0x141718150 (scenestategame.cpp:3378) for the own player: another cast than the own running one (no record,
     /// another uid or motion, or the sequence no longer playing) makes the packet's record (<see cref="SkillCast.FromServer"/>)
     /// and starts it (<see cref="StartServerOwnCast"/>).
-    /// STILL-OPEN: the running cast's update (m_kRot, vfunc_22(move), StateSkill::FUN_1417ec630's charge flags) is not ported.
+    /// The running cast's update (:3395-3402): the record's rotation (m_kRot), then StateSkill::FUN_1417ec630 with the packet's
+    /// two flags (<see cref="OwnSyncStep"/>).
+    /// STILL-OPEN: MyPC::vfunc_22(move) (mypc.cpp:987-994, the move vector and its moving flag) is not kept: the own move is
+    /// read from the keys each frame.
     /// </summary>
     void OwnSkillSync(Ms2.Net.Packets.SkillSync s)
     {
         if (player == null) return;
         bool running = ownCast != null && (object)player.SkillSequence == ownSequence;
-        if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion) return;
+        if (running && ownCast.CastId == s.CastUid && ownCast.Motion == s.Motion)
+        {
+            ownCast.Rotation = s.Rotation;
+            OwnSyncStep(player, s.A, s.B);
+            return;
+        }
         var r = SkillCast.FromServer(hudModel?.Tables.Skills.GetSkillData((uint)s.SkillId), s.Level, s.CastUid, s.Motion, s.Position,
             s.Direction, s.Rotation.Z, s.Speed, Net.LiveSession.CastTick());
         if (r != null) StartServerOwnCast(r, running, true);
+    }
+
+    /// <summary>
+    /// StateSkill::FUN_1417ec630 @0x1417ec630 (stateskill.cpp:1419-1480) for the own running cast (<see cref="SkillLoop.Sync"/>):
+    /// charging after a loopend turns the owner to the record's rotation (SetTargetYaw / vfunc_21, :1439-1440), m_nAttack 0
+    /// and plays the loop sequence again from m_fLoopStart (no charge tick, :1451) at m_fSpeed, forced, so AnimActivated's
+    /// combo ticks come again from the state's start tick, FUN_1417f1a90 arms the loop's move phases (:1453) and the PC's effect
+    /// objects play from their loopstart (PC::FUN_141663be0, :1455); the start flag outside m_bLoop plays the sequence from its
+    /// "charging_attack" key (:1465-1472) with m_b112 off (:1474).
+    /// STILL-OPEN: the camera mode 10 yaw (FUN_141489940 == 10, FUN_1417f4ea0, :1432-1435).
+    /// </summary>
+    void OwnSyncStep(Player me, bool charge, bool start)
+    {
+        float chargingAttack = ownChargingAttackKey >= 0 ? ownChargingAttackKey : (float)(me.Anim?.CurrentAnimationLength ?? 0);
+        switch (ownLoop.Sync(charge, start, chargingAttack))
+        {
+            case SkillLoop.SyncStep.Loop:
+                float rad = Mathf.DegToRad(ownCast.Rotation.Z);   // MS2 forward (sin z, -cos z) is godot (sin z, 0, cos z)
+                me.Face(new Vector3(Mathf.Sin(rad), 0, Mathf.Cos(rad)));
+                ownAttack = 0;
+                ActivateOwnComboTicks(me, ownLoop.Speed, false);
+                me.SeekSkillSequence(ownLoop.LoopStart, true);
+                me.SeekEffectObjects(ownLoop.Speed);
+                ownKeyPos = Ms2.Net.Replay.SkillMotion.KeysFromStart;
+                ownPointTime = OwnPointTime(me);
+                break;
+            case SkillLoop.SyncStep.ChargingAttack:
+                ownWindow.Ended = false;
+                SeekOwnRelease(chargingAttack);
+                break;
+        }
     }
 
     /// <summary>

@@ -72,6 +72,15 @@ public class SkillAutoChangeTests
         Assert.That(t.GetSkillData(43).Change.AutoChange, Is.EqualTo(0));
     }
 
+    /// <summary>FUN_1417eeb10 (stateskill.cpp:3006-3010): a key pressed this frame whose request was refused (vfunc_104 gives
+    /// null) runs the auto change; a press that gave a record does not.</summary>
+    [Test]
+    public void ARefusedPressThisFramePollsTheAutoChange()
+    {
+        Assert.That(SkillFollow.PressPollsAuto(null), Is.True);
+        Assert.That(SkillFollow.PressPollsAuto(Running(40)), Is.False);
+    }
+
     [Test]
     public void TheTextKeysOpenAndCloseTheWindow()
     {

@@ -249,6 +249,13 @@ public static class SkillFollow
     }
 
     /// <summary>
+    /// StateSkill::FUN_1417eeb10 @0x1417eeb10 (stateskill.cpp:3006-3010) for a key pressed this frame: MyPC::vfunc_104 takes
+    /// the key just pressed first (FUN_141526730, mypc.cpp:1794-1808) and returns its request's record, null when the request
+    /// refused it, and a null record runs the auto change FUN_1417f0570(0) (:3009). True when the auto change goes.
+    /// </summary>
+    public static bool PressPollsAuto(CastRecord press) => press == null;
+
+    /// <summary>
     /// FUN_1417ee120 (stateskill.cpp:2905-2915) at the end with nothing else to cast: the auto change record
     /// (FUN_1417f0570(2)) goes unless it is the running skill again and not a key-down skill, or its immediateActive is 0.
     /// </summary>

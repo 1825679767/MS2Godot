@@ -60,10 +60,14 @@ public static class InputBlock
     /// at 0x1f8, unit_141682f80.cpp:507: a message box's or a modal dialog's move layer 0x20, a cut scene, the world map's
     /// taxi mode, the auto find camera 0x100, a field's lock-my-pc), is stunned (:509-511, <see cref="OwnStunned"/>) or the
     /// camera mode refuses (:515, <see cref="OwnCameraAllowsMove"/>).
-    /// STILL-OPEN: the dead and cube mode terms are <see cref="MoveGate"/>'s only; the focus and loading terms
-    /// (<see cref="Active"/>) are read at the world tick after the click, which moved the focus (not kept here).
+    /// It is read at the world tick the key is injected (<see cref="ClickedKeyQueue"/>), so FUN_14116d7a0(0xf)'s loading,
+    /// ensemble and typing game terms are its terms too.
+    /// STILL-OPEN: the dead and cube mode terms are <see cref="MoveGate"/>'s only; the text focus term
+    /// (<see cref="TextFieldFocused"/>) is not asked: the click moved the client's one focus off a text field, but ours keeps a
+    /// focus per movie, so the chat's focus is not cleared by a click on the quick slots.
     /// </summary>
-    public static bool ClickedKeyBlocked => !OwnCanAct || OwnStunned() || !OwnCameraAllowsMove();
+    public static bool ClickedKeyBlocked => FieldMoveCover.Up || InstrumentEnsemble() || TypingGame
+        || !OwnCanAct || OwnStunned() || !OwnCameraAllowsMove();
 
     /// <summary>
     /// The same gate for the own mount's Unk_PCMove (Ridee m_unk_6d8, whose IsActionKeyDown(0x49401) Ridee::UpdateRunEffects

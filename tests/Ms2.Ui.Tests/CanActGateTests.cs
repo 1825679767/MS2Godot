@@ -9,7 +9,7 @@ namespace Ms2.Ui.Tests;
 /// a clicked keyed quick slot's press (its key is read through Unk_PCMove::FUN_141683ef0, unit_141682f80.cpp:507) and stops
 /// the own skill state's swing cancel (StateSkill::FUN_1417ed7f0, stateskill.cpp:1515).
 /// </summary>
-[NonParallelizable]   // sets process-wide hooks the product reads (InputBlock.OwnStateFlags, InputBlock.OwnStunned)
+[NonParallelizable]   // sets process-wide hooks the product reads (InputBlock.OwnStateFlags, OwnStunned, TextFieldFocused, FieldMoveCover)
 public class CanActGateTests
 {
     Func<uint> savedFlags;
@@ -46,6 +46,28 @@ public class CanActGateTests
         flags = 0;
         InputBlock.OwnStunned = () => true;
         Assert.That(InputBlock.ClickedKeyBlocked, Is.True, "a stun");
+    }
+
+    [Test]
+    public void AClickedKeyIsRefusedUnderTheLoadingScreenAtTheTickItIsInjected()
+    {
+        // FUN_141683ef0 asks FUN_14116d7a0(0xf) when the injected press is read (WorldService::FUN_141bcd960's tick): the
+        // loading screen's bit 1 refuses it; the click moved the focus off a text field, so bit 2 is not asked here
+        bool wasUp = FieldMoveCover.Up;
+        var savedFocus = InputBlock.TextFieldFocused;
+        try
+        {
+            FieldMoveCover.Raise();
+            Assert.That(InputBlock.ClickedKeyBlocked, Is.True, "the loading screen");
+            FieldMoveCover.Lower();
+            InputBlock.TextFieldFocused = () => true;
+            Assert.That(InputBlock.ClickedKeyBlocked, Is.False, "a text field focused before the click");
+        }
+        finally
+        {
+            if (wasUp) FieldMoveCover.Raise(); else FieldMoveCover.Lower();
+            InputBlock.TextFieldFocused = savedFocus;
+        }
     }
 
     [Test]
