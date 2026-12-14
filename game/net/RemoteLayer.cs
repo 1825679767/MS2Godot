@@ -1421,6 +1421,8 @@ public sealed partial class RemoteLayer : Node3D
         r.Damage = new Ui.DamageTarget(root, () => r.Ridee != null ? r.Ridee.Mount?.EffectPoint("Eff_Damage") ?? root.GlobalPosition
             : World.DummyAnchor.Point(dummies, "Eff_Damage", model, md.RootName) ?? root.GlobalPosition, true);
         pc.States.DeadEntered = () => EnterDead(r);
+        // StateSkill::vfunc_3's SendSkillMode4 (stateskill.cpp:613): the cast's id, as the PC's state sends it
+        pc.States.SkillStopSent = () => LiveSession.Instance?.SendSkillStop(r.Cast.Uid);
         pc.States.Stunned = () => r.Buffs?.IsStunned ?? false;   // IsStunned at StateSkill::vfunc_5 (stateskill.cpp:517)
         pc.States.StunPaused = pc.SetStunPaused;                   // StateStun sub 0x41's FUN_14123d7a0("stun", 1 / 0)
         // StateEmotion / StateEmotionIdle: the emotion skill's row, the face item's group (PC::vfunc_69), the tag offset

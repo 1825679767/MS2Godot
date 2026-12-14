@@ -595,6 +595,10 @@ public sealed class RemotePcStates
     public Func<bool> TaxiCallHurt;
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
+    /// <summary>StateSkill::SendSkillMode4 (@0x1417f4e10, stateskill.cpp:1691) from vfunc_3 (:613): a cast that meets water
+    /// sends skill mode 4 with its record's cast id through the plain send (FUN_140710590), for any PC's skill state, not
+    /// only the own one. The server finds no such cast of the sender's and drops it.</summary>
+    public Action SkillStopSent;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
     public Action SkillExited;
     /// <summary>PC::FUN_141663d00(m_ptRot) (pc.cpp:2389-2403) from StateSkill::vfunc_4 (stateskill.cpp:449-450): the PC's
@@ -2485,17 +2489,39 @@ public sealed class RemotePcStates
                 StunFrame(dt);
                 break;
             case StateSkill:
-                // StateSkill::vfunc_3 (@0x1417e6820, stateskill.cpp:605-631): on water (FUN_141675ed0) the cast gives way
-                // to StateSwim (vfunc_7(0x1b)); else FUN_1417edc20 moves the PC
-                // STILL-OPEN: SendSkillMode4 before the swim (a remote PC sends nothing here), and the npc-node follow
-                // of FUN_1417efbe0 (feature 0xae, m_nB0) that skips FUN_1417edc20, are not ported.
-                if (pc.OnWater) { ChangeState(StateSwim); break; }
-                SkillMotion(dt);
+                // StateSkill::vfunc_3 (@0x1417e6820, stateskill.cpp:605-631): on water (FUN_141675ed0) SendSkillMode4 and
+                // the cast gives way to StateSwim (vfunc_7(0x1b)); else a record attached to an actor stands on its node
+                // (FUN_1417efbe0), any other moves by FUN_1417edc20
+                if (pc.OnWater) { SkillStopSent?.Invoke(); ChangeState(StateSwim); break; }
+                if (!CastAttachPlace()) SkillMotion(dt);
+                else if (Cur != StateSkill) break;
                 castLoopMs += dt * 1000.0;
                 // FUN_1417ee120's tail: 5 s after an earlier motion's sequence end the state ends
                 if (castEndAge >= 0f && (castEndAge += dt) > 5f) EndSkill();
                 break;
         }
+    }
+
+    /// <summary>
+    /// StateSkill::FUN_1417efbe0 (@0x1417efbe0, stateskill.cpp:3189-3215) for a record attached to an actor (m_nB0 /
+    /// m_strB8, the SkillUse extra the client reads only with feature 0xae on, which every record attached here had): with
+    /// the node found on the actor, the actor alive and a CNpc (0x6200028) the PC takes the node's world translation
+    /// (vfunc_19) and, when its Euler angles are unique, its rotation turned by -57.2957764 (vfunc_21; another PC keeps
+    /// the z angle only, as <see cref="HoldMove"/>); else it leaves for StateJump sub 0x22 (vfunc_59(6, 0, 0x22, 0)).
+    /// FUN_1417edc20 is skipped either way. False (the cast moves) for a record not attached.
+    /// </summary>
+    bool CastAttachPlace()
+    {
+        if (castHoldId == 0) return false;
+        var t = pc.FindHoldTarget(castHoldId, castHoldNode);
+        if (t.Kind != HoldKind.Npc || !t.HasNode || t.Dead)
+        {
+            ChangeState(StateJump, 0x22);
+            return true;
+        }
+        if (EulerZ(t.NodeRow0, out float z)) pc.RotationZ = z * -57.2957764f;
+        pc.Position = t.NodePosition;
+        return true;
     }
 
     /// <summary>
