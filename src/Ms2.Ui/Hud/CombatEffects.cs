@@ -37,6 +37,17 @@ public sealed class TimeScaleRamp
         return true;
     }
 
+    /// <summary>The ClientConstants defaults of PC::vfunc_137's slow motion (constantsblocks.cpp:883-884).</summary>
+    public const float DefaultPcDeathScale = 0.1f, DefaultPcDeathSeconds = 1.0f;
+
+    /// <summary>
+    /// PC::vfunc_137 (pc.cpp:4600-4605) of a PC that ran the dying: in PvP mode 1 or 10 (CPvPInfo::IsMode1 / IsMode10 of
+    /// that PC) StartTimeScale(TimeScalePCScale, TimeScalePCScale, TimeScalePCDuration, 0); StartTimeScale's duration is in
+    /// seconds, FUN_14028d260 (commonutil.cpp:610) takes it to ms. True when the clock's scale was set.
+    /// </summary>
+    public bool PcDied(Ms2.Ui.Skills.PvpInfo pvp, float scale, float durationSeconds, uint now) =>
+        (pvp.IsMode1 || pvp.IsMode10) && Start(scale, scale, (int)(durationSeconds * 1000.0f), 0, now);
+
     /// <summary>FUN_141bd9380: when one runs, ResetTimeScale (scale 1) and every field back to its rest value.</summary>
     public bool Stop()
     {

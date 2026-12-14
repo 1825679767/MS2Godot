@@ -44,6 +44,17 @@ public partial class LiveSession
         try { return FieldContents.Constants(PackSet.Shared(Settings.DataDir)); } catch { return null; }
     }
 
+    /// <summary>PC::vfunc_137's PvP slow motion for another PC that ran the dying (<see cref="TimeScaleRamp.PcDied"/>), with
+    /// the TimeScalePCScale / TimeScalePCDuration constants.</summary>
+    internal void RemotePcDied(Ms2.Ui.Skills.PvpInfo pvp)
+    {
+        if (!(pvp.IsMode1 || pvp.IsMode10)) return;
+        var c = Constants();
+        float scale = c?.Float("TimeScalePCScale", TimeScaleRamp.DefaultPcDeathScale) ?? TimeScaleRamp.DefaultPcDeathScale;
+        float seconds = c?.Float("TimeScalePCDuration", TimeScaleRamp.DefaultPcDeathSeconds) ?? TimeScaleRamp.DefaultPcDeathSeconds;
+        if (TimeScaleRamp.PcDied(pvp, scale, seconds, TickMs)) GameClock.SetScale(TimeScaleRamp.Scale);
+    }
+
     void ClearFieldEffects() { OneTimeEffectLog.Clear(); pendingBackground = null; pendingHomeSetting = null; FittingDolls.Clear(); PolledFittingDollUid = 0; }
 
     /// <summary>A ChangeBackground that came before the field was built; null when none.</summary>

@@ -1665,6 +1665,14 @@ public sealed partial class RemoteLayer : Node3D
         return r.Bar;
     }
 
+    /// <summary>PC::vfunc_137 ran the dying (pc.cpp:4595-4605): m_nFF4 / m_n10f0 (<see cref="RemoteDeath.Died"/>), then the PvP
+    /// slow motion of a PC in mode 1 or 10.</summary>
+    static void PcDied(Remote r)
+    {
+        r.Death.Died();
+        LiveSession.Instance?.RemotePcDied(r.Pvp);
+    }
+
     void Drain(int budget = 200)
     {
         while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
@@ -1752,14 +1760,14 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case UserStateEvent us:
                     // OnUserState (scenestategame.cpp:5759-5771): vfunc_59(state) twice, or vfunc_137 after state 12
-                    if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) uu.Death.Died();
+                    if (users.TryGetValue(us.ObjectId, out var uu) && uu.Pc.States.UserState(us.State, uu.HpCur, uu.HpMax)) PcDied(uu);
                     break;
                 case UserDeadEvent ud:
                     // OnDeadUser (scenestategame.cpp:6533-6544): a set flag is FUN_141661ba0(1), then vfunc_137, which sets
                     // m_nFF4 and, with a confirm count, m_n10f0 when it ran (pc.cpp:4597-4599)
                     if (!users.TryGetValue(ud.ObjectId, out var du)) break;
                     if (ud.Flag) du.Death.Revival.Flag = true;
-                    if (du.Pc.States.Die(du.HpCur)) du.Death.Died();
+                    if (du.Pc.States.Die(du.HpCur)) PcDied(du);
                     SyncTargetBar(du);   // the target bar reads PCBase's death live; ours is a copy
                     break;
                 case UserRevivalEvent rv:

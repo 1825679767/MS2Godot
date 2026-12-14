@@ -22,6 +22,28 @@ public class CombatEffectsTests
         Assert.That(TimeScaleRamp.Ease(1f, 3), Is.EqualTo(1f).Within(1e-5));
     }
 
+    /// <summary>PC::vfunc_137 (pc.cpp:4600-4605): a PC that dies in PvP mode 1 or 10 slows the game clock to TimeScalePCScale
+    /// for TimeScalePCDuration seconds (StartTimeScale's FUN_14028d260, seconds to ms); other modes do not.</summary>
+    [Test]
+    public void APcDyingInPvpMode1Or10SlowsTheClock()
+    {
+        foreach (byte mode in new byte[] { 0, 2, 3, 4, 5 })
+            Assert.That(new TimeScaleRamp().PcDied(new Ms2.Ui.Skills.PvpInfo(1, 1, mode), 0.1f, 1f, 1000), Is.False, $"mode {mode}");
+        foreach (byte mode in new byte[] { 1, 10 })
+        {
+            var t = new TimeScaleRamp();
+            Assert.That(t.PcDied(new Ms2.Ui.Skills.PvpInfo(0, 0, mode), TimeScaleRamp.DefaultPcDeathScale, TimeScaleRamp.DefaultPcDeathSeconds, 1000), Is.True, $"mode {mode}");
+            Assert.That(t.Scale, Is.EqualTo(0.1f));
+            Assert.That(t.Tick(1999), Is.False, "curve 0 holds the scale");
+            Assert.That(t.Tick(2000), Is.True, "1 s later the clock is reset");
+            Assert.That(t.Scale, Is.EqualTo(1f));
+        }
+        var busy = new TimeScaleRamp();
+        busy.Start(0.5f, 0.5f, 3000f, 0, 1000);
+        Assert.That(busy.PcDied(new Ms2.Ui.Skills.PvpInfo(0, 0, 1), 0.1f, 1f, 1500), Is.False, "StartTimeScale: nothing while one runs");
+        Assert.That(busy.Scale, Is.EqualTo(0.5f));
+    }
+
     [Test]
     public void TheRampStartsAtTheStartScaleAndEasesToTheEnd()
     {
