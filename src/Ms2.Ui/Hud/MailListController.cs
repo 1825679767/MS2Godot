@@ -12,9 +12,8 @@ namespace Ms2.Ui.Hud;
 /// uimaillistdialog. The list is the player's mails (<see cref="MailBook"/>, CUserMail): tab 1 the player mails (kinds 1..3),
 /// any other tab the system mails (kinds 100..0x70) and the ad mails (200), 14 rows a page. The mail sends (read, take,
 /// delete; SendOp::Mail 0x2D) go through <see cref="Send"/>.
-/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70),
-/// the wedding ticket of kind 0x70 (WeddingManager::ReadTicketMail) and the token price text
-/// (FUN_1419e9400 = FUN_1418fec00(GetPayType(type))) are not ported; they are left out as noted below.
+/// STILL-OPEN: the ad bill item tooltip (FUN_1419e8b70) and the wedding ticket of kind 0x70
+/// (WeddingManager::ReadTicketMail) are not ported; they are left out as noted below.
 /// </summary>
 public sealed class MailListController : UiController
 {
@@ -45,9 +44,10 @@ public sealed class MailListController : UiController
     public Func<int> Language = () => 0;
     /// <summary>FUN_1422dc430, the test SendMailMode0 makes before it sends. STILL-OPEN: what it tests; true here.</summary>
     public Func<bool> CanRequest = () => true;
-    /// <summary>FUN_1419e9400(type, amount): a benefit's price text. STILL-OPEN (FUN_1418fec00 and GetPayType are not
-    /// ported): with null the "token{n}" members are left out.</summary>
-    public Func<int, long, string> PriceText;
+    /// <summary>FUN_1419e9400(type, amount) (uimaillistdialog.cpp:254): a benefit amount as price text, FUN_1418fec00(GetPayType(type),
+    /// amount, false) (uicommon.cpp:905-945), the shop's currency price text.</summary>
+    public string PriceText(int type, long amount) =>
+        ShopController.FormatCurrencyPrice(Model.Tables, Model.IsFeatureEnabled(Feature.RedMerat), TokenCurrency.PayType(type), amount);
     /// <summary>FUN_140710590: the send.</summary>
     public Action<IOutPacket> Send = _ => { };
     /// <summary>FUN_14151f150 (FUN_140d73c60 and ShowMessageBox): show a message box.</summary>
@@ -187,12 +187,18 @@ public sealed class MailListController : UiController
     /// SetMailInfo (@0x1419e5a10): the movie's setMailInfo with the mail's view (an empty object when not found). The
     /// system kinds' (100..0x70) sender, title and content go through ReplaceObjectAndValueWords; a player's (see
     /// <see cref="IsPlayerText"/>) three texts are escaped, so only the server's own text can carry a link. Not ported: kind 0x70's "wedding"
-    /// member (ReadTicketMail, STILL-OPEN) and the "token{n}" members without <see cref="PriceText"/>.
+    /// member (ReadTicketMail, STILL-OPEN).
     /// </summary>
     public void SetMailInfo(long id)
     {
         ClearAttachmentTooltips();
         if (Host?.Entity == null) return;
+        Host.Invoke("setMailInfo", Host.Obj(MailInfoMembers(id).ToArray()));
+    }
+
+    /// <summary>The members SetMailInfo hands the movie, in the client's order (none when the mail is not found).</summary>
+    public List<(string, object)> MailInfoMembers(long id)
+    {
         var info = new List<(string, object)>();
         if (Book.Find(id) is { } m)
         {
@@ -241,7 +247,7 @@ public sealed class MailListController : UiController
                     break;
             }
         }
-        Host.Invoke("setMailInfo", Host.Obj(info.ToArray()));
+        return info;
     }
 
     /// <summary>GetMesoAmount (@0x1419e9160): the unclaimed meso range (a begin other than 0, no claim: not IsUnclaimed's
@@ -265,7 +271,6 @@ public sealed class MailListController : UiController
     /// negative one shows) as "token1".."tokenN".</summary>
     void AddTokens(MailInfo m, List<(string, object)> info)
     {
-        if (PriceText == null) return;
         int n = 1;
         foreach (var b in m.Benefits)
         {

@@ -108,6 +108,30 @@ public class MailListTests
         Assert.That(u.HasClaimed(), Is.True);
     }
 
+    /// <summary>FUN_1419e9460 (uimaillistdialog.cpp:263): a benefit other than the merat kinds (2, 8) becomes a "token{n}"
+    /// member holding FUN_1419e9400's price text, FUN_1418fec00(GetPayType(type), amount, false).</summary>
+    [Test]
+    [GameData]
+    public void ABenefitIsATokenMemberWithItsPriceText()
+    {
+        var m = M(101, 7, 5);
+        m.Benefits.Add(new MailBenefit { Type = 0, Sub = 0, Amount = 12345 });
+        m.Benefits.Add(new MailBenefit { Type = 2, Sub = 0, Amount = 9 });    // merat: its own member, no token
+        m.Benefits.Add(new MailBenefit { Type = 3, Sub = 0, Amount = 40 });
+        m.Benefits.Add(new MailBenefit { Type = 4, Sub = 1, Amount = 5 });    // sub other than 0: skipped
+        m.Benefits.Add(new MailBenefit { Type = 5, Sub = 0, Amount = 6, UsedTime = 1 });    // used: no amount, skipped
+        var book = Book(m);
+        var (_, c, _) = Load(book);
+        var info = c.MailInfoMembers(7).ToDictionary(x => x.Item1, x => x.Item2);
+        string first = (string)info["token1"], second = (string)info["token2"];
+        Assert.That(info.Keys.Where(k => k.StartsWith("token")), Is.EqualTo(new[] { "token1", "token2" }));
+        Assert.That(first, Does.Contain("12,345"));
+        Assert.That(second, Does.Contain("40"));
+        Assert.That(first, Is.EqualTo(c.PriceText(0, 12345)));
+        Assert.That(second, Is.EqualTo(c.PriceText(3, 40)));
+        Assert.That(first, Is.Not.EqualTo(second.Replace("40", "12,345")), "each pay type has its own icon");
+    }
+
     // ---- the movie ----
 
     static PackSet packs { get => packsBySet.Value; set => packsBySet.Value = value; }
