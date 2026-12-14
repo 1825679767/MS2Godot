@@ -239,6 +239,9 @@ public struct HoldTarget
     /// <summary>The node's world rotation as rows 0 of its matrix (m[0][0], m[0][1], m[0][2]), MS2 axes: what
     /// NiMatrix3::ToEulerAnglesXYZ reads for the y and z angles.</summary>
     public Vector3 NodeRow0;
+    /// <summary>Rows 1 and 2 of the node's world rotation (m[1][*], m[2][*]), MS2 axes: with <see cref="NodeRow0"/> the
+    /// whole rotation the own pc's vfunc_21 takes as Euler angles (the x angle too, statedatagrabtarget.cpp:134-139).</summary>
+    public Vector3 NodeRow1, NodeRow2;
     /// <summary>A PC target has a ridee (GetRidee, StateHold::FUN_1417cd060).</summary>
     public bool HasRidee;
     /// <summary>With <see cref="HasRidee"/>: the ridee's feet z (vfunc_18().z), MS2 axes.</summary>
@@ -252,6 +255,9 @@ public struct HoldTarget
     /// <summary>With <see cref="HasSeat"/> and <see cref="HasNode"/>: row 0 of the node's world rotation times the seat's
     /// EulerToMatrix(rotation), MS2 axes (what FUN_140a0b1f0 reads for the y and z angles).</summary>
     public Vector3 SeatRow0;
+    /// <summary>Rows 1 and 2 of that seat rotation, MS2 axes: with <see cref="SeatRow0"/> the whole rotation the own pc's
+    /// vfunc_21(kAngles) takes (ridee.cpp:1276-1291).</summary>
+    public Vector3 SeatRow1, SeatRow2;
     /// <summary>With <see cref="HasSeat"/>: the ridee's GetCurStateId, FUN_14166cc80 (its sub), FUN_1416713c0 (its animation
     /// speed) and FUN_141676b70 (m_unk_b80 set, which only the own ridee's UpdateRunEffects sets, so false for a remote
     /// ridee: see RemoteLayer.Ride).</summary>

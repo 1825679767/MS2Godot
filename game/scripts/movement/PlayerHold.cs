@@ -11,8 +11,9 @@ namespace Ms2Godot;
 /// <see cref="RemotePcStates"/>.
 /// The hold attack (feature 0xae) from a hold on an npc is <see cref="Ms2.Ui.Skills.HoldAttack"/> (the press in the HUD,
 /// the attached skill state in PlayerSkill.cs).
-/// Not ported: a hold entered without data (StateHold::vfunc_4's vfunc_59(1)); every vfunc_59(0x20) caller passes a
-/// StateHoldData, so it never happens.
+/// A hold entered without data (StateHold::vfunc_4's vfunc_59(1), stateholddata.cpp:165-168) has no port: the four
+/// vfunc_59(0x20) calls in the client each pass a new StateHoldData (mypc.cpp:3448/:3463, actionkeyobject.cpp:2273/:2276,
+/// scenestategame.cpp:12083/:12086, stateskill.cpp:2815/:2818), so the branch is never reached.
 /// </summary>
 public partial class Player
 {
@@ -129,20 +130,43 @@ public partial class Player
         {
             if (!t.HasSeat) return;
             if (!RemotePcStates.EulerZ(t.SeatRow0, out float z)) z = 0f;     // the non-unique branch sets z to 0
-            HoldPlace(t.SeatPosition, z * -57.2957764f);
+            HoldPlace(t.SeatPosition, z * -57.2957764f, t.SeatRow0, t.SeatRow1, t.SeatRow2);   // vfunc_21(kAngles) either way
             if (HoldRideeCarry?.Invoke(holdTargetId) is { } rideeCarry) carry.CopyFrom(rideeCarry, Platforms);   // FUN_14166ebf0
             return;
         }
         if (t.Kind == HoldKind.Ridee) return;
-        HoldPlace(t.NodePosition, RemotePcStates.EulerZ(t.NodeRow0, out float zn) ? zn * -57.2957764f : yawDeg);
+        HoldPlaceOnNode(t);
     }
 
-    /// <summary>vfunc_19 (the feet, MS2 axes) and vfunc_21 (the Z rotation, degrees).</summary>
-    void HoldPlace(System.Numerics.Vector3 feet, float rotZ)
+    /// <summary>vfunc_19(the node's world translation), and vfunc_21(ToEulerAnglesXYZ of its world rotation times
+    /// -57.2957764) only when the angles are unique, else the body keeps its rotation (StateGrabTarget::vfunc_3,
+    /// statedatagrabtarget.cpp:134-141; StateHold::vfunc_3, stateholddata.cpp:233-238; the attached cast,
+    /// stateskill.cpp:3204-3209).</summary>
+    void HoldPlaceOnNode(in HoldTarget t)
+    {
+        if (RemotePcStates.EulerZ(t.NodeRow0, out float z)) HoldPlace(t.NodePosition, z * -57.2957764f, t.NodeRow0, t.NodeRow1, t.NodeRow2);
+        else { GlobalPosition = new Vector3(t.NodePosition.X, t.NodePosition.Z, -t.NodePosition.Y); targetYawDeg = yawDeg; }
+    }
+
+    /// <summary>
+    /// vfunc_19 (the feet, MS2 axes) and vfunc_21 with the rotation's Euler angles: the yaw is the Z angle
+    /// (<paramref name="rotZ"/>, degrees) and the body takes the whole rotation (rows <paramref name="r0"/> to
+    /// <paramref name="r2"/>, MS2 axes), the x and y angles too, until the next state (GameObject::vfunc_21 sets all three
+    /// of m_pos34, gameobject.cpp:417). The body's Godot rotation is the MS2 one in Godot axes (as the furniture's).
+    /// </summary>
+    void HoldPlace(System.Numerics.Vector3 feet, float rotZ, System.Numerics.Vector3 r0, System.Numerics.Vector3 r1, System.Numerics.Vector3 r2)
     {
         GlobalPosition = new Vector3(feet.X, feet.Z, -feet.Y);
         yawDeg = targetYawDeg = rotZ;
+        var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
+        nodeTurnRotation = (Ms2ToGodot * m * GodotToMs2).Orthonormalized().GetRotationQuaternion();
+        nodeTurn = true;
     }
+
+    bool nodeTurn;                        // the body has a node's whole rotation (HoldPlace), not only its yaw
+    Quaternion nodeTurnRotation;
+    static readonly Basis GodotToMs2 = new(new Vector3(1, 0, 0), new Vector3(0, 0, 1), new Vector3(0, -1, 0));   // (x, y, z) -> (x, -z, y)
+    static readonly Basis Ms2ToGodot = GodotToMs2.Transposed();
 
     /// <summary>StateHold::vfunc_9 (@0x1417cc5a0, stateholddata.cpp:277-374): the held npc 0xa7e02a plays "Ride_Idle_U",
     /// the npcs 0xadf341 / 0xadf342 "Idle_A", a PC target its mount's passenger sequence at the ridee's speed, any other

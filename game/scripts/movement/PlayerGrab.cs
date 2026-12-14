@@ -9,7 +9,6 @@ namespace Ms2Godot;
 /// The own pc's StateGrabTarget (0x2b, statedatagrabtarget.cpp:71-183) with its StateDataGrabTarget: a grabbing hit
 /// (PC::FUN_1416538d0) holds the own pc on a grab node of the record's owner until SkillDamage mode 7 lets it go, or the
 /// grabber is gone, dead or stunned. Other players' grabs are <see cref="RemotePcStates"/>.
-/// STILL-OPEN: the x / y angles of vfunc_21 (the body keeps only its Z rotation), as in the hold.
 /// </summary>
 public partial class Player
 {
@@ -85,7 +84,7 @@ public partial class Player
             return;
         }
         if (!t.HasNode) return;
-        HoldPlace(t.NodePosition, RemotePcStates.EulerZ(t.NodeRow0, out float z) ? z * -57.2957764f : yawDeg);
+        HoldPlaceOnNode(t);
         grabPlaced = true;
     }
 

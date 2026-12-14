@@ -82,7 +82,7 @@ public partial class Player : ISkillMotionOwner
             StartJump(Vector3.Zero, false, 0x22);
             return true;
         }
-        HoldPlace(t.NodePosition, Ms2.Net.Replay.RemotePcStates.EulerZ(t.NodeRow0, out float z) ? z * -57.2957764f : yawDeg);
+        HoldPlaceOnNode(t);     // stateskill.cpp:3204-3209: the node's whole rotation when its angles are unique
         return true;
     }
 
@@ -375,6 +375,7 @@ public partial class Player : ISkillMotionOwner
         skillSequence = null;
         skillHeld = false;
         skillAttachId = 0;
+        nodeTurn = false;
         SetSkillPaused(false);   // every exit of the skill state stops its pause (StateSkill::vfunc_5, stateskill.cpp:512)
         return false;
     }
@@ -382,7 +383,7 @@ public partial class Player : ISkillMotionOwner
     /// skill state's vfunc_5 stops its pause there (StopPause, stateskill.cpp:512), so the speed scale comes back at once.</summary>
     public void CancelSkillSequence()
     {
-        skillSequence = null; skillHeld = false; skillAttachId = 0;
+        skillSequence = null; skillHeld = false; skillAttachId = 0; nodeTurn = false;
         SetSkillPaused(false);
     }
 

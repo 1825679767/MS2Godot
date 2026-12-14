@@ -65,6 +65,35 @@ public partial class PlayerGrabCheck : Node3D
 
     void Expect(bool ok, string what) { if (!ok) fails.Add(what); }
 
+    /// <summary>A node's world rotation <paramref name="b"/> (client axes, its columns the node's MS2 axes) as a hold target's
+    /// rows m[i][j].</summary>
+    internal static void Rows(Basis b, out System.Numerics.Vector3 r0, out System.Numerics.Vector3 r1, out System.Numerics.Vector3 r2)
+    {
+        r0 = new(b.Column0.X, b.Column1.X, b.Column2.X);
+        r1 = new(b.Column0.Y, b.Column1.Y, b.Column2.Y);
+        r2 = new(b.Column0.Z, b.Column1.Z, b.Column2.Z);
+    }
+
+    /// <summary>A rotation about the client's Z axis whose row 0 is (0, 1, 0): EulerZ pi/2, the body's yaw -90.</summary>
+    internal static readonly Basis YawOnly = new(new Vector3(0, 0, 1), -Mathf.Pi / 2);
+    /// <summary>A node tilted 0.5 rad about its x axis under a 0.7 rad turn about Z: unique Euler angles.</summary>
+    internal static readonly Basis Tilted = new Basis(new Vector3(0, 0, 1), 0.7f) * new Basis(new Vector3(1, 0, 0), 0.5f);
+    /// <summary>A node turned 90 degrees about its y axis: row 0's z is 1, the angles are not unique.</summary>
+    internal static readonly Basis Steep = new(new Vector3(0, 1, 0), Mathf.Pi / 2);
+
+    /// <summary>Null when the body has the node's whole rotation (vfunc_21 with all three angles): its Godot right (x) and
+    /// up (y) axes are the node's MS2 x and z axes in Godot axes.</summary>
+    internal static string TurnMismatch(Node3D visual, Basis b)
+    {
+        var g = visual.GlobalBasis.Orthonormalized();
+        static Vector3 G(Vector3 v) => new(v.X, v.Z, -v.Y);
+        bool ok = g.Column0.DistanceTo(G(b.Column0)) < 0.01f && g.Column1.DistanceTo(G(b.Column2)) < 0.01f;
+        return ok ? null : $"right {g.Column0} want {G(b.Column0)}, up {g.Column1} want {G(b.Column2)}";
+    }
+
+    /// <summary>The body stands up (no x / z rotation).</summary>
+    internal static bool Upright(Node3D visual) => visual.GlobalBasis.Orthonormalized().Column1.DistanceTo(Vector3.Up) < 0.01f;
+
     public override void _Process(double delta)
     {
         if (++frames != 5) return;
@@ -91,8 +120,9 @@ public partial class PlayerGrabCheck : Node3D
         target = new HoldTarget
         {
             Kind = HoldKind.Npc, NpcId = 21421218, HasNode = true,
-            NodePosition = new System.Numerics.Vector3(100f, 200f, 70f), NodeRow0 = new System.Numerics.Vector3(0f, 1f, 0f),
+            NodePosition = new System.Numerics.Vector3(100f, 200f, 70f),
         };
+        Rows(YawOnly, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
         float yaw = RemotePcStates.EulerZ(target.NodeRow0, out float z) ? z * -57.2957764f : 0f;
         sent.Clear();
         pc.GrabOn(Grabber, Node);
@@ -119,12 +149,22 @@ public partial class PlayerGrabCheck : Node3D
         Steps(1);
         var moved = new Vector3(130f, 90f, -200f);
         Expect(pc.GlobalPosition.DistanceTo(moved) < 0.01f, $"node moved: at {pc.GlobalPosition}, want {moved}");
+        Expect(TurnMismatch(pc.Visual, YawOnly) == null, $"yaw-only node: {TurnMismatch(pc.Visual, YawOnly)}");
+        // the node tilts: the body takes its x angle too (statedatagrabtarget.cpp:134-139), then keeps it while the angles
+        // of a steep node are not unique
+        Rows(Tilted, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
+        Steps(1);
+        Expect(TurnMismatch(pc.Visual, Tilted) == null, $"tilted node: {TurnMismatch(pc.Visual, Tilted)}");
+        Rows(Steep, out target.NodeRow0, out target.NodeRow1, out target.NodeRow2);
+        Steps(1);
+        Expect(TurnMismatch(pc.Visual, Tilted) == null, $"steep node keeps the last rotation: {TurnMismatch(pc.Visual, Tilted)}");
         Expect(!pc.GrabRelease(Grabber + 1) && pc.State == Player.MoveState.Grab, $"another grabber's mode 7: {pc.State}");
         Expect(pc.GrabRelease(Grabber), "the grabber's mode 7 did not release");
         Expect(pc.State == Player.MoveState.Idle && pc.GrabTargetId == 0, $"released: {pc.State}");
         Steps(5);
         Expect(pc.State != Player.MoveState.Grab, $"after the release: {pc.State}");
         Expect(Mathf.Abs(Mathf.Wrap(pc.Visual.RotationDegrees.Y - entry, -180f, 180f)) < 0.5f, $"exit direction {pc.Visual.RotationDegrees.Y:0.#}, entry {entry:0.#}");
+        Expect(Upright(pc.Visual), $"exit: the body still tilted, up {pc.Visual.GlobalBasis.Orthonormalized().Column1}");
         GD.Print($"player grab: at {want} yaw {yaw:0.#}, {grabs.Count} grab records, after the release {pc.State}");
         Steps(90);
     }
