@@ -57,4 +57,20 @@ public static class OpenMassiveCheck
         Notice.AnotherPortal => AnotherPortalKey, Notice.TooManyPortals => TooManyPortalsKey, Notice.CantOpen => CantOpenKey,
         Notice.InvalidState => InvalidStateKey, _ => null,
     };
+
+    /// <summary>
+    /// Picks the confirmation box format string for OpenMassive (unit_140d1ae30_itemfunctiondispatch.cpp:1849).
+    /// Retail deviation (visible bug fix): when a weddingParty item's s_msg_item_open_massive_open_wedding key has no text
+    /// in the data (absent on GMS2 or gated off by the Wedding feature on KMS), retail shows an empty box; fall back to
+    /// s_msg_item_open_massive_open with the same arguments.
+    /// </summary>
+    public static string OpenBoxFormat(bool wedding, Func<string, string> common)
+    {
+        if (wedding)
+        {
+            string w = common?.Invoke(OpenWeddingKey);
+            if (!string.IsNullOrEmpty(w)) return w;
+        }
+        return common?.Invoke(OpenKey) ?? "";
+    }
 }

@@ -52,9 +52,11 @@ public partial class InventoryTests
             int field = item.Data.FunctionXmlInt("fieldID");
             uint ms = (uint)(item.Data.HasFunctionXmlKey("portalDurationTick") ? item.Data.FunctionXmlInt("portalDurationTick") : 60000);
             int max = item.Data.HasFunctionXmlKey("maxCount") ? item.Data.FunctionXmlInt("maxCount") : 1;
+            string fmt = wedding ? K(OpenMassiveCheck.OpenWeddingKey) : "";
+            if (fmt.Length == 0) fmt = K(OpenMassiveCheck.OpenKey);
             Assert.That((box.Type, box.Extra, box.ItemUid, box.InputType, box.InputMaxChars, box.Msg, notices.Count, sent.Count),
                 Is.EqualTo((5, InventoryController.OpenMassiveTag, 50L, 5, 6,
-                            ClientFormat.Format(K(wedding ? OpenMassiveCheck.OpenWeddingKey : OpenMassiveCheck.OpenKey), $"map{field}", max,
+                            ClientFormat.Format(fmt, $"map{field}", max,
                                                 CharacterListController.TimeSpanText(ms / 1000, false)), 0, 0)), what);
 
             var mb = new MessageBoxController { UseOpenMassive = c.ConfirmOpenMassive, data = box };

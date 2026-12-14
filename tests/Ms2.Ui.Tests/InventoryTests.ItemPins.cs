@@ -40,12 +40,22 @@ public partial class InventoryTests
             c2.FieldName = f => $"map{f}";
             c2.OpenMassiveWorld = () => new OpenMassiveFacts(false, true, 0, 0, true, 0, 0xf, 0, 1, FieldReactors.FieldSubSceneId);
             Assert.That(c2.UseItem(item2, true), Is.True);
-            // s_msg_item_open_massive_open_wedding: the data may carry no text for it (the client then shows an empty text as well)
-            if ((model2.Tables.Common(OpenMassiveCheck.OpenWeddingKey) ?? "").Length == 0)
-                Assert.That(boxes2.Single().Msg, Is.Empty);
-            else
-                Assert.That(boxes2.Single().Msg, Does.Contain("map84000003").And.Contain("70"));
+            // s_msg_item_open_massive_open_wedding: when the data has no text for it, falls back to s_msg_item_open_massive_open
+            Assert.That(boxes2.Single().Msg, Does.Contain("map84000003").And.Contain("70"));
         }
+    }
+
+    [Test]
+    public void OpenMassiveWeddingFallsBackToPlainTextWhenWeddingKeyIsEmpty()
+    {
+        // Retail deviation (visible bug fix): when s_msg_item_open_massive_open_wedding has no text, fall back to
+        // s_msg_item_open_massive_open with the same arguments; when the wedding key has text, keep it.
+        const string plain = "Open {0} for {1} ({2})";
+        const string wedding = "Wedding {0} for {1} ({2})";
+        Assert.That(OpenMassiveCheck.OpenBoxFormat(true, k => k == OpenMassiveCheck.OpenKey ? plain : ""), Is.EqualTo(plain));
+        Assert.That(OpenMassiveCheck.OpenBoxFormat(true, k => k == OpenMassiveCheck.OpenKey ? plain : null), Is.EqualTo(plain));
+        Assert.That(OpenMassiveCheck.OpenBoxFormat(true, k => k == OpenMassiveCheck.OpenWeddingKey ? wedding : plain), Is.EqualTo(wedding));
+        Assert.That(OpenMassiveCheck.OpenBoxFormat(false, k => k == OpenMassiveCheck.OpenWeddingKey ? wedding : plain), Is.EqualTo(plain));
     }
 
     [Test]
