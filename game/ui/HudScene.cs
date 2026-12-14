@@ -5849,7 +5849,7 @@ public partial class HudScene : Node, IUiStageHost
         // an item in the slot the own buffs disable adds nothing (IsItemSlotDisabled, equipment.cpp:3005)
         var buffs = ownBuffs;
         ownWornSlotDisable = buffs?.ItemSlotDisable ?? 0;
-        var worn = Ms2.Ui.Items.WornEquipment.Abilities(info, t.Items, t.ItemModels, canUse, buffs != null ? buffs.IsItemSlotDisabled : null, t.SetItems);
+        var worn = Ms2.Ui.Items.WornEquipment.Abilities(info, t.Items, t.ItemModels, canUse, buffs != null ? buffs.IsItemSlotDisabled : null, t.SetItems, live.FieldIsPvp);
         ownWornAbilities = worn;
         ownWeaponMaterial = Ms2.Ui.Items.WornEquipment.Of(info, t.Items)?.WeaponMaterial(canUse) ?? 0;
         FieldAudio.OwnWeaponMaterial(ownWeaponMaterial);   // its hit sounds decode ahead
