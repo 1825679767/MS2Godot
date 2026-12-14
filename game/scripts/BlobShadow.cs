@@ -35,7 +35,7 @@ public partial class BlobShadow : MeshInstance3D
         try
         {
             var img = new Image();
-            if (img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(packs.Read(Archive, Entry))) == Error.Ok) { texture = ImageTexture.CreateFromImage(img); }
+            if (img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(packs.Read(Archive, Entry))) == Error.Ok && !img.IsEmpty()) { texture = ImageTexture.CreateFromImage(img); }
         }
         catch (Exception ex) { GD.PushWarning("shadow texture: " + ex.Message); }
     }

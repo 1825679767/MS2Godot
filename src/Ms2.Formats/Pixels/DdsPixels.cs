@@ -33,11 +33,18 @@ public static class DdsPixels
 
     /// <summary>
     /// The file as Godot's DDS reader takes it: a copy with dwPitchOrLinearSize zeroed when
-    /// <see cref="HasUnflaggedLinearSize"/> (the flag says the field is unused, so the pixels read the same), else
-    /// <paramref name="d"/> itself, with no copy.
+    /// <see cref="HasUnflaggedLinearSize"/> (the flag says the field is unused, so the pixels read the same), a short mip chain
+    /// completed (<see cref="DdsMipChain.Complete"/>: Godot reads it as an empty image), else <paramref name="d"/> itself, with
+    /// no copy.
     /// </summary>
     public static byte[] ForGodotReader(byte[] d)
     {
+        if (d != null && DdsMipChain.IsShort(d))
+        {
+            var full = DdsMipChain.Complete(d);
+            FixForGodotReader(full);
+            return full;
+        }
         if (!HasUnflaggedLinearSize(d)) return d;
         var c = (byte[])d.Clone();
         BitConverter.TryWriteBytes(c.AsSpan(20), 0u);

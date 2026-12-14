@@ -836,7 +836,7 @@ public static class DdsLoader
 {
     public static Image Load(byte[] d)
     {
-        if (Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(d)) { var img = new Image(); return img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(d)) == Error.Ok ? img : null; }
+        if (Ms2.Formats.Pixels.DdsPixels.IsBlockCompressed(d)) { var img = new Image(); return img.LoadDdsFromBuffer(Ms2.Formats.Pixels.DdsPixels.ForGodotReader(d)) == Error.Ok && !img.IsEmpty() ? img : null; }
         var rgba = Ms2.Formats.Pixels.DdsPixels.ToRgba(d, out int w, out int h);
         return rgba == null ? null : Image.CreateFromData(w, h, false, Image.Format.Rgba8, rgba);
     }

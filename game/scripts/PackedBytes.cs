@@ -25,14 +25,22 @@ public static class PackedBytes
     /// <see cref="Image.LoadPngFromBuffer"/> or <see cref="Image.LoadDdsFromBuffer"/> of a texture file's bytes in a reused read
     /// buffer (PackSet.ReadRented), with no managed array of the file. A DDS header Godot's reader refuses goes over fixed
     /// in place (DdsPixels.FixForGodotReader, the in-place ForGodotReader), so the caller hands over bytes it drops after.
+    /// A DDS of a short mip chain goes over completed (DdsMipChain.Complete, a new array: Godot reads it as an empty image).
+    /// An image that loads empty is <see cref="Error.FileCorrupt"/>, never Ok: CreateFromImage fails on an empty image.
     /// </summary>
     public static Error LoadTexture(Image image, Span<byte> bytes)
     {
         bool png = bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
             && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
-        if (!png) Ms2.Formats.Pixels.DdsPixels.FixForGodotReader(bytes);
-        using var v = Of(bytes);
-        return (Error)image.Call(png ? Image.MethodName.LoadPngFromBuffer : Image.MethodName.LoadDdsFromBuffer, v).AsInt32();
+        byte[] full = null;
+        if (!png)
+        {
+            Ms2.Formats.Pixels.DdsPixels.FixForGodotReader(bytes);
+            if (Ms2.Formats.Pixels.DdsMipChain.IsShort(bytes)) full = Ms2.Formats.Pixels.DdsMipChain.Complete(bytes);
+        }
+        using var v = Of(full ?? (ReadOnlySpan<byte>)bytes);
+        var err = (Error)image.Call(png ? Image.MethodName.LoadPngFromBuffer : Image.MethodName.LoadDdsFromBuffer, v).AsInt32();
+        return err == Error.Ok && image.IsEmpty() ? Error.FileCorrupt : err;
     }
 
     /// <summary>An image of <paramref name="bytes"/> (<see cref="Image.CreateFromData"/> without its byte[]).</summary>

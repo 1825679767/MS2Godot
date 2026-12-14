@@ -2131,12 +2131,19 @@ public sealed class ModelBuilder
         var img = new Image();
         // a header Godot's reader refuses yet the client's takes (an unflagged linear size: textures/effect/none002.dds)
         // goes over with that field cleared (PackedBytes.LoadTexture)
+        // an image that loads empty comes back as FileCorrupt (PackedBytes.LoadTexture): null here, so no empty image reaches
+        // ImageTexture.CreateFromImage
         var err = PackedBytes.LoadTexture(img, bytes);
         if (err == Error.Ok) return img;
-        EngineCalls.Warn($"texture {entry}: {err}");
+        bool first;
+        lock (warnedTextures) first = warnedTextures.Add(entry);
+        if (first) EngineCalls.Warn($"texture {entry}: {err}");
         img.Dispose();
         return null;
     }
+
+    /// <summary>The texture entries that failed to decode, each warned once (a model's preload and its build both decode).</summary>
+    static readonly HashSet<string> warnedTextures = new(StringComparer.Ordinal);
 
     /// <summary>The node name <see cref="Build"/> gives mesh <paramref name="m"/>'s MeshInstance3D: its nif name with each
     /// character a node name cannot hold (. : @ / " %, the exporter's "Editable Poly@#3") made '_', as the engine's own
