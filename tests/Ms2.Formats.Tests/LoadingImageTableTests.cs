@@ -123,4 +123,17 @@ public class LoadingImageTableTests
         Assert.That(t.PickForMove(300, 100, new Random(1), visited: _ => false), Is.Null);
         Assert.That(t.PickForMove(300, 100, new Random(1), visited: id => id == 100), Is.EqualTo("loadingimage/forest_01.dds"));
     }
+
+    /// <summary>The period rows are held against the time the caller gives (CMsTime now(GetServerTime()), the server's time in
+    /// the server's zone, loadingimagetable.cpp:115-131), not the PC's clock: a one-day event picture shows on its day only.</summary>
+    [Test]
+    public void PeriodRowsUseTheGivenTime()
+    {
+        var day = $"<image code=\"{300:D8}\" locale=\"\" startTime=\"2026-12-8-0-0-0\" endTime=\"2026-12-9-0-0-0\" bgLoading=\"Event_01\" />";
+        var t = Table(Row(100, "Town_01"), day);
+        Assert.That(t.PickForMove(300, 100, new Random(1), at: new DateTime(2026, 12, 8, 5, 4, 5)), Is.EqualTo("loadingimage/event_01.dds"));
+        Assert.That(t.PickForMove(300, 100, new Random(1), at: new DateTime(2026, 12, 7, 14, 4, 5)), Is.Null);
+        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 8, 23, 0, 0)), Is.EqualTo("loadingimage/event_01.dds"));
+        Assert.That(t.Pick(300, new Random(1), new DateTime(2026, 12, 9, 0, 0, 0)), Is.Null);
+    }
 }
