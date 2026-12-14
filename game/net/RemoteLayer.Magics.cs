@@ -33,6 +33,20 @@ public sealed partial class RemoteLayer
         var list = sub == Ms2.Ui.ReactState.KindCreate ? data.CreateAnimations : sub == Ms2.Ui.ReactState.KindReact ? data.ReactAnimations : null;
         return list != null && list.Count > 0 ? list[Random.Shared.Next(list.Count)] : "";
     }
+    /// <summary>CInteractObjectData::Get(row) for another PC's StateInteraction (stateinteractdata.cpp:256-319): 0x8a a random
+    /// ReactAnis name (FUN_1417d25e0), 0x8b SuccessAni, 0x8c FailAni; null for an unknown row.</summary>
+    string InteractAnimation(int row, int sub)
+    {
+        var data = Ms2.Formats.World.InteractObjectTable.Shared(packs).Get(row);
+        if (data == null) return null;
+        return sub switch
+        {
+            0x8a => data.ReactAnis is { Length: > 0 } a ? a[Random.Shared.Next(a.Length)] ?? "" : "",
+            0x8b => data.SuccessAni ?? "",
+            0x8c => data.FailAni ?? "",
+            _ => "",
+        };
+    }
     static readonly StringName PlayerGroup = Player.Group;
     Player magicPlayer;
     System.Numerics.Vector3? magicPlayerPos;   // client space, FillMagicObjects; null without a local player
@@ -354,6 +368,26 @@ public sealed partial class RemoteLayer
         // StateTaxiCall::vfunc_6 (statetaxicalldata.cpp:319-326): a hit sends a running call outside 0x69 to Idle, whose
         // exit (TaxiCallLeft) shows the body
         st.TaxiCallHurt = () => owner.TaxiCall is { Finished: false } call && call.Phase != Ms2.Ui.TaxiCallState.Leave;
+        // StateCashCall's phases (the own call's state with no bar, request or notice) by the record's kind
+        st.CashCallEntered = kind => owner.CashCall = LiveSession.Instance?.RemoteCashCall(st, owner, kind);
+        st.CashCallFrame = dt =>
+        {
+            var call = owner.CashCall;
+            if (call == null) return;
+            call.Tick(dt);
+            if (call.Finished && owner.CashCall == call) owner.CashCall = null;
+        };
+        st.CashCallLeft = () =>
+        {
+            var call = owner.CashCall;
+            owner.CashCall = null;
+            call?.LeaveState();
+        };
+        // StateInteraction's row animations and StateHomeConvenient's kind (the held item goes as the state's enter drops it)
+        st.InteractAnimation = InteractAnimation;
+        st.HeldItemDropped = () => r.Held.Release();
+        st.HomeConvenientAnimation = LiveSession.HomeCallAnimation;
+        st.HomeConvenientDuration = LiveSession.HomeCallDuration;
         st.ShowOnlyMyPet = () => GameOptions.Current?.StatusOption?.DisplayShowOnlyMyPet ?? false;   // StateSummon's pet-on effect
         st.DashEffect = dashEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("jump_Dash") ?? "";
         st.TalkSuccessEffect = talkSuccessEffect ??= Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource("enchant_Success") ?? "";

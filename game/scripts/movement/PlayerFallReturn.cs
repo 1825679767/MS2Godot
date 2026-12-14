@@ -72,7 +72,23 @@ public partial class Player
         public bool HasDance; public Ms2.Net.Packets.CoupleDanceSyncTail Dance;   // state 0x45's fields as sent, for vfunc_22 without reading the tail back
         public double Made; public float Time; public bool Sent; public int Cell = int.MaxValue;
         public bool InQueue;              // in the queued list until the next Flush
+        public IdleStateRecord Idle;      // the session's state on the idle body when the record was made (Id 0: none)
     }
+
+    /// <summary>A state the own move model keeps on the idle body while the session runs it: StateInteraction (0x19), StateCashCall
+    /// (0x2a) or StateHomeConvenient (0x36). <see cref="Id"/> is the record's state, <see cref="Sub"/> its m_n10, <see cref="Data"/> and
+    /// <see cref="Text"/> the record's m_n64 and m_str70 as the state data's vfunc_1 writes them (StateInteractData @0x1417d0cb0: the
+    /// row and the animation; StateCashCallData @0x141022aa0 / StateHomeConvenientData @0x140ddcf90: the kind as text). Id 0: none.</summary>
+    public struct IdleStateRecord
+    {
+        public byte Id, Sub;
+        public int Data;
+        public string Text;
+    }
+
+    /// <summary>The session's state on the idle body (<see cref="IdleStateRecord"/>), set every frame; read when a record is made,
+    /// so its id counts as the record's state in the new-record test (spCur-&gt;m_nState != GetCurStateId(), mypc.cpp:2308).</summary>
+    public IdleStateRecord IdleState;
 
     // a walking frame makes a record every drawn frame (StateVfunc22): records are reused, so the sync allocates nothing per frame
     readonly System.Collections.Generic.Stack<SyncRecord> freeRecords = new();
@@ -240,7 +256,8 @@ public partial class Player
         // it whatever move state the body had, and its vfunc_22 is m_bMoved (stateskill.cpp:596-601), the frame's motion or
         // controller step moved the body (FUN_1417edc20 :2859-2873; PCBase::vfunc_68's bMoved, pcbase.cpp:1863-1870)
         bool skillNow = SkillSequencePlaying();
-        if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || skillNow != current.Skill || moveDir != current.Dir
+        var idle = onFoot && !skillNow && State == MoveState.Idle ? IdleState : default;
+        if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || idle.Id != current.Idle.Id || skillNow != current.Skill || moveDir != current.Dir
               || onFoot && (syncClock - current.Made >= 1.0 || targetYawDeg != current.Yaw) || (skillNow ? skillMoved : StateVfunc22())))
             return;
         if (onFoot) syncPushed = false;
@@ -256,6 +273,7 @@ public partial class Player
         // down from the feet (CPhysXHelper::FUN_14168a9b0, groups 0x389) hits that entity first; else 0x7fffffff
         bool marked = hitFallReturn >= 0 && !InAirFor(MoveConfig.IdleFallDelay) && GroundFallReturnEntity() == hitFallReturn;
         var rec = RentRecord();
+        rec.Idle = idle;
         {
             // StateSyncObject::FUN_1408356c0 writes the position as three int16 (CByteBuffer::WriteVector3Short, stream.cpp:127)
             rec.Pos = new Vector3((short)feet.X, (short)feet.Y, (short)(feet.Z + 0.0001f)); rec.Marked = marked;
@@ -500,6 +518,13 @@ public partial class Player
             // FUN_140836250 sets bit 0 for a non-zero m_n64: the emotion id
             rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1;
             rec.Flag1Value = q.Emotion;
+        }
+        if (q.Idle.Id != 0)
+        {
+            // the state's own id and m_n10; FUN_140836250 sets bit 0 for a non-zero m_n64 and the animation bit for a non-empty m_str70
+            rec.State = q.Idle.Id; rec.SubState = q.Idle.Sub;
+            if (q.Idle.Data != 0) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Flag1; rec.Flag1Value = q.Idle.Data; }
+            if (!string.IsNullOrEmpty(q.Idle.Text)) { rec.Flags |= Ms2.Net.Packets.StateSync.Flag.Animation; rec.AnimationName = q.Idle.Text; }
         }
         rec.Animation = Ms2.Net.Replay.SyncRecord.PackMove(vx, vy, out float f1, out float f2);
         if (rec.Animation == 0x80) { rec.Float1 = f1; rec.Float2 = f2; }

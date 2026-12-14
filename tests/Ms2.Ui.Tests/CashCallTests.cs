@@ -197,6 +197,41 @@ public class CashCallTests
     }
 
     [Test]
+    public void AnotherPcsCallRunsThePhasesWithNoBarRequestNoticeOrHeldItem()
+    {
+        // StateCashCall for another PC (a record's state 0x2a): vfunc_4 (statecashcalldata.cpp:172-186) adds no 100 ms and does not
+        // release a held item or start the bar; OnCastEnd's bar stop (:292-297), SendRequest (:381), the medic notice (:353) and
+        // vfunc_5's notice and bar (:201-215) are the local player's; OnArrived's hide, vfunc_7(1) and vfunc_5's show are any PC's
+        foreach (int kind in new[] { CashCall.KindMeso, CashCallItems.KindMedic })
+        {
+            var h = new Host { MedicDelayMs = 1500 };
+            h.Bag[77] = "Medic";
+            h.Resource["EFFECT_CASH_CALL_MEDIC"] = "ETC/Eff_Medic.xml";
+            var s = new CashCallState(h);
+            s.Begin(kind, 0, 0, 2800, local: false);
+            Assert.That(s.Local, Is.False);
+            Assert.That(h.Releases, Is.Zero);
+            Run(s, 2790);
+            Assert.That(s.Phase, Is.EqualTo(CashCallState.Cast));
+            Run(s, 10);
+            Assert.That(s.Phase, Is.EqualTo(CashCallState.Arrive), "no 100 ms after the cast");
+            Run(s, 0xc80);
+            Assert.That((s.Phase, h.Shown), Is.EqualTo((CashCallState.Leave, kind != CashCall.KindMeso)), "the meso air taxi hides the pc");
+            Run(s, kind == CashCall.KindMeso ? 1000 : 100);
+            Assert.That(s.Phase, Is.EqualTo(CashCallState.Away));
+            Run(s, kind == CashCall.KindMeso ? 3000 : 1500);
+            Assert.That((s.Finished, h.Shown), Is.EqualTo((true, true)));
+            string anim = kind == CashCall.KindMeso ? "AirTaxi_A" : "EmergencyHelicopter_A";
+            string fx = kind == CashCall.KindMeso ? "ETC/Eff_AirTaxi_meso.xml" : "ETC/Eff_Medic.xml";
+            var expect = new List<string> { "anim " + anim, "effect " + fx, "idle" };
+            if (kind == CashCall.KindMeso) expect.Add("hide");
+            expect.AddRange(new[] { "show", "show", "rest" });
+            Assert.That(h.Log, Is.EqualTo(expect), "no bar, no request, no notice");
+            Assert.That(h.Sent, Is.Empty);
+        }
+    }
+
+    [Test]
     public void TheMedicCallCastsWaitsItsLeaveDelayAndShowsTheCureNotice()
     {
         // kind 5: EmergencyHelicopter_A, TaxiCallDuration bar, EFFECT_CASH_CALL_MEDIC 0xc80, OnArrived 100 ms (the pc stays shown),

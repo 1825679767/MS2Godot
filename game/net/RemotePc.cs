@@ -835,6 +835,8 @@ public sealed partial class RemotePc : IRemotePc
     public Ms2.Ui.FunctionCubes.Cube NurturingTarget;
     /// <summary>StateTaxiCall's phases while this player calls a taxi (<see cref="LiveSession.RemoteTaxiCall"/>).</summary>
     public Ms2.Ui.TaxiCallState TaxiCall;
+    /// <summary>StateCashCall's phases while this player calls an air taxi or a cash vehicle (<see cref="LiveSession.RemoteCashCall"/>).</summary>
+    public Ms2.Ui.CashCallState CashCall;
 
     /// <summary>The rest of PC::vfunc_23(!shown) (pc.cpp:4640-4653): the tails shown or hidden.</summary>
     public System.Action<bool> BodyShownSet;

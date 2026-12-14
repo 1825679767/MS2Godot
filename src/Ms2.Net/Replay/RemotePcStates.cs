@@ -295,11 +295,15 @@ public struct HoldTarget
 /// no move, shown again on the way out), StateNurturing (0x40, statenurturing.cpp:171-308: the sub's sequence, again at
 /// each end, no move, the nearest nurturing cube's pet interacting until the state ends), StateTaxiCall (0x25,
 /// statetaxicalldata.cpp:167-379: the call sequence, then the call, arrive and leave effects with the body hidden between,
-/// no move, Idle at the end; <see cref="TaxiCallEntered"/>).
-/// STILL-OPEN: every other registered state (pc.cpp:668-721: the cash call, interaction,
-/// ...) changes the id here and runs no update of its own; the records still place the PC (FUN_1417dbd00 snaps for
-/// those states at once). A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its vfunc_2) is read for StateHold,
-/// StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc and the two emotion states only. The push
+/// no move, Idle at the end; <see cref="TaxiCallEntered"/>), StateInteraction (0x19, stateinteractdata.cpp:244-319: the
+/// record's animation or the row's react / success / fail animation, <see cref="InteractAnimation"/>), StateInteractionNpc
+/// (0x1a, :576-616: Object_React_A), StateAutoInteraction (0x39, :684-704: Object_React_C and the held item let go),
+/// StateCashCall (0x2a, statecashcalldata.cpp:156-480: the call's sequence and effects, <see cref="CashCallEntered"/>),
+/// StateHomeConvenient (0x36, statehomeconvenient.cpp:128-346) and StateHomemade (0x37, statehomemade.cpp:151-190). Every
+/// state pc.cpp:668-721 registers has its entry here; the parts each one leaves to MyPC (FUN_1417b84b0 / FUN_1417b8560:
+/// the bars, requests and notices) are named at its case. A record's StateData (FUN_1417dc9a0 / vfunc_27, read by its
+/// vfunc_2) is read for StateHold, StateGrabTarget, StateGlide, StateSwimDash, StateTriggerFollowNpc, the two emotion
+/// states and the states above that carry an id or a name in it. The push
 /// control (m_pushControl, statemanager.cpp:591), the marker the sender stood on (m_str88, FUN_1417dc4c0
 /// statemanager.cpp:606-620) and the fixed Z rotation of PCBase::vfunc_21
 /// (AdditionalCliList::TryGetFixedZRotation) are not ported. FUN_141676b70 (m_unk_b80, the ride/stunt idle and walk subs
@@ -318,7 +322,15 @@ public sealed class RemotePcStates
         StateSpawn = 0x11, StateTransform = 0x22, StateSummon = 0x26, StateRecall = 0x2c, StateTreeWatering = 0x3e,
         StatePvpWinLose = 0x28, StateWaitingSelect = 0xe, StateReact = 0x3d, StateClimb = 0x1d,
         StateWeddingEmotion = 0x47, StateTriggerEmotion = 0x35, StateTriggerFollowNpc = 0x46,
-        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25;
+        StateObserver = 0x3f, StateNurturing = 0x40, StateTaxiCall = 0x25,
+        StateInteraction = 0x19, StateInteractionNpc = 0x1a, StateCashCall = 0x2a, StateHomeConvenient = 0x36,
+        StateHomemade = 0x37, StateAutoInteraction = 0x39;
+    /// <summary>StateInteraction's subs (m_n10, stateinteractdata.cpp:256-319): the react, the success and fail results.</summary>
+    public const int SubInteractReact = 0x8a, SubInteractSuccess = 0x8b, SubInteractFail = 0x8c;
+    /// <summary>StateHomeConvenient's subs (statehomeconvenient.cpp:252, Finish's 0x89).</summary>
+    public const int SubHomeCall = 0x88, SubHomeDone = 0x89;
+    /// <summary>StateHomemade's subs (statehomemade.cpp:296-305): the harvest, the two breed ends; 0x92 is the wait.</summary>
+    public const int SubHomemadeHarvest = 0x8f, SubHomemadeEndA = 0x90, SubHomemadeEndB = 0x91;
     /// <summary>StateTalk's subs (m_n10, statetalk.cpp:101-247): no talk (another PC's enter), the enchant success and
     /// fail results (SelectDialogueBranch 1 and 2-3).</summary>
     public const int SubTalkNone = 0x49, SubTalkSuccess = 0x4a, SubTalkFail = 0x4b;
@@ -587,6 +599,33 @@ public sealed class RemotePcStates
     /// call goes back to Idle (vfunc_59(1)) with its body shown (vfunc_23(0), which <see cref="TaxiCallLeft"/> does on the way
     /// out), i.e. while a call runs outside phase 0x69.</summary>
     public Func<bool> TaxiCallHurt;
+    /// <summary>StateCashCall::vfunc_4 (@0x141022c50, statecashcalldata.cpp:148-180) on another PC with the record's call kind
+    /// (StateCashCallData::vfunc_2 @0x141022b20: m_nCallType = atoi of m_str70): the kind's animation for GetDuration's time
+    /// (200 ms less for a PC that is not MyPC, no +100); the held item's cube request and the bar are MyPC's.</summary>
+    public Action<int> CashCallEntered;
+    /// <summary>StateCashCall::vfunc_3 (@0x141023110, :236-257) with the frame's seconds, after its zero move: the phases 0x6b-0x6e
+    /// (the station effect, the body hidden for the air taxis, Idle after 0x6e); the request and notices are MyPC's.</summary>
+    public Action<float> CashCallFrame;
+    /// <summary>StateCashCall::vfunc_5 (@0x141022f60): the body shown (vfunc_23(0)); the notice and the bar are MyPC's.</summary>
+    public Action CashCallLeft;
+    /// <summary>StateInteraction's row reads (CInteractObjectData::Get(m_nObjectId), stateinteractdata.cpp:256-319) for the row and
+    /// sub: 0x8a a random ReactAnis name (SiRowNames->GetRandomName, FUN_1417d25e0 @0x1417d25e0), 0x8b the row's SuccessAni
+    /// (SiRowAnimA), 0x8c its FailAni (SiRowAnimB); "" for an empty entry, null for an unknown row.</summary>
+    public Func<int, int, string> InteractAnimation;
+    /// <summary>PC::SendRequestCube (pc.cpp:1929-1937) that StateAutoInteraction / StateHomeConvenient / StateHomemade::vfunc_4
+    /// run for any PC (FUN_1417b8370) holding an item: the held item is let go (FUN_14165f1f0(0, 0)). The RequestCube 0x12
+    /// the client sends after it from a viewer carries no target, so the server would release the viewer's own item: a
+    /// visible bug, not sent here.</summary>
+    public Action HeldItemDropped;
+    /// <summary>StateHomeConvenient::GetAnimation (@0x140ddd870) and GetDuration (@0x140ddd740) for the kind.</summary>
+    public Func<int, string> HomeConvenientAnimation;
+    public Func<int, int> HomeConvenientDuration;
+    /// <summary>StateInteractData m_strAnim as StateInteraction played it on 0x8a, "" when it played none.</summary>
+    public string InteractAnim { get; private set; } = "";
+    int pendingInteractRow;
+    string pendingInteractAnim = "";
+    int pendingCashKind, pendingHomeKind, homeKind;
+    long homeElapsed, homeEnd;      // StateHomeConvenient m_n44, m_n48 as offsets from the start (ms)
     /// <summary>StateSkill::vfunc_4's m_spRecord: called as the skill state is entered, before its entry runs.</summary>
     public Action SkillEntered;
     /// <summary>StateSkill::vfunc_5 (stateskill.cpp:512-535): called as the skill state is left, before its exit runs.</summary>
@@ -1369,6 +1408,12 @@ public sealed class RemotePcStates
         if (r.State == StateTreeWatering) pendingWateringAnim = r.GrabNode ?? "";
         // StateReactData::vfunc_2 (@0x140b8d540, statereact.cpp:115-120): m_nId = m_n64, m_strAnim = m_str70
         if (r.State == StateReact) { pendingReactId = r.SkillId; pendingReactAnim = r.GrabNode ?? ""; }
+        // StateInteractData::vfunc_2 (@0x1417d0d10, stateinteractdata.cpp:228-233): m_nObjectId = m_n64, m_strAnim = m_str70
+        if (r.State == StateInteraction) { pendingInteractRow = r.SkillId; pendingInteractAnim = r.GrabNode ?? ""; }
+        // StateCashCallData::vfunc_2 (@0x141022b20) / StateHomeConvenientData::vfunc_2 (@0x140ddd010, statehomeconvenient.cpp:120-124): the kind
+        // is FUN_140718170 (atoi) of m_str70
+        if (r.State == StateCashCall) pendingCashKind = ParseBannerId(r.GrabNode);
+        if (r.State == StateHomeConvenient) pendingHomeKind = ParseBannerId(r.GrabNode);
         // StateDataTriggerFollowNpc::vfunc_2 (@0x1417c4a60, stateemotionidle.cpp:479-482): m_nNpc = m_n64. StateTriggerEmotion's
         // StateTriggerEmotionData (vfunc_27, :587-591) has no vfunc_1 / vfunc_2 of its own, so a record carries no emotions
         if (r.State == StateTriggerFollowNpc) pendingFollowNpc = r.SkillId;
@@ -1478,8 +1523,9 @@ public sealed class RemotePcStates
     public void ChangeState(int state, int sub = 0, bool force = false)
     {
         if (state < 0 || state > 255 || !registered[state]) return;
-        // StateReact::vfunc_25 returns false (statereact.cpp:276-280): the same state enters again
-        if (state == Cur && !force && Cur != StateReact)
+        // StateReact / StateInteraction / StateHomemade::vfunc_25 return false (statereact.cpp:276-280,
+        // stateinteractdata.cpp:429, statehomemade.cpp:284): the same state enters again
+        if (state == Cur && !force && Cur is not (StateReact or StateInteraction or StateHomemade))
         {
             if (sub != 0 && Cur == StateWaitingSelect) { WaitingSelectSub(sub); NotifyWeaponKey(); return; }   // State::vfunc_25 -> vfunc_2
             if (sub != 0) subs[Cur] = sub;
@@ -1962,6 +2008,40 @@ public sealed class RemotePcStates
                 pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statetaxicalldata.cpp:170)
                 TaxiCallEntered?.Invoke();
                 break;
+            case StateInteraction:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10
+                InteractEnter(subs[s]);
+                break;
+            case StateInteractionNpc:
+                // StateInteractionNpc::vfunc_4 (@0x1417d2b30, stateinteractdata.cpp:576-616): a record carries no
+                // StateInteractNpcData (the state has no vfunc_27), so the npc's casting animation is never read and
+                // "Object_React_A" plays; the held item's cube request and the bar are MyPC's (FUN_1417b84b0). No vfunc_3 of
+                // its own: State's (empty), no move
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed("Object_React_A", 1f);
+                break;
+            case StateAutoInteraction:
+                // StateAutoInteraction::vfunc_4 (@0x1417d3220, stateinteractdata.cpp:684-704): FUN_1417d36b0's
+                // "Object_React_C", the held item's cube request for any PC (FUN_1417b8370), the bar MyPC's (FUN_1417b8560).
+                // vfunc_3 (@0x1417d3440) runs only m_n48's end, set by MyPC's bar: no move
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed("Object_React_C", 1f);
+                HeldItemDropped?.Invoke();
+                break;
+            case StateCashCall:
+                pc.AnimSpeed = 1f;                            // State::vfunc_4 -> State::vfunc_10 (statecashcalldata.cpp:150)
+                CashCallEntered?.Invoke(pendingCashKind);
+                break;
+            case StateHomeConvenient:
+                HomeConvenientEnter();
+                break;
+            case StateHomemade:
+                // StateHomemade::vfunc_4 (@0x140ca4460, statehomemade.cpp:151-190): GetActionAnimation by the sub, the held
+                // item's cube request for any PC (FUN_1417b8370); the bar and the cube search are MyPC's (FUN_1417b84b0)
+                pc.AnimSpeed = 1f;
+                pc.PlayNamed(HomemadeAnimation(subs[s]), 1f);
+                HeldItemDropped?.Invoke();
+                break;
             case StateObserver:
                 // StateObserver::vfunc_4 (@0x140ac3d60, stateobserver.cpp:268-291): the observed target (the record's
                 // m_str70) is for MyPC's follow and camera (FUN_140ac45e0, FUN_140ac48e0, FUN_140ac4c00); the head bar
@@ -2177,6 +2257,15 @@ public sealed class RemotePcStates
             case StateTaxiCall:
                 TaxiCallLeft?.Invoke();
                 break;
+            case StateCashCall:
+                CashCallLeft?.Invoke();
+                break;
+            case StateHomeConvenient:
+            case StateHomemade:
+                // StateHomeConvenient::vfunc_5 (@0x140ddd420, statehomeconvenient.cpp:287-301) / StateHomemade::vfunc_5
+                // (@0x140ca4930, statehomemade.cpp:205-218): the bar is MyPC's; any PC (FUN_1417b8370) is shown (vfunc_23(0))
+                BodyShown?.Invoke(true);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_5 (@0x140ac3ed0, stateobserver.cpp:293-302): for another state the body is shown
                 // (vfunc_23(0)) and vfunc_31(true) asked; PC::vfunc_31 (pc.cpp:1160-1169) forces false while the
@@ -2357,6 +2446,15 @@ public sealed class RemotePcStates
                 // vfunc_68, so no move; vfunc_8's move input is MyPC's (FUN_1417b84b0)
                 TaxiCallFrame?.Invoke(dt);
                 break;
+            case StateCashCall:
+                // StateCashCall::vfunc_3 (@0x141023110, statecashcalldata.cpp:236-257): vfunc_68 with a zero move, then the
+                // phases; vfunc_8's move input is MyPC's
+                MoveBy(Vector3.Zero, dt);
+                CashCallFrame?.Invoke(dt);
+                break;
+            case StateHomeConvenient:
+                HomeConvenientMove(dt);
+                break;
             case StateObserver:
                 // StateObserver::vfunc_3 (@0x140ac3f50, stateobserver.cpp:304-317): no move (State::vfunc_3 is empty,
                 // state.cpp:594-596); a body shown again (FUN_14123c660() == 0) is hidden and its shadow turned off; the
@@ -2388,9 +2486,13 @@ public sealed class RemotePcStates
             case StateWaitingSelect:
             case StateReact:
             case StateNurturing:
+            case StateInteraction:
+            case StateHomemade:
                 // StateIdle / StateLand / StateDead / StateFallDamage / StatePlayInstrument / StateFishing / StateTalk /
                 // StateSummon / StateTreeWatering / StatePvPWinLose / StateWaitingSelect / StateReact / StateNurturing::vfunc_3
-                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar)
+                // (@0x140ac10c0, statenurturing.cpp:269-286: the casting finish m_n48 is MyPC's bar), StateInteraction::vfunc_3
+                // (@0x1417d1700, stateinteractdata.cpp:322-327), StateHomemade::vfunc_3 (@0x140ca49d0, statehomemade.cpp:222-240:
+                // m_n48 is set by MyPC's bar only)
                 // (stateplayinstrumentdata.cpp:421-422, statefishingdata.cpp:300, statetalk.cpp:151-156,
                 // statesummon.cpp:274-280, @0x140ad57b0, statepvpwinlose.cpp:57-62, statewaitingselect.cpp:183-188,
                 // @0x140b8d900 statereact.cpp:174-190): vfunc_68 with a zero move (StateReact's 0x9f target check is
@@ -3704,6 +3806,15 @@ public sealed class RemotePcStates
             if (TaxiCallHurt?.Invoke() == true) ChangeState(StateIdle);
             return;
         }
+        if (Cur is StateCashCall or StateHomeConvenient)
+        {
+            // StateCashCall::vfunc_6 (@0x141023330, statecashcalldata.cpp:274-278; it never sets phase 0x69) and
+            // StateHomeConvenient::vfunc_6 (@0x140ddd6b0, statehomeconvenient.cpp:342-345): any PC goes to vfunc_7(1), the
+            // body shown (vfunc_23(0), as the exit does too) and Idle
+            BodyShown?.Invoke(true);
+            ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateDash || subs[StateDash] != 0x1d) return;
         subs[StateDash] = 0x20;
         if (!pc.IsAction(ActHit)) pc.PlayAction(ActHit, pc.AnimSpeed, false);
@@ -3831,10 +3942,90 @@ public sealed class RemotePcStates
             if (pc.SequenceOfAction(ActModePvpWin) || pc.SequenceOfAction(ActModePvpDead)) ChangeState(StateIdle);
             return;
         }
+        if (Cur == StateHomemade)
+        {
+            // StateHomemade::EndOfSequence (@0x140ca4d50, statehomemade.cpp:268-280): outside the harvest (0x8f) the wait
+            // (0x92) needs HasCubeInReach (@0x140ca4fd0, :318-345), which reads MyPC's own cubes and gem (FUN_1417b84b0):
+            // the viewer's cubes would decide another PC's wait. Taken as none here, so the PC goes to Idle.
+            if (subs[StateHomemade] != SubHomemadeHarvest) ChangeState(StateIdle);
+            return;
+        }
         if (Cur != StateTransform) return;
         if (transformEffect != 0 && ReferenceEquals(transformEffectScope, StateEffectScope?.Invoke())) StopEffect?.Invoke(transformEffect);
         transformEffect = 0;
         transformEffectScope = null;
+        ChangeState(StateIdle);
+    }
+
+    /// <summary>
+    /// StateInteraction::vfunc_4 (@0x1417d0e70, stateinteractdata.cpp:244-319) on another PC: a record always carries a
+    /// StateInteractData (vfunc_27), so the row is the record's m_nObjectId. 0x8a: CreateReactionEffect and everything after
+    /// FUN_1417d25e0 are MyPC's (FUN_1417b84b0); FUN_1417d25e0 (@0x1417d25e0, :518-541) plays the data's m_strAnim, else with
+    /// the row a random ReactAnis name (kept as m_strAnim; an empty pick plays nothing), else "Object_React_A". 0x8b / 0x8c:
+    /// the row's SuccessAni / FailAni when not empty.
+    /// </summary>
+    void InteractEnter(int sub)
+    {
+        InteractAnim = "";
+        if (sub == SubInteractReact)
+        {
+            if (pendingInteractAnim.Length > 0) InteractAnim = pendingInteractAnim;
+            else
+            {
+                string pick = InteractAnimation?.Invoke(pendingInteractRow, sub);
+                if (pick == null) { pc.PlayNamed("Object_React_A", 1f); return; }
+                InteractAnim = pick;
+            }
+            if (InteractAnim.Length > 0) pc.PlayNamed(InteractAnim, 1f);
+            return;
+        }
+        if (sub is SubInteractSuccess or SubInteractFail && InteractAnimation?.Invoke(pendingInteractRow, sub) is { Length: > 0 } result)
+            pc.PlayNamed(result, 1f);
+    }
+
+    /// <summary>StateHomemade::GetActionAnimation (@0x140ca4e50, statehomemade.cpp:296-305).</summary>
+    public static string HomemadeAnimation(int sub) => sub switch
+    {
+        SubHomemadeHarvest => "Object_React_C",
+        SubHomemadeEndA => "Breed_End_A",
+        SubHomemadeEndB => "Breed_End_B",
+        _ => "Breed_Idle_A",
+    };
+
+    /// <summary>
+    /// StateHomeConvenient::vfunc_4 (@0x140ddd120, statehomeconvenient.cpp:242-273) on another PC: a record always carries the
+    /// data (vfunc_27, :349), so sub 0x88 plays GetAnimation for the call's GetDuration plus the 100 ms any PC (FUN_1417b8370)
+    /// adds, and a held item goes with the cube request; the bar is MyPC's (FUN_1417b8560).
+    /// </summary>
+    void HomeConvenientEnter()
+    {
+        pc.AnimSpeed = 1f;                                    // State::vfunc_4 -> State::vfunc_10
+        homeKind = pendingHomeKind;
+        subs[StateHomeConvenient] = SubHomeCall;
+        pc.PlayNamed(HomeConvenientAnimation?.Invoke(homeKind) ?? "Object_React_A", 1f);
+        homeElapsed = 0;
+        homeEnd = (HomeConvenientDuration?.Invoke(homeKind) ?? 1000) + 100;
+        HeldItemDropped?.Invoke();
+    }
+
+    /// <summary>
+    /// StateHomeConvenient::vfunc_3 (@0x140ddd4c0, statehomeconvenient.cpp:305-322): vfunc_68 with a zero move, then at the end
+    /// sub 0x88 runs Finish (@0x140ddd950, :187-232: PlayAnimationById(0); the bank request, the doctor's talk and the bar are
+    /// MyPC's; SetSub(0x89) for kinds 1-3 adds no time), and any other sub vfunc_7(1): the body shown and Idle.
+    /// </summary>
+    void HomeConvenientMove(float dt)
+    {
+        MoveBy(Vector3.Zero, dt);
+        homeElapsed += (int)(dt * 1000.0f);
+        if (homeElapsed < homeEnd) return;
+        if (subs[StateHomeConvenient] == SubHomeCall)
+        {
+            // Finish sets 0x89 for kinds 1-3 only; another kind runs Finish again each frame, its idle already playing
+            if (!pc.IsAction(ActIdle)) pc.PlayAction(ActIdle, 1f, false);
+            if (homeKind is 1 or 2 or 3) subs[StateHomeConvenient] = SubHomeDone;
+            return;
+        }
+        BodyShown?.Invoke(true);
         ChangeState(StateIdle);
     }
 

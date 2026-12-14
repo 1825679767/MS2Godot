@@ -249,6 +249,12 @@ public partial class LiveSession
     {
         TickCashCall(delta);      // StateCashCall::vfunc_3 (LiveSession.CashCall.cs)
         TickHomeCall(delta);      // StateHomeConvenient::vfunc_3 (LiveSession.HomeConvenient.cs)
+        TickOwnTaxiCall(delta);
+        SetIdleStateRecord();     // the own records' state (LiveSession.CashCall.cs)
+    }
+
+    void TickOwnTaxiCall(double delta)
+    {
         if (taxiCall == null) return;
         if (TaxiStateLeft()) { EndTaxiCall(); if (taxiCall == null) return; }
         taxiCall.Tick(delta);

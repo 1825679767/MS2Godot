@@ -10,6 +10,19 @@ namespace Ms2Godot.Net;
 public partial class LiveSession
 {
     HomeConvenientState homeCall;
+
+    /// <summary>StateHomeConvenient::GetAnimation (@0x140ddd870) and GetDuration (@0x140ddd740) for another player's call.</summary>
+    internal static string HomeCallAnimation(int kind)
+    {
+        var k = Constants();
+        return HomeConvenientState.Animation(kind, (key, def) => k?.String(key, def) ?? def);
+    }
+
+    internal static int HomeCallDuration(int kind)
+    {
+        var k = Constants();
+        return HomeConvenientState.Duration(kind, (key, def) => k?.Int(key, def) ?? def);
+    }
     int homeCallStateAtBegin;
 
     /// <summary>GetCurStateId() is 0x36: a home bank or doctor call runs.</summary>
