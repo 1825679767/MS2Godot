@@ -406,11 +406,14 @@ public partial class RemoteCloseOutCheck : Node3D
         AddChild(pv);
         Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait at rest: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
         pv.SetBattle(true);
+        var kfField = typeof(Ui.PortraitView).GetField("playingKf", Private);
+        Check(kfField.GetValue(pv) != null, "portrait at rest: the idle stand has no kf (idle_a.kf's keys are not read)");
         Check(pv.InBattle && pv.Playing.EndsWith("attack_idle_a", StringComparison.Ordinal), $"portrait in battle plays '{pv.Playing}'");
         Check(pv.WeaponsHeld, "portrait in battle: the weapons are not in the hands");
         Check(pv.FaceRestName == "defaultBattle", $"portrait in battle: the face rests on '{pv.FaceRestName}'");
         pv.SetBattle(false);
         Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
+        Check(kfField.GetValue(pv) != null, "portrait out of battle: the idle stand has no kf (idle_a.kf's keys are not read)");
         GD.Print("remote close out: portrait battle on and off");
     }
 
@@ -437,7 +440,7 @@ public partial class RemoteCloseOutCheck : Node3D
                 string key = seqs.Sequence("ballet01_attack_idle_a");
                 Check(key != null, "no ballet01_attack_idle_a stand");
                 GD.Print("remote close out: ballet01_attack_idle_a keys " + string.Join(";", seqs.Kf[key].TextKeys.Select(k => $"{k.time:F2}={k.text}")));
-                typeof(Ui.PortraitView).GetMethod("PlayKey", Private).Invoke(pv, new object[] { key });
+                typeof(Ui.PortraitView).GetMethod("PlayKey", Private).Invoke(pv, new object[] { key, null });
             }
             for (int i = 0; i < 120; i++) { anim.Advance(1 / 60.0); pv._Process(1 / 60.0); rest._Process(1 / 60.0); }
             long total = 0, worst = 0; const int frames = 600;

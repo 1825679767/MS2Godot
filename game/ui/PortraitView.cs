@@ -107,7 +107,7 @@ public sealed partial class PortraitView : Node
             view.AddChild(camera);
             skeleton = copy.GetNode<Skeleton3D>($"Model/{ModelBuilder.SkeletonName}");
             head = skeleton.FindBone("Bip01 Head");
-            if (anim.HasAnimation("idle")) { anim.Play("idle"); keyRead.Restart(); }     // Idle_A
+            if (anim.HasAnimation("idle")) PlayKey("idle", "idle_a");     // Idle_A
             OwnLights(copy, PortraitLightDir);
             // the face item's rest face, which blinks as it does on every PC the client dresses (PCBase::FUN_14166f380)
             int wornFace = copy.HasMeta(Look.FaceTexture.FaceItemMeta) ? (int)copy.GetMeta(Look.FaceTexture.FaceItemMeta) : 0;
@@ -133,7 +133,7 @@ public sealed partial class PortraitView : Node
         faceRest?.Face?.SetBattle(on, (long)Time.GetTicksMsec());
         if (!on)
         {
-            if (anim.HasAnimation("idle")) PlayKey("idle");
+            if (anim.HasAnimation("idle")) PlayKey("idle", "idle_a");
             return;
         }
         anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir);
@@ -142,14 +142,15 @@ public sealed partial class PortraitView : Node
         PlayKey(key);
     }
 
-    /// <summary>Plays a sequence from its start (PlayAnimation: the sequence's text keys are thrown from 0 again).</summary>
-    void PlayKey(string key)
+    /// <summary>Plays a sequence from its start (PlayAnimation: the sequence's text keys are thrown from 0 again). The player's
+    /// "idle" animation is the body's idle_a.kf (PlayerLook.Build), which <paramref name="kfName"/> names for its text keys.</summary>
+    void PlayKey(string key, string kfName = null)
     {
         anim.Play(key);
         anim.Seek(0, true);
         Playing = key;
         keyRead.Restart();
-        playingKf = (anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir)).KfOf(key);
+        playingKf = (anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir)).KfOf(kfName ?? key);
         playingLoops = anim.GetAnimation(key)?.LoopMode == Godot.Animation.LoopModeEnum.Linear;
     }
 
