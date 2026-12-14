@@ -157,6 +157,7 @@ public static class Hook
     public const string PERF_GATE = "MS2_PERF_GATE";
     public const string PERF_GATE_ATTRIB = "MS2_PERF_GATE_ATTRIB";
     public const string PERF_GATE_CASE = "MS2_PERF_GATE_CASE";
+    public const string PERF_GATE_DUMP = "MS2_PERF_GATE_DUMP";
     public const string PERF_GATE_GPU = "MS2_PERF_GATE_GPU";
     public const string PERF_GATE_INPUTS = "MS2_PERF_GATE_INPUTS";
     public const string PERF_GATE_REMOTES = "MS2_PERF_GATE_REMOTES";
@@ -296,6 +297,7 @@ public static class Hook
     public const string PERF_GATE = null;
     public const string PERF_GATE_ATTRIB = null;
     public const string PERF_GATE_CASE = null;
+    public const string PERF_GATE_DUMP = null;
     public const string PERF_GATE_GPU = null;
     public const string PERF_GATE_INPUTS = null;
     public const string PERF_GATE_REMOTES = null;

@@ -26,8 +26,9 @@ public partial class MouseCursorLayer : CanvasLayer
     As3View view;
     Viewport sizeSource;
     bool active = true;
-    /// <summary>The Godot windows under the root seen so far (each one's visibility moves the cursor mode).</summary>
-    readonly List<Window> windows = new();
+    /// <summary>The Godot windows in the tree (each one's visibility moves the cursor mode), with each one's TreeExiting
+    /// handler.</summary>
+    readonly Dictionary<Window, Action> windows = new();
 
     public static MouseCursorLayer Instance => instance;
     public MouseCursorController Controller => controller;
@@ -66,9 +67,7 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         sizeSource = GetViewport();
         sizeSource.SizeChanged += Relayout;
-        GetTree().NodeAdded += KeepLast;
-        GetTree().NodeAdded += TrackWindow;
-        GetTree().NodeRemoved += UntrackWindow;
+        GetTree().NodeAdded += NodeAdded;
         foreach (var n in GetTree().Root.FindChildren("*", nameof(Window), true, false)) TrackWindow(n);
         Relayout();
     }
@@ -85,6 +84,15 @@ public partial class MouseCursorLayer : CanvasLayer
         if (n.GetParent() == GetParent() && n != this) CallDeferred(MethodName.MoveLast);
     }
 
+    /// <summary>The tree's one hook: a node entering the tree (<see cref="KeepLast"/>, <see cref="TrackWindow"/>). Nothing is
+    /// hooked on the tree's NodeRemoved: handing every leaving node to C# made a wrapper for each native one (an effect's
+    /// meshes) and compiled its class's wrapper constructor in the middle of play; a window's own TreeExiting drops it.</summary>
+    void NodeAdded(Node n)
+    {
+        KeepLast(n);
+        TrackWindow(n);
+    }
+
     /// <summary>Moves the layer after every other child of the root (the message box layer calls this after it moves itself).</summary>
     public void MoveLast()
     {
@@ -94,10 +102,9 @@ public partial class MouseCursorLayer : CanvasLayer
     public override void _ExitTree()
     {
         if (sizeSource != null) { sizeSource.SizeChanged -= Relayout; sizeSource = null; }
-        GetTree().NodeAdded -= KeepLast;
-        GetTree().NodeAdded -= TrackWindow;
-        GetTree().NodeRemoved -= UntrackWindow;
-        foreach (var w in windows) if (IsInstanceValid(w)) w.VisibilityChanged -= ApplyMode;
+        GetTree().NodeAdded -= NodeAdded;
+        foreach (var (w, exiting) in windows)
+            if (IsInstanceValid(w)) { w.VisibilityChanged -= ApplyMode; w.TreeExiting -= exiting; }
         windows.Clear();
         if (UiHost.MouseCursor == controller) UiHost.MouseCursor = null;
         if (instance == this) instance = null;
@@ -119,21 +126,25 @@ public partial class MouseCursorLayer : CanvasLayer
     }
 
     /// <summary>A Godot window (Window and its kinds: FileDialog, PopupMenu, a tooltip panel) entering the tree: its showing
-    /// and hiding apply the cursor mode again, and it is dropped as it leaves.</summary>
+    /// and hiding apply the cursor mode again, and it is dropped as it leaves (its TreeExiting).</summary>
     void TrackWindow(Node n)
     {
-        if (n is not Window w || w == GetTree().Root || windows.Contains(w)) return;
-        windows.Add(w);
+        if (n is not Window w || w == GetTree().Root || windows.ContainsKey(w)) return;
+        Action exiting = null;
+        exiting = () => UntrackWindow(w, exiting);
+        windows.Add(w, exiting);
         w.VisibilityChanged += ApplyMode;
+        w.TreeExiting += exiting;
     }
 
-    /// <summary>A tracked window leaving the tree. The tree's NodeRemoved (unhooked in <see cref="_ExitTree"/>), not a handler
-    /// on the window: when the layer leaves first, _ExitTree has already unhooked every window, and a handler left on the window
-    /// would unhook it again (Godot's "disconnect a nonexistent connection" on quit).</summary>
-    void UntrackWindow(Node n)
+    /// <summary>A tracked window leaving the tree: both its handlers come off here, once. When the layer leaves first,
+    /// <see cref="_ExitTree"/> takes them off every window instead and empties the list, so nothing is unhooked twice (Godot's
+    /// "disconnect a nonexistent connection" on quit).</summary>
+    void UntrackWindow(Window w, Action exiting)
     {
-        if (n is not Window w || !windows.Remove(w)) return;
+        if (!windows.Remove(w)) return;
         w.VisibilityChanged -= ApplyMode;
+        w.TreeExiting -= exiting;
         ApplyMode();
     }
 
@@ -148,7 +159,7 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         get
         {
-            foreach (var w in windows) if (IsInstanceValid(w) && w.Visible) return true;
+            foreach (var w in windows.Keys) if (IsInstanceValid(w) && w.Visible) return true;
             return false;
         }
     }

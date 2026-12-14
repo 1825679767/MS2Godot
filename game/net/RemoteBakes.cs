@@ -47,6 +47,17 @@ public sealed partial class RemoteBakes : Node
     public int BakedNow { get; private set; }
     public int SlotCount => slots.Count;
 
+    /// <summary>Every player is on the bake and no body generation is being made: the swaps a spawn starts are done (the perf
+    /// gate's remotes window starts after them).</summary>
+    public bool Settled
+    {
+        get
+        {
+            foreach (var b in bodies) if (b?.Building != null) return false;
+            return BakedNow == slots.Count;
+        }
+    }
+
     /// <summary>The counters as one line (the census) and as an object (the perf gate's remotes case).</summary>
     public string Line()
     {
