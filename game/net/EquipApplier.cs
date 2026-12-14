@@ -1150,7 +1150,7 @@ public sealed class EquipApplier
         int Top(int b) { int t = -1; for (int u = b; u >= 0; u = md.Bones[u].Parent) if (Self(u)) t = u; return t; }
         foreach (var mi in p.Meshes)
         {
-            if (mi.Skin != null || !GodotObject.IsInstanceValid(mi) || !mi.HasMeta("mesh") || (string)mi.GetMeta("mesh") != name) continue;
+            if (mi.Skin != null || !GodotObject.IsInstanceValid(mi) || !mi.HasMeta(MeshMeta) || (string)mi.GetMeta(MeshMeta) != name) continue;
             var m = md.Meshes.FirstOrDefault(x => (x.FileName ?? x.Name) == name);
             if (m != null && (whole || self != null && m.FileName != null && m.FileName.StartsWith(self, StringComparison.Ordinal)
                     || m.ParentBone >= 0 && Top(m.ParentBone) >= 0)) return mi;
@@ -1619,10 +1619,9 @@ public sealed class EquipApplier
         int pointBone = md.Bones.FindIndex(b => (b.FileName ?? b.Name) == Ms2.Formats.World.EffectAttachRule.WeaponPointNode);
         bool selfNodesMade = false;
         // the nif's own transform controllers move its nodes (the propeller's CP01, saturn's CP_Titan, the rain cloud's CP): the
-        // client updates them with the scene graph the self nodes hang in (NiNode::UpdateDownwardPass calls
-        // UpdateObjectControllers, NiNode.cpp:194-203; CNifModel::vfunc_19 @0x1415668a0, nifmodel.cpp:348-367, updates the
-        // model's root each frame), so a self node keeps playing its controllers under the attach node (CNifModel::vfunc_12,
-        // nifmodel.cpp:232-257). A rigid self mesh a controller moves gets a carrier node at its placement and draws at the
+        // self nodes are attached into the owner's scene graph (CNifModel::vfunc_12, nifmodel.cpp:232-257), and that graph's
+        // update runs their controllers (NiNode::UpdateDownwardPass calls UpdateObjectControllers, NiNode.cpp:194-203), so a
+        // self node keeps playing its controllers under the attach node. A rigid self mesh a controller moves gets a carrier node at its placement and draws at the
         // carrier times its motion (MotionKeys), sampled into one clip per item. No worn rigid weapon has a controller (the census).
         // STILL-OPEN: the empty nodes SelfNodes makes for effect parts do not move with their controllers.
         var controllers = weaponHooks == null ? ModelBuilder.ControllersOf(md) : null;
@@ -1815,14 +1814,14 @@ public sealed class EquipApplier
         att.AddChild(root);
         // the built root draws its Model node at the file's Z-up turn times the root's local; on the body skeleton (file
         // space) the root is to sit at the attach node times the dummy times the root's local, so the turn is undone
-        var model = root.GetNode<Node3D>("Model");
+        var model = root.GetNode<Node3D>(ModelPath);
         var sr = new SelfRoot { Key = "root", Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(md.RootLocal), Rel = model.Transform.AffineInverse() };
         SetLocal(sr, sr.Prefix * sr.Local * sr.Rel);
         part.Roots.Add(sr);
         if (part.FxParent == null)
         {
             part.FxParent = att; part.FxAttach = targetLocal * dummy;
-            part.FxModel = md; part.FxSelf = md.RootName; part.FxBones = root.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+            part.FxModel = md; part.FxSelf = md.RootName; part.FxBones = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         }
         if (ModelBuilder.ControllersOf(md) is { } kf)
         {
@@ -1838,7 +1837,7 @@ public sealed class EquipApplier
         foreach (var mi in made)
         {
             int k = mi.HasMeta(ModelBuilder.MeshIndexMeta) ? (int)mi.GetMeta(ModelBuilder.MeshIndexMeta) : -1;
-            mi.SetMeta("mesh", k >= 0 && k < md.Meshes.Count ? md.Meshes[k].FileName ?? md.Meshes[k].Name : mi.Name.ToString());
+            mi.SetMeta(MeshMeta, k >= 0 && k < md.Meshes.Count ? md.Meshes[k].FileName ?? md.Meshes[k].Name : mi.Name.ToString());
             if (k >= 0 && k < md.Meshes.Count) part.Picks.Add((mi, md.Meshes[k]));
         }
         return made;
@@ -2420,7 +2419,7 @@ public sealed class EquipApplier
         // the body skeleton is in file space (Z-up), so the built model's own Z-up turn is undone
         root.Transform = new Transform3D(new Basis(Vector3.Right, -Mathf.Pi / 2), Vector3.Zero).AffineInverse();
         att.AddChild(root);
-        var ps = root.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
+        var ps = root.GetNode<Skeleton3D>(ModelSkeletonPath);
         if (!pony && item.Slot is EquipSlot.RH or EquipSlot.LH)
             kfmWeapons.GetOrCreateValue(skel)[item.Slot] = ps;
         string selfName = (string)asset.Attribute("selfnode");
@@ -2466,7 +2465,7 @@ public sealed class EquipApplier
             : null;
         if (selfMesh != null)
         {
-            var model = root.GetNode<Node3D>("Model");
+            var model = root.GetNode<Node3D>(ModelPath);
             var sr = new SelfRoot
             {
                 Key = "mesh:" + selfMesh.Name, Node = root, Prefix = targetLocal * dummy, Local = ModelBuilder.ToGodot(selfMesh.SkinMeshLocal),
@@ -2542,6 +2541,7 @@ public sealed class EquipApplier
     /// <summary>The AnimationPlayer's default library; made once (a string argument makes a StringName per call).</summary>
     static readonly StringName DefaultLibrary = "";
     static readonly NodePath ModelPlayerPath = "Model/AnimationPlayer";
+    static readonly NodePath ModelPath = "Model", ModelSkeletonPath = "Model/" + ModelBuilder.SkeletonName;
 
     /// <summary>
     /// The item's self nodes that are not meshes (CP of a cap whose meshes hang under it), each an empty node under the attach

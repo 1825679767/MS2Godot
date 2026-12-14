@@ -157,8 +157,9 @@ public partial class ItemIdleCheck : Node
         // slot 1 on the owner's graph: the floria fairy mantle's wing bones, its own skeleton's
         (11850083, EquipSlot.MT, 1, "Wing_Bone01", true, false, null, true, true),
         // attach type 2 (attachType "Mesh"): the pumpkin hat's slot 1 effect at its mesh CP, on the mesh's parent at the
-        // mesh's own transform, the part's own transform dropped (<see cref="MeshAnchor"/>). No body bone: CP is a skinned
-        // mesh, so its node sits at the model's origin (80.5 under the head bone), not at the head
+        // mesh's own transform, the part's own transform dropped (<see cref="MeshAnchor"/>). No body bone check: CP is a rigid
+        // mesh on the head's attach node at its own local transform, which puts its node 80.5 from the head bone, so the
+        // check is the mesh's place, not a distance
         (11300942, EquipSlot.CP, 1, MeshPrefix + "CP", false, false, null, true, true),
         // a replace="1" item has no attach node (CNifModel::vfunc_13): slot 0 on the owner's graph, the valentine gloves'
         // parentNode a body bone. Before, its slot 0 was counted open and hung nothing
