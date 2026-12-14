@@ -215,6 +215,13 @@ public partial class HitSightCheck : Node3D
             foreach (int t in targets) d.Targets.Add(new HitTarget(t, new[] { new Hit(0, 10) }, default, default));
             return d;
         }
+        // a dot as SkillDamage.Read makes it: its one target is the dot's target with the dot's hit
+        SkillDamage Dot(int target)
+        {
+            var d = new SkillDamage { Mode = 3, OwnerId = 99, TargetId = target, DotHit = new Hit(0, 10) };
+            d.Targets.Add(new HitTarget(target, new[] { d.DotHit }, default, default));
+            return d;
+        }
         async System.Threading.Tasks.Task<List<int>> Numbers(SkillDamage d)
         {
             // the records' numbers before the battle options' show test (the owner here is no one the options show)
@@ -236,7 +243,7 @@ public partial class HitSightCheck : Node3D
         }
         foreach (int t in new[] { NpcNear, NpcFar })
         {
-            var got = await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = t, DotHit = new Hit(0, 10) });
+            var got = await Numbers(Dot(t));
             Check(got.Contains(t) == (t == NpcNear), $"mode 3: a dot on npc {t} gave {got.Count} numbers");
         }
 
@@ -291,7 +298,7 @@ public partial class HitSightCheck : Node3D
         var dotAt = Time.GetTicksMsec();
         while (Time.GetTicksMsec() - dotAt < 3200) await Frame();
         Check(Hidden().GetValueOrDefault(InBush), "bush: 3 s after the hit the player is still shown");
-        await Numbers(new SkillDamage { Mode = 3, OwnerId = 99, TargetId = InBush, DotHit = new Hit(0, 10) });
+        await Numbers(Dot(InBush));
         await Frame();
         Check(!Hidden().GetValueOrDefault(InBush), "bush: a dot on the player did not show it");
 

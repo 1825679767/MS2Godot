@@ -102,10 +102,12 @@ public partial class RemoteReactCheck : Node3D
         };
         layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, Record(1, skill, 5)));
         layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, Record(1, 999999999, 6)));
-        // OnDotDamage's record: the attacker, the object hit and its buff, one hit, no target list
+        // OnDotDamage's record: the attacker, the object hit and its buff, one hit; SkillDamage.Read makes the object hit
+        // its one target
         layer.Tracker.Events.Enqueue(new SkillDamageEvent(0, new SkillDamage
         {
             Mode = 3, OwnerId = 99, TargetId = 7, BuffId = 1, SkillId = skill, Level = 1, DotHit = new Hit(0, -10),
+            Targets = { new HitTarget(7, new[] { new Hit(0, -10) }, default, default) },
         }));
         SkillDamage Splash(byte mode, int region, int target) => new()
         {

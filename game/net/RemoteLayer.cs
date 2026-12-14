@@ -1893,10 +1893,6 @@ public sealed partial class RemoteLayer : Node3D
                             PlayRecordSounds(dmg.Damage, t, owner, byLocal, ownerBoss, ownerWeapon);
                         }
                     }
-                    // a dot's record has no targets: PC::vfunc_34 (pc.cpp:967-1006) reaches the target's vfunc_113 too
-                    if (dmg.Damage.Mode == 3 && users.TryGetValue(dmg.Damage.TargetId, out var dotHit))
-                        dotHit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
-                    else if (dmg.Damage.Mode == 3 && dmg.Damage.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());
                     // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
                     Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                     // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
