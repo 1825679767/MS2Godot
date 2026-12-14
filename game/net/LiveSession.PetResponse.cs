@@ -227,10 +227,10 @@ public partial class LiveSession
         public bool IsLocalPc(int objectId) => Self(objectId);
 
         /// <summary>The own pc's pet fields; another pc's pet item is not kept by the port (its field pet comes and goes by
-        /// FieldAddPet / FieldRemovePet), so nothing changes for it.</summary>
+        /// FieldAddPet / FieldRemovePet), only its pet object id (OnSkillUse's pet effect).</summary>
         public void SetPcPet(int objectId, bool replaceItem, EquipItem item, int petObjectId, long summonedUid)
         {
-            if (!Self(objectId)) return;
+            if (!Self(objectId)) { s.remote?.SetPcPet(objectId, petObjectId); return; }
             if (replaceItem) s.Me.Pet = item;
             s.Me.PetObjectId = petObjectId;
             s.Me.PetUid = summonedUid;

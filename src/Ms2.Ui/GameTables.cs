@@ -238,6 +238,7 @@ public sealed partial class GameTables
         FishFightingCastingBarText = k.Strings("fishFightingCastingBarText");
         FishFightingBalloonText = k.Strings("fishFightingBalloonText");
         PetTrapAreaEffectEasy = k.String("PetTrapAreaEffectEasy", PetTrapAreaEffectEasy);
+        PetEffectSkill = k.String("PetEffectSkill", PetEffectSkill).Replace(@"\\", @"\");
         PetTrapAreaEffectNormal = k.String("PetTrapAreaEffectNormal", PetTrapAreaEffectNormal);
         PetTrapAreaEffectHard = k.String("PetTrapAreaEffectHard", PetTrapAreaEffectHard);
         PetTrapAreaEffectOtherUser = k.String("PetTrapAreaEffectOtherUser", PetTrapAreaEffectOtherUser);
@@ -729,6 +730,10 @@ public sealed partial class GameTables
     /// the casting bar caption and the chat balloon of a bite (CFishingManager::FUN_140cdd1f0 picks one of each).</summary>
     public string[] FishStartCastingBarText = Array.Empty<string>(), FishStartBalloonText = Array.Empty<string>();
 
+    /// <summary>PetEffectSkill (clientconstants.h:501, +0x7f48; define unit_1402ab440_constantsblocks.cpp:1095): the effect a
+    /// SkillUse with the pet flag plays on the PC's pet. Both data sets write it with a doubled backslash
+    /// (Pet\\Eff_Pet_Skill.xml), which is taken as one separator (the file is effect/pet/eff_pet_skill.xml).</summary>
+    public string PetEffectSkill = "Pet/Eff_Pet_Skill.xml";
     /// <summary>PetTrapAreaEffectEasy / Normal / Hard (the Pet/Eff_Pet_TrapInstallArea_* files) and PetTrapAreaEffectOtherUser (empty).</summary>
     public string PetTrapAreaEffectEasy = "Pet/Eff_Pet_TrapInstallArea_easy.xml",
         PetTrapAreaEffectNormal = "Pet/Eff_Pet_TrapInstallArea_normal.xml",

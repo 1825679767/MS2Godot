@@ -34,6 +34,9 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>The minimap's view of it, made once.</summary>
         public ShownPc Shown;
         public int ObjectId; public long CharacterId; public string Picture = "";
+        /// <summary>The summoned pet's field object id (PCBase m_unk_b70): FieldAddUser's (scenestategame.cpp:11285), then
+        /// OnPetSummoned's (FUN_141676a50, petmanager.cpp:797, <see cref="SetPcPet"/>); 0 for none.</summary>
+        public int PetObjectId;
         /// <summary>The PC's CPvPInfo: FieldAddUser's (scenestategame.cpp:11282), then Pvp 'd' (<see cref="SetPvpInfo"/>).</summary>
         public Ms2.Ui.Skills.PvpInfo Pvp;
         /// <summary>The guild name over the head (PC::GetGuildName): FieldAddUser's, then the guild packets' (<see cref="SetGuildName"/>).</summary>
@@ -1618,6 +1621,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); users.Remove(add.User.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                     var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
+                    added.PetObjectId = add.User.PetObjectId;
                     TargetBar()?.Track(added.ObjectId);
                     SyncTargetBar(added);
                     // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation

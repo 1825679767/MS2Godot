@@ -25,8 +25,8 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
     /// (StateHold, 0x20) instead of going to StateIdle.
     /// With the actor found (FUN_141bd1200: MyPC, PC, CNpc or CPet; a field pet is in the npc layer), CEffectService::SetTick(serial) (:3340) before the cast plays: the seed of its random parts' pick
     /// (<see cref="Ms2.Formats.World.EffectRandom.Tick"/>).
-    /// STILL-OPEN: the pet effect (bEffect, :3343-3347) is not ported; SetTick waits for CSkillRecord::Init, which is taken
-    /// to pass.
+    /// After the cast, the packet's pet flag (bEffect, :3343-3347) plays the PetEffectSkill constant on the PC's summoned pet
+    /// (<see cref="PlayPetSkillEffect"/>). SetTick waits for CSkillRecord::Init, which is taken to pass.
     /// </summary>
     void OnSkillUse(SkillUse u)
     {
@@ -34,6 +34,35 @@ public sealed partial class RemoteLayer : Ms2.Ui.Skills.NpcCastLoop.IKeys
         if (users.TryGetValue(u.ActorId, out var r)) r.Cast.Use(u.CastUid, u.Motion);
         PlayCast(u.ActorId, u.SkillId, u.Level, u.Motion, new System.Numerics.Vector3(u.Position.X, u.Position.Y, u.Position.Z), u.Rotation.Z,
             new System.Numerics.Vector3(u.Direction.X, u.Direction.Y, u.Direction.Z), u.Speed, u.HasExtra ? u.Extra : 0, u.HasExtra ? u.ExtraText ?? "" : "", u.CastUid);
+        if (u.PetEffect) PlayPetSkillEffect(u.ActorId);
+    }
+
+    /// <summary>The own PC's summoned pet object id (MyPC's m_unk_b70, the session's).</summary>
+    public Func<int> OwnPetObjectId = static () => LiveSession.Instance?.Me?.PetObjectId ?? 0;
+    /// <summary>The PetEffectSkill constant (clientconstants.h:501), read once.</summary>
+    string petSkillEffect;
+    /// <summary>Pet effects OnSkillUse played (<see cref="PlayPetSkillEffect"/>).</summary>
+    public int PetSkillEffects;
+
+    /// <summary>
+    /// OnSkillUse's pet part (scenestategame.cpp:3343-3347): PCBase::FUN_141676a10 (pcbase.cpp:3255-3258) is the PC's
+    /// summoned pet (DynamicCast&lt;CPet&gt; of the object m_unk_b70 names), and CPet::PlayEffect (unit_140b0f4c0_petactor.cpp:744-751)
+    /// plays the PetEffectSkill file on that pet actor, of the pet's caster kind (vfunc_58).
+    /// STILL-OPEN: the pet's FUN_14166cc40(0x10) after it (StateIdlePet's sub-state 0x10, stateidle.cpp:862-863 / :961-969:
+    /// anim 0x43 and pet voice 0x5e) is not ported; the port has no StateIdlePet sub-states.
+    /// </summary>
+    void PlayPetSkillEffect(int actorId)
+    {
+        int pet = actorId == Tracker.SelfObjectId ? OwnPetObjectId() : users.TryGetValue(actorId, out var r) ? r.PetObjectId : 0;
+        if (pet == 0 || npcs.PetOwnerOrNone(pet) < 0) return;
+        petSkillEffect ??= Ms2.Ui.GameTables.Shared(packs, Ms2Godot.GameOptions.StringLanguage).PetEffectSkill;
+        if (PlayEffectOnObject(petSkillEffect, pet, npcs.CasterKind(pet))) PetSkillEffects++;
+    }
+
+    /// <summary>CPetManager::OnPetSummoned for another PC (FUN_141676a50, petmanager.cpp:797): its summoned pet's object id.</summary>
+    public void SetPcPet(int objectId, int petObjectId)
+    {
+        if (users.TryGetValue(objectId, out var r)) r.PetObjectId = petObjectId;
     }
 
     /// <summary>
