@@ -72,6 +72,10 @@ public partial class HudScene
         live.UgcPvpControlReceived += pvp;
         Action ownPc = OpenGameMakerOnEntry;   // the Design Lab's console, once the player exists
         live.OwnPcCreated += ownPc;
+        Action<UgdReply> ugd = m => { if (GameMakerOpen) gameMaker.OnReply(m); };
+        Action handCubes = () => { if (GameMakerOpen) gameMaker.CubesUnsaved = true; };
+        live.UgdReceived += ugd;
+        live.OwnCubesEdited += handCubes;
         unwatchMinigames = () =>
         {
             live.PlayArcadeReceived -= arcade;
@@ -79,6 +83,8 @@ public partial class HudScene
             live.CardReverseReceived -= cards;
             live.UgcPvpControlReceived -= pvp;
             live.OwnPcCreated -= ownPc;
+            live.UgdReceived -= ugd;
+            live.OwnCubesEdited -= handCubes;
             arcadeMain?.OnUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
@@ -220,7 +226,15 @@ public partial class HudScene
             ChooseFile = ChooseLuaFile,
             SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
             ReadFile = ReadLuaFile,
+            Confirm = AskGameMakerBox,
         };
+    }
+
+    /// <summary>The console's yes/no question in the client's own confirm box (type 1, OK and Cancel); the answer is true for OK.</summary>
+    static void AskGameMakerBox(string text, Action<bool> answer)
+    {
+        var box = MessageBoxQueue.CreateWithCallback(text, 1, (button, _) => { answer(button == 0); return true; });
+        MessageBoxQueue.Show(box);
     }
 
     /// <summary>The Design Lab's opener (our own feature, retail has none): the field entry of a GameMaker room opens the console
@@ -229,7 +243,9 @@ public partial class HudScene
     void OpenGameMakerOnEntry()
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.CurrentEntry is not { } entry) return;
-        if (GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen)) OpenMinigameDialog("GameMakerMainDialog");
+        if (!GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen, live.GameProfile.IsGms2)) return;
+        OpenMinigameDialog("GameMakerMainDialog");
+        if (GameMakerOpen) gameMaker.RequestList(quiet: true);   // the title shows the project the room holds
     }
 
     /// <summary>The raw bytes of a script file, at most <see cref="GameMakerMainDialogController.MaxReadBytes"/> of them (a bigger file
@@ -382,6 +398,23 @@ public partial class HudScene
 
     /// <summary>The movie's play button (onClickPlay -> OnPlay).</summary>
     internal void GameMakerPlayScripted() { if (GameMakerOpen && gameMaker.Host is { } h) GameMakerClick(h, "m_buttonPlay"); }
+
+    /// <summary>One console action by its button label (Save, Load, Start, Stop, then a listed project's Load, Rename, Delete by
+    /// nth), after the name box got <paramref name="name"/> when it is not null; the line the notice and the title show after.</summary>
+    internal bool GameMakerRowScripted(string label, int nth, string name)
+    {
+        if (!GameMakerOpen) return false;
+        if (name != null) gameMaker.TypeNameScripted(name);
+        return gameMaker.ClickLabelScripted(label, nth);
+    }
+
+    /// <summary>The console's project label text.</summary>
+    internal string GameMakerTitleScripted() => GameMakerOpen && gameMaker.Host is { } h ? h.Get(h.Child("m_labelTitle"), "text")?.ToString() : null;
+
+    /// <summary>Answers the open confirm box (OK) when one is up.</summary>
+    internal bool ConfirmBoxOkScripted() => MessageBoxQueue.Layer is { CurrentBox: { } box } layer && Answer(layer, box);
+
+    static bool Answer(MessageBoxController layer, MessageBoxData box) { layer.OnClick(0, box.Id, "", null); return true; }
 
     static void GameMakerClick(Ms2.Ui.UiHost h, string button) =>
         h.Invoke(h.Child(button), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));

@@ -7733,6 +7733,23 @@ public partial class LiveSession
             {
                 var w = step[10..];
                 var sent0 = live.MinigamePacketsSent;
+                if (w.StartsWith("row="))      // row=<button label>[=<nth>[=<name typed first>]]: a click on the maker console's row (Save, Load, Start, Stop; a listed project's Load, Rename, Delete by nth), then the sent packet and the title
+                {
+                    var r = w[4..].Split('=');
+                    var clicked = hud.GameMakerRowScripted(r[0], r.Length > 1 ? int.Parse(r[1]) : 0, r.Length > 2 ? r[2] : null);
+                    await frames(45);
+                    GD.Print($"live: minigames {w}: clicked {clicked}, sent {live.MinigamePacketsSent - sent0}, last {live.LastMinigameOut}, in {live.LastMinigameIn}, title '{hud.GameMakerTitleScripted()}'");
+                    Check($"minigames: maker row {r[0]} clicked", clicked);
+                    continue;
+                }
+                if (w == "ok" || w == "title")      // ok: the open confirm box answered with OK; title: the project label as the console shows it
+                {
+                    bool done = w == "ok" ? hud.ConfirmBoxOkScripted() : true;
+                    await frames(45);
+                    GD.Print($"live: minigames {w}: {done}, title '{hud.GameMakerTitleScripted()}', sent {live.MinigamePacketsSent - sent0}, last {live.LastMinigameOut}");
+                    Check($"minigames: maker {w}", done);
+                    continue;
+                }
                 switch (w)
                 {
                     case "arcade":

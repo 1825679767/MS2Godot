@@ -535,6 +535,7 @@ public partial class LiveSession
                 bool added = hasCells && player.Cubes.Cells.Apply(placed, exists);
                 if (design) CubeMap.SetDesignChanged(true, OwnAccountId);
                 if (LiveCheck) GD.Print($"live: ResponseCube 0x{placed.Mode:x} error {placed.Error} cell 0x{placed.Cell:x} item {placed.Item?.ItemId ?? 0}{(added ? ", cube added" : "")}{(design ? ", design changed" : "")}");
+                if (added && selfObject != -1 && placed.CharacterId == selfObject) OwnCubesEdited?.Invoke();
                 FieldCubesMade(added ? 1 : 0);   // CreateCube's cube waits for its entity too (f78, :2699)
                 return;
             }
@@ -551,6 +552,7 @@ public partial class LiveSession
                 bool design = hasCells && player.Cubes.Cells.MarksDesignChanged(removed, fieldEntry.TimerEnabled);   // FUN_1410c4b50, :2733-2741
                 bool gone = hasCells && player.Cubes.Cells.Apply(removed);
                 if (design) CubeMap.SetDesignChanged(true, OwnAccountId);
+                if (gone && selfObject != -1 && removed.CharacterId == selfObject) OwnCubesEdited?.Invoke();
                 if (LiveCheck) GD.Print($"live: ResponseCube 0xc error {removed.Error} cell 0x{removed.Cell:x}{(gone ? ", cube removed" : "")}{(design ? ", design changed" : "")}");
                 return;
             }
@@ -564,6 +566,7 @@ public partial class LiveSession
                     case Ms2.Ui.CubeCraftState.PlaceAnswer.BuildNotice: ShowBuildNotice(turned.Error); break;
                 }
                 bool done = FieldCubeCells()?.Apply(turned) ?? false;
+                if (done && selfObject != -1 && turned.CharacterId == selfObject) OwnCubesEdited?.Invoke();
                 if (LiveCheck) GD.Print($"live: ResponseCube 0xe error {turned.Error} cell 0x{turned.Cell:x} rotation {turned.Rotation}{(done ? ", cube turned" : "")}");
                 return;
             }
@@ -890,6 +893,9 @@ public partial class LiveSession
     /// <summary>A password cube's use reply (OpenSubKindDialog case 6, OpenHomePassword @0x1412282a0) with the cube's id; the HUD
     /// opens UIHomePasswordDialog.</summary>
     public event Action<string> HomePasswordRequested;
+    /// <summary>The own player's place, remove or rotate of a cube was applied (the Design Lab console's unsaved-cubes flag: a script's cubes carry another actor).</summary>
+    public event Action OwnCubesEdited;
+
     /// <summary>A cube of sub-kind 5 (BeautyMirror) asked for its sub scene (OpenSubKindDialog case 5, OpenCubeSubScene
     /// @0x141228200): the beauty shop scene with the cube's id.</summary>
     public event Action<string> CubeSubSceneRequested;

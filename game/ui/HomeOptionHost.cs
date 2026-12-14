@@ -34,4 +34,8 @@ sealed class HomeOptionHost(Net.LiveSession live, GameOptionHost options, Func<i
     /// <summary>CFieldData::FUN_140374410: the field's map type is 3 (home).</summary>
     public static bool FieldIsHome(Ms2.Formats.Pack.PackSet packs, int id) =>
         Ms2.Formats.World.FieldData.FindById(packs, id) is { } fd && Ms2.Ui.Hud.HomeMenuEntry.EntryMapType(fd.Id, fd.MapType) == 3;
+
+    /// <summary>Where the interior build dialog opens: a home, and the Design Lab's room (<see cref="Ms2.Ui.Hud.HomeMenuEntry.AllowsInteriorBuild"/>).</summary>
+    public static bool FieldAllowsInteriorBuild(Ms2.Formats.Pack.PackSet packs, int id) =>
+        Ms2.Formats.World.FieldData.FindById(packs, id) is { } fd && Ms2.Ui.Hud.HomeMenuEntry.AllowsInteriorBuild(fd.Id, fd.MapType);
 }

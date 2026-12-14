@@ -110,7 +110,7 @@ public partial class HudScene
         {
             Find = uid => live.Items.Get(uid) is { } e ? Ms2.Ui.Hud.InventoryController.ToItem(e, tables.Items) : null,
             PackageIndoorSize = ugcPackages.IndoorSizeType,
-            FieldIsHome = () => live.FieldId is int id && HomeOptionHost.FieldIsHome(assets.Packs, id),
+            FieldIsHome = () => live.FieldId is int id && HomeOptionHost.FieldAllowsInteriorBuild(assets.Packs, id),
             OwnsHouse = () => live.CubeMap.Owner == live.OwnAccountId,
             PlotIndoorSize = () => live.FieldId is int id ? live.UgcMaps()?.GroupOf(id, 1)?.IndoorSizeType : null,
             HouseSize = () => (live.CubeMap.Area, live.CubeMap.Height),

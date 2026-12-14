@@ -1,3 +1,5 @@
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
 
@@ -10,8 +12,11 @@ namespace Ms2.Ui.Hud;
 /// kept file and sends Ugd, i16 0x1e and the text up to its first NUL), OnConsole (nothing) and OnExecute (the command text; empty is ignored, else the
 /// same Ugd packet). vfunc_43 (@0x140c19a30) puts the entity at align 8, (-5, -5).
 /// A script over 65535 bytes (the u16 length of WriteString) is not sent: a system chat line says so (our own rule, the client has none).
-/// <para>STILL-OPEN: the Maple2 server has no Ugd handler; OnPlay with no kept path opens "" in the client (CFile::Open fails and
-/// throws); here nothing is sent then.</para>
+/// <para>OnPlay with no kept path opens "" in the client (CFile::Open fails and throws); here nothing is sent then.</para>
+/// <para>Our own project row (the retail console has none; built from the movie's own button, input and label classes the way
+/// the options dialog builds its own tab): a name box, Save, Load, Start and Stop, and under them the project list the server's
+/// Ugd 0x20 answer fills, each project with Load, Rename and Delete. The title follows the project the room holds. Start,
+/// Load and Delete ask first with the client's confirm box where they would lose work.</para>
 /// </summary>
 public sealed class GameMakerMainDialogController : UiController
 {
@@ -24,6 +29,7 @@ public sealed class GameMakerMainDialogController : UiController
     public override string TypeName => "GameMakerMainDialog";
 
     string path = "";   // m_strPath
+    string fileName = "";   // the picked file's name, shown in the title
 
     /// <summary>CFileDialog::DoModal for <see cref="Filter"/>: answers (path, file name) through the callback, or null when the user
     /// cancels (the client's dialog is modal; a host that cannot block answers later).</summary>
@@ -69,7 +75,8 @@ public sealed class GameMakerMainDialogController : UiController
         {
             if (f is not { } v || IsClosed) return;
             path = v.Path;
-            if (Host?.Entity != null) Host.Invoke(Host.Entity, "setLabel", v.FileName);
+            fileName = v.FileName;
+            UpdateTitle();
         });
     }
 
@@ -96,7 +103,8 @@ public sealed class GameMakerMainDialogController : UiController
     }
 
     /// <summary>
-    /// Top right (6), 5 in from the edge, its bottom 5 above the quest guide (<see cref="QuestGuideController.TopOffset"/>). The
+    /// Top right (6), 5 in from the edge, its bottom 5 above the quest guide (<see cref="QuestGuideController.TopOffset"/>), also while the list
+    /// is open: the list grows upward, and holds as many rows as fit under <see cref="MinTop"/> (a pager takes the rest). The
     /// client's own vfunc_43 (@0x140c19a30, uigamemakermaindialog.cpp:111-117) aligns the console at ASDialog::vfunc_2(8, -5, -5),
     /// on the game menu, which the retail client never showed beside it: it had no opener for the console. The Design Lab (our own
     /// feature) shows the HUD's bottom block, the game menu's tutorial balloons over it (HighlightGameMenuController, 0x24 over
@@ -107,7 +115,360 @@ public sealed class GameMakerMainDialogController : UiController
     public override void Layout(double stageW, double stageH)
     {
         if (Host?.Entity == null) return;
-        int h = (int)Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "height"));
-        Host.Align(Host.Entity, 6, -5, QuestGuideController.TopOffset - 5 - h);
+        stage = (stageW, stageH);
+        // by the console's own height (the clip's height property is not the grown frame's): the bottom stays above the quest guide
+        Host.Align(Host.Entity, 6, -5, QuestGuideController.TopOffset - 5 - (int)(HasRow ? frameHeight : Ms2.Avm2.Rt.ToNumber(Host.Get(Host.Entity, "height"))));
+    }
+
+    // ---- our project row -----------------------------------------------------------------------------------------
+
+    /// <summary>The widest name the server keeps (UgdProjectRules): the name box takes no more.</summary>
+    public const int MaxNameChars = 30;
+    /// <summary>The y of the first row under the movie's own parts, and the gap between rows.</summary>
+    const double RowTop = 134, RowH = 34, ListRowH = 30, Pad = 8, NameBoxWidth = 125;
+    /// <summary>The highest the open console reaches: under the minimized minimap's bar (33 high).</summary>
+    public const double MinTop = 40;
+    /// <summary>The room the list has between the console's shut frame and <see cref="MinTop"/>.</summary>
+    const double ListRoom = QuestGuideController.TopOffset - 5 - MinTop - ClosedHeight;
+    /// <summary>How many project rows one page of the list shows: all when they fit, else what fits beside the pager row.</summary>
+    public static int RowsPerPage(int count) => count * ListRowH <= ListRoom ? Math.Max(count, 1) : (int)((ListRoom - ListRowH) / ListRowH);
+    int page;
+    double frameHeight = ClosedHeight;
+    /// <summary>The console's height with the list shut: the movie's own parts and the row of the name box and the four buttons.</summary>
+    const double ClosedHeight = RowTop + RowH + Pad;
+    /// <summary>The movie's console height (the background's bounds): the extra rows grow it from here.</summary>
+    double baseHeight;
+    bool HasRow => bg != null && baseHeight > 0;
+
+    /// <summary>The confirm box of the client (a host stand-in): asks, then answers true for OK. Without a host it answers OK.</summary>
+    public Action<string, Action<bool>> Confirm = (_, answer) => answer(true);
+
+    /// <summary>Whether the owner placed or removed hand cubes since the last save or load (the host sets it): Start and Load then ask first.</summary>
+    public bool CubesUnsaved;
+
+    /// <summary>The project the room holds (0: none), whether its script runs, and the last list the server sent.</summary>
+    public long HeldId { get; private set; }
+    public bool Running { get; private set; }
+    public IReadOnlyList<UgdProjectInfo> Projects => projects;
+    /// <summary>Whether the project list is shown under the buttons.</summary>
+    public bool ListOpen { get; private set; }
+
+    readonly List<UgdProjectInfo> projects = new();
+    string heldName = "", defaultTitle = "";
+    int quietLists;   // list requests of ours whose answer shows no refusal notice
+    (double W, double H) stage;
+    object bg, nameBox, btnSave, btnLoad, btnStart, btnStop;
+    readonly List<object> listParts = new();
+
+    /// <summary>The title text: the held project's name (running or not), else the picked file, else the movie's own "No Project".</summary>
+    string TitleText()
+    {
+        string t = HeldId != 0 && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
+        return HeldId != 0 && Running ? $"{t} (running)" : t;
+    }
+
+    void UpdateTitle()
+    {
+        if (Host?.Entity != null) Host.Invoke(Host.Entity, "setLabel", TitleText());
+    }
+
+    public override void OnLoadComplete()
+    {
+        base.OnLoadComplete();
+        defaultTitle = Host.Child("m_labelTitle") is { } t ? Ms2.Avm2.Rt.ToString(Host.Get(t, "text")) : "";
+        BuildRow();
+        RefreshState();
+    }
+
+    object New(string cls)
+    {
+        object o = null;
+        Host.RT.Guard("game maker row " + cls, () => o = Host.RT.Construct(Host.RT.GetClass(cls), Array.Empty<object>()));
+        return o as object;
+    }
+
+    /// <summary>A button of the movie's own class at (x, y), sized like the movie's Run button and given a label and a click.</summary>
+    object Button(string label, double x, double y, double scaleX, double scaleY, Action click)
+    {
+        var b = New("export_btn_type_a");
+        if (b == null) return null;
+        Host.Set(b, "x", x); Host.Set(b, "y", y);
+        Host.Set(b, "scaleX", scaleX); Host.Set(b, "scaleY", scaleY);
+        Host.Set(b, "label", label);
+        Host.Invoke(b, "addEventListener", "click",
+            (Func<object[], object>)(_ => { Host.RT.Guard("game maker " + label, click); return null; }), false, 0, false);
+        Host.Invoke(Host.Entity, "addChild", b);
+        return b;
+    }
+
+    void BuildRow()
+    {
+        var entity = Host.Entity;
+        bg = Host.Invoke(entity, "getChildAt", 0.0) as object;
+        baseHeight = bg is AsDisplayObject d && entity is AsDisplayObject e ? d.GetBounds(e).H : 130;
+        var run = Host.Child("m_buttonExecute");
+        var cmd = Host.Child("m_inputCommand");
+        double sx = run == null ? 0.755 : Ms2.Avm2.Rt.ToNumber(Host.Get(run, "scaleX")), sy = run == null ? 0.81 : Ms2.Avm2.Rt.ToNumber(Host.Get(run, "scaleY"));
+        nameBox = New("export_input_text_common");
+        if (nameBox != null)
+        {
+            Host.Set(nameBox, "name", "m_inputName");
+            Host.Set(nameBox, "x", 15); Host.Set(nameBox, "y", RowTop);
+            if (cmd != null)
+            {
+                // the command box's look, narrowed to leave room for the four buttons on the same row
+                double w = Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "width"));
+                Host.Set(nameBox, "scaleX", Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "scaleX")) * (w > 0 ? NameBoxWidth / w : 1));
+                Host.Set(nameBox, "scaleY", Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "scaleY")));
+            }
+            Host.Set(nameBox, "maxChars", MaxNameChars);
+            Host.Invoke(entity, "addChild", nameBox);
+        }
+        btnSave = Button(GameMakerText.Save, 150, RowTop, sx, sy, Save);
+        btnLoad = Button(GameMakerText.Load, 235, RowTop, sx, sy, ToggleList);
+        stateScaleX = sx; stateScaleY = sy;
+        btnStart = StateButton(GameMakerText.Start, 320, StartScript, false);
+        btnStop = StateButton(GameMakerText.Stop, 405, () => Send(new UgdStopRequest()), false);
+        SetHeight(ClosedHeight);
+    }
+
+    /// <summary>Grows (or shrinks) the console's frame to <paramref name="h"/> and docks it again at its corner.</summary>
+    void SetHeight(double h)
+    {
+        if (bg == null || baseHeight <= 0) return;
+        double scale = Ms2.Avm2.Rt.ToNumber(Host.Get(bg, "scaleY"));
+        if (scaleY0 == 0) scaleY0 = scale;
+        Host.Set(bg, "scaleY", scaleY0 * h / baseHeight);
+        frameHeight = h;
+        if (stage.W > 0) Layout(stage.W, stage.H);
+    }
+    double scaleY0;
+
+    void RefreshState()
+    {
+        SetState(ref btnStart, HeldId != 0, ref startOn, GameMakerText.Start, 320, StartScript);
+        SetState(ref btnStop, Running, ref stopOn, GameMakerText.Stop, 405, () => Send(new UgdStopRequest()));
+        UpdateTitle();
+    }
+
+    double stateScaleX = 0.755, stateScaleY = 0.81;
+    bool startOn, stopOn;
+
+    /// <summary>A row button that is greyed out until it applies: made with its label first, then switched off.</summary>
+    object StateButton(string label, double x, Action click, bool on)
+    {
+        var b = Button(label, x, RowTop, stateScaleX, stateScaleY, click);
+        if (b != null && !on) Host.Set(b, "enabled", false);
+        return b;
+    }
+
+    /// <summary>Moves a state button to <paramref name="on"/>. The movie's button draws its label in the wrong place when it is
+    /// switched on after the label was set, so a change builds the button again instead of toggling it.</summary>
+    void SetState(ref object b, bool on, ref bool was, string label, double x, Action click)
+    {
+        if (b == null || was == on) return;
+        Host.Invoke(Host.Entity, "removeChild", b);
+        b = StateButton(label, x, click, on);
+        was = on;
+    }
+
+    /// <summary>The live run's hands: clicks the nth button of the row (the shut console's four, then each listed project's three) that
+    /// carries the label, as a user's click would. False when there is none.</summary>
+    public bool ClickLabelScripted(string label, int nth = 0)
+    {
+        if (Host?.Entity == null) return false;
+        int seen = 0;
+        for (int i = 0, n = Ms2.Avm2.Rt.ToInt32(Host.Get(Host.Entity, "numChildren")); i < n; i++)
+        {
+            if (Host.Invoke(Host.Entity, "getChildAt", (double)i) is not AsDisplayObject ch || ch.Class.Name != "export_btn_type_a") continue;
+            if (Ms2.Avm2.Rt.ToString(Host.Get(ch, "label")) != label || seen++ != nth) continue;
+            Host.Invoke(ch, "dispatchEvent", Host.RT.Construct(Host.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The live run's keyboard: puts the text in the name box.</summary>
+    public void TypeNameScripted(string text) { if (nameBox != null) Host.Set(nameBox, "text", text); }
+
+    string NameText() => nameBox == null ? "" : (Ms2.Avm2.Rt.ToString(Host.Get(nameBox, "text")) ?? "").Trim();
+
+    void ClearName()
+    {
+        if (nameBox != null) Host.Set(nameBox, "text", "");
+    }
+
+    /// <summary>Asks the server for the project list. The host asks once, quietly, when the console opens so the title shows the project the room
+    /// holds; the Load button asks aloud (a refusal then shows its notice).</summary>
+    public void RequestList(bool quiet)
+    {
+        if (!Send(new UgdListRequest())) return;
+        if (quiet) quietLists++;
+    }
+
+    void ToggleList()
+    {
+        if (ListOpen) { ListOpen = false; Rebuild(); return; }
+        ListOpen = true;
+        page = 0;
+        RequestList(quiet: false);
+        Rebuild();
+    }
+
+    /// <summary>Save: the held project, unless the box holds another name (then a new project of that name). A first save needs a name.</summary>
+    void Save()
+    {
+        string name = NameText();
+        long id = HeldId;
+        if (id != 0 && name.Length > 0 && name != heldName) id = 0;
+        if (id == 0 && name.Length == 0) { SystemMessage(GameMakerText.NameNeeded); return; }
+        byte[] script = null;
+        if (path.Length > 0)
+        {
+            if (ReadFile(path) is not { } bytes) { SystemMessage(UnreadableText); return; }
+            int skip = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            int end = Array.IndexOf(bytes, (byte)0, skip);
+            script = bytes.AsSpan(skip, (end >= 0 ? end : bytes.Length) - skip).ToArray();
+            if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return; }
+        }
+        pendingName = name;
+        Send(new UgdSaveRequest(id, name, script));
+    }
+    string pendingName = "";
+
+    void StartScript()
+    {
+        if (HeldId == 0) return;
+        if (!CubesUnsaved) { Send(new UgdStartRequest()); return; }
+        Confirm(GameMakerText.StartDropsCubes, yes => { if (yes) Send(new UgdStartRequest()); });
+    }
+
+    void LoadProject(UgdProjectInfo p)
+    {
+        if (!CubesUnsaved) { Send(new UgdLoadRequest(p.Id)); return; }
+        Confirm(GameMakerText.LoadDropsCubes, yes => { if (yes) Send(new UgdLoadRequest(p.Id)); });
+    }
+
+    void RenameProject(UgdProjectInfo p)
+    {
+        string name = NameText();
+        if (name.Length == 0) { SystemMessage(GameMakerText.NameNeeded); return; }
+        Send(new UgdRenameRequest(p.Id, name));
+    }
+
+    void DeleteProject(UgdProjectInfo p) =>
+        Confirm(GameMakerText.DeleteAsk, yes => { if (yes) Send(new UgdDeleteRequest(p.Id)); });
+
+    /// <summary>
+    /// The server's Ugd 0x11D answer: the notice for its code (our own text), and on Ok the state it carries. A list fills the rows
+    /// and the held project; a save, load, rename or delete refreshes the list; a start or stop sets the running state.
+    /// </summary>
+    public void OnReply(UgdReply r)
+    {
+        if (r.Sub == UgdSub.List)
+        {
+            bool quiet = quietLists > 0;
+            if (quiet) quietLists--;
+            if (!r.Ok) { if (!quiet) SystemMessage(GameMakerText.For(r)); return; }
+            projects.Clear(); projects.AddRange(r.Projects);
+            HeldId = r.HeldId; Running = r.Running && r.HeldId != 0;
+            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? "";
+            RefreshState();
+            Rebuild();
+            return;
+        }
+        if (GameMakerText.For(r) is { } text) SystemMessage(text);
+        if (!r.Ok) return;
+        switch (r.Sub)
+        {
+            case UgdSub.Save:
+            case UgdSub.Load:
+                HeldId = r.Id; CubesUnsaved = false;
+                if (r.Sub == UgdSub.Save && pendingName.Length > 0) heldName = pendingName;
+                else heldName = projects.FirstOrDefault(p => p.Id == r.Id)?.Name ?? heldName;
+                if (r.Sub == UgdSub.Load) Running = false;   // only a load stops the script; a save leaves it running
+                ClearName();
+                RequestList(quiet: true);
+                break;
+            case UgdSub.Start:
+                CubesUnsaved = false;   // the start reset the room to the saved project: the hand cubes are gone
+                Running = r.Running;
+                break;
+            case UgdSub.Stop:
+                Running = r.Running;
+                break;
+            case UgdSub.Rename:
+                ClearName();
+                RequestList(quiet: true);
+                break;
+            case UgdSub.Delete:
+                if (r.Id == HeldId) { HeldId = 0; heldName = ""; Running = false; }
+                RequestList(quiet: true);
+                break;
+        }
+        RefreshState();
+    }
+
+    /// <summary>Redraws the list rows under the button row and fits the frame to them.</summary>
+    void Rebuild()
+    {
+        if (Host?.Entity == null) return;
+        foreach (var part in listParts) Host.Invoke(Host.Entity, "removeChild", part);
+        listParts.Clear();
+        double y = ClosedHeight;
+        if (ListOpen)
+        {
+            int per = RowsPerPage(projects.Count), pages = Math.Max(1, (projects.Count + per - 1) / per);
+            page = Math.Clamp(page, 0, pages - 1);
+            foreach (var p in projects.Skip(page * per).Take(per))
+            {
+                var info = p;
+                if (New("export_label_title") is { } label)
+                {
+                    Host.Set(label, "x", 15); Host.Set(label, "y", y + 2);
+                    Host.Set(label, "scaleX", 0.8); Host.Set(label, "scaleY", 0.8);
+                    Host.Set(label, "text", GameMakerText.Row(info, info.Id == HeldId));
+                    Host.Invoke(Host.Entity, "addChild", label);
+                    listParts.Add(label);
+                }
+                foreach (var (text, x, act) in new (string, double, Action)[]
+                {
+                    (GameMakerText.Load, 270, () => LoadProject(info)),
+                    (GameMakerText.Rename, 340, () => RenameProject(info)),
+                    (GameMakerText.Delete, 410, () => DeleteProject(info)),
+                })
+                    if (Button(text, x, y, 0.7, 0.7, act) is { } b) listParts.Add(b);
+                y += ListRowH;
+            }
+            if (projects.Count == 0 && New("export_label_title") is { } none)
+            {
+                Host.Set(none, "x", 15); Host.Set(none, "y", y + 2);
+                Host.Set(none, "scaleX", 0.8); Host.Set(none, "scaleY", 0.8);
+                Host.Set(none, "text", GameMakerText.NoProjects);
+                Host.Invoke(Host.Entity, "addChild", none);
+                listParts.Add(none);
+                y += ListRowH;
+            }
+            if (pages > 1)
+            {
+                if (New("export_label_title") is { } pager)
+                {
+                    Host.Set(pager, "x", 15); Host.Set(pager, "y", y + 2);
+                    Host.Set(pager, "scaleX", 0.8); Host.Set(pager, "scaleY", 0.8);
+                    Host.Set(pager, "text", GameMakerText.Page(page + 1, pages));
+                    Host.Invoke(Host.Entity, "addChild", pager);
+                    listParts.Add(pager);
+                }
+                // only the buttons that lead somewhere (a disabled button of this class draws wrongly)
+                foreach (var (text, x, to) in new (string, double, int)[] { (GameMakerText.PagePrev, 340, page - 1), (GameMakerText.PageNext, 410, page + 1) })
+                {
+                    int target = to;
+                    if (target < 0 || target >= pages) continue;
+                    if (Button(text, x, y, 0.7, 0.7, () => { page = target; Rebuild(); }) is { } b) listParts.Add(b);
+                }
+                y += ListRowH;
+            }
+        }
+        SetHeight(y);
     }
 }

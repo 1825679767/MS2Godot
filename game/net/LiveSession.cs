@@ -3769,6 +3769,7 @@ public partial class LiveSession : Node
             else if (game.Is(p, Inbound.Mapleopoly)) OnMapleopoly(MapleopolyMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.CardReverseGame)) OnCardReverseGame(CardReverseMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.SpectateMushtopia)) OnSpectateMushtopia(SpectateMushtopiaMessage.Read(p.Reader()));
+            else if (game.Is(p, Inbound.Ugd)) OnUgd(UgdReply.Read(p.Reader()));
             else if (game.Is(p, Inbound.NoticeDialog)) NoticeDialogReceived?.Invoke(NoticeDialogMessage.Read(p.Reader()));
             else if (game.Is(p, Inbound.NewsNotification)) NewsNotificationReceived?.Invoke(NewsNotification.Read(p.Reader()));
             else if (game.Is(p, Inbound.WebOpen))
