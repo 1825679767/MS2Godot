@@ -1049,6 +1049,17 @@ public sealed partial class RemoteLayer : Node3D
                 Numbered(n, npcs.Placed(n.TargetId), users.TryGetValue(n.TargetId, out var r) ? r.Damage : null);
     }
 
+    /// <summary>A record's hit effects, then its numbers (they show at its tag 0x11 npcs' aimed points); <paramref name="late"/>
+    /// frames after it came (<see cref="PickCarry{T}"/>): the objects then are filled again.</summary>
+    void RunDamageHits((SkillDamage D, bool Filled) r, int late)
+    {
+        OnDamageHitEffects(r.D, r.Filled && late == 0);
+        if (Numbered != null) ShowNumbers(r.D);
+    }
+
+    PickCarry<(SkillDamage D, bool Filled)> damageCarry;
+    Action<(SkillDamage D, bool Filled), int> runDamageHits;
+
     /// <summary>The aimed hit points of the last mode 1 packet's tag 0x11 npcs, client space (<see cref="OnDamageHitEffects"/>).</summary>
     readonly Dictionary<int, System.Numerics.Vector3> damageHitPoints = new();
 
@@ -1672,6 +1683,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (users.TryGetValue(rem.ObjectId, out var gone))
                     {
                         gone.Buffs?.ClearAll();                  // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
+                        damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
                         users.Remove(rem.ObjectId);
                         bakes?.Remove(gone.Baked);
                         ClearRemoteFurniture(rem.ObjectId);
@@ -1821,8 +1833,9 @@ public sealed partial class RemoteLayer : Node3D
                     // mode 4 plays the owner's buff's invoke effect before its numbers (FUN_14171d820, scenestategame.cpp:5697)
                     Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                     // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
-                    OnDamageHitEffects(dmg.Damage, objectsFilled && dmg.Damage.Mode == 1);
-                    if (Numbered != null) ShowNumbers(dmg.Damage);
+                    // a mode 1 record's picks may wait for a later frame's pick budget, its numbers with it (PickCarry)
+                    if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled));
+                    else RunDamageHits((dmg.Damage, false), 0);
                     PlayTamingMisses(dmg.Damage);
                     OnRemoteMagics(dmg.Damage);
                     break;
@@ -1854,6 +1867,7 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case PetTamingEvent pt: tamings?.Sync(pt.PetId, pt.Kind, pt.Point); break;
                 case NpcRemovedEvent nr:
+                    damageCarry?.FlushBoxOnly();   // the records read before the death or removal run first (PickCarry)
                     npcs.Remove(nr.ObjectId, nr.Dead);
                     if (!nr.Dead) tamings?.Remove(nr.ObjectId);    // CPet's teardown: RemoveTamingBarEntity
                     // FieldDeadNpc keeps the corpse's buffs and their keep effects (CNpc::vfunc_125 leaves the AdditionalCliList)
@@ -1991,6 +2005,7 @@ public sealed partial class RemoteLayer : Node3D
         // WorldService::OnTick (worldservice_1.cpp:9679-9703) passes the delta uncut; as the own player's Step, only a frame
         // longer than a quarter second (a field load) is cut, so every PC steps the same time
         float dt = (float)System.Math.Min(delta, MaxFrameDt);
+        damageCarry?.Pump();   // the records that waited for the pick budget first, in order, before this frame's
         Drain();
         // PCBase::vfunc_53 for each PC, once per drawn frame with that frame's time (the local player's step)
         // and PC's update for each (pc.cpp:4468-4470): FUN_1416615f0, the invincible blink and end, then FUN_141661ac0, the

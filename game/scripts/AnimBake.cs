@@ -41,6 +41,8 @@ public sealed class AnimBake
     {
         public int SeqId, Row, Frames, Loop;
         public float Duration;
+        /// <summary>The pick's bound of each entry over this clip (<see cref="PickBounds"/>), made on the first pick.</summary>
+        internal float[] PickBound;
         /// <summary>Frames per second of clip time: (Frames - 1) / Duration.</summary>
         public float Fps => Duration > 0 ? (Frames - 1) / Duration : 0f;
     }
@@ -808,6 +810,7 @@ public sealed class AnimBake
         mesh.SurfaceSetMaterial(0, baked);
         mesh.CustomAabb = Bounds;
         Meshes[i] = mesh;
+        ActorPick.Register(mesh, m);   // the hit pick reads the model mesh a baked mesh draws
         return true;
     }
 
@@ -875,6 +878,7 @@ public sealed class AnimBake
         {
             if (g.Mesh == null || !index.TryGetValue(g.Mesh, out int i) || (uint)i >= (uint)Meshes.Length || Meshes[i] == null) continue;
             g.Mesh = Meshes[i];
+            ActorPick.MeshesSet++;
             g.Skin = null;
             g.Skeleton = NoSkeleton;
             if (g.MaterialOverride != null) g.MaterialOverride = BakedCopy(g.MaterialOverride) ?? g.MaterialOverride;
@@ -961,6 +965,45 @@ public sealed class AnimBake
 
     /// <summary>The inverse of entry <paramref name="entry"/>'s bind (entry * it = the bone's skeleton-space transform).</summary>
     public Transform3D InverseBindOf(int entry) => inverseBind[entry];
+
+    /// <summary>The entries' (<see cref="PickBoundStride"/> floats each) and their bound's place.</summary>
+    public const int PickBoundStride = 7;
+
+    /// <summary>
+    /// Per entry, where clip <paramref name="c"/> can put it, made on the first ask and kept with the clip: the box of the
+    /// entry's translation over the clip's rows (lo xyz, hi xyz) and its largest scale. Between two rows the translation runs
+    /// on the screw arc the blend draws, which leaves the chord by at most half its length while the turn stays under half a
+    /// circle: the box is grown by half the longest step. A point at <c>u</c> under the entry (entry * u) is thus within
+    /// the box grown by the scale times |u| at any time of the clip.
+    /// </summary>
+    public float[] PickBounds(Clip c)
+    {
+        if (c.PickBound != null) return c.PickBound;
+        int ne = Entries.Count;
+        var r = new float[ne * PickBoundStride];
+        int last = Math.Max(c.Frames - 1, 0);
+        for (int e = 0; e < ne; e++)
+        {
+            var lo = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
+            var hi = -lo;
+            float smax = 0, step = 0;
+            Vector3 was = default;
+            for (int f = 0; f <= last; f++)
+            {
+                var p = Decoded(c.Row + f, e);
+                lo = lo.Min(p.T); hi = hi.Max(p.T);
+                smax = Math.Max(smax, Math.Abs(p.S));
+                if (f > 0) step = Math.Max(step, was.DistanceTo(p.T));
+                was = p.T;
+            }
+            float pad = step * 0.5f + 1e-3f;
+            int at = e * PickBoundStride;
+            r[at] = lo.X - pad; r[at + 1] = lo.Y - pad; r[at + 2] = lo.Z - pad;
+            r[at + 3] = hi.X + pad; r[at + 4] = hi.Y + pad; r[at + 5] = hi.Z + pad;
+            r[at + 6] = smax;
+        }
+        return c.PickBound = r;
+    }
 
     public static Transform3D Compose((Quaternion Q, Vector3 T, float S) p) => new(new Basis(p.Q).Scaled(new Vector3(p.S, p.S, p.S)), p.T);
 

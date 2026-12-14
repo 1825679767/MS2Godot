@@ -285,6 +285,13 @@ public sealed partial class RemoteLayer
     HitEffectThrottle hitEffects = new();
     readonly List<DamageHitEffect> damageHitEffects = new();
     DamageHitFind findHitObject;
+    DamageHitTrace traceHitObject;
+
+    /// <summary>GameObject::vfunc_38 on the object's drawn model (<see cref="ActorPick.Trace"/>): a shown player's or an
+    /// npc's node; the local player's body model of the one <see cref="FillMagicObjects"/> placed it by (its mount's
+    /// model hangs under the player node too, and is another object: Ridee::AttachSeatNodes, ridee.cpp:640-665).</summary>
+    System.Numerics.Vector3 TraceHitObject(int id, System.Numerics.Vector3 dir, System.Numerics.Vector3 pos, float range) =>
+        ActorPick.Trace(id == Tracker.SelfObjectId ? magicPlayer?.Visual : NodeOf(id), dir, pos, range);
     DamageHitAnchors hitAnchors;   // NpcLayer.CollisionAnchors, made once
     readonly List<System.Numerics.Vector3> anchorScratch = new();
     public int DamageHitEffectsPlayed;
@@ -584,7 +591,8 @@ public sealed partial class RemoteLayer
         if (!filled) FillMagicObjects();   // HitPushOf filled them for this packet (positions and facings unchanged since)
         damageHitEffects.Clear();
         DamageHitEffects.Records(d, attack, data?.ArrowRecord ?? false, data?.Direction ?? 3, motion?.MoveDistance ?? 0f, findHitObject ??= FindHitObject,
-            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches());
+            hitEffects, (uint)Time.GetTicksMsec(), magicRand, damageHitEffects, MagicSight(), damageHitPoints, HitSwitches(),
+            traceHitObject ??= TraceHitObject);
         foreach (var fx in damageHitEffects)
         {
             PlayDamageHitEffect(fx);

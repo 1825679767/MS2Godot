@@ -12,6 +12,9 @@ public sealed class NifFile
     public List<NifStruct> Blocks = new();
     public List<string> Strings = new();
     public List<int> Roots = new();
+    /// <summary>Each block's type name whole, as the header has it (<see cref="NifStruct.Type"/> is the part before the first
+    /// '\x01'): an NiDataStream's carries its usage and access ("NiDataStream\x01usage\x01access", decimal).</summary>
+    public List<string> BlockTypes = new();
     /// <summary>The file bytes and where each block lies in them (for diagnostics).</summary>
     public byte[] Raw; public List<(int start, int len)> BlockSpan = new();
 
@@ -46,6 +49,7 @@ public sealed class NifFile
         for (int i = 0; i < nb; i++)
         {
             var raw = n.Types[idx[i] & 0x7fff];
+            n.BlockTypes.Add(raw);
             var t = raw.Split('\x01')[0];
             var r = new NifReader(spec, b, o);
             var blk = r.Struct(t, null, null, t);
