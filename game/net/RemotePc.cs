@@ -1048,9 +1048,29 @@ public sealed partial class RemotePc : IRemotePc
 
     void SequenceBegun()
     {
+        BodyEndClock();
         pass.Start(); sequenceWrapped = false;
         Baked?.Begun(currentName, playedBlend);
         playedBlend = 0;
+    }
+
+    /// <summary>The "end" key of the sequence just played or gone on with, for the running state
+    /// (<see cref="RemotePcStates.BodySequenceBegun"/>): from its time 0 after a BLEND's held first frame, else from its
+    /// position, at its playing speed (the SpeedScale times the play's custom speed; the hold plays at custom speed 0). A
+    /// mount body has no StateStun (ridee.cpp:365-374) and a sequence without a kf has no "end" key: no throw to come.</summary>
+    void BodyEndClock()
+    {
+        if (Mount == null && Anims != null && currentName != null && Anims.Kf.TryGetValue(currentName, out var kf))
+        {
+            double rate = blendHold >= 0 ? Anim.SpeedScale : Anim.GetPlayingSpeed();
+            if (rate > 0)
+            {
+                double delay = blendHold >= 0 ? blendHold / rate : -Anim.CurrentAnimationPosition / rate;
+                States.BodySequenceBegun(delay, SequenceEndClock.EndKey(kf.TextKeys), kf.Duration, kf.Cycle == 0, rate);
+                return;
+            }
+        }
+        States.BodySequenceBegun(0, -1, 0, false, 1);
     }
 
     /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>), null on the skeleton's.</summary>

@@ -2389,6 +2389,45 @@ public class RemotePcStatesTests {
         Assert.That(ends[1], Is.EqualTo(2.0).Within(2 * Dt));
     }
 
+    [Test] public void AStunPhaseTheBodyLacksTakesTheEndOfTheSequenceTheBodyPlaysOn() {
+        // StateStun's PlayAnimation of a phase the body lacks starts nothing (the body plays on), and the "end" key of the
+        // sequence it plays on, whichever state played it, is StateStun's EndOfSequence too (CStateManager::OnEndOfSequence,
+        // statemanager.cpp:510-514): the vomit sub (0x43, phase Vomit_A) enters StateIdle at it (statestun.cpp:166-171) and
+        // the buff, still on, enters it again in the same frame
+        const float Dt = 1 / 60f;
+        var e = StunBody();                          // no Vomit_A
+        var sm = new RemotePcStates(new Body()) { Emotion = e, Stunned = static () => true };
+        sm.ChangeState(RemotePcStates.StateIdle);
+        sm.BodySequenceBegun(0, 0.8, 0.8, true, 2);  // an idle the body loops at rate 2: its "end" every 0.4 s
+        Assert.That(sm.BuffStun(5, StunState.SubVomit, "", 100, 100), Is.True);
+        Assert.That(e.Played, Is.Empty, "the body lacks the vomit phase");
+        var ends = new List<double>();
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            if (sm.Cur == RemotePcStates.StateIdle) ends.Add(f * Dt);
+            sm.BuffStun(5, StunState.SubVomit, "", 100, 100);
+        }
+        Assert.That(ends, Has.Count.EqualTo(2), "an end per pass in 1 s");
+        Assert.That(ends[0], Is.EqualTo(0.4).Within(Dt));
+        Assert.That(ends[1], Is.EqualTo(0.8).Within(2 * Dt));
+
+        // a sequence 0.3 s into its 0.5 s clamp (a hit that goes on): its one "end" 0.2 s from now; one without an "end" key none
+        sm.BodySequenceBegun(-0.3, 0.5, 0.5, false, 1);
+        ends.Clear();
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            if (sm.Cur == RemotePcStates.StateIdle) ends.Add(f * Dt);
+            sm.BuffStun(5, StunState.SubVomit, "", 100, 100);
+        }
+        Assert.That(ends, Has.Count.EqualTo(1));
+        Assert.That(ends[0], Is.EqualTo(0.2).Within(Dt));
+        sm.BodySequenceBegun(0, -1, 0.5, true, 1);
+        for (int f = 1; f <= 60; f++) {
+            sm.Update(Dt);
+            Assert.That(sm.Cur, Is.EqualTo(RemotePcStates.StateStun), $"frame {f}: no end key, no end");
+        }
+    }
+
     // ---- StateEmotion (0xb) / StateEmotionIdle (0xf) ------------------------------------------------------------------
 
     sealed class Emo : IEmotionBody {

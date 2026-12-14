@@ -1789,8 +1789,8 @@ public sealed class RemotePcStates
     /// The clock is the body's sequence's: it runs on across StateStun's exit and entry, so a snare the buff enters again in
     /// the frame its end left (its body still on Snare_A, which the entry's play without force leaves going) ends again a
     /// pass later.
-    /// STILL-OPEN: the body's plays by other states do not set the clock, so a stun phase the body lacks (it plays nothing)
-    /// does not take the "end" key of the sequence the body plays on, which the client hands to StateStun the same way.
+    /// Every play of the body sets the clock (<see cref="BodySequenceBegun"/>), so a stun phase the body lacks (its play starts
+    /// nothing) takes the "end" key of the sequence the body plays on, whichever state played it.
     /// </summary>
     void StunFrame(float dt)
     {
@@ -1811,14 +1811,32 @@ public sealed class RemotePcStates
             stunPlaysShown = Stun.Plays;
             if (!string.IsNullOrEmpty(Stun.Played) && Emotion != null)
             {
+                int before = bodyPlays;
                 var p = Emotion.Play(Stun.Played, Stun.Force);
-                if (p.Played) stunEnd = SequenceEndClock.Start(bodyTime, p.EndKey, p.Length, p.Loops);
+                // a body that reports its plays set the clock already (with its blend's held start)
+                if (p.Played && bodyPlays == before) stunEnd = SequenceEndClock.Start(bodyTime, p.EndKey, p.Length, p.Loops);
             }
         }
         bool paused = Cur == StateStun && Stun.Paused;
         if (paused == stunPausedShown) return;
         stunPausedShown = paused;
         StunPaused?.Invoke(paused);
+    }
+
+    int bodyPlays;
+
+    /// <summary>
+    /// The body began a sequence, or went on with the one playing (every play: an action's, a named one, a cast's, a hit's, an
+    /// emotion's, StateStun's own). The "end" key it throws is the EndOfSequence of whichever state runs (NiActorManager's
+    /// callback for every sequence, animationcallbackmanager.cpp:163-164, through PCBase::EndOfSequence pcbase.cpp:1045-1048
+    /// to CStateManager::OnEndOfSequence statemanager.cpp:510-514), so it is the clock StateStun reads (<see cref="StunFrame"/>).
+    /// <paramref name="delay"/>: seconds from now to the sequence's time 0 (a BLEND's held first frame; negative for a
+    /// sequence already that far in); <paramref name="endKey"/> negative when it has no "end" key (it never throws one).
+    /// </summary>
+    public void BodySequenceBegun(double delay, double endKey, double duration, bool loops, double speed)
+    {
+        bodyPlays++;
+        stunEnd = SequenceEndClock.Start(bodyTime + delay, endKey, duration, loops, speed);
     }
 
     // ---- StateHold ---------------------------------------------------------------------------------------------------
