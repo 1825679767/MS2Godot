@@ -103,8 +103,11 @@ public partial class Player : ISkillMotionOwner
     /// models try (<see cref="FollowEquipment"/>).</param>
     /// <param name="attachId">The record's attached actor (m_nB0, a hold attack: <see cref="Ms2.Ui.Skills.HoldAttack"/>), 0 for
     /// none; <paramref name="attachNode"/> its node (m_strB8).</param>
+    /// <param name="motion">The record's motion row, whose bNoBlend inputs (<see cref="Ms2.Formats.World.SkillMotion.StartsForced"/>,
+    /// with the skill's immediateActive) start the sequence with no blend from what the body played; null leaves only the
+    /// same sequence again forced.</param>
     public bool PlaySkillSequence(string sequenceName, float speed, CastMove move, float rotZ, Ms2.Ui.Skills.SkillData skill = null,
-        string weaponSequence = "", int attachId = 0, string attachNode = null)
+        string weaponSequence = "", int attachId = 0, string attachNode = null, Ms2.Formats.World.SkillMotion motion = null)
     {
         var key = Mount != null ? Mount.SequenceKey(sequenceName) : Anims?.Sequence(sequenceName);
         if (key == null || CastAnim == null) return false;
@@ -134,11 +137,16 @@ public partial class Player : ISkillMotionOwner
         else if (State == MoveState.UseFurniture) Enter(MoveState.Idle);
         // a forced/item cast in StateBanner runs StateBanner::vfunc_5 (@0x140b7f150), taking the banner down
         else if (State == MoveState.Banner) Enter(MoveState.Idle);
-        if (Mount != null) Mount.PlayCast(key, speed);
+        // FUN_1417f0940 (stateskill.cpp:2225-2251): bNoBlend from the state's last sequence (m_strSequence), then m_strSequence
+        // takes this one; a forced play has no transition (SetTargetAnimation's Reset), so the motion's keys and its end come
+        // from the start, not a blend's hold later (GitHub issue #143: an immediate dash's end 0.1 s late, so fewer dashes)
+        bool forced = motion != null ? motion.StartsForced(lastCastSequence, skill is { ImmediateActive: not 0 }) : sequenceName == lastCastSequence;
+        lastCastSequence = sequenceName;
+        if (Mount != null) Mount.PlayCast(key, speed, forced);
         else
         {
             followWeaponSequence = weaponSequence ?? "";
-            PlaySequence(key, speed, true);
+            PlaySequence(key, speed, true, forced);
             followWeaponSequence = "";
         }
         skillSequence = key;
@@ -391,6 +399,7 @@ public partial class Player : ISkillMotionOwner
     bool skillHeld;         // the ended sequence's last frame held: the skill state lasts past its sequence (HoldSkillSequence)
     bool skillEnding;       // SkillSequenceEnding runs
     float skillSpeed;       // the own cast's sequenceSpeed (PlaySkillSequence), for the held end's restart
+    string lastCastSequence; // StateSkill m_strSequence: the last cast's sequence name, kept past the state (PlaySkillSequence)
     SequencePass skillPass; // the own cast's EndOfSequence: a clamped motion's end, a looping one's first pass
 
     /// <summary>The skill state stays after its sequence ended (a cooling next cast queued, FUN_1417ee120's per-frame poll):

@@ -1602,11 +1602,12 @@ public partial class Player : CharacterBody3D
     /// NiControllerSequence::StartBlend (NiControllerSequence.cpp:1096-1117) activates the destination as a transition that
     /// holds its start frame (TRANSDEST, m_bHoldDestFrame) while the source plays on and eases out. When the blend ends the
     /// destination starts from that frame (NiControllerSequence.cpp:389-406). A CROSSFADE plays both. The same sequence
-    /// again with restart, and the first sequence, start with no blend.
+    /// again with restart, and the first sequence, start with no blend. <paramref name="forced"/> is PlayAnimation's bForce
+    /// (NiActorManager::SetTargetAnimation's Reset, exe 0x1409a20a0): no transition, the sequence starts at once.
     /// </summary>
-    public void PlaySequence(string name, float speed, bool restart)
+    public void PlaySequence(string name, float speed, bool restart, bool forced = false)
     {
-        var tr = string.IsNullOrEmpty(CurrentAnim) || name == CurrentAnim ? null : Anims?.Transition(CurrentAnim, name) ?? Anims?.DefaultTransition;
+        var tr = Ms2.Formats.Model.SequenceStart.Cuts(CurrentAnim, name, forced) ? null : Anims?.Transition(CurrentAnim, name) ?? Anims?.DefaultTransition;
         blendHold = -1;
         if (tr == null) Anim.Play(name, 0, speed);
         else if (tr.Type == Ms2.Formats.Model.KfmFile.TransitionType.Blend)
