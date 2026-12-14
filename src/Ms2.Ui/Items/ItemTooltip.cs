@@ -659,14 +659,15 @@ public sealed partial class ItemTooltip
     /// trade, bind and move lines (:5397), then FUN_1409d98a0's dismantle line (:3553), the socket transfer line
     /// (feature 0xa7 ItemSocketTransfer01, a skin item that cannot transfer its socket), the pet line (feature 0x8d) and the
     /// couple partner, joined with line breaks. The member is left out where an
-    /// input is not ported: no record, a UGC block, a socket with a gem (the gem checks), a gacha dismantle id or a pet
+    /// input is not ported: a UGC block, a socket with a gem (the gem checks), a gacha dismantle id or a pet
     /// item (the dismantle check), a move-disabled item's stored character and a skin item's dismantle reward (CItemBreakManager::HasBreakReward's ingredient table and Lua).
+    /// A made item (no record) has the transfer block the constructor's InitFromItem gives it (<see cref="MadeRecord"/>), as every CItem does.
     /// </summary>
     public void SetNotExchange(Item item)
     {
         var d = item.Data;
-        var r = item.Record;
-        if (r == null || r.HasUgc || HasGem(r) || d.IsPetItem) return;
+        var r = item.Record ?? MadeRecord(item);
+        if (r.HasUgc || HasGem(r) || d.IsPetItem) return;
         var t = r.Transfer;
         bool locked = IsLocked(item);
         // CanTradeItem (FUN_140633e40): the transfer's FUN_140635590, the gems (none here), the enchant's IsEnabled
@@ -710,7 +711,7 @@ public sealed partial class ItemTooltip
         // FUN_1409d98a0: feature 0x3a, a skin item that CItemBreakManager::CanBreakItem refuses
         if (model.IsFeatureEnabled(0x3a) && d.HasSkinType)
         {
-            if (CanBreak(item, locked) is not { } canBreak) return;
+            if (CanBreak(item, r, locked) is not { } canBreak) return;
             if (!canBreak) text = Join(text, Common("s_invalid_break_skinitem"));   // 0xc44
         }
         if (model.IsFeatureEnabled(0xa7) && d.HasSkinType)
@@ -946,6 +947,25 @@ public sealed partial class ItemTooltip
 
     static bool HasGem(Ms2.Net.Packets.EquipItem r) => r.Socket.MaxSlot != 0 && r.Socket.Gems.Any(g => g != null && g.GemId != 0);
 
+    /// <summary>
+    /// The blocks a made CItem has (FUN_140523c40 makes the transfer, CItemTransfer::InitFromItem @0x140634990): the rule of the data's
+    /// transfer type (ComputeRule @0x140635ae0: 0 -> 4, 1 -> 0, 5 -> 0x10, 2 and 4 -> 8, 3 -> 0x18), a count of 1 for the counted types
+    /// (3 and 5, FUN_14053d800) unless <see cref="Item.MadeTransferCount"/> was set (CItem::SetTransferCount), and the socket flag
+    /// (FUN_14062d980, m_b41 = m_b42). The other blocks are the constructor's (no binding, no couple, a history enabled).
+    /// m_b3A (CanRegisterMeratMarket) is not read by the tooltip.
+    /// </summary>
+    Ms2.Net.Packets.EquipItem MadeRecord(Item item)
+    {
+        var d = item.Data;
+        int rule = d.TransferType switch { 0 => 4, 1 => 0, 5 => 0x10, 2 => 8, 4 => 8, 3 => 0x18, _ => 0 };
+        int count = item.MadeTransferCount is { } set ? (int)set : d.TransferType is 3 or 5 ? 1 : 0;
+        return new Ms2.Net.Packets.EquipItem
+        {
+            Id = d.Id, Rarity = item.Rarity,
+            Transfer = { Rule = rule, Count = count, SocketTransferEnabled = Tables.ItemSockets.SocketCanGrow(d, item.Rarity, model.IsFeatureEnabled) },
+        };
+    }
+
     /// <summary>CItem::FUN_140528e20 (item.cpp): lock state 1, or 0 with an unlock time still ahead of the server time.</summary>
     bool IsLocked(Item item) => item.LockState == 1 || (item.LockState == 0 && new DateTimeOffset(model.Now).ToUnixTimeSeconds() < item.UnlockTime);
 
@@ -963,10 +983,9 @@ public sealed partial class ItemTooltip
     /// ported: a gacha dismantle id (FUN_140531510: the gacha box and the content shutdown flag 0x71), the summoned pet
     /// (FUN_140531630, a pet item) and a skin item's reward (HasBreakReward).
     /// </summary>
-    bool? CanBreak(Item item, bool locked)
+    bool? CanBreak(Item item, Ms2.Net.Packets.EquipItem r, bool locked)
     {
         var d = item.Data;
-        var r = item.Record;
         if (locked) return false;
         if (r.GachaDismantleId != 0 || d.IsPetItem) return null;
         // FUN_140633bf0: CItemTransfer::CanBreak (m_b3F, InitFromItem's m_b3E = enableBreak 0, a PC bang item, locked,

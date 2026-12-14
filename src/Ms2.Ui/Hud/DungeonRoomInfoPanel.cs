@@ -68,8 +68,7 @@ public sealed class DungeonRoomHooks
 /// <summary>
 /// UIDungeonRoomInfo (client/ms2/uidungeonroomdialog.cpp:535-1827, ctor @0x1412a99a0): the panel on the movie's m_dungeonInfo that shows
 /// the selected room: banner, title, description, enter buttons, party status, limits, rewards and the rank panels. Its Refresh runs in
-/// the client's order. STILL-OPEN: RefreshRewardPreview's dev key fallback and the
-/// transfer count (<see cref="RefreshRewardPreview"/>); the party member frame labels ("green", "blue", "red") and the sub panels'
+/// the client's order. The party member frame labels ("green", "blue", "red") and the sub panels'
 /// children of tabs 3 and 4 are read from the movie by their names and checked live.
 /// </summary>
 public sealed class DungeonRoomInfoPanel
@@ -709,8 +708,8 @@ public sealed class DungeonRoomInfoPanel
     /// The box path counts job group 1 as 10 (:974) and also lists the items of each round of the room's round group
     /// (RewardContentsTable::GetReward at the room's dungeon level, each item kept by its percent roll, as the client rolls it on every open).
     /// With the keys 0x2a and 0x1d both held (<see cref="DungeonRoomHooks.KeyDown"/>) the preview row is dropped and the box path is taken
-    /// (:984-987; the client does not test for a developer). STILL-OPEN: the transfer count of a tradable item (SetTransferCount(0), :1046; it
-    /// acts on the item's transfer record, which a made item gets from CItemTransfer::InitFromItem, not ported for made items, so their tooltips have no trade lines).
+    /// (:984-987; the client does not test for a developer). A tradable entry's item has its trade count set to 0
+    /// (SetTransferCount(0), :1040; <see cref="Item.MadeTransferCount"/>), so its tooltip shows the made item's trade lines with no count left.
     /// </summary>
     void RefreshRewardPreview()
     {
@@ -727,6 +726,7 @@ public sealed class DungeonRoomInfoPanel
             if (i >= items.Count) { Host.Invoke(slot, "setData", ""); continue; }
             var item = Item.Create(tables.Items, items[i].ItemId, items[i].Rank);
             if (item == null) continue;                         // FUN_14052b130 gave none: the slot stays as it was
+            if (items[i].Tradable) item.MadeTransferCount = 0;  // :1040 SetTransferCount(0)
             if (items[i].Tag == RewardPreviewItemTag.New) item.IsNew = true;
             else if (items[i].Tag == RewardPreviewItemTag.Event) item.IsEvent = true;
             Host.SetVisible(slot, true);
