@@ -59,6 +59,43 @@ public class SkillCastTests
         Assert.That(SkillCast.ItemRequest(w, c, new CastRequest(0, 0, 80, 5000), 999, 0x99).Record, Is.Null, "no level 1 row");
     }
 
+    /// <summary>MyPC::FUN_141525480 (mypc.cpp:2379-2388), the emotion and action windows' cast, is CreateSkillRecord only, with
+    /// the caller's remap as m_b38: with remap 0 a level with a sequence name is refused by FUN_141769b70's first test
+    /// (skillslot.cpp:3011-3012) where the quick slot chain's request casts it, and a refusal has no useDefaultSkill fallback
+    /// (no FUN_141764e30). The level is the book's (GetSkillLevel, 1 without a row).</summary>
+    [Test]
+    public void AnOwnUseByIdIsCreateSkillRecordWithTheCallersRemap()
+    {
+        var w = World(Skills(Attack, JumpAttack, Costly, SeqEmotion));
+        var c = new CastWorld();
+        Assert.That(SkillCast.Request(w, c, Req(90000001), _ => 100).Record, Is.Not.Null, "the quick slot chain casts it");
+        var seq = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 81, 5000), 90000001, false);
+        Assert.That((seq.Record, seq.Why), Is.EqualTo(((CastRecord)null, 1)), "remap 0 against a sequence");
+
+        var r = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 82, 5000), 100, true).Record;
+        Assert.That(r, Is.Not.Null);
+        Assert.That((r.Skill.Id, r.Level.Level, r.HasSequence, r.CastId), Is.EqualTo((100u, (ushort)1, true, 82L)));
+
+        Assert.That(SkillCast.Request(w, c, Req(300), _ => 100).Record?.Skill.Id, Is.EqualTo(100u), "the quick slot chain falls back");
+        var cost = SkillCast.OwnUse(w, c, new CastRequest(0, 0, 83, 5000), 300, true);
+        Assert.That(cost.Record, Is.Null, "no fallback");
+        Assert.That(cost.Why, Is.Not.Zero, "the sp refusal itself");
+    }
+
+    /// <summary>FUN_14092f4e0's job branch (unit_14092f420_accountsessionstate.cpp:320-331): a learnt skill casts through
+    /// FUN_141525480 with its level's HasSequenceName as the remap, so a keyless click of a sequence skill casts and one of an
+    /// instant skill casts too; a skill the book has not learnt does nothing.</summary>
+    [Test]
+    public void AClickedJobSkillTakesItsLevelsSequenceAsTheRemap()
+    {
+        var w = World(Skills(Attack, Instant));
+        Assert.That(QuickSlotEdit.ResolveSlotSkill(w, 100), Is.EqualTo(new QuickSlotEdit.SlotUseOutcome(QuickSlotEdit.SlotUseKind.JobSkill, 100, 0, true)));
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 400, out bool instantRemap) && !instantRemap, Is.True);
+        Assert.That(QuickSlotEdit.JobSkillUse(w, 999, out _), Is.False, "no such skill");
+        var c = new CastWorld();
+        Assert.That(SkillCast.OwnUse(w, c, new CastRequest(0, 0, 84, 5000), 100, QuickSlotEdit.ResolveSlotSkill(w, 100).HasSequence).Record, Is.Not.Null);
+    }
+
     // a potion skill (main type 3) listing recovery effects in order: 900 heals hp, 901 sp, 902 ep, 903 nothing
     const string Potion = "<skill id=\"700\"><basic mainType=\"3\"/><level value=\"1\">"
         + "<actionAdditional additionalID=\"903\" level=\"1\"/><actionAdditional additionalID=\"901\" level=\"1\"/>"

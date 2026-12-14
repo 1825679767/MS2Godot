@@ -339,8 +339,24 @@ public partial class HudScene
             return;
         }
         if (outcome.Kind != QuickSlotEdit.SlotUseKind.JobSkill) return;
-        var held = w.Weapon is { } h ? weaponActions.FindAction(h.Right, h.Left) : null;
-        CastOwn(w, skillId, held, 0);
+        if (GetTree().GetFirstNodeInGroup(Player.Group) is Player p && RequestOwnUse(p, w, skillId, outcome.HasSequence) is { } jr)
+            RouteOwn(jr);
+    }
+
+    /// <summary>
+    /// The record part of MyPC::FUN_141525480 @0x141525480 (mypc.cpp:2379-2387, <see cref="SkillCast.OwnUse"/>): a request of
+    /// the own pc without a key, CreateSkillRecord's refusal notice (FUN_141769440 with m_nShowError) on a refusal. It is not
+    /// asked from the skill state's input step, so a cooling skill is refused with its notice. The record, or null.
+    /// </summary>
+    CastRecord RequestOwnUse(Player me, SlotWorld w, uint skillId, bool remap)
+    {
+        var req = OwnCastRequest(me, 0, 1, 0);
+        FillCastWorld(w, me, false);
+        var res = SkillCast.OwnUse(w, castWorld, req, skillId, remap);
+        if (res.Record is { } r) return r;
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {skillId} refused, reason {res.Why}");
+        if (SkillCast.ShowsRefusal(castWorld, res.Why)) ShowCastRefusal(res.Why);
+        return null;
     }
     /// <summary>
     /// FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:314-335) as CFishingManager::Update calls it for the bait's skill
@@ -358,11 +374,9 @@ public partial class HudScene
             if (hudModel?.Keys?.ShortcutsRestricted?.Invoke() == true) hudModel.Keys.ShortcutsRestrictedNotice?.Invoke();
             else if ((d.IsConsumable || d.IsSkillItem || d.IsRideItem) && UseInventoryItemSkill(me, w, item.Uid, skillId)) return;
         }
-        if (QuickSlotEdit.UseSkill(w, skillId))
-        {
-            var held = w.Weapon is { } h ? weaponActions.FindAction(h.Right, h.Left) : null;
-            CastOwn(w, skillId, held, 0);
-        }
+        // the learnt job skill's MyPC::FUN_141525480 (unit_14092f420_accountsessionstate.cpp:320-331)
+        if (QuickSlotEdit.JobSkillUse(w, skillId, out bool remap) && RequestOwnUse(me, w, skillId, remap) is { } r)
+            RouteOwn(r);
     }
 
     SlotWorld castKeyWorld;

@@ -51,15 +51,13 @@ public partial class HudScene
 
     /// <summary>
     /// MyPC::FUN_141525480(id, 0) @0x141525480 (mypc.cpp:2379-2388): the skill's level (GetSkillLevel), FUN_141526c80's swap and
-    /// CreateSkillRecord (<see cref="RequestOwn"/>, no key), then MyPC::vfunc_102 (<see cref="UseOwnRecord"/>) directly, not the
-    /// running skill state's press.
+    /// CreateSkillRecord with remap 0 (<see cref="RequestOwnUse"/>, not CSkillSystem::FUN_141764e30), then MyPC::vfunc_102
+    /// (<see cref="UseOwnRecord"/>) directly, not the running skill state's press.
     /// </summary>
     void UseOwnSkill(uint id)
     {
         if (GetTree().GetFirstNodeInGroup(Player.Group) is not Player me) return;
-        var w = QuickSlotWorld();
-        var held = w.Weapon is { } h ? weaponActions.FindAction(h.Right, h.Left) : null;
-        if (RequestOwn(w, id, held, 0) is { } r) UseOwnRecord(me, r);
+        if (RequestOwnUse(me, QuickSlotWorld(), id, false) is { } r) UseOwnRecord(me, r);
     }
 
     Func<string, bool> executeEmotion;         // the hook the shared messenger log calls

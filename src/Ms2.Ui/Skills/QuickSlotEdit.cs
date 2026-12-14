@@ -232,7 +232,8 @@ public static class QuickSlotEdit
     ///    When found: check guide limit 8 (notice 2184); require IsConsumable (FUN_14053d270), IsSkillItem or IsRideItem;
     ///    require SkillLevelData(skillId, 1); return <see cref="SlotUseKind.ItemSkill"/> with item uid and HasSequenceName.
     /// 2. Otherwise check JobSystemCli::IsLearned and refuse a charging skill (Combo.ChargingSkill); return
-    ///    <see cref="SlotUseKind.JobSkill"/>.
+    ///    <see cref="SlotUseKind.JobSkill"/> with the learnt level's HasSequenceName (true without a row), the remap of
+    ///    MyPC::FUN_141525480 (<see cref="SkillCast.OwnUse"/>).
     /// </summary>
     public static SlotUseOutcome ResolveSlotSkill(SlotWorld w, uint skillId,
         Func<bool> itemRestricted = null, Action<int> restrictedNotice = null)
@@ -254,9 +255,24 @@ public static class QuickSlotEdit
                     return new SlotUseOutcome(SlotUseKind.ItemSkill, skillId, item.Uid, lv.HasSequenceName);
             }
         }
-        if (w.Jobs != null && w.Jobs.IsLearned(skillId) && w.Jobs.LevelData(skillId) is not { Combo.ChargingSkill: true })
-            return new SlotUseOutcome(SlotUseKind.JobSkill, skillId, 0, false);
+        if (JobSkillUse(w, skillId, out bool remap))
+            return new SlotUseOutcome(SlotUseKind.JobSkill, skillId, 0, remap);
         return default;
+    }
+
+    /// <summary>
+    /// The job branch of FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:320-331): a skill JobSystemCli has learnt
+    /// (vfunc_2) whose level row's skill is not blocked (m_bBlocked, the charging skill flag, Combo.ChargingSkill) casts through
+    /// MyPC::FUN_141525480 with <paramref name="remap"/> = that level's HasSequenceName, true when the book has no level row.
+    /// </summary>
+    public static bool JobSkillUse(SlotWorld w, uint skillId, out bool remap)
+    {
+        remap = false;
+        if (w.Jobs == null || !w.Jobs.IsLearned(skillId)) return false;
+        var lv = w.Jobs.LevelData(skillId);
+        if (lv is { Combo.ChargingSkill: true }) return false;
+        remap = lv?.HasSequenceName ?? true;
+        return true;
     }
 
     /// <summary>True when <see cref="ResolveSlotSkill"/> resolves to an item skill or a castable job skill.</summary>

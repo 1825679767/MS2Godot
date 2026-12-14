@@ -464,6 +464,27 @@ public static class SkillCast
         return CreateRecord(w, c, req);
     }
 
+    /// <summary>
+    /// MyPC::FUN_141525480 @0x141525480 (mypc.cpp:2379-2388), the own cast of a skill by id: the skill's level
+    /// (MyPC::GetSkillLevel, mypc.cpp:2727-2733: the book's level, else 1), MyPC::FUN_141526c80's swap (<see cref="ChangeSkill"/>,
+    /// the id and level by reference), then CreateSkillRecord of a request of the swapped skill and level with remap (m_b38)
+    /// = <paramref name="remap"/>. It never goes through CSkillSystem::FUN_141764e30, so there is no learnt test, no key item and
+    /// no useDefaultSkill fallback; with remap false a level that has a sequence name is refused (FUN_141769b70's first test,
+    /// skillslot.cpp:3011-3012). Callers: the emotion and action windows (uicoupleactiondialog.cpp:418,
+    /// uidynamicactiondialog.cpp:456) and the messenger's emotion command (uimessenger.cpp:2015) with remap 0; a learnt job
+    /// skill of FUN_14092f4e0 (unit_14092f420_accountsessionstate.cpp:327-331) with its level's HasSequenceName, true without
+    /// a level row. <paramref name="req"/> brings the cast id, tick and aim; its skill, level and m_b38 are set here.
+    /// </summary>
+    public static Result OwnUse(SlotWorld w, CastWorld c, CastRequest req, uint skillId, bool remap)
+    {
+        ushort level = w.Jobs?.SkillLevel(skillId) ?? 1;
+        ChangeSkill(w, ref skillId, ref level);
+        req.SkillId = skillId;
+        req.Level = level;
+        req.HasSequence = remap;
+        return CreateRecord(w, c, req);
+    }
+
     /// <summary>CreateSkillRecord's level (skillslot.cpp:2146-2163): the request's level row; with m_b38 the output skill
     /// (FUN_141764be0) and then the jump skill (GetCastSkillId), each at the highest level up to the row's (FUN_14176b7c0);
     /// null where the client returns no record before its check.</summary>
