@@ -1777,8 +1777,9 @@ public sealed partial class RemoteLayer : Node3D
                     break;
                 case UserBattleEvent bat:
                     // OnUserBattle -> SetEmotion, skipped in StateWaitingSelect (GetCurStateId() != 0xe, scenestategame.cpp:3276):
-                    // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. STILL-OPEN: the
-                    // ridee's and the own target's emotion (spRidee / FUN_141bd3620) need ridees and pets.
+                    // the change guard (pcbase.cpp:1268) runs UpdateHpBar only on a change. The ridee's emotion (spRidee) shows
+                    // nothing (its group 1001 stands on Idle_A for both keys, stateidle.cpp:518-531), and the own target's
+                    // (FUN_141bd3620, the portrait PC) is PortraitView.SetBattle.
                     if (!users.TryGetValue(bat.ObjectId, out var sb)) break;
                     if (sb.Pc.States.Cur != 0xe) SetEmotion(sb, bat.Emotion);
                     break;

@@ -15,6 +15,9 @@ namespace Ms2Godot.Tests;
 /// - the popup menu target of another player carries the trophy sum of its proxy tally (uipartydialog.cpp:2004-2008);
 /// - the ride-on / ride-off effects are inserted with the rider as their actor (PCBase::vfunc_120 / vfunc_121,
 ///   pcbase.cpp:3324-3330 / 3416-3422), so their attach type 1 parts follow it.
+/// - OnUserBattle's emotion on the ridee (PCBase::SetEmotion, scenestategame.cpp:3279-3281) changes nothing the ridee shows: its
+///   stand of key 1 is the sequence of key 0 in every riding row; on the own target, the portrait PC (FUN_141bd3620), it puts
+///   the weapons in the hands, the face on its battle rest and plays Attack_Idle_A.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class RemoteCloseOutCheck : Node3D
@@ -45,7 +48,8 @@ public partial class RemoteCloseOutCheck : Node3D
         var users = (IDictionary)typeof(RemoteLayer).GetField("users", Private).GetValue(layer);
         rec = users.Contains(User) ? users[User] : null;
         Check(rec != null, "the player is missing");
-        if (rec != null) { Popup(); RideEffects(); TargetBarName(); }
+        if (rec != null) { Popup(); RideEffects(); TargetBarName(); RideeStand(); }
+        PortraitBattle();
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? "remote close out: ok" : $"remote close out: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
@@ -141,5 +145,37 @@ public partial class RemoteCloseOutCheck : Node3D
         layer.OnRide(new ResponseRide(1, Other, null, new RideOffAction(0, 0), 0, 0, 0, 0, false));
         Check(b.Name == "Rider", $"after the ride off the bar shows '{b.Name}'");
         GD.Print($"remote close out: bar name on {first}: '{tables.StringTableText(0x31, first)}'");
+    }
+
+    /// <summary>The ridee's StateIdle (the same state class, ridee.cpp:365) plays key 1 (BATTLE_IDLE) of its action group 1001
+    /// (Ridee::vfunc_57, ridee.cpp:605-609) when its emotion is set, else key 0 (IDLE; PCActionGroupCustom falls back to group
+    /// 0, actioncontainer.cpp:335-345): the same sequence, so the ridee's emotion shows nothing, for every riding row.</summary>
+    void RideeStand()
+    {
+        var x = Ms2.Formats.Text.PackXml.Parse(packs.Read("Xml", "table/pcactiondata.xml"));
+        string Names(string group, string type) => x.Root?.Elements("group").FirstOrDefault(g => (string)g.Attribute("groupID") == group)?
+            .Elements("v").FirstOrDefault(v => (string)v.Attribute("type") == type)?.Attribute("names")?.Value;
+        string idle = Names("1001", "IDLE") ?? Names("0", "IDLE"), battle = Names("1001", "BATTLE_IDLE") ?? Names("0", "BATTLE_IDLE");
+        Check(idle != null && idle == battle, $"the ridee's stand '{idle}' differs from its battle stand '{battle}'");
+        int rows = packs.List("Xml").Count(e => e.StartsWith("riding/", StringComparison.OrdinalIgnoreCase) && int.TryParse(Path.GetFileNameWithoutExtension(e), out _));
+        GD.Print($"remote close out: ridee stand '{idle}' = battle stand '{battle}' for {rows} riding row(s)");
+    }
+
+    /// <summary>The own target of OnUserBattle (the portrait PC): battle on puts the weapons in the hands, the face on its battle
+    /// rest and plays Attack_Idle_A; battle off sheathes them, rests the face on "default" and plays Idle_A again.</summary>
+    void PortraitBattle()
+    {
+        var pv = Ui.PortraitView.Create(packs, Settings.NifXml);
+        Check(pv != null, "no portrait view");
+        if (pv == null) return;
+        AddChild(pv);
+        Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait at rest: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
+        pv.SetBattle(true);
+        Check(pv.InBattle && pv.Playing.EndsWith("attack_idle_a", StringComparison.Ordinal), $"portrait in battle plays '{pv.Playing}'");
+        Check(pv.WeaponsHeld, "portrait in battle: the weapons are not in the hands");
+        Check(pv.FaceRestName == "defaultBattle", $"portrait in battle: the face rests on '{pv.FaceRestName}'");
+        pv.SetBattle(false);
+        Check(!pv.InBattle && pv.Playing == "idle" && !pv.WeaponsHeld && pv.FaceRestName == "default", $"portrait out of battle: {pv.Playing}, weapons {pv.WeaponsHeld}, face {pv.FaceRestName}");
+        GD.Print("remote close out: portrait battle on and off");
     }
 }

@@ -33,8 +33,28 @@ public sealed partial class PortraitView : Node
     Node3D copy;
     Skeleton3D skeleton;
     int head = -1;
+    AnimationPlayer anim;
+    PackSet packs;
+    ModelBuilder builder;
+    ModelData body;
+    string bodyDir;
+    Movement.ActionAnims anims;
+    Look.FaceRest faceRest;
 
     SubViewport image;
+
+    /// <summary>The portrait PC's emotion (PCBase::m_unk_160 != 0): the battle stance OnUserBattle gives it with the own PC's
+    /// (scenestategame.cpp:3283-3286, FUN_141bd3620).</summary>
+    public bool InBattle { get; private set; }
+
+    /// <summary>The sequence the stand plays now, "idle" for the bore-less Idle_A the view starts with.</summary>
+    public string Playing { get; private set; } = "idle";
+
+    /// <summary>The face's rest expression ("default", "defaultBattle"), "-" with no face part.</summary>
+    public string FaceRestName => faceRest?.Face?.Rest ?? "-";
+
+    /// <summary>Whether the copy's weapons sit in its hands now; false without a weapon.</summary>
+    public bool WeaponsHeld => Ms2Godot.Net.EquipApplier.RigOf(copy)?.WeaponsHeld ?? false;
 
     /// <summary>The 92 x 106 image the movie loads as "img://&lt;movie&gt;:faceView/92/106".</summary>
     public Texture2D Image => image?.GetTexture();
@@ -59,6 +79,7 @@ public sealed partial class PortraitView : Node
             TextureFilter = CanvasItem.TextureFilterEnum.Linear,
         });
         pv.AddChild(pv.image);
+        pv.SetBattle(Ms2Godot.Net.LiveSession.Instance?.SelfInBattle ?? false);
         GD.Print($"portrait: built in {sw.ElapsedMilliseconds} ms");
         return pv;
     }
@@ -68,7 +89,8 @@ public sealed partial class PortraitView : Node
         try
         {
             var builder = ModelBuilder.Ui(packs, nifXml);
-            var (visual, anim, _, _) = Look.PlayerLook.Build(builder, packs);
+            var (visual, anim, md, dir) = Look.PlayerLook.Build(builder, packs);
+            this.anim = anim; this.packs = packs; this.builder = builder; body = md; bodyDir = dir;
             view = new SubViewport
             {
                 Size = new Vector2I(RenderWidth, ImageHeight), TransparentBg = true, OwnWorld3D = true,
@@ -84,9 +106,54 @@ public sealed partial class PortraitView : Node
             head = skeleton.FindBone("Bip01 Head");
             if (anim.HasAnimation("idle")) anim.Play("idle");     // Idle_A
             OwnLights(copy, PortraitLightDir);
+            // the face item's rest face, which blinks as it does on every PC the client dresses (PCBase::FUN_14166f380)
+            int wornFace = copy.HasMeta(Look.FaceTexture.FaceItemMeta) ? (int)copy.GetMeta(Look.FaceTexture.FaceItemMeta) : 0;
+            faceRest = Look.FaceRest.Attach(copy, builder, packs, dir == "male" ? 0 : 1, wornFace);
             return head >= 0;
         }
         catch (Exception ex) { GD.PushWarning("portrait: " + ex.Message); return false; }
+    }
+
+    /// <summary>
+    /// PCBase::SetEmotion on the portrait PC (pcbase.cpp:1268-1273, from OnUserBattle for the own PC): on a change PC::vfunc_66
+    /// puts the weapons in the hands (the idle state allows them) and the items' battle effects on, and the face on its battle
+    /// rest; StateIdle::vfunc_9 then plays the stand of the new emotion (PlayStandAnimation, stateidle.cpp:518-531): key 1
+    /// (BATTLE_IDLE, Attack_Idle_A behind the held weapon's prefix) in battle, else key 0 (IDLE, Idle_A).
+    /// </summary>
+    public void SetBattle(bool on)
+    {
+        if (copy == null || anim == null || InBattle == on) return;
+        InBattle = on;
+        var rig = Ms2Godot.Net.EquipApplier.RigOf(copy);
+        rig?.SetState(on, true);
+        Ms2Godot.Net.EquipApplier.SetBattleStance(copy, on);
+        faceRest?.Face?.SetBattle(on, (long)Time.GetTicksMsec());
+        if (!on)
+        {
+            if (anim.HasAnimation("idle")) { anim.Play("idle"); Playing = "idle"; }
+            return;
+        }
+        anims ??= Movement.ActionAnims.Body(packs, builder, body, anim, bodyDir);
+        string held = rig != null && Ms2.Ui.Items.WeaponStance.HoldsWeapons(true, true, rig.RightHand) ? rig.Prefix : "";
+        if (Ms2.Ui.Items.WeaponStance.WinPose(held, n => anims.Sequence(n) != null) is not { } name || anims.Sequence(name) is not { } key) return;
+        anim.Play(key);
+        anim.Seek(0, true);
+        Playing = key;
+    }
+
+    void OnBattleStance(int id, int emotion)
+    {
+        if (id == Ms2Godot.Net.LiveSession.Instance?.SelfObjectId) SetBattle(emotion != 0);
+    }
+
+    public override void _EnterTree()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BattleStanceChanged += OnBattleStance;
+    }
+
+    public override void _ExitTree()
+    {
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BattleStanceChanged -= OnBattleStance;
     }
 
     /// <summary>The world direction UIPortrait::vfunc_14's directional light travels (uiportrait.cpp:129-142): it sets no
