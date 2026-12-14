@@ -103,7 +103,7 @@ public partial class LoginScene : Control
     {
         var url = Flow.GameFlow.SelectedLoginBgDay;
         if (string.IsNullOrEmpty(url) && assets.Packs.Exists("Xml", "table/loginbgbgm.xml"))
-            url = LoginBackground.Select(assets.Table("table/loginbgbgm.xml"), DateTime.Now.Month, n => forShots ? 0 : (int)(GD.Randi() % (uint)n));
+            url = LoginBackground.Select(assets.Table("table/loginbgbgm.xml"), Flow.GameFlow.LoginMonth(), n => forShots ? 0 : (int)(GD.Randi() % (uint)n));
         if (string.IsNullOrEmpty(url)) return;
         MovieClipNode bg;
         try { bg = new UiMovie(assets, LoginBackground.MovieName(url)).BuildRoot(); }

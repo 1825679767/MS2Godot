@@ -35,6 +35,11 @@ public partial class GameFlow : Node
     /// worldservice_1.cpp:3309-3313), shared with LoginScene so the backdrop and BGM come from the same row.
     /// </summary>
     public static string SelectedLoginBgDay { get; private set; }
+
+    /// <summary>LoginBgBgmTable::SelectCurrent's month (loginbgbgmdata.cpp:164-177): CMsTime(GetServerTime()) in the server's
+    /// zone once the server gave one, else the PC's local month of the server time.</summary>
+    public static int LoginMonth() => LoginBgBgmTable.MonthForServerTime(
+        Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds(), Ms2.Net.MsTime.ZoneSet, Ms2.Net.MsTime.CalcZoneOffset);
     LoginBgBgmTable loginBgBgm;
     FieldAudio loginAudio;
     int loadingFrames = -1;
@@ -303,9 +308,7 @@ public partial class GameFlow : Node
             Func<int, int> pick = shotDir != null ? _ => 0 : n => (int)(GD.Randi() % (uint)n);
             if (loginBgBgm != null)
             {
-                long serverTime = Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                int month = LoginBgBgmTable.MonthForServerTime(serverTime, Ms2.Net.MsTime.ZoneSet, Ms2.Net.MsTime.CalcZoneOffset);
-                loginBgBgm.SelectCurrent(month, pick);
+                loginBgBgm.SelectCurrent(LoginMonth(), pick);
                 SelectedLoginBgDay = loginBgBgm.GetBgDay();
             }
             if (string.IsNullOrEmpty(SelectedLoginBgDay))
