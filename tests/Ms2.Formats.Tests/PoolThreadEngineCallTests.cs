@@ -99,6 +99,12 @@ public class PoolThreadEngineCallTests
         new("scripts/NpcBakes.cs", "Parallel.ForEach(todo,", null,
             "the setup's npc animation bakes: kf and nif reads (PackSet, KfmFile, NifFile, ModelData), AnimBake.Compute and " +
             "Serialize (structs and arrays, no engine objects) and the cache write (CacheStore); the failures are counted"),
+        new("scripts/LampHeads.cs", "Parallel.For(0, models.Count,", null,
+            "the setup's lamp head reads (LampHeads.BuildAll): FieldBuilder.ReadLampModel reads the model as the field's prep " +
+            "workers do (FieldBuilder.ReadAsset, its texture brightness through ModelBuilder.FindTexture's PackSet lookups, no " +
+            "warning) and its head and sight (LampHead, GlowTexels, LampGrid: Ms2.Formats, arrays and Godot structs only); the " +
+            "results go to the worker's own array slot, the failures are counted and their lines go through EngineCalls; the progress " +
+            "callback sets the setup screen's phase and share fields (read in _Process), as the npc bakes' does"),
         new("scripts/NpcBakes.cs", "Cached(kfmEntry, md) ?? await Bake(", "EngineCalls.Gate",
             "an npc model's bake at its first use: the cache read (CacheStore, AnimBake.Deserialize: no engine) or the bake " +
             "below; AnimBake.Prepare builds the texture's Image and the meshes' arrays, under EngineCalls.Gate while the quit has " +

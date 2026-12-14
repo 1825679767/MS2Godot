@@ -142,7 +142,7 @@ public static class FieldLights
         LampGrid.Build(NightLamps.Free(set, lamps ?? Array.Empty<NightLamps.Lamp>()), frozenAt, lattice: false);
 
     /// <summary>Sets the raster's lamp lights to <paramref name="grid"/> (null or none: off), once per field after
-    /// <see cref="Add"/>: the lamp table (a column a lamp, three rows), the grid as textures, the grid's place. The left-out
+    /// <see cref="Add"/>: the lamp table (a column a lamp, four rows: place, colour, sight, floor), the grid as textures, the grid's place. The left-out
     /// light (<see cref="LampGrid.Packed"/>, 3D textures) stands in empty until the lamps are first lit: then a worker
     /// builds it and <see cref="PollLattice"/> uploads it, so a day visit builds none. Frees the textures the last grid
     /// set, each global pointing at a stand-in first. Their strength follows the night share (<see cref="SetDayNight"/>);
@@ -155,18 +155,19 @@ public static class FieldLights
         if (lampsOn)
         {
             int n = grid.Lights.Count;
-            var table = new float[n * 3 * 4];
+            var table = new float[n * 4 * 4];
             for (int i = 0; i < n; i++)
             {
                 var l = grid.Lights[i];
-                int a = i * 4, b = (n + i) * 4, v = (2 * n + i) * 4;
+                int a = i * 4, b = (n + i) * 4, v = (2 * n + i) * 4, f = (3 * n + i) * 4;
                 table[a] = (float)l.At.X; table[a + 1] = (float)l.At.Y; table[a + 2] = (float)l.At.Z; table[a + 3] = l.Range;
                 table[b] = l.R; table[b + 1] = l.G; table[b + 2] = l.B; table[b + 3] = l.Size;
                 table[v] = l.V0; table[v + 1] = l.Vx; table[v + 2] = l.Vy; table[v + 3] = l.Vz;
+                table[f] = l.F0; table[f + 1] = l.Fx; table[f + 2] = l.Fy; table[f + 3] = l.Fz;
             }
             var bytes = new byte[table.Length * 4];
             Buffer.BlockCopy(table, 0, bytes, 0, bytes.Length);
-            lampTable = Image.CreateFromData(n, 3, false, Image.Format.Rgbaf, bytes);
+            lampTable = Image.CreateFromData(n, 4, false, Image.Format.Rgbaf, bytes);
             lampTableTexture = ImageTexture.CreateFromImage(lampTable);
             RenderingServer.GlobalShaderParameterSet(lampTableName, lampTableTexture);
             using (var cells = Image.CreateFromData(grid.Nx * LampGrid.Slots / 2, grid.Nz, false, Image.Format.Rgba8, grid.Texels()))

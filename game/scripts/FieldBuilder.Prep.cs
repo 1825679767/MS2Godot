@@ -88,7 +88,7 @@ public sealed partial class FieldBuilder
             PreppedAsset a = null;
             try
             {
-                a = ReadAsset(builder.Spec, packs, s.Archive, s.Entry, DayNight);
+                a = ReadAsset(builder.Spec, packs, s.Archive, s.Entry, DayNight, GlowBrightness);
                 // the model's textures before the model is handed over: the build makes them right after it takes it
                 if (a.Asset != null) PrepTextures(a.Asset.Data, names, decoded);
             }

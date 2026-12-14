@@ -552,7 +552,7 @@ void fragment() {
 #ifdef LAMP_TERM
 			lamp_c0.rgb = ms2_lamp_lin(c0);
 			lamp_add = lamp_lit;
-			lamp_alb = lamp_a * ms2_lamp_dim;
+			lamp_alb = lamp_a * (ms2_lamp_dim * MS2_LAMP_GAIN);
 #endif
 			c = ms2_lamp_gamma(ms2_lamp_lin(c) + lamp_lit);
 			c0 = ms2_lamp_gamma(ms2_lamp_lin(c0) + lamp_lit);
@@ -679,14 +679,14 @@ void light() {
 		float taken = id >= 0 ? ms2_lamp_taken(world_pos, id) : 0.0;
 		if (taken > 0.0) {
 			vec4 la = texelFetch(ms2_lamp_table, ivec2(id, 0), 0), lb = texelFetch(ms2_lamp_table, ivec2(id, 1), 0),
-				lv = texelFetch(ms2_lamp_table, ivec2(id, 2), 0);
+				lv = texelFetch(ms2_lamp_table, ivec2(id, 2), 0), lf = texelFetch(ms2_lamp_table, ivec2(id, 3), 0);
 			vec3 to = la.xyz - world_pos;
 			float d2 = dot(to, to), r2 = la.w * la.w;
 			if (d2 < r2) {
 				float x = d2 / r2, w = 1.0 - x * x;
 				float d = max(sqrt(d2), 1e-6);
 				float ndl = max(dot(to, normalize(world_normal)), 0.0) / d;
-				float seen = clamp(lv.x - dot(lv.yzw, to) / d, 0.0, 1.0);
+				float seen = ms2_lamp_seen(lv, lf, to, d);
 				vec3 lost = lamp_alb * lb.rgb * (ndl / max(d2, lb.w * lb.w) * seen * max(w * w - ATTENUATION, 0.0) * (lc.b / rg) * taken);
 				vec3 had = lamp_c0.rgb + lamp_add;
 				DIFFUSE_LIGHT += (ms2_lamp_gamma(lamp_c0.rgb + max(lamp_add - lost, vec3(0.0))) - ms2_lamp_gamma(had)) * lamp_c0.a;

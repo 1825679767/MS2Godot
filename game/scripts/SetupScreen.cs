@@ -190,6 +190,7 @@ public partial class SetupScreen : Control
         bool bakeNpcs = Settings.BakedNpcAnimation && packs != null;
         bool bakePcs = Settings.BakedRemoteAnimation && packs != null;
         var spec = bakeNpcs || bakePcs ? ModelBuilder.SharedSpec(nif) : null;
+        var lampSpec = packs != null ? spec ?? ModelBuilder.SharedSpec(nif) : null;
         int bakeThreads = BakeThreads(OS.GetMemoryInfo());
         uiBuild = System.Threading.Tasks.Task.Run(() =>
         {
@@ -245,6 +246,19 @@ public partial class SetupScreen : Control
                     if (n == 0 && Ui.PerfLog.On) EngineCalls.Print($"pc bakes: current, checked in {sw.Elapsed.TotalMilliseconds:F1} ms");
                 }
                 catch (System.Exception e) { EngineCalls.Warn("pc bake build failed: " + e.GetBaseException().Message); }
+            // the lamp models' heads and sights (LampHeads), once per install: else each field with the day and night cycle
+            // reads its lamps' emission and faces while it loads (Settings.DayNight can be turned on at any time, so always)
+            if (packs != null)
+                try
+                {
+                    // the phase first: the file's key hashes the map, texture and effect archives before any model is read
+                    progress("Reading the lamps", 0);
+                    var rep = LampHeads.BuildAll(packs, lampSpec, System.Math.Max(1, System.Environment.ProcessorCount - 1), f => progress("Reading the lamps", f));
+                    if (!rep.Current)
+                        EngineCalls.Print($"lamp heads built: {rep.Read} models ({rep.Failed} failed), {rep.Bytes / 1024.0:F0} KB in {rep.Seconds:F1} s on {rep.Threads} threads");
+                    else if (Ui.PerfLog.On) EngineCalls.Print($"lamp heads: all {rep.Held} current, checked in {rep.Seconds * 1000:F1} ms");
+                }
+                catch (System.Exception e) { EngineCalls.Warn("lamp head build failed: " + e.GetBaseException().Message); }
             // the start field's navmesh, once per install (NavConfig.Version): else the first session builds it while it plays
             if (packs != null)
                 try

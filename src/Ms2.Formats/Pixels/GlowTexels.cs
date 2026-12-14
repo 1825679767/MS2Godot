@@ -38,7 +38,37 @@ public static class GlowTexels
         return new[] { (float)(acc.Er / acc.All), (float)(acc.Eg / acc.All), (float)(acc.Eb / acc.All) };
     }
 
-    // reads every sampled texel of dds into acc; false for a file this cannot read
+    /// <summary>Where on the texture a lamp part emits at full night and how much, as the field shader draws it
+    /// (<see cref="Emitted"/>): per sampled texel the brightest linear channel of its emission (its colour times
+    /// <paramref name="strength"/> times the mask, clipped to white; times its alpha when <paramref name="alpha"/>), 0 where
+    /// the mask is off, on a grid of <paramref name="w"/> by <paramref name="h"/> cells (row by row from the texture's top, as
+    /// uv v grows) covering the whole texture. Null for a file this cannot read. The lamp's head is the centre of this light
+    /// on the model's surface (World.LampHead).</summary>
+    public static float[] Map(byte[] dds, bool alpha, float strength, float low, float high, out int w, out int h)
+    {
+        var acc = new Acc { Alpha = alpha, Strength = strength, Low = low, High = high, Mapping = true };
+        w = h = 0;
+        if (!Scan(dds, ref acc) || acc.Map == null) return null;
+        w = acc.MapW;
+        h = acc.Map.Length / w;
+        return acc.Map;
+    }
+
+    /// <summary>Each sampled texel's brightness (its brightest channel, 0..1 as stored, as the field shader's night glow mask
+    /// reads it) on the same grid as <see cref="Map"/>: a painted lamp's top brightness is read on it (World.NightGlow.Top).
+    /// Null for a file this cannot read.</summary>
+    public static float[] Brightness(byte[] dds, out int w, out int h)
+    {
+        var acc = new Acc { Mapping = true, Raw = true };
+        w = h = 0;
+        if (!Scan(dds, ref acc) || acc.Map == null) return null;
+        w = acc.MapW;
+        h = acc.Map.Length / w;
+        return acc.Map;
+    }
+
+    // reads every sampled texel of dds into acc; false for a file this cannot read. With acc.Mapping, acc.Map gets each
+    // sampled texel's brightness where it emits at its grid cell (acc.Cell)
     static bool Scan(byte[] dds, ref Acc acc)
     {
         if (dds == null || dds.Length < 128 || dds[0] != 'D' || dds[1] != 'D' || dds[2] != 'S') return false;
@@ -47,10 +77,13 @@ public static class GlowTexels
             var rgba = DdsPixels.ToRgba(dds, out int w, out int h);
             if (rgba == null || w <= 0 || h <= 0) return false;
             int step = Math.Max(1, Math.Max(w, h) / (MaxBlocks * 4));
+            int gw = (w + step - 1) / step;
+            if (acc.Mapping) { acc.MapW = gw; acc.Map = new float[gw * ((h + step - 1) / step)]; }
             for (int y = 0; y < h; y += step)
                 for (int x = 0; x < w; x += step)
                 {
                     int i = (y * w + x) * 4;
+                    acc.Cell = y / step * gw + x / step;
                     acc.Add(rgba[i] / 255f, rgba[i + 1] / 255f, rgba[i + 2] / 255f, rgba[i + 3] / 255f);
                 }
             return true;
@@ -61,6 +94,8 @@ public static class GlowTexels
         if (size == 0 || wb <= 0 || hb <= 0 || 128L + (long)wb * hb * size > dds.Length) return false;
         Span<float> rgb = stackalloc float[48], alphas = stackalloc float[16];
         int sy = Math.Max(1, hb / MaxBlocks), sx = Math.Max(1, wb / MaxBlocks);
+        int bw = (wb + sx - 1) / sx * 4;
+        if (acc.Mapping) { acc.MapW = bw; acc.Map = new float[bw * ((hb + sy - 1) / sy * 4)]; }
         for (int by = 0; by < hb; by += sy)
             for (int bx = 0; bx < wb; bx += sx)
             {
@@ -71,7 +106,11 @@ public static class GlowTexels
                     if (four == 0x33545844) ExplicitAlpha(dds, at, alphas); else InterpolatedAlpha(dds, at, alphas);
                     Colour(dds, at + 8, rgb, alphas, false);
                 }
-                for (int t = 0; t < 16; t++) acc.Add(rgb[t * 3], rgb[t * 3 + 1], rgb[t * 3 + 2], alphas[t]);
+                for (int t = 0; t < 16; t++)
+                {
+                    acc.Cell = (by / sy * 4 + t / 4) * bw + bx / sx * 4 + (t & 3);
+                    acc.Add(rgb[t * 3], rgb[t * 3 + 1], rgb[t * 3 + 2], alphas[t]);
+                }
             }
         return true;
     }
@@ -85,10 +124,17 @@ public static class GlowTexels
         // the night glow's emission (Emitted): strength, mask and the linear sums
         public float Strength, Low, High;
         public double Er, Eg, Eb;
+        // Map: each emitting sampled texel's brightest emitted linear channel at its grid cell, rows MapW wide
+        public bool Mapping;
+        public float[] Map;
+        public int MapW, Cell;
+        // Brightness: Map takes every sampled texel's brightest channel as stored
+        public bool Raw;
         public void Add(float R, float G, float B, float A)
         {
             All++;
             float max = Math.Max(R, Math.Max(G, B));
+            if (Raw) { Map[Cell] = max; return; }
             if (Strength > 0)
             {
                 float m = Low < 0 ? 1f : Smooth(Low, High, max);
@@ -96,6 +142,7 @@ public static class GlowTexels
                 if (k > 0 && cover > 0)
                 {
                     Er += cover * Lin(R * k); Eg += cover * Lin(G * k); Eb += cover * Lin(B * k);
+                    if (Map != null) Map[Cell] = cover * (float)Lin(max * k);
                 }
             }
             if (Alpha && A < MinAlpha || max < MinBright) return;

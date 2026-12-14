@@ -8,8 +8,10 @@ namespace Ms2.Formats.World;
 /// <summary>
 /// The raster's lamp lights: every lamp and glowing object the field's own lights leave free (<see cref="NightLamps.Free"/>)
 /// as the path tracer's physical light (<see cref="NightLamps.Emitter"/>: the sphere of the lamp's lit parts, inverse square
-/// outside it, the engine's omni range window), shut in where the lamp's own model stands around its head
-/// (<see cref="Sight"/>, as the tracer's shadow rays stop at it), in a table the field shader reads (ms2_lamps.gdshaderinc),
+/// outside it, the engine's omni range window; the shader takes it 2.5 times, MS2_LAMP_GAIN), a lamp's light cut only where
+/// its canopy stands over its head (<see cref="Canopy"/>) and its floor plate and post under it (<see cref="PlateCut"/>),
+/// and a glowing object's where its own model stands around it (<see cref="Sight"/>), in a table the field shader reads
+/// (ms2_lamps.gdshaderinc),
 /// and a grid over the field's ground whose cells name the <see cref="Slots"/> lamps that light the cell most (each at its
 /// point in the cell nearest the lamp). A ground pixel takes the lamps of its cell, so every draw is lit by the lamps
 /// nearest to it however many the field has, at a fixed cost per pixel (at most three cell fetches and <see cref="Slots"/>
@@ -21,7 +23,8 @@ namespace Ms2.Formats.World;
 /// share of their light.
 /// <para>Positions are Godot's y-up space (x, z, -y of the field's z-up); the grid lies on x and z.</para>
 /// <para>The raster's form is weaker than the tracer's in reach (<see cref="Reach"/>), in how many lamps a cell takes, in
-/// what shuts the light in (the lamp's own model only, as a smooth spread over its directions: no other model's shadow),
+/// what shuts the light in (a lamp's canopy over its head, a glowing object's own model, as a smooth spread over its
+/// directions: no shadow),
 /// in the grid lying on the ground (a lamp ranks in a cell by the light it gives at the floors of the lamps reaching the
 /// cell, <see cref="Floor"/>) and in the lamps a cell leaves out (<see cref="Packed"/>: their light on what faces up, taken
 /// between points a quarter cell apart and a floor's height apart, and the lamps fading to it toward an edge the next cell
@@ -62,10 +65,13 @@ public sealed class LampGrid
     /// <summary>A lamp's raster light: its place (y-up), reach (field units), the brightness it gives a white surface facing it
     /// one field unit away (linear rgb, at full night: the tracer's energy over metres per unit squared), the radius of
     /// its lit parts' sphere, inside which the light is flat, the share of it that leaves its own model toward a direction
-    /// d (unit, y-up) as V0 + (Vx, Vy, Vz)·d clamped to 0..1 (<see cref="Sight"/>; 1 every way: nothing shuts it in), and
-    /// its head's height over its own base (<see cref="NightLamps.Lamp.Drop"/>, the grid's ranking only).</summary>
+    /// d (unit, y-up) as V0 + (Vx, Vy, Vz)·d clamped to 0..1 (<see cref="Canopy"/>, <see cref="Sight"/>; 1 every way:
+    /// nothing shuts it in), and
+    /// its head's height over its own base (<see cref="NightLamps.Lamp.Drop"/>, the grid's ranking only), and the share its
+    /// own model leaves under the head as F0 + (Fx, Fy, Fz)·d the same way (<see cref="PlateCut"/>; the two shares multiply).</summary>
     public readonly record struct Light(Vec3 At, float Range, float R, float G, float B, float Size,
-        float V0 = 1, float Vx = 0, float Vy = 0, float Vz = 0, float Drop = 0);
+        float V0 = 1, float Vx = 0, float Vy = 0, float Vz = 0, float Drop = 0,
+        float F0 = 1, float Fx = 0, float Fy = 0, float Fz = 0);
 
     public readonly List<Light> Lights = new();
     /// <summary>The grid's corner (x, z), cell size and cell counts; <see cref="Cells"/> holds <see cref="Slots"/> bytes a
@@ -146,7 +152,7 @@ public sealed class LampGrid
     /// that left-out light back from <see cref="Packed"/>.</summary>
     public int Overflow, Visible;
     public float WorstMissing, WorstSteps, WorstX, WorstZ;
-    /// <summary>The lights whose own model shuts some of their light in (<see cref="Sight"/>).</summary>
+    /// <summary>The lights whose own model shuts some of their light in (<see cref="Canopy"/>, <see cref="Sight"/>).</summary>
     public int Shut;
     /// <summary>The lamp each of <see cref="Lights"/> is (same index).</summary>
     public readonly List<NightLamps.Lamp> Lamps = new();
@@ -158,6 +164,9 @@ public sealed class LampGrid
     /// farthest a lens's light stands from its lamp's head (field units).</summary>
     public int CycleLights, LensesOpen, LensesClosed;
     public float LensFar;
+
+    // a sight shuts some way when it is not 1 every way (V0 1, no direction term)
+    static bool ShutsAny(ReadOnlySpan<float> v) => v[0] != 1 || v[1] != 0 || v[2] != 0 || v[3] != 0;
 
     /// <summary>Field z-up to Godot y-up, as FieldBuilder.ToGodotPoint maps it.</summary>
     public static Vec3 YUp(Vec3 p) => new(p.X, p.Z, -p.Y);
@@ -180,10 +189,11 @@ public sealed class LampGrid
             // squared, its reach in field units
             if (NightLamps.Omni(lamp, 1.0, 1f) is not { } t) { g.Dropped++; continue; }
             float e = t.Energy;
-            var v = lamp.Sight is { Length: 4 } sight ? sight : Open;
-            if (v[0] < 1) g.Shut++;
+            var v = lamp.Sight is { Length: 4 or 8 } sight ? sight : Open;
+            ReadOnlySpan<float> f = v.Length == 8 ? v.AsSpan(4) : Open;
+            if (ShutsAny(v) || ShutsAny(f)) g.Shut++;
             g.Lights.Add(new Light(t.At, Math.Min(t.Range, Reach), t.Colour[0] * e, t.Colour[1] * e, t.Colour[2] * e, t.Size,
-                v[0], v[1], v[2], v[3], Math.Max(lamp.Drop, 0f)));
+                v[0], v[1], v[2], v[3], Math.Max(lamp.Drop, 0f), f[0], f[1], f[2], f[3]));
             g.Lamps.Add(lamp);
         }
         // the cells take every lamp its light reaches, a cycling one's reach grown by its lenses' lights' farthest from the
@@ -222,7 +232,7 @@ public sealed class LampGrid
             if (g.LensAt(i, time, out var at, out float size, seen))
             {
                 g.Lights[i] = g.Lights[i] with { At = at, Size = size, V0 = seen[0], Vx = seen[1], Vy = seen[2], Vz = seen[3] };
-                if (seen[0] < 1) g.Shut++;
+                if (ShutsAny(seen)) g.Shut++;
             }
             if (!cycle.Frozen) { g.Cycling.Add(i); continue; }
             var (r, gr, b) = g.CycleAt(i, frozenAt);
@@ -281,7 +291,7 @@ public sealed class LampGrid
     /// <summary>The light lamp <paramref name="l"/> gives a white surface at <paramref name="p"/> facing <paramref name="n"/>
     /// (unit), linear, at full night: the tracer's omni light (decay 2, the light's size as its flat core,
     /// (1 - (d / range)^4)^2 window), times the share that leaves the lamp's own model toward <paramref name="p"/>
-    /// (<see cref="Light.V0"/>). ms2_lamps.gdshaderinc's ms2_lamp_at is this.</summary>
+    /// (<see cref="Light.V0"/>, times <see cref="Light.F0"/>'s). ms2_lamps.gdshaderinc's ms2_lamp_at is this.</summary>
     public static (float R, float G, float B) At(in Light l, Vec3 p, Vec3 n)
     {
         float tx = (float)(l.At.X - p.X), ty = (float)(l.At.Y - p.Y), tz = (float)(l.At.Z - p.Z);
@@ -290,7 +300,8 @@ public sealed class LampGrid
         float x = d2 / r2, w = 1f - x * x;
         float d = MathF.Max(MathF.Sqrt(d2), 1e-6f);
         float ndl = MathF.Max(tx * (float)n.X + ty * (float)n.Y + tz * (float)n.Z, 0f) / d;
-        float seen = Math.Clamp(l.V0 - (l.Vx * tx + l.Vy * ty + l.Vz * tz) / d, 0f, 1f);
+        float seen = Math.Clamp(l.V0 - (l.Vx * tx + l.Vy * ty + l.Vz * tz) / d, 0f, 1f)
+            * Math.Clamp(l.F0 - (l.Fx * tx + l.Fy * ty + l.Fz * tz) / d, 0f, 1f);
         float k = seen * w * w * ndl / MathF.Max(d2, l.Size * l.Size);
         return (l.R * k, l.G * k, l.B * k);
     }
@@ -301,14 +312,18 @@ public sealed class LampGrid
     static float Score(in Light l, double x, double z) => Score(l, x, l.At.Y - l.Drop, z);
 
     /// <summary>What lamp <paramref name="l"/> gives a surface facing it at (<paramref name="x"/>, <paramref name="y"/>,
-    /// <paramref name="z"/>), its brightest channel: how the cells rank the lamps at a floor.</summary>
-    static float Score(in Light l, double x, double y, double z)
+    /// <paramref name="z"/>), its brightest channel; with <paramref name="plate"/> false, as if its floor plate were open (the
+    /// F term left out): how the cells rank the lamps at a floor. A lamp's plate darkens the ground round its own foot, but its
+    /// light at the head's height (walls, characters, its own head) is brightest there, so it ranks as before the cut and
+    /// keeps its slot in its own cell.</summary>
+    static float Score(in Light l, double x, double y, double z, bool plate = true)
     {
         float dx = (float)(x - l.At.X), dz = (float)(z - l.At.Z), dy = (float)(y - l.At.Y);
         float d2 = dx * dx + dy * dy + dz * dz, r2 = l.Range * l.Range;
         if (d2 >= r2) return 0;
         float q = d2 / r2, w = 1f - q * q, d = MathF.Max(MathF.Sqrt(d2), 1e-6f);
         float seen = Math.Clamp(l.V0 + (l.Vx * dx + l.Vy * dy + l.Vz * dz) / d, 0f, 1f);
+        if (plate) seen *= Math.Clamp(l.F0 + (l.Fx * dx + l.Fy * dy + l.Fz * dz) / d, 0f, 1f);
         return MathF.Max(l.R, MathF.Max(l.G, l.B)) * seen * w * w / MathF.Max(d2, l.Size * l.Size);
     }
 
@@ -321,23 +336,214 @@ public sealed class LampGrid
     /// tracer's shadow rays stop at them), as its constant and linear terms (L1): (V0, Vx, Vy, Vz) with V0 the open share and
     /// (Vx, Vy, Vz) three times the mean open direction, Godot's y-up. Null when every direction is open.
     /// </summary>
-    public static float[] Sight(Vec3 head, ReadOnlySpan<float> triangles)
+    public static float[] Sight(Vec3 head, ReadOnlySpan<float> triangles) => Sight(head, null, triangles);
+
+    /// <summary>
+    /// <see cref="Sight(Vec3, ReadOnlySpan{float})"/> of a wide source around <paramref name="head"/>: a direction the head
+    /// sees out along is open; one it does not is as open as the share of the places on the source facing that way
+    /// (<paramref name="from"/>, each holding an equal share of its light: LampHead.Points; those on that side of the head)
+    /// that see out. A lantern's glowing disc lying close over its solid plate lights the floor past the plate from its rim,
+    /// though its middle, the head, has the plate under it. Null when every direction is open.
+    /// </summary>
+    public static float[] Sight(Vec3 head, IReadOnlyList<Vec3> from, ReadOnlySpan<float> triangles)
     {
         if (triangles.Length < 9) return null;
         double golden = Math.PI * (3 - Math.Sqrt(5));
         double v0 = 0, vx = 0, vy = 0, vz = 0;
-        int shut = 0;
+        bool shut = false;
         for (int i = 0; i < SightRays; i++)
         {
-            double z = 1 - (2.0 * i + 1) / SightRays, r = Math.Sqrt(1 - z * z), phi = golden * i;
-            double x = r * Math.Cos(phi), y = r * Math.Sin(phi);
-            if (Hits(head, x, y, z, triangles)) { shut++; continue; }
-            v0 += 1; vx += x; vy += y; vz += z;
+            var (x, y, z) = Ray(i, SightRays, -1, golden);
+            double o = OpenToward(head, from, x, y, z, triangles);
+            if (o < 1) shut = true;
+            v0 += o; vx += o * x; vy += o * y; vz += o * z;
         }
-        if (shut == 0) return null;
+        if (!shut) return null;
         double k = 3.0 / SightRays;
         // field (x, y, z) to Godot's y-up (x, z, -y), as YUp
         return new[] { (float)(v0 / SightRays), (float)(vx * k), (float)(vz * k), (float)(-vy * k) };
+    }
+
+    /// <summary>The ways over a lamp's head its <see cref="Canopy"/> may shut: at least this sine over level (30 degrees up),
+    /// and how many of them it looks along.</summary>
+    public const float CanopyFrom = 0.5f;
+    public const int CanopyRays = 32;
+
+    /// <summary>
+    /// The light going up from a lamp's head in the raster: every way level with the head or below it is open here (the
+    /// light going down is the floor plate's and post's to shut, <see cref="PlateCut"/>), and only the lamp's canopy shuts
+    /// the light going up. Over the cone of
+    /// ways <see cref="CanopyFrom"/> and more above level, each way as open as
+    /// <see cref="Sight(Vec3, IReadOnlyList{Vec3}, ReadOnlySpan{float})"/> finds it, fitted (least squares) as one ramp from
+    /// fully open at the cone's edge toward straight up. As (V0, Vx, Vy, Vz), Godot's y-up in the model's space (each
+    /// placement turns it, <see cref="Turned"/>): V0 over 1 and Vy under 0, so V0 + Vy·d (clamped to 0..1) is 1 below the
+    /// cone. Null when nothing over the head shuts its light.
+    /// </summary>
+    public static float[] Canopy(Vec3 head, IReadOnlyList<Vec3> from, ReadOnlySpan<float> triangles)
+    {
+        if (triangles.Length < 9) return null;
+        double golden = Math.PI * (3 - Math.Sqrt(5)), num = 0, den = 0;
+        for (int i = 0; i < CanopyRays; i++)
+        {
+            var (x, y, z) = Ray(i, CanopyRays, CanopyFrom, golden);
+            double up = z - CanopyFrom;
+            num += (1 - OpenToward(head, from, x, y, z, triangles)) * up;
+            den += up * up;
+        }
+        if (num <= 0 || den <= 0) return null;
+        double c = num / den;
+        return new[] { (float)(1 + c * CanopyFrom), 0f, (float)-c, 0f };
+    }
+
+    /// <summary>The ways <see cref="PlateCut"/> fits: <see cref="PlateRays"/> sines under level (level to straight down) and
+    /// the share of the bulb's places (the source's, pulled toward the head) whose light goes out along each past the
+    /// triangles. Null when nothing shuts any of them, or with no triangles or places.</summary>
+    public static (double[] Sin, double[] Open)? PlateOpen(Vec3 head, IReadOnlyList<Vec3> from, ReadOnlySpan<float> triangles)
+    {
+        if (triangles.Length < 9 || from == null || from.Count == 0) return null;
+        var bulb = new Vec3[from.Count];
+        for (int k = 0; k < bulb.Length; k++)
+            bulb[k] = new Vec3(head.X + (from[k].X - head.X) * BulbShare, head.Y + (from[k].Y - head.Y) * BulbShare,
+                head.Z + (from[k].Z - head.Z) * BulbShare);
+        double golden = Math.PI * (3 - Math.Sqrt(5));
+        double[] sin = new double[PlateRays], open = new double[PlateRays];
+        bool shut = false;
+        for (int i = 0; i < PlateRays; i++)
+        {
+            var (x, y, z) = Ray(i, PlateRays, 0, golden);
+            sin[i] = z;
+            int n = 0;
+            foreach (var p in bulb)
+                if (!Hits(p, x, y, -z, triangles)) n++;
+            open[i] = (double)n / bulb.Length;
+            if (n < bulb.Length) shut = true;
+        }
+        return shut ? (sin, open) : null;
+    }
+
+    /// <summary>A lamp head's raster sight past its own model's solid <paramref name="triangles"/> (nine floats each, z-up,
+    /// the model's space): its <see cref="Canopy"/> from <paramref name="from"/>, then, when its floor plate and post shut
+    /// some of its light going down, its <see cref="PlateCut"/> from <paramref name="under"/> as four more (an open canopy's
+    /// four first). Null when neither shuts anything.</summary>
+    public static float[] HeadSight(Vec3 head, IReadOnlyList<Vec3> from, IReadOnlyList<Vec3> under, ReadOnlySpan<float> triangles)
+    {
+        var canopy = Canopy(head, from, triangles);
+        var floor = PlateCut(head, under, triangles);
+        return floor == null ? canopy : [.. canopy ?? Open, .. floor];
+    }
+
+    /// <summary>How many ways under level <see cref="PlateCut"/> looks along, and from how many places across the source
+    /// (LampHead.Points).</summary>
+    public const int PlateRays = 64, PlatePoints = 32;
+
+    /// <summary>How far toward the head <see cref="PlateCut"/> pulls the source's places: the light inside a lantern's
+    /// clear glass, which the glass only shows, a quarter of the glass's spread round the head (its size gives the cut's
+    /// soft edge).</summary>
+    public const float BulbShare = 0.25f;
+
+    /// <summary>When <see cref="PlateCut"/> takes the shut ways for a plate's edge: open on average to at least
+    /// <see cref="PlateFull"/> under the sine <see cref="PlateLevel"/> (10 degrees under level) and on the fit's top level, the
+    /// ways off the fitted ramp by at most <see cref="PlateMiss"/> (root mean square).</summary>
+    public const float PlateLevel = 0.17f, PlateFull = 0.9f, PlateMiss = 0.15f;
+
+    /// <summary>
+    /// What a lamp's own model shuts under its head: a lantern's light leaves through its panes, and the plate they stand on
+    /// and the post under it shut every way steeper than the plate's rim, so the ground close round the post and the post's
+    /// own faces under the head stand in the head's shadow. Along <see cref="PlateRays"/> ways spread evenly from level down
+    /// to straight down, each way as open as the share of the places across the source (<paramref name="from"/>, each holding
+    /// an equal share of its light, pulled toward the <paramref name="head"/> to <see cref="BulbShare"/> of their spread: the
+    /// light inside the glass, not on it) whose light goes out along it past the model's solid triangles
+    /// (<paramref name="triangles"/>, nine floats each, z-up), fitted (least squares, any level of full) as one ramp on the
+    /// way's sine under level: open down to the rim's way less the soft edge the source's size gives, shut past it. As
+    /// (F0, Fx, Fy, Fz), Godot's y-up in the model's space (each placement turns it, <see cref="Turned"/>): F0 + Fy·d
+    /// (clamped to 0..1) for d the way from the lit point to the head, its y the sine under level. Null when the fit shuts
+    /// no way.
+    /// </summary>
+    public static float[] PlateCut(Vec3 head, IReadOnlyList<Vec3> from, ReadOnlySpan<float> triangles)
+    {
+        if (PlateOpen(head, from, triangles) is not { } o) return null;
+        double[] sin = o.Sin, open = o.Open;
+        // a plate under the light leaves the ways near level open; shut there too, the light is not over a plate but inside
+        // the model's body, which in the game glows from its own faces (the tracer's light): no cut
+        double near = 0; int nearN = 0;
+        for (int i = 0; i < PlateRays; i++)
+            if (sin[i] < PlateLevel) { near += open[i]; nearN++; }
+        if (nearN == 0 || near / nearN < PlateFull) return null;
+        // the ramp from 1 at mid - width / 2 (level or under) to 0 at mid + width / 2, times its best level; the closest one
+        double bestErr = double.MaxValue, bestMid = 2, bestWidth = 1, bestTop = 0;
+        for (int a = 0; a <= 64; a++)
+            for (int b = 1; b <= 32; b++)
+            {
+                double mid = a / 64.0, width = b / 32.0, sr = 0, rr = 0;
+                if (mid < width / 2) continue;   // open at level and over it: only the plate's ways under it shut
+                for (int i = 0; i < PlateRays; i++)
+                {
+                    double r = Math.Clamp((mid + width / 2 - sin[i]) / width, 0, 1);
+                    sr += open[i] * r; rr += r * r;
+                }
+                double top = rr > 0 ? sr / rr : 0, err = 0;
+                for (int i = 0; i < PlateRays; i++)
+                {
+                    double e = open[i] - top * Math.Clamp((mid + width / 2 - sin[i]) / width, 0, 1);
+                    err += e * e;
+                }
+                if (err < bestErr - 1e-12) { bestErr = err; bestMid = mid; bestWidth = width; bestTop = top; }
+            }
+        if (bestMid - bestWidth / 2 >= 1) return null;
+        // one plate's edge: fully open over it, and the ramp holds the ways (a model shutting them here and there, its bars
+        // and frames, is not one edge): else no cut
+        if (bestTop < PlateFull || Math.Sqrt(bestErr / PlateRays) > PlateMiss) return null;
+        return new[] { (float)(bestMid / bestWidth + 0.5), 0f, (float)(1 / bestWidth), 0f };
+    }
+
+    // how open the way (x, y, z) (unit, z-up) is from head: 1 when the head sees out along it, else the share of the places
+    // on the source on that side of the head (from; none: 0) that do
+    static double OpenToward(Vec3 head, IReadOnlyList<Vec3> from, double x, double y, double z, ReadOnlySpan<float> triangles)
+    {
+        if (!Hits(head, x, y, z, triangles)) return 1;
+        int n = 0, open = 0;
+        if (from != null)
+            foreach (var p in from)
+            {
+                if ((p.X - head.X) * x + (p.Y - head.Y) * y + (p.Z - head.Z) * z < 0) continue;
+                n++;
+                if (!Hits(p, x, y, z, triangles)) open++;
+            }
+        return n > 0 ? (double)open / n : 0;
+    }
+
+    // the i-th of n directions (the field's z-up) spread evenly over the sphere's cap from straight up down to z = low: a
+    // golden spiral from the top down
+    static (double X, double Y, double Z) Ray(int i, int n, double low, double golden)
+    {
+        double z = 1 - (1 - low) * (2.0 * i + 1) / (2.0 * n), r = Math.Sqrt(1 - z * z), phi = golden * i;
+        return (r * Math.Cos(phi), r * Math.Sin(phi), z);
+    }
+
+    /// <summary>A lamp's sight (<see cref="Sight(Vec3, ReadOnlySpan{float})"/>: the open share, then three times the mean open
+    /// direction, Godot's y-up) read in its model's z-up space, turned as a placement turns the model:
+    /// <paramref name="basis"/> holds the placement's turn in its upper 3x3 (System.Numerics rows: the images of the model's
+    /// x, y and z axes, z-up), made orthonormal first (Gram-Schmidt, x, then y, then z, as Godot's Basis.Orthonormalized), so
+    /// its scale shuts nothing more and a mirrored placement mirrors the sight. Null stays null.</summary>
+    public static float[] Turned(float[] sight, System.Numerics.Matrix4x4 basis)
+    {
+        if (sight == null) return null;
+        System.Numerics.Vector3 Row(int r) => new(basis[r, 0], basis[r, 1], basis[r, 2]);
+        var x = Row(0);
+        var y = Row(1);
+        var z = Row(2);
+        x = System.Numerics.Vector3.Normalize(x);
+        y = System.Numerics.Vector3.Normalize(y - System.Numerics.Vector3.Dot(x, y) * x);
+        z = System.Numerics.Vector3.Normalize(z - System.Numerics.Vector3.Dot(x, z) * x - System.Numerics.Vector3.Dot(y, z) * y);
+        // y-up (x, y, z) to the model's z-up (x, -z, y), turned, back to y-up; a lamp's floor form (four more) the same
+        var turned = new float[sight.Length];
+        for (int o = 0; o + 3 < sight.Length; o += 4)
+        {
+            float mx = sight[o + 1], my = -sight[o + 3], mz = sight[o + 2];
+            var v = mx * x + my * y + mz * z;
+            turned[o] = sight[o]; turned[o + 1] = v.X; turned[o + 2] = v.Z; turned[o + 3] = -v.Y;
+        }
+        return turned;
     }
 
     // whether the ray from o along (dx, dy, dz) meets one of the triangles (both sides) past a hair from o
@@ -414,7 +620,8 @@ public sealed class LampGrid
     }
 
     // what light i gives a surface facing it at the cell (x0, z0) of side c at height y, its brightest channel, the most of
-    // the cell's point nearest it and its four corners (Place's rank); lens: the lights it ranks by (Lenses), null its own
+    // the cell's point nearest it and its four corners, its floor plate left open (Place's rank, Score); lens: the lights it
+    // ranks by (Lenses), null its own
     static float CellScore(in Light l, Light[] lens, double x0, double z0, double c, double y)
     {
         if (lens == null) return CellScore(l, x0, z0, c, y);
@@ -426,8 +633,8 @@ public sealed class LampGrid
     static float CellScore(in Light l, double x0, double z0, double c, double y)
     {
         double nx = Math.Clamp(l.At.X, x0, x0 + c), nz = Math.Clamp(l.At.Z, z0, z0 + c);
-        return MathF.Max(MathF.Max(Score(l, nx, y, nz), Score(l, x0, y, z0)),
-            MathF.Max(MathF.Max(Score(l, x0 + c, y, z0), Score(l, x0, y, z0 + c)), Score(l, x0 + c, y, z0 + c)));
+        return MathF.Max(MathF.Max(Score(l, nx, y, nz, false), Score(l, x0, y, z0, false)),
+            MathF.Max(MathF.Max(Score(l, x0 + c, y, z0, false), Score(l, x0, y, z0 + c, false)), Score(l, x0 + c, y, z0 + c, false)));
     }
 
     // the grid over every lamp's reach, its cells filled with the lamps reaching them brightest at their nearest point
