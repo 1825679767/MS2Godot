@@ -214,7 +214,8 @@ public partial class HudScene
                 EnsurePopupMenu().OpenForGuildRequest(x, y, id, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.RankingRequested += category => OpenGameRanking(category);   // SelectCategory(category, 0) then OpenDialog(0x4f24)
             c.RankPageRequested += WebBrowser.Navigate;
-            c.PopupRequested += (x, y, name) => GD.Print($"guild: master popup for {name} (0x4e39 is not in this HUD)");
+            c.PopupRequested += (x, y, masterId, name) =>   // OnSearchGuildMasterPopupMenu: FUN_141a7f090 on the 0x4e39 menu
+                EnsurePopupMenu().OpenForGuildMaster(x, y, masterId, name, hudModel.HasLocalPlayer ? hudModel.Player : null);
             c.UpgradePopupRequested += ToggleGuildHouseUpgrade;   // openUpgradePopup: CUIService::ToggleDialog(0x4f2e)
             c.Unloaded += () => { guildMovie?.Host.Unload(); guildMovie?.QueueFree(); guildMovie = null; };
             guild = c;

@@ -791,6 +791,11 @@ public sealed class GuildBook
     /// <summary>FUN_1413c8000 (@0x1413c8000): the request of this character to the guild, or null.</summary>
     public GuildJoinRequest FindRequestByGuild(long guildId) => myRequests.FirstOrDefault(r => r.GuildId == guildId);
 
+    /// <summary>FindSearchResultByName (@0x1413c7dc0, guildmanager.cpp:3194): the search result whose master name (f58) is
+    /// <paramref name="masterName"/> (CStringW ==, case-sensitive), else null. Despite its name it compares the master's name.</summary>
+    public GuildSearchEntry FindSearchResultByName(string masterName) =>
+        results.FirstOrDefault(r => string.Equals(r.MasterName, masterName, StringComparison.Ordinal));
+
     /// <summary>ClearSearchResults: the guild dialog's close clears the results.</summary>
     public void ClearSearchResults() => results.Clear();
 

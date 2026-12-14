@@ -16,8 +16,7 @@ namespace Ms2.Ui.Hud;
 /// The pages are made on first use (EnsurePageCreated) and laid on the movie root.
 /// The other in-guild pages (House, Storage, Raid, ChampionShip, ChampionShipHistroy) are made on first use
 /// (CreateHousePage and the following). STILL-OPEN: the character card of the master and expel boxes
-/// (CMsgBoxData::SetCharacterInfo), the master popup
-/// (OnSearchGuildMasterPopupMenu, 0x4e39) as an event, the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
+/// (CMsgBoxData::SetCharacterInfo), the event buttons of the 0x8a handler FUN_141968140 (modes 0x76/0x77), the
 /// requests for the guild in the game menu's notify count (UIGameMenuDialog::FUN_1419381c0) and the tab settings
 /// (vfunc_54 / vfunc_53, "Histroy" lastTabIndex).
 /// </summary>
@@ -141,9 +140,11 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// </summary>
     public Action<int> OpenDungeonRoomDialog;
 
-    /// <summary>OnSearchGuildMasterPopupMenu: the popup 0x4e39 at (x, y) for the master's name (Unk_PopupMenuInfo(x, y, 3,
-    /// 0x3f3fe), SetGuildInfo from FindSearchResultByName). STILL-OPEN.</summary>
-    public event Action<float, float, string> PopupRequested;
+    /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313-1342): the popup 0x4e39 at (x, y) for the master's name
+    /// (Unk_PopupMenuInfo(x, y, 3, 0x3f3fe), then FUN_141a7f090 with type 0xd). The search result of that master name
+    /// (FindSearchResultByName) gives the master's character id (f48), 0 when no result has it: the client opens the menu all the same.
+    /// Its guild id, name and mark (SetGuildInfo) only feed the report data, which the report window here does not read.</summary>
+    public event Action<float, float, long, string> PopupRequested;
 
     /// <summary>OpenUpgradePopup (uiguilddialog.cpp:1182): CUIService::ToggleDialog(0x4f2e), the guild house upgrade dialog
     /// (<see cref="GuildHouseUpgradeDialogController"/>).</summary>
@@ -1784,7 +1785,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
                 if (args.Length > 0) RequestPopupRequested?.Invoke(Float(0), Float(1), unchecked((long)ReservedWords.ParseUInt64(Str(2))), Str(3));
                 return true;
             case "onsearchguildmasterpopupmenu":
-                if (args.Length > 0) PopupRequested?.Invoke(Float(0), Float(1), Str(2));
+                // :1313: x, y, the name; FindSearchResultByName(name) gives the master's id (0 without a result)
+                if (args.Length > 0) PopupRequested?.Invoke(Float(0), Float(1), Book.FindSearchResultByName(Str(2))?.MasterId ?? 0, Str(2));
                 return true;
             case "onopendungeondialog":
                 OpenDungeonRoomDialog?.Invoke(DungeonRoomGroupType);

@@ -28,4 +28,22 @@ public partial class HudTests
         Assert.That(c.IsClosed, Is.True);
         Assert.That(h.RT.Errors, Is.Empty);
     }
+
+    /// <summary>OnSearchGuildMasterPopupMenu (uiguilddialog.cpp:1313) opens the same 0x4e39 menu as the join requests, by the master's
+    /// name and character id.</summary>
+    [Test]
+    [GameData]
+    public void TheMasterMenuOpensByNameWithTheGuildRequestFlags()
+    {
+        var m = Model();
+        var c = new PopupMenuController { SelfCharacterId = 12, ProfileImagePath = (id, code) => $"{id}:{code}", Guild = GuildDialogTests.InGuild() };
+        var h = Load(c, m);
+        c.OpenForGuildMaster(100, 200, 555, "Boss", null);                     // no local player: nothing
+        Assert.That(c.IsClosed, Is.True);
+        c.OpenForGuildMaster(100, 200, 555, "Boss", m.Player);
+        Assert.That(c.IsClosed, Is.False);
+        Assert.That((c.Target.Name, c.Target.CharacterId, c.Target.ByName), Is.EqualTo(("Boss", 555L, true)));
+        Assert.That(c.Items, Does.Contain(PopupMenuController.ViewCharacter));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
 }
