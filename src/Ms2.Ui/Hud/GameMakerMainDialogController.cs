@@ -386,7 +386,7 @@ public sealed class GameMakerMainDialogController : UiController
                 HeldId = r.Id; CubesUnsaved = false;
                 if (r.Sub == UgdSub.Save && pendingName.Length > 0) heldName = pendingName;
                 else heldName = projects.FirstOrDefault(p => p.Id == r.Id)?.Name ?? heldName;
-                Running = false;
+                if (r.Sub == UgdSub.Load) Running = false;   // only a load stops the script; a save leaves it running
                 ClearName();
                 RequestList(quiet: true);
                 break;

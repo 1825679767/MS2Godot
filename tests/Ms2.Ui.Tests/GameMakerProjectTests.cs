@@ -369,6 +369,21 @@ public class GameMakerProjectTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void SavingKeepsARunningScriptRunningAndLoadingStopsIt(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, true, Info(7, "Hall")));
+        Assert.That(rig.C.Running, Is.True);
+        rig.C.OnReply(Answer(UgdSub.Save, UgdCode.Ok, 7));
+        Assert.That(rig.C.Running, Is.True, "the room's save does not stop the script");
+        Assert.That(rig.Enabled(rig.Button("Stop")), Is.True);
+        rig.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 7));
+        Assert.That(rig.C.Running, Is.False, "a load does");
+        Assert.That(rig.Enabled(rig.Button("Stop")), Is.False);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void SaveAndLoadAnswersRefreshTheListAndClearTheUnsavedFlag(string set)
     {
         var rig = new Rig();
