@@ -1012,6 +1012,7 @@ public sealed partial class NpcTalk : Node
                     liveTalking = npc;
                     live.TalkNpcId = o.ObjectId;
                     live.HoldNpcForTalk(o.ObjectId);
+                    live.BeginOwnTalk(npc.ObjectId, npc.Position, npc.Row.HasTag("dummy_npc"));   // MyPC::vfunc_94 (uitalkcinematic.cpp:1464)
                     rangeWindow.Begin((long)Time.GetTicksMsec(), ToNumerics(player?.GlobalPosition ?? default));
                     if (script == null || page >= script.Contents.Count)
                     {
@@ -1094,9 +1095,10 @@ public sealed partial class NpcTalk : Node
                             flags = 0x10; questId = 0; page = 0;
                             talkQuests.Clear();
                             // FUN_141b200d0 (:1479-1500): m_nNpcId is the packet's npc, whose start sound plays and which end sound and
-                            // page voice follow (packetNpc). The client's PC/npc vfunc_94 turn is the server's talk state here, as in
+                            // page voice follow (packetNpc). MyPC::vfunc_94 (:1489) turns the player to that npc and enters StateTalk as in
                             // mode 1; m_nTalking stays the talk-without-npc's (live.TalkNpcId 0): its end sends nothing
                             packetNpc = special;
+                            live.BeginOwnTalk(special.ObjectId, special.Position, special.Row.HasTag("dummy_npc"));
                             OpenWindow(null, ButtonsWithoutNpc(), talkQuests);
                             return;
                         case SpecialNpcTalk.Action.ShowPage:

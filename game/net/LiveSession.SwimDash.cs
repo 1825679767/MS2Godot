@@ -125,7 +125,8 @@ public partial class LiveSession
     /// has TALK_UP and TALK_IDLE.</summary>
     bool OwnTalkUp()
     {
-        var row = TalkNpcId != 0 && IsTalking() ? remote?.NpcRowOf(TalkNpcId) : null;   // GetTalkNpc: the open talk's npc
+        int talkNpc = talkStateNpc != 0 ? talkStateNpc : TalkNpcId;
+        var row = talkNpc != 0 && IsTalking() ? remote?.NpcRowOf(talkNpc) : null;   // GetTalkNpc: the open talk's npc (a mode 10 packet's too)
         bool up = player != null && IsInstanceValid(player)
             && OwnStateExit.ChoosesTalkUp(row?.TalkAni == true, player.HasTalkUp, player.HasTalkIdle);
         if (LiveCheck) GD.Print($"live: talk state with npc {TalkNpcId} ({(row == null ? "none" : $"row {row.Id} talkAni {row.TalkAni}")}): {(up ? OwnStateExit.TalkUpAction : OwnStateExit.TalkAction)}");

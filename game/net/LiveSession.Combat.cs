@@ -3981,13 +3981,26 @@ public partial class LiveSession
                 await until(() => npcs > added && lastNpc?.Row?.Id == nid, 60 * 5); await frames(60);
                 var npc = lastNpc;
                 bool spawned = npc?.Row?.Id == nid && npc.ObjectId != 0;
-                if (spawned) { hud.FaceScripted(npc.Position); live.SendTalk(new Ms2.Net.Packets.NpcTalkBeginRequest(npc.ObjectId)); }
-                await until(() => live.TalkNpcId != 0, 60 * 5); await frames(10);
+                // MyPC::vfunc_94 (mypc.cpp:2908-2930): the talk's own start turns the player to the npc (LookAtPoint) and enters StateTalk
+                // itself; no server state and no scripted facing here. The player starts turned away so the turn is the talk's.
+                int before = live.ServerStatesEntered;
+                float aimed = 0;
+                bool turnedAway = false;
+                if (spawned)
+                {
+                    var me = live.OwnPlayer.GlobalPosition;
+                    aimed = Ms2.Ui.Guide.TriggerGuide.LookAtYawDeg(new System.Numerics.Vector3(me.X, -me.Z, me.Y),
+                        new System.Numerics.Vector3(npc.Position.X, -npc.Position.Z, npc.Position.Y)) ?? 0;
+                    live.OwnPlayer.FaceRotZ(aimed + 180f);
+                    turnedAway = MathF.Abs(Mathf.Wrap(live.OwnPlayer.FacingRotZ - aimed, -180f, 180f)) > 90f;
+                    live.SendTalk(new Ms2.Net.Packets.NpcTalkBeginRequest(npc.ObjectId));
+                }
+                await until(() => live.TalkNpcId != 0 || live.ServerStatesEntered > before, 60 * 5);
+                await until(() => live.ServerStatesEntered > before, 60 * 5); await frames(10);
                 // an npc with no talk script in this data closes the talk at once (FUN_141b1ff80): no talk npc, IDLE
                 bool open = spawned && live.TalkNpcId == npc.ObjectId && live.IsTalking();
-                int before = live.ServerStatesEntered;
-                bool sent = hud.SubmitChatLine("/debug packet " + live.OwnUserStateBytes(0x16));
-                await until(() => live.ServerStatesEntered > before, 60 * 5);
+                bool entered = live.ServerStatesEntered > before;
+                bool sent = entered;
                 var shown = new System.Collections.Generic.List<string>();
                 ulong f0 = Engine.GetProcessFrames();
                 bool upShot = false, idleShot = false;
@@ -4005,6 +4018,7 @@ public partial class LiveSession
                 // statetalk.cpp:101-137: the talk npc's talkAni and the own TALK_UP and TALK_IDLE -> TALK_UP forced (ChatUp_A clamps),
                 // its end -> phase 0x48: TALK_IDLE with the own chat balloon active, else LISTEN_IDLE (162-178, 215-222); else IDLE.
                 // vfunc_8 is empty (209-211): the body stays in StateTalk.
+                float facingErr = spawned ? MathF.Abs(Mathf.Wrap(live.OwnPlayer.FacingRotZ - aimed, -180f, 180f)) : 180f;
                 bool up = open && npc.Row.TalkAni && live.OwnPlayer.HasTalkUp && live.OwnPlayer.HasTalkIdle;
                 string played = live.OwnStatePlayed;
                 bool loops = live.OwnStatePlayedLoops;
@@ -4012,7 +4026,16 @@ public partial class LiveSession
                 string idle = Ms2.Ui.OwnStateExit.TalkIdleOf(balloon);
                 int phase = live.OwnTalkPhase;
                 GD.Print($"live: combat talkstate {nid}: spawned {spawned}, talk open {open} (npc {live.TalkNpcId}), talkAni {npc?.Row?.TalkAni}, TALK_UP {live.OwnPlayer.TalkUpSequence ?? "none"}, sent {sent}, state {live.Me.State} (left {left}), phase 0x{phase:x}, plays {played} loops {loops}, own balloon {balloon}, body [{string.Join(", ", shown)}]");
-                Check($"StateTalk with npc {nid}'s talk {(open ? "open" : "closed (no talk script)")} (talkAni {npc?.Row?.TalkAni}) plays {(up ? $"TALK_UP once, then {idle}" : "IDLE")} and holds the body as the client",
+                Check($"the talk's own start entered StateTalk (no server state) and turned the player from {(turnedAway ? "away" : "?")} to npc {nid} (off by {facingErr:0.#} deg)",
+                    spawned && entered && turnedAway && (!open || facingErr < 15f));
+                if (!open)
+                {
+                    // the talk closed at once (no script): ResetTalk leaves the state it entered (uitalkcinematic.cpp:1507-1519)
+                    Check($"npc {nid}'s talk closed at once leaves the state the talk entered", spawned && entered && live.Me.State == 0);
+                    await frames(30);
+                    continue;
+                }
+                Check($"StateTalk with npc {nid}'s talk open (talkAni {npc?.Row?.TalkAni}) plays {(up ? $"TALK_UP once, then {idle}" : "IDLE")} and holds the body as the client",
                     spawned && live.Me.State == 0x16 && !left
                     && (up ? phase == Ms2.Ui.OwnStateExit.TalkPhaseIdle && played == idle && loops
                              && shown.IndexOf(live.OwnPlayer.TalkUpSequence) is >= 0 and var ui && ui < shown.Count - 1
