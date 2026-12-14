@@ -317,9 +317,18 @@ public partial class HitSightCheck : Node3D
         int writes = ownWrites;
         await Frame();
         Check(ownWrites == writes, "bush fade: the own pc's fade is written again on a frame with no change");
+        int ownHits = layer.OwnHitCount;
         await Numbers(Cast(1, Self));   // a hit on the own pc: its fade delay (MyPC::vfunc_113)
         await Frame();
         Check(ownAlpha == 1f, $"bush fade: the own pc hit just now keeps alpha {ownAlpha}");
+        // one vfunc_113 per record on the own pc: a cast's target and a dot's one target (SkillDamage.Read) each once
+        Check(layer.OwnHitCount - ownHits == 1, $"bush fade: a cast on the own pc ran its hit {layer.OwnHitCount - ownHits} times, not once");
+        ownHits = layer.OwnHitCount;
+        await Numbers(Dot(Self));
+        Check(layer.OwnHitCount - ownHits == 1, $"bush fade: a dot on the own pc ran its hit {layer.OwnHitCount - ownHits} times, not once");
+        ownHits = layer.OwnHitCount;
+        await Numbers(Dot(InBush));
+        Check(layer.OwnHitCount == ownHits, "bush fade: a dot on another player ran the own pc's hit");
         ownState = AutoHideZones.StateNoFade;
         await Numbers(Cast(1, InBush));
         await Frame();
