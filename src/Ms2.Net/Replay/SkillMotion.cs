@@ -42,6 +42,10 @@ public sealed class SkillMotion
     public float Speed = 1f;
     /// <summary>The record's m_fDuration and m_fElapsed (m_fPad7c), seconds.</summary>
     public float Duration, Elapsed;
+    /// <summary>The record's m_f80 (+0x80, seconds; m_fDistance in the motion data): the time the PC spent in the air while
+    /// a feature 0xca hit pause held the cast (<see cref="HitPauseStep"/>). The linear controller waits that much longer
+    /// before the air test stops its step. Cleared with the move time.</summary>
+    public float PausedAir;
     /// <summary>StateSkill m_n10 == 0x3c: magicControl without a held actor, FUN_1417edc20 moves nothing.</summary>
     public bool NoMove;
     /// <summary>
@@ -61,13 +65,13 @@ public sealed class SkillMotion
     /// <summary>The controller's direction (m_kDir).</summary>
     public Vector3 Direction => dir;
 
-    /// <summary>A new record (CSkillRecord's constructor, skillrecord.cpp:164): m_fDuration = m_fElapsed = 0.</summary>
+    /// <summary>A new record (CSkillRecord's constructor, skillrecord.cpp:164): m_fDuration = m_fElapsed = m_f80 = 0.</summary>
     public void Record(CastMove data, float speedScale, float rotZ)
     {
         Move = data;
         Speed = speedScale;
         RotZ = rotZ;
-        Duration = Elapsed = 0f;
+        Duration = Elapsed = PausedAir = 0f;
         KeyMark = KeysFromStart;   // the record's sequence is activated anew
     }
 
@@ -94,14 +98,14 @@ public sealed class SkillMotion
         if (move0 && key == "move0")
         {
             move0 = false;
-            Elapsed = Duration = 0f;
+            Elapsed = Duration = PausedAir = 0f;
             CalcSkillDuration(owner.CastKeyTime("move0"), owner.CastKeyTime("move1"));
             return true;
         }
         if (move2 && key == "move2")
         {
             move2 = false;
-            Elapsed = Duration = 0f;
+            Elapsed = Duration = PausedAir = 0f;
             CalcSkillDuration(owner.CastKeyTime("move2"), owner.CastKeyTime("move3"));
             return true;
         }
@@ -175,7 +179,7 @@ public sealed class SkillMotion
         if (m0 >= 0f && ls <= m0 && m0 <= le) { any = true; move0 = true; }
         if (m2 >= 0f && ls <= m2 && m2 <= le) { any = true; move2 = true; }
         if (!any) return;
-        Duration = Elapsed = 0f;
+        Duration = Elapsed = PausedAir = 0f;
         float start = move0 ? m0 : m2, end = owner.CastKeyTime(move0 ? "move1" : "move3");
         if (NearlyEqual(start, ls) && NearlyEqual(end, le)) CalcSkillDuration(start, end);
     }
@@ -284,14 +288,28 @@ public sealed class SkillMotion
     {
         MotionBase(dt);
         move = Vector3.Zero;
-        if (owner.InAirFor(useInput ? 0 : 100) || owner.Jumping) return false;
+        if (owner.InAirFor(useInput ? 0 : AirProbe) || owner.Jumping) return false;
         if (NearlyEqual(speed, 0f)) return false;
         if (useInput) dir = input;
         if (dir == Vector3.Zero) return false;
         float dist = speed * 100f;
         if (!owner.LedgeAhead(dir, dist, 750f, 0f)) move = dir * dist;
-        else Elapsed = Duration = 0f;
+        else Elapsed = Duration = PausedAir = 0f;
         return true;
+    }
+
+    /// <summary>CLinearMotionController::vfunc_5's air probe (motioncontroller.cpp:297-301): 100 ms, plus the record's
+    /// <see cref="PausedAir"/> in whole ms (FUN_14028d260, commonutil.cpp:609) when it is above 0.</summary>
+    int AirProbe => PausedAir > 0f ? 100 + (int)(PausedAir * 1000f) : 100;
+
+    /// <summary>
+    /// FUN_1417edc20's hit pause branch (stateskill.cpp:2849-2853): with feature 0xca and the skill state's pause running,
+    /// the controller does not step; a PC whose fall timer has passed 1 ms (vfunc_99(1)) adds the frame to the record's
+    /// m_f80 (<see cref="PausedAir"/>). The caller tests the feature and the pause.
+    /// </summary>
+    public void HitPauseStep(ISkillMotionOwner owner, float dt)
+    {
+        if (owner.InAirFor(1)) PausedAir += dt;
     }
 
     /// <summary>

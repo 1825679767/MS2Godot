@@ -15,8 +15,9 @@ public class SkillMotionTests
     {
         public Vector3 Position { get; set; }
         public bool Air, Jumping, Ledge;
+        public int AirMs = -1, LastProbe = -1;   // the fall timer's ms (-1: not running), the last vfunc_99 probe asked
         public readonly Dictionary<string, float> Keys = new();
-        public bool InAirFor(int ms) => Air;
+        public bool InAirFor(int ms) { LastProbe = ms; return Air || AirMs > ms; }
         bool ISkillMotionOwner.Jumping => Jumping;
         public float CastKeyTime(string key) => Keys.TryGetValue(key, out var t) ? t : -1f;
         public bool LedgeAhead(Vector3 dir, float dist, float height, float up) => Ledge;
@@ -82,6 +83,42 @@ public class SkillMotionTests
         o.Jumping = false; o.Ledge = true;
         Near(Run(s, o, 1), Vector3.Zero, "over a ledge");
         Assert.That((s.Duration, s.Elapsed), Is.EqualTo((0f, 0f)), "the ledge clears the record's move time");
+    }
+
+    [Test]
+    public void TheHitPausesAirTimeLengthensTheLinearAirProbe()
+    {
+        // CLinearMotionController::vfunc_5 (motioncontroller.cpp:297-301): the air probe is 100 ms plus the record's m_f80
+        // in ms, the time a feature 0xca hit pause held the PC in the air (FUN_1417edc20, stateskill.cpp:2849-2853)
+        var o = Keys(("move0", 0f), ("move1", 0.5f), ("move2", 0.2f), ("move3", 0.4f));
+        var s = Start(o, Move(0));
+        s.TextKey(o, "move0");
+        o.AirMs = 250;
+        Near(Run(s, o, 1), Vector3.Zero, "250 ms in the air passes the 100 ms probe");
+        Assert.That(o.LastProbe, Is.EqualTo(100));
+        s.HitPauseStep(o, 0.125f);
+        s.HitPauseStep(o, 0.125f);
+        Assert.That(s.PausedAir, Is.EqualTo(0.25f));
+        Assert.That(Run(s, o, 1).X, Is.GreaterThan(0f), "250 ms in the air is inside 100 + 250 ms");
+        Assert.That(o.LastProbe, Is.EqualTo(350));
+        o.AirMs = 1;
+        s.HitPauseStep(o, 0.125f);
+        Assert.That(s.PausedAir, Is.EqualTo(0.25f), "vfunc_99(1): 1 ms is not past it");
+        // the ledge branch (:321-323) and a move key (stateskill.cpp:963, 973) clear it
+        o.Ledge = true;
+        Run(s, o, 1);
+        Assert.That(s.PausedAir, Is.EqualTo(0f), "the ledge clears m_f80");
+        o.Ledge = false; o.AirMs = 5;
+        s.HitPauseStep(o, 0.125f);
+        Assert.That(s.TextKey(o, "move2"), Is.True);
+        Assert.That(s.PausedAir, Is.EqualTo(0f), "move2 clears m_f80");
+        // CMoveMotionController::vfunc_5 (:381) keeps vfunc_99(0)
+        var m = Start(o, Move(3));
+        m.TextKey(o, "move0");
+        m.HitPauseStep(o, 0.125f);
+        o.AirMs = -1;
+        Run(m, o, 1, new Vector3(1, 0, 0));
+        Assert.That(o.LastProbe, Is.EqualTo(0));
     }
 
     [Test]

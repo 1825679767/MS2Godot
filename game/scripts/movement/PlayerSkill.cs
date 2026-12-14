@@ -219,7 +219,9 @@ public partial class Player : ISkillMotionOwner
             if (!SkillSequencePlaying()) return Vector3.Zero;
         }
         SkillMotionKeys();
-        if (skillMotion.NoMove || SkillPauseHoldsMotion) return Vector3.Zero;
+        // the hit pause comes before the magicControl test (stateskill.cpp:2849-2855): its air time grows either way
+        if (SkillPauseHoldsMotion) { skillMotion.HitPauseStep(this, dt); return Vector3.Zero; }
+        if (skillMotion.NoMove) return Vector3.Zero;
         bool input = skillMotion.TakesInput;
         var dir = WorldDir(rawInput);
         skillMotionMoved = skillMotion.Step(this, dt, Ms2N(dir));
@@ -244,7 +246,7 @@ public partial class Player : ISkillMotionOwner
     }
 
     /// <summary>FUN_1417edc20 (stateskill.cpp:2846-2853): with feature 0xca and the skill state's hit pause running, the
-    /// motion does not move (set by the HUD where the pause starts or stops and each frame).</summary>
+    /// motion does not move (its air time still adds to the record's m_f80, SkillMotion.HitPauseStep) (set by the HUD where the pause starts or stops and each frame).</summary>
     public bool SkillPauseHoldsMotion;
 
     AnimationPlayer skillPausedAnim;   // the cast's AnimationPlayer held by the hit pause
