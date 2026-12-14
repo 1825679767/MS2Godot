@@ -81,6 +81,12 @@ public partial class LiveSession
         p.EffectKeys.Remove = StopKeptEffect;
         p.EffectKeys.Layer = () => remote?.KeptEffectScope;
         p.RideEffectScope = () => remote?.KeptEffectScope;
+        // the own mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the mount, with
+        // the own PC's kind (Ridee::vfunc_58, ridee.cpp:539-545)
+        p.MountEffectKeys.Insert = path => { if (p.Mount?.Visual is { } mv) PlayOwnEffect(path, mv); };
+        p.MountEffectKeys.Spawn = path => p.Mount?.Visual is { } mv ? SpawnKeptEffect(path, mv, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
+        p.MountEffectKeys.Remove = StopKeptEffect;
+        p.MountEffectKeys.Layer = () => remote?.KeptEffectScope;
         p.RunXNoEp += () =>
         {
             string text = MessageBoxData.Common(RunXNoEpNoticeId);
