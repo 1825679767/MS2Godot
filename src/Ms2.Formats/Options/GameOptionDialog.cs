@@ -1256,7 +1256,12 @@ public sealed class CommunityOptionPage : OptionPage
 /// (the page id) with the bound keys, and the key edit: a focus in on a key cell unbinds the slot and blocks the player's keys,
 /// the next key pressed (or the shoulder key released, on the pad) binds it, a bound key asks first (0x84f) and an action of
 /// category 12 is replaced without asking. The keys go to the server on save (<see cref="Save"/>). STILL-OPEN: the mouse buttons
-/// as keys (the client's key table lists them in the mouse control key set).</summary>
+/// as keys. The client lets a player bind them: InitKeys makes a key for every id 1..0xcf the key name table names (the middle,
+/// side and extra buttons 0xca..0xcf; 0xc8 and 0xc9 have no name), FindActiveKey(0) polls all of them through IsKeyDownGated and
+/// IsKeyDown reads a mouse id as button id - 200 (keytable.cpp:622, :1646; ms2inputservice.cpp:415-423). Here the editor takes
+/// keyboard and pad ids only, and the action reads (KeyIdDown held, EventIsKey edge) know no mouse id: a mouse key bound by
+/// the editor would fire nothing. The port is the editor's key grab plus a mouse id in KeyIdDown and a mouse event twin of every
+/// edge read (cast, quick slot, dialog keys), done together.</summary>
 public sealed class InputOptionPage : OptionPage
 {
     public InputOptionPage(int id, int type) : base(id, type) { }

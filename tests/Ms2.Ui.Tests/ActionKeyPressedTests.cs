@@ -116,4 +116,17 @@ public class ActionKeyPressedTests
         var table = new KeyTable(packs, "en");
         Assert.That(table.GetSettingList(13).Select(r => r.Action), Does.Contain(ChangeCameraAngle));
     }
+
+    /// <summary>InitKeys (keytable.cpp:622) makes a key for every id the key name table names: the mouse ids 0xca..0xcf are keys
+    /// a player can bind (the options key edit polls them, ms2inputservice.cpp:415-423), 0xc8 and 0xc9 are not.</summary>
+    [Test]
+    [GameData]
+    public void TheMiddleSideAndExtraMouseButtonsAreNamedKeys()
+    {
+        packs ??= TestData.Packs(DataSets.Dir());
+        var keys = new KeyTable(packs, "en");
+        for (int id = 0xca; id <= 0xcf; id++) Assert.That(keys.GetKeyName(id), Is.Not.Empty, $"0x{id:x}");
+        Assert.That(keys.GetKeyName(0xc8), Is.Empty);
+        Assert.That(keys.GetKeyName(0xc9), Is.Empty);
+    }
 }
