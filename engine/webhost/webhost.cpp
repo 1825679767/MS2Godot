@@ -22,10 +22,11 @@
 // Events (host -> game):
 //   ready | nosandbox | nav <id> <url> | blocked <id> <url> <gesture 0|1> | popup <id> <url> <gesture 0|1>
 //   loaded <id> <url> | cursor <id> <type>
-//   crashed <id> | closed <id> | error <id> <what> | bye (after quit, the last line)
+//   edit <id> <0|1> | crashed <id> | closed <id> | error <id> <what> | bye (after quit, the last line)
 // "nav" is an allowed page the browser goes to (m_onNavigate), "blocked" one it did not go to (the game opens it here with
 // "go" when its allow list takes it, else in the system browser), "popup" a new window the page asked for. The gesture flag
-// says the player clicked for it: the game opens the system browser only then.
+// says the player clicked for it: the game opens the system browser only then. "edit" says whether an editable node of the
+// page has the focus (the game's hotkeys stay off while it has).
 //
 // The sandbox stays on: Chromium's namespace sandbox needs unprivileged user namespaces. Without them the host says
 // "nosandbox" and ends; the game then keeps every page in the system browser. It never runs a setuid helper and never
@@ -62,7 +63,10 @@
 #include "include/cef_app.h"
 #include "include/cef_browser.h"
 #include "include/cef_client.h"
+#include "include/cef_dom.h"
 #include "include/cef_parser.h"
+#include "include/cef_process_message.h"
+#include "include/cef_render_process_handler.h"
 #include "include/wrapper/cef_closure_task.h"
 #include "include/wrapper/cef_helpers.h"
 
@@ -165,7 +169,10 @@ struct Page {
     std::set<std::string> allowedUrls, allowedOrigins;
     std::string pendingUrl;         // opened before the browser exists
     std::string lastNav;            // the last address reported with nav
+    bool editing = false;           // an editable node has the focus (the last "edit" sent)
 };
+
+constexpr char EditMessage[] = "ms2-edit";
 
 class Client : public CefClient,
                public CefRenderHandler,
@@ -210,9 +217,9 @@ public:
     void OnLoadEnd(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, int) override {
         if (frame->IsMain()) Emit("loaded\t" + std::to_string(id_) + "\t" + frame->GetURL().ToString());
     }
-    void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) override {
-        Emit("crashed\t" + std::to_string(id_));
-    }
+    void OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) override;
+    bool OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId source,
+                                  CefRefPtr<CefProcessMessage> message) override;
 
 private:
     int id_;
@@ -310,6 +317,14 @@ public:
             p->popup.clear();
             if (p->browser) p->browser->GetHost()->Invalidate(PET_VIEW);
         }
+    }
+
+    // the page's renderer says whether an editable node has the focus
+    void Edit(int id, bool editing) {
+        Page* p = Find(id);
+        if (!p || p->editing == editing) return;
+        p->editing = editing;
+        Emit("edit\t" + std::to_string(id) + (editing ? "\t1" : "\t0"));
     }
 
     void PopupSize(int id, const CefRect& rect) {
@@ -458,6 +473,18 @@ void Client::OnAfterCreated(CefRefPtr<CefBrowser> browser) {
 
 void Client::OnBeforeClose(CefRefPtr<CefBrowser>) { g_host->Forget(id_); }
 
+void Client::OnRenderProcessTerminated(CefRefPtr<CefBrowser>, TerminationStatus, int, const CefString&) {
+    if (Page* p = g_host->Find(id_)) p->editing = false;   // the game drops the page's text focus with the crash
+    Emit("crashed\t" + std::to_string(id_));
+}
+
+bool Client::OnProcessMessageReceived(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame>, CefProcessId source,
+                                      CefRefPtr<CefProcessMessage> message) {
+    if (source != PID_RENDERER || message->GetName() != EditMessage) return false;
+    g_host->Edit(id_, message->GetArgumentList()->GetBool(0));
+    return true;
+}
+
 void Client::OnAddressChange(CefRefPtr<CefBrowser>, CefRefPtr<CefFrame> frame, const CefString& url) {
     Page* p = g_host->Find(id_);
     if (!p || !frame->IsMain() || url.ToString() == p->lastNav) return;
@@ -498,9 +525,19 @@ CefResourceRequestHandler::ReturnValue Client::OnBeforeResourceLoad(CefRefPtr<Ce
     return RV_CONTINUE;
 }
 
-class App : public CefApp, public CefBrowserProcessHandler {
+class App : public CefApp, public CefBrowserProcessHandler, public CefRenderProcessHandler {
 public:
     CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
+    CefRefPtr<CefRenderProcessHandler> GetRenderProcessHandler() override { return this; }
+    // CCefMS2ClientApp::OnFocusedNodeChanged (@0x140cc03f0), in the page's renderer process: whether an editable node has the
+    // focus (`node && node->IsEditable()`, the client's ImeRequest), told to the browser process
+    void OnFocusedNodeChanged(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, CefRefPtr<CefDOMNode> node) override {
+        CefRefPtr<CefFrame> to = frame ? frame : browser->GetMainFrame();
+        if (!to) return;
+        CefRefPtr<CefProcessMessage> m = CefProcessMessage::Create(EditMessage);
+        m->GetArgumentList()->SetBool(0, node && node->IsEditable());
+        to->SendProcessMessage(PID_BROWSER, m);
+    }
     void OnBeforeCommandLineProcessing(const CefString& process_type, CefRefPtr<CefCommandLine> cl) override {
         if (!process_type.empty()) return;
         // pages draw in software into the shared file: no GPU process, no display connection

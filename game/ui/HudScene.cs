@@ -119,8 +119,10 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.ExecuteEmotion = executeEmotion;             // a typed line's emotion command
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
-        // stage (main.gfx) takes typing, or a Godot text control does
-        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping;
+        // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
+        // (CWebBrowserService, webbrowserservice.cpp:219)
+        Ms2.Ui.InputBlock.TextFieldFocused = () => UiStage.TextFieldFocused || OffStageTextFocus.Focused || UiFocus.IsTyping
+            || WebHost.Pages is { AnyEditing: true };
         questFixture = args.Contains(Flag.QUESTLOG_FIXTURE);
         damageShot = args.Contains(Flag.DAMAGESHOT);
         partyFixture = args.Contains(Flag.PARTY_FIXTURE);

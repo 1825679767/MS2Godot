@@ -7,7 +7,9 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The page renderer's game-thread half: each frame its events are handled and the pages' new frames go into their
 /// textures; mouse and key events over a page go to it (UIWebBrowserBase::vfunc_74 -> FUN_141b78910, which forwards and
-/// returns false: the dialog still gets every event, so nothing is marked handled here).
+/// returns false: the dialog still gets every event). A key typed into a page's editable node is marked handled (Escape
+/// excepted, the dialog's close), so nothing else reads it; the game's hotkeys are off meanwhile anyway
+/// (<see cref="WebHostPages.AnyEditing"/> feeds InputBlock.TextFieldFocused).
 /// </summary>
 public partial class WebHostNode : Node
 {
@@ -99,9 +101,11 @@ public partial class WebHostNode : Node
                 }
                 return;
             case InputEventKey k:
+                bool typed = false;
                 for (int id = 0; id < textures.Length; id++)
                 {
                     if (!pages.IsFocused(id) || !pages.TakesKeys(id) || textures[id] is not { } t || !t.Shown) continue;
+                    typed |= pages.IsEditing(id);
                     int mods = (k.ShiftPressed ? Shift : 0) | (k.CtrlPressed ? Ctrl : 0) | (k.AltPressed ? Alt : 0);
                     int code = (int)As3View.FlashKeyCode(k.Keycode);   // the Windows virtual key codes
                     if (!k.Pressed) { pages.Key(id, 1, code, 0, mods); continue; }
@@ -113,6 +117,7 @@ public partial class WebHostNode : Node
                     };
                     if (ch != 0 && !k.CtrlPressed) pages.Key(id, 2, code, ch, mods);
                 }
+                if (typed && k.Keycode != Key.Escape) GetViewport().SetInputAsHandled();
                 return;
         }
     }

@@ -156,6 +156,43 @@ public class WebHostPagesTests
     }
 
     [Test]
+    public void TypingInAPageHoldsTheHotkeysUntilItsFieldLosesTheFocusOrItCloses()
+    {
+        pages.Open(0, "http://h/a", "", 1);
+        pages.Open(1, "http://h/b", "", 1);
+        links[0].Ready();
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.False);
+        links[0].Events.Enqueue(L("edit", 1, 1));
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.True, "an editable node has the focus");
+        Assert.That(pages.IsEditing(0), Is.True);
+        pages.Show(0, false);
+        Assert.That(pages.AnyEditing, Is.False, "the window lost the focus");
+        pages.Show(0, true);
+        pages.SetKeyboard(0, false);
+        Assert.That(pages.AnyEditing, Is.False, "the browser takes no keys");
+        pages.SetKeyboard(0, true);
+        links[0].Events.Enqueue(L("edit", 1, 0));
+        links[0].Events.Enqueue(L("edit", 2, 1));
+        pages.Poll();
+        Assert.That(pages.IsEditing(0), Is.False);
+        Assert.That(pages.IsEditing(1), Is.True);
+        links[0].Events.Enqueue(L("crashed", 2));
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.False, "a crashed page");
+        links[0].Events.Enqueue(L("edit", 1, 1));
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.True);
+        links[0].Events.Enqueue(L("closed", 1));
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.False, "the page closed");
+        links[0].Events.Enqueue(L("edit", 1, 1));
+        pages.Poll();
+        Assert.That(pages.AnyEditing, Is.False, "a closed page's late event");
+    }
+
+    [Test]
     public void NavigationReachesTheBrowsersListener()
     {
         string heard = null;

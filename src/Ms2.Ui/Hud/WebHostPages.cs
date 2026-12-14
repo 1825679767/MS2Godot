@@ -65,6 +65,7 @@ public sealed class WebHostPages : IWebPages
         public string Url = "";
         public int Cursor;
         public bool Crashed;
+        public bool Editing;   // an editable node of the page has the focus ("edit")
         public long LastExternal = long.MinValue;   // when it last opened the system browser (Environment.TickCount64)
     }
 
@@ -286,6 +287,21 @@ public sealed class WebHostPages : IWebPages
     /// <summary>Whether browser <paramref name="id"/> takes keys (SetBrowserKeyboard).</summary>
     public bool TakesKeys(int id) => Valid(id) && keyboard[id];
 
+    /// <summary>CCefMS2ClientApp::OnFocusedNodeChanged (@0x140cc03f0): an editable node of browser <paramref name="id"/>'s
+    /// page has the focus, and the page takes the keys (open, focused, SetBrowserKeyboard on, not crashed).</summary>
+    public bool IsEditing(int id) => Valid(id) && pages[id] is { Editing: true, Crashed: false } && focused[id] && keyboard[id];
+
+    /// <summary>CWebBrowserService's text focus (webbrowserservice.cpp:219), which CUIService::IsTextFieldFocused reads
+    /// (uiservice.cpp:1364): some page is being typed in, so the game's hotkeys stay off.</summary>
+    public bool AnyEditing
+    {
+        get
+        {
+            for (int i = 0; i < pages.Length; i++) if (IsEditing(i)) return true;
+            return false;
+        }
+    }
+
     // ---- events -------------------------------------------------------------------------------------------------------
 
     /// <summary>The renderer's events handled, on the game thread; a renderer that ended is cleaned up, and the next one starts
@@ -374,7 +390,11 @@ public sealed class WebHostPages : IWebPages
             case "cursor":
                 if (int.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out int c)) p.Cursor = c;
                 return;
+            case "edit":
+                if (live) p.Editing = arg == "1";
+                return;
             case "crashed":
+                p.Editing = false;
                 if (live && !p.Crashed) { p.Crashed = true; Log("web: the page of browser " + p.Id + " crashed"); }
                 return;
             case "error":
