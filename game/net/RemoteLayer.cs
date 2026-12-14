@@ -1825,9 +1825,12 @@ public sealed partial class RemoteLayer : Node3D
                     // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
                     bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
-                    // what the owner id finds (WorldService::FUN_141bd1200): the hit sound's attack material and relation.
-                    // STILL-OPEN: a field object that is neither a PC nor an npc (GetAttackMaterial takes its attack's
-                    // material, its own object kind) counts as nothing here
+                    // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
+                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602).
+                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39, whose kind is its
+                    // rider's, ridee.cpp:539; CGuideObject; CubeSpawnObject) takes its attack's material with no weapon
+                    // fallback; it counts as nothing here. No server we run sends one: every damage record's caster is a
+                    // player or an npc actor (pets included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
                     var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
                         : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
@@ -1971,8 +1974,8 @@ public sealed partial class RemoteLayer : Node3D
     /// <summary>
     /// WorldService::FUN_141bc3560's vibrate objects' loop (worldservice_1.cpp:9181-9240), the first of the pass: the field's
     /// vibrate objects (LiveSession.Vibrates, in field space), each hit sending the Vibrate request (0x26) with the local
-    /// player's position.
-    /// STILL-OPEN: PlayHitSound of the object's SoundMaterial.
+    /// player's position, then PlayHitSound (:9236-9245) of the area's level (else the own weapon's), the object's
+    /// SoundMaterial, relation 1, at the object's current position (client space, z up), at VolumeMyPcToObject.
     /// </summary>
     void RunVibrateTags()
     {
@@ -1982,7 +1985,15 @@ public sealed partial class RemoteLayer : Node3D
         if (own == null || !IsInstanceValid(own)) return;
         var g = own.GlobalPosition;
         if (TombTags.RunVibrates(live.Vibrates, new System.Numerics.Vector3(g.X, -g.Z, g.Y), vibrateHits) == 0) return;
-        foreach (var h in vibrateHits) live.SendVibrate(h.Request);
+        float volume = Ms2.Ui.Hud.VibrateHit.Volume(World.FieldContents.Constants(packs));
+        foreach (var h in vibrateHits)
+        {
+            live.SendVibrate(h.Request);
+            int level = h.AttackMaterial(FieldAudio.OwnWeapon);
+            var at = new Vector3(h.Position.X, h.Position.Z, -h.Position.Y);
+            bool played = FieldAudio.Instance?.PlayHitSound(level, h.HitSound, 1, at, volume, ViewerPosition, HitSoundRand) ?? false;
+            if (LiveSession.LiveCheck) GD.Print($"vibrate tags: hit sound attack {level} defence {h.HitSound} relation 1 volume {volume:F2} played {played}");
+        }
     }
 
     /// <summary>

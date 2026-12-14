@@ -159,11 +159,32 @@ public class FieldVibratesTests
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "no area: no pass");
         pass.Register(tag, Box(Vector3.Zero));
         Assert.That(pass.RunVibrates(v, new Vector3(1, 2, 3), hits), Is.EqualTo(1));
-        Assert.That(hits[0], Is.EqualTo(new VibrateHit(new VibrateRequest("door", 9001, 10200001, 3, 2, 1, 4, new Vector3(1, 2, 3)), 7, new Vector3(0, -100, 0))));
+        Assert.That(hits[0], Is.EqualTo(new VibrateHit(new VibrateRequest("door", 9001, 10200001, 3, 2, 1, 4, new Vector3(1, 2, 3)), 7, new Vector3(0, -100, 0), 0)));
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "the record already entered it");
         pass.Register(new TagRecord { BrokenOffence = 99, Id = new TagIdentity(9002, 10200001, 3, 2, 1) }, Box(Vector3.Zero));
         v.Apply(Cast("door", 0), 99, 0);
         Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.Zero, "a broken object is skipped");
+    }
+
+    [Test]
+    public void AHitSoundTakesTheAreasLevelElseTheWeaponsAtTheShakenPosition()
+    {
+        // worldservice_1.cpp:9236-9245: PlayHitSound(the area's level, else the worn weapon's tagLevel; the SoundMaterial;
+        // relation 1; the entity's Position property, the vibrator's offset included; VolumeMyPcToObject)
+        var log = new Log { Random = 0.25f };
+        var v = log.Field(Entity("door"));
+        var e = v.Find("door");
+        Assert.That(v.Apply(Cast("door", 1000), 50, 2000), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        v.Update(2100);
+        Assert.That(e.Offset, Is.Not.EqualTo(Vector3.Zero));
+        var pass = new TombTagPass();
+        var hits = new List<VibrateHit>();
+        pass.Register(new TagRecord { BrokenOffence = 99, AttackMaterial = 4, Id = new TagIdentity(9001, 10200001, 3, 2, 1) }, Box(Vector3.Zero));
+        Assert.That(pass.RunVibrates(v, Vector3.One, hits), Is.EqualTo(1));
+        Assert.That(hits[0].Position, Is.EqualTo(new Vector3(0, -100, 0) + e.Offset), "the current position, not the rest one");
+        Assert.That((hits[0].HitSound, hits[0].Level, hits[0].AttackMaterial(2)), Is.EqualTo((7, 4, 4)), "the area's level");
+        Assert.That(new VibrateHit(hits[0].Request, 7, Vector3.Zero, 0).AttackMaterial(2), Is.EqualTo(2), "no level: the weapon's");
+        Assert.That(VibrateHit.Volume(null), Is.EqualTo(0.1f));
     }
 
     [Test]

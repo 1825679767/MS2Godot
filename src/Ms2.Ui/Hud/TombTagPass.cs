@@ -11,6 +11,9 @@ namespace Ms2.Ui.Hud;
 public sealed class TagRecord
 {
     public int BrokenOffence;
+    /// <summary>The attack's attackMaterial (+0x1a0, <see cref="SkillAttackData.AttackMaterial"/>): its area's level m_n18
+    /// (CBaseCollision +0x18, skillcollisionmanager.cpp:211, :284), a vibrate hit's sound level.</summary>
+    public int AttackMaterial;
     /// <summary>The record's cast: the Breakable request's tag values.</summary>
     public TagIdentity Id;
     public readonly HashSet<ulong> Entered = new();
@@ -30,8 +33,20 @@ public sealed class TagRecord
 /// </summary>
 public readonly record struct TagIdentity(long CastId, int SkillId, short Level, byte Motion, byte Attack, int SendCount = 0);
 
-/// <summary>A vibrate object the pass hit: the request it sent, the hit sound PlayHitSound plays and where.</summary>
-public readonly record struct VibrateHit(VibrateRequest Request, int HitSound, Vector3 Position);
+/// <summary>
+/// A vibrate object the pass hit: the request it sent, the object's SoundMaterial (property 0x8843d885) PlayHitSound plays,
+/// where (its Position property 0xfd95ca52, the vibrator's offset included) and the area's level (<see cref="TagRecord.AttackMaterial"/>).
+/// </summary>
+public readonly record struct VibrateHit(VibrateRequest Request, int HitSound, Vector3 Position, int Level)
+{
+    /// <summary>The hit sound's attack material (worldservice_1.cpp:9238-9240): the area's level, else
+    /// <paramref name="defaultLevel"/>, the local player's equipped weapon's (FUN_1411e1860(5, 6, 0) tagLevel +0x10c, :9175-9179;
+    /// 0 without one).</summary>
+    public int AttackMaterial(int defaultLevel) => Level != 0 ? Level : defaultLevel;
+
+    /// <summary>The hit sound's volume (:9244): the client constants' +0x13f8, VolumeMyPcToObject.</summary>
+    public static float Volume(Ms2.Formats.World.ClientConstants constants) => constants?.Float("VolumeMyPcToObject", 0.1f) ?? 0.1f;
+}
 
 /// <summary>A field breakable the pass hit: the request it sent, the hit sound FUN_140ade030(1, 1) plays and where.</summary>
 public readonly record struct BreakableHit(BreakableRequest Request, int HitSound, Vector3 Position);
@@ -99,10 +114,10 @@ public sealed class TombTagPass
     /// each registered object in key order (m_5e8) whose vibrator is not broken (FUN_1411cd550) takes the first area whose
     /// record has not entered the object and that intersects its box (m_420). The record keeps the entity id, the Vibrate
     /// request goes out (the object's name, the record's <see cref="TagIdentity"/> and <paramref name="playerPosition"/>), the
-    /// hit sound plays at the object (the host plays <see cref="VibrateHit.HitSound"/>), and the record's FUN_1417591b0 runs when
-    /// the box has its notify flag. Hits go to <paramref name="hits"/> (cleared first). With no area registered nothing is read.
-    /// STILL-OPEN: the object weapon's respawn tick (FindCubeByEntityRef, :9194-9199) and the hit sound's level (the area's,
-    /// else the equipped item's tagLevel).
+    /// hit sound plays at the object (:9236-9245, the host plays <see cref="VibrateHit"/>: PlayHitSound(level, SoundMaterial, 1,
+    /// the entity's position, VolumeMyPcToObject)), and the record's FUN_1417591b0 runs when the box has its notify flag. Hits
+    /// go to <paramref name="hits"/> (cleared first). With no area registered nothing is read.
+    /// STILL-OPEN: the object weapon's respawn tick (FindCubeByEntityRef, :9194-9199).
     /// </summary>
     public int RunVibrates(FieldVibrates objects, Vector3 playerPosition, List<VibrateHit> hits)
     {
@@ -120,7 +135,8 @@ public sealed class TombTagPass
                 tag.Entered.Add(o.EntityId);
                 var id = tag.Id;
                 hits.Add(new VibrateHit(new VibrateRequest(o.Name, id.CastId, id.SkillId, id.Level, id.Motion, id.Attack, id.SendCount,
-                    playerPosition), o.HitSound, new Vector3((float)o.Position.X, (float)o.Position.Y, (float)o.Position.Z)));
+                    playerPosition), o.HitSound, new Vector3((float)o.Position.X, (float)o.Position.Y, (float)o.Position.Z) + o.Offset,
+                    tag.AttackMaterial));
                 if (o.SkillPauseFeedback) tag.Hit?.Invoke();
                 break;
             }
