@@ -800,7 +800,7 @@ public sealed partial class RemotePc : IRemotePc
         if (name == currentName && !restart && wasPlaying) { Anim.SpeedScale = rate; currentAct = action; return true; }
         bool stopped = stoppedSequence && name == currentName;
         stoppedSequence = false;
-        PlayBlended(name);
+        PlayBlended(name, rate);
         if (restart && name == currentName && wasPlaying) Anim.Seek(0, true);   // a forced play of the playing sequence reactivates it from 0 (animationmanager.cpp:274-284)
         else if (stopped) Anim.Seek(0, true);     // a stopped sequence (StopAnimation) plays again from 0, not from where it was held
         Anim.SpeedScale = rate;
@@ -863,7 +863,7 @@ public sealed partial class RemotePc : IRemotePc
     {
         if (key == null) return false;      // a key from ActionAnims is a loaded sequence
         if (key == currentName && Anim.IsPlaying()) { Anim.SpeedScale = rate; return true; }
-        PlayBlended(key);
+        PlayBlended(key, rate);
         Anim.SpeedScale = rate;
         currentAct = -1; currentName = key; textKeys.Restart();
         SequenceBegun();
@@ -1063,20 +1063,24 @@ public sealed partial class RemotePc : IRemotePc
     /// destination on its first frame while the source eases out (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117:
     /// TRANSDEST, m_bHoldDestFrame); it starts from that frame when the blend ends (NiControllerSequence.cpp:389-406,
     /// <see cref="TickBlendHold"/>), as the local player's PlaySequence. The play speed is the SpeedScale's (custom speed 1).
+    /// The blend lasts the KFM's seconds of real time at any <paramref name="rate"/>: the rate is only the sequence's frequency
+    /// (the actor manager's value times the data's, NiControllerSequence.cpp:747; PCBase::PlayAnimation to
+    /// NiActorManager::SetTargetAnimation), while the TRANSDEST blend and the source's ease-out run on the manager's
+    /// unscaled update time against start + the transition's duration (NiActorManager.cpp:710-724,
+    /// NiControllerSequence.cpp:339-406). The AnimationPlayer's blend clock runs at its SpeedScale (the rate), so the blend
+    /// and the hold are given as that duration times |rate|.
     /// </summary>
-    void PlayBlended(string key)
+    void PlayBlended(string key, float rate)
     {
         double b = Blend(key, out bool hold);
         hold &= b > 0;
+        b *= rate != 0 ? Math.Abs(rate) : 1f;
         Anim.Play(key, b, hold ? 0f : 1f);
         blendHold = hold ? (float)b : -1f;
         playedBlend = (float)b;
     }
 
     // a BLEND's held destination: the blend time left on the SpeedScale's time (the AnimationPlayer's blend clock), -1 with none.
-    // STILL-OPEN: Gamebryo's TRANSDEST blend runs on the sequence time at the play's frequency, so a remote at rate 1.3 holds
-    // (and fades) 1/1.3 as long here; hold and fade stay in step. Passing b * |rate| as the blend to Anim.Play would take
-    // the client's time at any rate.
     float blendHold = -1f;
 
     /// <summary>The end of a BLEND: the held destination starts from its first frame.</summary>

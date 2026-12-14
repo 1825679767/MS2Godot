@@ -16,10 +16,11 @@ namespace Ms2Godot.Tests;
 /// (NiControllerSequence.cpp:1096-1117) activates the destination as TRANSDEST, on its first frame (m_bHoldDestFrame) while the
 /// source eases out, and it starts from that frame when the blend ends (NiControllerSequence.cpp:389-406).
 /// - Idle to run at rate 1: the run stays at position 0 with play speed 0 through the blend's duration, then plays from 0.
-/// - Run to walk at rate 0.5: the hold lasts twice the duration (the blend runs on the SpeedScale's time).
+/// - Run to walk at rate 0.5: the hold lasts the duration too: the rate is the sequence's frequency, while the blend runs on
+///   the actor manager's unscaled time (NiControllerSequence.cpp:339-406, 747; NiActorManager.cpp:710-724).
 /// - A hold the PC's StopAnimation (PCBase::FUN_14166e0a0) stops in the middle stays stopped after the duration.
-/// - The baked route: a baked player's blend into a held destination fades over the blend (not a cut) with the destination
-///   held, and plays on when the hold ends.
+/// - The baked route: a baked player's blend into a held destination at rate 0.5 fades over the blend's duration (not a cut,
+///   not twice it) with the destination held, and plays on when the hold ends.
 /// - The per-frame hold step allocates nothing.
 /// The timed steps run at <see cref="TimeScale"/> (the frame delta and the AnimationPlayer both scale), so a 0.1 s hold spans
 /// several frames at a loaded box's frame rate; <see cref="Done"/> puts the time scale back.
@@ -83,12 +84,12 @@ public partial class RemoteBlendHoldCheck : Node3D
     }
 
     /// <summary>A frame of a hold started by <see cref="Start"/>: held (position 0, speed 0) well inside the blend's
-    /// length on the SpeedScale's time, playing from 0 well after it. True once it played for a few frames.</summary>
+    /// duration (real time at any rate), playing from 0 well after it. True once it played for a few frames.</summary>
     bool Follow(RemotePc pc, string what, double delta)
     {
         double last = elapsed;
         elapsed += delta;
-        double hold = duration / rate;
+        double hold = duration;
         var a = pc.Anim;
         if (a.CurrentAnimation != toKey) { fails.Add($"{what}: {a.CurrentAnimation} playing, not {toKey} (state {pc.States.Cur:x} sub {pc.States.Sub:x}, {elapsed:0.###} s)"); return true; }
         if (elapsed < hold - 2 * delta)
@@ -178,7 +179,7 @@ public partial class RemoteBlendHoldCheck : Node3D
                 elapsed += delta;
                 var prev = typeof(BakedPlayer).GetField("prev", Private).GetValue(bp);
                 double fadeLen = (double)typeof(BakedPlayer).GetField("fadeLen", Private).GetValue(bp);
-                double len = duration / rate;
+                double len = duration;
                 GD.Print($"remote blend hold: baked: fade {fadeLen:0.###} s of a {len:0.###} s blend at rate {rate}, speed {bp.Speed:0.##}");
                 Check(prev != null && System.Math.Abs(fadeLen - len) < 1e-3,
                     $"the baked player's blend into the held run fades over {fadeLen:0.###} s ({(prev == null ? "no source" : "a source")}), not {len:0.###} s");
@@ -189,7 +190,7 @@ public partial class RemoteBlendHoldCheck : Node3D
             case 7:
             {
                 elapsed += delta;
-                if (elapsed < duration / rate + 5 * delta) return;
+                if (elapsed < duration + 5 * delta) return;
                 var bp = pc.Baked?.Player;
                 Check(bp != null && bp.Speed > 0, $"the baked player's run after the hold plays at speed {bp?.Speed:0.##}");
                 GD.Print($"remote blend hold: 1000 hold steps allocate {tickBytes} bytes");
