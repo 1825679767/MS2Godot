@@ -7,7 +7,7 @@ namespace Ms2Godot.Ui;
 /// <summary>
 /// The guild dialog: UIGuildDialog (0x4e4f, movie uiguilddialog) over CGuildManager's state. Live, the book is the session's
 /// (the Guild packets, 0x8A) and the sends go out (Guild 0x4B). Offline, an empty book, and the sends are logged. The C++
-/// side is kept between opens, as the client keeps its dialogs. STILL-OPEN: the master popup (0x4e39) is logged.
+/// side is kept between opens, as the client keeps its dialogs.
 /// </summary>
 public partial class HudScene
 {
