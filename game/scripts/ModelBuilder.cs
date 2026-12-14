@@ -260,10 +260,23 @@ public sealed class ModelBuilder
             catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
+        // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
+        for (int i = 0; i < nif.Blocks.Count; i++)
+        {
+            if (nif.Blocks[i].Type != "NiTransformController") continue;
+            try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
+            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
+            break;
+        }
         return md;
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, KfAnimation> controllers = new();
+
+    /// <summary>The transform controllers of a model this builder read (<see cref="KfAnimation.FromControllers"/>, a looping
+    /// clip when any controller loops), null when its nif has none that moves a node.</summary>
+    public static KfAnimation ControllersOf(ModelData md) => md != null && controllers.TryGetValue(md, out var c) ? c : null;
 
     /// <summary>The NiPhysX chain (<see cref="PhysXChain"/>) of a model this builder read, null when its nif has no D6 joint
     /// (every jointed item chain is a kfm model's nif; the census in PhysXChainTests).</summary>

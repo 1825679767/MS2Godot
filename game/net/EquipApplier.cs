@@ -19,7 +19,9 @@ namespace Ms2Godot.Net;
 /// dye colours of its meshes; the skin colour pair goes to every mesh drawn with the skin material, the body's and the items'
 /// (the client walks the whole character for that material).
 /// A worn makeup item (slot FD) is a decal on the face skin mesh (<see cref="ApplySkinDecal"/>).
-/// A worn kfm item model plays its own sequences (<c>KfmFollow</c>). Cape, pony tail and tail chains swing (<see cref="Look.ChainSwing"/>).
+/// Item animations: a rigid item mesh a nif controller moves plays it on a carrier node (<see cref="MotionKeys"/>); a worn kfm
+/// item model plays its own sequences (<c>KfmFollow</c>) and follows the wearer. Cape, pony tail and tail chains swing
+/// (<see cref="Look.ChainSwing"/>).
 /// </summary>
 public sealed class EquipApplier
 {
@@ -1403,6 +1405,16 @@ public sealed class EquipApplier
         // the item's Point01 node (CEquipItem::FindPoint01Node, equipitem.cpp:604-613), where attach type 3 / 4 effect parts hang
         int pointBone = md.Bones.FindIndex(b => (b.FileName ?? b.Name) == Ms2.Formats.World.EffectAttachRule.WeaponPointNode);
         bool selfNodesMade = false;
+        // the nif's own transform controllers move its nodes (the propeller's CP01, saturn's CP_Titan, the rain cloud's CP): the
+        // client updates them with the scene graph the self nodes hang in (NiNode::UpdateDownwardPass calls
+        // UpdateObjectControllers, NiNode.cpp:194-203; CNifModel::vfunc_19 @0x1415668a0, nifmodel.cpp:348-367, updates the
+        // model's root each frame), so a self node keeps playing its controllers under the attach node (CNifModel::vfunc_12,
+        // nifmodel.cpp:232-257). A rigid self mesh a controller moves gets a carrier node at its placement and draws at the
+        // carrier times its motion (MotionKeys), sampled into one clip per item. No worn rigid weapon has a controller (the census).
+        // STILL-OPEN: the empty nodes SelfNodes makes for effect parts do not move with their controllers.
+        var controllers = weaponHooks == null ? ModelBuilder.ControllersOf(md) : null;
+        Animation motionClip = null;
+        Node motionHost = null;
         foreach (var m in md.Meshes)
         {
             string meshName = $"eq{item.Id}_{m.Name}";
@@ -1456,9 +1468,20 @@ public sealed class EquipApplier
                 // node when the declared self node is not in the item; no selfnode keeps identity
                 var selfFallback = selfName != null ? parentWorld.AffineInverse() : Transform3D.Identity;
                 var baseLocal = rel is { } r ? r : (selfInv ?? selfFallback) * parentWorld * ModelBuilder.ToGodot(m.Local);
-                mi.Transform = targetLocal * dummy * baseLocal;
-                att.AddChild(mi);
-                if (root is { } ro) part.Roots.Add(new SelfRoot { Key = ro.Key, Node = mi, Prefix = targetLocal * dummy, Local = ro.Local, Rel = ro.Rel });
+                Node3D placed = mi;
+                if (root is { } rm && controllers != null && MotionKeys(controllers, md, m, rm.Key) is { } keys)
+                {
+                    placed = new Node3D { Name = mi.Name + "_motion" };
+                    att.AddChild(placed);
+                    placed.AddChild(mi);
+                    motionClip ??= new Animation { Length = (float)controllers.Duration, LoopMode = ClipCache.LoopMode(controllers.Cycle) };
+                    motionHost ??= att;
+                    AddMotionTracks(motionClip, new NodePath($"{att.Name}/{placed.Name}/{mi.Name}"), keys, controllers.Duration);
+                }
+                else att.AddChild(mi);
+                placed.Transform = targetLocal * dummy * baseLocal;
+                // the carrier, when there is one, is what the cap placement moves (the motion rides on it)
+                if (root is { } ro) part.Roots.Add(new SelfRoot { Key = ro.Key, Node = placed, Prefix = targetLocal * dummy, Local = ro.Local, Rel = ro.Rel });
                 if (!selfNodesMade && rel != null)
                 {
                     selfNodesMade = true;
@@ -1472,7 +1495,99 @@ public sealed class EquipApplier
             made.Add(mi);
             part.Picks.Add((mi, m));
         }
+        if (motionClip != null)
+        {
+            // one player per worn item, under an attach node (freed with it), its tracks rooted at the body skeleton
+            var lib = new AnimationLibrary();
+            lib.AddAnimation(MotionClip, motionClip);
+            var player = new AnimationPlayer { Name = "motion", RootNode = "../..", Autoplay = MotionClip };
+            player.AddAnimationLibrary(DefaultLibrary, lib);
+            motionHost.AddChild(player);
+        }
         return made;
+    }
+
+    static readonly StringName MotionClip = "controllers";
+
+    /// <summary>
+    /// The motion a nif's controllers <paramref name="kf"/> give the rigid mesh <paramref name="m"/> relative to its placement
+    /// on the attach node, at each of <see cref="ModelBuilder.FrameCount"/> frames: the mesh's transform in its self root
+    /// <paramref name="rootKey"/> (<see cref="SelfRootOf"/>: every node from the root down to the mesh, the mesh included, each
+    /// at its controller's value or at rest) relative to that transform at rest. Null when no controller moves the mesh. A
+    /// frame whose value is not finite draws the mesh at zero scale (as <see cref="ModelBuilder.SampleChannel"/>).
+    /// </summary>
+    static (Vector3[] Pos, Quaternion[] Rot, Vector3[] Scale)? MotionKeys(KfAnimation kf, ModelData md, ModelMesh m, string rootKey)
+    {
+        var chain = new List<int>();        // the nodes from the self root down to the mesh's parent
+        if (rootKey == "root" || rootKey.StartsWith("bone:", StringComparison.Ordinal))
+            for (int b = m.ParentBone; b >= 0; b = md.Bones[b].Parent)
+            {
+                chain.Insert(0, b);
+                if (rootKey.Length > 5 && md.Bones[b].Name == rootKey[5..]) break;
+            }
+        var chs = new KfChannel[chain.Count];
+        bool any = false;
+        for (int i = 0; i < chain.Count; i++) any |= (chs[i] = kf.Channels.GetValueOrDefault(md.Bones[chain[i]].Name)) != null;
+        var meshCh = kf.MeshTargets.Contains(m.Name) ? kf.Channels.GetValueOrDefault(m.Name) : null;
+        if (!any && meshCh == null) return null;
+        Transform3D At(double t)
+        {
+            var x = Transform3D.Identity;
+            for (int i = 0; i < chain.Count; i++) x *= NodeAt(chs[i], md.Bones[chain[i]].Rest, t);
+            return x * NodeAt(meshCh, m.Local, t);
+        }
+        var inv = At(double.NaN).AffineInverse();     // NaN: every node at rest
+        int nfr = ModelBuilder.FrameCount(kf);
+        var pos = new Vector3[nfr]; var rot = new Quaternion[nfr]; var scale = new Vector3[nfr];
+        bool moves = false;
+        for (int f = 0; f < nfr; f++)
+        {
+            var d = inv * At(kf.Duration * f / (nfr - 1));
+            var o = d.Origin; var bs = d.Basis;
+            if (!float.IsFinite(o.X + o.Y + o.Z + bs.X.X + bs.X.Y + bs.X.Z + bs.Y.X + bs.Y.Y + bs.Y.Z + bs.Z.X + bs.Z.Y + bs.Z.Z))
+            { pos[f] = Vector3.Zero; rot[f] = Quaternion.Identity; scale[f] = Vector3.Zero; }
+            else
+            {
+                scale[f] = bs.Scale;
+                var q = bs.Orthonormalized().GetRotationQuaternion();
+                if (f > 0 && rot[f - 1].Dot(q) < 0) q = -q;
+                pos[f] = o; rot[f] = q;
+            }
+            moves |= !pos[f].IsEqualApprox(pos[0]) || !rot[f].IsEqualApprox(rot[0]) || !scale[f].IsEqualApprox(scale[0]);
+        }
+        return moves || !pos[0].IsZeroApprox() || !rot[0].IsEqualApprox(Quaternion.Identity) || !scale[0].IsEqualApprox(Vector3.One)
+            ? (pos, rot, scale) : null;
+    }
+
+    /// <summary>A node's local transform at time <paramref name="t"/>: its controller's translation, rotation and scale, each at
+    /// <paramref name="rest"/> where the controller has none (or at NaN, or with no controller).</summary>
+    static Transform3D NodeAt(KfChannel ch, Xform rest, double t)
+    {
+        var r = ModelBuilder.ToGodot(rest);
+        if (ch == null || double.IsNaN(t)) return r;
+        var p = r.Origin;
+        if (ch.T != null) { var v = ch.T(t); p = new Vector3((float)v.X, (float)v.Y, (float)v.Z); }
+        var q = r.Basis.Orthonormalized().GetRotationQuaternion();
+        if (ch.R != null) { var u = ch.R(t); q = new Quaternion((float)u.X, (float)u.Y, (float)u.Z, (float)u.W).Normalized(); }
+        float s = ch.S != null ? (float)ch.S(t) : (float)rest.S;
+        return new Transform3D(new Basis(q).Scaled(new Vector3(s, s, s)), p);
+    }
+
+    /// <summary>The <see cref="MotionKeys"/> of one mesh as position, rotation and scale tracks on <paramref name="path"/>
+    /// (one key for a part that does not change).</summary>
+    static void AddMotionTracks(Animation anim, NodePath path, (Vector3[] Pos, Quaternion[] Rot, Vector3[] Scale) k, double duration)
+    {
+        int nfr = k.Pos.Length;
+        double T(int f) => duration * f / (nfr - 1);
+        int tr = anim.AddTrack(Animation.TrackType.Position3D);
+        anim.TrackSetPath(tr, path);
+        for (int f = 0, n = Array.TrueForAll(k.Pos, x => x == k.Pos[0]) ? 1 : nfr; f < n; f++) anim.PositionTrackInsertKey(tr, T(f), k.Pos[f]);
+        tr = anim.AddTrack(Animation.TrackType.Rotation3D);
+        anim.TrackSetPath(tr, path);
+        for (int f = 0, n = Array.TrueForAll(k.Rot, x => x == k.Rot[0]) ? 1 : nfr; f < n; f++) anim.RotationTrackInsertKey(tr, T(f), k.Rot[f]);
+        tr = anim.AddTrack(Animation.TrackType.Scale3D);
+        anim.TrackSetPath(tr, path);
+        for (int f = 0, n = Array.TrueForAll(k.Scale, x => x == k.Scale[0]) ? 1 : nfr; f < n; f++) anim.ScaleTrackInsertKey(tr, T(f), k.Scale[f]);
     }
 
     /// <summary>The kfm models worn on a body, by the body's Model node (the parent of its skeleton and AnimationPlayer).</summary>
