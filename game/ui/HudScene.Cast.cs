@@ -2307,7 +2307,10 @@ public partial class HudScene
     /// combo ticks come again from the state's start tick, FUN_1417f1a90 arms the loop's move phases (:1453) and the PC's effect
     /// objects play from their loopstart (PC::FUN_141663be0, :1455); the start flag outside m_bLoop plays the sequence from its
     /// "charging_attack" key (:1465-1472) with m_b112 off (:1474).
-    /// STILL-OPEN: the camera mode 10 yaw (FUN_141489940 == 10, FUN_1417f4ea0, :1432-1435).
+    /// Left out: the camera mode 10 yaw (FUN_141489940 == 10, FUN_1417f4ea0, :1432-1435) is unreachable. Mode 10
+    /// (CFPSCameraMode, camera.cpp:2039) is entered only by the developer camera keys (CameraMgr::FUN_140aea7f0,
+    /// camera.cpp:1952-1988) and by camera cubes that no item installs, and the map camera is 2 or 0x12 (LoadMapCamera,
+    /// camera.cpp:1865-1897); see <see cref="Ms2.Ui.Hud.OwnTagMagics"/>.Add and Field.cs's ground effect gate.
     /// </summary>
     void OwnSyncStep(Player me, bool charge, bool start)
     {
