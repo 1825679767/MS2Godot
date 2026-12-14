@@ -243,7 +243,7 @@ public partial class HudScene
     void OpenGameMakerOnEntry()
     {
         if (Ms2Godot.Net.LiveSession.Instance is not { } live || live.CurrentEntry is not { } entry) return;
-        if (!GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen)) return;
+        if (!GameMakerEntry.Decide(entry.MapId, entry.InstanceType, hudModel.HasLocalPlayer, GameMakerOpen, live.GameProfile.IsGms2)) return;
         OpenMinigameDialog("GameMakerMainDialog");
         if (GameMakerOpen) gameMaker.RequestList(quiet: true);   // the title shows the project the room holds
     }

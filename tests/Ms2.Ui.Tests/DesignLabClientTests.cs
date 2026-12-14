@@ -28,6 +28,14 @@ public class DesignLabClientTests
     }
 
     [Test] public void AnOpenConsoleIsNotOpenedAgain() => Assert.That(GameMakerEntry.Decide(62900000, 5, true, true), Is.False);
+    [Test]
+    public void TheGms2ProfileNeverOpensTheConsole()
+    {
+        Assert.That(GameMakerEntry.Decide(62900000, 5, true, false, isGms2: true), Is.False, "GMS2 has no Design Lab: even a GameMaker instance type opens nothing");
+        Assert.That(GameMakerEntry.Decide(62900000, null, true, false, isGms2: true), Is.False);
+        Assert.That(GameMakerEntry.Decide(62900000, 5, true, false, isGms2: false), Is.True, "the other profile is unchanged");
+    }
+
     [Test] public void WithoutALocalPlayerNothingOpens() => Assert.That(GameMakerEntry.Decide(62900000, 5, false, false), Is.False);
 
     // ----- the lab is no home

@@ -10,7 +10,8 @@ namespace Ms2.Ui.Hud;
 /// </summary>
 public static class GameMakerEntry
 {
-    /// <summary>Whether the entry opens the console: a Design Lab room, with the local player made and the console not open yet.</summary>
-    public static bool Decide(int mapId, int? instanceType, bool hasLocalPlayer, bool open)
-        => hasLocalPlayer && !open && DesignLabField.IsDesignLab(mapId, instanceType);
+    /// <summary>Whether the entry opens the console: a Design Lab room, with the local player made and the console not open yet.
+    /// The GMS2 profile never opens it: that game has no Design Lab, and its server does not know the Ugd packets.</summary>
+    public static bool Decide(int mapId, int? instanceType, bool hasLocalPlayer, bool open, bool isGms2 = false)
+        => !isGms2 && hasLocalPlayer && !open && DesignLabField.IsDesignLab(mapId, instanceType);
 }
