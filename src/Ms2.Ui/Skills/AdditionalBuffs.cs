@@ -268,7 +268,7 @@ public interface IBuffMotionEffects
     /// the option off), ApplyFlagsToPlayer (optimizer.cpp:795-836) passes them to every other PC, its ridee, world object and
     /// fishing guide (never the own PC), and PC::vfunc_24 (pc.cpp:2708-2735) sets 1 unless the flags are 0, the optimizer is on and
     /// not suppressed, or the PC is a shown party or guild member; every other object keeps 0 (GameObject::vfunc_24 does nothing).
-    /// The port does not apply the option yet, so it is false for every object, as the client is with the option off.</summary>
+    /// False here, as the client is with the option off; the field's service reads its <see cref="Hud.PlayerOptimizer"/>.</summary>
     bool OptimalHidden(int objectId) => false;
     /// <summary><see cref="Keep(string,int,int)"/> for a target whose m_b31 (the level's IgnoreOptimalHideStartEffect) is
     /// <paramref name="ownerHidden"/> false while the optimizer hides the owner: <paramref name="ownerHidden"/> true means

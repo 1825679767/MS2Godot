@@ -385,6 +385,22 @@ public class FieldTrackerTests {
         var e = t.Events.Single() as SkillDamageEvent;
         Assert.That((e?.Damage.Mode, e?.Damage.OwnerId, e?.Damage.Value1), Is.EqualTo(((byte?) 4, (int?) 77, (long?) 120)));
     }
+
+    [Test]
+    public void ALinkMagicPacketWithNoTargetsIsQueued() {
+        // mode 8 (FUN_14171e9a0, scenestategame.cpp:7149-7181) names no hit targets: the tag, create, and when created the
+        // skill, level, owner and caster; the destroy is the tag alone
+        var w = new ByteWriter();
+        w.WriteByte(8); w.WriteLong(0x1234); w.WriteByte(1); w.WriteInt(50101800); w.WriteShort(1); w.WriteInt(31); w.WriteInt(77);
+        w.WriteByte(8); w.WriteLong(0x1234); w.WriteByte(0);
+        var t = new FieldTracker();
+        var b = Bytes(w);
+        t.Inbound(Packet(Inbound.SkillDamage, b[..24]));
+        t.Inbound(Packet(Inbound.SkillDamage, b[24..]));
+        var e = t.Events.Cast<SkillDamageEvent>().Select(x => x.Damage).ToList();
+        Assert.That(e.Select(d => (d.Mode, d.CastUid, d.Create, d.SkillId, d.Level, d.OwnerId, d.CasterId)),
+            Is.EqualTo(new[] { ((byte) 8, 0x1234L, true, 50101800, (short) 1, 31, 77), ((byte) 8, 0x1234L, false, 0, (short) 0, 0, 0) }));
+    }
     /// <summary>
     /// A region's last damage and its removal often come in one burst (the server sends the damage, then mode 1). The client
     /// runs both in its packet switch in that order (scenestategame.cpp:1528, :1537), so OnRegionSkillDamage (:7766) still

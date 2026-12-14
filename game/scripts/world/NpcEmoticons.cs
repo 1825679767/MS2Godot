@@ -59,6 +59,8 @@ public sealed partial class NpcEmoticons : CanvasLayer
         public EmoticonController.Actor Actor;
         public ChatBalloonController.Actor Balloon;
         public NpcMonologue.Npc Monologue;
+        /// <summary>A pet's voice state, made at its first voice line (<see cref="PetVoiceLine"/>).</summary>
+        public Ms2.Ui.Items.PetVoice.Pet Voice;
         public bool Spawned;
         /// <summary>The quest mark asked for again every second (made once, as the tick runs every frame).</summary>
         public Func<NpcQuestMarks.Mark> Quest;
@@ -145,6 +147,9 @@ public sealed partial class NpcEmoticons : CanvasLayer
     PopupProfileImageController profiles;
     MovieDialog profileMovie;
     NpcMonologue monologue;
+    /// <summary>The pets' voice line (CPet::FUN_140b114e0 / UpdateIdleTime) on the monologue's balloons and scripts.</summary>
+    Ms2.Ui.Items.PetVoice petVoice;
+    readonly Dictionary<Ms2.Ui.Items.PetVoice.Pet, Npc> byPetVoice = new();
     Camera3D camera;
     Field field;
     Viewport sizeSource;
@@ -300,6 +305,46 @@ public sealed partial class NpcEmoticons : CanvasLayer
         // the perf gate (MS2_PERF_GATE): the idle monologue timers are held at 0 there (_Process), so no idle balloon falls;
         // the fixed seed keeps the pick of a spawn object's script (ShowSpawnObjectScript) the same every run
         if (TestHooks.Env(Hook.PERF_GATE) is { Length: > 0 }) monologue.Rand = new QuestRandom(1).Next;
+        petVoice = new Ms2.Ui.Items.PetVoice(talk.ScriptTable)
+        {
+            ShowTimeMs = monologue.ShowTimeMs,      // CPet::UpdateIdleTime reads MonologueShowTime too
+            Rand = () => monologue.Rand(),          // s_random
+            InSubScene = monologue.InSubScene,      // FUN_1422b9ea0
+            Visible = p => Ms2Godot.Net.LiveSession.Instance?.PetShown(p.ObjectId) ?? false,      // CPet::vfunc_127
+            // PCBase::ShowChatBalloon: the value words, the text, the balloon's start (the monologue's own)
+            ShowBalloon = (p, t) => { if (byPetVoice.TryGetValue(p, out var x) && x.Monologue != null) monologue.ShowChatBalloon(x.Monologue, t); },
+            HideBalloon = p => { if (byPetVoice.TryGetValue(p, out var x) && balloons.NpcBalloon(x.Balloon) is { } b) balloons.Stop(b); },
+            PlayVoice = (p, v) =>
+            {
+                if (byPetVoice.TryGetValue(p, out var x) && IsInstanceValid(x.Placed.Root)) NpcTalk.PlayVoiceAt(v, x.Placed.Root.GlobalPosition);
+            },
+            Balloon = p => byPetVoice.TryGetValue(p, out var x) && balloons.NpcBalloon(x.Balloon) is { } b ? (b.Active, b.Kept) : null,
+        };
+    }
+
+    /// <summary>
+    /// StateIdlePet::PlayPetVoice(<paramref name="kind"/>) on the field pet of this object id (<see cref="Ms2.Ui.Items.PetVoice.Play"/>:
+    /// once per sub-state, CPet::FUN_140b114e0's pick of the pet's monologues). Its voice state is made at the first line. Returns
+    /// the text the balloon shows for the kind (null when nothing shows, or the pet is not on the field).
+    /// </summary>
+    public string PetVoiceLine(int objectId, int kind)
+    {
+        if (petVoice == null || NpcOf(objectId) is not { } x) return null;
+        if (x.Voice == null) byPetVoice[x.Voice = new Ms2.Ui.Items.PetVoice.Pet { ObjectId = x.Actor.ObjectId, NpcId = x.Actor.NpcId }] = x;
+        petVoice.Play(x.Voice, kind);
+        return x.Voice.Shown == kind && x.Balloon != null ? balloons.NpcBalloon(x.Balloon)?.Text : null;
+    }
+
+    /// <summary>StateIdlePet::EndOfSequence's voice part on the field pet of this object id (<see cref="Ms2.Ui.Items.PetVoice.SequenceEnded"/>):
+    /// true when the sub-state goes back to 1; also true for a pet with no voice state here (no balloon of it shows).</summary>
+    public bool PetSequenceEnded(int objectId) =>
+        petVoice == null || NpcOf(objectId) is not { Voice: { } v } || petVoice.SequenceEnded(v);
+
+    Npc NpcOf(int objectId)
+    {
+        foreach (var kv in npcs)
+            if (kv.Key.ObjectId == objectId) return kv.Value;
+        return null;
     }
 
     void Add(FieldNpcs.Placed n)
@@ -490,6 +535,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             byActor.Remove(npcs[gone].Actor);
             if (npcs[gone].Balloon is { } b) { balloons?.RemoveNpc(b); byBalloon.Remove(b); }
             if (npcs[gone].Monologue is { } m) byMonologue.Remove(m);
+            if (npcs[gone].Voice is { } pv) byPetVoice.Remove(pv);
             npcs.Remove(gone);
         }
         foreach (var n in now) Add(n);
@@ -832,6 +878,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             }
             controller.NpcTick(a, n.Quest);
             if (monologue != null && n.Monologue != null) monologue.Update(n.Monologue, monologueDelta);    // CNpc::vfunc_53
+            if (n.Voice != null) petVoice.Update(n.Voice, monologueDelta);      // CPet::vfunc_53's UpdateIdleTime
         }
         // GameObject m_unk_bc of the PCs: from the focus (the local player)
         foreach (var x in pcOrder)

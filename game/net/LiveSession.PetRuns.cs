@@ -130,6 +130,21 @@ public partial class LiveSession
             }
             return true;
         }
+        if (step.StartsWith("petsub:"))     // petsub:<skill|tomb>: the summoned pet's idle sub-state as OnSkillUse (0x10) or OnTombstone (0x11) gives it, its voice and animation over 3 s
+        {
+            int pet = Me.PetObjectId;
+            bool skill = step[7..] == "skill";
+            bool given = pet != 0 && (skill ? remote?.PetSkillSub(pet) == true : remote?.PetTombHit(selfObject) == pet);
+            GD.Print($"live: pet sub {step[7..]} pet {pet}: {(given ? "given" : "not given")}");
+            for (int f = 0; f < 180; f += 15)
+            {
+                await frames(15);
+                if (remote?.PetSubOf(pet) is { } s) GD.Print($"live: pet sub {step[7..]} frame {f + 15}: sub 0x{s.Sub:x} voiced {s.Voiced} anim {s.Anim} skill seq {s.SkillSeq} ({s.SkillSeqs})");
+                if (f == 15) shot($"petsub_{step[7..]}.png");
+            }
+            check($"pet sub {step[7..]} given", given);
+            return true;
+        }
         if (step.StartsWith("petwalk:"))     // petwalk:<left|right|up|down>:<frames>: the arrow key held, then the pet's move and its distance to the own pc
         {
             var a = step[8..].Split(':');

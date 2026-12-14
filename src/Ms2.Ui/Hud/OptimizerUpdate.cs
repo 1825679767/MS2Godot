@@ -27,14 +27,20 @@ public sealed class OptimizerUpdate
     /// <summary>COptimizer::IsUpdateEnabled: both flags on.</summary>
     public bool Enabled => FieldShowHitEffect && updateOn;
 
-    /// <summary>m_nSuppressed: a boss is in the set (COptimizer::SetSuppressed; the players' hide mode it feeds is not ported).</summary>
+    /// <summary>m_nSuppressed: a boss is in the set (COptimizer::SetSuppressed).</summary>
     public bool Suppressed => suppressors.Count != 0;
+
+    /// <summary>COptimizer::SetSuppressed (optimizer.cpp:576) from AddSuppressor (:615, the set empty before) and RemoveSuppressor
+    /// (:625, the set empty after): the players' hide (<see cref="PlayerOptimizer.SetSuppressed"/>).</summary>
+    public System.Action<bool> SuppressedChanged;
 
     /// <summary>CNpc::vfunc_10 for a boss npc (CNpcData::IsBoss: friendly 0, class 3 and up): AddSuppressor, then for class 3
     /// or 4 m_nUpdateOn off.</summary>
     public void BossAdded(long entity, int npcClass)
     {
+        bool first = suppressors.Count == 0;
         suppressors.Add(entity);
+        if (first) SuppressedChanged?.Invoke(true);
         if (npcClass == 3 || npcClass == 4) updateOn = false;
     }
 
@@ -44,7 +50,9 @@ public sealed class OptimizerUpdate
     {
         if (suppressors.Count == 0) return;
         suppressors.Remove(entity);
-        if (suppressors.Count == 0) updateOn = true;
+        if (suppressors.Count != 0) return;
+        SuppressedChanged?.Invoke(false);
+        updateOn = true;
     }
 
     /// <summary>The suppressor key of an npc object: its object id and its spawn count of that id.</summary>

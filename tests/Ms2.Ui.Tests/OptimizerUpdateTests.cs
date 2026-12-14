@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -43,6 +44,24 @@ public class OptimizerUpdateTests
         o.BossAdded(1, 3);
         o.BossRemoved(1);
         Assert.That(o.Enabled, Is.True, "a set: the same entity twice is one entry");
+    }
+
+    /// <summary>SetSuppressed (optimizer.cpp:576) for the players' hide: AddSuppressor calls it when the set was empty,
+    /// RemoveSuppressor when it empties (:615, :625); the boss in between and an unknown key call nothing.</summary>
+    [Test]
+    public void TheFirstBossInAndTheLastOutSetSuppressed()
+    {
+        var calls = new List<bool>();
+        var o = new OptimizerUpdate { SuppressedChanged = calls.Add };
+        o.BossRemoved(9);
+        o.BossAdded(1, 5);
+        o.BossAdded(2, 3);
+        o.BossRemoved(9);
+        o.BossRemoved(1);
+        Assert.That(calls, Is.EqualTo(new[] { true }));
+        o.BossRemoved(2);
+        o.BossRemoved(2);
+        Assert.That(calls, Is.EqualTo(new[] { true, false }));
     }
 
     [Test]

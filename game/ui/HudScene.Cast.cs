@@ -759,7 +759,8 @@ public partial class HudScene
     /// holds on: in the last motion the next cast (m_spNext), else the key polled then (vfunc_104(1, 1, 1): this frame's
     /// press, else <see cref="PollOwnKey"/>), goes through vfunc_102 (<see cref="UseOwnRecord"/>) with the running state's
     /// elapsed time, unless <see cref="SkillFollow.CastsAtEnd"/> sends it to idle; m_spNext is cleared. A queued cooling cast
-    /// or a cast without a sequence keeps the state (the body holds the last frame), so the next step polls again. False =
+    /// keeps the state (the body holds the last frame), so the next step polls again; a motion without a sequence enters the
+    /// state with nothing to end it (<see cref="EnterOwnSkillStateWithoutSequence"/>). False =
     /// idle (FUN_1417f0070).
     /// A record not in its last motion casts its next motion instead (<see cref="OwnNextMotion"/>).
     /// With nothing to cast the auto change FUN_1417f0570(2) goes when <see cref="SkillFollow.AutoCastsAtEnd"/> (:2905-2915).
@@ -1042,6 +1043,7 @@ public partial class HudScene
         ownCast = null;
         ownNext = null;
         ownEnded = false;
+        ownNoSequence = false;
     }
 
     /// <summary>StateSkill's exits vfunc_5 and vfunc_7 (stateskill.cpp:548-555, :585-589): leaving the state of the held item's
@@ -1065,6 +1067,7 @@ public partial class HudScene
 
     FrameOnce ownEndStepFrame;                     // the end step runs once a frame (StateSkill::vfunc_8)
     bool ownEnded;                                 // StateSkill m_b48: EndOfSequence came, the state holds on
+    bool ownNoSequence;                            // the state's motion has no sequence: nothing played (FUN_1417f0940)
     ulong ownEndMs;                                // m_fStartTime from EndOfSequence (stateskill.cpp:1068)
     double ownSequenceLength;                      // the own sequence's kf duration
     Func<bool> ownEndingStep;
@@ -1384,6 +1387,8 @@ public partial class HudScene
                     OwnCastMove((int)r.Skill.Id, r.Level.Level, r.Motion, r.Direction, r.TargetDistance), r.Rotation.Z, r.Skill, motion.WeaponSequenceName,
                     r.AttachId, r.AttachNode))
                 StartOwnAttacks(me, r);
+            else if (OwnSkillStateRuns() && me.SkillSequence != null)
+                EnterOwnSkillStateWithoutSequence(me, r);
             delay = elapsed;
         }
         else if (started)
@@ -1401,11 +1406,12 @@ public partial class HudScene
         // the motion effect on the player (SetActor): AnimActivated keeps it in the record once the state's sequence starts
         // (stateskill.cpp:750-761); a level without a sequence has PlayCastStartEffect insert it, kept by nothing (:1829-1838)
         // (the kept one's actor is the state's owner: the mount while riding, PCBase::vfunc_59 passing the state to the ridee;
-        // the inserted one's is the PC, pOwner, stateskill.cpp:1834)
+        // the inserted one's is the PC, pOwner, stateskill.cpp:1834); a state entered without a sequence never gets
+        // AnimActivated, so it keeps none (FUN_1417f0940's PlayAnimation of the empty name, :2206-2252)
         if (castMotions.Motion((int)r.Skill.Id, r.Level.Level, r.Motion)?.MotionEffect is { Length: > 0 } fx && live != null && me.Visual != null)
         {
             if (!r.Level.HasSequenceName) live.ReleaseKeptEffect(live.SpawnKeptEffect(fx, me.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc));
-            else if ((object)ownCast == r && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
+            else if ((object)ownCast == r && !ownNoSequence && (object)me.SkillSequence == ownSequence && ownTagIds.Motion == 0)
                 ownTagIds.Motion = live.SpawnKeptEffect(fx, me.CasterVisual, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         }
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} level {r.Level.Level} motion {r.Motion}{(waterHeld ? " held on water" : stateRefused ? " refused in state " + OwnCurStateId() : sent ? " sent" : " (offline, not sent)")}");
@@ -1469,8 +1475,9 @@ public partial class HudScene
         UseOwnRecord(player, r);
     }
 
-    /// <summary>StateSkill's attack count at the start of the own cast's motion: attack 0, its point's text key.</summary>
-    void StartOwnAttacks(Player me, CastRecord r)
+    /// <summary>StateSkill::vfunc_4's enter (stateskill.cpp:395-421, 481-483) and the motion start's clears (FUN_1417f0940
+    /// :2206-2225) for <paramref name="r"/>: the old state's exit, the record, the next press and the follow fields.</summary>
+    void EnterOwnSkillState(CastRecord r)
     {
         LeaveOwnHeldItem(ownCast);                 // the running skill state's exit
         CancelOwnMagics();
@@ -1487,6 +1494,47 @@ public partial class HudScene
         ownWindow = default;                       // m_b11c-m_b11e too (:413-415)
         ownSwing.Reset();                          // the motion's start (FUN_1417f0940 :2215-2216)
         ownAuto.Clear();
+        ownNoSequence = false;
+    }
+
+    /// <summary>
+    /// MyPC::vfunc_102 (mypc.cpp:1213-1216) enters StateSkill for any record whose level has a sequence name, whatever its
+    /// motion's. For a motion without one (KMS 50003500's next motions, GMS2 50102201's) StateSkill::vfunc_4
+    /// (stateskill.cpp:390-498) takes the record and clears the flags, and FUN_1417f0940 (:2206-2252) clears m_spNext and
+    /// m_b48, then PlayAnimation of the empty name plays nothing: no AnimActivated (:742-773), no text keys, no
+    /// EndOfSequence (:1054-1071). FUN_1417ee120 (:2891-2894) then runs only FUN_1417ef4a0, which returns with m_b49, m_b116,
+    /// m_nChainType and m_b112 clear (:3094-3095), so neither the next motion nor the 5 s end (:2990) comes, and
+    /// FUN_1417ed7f0's swing cancel needs m_b4a or m_b114. vfunc_8's key polls (:640-641) still run. The body keeps its pose
+    /// in the state until a cancel (a hit, death). Here the record is the state's, the next press and the follow fields are
+    /// cleared, the attack and key fields take their no-sequence values, and the old body sequence is held as the state's.
+    /// STILL-OPEN: a first cast of such a motion with no skill state running (no body sequence to hold) keeps the old path.
+    /// </summary>
+    void EnterOwnSkillStateWithoutSequence(Player me, CastRecord r)
+    {
+        EnterOwnSkillState(r);
+        ownNoSequence = true;
+        ownComboKeys.Set(null, null);
+        ownTagKeys.Set(null, null);
+        ownFx = default;
+        ownEnded = false;
+        ownPollWorld = null;
+        ownAttack = 0;
+        ownStateStartMs = Time.GetTicksMsec();
+        ownPointTime = -1f;
+        ownLoop.Reset();
+        ownLoop.StartSequence(0);
+        ownLoopStartKey = ownLoopEndKey = ownChargingAttackKey = ownChargingComboKey = -1f;
+        ownTicks.Enter((uint)ownStateStartMs);     // vfunc_4 :421; no AnimActivated, so no combo ticks
+        ownSequence = me.SkillSequence;
+        ownHoldWorld = null;
+        me.HoldSkillSequence();
+        if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"cast: skill {r.Skill.Id} motion {r.Motion} has no sequence: the skill state holds");
+    }
+
+    /// <summary>StateSkill's attack count at the start of the own cast's motion: attack 0, its point's text key.</summary>
+    void StartOwnAttacks(Player me, CastRecord r)
+    {
+        EnterOwnSkillState(r);
         var motion = r.Motion < r.Level.Motions.Count ? r.Level.Motions[r.Motion] : null;
         // the state's sequence (m_pSequence): the mount's while riding (the ridee's StateSkill, Player.PlaySkillSequence)
         var seqKeys = me.SkillSequenceKeys(me.SkillSequence);
@@ -1613,6 +1661,9 @@ public partial class HudScene
         if (player == null || (object)player.SkillSequence != ownSequence) { EndOwnState(); return; }   // cancelled
         TickOwnCastingBar();
         if (ownEnded) { TickOwnEnded(); return; }
+        // a state entered without a sequence (EnterOwnSkillStateWithoutSequence): vfunc_8's key polls, no keys to throw, no
+        // chain (FUN_1417ef4a0's flags are clear) and no swing cancel
+        if (ownNoSequence) { if (!stopped) PollOwnPress(); return; }
         double pos = player.SkillSequencePosition;
         if (pos < 0) return;
         // the client's animation service throws the frame's text keys in MyPC's update (mypc.cpp:2942-2966) before the
@@ -1655,7 +1706,7 @@ public partial class HudScene
     /// </summary>
     void OwnKeysBeforeMove()
     {
-        if (ownCast == null || ownEnded || player == null || (object)player.SkillSequence != ownSequence) return;
+        if (ownCast == null || ownEnded || ownNoSequence || player == null || (object)player.SkillSequence != ownSequence) return;
         double pos = player.SkillSequencePosition;
         if (pos >= 0 && !OwnKeys(pos)) ownKeysStopped = true;
     }
@@ -2001,7 +2052,9 @@ public partial class HudScene
             bool castable = held && !charging && CastGate.CanCast(OwnHoldWorld(), ownCast.Skill.Id);
             ownLoop.Hold(held, ownLoopStartKey >= 0 && ownLoopEndKey >= 0, charging, castable);
         }
-        if (ownCast.Level.Combo.ChargingSkill && !ownLoop.Loop)   // the release's own first test, before the key and length reads
+        // the release's own first test, before the key and length reads (:698 m_b111 && !m_bLoop); m_b111 is set only by
+        // AnimActivated (:766), which a state entered without a sequence never gets, so it has no release
+        if (!ownNoSequence && ownCast.Level.Combo.ChargingSkill && !ownLoop.Loop)
         {
             // FUN_141b6fe90 without the key: the sequence's length
             float chargingAttack = ownChargingAttackKey >= 0 ? ownChargingAttackKey : (float)(player.Anim?.CurrentAnimationLength ?? 0);

@@ -437,6 +437,7 @@ public partial class LiveSession
             if (await live.TalkUiStep(step, hud, frames, until, Shot, Check)) continue;     // an npc's talk ui (LiveSession.TalkUiRuns.cs)
             if (await live.ScoreStep(step, hud, frames, until, Shot, Check)) continue;     // a played score's checks (LiveSession.ScoreRuns.cs)
             if (await live.CharacterStep(step, hud, frames, until, Shot, Check)) continue;    // the title step (LiveSession.CharacterRuns.cs)
+            if (await live.LinkMagicStep(step, hud, frames, until, Shot, Check)) continue;    // the injected link magics (LiveSession.LinkMagicRuns.cs)
             if (await live.HomeCameraStep(step, hud, frames, until, Shot, Check)) continue;     // the home camera steps (LiveSession.HomeCameraRuns.cs)
             if (await live.TalkWalkStep(step, frames, until, Shot, Check)) continue;     // a talk with a walking npc (LiveSession.TalkWalk.cs)
             if (await live.TalkFarStep(step, frames, until, Shot, Check)) continue;     // a talk the pc walks far from (LiveSession.TalkFar.cs)
@@ -1608,6 +1609,12 @@ public partial class LiveSession
                 var c = step[7..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 hud.FaceScripted(new Vector3(float.Parse(c[0]), float.Parse(c[2]), -float.Parse(c[1])));
                 await frames(30);
+                continue;
+            }
+            if (step == "facing")      // the own pc's facing, its target yaw and the own buff list's fixed Z rotation (PCBase::vfunc_21)
+            {
+                if (live.player != null && GodotObject.IsInstanceValid(live.player))
+                    GD.Print($"live: combat facing: rotation z {live.player.FacingRotZ:F1}, target yaw {live.player.TargetRotZ:F1}, fixed z {Player.OwnFixedZRotation():F1}");
                 continue;
             }
             if (step.StartsWith('~') && int.TryParse(step.AsSpan(1), out int waitSecs))      // ~N: N seconds

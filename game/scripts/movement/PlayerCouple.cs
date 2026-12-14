@@ -111,7 +111,7 @@ public partial class Player
     void CoupleExit(MoveState next)
     {
         Couple.Exit();
-        if (next == MoveState.CoupleEmotion) yawDeg = targetYawDeg = coupleSavedRotZ;
+        if (next == MoveState.CoupleEmotion) yawDeg = FixRotZ(targetYawDeg = coupleSavedRotZ);   // vfunc_21 (statecoupleemotion.cpp:478)
         NameTagOffset = 0;
         couplePath = null;
     }
@@ -211,6 +211,8 @@ public partial class Player
         couplePath.Update(gameTime - coupleNifStart);
         var (pos, angles) = couplePath.OwnerPose(Couple.PosStart, Couple.PosEnd);
         GlobalPosition = new Vector3(pos.X, pos.Z, -pos.Y);
-        if (angles is { } a) { yawDeg = targetYawDeg = a.Z; Visual.Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0); }
+        if (angles is not { } a) return;
+        yawDeg = FixRotZ(targetYawDeg = a.Z);   // vfunc_21 (:1001)
+        Visual.Rotation = new Vector3(0, Mathf.DegToRad(yawDeg), 0);
     }
 }

@@ -99,7 +99,7 @@ public partial class Player
     {
         StopJump();
         FieldShadows.SetShadowEnabled(this, true);          // vfunc_31(true)
-        yawDeg = targetYawDeg = holdEntryYaw;
+        yawDeg = FixRotZ(targetYawDeg = holdEntryYaw);   // vfunc_21 (stateholddata.cpp:193)
         if (float.IsNaN(fallStartY)) fallStartY = GlobalPosition.Y;
         if (holdCameraOnRidee) { holdCameraOnRidee = false; HoldCameraOwn?.Invoke(); HoldLeft?.Invoke(); }
     }
@@ -157,7 +157,13 @@ public partial class Player
     void HoldPlace(System.Numerics.Vector3 feet, float rotZ, System.Numerics.Vector3 r0, System.Numerics.Vector3 r1, System.Numerics.Vector3 r2)
     {
         GlobalPosition = new Vector3(feet.X, feet.Z, -feet.Y);
-        yawDeg = targetYawDeg = rotZ;
+        yawDeg = FixRotZ(targetYawDeg = rotZ);   // PCBase::vfunc_21 (pcbase.cpp:930-936): a fixed Z replaces kAngles.z
+        if (yawDeg != rotZ)
+        {
+            RemotePcStates.EulerXYZ(r0, r1, r2, out var angles);
+            angles.Z = yawDeg / -57.2957764f;
+            (r0, r1, r2) = RemotePcStates.FromEulerXYZ(angles);
+        }
         var m = new Basis(new Vector3(r0.X, r1.X, r2.X), new Vector3(r0.Y, r1.Y, r2.Y), new Vector3(r0.Z, r1.Z, r2.Z));
         nodeTurnRotation = (Ms2ToGodot * m * GodotToMs2).Orthonormalized().GetRotationQuaternion();
         nodeTurn = true;

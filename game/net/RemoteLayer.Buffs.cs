@@ -268,6 +268,8 @@ public partial class RemoteLayer
 
         public int Keep(string effect, int ownerId, int casterId) => Keep(effect, ownerId, casterId, false);
 
+        public bool OptimalHidden(int objectId) => layer.OptimalHidden(objectId);
+
         public int Keep(string effect, int ownerId, int casterId, bool ownerHidden)
         {
             var actor = layer.BuffActor(ownerId);
