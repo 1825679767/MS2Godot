@@ -18,21 +18,22 @@ namespace Ms2.Navigation.Tests;
 public class NavMeshOutputTests
 {
     /// <summary>Field, SHA-256 of its navigation geometry (vertices, triangles, areas), SHA-256 of the saved navmesh the
-    /// DotRecast 2024.2.3 release built from that geometry.</summary>
+    /// DotRecast 2024.2.3 release built from that geometry, given the triangles and areas NavMeshBuilder.Build gives Recast
+    /// (sorted bottom up). The release also built 80000010_bonus to the same bytes as this build (87 s against 7).</summary>
     static readonly (string Field, string Geometry, string Navmesh)[] Fields =
     {
         ("02000062_tw_lith",
-            "ac8fb39d07164e9b290a02cbeb05b7eae198d9f82ba678c3edc5f572d3e49b5e",
-            "e929626aef5a5942a447df627eae9ca49e57ae79837d9d3090b33f6201b2fd99"),
+            "3574f1235ef152c660bc40eda8196c158657f713c08621d5c6e15e93c071daf6",
+            "42dde8c7cb0fec577f71aa2b78bb00e393e0f35b2d27eeb0989df8dfc5b21f2f"),
         ("02000076_tw_henesysvillage",
-            "8ac200964274f5c5e274e205acfc750a3dbe7566e4b0a73f4109c1f463994a54",
-            "294fc908088b9e0dd2cf5471923f26132f6d135f3779869b90cc259dd3124d5d"),
+            "0bd3b2e948770a879f180a09fc210a84cca013b192c5a4c986235c9989eeb457",
+            "66cef3190f830f5f800c8a8ed3e0fdb8ca4a402fd92715abe0eac4fd53706960"),
         ("02000292_bf",
-            "f548c8a876b8ec21b7ec5b639eca256de3dfb42cd4bb9a16be60349b18bdab3f",
-            "f18c282be6b56748511c94922efba432d8b1f53af37e310fe5e6599a15351010"),
+            "856d84c6b2d99d22159daed8562856c6ca65c3800a655c83a8632970884890ce",
+            "2e7aaa7ed1a72750b5779f0e253faa746463d1531f9bcff4342edd4cca6b288e"),
         ("02000432_bf",
-            "4909ec88d656afa5dc36478d3bcbd3650bddfb5a4e9b306e33d1c603110659ba",
-            "038519c4754e81a4120d9f0fa35e606128be60b1573ee663090e1909960d1006"),
+            "c1e90f28a2c7ebd034224493ea50f7781f9b41baedca7385437b6564c7ca7b6d",
+            "5efc4f4670782b09929138d72999a9a12e9790638fc3ddd64b512ad694852482"),
     };
 
     static (PackSet packs, NifSpec spec) Data()

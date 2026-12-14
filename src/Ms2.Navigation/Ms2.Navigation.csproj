@@ -10,6 +10,9 @@
     <PackageReference Include="DotRecast.Detour" Version="2024.2.3" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Ms2.Navigation.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Ms2.Formats/Ms2.Formats.csproj" />
     <ProjectReference Include="../DotRecast.Recast/DotRecast.Recast.csproj" />
   </ItemGroup>

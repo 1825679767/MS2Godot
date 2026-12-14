@@ -107,11 +107,19 @@ namespace DotRecast.Recast
             int xSize = heightfield.width;
             int zSize = heightfield.height;
 
+            // Altered from the release: per column, the first neighbour span of each direction that can still overlap a
+            // span of the column. The column's floors only rise, so a neighbour span whose ceiling is at or below a
+            // span's floor overlaps no later span either and is skipped for good; and once a neighbour's floor reaches
+            // the span's ceiling, it and every later one fail the overlap test, so that walk stops. Same result, but a
+            // column of a hundred stacked spans no longer walks its neighbours' hundred spans for each of its own.
+            Span<int> firstNeighbor = stackalloc int[4];
+
             // Mark spans that are adjacent to a ledge as unwalkable..
             for (int z = 0; z < zSize; ++z)
             {
                 for (int x = 0; x < xSize; ++x)
                 {
+                    firstNeighbor.Fill(-1);
                     for (int spanIndex = heightfield.spans[x + z * xSize]; spanIndex != 0; spanIndex = heightfield.Span(spanIndex).next)
                     {
                         ref RcSpan span = ref heightfield.Span(spanIndex);
@@ -158,11 +166,34 @@ namespace DotRecast.Recast
                                 break;
                             }
 
+                            if (firstNeighbor[direction] >= 0)
+                            {
+                                neighborSpan = firstNeighbor[direction];
+                            }
+
+                            while (neighborSpan != 0)
+                            {
+                                int above = heightfield.Span(neighborSpan).next;
+                                if ((above != 0 ? heightfield.Span(above).smin : RC_SPAN_MAX_HEIGHT) > floor)
+                                {
+                                    break;
+                                }
+
+                                neighborSpan = above;
+                            }
+
+                            firstNeighbor[direction] = neighborSpan;
+
                             // For each span in the neighboring column...
                             for (; neighborSpan != 0; neighborSpan = heightfield.Span(neighborSpan).next)
                             {
                                 ref RcSpan neighbor = ref heightfield.Span(neighborSpan);
                                 int neighborFloor = neighbor.smax;
+                                if (neighborFloor >= ceiling)
+                                {
+                                    break;
+                                }
+
                                 neighborCeiling = neighbor.next != 0 ? heightfield.Span(neighbor.next).smin : RC_SPAN_MAX_HEIGHT;
 
                                 // Only consider neighboring areas that have enough overlap to be potentially traversable.

@@ -35,6 +35,11 @@ namespace DotRecast.Recast
         // Altered from the release: spans are structs in chunks with a free list (Span, AllocSpan, FreeSpan), linked by index.
         public readonly int[] spans; //< Heightfield of spans (width*height): each column's lowest span (an index for Span), 0 when empty.
 
+        // Added (not in the release): per column, the span RcRasterizations.AddSpan added last (it merged away any span
+        // it replaced), 0 before the first; AddSpan starts its walk there when the new span lies above it.
+        internal readonly int[] lastAdded;
+        internal readonly int[] belowLastAdded;   // the span under it in its column, 0 when it is the lowest
+
         // The spans, by index, in chunks of ChunkSize (altered from the release, which had one object per span and a
         // pool of objects): index 0 is never used, so a 0 link ends a column. Freed spans go on a free list linked
         // through RcSpan.next.
@@ -58,6 +63,8 @@ namespace DotRecast.Recast
             this.ch = ch;
             this.borderSize = borderSize;
             spans = new int[width * height];
+            lastAdded = new int[width * height];
+            belowLastAdded = new int[width * height];
         }
 
         /// The span at index (from spans or RcSpan.next).
