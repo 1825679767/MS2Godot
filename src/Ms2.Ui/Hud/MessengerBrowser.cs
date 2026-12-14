@@ -185,8 +185,8 @@ public sealed class PanelSetting
 public sealed class MessengerBrowser
 {
     /// <summary>The movie the browser's entity loads (UIMessengerBrowser, GetTypeName "MessengerBrowser" @0x141a21a50). It draws
-    /// nothing of its own: the chat windows show the log. The class has no callback handler (no vfunc_28), so the movie's calls
-    /// are not taken here. STILL-OPEN: the entity's movie itself is not loaded (the log lives in this class).</summary>
+    /// nothing of its own: the chat windows show the log. The class has no callback handler (no vfunc_28), so nothing the movie
+    /// does reaches the browser, and the log, the windows and the sends all live in the class; the port keeps no movie for it.</summary>
     public const string Movie = "uimessengerbrowser";
 
     /// <summary>The ctor's (@0x141a20f90, :2690) m_18c, m_190 and m_198: the log's size, and the lines past which (shown
@@ -384,7 +384,8 @@ public sealed class MessengerBrowser
     /// <summary>
     /// vfunc_15 (:3095), each frame: with pending lines, the windows redraw their tab when there are 10 or more or the
     /// shown and pending lines pass 600 (FUN_141a27bf0 :3891), else they append them (FlushPendingLogs :3904). The
-    /// browser entity's own m_68 / m_4c gates (UISwfEntity) are not modelled: it runs while the HUD does.
+    /// browser's own gates are UIDialog's m_68 (closed) and m_4c (the movie is loaded, as UIMessenger::vfunc_4 reads it): the
+    /// browser is opened with the HUD and kept as long, so both pass for as long as the HUD runs, as here.
     /// </summary>
     public void Process()
     {
@@ -418,8 +419,10 @@ public sealed class MessengerBrowser
     }
 
     /// <summary>FUN_141a23c20 (:3114): the whisper and talk targets and the last channel, the shown count, the log, the
-    /// linked items, the pending lines, the reports and the input history (with its position) cleared (of what it
-    /// clears, the rest is not ported).</summary>
+    /// linked items, the pending lines, the reports and the input history (with its position) cleared, and the messenger state's
+    /// window names (GetState()->Clear(), Unk_MdNames::Clear @0x141482b70: no current name and no focus names). The client's
+    /// m_184 = 1 (the first-load flag of the windows made next, :3165) is not kept here: HudScene gives every window it builds
+    /// the flag.</summary>
     public void Clear()
     {
         WhisperTarget = "";
@@ -432,6 +435,8 @@ public sealed class MessengerBrowser
         reports.Clear();
         history.Clear();
         historyAt = 0;
+        names.Clear();
+        currentName = "";
     }
 
     // ---- RecvOp 0x1e: the linked items ------------------------------------------------------------------------------
@@ -441,8 +446,9 @@ public sealed class MessengerBrowser
 
     /// <summary>
     /// vfunc_85 (@0x141a22cd0, :2963): each item, made from its id and rarity with its uid and read body (see
-    /// <see cref="Ms2.Net.Packets.ChatItemLinks"/>), set in the linked items by uid. STILL-OPEN: SetObjectId(g_upperTargetId)
-    /// is not modelled.
+    /// <see cref="Ms2.Net.Packets.ChatItemLinks"/>), set in the linked items by uid. Each also gets SetObjectId(g_upperTargetId) (the own object id), which only the item
+    /// tooltip's set block reads (astooltip.cpp:961: FindPCById of it, else the local player for 0): both give the local player,
+    /// so the port keeps no object id on an item (<see cref="ItemTooltip"/> falls back to the local player).
     /// </summary>
     public void OnItemLinks(Ms2.Net.Packets.ChatItemLinks links)
     {

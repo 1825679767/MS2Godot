@@ -745,8 +745,11 @@ public sealed class MessengerController : UiController
     /// vfunc_13 (:834), Space (0x39) while a text field has the focus: FUN_141a14600 (:1922) acts on the type of the
     /// slash command typed so far (<see cref="InputChatType"/>): a type of the target list selects it (SelectSubject, which
     /// takes the command word off the line), a whisper (4) starts "whisper command + last target", a talk (0x14) the same
-    /// with the club command; other types do nothing. The key is used either way. STILL-OPEN: the client's test is
-    /// CUIService::IsTextFieldFocused (any field); here this window's input has to be focused.
+    /// with the club command; other types do nothing. The key is used either way. The client's test is
+    /// CUIService::IsTextFieldFocused (any field, <see cref="InputBlock.TextFieldFocused"/>), here this window's input being
+    /// focused: the same answer, because <see cref="OnKey"/>'s gate (FUN_141a12f30, :1604) already turns the key away when the
+    /// input is not focused and a field is, so an unfocused input only gets here with no field focused, where the client
+    /// answers no as well. The types are the client's own (0, 7, 8, 0xb, 0xc, 0x10, 0x12; whisper 4; talk 0x14).
     /// </summary>
     bool SpaceKey()
     {
@@ -764,7 +767,8 @@ public sealed class MessengerController : UiController
 
     /// <summary>
     /// GetInputChatType (@0x141a14250, :1969): the trimmed input text under 2 characters, or not starting with "/", is 0x1b
-    /// (the debug-mode emoticon alias, 0x18, is not modelled); a slash command gives its chat type, the first shown
+    /// (the emoticon alias line ":name:", 0x18, needs CInputKeyHandler::IsDebugMode, a developer switch: retail never returns it,
+    /// so no port); a slash command gives its chat type, the first shown
     /// type (FUN_141a14500) when that one is hidden.
     /// </summary>
     int InputChatType()
@@ -778,7 +782,9 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// vfunc_13 (:810), Tab (0xf) after Return, Escape, Up and Down: with the input not focused it is not used. With it
     /// focused, the client first completes the slash command popup's first match (m_strLastWhisper, set by vfunc_74 :4116 /
-    /// :4177 from the debug command table); that popup is not ported, so the string is always empty here, and Tab goes on to
+    /// :4177 from the debug command table); the popup is built from the command table s_debugCommands, which LoadDebugChatCommand fills
+    /// from the XmlDebug pack's DebugChatCommand.xml (unit_14071a5b0_datapathbuilders.cpp:35), and that pack is empty in the
+    /// game data, so the string is always empty (the same reason the popup is unreachable, see the class doc), and Tab goes on to
     /// FUN_141a14760 (:1958): the next target.
     /// </summary>
     bool TabKey()
@@ -1218,8 +1224,10 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// vfunc_93 (:2171), the target changed (also eventChangeTalkTarget): a line starting with "/" loses its first word
     /// and the space after it (the whole html without a space), the input gets the html back with the caret at the end,
-    /// and the selected row becomes the saved target. STILL-OPEN: for a super, world or channel target the client then
-    /// calls GetClientPlatform()->vfunc_43(2, false, 1000), not identified.
+    /// and the selected row becomes the saved target. For a shown super (0x10), world (0xb) or channel (0xc) target the client then
+    /// calls GetClientPlatform()->vfunc_43(2, false, 1000): the platform's notice sender. Only the Tencent platform overrides it
+    /// (CClientPlatformTencent::vfunc_43, ms2clientplatformtencent.cpp:238, kind 2 = the chat notice); the base platform the
+    /// Korean build runs returns false (ms2clientplatformbase.cpp:340), so nothing happens here.
     /// </summary>
     void SubjectChanged()
     {
@@ -1480,8 +1488,8 @@ public sealed class MessengerController : UiController
     /// <summary>
     /// TypeEmoticon (@0x141a10010, :1440): the emoticon's img tag line is submitted. When the input holds a slash command of
     /// the whisper chat type (4) with a target, the line starts with "command target "; without such a prefix the target
-    /// of <paramref name="type"/> is selected first. STILL-OPEN: FUN_140988d60 (the split) is read as a split at spaces
-    /// without empty parts, as the command line parser here does.
+    /// of <paramref name="type"/> is selected first. FUN_140988d60 (@0x140988d60) is a CStringW::Tokenize loop that stops at the
+    /// first empty token, so a split at spaces without empty parts, as <see cref="UserCommands.Tokenize"/> does.
     /// </summary>
     public void TypeEmoticon(int type, uint id)
     {

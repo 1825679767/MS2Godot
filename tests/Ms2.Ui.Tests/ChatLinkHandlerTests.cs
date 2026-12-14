@@ -92,4 +92,17 @@ public class ChatLinkHandlerTests
 
         Assert.That(calls, Is.EqualTo(0));
     }
+
+    [Test]
+    public void ClearingTheBrowserForgetsTheFocusedWindowNames()
+    {
+        // FUN_141a23c20 ends with GetState()->Clear() = Unk_MdNames::Clear: no current name and no focus names
+        var b = new MessengerBrowser();
+        b.MakeCurrent("one");
+        b.MakeCurrent("two");
+
+        b.Clear();
+
+        Assert.That(b.GetCurrentName(), Is.EqualTo(""));      // nothing left to take, and no window to fall back on
+    }
 }
