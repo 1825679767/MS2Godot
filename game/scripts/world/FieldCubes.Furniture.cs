@@ -34,6 +34,16 @@ public sealed partial class FieldCubes
         return p.BoneFound;
     }
 
+    /// <summary>The furniture cube entity's active sequence time for StateUseFurniture::vfunc_3's sync
+    /// (stateusefurnituredata.cpp:212-229, <see cref="UseFurnitureState.SequenceTimeLookup"/>): false for a cube with no
+    /// actor (a cube drawn from its NIF has no actor manager) or no sequence playing. No allocation.</summary>
+    public bool FurnitureSequenceTime(string cubeKey, out double seconds)
+    {
+        seconds = 0;
+        var cube = string.IsNullOrEmpty(cubeKey) ? null : cells.Functions.Find(cubeKey);
+        return cube != null && animByCell.TryGetValue(cube.CellKey, out var a) && a.Actor != null && a.Actor.SequenceTime(out seconds);
+    }
+
     /// <summary>The bone on the actor's Body/Model/Skeleton (<see cref="ModelBuilder.FindBone"/>, the file's names as
     /// GetObjectByName compares them), or the Model node itself for the scene root's name; the node path looked up once per
     /// bone name.</summary>

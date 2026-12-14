@@ -52,6 +52,10 @@ public sealed class ActionAnims
     readonly HashSet<string> missing = new(StringComparer.Ordinal);
     public readonly Dictionary<string, KfAnimation> Kf = new();
 
+    /// <summary>The sequence's own name in its kf (the actor's name of the sequence, AnimActivated's <c>kName</c>), else the
+    /// key.</summary>
+    public string SequenceName(string key) => key != null && Kf.TryGetValue(key, out var kf) && !string.IsNullOrEmpty(kf.Name) ? kf.Name : key;
+
     public string Name(Act a) => Name(a, null);
 
     /// <summary>

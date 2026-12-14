@@ -78,6 +78,11 @@ public sealed class UseFurnitureState
     /// rotation row-vector, translation zero).</summary>
     public delegate BoneFind BoneLookup(string cubeKey, string bone, out Vector3 position, out Matrix4x4 rotation);
 
+    /// <summary>The cube <paramref name="cubeKey"/>'s entity's active sequence time in seconds (vfunc_3, :216-222:
+    /// <c>GetActorManager(m_spCube->GetEntityId())</c>, its current animation's active sequence and its offset); false for a
+    /// cube with no actor or no sequence playing.</summary>
+    public delegate bool SequenceTimeLookup(string cubeKey, out double seconds);
+
     /// <summary>
     /// The lookup of vfunc_3 (:230-241) on a cube drawn from its NIF at its rest pose: the scene root itself when its name
     /// is <paramref name="bone"/> (NiNode::GetObjectByName tests the node before its children, NiNode.cpp:732-750), else
@@ -133,6 +138,8 @@ public sealed class UseFurnitureState
     {
         if (Active) return new EnterResult(false, HasCube, FurnitureKey, "", "", "");
         Active = true;
+        PhaseSyncPending = false;   // m_n64 = 0 (:170)
+        activationPending = false;
         FurnitureKey = cubeKey ?? "";
         SavedPosition = currentPos;
         ActiveEffectHandle = 0;
@@ -247,6 +254,8 @@ public sealed class UseFurnitureState
 
         Active = false;
         Released = false;
+        PhaseSyncPending = false;
+        activationPending = false;
         HasCube = false;
         FurnitureKey = "";
         Animation = "";
@@ -260,6 +269,83 @@ public sealed class UseFurnitureState
         ActiveEffectHandle = 0;
 
         return new ExitResult(true, hadCube, key, restore, endFx, stopFx, sendEnd);
+    }
+
+    /// <summary>The PC's furniture sequence started and its time is not yet the cube's (<c>m_n64</c>).</summary>
+    public bool PhaseSyncPending { get; private set; }
+
+    /// <summary>A started sequence waits for its transition's end to activate (<see cref="AnimationStarted"/>).</summary>
+    public bool ActivationPending => activationPending;
+
+    string startedSequence;
+    double activateAt;
+    bool activationPending;
+
+    /// <summary>
+    /// The PC's sequence <paramref name="sequenceName"/> (its kf's own name) was played by this state at
+    /// <paramref name="now"/> with a transition of <paramref name="transitionSeconds"/> from the sequence before:
+    /// NiActorManager raises AnimActivated when the transition ends (<c>m_fTime &gt;= m_fTransEndTime</c>,
+    /// NiActorManager.cpp:498-507), at once for the first sequence (:592-606), so the activation waits that long
+    /// (<see cref="TickActivation"/>). A play that changed nothing (the sequence already the target,
+    /// animationmanager.cpp:274-275) is not a start.
+    /// </summary>
+    public void AnimationStarted(string sequenceName, double now, double transitionSeconds)
+    {
+        if (!Active || string.IsNullOrEmpty(sequenceName)) return;
+        startedSequence = sequenceName;
+        activateAt = now + Math.Max(0, transitionSeconds);
+        activationPending = true;
+    }
+
+    /// <summary>
+    /// The PC's frame: the started sequence activates (<see cref="AnimationActivated"/>) once its transition's time is over
+    /// and no held BLEND destination remains (<paramref name="transitionRuns"/>); a sequence other than the started one
+    /// playing by then (<paramref name="currentSequence"/>) cancels it, as the started one never activated.
+    /// </summary>
+    public void TickActivation(double now, string currentSequence, bool transitionRuns)
+    {
+        if (!activationPending) return;
+        if (!string.Equals(currentSequence, startedSequence, StringComparison.Ordinal)) { activationPending = false; return; }
+        if (transitionRuns || now < activateAt) return;
+        activationPending = false;
+        AnimationActivated(startedSequence);
+    }
+
+    /// <summary>
+    /// StateUseFurniture::AnimActivated (@0x141284470, stateusefurnituredata.cpp:361-375): the PC's sequence named
+    /// <paramref name="sequenceName"/> (the actor's name of the sequence id, the kf's own name) activated; when it equals the
+    /// cube's <c>firstAnimation</c> (UfEqual, :121-124: efd::utf8string::compare, case kept, triggeractioncli.cpp:1381-1386)
+    /// the next frame takes the cube's time. Nothing outside the state, without the cube or with a sync already pending.
+    /// </summary>
+    public void AnimationActivated(string sequenceName)
+    {
+        if (!Active || !HasCube || PhaseSyncPending || string.IsNullOrEmpty(Animation)) return;
+        if (string.Equals(Animation, sequenceName, StringComparison.Ordinal)) PhaseSyncPending = true;
+    }
+
+    /// <summary>
+    /// StateUseFurniture::vfunc_3's head (@0x141283340, stateusefurnituredata.cpp:212-229): with a sync pending and the cube's
+    /// entity playing a sequence, its time for the PC's sequence (PCBase::FUN_14166de50 ->
+    /// CAnimationManager::SetAnimationOffset, animationmanager.cpp:310-319) and the sync done; else false and the sync stays
+    /// pending (a cube with no actor keeps it to the exit). Allocates nothing.
+    /// </summary>
+    public bool TakePhaseSync(SequenceTimeLookup cubeTime, out double seconds)
+    {
+        seconds = 0;
+        if (!PhaseSyncPending || !HasCube || cubeTime == null || string.IsNullOrEmpty(Animation)) return false;
+        if (!cubeTime(FurnitureKey, out seconds)) return false;
+        PhaseSyncPending = false;
+        return true;
+    }
+
+    /// <summary>The PC sequence's time for a sequence offset <paramref name="seconds"/> into it: NiControllerSequence's
+    /// scaled time (ComputeScaledTime) wraps a LOOP cycle by its length and clamps a CLAMP one to its end.</summary>
+    public static double SequenceTimeAt(double seconds, double length, bool loop)
+    {
+        if (length <= 0 || seconds <= 0) return 0;
+        if (!loop) return Math.Min(seconds, length);
+        double t = seconds % length;
+        return t < 0 ? t + length : t;
     }
 
     /// <summary>

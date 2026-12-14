@@ -301,6 +301,105 @@ public class UseFurnitureStateTests
         Assert.That(br.ReadUnicodeString(), Is.EqualTo(key));
         Assert.That(br.ReadByte(), Is.EqualTo(1));
     }
+
+    // StateUseFurniture::AnimActivated (:361-375) and vfunc_3's sync (:212-229): the PC's sequence takes the cube's time once
+    // after the furniture sequence activated, which is at its transition's end (NiActorManager.cpp:498-507).
+
+    static UseFurnitureState Entered()
+    {
+        var cubes = MakeCubes(out var key, new Vector3(300f, 450f, 150f));
+        var st = new UseFurnitureState();
+        st.Enter(key, cubes, new Vector3(100f, 200f, 150f));
+        return st;
+    }
+
+    [Test]
+    public void ActivationWaitsForTheTransitionEnd()
+    {
+        var st = Entered();
+        st.AnimationStarted("Lie_A", now: 10, transitionSeconds: 0.1);
+        st.TickActivation(10.05, "Lie_A", transitionRuns: false);
+        Assert.That(st.PhaseSyncPending, Is.False, "the transition still runs");
+        st.TickActivation(10.2, "Lie_A", transitionRuns: true);
+        Assert.That(st.PhaseSyncPending, Is.False, "a held BLEND destination is not active yet");
+        st.TickActivation(10.2, "Lie_A", transitionRuns: false);
+        Assert.That(st.PhaseSyncPending, Is.True);
+        Assert.That(st.ActivationPending, Is.False);
+    }
+
+    [Test]
+    public void ActivationComparesTheNameCaseSensitive()
+    {
+        var st = Entered();
+        st.AnimationStarted("lie_a", 0, 0);
+        st.TickActivation(0, "lie_a", false);
+        Assert.That(st.PhaseSyncPending, Is.False, "UfEqual compares with the case kept (triggeractioncli.cpp:1381-1386)");
+    }
+
+    [Test]
+    public void AnotherSequenceCancelsTheActivation()
+    {
+        var st = Entered();
+        st.AnimationStarted("Lie_A", 0, 0.1);
+        st.TickActivation(0.05, "Emotion_Dance_A", false);
+        Assert.That(st.ActivationPending, Is.False);
+        st.TickActivation(1, "Lie_A", false);
+        Assert.That(st.PhaseSyncPending, Is.False);
+    }
+
+    [Test]
+    public void SyncTakesTheCubeTimeOnce()
+    {
+        var st = Entered();
+        st.AnimationStarted("Lie_A", 0, 0);
+        st.TickActivation(0, "Lie_A", false);
+        int calls = 0;
+        bool NoActor(string k, out double t) { calls++; t = 0; return false; }
+        bool Playing(string k, out double t) { calls++; t = 1.25; return true; }
+        Assert.That(st.TakePhaseSync(NoActor, out _), Is.False);
+        Assert.That(st.PhaseSyncPending, Is.True, "a cube with no actor keeps the sync pending");
+        Assert.That(st.TakePhaseSync(Playing, out double seconds), Is.True);
+        Assert.That(seconds, Is.EqualTo(1.25));
+        Assert.That(st.TakePhaseSync(Playing, out _), Is.False, "m_n64 = 0 after the sync");
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void ExitAndEnterClearTheSync()
+    {
+        var st = Entered();
+        st.AnimationStarted("Lie_A", 0, 0);
+        st.TickActivation(0, "Lie_A", false);
+        st.Exit(isOwnPc: true);
+        Assert.That(st.PhaseSyncPending, Is.False);
+        st.AnimationStarted("Lie_A", 0, 0);
+        Assert.That(st.ActivationPending, Is.False, "outside the state nothing starts");
+        var cubes = MakeCubes(out var key, new Vector3(300f, 450f, 150f));
+        st.Enter(key, cubes, Vector3.Zero);
+        st.AnimationStarted("Lie_A", 0, 0.5);
+        st.Exit(isOwnPc: true);
+        st.Enter(key, cubes, Vector3.Zero);
+        Assert.That(st.ActivationPending || st.PhaseSyncPending, Is.False, "m_n64 = 0 at the entry (:170)");
+    }
+
+    [Test]
+    public void NoCubeNoSync()
+    {
+        var st = new UseFurnitureState();
+        st.Enter("9_9_9", new FunctionCubes(), Vector3.Zero);
+        st.AnimationStarted("Lie_A", 0, 0);
+        st.TickActivation(0, "Lie_A", false);
+        Assert.That(st.PhaseSyncPending, Is.False);
+    }
+
+    [TestCase(0.5, 2.0, true, 0.5)]
+    [TestCase(5.5, 2.0, true, 1.5)]
+    [TestCase(5.5, 2.0, false, 2.0)]
+    [TestCase(-1.0, 2.0, true, 0.0)]
+    [TestCase(1.0, 0.0, true, 0.0)]
+    public void SequenceTimeWrapsALoopAndClampsAClamp(double seconds, double length, bool loop, double want) =>
+        Assert.That(UseFurnitureState.SequenceTimeAt(seconds, length, loop), Is.EqualTo(want).Within(1e-9));
+
 }
 
 /// <summary>The use-move furniture NIFs' <c>firstPCBone</c> as <see cref="UseFurnitureState.FindModelBone"/> finds it in the data.</summary>

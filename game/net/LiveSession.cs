@@ -2906,6 +2906,14 @@ public partial class LiveSession : Node
         return UseFurnitureState.BoneFind.NoNode;
     }
 
+    /// <summary>StateUseFurniture::vfunc_3's sync source (stateusefurnituredata.cpp:212-229): the furniture cube's active
+    /// sequence time as the field's cube layer plays it (<see cref="World.FieldCubes.FurnitureSequenceTime"/>).</summary>
+    bool FurnitureSequenceTimeOf(string key, out double seconds)
+    {
+        seconds = 0;
+        return triggerField != null && IsInstanceValid(triggerField) && triggerField.PlacedCubes is { } cubes && cubes.FurnitureSequenceTime(key, out seconds);
+    }
+
     void OnFieldBuilt(Field field, ModelBuilder builder)
     {
         if (entry == null || game == null) return;   // a field with no game connection (the login and select scenes) has no game layers
@@ -2929,7 +2937,7 @@ public partial class LiveSession : Node
         HitEffects.Clear();
         PcHud.Clear();
         if (LiveCheck) PcHud.Changed ??= (id, s) => GD.Print($"live: pc hud {id}: state 0x3f {s.StateHidden}, hidden {s.Hidden}, dead {s.Dead} -> parts {(s.HidesPart ? "hidden" : "shown")}");
-        var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), PortalSummonTarget = PortalSummonTargetPosition, FurnitureBone = FurnitureBoneOf };
+        var layer = remote = new RemoteLayer(field, builder, entry.Enter.CharacterId) { Hud = PcHud, Feature8e = CodiFeature, ServerNow = () => ServerTime, HotTimes = HotTimes, ItemExists = id => ItemExists?.Invoke(id) ?? true, HitEffects = HitEffects, SightRange = () => FieldProperties.SightRange, SightBand = () => FieldProperties.SightBand, OwnStateId = () => player?.ClientStateId ?? 0, OwnGroundDistance = () => player?.GroundDistance ?? 0f, FieldBoundsMaxZ = () => player?.BoundsMax.Z ?? float.MaxValue, FieldWorldBox = () => player != null ? (player.BoundsMin, player.BoundsMax) : null, NpcTalking = () => IsTalking(), OwnPosition = () => ClientPositionOf(player), PortalSummonTarget = PortalSummonTargetPosition, FurnitureBone = FurnitureBoneOf, FurnitureCubeTime = FurnitureSequenceTimeOf };
         remote.Tracker.Profile = game.Profile;
         remote.Tracker.Entered(entry.Enter.ObjectId);   // the ServerEnter the entry took: the own damage records' owner
         remote.BounceEffectShutdown = () => ContentShutdown.IsShutdown(0x73);
@@ -3448,6 +3456,7 @@ public partial class LiveSession : Node
         player.StartFurnitureEffect = fx => player.Visual != null ? SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
         player.StopFurnitureEffect = StopKeptEffect;
         player.FurnitureBone = FurnitureBoneOf;
+        player.FurnitureCubeTime = FurnitureSequenceTimeOf;
         // StateUseFurniture::vfunc_5 InsertEffect (stateusefurnituredata.cpp:331): the end effect plays once
         player.InsertFurnitureEffect = fx => { if (player.Visual != null) ReleaseKeptEffect(SpawnKeptEffect(fx, player.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc)); };
         player.FurnitureExited += key => { if (game != null && !string.IsNullOrEmpty(key)) Send(new FunctionCubeUseRequest(key)); };
