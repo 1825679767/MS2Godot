@@ -989,7 +989,7 @@ public sealed class ModelData
 
     /// <summary>
     /// The alpha an active CLAMP NiAlphaController on an NiMaterialProperty holds, or null for none. Not APP_INIT (flags
-    /// bit 0), so it runs on the app time, which is past its stop when a field is entered: NiTimeController::ComputeScaledTime
+    /// bit 0) and not manager-controlled (0x20), so it runs on the app time, which is past its stop when a field is entered: NiTimeController::ComputeScaledTime
     /// clamps the time to Stop and NiAlphaController::Update sets the material's alpha to the keys' value there, the last key's
     /// (the footprints, bg/common/eff_light_footprint.nif: nif alpha 0, held at the last key). Same rule as
     /// <see cref="ModelMesh.UvHolds"/>.
@@ -1001,7 +1001,10 @@ public sealed class ModelData
         {
             var cb = B[(int)c];
             c = cb.IntOr("Next Controller", -1);
-            if (cb.Type != "NiAlphaController" || (cb.IntOr("Flags", 0) & 1) != 0) continue;
+            // nor a manager-controlled one (flag 0x20): NiAlphaController::Update (NiAlphaController.cpp:42-47) returns at
+            // once for it, so the material keeps its stored alpha
+            long f = cb.IntOr("Flags", 0);
+            if (cb.Type != "NiAlphaController" || (f & 1) != 0 || (f & 0x20) != 0) continue;
             if (ReadFloatAnim<AlphaAnim>(nif, cb, clamp: true) is { } aa) return aa.KeyAt(aa.Stop);
         }
         return null;

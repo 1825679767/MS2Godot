@@ -218,7 +218,10 @@ public sealed partial class TriggerFade : Node
             if (colour.NextPass is ShaderMaterial next && colour.Shader != next.Shader) colour = next;
             var mat = ModelBuilder.FadeMaterial(colour, pm.Mesh);
             mat.SetShaderParameter(ShaderParam.FadeVcSwap, false);
-            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = pm.Node.MaterialOverride });
+            // a camera fade's shell (world/FieldFade) is not kept: that fade lets go of the mesh once this override replaces
+            // its shell, so putting the shell back would leave it on for good
+            var was = pm.Node.MaterialOverride;
+            run.Parts.Add(new Part { Mat = mat, Model = pm.Mesh, Prop = pm.Node, Was = ModelBuilder.IsFadeShell(was) ? null : was });
             pm.Node.MaterialOverride = mat;
         }
     }

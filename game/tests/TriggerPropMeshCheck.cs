@@ -27,6 +27,8 @@ namespace Ms2Godot.Tests;
 /// <item>A show and a hide with a fade of 10 (1 s) ramp the meshes' alpha (WorldService::FadeEntity, worldservice_1.cpp:8393-8424:
 /// CEntityShower / CEntityHider over the entity's scene graph): at the start a shown node at alpha 0, half way half its
 /// material alpha, at the end the own material back, shown or hidden. The fader is stepped by hand (0.5 s, then 0.6 s).</item>
+/// <item>The same hide and show over meshes a camera fade holds (world/FieldFade's shell as their override) end with no
+/// override, not the shell put back for good.</item>
 /// </list>
 /// MS2_CHECK_FIELD picks another field.
 /// </summary>
@@ -156,6 +158,15 @@ public partial class TriggerPropMeshCheck : Node
         Ramp("show start", mobj, true, 0f);
         Step(0.5f); Ramp("show half", mobj, true, 0.5f);
         Step(0.6f); Ramp("show end", mobj, true, -1f);
+
+        // 4. a trigger fade while a camera fade holds the meshes (world/FieldFade puts its shell on as their override): the
+        // trigger fade takes the mesh over and that fade lets go, so its end leaves no override, not the shell back
+        foreach (var (_, e) in mobj)
+            foreach (var pm in props.MeshesOf(e))
+                if (pm.Node.Mesh?.SurfaceGetMaterial(0) is ShaderMaterial colour)
+                    pm.Node.MaterialOverride = ModelBuilder.FadeShell(ModelBuilder.FadeMaterial(colour, pm.Mesh), pm.Mesh);
+        Send(ids, false, 10); Step(0.5f); Step(0.6f); Ramp("camera fade, hide end", mobj, false, -1f);
+        Send(ids, true, 10); Step(0.5f); Step(0.6f); Ramp("camera fade, show end", mobj, true, -1f);
     }
 
     void Send(List<int> ids, bool show, int fade) => triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(Packet(ids, show, fade)));

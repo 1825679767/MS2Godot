@@ -1195,8 +1195,14 @@ public sealed class ModelBuilder
         var shell = MaterialCopy.Of(fade);
         shell.Shader = FieldVariant("#define BLEND\n#define FADE\n#define SHELL\n", CullDefine(m));
         shell.NextPass = fade;
+        fadeShells.AddOrUpdate(shell, null);
         return shell;
     }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, object> fadeShells = new();
+
+    /// <summary>The material is a <see cref="FadeShell"/>: a fade's own override, which another fade must not put back.</summary>
+    public static bool IsFadeShell(Material m) => m != null && fadeShells.TryGetValue(m, out _);
 
     /// <summary>The faded alpha of <see cref="SetFade(ShaderMaterial, ModelMesh, float, ref int)"/> on the colour pass and
     /// on its depth pass (<see cref="FadeShell"/>).</summary>

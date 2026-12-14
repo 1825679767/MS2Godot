@@ -173,9 +173,6 @@ public sealed class FieldTriggers
 
     // the attached effects of trigger objects without a fade target (an actor, a mesh without draws), by object id
     readonly Dictionary<int, List<Node3D>> attachedOther = new();
-    // the mesh, rope and cube objects drawn as animated props (FieldProps), by object id
-    readonly Dictionary<int, FieldEntity> propDrawn = new();
-    FieldProps props;
 
     /// <summary>
     /// The mesh, rope / ladder and cube objects whose model animates itself are drawn by <paramref name="props"/>
@@ -188,20 +185,15 @@ public sealed class FieldTriggers
     /// </summary>
     public void UseProps(FieldProps props, IEnumerable<FieldEntity> drawnByProps)
     {
-        this.props = props;
         foreach (var e in drawnByProps)
         {
             if (TriggerObjects.KindOf(e.HasMixin) is not (TriggerObjectKind.Mesh or TriggerObjectKind.Rope or TriggerObjectKind.Cube)) continue;
             int id = (int)e.Number("TriggerObjectID");
             if (!entities.TryGetValue(id, out var owner) || owner != e) continue;
-            propDrawn[id] = e;
             var t = meshes[id] = new TriggerFade.Target { Props = props, PropEntity = e };
             if (!e.Bool("IsVisible", true)) TriggerFade.Switch(t, false);
         }
     }
-
-    /// <summary>The trigger object of that id is drawn as an animated prop and shown (true when it is not such a prop).</summary>
-    public bool PropShown(int id) => !propDrawn.TryGetValue(id, out var e) || props.Shown(e);
 
 
     /// <summary>

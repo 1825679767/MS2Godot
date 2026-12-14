@@ -1349,6 +1349,10 @@ public sealed partial class FieldBuilder
                     bool built = shown || IsTriggerDrawn(e);
                     if (me.Particles != null && shown && !asEffect)
                     {
+                        // STILL-OPEN: the client updates a static entity once when it enters the world and again on each
+                        // property change such as IsVisible (scenegraphservice.cpp:849-850, 1261, 1495, 1727), so its particle
+                        // emitters run (eff_light_footprint.nif: the beams PCloud01-08, GitHub issue #134); ours never runs
+                        // them. A separate change: it touches every static particle model.
                         if (IsStatic(e)) StaticParticleModels.Add(e.ModelName);
                         else ParticleEntities.Add((e, me.Particles));
                     }
