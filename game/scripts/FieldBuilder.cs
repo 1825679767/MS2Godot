@@ -2070,15 +2070,22 @@ public sealed partial class FieldBuilder
     /// <summary>
     /// The instancings of static particle models whose shared particle systems run (world/FieldInstancedParticles): a batch
     /// of two or more UseInstancing copies of one model (HardwareInstancingService::BuildInstancings,
-    /// hardwareinstancingservice.cpp:830-904; a batch of one is dropped) that a trigger switches (a trigger mesh, rope or
-    /// cube: its events hide and show copies, which makes the instancing dirty, entityinstancing.cpp:299-366) or whose first
-    /// copy sets UseInstancingUpdate (updated every frame, meshinstancing.cpp:62). The source is updated only then
-    /// (MeshInstancing::UpdateIfVisible, meshinstancing.cpp:114-119), so every other instancing and every lone static
-    /// entity draws no particles (<see cref="StaticParticleModels"/>).
+    /// hardwareinstancingservice.cpp:830-904; a batch of one is dropped) that a trigger mesh or rope switches: its events fade
+    /// the copy (WorldService::FadeEntity, TriggerObjectMesh::vfunc_2 and TriggerObjectRope::vfunc_2,
+    /// triggeractioncli.cpp:643-651, 738-744), which hides and shows it in the instancing and makes the instancing dirty
+    /// (entityinstancing.cpp:299-366). The source's meshes, the particle systems with them, are updated only while it is
+    /// dirty (MeshInstancing::UpdateNodes, meshinstancing.cpp:133-142), so every other instancing and every lone static
+    /// entity draws no particles (<see cref="StaticParticleModels"/>). Not by:
+    /// <list type="bullet">
+    /// <item>a trigger cube: its event sets the entity's IsVisible alone (TriggerObjectCube::vfunc_2, triggeractioncli.cpp:818-822),
+    /// with no fade, so the instancing stays clean;</item>
+    /// <item>UseInstancingUpdate (flag26, meshinstancing.cpp:62): it updates the instancing's root every frame, its copies,
+    /// and not the source's meshes (UpdateNodes, meshinstancing.cpp:133-134).</item>
+    /// </list>
     /// </summary>
-    public List<(EffectScene particles, List<FieldEntity> members, bool everyFrame)> InstancedParticleBatches()
+    public List<(EffectScene particles, List<FieldEntity> members)> InstancedParticleBatches()
     {
-        var result = new List<(EffectScene, List<FieldEntity>, bool)>();
+        var result = new List<(EffectScene, List<FieldEntity>)>();
         foreach (var (model, (particles, ents)) in staticParticles)
         {
             var batches = new Dictionary<(int, int, int, Color, bool, bool), List<FieldEntity>>();
@@ -2092,9 +2099,7 @@ public sealed partial class FieldBuilder
             }
             foreach (var b in order)
             {
-                if (b.Count < 2) continue;
-                bool everyFrame = b[0].Bool("UseInstancingUpdate");
-                if (everyFrame || b.Exists(IsTriggerDrawn)) result.Add((particles, b, everyFrame));
+                if (b.Count >= 2 && b.Exists(IsTriggerMesh)) result.Add((particles, b));
             }
         }
         return result;

@@ -25,7 +25,13 @@ namespace Ms2Godot.Tests;
 /// <item>with no switch the source is not stepped;</item>
 /// <item>with the camera turned away, switches do not step it either;</item>
 /// <item>each system drawn at the copies is keyed, as one draw for every copy, on its bound at the first copy merged with it at
-/// each later copy (NiBound::Merge), and its written offset gives that key.</item>
+/// each later copy (NiBound::Merge), and its written offset gives that key;</item>
+/// <item>every quad drawn at the copies is inside the bound the instancing is culled on (the copies' origins grown by the
+/// systems' reach);</item>
+/// <item>with the camera moved until the copies' origins are outside its view by half the beams' measured reach (their
+/// particles still in it), a hide steps the instancing and the hidden copy is dropped;</item>
+/// <item>with every copy hidden, nothing is drawn and no system keeps a copies key or writes an offset;</item>
+/// <item>every culling box written at the copies changes the system's box (a step that leaves it as it was writes none).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// <para>
@@ -86,6 +92,11 @@ public partial class InstancedParticlesCheck : Node
     double clock, nextSwitch, settleUntil = -1;
     int hiddenId = -1, phase, phaseFrames, switches;
     int stepsAtQuiet, stepsAtAway, drawnPeak, drawnCopies, multipleOk, copyKeys;
+    int stepsAtEdge, drawnAtEdge, edgeHidden = -1;
+    float edgeReach; double edgeAt;
+    long boxWrites0 = -1, boxChanges; int boxSteps0;
+    readonly Dictionary<MultiMeshInstance3D, Aabb> lastBoxes = new();
+    readonly List<(MultiMeshInstance3D node, float offset)> offsets = new();
     bool done;
 
     public override void _Ready()
@@ -152,7 +163,8 @@ public partial class InstancedParticlesCheck : Node
         }
         if (at && shotDist > 0) { cam.LookAtFromPosition(shotAt + new Vector3(0, shotDist * 0.45f, shotDist * 0.9f), shotAt, Vector3.Up); return; }
         if (at) { cam.LookAtFromPosition(centre + new Vector3(0, spread * 0.5f, spread * 0.5f), centre, Vector3.Up); return; }
-        var eye = centre + new Vector3(0, 10, spread + 50);
+        // past every instancing's culling bound (its copies' origins grown by the systems' reach)
+        var eye = centre + new Vector3(0, 10, spread + 50 + Batches().Select(b => b.BoundRadius).DefaultIfEmpty(0).Max());
         cam.LookAtFromPosition(eye, eye + new Vector3(0, 0, 100), Vector3.Up);
     }
 
@@ -201,6 +213,7 @@ public partial class InstancedParticlesCheck : Node
         clock += delta;
         phaseFrames++;
         var batches = Batches().ToList();
+        TrackBoxes(batches);
         switch (phase)
         {
             case 0:   // switching, camera on the footprints, 2 s
@@ -241,10 +254,158 @@ public partial class InstancedParticlesCheck : Node
                     if (steps <= stepsAtAway) fails.Add("camera back: the switched instancing was not stepped");
                     CheckCopyKeys(batches);
                     Report(batches);
+                    edgeReach = CheckReach(batches);
+                    if (fails.Count > 0) { Done(); return; }
+                    EdgeLook(batches.First(b => b.Effect != null), edgeReach);
+                    NextPhase();
+                    edgeAt = clock;
+                }
+                break;
+            case 4:   // camera at the edge: the fades end (SettleSeconds), then one footprint is hidden
+            {
+                var b = batches.First(x => x.Effect != null);
+                if (edgeHidden < 0 && clock - edgeAt >= SettleSeconds)
+                {
+                    stepsAtEdge = b.Steps; drawnAtEdge = b.Drawn;
+                    edgeHidden = ids.First(id => id != hiddenId && triggers.MeshShown(id) == true && copies.ContainsKey(prints[ids.IndexOf(id)]));
+                    triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(packets[edgeHidden].hide));
+                    phaseFrames = 0;
+                }
+                else if (edgeHidden >= 0 && phaseFrames >= 3)
+                {
+                    if (b.Steps <= stepsAtEdge)
+                        fails.Add($"edge: a hide with the copies' origins {edgeReach * 0.5f:0.#} past the view and their beams in it did not step the instancing");
+                    if (b.Drawn != drawnAtEdge - 1) fails.Add($"edge: {b.Drawn} copies drawn after a hide, {drawnAtEdge} before");
+                    GD.Print($"instanced particles check: edge: origins' sphere r {b.OriginsRadius:0.#} out of view by {EdgeDistance(b):0.#}, " +
+                             $"beams' measured reach {edgeReach:0.#}, culling bound r {b.BoundRadius:0.#}; steps {stepsAtEdge} -> {b.Steps}, drawn {drawnAtEdge} -> {b.Drawn}");
+                    Look(true);
+                    foreach (int id in ids)
+                        if (triggers.MeshShown(id) != false) triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(packets[id].hide));
+                    NextPhase();
+                }
+                break;
+            }
+            case 5:   // every footprint hidden: nothing drawn, no copies key, no offset written for the systems
+                if (phaseFrames == 3)
+                {
+                    var b = batches.First(x => x.Effect != null);
+                    if (b.Drawn != 0) fails.Add($"all hidden: {b.Drawn} copies drawn");
+                    offsets.Clear();
+                    foreach (var (node, _, _, _) in b.Effect.QuadSystems()) offsets.Add((node, node.SortingOffset));
+                }
+                else if (phaseFrames == 4)
+                {
+                    // a camera move: a system still keyed would take a new offset
+                    var b = batches.First(x => x.Effect != null);
+                    cam.GlobalPosition += new Vector3(spread * 0.1f, spread * 0.05f, 0);
+                    EffectInstance.AlphaKeys();
+                    var parts = new List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)>();
+                    b.Effect.CopyKeyParts(parts);
+                    if (parts.Count > 0) fails.Add($"all hidden: {parts.Count} systems still keyed at the copies");
+                    var keyed = new List<(GeometryInstance3D node, Vector3 c, float r, Vector3 sortAt, string kind, float[] bound)>();
+                    b.Effect.KeyedDraws(keyed);
+                    if (keyed.Count(k => k.node is MultiMeshInstance3D) > 0) fails.Add($"all hidden: {keyed.Count(k => k.node is MultiMeshInstance3D)} systems still keyed");
+                    foreach (var (node, before) in offsets)
+                        if (node.SortingOffset != before) fails.Add($"all hidden: {node.Name} offset written ({before} -> {node.SortingOffset})");
+                    int hiddenQuads = 0;
+                    foreach (var (node, _, _, _) in b.Effect.QuadSystems())
+                        if (node.Multimesh is { } mm) hiddenQuads += mm.VisibleInstanceCount >= 0 ? Math.Min(mm.VisibleInstanceCount, mm.InstanceCount) : mm.InstanceCount;
+                    if (hiddenQuads != 0) fails.Add($"all hidden: {hiddenQuads} quads drawn");
+                    GD.Print($"instanced particles check: all hidden: {b.Drawn} copies, {hiddenQuads} quads, {parts.Count} copies keys, {offsets.Count} systems' offsets kept");
+                    long boxWrites = EffectInstance.CopyBoxWrites - boxWrites0;
+                    if (boxWrites != boxChanges) fails.Add($"{boxWrites} culling box writes at the copies, {boxChanges} changed a box");
+                    GD.Print($"instanced particles check: culling boxes: {boxWrites} writes, {boxChanges} changes, {batches.Sum(x => x.Steps) - boxSteps0} steps");
                     Done();
                 }
                 break;
         }
+    }
+
+    // each system's culling box at the copies as last seen: a write that changes none is a write the step did not need
+    void TrackBoxes(List<FieldInstancedParticles> batches)
+    {
+        if (boxWrites0 < 0) { boxWrites0 = EffectInstance.CopyBoxWrites; boxSteps0 = batches.Sum(x => x.Steps); }
+        foreach (var b in batches)
+        {
+            if (b.Effect == null) continue;
+            foreach (var (node, _, _, _) in b.Effect.QuadSystems())
+            {
+                if (node.Multimesh is not { } mm) continue;
+                var box = mm.CustomAabb;
+                if (lastBoxes.TryGetValue(node, out var was) && was != box) boxChanges++;
+                lastBoxes[node] = box;
+            }
+        }
+    }
+
+    // every quad drawn at the copies (its mesh's box at its instance transform) against the instancing's culling bound, and
+    // each quad corner's distance from the nearest copy's origin (the beams' measured reach) against the bound's reach
+    float CheckReach(List<FieldInstancedParticles> batches)
+    {
+        float measured = 0;
+        foreach (var b in batches)
+        {
+            if (b.Effect == null) continue;
+            var origins = copies.Where(kv => kv.Value.batch == b).Select(kv => FieldBuilder.ToGodotPoint(kv.Key.Position)).ToArray();
+            var c = b.BoundCentre;
+            float far = 0, near = 0;
+            foreach (var (node, _, _, _) in b.Effect.QuadSystems())
+            {
+                if (node.Multimesh is not { Mesh: { } mesh } mm) continue;
+                int n = mm.VisibleInstanceCount >= 0 ? Math.Min(mm.VisibleInstanceCount, mm.InstanceCount) : mm.InstanceCount;
+                // the instance transforms from the buffer (12 floats of rows, then colour and custom data: 20 a quad)
+                var box = mesh.GetAabb(); var g = node.GlobalTransform; var buf = mm.Buffer;
+                for (int i = 0; i < n && i * 20 + 11 < buf.Length; i++)
+                {
+                    int q = i * 20;
+                    var t = g * new Transform3D(new Vector3(buf[q], buf[q + 4], buf[q + 8]), new Vector3(buf[q + 1], buf[q + 5], buf[q + 9]),
+                                                new Vector3(buf[q + 2], buf[q + 6], buf[q + 10]), new Vector3(buf[q + 3], buf[q + 7], buf[q + 11]));
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var p = t * box.GetEndpoint(k);
+                        far = MathF.Max(far, (p - c).Length());
+                        float d = float.MaxValue;
+                        foreach (var o in origins) d = MathF.Min(d, (p - o).LengthSquared());
+                        near = MathF.Max(near, MathF.Sqrt(d));
+                    }
+                }
+            }
+            float boundReach = b.BoundRadius - b.OriginsRadius;
+            if (far > b.BoundRadius * (1 + 1e-4f))
+                fails.Add($"{b.Name}: a quad {far:0.#} from the copies' centre, culling bound radius {b.BoundRadius:0.#}");
+            if (near > boundReach * (1 + 1e-4f))
+                fails.Add($"{b.Name}: a quad {near:0.#} from its copy's origin, culling bound reach {boundReach:0.#}");
+            GD.Print($"instanced particles check: reach: quads up to {near:0.#} from a copy's origin, bound reach {boundReach:0.#}; " +
+                     $"farthest quad {far:0.#} from the centre, bound radius {b.BoundRadius:0.#}");
+            measured = MathF.Max(measured, near);
+        }
+        return measured;
+    }
+
+    // the camera as Look(true), moved along its right axis until the copies' origins (their bounding sphere) are outside its
+    // left plane by half the beams' reach past them: the copies' particles can be in view, their origins are not
+    void EdgeLook(FieldInstancedParticles b, float reach)
+    {
+        Look(true);
+        if (reach <= 1f) { fails.Add($"edge: beams' measured reach {reach:0.##}"); return; }
+        var right = cam.GlobalBasis.X.Normalized();
+        for (int it = 0; it < 2; it++)
+        {
+            var (n, d) = LeftPlane(b.BoundCentre);
+            float target = -(b.OriginsRadius + reach * 0.5f);
+            cam.GlobalPosition += right * ((d - target) / n.Dot(right));
+        }
+    }
+
+    // how far the copies' origins' sphere is outside the camera's left plane
+    float EdgeDistance(FieldInstancedParticles b) => -LeftPlane(b.BoundCentre).d - b.OriginsRadius;
+
+    (Vector3 n, float d) LeftPlane(Vector3 c)
+    {
+        var m = cam.GetCameraProjection() * new Projection(cam.GlobalTransform.AffineInverse());
+        var p = new Vector4(m.X.W, m.Y.W, m.Z.W, m.W.W) + new Vector4(m.X.X, m.Y.X, m.Z.X, m.W.X);
+        var n = new Vector3(p.X, p.Y, p.Z); float l = n.Length();
+        return (n / l, (n.Dot(c) + p.W) / l);
     }
 
     void NextPhase() { phase++; phaseFrames = 0; }

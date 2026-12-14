@@ -16,9 +16,10 @@ namespace Ms2Godot.World;
 /// </para>
 /// <para>
 /// The source's meshes, the particle systems with them, are updated at the game time only when the instancing is dirty
-/// and its bound is in the frustum: MeshInstancing::UpdateIfVisible and UpdateNodes, meshinstancing.cpp:114-140, run from
-/// HardwareInstancingService::FUN_1413d47b0, hardwareinstancingservice.cpp:610-636. Every frame instead with
-/// UseInstancingUpdate, flag26 (MeshInstancing::Init, meshinstancing.cpp:62).
+/// and its bound is in the frustum: MeshInstancing::UpdateIfVisible and UpdateNodes, meshinstancing.cpp:114-142, run from
+/// HardwareInstancingService::FUN_1413d47b0, hardwareinstancingservice.cpp:610-636. UseInstancingUpdate (flag26,
+/// MeshInstancing::Init, meshinstancing.cpp:62) updates the root every frame, not the source's meshes, so it does not
+/// run them.
 /// </para>
 /// <para>
 /// A copy leaves the instancing and makes it dirty (EntityInstancing::HideEntity, entityinstancing.cpp:299-329) in these cases:
@@ -45,8 +46,9 @@ public sealed partial class FieldInstancedParticles : Node3D
     readonly Transform3D[] delta;      // each copy's transform in the effect's z space (EffectInstance.CopyDelta)
     readonly bool[] inBatch;
     readonly Transform3D[] drawn;      // the copies now in the instancing, for SetCopies
-    readonly bool everyFrame;          // UseInstancingUpdate
-    readonly Vector3 centre; readonly float radius;   // the copies' bounding sphere here, grown by the systems' reach
+    readonly Vector3 centre;           // the centre of the copies' origins here
+    readonly float spread, scale;      // the radius of the copies' origins around it; the largest copy scale
+    float reach;                       // how far the systems reach from a copy's origin here (SystemsReach at the largest scale)
     bool dirty, copiesChanged; ulong last;
 
     /// <summary>Steps taken (each one update of the instancing source), for the scene checks.</summary>
@@ -56,10 +58,14 @@ public sealed partial class FieldInstancedParticles : Node3D
     /// <summary>The copies drawn, as of the last step.</summary>
     public int Drawn { get; private set; }
     public EffectInstance Effect => fx;
+    /// <summary>The bound tested against the frustum, in world space: its centre, the radius of the copies' origins around
+    /// it, and that grown by the systems' reach (checks).</summary>
+    public Vector3 BoundCentre => GlobalTransform * centre;
+    public float OriginsRadius => spread;
+    public float BoundRadius => spread + reach;
 
-    public FieldInstancedParticles(ModelBuilder builder, EffectScene scene, IReadOnlyList<FieldEntity> members, bool everyFrame, int seed)
+    public FieldInstancedParticles(ModelBuilder builder, EffectScene scene, IReadOnlyList<FieldEntity> members, int seed)
     {
-        this.everyFrame = everyFrame;
         int n = members.Count;
         var place = new Transform3D[n];
         for (int i = 0; i < n; i++) place[i] = EffectInstance.Placed(FieldBuilder.ToGodotPoint(members[i].Position), ModelBuilder.ToGodot(members[i].EffectSpace));
@@ -70,10 +76,11 @@ public sealed partial class FieldInstancedParticles : Node3D
             delta[i] = EffectInstance.CopyDelta(place[0], place[i]);
             inBatch[i] = true;
             lo = lo.Min(place[i].Origin); hi = hi.Max(place[i].Origin);
+            var b = place[i].Basis;
+            scale = MathF.Max(scale, MathF.Max(b.X.Length(), MathF.Max(b.Y.Length(), b.Z.Length())));
         }
         centre = (lo + hi) * 0.5f;
-        // the copies' spread plus a margin for the particles around each copy (the systems' quads are drawn where the copy is)
-        radius = (hi - lo).Length() * 0.5f + 5f;
+        spread = (hi - lo).Length() * 0.5f;
         fx = new EffectInstance(scene, builder, 1e7f, seed, cycleLit: true)
         {
             Name = "Particles",
@@ -82,8 +89,9 @@ public sealed partial class FieldInstancedParticles : Node3D
             ProcessMode = ProcessModeEnum.Disabled,
         };
         AddChild(fx);
+        reach = fx.SystemsReach() * scale;
         Copies();
-        SetProcess(everyFrame);
+        SetProcess(false);
     }
 
     /// <summary>Copy <paramref name="i"/> joins (a fade that shows it ended, or a switch) or leaves (a fade that hides it
@@ -110,7 +118,7 @@ public sealed partial class FieldInstancedParticles : Node3D
 
     public override void _Process(double delta)
     {
-        if (!dirty && !everyFrame) { SetProcess(false); return; }
+        if (!dirty) { SetProcess(false); return; }
         if (!InView()) return;
         // the instancing source's meshes take the game time (UpdateNodes(dTime)): the time since its last update
         ulong now = Time.GetTicksUsec();
@@ -119,14 +127,18 @@ public sealed partial class FieldInstancedParticles : Node3D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (copiesChanged) Copies();
         fx.StepBy(dt);
+        reach = fx.SystemsReach() * scale;
         StepTicks += System.Diagnostics.Stopwatch.GetTimestamp() - t0;
         Steps++;
         dirty = false;
-        if (!everyFrame) SetProcess(false);
+        SetProcess(false);
     }
 
     /// <summary>The bounding sphere against the camera's four side planes (CameraMgr::IsSphereInFrustum on the root's world
-    /// bound). Those planes meet at the eye, so a sphere behind the camera fails them too.</summary>
+    /// bound, meshinstancing.cpp:116). Those planes meet at the eye, so a sphere behind the camera fails them too. The
+    /// root's bound merges each copy's world bound, its particle systems' with it (NiMeshHWInstance::UpdateWorldBound,
+    /// NiMeshHWInstance.cpp:70-74): here the copies' origins grown by the systems' reach as of the last step, so a copy
+    /// whose particles are in view while its origin is not still steps the instancing.</summary>
     bool InView()
     {
         var cam = GetViewport()?.GetCamera3D();
@@ -144,6 +156,6 @@ public sealed partial class FieldInstancedParticles : Node3D
     {
         float l = new Vector3(p.X, p.Y, p.Z).Length();
         if (l < 1e-12f) return true;
-        return (p.X * c.X + p.Y * c.Y + p.Z * c.Z + p.W) / l >= -radius;
+        return (p.X * c.X + p.Y * c.Y + p.Z * c.Z + p.W) / l >= -(spread + reach);
     }
 }

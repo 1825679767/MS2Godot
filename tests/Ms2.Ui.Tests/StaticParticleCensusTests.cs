@@ -12,9 +12,11 @@ namespace Ms2.Ui.Tests;
 /// emitter (EffectScene.Load), as FieldBuilder.ParticlesOf keeps them. A static entity is updated only when it enters the
 /// world and on a property change, and an emitter emits nothing on its first update (NiPSEmitParticlesCtlr.cpp:378-386), so
 /// its own particle systems draw nothing. A UseInstancing copy in an instancing of two or more draws the instancing source's
-/// systems instead (EntityInstancing::FUN_1411c58d0, entityinstancing.cpp:226-262), and the source is updated while a hide or
-/// show of a copy makes the instancing dirty (meshinstancing.cpp:114-140; entityinstancing.cpp:299-366), or every frame with
-/// UseInstancingUpdate: FieldBuilder.InstancedParticleBatches. Split here by trigger kind and load visibility. The trigger
+/// systems instead (EntityInstancing::FUN_1411c58d0, entityinstancing.cpp:226-262), and the source's meshes are updated only
+/// while a trigger mesh's or rope's fade of a copy makes the instancing dirty (meshinstancing.cpp:114-142;
+/// entityinstancing.cpp:299-366): FieldBuilder.InstancedParticleBatches. UseInstancingUpdate updates the instancing's root
+/// alone (meshinstancing.cpp:133-134) and a trigger cube sets IsVisible alone (triggeractioncli.cpp:818-822); the run list
+/// counts the instancings they would add ("every frame", "cube only"). Split here by trigger kind and load visibility. The trigger
 /// objects are listed by map and model with their instancing flags ("inst" UseInstancing, "instupd" UseInstancingUpdate). The
 /// footprint model (bg/common/eff_light_footprint.nif) on 02000331 must be among them.
 /// </summary>
@@ -38,7 +40,7 @@ public class StaticParticleCensusTests
         var perMap = new SortedDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         // the instancings FieldBuilder.InstancedParticleBatches runs, by map: model, copies (trigger-switched copies), and why
         var run = new List<string>();
-        int runCopies = 0, notRunInstancings = 0, notRunLone = 0;
+        int runCopies = 0, notRunInstancings = 0, notRunLone = 0, notRunEvery = 0, notRunCube = 0;
         foreach (var x in packs.List(XBlock.Archive))
         {
             if (!x.StartsWith("xblock/", StringComparison.OrdinalIgnoreCase) || !x.EndsWith(".xblock", StringComparison.OrdinalIgnoreCase)) continue;
@@ -94,10 +96,17 @@ public class StaticParticleCensusTests
             }
             foreach (var b in order)
             {
-                int switched = b.Count(x => TriggerObjects.KindOf(x.HasMixin) is TriggerObjectKind.Mesh or TriggerObjectKind.Rope or TriggerObjectKind.Cube);
+                int switched = b.Count(x => TriggerObjects.KindOf(x.HasMixin) is TriggerObjectKind.Mesh or TriggerObjectKind.Rope);
+                int cubes = b.Count(x => TriggerObjects.KindOf(x.HasMixin) is TriggerObjectKind.Cube);
                 bool every = b[0].Bool("UseInstancingUpdate");
                 if (b.Count < 2) { notRunLone++; continue; }
-                if (!every && switched == 0) { notRunInstancings++; continue; }
+                if (switched == 0)
+                {
+                    notRunInstancings++;
+                    if (every) notRunEvery++;
+                    if (cubes > 0) notRunCube++;
+                    continue;
+                }
                 run.Add($"{name} {Path.GetFileName(systems[FieldCollision.NifLlid(b[0])!].Entry)} x{b.Count} ({switched} switched{(every ? ", every frame" : "")})");
                 runCopies += b.Count;
             }
@@ -107,7 +116,7 @@ public class StaticParticleCensusTests
             TestContext.Progress.WriteLine($"  {g}: {count[g]} entities on {where[g].Count} maps ({string.Join(", ", where[g].Take(40))}{(where[g].Count > 40 ? ", ..." : "")}); " +
                                            $"models {string.Join(", ", models[g])}");
         TestContext.Progress.WriteLine($"  trigger objects by map: {string.Join(", ", perMap.Select(kv => $"{kv.Key} x{kv.Value}"))}");
-        TestContext.Progress.WriteLine($"  instancings run: {run.Count}, {runCopies} copies: {string.Join(", ", run)}; not run: {notRunInstancings} instancings nothing switches, {notRunLone} lone or batch-of-one shown entities");
+        TestContext.Progress.WriteLine($"  instancings run: {run.Count}, {runCopies} copies: {string.Join(", ", run)}; not run: {notRunInstancings} instancings no trigger mesh or rope switches ({notRunEvery} every frame, {notRunCube} cube only), {notRunLone} lone or batch-of-one shown entities");
         Assert.That(run.Any(r => r.StartsWith("02000331", StringComparison.OrdinalIgnoreCase) && r.Contains("eff_light_footprint.nif", StringComparison.OrdinalIgnoreCase)), Is.True,
                     "the footprints of 02000331 are not in a run instancing");
         Assert.That(perMap.Keys.Any(k => k.StartsWith("02000331", StringComparison.Ordinal) && k.Contains("eff_light_footprint.nif", StringComparison.OrdinalIgnoreCase)), Is.True,

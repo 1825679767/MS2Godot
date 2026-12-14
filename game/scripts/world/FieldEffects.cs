@@ -96,16 +96,16 @@ public static class FieldEffects
     /// The shared particle systems of the switched instancings of static models (FieldBuilder.InstancedParticleBatches), one
     /// world/FieldInstancedParticles each, with each member entity's batch and copy index in <paramref name="copies"/>.
     /// </summary>
-    public static Node3D BuildInstancedParticles(ModelBuilder builder, List<(EffectScene particles, List<FieldEntity> members, bool everyFrame)> batches,
+    public static Node3D BuildInstancedParticles(ModelBuilder builder, List<(EffectScene particles, List<FieldEntity> members)> batches,
                                                  Dictionary<FieldEntity, (FieldInstancedParticles batch, int copy)> copies)
     {
         var root = new Node3D { Name = "FieldInstancedParticles" };
         int n = 0;
-        foreach (var (scene, members, everyFrame) in batches)
+        foreach (var (scene, members) in batches)
         {
             try
             {
-                var b = new FieldInstancedParticles(builder, scene, members, everyFrame, n) { Name = "Instancing_" + n };
+                var b = new FieldInstancedParticles(builder, scene, members, n) { Name = "Instancing_" + n };
                 root.AddChild(b);
                 for (int i = 0; i < members.Count; i++) copies[members[i]] = (b, i);
                 n++;

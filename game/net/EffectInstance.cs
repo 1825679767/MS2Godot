@@ -2668,6 +2668,35 @@ void fragment() {
     /// <see cref="Placed"/> gives them, under the same parent.</summary>
     public static Transform3D CopyDelta(Transform3D own, Transform3D other) => own.AffineInverse() * other;
 
+    /// <summary>
+    /// How far the particle systems reach from z's origin, in z's units: per system the farthest of its world bound (the key
+    /// bound of the last step; before one, the file's bound at the system node's rest place) and its quads' culling box.
+    /// For an owner that culls the systems drawn at copies on the copies' bound (FieldInstancedParticles): the client's
+    /// instancing root bound merges each copy's world bound, its particle systems' with it (NiMeshHWInstance::UpdateWorldBound,
+    /// NiMeshHWInstance.cpp:70-74). A bound updater system's bound before its first step (no particles yet) is taken as none.
+    /// No engine call.
+    /// </summary>
+    public float SystemsReach()
+    {
+        float reach = 0;
+        foreach (var ps in systems)
+        {
+            if (ps.HasKey) reach = MathF.Max(reach, ps.KeyC.Length() + ps.KeyR);
+            else if (ps.Def.Bound is { Length: >= 4 } b)
+            {
+                var w = Transform3D.Identity;
+                for (int i = ps.Def.Node; i >= 0; i = scene.Nodes[i].Parent) w = rest[i] * w;
+                reach = MathF.Max(reach, (w * new Vector3(b[0], b[1], b[2])).Length() + w.Basis.Column0.Length() * b[3]);
+            }
+            if (ps.HasBox)
+            {
+                Vector3 lo = ps.Box.Position.Abs(), hi = ps.Box.End.Abs();
+                reach = MathF.Max(reach, new Vector3(MathF.Max(lo.X, hi.X), MathF.Max(lo.Y, hi.Y), MathF.Max(lo.Z, hi.Z)).Length());
+            }
+        }
+        return reach;
+    }
+
     /// <summary>z's transform under the effect's parent for an effect at <paramref name="position"/> with
     /// <paramref name="fileSpace"/> (the effect node takes only the position, z the file-space placement).</summary>
     public static Transform3D Placed(Vector3 position, Transform3D fileSpace) => new Transform3D(Basis.Identity, position) * (ZUpT * fileSpace);
