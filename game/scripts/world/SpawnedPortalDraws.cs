@@ -26,7 +26,8 @@ public sealed class SpawnedPortalDraws
     readonly AssetIndex assets;
     readonly Node3D parent;
     readonly Dictionary<LivePortal, EffectInstance> draws = new();
-    readonly Dictionary<string, EffectScene> scenes = new(StringComparer.Ordinal);
+    // loaded scenes by archive and entry: the same entry name may sit in more than one model archive
+    readonly Dictionary<(string Archive, string Entry), EffectScene> scenes = new();
     LivePortals bound;
     int n;
 
@@ -78,8 +79,8 @@ public sealed class SpawnedPortalDraws
         if (entry == null) return;
         try
         {
-            if (!scenes.TryGetValue(entry, out var scene))
-                scenes[entry] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
+            if (!scenes.TryGetValue((archive, entry), out var scene))
+                scenes[(archive, entry)] = scene = EffectScene.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)));
             var fx = new EffectInstance(scene, builder, 1e7f, n, cycleLit: true) { Name = "SpawnedPortal_" + p.Id };
             n++;
             Place(fx, p);
