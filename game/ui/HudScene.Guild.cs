@@ -73,7 +73,7 @@ public partial class HudScene
         book.InformArena = () => GameOptions.Etc.InformGuildArenaMatching;   // CGameOption::GetEtc m_promptArenaJoin
         var checker = CommunityChecker();
         book.CheckName = name => checker.CheckGuildName(name, t.GuildNameLengthMin, t.GuildNameLengthMax, out var msg) == 0 ? null : msg ?? "";
-        book.CheckGradeName = name => checker.CheckGuildGradeName(name, regionNa: false, out var msg) == 0 ? null : msg ?? "";
+        book.CheckGradeName = name => checker.CheckGuildGradeName(name, regionNa: Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA", out var msg) == 0 ? null : msg ?? "";
         book.CheckContent = text => checker.CheckContentText(text, out var msg) == 0 ? null : msg ?? "";
         book.CheckMailTitle = title => checker.CheckMailTitleText(title, out var msg) == 0 ? null : msg ?? "";   // SendGuildMail's ban check
         // CheckName (uihelpers.cpp:873): FUN_140225210(name, message, 0), the long form
@@ -199,6 +199,7 @@ public partial class HudScene
                 ImagePath = (id, code) => Ms2Godot.Net.ProfileImageService.Images.Path(id, code, true),
                 GuildMarkPath = (id, code) => Ms2Godot.Net.ProfileImageService.Marks.Path(id, code, ""),   // FUN_141029590(id, code, "", "")
                 OpenGuildMarkUpload = () => Ugc().OpenGuildMarkUpload(),
+                RegionNA = Ms2.Ui.LobbyFeatures.LocaleOf(assets.Packs) == "NA",   // CFeatureManager::IsRegionNA
                 ExpandWebUrl = url => Ms2Godot.Ui.WebBrowser.Service.ExpandUrlPrefix(url),   // ExpandUrlPrefix(.., "api:/data/guild?guilds=")
                 WebGet = Ms2Godot.Net.WebApiGet.Get,                                          // RequestHistoryGuildMarkToWeb
                 AccumExp = level => t.GuildAccumExp.TryGetValue(level, out var v) ? v : 0,

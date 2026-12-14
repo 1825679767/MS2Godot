@@ -1443,6 +1443,26 @@ public class GuildDialogTests
         Assert.That(asked, Is.Zero);
     }
 
+    /// <summary>CreateManagePage (@0x14196a1b0, uiguilddialog.cpp:1591-1609): in the NA region the edit grade popup's grade name gets maxChars 15 (0xf);
+    /// in the others it is left as the movie has it. A movie without the popup or the input is left alone.</summary>
+    [Test]
+    [GameData]
+    public void TheManagePageLetsTheNaGradeNameTakeFifteenCharacters()
+    {
+        foreach (bool na in new[] { false, true })
+        {
+            var c = Load(InGuild(), before: d => d.RegionNA = na);
+            c.OpenCategoryPage("Manager");
+            Assert.That(c.ManagePage, Is.Not.Null, DataSets.Name);
+            var popup = c.Host.Child("m_editGradePopup", c.ManagePage);
+            var input = popup == null ? null : c.Host.Child("m_gradeName", popup);
+            if (input == null) { Assert.Ignore(DataSets.Name + " has no m_editGradePopup/m_gradeName"); }
+            double max = Rt.ToNumber(c.Host.Get(input, "maxChars"));
+            if (na) Assert.That(max, Is.EqualTo(15), DataSets.Name + " NA");
+            else Assert.That(max, Is.Not.EqualTo(15), DataSets.Name + " not NA keeps the movie's own limit");
+        }
+    }
+
     /// <summary>OnChangeMark (uiguilddialog.cpp:761) opens the guild mark upload (CUgcManager::OpenGuildMarkUpload @0x14187ffe0);
     /// SetGuildMarkIfOpen (:3190) does nothing while the dialog is closed.</summary>
     [Test]

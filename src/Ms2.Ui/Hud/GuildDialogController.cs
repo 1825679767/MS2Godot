@@ -425,13 +425,20 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     }
 
     /// <summary>CreateManagePage (@0x14196a1b0, uiguilddialog.cpp:1591): made now, SetGradeInfo, then the member rows (FUN_141975620).
-    /// STILL-OPEN: in the NA region the edit grade popup's grade name takes 15 characters (SetMaxChars 0xf); the port has no region flag.</summary>
+    /// In the NA region (IsRegionNA) the edit grade popup's grade name takes 15 characters (SetMaxChars 0xf, :1599-1609).</summary>
     void CreateManagePage()
     {
         if (!EnsurePageCreated("guild_manage_page", ref managePage)) return;
         SetGradeInfo();
         BuildMembers();
+        if (RegionNA && Host.Child("m_editGradePopup", managePage) is { } popup && Host.Child("m_gradeName", popup) is { } gradeName)
+            Host.Set(gradeName, "maxChars", (double)NaGradeNameMaxChars);
     }
+
+    /// <summary>CFeatureManager::IsRegionNA: the NA client's grade name allows <see cref="NaGradeNameMaxChars"/> characters.</summary>
+    public bool RegionNA;
+    /// <summary>The NA grade name's SetMaxChars (0xf, uiguilddialog.cpp:1608).</summary>
+    public const int NaGradeNameMaxChars = 15;
 
     /// <summary>The House feature (IsFeatureEnabled 0x5b): both parts of the House page do nothing without it.</summary>
     public const int HouseFeature = 0x5b;
