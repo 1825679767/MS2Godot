@@ -94,6 +94,50 @@ public partial class HudTests
         container.Children.Count(e => Rt.ToString(h.Get(e, "currentLabel")) != "hide");
 
     [Test]
+    public void QuestGuideEntitiesCarryTheQuestsAllianceSymbol()
+    {
+        // EntityTail (questmasktable.cpp:562) and FUN_141aae8d0: "alliance" is GetAllianceSymbol of the quest's alliance, only for a quest with one
+        var (c, state, _) = RecommendGuide();
+        c.AllianceSymbol = a => "sym" + a;
+        c.Table.Quest(11).Alliance = 3;
+        c.Table.Quest(20).Alliance = 2;
+        Assert.That(c.RecommendedEntity(11)["alliance"], Is.EqualTo("sym3"));
+        Assert.That(c.RecommendedEntity(12), Does.Not.ContainKey("alliance"));
+        state.Set(Running(20));
+        Assert.That(c.QuestEntity(Running(20))["alliance"], Is.EqualTo("sym2"));
+        state.Set(Running(10));
+        Assert.That(c.QuestEntity(Running(10)), Does.Not.ContainKey("alliance"));
+    }
+
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void EveryAllianceQuestEntityCarriesTheFameTableSymbol(string env, string region)
+    {
+        // Whole list: every quest with an alliance on this data, its running entity and its recommended entity
+        using var packs = new Ms2.Formats.Pack.PackSet(DataSets.Dir());
+        var table = QuestTable.Load(packs, new[] { "en" }, region, _ => true);
+        var fame = GameTables.Shared(packs, "en").Fame;
+        var state = new RecommendQuests { Level = 99 };
+        var c = new QuestGuideController { Table = table, State = state, FieldId = 2000001, ServerTime = () => 1000, AllianceSymbol = fame.GetSymbol };
+        int withAlliance = 0, symbols = 0;
+        foreach (var d in table.Quests.Where(q => q.Alliance != 0).OrderBy(q => q.Id))
+        {
+            withAlliance++;
+            int id = (int)d.Id;
+            state.List.Clear();
+            state.Set(Running(id));
+            var e = c.QuestEntity(Running(id));
+            Assert.That(e, Does.ContainKey("alliance"), id.ToString());
+            Assert.That(e["alliance"], Is.EqualTo(fame.GetSymbol(d.Alliance)), id.ToString());
+            Assert.That(c.RecommendedEntity(id)["alliance"], Is.EqualTo(fame.GetSymbol(d.Alliance)), id.ToString());
+            if (!string.IsNullOrEmpty(fame.GetSymbol(d.Alliance))) symbols++;
+        }
+        TestContext.WriteLine($"{region}: {withAlliance} quests with an alliance, {symbols} with a symbol");
+        Assert.That(withAlliance, Is.GreaterThan(0));
+    }
+
+    [Test]
     [GameData]
     public void QuestGuideListsTheNextEpicQuestBeforeItIsAccepted()
     {

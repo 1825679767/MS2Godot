@@ -2917,6 +2917,7 @@ public partial class HudScene : Node, IUiStageHost
             MissionName = id => hudModel.Tables.DungeonMissionName(id),
             DungeonGoal = id => hudModel.Tables.DungeonGoal(id),
             CommonText = key => hudModel.Tables.Common(key),
+            AllianceSymbol = alliance => hudModel.Tables.Fame.GetSymbol(alliance),
         };
         questGuideSide.Notice = id => SystemNotice(Ms2.Formats.Text.CommonStringIds.Key(id) ?? "");
         var guideGoto = QuestGoto(() => log.State);

@@ -152,6 +152,8 @@ public partial class HudScene
             ReplaceValueWords = t => tables.ReservedWords.ReplaceValueWords(t, hudModel.HasLocalPlayer ? hudModel.Player.Name : null),
             PlayerName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
             Send = SendQuestRequest,
+            AllianceAcceptable = id => AllianceQuestOpen && allianceQuest.IsAcceptableQuest(id),
+            AllianceCompletable = id => AllianceQuestOpen && allianceQuest.IsCompletableQuest(id),
         };
         var d = questDispatch;
         var talks = storyTalks = StoryTalksFor(live);
