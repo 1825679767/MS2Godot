@@ -3120,8 +3120,8 @@ public partial class LiveSession : Node
     /// FUN_140930ba0's group type (DAT_143ab2888; the room id is kept for the battle records' chaos test), CUIService FUN_141adc400 (uiservice.cpp:1574: each
     /// registered dialog with m_158 set and m_15c clear is opened again, vfunc_61(0) then vfunc_65; this HUD is rebuilt with
     /// the field scene, so its dialogs come back with it, but no dialog registry with those flags exists), and, after either
-    /// outcome, GFxSceneService FUN_1422ba0d0 and SetSubScene(0x6200086) when the instance type (DAT_143ab287c, the entry's
-    /// second byte; the last good entry's after an error) is 0xd have no port here.
+    /// outcome, GFxSceneService FUN_1422ba0d0 have no port here (<see cref="EnterInstanceSubScene"/> does the SetSubScene(0x6200086) when the
+    /// instance type, DAT_143ab287c, the entry's second byte or the last good entry's after an error, is 0xd).
     /// </summary>
     void OnRequestFieldEnter(RequestFieldEnter f)
     {
@@ -3132,6 +3132,7 @@ public partial class LiveSession : Node
             string text = Ms2.Ui.FieldMoveError.Text(f.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey);
             GD.Print($"live: RequestFieldEnter error {f.Error}");
             Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");   // ShowMessageBox(GetFieldMoveErrorMessage(err), 0, 0, L"")
+            EnterInstanceSubScene(entry?.Field);
             return;
         }
         entry = entry with { Field = f };
@@ -3140,6 +3141,7 @@ public partial class LiveSession : Node
         if (taken == Ms2.Ui.FieldEnterResult.LoadingAlready)
         {
             GD.Print($"live: RequestFieldEnter in game: map {f.MapId} is loading already, the load goes on (pos {f.Position} portal {f.Portal})");
+            EnterInstanceSubScene(f);
             return;
         }
         // a new field: no region skill or trigger object survives it (an error or the loading map again keeps the field)
@@ -3155,6 +3157,15 @@ public partial class LiveSession : Node
         GD.Print($"live: RequestFieldEnter in game: map {f.MapId} type {f.FieldType} instance {f.InstanceType}/{f.InstanceId} dungeon {f.DungeonId} pos {f.Position} portal {f.Portal}");
         FieldMoveStarted?.Invoke(f);
         Ms2Godot.World.FieldContents.ServerMove(GetTree(), f.MapId);
+        EnterInstanceSubScene(f);
+    }
+
+    /// <summary>OnRequestFieldEnter's end (scenestategame.cpp:2359-2361), after a good or a refused entry: with the last good entry's instance type
+    /// 0xd the sub scene becomes 0x6200086 (SetSubScene returns at once when it already is). Another sub scene replaces it; the talk and the cut
+    /// scene end for the field's (<see cref="Ms2.Ui.MovieLayers.EnterTalk"/>).</summary>
+    static void EnterInstanceSubScene(RequestFieldEnter lastGood)
+    {
+        if (lastGood is { EntersInstanceSubScene: true }) MovieLayerHost.Layers.EnterSubScene(SubSceneId.InstanceEntry);
     }
 
     /// <summary>

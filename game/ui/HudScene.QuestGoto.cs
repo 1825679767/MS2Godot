@@ -37,7 +37,8 @@ public partial class HudScene
     /// (0x6200041) nor another sub scene (the beauty shop 0x620001f, the UI hide key 0x6200020, the mini games 0x6200022,
     /// <see cref="Ms2.Ui.MovieLayers.InFieldSubScene"/>) is current. A talk that is open when the quest gets ready therefore waits
     /// for its close instead of spending m_78 on a refusal.
-    /// STILL-OPEN: 0x6200086 has no source here yet.</summary>
+    /// 0x6200086 (a squad survival instance, entered by OnRequestFieldEnter, <see cref="Ms2Godot.Net.LiveSession"/>) is another sub scene here
+    /// until a talk, a cut scene or a beauty shop replaces it.</summary>
     bool StoryTalkSubScene() => fieldScene != null && IsInstanceValid(fieldScene) && !worldLoadPending && MovieLayerHost.Layers.InFieldSubScene
                                 && Ms2Godot.Net.LiveSession.Instance?.Cinematic.KeyMode != true;
 
