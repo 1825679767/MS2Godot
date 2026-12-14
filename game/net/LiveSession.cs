@@ -1076,6 +1076,19 @@ public partial class LiveSession : Node
         return result;
     }
 
+    /// <summary>The own worn items a Customize tag hides (Customize::Equipment::HideSlot), the ones <see cref="OwnLook"/> leaves
+    /// out: gear, then the outfit while its period shows it. Null while no slot is hidden.</summary>
+    List<EquipItem> OwnTagged()
+    {
+        var hidden = Me?.HiddenSlots;
+        if (hidden is not { Count: > 0 } || Me.Equips is not { } equips) return null;
+        var outfit = WornEquips.OutfitShown(CodiFeature(), Me.CodiStart, Me.CodiEnd, ServerTime) ? Me.Outfit2 : null;
+        var result = new List<EquipItem>();
+        foreach (var e in equips) if (hidden.Contains(e.Slot)) result.Add(e);
+        if (outfit != null) foreach (var e in outfit) if (hidden.Contains(e.Slot)) result.Add(e);
+        return result;
+    }
+
     /// <summary>The own body's items: <see cref="OwnLook"/> with the craft's gear on top (worn on layer 5 like the held item;
     /// the photo copies and the look of a character take <see cref="OwnLook"/>).</summary>
     IEnumerable<EquipItem> OwnWornWithGear() => Ms2.Ui.CraftGear.With(OwnLook(), ownGear.Gear);
@@ -1110,7 +1123,7 @@ public partial class LiveSession : Node
     void RedressOwn(EquipSlot? force = null)
     {
         if (player == null || !GodotObject.IsInstanceValid(player)) return;
-        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer));
+        Look.PlayerLook.Redress(player, OwnWornWithGear(), force, HeldItem.WornEquip(WornLayer), OwnTagged());
         OwnBuffList?.ApplyAlphaBlending();   // PC::vfunc_127 / vfunc_128's FUN_141656710 (pc.cpp:1410, :1425): the new models take the buff alpha
     }
 

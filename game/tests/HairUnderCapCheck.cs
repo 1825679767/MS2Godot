@@ -21,6 +21,10 @@ namespace Ms2Godot.Tests;
 /// else the hair keeps its own model. Taking the cap off puts the own model back.</item>
 /// <item>the ears (FUN_1411eacf0): the ear item 10500001 under every cap (itemmodel 113) that fits the body: a cap that folds the
 /// ears (a part named _D.nif or an earfold model) draws the ear's _D model, any other cap the own one.</item>
+/// <item>the hidden cap (Customize::Equipment::HideSlot, customize.cpp:1387-1399): each of those caps again with a Customize tag
+/// (passed as tagged, left out of the look). It draws nothing and the hair takes its own model (FUN_1411eb3c0 asks
+/// FUN_1411dc670), but the ear keeps the worn cap's fold: FUN_1411eacf0 finds the cap by FUN_1411e1860(6, 6, 0), which asks
+/// only PC::CanUseItem (pc.cpp:4683, no tag test).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Prints the counts; quits with 0 when every look holds, else 1.
 /// </summary>
@@ -54,7 +58,7 @@ public partial class HairUnderCapCheck : Node3D
         if (hairs.Count == 0) fails.Add("no hair in itemmodel 102");
         if (caps.Count == 0) fails.Add("no cap in itemmodel 113");
         const int Ear = 10500001;
-        int looks = 0, variants = 0, redrawn = 0, own = 0, folded = 0, unfolded = 0, earRedrawn = 0;
+        int looks = 0, variants = 0, redrawn = 0, own = 0, folded = 0, unfolded = 0, earRedrawn = 0, hiddenFolded = 0, hiddenHair = 0;
         var missing = new SortedSet<int>();
 
         foreach (int gender in new[] { 0, 1 })
@@ -112,6 +116,14 @@ public partial class HairUnderCapCheck : Node3D
                         // only the name: a cap that hides parts of the hair (CP hide/cut) draws fewer of its vertices
                         if (got != ownName) fails.Add($"{at}: wears {got}, the client its own {ownName}");
                     }
+                    if (h == hairs.First(x => Fits(x, gender)))
+                    {
+                        // the same cap hidden by a Customize tag: the hair wears its own model (FUN_1411eb3c0 asks FUN_1411dc670)
+                        hiddenHair++;
+                        equip.Reapply(v, worn, tagged: new[] { cap });
+                        await Frame();
+                        if (equip.WornModelName(v, EquipSlot.HR) != ownName) fails.Add($"{at}, cap hidden: wears {equip.WornModelName(v, EquipSlot.HR)}, the client its own {ownName}");
+                    }
                     equip.Reapply(v, worn);
                     await Frame();
                     if (equip.WornModelName(v, EquipSlot.HR) != ownName || Vertices(skel, h) != ownVerts)
@@ -143,6 +155,13 @@ public partial class HairUnderCapCheck : Node3D
                     if (folds) folded++; else unfolded++;
                     if (got != want) fails.Add($"{dir} ear under cap {c}: wears {got}, the client {want}");
                     if (folds && Shape(skel, Ear) != earShape) earRedrawn++;
+                    // the cap hidden by a Customize tag: no cap model, the ear as under the worn cap
+                    equip.Reapply(v, withEar, tagged: new[] { new EquipItem { Id = c, Uid = 9001, Slot = EquipSlot.CP } });
+                    await Frame();
+                    string hiddenGot = equip.WornModelName(v, EquipSlot.ER);
+                    if (hiddenGot != want) fails.Add($"{dir} ear under hidden cap {c}: wears {hiddenGot}, the client {want}");
+                    if (Vertices(skel, c) != 0) fails.Add($"{dir}: hidden cap {c} still draws {Vertices(skel, c)} vertices");
+                    if (folds && hiddenGot == want && want == earFolded) hiddenFolded++;
                 }
                 equip.Reapply(v, withEar);
                 await Frame();
@@ -152,13 +171,14 @@ public partial class HairUnderCapCheck : Node3D
             await Frame();
         }
         GD.Print($"hair under cap: {looks} hair x cap looks ({variants} take the cap's variant, {redrawn} of them drawn "
-            + $"from other geometry, {own} keep their own), ear under {folded} folding caps ({earRedrawn} drawn from the _D geometry) and {unfolded} other caps, {(DateTime.UtcNow - started).TotalSeconds:F0} s");
+            + $"from other geometry, {own} keep their own), ear under {folded} folding caps ({earRedrawn} drawn from the _D geometry, {hiddenFolded} kept folded with the cap hidden) and {unfolded} other caps, {hiddenHair} hair looks under a hidden cap, {(DateTime.UtcNow - started).TotalSeconds:F0} s");
         GD.Print($"hair under cap: {missing.Count} items with no model file in the data: {string.Join(",", missing)}");
         if (looks == 0) fails.Add("no hair x cap look");
         if (variants == 0) fails.Add("no hair took a cap's variant");
         if (redrawn == 0) fails.Add("no hair under a cap was drawn from its variant's geometry");
         if (folded == 0) fails.Add("no cap folded the ears");
         if (earRedrawn == 0) fails.Add("no folded ear was drawn from its _D geometry");
+        if (hiddenFolded == 0) fails.Add("no ear kept its fold under a hidden cap");
     }
 
     /// <summary>The vertices drawn by an item's meshes under the skeleton.</summary>

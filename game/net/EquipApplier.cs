@@ -376,6 +376,10 @@ public sealed partial class EquipApplier
         public CapPlacement Cap;
         /// <summary>The visible item per slot the parts are built from (the worn cap picks the hair, ear and face variants).</summary>
         public List<EquipItem> Shown = new();
+        /// <summary>The cap the ear fold reads while a Customize tag hides it (Customize::Equipment::HideSlot, customize.cpp:1387-1399):
+        /// the tag hides the cap's models, but FUN_1411e1860(6, 6, 0) (equipment.cpp:816-831) asks only PC::CanUseItem (pc.cpp:4683,
+        /// no tag test), so FUN_1411eacf0 (equipment.cpp:2309-2350) still folds the ears by it. Null while no worn cap is hidden.</summary>
+        public EquipItem FoldCap;
         /// <summary>The held item worn on layer 5 (HeldItem.WornEquip), null without one, and the worn right and left hand
         /// types under it (PC::FUN_141655ee0), which PC::FUN_141658150 still reads for the left hand.</summary>
         public EquipItem Held; public int WornRhSubtype, WornLhSubtype;
@@ -416,8 +420,10 @@ public sealed partial class EquipApplier
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
 #endif
 
+    /// <summary>Dresses a body. <paramref name="tagged"/>: the worn items a Customize tag hides (Customize::Equipment::HideSlot), left
+    /// out of <paramref name="items"/>; they draw nothing, but the ear fold still reads a hidden cap (<see cref="BuiltLook.FoldCap"/>).</summary>
     public void Apply(Node3D visual, ModelData body, int gender, IEnumerable<EquipItem> items, Rgba? skinColor = null, Rgba? skinShade = null,
-        EquipItem held = null)
+        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null)
     {
         var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
@@ -431,6 +437,7 @@ public sealed partial class EquipApplier
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
         var list = Drawn(items);
         look.Shown = list;
+        look.FoldCap = FoldCapOf(items, tagged);
         foreach (var item in list) AddPart(look, item);
         Hide(look);
         PlaceCap(look);
@@ -450,7 +457,8 @@ public sealed partial class EquipApplier
     /// is not rebuilt, and the hidden body and item meshes are worked out again from the parts that remain.
     /// <see cref="SlotsRebuilt"/> holds the number of slots rebuilt; false when the character was not applied by this applier.
     /// </summary>
-    public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null)
+    public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
+        IReadOnlyList<EquipItem> tagged = null)
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
@@ -459,6 +467,7 @@ public sealed partial class EquipApplier
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
         look.Shown = list;
+        look.FoldCap = FoldCapOf(items, tagged);
         // a cap or hair put on or off changes the model the hair, the ears and the face wear (FUN_1411e6ab0 runs FUN_1411eacf0 and
         // FUN_1411eb3c0 again): a kept part whose variant changed is rebuilt with the slots that changed
         foreach (var dep in VariantSlots)
@@ -737,6 +746,15 @@ public sealed partial class EquipApplier
     /// types: PC::FUN_141655ee0 (pc.cpp) takes the hand's item of layer 0, else 1, else 2, the first listed here (the gear
     /// is listed by layer, the outfits after it); an empty left hand holds the right hand item whose model has an LH
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
+    /// <summary>The cap FUN_1411e1860(6, 6, 0) finds among the worn items with the Customize-tagged ones back in (the top usable
+    /// cap, <see cref="Drawn"/>'s rule: no cap model groups CP with another slot), when a tag hides it; null without tagged items.</summary>
+    EquipItem FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged)
+    {
+        if (tagged is not { Count: > 0 }) return null;
+        foreach (var it in Drawn(items.Concat(tagged))) if (it.Slot == EquipSlot.CP) return it;
+        return null;
+    }
+
     IEnumerable<EquipItem> WithHeld(BuiltLook look, IEnumerable<EquipItem> items, EquipItem held)
     {
         // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays
@@ -805,8 +823,9 @@ public sealed partial class EquipApplier
     /// The cap, hair and ear are the drawn ones (<see cref="Drawn"/>): FUN_1411e1860(slot, 6, 0) (equipment.cpp:816) takes the
     /// top layer item of the slot that passes CanUseItem, which is the drawn one, as no item model groups CP, HR, ER or FA with
     /// another slot (ItemSlotPickSweepTests), and the hair asks FUN_1411dc670 (no hide tag) of it too.
-    /// STILL-OPEN: a cap hidden by Customize::Equipment::HideSlot is left out of the look (<see cref="WornEquips.Look"/>), while
-    /// the client's ear fold (FUN_1411eacf0, no FUN_1411dc670 check) still reads that cap's fold.
+    /// A cap a Customize tag hides (Customize::Equipment::HideSlot) is left out of the look (<see cref="WornEquips.Look"/>) and
+    /// draws nothing, and the hair takes its own model (FUN_1411eb3c0 asks FUN_1411dc670), but the ear fold has no FUN_1411dc670
+    /// check and still folds by it (<see cref="BuiltLook.FoldCap"/>).
     /// </summary>
     string VariantName(BuiltLook look, EquipItem item, string name)
     {
@@ -821,6 +840,7 @@ public sealed partial class EquipApplier
         if (item.Slot == EquipSlot.HR)
             return Ms2.Ui.Items.CapModelVariant.HairOn(FindItem(item.Id), capIm, forGender, ModelExists) ?? name;
         if (ear == null) return name;
+        if (cap == null && look.FoldCap is { } hiddenCap) { cap = hiddenCap; capIm = FindItem(cap.Id); }
         bool folded = Ms2.Ui.Items.CapModelVariant.EarsFold(hair != null ? FindItem(hair.Id) : null, capIm, cap != null, forGender);
         return Ms2.Ui.Items.CapModelVariant.FoldedOn(name, folded, ModelExists);
     }
