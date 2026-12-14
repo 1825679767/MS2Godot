@@ -24,6 +24,10 @@ public sealed class EnchantScrollDialogController : UiController, IItemScrollSlo
     public override string TypeName => EnchantScrollBook.TypeName;
 
     public const int UiId = EnchantScrollBook.UiId;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     /// <summary>The slot's binding name (GetTypeName, registered by FUN_140cd73b0).</summary>
     public const string Slot = EnchantScrollBook.TypeName;
     /// <summary>EnchantScrollSlot::vfunc_8: ASSlot(2) through FUN_1409c3860 with flags 1; vfunc_0: ASTooltip flags 0x20.</summary>

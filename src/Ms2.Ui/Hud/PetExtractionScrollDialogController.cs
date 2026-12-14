@@ -22,6 +22,10 @@ public sealed class PetExtractionScrollDialogController : UiController, IDragSlo
     public override string TypeName => "PetExtractionScrollDialog";
 
     public const int UiId = 0x4f4a;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     /// <summary>The GemPetSkin feature (FeatureTable id 0x6c) the answer needs.</summary>
     public const int FeatureId = 0x6c;
     /// <summary>Slot's m_nFlags (its tooltip's ASTooltip flags) and its ASSlot build flags (vfunc_8).</summary>

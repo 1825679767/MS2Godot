@@ -110,7 +110,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>A button whose client path sends a request or opens a part not here (by its callback name): OnClickSort,
     /// onClickSlotExpand, onClickOpenBank, onClickItemMerge, onClickItemRemakeOption, onClickItemEnchantTransform,
     /// onClickUnlimitedEnchant (as the movie spells it; compare without case), notifySlotUse (the double click, the preview and the
-    /// right-click modes other than put-on), notifySlotDragEnd (a drop off the bag, a drop from a kind of slot not ported).</summary>
+    /// right-click modes other than put-on).</summary>
     public event Action<string> Button;
 
     /// <summary>m_1f0 (BuildTabList @0x14199d1c0): the tab buttons in order, by name and tab.</summary>
@@ -560,9 +560,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// source's vfunc_10 (pushed again: nothing moves until the server's item packets do). The character window's equip
     /// slot (EquipSlot, FUN_14120d560): <see cref="WornDroppedOnBag"/>. A trade slot: <see cref="ITradeSlotOwner"/>; a gem slot
     /// (with this slot's item): <see cref="IGemSlotOwner"/>; the lock and dismantle slots and a pet bag slot
-    /// (<see cref="IPetSlotOwner"/>, :1261): their owners' hooks. Any other source (the store, fitting doll, pet equip and
-    /// item scroll slot branches) is not ported: raised. A bag move plays
-    /// the item's sound (PlayItemSoundByUid, :1150).
+    /// (<see cref="IPetSlotOwner"/>, :1261): their owners' hooks. The store, fitting doll, item break, pet equip and item scroll
+    /// slot branches (:1171-1286) are the owners' hooks too. Any other source ends in the source slot's vfunc_10 (:1288): pushed
+    /// again. A bag move plays the item's sound (PlayItemSoundByUid, :1150).
     /// </summary>
     public void SlotDroppedOn(string name, string source, IDragSlotOwner sourceOwner)
     {
@@ -616,7 +616,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             sourceOwner.RefreshSlot(source);
         }
         else if (sourceOwner is IItemScrollSlotOwner scroll && scroll.ScrollSlotDroppedOnBag(source)) { }
-        else Button?.Invoke("notifySlotDragEnd");
+        else sourceOwner?.RefreshSlot(source);                              // :1288: the source slot's vfunc_10, pushed again
     }
 
     /// <summary>
@@ -639,7 +639,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>ItemTagKey 0xd8 (CItemDataTable::AddItemTag, itemdatatable.cpp:1459): the stringTag vfunc_26 refuses while the pet dialog is open.</summary>
     public const string PetExpTag = "PetEXP";
     /// <summary>The pet dialog (0x4f38) and the VIP dialog vfunc_26 opens for a VIP item (0x4f1b).</summary>
-    public const int PetDialogId = 0x4f38, VipDialogId = 0x4f1b;
+    public const int PetDialogId = 0x4f38, MyInfoDialogId = 0x2711, VipDialogId = 0x4f1b;
     /// <summary>FUN_141275260(0x88a, 1, 1): common 2186 (commonstringtable.cpp:3799), the guide's item drop limit.</summary>
     public const string ItemDropLimitNotice = "s_tutorial_itemdrop_limit";
     /// <summary>PCBase::FUN_141656a80: the local player's character id (GetBindingOwnerName gives its own name for its binding).</summary>
@@ -945,7 +945,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         int i = args.Length > 0 ? SlotIndexOf(args[0]) : -1;
         int button = args.Length > 1 ? ArgInt(args[1]) : 0;
-        Diag?.Invoke($"slot use: slot {(args.Length > 0 ? args[0] : "-")} index {i} button {button} dialog head {DialogHead()} preview key {ActionKeyDown(0x49406)}");
+        Diag?.Invoke($"slot use: slot {(args.Length > 0 ? args[0] : "-")} index {i} button {button} dialog head {HeadDialog()} preview key {ActionKeyDown(0x49406)}");
         if (i >= 0 && button == 0)
         {
             if (!ShiftHeld()) DoubleClick(i);
@@ -975,8 +975,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// then by FUN_14140d3e0 (<see cref="UseMode"/>): mode 1 is <see cref="TryAddToTrade"/>, mode 6 puts it on, FUN_140a621c0(uid, 0, FUN_1414056b0) =
     /// RequestEquipItem(item, 0, layer, 0) (<see cref="RequestEquip"/>). FUN_1414056b0 (:601): 0 for a non-skin item; a skin
     /// item 1, or with feature 0x8e 2 unless action 0x4940d is held. Mode 7 is <see cref="AddToQuickSlot"/>, mode 12
-    /// <see cref="FindMyInfoDialog"/>'s EquipGem. Mode 15 (FUN_141405440, the UGC item's own dialog) and the other modes are not ported and
-    /// are raised. Mode 16 (the pet dialog leads) uses the pet item (<see cref="UsePetItem"/>).
+    /// <see cref="FindMyInfoDialog"/>'s EquipGem. Mode 5 (the my info dialog on its codi tab) puts it on with layer 1 for a skin item,
+    /// mode 13 adds a score to the play instrument dialog (<see cref="InstrumentDialog"/>) or says why not, mode 15 (FUN_141405440) opens
+    /// the UGC item's rename (<see cref="OpenItemRename"/>), mode 18 gives the extraction dialog its item (<see cref="ExtractionDrop"/>
+    /// with feature 0x8f). Mode 16 (the pet dialog leads) uses the pet item (<see cref="UsePetItem"/>).
+    /// STILL-OPEN: mode 11 (the black market's register page, FUN_1418d0fc0): the head is read and the click does nothing, see <see cref="UseMode"/>.
     /// </summary>
     void RightClick(int i)
     {
@@ -995,6 +998,11 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         if (mode == 17 && RevertSelect != null) { RevertSelect(item); return; }    // case 17: the open merge revert dialog checks and shows it
         if (mode == 7 && AddToQuickSlot != null) { AddToQuickSlot(item); return; }  // case 7: FUN_14092fac0 on the quick slot page
         if (mode == 12 && FindMyInfoDialog != null) { FindMyInfoDialog()?.EquipGem(item, -1, false); return; }   // case 12: EquipGem(item, -1, 0) only with the my info dialog
+        if (mode == 5) { RequestEquip(item, 0, item.Data.HasSkinType ? 1 : 0); return; }   // case 5 (:992-998): bCodi = HasSkin
+        if (mode == 11) return;                                                   // case 11 (:1016-1029): STILL-OPEN, see UseMode
+        if (mode == 13 && InstrumentDialog?.Invoke() is { } play) { AddScoreFromBag(play, item); return; }   // case 13 (:1030-1055)
+        if (mode == 15) { OpenItemRename(item); return; }                          // case 15 (:1068): FUN_141405440
+        if (mode == 18) { if (Feature(0x8f) && ExtractionDrop != null) ExtractionDrop(item.Uid); return; }   // case 18 (:1009-1015)
         if (mode == 14 && PetBagPut != null) { PetBagPut(item); return; }          // case 14 (:1056-1066): into the pet bag
         if (mode == 16)                                                   // case 16 (:1071-1078): no local player 0; a pet item is used
         {
@@ -1003,6 +1011,17 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         }
         if (mode != 6) { Button?.Invoke("notifySlotUse"); return; }
         RequestEquip(item, 0, PutOnLayer(item));
+    }
+
+    /// <summary>Case 13 (invenslot.cpp:1030-1055): a score item is added to the play instrument dialog when none of the errors holds, in
+    /// this order: an empty custom score (s_item_err_cannot_play_instrument_empty_custom), no use left (..._none_count), the score page
+    /// not shown (..._now), the item not usable (s_item_err_cannot_invaild_item); not a score item: s_item_err_cannot_play_instrument.
+    /// An error is a system notice, else AddScore.</summary>
+    void AddScoreFromBag(PlayInstrumentDialogController play, Item item)
+    {
+        string error = play.AddScoreError(item);
+        if (error == null) play.AddScore(item);
+        else SystemNotice?.Invoke(Model.Tables.Common(error) ?? error);
     }
 
     /// <summary>FUN_1414056b0 (invenslot.cpp:601), the right click's layer for putting <paramref name="item"/> on: 0 for a non-skin
@@ -1044,13 +1063,16 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// shop dialog 0x4e3b is open, else nothing; type 0x13 does nothing; others pass FUN_14140dea0 and go to <see cref="UseItemSkill"/>.
     /// TryUseItem's use cooldown (FUN_141409060, box 0x55) is <see cref="CanUseItem"/>'s first check.
     /// The PC bang (0xe2), VIP, wedding and owner-bind (0xfe) checks of FUN_14140dea0 read <see cref="UsePc"/> (<see cref="UseChecks"/>).
-    /// STILL-OPEN: the cube craft placement (MyPC FUN_141659690). Without the wearer's record the requirement checks are skipped.
+    /// First of all (invenslot.cpp:773-779): while the cube craft holds a lift (pc.cpp:1854 FUN_141659690: GetCubeCraft()->m_nMode == 2) a double click
+    /// on any bag item confirms the placement (Unk_PCCubeCraft::ConfirmPlacement, <see cref="ConfirmCubePlacement"/>) and does nothing else.
+    /// Without the wearer's record the requirement checks are skipped.
     /// </summary>
     void DoubleClick(int i)
     {
         if (Model == null || !Model.HasLocalPlayer || View?.ItemAt(View.Tab, i) is not { } e) return;
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return;
+        if (HoldsCubeLift?.Invoke() == true) { ConfirmCubePlacement?.Invoke(); return; }
         var d = item.Data;
         if (d.IsScoreItem && OpenMusicScore != null) { OpenMusicScore(item); return; }
         // invenslot.cpp:780-795: a cube texture item without a ugc id (CItem::HasUgcId: the look's m_n18 > 0) whose look is in state 2
@@ -1302,7 +1324,9 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <see cref="OwnUseFunctions"/> has its own handler (raised); else FUN_140a63880 = <see cref="RequestUseItem"/>(uid, "").
     /// Nothing is used up here: the server's item packets do.
     /// The function shutdown list (ShutdownFunctionItem()->IsShutdown of the item id) refuses with notice 0x2f7 before FUN_140a661e0.
-    /// STILL-OPEN: the item sound.
+    /// No item sound: the client's UseItem (@0x140d1bd60) calls none. PlayItemSound* is called from the bag slot's drops
+    /// (invenslot.cpp:1150, :1201), the lapenshard and pet slots, the trade slot (trademanagerex_2.cpp:65, :151), the message box and the
+    /// auto use option dialog (uiitemautouseoptiondialog.cpp:327), never from a use.
     /// </summary>
     internal bool UseItem(Item item, bool confirmed)
     {
@@ -1531,10 +1555,20 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<TradeBook> Trade = () => null;
     /// <summary>The npc shop dialog (0x4e3b, Unk_BreakDialog&lt;UIShopDialog&gt;): its controller while it is open, else null.</summary>
     public Func<Shop.ShopController> Shop = () => null;
-    /// <summary>The id of the dialog at the head of DAT_143af2258 (the open dialogs that take a right-clicked item), 0
-    /// with none. The host gives <see cref="TradeBook.DialogId"/> while the trade dialog is open, or
-    /// <see cref="Shop.ShopController.UiId"/> while the shop is open.</summary>
-    public Func<int> DialogHead = () => 0;
+    /// <summary>A test's own head of DAT_143af2258; null = the model's list of the open dialogs that register (m_164,
+    /// <see cref="UiModel.OpenDialogHead"/>), the latest opened or raised.</summary>
+    public Func<int> DialogHead;
+
+    int HeadDialog() => DialogHead != null ? DialogHead() : Host?.Model.OpenDialogHead ?? 0;
+    /// <summary>Unk_ImGetDialog&lt;UIPlayInstrumentDialog&gt;(0x4eec) of case 13: the open play instrument dialog, else null.</summary>
+    public Func<PlayInstrumentDialogController> InstrumentDialog;
+    /// <summary>GetItemUseDialog&lt;UIItemExtractionScrollDialog&gt;(0x4f49)->FUN_140e4a920(uid) of case 18: gives the open extraction
+    /// dialog the item; null while it is not open.</summary>
+    public Action<long> ExtractionDrop;
+    /// <summary>FUN_141659690 (pc.cpp:1854): the cube craft holds a lift (mode 2); a double click then confirms the placement.</summary>
+    public Func<bool> HoldsCubeLift;
+    /// <summary>Unk_PCCubeCraft::ConfirmPlacement of the active craft (invenslot.cpp:777). Unset: raised, nothing sent.</summary>
+    public Action ConfirmCubePlacement;
     /// <summary>The bank at the head of the dialogs (0x4e47): its CStore::Allowed (FUN_14140d3e0's mode 3 test).</summary>
     public Func<Item, bool> BankAllowed = _ => true;
     /// <summary>InvenSlot::vfunc_14 case 3: the right-clicked item goes to the bank. Null: raised, not sent.</summary>
@@ -1939,7 +1973,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
 
     /// <summary>
     /// InvenSlot::vfunc_0 (ITooltip, invenslot.cpp:1507): none for an empty cell, an unknown item or no local player. An
-    /// ItemExchangeScroll item shows its exchange result (CItemExchangeScrollTable) instead: not ported, none here. Else the
+    /// ItemExchangeScroll item shows its exchange result instead (<see cref="ExchangeScrollTooltip"/>). Else the
     /// worn item it is compared with (FUN_14140c030: MyPC::FUN_14152e2f0); none when that is the item itself. ASTooltip(the
     /// player, 0x80, 2).FUN_1409e13a0(worn, item), then SetEnablePutonBoth("", vfunc_22) and, the slot being enabled (the
     /// ctor's SetEnabled(true), invenslot.cpp:630), SetEnablePreviewBoth(none, item). Use mode 2 (an item the open
@@ -1958,13 +1992,23 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         var item = ToItem(e, Model.Tables.Items);
         if (item == null) return null;
         if (UseMode(item, true) == 2) SetCursor?.Invoke(SellCursor);     // an item the open shop buys: the sell cursor
-        if (item.Data.FunctionName == "ItemExchangeScroll") return null;
+        if (item.Data.FunctionName == "ItemExchangeScroll") return ExchangeScrollTooltip(item);
         var record = Wearer?.Invoke();
         var equipment = WornEquipment.Of(record, Model.Tables.Items);
         var worn = equipment?.ForCompare(item, Model.Tables.ItemModels, ShiftHeld());
         if (worn != null && worn.Uid == item.Uid) return null;
+        var tip = NewTooltip(0x80, record, equipment);
+        if (!tip.FillCompare(worn, item)) return null;
+        tip.SetEnablePutonBoth("", UseHint(item));
+        tip.SetEnablePreviewBoth(null, item);
+        return tip.Data;
+    }
+
+    /// <summary>ASTooltip(the player, flags, 2) with the owner's wear and count sources.</summary>
+    ItemTooltip NewTooltip(int flags, PcInfo record, WornEquipment equipment)
+    {
         Skills.SlotWorld world = null;                                    // built once per hover, on the first count
-        var tip = new ItemTooltip(Model, 0x80)
+        return new ItemTooltip(Model, flags)
         {
             Owner = record != null ? (record.CharacterId, record.Name) : null,
             Localize = Localize,
@@ -1974,9 +2018,26 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
             ShiftHeld = ShiftHeld,
             OwnedCount = id => (world ??= SlotWorld?.Invoke())?.CountById(id) ?? 0,
         };
-        if (!tip.FillCompare(worn, item)) return null;
-        tip.SetEnablePutonBoth("", UseHint(item));
-        tip.SetEnablePreviewBoth(null, item);
+    }
+
+    /// <summary>
+    /// The ItemExchangeScroll branch of InvenSlot::vfunc_0 (invenslot.cpp:1523-1553):
+    /// the scroll's row of CItemExchangeScrollTable (itemExchangeScrollTable.xml) names the item it exchanges for. That item (CItem
+    /// FUN_14052b130, the row's id and rank) is the left tooltip with flags 0x800 and the scroll the right one with 0x80,
+    /// SetEnablePutonBoth("", common 0x75a) and SetItemEquipBoth(s_word_compose_result, ""). None without a row or when the result
+    /// item is unknown.
+    /// </summary>
+    AsTooltip ExchangeScrollTooltip(Item scroll)
+    {
+        var row = Model.Tables.ExchangeScroll(scroll.ItemId);
+        if (row == null) return null;
+        var result = Item.Create(Model.Tables.Items, row.Exchange.Id, row.Exchange.Rank);
+        if (result == null) return null;
+        var record = Wearer?.Invoke();
+        var tip = NewTooltip(0x800, record, WornEquipment.Of(record, Model.Tables.Items));
+        if (!tip.FillCompare(result, scroll, 0x800, 0x80)) return null;
+        tip.SetEnablePutonBoth("", Model.Tables.Common(0x75a));
+        tip.SetItemEquipBoth(Model.Tables.Common("s_word_compose_result") ?? "", "");
         return tip.Data;
     }
 
@@ -1988,11 +2049,12 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// the click (TryAddToTrade then says why). With no ported dialog at the head only the last part runs: 15 for a UGC
     /// item whose look state is 2 (CItem::FUN_140525fc0, CUgcItemLook::FUN_140893520), 6 an equipment item
     /// (CItemData::FUN_14053cbc0), 7 a quick slot item (FUN_14053e460), 12 a gem, else 0.
-    /// STILL-OPEN: the other dialogs of the list.
+    /// The head is <see cref="UiModel.OpenDialogHead"/>, the dialog opened or raised last of those that register (UIDialog m_164). The
+    /// mode 4 test (FUN_14140d350, fitting doll) is not read: its two answers differ only in the hint (0 against 4), and mode 4 has no hint.
     /// </summary>
     internal int UseMode(Item item, bool hint)
     {
-        int head = DialogHead();
+        int head = HeadDialog();
         if (head == TradeBook.DialogId)
             return CanTradeItem(item, out _) ? 1 : hint ? 0 : 1;
         if (head == Ms2.Ui.Shop.ShopController.UiId)
@@ -2008,9 +2070,18 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         // 0x4f3d (invenslot.cpp:2024): 17 for the click and for a hint the dialog accepts; a refused hint falls through
         if (head == ItemMergeRevertDialogController.UiId && (!hint || RevertCheck(item) == ItemMergeRevertDialogController.CheckOk))
             return 17;
+        if (head == ItemExtractionScrollDialogController.UiId) return 18;     // 0x4f49 (invenslot.cpp:1998)
+        // 0x4e97 (:2002-2008): 11 for the click; for a hint only with the register page selected. STILL-OPEN: the register page
+        // is not told here, so no hint and no register (the click's CanRegisterToBlackMarket, FUN_1418d0fc0 -> setRegisterItem)
+        if (head == BlackMarketDialogController.UiId) return hint ? 0 : 11;
+        // 0x4eec (:2009-2015): 13 for a score item that is not an empty custom score, else 0 for the hint and 13 for the click
+        if (head == PlayInstrumentDialogController.UiId)
+            return item.Data.IsScoreItem && !PlayInstrumentDialogController.IsEmptyCustomScore(item) ? 13 : hint ? 0 : 13;
         // 0x4f38, the pet dialog (:2015-2021): 16 for a pet item, else 14 while the pet inventory has slots
         if (head == PetDialogId && item.Data.IsPetItem) return 16;
         if (head == PetDialogId && PetBagSlots() > 0) return 14;
+        // 0x2711 (:2032-2039): 5 for an equip item with a skin on the codi tab (1) of the open dialog, feature 0x8e
+        if (head == MyInfoDialogId && Feature(0x8e) && item.Data.Type == 1 && item.Data.HasSkinType && FindMyInfoDialog?.Invoke() is { Tab: 1 }) return 5;
         var d = item.Data;
         if (item.Record is { HasUgc: true, Ugc.State: 2 }) return 15;
         if (d.Type == 1) return 6;

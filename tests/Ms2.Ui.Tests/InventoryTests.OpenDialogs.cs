@@ -1,0 +1,176 @@
+using Ms2.Formats.Pack;
+using Ms2.Net.Packets;
+using Ms2.Ui.Hud;
+using Ms2.Ui.Items;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>The right click's use mode follows the head of s_openDialogs (DAT_143af2258, uidialog.cpp:59; FUN_14140d3e0,
+/// invenslot.cpp:1957-2050): the dialogs that register (UIDialog m_164) are listed at their open, moved to the head by a click
+/// on them (vfunc_78, :812-815) and removed at their close (FUN_141924190, :384-388). Cases 5, 13, 15 and 18 of vfunc_14
+/// (needs MS2_DATA).</summary>
+public partial class InventoryTests
+{
+    const int WearId = 11400001, SkinWearId = 11400021;
+
+    static UiHost LoadShared(UiController c, UiModel m)
+    {
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
+        p.StageW = 1280; p.StageH = 720;
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, m);
+        Assert.That(h.Load(), Is.True, c.Movie + ": " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 6; i++) p.Tick();
+        return h;
+    }
+
+    [Test]
+    [GameData]
+    public void TheOpenDialogListHeadIsTheLastOpenedOrRaisedAndClosingRemovesIt()
+    {
+        Packs();
+        var model = NewModel();
+        Assert.That(model.OpenDialogHead, Is.EqualTo(0), "no dialog open");
+        var lockDialog = new ItemLockDialogController();
+        var revert = new ItemMergeRevertDialogController();
+        LoadShared(lockDialog, model);
+        Assert.That(model.OpenDialogHead, Is.EqualTo(ItemLockDialogController.UiId), "uidialog.cpp:589 AddHead");
+        LoadShared(revert, model);
+        Assert.That(model.OpenDialogHead, Is.EqualTo(ItemMergeRevertDialogController.UiId));
+        lockDialog.BringToFront();
+        Assert.That(model.OpenDialogHead, Is.EqualTo(ItemLockDialogController.UiId), "vfunc_78: MoveToHead");
+        lockDialog.Close();
+        Assert.That(model.OpenDialogHead, Is.EqualTo(ItemMergeRevertDialogController.UiId), "FUN_141924190: RemoveAt(Find)");
+        revert.Close();
+        Assert.That(model.OpenDialogHead, Is.EqualTo(0));
+    }
+
+    [Test]
+    [GameData]
+    public void ADialogThatDoesNotRegisterLeavesTheListAlone()
+    {
+        Packs();
+        var model = NewModel();
+        var (_, c, _) = Load(model);
+        Assert.That(c.ListedType, Is.EqualTo(0), "the inventory's constructor does not set m_164");
+        Assert.That(model.OpenDialogHead, Is.EqualTo(0));
+    }
+
+    /// <summary>A bag holding one item at slot 0 of its tab, shown.</summary>
+    (UiHost, InventoryController) OneItemBag(UiModel model, EquipItem rec)
+    {
+        var book = new ItemBook { TabOf = id => id / 10000000, BaseSlots = _ => 48 };
+        book.Apply(new ItemMessage.LoadTab(rec.Id / 10000000, new[] { rec }));
+        var (h, c, _) = Load(model, book);
+        c.ShowTab(rec.Id / 10000000);
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
+        return (h, c);
+    }
+
+    static EquipItem Wear(int id, long uid) => new() { Id = id, Uid = uid, InventorySlot = 0, Amount = 1, Rarity = 1 };
+
+    /// <summary>Case 15 (invenslot.cpp:1068): a UGC item whose look state is 2 opens the item rename box (FUN_141405440).</summary>
+    [Test]
+    [GameData]
+    public void ARightClickOnAUgcItemOfStateTwoOpensTheRenameBox()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var rec = Wear(WearId, 60);
+        rec.HasUgc = true; rec.Ugc = new UgcLook { ItemName = "Custom", Flag30 = 1, State = 2 };
+        var (_, c) = OneItemBag(model, rec);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        c.InventoryClosed = () => false;
+        var item = c.FindItem(60);
+        Assert.That(c.UseMode(item, false), Is.EqualTo(15));
+        c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(WearId), 1 });
+        Assert.That(boxes, Has.Count.EqualTo(1), "the rename box");
+        Assert.That(boxes[0].ArgLong(0, 0), Is.EqualTo(60L));
+    }
+
+    /// <summary>Case 18 (invenslot.cpp:1009-1015): with the extraction dialog at the head and feature 0x8f, the item goes into it.</summary>
+    [Test]
+    [GameData]
+    public void WithTheExtractionDialogAtTheHeadARightClickDropsTheItemIntoIt()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Wear(WearId, 61));
+        var dropped = new List<long>(); c.ExtractionDrop = dropped.Add;
+        var item = c.FindItem(61);
+        Assert.That(c.UseMode(item, false), Is.EqualTo(6), "no dialog: the equip put on");
+        model.ListOpenDialog(ItemExtractionScrollDialogController.UiId);
+        Assert.That(c.UseMode(item, false), Is.EqualTo(18));
+        Assert.That(c.UseMode(item, true), Is.EqualTo(18), "the hint too (:1998)");
+        model.FeatureEnabledByName = null; model.Features.Remove(ItemExtractionScrollDialogController.FeatureId);
+        c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(WearId), 1 });
+        Assert.That(dropped, Is.Empty, "without feature 0x8f nothing");
+        model.Features.Add(ItemExtractionScrollDialogController.FeatureId);
+        c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(WearId), 1 });
+        Assert.That(dropped, Is.EqualTo(new[] { 61L }));
+    }
+
+    /// <summary>The black market dialog at the head (0x4e97, :2002-2008): 11 for the click, nothing for the hint.</summary>
+    [Test]
+    [GameData]
+    public void WithTheBlackMarketAtTheHeadTheClickIsMode11AndTheHintIsNone()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Wear(WearId, 62));
+        var item = c.FindItem(62);
+        model.ListOpenDialog(BlackMarketDialogController.UiId);
+        Assert.That((c.UseMode(item, false), c.UseMode(item, true)), Is.EqualTo((11, 0)));
+    }
+
+    /// <summary>Case 5 (invenslot.cpp:992-998, :2032-2039): the my info dialog at the head, on its tab 1, with feature 0x8e: a skin
+    /// equip item's right click puts it on with layer 1 (bCodi = HasSkin); the plain mode 6 would pick layer 2.</summary>
+    [Test]
+    [GameData]
+    public void WithTheMyInfoDialogOnItsCodiTabASkinItemIsPutOnAsCodi()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true; model.Player.Name = "Tester";
+        model.FeatureEnabledByName = null; model.Features.Add(0x8e);
+        if (model.Tables.Items.Get(SkinWearId) is not { HasSkinType: true }) Assert.Ignore("no known skin item");
+        var (_, c) = OneItemBag(model, Wear(SkinWearId, 63));
+        c.Wearer = () => new PcInfo { Level = 50, JobGroup = 10, Equips = Array.Empty<EquipItem>() };
+        var sent = new List<(long, byte, byte)>(); c.View.RequestEquip = (u, s, m) => sent.Add((u, s, m));
+        var item = c.FindItem(63);
+        var info = new MyInfoController { Record = () => new PcInfo { IsLocal = true, JobGroup = 10, Equips = Array.Empty<EquipItem>() }, Inventory = c.View };
+        LoadShared(info, model);
+        c.FindMyInfoDialog = () => info;
+        Assert.That(info.Tab, Is.EqualTo(0));
+        Assert.That(model.OpenDialogHead, Is.EqualTo(0x2711), "the my info dialog registers");
+        Assert.That(c.UseMode(item, false), Is.EqualTo(6), "tab 0: the plain put on");
+        info.OnCallback("onChangeTab", new object[] { 1 });
+        Assert.That(c.UseMode(item, false), Is.EqualTo(5));
+        c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(SkinWearId), 1 });
+        Assert.That(sent.Select(s => s.Item3), Is.EqualTo(new byte[] { 1 }), "layer 1");
+    }
+
+    /// <summary>Case 13 (invenslot.cpp:1030-1055) with the play instrument dialog at the head: a bag item that is no score says why.</summary>
+    [Test]
+    [GameData]
+    public void WithTheInstrumentDialogAtTheHeadAnItemThatIsNoScoreSaysWhy()
+    {
+        Packs();
+        var model = NewModel(); model.HasLocalPlayer = true;
+        if (model.Tables.Items.Get(WearId) == null) Assert.Ignore("no known equipment item");
+        var (_, c) = OneItemBag(model, Wear(WearId, 64));
+        var notices = new List<string>(); c.SystemNotice += notices.Add;
+        var play = new PlayInstrumentDialogController();
+        c.InstrumentDialog = () => play;
+        model.ListOpenDialog(PlayInstrumentDialogController.UiId);
+        var item = c.FindItem(64);
+        Assert.That(c.UseMode(item, false), Is.EqualTo(13));
+        Assert.That(c.UseMode(item, true), Is.EqualTo(0), "the hint of a non-score item");
+        c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(WearId), 1 });
+        Assert.That(model.Tables.Common("s_item_err_cannot_play_instrument"), Is.Not.Empty);
+        Assert.That(notices, Is.EqualTo(new[] { model.Tables.Common("s_item_err_cannot_play_instrument") }));
+    }
+}

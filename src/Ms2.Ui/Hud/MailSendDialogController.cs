@@ -28,6 +28,10 @@ public sealed class MailSendDialogController : UiController
     protected override bool TweenEnabled => false;
 
     public const int UiId = 0x4e4a;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     /// <summary>The notices: an empty title, an empty content, the limits (s_mail_error_sendmail), the content limit input.</summary>
     public const int EmptyTitleNotice = 0x247, EmptyContentNotice = 0x248, LimitNotice = 0x244, LimitInputNotice = 0x256;
     /// <summary>OnSend's limits.</summary>

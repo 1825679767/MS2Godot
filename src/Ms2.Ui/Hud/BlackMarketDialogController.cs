@@ -32,6 +32,8 @@ public sealed class BlackMarketDialogController : UiController, IBlackMarketDial
     public override string TypeName => "BlackMarketDialog";
     /// <summary>The UI id (eUI_4e97).</summary>
     public const int UiId = 0x4e97;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uiblackmarketdialog.cpp:104)
 
     public BlackMarketBook Book { get; }

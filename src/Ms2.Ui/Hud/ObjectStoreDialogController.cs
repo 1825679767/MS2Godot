@@ -23,6 +23,10 @@ public sealed class ObjectStoreDialogController : StoreDialogController
     public override string TypeName => "ObjectStoreDialog";
 
     public new const int UiId = 0x4e78;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public new const string Bag = "ObjectStoreDialog";
 
     protected override int DialogId => UiId;

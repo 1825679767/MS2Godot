@@ -5654,9 +5654,10 @@ public partial class HudScene : Node, IUiStageHost
         // the trade path (InvenSlot::TryAddToTrade): the open trade dialog heads the right-click dialogs (DAT_143af2258)
         c.Trade = () => TradeOpen ? trade.Book : null;
         c.Shop = () => ShopOpen ? shop : null;
-        // the client's head is the latest opened dialog (DAT_143af2258.GetHead(), invenslot.cpp:1961), no fixed order; the dialogs
-        // here are not told apart by open time, so the check order below is ours
-        c.DialogHead = () => TradeOpen ? Ms2.Ui.TradeBook.DialogId : ShopOpen ? Ms2.Ui.Shop.ShopController.UiId : StoreOpen ? Ms2.Ui.Hud.StoreDialogController.UiId : FittingDollOpen ? Ms2.Ui.Hud.FittingDollDialogController.UiId : ItemLockOpen ? Ms2.Ui.Hud.ItemLockDialogController.UiId : ItemBreakOpen ? Ms2.Ui.Hud.ItemBreakDialogController.UiId : ItemEnchantOpen ? Ms2.Ui.Hud.ItemEnchantDialogController.UiId : ItemRevertOpen ? Ms2.Ui.Hud.ItemMergeRevertDialogController.UiId : ItemRemakeOpen ? Ms2.Ui.Hud.ItemRemakeOptionDialogController.UiId : 0;
+        c.InstrumentDialog = () => InstrumentOpen ? instrumentDialog : null;
+        c.ExtractionDrop = uid => { if (ItemExtractionScrollOpen) itemExtractionScroll.Drop(uid); };
+        c.HoldsCubeLift = () => Ms2Godot.Net.LiveSession.Instance?.CubeCraft.Current is { HoldsLift: true };
+        c.ConfirmCubePlacement = () => Ms2Godot.Net.LiveSession.Instance?.ConfirmPlacement();
         c.BankAllowed = item => store?.Storable(item) ?? true;       // the open bank heads the right-click dialogs (0x4e47)
         c.BankDeposit = item => store?.DepositFromInventory(item);
         c.FittingDollEquip = item => fittingDoll?.EquipFromInventory(item);

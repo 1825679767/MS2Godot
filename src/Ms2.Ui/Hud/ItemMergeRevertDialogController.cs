@@ -25,6 +25,10 @@ public sealed class ItemMergeRevertDialogController : UiController, IItemScrollS
     public override string TypeName => "ItemMergeRevertDialog";
 
     public const int UiId = 0x4f3d;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     /// <summary>ItemScrollSlot's flags (m_nFlags(1)) and its tooltip's (ASTooltip 0x20).</summary>
     public const int SlotFlags = 1, TooltipFlags = 0x20;
 

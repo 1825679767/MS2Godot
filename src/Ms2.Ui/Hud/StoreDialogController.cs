@@ -29,6 +29,10 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     public override string TypeName => "StoreDialog";
 
     public const int UiId = 0x4e47;
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+
+    public override int ListedType => UiId;
     public const string Bag = "StoreDialog";
     /// <summary>The flags StoreSlot::vfunc_8 (@0x14180ab10) builds its ASSlot(2) with.</summary>
     public const int SlotFlags = 0x1c01f;

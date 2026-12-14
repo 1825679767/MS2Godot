@@ -22,6 +22,9 @@ namespace Ms2.Ui.Hud;
 /// </remarks>
 public sealed class FishingBookController : UiController
 {
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs (vfunc_48 0x4ee6).</summary>
+    public override int ListedType => 0x4ee6;
+
     public override string TypeName => "FishingBookDialog";          // GetTypeName (@0x140f412e0)
     public override string Movie => "uifishingbookdialog";
     protected override string EntityMethod => "setFisher";

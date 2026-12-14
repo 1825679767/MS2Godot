@@ -131,6 +131,29 @@ public sealed class UiModel
     /// compares a dialog's key with it.</summary>
     public string TopLayer;
 
+    readonly List<int> openDialogs = new();   // s_openDialogs (DAT_143af2258, uidialog.cpp:59): the head is the last element
+
+    /// <summary>s_openDialogs.GetHead() (invenslot.cpp:1961): the type of the dialog opened or raised last among those that
+    /// register (UIDialog m_164), 0 for an empty list.</summary>
+    public int OpenDialogHead => openDialogs.Count == 0 ? 0 : openDialogs[^1];
+
+    internal void ListOpenDialog(int type) => openDialogs.Add(type);
+
+    /// <summary>CAtlList::Find searches from the head: the head-most entry of the type moves to the head (MoveToHead).</summary>
+    internal void RaiseOpenDialog(int type)
+    {
+        int at = openDialogs.LastIndexOf(type);
+        if (at < 0) return;
+        openDialogs.RemoveAt(at);
+        openDialogs.Add(type);
+    }
+
+    internal void UnlistOpenDialog(int type)
+    {
+        int at = openDialogs.LastIndexOf(type);
+        if (at >= 0) openDialogs.RemoveAt(at);
+    }
+
     /// <summary>The rest exp bonus in percent shown in the exp tooltip: a client constant (ClientConstants m_6b00) / 100.
     /// The constant's key in the client's tables is not identified yet; 100 until it is.</summary>
     public int RestExpRatePercent = 100;

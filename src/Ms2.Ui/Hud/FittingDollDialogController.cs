@@ -23,6 +23,8 @@ public sealed record FittingDollView(int ItemId, bool Skin, int Gender);
 public sealed class FittingDollDialogController : UiController, IFittingDollSlotOwner
 {
     public const int UiId = 0x4e77;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     /// <summary>CanWearEquipment's code for the confirm box having been asked.</summary>
     public const int ConfirmAsked = 0x16;
     /// <summary>CanWearEquipment's code with no doll, no player or no plot.</summary>

@@ -24,6 +24,8 @@ public sealed class ItemSocketScrollDialogController : UiController, IItemScroll
 
     /// <summary>vfunc_48 (@0x140f688b0).</summary>
     public const int UiId = 0x4f10;
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs.</summary>
+    public override int ListedType => UiId;
     /// <summary>m_strSlot: "{0}.slot" of the type name (the constructor).</summary>
     public const string Slot = "ItemSocketScrollDialog.slot";
     /// <summary>ItemScrollSlot's CreateItemInfoSlot icon type (1) and tooltip flags (0x20).</summary>

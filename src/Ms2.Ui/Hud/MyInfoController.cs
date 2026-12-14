@@ -41,6 +41,11 @@ public interface IGemSlotOwner
 
 public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOwner, IMessageBoxListener
 {
+
+    /// <summary>UIDialog m_164 = 1: registers in s_openDialogs (vfunc_48 0x2711).</summary>
+
+    public override int ListedType => 0x2711;
+
     public override string Movie => "uimyinfodialog";
     protected override string EntityMethod => "setTodayMemo";
     public override string TypeName => "MyInfoDialog";
