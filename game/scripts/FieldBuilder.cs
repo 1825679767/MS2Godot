@@ -556,13 +556,15 @@ public sealed partial class FieldBuilder
     /// path tracer (<paramref name="traced"/>) and with the cycle (the raster's lamp grid, LampGrid) are the lit parts' emission
     /// and surface read (<see cref="PartsEmit"/>); their cycle and lit meshes only for the path tracer. Under the path tracer
     /// (<paramref name="traced"/>) a model the effect runtime plays is left out (<see cref="NightLamps.LightsTracer"/>) and
-    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it.
+    /// counted in <see cref="NightLampEffects"/>; the raster's lamp grid keeps it. On the raster a lava or fluid surface tile
+    /// (<see cref="NightLamps.SurfaceTile"/>) is no candidate, counted in <see cref="NightLampTiles"/>.
     /// </summary>
     internal IEnumerable<int> AddNightLamps(IEnumerable<FieldEntity> entities, bool traced)
     {
         var lamps = new List<NightLamps.Lamp>();
         NightLampGlows = 0;
         NightLampEffects = 0;
+        NightLampTiles = 0;
         long ticks = 0, bytes = 0;
         foreach (var e in entities)
         {
@@ -570,6 +572,8 @@ public sealed partial class FieldBuilder
             if (!e.Bool("IsVisible", true) || Ms2.Ui.FieldCollision.NifLlid(e) is not { } llid) continue;
             var (archive, entry) = assets.Resolve(llid);
             if (!string.Equals(archive, NightGlow.Archive, StringComparison.OrdinalIgnoreCase)) continue;
+            // a lava or fluid surface tile glows on its own glow map and gives the raster no light (NightLamps.SurfaceTile)
+            if (!traced && NightLamps.SurfaceTile(e, entry)) { NightLampTiles++; continue; }
             bool lamp = NightGlow.LampModel(archive, entry);
             // the prep's workers read it (the pass runs after StartPrep): wait for them, a frame at a time
             if (entry != null && !models.ContainsKey(llid))
@@ -791,8 +795,9 @@ public sealed partial class FieldBuilder
     internal float FreezeAt = -1f;
 
     /// <summary>How many night lamp lights <see cref="AddNightLamps"/> added, of how many candidates (lamps and glowing
-    /// objects), how many candidates were glowing objects and how many already had a field light.</summary>
-    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit, NightLampEffects;
+    /// objects), how many candidates were glowing objects and how many already had a field light; how many lava or fluid surface
+    /// tiles the raster left out.</summary>
+    internal int NightLampsAdded, NightLampCandidates, NightLampGlows, NightLampOwnLit, NightLampEffects, NightLampTiles;
 
     /// <summary>The day and night cycle runs on this field (set on the main thread before <see cref="StartPrep"/>): only then
     /// does a model read mark its lamp parts (<see cref="NightGlow.Mark"/>); the prep workers read this copy, never the

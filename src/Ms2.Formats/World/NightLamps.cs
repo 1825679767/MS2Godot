@@ -382,6 +382,22 @@ public static class NightLamps
     /// GMS2 data; NightLampsCensusTests).</summary>
     public static bool LightsTracer(FieldEntity e, string archive, ModelData model) => !e.PlaysAsEffect(archive, model);
 
+    /// <summary>Whether entity <paramref name="e"/> (its map model <paramref name="entry"/>) is a lava or fluid surface tile: a
+    /// fluid block (CubeType "Fluid": the lava, the radioactive and toxic pools), a fluid model placed as ground
+    /// (ks_fluid_liquid_a02), or a lava ground block (ca_ground_lava_*). Such a tile glows on its own glow map, as in the
+    /// client, which gives a field no light from it; on the raster it is no glowing object (FieldBuilder.AddNightLamps). The
+    /// lava fields place hundreds of them side by side (02000010: 394 of its 401 lamp candidates, each lighting its
+    /// neighbours one block away), and at night the lamp grid summed them over the lava and the rock around it: the lava
+    /// floor washed out to flat yellow, the rock sides red, and the grid's cell edges showing as bright lines across the tiles.
+    /// </summary>
+    public static bool SurfaceTile(FieldEntity e, string entry)
+    {
+        if (string.Equals(e.Get("CubeType"), "Fluid", StringComparison.OrdinalIgnoreCase)) return true;
+        if (entry == null) return false;
+        var name = Path.GetFileNameWithoutExtension(entry.AsSpan());
+        return name.Contains("_fluid_", StringComparison.OrdinalIgnoreCase) || name.Contains("_ground_lava_", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>At most <paramref name="cap"/> of <paramref name="free"/> for the path tracer, picked as <see cref="Spread"/>
     /// with each lamp's distance weighted by its reach: the square root of its traced light's power at full dimmer
     /// (<see cref="Power"/>, the distance at which it lights a surface by a given amount), the median reach for a lamp whose
