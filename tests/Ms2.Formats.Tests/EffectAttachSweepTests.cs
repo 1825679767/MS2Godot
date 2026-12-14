@@ -213,7 +213,7 @@ public class EffectAttachSweepTests
     /// rows (GMS2: one item/... file per item), the tool itemPreset redirect, &lt;effect characterIdle&gt;, and the ItemModel's
     /// slot assets (itemmodel/{id / 100000}.xml, GMS2 itempreset/...) in the Item pack.
     /// </summary>
-    sealed class ItemModels
+    internal sealed class ItemModels
     {
         const string ItemArchive = "Resource/Model/Item";
         readonly PackSet packs;

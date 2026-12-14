@@ -85,6 +85,14 @@ public sealed class EquipApplier
     Ms2.Formats.World.EffectTable effects;
     readonly List<Ms2.Formats.World.EffectPart> idleParts = new();
     public int IdleEffects, IdleEffectsOpen;
+    /// <summary>Swoosh and chaoslight parts of item idle effects made since start (<see cref="StripOrLight"/>).</summary>
+    public int IdleSwooshes, IdleChaosLights;
+    /// <summary>The object kind of the characters this applier builds, which their item effects carry (FUN_141203660,
+    /// equipmodel.cpp:1271: the owner's vfunc_58, MyPC 1 at mypc.cpp:1247, PCBase 3 at pcbase.cpp:1092); a swoosh reads
+    /// it for the frame-rate step drop (<see cref="SwooshEffect.Make"/>).</summary>
+    public int OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterMyPc;
+    // the effect nif scenes a swoosh part's nifPath names, from the process's model cache
+    readonly Dictionary<string, EffectScene> fxScenes = new(StringComparer.Ordinal);
 
     /// <summary>
     /// The item model of an item: itemdata/{id / 100000}.xml can name another item's model (tool itemPreset, as the
@@ -1039,9 +1047,8 @@ public sealed class EquipApplier
     /// with none the part hangs on the bound node (FUN_14154c260, :1130-1134).
     /// The item data has no nif part of attach type 0 or with applyNodeTransform="false" in either slot, and no sound part
     /// (a census of every item's four idle names, both data sets); such a part is counted open (IdleEffectsOpen).
-    /// STILL-OPEN: the swoosh parts (restore data: 10 in slot 0, 35 in slot 1) and chaoslight parts (4 in slot 1) are not made: their
-    /// makers (SwooshEffect.Make, ChaosLightEffect.Make) take the effect service's step, the owner's kind and the effect scene
-    /// cache, which the combat layer holds and this applier does not.
+    /// The swoosh parts (the seahorse and rudolph hats, the moon rabbit and valentine capes, the khanjar daggers) and the
+    /// chaoslight parts (four guide weapons' battle stance) are made as for any target (<see cref="StripOrLight"/>).
     /// </summary>
     void PlayIdleEffects(Node3D visual, BuiltLook look, IEnumerable<EquipItem> items)
     {
@@ -1084,7 +1091,7 @@ public sealed class EquipApplier
     {
         if (look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id && p.FxOwnerGraph)
             CharacterEffectOf(model, look, item, xml, itemNodes, SlotPrefix(item.Id));
-        else SlotEffectOf(look, item, xml);
+        else SlotEffectOf(model, look, item, xml);
     }
 
     /// <summary>
@@ -1094,14 +1101,26 @@ public sealed class EquipApplier
     /// self nodes and their subtree can match (the frozen hat's "Bip01 Head", a body bone, does not), and with no match the
     /// part hangs on the attach node itself.
     /// </summary>
-    void SlotEffectOf(BuiltLook look, EquipItem item, string xml)
+    void SlotEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml)
     {
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         string prefix = SlotPrefix(item.Id);
         var owner = look.Parts.TryGetValue(item.Slot, out var p) && p.Item.Id == item.Id ? p : null;
-        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+        var all = effects.Get(xml);
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
+            if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
+            {
+                // no attach node: no target (the client defers the slot until the model loads)
+                if (owner?.FxParent == null || !GodotObject.IsInstanceValid(owner.FxParent)) { IdleEffectsOpen++; continue; }
+                var host = SlotHost(owner, prefix);
+                Node3D[] within = owner.FxBones != null && GodotObject.IsInstanceValid(owner.FxBones)
+                    ? new Node3D[] { owner.FxBones, owner.FxBone == null ? owner.FxParent : host }
+                    : new Node3D[] { owner.FxBone == null ? owner.FxParent : host };
+                StripOrLight(all, part, model, host, within, prefix);
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
             bool mesh = part.AttachKind == 2;
             if (!mesh && (!part.AttachToNode || !part.ApplyNodeTransform) || mesh && !part.ApplyNodeTransform) { IdleEffectsOpen++; continue; }
@@ -1197,9 +1216,16 @@ public sealed class EquipApplier
         if (string.IsNullOrEmpty(xml)) return;
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         prefix ??= CharacterPrefix(item.Id);
+        var all = effects.Get(xml);
         // a random part makes one child (CRandomEffect::vfunc_3, randomeffectparam.cpp:143-178)
-        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(effects.Get(xml), 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
+        foreach (var part in Ms2.Formats.World.EffectRandom.PlayList(all, 0, Ms2.Formats.World.EffectRandom.Tick, idleParts))
         {
+            if (part.TypeId is Ms2.Formats.World.EffectSkipTable.TypeSwoosh or Ms2.Formats.World.EffectSkipTable.TypeChaosLight)
+            {
+                // bound to the owner's graph: the trail nodes are looked up in all of it
+                StripOrLight(all, part, model, model, null, prefix);
+                continue;
+            }
             if (part.Type != "nif" || string.IsNullOrEmpty(part.FilePath)) continue;
             string name = part.ParentNode ?? "";
             if (part.AttachKind == 2 && part.ApplyNodeTransform)
@@ -1322,6 +1348,43 @@ public sealed class EquipApplier
             itemNodes ??= NodeNamesOf(look);
             CharacterEffectOf(model, look, item, names.Character(inBattle), itemNodes);
         }
+    }
+
+    /// <summary>
+    /// A swoosh or chaoslight part of an item idle effect, made as the effect service makes it for any target (CreateEffect,
+    /// effectservice.cpp:288-345: CSwooshEffect::vfunc_3, swoosheffectparam.cpp:284-345; ChaosLightEffect::vfunc_3,
+    /// uichaoslightdialog.cpp:349) with the owner's kind (<see cref="OwnerKind"/>). The swoosh's two trail nodes are looked up
+    /// by name under the bound node (GetObjectByName): <paramref name="within"/> for slot 0 (the item's attach node: its own
+    /// skeleton and what hangs on its self nodes), the character's whole graph for slot 1. The chaoslight lights the owner's
+    /// character meshes whatever the bound node is (its vfunc_3 takes the owner's nodes). The node is put under
+    /// <paramref name="under"/> named with the effect's prefix, so the slot's release frees it with the nif parts.
+    /// STILL-OPEN: CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is not run for item idle
+    /// parts, as it is not for their nif parts: the applier has no eye; a swoosh made out of view keeps drawing.
+    /// </summary>
+    void StripOrLight(IReadOnlyList<Ms2.Formats.World.EffectPart> all, Ms2.Formats.World.EffectPart part, Node3D model, Node3D under, IReadOnlyList<Node3D> within, string prefix)
+    {
+        Node3D made;
+        if (part.TypeId == Ms2.Formats.World.EffectSkipTable.TypeSwoosh)
+        {
+            made = SwooshEffect.Make(all, part, model, OwnerKind, mb, Scene, within);
+            if (made != null) IdleSwooshes++;
+        }
+        else
+        {
+            made = ChaosLightEffect.Make(part, model.GetParentOrNull<Node3D>() ?? model);
+            if (made != null) IdleChaosLights++;
+        }
+        if (made == null) return;
+        made.Name = (prefix + made.Name + under.GetChildCount()).ValidateNodeName();
+        under.AddChild(made);
+    }
+
+    /// <summary>An effect nif's scene (a swoosh's nifPath), shared through the process's model cache.</summary>
+    EffectScene Scene(string nifPath)
+    {
+        string entry = nifPath.Replace('\\', '/').ToLowerInvariant();
+        if (fxScenes.TryGetValue(entry, out var sc)) return sc;
+        return fxScenes[entry] = CombatLayer.SharedScene(packs, mb, entry, NifCache.CacheClass.DependTime, null, "item idle effect scene");
     }
 
     /// <summary>One nif part of an item effect built and hung under <paramref name="parent"/> (in a SeparateNode when its

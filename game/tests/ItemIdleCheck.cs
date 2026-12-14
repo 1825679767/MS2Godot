@@ -129,6 +129,95 @@ public partial class ItemIdleCheck : Node
         await Anchors(packs, mb, md, fails);
         await EffectTextureSources(packs, mb, md, fails);
         WorkerLookupKeepsOutOfEffectBuilds(packs, mb, fails);
+        await Strips(packs, mb, md, fails);
+        await Crowd(packs, mb, md, fails);
+    }
+
+    /// <summary>Four players wearing the swoosh hat, cape and dagger: the equip cost of each (after one warm-up equip loads the
+    /// scenes) and the main thread's bytes per frame while their swooshes run (no allocation per frame).</summary>
+    async System.Threading.Tasks.Task Crowd(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
+    {
+        var wear = new[]
+        {
+            new EquipItem { Id = 11304807, Uid = 11304807, Slot = EquipSlot.CP }, new EquipItem { Id = 11850165, Uid = 11850165, Slot = EquipSlot.MT },
+            new EquipItem { Id = 13100013, Uid = 13100013, Slot = EquipSlot.RH },
+        };
+        var warm = mb.Build(md, "Male"); AddChild(warm);
+        new EquipApplier(packs, mb).Apply(warm, md, 0, wear);
+        await Settle();
+        warm.Free();
+        var crowd = new Node3D { Name = "crowd" }; AddChild(crowd);
+        var models = new List<Node3D>();
+        for (int i = 0; i < 4; i++) { var m = mb.Build(md, "Male"); crowd.AddChild(m); models.Add(m); }
+        var applier = new EquipApplier(packs, mb);
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var m in models) applier.Apply(m, md, 0, wear);
+        sw.Stop();
+        long equipBytes = GC.GetAllocatedBytesForCurrentThread() - b0;
+        await ToSignal(GetTree().CreateTimer(0.5), SceneTreeTimer.SignalName.Timeout);
+        int swooshes = crowd.FindChildren("itemfx_*", "", true, false).OfType<SwooshEffect>().Count();
+        ulong f0 = Engine.GetProcessFrames();
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        int laid0 = SwooshEffect.Laid;
+        await ToSignal(GetTree().CreateTimer(2.0), SceneTreeTimer.SignalName.Timeout);
+        long frameBytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+        ulong frames = Engine.GetProcessFrames() - f0;
+        int laid = SwooshEffect.Laid - laid0;
+        crowd.Free();
+        GD.Print($"item idle crowd: 4 equips {sw.Elapsed.TotalMilliseconds / 4:0.00} ms, {equipBytes / 4 / 1024.0:0.0} KB each; {swooshes} swooshes, " +
+            $"{laid} strips laid over {frames} frames, {(frames == 0 ? 0 : frameBytes / (double)frames):0.0} B/frame");
+        if (swooshes == 0 || laid == 0) fails.Add($"crowd: {swooshes} swooshes, {laid} strips laid");
+    }
+
+    /// <summary>
+    /// The swoosh and chaoslight parts of item idle effects are made as for any target (EquipApplier.StripOrLight), items of
+    /// both data sets: a hat's slot 1 swoosh whose trail nodes are an effect nif's (rudolph hat), a cape's slot 1 swoosh
+    /// (moon rabbit cape), a cape's slot 0 swoosh on its own kfm bones (valentine cape) and a dagger's slot 0 swoosh on the
+    /// nif hung on its Point01 (khanjar): each swoosh finds both trail nodes and lays a strip. A guide weapon's battle stance
+    /// chaoslight puts its layers on the owner's meshes in the stance only. Before, no such node was made.
+    /// </summary>
+    async System.Threading.Tasks.Task Strips(PackSet packs, ModelBuilder mb, Ms2.Formats.Model.ModelData md, List<string> fails)
+    {
+        var rows = new (int Id, EquipSlot Slot, string Prefix, bool Stance)[]
+        {
+            (11304807, EquipSlot.CP, "c", false), (11850165, EquipSlot.MT, "c", false),
+            (11820023, EquipSlot.MT, "i", false), (13100013, EquipSlot.RH, "i", true),
+        };
+        int laid0 = SwooshEffect.Laid;
+        var report = new List<string>();
+        foreach (var (id, slot, prefix, stance) in rows)
+        {
+            var owner = new Node3D { Name = $"owner_{id}" }; AddChild(owner);
+            var m = mb.Build(md, "Male"); owner.AddChild(m);
+            var applier = new EquipApplier(packs, mb);
+            if (stance) EquipApplier.SetBattleStance(m, true);
+            applier.Apply(m, md, 0, new[] { new EquipItem { Id = id, Uid = id, Slot = slot } });
+            await Settle();
+            await ToSignal(GetTree().CreateTimer(0.4), SceneTreeTimer.SignalName.Timeout);
+            var made = m.FindChildren($"itemfx_{id}_{prefix}_*", "", true, false).OfType<SwooshEffect>().ToList();
+            if (made.Count == 0) fails.Add($"item {id}: no swoosh made (applier made {applier.IdleSwooshes}, open {applier.IdleEffectsOpen})");
+            else if (made.Any(s => !s.Tracking)) fails.Add($"item {id}: {made.Count(s => !s.Tracking)} of {made.Count} swooshes found no trail nodes");
+            report.Add($"{id}:{made.Count}");
+            owner.Free();
+        }
+        if (SwooshEffect.Laid == laid0) fails.Add("no item swoosh laid a strip");
+
+        const int Guide = 18100030;
+        var o = new Node3D { Name = $"owner_{Guide}" }; AddChild(o);
+        var w = mb.Build(md, "Male"); o.AddChild(w);
+        var ap = new EquipApplier(packs, mb);
+        ap.Apply(w, md, 0, new[] { new EquipItem { Id = Guide, Uid = Guide, Slot = EquipSlot.RH } });
+        await Settle();
+        int outOf = w.FindChildren($"itemfx_{Guide}_c_*", "", true, false).OfType<ChaosLightEffect>().Count();
+        EquipApplier.SetBattleStance(w, true);
+        await Settle();
+        await ToSignal(GetTree().CreateTimer(0.15), SceneTreeTimer.SignalName.Timeout);   // its start delay is 0.05 s, its life 0.41 s
+        var lights = w.FindChildren($"itemfx_{Guide}_c_*", "", true, false).OfType<ChaosLightEffect>().ToList();
+        int layers = lights.Sum(l => l.LayerCount);
+        if (outOf != 0 || lights.Count == 0 || layers == 0) fails.Add($"guide weapon {Guide}: chaoslights out of the stance {outOf}, in it {lights.Count} with {layers} layers");
+        o.Free();
+        GD.Print($"item idle: swooshes {string.Join(" ", report)}, laid {SwooshEffect.Laid - laid0}; guide chaoslights {lights.Count}, layers {layers}");
     }
 
     /// <summary>

@@ -274,7 +274,7 @@ public class EffectRandomTests
     [TestCase("scripts/world/GroundEffects.cs", "public void Play(string effectFile, Vector3 at, float yawRadians)", "EffectRandom.PlayList(")]
     [TestCase("scripts/world/TaxiStations.cs", "void Play(string xml, Vector3 at, bool keep)", "EffectRandom.PlayList(")]
     [TestCase("net/EquipApplier.cs", "void CharacterEffectOf(Node3D model, BuiltLook look, EquipItem item,", "EffectRandom.PlayList(")]
-    [TestCase("net/EquipApplier.cs", "void SlotEffectOf(BuiltLook look, EquipItem item, string xml)", "EffectRandom.PlayList(")]
+    [TestCase("net/EquipApplier.cs", "void SlotEffectOf(Node3D model, BuiltLook look, EquipItem item, string xml)", "EffectRandom.PlayList(")]
     [TestCase("net/RemoteLayer.Casts.cs", "void OnSkillUse(SkillUse u)", "EffectRandom.Tick = unchecked((uint)u.Serial)")]
     [TestCase("net/ReplayField.cs", "void OnSkillUse(SkillUse u)", "EffectRandom.Tick = unchecked((uint)u.Serial)")]
     // FUN_141bd1200 (worldservice_1.cpp:6153-6160) finds MyPC, PC, CNpc and CPet: an npc's or field pet's cast sets the tick too
