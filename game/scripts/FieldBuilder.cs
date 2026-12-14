@@ -1186,6 +1186,7 @@ public sealed partial class FieldBuilder
         int kept = 0;
         for (int i = 0; i < sc.Meshes.Count; i++) { at[i] = sc.Meshes[i].Master ? kept : -1; if (sc.Meshes[i].Master) sc.Meshes[kept++] = sc.Meshes[i]; }
         sc.Meshes.RemoveRange(kept, sc.Meshes.Count - kept);
+        sc.Lines.Clear();   // the entity's line list meshes draw with its other meshes (BuildLineMesh), not again here
         foreach (var d in sc.Systems)
             for (int g = 0; g < d.MasterMeshes.Length; g++)
                 for (int j = 0; j < d.MasterMeshes[g].Length; j++) d.MasterMeshes[g][j] = at[d.MasterMeshes[g][j]];

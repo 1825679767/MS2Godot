@@ -1058,9 +1058,10 @@ void fragment() {
             GlowTwin(ms);
             meshes.Add(ms);
         }
-        // a line list mesh (EffectScene.Lines: the spotlight proxy's outline) draws as the field draws one
+        // a line list mesh (EffectScene.Lines: a portal's proxy outline) draws as the field draws one
         // (ModelBuilder.BuildLineMesh), at its node's rest place. STILL-OPEN: a line mesh under a keyed, billboard or
-        // culled node keeps that rest place; the one placed (the spotlight proxy) has none
+        // culled node keeps that rest place; the two placed (the portal models spotlight.nif and triggerproxy_sound.nif) have
+        // none, only unplaced tool models do (billboard: ambientlight.nif, pointlight.nif, selectgizmo.nif)
         foreach (var (lm, node) in scene.Lines)
         {
             var w = Transform3D.Identity;
