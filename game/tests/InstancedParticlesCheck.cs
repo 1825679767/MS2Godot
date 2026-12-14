@@ -23,7 +23,9 @@ namespace Ms2Godot.Tests;
 /// <item>beams are drawn, once at each shown footprint (a multiple of the copies drawn);</item>
 /// <item>a hidden footprint leaves its instancing;</item>
 /// <item>with no switch the source is not stepped;</item>
-/// <item>with the camera turned away, switches do not step it either.</item>
+/// <item>with the camera turned away, switches do not step it either;</item>
+/// <item>each system drawn at the copies is keyed, as one draw for every copy, on its bound at the first copy merged with it at
+/// each later copy (NiBound::Merge), and its written offset gives that key.</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
 /// <para>
@@ -34,26 +36,46 @@ namespace Ms2Godot.Tests;
 /// primitives, main-thread bytes per frame, and the instancings' steps and step µs per frame. MS2_IPC_OFF=1 builds the
 /// field without the instancings (every static particle entity not run, as before them), the baseline the "on" run is
 /// compared with. MS2_IPC_SHOT=&lt;png path&gt; saves the view at the end of the "on" window, with the camera
-/// MS2_IPC_SHOT_DIST units from the copies' centre (default as the perf windows).
+/// MS2_IPC_SHOT_DIST units from the copies' centre (default as the perf windows), or from footprint n with MS2_IPC_SHOT_AT=n, or from an exact camera with MS2_IPC_CAM=&lt;eye x,y,z,forward x,y,z,up x,y,z,fov&gt; (Godot
+/// axes, for example a client frame's view), and with MS2_IPC_ORDER=early|late the copies' particle systems drawn first or last, or =bound the same paused frame shot
+/// in the shared key's order, first, last, split per copy (each copy's systems as draws of their own on their own keys; the
+/// alpha-sorted multimesh planes so; both, the client's form) and the key's again (ForceOrder). Before the shot the switching stops, the
+/// footprint last hidden is shown again and the fades are left to end, so every switched mesh is shown in both modes.
 /// </para>
 /// </summary>
 public partial class InstancedParticlesCheck : Node
 {
     const int Window = 300, Warmup = 60;
+    const double SettleSeconds = 3;   // longer than the switches' fades
     static readonly string Perf = System.Environment.GetEnvironmentVariable("MS2_IPC_PERF") ?? "";
     static readonly bool Off = System.Environment.GetEnvironmentVariable("MS2_IPC_OFF") == "1";
     static readonly string Shot = System.Environment.GetEnvironmentVariable("MS2_IPC_SHOT") ?? "";
+    static readonly int[] Orders = System.Environment.GetEnvironmentVariable("MS2_IPC_ORDER") switch
+    {
+        "early" => new[] { -1 }, "late" => new[] { 1 }, "bound" => new[] { 0, -1, 1, PerCopySystems, PerCopyPlanes, PerCopy, 0 }, _ => new[] { 0 },
+    };
+    // ForceOrder: each copy's systems and planes as draws of their own, each on its own key; or the systems only, or the
+    // planes only, the others drawn as now (one draw each, on the shared key)
+    const int PerCopy = 2, PerCopySystems = 3, PerCopyPlanes = 4;
+    int orderAt, orderFrames;
+    int OrderFrames => Orders.Length > 1 ? 10 + Measured : 3;
+    const int Measured = 120;
+    double renderCpu, renderGpu, frameSum; long draws;
+    readonly List<(GeometryInstance3D source, List<MultiMeshInstance3D> parts)> split = new();
+    readonly Dictionary<MultiMeshInstance3D, Material> overrides = new();
     static readonly int FieldId = Perf.Length > 0 ? int.Parse(Perf.Split(':')[0]) : 2000331;
     static readonly string Model = Perf.Length > 0 ? Perf.Split(':')[1] : "eff_light_footprint";
     readonly Dictionary<int, (byte[] show, byte[] hide)> packets = new();
     readonly List<FieldInstancedParticles> perfBatches = new();
     readonly float[] frameMs = new float[Window];
     float shotDist;
+    Vector3 shotAt;
     long bytesAt, ticksAt, drawsSum, primsSum; int stepsAt;
 
     FieldTriggers triggers;
     Camera3D cam;
     Node3D particlesRoot;
+    List<AlphaSort.Entry> alphaEntries; Node3D fieldWorld;
     readonly List<int> ids = new();
     readonly List<FieldEntity> prints = new();
     readonly List<string> fails = new();
@@ -61,9 +83,9 @@ public partial class InstancedParticlesCheck : Node
     Dictionary<FieldEntity, (FieldInstancedParticles batch, int copy)> copies;
     Vector3 centre;
     float spread;
-    double clock, nextSwitch;
+    double clock, nextSwitch, settleUntil = -1;
     int hiddenId = -1, phase, phaseFrames, switches;
-    int stepsAtQuiet, stepsAtAway, drawnPeak, drawnCopies, multipleOk;
+    int stepsAtQuiet, stepsAtAway, drawnPeak, drawnCopies, multipleOk, copyKeys;
     bool done;
 
     public override void _Ready()
@@ -81,6 +103,7 @@ public partial class InstancedParticlesCheck : Node
         var fb = new FieldBuilder(packs, AssetIndex.For(packs), builder) { InstancingGrid = fd.InstancingGrid };
         foreach (var _ in fb.BuildSteps(map)) { }
         AddChild(fb.World);
+        alphaEntries = fb.AlphaEntries; fieldWorld = fb.World;
         triggers = new FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws);
         AddChild(triggers.Fader);
         // as Field's load: the instanced particles, bound to the triggers, then the dynamic models' particles
@@ -107,6 +130,8 @@ public partial class InstancedParticlesCheck : Node
         spread = (hi - lo).Length();
         spread = Math.Max(spread, 600f);
         if (float.TryParse(System.Environment.GetEnvironmentVariable("MS2_IPC_SHOT_DIST"), System.Globalization.CultureInfo.InvariantCulture, out var dist)) shotDist = dist;
+        shotAt = int.TryParse(System.Environment.GetEnvironmentVariable("MS2_IPC_SHOT_AT"), out var at) && at >= 0 && at < prints.Count
+            ? FieldBuilder.ToGodotPoint(prints[at].Position) : centre;
         foreach (int id in ids) packets[id] = (Packet(id, true), Packet(id, false));
         cam = new Camera3D { Far = 10000f };
         AddChild(cam);
@@ -117,7 +142,15 @@ public partial class InstancedParticlesCheck : Node
     // the camera above the footprints, looking down at them, or away from them, outside their bound
     void Look(bool at)
     {
-        if (at && shotDist > 0) { cam.LookAtFromPosition(centre + new Vector3(0, shotDist * 0.45f, shotDist * 0.9f), centre, Vector3.Up); return; }
+        if (at && System.Environment.GetEnvironmentVariable("MS2_IPC_CAM") is { Length: > 0 } cs)
+        {
+            var v = Array.ConvertAll(cs.Split(','), x => float.Parse(x, System.Globalization.CultureInfo.InvariantCulture));
+            var from = new Vector3(v[0], v[1], v[2]);
+            cam.Fov = v[9];
+            cam.LookAtFromPosition(from, from + new Vector3(v[3], v[4], v[5]), new Vector3(v[6], v[7], v[8]));
+            return;
+        }
+        if (at && shotDist > 0) { cam.LookAtFromPosition(shotAt + new Vector3(0, shotDist * 0.45f, shotDist * 0.9f), shotAt, Vector3.Up); return; }
         if (at) { cam.LookAtFromPosition(centre + new Vector3(0, spread * 0.5f, spread * 0.5f), centre, Vector3.Up); return; }
         var eye = centre + new Vector3(0, 10, spread + 50);
         cam.LookAtFromPosition(eye, eye + new Vector3(0, 0, 100), Vector3.Up);
@@ -206,6 +239,7 @@ public partial class InstancedParticlesCheck : Node
                 {
                     int steps = batches.Sum(b => b.Steps);
                     if (steps <= stepsAtAway) fails.Add("camera back: the switched instancing was not stepped");
+                    CheckCopyKeys(batches);
                     Report(batches);
                     Done();
                 }
@@ -219,6 +253,40 @@ public partial class InstancedParticlesCheck : Node
     void PerfStep(double delta)
     {
         clock += delta;
+        if (settleUntil >= 0)
+        {   // shot: no switch while the last fades end, so an off and an on run are shot in the same trigger state
+            if (clock < settleUntil) return;
+            if (Orders.Length > 1) { GetTree().Paused = true; ProcessMode = ProcessModeEnum.Always; }   // every shot of the same frame
+            if (orderFrames < OrderFrames)
+            {   // drawn in that order before the shot; with more than one order, its render cost measured over the last frames
+                if (orderFrames == 0)
+                {
+                    if (orderAt == 0) PerCopyOrder();
+                    ForceOrder(Orders[orderAt]);
+                    if (Orders.Length > 1) RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
+                    renderCpu = renderGpu = frameSum = 0; draws = 0;
+                }
+                else if (Orders.Length > 1 && orderFrames >= OrderFrames - Measured)
+                {
+                    var vp = GetViewport().GetViewportRid();
+                    renderCpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(vp);
+                    renderGpu += RenderingServer.ViewportGetMeasuredRenderTimeGpu(vp);
+                    frameSum += delta * 1000;
+                    draws += (long)RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
+                }
+                orderFrames++;
+                return;
+            }
+            if (Orders.Length > 1)
+                GD.Print($"instanced particles order cost: {OrderName(Orders[orderAt])}: {draws / Measured} draw calls, render {renderCpu / Measured:0.000} ms cpu " +
+                         $"{renderGpu / Measured:0.000} ms gpu, frame {frameSum / Measured:0.00} ms (mean of {Measured} frames)");
+            GetViewport().GetTexture().GetImage().SavePng(Orders.Length > 1 ? Shot.Replace(".png", $"-{orderAt}{OrderName(Orders[orderAt])}.png") : Shot);
+            orderFrames = 0;
+            if (++orderAt < Orders.Length) return;
+            ForceOrder(0); GetTree().Paused = false;
+            settleUntil = -1; phase = 1; phaseFrames = 0; Look(false);
+            return;
+        }
         if (phase == 0 && phaseFrames == 0)
             perfBatches.AddRange(particlesRoot.FindChildren("*", "", true, false).OfType<FieldInstancedParticles>());
         bool switching = phase <= 1;
@@ -235,7 +303,13 @@ public partial class InstancedParticlesCheck : Node
         }
         if (f < Window) return;
         WindowEnd(phase == 0 ? "on" : phase == 1 ? "away" : "quiet");
-        if (phase == 0 && Shot.Length > 0) GetViewport().GetTexture().GetImage().SavePng(Shot);
+        if (phase == 0 && Shot.Length > 0)
+        {   // the switched footprint shown again: every trigger mesh shown, as in the load state, then settled (above)
+            if (hiddenId >= 0) triggers.Apply(new Maple2.PacketLib.Tools.ByteReader(packets[hiddenId].show));
+            hiddenId = -1;
+            settleUntil = clock + SettleSeconds;
+            return;
+        }
         phase++; phaseFrames = 0;
         if (phase == 1) Look(false);
         else if (phase == 2) Look(true);
@@ -263,6 +337,211 @@ public partial class InstancedParticlesCheck : Node
                  $"{ticks * 1e6 / System.Diagnostics.Stopwatch.Frequency / Window:0.0} µs/frame stepping ({(steps > 0 ? ticks * 1e6 / System.Diagnostics.Stopwatch.Frequency / steps : 0):0.0} µs/step); {switches} switches");
     }
 
+    // the copies' keys: the merged bound, restated here from NiBound::Update and NiBound::Merge (NiBound_Win32.cpp:26-67), and
+    // the offset the frame's key update writes for it
+    void CheckCopyKeys(List<FieldInstancedParticles> batches)
+    {
+        EffectInstance.AlphaKeys();
+        var x = cam.GlobalTransform; var eye = x.Origin; var fwd = -x.Basis.Z.Normalized();
+        var parts = new List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)>();
+        foreach (var b in batches) b.Effect?.CopyKeyParts(parts);
+        if (parts.Count == 0) { fails.Add("no keyed system drawn at the copies"); return; }
+        foreach (var (node, c, r, each) in parts)
+        {
+            Vector3 mc = each[0].c; float mr = each[0].r;
+            for (int i = 1; i < each.Count; i++)
+            {
+                var (bc, br) = each[i];
+                if (br == 0) continue;
+                var d = mc - bc; float l2 = d.Dot(d), dr = br - mr;
+                if (dr * dr >= l2) { if (dr >= 0) { mc = bc; mr = br; } continue; }
+                float l = MathF.Sqrt(l2);
+                if (l > 1e-6f) mc = bc + (l - dr) / (2 * l) * d;
+                mr = 0.5f * (br + l + mr);
+            }
+            float tol = 1e-3f * Math.Max(1f, mr);
+            if (c.DistanceTo(mc) > tol || Math.Abs(r - mr) > tol)
+                fails.Add($"{node.Name}: copies key bound {c} r {r:0.###}, merged bound of its {each.Count} copies {mc} r {mr:0.###}");
+            float key = (mc - eye).Dot(fwd) - mr;
+            var sortAt = node.GlobalTransform * ((MultiMeshInstance3D)node).Multimesh.CustomAabb.GetCenter();
+            float depth = eye.DistanceTo(sortAt) - node.SortingOffset;
+            if (Math.Abs(depth - key) > 1e-2f * Math.Max(1f, Math.Abs(key)))
+                fails.Add($"{node.Name}: sort depth {depth:0.###} for key {key:0.###}");
+            copyKeys++;
+        }
+    }
+
+    // MS2_IPC_ORDER=early|late: every particle system drawn at the copies is drawn before (or after) every other transparent
+    // draw, the copies' meshes (the footprint planes) and the field's alike, by its own material's render priority, which
+    // Godot's transparent sort takes before the depth: the two shots bound what any per-copy order of the systems could change
+    // in the shot. "bound" shoots the same paused frame in the shared key's order, early, late and the shared key's again (the
+    // last pair = the shot noise).
+    // MS2_IPC_ORDER: the client draws each copy's systems and planes as draws of their own, each keyed on its own bound (frame
+    // 3888 of the client's footprint frames); here each system is one draw over every copy, keyed on the copies' merged bound. For each
+    // system and each blended plane of the same model, at every copy: whether the client's keys of the two at that copy put the
+    // system after the plane, against the order the shared keys give now (larger key first, as Godot's depth)
+    void PerCopyOrder()
+    {
+        EffectInstance.AlphaKeys();
+        var x = cam.GlobalTransform; var eye = x.Origin; var fwd = -x.Basis.Z.Normalized();
+        var parts = new List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)>();
+        foreach (var b in perfBatches) b.Effect?.CopyKeyParts(parts);
+        foreach (var e in alphaEntries)
+        {
+            if (e.Bound == null || e.Node is not MultiMeshInstance3D mmi || mmi.Multimesh is not { } mm || !mmi.IsVisibleInTree()) continue;
+            var g = mmi.GlobalTransform; var c0 = new Vector3(e.Bound[0], e.Bound[1], e.Bound[2]);
+            var at = new List<(Vector3 c, float r)>();
+            int n = mm.VisibleInstanceCount < 0 ? mm.InstanceCount : mm.VisibleInstanceCount;
+            for (int i = 0; i < n; i++) { var t = g * mm.GetInstanceTransform(i); at.Add((t * c0, t.Basis.Scale.X * e.Bound[3])); }
+            if (at.Count == 0) continue;
+            var (wc, wr) = AlphaSort.WorldBound(e.Bound, Enumerable.Range(0, n).Select(i => g * mm.GetInstanceTransform(i)));
+            float planeShared = (wc - eye).Dot(fwd) - wr;
+            foreach (var (node, sc, sr, each) in parts)
+            {
+                // the plane instance of each copy: the nearest one, within the two bounds
+                int after = 0, pairs = 0;
+                foreach (var (bc, br) in each)
+                {
+                    int best = -1; float bd = float.MaxValue;
+                    for (int i = 0; i < at.Count; i++) { float d = at[i].c.DistanceTo(bc); if (d < bd) { bd = d; best = i; } }
+                    if (best < 0 || bd > br + at[best].r) continue;
+                    pairs++;
+                    if ((bc - eye).Dot(fwd) - br < (at[best].c - eye).Dot(fwd) - at[best].r) after++;
+                }
+                if (pairs == 0) continue;
+                bool sharedAfter = (sc - eye).Dot(fwd) - sr < planeShared;
+                // every other copy's plane: drawn on the other side of the system by the two copies' own keys than by the
+                // shared keys, with the two bounds' screen circles overlapping (a bound for where the order shows)
+                int crossed = 0, overlap = 0;
+                foreach (var (bc, br) in each)
+                {
+                    float kb = (bc - eye).Dot(fwd) - br;
+                    var (sb, pb) = ScreenCircle(bc, br);
+                    foreach (var (pc, pr) in at)
+                    {
+                        if ((kb < (pc - eye).Dot(fwd) - pr) == sharedAfter) continue;
+                        crossed++;
+                        var (sp, pp) = ScreenCircle(pc, pr);
+                        if (sb.DistanceTo(sp) < pb + pp) overlap++;
+                    }
+                }
+                GD.Print($"instanced particles per-copy order: {node.Name} after {mmi.Name} at {after} of {pairs} copies by their own keys; " +
+                         $"shared keys: {(sharedAfter ? "after" : "before")}; {crossed} copy pairs ordered the other way, {overlap} of them " +
+                         $"overlapping on screen (plane bound check {wc.DistanceTo(fieldWorld.GlobalTransform * e.Center):0.###})");
+            }
+        }
+    }
+
+    // a bound sphere's screen circle: its centre's projection and a radius that holds the sphere's projection
+    (Vector2 at, float r) ScreenCircle(Vector3 c, float r)
+    {
+        float d = (c - cam.GlobalPosition).Dot(-cam.GlobalBasis.Z.Normalized());
+        if (d <= r) return (Vector2.Zero, float.MaxValue);   // reaches the eye: overlaps everything
+        float f = GetViewport().GetVisibleRect().Size.Y * 0.5f / MathF.Tan(Mathf.DegToRad(cam.Fov) * 0.5f);
+        return (cam.UnprojectPosition(c), f * r / MathF.Sqrt(d * d - r * r));
+    }
+
+    static string OrderName(int order) => order == PerCopy ? "percopy" : order == PerCopySystems ? "percopysys" : order == PerCopyPlanes ? "percopyplanes" : order < 0 ? "early" : order > 0 ? "late" : "key";
+
+    void ForceOrder(int order)
+    {
+        Unsplit();
+        if (order >= PerCopy) { ForceOrder(0); SplitPerCopy(order != PerCopyPlanes, order != PerCopySystems); return; }   // the systems' own materials, split
+        int n = 0;
+        var nodes = new List<MultiMeshInstance3D>();
+        foreach (var b in perfBatches)
+            if (b.Effect != null)
+                foreach (var (node, _, _, _) in b.Effect.QuadSystems()) nodes.Add(node);
+        foreach (var mi in nodes)
+        {
+            if (!overrides.TryGetValue(mi, out var own)) overrides[mi] = own = mi.MaterialOverride;
+            if (order == 0) { mi.MaterialOverride = own; continue; }
+            var mat = own ?? (mi.Multimesh?.Mesh as PrimitiveMesh)?.Material;
+            if (mat == null) continue;
+            var forced = (Material)mat.Duplicate();   // this node's draw only: the material may be shared
+            forced.RenderPriority = order;
+            mi.MaterialOverride = forced; n++;
+        }
+        GD.Print($"instanced particles order: {n} of {nodes.Count} systems drawn {OrderName(order)}");
+    }
+
+    // The client's form (the client's frame 3888 of the footprints: each copy's systems and planes drawn as draws of their own, each
+    // alpha-sorted on its own bound), drawn here for the shot only: every system at the copies and every alpha-sorted multimesh
+    // plane split into one node per copy, its sorting offset giving that copy's own key, the shared draws hidden.
+    void SplitPerCopy(bool systems, bool planes)
+    {
+        EffectInstance.AlphaKeys();
+        var x = cam.GlobalTransform; var eye = x.Origin; var fwd = -x.Basis.Z.Normalized();
+        var parts = new List<(GeometryInstance3D node, Vector3 c, float r, List<(Vector3 c, float r)> copies)>();
+        foreach (var b in perfBatches) b.Effect?.CopyKeyParts(parts);
+        int nodes = 0;
+        foreach (var (node, _, _, each) in systems ? parts : new())
+        {
+            if (node is not MultiMeshInstance3D mmi || mmi.Multimesh is not { } mm || !mmi.IsVisibleInTree() || each.Count == 0) continue;
+            int shown = mm.VisibleInstanceCount < 0 ? mm.InstanceCount : mm.VisibleInstanceCount, n = shown / each.Count;
+            if (n == 0) continue;
+            var list = new List<MultiMeshInstance3D>();
+            for (int k = 0; k < each.Count; k++) list.Add(Part(mmi, k * n, n, each[k].c, each[k].r, eye, fwd));
+            split.Add((mmi, list)); nodes += list.Count;
+        }
+        foreach (var e in planes ? alphaEntries : new())
+        {
+            if (e.Bound == null || e.Node is not MultiMeshInstance3D mmi || mmi.Multimesh is not { } mm || !mmi.IsVisibleInTree()) continue;
+            var g = mmi.GlobalTransform; var c0 = new Vector3(e.Bound[0], e.Bound[1], e.Bound[2]);
+            int n = mm.VisibleInstanceCount < 0 ? mm.InstanceCount : mm.VisibleInstanceCount;
+            var list = new List<MultiMeshInstance3D>();
+            for (int i = 0; i < n; i++)
+            {
+                var t = g * mm.GetInstanceTransform(i);
+                list.Add(Part(mmi, i, 1, t * c0, t.Basis.Scale.X * e.Bound[3], eye, fwd));
+            }
+            split.Add((mmi, list)); nodes += list.Count;
+        }
+        foreach (var (source, _) in split) source.Visible = false;
+        GD.Print($"instanced particles order: {split.Count} shared draws split into {nodes} per-copy draws");
+    }
+
+    // instances [from, from + count) of a multimesh node as a node of their own, sorted on the bound sphere (c, r) in world space
+    MultiMeshInstance3D Part(MultiMeshInstance3D source, int from, int count, Vector3 c, float r, Vector3 eye, Vector3 fwd)
+    {
+        var mm = source.Multimesh;
+        float[] buf = mm.Buffer;
+        int stride = buf.Length / mm.InstanceCount;
+        var part = new MultiMesh
+        {
+            TransformFormat = mm.TransformFormat, UseColors = mm.UseColors, UseCustomData = mm.UseCustomData, Mesh = mm.Mesh, InstanceCount = count,
+        };
+        part.Buffer = buf[(from * stride)..((from + count) * stride)];
+        var node = new MultiMeshInstance3D
+        {
+            Multimesh = part, MaterialOverride = source.MaterialOverride, MaterialOverlay = source.MaterialOverlay, CastShadow = source.CastShadow,
+            Layers = source.Layers, Transparency = source.Transparency,
+        };
+        source.GetParent().AddChild(node);
+        node.GlobalTransform = source.GlobalTransform;
+        foreach (var p in source.GetPropertyList())
+        {
+            var name = (string)p["name"];
+            if (name.StartsWith("instance_shader_parameters/")) node.Set(name, source.Get(name));
+        }
+        // culled by a box holding the sphere, sorted at its centre with the offset that makes the depth the sphere's key
+        var inv = node.GlobalTransform.AffineInverse();
+        float scale = node.GlobalTransform.Basis.Scale.X, half = scale > 0 ? r / scale : r;
+        node.CustomAabb = new Aabb(inv * c - new Vector3(half, half, half), new Vector3(2 * half, 2 * half, 2 * half));
+        node.SortingOffset = eye.DistanceTo(c) - ((c - eye).Dot(fwd) - r);
+        return node;
+    }
+
+    void Unsplit()
+    {
+        foreach (var (source, parts) in split)
+        {
+            source.Visible = true;
+            foreach (var part in parts) { part.GetParent().RemoveChild(part); part.QueueFree(); }
+        }
+        split.Clear();
+    }
+
     void Report(List<FieldInstancedParticles> batches)
     {
         int hiddenNow = ids.Count(id => triggers.MeshShown(id) == false);
@@ -275,7 +554,7 @@ public partial class InstancedParticlesCheck : Node
         if (drawnNow != shownMembers) fails.Add($"{drawnNow} copies drawn, {shownMembers} instanced footprints shown");
         GD.Print($"instanced particles check: {prints.Count} footprints, {batches.Count} instancings ({string.Join(",", batches.Select(b => b.Drawn))} copies drawn, " +
                  $"{batches.Sum(b => b.Steps)} steps), {switches} switches, {hiddenNow} hidden now; peak {drawnPeak} quads at {drawnCopies} copies; " +
-                 $"{multipleOk} frames one set per copy; {copies.Count} copies; footprint spread {spread:0.#}");
+                 $"{multipleOk} frames one set per copy; {copies.Count} copies; {copyKeys} copies keys checked; footprint spread {spread:0.#}");
     }
 
     void Done()
