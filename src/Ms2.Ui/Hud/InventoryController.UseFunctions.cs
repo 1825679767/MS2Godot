@@ -44,7 +44,7 @@ public sealed partial class InventoryController
 
     /// <summary>
     /// The ported handlers of RegisterItemUseFuncs by the item's function name: their result (UseItem returns it), or null
-    /// for a name whose handler is not ported here (UseItem then raises it).
+    /// for a name whose use opens a window of its own (UseItem then raises it; the names are the function sweep's reviewed list).
     /// </summary>
     internal bool? OwnUse(Item item)
     {

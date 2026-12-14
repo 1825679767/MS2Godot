@@ -1038,7 +1038,8 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     /// <summary>
     /// The functions with a handler of their own (RegisterItemUseFuncs, unit_140d1ae30_itemfunctiondispatch.cpp:373): UseItem
     /// runs it in place of the plain use request. The ported ones are in <see cref="OwnUse"/> and UseItem's item box,
-    /// blueprint, merge revert, air taxi and party recall lines; the use of the others is raised.
+    /// blueprint, merge revert, air taxi and party recall lines; the others open a window of their own, so the use is raised for the window
+    /// (the names, each with the client cite, are the reviewed list of the function sweep in the tests).
     /// </summary>
     public static readonly IReadOnlySet<string> OwnUseFunctions = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -2150,6 +2151,14 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
                 return Common("s_msg_rclick_puton_equip");
             case 7:
                 return Common("s_msg_rclick_puton_qslot");
+            case 3: return Model.Tables.Common(0x753);
+            case 4: return Model.Tables.Common(0x75b);
+            case 5: return Common("s_msg_rclick_puton_equip_to_skintab");
+            case 8: case 9: case 10: return Model.Tables.Common(0x75f);
+            case 11: return Model.Tables.Common(0x760);
+            case 13: return Model.Tables.Common(0x761);
+            case 17: return Common("s_msg_rclick_item_merge_revert");
+            case 18: return Common("s_msg_rclick_item_extraction");
         }
         return "";
     }
