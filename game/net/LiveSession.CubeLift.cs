@@ -272,7 +272,7 @@ public partial class LiveSession
         // an open talk (UITalkCinematic, layer 4 after the palette) is asked first in the key walk and keeps its keys:
         // the next key (Space) advances the talk in FieldContents' action-key poll, the end and arrow keys go to
         // NpcTalk._Input; the palette's place key no longer runs under the talk (GitHub issue #165)
-        if (TalkCinematicController.TakesKeyBeforePalette(World.NpcTalk.Current?.Open == true,
+        if (World.NpcTalk.Current?.Open == true && TalkCinematicController.TakesKeyBeforePalette(true,
                 Movement.MoveInput.ActionPressed(Ms2.Ui.KeyTable.InteractAction, k), World.NpcTalk.TalkKeyOf(k))) return false;
         return CubeEditKey(k);
     }
