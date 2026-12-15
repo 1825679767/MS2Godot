@@ -33,14 +33,17 @@ public sealed class PlayInstrumentModelsTests
         }
     }
 
-    const int Lute = 34000001, Harp = 34000002, Plain = 34000003;
+    const int Lute = 34000001, Harp = 34000002, Plain = 34000003, Clarinet = 34000004, Guitar = 34000005, GuitarModel = 19100001;
 
     static Fake Make()
     {
         var f = new Fake();
-        f.Rows[Lute] = new InstrumentModelRow(true, @"BG\Perform\Eff_perform_lute_A01.nif", "");
-        f.Rows[Harp] = new InstrumentModelRow(true, @"BG/Perform/Eff_perform_harp_A01.kfm", "Ready_A");
-        f.Rows[Plain] = new InstrumentModelRow(false, "", "");
+        f.Rows[Lute] = new InstrumentModelRow(Lute, EquipSlot.RH, @"BG\Perform\Eff_perform_lute_A01.nif", "");
+        f.Rows[Harp] = new InstrumentModelRow(Harp, EquipSlot.RH, @"BG/Perform/Eff_perform_harp_A01.kfm", "Ready_A");
+        f.Rows[Plain] = new InstrumentModelRow(0, EquipSlot.RH, "", "");
+        // a model of an LH group only (a clarinet's), and a row whose item names no preset but whose row names an equip item
+        f.Rows[Clarinet] = new InstrumentModelRow(Clarinet, EquipSlot.LH, "", "");
+        f.Rows[Guitar] = new InstrumentModelRow(GuitarModel, EquipSlot.RH, "", "");
         return f;
     }
 
@@ -66,6 +69,21 @@ public sealed class PlayInstrumentModelsTests
         Assert.That(f.M.Held.Variant, Is.EqualTo(5));
         Assert.That(f.M.Model, Is.Not.Zero);
         Assert.That(f.M.Actor, Is.Null);
+    }
+
+    [Test]
+    public void HeldItemTakesTheRowsItemAndItsModelsFirstSlot()
+    {
+        var f = Make();
+        f.M.Enter(Clarinet);
+        Assert.That(f.M.Held.Id, Is.EqualTo(Clarinet));
+        Assert.That(f.M.Held.Slot, Is.EqualTo(EquipSlot.LH));   // the worn right hand item stays
+        f.M.Enter(Guitar);
+        Assert.That(f.M.Held.Id, Is.EqualTo(GuitarModel));
+        Assert.That(f.M.Held.Slot, Is.EqualTo(EquipSlot.RH));
+        Assert.That(f.M.Held.Variant, Is.EqualTo(5));
+        f.M.Exit();
+        Assert.That(f.M.Held, Is.Null);
     }
 
     [Test]

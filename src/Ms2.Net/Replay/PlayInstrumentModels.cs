@@ -2,9 +2,11 @@ using Ms2.Net.Packets;
 
 namespace Ms2.Net.Replay;
 
-/// <summary>The instrument fields StatePlayInstrument's models read: the item's ItemPreset is set (CItemData::GetItemPreset),
-/// the row's m_strAsset and m_strAnimationReady.</summary>
-public readonly record struct InstrumentModelRow(bool Preset, string Asset, string Ready);
+/// <summary>The instrument fields StatePlayInstrument's models read: the item held in the hands (<paramref name="HeldItemId"/>,
+/// 0 for none; the item itself when its ItemPreset is set, CItemData::GetItemPreset) and the slot of its model's first group
+/// (<paramref name="HeldSlot"/>: the slot CEquipment::FUN_1411ec190 shows it in, equipment.cpp:2174-2196), the row's
+/// m_strAsset and m_strAnimationReady.</summary>
+public readonly record struct InstrumentModelRow(int HeldItemId, EquipSlot HeldSlot, string Asset, string Ready);
 
 /// <summary>
 /// The instrument's own models of StatePlayInstrument (state 0x2f) on a field PC, the own one or another (the item preview
@@ -17,7 +19,9 @@ public readonly record struct InstrumentModelRow(bool Preset, string Asset, stri
 /// ready animation (property 0x3ff293c8), shown (0xa0b6b179) as the owner is not an AvatarPC;</item>
 /// <item>any other asset is a model of the "Effect" archive hung under the owner entity's scene root (:281-298);</item>
 /// <item>an item with an ItemPreset is put on as a new item of the same id with Variant 5 (PC::vfunc_127, :300-316;
-/// FUN_1417b8370 is the DynamicCast to PC, so any PC).</item>
+/// FUN_1417b8370 is the DynamicCast to PC, so any PC), in the slots of its model's groups: an LH-only model leaves the
+/// worn right hand item (FUN_1411ec190); a data set whose instrument items name no preset holds the row's equip item
+/// (<see cref="InstrumentModelRow.HeldItemId"/>).</item>
 /// </list>
 /// Every state animation the PC plays (FUN_140de0780 @0x140de0780, :661-670) plays by the same name on the kfm entity too,
 /// at the PC's animation speed (FUN_14165eb80): <see cref="Anim"/>.
@@ -86,9 +90,9 @@ public sealed class PlayInstrumentModels
                 modelLayer = model != 0 ? Layer?.Invoke() : null;
             }
         }
-        if (row.Preset)
+        if (row.HeldItemId != 0)
         {
-            Held = new EquipItem { Id = itemId, Slot = EquipSlot.RH, Amount = 1, Variant = 5 };
+            Held = new EquipItem { Id = row.HeldItemId, Slot = row.HeldSlot, Amount = 1, Variant = 5 };
             HeldChanged?.Invoke();
         }
     }

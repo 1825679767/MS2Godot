@@ -4,6 +4,7 @@ using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Net.Replay;
 using Ms2.Ui;
 
@@ -18,13 +19,29 @@ namespace Ms2Godot.Net;
 /// </summary>
 static class FieldInstrumentModels
 {
-    /// <summary>The models' fields of an item: its ItemPreset and its instrument row's asset and ready animation; null
-    /// without an instrument row (vfunc_4 returns before any model, :240-242).</summary>
+    /// <summary>The models' fields of an item: the item it holds and the slot of that item model's first group, its
+    /// instrument row's asset and ready animation; null without an instrument row (vfunc_4 returns before any model, :240-242).
+    /// The held item is the item itself when it names an ItemPreset (vfunc_4, :300-316). Data whose instrument items name no
+    /// preset (itemPreset="empty", the GMS2 item files) holds the row's equipItemId (instrumentinfo.xml): the KMS table parses
+    /// it (unit_14072bdc0_instrumenttable.cpp:55, +0x30) but has it 0 on every row and vfunc_4 never reads it, so it is the
+    /// only way that data names a hand model. A held item with no item model fills no hand (EquipApplier's WithHeld; the
+    /// client loads an ItemPreset's model only from the model table, itemdata.cpp:377-384).</summary>
     public static InstrumentModelRow? Row(PackSet packs, int itemId)
     {
         var t = GameTables.Shared(packs, GameOptions.StringLanguage);
         if (t.Items.Get(itemId) is not { InstrumentId: > 0 } item || t.Instruments.FindInstrument(item.InstrumentId) is not { } row) return null;
-        return new InstrumentModelRow(item.ItemPreset != 0, row.Asset, row.AnimationReady);
+        int held = item.ItemPreset != 0 ? itemId : row.EquipItemId;
+        return new InstrumentModelRow(held, HeldSlot(t, held), row.Asset, row.AnimationReady);
+    }
+
+    /// <summary>The slot of the first group of an item's model (CEquipment::FUN_1411ec190 stores the item in every group's
+    /// slot and shows it in the first, equipment.cpp:2174-2196): an LH-only instrument leaves the worn right hand item.
+    /// RH when the item has no model.</summary>
+    static EquipSlot HeldSlot(GameTables t, int itemId)
+    {
+        if (itemId == 0 || t.Items.Get(itemId) is not { } d) return EquipSlot.RH;
+        var assets = t.ItemModels.GetAssets(d.ItemPreset != 0 ? d.ItemPreset : itemId);
+        return assets.Count > 0 && Enum.TryParse<EquipSlot>(assets[0].SlotName, true, out var s) ? s : EquipSlot.RH;
     }
 
     /// <summary>The hooks for a PC: <paramref name="visual"/> its body's visual (the hung model's parent),
