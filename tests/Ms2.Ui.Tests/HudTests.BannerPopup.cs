@@ -117,13 +117,17 @@ public partial class HudTests
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77001, 10010)));
         ugc.ApplyBannerPacket(new UgcBannerRegistration(10011, PosterBanner(77002, 10011)));
 
-        var rep = new ReportDialogController { Common = m.Tables.Common, Send = _ => { }, ShowBox = _ => { } };
+        var boxes = new List<MessageBoxData>();
+        var rep = new ReportDialogController { Common = m.Tables.Common, Send = _ => { }, ShowBox = boxes.Add };
         rep.TargetBlocked += (kind, id, _) => { if (kind == ReportKind.WallPoster) blinded.Add((ulong)id); };
         rep.BannerBlinded += ugc.RemoveBanner;
         Assert.That(rep.ApplyReport(UserReportData.WallPoster(77001, 10010, "banner/ms2/01/17.m2u", "BannerOwner")), Is.True);
         var rh = Load(rep, m);
-        Assert.That(rep.OnCallback("onReport", new object[] { "OnSelectWallPoster", 1, "inappropriate poster", true, false, false, false, false }), Is.True);
-        rep.OnMessageBox(null, 0, "reportAndBan");
+        // a mode other than 1 asks the report-and-block box (vfunc_28 @0x141ab9350: 0x8a9 tagged "reportAndBan")
+        Assert.That(rep.OnCallback("onReport", new object[] { "OnSelectWallPoster", 2, "inappropriate poster", true, false, false, false, false }), Is.True);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(boxes[0].Extra, Is.EqualTo("reportAndBan"));
+        rep.OnMessageBox(null, 0, boxes[0].Extra);
 
         Assert.That(blinded, Is.EqualTo(new[] { 77001UL }));
         Assert.That(ugc.GetRegisteredBanner(10010), Is.Null, "the reported banner's registration is gone");

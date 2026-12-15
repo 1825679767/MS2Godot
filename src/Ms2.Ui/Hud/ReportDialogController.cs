@@ -52,7 +52,8 @@ public sealed record UserReportData(int Type, string Target, long Id = 0, string
 /// page), closes the dialog on a send (a refusal is the 0x8ac box) and for reportAndBan blocks the target
 /// (BlockReportedTarget @0x141aba110). OnCancel closes.
 /// <para>The block of those kinds is the <see cref="TargetBlocked"/> event; the HUD puts it on the blind list (BlindList:
-/// BlindManager::BlockId, Block). STILL-OPEN: the design item / wall poster notices.</para>
+/// BlindManager::BlockId, Block). A wall poster block also drops its banner registration (<see cref="BannerBlinded"/>).
+/// STILL-OPEN: the design item notice (NotifyBlindTarget).</para>
 /// </summary>
 public sealed class ReportDialogController : UiController, IMessageBoxListener
 {
