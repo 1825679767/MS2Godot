@@ -8,7 +8,7 @@ namespace Ms2.Avm2;
 /// compiles an invoke stub per method from its second call on: one JIT-compiled method for every native member a session
 /// uses (114 by the end of the field load, 182 more over the perf gate's dialog opens). Here a member is called through a
 /// typed open delegate, held by one of a few generic adapters picked by the member's shape (static or not, void or not,
-/// 0 to 3 parameters). Their type arguments are the member's own types; for reference types the runtime shares one copy
+/// 0 to 5 parameters, 0 to 2 for a static one). Their type arguments are the member's own types; for reference types the runtime shares one copy
 /// of the adapter's code, which <see cref="Shapes"/> has precompiled for the shapes the flash classes use. A member of any
 /// other shape, and a call whose argument is not of its parameter's exact type, goes through
 /// <see cref="MethodBase.Invoke(object, object[])"/> as before.
@@ -99,7 +99,7 @@ abstract class NativeCall
         var ps = mi.GetParameters();
         bool isVoid = mi.ReturnType == typeof(void);
         Type def = null;
-        if (ps.Length <= 3 && !mi.IsGenericMethodDefinition && !mi.DeclaringType.IsValueType && !mi.DeclaringType.ContainsGenericParameters
+        if (ps.Length <= 5 && !mi.IsGenericMethodDefinition && !mi.DeclaringType.IsValueType && !mi.DeclaringType.ContainsGenericParameters
             && !mi.ReturnType.IsByRef && !mi.ReturnType.IsPointer && !mi.ReturnType.IsByRefLike
             && ps.All(p => !p.ParameterType.IsByRef && !p.ParameterType.IsPointer && !p.ParameterType.IsByRefLike))
         {
@@ -109,6 +109,8 @@ abstract class NativeCall
                 (false, true, 1) => typeof(I1V<,>), (false, false, 1) => typeof(I1<,,>),
                 (false, true, 2) => typeof(I2V<,,>), (false, false, 2) => typeof(I2<,,,>),
                 (false, true, 3) => typeof(I3V<,,,>), (false, false, 3) => typeof(I3<,,,,>),
+                (false, true, 4) => typeof(I4V<,,,,>), (false, false, 4) => typeof(I4<,,,,,>),
+                (false, true, 5) => typeof(I5V<,,,,,>), (false, false, 5) => typeof(I5<,,,,,,>),
                 (true, true, 0) => typeof(S0V), (true, false, 0) => typeof(S0<>),
                 (true, true, 1) => typeof(S1V<>), (true, false, 1) => typeof(S1<,>),
                 (true, true, 2) => typeof(S2V<,>), (true, false, 2) => typeof(S2<,,>),
@@ -118,7 +120,7 @@ abstract class NativeCall
         NativeCall c = null;
         if (def != null)
         {
-            var args = new List<Type>(5);
+            var args = new List<Type>(7);
             if (!mi.IsStatic) args.Add(mi.DeclaringType);
             if (!isVoid) args.Add(mi.ReturnType);
             foreach (var p in ps) args.Add(p.ParameterType);
@@ -186,6 +188,9 @@ abstract class NativeCall
         Pre(new I3V<object, object, int, int>()),
         Pre(new I3V<object, object, object, bool>()),
         Pre(new I3V<object, object, object, object>()),
+        Pre(new I4V<object, double, double, double, double>()),
+        Pre(new I5V<object, double, double, double, double, double>()),
+        Pre(new I5V<object, object, object, bool, int, bool>()),
         Pre(new S0<bool>()),
         Pre(new S0<double>()),
         Pre(new S0<int>()),
@@ -303,6 +308,57 @@ abstract class NativeCall
         public override object CallAs(Runtime rt, object self, object[] a)
         {
             f((TS)self, Opt<T1>(rt, a, 0), Opt<T2>(rt, a, 1), Opt<T3>(rt, a, 2)); return Rt.Undef;
+        }
+    }
+
+    sealed class I4<TS, TR, T1, T2, T3, T4> : NativeCall where TS : class
+    {
+        Func<TS, T1, T2, T3, T4, TR> f;
+        protected override void Bind(MethodInfo mi) => f = mi?.CreateDelegate<Func<TS, T1, T2, T3, T4, TR>>();
+        public override object Call(object self, object[] a) =>
+            Arg(a[0], out T1 x) && Arg(a[1], out T2 y) && Arg(a[2], out T3 z) && Arg(a[3], out T4 w) ? f((TS)self, x, y, z, w) : Slow(self, a);
+        public override object CallAs(Runtime rt, object self, object[] a) =>
+            Ret(f((TS)self, Opt<T1>(rt, a, 0), Opt<T2>(rt, a, 1), Opt<T3>(rt, a, 2), Opt<T4>(rt, a, 3)));
+    }
+
+    sealed class I4V<TS, T1, T2, T3, T4> : NativeCall where TS : class
+    {
+        Action<TS, T1, T2, T3, T4> f;
+        protected override void Bind(MethodInfo mi) => f = mi?.CreateDelegate<Action<TS, T1, T2, T3, T4>>();
+        public override object Call(object self, object[] a)
+        {
+            if (!Arg(a[0], out T1 x) || !Arg(a[1], out T2 y) || !Arg(a[2], out T3 z) || !Arg(a[3], out T4 w)) return Slow(self, a);
+            f((TS)self, x, y, z, w); return null;
+        }
+        public override object CallAs(Runtime rt, object self, object[] a)
+        {
+            f((TS)self, Opt<T1>(rt, a, 0), Opt<T2>(rt, a, 1), Opt<T3>(rt, a, 2), Opt<T4>(rt, a, 3)); return Rt.Undef;
+        }
+    }
+
+    sealed class I5<TS, TR, T1, T2, T3, T4, T5> : NativeCall where TS : class
+    {
+        Func<TS, T1, T2, T3, T4, T5, TR> f;
+        protected override void Bind(MethodInfo mi) => f = mi?.CreateDelegate<Func<TS, T1, T2, T3, T4, T5, TR>>();
+        public override object Call(object self, object[] a) =>
+            Arg(a[0], out T1 x) && Arg(a[1], out T2 y) && Arg(a[2], out T3 z) && Arg(a[3], out T4 w) && Arg(a[4], out T5 v)
+                ? f((TS)self, x, y, z, w, v) : Slow(self, a);
+        public override object CallAs(Runtime rt, object self, object[] a) =>
+            Ret(f((TS)self, Opt<T1>(rt, a, 0), Opt<T2>(rt, a, 1), Opt<T3>(rt, a, 2), Opt<T4>(rt, a, 3), Opt<T5>(rt, a, 4)));
+    }
+
+    sealed class I5V<TS, T1, T2, T3, T4, T5> : NativeCall where TS : class
+    {
+        Action<TS, T1, T2, T3, T4, T5> f;
+        protected override void Bind(MethodInfo mi) => f = mi?.CreateDelegate<Action<TS, T1, T2, T3, T4, T5>>();
+        public override object Call(object self, object[] a)
+        {
+            if (!Arg(a[0], out T1 x) || !Arg(a[1], out T2 y) || !Arg(a[2], out T3 z) || !Arg(a[3], out T4 w) || !Arg(a[4], out T5 v)) return Slow(self, a);
+            f((TS)self, x, y, z, w, v); return null;
+        }
+        public override object CallAs(Runtime rt, object self, object[] a)
+        {
+            f((TS)self, Opt<T1>(rt, a, 0), Opt<T2>(rt, a, 1), Opt<T3>(rt, a, 2), Opt<T4>(rt, a, 3), Opt<T5>(rt, a, 4)); return Rt.Undef;
         }
     }
 

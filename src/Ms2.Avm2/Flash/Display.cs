@@ -665,7 +665,17 @@ public class AsMovieClip : AsSprite
     public Timeline TL { get => tl; set { tl = value; TrackPlaying(); } }
     public int Frame;                       // 0-based
     public bool Playing { get => playing; set { playing = value; TrackPlaying(); } }
-    public readonly Dictionary<int, AsFunction> FrameScripts = new();
+    // made at the first addFrameScript: most clips of a built movie have none (a tooltip builds a few hundred clips per hover)
+    Dictionary<int, AsFunction> frameScripts;
+    /// <summary>The frame scripts by 0-based frame (addFrameScript).</summary>
+    public Dictionary<int, AsFunction> FrameScripts => frameScripts ??= new();
+    /// <summary>Frame <paramref name="frame"/>'s script, without making the table for a clip that has none.</summary>
+    internal bool FrameScript(int frame, out AsFunction fn)
+    {
+        if (frameScripts != null) return frameScripts.TryGetValue(frame, out fn);
+        fn = null;
+        return false;
+    }
     Dictionary<int, string> scriptLabels;
     /// <summary>The error label of frame <paramref name="frame"/>'s script ("Class@frame", 1-based), made once.</summary>
     internal string ScriptLabel(int frame)
@@ -674,7 +684,12 @@ public class AsMovieClip : AsSprite
         if (!scriptLabels.TryGetValue(frame, out var s)) scriptLabels[frame] = s = $"{Class.Name}@{frame + 1}";
         return s;
     }
-    public readonly Dictionary<JsonObject, AsDisplayObject> Live = new(ReferenceEqualityComparer.Instance);
+    Dictionary<JsonObject, AsDisplayObject> live;
+    /// <summary>The timeline's placed objects by placement.</summary>
+    public Dictionary<JsonObject, AsDisplayObject> Live => live ??= new(ReferenceEqualityComparer.Instance);
+    /// <summary><see cref="Live"/>, made at the timeline's first frame build with room for all its <paramref name="placements"/>
+    /// (no regrowth while the frame places them).</summary>
+    internal Dictionary<JsonObject, AsDisplayObject> LiveFor(int placements) => live ??= new(placements, ReferenceEqualityComparer.Instance);
     /// <summary>
     /// The plain timeline shapes this clip's timeline removed that no script can hold (<see cref="AsDisplayObject.Seen"/>
     /// unset, no name, no drawing API used), by placement: when the timeline comes back to the placement the clip places the

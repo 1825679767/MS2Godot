@@ -28,15 +28,21 @@ public partial class GlyphShadow : Node2D
         this.text = text; this.color = color; this.blur = blur; this.strength = strength; this.offset = offset;
         Name = NodeName;
         ShowBehindParent = true;
+        // the label redraws: its text, settings or layout changed. Connected once for the shadow's life under that label,
+        // not on every tree entry (a tooltip's fields enter and leave the tree once per hover)
+        text.Label.Draw += QueueRedraw;
+    }
+
+    /// <summary>Lets go of the label (a filter change replaces the shadow while the label stays) and frees the shadow.</summary>
+    public void Remove()
+    {
+        text.Label.Draw -= QueueRedraw;
+        QueueFree();
     }
 
     public GlyphShadow() { }
 
     static readonly StringName NodeName = "GlyphShadow";
-
-    public override void _EnterTree() => text.Label.Draw += QueueRedraw;     // the label redraws: its text, settings or layout changed
-
-    public override void _ExitTree() => text.Label.Draw -= QueueRedraw;
 
     public override void _Draw()
     {

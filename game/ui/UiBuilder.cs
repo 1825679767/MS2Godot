@@ -1037,7 +1037,7 @@ public partial class TextNode : Node2D
     public float DescentRatio;
 
     /// <summary>Width of the current text in the field's own units (AS3 textWidth).</summary>
-    public float TextWidth => Label.LabelSettings.Font.GetStringSize(LabelText, HorizontalAlignment.Left, -1, Label.LabelSettings.FontSize).X * Label.Scale.X;
+    public float TextWidth => TextWidths.Of(Label.LabelSettings.Font, LabelText, Label.LabelSettings.FontSize) * Label.Scale.X;
 
     /// <summary>Lines the text wraps to at the field width (AS3 numLines).</summary>
     public int NumLines
@@ -1154,7 +1154,7 @@ public partial class TextNode : Node2D
     {
         var ls = Label.LabelSettings;
         float room = (Bounds.Size.X - 4 - MarginLeft - MarginRight) / Label.Scale.X;
-        while (ls.FontSize > 1 && ls.Font.GetStringSize(LabelText, HorizontalAlignment.Left, -1, ls.FontSize).X > room) ls.FontSize--;
+        while (ls.FontSize > 1 && TextWidths.Of(ls.Font, LabelText, ls.FontSize) > room) ls.FontSize--;
     }
 
     /// <summary>
@@ -1180,7 +1180,7 @@ public partial class TextNode : Node2D
         var offset = new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist / RasterScale;
         var ls = Label.LabelSettings;       // the label's own (made with it, never shared): set in place
         ls.ShadowSize = 0;
-        Shadow?.QueueFree();
+        Shadow?.Remove();
         Shadow = null;
         if (blur > 0)
         {
