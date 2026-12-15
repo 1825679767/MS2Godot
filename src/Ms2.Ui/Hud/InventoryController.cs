@@ -182,6 +182,22 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public Func<bool> Gms2SurvivalField;
 
     /// <summary>
+    /// The GMS2 client's tab numbers. Its tab list (@0x140d87010) gives each button its own tabIndex, which OnTabChanged stores
+    /// in m_194: equip 0 (@0x140d8713c), skin 1 (@0x140d8716c), summon 2 (@0x140d8719f), material 3 (@0x140d871d2), life 4
+    /// (@0x140d87277), quest 5 (@0x140d872a6), gem 6 (@0x140d872ea), misc 7 (@0x140d8742e), mastery 9 (@0x140d87248), pet 10
+    /// (@0x140d8732e), activeskill 11 (@0x140d873a1), coin 12 (@0x140d873d0), badge 13 (@0x140d873ff), survival 14
+    /// (@0x140d8710c), lapenshard 15 (@0x140d87372), piece 16 (@0x140d87219) -- its wire numbers
+    /// (<see cref="Gms2InventoryTab.ToWire"/>), where the KMS2 client's are its 0-14 categories. The view keeps the KMS2
+    /// numbers on both clients; <see cref="SelectedTab"/> answers in the client's own.
+    /// </summary>
+    public bool Gms2TabIds;
+
+    /// <summary>GetSelectedTab (uiinventorydialog.cpp:1094, m_194) in the client's own tab numbers, the ones the guide's
+    /// inventoryTab condition compares its value with (CGuideConditionInventoryTab @0x1413a7a50, unit_1413a76f0.cpp:135-141):
+    /// the view's tab on the KMS2 client, its GMS2 number with <see cref="Gms2TabIds"/>; -1 without a view.</summary>
+    public int SelectedTab => View == null ? -1 : Gms2TabIds ? Gms2InventoryTab.ToWire(View.Tab) : View.Tab;
+
+    /// <summary>
     /// BuildTabList @0x14199d1c0: the tabs in button order; piece with feature 0xed, gem 0x2e, pet 0x8c, lapenshard 0xd3. The
     /// GMS2 client's (@0x140d87010, its only caller the tab bar's build @0x140d868b0) is the same list by the same feature
     /// names (0x104, 0x3b, 0x9c, 0xe8 there) with survival in front: on a survival field (<see cref="Gms2SurvivalField"/>) the
