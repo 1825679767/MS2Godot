@@ -665,12 +665,14 @@ public partial class WorldMapTests
     /// which swaps the face under the mouse; the leave then rolled out only the detached face's own (empty) parent chain, so
     /// the icon never got its rollOut and its tooltip stayed. The player's rollover stack (Scaleform's, sfr_as3_17.cpp:
     /// 7072-7109) names the icon for the rollOut. Every taxi icon on the map: hovered, its tooltip shows; the mouse moved off
-    /// the map, no tooltip is left. With and without a mouse retest between (the view retests a still mouse).
+    /// the map or under a covering movie (covered: true -> Hover(null)), no tooltip is left. With and without a mouse retest
+    /// between (the view retests a still mouse).
     /// </summary>
-    [TestCase(false)]
-    [TestCase(true)]
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
     [GameData]
-    public void TaxiIconTooltipClosesWhenTheMouseLeaves(bool retest)
+    public void TaxiIconTooltipClosesWhenTheMouseLeaves(bool retest, bool covered)
     {
         var (tc, th) = TipLayer();
         try
@@ -714,7 +716,7 @@ public partial class WorldMapTests
                 if (retest) { p.MouseRetest(false); Tick(); }
                 if (tc.Open.Count == 0) continue;
                 shown++;
-                p.MouseMove(1, 1); Tick();
+                p.MouseMove(1, 1, covered: covered); Tick();
                 if (tc.Open.Count > 0) stuck.Add(tile.InstanceName + ": " + string.Join(",", tc.Open));
             }
             Assert.That(shown, Is.GreaterThan(10), "taxi icon tooltips shown");
