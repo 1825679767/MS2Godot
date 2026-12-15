@@ -237,6 +237,14 @@ public sealed class FieldNpcs
 
         public bool Visible { get => Root.Visible; set => Root.Visible = value; }
 
+        /// <summary>The rate its sequences play at (the speed AnimSvc PlayAnimation passes, e.g. StatePlayInstrument::FUN_140de0780's
+        /// PC speed, stateplayinstrumentdata.cpp:669); 1 when it has no animation player.</summary>
+        public float Speed
+        {
+            get => player == null ? 1f : (float)player.SpeedScale;
+            set { if (player != null && player.SpeedScale != value) player.SpeedScale = value; }
+        }
+
         /// <summary>
         /// Puts the actor at its entity's Position and z Rotation now, as <see cref="Place"/> did at the load: the scene graph
         /// node follows the entity's Position and Rotation properties (ecr SceneGraphService::OnPropertyUpdate,
