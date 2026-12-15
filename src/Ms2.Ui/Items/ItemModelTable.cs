@@ -167,14 +167,19 @@ public sealed class ItemModelTable
 
     /// <summary>
     /// The model of an item's preset with the colour head the item is dyed by: the preset's, or, when the preset names no
-    /// palette, the item's own &lt;customize&gt; (<see cref="ItemData.OwnColourHead"/>). The KMS item rows have no customize, so
+    /// palette, the colour of the item's own &lt;customize&gt; (<see cref="ItemData.OwnColourHead"/>; the transform flags stay
+    /// the preset's). The KMS item rows have no customize, so
     /// this is the preset's model there. The GMS2 data moved the head into each item file and keeps a palette in only 262 of
     /// its 7079 presets: read from the data, not from a client source (the GMS2 exe's reader is not read). Null without a model.
     /// </summary>
     public Model ForItem(ItemData d)
     {
         if (d == null || d.ItemPreset == 0 || Get(d.ItemPreset) is not { } m) return null;
-        return m.Palette == 0 && d.OwnColourHead is { } own ? own with { SlotTypes = m.SlotTypes } : m;
+        // only the colour comes from the item's own head: the transform flags stay the preset's (its part child, which the
+        // own head, read without slots, cannot pick), so a GMS2 face decal dyed by its own palette keeps its size/rotate/move
+        return m.Palette == 0 && d.OwnColourHead is { } own
+            ? m with { ColorEnabled = own.ColorEnabled, Palette = own.Palette, DefaultColors = own.DefaultColors, ColorDelays = own.ColorDelays }
+            : m;
     }
 
     readonly PackSet packs;

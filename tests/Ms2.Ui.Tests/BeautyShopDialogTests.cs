@@ -2002,24 +2002,29 @@ public class BeautyShopDialogTests
     /// <summary>The model head's transform flags (ItemModelHead::Load, itemdatastruct.cpp:941-943; FUN_1405471d0 answers any of
     /// them for the dye row's "editable" and the mirror talk) are the controller's (EditItems::GetFlags) for every hair, face decal
     /// and cap: the GMS2 presets hold them in the part's &lt;customize&gt; child (&lt;HR&gt;, &lt;FD&gt;, &lt;CP&gt;), which the head
-    /// read only for a cap, so a GMS2 hair or decal with a size flag had a head without it.</summary>
+    /// read only for a cap, so a GMS2 hair or decal with a size flag had a head without it; and the item's head (ForItem) keeps them
+    /// when a GMS2 item is dyed by the palette in its own file. Every id of the hair, face, face decal and cap prefixes.</summary>
     [Test, GameData]
     public void TheModelHeadTakesThePartFlagsOfEveryHairDecalAndCap()
     {
         var tables = new Rig(load: false).Model.Tables;
         var counts = new Dictionary<ItemCustomizeModel.Kind, int>();
         var wrong = new List<string>();
-        foreach (var (from, to) in new[] { (10200001, 10209999), (10300001, 10309999), (10400001, 10409999), (11300001, 11309999) })
+        foreach (var (from, to) in new[] { (10200000, 10299999), (10300000, 10399999), (10400000, 10499999), (11300000, 11399999) })
             for (int id = from; id <= to; id++)
             {
                 var d = tables.Items.Get(id);
                 if (d == null) continue;
                 var c = tables.ItemModels.CustomizeFor(d);
                 if (c.Type == ItemCustomizeModel.Kind.None || tables.ItemModels.Get(d.ItemPreset) is not { } head) continue;
-                if (c.EditFlags == 0) continue;
-                counts[c.Type] = counts.GetValueOrDefault(c.Type) + 1;
-                if ((head.Scale, head.Rotation, head.Translation) != (c.Scale, c.Rotation, c.Translation))
-                    wrong.Add($"{id} {c.Type}: head {(head.Scale, head.Rotation, head.Translation)} part {(c.Scale, c.Rotation, c.Translation)}");
+                if (c.EditFlags != 0) counts[c.Type] = counts.GetValueOrDefault(c.Type) + 1;
+                var part = (c.Scale, c.Rotation, c.Translation);
+                if ((head.Scale, head.Rotation, head.Translation) != part)
+                    wrong.Add($"{id} {c.Type}: head {(head.Scale, head.Rotation, head.Translation)} part {part}");
+                // the head the dye row and the mirror talk ask (ItemModelTable.ForItem: a GMS2 item dyed by its own palette)
+                var dyed = tables.ItemModels.ForItem(d);
+                if (dyed == null || (dyed.Scale, dyed.Rotation, dyed.Translation) != part)
+                    wrong.Add($"{id} {c.Type}: item head {(dyed?.Scale, dyed?.Rotation, dyed?.Translation)} part {part}");
             }
         TestContext.Progress.WriteLine($"editable: {string.Join(", ", counts.Select(kv => $"{kv.Key} {kv.Value}"))}; wrong {wrong.Count}");
         Assert.That(counts.GetValueOrDefault(ItemCustomizeModel.Kind.Hair), Is.GreaterThan(0), "an editable hair");
