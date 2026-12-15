@@ -35,7 +35,8 @@ namespace Ms2Godot.Look;
 /// <list type="bullet">
 /// <item>a running wearer's trail is approximate: <see cref="PhysXChainSim"/> is a damped point per body inside the swing
 /// cone, not PhysX 2.8's rigid bodies and joint solve (a port of that solver is its own job), so the lag and the settle look
-/// alike but are not stepped as PhysX steps them;</item>
+/// alike but are not stepped as PhysX steps them. The children's momentum does not pull on their parents, so a cape's hem
+/// flares and sways after a stop but less wide than the client's;</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
