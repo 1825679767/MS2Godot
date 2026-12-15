@@ -69,6 +69,26 @@ public class HudTeardownCensusTests
     }
 
     [Test]
+    public void EveryOwnCharacterSubscriptionOfTheBuffWatchIsRemovedByItsUnwatch()
+    {
+        // live.Me outlives every HUD scene: a "+=" of the buff / worn-equipment watch without its "-=" in unwatchBuffs keeps the freed
+        // scene alive and calls its handler on a field change or after the logout (the own pet change leaked this way)
+        string text = File.ReadAllText(Path.Combine(UiDir(), "HudScene.cs"));
+        int from = text.IndexOf("Action onEquip = RefreshOwnWorn;", StringComparison.Ordinal);
+        int head = text.IndexOf("unwatchBuffs = () =>", from, StringComparison.Ordinal);
+        int end = text.IndexOf("buffs.ClearAll();", head, StringComparison.Ordinal);
+        Assert.That(from, Is.GreaterThanOrEqualTo(0));
+        Assert.That(head, Is.GreaterThan(from));
+        Assert.That(end, Is.GreaterThan(head));
+        string subscribed = text[from..head], released = text[head..end];
+        var adds = Regex.Matches(subscribed, @"live\.Me\.(\w+)\s*\+=\s*(\w+);").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToList();
+        Assert.That(adds.Select(a => a.Item1), Does.Contain("PetChanged"), "the census found the own pet watch");
+        Assert.That(adds.Count, Is.GreaterThanOrEqualTo(5));
+        foreach (var (ev, handler) in adds)
+            Assert.That(Regex.IsMatch(released, @"live\.Me\." + ev + @"\s*-=\s*" + handler + @"\s*;"), Is.True, $"live.Me.{ev} -= {handler} in unwatchBuffs");
+    }
+
+    [Test]
     public void ItemPreviewHudCursorExitsOnEscapeAndHudTeardown()
     {
         var ui = UiDir();

@@ -5975,6 +5975,7 @@ public partial class HudScene : Node, IUiStageHost
             live.Me.RevivalEndTickSet -= onRevivalEnd;
             live.Me.EquipChanged -= onEquip;
             live.Me.Changed -= onMe;
+            live.Me.PetChanged -= onPet;
             live.Me.PutOnOrOff -= onPutOnOrOff;
             live.SkillBookChanged -= onJobTiers;
             live.OwnPushResistLevel = () => 0;
