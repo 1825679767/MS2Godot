@@ -1027,17 +1027,18 @@ public sealed partial class NpcLayer
     }
 
     static Shader outlineShader;
-    static ShaderMaterial outlineMaterial;
+    static ShaderMaterial outlineMaterial, outlineMaterialNoHeightFog;
 
     /// <summary>
     /// The outline of an effect nif (<see cref="NpcEffectOutline"/>): each mesh under <paramref name="root"/> gets a child copy of
     /// the same mesh and skin drawn with npc_outline.gdshader (MS2RenderListProcessor::RenderOutlines draws the back faces first).
-    /// One material shared by the meshes without an alpha test, built once; a mesh whose first surface material tests alpha gets its
-    /// own copy carrying that test and its base map (the client's OutlineMaterial alpha tests as every material does). The copies are
-    /// made when the nif is attached.
-    /// STILL-OPEN: a mesh with several surface materials takes the first one's test; no height fog (npc_outline.gdshader header).
+    /// Each surface takes the outline material its own material calls for (the client's OutlineMaterial builds its descriptor
+    /// per render object, as every MS2StandardMaterial): one shared material for the surfaces without an alpha test, one
+    /// shared for those whose material has the height fog off (<see cref="ModelBuilder.HeightFogged"/>), built once; a surface
+    /// whose material tests alpha gets its own copy carrying that test, its base map and its height fog switch (the client's
+    /// OutlineMaterial alpha tests and fogs as every material does). The copies are made when the nif is attached.
     /// </summary>
-    static void AddOutline(Node root)
+    internal static void AddOutline(Node root)
     {
         if (outlineMaterial == null)
         {
@@ -1045,23 +1046,29 @@ public sealed partial class NpcLayer
             outlineMaterial = new ShaderMaterial { Shader = outlineShader };
             outlineMaterial.SetShaderParameter(ShaderParam.OutlineWidth, Ms2.Ui.NpcEffectOutline.Width);
             outlineMaterial.SetShaderParameter(ShaderParam.OutlineColour, new Godot.Vector3(Ms2.Ui.NpcEffectOutline.Red, Ms2.Ui.NpcEffectOutline.Green, Ms2.Ui.NpcEffectOutline.Blue));
+            outlineMaterialNoHeightFog = MaterialCopy.Of(outlineMaterial);
+            outlineMaterialNoHeightFog.SetShaderParameter(ShaderParam.HeightFog, false);
         }
         var found = new List<MeshInstance3D>();
         CollectMeshes(root, found);
         foreach (var mi in found)
         {
-            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = OutlineMaterialFor(mi), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            for (int s = 0, n = mi.Mesh.GetSurfaceCount(); s < n; s++) copy.SetSurfaceOverrideMaterial(s, OutlineMaterialFor(mi.GetActiveMaterial(s)));
             mi.AddChild(copy);
             if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
         }
     }
 
-    /// <summary>The shared outline material, or one with the mesh's alpha test when its first surface material has one.</summary>
-    static ShaderMaterial OutlineMaterialFor(MeshInstance3D mi)
+    /// <summary>The outline material of a surface drawn with <paramref name="surface"/>: a shared one (with or without the height
+    /// fog) when it does not test alpha, else one with its alpha test.</summary>
+    static ShaderMaterial OutlineMaterialFor(Material surface)
     {
-        if (mi.GetActiveMaterial(0) is not ShaderMaterial src || !(bool)src.GetShaderParameter(ShaderParam.AlphaTest)) return outlineMaterial;
+        bool fogged = ModelBuilder.HeightFogged(surface);
+        if (surface is not ShaderMaterial src || !AlphaTested(src)) return fogged ? outlineMaterial : outlineMaterialNoHeightFog;
         var m = MaterialCopy.Of(outlineMaterial);   // not Duplicate(): its parameter reads wait for the render thread
         m.SetShaderParameter(ShaderParam.AlphaTest, true);
+        if (!fogged) m.SetShaderParameter(ShaderParam.HeightFog, false);
         CopyParam(src, m, ShaderParam.AlphaRef);
         CopyParam(src, m, ShaderParam.AlphaClip);
         CopyParam(src, m, ShaderParam.MatAlpha);
@@ -1075,6 +1082,13 @@ public sealed partial class NpcLayer
     {
         using var v = from.GetShaderParameter(name);
         if (v.VariantType != Variant.Type.Nil) to.SetShaderParameter(name, v);
+    }
+
+    /// <summary>The material's alpha_test, false when it has none set.</summary>
+    static bool AlphaTested(ShaderMaterial m)
+    {
+        using var v = m.GetShaderParameter(ShaderParam.AlphaTest);
+        return v.VariantType == Variant.Type.Bool && v.AsBool();
     }
 
     static void CollectMeshes(Node n, List<MeshInstance3D> found)
