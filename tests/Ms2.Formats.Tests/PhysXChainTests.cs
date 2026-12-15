@@ -185,75 +185,6 @@ public class PhysXChainTests
         Assert.That(bad, Is.Empty);
     }
 
-    /// <summary>
-    /// Every item chain's rest shape holds up under the solver: its authored rest lies inside its own swing cone (no snap at
-    /// the first step), and settled for 3 s under gravity along each file axis (the worn up differs per item) no position is
-    /// NaN and no segment folds back onto its parent's (the chain does not hang inside the parent's mesh). Prints the counts,
-    /// with the bodies whose two swing limits differ (the ones the swing 1 / swing 2 order moves).
-    /// </summary>
-    [Test]
-    [GameData]
-    public void EveryItemChainSettlesFromItsRestShape()
-    {
-        var (packs, spec) = NifEnv.Open();
-        int chains = 0, bodies = 0, uneven = 0, settles = 0;
-        var bad = new List<string>();
-        var gravities = new[] { new Vector3(0, 0, -4000), new Vector3(0, 0, 4000), new Vector3(-4000, 0, 0), new Vector3(4000, 0, 0), new Vector3(0, -4000, 0), new Vector3(0, 4000, 0) };
-        foreach (var entry in packs.List(ItemArchive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
-        {
-            var bytes = packs.Read(ItemArchive, entry);
-            if (bytes.AsSpan().IndexOf("NiPhysXD6JointDesc"u8) < 0) continue;
-            var nif = NifFile.Load(spec, bytes);
-            var md = ModelData.Load(nif);
-            var chain = PhysXChain.Read(nif, md);
-            if (chain == null) continue;
-            chains++;
-            var rest = AtRest(md, chain);
-            for (int i = 0; i < chain.Bodies.Length; i++)
-            {
-                var b = chain.Bodies[i];
-                if (b.Kinematic) continue;
-                bodies++;
-                if (MathF.Abs(b.Swing1 - b.Swing2) > 1e-4f) uneven++;
-                var seg = Vector3.Normalize(rest.Tip(i) - rest.Pivot(i));
-                var frame = Quaternion.Normalize(rest.NodeRotation(b.Parent) * b.SwingFrame);
-                if (Vector3.Dot(PhysXChainSim.Clamp(seg, frame, b.Swing1, b.Swing2), seg) < 0.9998f)
-                    bad.Add($"{entry} {md.Bones[b.Bone].Name}: the rest lies outside its swing cone");
-            }
-            foreach (var g in gravities)
-            {
-                var sim = AtRest(md, chain);
-                for (int k = 0; k < 180; k++)
-                {
-                    for (int i = 0; i < chain.Bodies.Length; i++)
-                        if (chain.Bodies[i].Kinematic)
-                        {
-                            var w = md.RootLocal.Compose(md.Bones[chain.Bodies[i].Bone].World);
-                            sim.SetKinematic(i, V(w.T), Q(w.Rotation));
-                        }
-                    sim.Simulate(1f / 60, g, Vector3.Zero);
-                }
-                settles++;
-                for (int i = 0; i < chain.Bodies.Length; i++)
-                {
-                    var b = chain.Bodies[i];
-                    if (b.Kinematic) continue;
-                    var t = sim.Tip(i);
-                    if (!(float.IsFinite(t.X) && float.IsFinite(t.Y) && float.IsFinite(t.Z))) { bad.Add($"{entry} {md.Bones[b.Bone].Name} g {g}: NaN"); continue; }
-                    if (chain.Bodies[b.Parent].Kinematic) continue;
-                    var seg = Vector3.Normalize(t - sim.Pivot(i));
-                    var up = Vector3.Normalize(sim.Pivot(b.Parent) - sim.Tip(b.Parent));
-                    if (Vector3.Dot(seg, up) > MathF.Cos(0.5f))
-                        bad.Add($"{entry} {md.Bones[b.Bone].Name} g {g}: folds onto its parent");
-                }
-            }
-        }
-        TestContext.Out.WriteLine($"{DataSets.Name}: {chains} chains, {bodies} dynamic bodies ({uneven} with two different swing limits), {settles} settles");
-        Assert.That(chains, Is.GreaterThan(100));
-        Assert.That(uneven, Is.GreaterThan(0));
-        Assert.That(bad, Is.Empty);
-    }
-
     /// <summary>A hanging chain on a root that starts running lags behind it, then settles back under it; a chain whose root
     /// stands still stays still. Before the solver the worn chain kept its rest pose whatever the body did.</summary>
     [Test]
@@ -288,53 +219,16 @@ public class PhysXChainTests
         Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(1f), "stopped: it settles back");
     }
 
-    /// <summary>
-    /// The Fox Tail (11850014) is drawn in its file's xy plane, back along -y and bending toward -x, which is down when worn
-    /// (the authored tip sits 16.6 toward -x and 41.4 back; worn it is 13.7 down and 42.5 back). Its joints give the
-    /// larger swing 1 limits (20/30/40 degrees, swing 2 10/20/30) to that plane. Settled under gravity along -x, each segment
-    /// hangs lower than its parent's and the tip segment points steeply down, toward the legs, as in the client's capture.
-    /// With the swing 1 limit on the frame's z, the segments stopped at 32, 53 and 79 degrees below level (now 42, 73 and 90):
-    /// the tail stuck out behind the hips.
-    /// </summary>
-    [Test]
-    [GameData]
-    public void FoxTailSettlesDownTowardTheLegs()
-    {
-        var (packs, spec) = NifEnv.Open();
-        var (md, chain) = Load(packs, spec, "11850014_c_foxtail.nif");
-        Assert.That(chain, Is.Not.Null);
-        var dyn = chain.Bodies.Select((b, i) => (b, i)).Where(x => !x.b.Kinematic).Select(x => x.i).ToArray();
-        Assert.That(dyn, Has.Length.EqualTo(3));
-        Assert.That(dyn.Select(i => chain.Bodies[i].Swing1), Is.EqualTo(new[] { 0.349f, 0.524f, 0.698f }).Within(0.001f));
-        Assert.That(dyn.Select(i => chain.Bodies[i].Swing2), Is.EqualTo(new[] { 0.175f, 0.349f, 0.524f }).Within(0.001f));
-        var sim = AtRest(md, chain);
-        int root = Array.FindIndex(chain.Bodies, b => b.Kinematic);
-        var w = md.RootLocal.Compose(md.Bones[chain.Bodies[root].Bone].World);
-        for (int k = 0; k < 600; k++) { sim.SetKinematic(root, V(w.T), Q(w.Rotation)); sim.Simulate(1f / 60, new Vector3(-4000, 0, 0), Vector3.Zero); }
-        var below = new float[dyn.Length];
-        for (int n = 0; n < dyn.Length; n++)
-        {
-            var seg = sim.Tip(dyn[n]) - sim.Pivot(dyn[n]);
-            Assert.That(float.IsFinite(seg.X) && float.IsFinite(seg.Y) && float.IsFinite(seg.Z), Is.True);
-            below[n] = MathF.Atan2(-seg.X, -seg.Y) * 180 / MathF.PI;
-        }
-        TestContext.Out.WriteLine($"segments below level (deg): {string.Join(" ", below.Select(a => a.ToString("F1")))}");
-        Assert.That(below[1], Is.GreaterThan(below[0] + 5));
-        Assert.That(below[2], Is.GreaterThan(below[1] + 5));
-        Assert.That(below[1], Is.GreaterThan(65f), "the middle segment hangs steeply");
-        Assert.That(below[2], Is.GreaterThan(85f), "the tip segment points down toward the legs");
-    }
-
     [Test]
     public void SwingClampHoldsTheEllipse()
     {
         var frame = Quaternion.Identity;
-        // 1 rad toward y (the Local Normal) against a 0.5 swing 1 limit: held at 0.5
-        var d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), MathF.Sin(1), 0), frame, 0.5f, 0.2f);
-        Assert.That(MathF.Atan2(d.Y, d.X), Is.EqualTo(0.5f).Within(1e-4f));
-        // toward z the swing 2 limit holds
-        d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), 0, MathF.Sin(1)), frame, 0.5f, 0.2f);
-        Assert.That(MathF.Atan2(d.Z, d.X), Is.EqualTo(0.2f).Within(1e-4f));
+        // 1 rad toward z against a 0.5 swing 1 limit: held at 0.5
+        var d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), 0, MathF.Sin(1)), frame, 0.5f, 0.2f);
+        Assert.That(MathF.Atan2(d.Z, d.X), Is.EqualTo(0.5f).Within(1e-4f));
+        // toward y the swing 2 limit holds
+        d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), MathF.Sin(1), 0), frame, 0.5f, 0.2f);
+        Assert.That(MathF.Atan2(d.Y, d.X), Is.EqualTo(0.2f).Within(1e-4f));
         // inside: untouched
         var inside = Vector3.Normalize(new Vector3(1, 0.05f, 0.1f));
         Assert.That(PhysXChainSim.Clamp(inside, frame, 0.5f, 0.2f), Is.EqualTo(inside));

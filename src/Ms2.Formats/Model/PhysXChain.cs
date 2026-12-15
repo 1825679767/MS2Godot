@@ -32,15 +32,8 @@ public sealed class PhysXChainBody
     public Vector3 Tip;
     /// <summary>The joint's frame on the parent (actor 0 Local Axis = x, the twist axis; Local Normal = y), in the parent's frame.</summary>
     public Quaternion SwingFrame;
-    /// <summary>The joint's swing limits (radians). Swing 1 holds a turn toward the frame's y (the Local Normal), swing 2 a
-    /// turn toward its z. Motion 0 (locked) = 0, motion 2 (free) = pi.
-    /// This is the order that matches the client: the Fox Tail (11850014) is drawn in the plane of its joints' axis and
-    /// normal and gives that plane its larger swing 1 limits, and the client's tail hangs down and back with its tip curled
-    /// toward the legs (a same-camera capture on map 2000023). With swing 1 on the frame's z instead, the tail stuck out
-    /// behind the hips.
-    /// STILL-OPEN: the client's PhysXCore.dll (PhysX 2.8.4, NpD6Joint::loadFromDesc @0x10129c40) is not traced down to the
-    /// solver, so this order is taken from the capture rather than from the code. The pony hairs set both limits to one
-    /// value (ponytailphysxhelper.cpp:1049-1050), so the order does not matter there.</summary>
+    /// <summary>The joint's swing limits (radians): swing 1 turns about the frame's y, swing 2 about its z. Motion 0 (locked)
+    /// = 0, motion 2 (free) = pi.</summary>
     public float Swing1, Swing2;
     /// <summary>The joint's swing motions are limited (motion 1), the ones a limit value moves (<see cref="PhysXChain.WithPonyJoints"/>).</summary>
     public bool Swing1Limited, Swing2Limited;
