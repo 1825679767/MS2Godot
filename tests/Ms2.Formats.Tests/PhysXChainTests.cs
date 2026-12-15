@@ -8,7 +8,7 @@ using NUnit.Framework;
 namespace Ms2.Formats.Tests;
 
 /// <summary>
-/// The NiPhysX chains of worn items (<see cref="PhysXChain"/>), which the client simulates in the field's PhysX scene and which
+/// The NiPhysX chains of worn items (<see cref="PhysXChain"/>), which the client simulates in the field's item PhysX scene and which
 /// moved nothing here before (GitHub issue #122: capes hung rigid), and the solver that moves them (<see cref="PhysXChainSim"/>).
 /// </summary>
 [DataFixture]
@@ -201,7 +201,8 @@ public class PhysXChainTests
         var (packs, spec) = NifEnv.Open();
         int chains = 0, bodies = 0, uneven = 0, locked = 0, settles = 0;
         var bad = new List<string>();
-        var gravities = new[] { new Vector3(0, 0, -4000), new Vector3(0, 0, 4000), new Vector3(-4000, 0, 0), new Vector3(4000, 0, 0), new Vector3(0, -4000, 0), new Vector3(0, 4000, 0) };
+        const float g0 = -PhysXChainSim.ItemSceneGravity;
+        var gravities = new[] { new Vector3(0, 0, -g0), new Vector3(0, 0, g0), new Vector3(-g0, 0, 0), new Vector3(g0, 0, 0), new Vector3(0, -g0, 0), new Vector3(0, g0, 0) };
         foreach (var entry in packs.List(ItemArchive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
         {
             var bytes = packs.Read(ItemArchive, entry);
@@ -294,8 +295,8 @@ public class PhysXChainTests
             var l = Vector3.Transform(Vector3.Normalize(sim.Tip(hinge) - sim.Pivot(hinge)), Quaternion.Conjugate(frame));
             return (MathF.Atan2(MathF.Abs(l.Y), l.X) * 180 / MathF.PI, MathF.Atan2(MathF.Abs(l.Z), l.X) * 180 / MathF.PI);
         }
-        var z = Settle(Vector3.Transform(Vector3.UnitZ, frame0) * 4000);
-        var y = Settle(Vector3.Transform(Vector3.UnitY, frame0) * 4000);
+        var z = Settle(Vector3.Transform(Vector3.UnitZ, frame0) * -PhysXChainSim.ItemSceneGravity);
+        var y = Settle(Vector3.Transform(Vector3.UnitY, frame0) * -PhysXChainSim.ItemSceneGravity);
         TestContext.Out.WriteLine($"{DataSets.Name}: gravity along z: {z.TowardY:F1} toward y, {z.TowardZ:F1} toward z; along y: {y.TowardY:F1} toward y, {y.TowardZ:F1} toward z");
         Assert.That(z.TowardZ, Is.GreaterThan(45f), "swing 1 is free: the hinge swings toward z");
         Assert.That(z.TowardY, Is.LessThan(1f), "swing 2 is locked: nothing toward y");
@@ -337,8 +338,9 @@ public class PhysXChainTests
         Assert.That(npcChains, Is.GreaterThan(0));
     }
 
-    /// <summary>A hanging chain on a root that starts running lags behind it, then settles back under it; a chain whose root
-    /// stands still stays still. Before the solver the worn chain kept its rest pose whatever the body did.</summary>
+    /// <summary>A hanging chain on a root that starts running lags behind it, swings a few seconds after the stop, then sleeps
+    /// back under it; a chain whose root stands still stays still. Before the solver the worn chain kept its rest pose whatever
+    /// the body did; before the spin-only damping it stopped within a second.</summary>
     [Test]
     [GameData]
     public void PonyTailLagsBehindARunningRootThenSettles()
@@ -350,25 +352,169 @@ public class PhysXChainTests
         int root = 0;
         var rootPos = sim.Pivot(root);
         var rootRot = sim.NodeRotation(root);
-        var gravity = new Vector3(0, 0, -4000);   // file space: z up
+        var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);   // file space: z up
         var tip0 = sim.Tip(leaf) - rootPos;
-        for (int k = 0; k < 60; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        // the drop from the file pose swings a few seconds: angular damping slows only the spin about each centre
+        for (int k = 0; k < 240; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
         var hung = sim.Tip(leaf) - sim.Pivot(root);
         for (int k = 0; k < 120; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
         Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(0.5f), "a still root: the chain comes to rest");
         Assert.That(tip0, Is.Not.EqualTo(hung), "gravity moves the rest pose");
 
-        // run along +x at 350 units/s for half a second
+        // run along +x at 350 units/s for half a second. The lag is the swing back after the start: with no linear damping a
+        // steady run has no lasting trail, and which way a single frame swings depends on the pendulum period (gravity).
+        float trail = float.MaxValue;
         for (int k = 0; k < 30; k++)
         {
             rootPos += new Vector3(350f / 60, 0, 0);
             sim.SetKinematic(root, rootPos, rootRot);
             sim.Simulate(1f / 60, gravity, Vector3.Zero);
+            trail = MathF.Min(trail, (sim.Tip(leaf) - sim.Pivot(root)).X);
         }
-        var running = sim.Tip(leaf) - sim.Pivot(root);
-        Assert.That(running.X, Is.LessThan(hung.X - 1f), "the tail trails the run");
-        for (int k = 0; k < 240; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
-        Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(1f), "stopped: it settles back");
+        // the client's tail still swings three seconds after a stop (same camera clip): only the spin about each centre is damped
+        for (int k = 0; k < 180; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        Assert.That(sim.Asleep, Is.False, "three seconds after the stop");
+        float swing = 0;
+        for (int k = 0; k < 60; k++)
+        {
+            sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero);
+            swing = MathF.Max(swing, Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung));
+        }
+        Assert.That(swing, Is.GreaterThan(5f), "it still swings three to four seconds after the stop");
+        for (int k = 0; k < 360; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        Assert.That(sim.Asleep, Is.True, "ten seconds after the stop it has slowed to sleep");
+        Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(2f), "stopped: it settles back");
+    }
+
+    /// <summary>Worn chains fall in the field's item PhysX scene (MS2PhysXSceneForItem, -9.8 m/s² on most fields), not in its
+    /// MS2PhysXScene (-40): every field carries both, and the item scene's gravity is the chains'. Before, ours pulled them
+    /// with the field scene's -40, four times too hard.</summary>
+    [Test]
+    [GameData]
+    public void EveryFieldsItemSceneGravityIsItsOwn()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var flats = new FlatLibrary(packs);
+        var counts = new SortedDictionary<float, int>();
+        int fields = 0, both = 0;
+        foreach (var x in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")))
+        {
+            FieldMap map;
+            try { map = FieldMap.Load(packs, flats, x["xblock/".Length..^".xblock".Length]); }
+            catch (Exception) { continue; }
+            fields++;
+            float g = PhysXChainSim.ItemGravity(map);
+            counts[g] = counts.GetValueOrDefault(g) + 1;
+            var field = map.OfModel("MS2PhysXScene").FirstOrDefault();
+            if (field != null && map.OfModel("MS2PhysXSceneForItem").Any())
+            {
+                both++;
+                Assert.That(map.OfModel("MS2PhysXSceneForItem").First().Get("SceneName"), Is.EqualTo("PhysXItemSceneName"), x);
+                Assert.That(field.Get("SceneName"), Is.EqualTo("PhysXDefaultSceneName"), x);
+            }
+        }
+        TestContext.Out.WriteLine($"{fields} fields, {both} with both scenes: " + string.Join(", ", counts.Select(kv => $"{kv.Key} x{kv.Value}")));
+        Assert.That(counts.Keys, Is.SubsetOf(new[] { -980f, -700f, -400f }));
+        Assert.That(counts.GetValueOrDefault(PhysXChainSim.ItemSceneGravity), Is.GreaterThan(fields * 95 / 100));
+        Assert.That(both, Is.GreaterThan(fields * 95 / 100));
+    }
+
+    /// <summary>A long frame takes every 1/60 substep up to the item scene's MaxSubSteps 8 (PhysXSceneData::Simulate truncates
+    /// past it): one 0.12 s call moves a falling chain as far as eight 0.015 s calls. Before, four steps cut the frame to
+    /// 0.067 s.</summary>
+    [Test]
+    public void ALongFrameTakesUpToEightSubsteps()
+    {
+        PhysXChainSim Hanging()
+        {
+            var chain = new PhysXChain
+            {
+                Bodies =
+                [
+                    new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                    new PhysXChainBody { Parent = 0, Mass = 10, Anchor = Vector3.Zero, Tip = new Vector3(20, 0, 0),
+                        RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity, Swing1 = MathF.PI, Swing2 = MathF.PI },
+                ],
+            };
+            var sim = new PhysXChainSim(chain);
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Reset();
+            return sim;
+        }
+        var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);
+        var once = Hanging();
+        once.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+        once.Simulate(0.12f, gravity, Vector3.Zero);
+        var many = Hanging();
+        for (int k = 0; k < 8; k++) { many.SetKinematic(0, Vector3.Zero, Quaternion.Identity); many.Simulate(0.015f, gravity, Vector3.Zero); }
+        Assert.That(many.Tip(1).Z, Is.LessThan(-1f), "the chain falls");
+        Assert.That(Vector3.Distance(once.Tip(1), many.Tip(1)), Is.LessThan(0.01f));
+    }
+
+    /// <summary>Angular Damping scales a body's spin about its centre of mass, not its swing about the joint: the joint gives
+    /// the rod back the turn its moving centre carries. A rod pinned at one end keeps 1 - (1 - k)/4 of its swing rate a step
+    /// (k the per-step scale), 3/4 even when the damping takes all its spin; the king mantle's hem bodies (Angular Damping 200
+    /// and 300) still sway in the gusts. Before, the damping scaled the whole swing, and a k of 0 held the hem flat.</summary>
+    [Test]
+    public void AFullySpinDampedRodStillSwings()
+    {
+        var chain = new PhysXChain
+        {
+            Bodies =
+            [
+                new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                new PhysXChainBody { Parent = 0, Mass = 10, AngularDamping = 300, Tip = new Vector3(0, 0, -40),
+                    RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity, Swing1 = MathF.PI, Swing2 = MathF.PI },
+            ],
+        };
+        var sim = new PhysXChainSim(chain);
+        sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+        sim.Reset();
+        const float h = 1f / 60, force = 1000;
+        float a = force / 10, v = 0, x = 0;
+        for (int k = 0; k < 30; k++)
+        {
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Simulate(h, Vector3.Zero, new Vector3(force, 0, 0));
+            v = 0.75f * v + a * h;
+            x += v * h;
+        }
+        TestContext.Out.WriteLine($"tip x {sim.Tip(1).X:F3}, a rod pinned at its end {x:F3}");
+        Assert.That(sim.Tip(1).X, Is.EqualTo(x).Within(x * 0.05f));
+    }
+
+    [Test]
+    public void AParentCarriesItsChildsWind()
+    {
+        // PhysX's joints hand a child's load to its parent: under a steady wind a hanging chain leans like one, each segment
+        // at atan(wind on it and below / weight on it and below).
+        static PhysXChainBody Rod(int parent, float mass) => new()
+        {
+            Parent = parent, Mass = mass, LinearDamping = 5, Tip = new Vector3(0, 0, -40), Anchor = parent > 0 ? new Vector3(0, 0, -40) : Vector3.Zero,
+            RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity, Swing1 = MathF.PI, Swing2 = MathF.PI,
+        };
+        var chain = new PhysXChain
+        {
+            Bodies =
+            [
+                new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                Rod(0, 30), Rod(1, 5),
+            ],
+        };
+        var sim = new PhysXChainSim(chain);
+        sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+        sim.Reset();
+        const float g = 980, wind = 8000;
+        for (int k = 0; k < 600; k++)
+        {
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Simulate(1f / 60, new Vector3(0, 0, -g), new Vector3(wind, 0, 0));
+        }
+        static float Lean(Vector3 seg) => MathF.Atan2(seg.X, -seg.Z);
+        float upper = Lean(sim.Tip(1) - sim.Pivot(1)), lower = Lean(sim.Tip(2) - sim.Pivot(2));
+        TestContext.Out.WriteLine($"lean upper {upper:F3} (chain {MathF.Atan(2 * wind / (35 * g)):F3}, alone {MathF.Atan(wind / (30 * g)):F3}), lower {lower:F3}");
+        Assert.That(upper, Is.EqualTo(MathF.Atan(2 * wind / (35 * g))).Within(0.03f));
+        Assert.That(lower, Is.EqualTo(MathF.Atan(wind / (5 * g))).Within(0.03f));
     }
 
     [Test]
@@ -426,7 +572,7 @@ public class PhysXChainTests
             {
                 x += 3;
                 sim.SetKinematic(0, new Vector3(x, 0, 0), Quaternion.Identity);
-                sim.Simulate(1f / 144, new Vector3(0, 0, -4000), new Vector3(0, 100, 0));
+                sim.Simulate(1f / 144, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), new Vector3(0, 100, 0));
             }
         });
         Assert.That(least, Is.Zero);
