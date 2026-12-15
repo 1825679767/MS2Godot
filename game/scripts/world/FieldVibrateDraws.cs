@@ -58,7 +58,9 @@ namespace Ms2Godot.World;
 /// </summary>
 public sealed class FieldVibrateDraws
 {
-    readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target)> targets = new();
+    // with each entity's rest turn inverted (its Rotation never changes while the field stands), so a turned pose costs no
+    // matrix per move
+    readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target, Basis RestInverse)> targets = new();
     readonly Dictionary<FieldEntity, FieldBuilder.TriggerCollider> colliders;
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
@@ -91,7 +93,7 @@ public sealed class FieldVibrateDraws
             var t = new TriggerFade.Target();
             foreach (var (mm, i) in draws) t.All.Add((mm, i, InstanceRows.Transform(mm, i)));
             if (fadeDraws.TryGetValue(e, out var drawn)) t.Draws.AddRange(drawn);
-            targets[e] = (id++, t);
+            targets[e] = (id++, t, RestInverse(e));
         }
         if (model == null) return;
         model.CollisionSet = OnCollision;
@@ -175,7 +177,7 @@ public sealed class FieldVibrateDraws
     void OnMoved(FieldVibrates.Entry entry)
     {
         if (!targets.TryGetValue(entry.Entity, out var t) || !t.Target.Shown) return;
-        var m = Motion(entry);
+        var m = Motion(entry, t.RestInverse);
         foreach (var (mm, i, xf) in t.Target.All) Fader.Place(t.Id, t.Target, mm, i, m * xf);
     }
 
@@ -184,12 +186,14 @@ public sealed class FieldVibrateDraws
     /// rest position. The drawn instances sit under the field's World node (FieldBuilder's ZupToYup), so their transforms are
     /// in the field frame (x, y, z up): the offset, the turn and its pivot are put on them as the field gives them, unconverted.
     /// </summary>
-    public static Transform3D Motion(FieldVibrates.Entry entry)
+    public static Transform3D Motion(FieldVibrates.Entry entry) => Motion(entry, RestInverse(entry.Entity));
+
+    static Transform3D Motion(FieldVibrates.Entry entry, Basis restInverse)
     {
         var o = entry.Offset;
         var off = new Vector3(o.X, o.Y, o.Z);
         if (entry.Turn is not System.Numerics.Quaternion q) return new Transform3D(Basis.Identity, off);
-        var turn = Turn(entry.Entity, q);
+        var turn = Turn(q, restInverse);
         var at = entry.Entity.Position;
         var pivot = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
         return new Transform3D(turn, pivot + off - turn * pivot);
@@ -201,13 +205,19 @@ public sealed class FieldVibrateDraws
 
     /// <summary>The rotation, in the field frame, that takes the entity from its rest Rotation (R = Rx * Ry * Rz) to the turn
     /// <paramref name="q"/> (field frame).</summary>
-    public static Basis Turn(FieldEntity e, System.Numerics.Quaternion q)
+    public static Basis Turn(FieldEntity e, System.Numerics.Quaternion q) => Turn(q, RestInverse(e));
+
+    static Basis Turn(System.Numerics.Quaternion q, Basis restInverse) =>
+        new Basis(new Quaternion(q.X, q.Y, q.Z, q.W).Normalized()) * restInverse;
+
+    /// <summary>The inverse of the entity's rest Rotation (R = Rx * Ry * Rz) in the field frame (the Transform read builds
+    /// its matrix: once per entity at the attach).</summary>
+    static Basis RestInverse(FieldEntity e)
     {
         var r = e.Transform.R;
         var rest = new Basis(new Vector3((float)r[0], (float)r[3], (float)r[6]), new Vector3((float)r[1], (float)r[4], (float)r[7]),
                              new Vector3((float)r[2], (float)r[5], (float)r[8]));
-        var now = new Basis(new Quaternion(q.X, q.Y, q.Z, q.W).Normalized());
-        return now * rest.Inverse();
+        return rest.Inverse();
     }
 
     bool OnDebrisMade(FieldVibrates.Entry entry, FieldVibrates.Debris d)

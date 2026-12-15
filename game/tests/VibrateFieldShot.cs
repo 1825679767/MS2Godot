@@ -205,10 +205,11 @@ public partial class VibrateFieldShot : Node3D
             model.Apply(Cast(x.Name, serial++, new Vec3(p.X - 100, p.Y + 37, p.Z)), 1_000_000, Now());
         }
         int loadFlying = draws.Flying;
-        var ms = new List<double>();
-        var physics = new List<double>();
+        var ms = new List<double>(300);
+        var physics = new List<double>(300);
         long bytes = 0;
-        int n = 0;
+        int n = 0, allocating = 0;
+        long firstBytes = 0, laterMax = 0;
         for (; n < 300 && draws.Flying > 0; n++)
         {
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -218,13 +219,20 @@ public partial class VibrateFieldShot : Node3D
             ulong t0 = Time.GetTicksUsec();
             model.Update(Now());
             ms.Add((Time.GetTicksUsec() - t0) / 1000.0);
-            bytes += GC.GetAllocatedBytesForCurrentThread() - a0;
+            long frameBytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+            bytes += frameBytes;
+            if (n == 0) firstBytes = frameBytes;
+            else if (frameBytes > 0) { allocating++; laterMax = Math.Max(laterMax, frameBytes); }
         }
         static double Median(List<double> l) { if (l.Count == 0) return 0; var s = l.OrderBy(v => v).ToList(); return s[s.Count / 2]; }
         if (draws.Flying != 0) fails.Add($"load: {draws.Flying} debris bodies were not released after {n} frames");
+        // past the first frame (the fade starts of the earlier breaks) a flight allocates nothing: a turned pose's rest
+        // matrix is read at the attach, not per move
+        if (allocating > 0) fails.Add($"load: {allocating} of {n - 1} flight frames after the first allocated (up to {laterMax} B)");
         long per = n > 0 ? bytes / n : 0;
         GD.Print($"vibrate field shot: load on {xblock}: {load.Count} broken in one frame, {loadFlying} flew, released after {n} frames; "
-            + $"Update median {Median(ms):0.###} ms {per} B/frame ({(loadFlying > 0 ? per / loadFlying : 0)} B a body), physics frame median {Median(physics):0.###} ms");
+            + $"Update median {Median(ms):0.###} ms {per} B/frame ({(loadFlying > 0 ? per / loadFlying : 0)} B a body; first frame {firstBytes} B, "
+            + $"{allocating} later frames allocating), physics frame median {Median(physics):0.###} ms");
 
         // the return fade (Update, entityvibrator.cpp:247-252): a broken object with a resetTimer fades out after its brokenTick
         // where its flight left it (ReleaseActor, :430-440, frees only the actor), so the fade's copies of its instances start
