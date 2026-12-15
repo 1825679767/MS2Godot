@@ -366,6 +366,8 @@ public partial class HudScene
                 FieldUserByName = live != null ? live.OtherUserInFieldByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
+                // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
+                InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
             };
             c.Send = PartySend;
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage

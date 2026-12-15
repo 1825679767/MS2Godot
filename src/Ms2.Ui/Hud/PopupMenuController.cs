@@ -69,6 +69,10 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     public const int Trade = 500, Report = 0x1f5, InviteToGroupChat = 0x1f6, VisitHouse = 0x1f7, InviteToMyHome = 0x1f8, GrantFurnishingRights = 0x1fb;
     public const int InviteToGuild = 0x2bd;
     public const int CoupleAction = 0x1fc;
+    /// <summary>The own home's visitor actions (feature 0x39, flag 0x1000, uipartydialog.cpp:2773-2787): 600 RequestHomeActionMode1
+    /// (@0x141a86d20), 0x259 RequestHomeActionMode3 (@0x141a86db0), 0x25a RequestHomeActionMode2 (@0x141a86e40); each sends HomeAction
+    /// with its mode and the target's name.</summary>
+    public const int HomeSmite = 600, HomeRevive = 0x259, HomeKick = 0x25a;
     /// <summary>UIPopUpMenu::AddProposeMenu (uipartydialog.cpp:2447,3090): 0x321 Propose.</summary>
     public const int Propose = 0x321;
     /// <summary>The pet items: 0x1f9 the pet window (SendRequestPet), 0x1fa the unsummon (FUN_141a86b80).</summary>
@@ -219,8 +223,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// <summary>FindProxyObjectByName over the other players of the field: the user block of that name, null when none.</summary>
     public Func<string, UserBlock> FieldUserByName = _ => null;
     /// <summary>FUN_1418fd280 (uicommon.cpp:353): the current house is the own home (the furnishing rights item): the house
-    /// owner (CubeMapInformationService FUN_1410c3180) is the own account (DAT_143ab2820). STILL-OPEN: the owner is set by
-    /// CSceneStateGame::OnLoadUgcMap (RecvOp LoadUgcMap 0x7D, scenestategame.cpp:2252), which is not decoded, so false.</summary>
+    /// owner (CubeMapInformationService FUN_1410c3180, set by CSceneStateGame::OnLoadUgcMap, scenestategame.cpp:2252) is the own
+    /// account (DAT_143ab2820). The scene reads the live session's owner per open; false with none.</summary>
     public Func<bool> InOwnHome = () => false;
     /// <summary>FUN_141028be0 (ugcimagepath.cpp:417) with no download: the character's profile image path for its picture.</summary>
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
@@ -838,10 +842,14 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             Add(GrantFurnishingRights);                                                                    // AddRequestCubeMenu: FUN_1418fd670
         if ((flags & 0x10) != 0 && kind != 1 && (id != 0 || t.ByName)) AddBlockItems(t.ByName ? Buddies.FindByName(t.Name) : Buddies.FindByAccount(id));         // FUN_141a84860 (:2984)
         if ((flags & 0x20000) != 0 && kind != 1 && id != 0) AddHomeBlockItems(HomeBlocks?.FindByCharacterId(id));       // FUN_141a84cb0 (:3100)
-        // STILL-OPEN: 0x1000 (the home action items under feature 0x39) lists nothing here
         if ((flags & 0x400) != 0 && kind == PetTargetKind) Add(ViewPet);                                   // AddRequestPetMenu (:3043)
         if ((flags & 0x800) != 0 && kind == PetTargetKind) Add(UnsummonPet);                               // FUN_141a84a90 (:3050)
         if ((flags & 0x8000) != 0 && kind != 1) Add(CoupleAction);                                         // AddCoupleActionMenu (:3066)
+        if (Model != null && Model.IsFeatureEnabled(0x39) && (flags & 0x1000) != 0 && InOwnHome() && kind != 1)
+        {                                                                                                  // :2773-2787, the visitor actions
+            Add(t.Alive ? HomeSmite : HomeRevive);                                                         // m_b38: 600, else 0x259
+            Add(HomeKick);
+        }
         if ((flags & 0x40) != 0 && kind != 1 && online) Add(Report);                                       // AddReportMenu (:3011)
     }
 
@@ -1083,6 +1091,15 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
             case VisitHouse:                                            // FUN_141a86970 (:3378)
                 HomeVisitGate.TryRequestVisit(VisitState(), AccountId, charId, MenuKind, name, i => Model?.Tables.Common(i) ?? "",
                     VisitNotice, Visit.Move, ShowBox);
+                break;
+            case HomeSmite:                                             // RequestHomeActionMode1 (:3446): m_90 not empty
+                if (name.Length != 0) Send(new HomeActionVisitorRequest(HomeActionVisitorRequest.Smite, name));
+                break;
+            case HomeRevive:                                            // RequestHomeActionMode3 (:3458)
+                if (name.Length != 0) Send(new HomeActionVisitorRequest(HomeActionVisitorRequest.Revive, name));
+                break;
+            case HomeKick:                                              // RequestHomeActionMode2 (:3470)
+                if (name.Length != 0) Send(new HomeActionVisitorRequest(HomeActionVisitorRequest.Kick, name));
                 break;
             case InviteToGuild:                                         // InviteToGuild (:3482): FUN_1413b71c0(m_90)
                 if (name.Length != 0) Guild?.Invite(name);
