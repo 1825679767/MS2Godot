@@ -54,10 +54,19 @@ public sealed class ModelBuilder
     /// click pick passes over (<see cref="World.FieldCubes.PickCubes"/>). No meta: another type.</summary>
     public static readonly StringName MaterialTypeMeta = "ms2_material_type";
 
+    /// <summary>The meta on a built mesh whose NIF subtree carries a "noOutline" UserPropBuffer tag
+    /// (<see cref="ModelMesh.NoOutline"/>; SetHighlight util.cpp:1383-1385, FUN_141b71f20 :1407-1409,
+    /// CollectOutlineTargets ms2outlinepreprocessor.cpp:237-240). The outline pass skips it.</summary>
+    public static readonly StringName NoOutlineMeta = "ms2_no_outline";
+
+    /// <summary>Whether <paramref name="mesh"/> came from a "noOutline"-tagged NIF subtree.</summary>
+    public static bool IsNoOutline(Mesh mesh) => mesh != null && mesh.HasMeta(NoOutlineMeta);
+
     static void TagMaterialType(ArrayMesh mesh, ModelMesh m)
     {
         int type = ModelData.StandardMaterialType(m.Material);
         if (type is >= 1 and <= 3) mesh.SetMeta(MaterialTypeMeta, type);
+        if (m.NoOutline) mesh.SetMeta(NoOutlineMeta, true);
     }
 
     readonly NifSpec spec;

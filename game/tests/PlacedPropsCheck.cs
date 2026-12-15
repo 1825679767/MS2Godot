@@ -149,6 +149,19 @@ public partial class PlacedPropsCheck : Node3D
                 draws.HighlightPlaced(key, true);
                 int copies = draws.OutlineCopies - before;
                 Expect(copies > 0 && node != null && Outlines(node) == copies, $"{what}: highlighted, its outline copies drawn with it ({copies}, {(node == null ? 0 : Outlines(node))} under its node)");
+                if (key == disco && node != null)
+                {
+                    // aura_01 and aura_02 carry UserPropBuffer "noOutline": SetEntityHighlight's walk (util.cpp:1407-1409)
+                    // skips them, so only the opaque ball and stand get outline copies
+                    int skipped = 0, leaked = 0;
+                    foreach (var mi in All<MeshInstance3D>(node))
+                        if (mi.Layers != OutlinePass.Bit && ModelBuilder.IsNoOutline(mi.Mesh))
+                        {
+                            skipped++;
+                            if (Outlines(mi) > 0) leaked++;
+                        }
+                    Expect(skipped > 0 && leaked == 0, $"{what}: noOutline aura meshes stay unoutlined ({skipped} tagged, {leaked} outlined)");
+                }
                 draws.HighlightPlaced(key, false);
                 Expect(draws.OutlineCopies == before, $"{what}: the highlight off takes its outline away ({draws.OutlineCopies - before} left)");
             }

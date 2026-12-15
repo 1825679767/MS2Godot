@@ -448,7 +448,7 @@ public sealed class FieldInteractDraws
     {
         if (root == null || !GodotObject.IsInstanceValid(root)) return;
         if (root is MultiMeshInstance3D { Multimesh: { Mesh: not null } mm } mmi && (mmi.Layers & NotDrawn) == 0
-            && mmi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            && mmi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mm.Mesh))
             for (int i = 0; i < mm.InstanceCount; i++)
             {
                 var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = InstanceRows.Transform(mm, i), Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -468,6 +468,7 @@ public sealed class FieldInteractDraws
         if (OutlineParent != null && GodotObject.IsInstanceValid(OutlineParent))
             foreach (var (mm, _, xf) in draws)
             {
+                if (ModelBuilder.IsNoOutline(mm.Mesh)) continue;
                 var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = xf, Layers = OutlinePass.Bit, MaterialOverride = outlineColour, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
                 OutlineParent.AddChild(copy);
                 copies.Add(copy);
@@ -498,6 +499,7 @@ public sealed class FieldInteractDraws
         if (OutlineParent == null || !GodotObject.IsInstanceValid(OutlineParent)) return;
         foreach (var (mm, _, xf) in target.All)
         {
+            if (ModelBuilder.IsNoOutline(mm.Mesh)) continue;
             var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = xf, Layers = OutlinePass.Bit, MaterialOverride = outlineColour, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             OutlineParent.AddChild(copy);
             copies.Add(copy);
@@ -524,7 +526,8 @@ public sealed class FieldInteractDraws
 
     static void Collect(Node n, List<MeshInstance3D> found)
     {
-        if (n is MeshInstance3D mi && mi.Mesh != null && (mi.Layers & NotDrawn) == 0 && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+        if (n is MeshInstance3D mi && mi.Mesh != null && (mi.Layers & NotDrawn) == 0
+            && mi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly && !ModelBuilder.IsNoOutline(mi.Mesh))
             found.Add(mi);
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) Collect(n.GetChild(i), found);
