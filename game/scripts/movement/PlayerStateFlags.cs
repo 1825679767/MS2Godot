@@ -62,5 +62,6 @@ public partial class Player
     public override void _ExitTree()
     {
         if (own == this) own = null;
+        PlayInstrumentFx.Drop();   // the state's kept effects end with the node (a field change, a relogin)
     }
 }

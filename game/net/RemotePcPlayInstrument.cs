@@ -9,14 +9,16 @@ namespace Ms2Godot.Net;
 /// StateSync records (<see cref="RemotePcStates.PlayInstrumentEntered"/>, <see cref="RemotePcStates.PlayInstrumentSubChanged"/>,
 /// <see cref="RemotePcStates.PlayInstrumentLeft"/>, <see cref="RemotePcStates.PlayInstrumentFrame"/>) and by
 /// CInstrumentManager::PlayEvents tempo / motion level events.
-/// STILL-OPEN: the state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row
-/// effects, <see cref="PlayInstrumentState.StateEffectKey"/>) are played by the item preview avatar only (AvatarView.PlayInstrument);
-/// here they are not played yet. Another feature (the field's instrument players), found beside the preview port.
+/// The state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row effects,
+/// <see cref="PlayInstrumentState.StateEffectKey"/>) are <see cref="InstrumentFx"/>, the same class the own PC and the item preview
+/// avatar use; the field layer gives it the PC's effect hooks (object kind 3).
 /// </summary>
 public sealed partial class RemotePc
 {
     public Func<int, InstrumentTable.Instrument?> PlayInstrumentLookup;
     public readonly PlayInstrumentState PlayInstrument = new();
+    /// <summary>The state's START_MUSIC / STOP_MUSIC and per-sub kept effects on this PC (kind 3).</summary>
+    public readonly PlayInstrumentEffects InstrumentFx = new();
 
     static readonly Func<int, int, int> RemoteInstrumentRandom = (range, @base) =>
         @base + (range <= 0 ? 0 : Random.Shared.Next(range));
@@ -37,9 +39,11 @@ public sealed partial class RemotePc
             ? new InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4)
             : default;
         string first = PlayInstrument.Enter(itemId, inst?.Id ?? 0, anims, Position);
+        InstrumentFx.Enter(inst is { } row ? new InstrumentEffectRow(row.IsExpensive, row.ReadyEffect, row.PlayEffect) : null);
         if (sub != 0 && sub != PlayInstrumentState.SubIdle)
         {
             string subAnim = PlayInstrument.SetSub(sub);
+            InstrumentFx.SubChanged(sub);
             if (!string.IsNullOrEmpty(subAnim)) first = subAnim;
         }
         ApplyRemoteInstrumentAnim(first);
@@ -48,6 +52,7 @@ public sealed partial class RemotePc
     void OnPlayInstrumentSubChanged(int sub)
     {
         string anim = PlayInstrument.SetSub(sub);
+        InstrumentFx.SubChanged(sub);
         if (!string.IsNullOrEmpty(anim)) ApplyRemoteInstrumentAnim(anim);
     }
 
@@ -72,6 +77,7 @@ public sealed partial class RemotePc
     void OnPlayInstrumentExit()
     {
         PlayInstrument.Exit();
+        InstrumentFx.Exit();
         AnimSpeed = 1f;
         if (Anim != null) Anim.SpeedScale = 1f;
     }

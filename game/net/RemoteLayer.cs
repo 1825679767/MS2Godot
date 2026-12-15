@@ -1586,6 +1586,22 @@ public sealed partial class RemoteLayer : Node3D
             var t = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
             return t.Items.Get(itemId) is { InstrumentId: > 0 } it ? t.Instruments.FindInstrument(it.InstrumentId) : null;
         };
+        pc.InstrumentFx.CommonResource = key => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(key);
+        pc.InstrumentFx.Insert = fx =>
+        {
+            int instIns = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            if (FxTrace) GD.Print($"fx: remote instrument insert {fx} -> {instIns} on {asker} at {Time.GetTicksMsec()}");
+            ReleaseKeptEffect(instIns);
+        };
+        pc.InstrumentFx.Spawn = fx =>
+        {
+            int instKeep = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            if (FxTrace) GD.Print($"fx: remote instrument keep {fx} -> {instKeep} on {asker} at {Time.GetTicksMsec()}");
+            return instKeep;
+        };
+        pc.InstrumentFx.Remove = h => { if (FxTrace) GD.Print($"fx: remote instrument stop {h} on {asker} at {Time.GetTicksMsec()}"); StopKeptEffect(h); };
+        pc.InstrumentFx.Layer = () => KeptEffectScope;
+        pc.InstrumentFx.Muted = () => LiveSession.Instance?.IsActorBlockedBuddy(asker) ?? false;   // CBuddyManager block list: the MUTE_ variants
         pc.HookPlayInstrument();
         HookMagics(r);
         pc.Spawn();
@@ -2124,6 +2140,17 @@ public sealed partial class RemoteLayer : Node3D
         UpdateFieldHides(now);
         FillForceZones();   // FUN_141bc8420's npc zones
         combat.Process(dt);
+    }
+
+    /// <summary>CInstrumentManager::vfunc_buddy_4 / vfunc_buddy_7 (instrumentmanager.cpp:294-320): the PC with this character id that
+    /// is in StatePlayInstrument runs FUN_140ddfc00 again, so the block list picks the PLAY_ or MUTE_ effect variants.</summary>
+    public void RefreshInstrumentEffectsByCharacter(long characterId)
+    {
+        foreach (var r in users.Values)
+        {
+            if (r.CharacterId != characterId || r.Pc == null) continue;
+            if (r.Pc.States.Cur == Ms2.Net.Replay.RemotePcStates.StatePlayInstrument) r.Pc.InstrumentFx.Refresh();
+        }
     }
 
     /// <summary>Looks up a remote PC by character id for CFishingGuideObject line/visibility sync (zero allocation).</summary>

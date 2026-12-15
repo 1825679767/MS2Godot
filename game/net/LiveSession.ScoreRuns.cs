@@ -20,9 +20,12 @@ public partial class LiveSession
         Action<string> shot, Action<string, bool> check)
     {
         if (!step.StartsWith("score:")) return false;
-        int instrument = int.Parse(step.Split(':')[1]);
+        var stepParts = step.Split(':');
+        int instrument = int.Parse(stepParts[1]);
+        int holdSeconds = stepParts.Length > 2 ? int.Parse(stepParts[2]) : 0;      // score:<id>:<s>: the play is kept that long (a shot at the start and the end) so a second client can watch it
         bool Written(Ms2.Net.Packets.EquipItem i) => i.Id == BlankScoreId && !string.IsNullOrEmpty(i.MusicWriter);
-        var score = Items.All.FirstOrDefault(Written);
+        var score = holdSeconds > 0 ? null : Items.All.FirstOrDefault(Written);      // a held play composes its own long score
+        var knownScores = Items.All.Where(Written).Select(i => i.Uid).ToHashSet();
         if (score == null)
         {
             var blank = Items.All.FirstOrDefault(i => i.Id == BlankScoreId && string.IsNullOrEmpty(i.MusicWriter));
@@ -33,13 +36,13 @@ public partial class LiveSession
             }
             if (blank != null)
             {
-                const string mml = "t120cdefg";
+                string mml = holdSeconds > 0 ? "t120" + string.Concat(Enumerable.Repeat("cdefgab", holdSeconds / 3 + 2)) : "t120cdefg";
                 var draft = new Ms2.Ui.Hud.ScoreDraft
                 {
                     ItemUid = blank.Uid, Length = (int)Ms2.Ui.Hud.MmlScore.EndOfText(mml, 0, 0, 0), Instrument = 1, Title = "LiveScore", Mml = mml,
                 };
                 Send(Ms2.Net.Packets.PlayInstrumentRequest.Compose(draft.ToStream()));
-                await until(() => (score = Items.All.FirstOrDefault(Written)) != null, 60 * 5);
+                await until(() => (score = Items.All.FirstOrDefault(i => Written(i) && !knownScores.Contains(i.Uid))) != null, 60 * 5);
             }
         }
         check($"{step}: a written score in the bag", score != null);
@@ -66,10 +69,17 @@ public partial class LiveSession
         await frames(15);
         GD.Print($"live: score {step}: play {played}, playing score {playing} (score {score.Uid}), destroy check {destroy}, box '{box?.Msg}', state {hud.InstrumentState}");
         shot("score_playing.png");
+        if (holdSeconds > 0)
+        {
+            GD.Print($"live: score {step}: holding the play for {holdSeconds} s at {Time.GetTicksMsec()}");
+            await frames(60 * holdSeconds);
+            shot("score_playing_end.png");
+        }
         check($"{step}: the played score is the playing score", played && playing == score.Uid);
         check($"{step}: the bag refuses to destroy the playing score", destroy == 0 && box != null);
         while (hud.ShownBoxScripted() is { } b) { hud.BagBoxAnswerScripted(b, 0, b.Extra ?? ""); await frames(15); }
         hud.WatchBagBoxes(null);
+        GD.Print($"live: score {step}: closing the dialog at {Time.GetTicksMsec()}");
         hud.InstrumentCloseScripted();
         await until(() => !hud.InstrumentIsOpen, 60 * 5);
         await frames(30);
