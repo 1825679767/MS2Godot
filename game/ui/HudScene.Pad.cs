@@ -33,7 +33,7 @@ public partial class HudScene
     {
         var shared = PadInput.Shared;
         if (!PadPoll.Enabled && !shared.Present && !shared.CursorMode && !shared.ClickPending
-            && !padCursorShown && !padPickupHeld && !padAttackHeld) return;
+            && !padCursorShown && !padPickupHeld && !padAttackHeld && !(minimapSide?.PadTabHeld == true)) return;
         var pad = PadPoll.Poll(hudModel?.Keys);
         if (pad.Present) PadCursor(pad, delta);
         else ReleasePadClicks(pad);
@@ -44,7 +44,7 @@ public partial class HudScene
             pad.PressedKeys(padPressed);
             for (int i = 0; i < padPressed.Count; i++) PadKeyPressed(padPressed[i]);
         }
-        if (pad.Present) MinimapPad(pad);
+        MinimapPad(pad);
         PadHeldActions(pad);
     }
 
@@ -80,6 +80,7 @@ public partial class HudScene
             if (padAttackHeld) live.AttackKeyHeld = keyAttackHeld;
         }
         padPickupHeld = padAttackHeld = false;
+        minimapSide?.PadPoll(null, false, null);
     }
 
     /// <summary>

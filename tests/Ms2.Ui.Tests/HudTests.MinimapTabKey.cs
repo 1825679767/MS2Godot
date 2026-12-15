@@ -98,6 +98,39 @@ public partial class HudTests
     }
 
     [Test, GameData]
+    public void MinimapPadDisconnectLetsGoOfThePadHoldWithoutTouchingKeyboardOrGuideHold()
+    {
+        var (c, _) = NpcMinimap();
+        var keys = new KeyTable(new Ms2.Formats.Pack.PackSet(DataSets.Dir()), "en");
+        Assert.That(keys.LoadDefaultPadKeys(1), Is.True);
+        var pad = new PadInput { Keys = keys };
+
+        PadButton(pad, GamePadKeys.DpadUp, true);
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True);
+
+        // pad disconnected or option turned off while d-pad up is held: PadInput.Clear zeroes buttons without a release edge
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.False, "pad disconnect releases the pad-held large map");
+
+        // keyboard hold is untouched when the pad disconnects
+        c.TabKeyPoll(true, false, false, true);
+        Assert.That(c.TabHeld, Is.True);
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True, "pad disconnect does not clear a keyboard hold");
+        c.TabKeyPoll(false, true, false, true);
+
+        // guide hold is untouched when the pad disconnects
+        c.GuideMaximize(true);
+        pad.Clear();
+        c.PadPoll(pad, canShow: true, () => false);
+        Assert.That(c.TabHeld, Is.True, "pad disconnect does not clear a guide hold");
+        c.GuideMaximize(false);
+    }
+
+    [Test, GameData]
     public void MinimapTabKeyIsIgnoredInATextFieldAndLetGoWhenTheWindowIsInactive()
     {
         var (c, _) = NpcMinimap();
