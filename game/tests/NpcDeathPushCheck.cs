@@ -13,8 +13,9 @@ namespace Ms2Godot.Tests;
 /// killing cast vfunc_33 and splash vfunc_35, unit_14108e1e0_npcactorandvibrate.cpp:1695-1789), on a floor box in the ground's
 /// group under the field gravity (MoveConfig.SceneGravity):
 /// - a field mob (not a boss) whose row pushes and whose model has an up dead action, killed by a cast of the first skill
-///   whose level pushes up and back: the body is thrown along the hit's direction (within the attack direction 3's turns of
-///   up to 60 degrees), rises at least the push height, lands on the floor at least most of the push distance away, plays
+///   whose level pushes up and back: the body flies along the hit's direction (within the attack direction 3's turns of
+///   up to 60 degrees) until it meets the floor, slides on within a few degrees of that, rises at least the push height,
+///   lands on the floor at least most of the push distance away, plays
 ///   an up dead action, and its push box is released once it rests (within 3 s); the npc then stays where it landed;
 /// - a dot's kill and a kill by a record of a skill without a push throw nothing (the spawn's dead action stays);
 /// - the pairs (NpcDeathPush.BoxMask, SweepStops): two corpses thrown at each other bump and land apart; a corpse thrown at a
@@ -29,6 +30,9 @@ namespace Ms2Godot.Tests;
 public partial class NpcDeathPushCheck : Node3D
 {
     const int Pull = 80;
+
+    /// <summary>The frames after a spawn before its fade-in has ended (AlphaFade.Seconds at 60 Hz, and 10 more).</summary>
+    const int FadeIn = (int)(AlphaFade.Seconds * 60) + 10;
 
     public override async void _Ready()
     {
@@ -95,7 +99,8 @@ public partial class NpcDeathPushCheck : Node3D
             float upMin = (0.2f + pushLevel.Push.Up * 0.01f * mob.PushUp * 0.9f) * 100f;
             float backMin = pushLevel.Push.Back * 0.01f * mob.PushBack * 0.9f * 100f;
             float peak = 0f;
-            Vector3 at = start;
+            Vector3 at = start, air = start;
+            bool touched = false;
             int frames = 0;
             for (; frames < 600 && npcs.PushBodies > 0; frames++)
             {
@@ -103,16 +108,30 @@ public partial class NpcDeathPushCheck : Node3D
                 npcs.Process(1 / 60f);
                 at = npcs.RootOf(id).Position;
                 peak = Mathf.Max(peak, at.Y);
+                // the flight before the floor: the box's bottom above the floor's contact skin, up to its first touch
+                if (at.Y > Ms2.Ui.PhysXScene.SkinWidth + 0.5f && !touched) air = at;
+                else touched = true;
+            }
+            static float Cos(Vector3 from, Vector3 to)
+            {
+                float d = new Vector2(to.X - from.X, to.Z - from.Z).Length();
+                return d > 0 ? (to.X - from.X) / d : -1f;
             }
             float flat = new Vector2(at.X - start.X, at.Z - start.Z).Length();
-            float cos = flat > 0 ? (at.X - start.X) / flat : -1f;
+            float cos = Cos(start, at), airCos = Cos(start, air);
             flight = $"mob {mob.Id} skill {pushLevel.Skill?.Id} level {pushLevel.Level} push {pushLevel.Push} x npc ({mob.PushUp}, {mob.PushBack}): "
-                + $"peak {peak:0.#} (min {upMin:0.#}), landed {flat:0.#} away (min {0.8f * backMin:0.#}) at y {at.Y:0.#}, {frames} frames, {anim}";
+                + $"peak {peak:0.#} (min {upMin:0.#}), landed {flat:0.#} away (min {0.8f * backMin:0.#}) at y {at.Y:0.#}, "
+                + $"{Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(airCos, -1f, 1f))):0.#} degrees off the hit before the floor, "
+                + $"{Mathf.RadToDeg(Mathf.Acos(Mathf.Clamp(cos, -1f, 1f))):0.#} at the landing, {frames} frames, {anim}";
             Check(npcs.PushBodies == 0, $"the push box was not released after {frames} frames");
             Check(frames <= 3 * 60 + 2, $"the push box went after {frames} frames, over 3 s");
             Check(peak >= upMin * 0.9f, $"the body rose to {peak}, under the push height {upMin}");
             Check(flat >= 0.8f * backMin, $"the body landed {flat} from its point, under the push distance {backMin}");
-            Check(cos >= Mathf.Cos(Mathf.DegToRad(61)), $"the body flew off the hit's direction (cos {cos})");
+            // the flight is free, so its direction is the throw's: within the 60 degree turn
+            Check(airCos >= Mathf.Cos(Mathf.DegToRad(60.5f)), $"the body flew off the hit's direction (cos {airCos} before the floor)");
+            // the slide on the floor turns it a little: GodotPhysics3D's friction impulses over 4 solver iterations (PhysX's
+            // default count, PhysXScene.SolverIterations) turn a slide by up to 2.3 degrees (measured)
+            Check(cos >= Mathf.Cos(Mathf.DegToRad(64)), $"the body slid off the hit's direction (cos {cos} at the landing, {airCos} before the floor)");
             Check(Mathf.Abs(at.Y) < 15f, $"the body rests at y {at.Y}, not on the floor");
             // the corpse box and the drawn body stay at the landing (the server's own point is not moved)
             var pose = npcs.PoseOf(id);
@@ -223,12 +242,14 @@ public partial class NpcDeathPushCheck : Node3D
         if (mob != null && pushLevel != null && none != null)
         {
             // the kills and their first two frames (the per-death part: the body, its direct state's wrapper, the dead
-            // action), then 30 frames of flight
+            // action), then 30 frames of flight. The kills wait for the spawn's fade-in to end (FadeIn frames): its end
+            // gives the model its own materials back, a one-off per npc that is not the boxes' cost and would land in the
+            // window for some npcs and not others
             async System.Threading.Tasks.Task<(double Ms, long Bytes, long KillBytes)> Kill(float x, SkillLevelData lv)
             {
                 int first = obj + 1;
                 for (int k = 0; k < Pull; k++) npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(x + k % 10 * 300, 0, k / 10 * 300))));
-                for (int f = 0; f < 10; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
+                for (int f = 0; f < FadeIn; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
                 long b0 = System.GC.GetAllocatedBytesForCurrentThread();
                 for (int k = 0; k < Pull; k++) npcs.Hit(first + k, NpcHitKind.Splash, -10, false, HitOwner.Pc, null, Push(lv));
                 long killBytes = System.GC.GetAllocatedBytesForCurrentThread() - b0;
@@ -273,7 +294,7 @@ public partial class NpcDeathPushCheck : Node3D
                 {
                     npcs.Add(new NpcAddedEvent(0, Dying(++obj, bid, new Vector3(12000, 0, 8000))));
                     int id = obj, b0 = npcs.PushBodies;
-                    for (int f = 0; f < 10; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
+                    for (int f = 0; f < FadeIn; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
                     npcs.Hit(id, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(lv));
                     bool flew = npcs.PushBodies > b0;
                     for (int f = 0; f < 2; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
