@@ -805,8 +805,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     {
         var f = Table.FindField(t.FieldId);
         if (f == null) return;
-        // the shadow gate (m_54) is not read from the npcs: none
-        o["shadowgate"] = "";
+        // FUN_141b5d4b0 (uiworldmapdialog.cpp:1879-1892): common string 0x72c, and the gate's field line under it
+        uint gateField = TileShadowGate(t.FieldId);
+        o["shadowgate"] = gateField == 0 ? "" : Common("s_worldmap_tooltip_shadowgate") + "\n" + ShadowGateLine(gateField);
         o["mypc"] = field == t.FieldId && world == t.World ? Fill(Common("s_worldmap_tooltip_myname"), PlayerName) : "";   // 0x70e
         string house = Fill(Common("s_worldmap_tooltip_myhome"), HomeAddress);    // 0x70f
         o["myhouse"] = HomeField != 0 && ParentFieldId(HomeField) == t.FieldId ? house : "";
@@ -844,6 +845,36 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>CFishingManager::GetSpotDescription (fishingmanager.cpp:1102) with the player's fishing mastery (GetMastery(1)).</summary>
     string FishingSpot(uint field) => Model.Tables.Fishing.Description((int)field, Model.Player.FishingMastery, Common);
+
+    /// <summary>
+    /// The field a shadow gate npc moves to: an npc of kind 0x55 whose CJobConditionTable row names a moveFieldID (worldmapmanager.cpp:462,
+    /// :1060, :1314); 0 for any other npc.
+    /// </summary>
+    uint ShadowGateMove(NpcRow row, int npc) => ShadowGateMove(row.Kind, Model.Tables.JobConditions, npc);
+
+    /// <summary>The gate test on its own: kind 0x55 and a row in the job condition table. STILL-OPEN: neither shipped data set
+    /// has an npc of kind 0x55, so no tile shows a gate there; the path runs on a data set that has one.</summary>
+    public static uint ShadowGateMove(int kind, JobConditionTable jobs, int npc) =>
+        kind == 0x55 && jobs.GetData(npc) is { } gate ? gate.MoveFieldId : 0;
+
+    /// <summary>The "s_worldmap_tooltip_shadowgate_field" line for the target field, its value words replaced
+    /// (worldmapmanager.cpp:1063-1065, :1318-1320; uiworldmapdialog.cpp:1885-1886).</summary>
+    string ShadowGateLine(uint target) =>
+        Model.Tables.ReservedWords.ReplaceValueWords(Fill(Common("s_worldmap_tooltip_shadowgate_field"), MapName(target)), PlayerName);
+
+    /// <summary>
+    /// The shadow gate of a tile (WorldMapManager::BuildWorldTiles, worldmapmanager.cpp:451-473, m_54 / m_58): the last npc
+    /// of the field's list of kind 0x55 whose row names a move field that exists. 0 = no gate.
+    /// </summary>
+    uint TileShadowGate(uint field)
+    {
+        uint gate = 0;
+        if (Npcs == null || Meta == null || !Meta.FieldNpcs.TryGetValue((int)field, out var ids)) return 0;
+        foreach (int npc in ids)
+            if (Npcs.Find(npc) is { } row && ShadowGateMove(row, npc) is var move && move != 0 && Table.FindField(move) != null)
+                gate = move;
+        return gate;
+    }
 
     /// <summary>GetTileTooltip (:1566): name and level (red-free above the player's level + 5), the fishing spot, the hint.</summary>
     string TileTooltip(WorldMapTable.Tile t, WorldMapTable.Field f)
@@ -1440,8 +1471,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// BuildFieldDetails (worldmapmanager.cpp:1248): the title (name and level), the dungeons behind the field's portalType 8
     /// portals (by group, then level: WorldMapDungeonLess :1440), the npcs of the field and its connected fields
     /// (FUN_1406fc2f0, those with a search entry; each name once) as monsters, elites, bosses and notable npcs, the
-    /// connected maps, the description and the cash taxi flag; a class 4 boss with a guaranteed spawn adds its time. The
-    /// shadow gate (npc kind 0x55, CJobConditionTable) is not ported.
+    /// connected maps, the description and the cash taxi flag; a class 4 boss with a guaranteed spawn adds its time. An npc of
+    /// kind 0x55 with a CJobConditionTable move field that exists is a shadow gate line.
     /// </summary>
     public Dictionary<string, object> FieldDetails(uint id)
     {
@@ -1467,7 +1498,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 if (row == null || NpcName(npc).Length == 0) continue;
                 string name = NpcSearchName(npc, c);
                 if (!seen.Add(name)) continue;
-                if (row.Kind == 0x55) continue;                         // the shadow gate: CJobConditionTable is not ported
+                if (row.Kind == 0x55)                                   // the shadow gate (:1314): a move field that exists
+                {
+                    if (ShadowGateMove(row, npc) is var move && move != 0 && Table.FindField(move) != null)
+                        gates.Add(new Dictionary<string, object> { ["text"] = ShadowGateLine(move) });
+                    continue;
+                }
                 if (row.Friendly is 1 or 2)
                 {
                     if (row.Icon.Length == 0 && row.Kind == 0) continue;
@@ -1506,7 +1542,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// (outdoor ones as maps, with the cash taxi icon where one may land; indoor ones as connected maps), in the dungeon
     /// room names behind the portalType 8 portals of fields with a tile, and in the npcs' search names (by m_npcFields'
     /// hash order, each name once; an npc counts in the first field it stands in, which must have a tile or an outdoor
-    /// field with one); a class 4 boss with a guaranteed spawn adds its clock. The shadow gates are not ported.
+    /// field with one); a class 4 boss with a guaranteed spawn adds its clock. An npc of kind 0x55 with a
+    /// CJobConditionTable move field is a shadow gate line (the line's text is searched, :1060).
     /// </summary>
     public Dictionary<string, object> NameSearch(string text)
     {
@@ -1552,7 +1589,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 if (NpcName(npc).Length == 0) continue;
                 string name = NpcSearchName(npc, field);
                 if (!seen.Add(name)) continue;
-                if (row.Kind == 0x55) continue;                         // the shadow gate: CJobConditionTable is not ported
+                if (row.Kind == 0x55)                                   // the shadow gate (:1060): a move field, no target check
+                {
+                    if (ShadowGateMove(row, npc) is var move && move != 0 && ShadowGateLine(move) is var label && Has(label))
+                        gates.Add(new Dictionary<string, object> { ["text"] = label, ["id"] = (uint)field });
+                    continue;
+                }
                 if (row.Friendly is 1 or 2)
                 {
                     if (row.Icon.Length == 0 && row.Kind == 0) continue;
@@ -1575,7 +1617,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             ["map"] = maps, ["dungeon"] = dungeons, ["monster"] = monsters, ["eliteMonster"] = elites, ["bossMonster"] = bosses,
             ["shadowgate"] = gates, ["indoor"] = indoors, ["npc"] = npcs,
         };
-        if (maps.Count + dungeons.Count + monsters.Count + elites.Count + bosses.Count + npcs.Count + indoors.Count == 0)
+        if (maps.Count + dungeons.Count + monsters.Count + elites.Count + bosses.Count + gates.Count + npcs.Count + indoors.Count == 0)
             o["title"] = Common("s_err_worldmap_search_none");
         if (Host.Child("m_searchInfo") is { } panel) Host.Invoke(panel, "setData", o);   // FUN_141b60d40 (:2371)
         return o;

@@ -117,6 +117,7 @@ public sealed partial class GameTables
         ItemOptions = new Items.ItemOptionTables(packs, r.StatValueNames, r.SpecialValueNames);
         Items.Gms2RankOf = ItemOptions.SingleGrade;
         Fishing = r.Fishing;
+        JobConditions = r.JobConditions;
         XDocument Xml(string path) => packs.Exists("Xml", path) ? GameStrings.Parse(packs.Read("Xml", path)) : null;
         Fame = r.Fame;
         var k = FeatureElements.Constants(packs);
@@ -348,6 +349,7 @@ public sealed partial class GameTables
         /// <summary>String tables stringstatname and stringspecialabilityname by id (the item option tables' value names).</summary>
         public Dictionary<string, string> StatValueNames, SpecialValueNames;
         public FishingSpots Fishing;
+        public JobConditionTable JobConditions;
         /// <summary>CFameTable's fameDef.xml part.</summary>
         public FameTable Fame;
         /// <summary>MentoringDataTable (Table/MentoringConfig.xml) and the guild property map (accumExp by level).</summary>
@@ -452,6 +454,8 @@ public sealed partial class GameTables
         // CFishingTable::LoadSpots (fishsimultedata.cpp:331) and CMasteryTable::LoadMastery (masterytable.cpp:173)
         XDocument Xml(string path) => packs.Exists("Xml", path) ? GameStrings.Parse(packs.Read("Xml", path)) : null;
         r.Fishing = new FishingSpots(Xml("table/fishingspot.xml"), Xml("table/mastery.xml"), e => FeatureElements.IsAvailable(packs, e));
+        // CJobConditionTable::Load (@0x140636000): GetXmlPath("Table", "jobConditionTable.xml")
+        r.JobConditions = new JobConditionTable(Xml("table/jobconditiontable.xml"), e => FeatureElements.IsAvailable(packs, e));
         // CFameTable::Load (famegradedata.cpp): GetXmlPath("Table", "fameLimit.xml"), "fame.xml", "fameLog.xml" and "fameDef.xml"
         r.Fame = new FameTable(Xml("table/famedef.xml"), Xml("table/fame.xml"), Xml("table/famelog.xml"), Xml("table/famelimit.xml"),
             e => FeatureElements.IsAvailable(packs, e));
@@ -519,6 +523,8 @@ public sealed partial class GameTables
 
     /// <summary>The fishing spots and fishing mastery grades (CFishingTable, CMasteryTable type 1); empty without data.</summary>
     public FishingSpots Fishing { get; } = new(null, null, _ => true);
+    /// <summary>CJobConditionTable (the job change and shadow gate npcs' move fields); empty without data.</summary>
+    public JobConditionTable JobConditions { get; } = new(null, _ => true);
     /// <summary>CFameTable's fameDef.xml part (the officer npcs' alliance symbols); empty without data.</summary>
     public FameTable Fame { get; } = FameTable.Empty;
 

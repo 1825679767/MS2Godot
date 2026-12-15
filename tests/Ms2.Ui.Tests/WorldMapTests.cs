@@ -526,6 +526,36 @@ public partial class WorldMapTests
         Assert.That(rt.Errors, Is.Empty);
     }
 
+    [Test]
+    [GameData]
+    public void OnlyAKindShadowGateNpcWithAJobConditionRowMovesToAField()
+    {
+        // CJobConditionTable (jobConditionTable.xml) names the field an npc of kind 0x55 moves to; BuildWorldTiles
+        // (worldmapmanager.cpp:451-473), BuildNameSearch (:1060) and BuildFieldDetails (:1314) read it only for kind 0x55
+        var names = GameTables.Shared(Packs(), "en");
+        var withMove = npcs.Rows.Where(r => names.JobConditions.GetData(r.Id) is { MoveFieldId: not 0 }).ToList();
+        Assert.That(names.JobConditions.Count, Is.GreaterThan(0), "the table loads");
+        Assert.That(withMove, Is.Not.Empty, "job condition rows name a move field");
+        var any = withMove[0];
+        uint move = names.JobConditions.GetData(any.Id).MoveFieldId;
+        Assert.That(WorldMapController.ShadowGateMove(0x55, names.JobConditions, any.Id), Is.EqualTo(move), "kind 0x55 moves to the row's field");
+        Assert.That(WorldMapController.ShadowGateMove(0x52, names.JobConditions, any.Id), Is.EqualTo(0u), "any other kind has no gate");
+        Assert.That(WorldMapController.ShadowGateMove(0x55, names.JobConditions, int.MaxValue), Is.EqualTo(0u), "a kind 0x55 npc without a row has none");
+        // a row's later duplicate replaces, a missing attribute keeps the default (m_map.SetAt, ctor 0 / 0 / 200)
+        var doc = System.Xml.Linq.XDocument.Parse("<x><condition npcID='7' moveFieldID='5'/><condition npcID='7' moveFieldID='9' movePortalID='2' jobCode='10'/><condition npcID='0' moveFieldID='1'/></x>");
+        var t = new JobConditionTable(doc, _ => true);
+        Assert.That(t.Count, Is.EqualTo(1), "an npcID 0 row is dropped");
+        Assert.That(t.GetData(7), Is.EqualTo(new JobConditionTable.NpcJobData(9, 2, 10)));
+        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<x><condition npcID='7'/></x>"), _ => true).GetData(7),
+            Is.EqualTo(new JobConditionTable.NpcJobData(0, 0, 200)));
+        // with no npc of kind 0x55 in the data, no tile carries a gate line
+        var (_, c, rt) = Load();
+        if (!npcs.Rows.Any(r => r.Kind == 0x55))
+            foreach (var tile in table.Worlds.Values.SelectMany(l => l).DistinctBy(t2 => t2.FieldId).Take(40))
+                Assert.That(c.TileObject(tile)["shadowgate"], Is.EqualTo(""));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     // ---- the tooltip movie over the map (GFxManager::FindMovie(5), run once for the tests) -----------------------------
 
     static (TooltipController, UiHost) TipLayer()
