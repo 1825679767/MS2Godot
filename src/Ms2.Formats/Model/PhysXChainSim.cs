@@ -18,12 +18,12 @@ namespace Ms2.Formats.Model;
 /// as one 3x3 block, the swing limit, the twist range and any locked swing as angular rows. Impulses act on both sides, so a
 /// child's momentum and load pull on its parent, and a heavy upper body carries a light hem. A kinematic parent is not moved;
 /// its velocity is its node's over the substep;</item>
-/// <item>the poses moved by the velocities, then each joint projected parent first (Projection Mode 1,
-/// NX_JPM_POINT_MINDIST): the child's pivot set on its parent's anchor and its turn put back inside the limits, whatever
-/// the error. Not the data's: the nifs' Projection Distance and Angle are not read; most joints carry 0 (a few hundred
-/// carry 0.02 m / 0.02, nine 0.1 / 5), under which PhysX leaves a smaller error alone. Every comparison with the SDK ran
-/// with 0; the SDK given 0.02 / 0.02 on every joint moves a cape's hem about 4 units and widens its sway, so the
-/// thresholds wait for a run against the SDK with each item's own values.</item>
+/// <item>the poses moved by the velocities, then each joint projected parent first with its own mode, distance and angle
+/// (<see cref="Project"/>; every worn joint is NX_JPM_POINT_MINDIST). Most joints carry 0 / 0, which puts the child's pivot
+/// on its parent's anchor and its turn inside the limits, whatever the error (most capes). Hair, tail and a few back items
+/// carry thresholds (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is
+/// left for the next substep's point block to pull back (<see cref="PointBias"/>) and the angular rows to turn back
+/// (<see cref="LimitBias"/>).</item>
 /// </list>
 /// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
 /// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.
@@ -140,7 +140,8 @@ public sealed class PhysXChainSim
     }
 
     readonly PhysXChainBody[] b;
-    readonly Vector3[] pivot, tip, com, vel, ang, kinPos, kinPrevPos, rc, rp;
+    // perr: the joint point's error left by the last projection, as the point block's bias velocity (error * PointBias / MaxStep)
+    readonly Vector3[] pivot, tip, com, vel, ang, kinPos, kinPrevPos, rc, rp, perr;
     readonly Quaternion[] rot, kinRot, kinPrevRot;
     readonly float[] invMass;
     readonly Sym3[] invInertiaBody, invInertia, kInv;
@@ -166,7 +167,7 @@ public sealed class PhysXChainSim
         b = chain.Bodies;
         int n = b.Length;
         pivot = new Vector3[n]; tip = new Vector3[n]; com = new Vector3[n]; vel = new Vector3[n]; ang = new Vector3[n];
-        kinPos = new Vector3[n]; kinPrevPos = new Vector3[n]; rc = new Vector3[n]; rp = new Vector3[n];
+        kinPos = new Vector3[n]; kinPrevPos = new Vector3[n]; rc = new Vector3[n]; rp = new Vector3[n]; perr = new Vector3[n];
         rot = new Quaternion[n]; kinRot = new Quaternion[n]; kinPrevRot = new Quaternion[n];
         invMass = new float[n];
         invInertiaBody = new Sym3[n]; invInertia = new Sym3[n]; kInv = new Sym3[n]; inertiaPerKg = new Sym3[n];
@@ -241,7 +242,7 @@ public sealed class PhysXChainSim
             rot[i] = Quaternion.Normalize(rot[p] * b[i].RestLocal);
             pivot[i] = pivot[p] + Vector3.Transform(b[i].Anchor * scale, rot[p]);
             Place(i);
-            vel[i] = ang[i] = Vector3.Zero;
+            vel[i] = ang[i] = perr[i] = Vector3.Zero;
         }
         primed = kinSet;
         carry = 0; force = Vector3.Zero;
@@ -264,6 +265,12 @@ public sealed class PhysXChainSim
     /// bodies until a substep runs and then acts on every substep of that call: the forces of calls too short for a substep
     /// add up, so a constant per-frame force acts harder above the step rate (the cape's gust carries the frame time, which
     /// evens that out: <see cref="WindGust"/>).
+    /// The kinematic drive is the client's: every worn chain's sources are NiPhysXDynamicSrc with Interpolate 0 (KMS 317,
+    /// GMS2 313), whose UpdateToActors gives a kinematic actor moveGlobalPose to the latest sampled pose
+    /// (NiPhysXDynamicSrc.cpp:50-80; setGlobalPose only after a forced update, ours <see cref="Reset"/>), once before
+    /// NiPhysXScene::Simulate's fixed substeps (NiPhysXScene.cpp:307-360, the item scene stepped by PropService
+    /// HandleStartingSimulationMessage, PropService.cpp:577/667, synchronous: ms2.cpp:1010-1015); the SDK carries the body
+    /// from its last pose to that target across the substeps, a velocity of the move over each one.
     /// </summary>
     public void Simulate(float dt, Vector3 gravity, Vector3 wind)
     {
@@ -364,7 +371,7 @@ public sealed class PhysXChainSim
                 if (b[i].Kinematic) continue;
                 int p = b[i].Parent;
                 bool pd = !b[p].Kinematic;
-                var dv = vel[i] + Vector3.Cross(ang[i], rc[i]) - vel[p] - Vector3.Cross(ang[p], rp[i]);
+                var dv = vel[i] + Vector3.Cross(ang[i], rc[i]) - vel[p] - Vector3.Cross(ang[p], rp[i]) + perr[i];
                 var imp = -kInv[i].Mul(dv);
                 vel[i] += imp * invMass[i];
                 ang[i] += invInertia[i].Mul(Vector3.Cross(rc[i], imp));
@@ -431,12 +438,22 @@ public sealed class PhysXChainSim
         r++;
     }
 
-    /// <summary>The turn rate a limit row lets through toward its bound <paramref name="room"/> away: all of the room, none
-    /// once past it (the projection puts it back; a push back would add energy at every hit).</summary>
-    static float Bias(float room, float h) => room > 0 ? room / h : 0;
+    /// <summary>The turn rate a limit row lets through toward its bound <paramref name="room"/> away: all of the room; once
+    /// past it, a push back of <paramref name="back"/> (per second) times the overshoot.</summary>
+    static float Bias(float room, float h, float back) => room > 0 ? room / h : room * back;
+
+    /// <summary>The share of an angular error past a limit (<see cref="LimitBias"/>) or off a locked axis (<see cref="LockBias"/>)
+    /// that a joint's rows turn back each substep, as a velocity bias error * share / h. Only on a joint whose angle projection
+    /// leaves an error (ProjectionAngle above 0, or a mode other than point min-dist, which cuts no angle): with a 0 threshold
+    /// the point projection cuts every overshoot, so the rows see none and a push back would only add energy at every hit.
+    /// INFERRED from the SDK 2.8.4 (no source line): five KMS and GMS2 hairs author ProjectionAngle 5 rad, past any limit, so
+    /// their angles are held by the solver alone; replayed on the same kinematic paths under the SDK and under ours, these two
+    /// shares give the SDK's swing past the cone and twist off a locked axis on the short pigtail and the warrior hair
+    /// (PhysXChainTests.AnUnprojectedJointTurnsBackAsTheSdks).</summary>
+    const float LimitBias = 0.1f, LockBias = 0.7f;
 
     /// <summary>The joint's angular rows this substep: a locked swing or twist holds still; a limit near or past its bound
-    /// stops a turn past it.</summary>
+    /// stops a turn past it. Where the projection leaves an angle error, both turn it back.</summary>
     void Rows(int i, int p, bool pd, float h)
     {
         var body = b[i];
@@ -445,9 +462,12 @@ public sealed class PhysXChainSim
         var fy = Vector3.Transform(Vector3.UnitY, frame);
         var fz = Vector3.Transform(Vector3.UnitZ, frame);
         bool lock1 = body.Swing1 <= 1e-6f, lock2 = body.Swing2 <= 1e-6f;
+        // the angle projection (point mode only) leaves an error with a threshold above 0, and every error in the other modes
+        bool angErr = body.ProjectionMode != 1 || body.ProjectionAngle > 0;
+        float back = angErr ? LimitBias / h : 0, hold = angErr ? LockBias / h : 0;
         bool free1 = body.Swing1 >= MathF.PI, free2 = body.Swing2 >= MathF.PI;
-        if (lock1) AddRow(i, ref r, fy, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
-        if (lock2) AddRow(i, ref r, fz, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock1) AddRow(i, ref r, fy, -4 * MathF.Atan(ty) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock2) AddRow(i, ref r, fz, -4 * MathF.Atan(tz) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
         if (lock1 != lock2)
         {
             // one swing locked: the other turns alone, up to its limit
@@ -456,7 +476,7 @@ public sealed class PhysXChainSim
             {
                 float a = 4 * MathF.Atan(MathF.Abs(t)), err = a - lim;
                 if (err > -LimitMargin)
-                    AddRow(i, ref r, (lock1 ? fz : fy) * MathF.Sign(t), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, (lock1 ? fz : fy) * MathF.Sign(t), Bias(-err, h, back), float.NegativeInfinity, 0, p, pd);
             }
         }
         else if (!lock1 && !(free1 && free2))
@@ -467,7 +487,7 @@ public sealed class PhysXChainSim
                 float lim = ConeRadius(ty, tz, tl, tan1[i], tan2[i]);
                 float err = 4 * (MathF.Atan(tl) - MathF.Atan(lim));
                 if (err > -LimitMargin)
-                    AddRow(i, ref r, Vector3.Normalize(fy * ty + fz * tz), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, Vector3.Normalize(fy * ty + fz * tz), Bias(-err, h, back), float.NegativeInfinity, 0, p, pd);
             }
         }
         // twist about the child frame's x
@@ -475,56 +495,127 @@ public sealed class PhysXChainSim
         {
             var ax = Vector3.Transform(Vector3.UnitX, Quaternion.Normalize(rot[i] * body.ChildFrame));
             if (body.TwistHigh - body.TwistLow <= 1e-6f)
-                AddRow(i, ref r, ax, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+                AddRow(i, ref r, ax, (0.5f * (body.TwistLow + body.TwistHigh) - twist) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
             else
             {
                 if (twist > body.TwistHigh - LimitMargin)
-                    AddRow(i, ref r, ax, Bias(body.TwistHigh - twist, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, ax, Bias(body.TwistHigh - twist, h, back), float.NegativeInfinity, 0, p, pd);
                 else if (twist < body.TwistLow + LimitMargin)
-                    AddRow(i, ref r, ax, -Bias(twist - body.TwistLow, h), 0, float.PositiveInfinity, p, pd);
+                    AddRow(i, ref r, ax, -Bias(twist - body.TwistLow, h, back), 0, float.PositiveInfinity, p, pd);
             }
         }
         rowCount[i] = r - 3 * i;
     }
 
-    /// <summary>NX_JPM_POINT_MINDIST projection: the child's pivot back on its parent's anchor, its turn back inside the swing
-    /// limit and the twist range.</summary>
+    /// <summary>The share of the joint point's error left after projection that the next substep's point block pulls back,
+    /// as a velocity bias error * PointBias / h. INFERRED from the SDK 2.8.4 (no source line): a 1 m test chain with a
+    /// projection distance left the same linear joint error under the SDK as under ours with 0.35, and the KMS hair and tail
+    /// chains that carry a distance (pony, twin tail, maid tail) swing as wide as under the SDK with it (PhysXChainTests).
+    /// Without a threshold the projection leaves no error, so it changes nothing there.</summary>
+    const float PointBias = 0.35f;
+
+    /// <summary>The joint's projection (NxD6JointDesc projectionMode, PhysX 2.8.4 NxD6JointDesc.h:287-334): with
+    /// NX_JPM_POINT_MINDIST (1, every worn joint of both data sets) the child's turn outside the swing limit or the twist
+    /// range is cut back per degree of freedom until it is <see cref="PhysXChainBody.ProjectionAngle"/> outside (the turn
+    /// about the body's centre), then its pivot pulled to <see cref="PhysXChainBody.ProjectionDistance"/> of its parent's
+    /// anchor; a smaller error is left to the solver. NX_JPM_LINEAR_MINDIST (2) does the distance only, NX_JPM_NONE (0)
+    /// nothing. The per-degree cut matches the SDK's (a 1.146 degree twist overshoot at every percentile for an angle of
+    /// 0.02); one slerp of the whole turn does not.</summary>
     void Project(int i)
     {
         var body = b[i];
+        int mode = body.ProjectionMode;
         int p = body.Parent;
-        Relative(i, out var frame, out float ty, out float tz, out float twist);
-        bool changed = false;
-        if (body.Swing1 <= 1e-6f) { changed |= ty != 0; ty = 0; }
-        if (body.Swing2 <= 1e-6f) { changed |= tz != 0; tz = 0; }
-        float t1 = tan1[i], t2 = tan2[i];
-        if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
+        var anchor = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
+        if (mode != 1 && mode != 2)
         {
-            float tl = MathF.Sqrt(ty * ty + tz * tz);
-            if (tl > 1e-9f)
+            pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
+            perr[i] = (pivot[i] - anchor) * (PointBias / MaxStep);
+            Place(i);
+            return;
+        }
+        if (mode == 1)
+        {
+            Relative(i, out var frame, out float ty, out float tz, out float twist);
+            float ty0 = ty, tz0 = tz, tw0 = twist;
+            bool changed = false;
+            if (body.Swing1 <= 1e-6f) { changed |= ty != 0; ty = 0; }
+            if (body.Swing2 <= 1e-6f) { changed |= tz != 0; tz = 0; }
+            float t1 = tan1[i], t2 = tan2[i];
+            if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
             {
-                float lim = ConeRadius(ty, tz, tl, t1, t2);
-                if (tl > lim) { float k = lim / tl; ty *= k; tz *= k; changed = true; }
+                float tl = MathF.Sqrt(ty * ty + tz * tz);
+                if (tl > 1e-9f)
+                {
+                    float lim = ConeRadius(ty, tz, tl, t1, t2);
+                    if (tl > lim) { float k = lim / tl; ty *= k; tz *= k; changed = true; }
+                }
+            }
+            else if (body.Swing1 > 1e-6f && MathF.Abs(ty) > t1) { ty = MathF.CopySign(t1, ty); changed = true; }
+            else if (body.Swing2 > 1e-6f && MathF.Abs(tz) > t2) { tz = MathF.CopySign(t2, tz); changed = true; }
+            if (body.TwistHigh - body.TwistLow < 2 * MathF.PI - 1e-3f)
+            {
+                float c = Math.Clamp(twist, body.TwistLow, body.TwistHigh);
+                if (c != twist) { twist = c; changed = true; }
+            }
+            if (changed)
+            {
+                float a = body.ProjectionAngle;
+                if (a > 0)   // with 0 (most joints; a negative or NaN angle counts as 0) the turn stays on the limits
+                {
+                    // each degree of freedom's excess cut back to the angle: a cone's swing along its own direction, a
+                    // locked swing axis and the twist each on their own
+                    if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
+                    {
+                        float sl0 = MathF.Sqrt(ty0 * ty0 + tz0 * tz0), sl = MathF.Sqrt(ty * ty + tz * tz);
+                        float th0 = 4 * MathF.Atan(sl0), th = 4 * MathF.Atan(sl);
+                        if (th0 - th > a && sl0 > 1e-9f) { float k = MathF.Tan((th + a) / 4) / sl0; ty = ty0 * k; tz = tz0 * k; }
+                        else { ty = ty0; tz = tz0; }
+                    }
+                    else
+                    {
+                        ty = Cut(ty0, ty, a);
+                        tz = Cut(tz0, tz, a);
+                    }
+                    if (MathF.Abs(tw0 - twist) > a) twist += MathF.CopySign(a, tw0 - twist); else twist = tw0;
+                }
+                var rel = Rel(ty, tz, twist);
+                rot[i] = Quaternion.Normalize(frame * rel * Quaternion.Conjugate(body.ChildFrame));
             }
         }
-        else if (body.Swing1 > 1e-6f && MathF.Abs(ty) > t1) { ty = MathF.CopySign(t1, ty); changed = true; }
-        else if (body.Swing2 > 1e-6f && MathF.Abs(tz) > t2) { tz = MathF.CopySign(t2, tz); changed = true; }
-        if (body.TwistHigh - body.TwistLow < 2 * MathF.PI - 1e-3f)
+        float d = body.ProjectionDistance;
+        if (!(d > 0))
         {
-            float c = Math.Clamp(twist, body.TwistLow, body.TwistHigh);
-            if (c != twist) { twist = c; changed = true; }
+            // 0 (most joints; a negative or NaN distance counts as 0): the pivot sits on the anchor, no error is left
+            pivot[i] = anchor;
+            perr[i] = Vector3.Zero;
+            Place(i);
+            return;
         }
-        pivot[i] = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
-        if (changed)
-        {
-            // the swing back from its modified Rodrigues form: w = (1 - |t|²) / (1 + |t|²), (x, y, z) = 2 t / (1 + |t|²)
-            float m = ty * ty + tz * tz, d = 1 / (1 + m);
-            var sw = new Quaternion(0, 2 * ty * d, 2 * tz * d, (1 - m) * d);
-            var (sin, cos) = MathF.SinCos(twist / 2);
-            var rel = sw * new Quaternion(sin, 0, 0, cos);
-            rot[i] = Quaternion.Normalize(frame * rel * Quaternion.Conjugate(body.ChildFrame));
-        }
+        pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
+        var e = pivot[i] - anchor;
+        float el = e.Length();
+        d *= scale;
+        if (el > d) pivot[i] = anchor + e * (d / el);
+        perr[i] = (pivot[i] - anchor) * (PointBias / MaxStep);   // the point block's bias velocity, the same every iteration
         Place(i);
+    }
+
+    /// <summary>One swing axis's quarter-angle tangent <paramref name="t0"/> with its excess over the limited
+    /// <paramref name="t"/> cut to the angle <paramref name="a"/>.</summary>
+    static float Cut(float t0, float t, float a)
+    {
+        float th0 = 4 * MathF.Atan(t0), th = 4 * MathF.Atan(t);
+        return MathF.Abs(th0 - th) > a ? MathF.Tan((th + MathF.CopySign(a, th0 - th)) / 4) : t0;
+    }
+
+    static Quaternion Rel(float ty, float tz, float twist)
+    {
+        // the swing back from its modified Rodrigues form: w = (1 - |t|²) / (1 + |t|²), (x, y, z) = 2 t / (1 + |t|²)
+        float m = ty * ty + tz * tz, d = 1 / (1 + m);
+        var sw = new Quaternion(0, 2 * ty * d, 2 * tz * d, (1 - m) * d);
+        var (sin, cos) = MathF.SinCos(twist / 2);
+        return sw * new Quaternion(sin, 0, 0, cos);
     }
 
     /// <summary>

@@ -31,12 +31,18 @@ namespace Ms2Godot.Look;
 /// GameObjectController::CreateController (@0x14123f5b0, gameobjectcontrollerphysxhelpers.cpp:110) makes in
 /// CPhysXHelper::GetNxScene, cached scene 0, the field's PhysXDefaultSceneName (physxhelper.cpp:421-425,
 /// ms2sceneservice.cpp:112-119); the worn prop is in scene 1, PhysXItemSceneName, and two PhysX scenes never touch.
+/// A running wearer's cape trails as in the client. A capture of only the client's skinning palette for the Royal Cape
+/// 11800018 in a run, with the client at its own frame rate (17-31 fps), gives the attach bone's pose per frame: its forward
+/// lean (-14..-22° running, +6..+16° at rest), speed (about 290 u/s) and bob (about 30 units) are ours (-17.5°, 300-350 u/s,
+/// 33), and the lean is what trails the cape (PhysXChainTests.ARunningWearersLeanIsWhatTrailsTheCape). In the run the
+/// client's hem (L05 / R05) comes within 16 units below Bone01_ in 11% / 4% of the frames, mean -27 / -28 up; this chain on
+/// the client's poses at 28 fps gives 10-14% / 7-14% over 20 gust seeds (mean -28), and ours live at 28 fps 13-14% / 6-8%
+/// (mean -28). The gust takes the frame's game time in the client too (GetLastGameTimeDelta, worldservice_1.cpp:9673,
+/// through PC::vfunc_53 to OnTick), so the hem streams level more often at a lower frame rate: a full D3D9 trace that slowed
+/// the client to 10 fps showed it in 38-50% of the run's frames. An earlier screen clip's wider hem is not the chain's: on
+/// the skinned vertices the client's run hem is ours.
 /// STILL-OPEN:
 /// <list type="bullet">
-/// <item>after a stop a cape's hem still flares less than on the client (Royal Cape 11800018, hem width at the capture's
-/// 28 fps: ours 120 / sd 22 px, the client 135-141 / sd 34). The joint solve follows PhysX 2.8 on the same inputs
-/// (PhysXChainTests), so what is left is in the inputs: the wearer's bone motion that drives the kinematic root, and the
-/// client's sway at rest in the wind (its hem moves 90-138 px before the walk).</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
