@@ -134,4 +134,21 @@ public class RollOverStackTests
         Assert.That(seen, Is.Empty);
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>The stack is one reused list: once it has grown, moving across the nested objects, a sibling and off them
+    /// (pushes, pops and clears) allocates nothing when no one listens.</summary>
+    [Test]
+    public void MovingAcrossTheStackAllocatesNothing()
+    {
+        var (rt, p, _) = Movie();
+        void Round() { p.MouseMove(50, 50); p.MouseMove(250, 50); p.MouseMove(50, 50); p.MouseMove(500, 500); }
+        for (int i = 0; i < 50; i++) Round();
+        const int N = 1000;
+        long b0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < N; i++) Round();
+        double per = (GC.GetAllocatedBytesForCurrentThread() - b0) / (double)N;
+        TestContext.WriteLine($"rollover round: {per:F1} B");
+        Assert.That(per, Is.LessThan(1), "four mouse moves through push, pop and clear");
+        Assert.That(rt.Errors, Is.Empty);
+    }
 }
