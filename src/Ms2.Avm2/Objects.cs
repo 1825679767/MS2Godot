@@ -56,8 +56,9 @@ public class AsObject
     Dictionary<string, int> dynIndex;
     const int DynIndexMin = 8;
     int dynVersion;                          // bumped when a dynamic key is added or deleted (for-in key lists)
-    // the method closures made of this object, kept so one method gives the same closure each time: an AsMethodClosure[]
-    // read in order (most objects make one to a few, and a Dictionary per object was 3 arrays), a Dictionary past ClosureListMax
+    // the method closures made of this object, kept so one method gives the same closure each time: the one closure itself
+    // (most display objects make one, their listener), an AsMethodClosure[] read in order for a few (a Dictionary per object
+    // was 3 arrays), a Dictionary past ClosureListMax
     object closures;
     const int ClosureListMax = 8;
 
@@ -155,6 +156,12 @@ public class AsObject
             if (!d.TryGetValue(m, out var c)) d[m] = c = new AsMethodClosure(Class?.Runtime, this, m);
             return c;
         }
+        if (closures is AsMethodClosure one)
+        {
+            if (one.Method == m) return one;
+            closures = new AsMethodClosure[2] { one, null };
+        }
+        else if (closures == null) return (AsMethodClosure)(closures = new AsMethodClosure(Class?.Runtime, this, m));
         var l = (AsMethodClosure[])closures;
         int n = 0;
         if (l != null)
