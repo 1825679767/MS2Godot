@@ -25,6 +25,13 @@ namespace Ms2.Ui.Hud;
 /// 1 or 3, item.cpp:1629). The fitting doll's own state (the feature-0xd4 skip of the bind, pc.cpp:4696, and m_n1198 of IsVip)
 /// is <see cref="FittingDoll"/>.
 /// </para>
+/// <para>
+/// The own wedding state needs no retag of the worn items: the client has none. WeddingManager's packet handler touches no
+/// equipment (weddingmanager.cpp), PC::FUN_141662e30 (pc.cpp:2215) only stores m_n1220 (FieldAddUser), and CEquipment::Update
+/// (equipment.cpp:2943-2990) rechecks the tags only for a PC bang (m_4c), VIP (m_58) or layer (m_5c) change. The wedding limit gives
+/// no tag (FUN_1411e46b0, equipment.cpp:1290-1307) and the cover test (equipment.cpp:1311-1320) runs at each retag, so the
+/// own <see cref="WornRule"/> reads the manager at the draw, as the client reads vfunc_146 then.
+/// </para>
 /// </summary>
 public static class PcItemUse
 {
