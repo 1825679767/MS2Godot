@@ -2721,7 +2721,10 @@ public sealed partial class NpcLayer
             }
             if (i.Model != null && name != null && fresh && b.State == 0xd) Play(i, b.Sequence, speed, true);
         }
-        if (fresh && b.State == 6 && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && i.Arc.Moving) PlayNamed(i, i.Arc.Name, 1f, false);
+        // StateJumpNpc::vfunc_4 (stateidle.cpp:1014-1021) runs only when the block changes the npc into the state: not when it is
+        // stunned or dead (i.State stays) and not when it was jumping already (the unforced same-state change is refused)
+        if (fresh && b.State == 6 && i.State == 6 && Ms2.Net.Replay.NpcStates.EntryRuns(6, before)
+            && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && i.Arc.Moving) PlayNamed(i, i.Arc.Name, 1f, false);
         // vfunc_59(0x16) after the block's own sequence (:955, :1006): StateTalkNpc::vfunc_4 plays its talk or idle sequence
         if (fresh && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && b.State == Ms2.Net.Replay.NpcTalkFacing.TalkState
             && i.State == Ms2.Net.Replay.NpcTalkFacing.TalkState) EnterTalk(i);
@@ -3133,8 +3136,10 @@ public sealed partial class NpcLayer
     /// from <see cref="Talking"/> (StateTalkNpc::vfunc_4).
     /// A stunned npc (AdditionalCliList::FUN_1409709b0, :1025) takes no other state than those four branches'
     /// (<see cref="Ms2.Net.Replay.NpcStates.BlockEnters(byte, bool)"/>).
-    /// STILL-OPEN: the current state's refusal of the same state again (State::vfunc_25, statemanager.cpp:297) is not followed;
-    /// the state is taken as entered.
+    /// The same state again is entered only when forced (talk, hit); otherwise the current state refuses it (State::vfunc_25,
+    /// statemanager.cpp:297, <see cref="Ms2.Net.Replay.NpcStates.EntryRuns"/>) and no entry runs: the walk entry
+    /// (<see cref="Ms2.Net.Replay.NpcWalkRate.Enters"/>), the spawn and regen entries and the jump play in <see cref="Move"/>
+    /// test the state before the block.
     /// Entering the talk state plays its sequence in <see cref="Move"/> after the block's own (<see cref="EnterTalk"/>).
     /// </summary>
     Ms2.Net.Replay.NpcTalkFacing.Step SyncState(Inst i, byte state, ushort serial, bool stunned)
