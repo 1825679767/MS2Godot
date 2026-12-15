@@ -2283,14 +2283,10 @@ public sealed partial class NpcLayer
     /// <see cref="Ms2.Ui.Skills.NpcDeathPush.MaxBodies"/> that made no body; for the checks.</summary>
     public int PushDeaths, PushBodies, PushBodiesCapped;
 
-    /// <summary>The push box's collision group: FUN_141097b40(6) (:1777) moves its shape to group 6. Its mask is the ground's
-    /// (the groups the down rays hit), so the boxes do not hit each other or the npcs and pcs. The client sets no group pair flag
-    /// and no filter equation (no setGroupCollisionFlag, setFilterOps, setFilterBool or setFilterConstant call in the recovered
-    /// client or engine source), so group 6 pairs with every group and the box's groupsMask (one of s_aDeadGroupMask's 8 bits in
-    /// turn, :217 and :1760) decides only through PhysX 2.8.3's default filter equation (Nxp.h NxGroupsMask), whose default
-    /// ops, constants and bool the SDK headers do not state. STILL-OPEN until that default is read from the PhysX runtime:
-    /// with it the boxes either pass through each other (as here) or bump.</summary>
-    const uint PushLayer = 1u << 6;
+    /// <summary>The push box's layer, its group 6 (<see cref="Ms2.Ui.Skills.NpcDeathPush.BoxGroup"/>). Its mask is every group
+    /// (<see cref="Ms2.Ui.Skills.NpcDeathPush.BoxMask"/>: the PhysX scene's default filter lets every pair collide), so the boxes
+    /// bump each other and the pc's and npcs' capsules push them; those capsules' own sweeps leave group 6 out (one way).</summary>
+    const uint PushLayer = 1u << Ms2.Ui.Skills.NpcDeathPush.BoxGroup;
 
     static readonly Func<Model, string, bool> ModelHasSequence = static (m, name) => m != null && m.Kfm.ByName(name) != null;
     /// <summary>One box shape per collision size, shared by the push bodies (read-only once made), freed with the layer.</summary>
@@ -2344,7 +2340,7 @@ public sealed partial class NpcLayer
         PhysicsServer3D.BodySetMode(body, PhysicsServer3D.BodyMode.Rigid);
         PhysicsServer3D.BodyAddShape(body, shape);
         PhysicsServer3D.BodySetCollisionLayer(body, PushLayer);
-        PhysicsServer3D.BodySetCollisionMask(body, Movement.MoveConfig.DownRayGroups);
+        PhysicsServer3D.BodySetCollisionMask(body, Ms2.Ui.Skills.NpcDeathPush.BoxMask);
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularX, true);
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularY, true);
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularZ, true);
@@ -2365,6 +2361,15 @@ public sealed partial class NpcLayer
         PhysicsServer3D.BodySetSpace(body, space);
         i.PushBody = body;
         i.Pushed = true;
+        // the npc's controller stays where it died: FUN_141097a30 (:1807) places the npc by GameObject::vfunc_19, not
+        // PCBase::vfunc_19's controller sync (FUN_14166d260), so other boxes meet it there. The box starts inside it (the
+        // controller's proxy capsule, 0.8 of its size); how PhysX 2.8 parts that start overlap is not read, so this one pair
+        // is left out and the throw keeps its launch (INFERRED)
+        if (i.Capsule != null && GodotObject.IsInstanceValid(i.Capsule))
+        {
+            i.Capsule.TopLevel = true;
+            PhysicsServer3D.BodyAddCollisionException(body, i.Capsule.GetRid());
+        }
         i.PushHalfHeight = l.HalfExtents.Z;
         i.PushMade = NowMs;
         i.PushSlowSince = -1;

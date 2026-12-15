@@ -44,6 +44,32 @@ public static class NpcDeathPush
     public const float SleepSpeed = 15f;
     public const uint SleepMs = 400, MaxFlightMs = 3000;
 
+    /// <summary>The push box's PhysX group: FUN_141097b40(6) (:1775) moves the box's shapes to group 6.</summary>
+    public const int BoxGroup = 6;
+
+    /// <summary>
+    /// The groups whose shapes the push box meets: all of ours (0-10: the ground and field groups 0, 3, 7, 8, 9, the pc's
+    /// controller 2, an npc's controller 4 alive and 5 dead or out, the other push boxes 6, the vibrate debris 10). The client
+    /// sets no group pair flag and no filter equation (no setGroupCollisionFlag, setFilterOps, setFilterBool or
+    /// setFilterConstant call), so the PhysX 2.8.4 runtime the client loads (PhysXCore64.dll) keeps its scene's defaults: the
+    /// scene ctor (@0x1801d4140, at 0x1801d4ac3-0x1801d4b0b) sets the filter ops to AND, AND, AND, both constants to 0, the
+    /// bool to false and every one of the 32x32 group pair flags to 1, and the pair filter (@0x180012060) collides when
+    /// ((G0 AND K0) AND (G1 AND K1)) != 0 equals that bool: 0 == false, so every pair collides whatever the groupsMask. The
+    /// box's s_aDeadGroupMask bit (:217, :1760) filters nothing: the boxes bump each other, and every controller's kinematic
+    /// capsule (the CCT's proxy actor, NxCharacter CapsuleController.cpp, collision kept on for dynamic shapes) pushes them.
+    /// </summary>
+    public const uint BoxMask = 0x7FF;
+
+    /// <summary>Whether a shape of <paramref name="group"/> and the push box collide (<see cref="BoxMask"/>).</summary>
+    public static bool BoxMeets(int group) => group is >= 0 and < 32 && (BoxMask >> group & 1) != 0;
+
+    /// <summary>
+    /// Whether a controller's move with these active groups stops at a push box (NxController::move's activeGroups; the pc
+    /// 0x389 and 0x399, an npc 0x38d, pcbase.cpp:917, pc.cpp:805, :540). None holds group 6, so a pc or npc walks through a
+    /// corpse while its proxy capsule pushes the box: one way.
+    /// </summary>
+    public static bool SweepStops(uint activeGroups) => (activeGroups >> BoxGroup & 1) != 0;
+
     /// <summary>
     /// The hit basis CNpc::vfunc_33 keeps from every cast record (m_unkD88, :1882-1890): identity for a zero
     /// <paramref name="hit"/>, else the columns right = hit x Z (unit), forward = -(right x Z) (unit), Z.

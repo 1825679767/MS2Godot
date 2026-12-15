@@ -218,4 +218,35 @@ public class NpcDeathPushTests
         Assert.That(pushing, Is.GreaterThan(500));
         Assert.That(up, Is.GreaterThan(50));
     }
+    /// <summary>The PhysX 2.8.4 scene's default filter (every group pair collides, see NpcDeathPush.BoxMask): a push box meets
+    /// the other push boxes; the s_aDeadGroupMask bits (:217) keep no two corpses apart.</summary>
+    [Test]
+    public void BoxMeetsTheOtherBoxes()
+    {
+        Assert.That(NpcDeathPush.BoxGroup, Is.EqualTo(6));
+        Assert.That(NpcDeathPush.BoxMeets(NpcDeathPush.BoxGroup), Is.True);
+    }
+
+    /// <summary>A push box meets every controller's proxy capsule: the pc (group 2), a live npc (4), a dead or out one (5).</summary>
+    [TestCase(2)]
+    [TestCase(NpcControllerGroup.Live)]
+    [TestCase(NpcControllerGroup.Out)]
+    public void BoxMeetsTheControllers(int group) => Assert.That(NpcDeathPush.BoxMeets(group), Is.True);
+
+    /// <summary>A push box meets the ground's and the field's groups (the down rays' 0x389) and the vibrate debris (10).</summary>
+    [TestCase(0)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(8)]
+    [TestCase(9)]
+    [TestCase(10)]
+    public void BoxMeetsTheField(int group) => Assert.That(NpcDeathPush.BoxMeets(group), Is.True);
+
+    /// <summary>No controller's move stops at a push box: the pc's 0x389 / 0x399, an npc's 0x38d and the cube craft's 8 hold no
+    /// group 6, so the push is one way (the proxy pushes the box, the box never blocks the walker).</summary>
+    [TestCase(0x389u)]
+    [TestCase(0x399u)]
+    [TestCase(0x38du)]
+    [TestCase(8u)]
+    public void ControllersWalkThroughBoxes(uint activeGroups) => Assert.That(NpcDeathPush.SweepStops(activeGroups), Is.False);
 }
