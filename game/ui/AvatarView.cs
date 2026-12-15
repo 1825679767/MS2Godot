@@ -164,7 +164,7 @@ public sealed partial class AvatarView : Node
         (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, items => dressedItems = listed != null ? listed(items) : items, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false); DropGem(false);
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -290,6 +290,7 @@ public sealed partial class AvatarView : Node
     public void PlayEmotion(SkillData row)
     {
         if (copy == null || anim == null || row == null) return;
+        EndItemActions();              // the emotion's state change leaves the ride and the glide (vfunc_59)
         DropGem(true);
         LeaveInstrument();
         if (emotion == null)
@@ -320,6 +321,7 @@ public sealed partial class AvatarView : Node
     {
         if (copy == null || anim == null || row is not { } d) return;
         if (instrument.Active && instrument.InstrumentId == d.Id) return;
+        EndItemActions();              // the instrument's state change leaves the ride and the glide
         DropGem(true);
         emotion = null;                // the state change leaves the emotion it played
         instrumentFx.Drop();
@@ -395,6 +397,11 @@ public sealed partial class AvatarView : Node
     public bool InstrumentModelShown => instrumentModel != 0 && effects != null && effects.IsKept(instrumentModel);
     /// <summary>The sequences started so far and the length of the one playing (for the checks).</summary>
     public (int Plays, double Length) Sequences => (sequencePlays, playingLength);
+    /// <summary>Whether an emotion plays, whether a glide is previewed or its effect kept, and the avatar's own transform
+    /// (for the checks).</summary>
+    public bool EmotionActive => emotion != null;
+    public bool GlideActive => skin?.Gliding != null || glideEffect != 0;
+    public Transform3D CopyTransform => copy?.Transform ?? Transform3D.Identity;
     /// <summary>The texture names the view's builders (the shared UI builder of the look, the effects' own of the hung
     /// models) have looked up so far and those found in no archive (for the checks: read before and after).</summary>
     public (int Looked, int Missed) TextureCounts =>
@@ -430,7 +437,7 @@ public sealed partial class AvatarView : Node
     }
 
     /// <summary>The state's effects stop (StatePlayInstrument exit).</summary>
-    internal void StopInstrumentEffects(bool leaving = true) => instrumentFx.Drop();
+    internal void StopInstrumentEffects(bool leaving = true) => instrumentFxBacking?.Drop();
 
     static readonly Func<int, int, int> InstrumentLevel = static (range, baseValue) => baseValue + (range <= 0 ? 0 : Random.Shared.Next(range));
     bool playingLoops;
@@ -505,6 +512,11 @@ public sealed partial class AvatarView : Node
     {
         if (pose < 0) return;
         currentPose = pose;
+        // the pose's state change (FUN_1418bc790 / FUN_1418bca60: vfunc_59 when the state differs, :1354-1373, :1416-1424) ends
+        // the instrument, the emotion and the glide; a ride stays (the rider's pose)
+        LeaveInstrument();
+        emotion = null;
+        if (skin is { Riding: false }) { skin.Tail(); StopGlideEffect(); }
         ApplyPose(pose);
     }
 
@@ -580,7 +592,7 @@ public sealed partial class AvatarView : Node
     {
         if (me != null) { me.Changed -= Redress; me = null; }
         EndSkinPreview();
-        instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
+        instrument.Exit(); instrumentFxBacking?.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;
         control.Zoom -= StartZoom;

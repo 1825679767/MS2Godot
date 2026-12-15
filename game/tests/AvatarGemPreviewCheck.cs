@@ -176,8 +176,17 @@ public partial class AvatarGemPreviewCheck : Node3D
             ("rod -> ride", v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), GemLeft),
             ("rod -> glide", v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), GemLeft),
             ("tomb -> emotion", v => v.PlayGem(tombAction.GemKind, tombAction.GemItemId, tombAction.GemDataId), v => v.PlayEmotion(emotion.Emotion), GemLeft),
-            ("ride -> rod", v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.MountModel != null ? "the mount" : null),
+            ("ride -> rod", v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), RideLeft),
             ("instrument -> rod", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), InstrumentLeft),
+            ("instrument -> pose", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.SetPose(1), InstrumentLeft),
+            ("emotion -> pose", v => v.PlayEmotion(emotion.Emotion), v => v.SetPose(1), EmotionLeft),
+            ("glide -> pose", v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), v => v.SetPose(1), GlideLeft),
+            ("ride -> emotion", v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), v => v.PlayEmotion(emotion.Emotion), RideLeft),
+            ("ride -> instrument", v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), RideLeft),
+            ("glide -> emotion", v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), v => v.PlayEmotion(emotion.Emotion), GlideLeft),
+            ("glide -> instrument", v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), GlideLeft),
+            ("instrument -> tail", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PreviewSkinTail(AvatarSkinPreview.DefaultTail), InstrumentLeft),
+            ("emotion -> tail", v => v.PlayEmotion(emotion.Emotion), v => v.PreviewSkinTail(AvatarSkinPreview.DefaultTail), EmotionLeft),
         };
         int ok = 0;
         foreach (var (name, first, then, left) in steps)
@@ -185,6 +194,7 @@ public partial class AvatarGemPreviewCheck : Node3D
             var view = AvatarView.Create(packs, Settings.NifXml, new Vector2I(64, 64), control, other: look);
             AddChild(view);
             for (int k = 0; k < 2; k++) await Frame();
+            restTransform = view.CopyTransform;
             first(view);
             for (int k = 0; k < 3; k++) await Frame();
             then(view);
@@ -199,6 +209,17 @@ public partial class AvatarGemPreviewCheck : Node3D
 
     static string InstrumentLeft(AvatarView v) =>
         v.HeldInstrument != 0 ? $"the held instrument {v.HeldInstrument}" : v.InstrumentModelShown ? "the instrument model" : null;
+
+    Transform3D restTransform;   // the avatar's own transform before the step's first state
+
+    /// <summary>The mount, the rider's hide or the rider's seat transform left after a ride.</summary>
+    string RideLeft(AvatarView v) =>
+        v.MountModel != null ? "the mount" : !v.CopyDrawn ? "the hidden rider" :
+        !v.CopyTransform.IsEqualApprox(restTransform) ? "the rider's seat transform" : null;
+
+    static string EmotionLeft(AvatarView v) => v.EmotionActive ? "the emotion" : null;
+
+    static string GlideLeft(AvatarView v) => v.GlideActive ? "the glide" : null;
 
     static string GemLeft(AvatarView v) =>
         v.HeldRod != 0 ? $"the rod {v.HeldRod}" : v.FishingChair.Chair ? "the fishing chair" : v.TombShown || !v.CopyDrawn ? "the tomb" :

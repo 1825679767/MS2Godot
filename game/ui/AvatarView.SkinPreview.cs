@@ -79,6 +79,7 @@ public sealed partial class AvatarView
         ResetTurn();
         if (!skin.Riding)
         {
+            LeaveItemStates();      // FUN_1409f4cf0's vfunc_59(1, 0, 0, 0) (avatarpc.cpp:603-608): the idle state ends the one before
             StopGlideEffect();
             PlayIdle();
         }
@@ -234,6 +235,8 @@ public sealed partial class AvatarView
         mount.LoopFx.Stop(effects, h => effects?.FadeOut(h, 0));
         if (IsInstanceValid(mount.Visual)) mount.Visual.QueueFree();
         mount = null;
+        // the rider leaves the seat: drawn again (a hideRider mount hid it) and back at its own turn
+        if (copy != null && IsInstanceValid(copy)) { copy.Visible = !modelHidden && !tombHides; Turn(); }
     }
 
     void EndSkinPreview()
