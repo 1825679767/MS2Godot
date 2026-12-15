@@ -156,7 +156,8 @@ public class GuildDialogTests
         "</ms2>";
 
     /// <summary>FUN_1413b8fe0's recall skill (guildmanager.cpp:773-782): the members less the own one; none left shows box 0xb5c
-    /// and sends nothing; CanRecall(count) refusing sends nothing; passing sends Guild 0x5a with the skill id.</summary>
+    /// and sends nothing; CanRecall(count) refusing sends nothing; passing sends Guild 0x5a with the skill id. The skill row is
+    /// synthetic: no shipped guildbuff.xml row names the "recall" function.</summary>
     [Test]
     public void TheRecallSkillCountsTheMembersAndAsksCanRecallBeforeTheSend()
     {

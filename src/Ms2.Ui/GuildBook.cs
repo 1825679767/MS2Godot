@@ -730,7 +730,9 @@ public sealed class GuildBook
     /// level, the fund (the event fund for an event skill), the record and IsUsable follow. The "recall" skill (:773-782) counts
     /// the members with CGuildInfo::FUN_1404d3400 (<see cref="RecallMembers"/>) less the own one: none left shows box 0xb5c
     /// (FUN_140d73bc0(0xb5c, 0, 0, "")); then CCashCallManager::CanRecall(count) (<see cref="CanRecall"/>, which shows its own
-    /// box) must pass. Then Guild 0x5a with the skill id.</summary>
+    /// box) must pass. Then Guild 0x5a with the skill id. No guildbuff.xml row of the shipped data (KMS2, its dev set, GMS2, the
+    /// restore) names the "recall" function, so this branch is kept for the client's shape and its test row is synthetic; the
+    /// guild recall players use is the RecallGuild item (itemfunctiondispatch.cpp:1346, <c>LiveSession.RecallGuild</c>).</summary>
     public bool UseSkill(int id)
     {
         if (!InGuild) return false;
