@@ -376,6 +376,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         AddChild(fieldWorld);
         AddChild(new AlphaSort(fb.AlphaEntries, fieldWorld));   // the client's alpha key on the field's blended draws
         Fade = new World.FieldFade(fb.FadeDraws, () => player?.GlobalPosition, () => camera);   // BGTransparencyMgr
+        if (Net.LiveSession.Instance?.Vibrates is { } liveVibrates) Fade.LiveTransparency = liveVibrates.TransparencyOf;
         AddChild(Fade);
         Triggers = new World.FieldTriggers(map.Entities, fb.TriggerMeshDraws, fb.TriggerColliders, fb.TriggerFadeDraws) { FieldName = fieldName };
         AddChild(Triggers.Fader);

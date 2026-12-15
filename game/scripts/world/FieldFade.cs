@@ -52,6 +52,10 @@ namespace Ms2Godot.World;
 /// FindIntersectionsMeshPosition); the stream access flags are not read here, so every mesh is picked as if readable.
 /// A skinned mesh's node is placed at its file pose under the skeleton (ModelMesh.BoundToRoot), as for its alpha key.
 ///
+/// The targets are the entities whose map Transparency is set (the region list made at the scene add); a new fade reads the
+/// entity's Transparency as set now (Apply, bgtransparencymgr.cpp:497-498, <see cref="LiveTransparency"/>), so a broken
+/// vibrate object, which has it off (entityvibrator.cpp:168-171), starts none until its return; a fade already running goes on.
+///
 /// The camera option's background transparency switch is the user flags (<see cref="SetUserFlags"/>): off, the test stops
 /// and every faded entity goes back to fade-in. STILL-OPEN: vfunc_1's GameObject gate (FUN_14123c660 0 or class
 /// 0x6200004, bgtransparencymgr.cpp:390) is left out: it never stops the player.
@@ -151,6 +155,9 @@ public partial class FieldFade : Node
     readonly Func<Camera3D> camera;
     double nextTest;
     public int Faded => fadeOut.Count;
+    /// <summary>An entity's Transparency (0x9004569a) as set at run time (the vibrate objects' writes); null: the map's
+    /// value, which made it a target.</summary>
+    public Func<FieldEntity, bool?> LiveTransparency;
 
     public FieldFade(Dictionary<FieldEntity, List<FieldBuilder.FadeDraw>> draws, Func<Vector3?> feet, Func<Camera3D> camera)
     {
@@ -811,6 +818,9 @@ public partial class FieldFade : Node
         foreach (var t in hit)
         {
             if (fadeOut.ContainsKey(t) || fadeIn.ContainsKey(t)) continue;
+            // a new fade reads the entity's Transparency (0x9004569a) as set now (bgtransparencymgr.cpp:497-498): a broken
+            // vibrate object has it off (entityvibrator.cpp:168-171) until its return; a fade already running goes on
+            if (LiveTransparency?.Invoke(t.Entity) == false) continue;
             // the alpha floor is property 0x188f01c1, which no flat model carries, so it stays 0.3
             var el = new Element { Alpha = 0.3f, Start = now };
             foreach (var d in t.Draws)

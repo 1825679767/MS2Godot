@@ -30,8 +30,13 @@ namespace Ms2Godot.World;
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
 /// material 1 (friction 0.3, restitution 0.5; every map nif's NiPhysXShapeDesc uses it), which PhysX averages to friction 0.15
 /// and restitution 0.25; Godot takes the lower friction and the sum of the bounces, and the field's bodies have friction 1 and
-/// bounce 0, so the body carries 0.15 and 0.25. It meets what the player's down ray meets and the npc push boxes
-/// (FieldVibrates.DebrisMask) and not the player's moves (group 10, MoveConfig.PcGroups); its gravity is the scene's.</item>
+/// bounce 0, so the body carries 0.15 and 0.25. It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
+/// the other debris, the npc push boxes, the field and group 5 bodies (a NIF prop's own actors, which the box starts in) and
+/// the pc and npc capsules, which push it and are not pushed (a CharacterBody3D and an npc's StaticBody3D are not moved by
+/// a rigid body); the player's moves do not meet it (group 10, MoveConfig.PcGroups). Its gravity is the scene's.</item>
+/// <item>ActorRemoved, ActorMade: RemovePhysXActor and FUN_1410c5570 for a GeneratePhysX entity, whose own body holds only its
+/// generated box (FieldBuilder): the body leaves the world on a break and comes back in group 9 (GeneratedBoxGroup) before
+/// the return's group 0. An entity without GeneratePhysX has no CMIS actor: nothing happens.</item>
 /// </list>
 /// STILL-OPEN: the entity fades out where the flight left it, and an object whose collision group stays (m_a8) has its actors
 /// moved by the flight's Rotation updates (MS2PropService::OnPropertyUpdate); its collider stays at rest here.
@@ -43,6 +48,7 @@ public sealed class FieldVibrateDraws
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
     readonly Dictionary<FieldVibrates.Entry, (Rid Body, Rid Shape)> debris = new();
+    readonly HashSet<FieldEntity> removed = new();   // the CMIS actor map (f48) without the entity: its box was taken out
 
     /// <summary>The field's scene gravity (units/s^2, Field's SetGravity), which the debris bodies fall by; null: the field has
     /// no PhysX scene (no MS2PhysXScene entity).</summary>
@@ -80,6 +86,8 @@ public sealed class FieldVibrateDraws
         model.DebrisMade = OnDebrisMade;
         model.DebrisRead = OnDebrisRead;
         model.DebrisReleased = OnDebrisReleased;
+        model.ActorRemoved = OnActorRemoved;
+        model.ActorMade = OnActorMade;
         model.SceneGravity = () => Gravity;
     }
 
@@ -97,6 +105,8 @@ public sealed class FieldVibrateDraws
         if (model == null || model.Moved != OnMoved) return;
         model.CollisionSet = null; model.Faded = null; model.VisibleSet = null; model.Moved = null; model.EffectPlayed = null;
         model.DebrisMade = null; model.DebrisRead = null; model.DebrisReleased = null; model.SceneGravity = null;
+        model.ActorRemoved = null; model.ActorMade = null;
+        removed.Clear();
     }
 
     /// <summary>Whether the entity is drawn (null: no drawn instances).</summary>
@@ -109,6 +119,22 @@ public sealed class FieldVibrateDraws
     void OnCollision(FieldVibrates.Entry entry, bool on)
     {
         if (colliders != null && colliders.TryGetValue(entry.Entity, out var c)) c.SetGroup(on ? 0 : 5);
+    }
+
+    /// <summary>RemovePhysXActor (cubemapinformationservice_3.cpp:1354): only a GeneratePhysX entity has a CMIS actor.</summary>
+    void OnActorRemoved(FieldVibrates.Entry entry)
+    {
+        if (colliders == null || !entry.Entity.Bool("GeneratePhysX") || !colliders.TryGetValue(entry.Entity, out var c)) return;
+        if (!removed.Add(entry.Entity)) return;
+        c.SetOn(false);
+    }
+
+    /// <summary>FUN_1410c5570 (cubemapinformationservice_3.cpp:1702): GeneratePhysX makes the box again in group 9, nothing
+    /// when the entity's actor is still there (:4308).</summary>
+    void OnActorMade(FieldVibrates.Entry entry)
+    {
+        if (!removed.Remove(entry.Entity) || !colliders.TryGetValue(entry.Entity, out var c)) return;
+        c.SetGroup(FieldBuilder.GeneratedBoxGroup);
     }
 
     void OnFaded(FieldVibrates.Entry entry, bool show, float seconds)
