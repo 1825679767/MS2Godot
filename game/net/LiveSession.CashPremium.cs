@@ -114,6 +114,7 @@ public partial class LiveSession
             if (Me.User != null) Me.User.PcBangGrade = m.Grade;
             InventoryButtonsDirty?.Invoke();
             PcBangChanged?.Invoke();
+            RedressOwn();   // FUN_1411e7610 (pc.cpp:1816): the PC bang items are tagged again (equipment.cpp:2958-2966)
         }
         else
         {

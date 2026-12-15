@@ -11,8 +11,8 @@ namespace Ms2Godot.Net;
 /// <summary>
 /// Puts worn items on a body built by ModelBuilder. The mapping comes from the player's own Xml pack:
 /// itemmodel/{id / 100000}.xml, ItemModel id -> slots -> asset (a NIF in the Item pack, one per gender for clothes). Rules, from the data:
-/// an asset with replace="1" takes the place of the body meshes named like its slot (CL replaces CL_Skin and CL_Bra, FA replaces FA, FA_Skin and
-/// FA_EA, HR the body's hair mesh); a cutting/mesh entry hides meshes by name; skinned meshes (clothes, shoes, gloves, face) are bound to the
+/// an asset with replace="1" takes the place of the body meshes named its targetnode plus a client mesh suffix (WornEquips.Replaces: CL takes
+/// CL, CL_Skin and CL_Bra, FA takes FA and FA_Skin, FA_EA the ears, HR the body's hair mesh); a cutting/mesh entry hides meshes by name; skinned meshes (clothes, shoes, gloves, face) are bound to the
 /// body skeleton by bone name; rigid meshes (hair, caps, weapons, ears) hang from the body bone of the target node, placed by their own
 /// transform in item space. A later item in a slot replaces an earlier one (the outfit list follows the gear list in the packet).
 /// Colours: an item's dye (its EquipColor, or the item model's default palette row when the record carries none) goes to the
@@ -260,14 +260,25 @@ public sealed partial class EquipApplier
     /// <summary>The server time (seconds) a worn item's expiry is checked against (CItem::IsExpired); 0 checks none.</summary>
     public Func<long> ServerNow = () => LiveSession.Instance?.ServerTime ?? 0;
 
+    /// <summary>An item's data layer (ItemDataTable.WornLayer) for <see cref="WornEquips.Layer"/>; null when the data is missing.</summary>
+    public Func<int, int?> WornLayerOf = LiveSession.WornLayer;
+
     /// <summary>The items a look draws (WornEquips.Drawn, the client's Lower / Expired tags and FUN_1411e2e40's per-slot pick):
     /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
     /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
-    /// is not usable (CanUseItem).</summary>
-    List<EquipItem> Drawn(IEnumerable<EquipItem> items)
+    /// is not usable (CanUseItem). A later item of the same layer takes the slots it shares with an earlier one (FUN_1411ec190).
+    /// The tests are the wearer's (<see cref="BuiltLook.Rule"/>: the own player and the other players) when the look was applied
+    /// with one: an item draws without a tag of its own and covers the items under it when PC::CanUseItem (pc.cpp:4683) passes it,
+    /// so an item bound to another character still draws. Else the expiry alone (a body with no PC state behind it).
+    /// <paramref name="coversOnly"/>: the item FUN_1411e1860 (equipment.cpp:816) finds, the top one CanUseItem passes.</summary>
+    List<EquipItem> Drawn(IEnumerable<EquipItem> items, BuiltLook look, bool coversOnly = false)
     {
+        var layer = WornLayerOf;
+        var list = items as IReadOnlyList<EquipItem> ?? items.ToList();
+        if (look?.Rule is { } rule)
+            return WornEquips.Drawn(list, it => GroupSlots(it.Id), rule.Covers, it => WornEquips.Layer(it, layer), coversOnly ? null : rule.Shown);
         long now = ServerNow?.Invoke() ?? 0;
-        return WornEquips.Drawn(items as IReadOnlyList<EquipItem> ?? items.ToList(), it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now));
+        return WornEquips.Drawn(list, it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now), it => WornEquips.Layer(it, layer));
     }
 
     readonly Dictionary<int, EquipSlot[]> groupSlots = new();
@@ -289,7 +300,7 @@ public sealed partial class EquipApplier
     {
         public EquipItem Item;
         public readonly List<MeshInstance3D> Meshes = new();
-        public readonly List<string> Replaces = new();     // body mesh groups it takes the place of (replace="1" slot names)
+        public readonly List<string> Replaces = new();     // part names (sheathed targetnode) of its replace="1" assets
         public readonly List<string> Cuts = new();         // meshes it hides by name (itemmodel cutting)
         public readonly List<string> NodeNames = new();
         public readonly List<WeaponBinding> Bindings = new();   // its weapon hooks (a weapon's rig)
@@ -376,6 +387,16 @@ public sealed partial class EquipApplier
         public CapPlacement Cap;
         /// <summary>The visible item per slot the parts are built from (the worn cap picks the hair, ear and face variants).</summary>
         public List<EquipItem> Shown = new();
+        /// <summary>The wearer's tests the tags of CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) ask: the item's own Expired /
+        /// PCBang / VIP tags and PC::CanUseItem (pc.cpp:4683) for the Lower tag under it; null for a body with no PC state (the expiry alone).</summary>
+        public Ms2.Ui.Hud.PcItemUse.WornRule Rule;
+        /// <summary>The cap the ear fold reads while a Customize tag hides it (Customize::Equipment::HideSlot, customize.cpp:1387-1399):
+        /// the tag hides the cap's models, but FUN_1411e1860(6, 6, 0) (equipment.cpp:816-831) asks only PC::CanUseItem (pc.cpp:4683,
+        /// no tag test), so FUN_1411eacf0 (equipment.cpp:2309-2350) still folds the ears by it. Null while no worn cap is hidden.</summary>
+        public EquipItem FoldCap;
+        /// <summary>The cap FUN_1411eb3c0 (equipment.cpp:2355-2365) picks the hair's variant by: FUN_1411e1860(6, 6, 0) (the top cap
+        /// PC::CanUseItem passes, whatever draws above it), and only when it carries no tag (FUN_1411dc670). Null without one.</summary>
+        public EquipItem HairCap;
         /// <summary>The held item worn on layer 5 (HeldItem.WornEquip), null without one, and the worn right and left hand
         /// types under it (PC::FUN_141655ee0), which PC::FUN_141658150 still reads for the left hand.</summary>
         public EquipItem Held; public int WornRhSubtype, WornLhSubtype;
@@ -411,26 +432,33 @@ public sealed partial class EquipApplier
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(EquipSlot.FA, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
 
 #if MS2_TESTHOOKS
+    /// <summary>The wearer's tests an applied character keeps (<see cref="BuiltLook.Rule"/>), null for a body with no PC state or not applied here.</summary>
+    public Ms2.Ui.Hud.PcItemUse.WornRule RuleOf(Node3D visual) => looks.TryGetValue(visual, out var l) ? l.Rule : null;
+
     /// <summary>The item whose model is built in a slot of an applied character (meshes on the look), else 0.</summary>
     public int BuiltItem(Node3D visual, EquipSlot slot) =>
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
 #endif
 
+    /// <summary>Dresses a body. <paramref name="tagged"/>: the worn items a Customize tag hides (Customize::Equipment::HideSlot), left
+    /// out of <paramref name="items"/>; they draw nothing, but the ear fold still reads a hidden cap (<see cref="BuiltLook.FoldCap"/>).</summary>
     public void Apply(Node3D visual, ModelData body, int gender, IEnumerable<EquipItem> items, Rgba? skinColor = null, Rgba? skinShade = null,
-        EquipItem held = null)
+        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null, Ms2.Ui.Hud.PcItemUse.WornRule rule = null)
     {
         var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
-            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible) };
+            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible), Rule = rule };
         look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
         look.EffectsHidden = before?.EffectsHidden == true;
+        if (rule == null && before != null) look.Rule = before.Rule;   // dressed again: the same wearer
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
-        var list = Drawn(items);
+        var list = Drawn(items, look);
         look.Shown = list;
+        (look.FoldCap, look.HairCap) = FoldCapOf(items, tagged, look);
         foreach (var item in list) AddPart(look, item);
         Hide(look);
         PlaceCap(look);
@@ -450,15 +478,17 @@ public sealed partial class EquipApplier
     /// is not rebuilt, and the hidden body and item meshes are worked out again from the parts that remain.
     /// <see cref="SlotsRebuilt"/> holds the number of slots rebuilt; false when the character was not applied by this applier.
     /// </summary>
-    public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null)
+    public bool Reapply(Node3D visual, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
+        IReadOnlyList<EquipItem> tagged = null)
     {
         if (!looks.TryGetValue(visual, out var look) || !GodotObject.IsInstanceValid(visual)) return false;
         items = WithHeld(look, items, held);
-        var list = Drawn(items);
+        var list = Drawn(items, look);
         var now = WornEquips.Shown(list);
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
         look.Shown = list;
+        (look.FoldCap, look.HairCap) = FoldCapOf(items, tagged, look);
         // a cap or hair put on or off changes the model the hair, the ears and the face wear (FUN_1411e6ab0 runs FUN_1411eacf0 and
         // FUN_1411eb3c0 again): a kept part whose variant changed is rebuilt with the slots that changed
         foreach (var dep in VariantSlots)
@@ -737,6 +767,24 @@ public sealed partial class EquipApplier
     /// types: PC::FUN_141655ee0 (pc.cpp) takes the hand's item of layer 0, else 1, else 2, the first listed here (the gear
     /// is listed by layer, the outfits after it); an empty left hand holds the right hand item whose model has an LH
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
+    /// <summary>The cap FUN_1411e1860(6, 6, 0) finds among the worn items with the Customize-tagged ones back in: the top cap
+    /// PC::CanUseItem passes (<see cref="Drawn"/>'s rule: no cap model groups CP with another slot), which is not the drawn one when a
+    /// cap above it fails the test (bound to another character, a wedding limit outside a wedding: it draws, it covers nothing).
+    /// <c>FoldCap</c> is that cap for the ear and face fold (FUN_1411eacf0, no tag test); <c>HairCap</c> the same cap unless a tag
+    /// hides it (FUN_1411eb3c0 asks FUN_1411dc670). Both null without a usable cap.</summary>
+    (EquipItem FoldCap, EquipItem HairCap) FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged, BuiltLook look)
+    {
+        bool hidden = tagged is { Count: > 0 };
+        if (look.Rule == null && !hidden)
+        {
+            foreach (var it in look.Shown) if (it.Slot == EquipSlot.CP) return (it, it);
+            return (null, null);
+        }
+        EquipItem cap = null;
+        foreach (var it in Drawn(hidden ? items.Concat(tagged) : items, look, coversOnly: true)) if (it.Slot == EquipSlot.CP) { cap = it; break; }
+        return (cap, cap != null && (!hidden || !tagged.Contains(cap)) ? cap : null);
+    }
+
     IEnumerable<EquipItem> WithHeld(BuiltLook look, IEnumerable<EquipItem> items, EquipItem held)
     {
         // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays
@@ -797,30 +845,31 @@ public sealed partial class EquipApplier
 
     /// <summary>
     /// The model name an item's first model (<paramref name="name"/>) wears on the look (<see cref="CapModelVariant"/>):
-    /// - The hair (FUN_1411eb3c0 / FUN_1411eb550, equipment.cpp:2355-2420): the shown cap's variant letter swapped into its name,
-    ///   when that model is packed. Ours shows every worn cap (the client's FUN_1411dc670 asks that no tag hides it: Lower,
-    ///   Expired, PCBang, VIP, Customize; the port tags no cap).
+    /// - The hair (FUN_1411eb3c0 / FUN_1411eb550, equipment.cpp:2355-2420): the variant letter of the cap
+    ///   <see cref="BuiltLook.HairCap"/> names swapped into its name, when that model is packed.
     /// - The ear item and the face (FUN_1411eacf0, :2300-2350): the "_D" model when the ears fold, when packed. The client
     ///   folds the face only with an ear item worn and swaps neither while the fold has not changed from 0 (its m_00).
-    /// The cap, hair and ear are the drawn ones (<see cref="Drawn"/>): FUN_1411e1860(slot, 6, 0) (equipment.cpp:816) takes the
-    /// top layer item of the slot that passes CanUseItem, which is the drawn one, as no item model groups CP, HR, ER or FA with
-    /// another slot (ItemSlotPickSweepTests), and the hair asks FUN_1411dc670 (no hide tag) of it too.
-    /// STILL-OPEN: a cap hidden by Customize::Equipment::HideSlot is left out of the look (<see cref="WornEquips.Look"/>), while
-    /// the client's ear fold (FUN_1411eacf0, no FUN_1411dc670 check) still reads that cap's fold.
+    /// The hair and ear are the drawn ones (<see cref="Drawn"/>), as no item model groups HR or ER with another slot
+    /// (ItemSlotPickSweepTests). The cap is not always the drawn one: FUN_1411e1860(6, 6, 0) (equipment.cpp:816) takes the top layer
+    /// cap that passes CanUseItem, so a cap bound to another character over a usable one still draws but the one under it picks
+    /// the variants (<see cref="FoldCapOf"/>); the hair asks FUN_1411dc670 (no hide tag) of it too.
+    /// A cap a Customize tag hides (Customize::Equipment::HideSlot) is left out of the look (<see cref="WornEquips.Look"/>) and
+    /// draws nothing, and the hair takes its own model (FUN_1411eb3c0 asks FUN_1411dc670), but the ear fold has no FUN_1411dc670
+    /// check and still folds by it (<see cref="BuiltLook.FoldCap"/>).
     /// </summary>
     string VariantName(BuiltLook look, EquipItem item, string name)
     {
         if (item.Slot != EquipSlot.HR && item.Slot != EquipSlot.ER && item.Slot != EquipSlot.FA) return name;
-        EquipItem cap = null, hair = null, ear = null;
+        EquipItem hair = null, ear = null;
         foreach (var it in look.Shown)
-            if (it.Slot == EquipSlot.CP) cap = it;
-            else if (it.Slot == EquipSlot.HR) hair = it;
+            if (it.Slot == EquipSlot.HR) hair = it;
             else if (it.Slot == EquipSlot.ER) ear = it;
-        var capIm = cap != null ? FindItem(cap.Id) : null;
         Func<XElement, bool> forGender = a => ForGender(a, look.Gender);
         if (item.Slot == EquipSlot.HR)
-            return Ms2.Ui.Items.CapModelVariant.HairOn(FindItem(item.Id), capIm, forGender, ModelExists) ?? name;
+            return Ms2.Ui.Items.CapModelVariant.HairOn(FindItem(item.Id), look.HairCap != null ? FindItem(look.HairCap.Id) : null, forGender, ModelExists) ?? name;
         if (ear == null) return name;
+        var cap = look.FoldCap;
+        var capIm = cap != null ? FindItem(cap.Id) : null;
         bool folded = Ms2.Ui.Items.CapModelVariant.EarsFold(hair != null ? FindItem(hair.Id) : null, capIm, cap != null, forGender);
         return Ms2.Ui.Items.CapModelVariant.FoldedOn(name, folded, ModelExists);
     }
@@ -868,7 +917,8 @@ public sealed partial class EquipApplier
             // CEquipment::FUN_1411ec190 (@0x1411ec190, equipment.cpp:2181-2201): an RH item whose ItemModel also
             // defines a <slot name="LH"> group (bows, cannons, knuckles) links into LH too when LH is empty
             if (item.Slot == EquipSlot.RH && string.Equals(slotName, "LH", StringComparison.OrdinalIgnoreCase)) part.LinksLh = true;
-            if ((string)asset.Attribute("replace") == "1") part.Replaces.Add(slotName);
+            // the replace detach is keyed on the part name, the sheathed targetnode (FUN_1411e99a0's strName, kfmmodel.cpp:548-584)
+            if ((string)asset.Attribute("replace") == "1") part.Replaces.Add(SheathedTarget(asset, item.Slot, subtype) ?? slotName);
             foreach (var c in im.Element("cutting")?.Elements("mesh") ?? Enumerable.Empty<XElement>())
             {
                 var g = (string)c.Attribute("gender");
@@ -1112,7 +1162,7 @@ public sealed partial class EquipApplier
         effects ??= new Ms2.Formats.World.EffectTable(packs);
         var names = NodeNamesOf(look);
         bool inBattle = InBattleStance(visual);
-        foreach (var item in Drawn(items)) IdleEffectsOf(model, look, item, names, inBattle);
+        foreach (var item in Drawn(items, look)) IdleEffectsOf(model, look, item, names, inBattle);
     }
 
     /// <summary>An item's idle effect names, its row read on first use; false when it has none.</summary>
@@ -1414,8 +1464,13 @@ public sealed partial class EquipApplier
     /// skeleton and what hangs on its self nodes), the character's whole graph for slot 1. The chaoslight lights the owner's
     /// character meshes whatever the bound node is (its vfunc_3 takes the owner's nodes). The node is put under
     /// <paramref name="under"/> named with the effect's prefix, so the slot's release frees it with the nif parts.
-    /// STILL-OPEN: CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is not run for item idle
-    /// parts, as it is not for their nif parts: the applier has no eye; a swoosh made out of view keeps drawing.
+    /// CreateEffect's view test at the made part's place (effectservice.cpp:335-343) is left out on purpose, for these and the
+    /// nif parts: the item effect target (FUN_141203660, equipmodel.cpp:1271-1276) carries the owner's kind, myPC's distance is
+    /// 0 in every effectOption quality (never out of view), and another PC's is 1500-3000. The test runs once at creation and
+    /// nothing remakes a refused part when the PC comes near (FUN_141202bd0 runs again only on a stance change, a tag change
+    /// or a re-dress: equipmodel.cpp:438, :730, :847; CEquipItem::FUN_1411dd280, equipitem.cpp:499), so on the client a PC
+    /// that appears farther away keeps its item effects off until then. That is a visible defect, not a look to keep.
+    /// A chaoslight has no place (CEffect::vfunc_8 returns 0, effectservice.cpp:399), so it is never tested.
     /// </summary>
     void StripOrLight(IReadOnlyList<Ms2.Formats.World.EffectPart> all, Ms2.Formats.World.EffectPart part, Node3D model, Node3D under, IReadOnlyList<Node3D> within, string prefix)
     {
@@ -2576,15 +2631,14 @@ public sealed partial class EquipApplier
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
     /// is read here: its allow check CEquipment::FUN_1411e99a0 (equipment.cpp:2492-2533) returns 1 whenever the wearer has an
-    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name + "", ":0" to ":3" into
-    /// the slot's replaced list (the only place that list is filled; FUN_1411e9fa0 puts them back when the model goes,
-    /// FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a usable item, equipment.cpp:1779-1802),
-    /// but only for a hair (slot 1), or for an item of equip subtype 0x16 (CItemData::FUN_14053d2b0, itemdata.cpp:848)
-    /// whose part name's slot holds no usable item; any other item returns early because it sits in its own slot
-    /// (FUN_1411e1860 with layer 6, which skips none of layers 0-5).
-    /// STILL-OPEN: the body hide here is the slot-name rule of <see cref="WornEquips.Replaces"/> (CL hides CL_Skin, an
-    /// observed rule), not that detach; moving to it needs the body nifs' "&lt;part&gt;:N" mesh names swept against what
-    /// the rule hides now, and a capture of a replace item that is not hair.
+    /// actor manager and a NIF root. On the way it detaches the body meshes named the part name plus a client mesh suffix
+    /// (<see cref="WornEquips.Replaces"/>) into the slot's replaced list (the only place that list is filled; FUN_1411e9fa0
+    /// puts them back when the model goes, FUN_1411e6e70 hides or shows the CL / PA ones by whether slots 8 / 9 hold a
+    /// usable item, equipment.cpp:1779-1802). Read alone, its early return (FUN_1411e1860 with layer 6 finds a usable item
+    /// in the part's own slot) would skip the detach for every worn item but hair; the retail frame says otherwise: a
+    /// worn face draws one FA_Skin (310/486) and one FA (171/306), the body SH (222/302) is not drawn under shoes, and one
+    /// FA_EA (62/70) draws, while no face asset holds an ear mesh (BodyReplaceSweepTests). So the hide here follows the
+    /// detach's names for every replace asset (<see cref="Hide"/>).
     /// </summary>
     List<MeshInstance3D> AttachKfm(Part part, Skeleton3D skel, ModelData body, XElement asset, EquipItem item, int gender, int index,
         out List<WeaponHook> hooks)

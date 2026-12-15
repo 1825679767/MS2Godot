@@ -14,7 +14,8 @@ namespace Ms2Godot.Tests;
 /// - a notice for an npc not here changes nothing;
 /// - another row's kfm builds the npc's body from that kfm (the body named as it), in place of the old body, which leaves the
 ///   root; the body keeps its turn, the talk body follows it, its sequences come from the new kfm's folder, and it plays the
-///   old sequence's name from the new kfm;
+///   old sequence's id in the new kfm (nothing when the new kfm lacks it, its Idle_A when nothing played; Gamebryo
+///   UnsetActorManager/SetActorManager);
 /// - an empty name and a kfm the packs lack keep the body (the name is still kept as m_strED8);
 /// - the npc's replacement by a new add loads the row's kfm again.
 /// Quits with 0 when all hold, else 1.
@@ -42,6 +43,15 @@ public partial class NpcChangeModelCheck : Node3D
         var before = npcs.ModelOf(1).Value;
         Check(before.Kfm == a.Kfm && !before.Placeholder && before.Body.Name == a.Kfm, $"the row's body: {before.Kfm} {before.Body?.Name} placeholder {before.Placeholder}");
         var turn = before.Body.Rotation;
+        // play an old sequence whose id is another sequence (or none) in the new kfm, so the id, not the name, is what carries
+        var kfmA = KfmFile.Load(packs, NpcLayer.NpcArchive, packs.List(NpcLayer.NpcArchive).First(e => e.EndsWith("/" + a.Kfm.ToLowerInvariant() + ".kfm")));
+        var kfmB0 = KfmFile.Load(packs, NpcLayer.NpcArchive, packs.List(NpcLayer.NpcArchive).First(e => e.EndsWith("/" + b.Kfm.ToLowerInvariant() + ".kfm")));
+        var moved = kfmA.Sequences.FirstOrDefault(q => kfmB0.ByName(q.Name) is { } n && n.Id != q.Id)
+            ?? kfmA.Sequences.FirstOrDefault(q => kfmB0.ById(q.Id) == null);
+        Check(moved != null, "no sequence of the old kfm whose id differs in the new one");
+        if (moved != null) npcs.PlaySequence(1, moved.Name);
+        int oldId = npcs.PlayingSequence(1);
+        Check(moved == null || oldId == moved.Id, $"the old body plays s{oldId}, want {moved?.Name} s{moved?.Id}");
         Check(!npcs.ChangeModel(99, b.Kfm), "a notice for an npc not here changed one");
         Check(npcs.ChangeModel(1, b.Kfm), "ChangeModel found no npc");
         var after = npcs.ModelOf(1).Value;
@@ -59,14 +69,16 @@ public partial class NpcChangeModelCheck : Node3D
             $"the npc's sequences come from {after.Folder}, want the new kfm's {entryB[..entryB.LastIndexOf('/')]} (was {before.Folder})");
         int idleB = kfmB.ByName("Idle_A")?.Id ?? -1;
         var player = after.Body.GetNode<AnimationPlayer>("Model/AnimationPlayer");
-        Check(idleB < 0 || player.CurrentAnimation == $"s{idleB}", $"the changed body plays {player.CurrentAnimation}, want the new kfm's Idle_A s{idleB}");
+        int want = oldId >= 0 ? (kfmB.ById(oldId) != null ? oldId : -1) : idleB;
+        Check(want < 0 ? player.CurrentAnimation == "" : player.CurrentAnimation == $"s{want}",
+            $"the changed body plays '{player.CurrentAnimation}', want the old sequence id s{oldId} kept ('s{want}', '' for none)");
         Check(npcs.SequenceId(1, "Idle_A") == idleB, $"the npc's sequences are not the new kfm's ({npcs.SequenceId(1, "Idle_A")} vs {idleB})");
         Check(npcs.ChangeModel(1, "") && npcs.ModelOf(1).Value.Body == after.Body && npcs.ModelOf(1).Value.Kfm == "", "an empty name changed the body");
         Check(npcs.ChangeModel(1, "NoSuchModel_Kfm") && npcs.ModelOf(1).Value.Body == after.Body && npcs.MissingModels.Contains("NoSuchModel_Kfm"),
             "a kfm the packs lack changed the body");
         npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 1, NpcId = a.Id }));
         Check(npcs.ModelOf(1).Value.Kfm == a.Kfm && npcs.ModelOf(1).Value.Body.Name == a.Kfm, "the replaced npc kept the changed kfm");
-        GD.Print($"npc change model: {a.Id} {a.Kfm} -> {b.Kfm}");
+        GD.Print($"npc change model: {a.Id} {a.Kfm} -> {b.Kfm}, sequence {moved?.Name} s{oldId} -> '{player.CurrentAnimation}'");
         Done(fails);
     }
 

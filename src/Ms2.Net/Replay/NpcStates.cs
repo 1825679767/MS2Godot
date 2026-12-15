@@ -25,6 +25,15 @@ public static class NpcStates
         BlockEnters(state) && (!stunned || state is 0x11 or 0x16 or 0x38 or 0xd);
 
     /// <summary>
+    /// Whether a sync block's change to <paramref name="state"/> runs the state's entry (vfunc_4) for an npc in
+    /// <paramref name="current"/>: CStateManager::ChangeState (statemanager.cpp:291-299) asks the current state's vfunc_25 when the
+    /// state is the same and the change is not forced, and State::vfunc_25 (state.cpp:751-755) refuses it (none of the npc's
+    /// states overrides it), so the entry does not run again. ApplySyncBlock forces only the talk (0x16, :1006) and hit (0xd,
+    /// :1022) changes; the spawn branch (:977) tests the current state itself.
+    /// </summary>
+    public static bool EntryRuns(byte state, byte current) => state != current || state is 0x16 or 0xd;
+
+    /// <summary>
     /// ApplySyncBlock's play of the block's own sequence (:953-956, the sequence that is not a jump's): not for a block of the
     /// spawn state (0x11) and not while the npc's buffs stun it (FUN_1409709b0), so a stunned npc keeps its stun sequence.
     /// A jump block's arc play (:916-929) and the hit block's replay (:1022) are not under this test.

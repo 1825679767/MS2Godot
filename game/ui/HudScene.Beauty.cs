@@ -497,7 +497,7 @@ public partial class HudScene
         long now = live.GameSession?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var record = live.Me.ToPcInfo(now);
         return ItemColoringDialogController.WornRows(WornEquipment.Of(record, t.Items), record.Gender, record.CodiActive,
-            hudModel.IsFeatureEnabled(0x8e), it => ItemLevels.Usable(it, now),
+            hudModel.IsFeatureEnabled(0x8e), it => it.Record != null && live.CanUseOwnItem(it.Record),   // MyPC::CanUseItem (pc.cpp:4683)
             it => ColoringModels().HasModelTexture(it.ItemId, record.Gender), id => hudModel.Tables.ItemName(id) ?? "", t.Items, t.ItemModels);
     }
 

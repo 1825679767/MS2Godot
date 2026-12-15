@@ -24,4 +24,14 @@ public class NpcStatesTests
         Assert.That(NpcStates.BlockEnters(1), Is.True);
         Assert.That(NpcStates.BlockEnters(0x17), Is.True);
     }
+
+    [Test]
+    public void TheSameStateAgainRunsItsEntryOnlyWhenForced()
+    {
+        Assert.That(NpcStates.EntryRuns(6, 6), Is.False, "a jump block for a jumping npc replays its jump sequence");
+        Assert.That(NpcStates.EntryRuns(1, 1), Is.False);
+        Assert.That(NpcStates.EntryRuns(6, 1), Is.True);
+        Assert.That(NpcStates.EntryRuns(0x16, 0x16), Is.True);   // talk, forced (:1006)
+        Assert.That(NpcStates.EntryRuns(0xd, 0xd), Is.True);     // hit, forced (:1022)
+    }
 }

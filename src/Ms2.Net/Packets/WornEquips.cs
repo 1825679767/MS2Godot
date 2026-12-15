@@ -12,16 +12,19 @@ public static class WornEquips
     /// CSceneStateGame::OnItemPutOn (scenestategame.cpp:3080): put-on kind 0 / 1 / 2 (FUN_140222f60; others are dropped);
     /// kind 2 sets the item's variant 2, the second outfit layer. PC::vfunc_127 (pc.cpp:1400) wears only an item with a
     /// model preset: <paramref name="wornLayer"/> gives the item's layer or null when the item is unknown or has no preset.
-    /// The item replaces the one in the same slot and layer (CEquipment::FUN_1411ec190 puts it into the slots of its model
-    /// groups at its layer; the multi-slot groups of a model are not modelled) and goes after the last one of its layer or
-    /// a lower one, so the list keeps FieldAddUser's order and a look built from it in order shows each slot's top layer
-    /// (CEquipment::GetTopLayerItem @0x1411e1a50, equipment.cpp:835). Returns whether the lists changed.
+    /// The item replaces the one in the same slot and layer and goes after the last one of its layer or a lower one, so the
+    /// list keeps FieldAddUser's order and a look built from it in order shows each slot's top layer (CEquipment::GetTopLayerItem
+    /// @0x1411e1a50, equipment.cpp:835). CEquipment::FUN_1411ec190 (equipment.cpp:2174-2196) puts the item into the slot of every
+    /// group of its model at its layer, over the item there: a worn item of the same layer keeps the other slots of its groups.
+    /// That is <see cref="Drawn"/>'s slot claim in list order (the later item of a layer takes the slot). Returns whether the
+    /// lists changed.
     /// </summary>
     public static bool PutOn(ref IReadOnlyList<EquipItem> equips, ref IReadOnlyList<EquipItem> outfit2, ItemPutOn p, Func<int, int?> wornLayer)
     {
         if (p.Kind > 2) return false;
         if (wornLayer(p.Item.Id) is not { } dataLayer) return false;
         int layer = p.Kind == 2 ? 2 : dataLayer;
+        if (p.Kind == 2) p.Item.Variant = 2;    // SetVariant(nKind), scenestategame.cpp:3103
         var slot = p.Item.Slot;
         var gear = new List<EquipItem>(equips ?? Array.Empty<EquipItem>());
         var outfit = new List<EquipItem>(outfit2 ?? Array.Empty<EquipItem>());
@@ -36,8 +39,11 @@ public static class WornEquips
     /// <summary>
     /// CSceneStateGame::OnItemPutOff (scenestategame.cpp:3144): the worn item of that uid (PC::FUN_141655b80) is taken off
     /// when it has a model preset (PC::vfunc_128, pc.cpp:1415; CEquipment::FUN_1411e3960 finds it by uid). The slot it
-    /// leaves is returned (null when nothing changed). FUN_1411e3960 (equipment.cpp:1022-1034) takes off by
-    /// GetItemAt(slot, 3) instead of by uid when FUN_14052a170() == 3; that layer-3 case is not modelled here.
+    /// leaves is returned (null when nothing changed). FUN_1411e3960 (equipment.cpp:1023-1036) takes off by GetItemAt(slot, 3)
+    /// instead of by uid when the item's layer (CItem::FUN_14052a170, item.cpp:1629-1641) is 3, which no item reaches: the
+    /// variant is set only to 2, 4 and 5 (SetVariant callers: scenestategame.cpp:3103/11263, customize.cpp:216 with
+    /// FUN_140cd3e40 = 2, costumemanager.cpp:65/81, pc.cpp:3443, cubecraft_2.cpp:839-863) or copied (customize.cpp:99), and
+    /// property.flag08, the data's layer 3, is never loaded (ItemProperty ctor, itemdatastruct.cpp:1115, its only write).
     /// </summary>
     public static EquipSlot? PutOff(ref IReadOnlyList<EquipItem> equips, ref IReadOnlyList<EquipItem> outfit2, long uid, Func<int, int?> wornLayer)
     {
@@ -87,43 +93,73 @@ public static class WornEquips
     /// <summary>
     /// The items a look draws, the client's own rule. CEquipment::FUN_1411ec190 stores a worn item in the slot of every group
     /// of its model at its layer; FUN_1411e46b0 (equipment.cpp:1290-1320) then walks each of those slots from layer 5 down and
-    /// tags every item below the first one PC::CanUseItem passes (pc.cpp:4683: not expired, CItem::FUN_140528980 and
-    /// IsExpired, item.cpp:1303/1717; the outfit layer active) "Lower", and an item that fails it "Expired" or "Invalid". A tag
+    /// tags every item below the first one PC::CanUseItem passes (pc.cpp:4683) "Lower". The item's own tags come from its own
+    /// tests only: "Expired" or "Invalid" when CItem::FUN_140528980 fails (IsExpired, item.cpp:1303/1717), "PCBang" without the
+    /// PC bang grade and "VIP" without IsVip (equipment.cpp:1290-1307). The wedding limit and the owner bind give no tag: an
+    /// item bound to another character draws, it only does not cover the items under it. A tag
     /// on an item hides all its models (CEquipItem::AddTag, equipitem.cpp:410; FUN_1411dc670 / CEquipModel::vfunc_20, a model
     /// is shown while its tag list is empty, equipmodel.cpp:456), and FUN_1411e2e40 (equipment.cpp:970-985) draws per slot the
-    /// top layer item that is shown. So an item is drawn when it is usable and is the top usable item of every slot it is in:
-    /// an outfit overall (CL+PA) hides the gear pants under it, an outfit pants over a gear overall hides the whole overall, and
-    /// an expired top item lets the usable one under it show.
+    /// top layer item that is shown. So an item is drawn when it has no tag of its own and no item above it in any of its slots
+    /// passes CanUseItem, and per slot the top such item draws: an outfit overall (CL+PA) hides the gear pants under it, an
+    /// outfit pants over a gear overall hides the whole overall, and an expired top item lets the usable one under it show.
     /// <paramref name="look"/> is in layer order (<see cref="Look"/>, the held item last); <paramref name="slotsOf"/> gives an
-    /// item's group slots (its own slot is always counted, as the put-on keeps it). The result keeps the order in which each
-    /// item's own slot first appears in the look, one item per slot.
-    /// STILL-OPEN: CanUseItem's PC bang, VIP, vfunc_146 and owner bind checks are not known for a worn item here (usable gets
-    /// the expiry only), and the "Customize" tag of a hidden slot is the look leaving the slot out (<see cref="Look"/>).
+    /// item's group slots (its own slot is always counted, as the put-on keeps it). With <paramref name="layerOf"/> (the item's
+    /// layer, FUN_14052a170) an item is in a slot only while no later item of its layer claims it: FUN_1411ec190
+    /// (equipment.cpp:2174-2196) overwrites m_items[layer] of each group slot, so pants put on over an overall of the same layer
+    /// take the overall's PA slot, the overall keeps CL (its first group, the one shown) and both draw; an item that lost its own
+    /// slot draws nothing (FUN_1411e2e40 draws per slot the shown item). The result keeps the order in which each item's own
+    /// slot first appears in the look, one item per slot.
+    /// <paramref name="covers"/> is the wearer's PC::CanUseItem and <paramref name="shown"/> the item's own tags (PcItemUse.WornRule:
+    /// the own player's and every other player's PC bang grade, premium time, wedding state and character id); without
+    /// <paramref name="shown"/> an item is shown when it covers (a body with no PC state passes the expiry for both). CanUseItem's layer test
+    /// (FUN_14052a170 == 2 while IsLayerActive is off, pc.cpp:4704) is the look leaving the layer 2 items out while the outfit
+    /// period hides them (<see cref="Look"/>, <see cref="OutfitShown"/>), and the "Customize" tag of a hidden slot is the look
+    /// leaving the slot out.
     /// </summary>
-    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable)
+    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> covers,
+        Func<EquipItem, int> layerOf = null, Func<EquipItem, bool> shown = null)
     {
+        shown ??= covers;
+        Dictionary<(EquipSlot, int), int> claim = null;
+        if (layerOf != null)
+        {
+            claim = new Dictionary<(EquipSlot, int), int>();
+            for (int k = 0; k < look.Count; k++)
+            {
+                var it = look[k];
+                int layer = layerOf(it);
+                claim[(it.Slot, layer)] = k;
+                foreach (var s in slotsOf(it)) claim[(GroupSlot(it, s), layer)] = k;
+            }
+        }
+        bool In(int k, EquipSlot s) => claim == null || claim[(s, layerOf(look[k]))] == k;
         var top = new Dictionary<EquipSlot, int>();
         for (int k = look.Count - 1; k >= 0; k--)
         {
             var it = look[k];
-            if (!usable(it)) continue;
-            top.TryAdd(it.Slot, k);
-            foreach (var s in slotsOf(it)) top.TryAdd(GroupSlot(it, s), k);
+            if (!covers(it)) continue;
+            if (In(k, it.Slot)) top.TryAdd(it.Slot, k);
+            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s))) top.TryAdd(GroupSlot(it, s), k);
         }
         var bySlot = new Dictionary<EquipSlot, EquipItem>();
         for (int k = 0; k < look.Count; k++)
         {
             var it = look[k];
             bySlot.TryAdd(it.Slot, null);
-            if (!usable(it) || top[it.Slot] != k) continue;
+            if (!shown(it) || !In(k, it.Slot) || Covered(it.Slot)) continue;
             bool lower = false;
-            foreach (var s in slotsOf(it)) if (top[GroupSlot(it, s)] != k) { lower = true; break; }
-            if (!lower) bySlot[it.Slot] = it;
+            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s)) && Covered(GroupSlot(it, s))) { lower = true; break; }
+            if (!lower) bySlot[it.Slot] = it;   // a later shown item of the slot is above it
+            bool Covered(EquipSlot slot) => top.TryGetValue(slot, out int t) && t > k;   // an item above it passes CanUseItem: Lower
         }
         var drawn = new List<EquipItem>(bySlot.Count);
         foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);
         return drawn;
     }
+
+    /// <summary>The layer an item is worn on (CItem::FUN_14052a170, item.cpp:1629-1641): its variant when set, else the data's
+    /// (<paramref name="dataLayer"/>: 1 for a skin item, 0 otherwise; 0 when the data is missing).</summary>
+    public static int Layer(EquipItem item, Func<int, int?> dataLayer) => item.Variant != -1 ? item.Variant : dataLayer?.Invoke(item.Id) ?? 0;
 
     /// <summary>The slot a group of an item's model stands for: group type OH (0x13, the dual-wield daggers and throwing stars)
     /// is the hand the item is worn in, RH or LH (FUN_141420990, itemservice.cpp:568-588, gives the item's own slot m_68;
@@ -173,10 +209,21 @@ public static class WornEquips
         return l;
     }
 
-    /// <summary>A replace="1" asset of slot <paramref name="slotName"/> takes the place of the body meshes named like the
-    /// slot: the name itself, or the name and "_" (CL replaces CL_Skin and CL_Bra, FA replaces FA, FA_Skin and FA_EA).</summary>
-    public static bool Replaces(string slotName, string node) =>
-        node.StartsWith(slotName, StringComparison.OrdinalIgnoreCase) && (node.Length == slotName.Length || node[slotName.Length] == '_');
+    /// <summary>CEquipment::FUN_1411e99a0 (@0x1411e99a0, equipment.cpp:2511-2528): a replace="1" asset takes the body meshes
+    /// named its part name (CEquipModel::GetPartName, equipmodel.cpp:1084-1102: the asset's targetnode, itemdata.h:127) plus one
+    /// of the client's mesh suffixes (CEquipment ctor, equipment.cpp:545-566). Names compare exactly, as NiAVObject::GetObjectByName
+    /// does: a face (targetnode FA) takes FA and FA_Skin but not the ears FA_EA, which only an ear asset (targetnode FA_EA) takes.</summary>
+    public static bool Replaces(string partName, string node)
+    {
+        if (string.IsNullOrEmpty(partName) || !node.StartsWith(partName, StringComparison.Ordinal)) return false;
+        var rest = node.AsSpan(partName.Length);
+        foreach (var s in MeshSuffixes) if (rest.SequenceEqual(s)) return true;
+        return false;
+    }
+
+    /// <summary>s_meshSuffixes in the client's order (equipment.cpp:545-566).</summary>
+    public static readonly string[] MeshSuffixes = { "", ":0", ":1", ":2", ":3", ":4", ":5", ":6", ":7", ":8", ":9", "_Belt", "_Wrist",
+        "_Knee", "_Ankle", "_Stocking", "_Armor", "_Skin", "_Bra", "_Panty" };
 }
 
 /// <summary>ItemUse mode 5, OnActiveCodiTab (scenestategame.cpp:8663): an outfit tab was activated for a player; the

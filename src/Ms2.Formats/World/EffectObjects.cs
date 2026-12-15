@@ -129,8 +129,10 @@ public interface IEffectObjectClips
     /// <summary>The sequence's kf (its text keys and length), null when it fails to load.</summary>
     KfAnimation Kf(int id);
     /// <summary>NiActorManager::SetTargetAnimation: the sequence from its start at <paramref name="speed"/>, cross faded over
-    /// <paramref name="blend"/> seconds (0 at once).</summary>
-    void Play(int id, float blend, float speed);
+    /// <paramref name="blend"/> seconds (0 at once). With <paramref name="hold"/> (a kfm BLEND) the sequence stays on its
+    /// first frame while the one before eases out, and plays from that frame at <paramref name="speed"/> when the blend ends
+    /// (NiControllerSequence::StartBlend, NiControllerSequence.cpp:1096-1117, and :389-406).</summary>
+    void Play(int id, float blend, float speed, bool hold);
     /// <summary>The playing sequence moved to <paramref name="time"/> seconds of its own time.</summary>
     void Seek(double time);
 }
@@ -164,9 +166,12 @@ public sealed class EffectObjectAnim
         Speed = speed;
         Asked = name;
         if (id == Target) return false;
-        float blend = Target < 0 ? 0f : kfm?.GetTransition(Target, id)?.Duration ?? 0f;
+        // the kfm's transition from the target (NiActorManager::SetTargetAnimation, NiActorManager.cpp:624): a BLEND holds the
+        // destination on its first frame for the blend, a CROSSFADE plays both
+        var tr = Target < 0 ? null : kfm?.GetTransition(Target, id);
+        float blend = tr?.Duration ?? 0f;
         Target = id;
-        clips.Play(id, blend, speed);
+        clips.Play(id, blend, speed, tr?.Type == KfmFile.TransitionType.Blend && blend > 0);
         return true;
     }
 
@@ -183,7 +188,7 @@ public sealed class EffectObjectAnim
         int id = clips.Find(sequence);
         if (id < 0) return -1;
         Target = id;
-        clips.Play(id, 0f, speed);
+        clips.Play(id, 0f, speed, false);
         var kf = clips.Kf(id);
         if (kf == null) return -1;
         double t = KeyTime(kf, key);

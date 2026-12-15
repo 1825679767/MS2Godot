@@ -477,6 +477,7 @@ namespace Ms2.Avm2.Flash
             mc.Frame = f;
             if (mc.TL == null) return;
             var pls = mc.TL.Placements; var tracks = mc.TL.Tracks;
+            var live = mc.LiveFor(pls.Count);
             // the objects removed this frame by depth, and the child that followed each removed object (a replacing
             // placement comes after the one it replaces, which was placed earlier); built only when a frame removes
             // something. When that child was itself removed, the anchor walks on to the child that followed it.
@@ -491,7 +492,7 @@ namespace Ms2.Avm2.Flash
                 {
                     var pl = pls[i]; var tr = tracks[i];
                     bool alive = tr.AliveAt(f);
-                    mc.Live.TryGetValue(pl, out var cur);
+                    live.TryGetValue(pl, out var cur);
                     if (alive && cur == null)
                     {
                         if (removedAt != null && pl["replace"] != null && removedAt.TryGetValue(J.Iv(pl["depth"]), out var gone))
@@ -504,12 +505,12 @@ namespace Ms2.Avm2.Flash
                         if (mc.Spares != null && mc.Spares.Remove(pl, out spare)) spare.SpareOf = null;
                         var o = spare != null && spare.Parent == null && !spare.Seen ? PlaceAgain(mc, spare, pl) : Instantiate(mc, pl, mc.TL.Scope);
                         replaceParent = null; replaceBefore = null;
-                        if (o != null) { mc.Live[pl] = o; ApplyMoves(o, pl, tr, f, MoveSpan.New); if (mc.OnStage) EnterStage(o); }
+                        if (o != null) { live[pl] = o; ApplyMoves(o, pl, tr, f, MoveSpan.New); if (mc.OnStage) EnterStage(o); }
                     }
                     else if (alive) ApplyMoves(cur, pl, tr, f, f < prev ? MoveSpan.Rewind : f > prev ? prev : MoveSpan.Same);
                     else if (cur != null)
                     {
-                        mc.Live.Remove(pl);
+                        live.Remove(pl);
                         if (cur.Parent == mc)
                         {
                             int idx = mc.Children.IndexOf(cur);
@@ -665,7 +666,7 @@ namespace Ms2.Avm2.Flash
                 mc.ScriptQueued = false;
                 if (mc.LastScriptFrame == mc.Frame) continue;
                 mc.LastScriptFrame = mc.Frame;
-                if (mc.FrameScripts.ContainsKey(mc.Frame)) frameActions.Add(NewAction(mc, null, mc.Frame));
+                if (mc.FrameScript(mc.Frame, out _)) frameActions.Add(NewAction(mc, null, mc.Frame));
             }
             scriptQueue.Clear();
             if (events) QueueBroadcast("exitFrame");
@@ -742,7 +743,7 @@ namespace Ms2.Avm2.Flash
                 if (a.Target == null) continue;
                 if (a.Type != null) { RT.Guard(a.Type, a.Target.Class?.Name ?? "", (p: this, t: a.Type, d: a.Target), static x => x.p.Dispatch(x.t, x.d)); continue; }
                 var mc = (AsMovieClip)a.Target;
-                if (mc.FrameScripts.TryGetValue(a.Frame, out var fn))
+                if (mc.FrameScript(a.Frame, out var fn))
                     RT.Guard("frame script", mc.ScriptLabel(a.Frame), (fn, mc), static x => x.fn.Call(x.mc, Array.Empty<object>()));
             }
             foreach (var x in frameActions) { x.Target = null; x.Type = null; spareActions.Push(x); }

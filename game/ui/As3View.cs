@@ -104,7 +104,7 @@ public partial class As3View : Node2D
         {
             if (string.IsNullOrEmpty(s) || size <= 0) return 0;
             int px = Math.Max(1, (int)Math.Round(size * 8));
-            return assets.FontFor(font).GetStringSize(s, HorizontalAlignment.Left, -1, px).X * size / px;
+            return TextWidths.Of(assets.FontFor(font), s, px) * size / px;
         };
     }
 
@@ -1630,7 +1630,7 @@ public partial class FieldNode : Node2D
         float y = (float)tf.FirstLineTop(lines.Count), width = 0;
         foreach (var line in lines)
         {
-            float w = font.GetStringSize(line, HorizontalAlignment.Left, -1, px).X * k;
+            float w = TextWidths.Of(font, line, px) * k;
             width = Math.Max(width, w);
             float x = (float)(box.X + 2 + tf.AlignOffset(w));        // the align and the format's margins (AsTextField.AlignOffset)
             face.DrawString(font, new Vector2(x, y + ascent) / k, line, HorizontalAlignment.Left, -1, px, color);

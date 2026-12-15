@@ -67,6 +67,15 @@ public sealed partial class FittingDollLayer : Node3D
         }
     }
 
+    /// <summary>The doll's worn tests: PC::CanUseItem and the item tags of CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) for a
+    /// FittingDollPC (<see cref="PcItemUse.FittingDoll"/>: PC bang grade 1, VIP, no wedding; no bind check with feature 0xd4 on,
+    /// pc.cpp:4696). The applier keeps it for the put-on and put-off of the doll's items.</summary>
+    public static PcItemUse.WornRule Rule(EquipApplier equip)
+    {
+        var pc = PcItemUse.FittingDoll(GameOptions.FeatureEnabled(0xd4), () => equip.ServerNow());
+        return PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => pc);
+    }
+
     /// <summary>The dressed body of a doll (InitFromItem's gender, default items and skin colours, fittingdollslot_1.cpp:258-288):
     /// the gender's body nif, the visual equips, the face item's rest face (FUN_14166f380). <paramref name="bodyModels"/> keeps
     /// each gender's body model.</summary>
@@ -85,7 +94,7 @@ public sealed partial class FittingDollLayer : Node3D
             ? doll.SkinColor.Primary : null;
         Rgba? secondary = doll.SkinColor.Secondary.R != 0 || doll.SkinColor.Secondary.G != 0 || doll.SkinColor.Secondary.B != 0
             ? doll.SkinColor.Secondary : null;
-        equip.Apply(visual, md, gender, items, primary, secondary);
+        equip.Apply(visual, md, gender, items, primary, secondary, rule: Rule(equip));
         Look.FaceRest.Attach(visual, builder, packs, gender, equip.FaceItem(visual));   // the face item's rest face (FUN_14166f380)
         return visual;
     }

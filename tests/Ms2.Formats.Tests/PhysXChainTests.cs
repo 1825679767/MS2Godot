@@ -2,6 +2,7 @@ using System.Numerics;
 using Ms2.Formats.Model;
 using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
+using Ms2.Formats.World;
 using NUnit.Framework;
 
 namespace Ms2.Formats.Tests;
@@ -299,6 +300,41 @@ public class PhysXChainTests
         Assert.That(z.TowardZ, Is.GreaterThan(45f), "swing 1 is free: the hinge swings toward z");
         Assert.That(z.TowardY, Is.LessThan(1f), "swing 2 is locked: nothing toward y");
         Assert.That(y.TowardY, Is.LessThan(1f), "gravity along y: the locked side holds");
+    }
+
+    /// <summary>Only an entity whose flat model contains PhysXProp gets its nif's PhysX prop (PropService::HandleSceneGraphAddedMessage
+    /// returns for any other entity). A field actor (npc, pet, player) is made from its object's flat model name
+    /// (WorldService::CreateObjectEntity @0x141bbaf00, worldservice_1.cpp:3042-3045), which the PCBase constructor sets to
+    /// "GameObject" (pcbase.cpp:795) and no derived constructor changes; a worn item's model is named MS2EquipItem or
+    /// MS2MannequinEquipItem (CEquipModel::FUN_141201780, equipmodel.cpp:852). So the chains in npc nifs never move in the
+    /// client, and the worn ones do. Ours builds a swing only for worn items (EquipApplier).</summary>
+    [Test]
+    [GameData]
+    public void OnlyWornItemModelsCarryThePhysXProp()
+    {
+        var (packs, _) = NifEnv.Open();
+        var flats = new FlatLibrary(packs);
+        HashSet<string> Closure(string model)
+        {
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var todo = new Stack<string>();
+            todo.Push(model);
+            while (todo.Count > 0)
+                if (todo.Pop() is var m && seen.Add(m) && flats.Get(m) is { } f)
+                    foreach (var mixin in f.Mixins) todo.Push(mixin);
+            return seen;
+        }
+        Assert.That(flats.Get("GameObject"), Is.Not.Null);
+        Assert.That(Closure("GameObject"), Does.Not.Contain("PhysXProp"), "field actors");
+        Assert.That(Closure("MS2EquipItem"), Does.Contain("PhysXProp"), "worn items");
+        Assert.That(Closure("MS2MannequinEquipItem"), Does.Contain("PhysXProp"), "mannequin items");
+
+        // The npc nifs do hold chains (11000041_warrior has one of four bodies): the rule above is what keeps them still.
+        const string NpcArchive = "Resource/Model/Npc";
+        int npcChains = packs.List(NpcArchive).Count(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)
+            && packs.Read(NpcArchive, e).AsSpan().IndexOf("NiPhysXD6JointDesc"u8) >= 0);
+        TestContext.Out.WriteLine($"{npcChains} npc nifs with chains");
+        Assert.That(npcChains, Is.GreaterThan(0));
     }
 
     /// <summary>A hanging chain on a root that starts running lags behind it, then settles back under it; a chain whose root

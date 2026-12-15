@@ -374,4 +374,33 @@ public class CharacterInfoTests {
         me.Apply(new ItemPutOn(1, 0, new EquipItem { Id = 1, Uid = 15 }), layer, known);
         Assert.That(seen, Is.EqualTo(new[] { 15000002, 50000002 }), "an item without a preset too; not another pc, kind 3, unknown id");
     }
+
+    [Test] public void TheOwnPetChangeKeepsTheItemAndTheFieldPetAndSaysSo() {
+        // OnPetSummoned / OnPetUnsummoned (petmanager.cpp:797-830): the pet item (kept when the response names none), the field
+        // pet's object id and the summoned uid; each takes the worn abilities again (CEquipment::FUN_1411e7660)
+        var me = new MyCharacter(); int changed = 0; me.PetChanged += () => changed++;
+        var pet = new EquipItem { Id = 60000001, Uid = 9 };
+        me.SetPet(true, pet, 41, 9);
+        Assert.That((me.Pet, me.PetObjectId, me.PetUid, changed), Is.EqualTo((pet, 41, 9L, 1)));
+        me.SetPet(false, null, 42, 9);
+        Assert.That((me.Pet, me.PetObjectId, changed), Is.EqualTo((pet, 42, 2)), "no replacement: the item stays");
+        me.SetPet(true, null, 0, 0);
+        Assert.That((me.Pet, me.PetObjectId, me.PetUid, changed), Is.EqualTo(((EquipItem)null, 0, 0L, 3)));
+    }
+
+    [Test] public void ARemadeOrEvolvedSummonedPetItemReplacesTheOwnPetAndSaysSo() {
+        // TabContentsPetRemakeOption::ApplyRemadeItem (:1210-1217) and PetEvolutionPetEnchant::OnEvolutionSuccess (:651-656): when the
+        // equipped pet item has the uid, PC::SetPetItem takes the new item and CEquipment::FUN_1411e7660 takes the worn abilities again
+        var me = new MyCharacter(); int changed = 0; me.PetChanged += () => changed++;
+        Assert.That(me.ReplacePetItem(new EquipItem { Id = 60000001, Uid = 9 }), Is.False, "no pet summoned");
+        Assert.That(changed, Is.EqualTo(0));
+        var pet = new EquipItem { Id = 60000001, Uid = 9 };
+        me.SetPet(true, pet, 41, 9);
+        changed = 0;
+        Assert.That(me.ReplacePetItem(new EquipItem { Id = 60000001, Uid = 10 }), Is.False, "another pet's uid");
+        Assert.That((me.Pet, changed), Is.EqualTo((pet, 0)));
+        var remade = new EquipItem { Id = 60000002, Uid = 9 };
+        Assert.That(me.ReplacePetItem(remade), Is.True);
+        Assert.That((me.Pet, me.PetObjectId, me.PetUid, changed), Is.EqualTo((remade, 41, 9L, 1)), "the field pet and the summoned uid stay");
+    }
 }

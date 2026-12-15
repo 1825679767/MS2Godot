@@ -731,7 +731,8 @@ public sealed partial class RemoteLayer
     /// <summary>The field's players and npcs and the local player last, in client space; no one is the owner yet. The local
     /// player's party id, guild name and buff list are the range filter's (a party or guild heal of another player's magic; a
     /// buff filter reads the target's list, basecollision.cpp:327-336). The local player's ground point (PCBase::FUN_141678710)
-    /// is its height over the ground below it; the other players' and the npcs' are not known (zero: their position).
+    /// is its height over the ground below it; the npcs' is the ground under them (NpcLayer.HitCandidates); the other
+    /// players' are not known (zero: their position).
     /// Its hp pair, buff list's hidden / invincible / pvp on/off / forceApplyTarget, state id and death are its own
     /// (<see cref="Ms2.Ui.Skills.SkillHit.OwnPcStats"/>), as the other players' are theirs.</summary>
     void FillMagicObjects()

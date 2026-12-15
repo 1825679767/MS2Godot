@@ -39,6 +39,8 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>The summoned pet's field object id (PCBase m_unk_b70): FieldAddUser's (scenestategame.cpp:11285), then
         /// OnPetSummoned's (FUN_141676a50, petmanager.cpp:797, <see cref="SetPcPet"/>); 0 for none.</summary>
         public int PetObjectId;
+        /// <summary>The PC's pet item (PCBase m_spItem11b8): FieldAddUser's, then OnPetSummoned's / OnPetUnsummoned's; the pet term of its worn abilities.</summary>
+        public Ms2.Net.Packets.EquipItem PetItem;
         /// <summary>The PC's CPvPInfo: FieldAddUser's (scenestategame.cpp:11282), then Pvp 'd' (<see cref="SetPvpInfo"/>).</summary>
         public Ms2.Ui.Skills.PvpInfo Pvp;
         /// <summary>The guild name over the head (PC::GetGuildName): FieldAddUser's, then the guild packets' (<see cref="SetGuildName"/>).</summary>
@@ -78,6 +80,9 @@ public sealed partial class RemoteLayer : Node3D
         /// <summary>FieldAddUser's premium club time and wedding state (PC m_n1190 / m_n1220) and the user block's PC bang
         /// grade (m_nFF8, scenestategame.cpp:11151), the PC::CanUseItem inputs of the balloon gem.</summary>
         public long PremiumTime; public short WeddingState; public byte PcBangGrade;
+        /// <summary>PC::CanUseItem (pc.cpp:4683, <see cref="Ms2.Ui.Hud.PcItemUse"/>) of this player's worn items: its PC bang grade,
+        /// premium time, wedding state and character id (<see cref="ItemUse"/>, kept up to date by the setters); made once, 0 B per call.</summary>
+        public Ms2.Ui.Hud.PcItemUse.Pc ItemUse; public Func<Ms2.Net.Packets.EquipItem, bool> CanUse;
         /// <summary>The PC's level (FieldAddUser's, then LevelUp's) and its worn items' special abilities (CEquipment
         /// m_abilities), taken again after an equipment or level change; null until asked.</summary>
         public short Level; public Dictionary<int, int> WornAbilities;
@@ -104,6 +109,8 @@ public sealed partial class RemoteLayer : Node3D
         public readonly Ms2.Ui.HeldItem Held = new();
         /// <summary>The PC's mount (PCBase m_spB10, RemoteLayer.Ride.cs), null when not riding.</summary>
         public RemotePc Ridee;
+        /// <summary>The mount's object id, its ride action's (spAction-&gt;m_n20, pcbase.cpp:3308; Ridee SetObjectId ridee.cpp:426).</summary>
+        public int RideeObjectId;
         /// <summary>The last record whose reaction pushed this PC out of the grab state (bPush, PcHitFeedback.GrabPush), for
         /// its hit sound (PlayRecordSounds); default once played.</summary>
         public Ms2.Ui.Skills.CombatVoice.RecordKey GrabPushRecord;
@@ -444,6 +451,20 @@ public sealed partial class RemoteLayer : Node3D
         return Tracker.NpcLayoutOf(Tracker.NpcIdOf(objectId)).IsBoss ? 6 : 5;
     }
 
+    /// <summary>The own PC's ridee's object id (its ride action's, PCBase::vfunc_120 pcbase.cpp:3308), 0 when not riding.</summary>
+    public int OwnRideeObjectId;
+
+    /// <summary>The rider's object id of the ridee registered under <paramref name="objectId"/> (the own PC's or another
+    /// player's, <see cref="OwnRideeObjectId"/> and Remote.RideeObjectId), -1 when no ridee has the id.</summary>
+    public int RiderOf(int objectId)
+    {
+        if (objectId == 0) return -1;
+        if (objectId == OwnRideeObjectId) return Tracker.SelfObjectId;
+        foreach (var r in users.Values)
+            if (r.Ridee != null && r.RideeObjectId == objectId) return r.ObjectId;
+        return -1;
+    }
+
     /// <summary>WorldService::FindNpcById: whether an npc of the object id is here.</summary>
     public bool HasNpc(int objectId) => npcs.Placed(objectId) != null;
     /// <summary>The npc's or pet's state (GetCurStateId; 1 is the idle state), 0 when it is not here.</summary>
@@ -687,6 +708,9 @@ public sealed partial class RemoteLayer : Node3D
     {
         if (!users.TryGetValue(objectId, out var r)) return false;
         r.PremiumTime = endTime;
+        // PC::FUN_141662d60 (pc.cpp:2195-2199): FUN_1411e7680 sets m_58, and the update loop tags each VIP item again
+        // (equipment.cpp:2967-2975: FUN_1411e46b0 or FUN_1411e4b30, m_48 rebuilds the model)
+        if (r.ItemUse != null) { r.ItemUse.PremiumTime = endTime; ItemUseChanged(r); }
         return true;
     }
 
@@ -695,7 +719,18 @@ public sealed partial class RemoteLayer : Node3D
     {
         if (!users.TryGetValue(objectId, out var r)) return false;
         r.PcBangGrade = grade;
+        // PC::FUN_141658ed0 (pc.cpp:1813-1817): FUN_1411e7610 sets m_4c and m_54, the update loop tags each PC bang item again
+        // (equipment.cpp:2958-2966) and the worn abilities are summed again
+        if (r.ItemUse != null) { r.ItemUse.PcBangGrade = grade; ItemUseChanged(r); }
         return true;
+    }
+
+    /// <summary>A CanUseItem input of the PC changed: its worn abilities are summed again and the body redrawn (only the slots
+    /// whose drawn item changed are rebuilt, <see cref="EquipApplier.Reapply"/>).</summary>
+    void ItemUseChanged(Remote r)
+    {
+        r.WornAbilities = null;
+        if (r.Visual != null && GodotObject.IsInstanceValid(r.Visual)) Redress(r);
     }
 
     /// <summary>The other players shown now (the own PC is not among them).</summary>
@@ -1366,7 +1401,14 @@ public sealed partial class RemoteLayer : Node3D
         bodies.TryGetValue(gender, out var body);
         var md = body.md ??= builder.LoadModel($"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}");
         var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
-        equip.Apply(visual, md, gender, Ms2.Net.Packets.WornEquips.Look(u.Equips, u.Outfit2, OutfitShown(u.SkinTabStart, u.SkinTabEnd)), u.Skin.Primary, u.Skin.Secondary);
+        // PC::CanUseItem of this PC (pc.cpp:4683): the add record's PC bang grade (scenestategame.cpp:11151), premium time and
+        // wedding state (m_n1190 / m_n1220) and character id; the bind and the PCBang / VIP tags of FUN_1411e46b0 read it
+        var itemUse = new Ms2.Ui.Hud.PcItemUse.Pc { PcBangGrade = u.User.PcBangGrade, PremiumTime = u.PremiumTime, WeddingState = u.WeddingState,
+            CharacterId = u.User.CharacterId, ServerTime = () => ServerNow() };
+        var rule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => itemUse);
+        Func<Ms2.Net.Packets.EquipItem, bool> canUse = rule.Covers;
+        equip.Apply(visual, md, gender, Ms2.Net.Packets.WornEquips.Look(u.Equips, u.Outfit2, OutfitShown(u.SkinTabStart, u.SkinTabEnd)), u.Skin.Primary, u.Skin.Secondary,
+            rule: rule);
         var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
         if (body.anims == null)
         {
@@ -1405,7 +1447,7 @@ public sealed partial class RemoteLayer : Node3D
         // the other player's CObjectShadow, of the PC row (PC::vfunc_49, pc.cpp:3028-3035; the same size as the player's)
         FieldShadows.Character(root, visual, Ms2.Formats.Options.GraphicOptionTable.PC, 100f, 3f);
         tags.AddPc(root, visual.GetNodeOrNull<Node3D>("Model"), md.RootName, u, false);
-        var r = new Remote { Pc = pc, Root = root, Visual = visual, Name = u.User.Name, Motto = u.User.Motto };
+        var r = new Remote { Pc = pc, Root = root, Visual = visual, Name = u.User.Name, Motto = u.User.Motto, ItemUse = itemUse, CanUse = canUse };
         r.ObjectId = u.ObjectId; r.CharacterId = u.User.CharacterId; r.GuildName = u.User.GuildName ?? ""; r.Picture = u.User.Picture ?? ""; r.Gems = u.Badges; r.Equips = u.Equips; r.Outfit2 = u.Outfit2; r.CodiStart = u.SkinTabStart; r.CodiEnd = u.SkinTabEnd;
         r.Gender = u.User.Gender; r.Skin = u.User.Skin;
         r.PremiumTime = u.PremiumTime; r.WeddingState = u.WeddingState; r.PcBangGrade = u.User.PcBangGrade; r.Level = u.User.Level; r.Job = u.User.Job;
@@ -1752,7 +1794,7 @@ public sealed partial class RemoteLayer : Node3D
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                     var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
                     OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
-                    added.PetObjectId = add.User.PetObjectId;
+                    added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
                     TargetBar()?.Track(added.ObjectId);
                     SyncTargetBar(added);
                     // FieldAddUser's ride (PCBase::SetRideOnAction) and its passengers, ridden at the PC's creation
@@ -1867,17 +1909,16 @@ public sealed partial class RemoteLayer : Node3D
                     bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
                     // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
-                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602).
-                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39; CGuideObject;
-                    // CubeSpawnObject) takes its attack's material with no weapon fallback (GetAttackMaterial, skillrecord.cpp:
-                    // 586-602: neither cast matches, the attack's material stays), and a ridee's relation is its rider's kind,
-                    // else 3 (Ridee::vfunc_58, ridee.cpp:539-545). It counts as nothing here (material 1, kind 0): telling one
-                    // by its id needs the field's ridee object ids (the ride-on action's object id, RideOnAction.ObjectId,
-                    // is read but not kept) and the guide and cube spawn objects as field objects, which this port does not
-                    // have. No server we run sends one: every damage record's caster is a player or an npc actor (pets
-                    // included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
-                    var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
-                        : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
+                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
+                    // owner's kind, NpcHitSound.Owner): a PC, an npc, a pet (kind 2 for the own PC's, else 4), a ridee (its
+                    // rider's kind). The other PCBase objects that are neither are no owner a server can name: a CGuideObject
+                    // takes its owner PC's id (CGuideObject::vfunc_124, cubecraft_1.cpp:366), so the id finds the PC.
+                    // each lookup only when the ones before it found nothing (Owner reads petOwner only for an npc, rider only
+                    // for neither)
+                    bool ownerPc = byLocal || users.ContainsKey(dmg.Damage.OwnerId);
+                    bool ownerNpc = !ownerPc && npcs.Contains(dmg.Damage.OwnerId);
+                    var owner = Ms2.Ui.Skills.NpcHitSound.Owner(ownerPc, ownerNpc, ownerNpc ? npcs.PetOwnerOrNone(dmg.Damage.OwnerId) : -1,
+                        ownerPc || ownerNpc ? -1 : RiderOf(dmg.Damage.OwnerId), Tracker.SelfObjectId);
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
                     if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)

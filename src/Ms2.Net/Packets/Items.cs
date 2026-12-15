@@ -14,6 +14,10 @@ public sealed class EquipItem {
     public int Id; public long Uid; public EquipSlot Slot; public int Rarity;
     public int Amount; public long CreationTime, ExpiryTime;
     public EquipColor Color;
+    /// <summary>CItem m_24 (GetVariant / SetVariant, item.cpp:112-122; -1 from the ctor, item.cpp:711): when set, the layer the
+    /// item is worn on (FUN_14052a170, item.cpp:1629-1641): 2 for the second outfit tab (OnItemPutOn kind 2,
+    /// scenestategame.cpp:3103; FieldAddUser's outfit list, :11263), 5 for the held item (pc.cpp:3443). -1: the item data's layer.</summary>
+    public int Variant = -1;
     /// <summary>A copy of the record (CItem::Clone): the fields and the appearance floats are copied; the nested blocks (options, enchant, limit break, transfer, socket, ugc, stat and special data) are shared with the original, so they must not be edited through a copy.</summary>
     public EquipItem Clone() { var c = (EquipItem) MemberwiseClone(); c.Appearance = (float[]) (Appearance ?? Array.Empty<float>()).Clone(); return c; }
     /// <summary>Hair: back length, back pos 1, 2 (x,y,z each), front length, front pos 1, 2. Decal: 4 floats. Cap: 4 vec3 + 1 float. Else empty.</summary>
@@ -325,7 +329,7 @@ public static class ItemReader {
     /// <summary>A skipped Update body read as <paramref name="known"/>'s body into a copy (the item itself is not changed);
     /// <paramref name="r"/> is left after the body.</summary>
     public static EquipItem ReadSkippedBody(ByteReader r, EquipItem known, ProtocolProfile profile) {
-        var copy = new EquipItem { Id = known.Id, Uid = known.Uid, Rarity = known.Rarity, Slot = known.Slot, InventorySlot = known.InventorySlot };
+        var copy = new EquipItem { Id = known.Id, Uid = known.Uid, Rarity = known.Rarity, Slot = known.Slot, InventorySlot = known.InventorySlot, Variant = known.Variant };
         ReadBodyInto(r, copy, profile);
         return copy;
     }

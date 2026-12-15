@@ -96,7 +96,11 @@ public partial class RemoteLayer
     /// is dead in the client: it needs WorldService m_a98, which only FUN_141bd7350 sets, and that has no caller in the
     /// recovered source (m_a98 is cleared at :7790 and :10138).
     /// The war fog: <see cref="UpdateWarFog"/>.
-    /// STILL-OPEN: the m_unk_c48 state the client reads before the state machine has one (FUN_14123bea0).
+    /// For an object whose entity is not loaded yet (FUN_14123bea0, GameObject m_unk_b4, set by vfunc_10, gameobject.cpp:247-250)
+    /// the client reads the state queued for it instead (m_unk_c48, worldservice_1.cpp:7879): PCBase::vfunc_59 keeps a state
+    /// change there until the load (pcbase.cpp:1098-1104) and FUN_1416795e0 enters it then (:3557-3567). Here an object has
+    /// its states from its creation (a remote pc from its spawn, an npc from its add; ApplySightBand reads its death), so a change is entered
+    /// at once and the current state read is the one the client would hold queued.
     /// </summary>
     void UpdateFieldHides(uint now)
     {
