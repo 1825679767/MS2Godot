@@ -135,6 +135,17 @@ public partial class HudScene
         return null;
     }
 
+    /// <summary>The community window's nearby tab popup (OnBuddyPopupMenu, tab 0) for that character, at the screen centre;
+    /// the popup's items, or null when no menu opened.</summary>
+    public System.Collections.Generic.IReadOnlyList<int> NearbyMenuScripted(long characterId)
+    {
+        if (characterId == 0) return null;
+        var size = GetViewport().GetVisibleRect().Size;
+        var menu = EnsurePopupMenu();
+        menu.OpenForNearby(size.X * 0.5f, size.Y * 0.5f, characterId);
+        return menu.Items is { Count: > 0 } items ? items : null;
+    }
+
     /// <summary>The popup menu's MenuItemClick with that item id. A click in the movie also hides its list, which the next
     /// Update reads as the close; the call here skips the movie, so the menu is closed after it.</summary>
     public void ClickPopupItemScripted(int id)
