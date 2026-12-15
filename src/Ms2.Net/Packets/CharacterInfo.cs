@@ -331,6 +331,15 @@ public sealed class MyCharacter {
         PetObjectId = petObjectId; PetUid = summonedUid;
         PetChanged?.Invoke();
     }
+    /// <summary>The remade or evolved summoned pet item (TabContentsPetRemakeOption::ApplyRemadeItem, tabcontentspetremakeoption.cpp:1210-1217;
+    /// PetEvolutionPetEnchant::OnEvolutionSuccess, tabcontentspetevolution.cpp:651-656): when the own pet item has its uid, PC::SetPetItem
+    /// takes the new item and the worn abilities are taken again (<see cref="PetChanged"/>). False when no pet item or another uid.</summary>
+    public bool ReplacePetItem(EquipItem item) {
+        if (item == null || Pet == null || Pet.Uid != item.Uid) return false;
+        Pet = item;
+        PetChanged?.Invoke();
+        return true;
+    }
 
     /// <summary>PC::GetEquipByUid (OnItemUpdate): the worn equip or outfit of the uid; null when none.</summary>
     public EquipItem EquipByUid(long uid) => (Equips ?? Array.Empty<EquipItem>()).Concat(Outfit2 ?? Array.Empty<EquipItem>()).FirstOrDefault(e => e.Uid == uid);

@@ -89,6 +89,17 @@ public class HudTeardownCensusTests
     }
 
     [Test]
+    public void PetEvolvedAndRemadeTakeTheNewItemIntoTheOwnPet()
+    {
+        // the remade or evolved summoned pet item replaces the own PC's pet item (PC::SetPetItem), so the worn pet term follows it
+        string text = File.ReadAllText(Path.Combine(UiDir(), "HudScene.PetSystem.cs"));
+        var m = Regex.Match(text, @"c\.PetEvolved\s*=.*?(?=\r?\n\s*(?:var table|c\.\w+\s*=))", RegexOptions.Singleline);
+        Assert.That(m.Success, Is.True);
+        Assert.That(m.Value, Does.Contain("live.Me.ReplacePetItem("));
+        Assert.That(m.Value, Does.Contain("RefreshItemSlot(uid)"));
+    }
+
+    [Test]
     public void ItemPreviewHudCursorExitsOnEscapeAndHudTeardown()
     {
         var ui = UiDir();
