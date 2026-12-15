@@ -1911,4 +1911,75 @@ public class BeautyShopDialogTests
         }
         Assert.That(cust.IsEditItemAppearanceChanged, Is.True);
     }
+
+    static ItemCustomizeModel Hair(string customize, string scale = "<scale min=\"0.5\" max=\"1.5\" />") =>
+        ItemCustomizeModel.Read(System.Xml.Linq.XElement.Parse(
+            $"<ItemModel>{customize}<slots><slot name=\"HR\">{scale}<asset name=\"a\" />" +
+            "<asset name=\"b\" pony=\"1\"><custom icon=\"\" position=\"1,2,3\" rotation=\"0,0,0\" /></asset>" +
+            "<asset name=\"c\" pony=\"1\"><custom icon=\"\" position=\"4,5,6\" rotation=\"0,0,0\" /></asset></slot></slots></ItemModel>"));
+
+    /// <summary>CPonyTailController::vfunc_14 (ponytailphysxhelper.cpp:423-431) applies a pony hair's size through SetPartTransform,
+    /// which sets part scale 0 and 1 (itemugcmesh.cpp:382-383): the one slider sizes both parts (appearance floats 0 and 7).</summary>
+    [Test]
+    public void APonyHairsSizeSetsBothPartsScale()
+    {
+        var part = Hair("<customize scale=\"1\" translation=\"1\" />");
+        Assert.That((part.Type, part.Morph, part.SliderCount, part.EditFlags), Is.EqualTo((ItemCustomizeModel.Kind.Hair, false, 1, 9)));
+        var app = CreateItem.DefaultAppearance(EquipSlot.HR);
+        app[0] = app[7] = 1f;
+        Assert.That(part.SetSize(app, 0, 1.25f), Is.True);
+        Assert.That((app[0], app[7]), Is.EqualTo((1.25f, 1.25f)), "m_fScale[0] and m_fScale[1]");
+        Assert.That(part.GetSize(app, 0), Is.EqualTo(1.25f));
+    }
+
+    /// <summary>CItemCustomizeController::vfunc_8 (itemcustomizecontroller_1.cpp:250) sizes only an enabled controller and a value
+    /// &gt;= 0 (a NaN fails the compare): no size flag, a NaN, an infinity or a negative value leaves the item as it was.</summary>
+    [Test]
+    public void SetSizeRefusesANonSizeAndAControllerWithoutSize()
+    {
+        var part = Hair("<customize scale=\"1\" translation=\"1\" />", "<scale min=\"0\" max=\"2\" />");
+        var app = CreateItem.DefaultAppearance(EquipSlot.HR);
+        app[0] = app[7] = 1f;
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -0.5f })
+        {
+            Assert.That(part.SetSize(app, 0, bad), Is.False, bad.ToString());
+            Assert.That((app[0], app[7]), Is.EqualTo((1f, 1f)), bad + ": unchanged");
+        }
+        var reversed = Hair("<customize scale=\"1\" />", "<scale min=\"0\" max=\"2\" reverse=\"1\" />");
+        Assert.That(reversed.SetSize(app, 0, 3f), Is.False, "a reversed range: 2 - 3 + 0 is below 0");
+        var fixedSize = Hair("<customize scale=\"0\" translation=\"1\" />");
+        Assert.That(fixedSize.SetSize(app, 0, 1.5f), Is.False, "no size flag: the controller is not enabled for a size");
+        Assert.That((app[0], app[7]), Is.EqualTo((1f, 1f)));
+        Assert.That(part.SetSize(app, 0, 0f), Is.True, "0 is a size");
+    }
+
+    /// <summary>A cap's controller (CCapExtraData): the GMS2 presets carry its flags in &lt;customize&gt;&lt;CP scale xrotation
+    /// yrotation zrotation&gt;, which give the KMS element's flags on every cap both data sets have; its size is m_f58, appearance
+    /// float 12 (GetPartScale of an equip subtype 0xd, itemugcmesh.cpp:336-341).</summary>
+    [Test, GameData]
+    public void TheCapControllerReadsItsFlagsAndSizesFloat12()
+    {
+        var tables = new Rig(load: false).Model.Tables;
+        ItemCustomizeModel Of(int id)
+        {
+            var d = tables.Items.Get(id);
+            Assert.That(d, Is.Not.Null, id.ToString());
+            return tables.ItemModels.CustomizeFor(d);
+        }
+        var sized = Of(11300050);
+        Assert.That((sized.Type, sized.EditFlags), Is.EqualTo((ItemCustomizeModel.Kind.Cap, 1)), "11300050: size");
+        var turned = Of(11300002);
+        Assert.That((turned.Type, turned.EditFlags), Is.EqualTo((ItemCustomizeModel.Kind.Cap, 4)), "11300002: rotation");
+        Assert.That(Of(11300001).EditFlags, Is.Zero, "11300001: nothing");
+
+        var app = CreateItem.DefaultAppearance(EquipSlot.CP);
+        app[12] = 1f;
+        var r = sized.RangeAt(0);
+        float v = (r.Min + r.Max) / 2;
+        float want = r.Reverse ? r.Max - v + r.Min : v;
+        Assert.That(sized.SetSize(app, 0, v), Is.True);
+        Assert.That(app[12], Is.EqualTo(want).Within(1e-5));
+        Assert.That(sized.GetSize(app, 0), Is.EqualTo(want).Within(1e-5));
+        Assert.That(turned.SetSize(app, 0, v), Is.False, "no size flag");
+    }
 }
