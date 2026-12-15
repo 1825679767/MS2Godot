@@ -182,9 +182,8 @@ public class AsObject
         else if (closures == null) return (AsMethodClosure)(closures = new AsMethodClosure(Class?.Runtime, this, m));
         var l = (AsMethodClosure[])closures;
         int n = 0;
-        if (l != null)
-            for (; n < l.Length && l[n] != null; n++)
-                if (l[n].Method == m) return l[n];
+        for (; n < l.Length && l[n] != null; n++)
+            if (l[n].Method == m) return l[n];
         var made = new AsMethodClosure(Class?.Runtime, this, m);
         if (n == ClosureListMax)
         {
@@ -194,7 +193,7 @@ public class AsObject
             closures = big;
             return made;
         }
-        if (l == null || n == l.Length) { Array.Resize(ref l, l == null ? 2 : Math.Min(l.Length * 2, ClosureListMax)); closures = l; }
+        if (n == l.Length) { Array.Resize(ref l, Math.Min(l.Length * 2, ClosureListMax)); closures = l; }
         l[n] = made;
         return made;
     }
