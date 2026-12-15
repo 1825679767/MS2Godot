@@ -195,10 +195,14 @@ public sealed partial class AvatarView : Node
                 Turn();
                 if (currentPose != 0) ApplyPose(currentPose);
                 ReapplySkinPreview();
+                Refreshed?.Invoke();
             }
             catch (Exception ex) { GD.PushWarning("avatar view: refresh: " + ex.Message); }
         }).CallDeferred();
     }
+
+    /// <summary>Raised after a <see cref="Refresh"/> built the model again (its emotion and instrument state start over).</summary>
+    public event Action Refreshed;
 
     /// <summary>MyCharacter.Changed: a new model when the equip lists changed (on the main thread).</summary>
     void Redress()

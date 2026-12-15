@@ -283,6 +283,51 @@ public class ShopAvatarTests
         Serial = 1 + n, ItemId = id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP", MainItem = true,
     }).ToArray();
 
+    /// <summary>
+    /// PreviewGachaItem of an action product (uishopdialog.cpp:3464-3470: FUN_141b487f0 refuses it an action list, so InitWithItem):
+    /// the avatar plays ApplyItemToAvatar's branch for it (itempreview.cpp:604-612): a skill item glides, an emotion item its
+    /// emotion skill, an instrument item its instrument, a ride item its ridee. Show My Equip ends it (the list cleared, ReapplyPose).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AGachaActionProductPlaysItsActionOnTheAvatar()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, false);
+        bool Usable(ItemData d) => d.DoNotPreview == 0 && d.IsGenderAllowed(0) && d.IsGenderAllowed(1);
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).Where(d => d != null && Usable(d)).ToList();
+        var picks = new List<(string Kind, ItemData Data, Func<ItemPreviewAction, bool> Plays)>();
+        if (all.FirstOrDefault(d => d.IsSkillItem && d.GlideItemId > 0) is { } glide)
+            picks.Add(("glide", glide, a => a.Glide && a.GlideItemId == glide.GlideItemId));
+        if (all.FirstOrDefault(d => d.IsEmotionItem && model.Tables.Skills.GetSkillData((uint)d.SkillId) != null) is { } emotion)
+            picks.Add(("emotion", emotion, a => a.Emotion != null && a.Emotion.Id == (uint)emotion.SkillId));
+        if (all.FirstOrDefault(d => ItemPreviewCamera.IsInstrumentItem(d) && model.Tables.Instruments.FindInstrument(d.InstrumentId) != null) is { } instrument)
+            picks.Add(("instrument", instrument, a => a.Instrument?.Id == instrument.InstrumentId && a.InstrumentItemId == instrument.Id));
+        if (all.FirstOrDefault(d => d.IsRideItem && d.RideeId > 0) is { } ride)
+            picks.Add(("ride", ride, a => a.RideItemId == ride.Id && a.RideId == ride.RideeId));
+        Assert.That(picks.Select(p => p.Kind), Is.SupersetOf(new[] { "emotion", "ride" }), "the data has action items");
+        TestContext.Out.WriteLine("action products: " + string.Join(", ", picks.Select(p => $"{p.Kind} {p.Data.Id}")));
+        c.ReadProducts(picks.Select((p, n) => new ShopProduct
+        {
+            Serial = 101 + n, ItemId = p.Data.Id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP",
+        }).ToArray());
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        for (int n = 0; n < picks.Count; n++)
+        {
+            var (kind, data, plays) = picks[n];
+            Assert.That(ItemPreviewController.ShowsActionList(data), Is.False, kind + ": FUN_141b487f0 takes the InitWithItem path");
+            var row = h.Obj(("serialID", 101 + n), ("productType", 0), ("itemID", data.Id));
+            Assert.That(c.OnCallback("OnUsePreview", new object[] { row }), Is.True);
+            Assert.That(c.Preview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { data.Id }), kind + ": InitWithItem, the list is the one item");
+            Assert.That(c.PreviewAction, Is.Not.Null, kind + ": the avatar plays the item's action");
+            Assert.That(plays(c.PreviewAction), Is.True, kind + ": ApplyItemToAvatar's branch of the item");
+        }
+        c.OnCallback("onClickShowMyEquip", Array.Empty<object>());
+        Assert.That(c.PreviewAction, Is.Null, "Show My Equip: no action");
+        Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
+
     static (UiHost, ShopController) LoadGacha(UiModel model, bool main)
     {
         int shopId = model.Tables.GachaBoxes.ShopIds().First();

@@ -16,6 +16,10 @@ public sealed partial class ShopController
     /// <summary>m_spPreview: null until the gacha dialog is loaded and again once it is closed.</summary>
     public ShopAvatarPreview Preview { get; private set; }
 
+    /// <summary>The action the shop's avatar plays for its list (<see cref="ShopAvatarPreview.ActionItem"/>, ApplyItemToAvatar's glide,
+    /// emotion, instrument or ride branch); null for none.</summary>
+    public ItemPreviewAction PreviewAction => Preview?.ActionItem is { } item ? ItemPreviewAction.For(item.Data, Model?.Tables) : null;
+
     /// <summary>The avatar's turn and zoom (UIAvatarBase::vfunc_27's mouse handling); null while no avatar is loaded.</summary>
     public AvatarControl Avatar { get; private set; }
 

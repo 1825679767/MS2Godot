@@ -222,6 +222,18 @@ public partial class HudScene
                     AddChild(view);
                     var shown = view;
                     c.Preview.Changed += shown.Refresh;
+                    // ApplyItemToAvatar's action branches (itempreview.cpp:604-612): a new action item makes a new avatar, the action is
+                    // played on each model built (FUN_140d3d0d0 per list item on the avatar load)
+                    var acting = c.Preview.ActionItem;
+                    c.Preview.Changed += () =>
+                    {
+                        var next = c.Preview?.ActionItem;
+                        if (ReferenceEquals(next, acting)) return;
+                        acting = next;
+                        if (IsInstanceValid(shown)) shown.EndItemActions();
+                    };
+                    shown.Refreshed += () => { if (acting != null) PlayShopAction(shown, c.PreviewAction); };
+                    if (acting != null) PlayShopAction(shown, c.PreviewAction);
                 }
                 return view?.Image;
             };
@@ -241,6 +253,17 @@ public partial class HudScene
             view = null;
             releaseShopAvatar = null;
         }
+    }
+
+    /// <summary>ApplyItemToAvatar's action branch for the shop avatar: FUN_1418bced0 glide, FUN_1418bce80 emotion, FUN_1418bcfc0
+    /// instrument, FUN_1418bd050 ride (the item preview's calls, <see cref="BuildItemPreviewView"/>, and the skin window's ride).</summary>
+    void PlayShopAction(AvatarView v, Ms2.Ui.Hud.ItemPreviewAction a)
+    {
+        if (a == null || !IsInstanceValid(v)) return;
+        if (a.Glide) v.PreviewSkinGlide((slotGlides ??= Ms2.Ui.Skills.GlideDataTable.Shared(assets.Packs)).Find(a.GlideItemId));
+        else if (a.Emotion != null) v.PlayEmotion(a.Emotion);
+        else if (a.Instrument is { } row) v.PlayInstrument(a.InstrumentItemId, row, hudModel.Tables.CommonResource);
+        else if (a.RideItemId != 0) v.PreviewSkinRide(a.RideItemId, true, a.RideId);
     }
 
     /// <summary>The teardown of the shop avatar the open shop has (view freed, preview dropped), or null.</summary>

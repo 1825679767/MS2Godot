@@ -208,6 +208,16 @@ public sealed partial class AvatarView
         else if (skin.Gliding != null) ApplyGlide();
     }
 
+    /// <summary>The shop's next avatar (ItemPreview::InitWithItem / InitWithItems make a new PC avatar, Show My Equip and Unequip All
+    /// ReapplyPose): no mount and no glide. Call it before the <see cref="Refresh"/> that builds the model again, which ends the
+    /// emotion and the instrument and puts the pose back.</summary>
+    public void EndItemActions()
+    {
+        DropMount();
+        StopGlideEffect();
+        skin = null;
+    }
+
     void DropMount()
     {
         if (mount == null) return;

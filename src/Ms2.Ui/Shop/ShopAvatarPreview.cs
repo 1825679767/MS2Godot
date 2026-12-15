@@ -21,10 +21,15 @@ namespace Ms2.Ui.Shop;
 /// <item><see cref="Unequip"/> (@0x140d3fac0): an equipment item is taken off the avatar and the list (the player's own item of the slot
 /// shows again); any other kind rebuilds from the list (InitWithItems).</item>
 /// </list>
-/// <para>STILL-OPEN: ApplyItemToAvatar's action, skill, emotion, ride, gem and package branches (FUN_1418bced0, FUN_1418bce80, FUN_1418bcfc0,
-/// FUN_1418bd050, FUN_1418bc110, FUN_1418bb2a0) are not ported: such an item stays in the list and has its icon, the avatar shows nothing
-/// for it. CreatePreviewItem's ItemChangeBeauty package and the gem's CreateGem are not ported (no preview item is made). InitWithItem's
-/// cube and pet avatars (mode 0) are not ported. The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
+/// <para>ApplyItemToAvatar's glide, emotion, instrument and ride branches (FUN_1418bced0, FUN_1418bce80, FUN_1418bcfc0, FUN_1418bd050)
+/// are <see cref="ActionItem"/>, which the host plays on the avatar. InitWithItem's cube and pet avatars (itempreview.cpp:141-146) are
+/// unreachable in the shop: PreviewGachaItem calls InitWithItem only for the kinds FUN_141b487f0 refuses an action list
+/// (uishopdialog.cpp:3464-3470: the action items and gems of type 5, 8 or 6), all of them FUN_140d3de80 kinds that get the PC avatar;
+/// a cube or pet product goes through TryOnItem onto the PC avatar's equipment branch, which has no model group to show, as in the
+/// client.</para>
+/// <para>STILL-OPEN: ApplyItemToAvatar's gem and package branches (FUN_1418bc110, FUN_1418bb2a0 + ApplyToPCAvatar) are not ported: such
+/// an item stays in the list and has its icon, the avatar shows nothing for it. CreatePreviewItem's ItemChangeBeauty package and the
+/// gem's CreateGem are not ported (no preview item is made). The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
 /// is taken as the own item showing again. ItemPreview::SetupCameraForItem (itempreview.cpp:364-447) is ported as
 /// <see cref="Hud.ItemPreviewCamera"/> (the shop turns its avatar by it, the action items' steps done have no avatar here). Unequip of an item the preview rebuilt through
 /// InitWithItems (new uids, FUN_140d3fac0 :752-790) and of a non-equipment kind (the avatar rebuilt) keep the uids here. The hand slot of a dual-wield item (UIEquipIconContainer::GetHandSlot, :133) follows the icons
@@ -48,6 +53,23 @@ public sealed class ShopAvatarPreview
 
     /// <summary>m_items: the items on the avatar, in the order they were put on.</summary>
     public IReadOnlyList<Item> Items => items;
+
+    /// <summary>
+    /// The list's last item ApplyItemToAvatar plays an action for (<see cref="Hud.ItemPreviewAction.IsAction"/>: glide, emotion,
+    /// instrument, ride), or null. InitWithItem makes a new PC avatar and applies its one item (itempreview.cpp:116-155); the shop's
+    /// avatar load runs ApplyItemToAvatar per list item (FUN_140d3d0d0, itempreview.cpp:310-352, from vfunc_25 @0x141af8070), so the
+    /// last action applied is the one the avatar shows. Show My Equip and Unequip All clear the list and ReapplyPose
+    /// (@0x140d3fa30, @0x140d3f9a0): no action.
+    /// </summary>
+    public Item ActionItem
+    {
+        get
+        {
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (Hud.ItemPreviewAction.IsAction(items[i].Data)) return items[i];
+            return null;
+        }
+    }
 
     /// <summary>The slots left bare by Unequip All.</summary>
     public IReadOnlyCollection<int> BareSlots => stripped;
@@ -143,7 +165,7 @@ public sealed class ShopAvatarPreview
 
     /// <summary>
     /// ItemPreview::InitWithItem (@0x140d3bc90) for an item the PC avatar shows: the list is that one item (mode 0 and the shop's mode 1
-    /// alike; the cube and pet avatars are STILL-OPEN above).
+    /// alike; the shop never reaches the cube and pet avatars, see above).
     /// </summary>
     public bool InitWithItem(Item item)
     {
