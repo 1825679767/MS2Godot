@@ -528,6 +528,10 @@ public sealed partial class EquipApplier
             foreach (var item in list)
                 if (look.Parts.TryGetValue(item.Slot, out var part)) part.Item = item;
             WeightHair(look);   // a hair size edit keeps the model: CNifModel::vfunc_16 runs vfunc_10 again on it
+            // and a cap's: CEquipItem::FUN_1411dd1c0 (equipitem.cpp:483-495, from OnItemUpdate) runs FUN_1411dd090
+            // (equipitem.cpp:455-460), the cap placement CEquipment::FUN_1411e5c10 again, so an m_f58 or pos/rot edit
+            // redraws the "Editable Mesh" morph (equipment.cpp:2829-2834) and moves the cap
+            PlaceCap(look);
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             return true;

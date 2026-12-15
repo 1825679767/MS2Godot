@@ -21,7 +21,8 @@ namespace Ms2Godot.Tests;
 /// <item>worn while the body holds idle_a's first frame, the crown sits on the hair as posed and where it sat on the head
 /// at rest (the pick reads the current pose, as FUN_141424d00 skins the hair before it picks);</item>
 /// <item>the horn caps without capAttach (11300050, 11300349) draw their "Editable Mesh" morph at CCapExtraData m_f58
-/// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph).</item>
+/// (SetMorphWeight, equipment.cpp:2833; CheckHornMorph), also when their values change in place (OnItemUpdate;
+/// CheckHornEditedInPlace).</item>
 /// <item>the items drawn follow the client's Lower and Expired tags: an outfit overall hides the gear top and pants, outfit
 /// pants hide a gear overall, an expired cap lets the hat under it show, daggers draw in both hands and a held object
 /// hides the worn left hand item (CheckLayerPick).</item>
@@ -279,7 +280,50 @@ public partial class CapPlaceCheck : Node3D
         GD.Print($"cap place horn {id}: {zero.Length} vertices, m_f58 0 -> 0.6 moves up to {moved:0.####}, 1.3 off the line by {off:0.######}");
         if (moved < 0.01f) fails.Add($"horn {id}: the \"Editable Mesh\" draws the same at m_f58 0 and 0.6 (moved {moved})");
         if (off > 1e-3f) fails.Add($"horn {id}: m_f58 1.3 is {off} off target 0 + 1.3 * the targets");
+        await CheckHornEditedInPlace(fails, equip, v, skel, start, id, uid);
         v.Free();
+    }
+
+    /// <summary>
+    /// CSceneStateGame::OnItemUpdate (scenestategame.cpp:3214-3235): the worn cap's values change in place (same id and uid,
+    /// the models kept) and CEquipItem::FUN_1411dd1c0 (equipitem.cpp:483-495) runs FUN_1411dd090 (equipitem.cpp:455-460),
+    /// which runs the cap placement CEquipment::FUN_1411e5c10 again: the m_f58 morph (equipment.cpp:2829-2834) and the
+    /// Appearance[6..11] pos/rot delta (:2824-2836) edited this way draw as the same values worn fresh do.
+    /// </summary>
+    async System.Threading.Tasks.Task CheckHornEditedInPlace(List<string> fails, EquipApplier equip, Node3D v, Skeleton3D skel,
+        List<EquipItem> start, int id, int uid)
+    {
+        EquipItem At(int u, float w, float z) { var a = new float[13]; a[8] = z; a[12] = w; return new EquipItem { Id = id, Uid = u, Slot = EquipSlot.CP, Appearance = a }; }
+        Vector3[] Editable()
+        {
+            var mi = Meshes(skel, id).FirstOrDefault(m => m.HasMeta("mesh") && (string)m.GetMeta("mesh") == "Editable Mesh");
+            return mi?.Mesh is ArrayMesh am
+                ? Enumerable.Range(0, am.GetSurfaceCount()).SelectMany(si => am.SurfaceGetArrays(si)[(int)Mesh.ArrayType.Vertex].AsVector3Array()).ToArray()
+                : null;
+        }
+        int kept = uid++;
+        equip.Reapply(v, start.Append(At(kept, 0f, 0f)));
+        await Settle();
+        var before = Bounds(skel, Meshes(skel, id));
+        equip.Reapply(v, start.Append(At(kept, 1.3f, 4f)));
+        if (equip.SlotsRebuilt != 0) fails.Add($"horn {id}: the in-place edit rebuilt {equip.SlotsRebuilt} slots");
+        await Settle();
+        var (edited, editedBox) = (Editable(), Bounds(skel, Meshes(skel, id)));
+        equip.Reapply(v, start.Append(At(uid, 1.3f, 4f)));
+        await Settle();
+        var (fresh, freshBox) = (Editable(), Bounds(skel, Meshes(skel, id)));
+        if (edited == null || fresh == null || before == null || editedBox == null || freshBox == null)
+        {
+            fails.Add($"horn {id}: no \"Editable Mesh\" drawn for the in-place edit");
+            return;
+        }
+        float vert = edited.Length != fresh.Length ? float.MaxValue : edited.Zip(fresh, (a, b) => (a - b).Length()).DefaultIfEmpty().Max();
+        float box = Math.Max((editedBox.Value.Position - freshBox.Value.Position).Length(), (editedBox.Value.End - freshBox.Value.End).Length());
+        float moved = (freshBox.Value.GetCenter() - before.Value.GetCenter()).Length();
+        GD.Print($"cap place horn {id} edited in place: vertices off the fresh ones by {vert:0.######}, bounds by {box:0.####} (a fresh one moved {moved:0.####})");
+        if (vert > 1e-4f) fails.Add($"horn {id}: m_f58 edited in place draws other vertices than worn fresh (off by {vert})");
+        if (moved < 0.01f) fails.Add($"horn {id}: Appearance[8] 4 worn fresh does not move the cap (moved {moved})");
+        if (box > 1e-3f) fails.Add($"horn {id}: the pos edited in place sits {box} off where it sits worn fresh");
     }
 
     async System.Threading.Tasks.Task CheckTwentyReapplies(List<string> fails, ModelBuilder builder, PackSet packs,
