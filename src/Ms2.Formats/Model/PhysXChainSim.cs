@@ -144,7 +144,8 @@ public sealed class PhysXChainSim
 
     /// <summary>
     /// <paramref name="dir"/> held inside the elliptical swing cone around the frame's x axis: a turn of θ toward the frame's
-    /// z is swing 1 (about y), toward y is swing 2 (about z); the limit is (θz/s1)² + (θy/s2)² ≤ 1.
+    /// y (the joint's Local Normal) is held by swing 1, toward z by swing 2; the limit is (θy/s1)² + (θz/s2)² ≤ 1. See
+    /// <see cref="PhysXChainBody.Swing1"/> for why swing 1 holds the normal side.
     /// </summary>
     public static Vector3 Clamp(Vector3 dir, Quaternion frame, float s1, float s2)
     {
@@ -154,8 +155,8 @@ public sealed class PhysXChainSim
         float theta = MathF.Atan2(r, l.X);
         if (theta < 1e-6f) return dir;
         float cy = l.Y / r, cz = l.Z / r;
-        float a = s1 > 1e-6f ? cz / s1 : (MathF.Abs(cz) > 1e-6f ? float.PositiveInfinity : 0);
-        float c = s2 > 1e-6f ? cy / s2 : (MathF.Abs(cy) > 1e-6f ? float.PositiveInfinity : 0);
+        float a = s1 > 1e-6f ? cy / s1 : (MathF.Abs(cy) > 1e-6f ? float.PositiveInfinity : 0);
+        float c = s2 > 1e-6f ? cz / s2 : (MathF.Abs(cz) > 1e-6f ? float.PositiveInfinity : 0);
         float k = a * a + c * c;
         float max = float.IsPositiveInfinity(k) ? 0 : 1 / MathF.Sqrt(k);
         if (theta <= max) return dir;
