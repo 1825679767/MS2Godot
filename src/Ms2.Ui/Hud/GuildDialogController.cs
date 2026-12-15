@@ -379,8 +379,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton (uidialog.cpp:997-1026): the button shows only for a
         // Table/WebGuide.xml row named "GuildDialog" (with feature 0x5f on); else it is hidden (:1016). Neither the KMS table (no rows) nor
-        // the NA table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it and the click is unreachable.
-        if (Host.Child("m_webGuideButton") is { } webGuide) Host.SetVisible(webGuide, false);
+        // the GMS2 table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it.
+        BindWebGuideButton("m_webGuideButton");
         // SetupCategory: IsGuildChampionshipOpen && IsInGuild (the setupCategory call @0x14196b2b9). The GMS2 client has no such call
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not

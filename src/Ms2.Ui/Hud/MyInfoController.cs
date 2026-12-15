@@ -193,7 +193,7 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             Host.Set(shot, "enabled", on);
             Host.SetVisible(shot, on);
         }
-        // m_webGuideButton (FUN_1419260d0) is the web guide's: not here
+        if (!PcInfoDialog) BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uimyinfodialog.cpp:312 (UIPCInfoDialog has none)
         if (!PcInfoDialog && Child("m_closet") is { } closet)
         {
             Host.SetVisible(closet, Feature(0xe3));

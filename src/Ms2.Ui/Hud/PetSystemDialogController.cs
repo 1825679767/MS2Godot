@@ -203,7 +203,7 @@ public partial class PetSystemDialogController : UiController, IPetEquipSlotOwne
             Host.Invoke(bar, "validateNow");
             Host.Set(bar, "selectedIndex", sel);              // SetSelectedIndex(GetCollectTabIndex())
         }
-        if (Host.Child("m_webGuideButton") is { } guide) Host.SetVisible(guide, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
     }
 
     /// <summary>GetCollectTabIndex (@0x140e74790): 0 without a pending group (m_180); else the collect tab's bar index after its

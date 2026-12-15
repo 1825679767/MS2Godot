@@ -1305,6 +1305,8 @@ public partial class HudScene : Node, IUiStageHost
         GuideEvent = new Ms2.Ui.Hud.GuideEventController
         {
             NowMs = () => (uint)Time.GetTicksMsec(),
+            // FUN_1422b9ea0: the cut scene's sub scene holds the arrow loop effect
+            SceneBusy = () => MovieLayerHost.Layers.InCutScene,
             // the summary's keyAction tags name the pad's binding with the pad option on (uiguideeventarrow.cpp:483-500)
             GamepadState = static () => KeyTable.GamepadInUse ? 1 : 0,
             Strings = Ms2.Ui.Guide.GuideStrings.Shared(assets.Packs, assets.Language),
@@ -3441,6 +3443,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         // AddPartyMemberIcons: the party's online members, the own character and the channel they are told apart by
         worldMapSide.Party = partyBook;
+        worldMapSide.Buddies = CommunityBook();
         worldMapSide.SelfCharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0;
         worldMapSide.CurrentChannel = () => Ms2Godot.Net.LiveSession.Instance?.CurrentChannel ?? 0;
         worldMapSide.OpenValue = openValue;

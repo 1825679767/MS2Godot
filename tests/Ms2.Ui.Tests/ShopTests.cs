@@ -54,14 +54,17 @@ public class ShopTests
         public void Write(string file, string text) => Files[file] = text;
     }
 
-    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null)
+    static (UiHost, ShopController) Load(UiModel model, ICharacterFolder folder = null, int shopType = 0, Action<UiHost> beforeLoad = null)
     {
         var c = new ShopController { Categories = new ShopCategoryTable(Packs()), Npcs = new Ms2.Formats.World.NpcTable(Packs()) };
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         p.Translate = k => k.TrimStart('$');
         var h = new UiHost(p, c, model) { Folder = folder };
-        c.ReadShopInfo(Header());
+        var header = Header();
+        header.ShopType = shopType;
+        c.ReadShopInfo(header);
+        beforeLoad?.Invoke(h);
         Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
         c.ReadProducts(Products());
         for (int i = 0; i < 5; i++) p.Tick();
@@ -107,6 +110,54 @@ public class ShopTests
         }
         Walk(o);
         return l;
+    }
+
+    /// <summary>The pssb shop (ShopType 3, UIShopDialogPSSB) binds m_webGuideButton of its shop movie (BindWebGuideButton(m_spShop, ..., 0),
+    /// uishopdialog.cpp:884-886) and then runs alignTopButtons (bAlignTop, :908-910) before UpdateMoney. A GuideRows table gives the
+    /// "ShopDialog" row to both data sets (the GMS2 table has its own); feature 0x5f off hides the button; the other shop types never bind.</summary>
+    [Test]
+    [GameData]
+    public void ThePssbShopBindsTheWebGuideButtonAndAlignsTheTopButtons()
+    {
+        Packs();
+        var pages = new List<string>();
+        UiModel Model(bool feature)
+        {
+            var m = NewModel(GuideRows.Over(new GameTables(Packs(), "en"), "ShopDialog"));
+            m.FeatureEnabledByName = null;   // the model's own feature set decides
+            if (feature) m.Features.Add(UiController.WebGuideFeature);
+            m.OpenWebPage = pages.Add;
+            return m;
+        }
+        var (off, offC) = Load(Model(false), shopType: 3);
+        Assert.That(Rt.ToBoolean(off.Get(off.Child("m_webGuideButton", offC.Dialog), "visible")), Is.False, "feature off: hidden");
+        var calls = new List<string>();
+        var (h, c) = Load(Model(true), shopType: 3, beforeLoad: x => x.Invoked += (_, m, _) => calls.Add(m));
+        Assert.That(calls.Count(m => m == "alignTopButtons"), Is.EqualTo(1), "alignTopButtons runs once, after the bind");
+        Assert.That(calls.LastIndexOf("addEventListener"), Is.LessThan(calls.IndexOf("alignTopButtons")), "after BindWebGuideButton's click bind");
+        var button = h.Child("m_webGuideButton", c.Dialog);
+        Assert.That(button, Is.Not.Null, "the pssb shop movie has the button");
+        Assert.That(Rt.ToBoolean(h.Get(button, "visible")), Is.True, "feature on + row: shown");
+        h.Invoke(button, "dispatchEvent", h.RT.Construct(h.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(pages, Is.EqualTo(new[] { GuideRows.Url("ShopDialog") }), "the click opens the row's page");
+
+        calls.Clear();
+        var (plain, plainC) = Load(Model(true), shopType: 0, beforeLoad: x => x.Invoked += (_, m, _) => calls.Add(m));
+        Assert.That(calls, Does.Not.Contain("alignTopButtons"), "only the pssb shop aligns");
+        if (plain.Child("m_webGuideButton", plainC.Dialog) is { } hidden)
+            Assert.That(Rt.ToBoolean(plain.Get(hidden, "visible")), Is.False, "the plain shop does not bind it");
+
+        // the data's own table: the GMS2 one has a ShopDialog row (its page opens), the KMS one none (hidden)
+        var real = NewModel(); real.FeatureEnabledByName = null; real.Features.Add(UiController.WebGuideFeature); real.OpenWebPage = pages.Add;
+        string url = real.Tables.WebGuides.Find("ShopDialog");
+        TestContext.Out.WriteLine($"{DataSets.Name}: ShopDialog row {url ?? "none"}");
+        pages.Clear();
+        var (rh, rc) = Load(real, shopType: 3);
+        var rb = rh.Child("m_webGuideButton", rc.Dialog);
+        Assert.That(Rt.ToBoolean(rh.Get(rb, "visible")), Is.EqualTo(url != null), "the data's row decides");
+        if (url == null) return;
+        rh.Invoke(rb, "dispatchEvent", rh.RT.Construct(rh.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(pages, Is.EqualTo(new[] { url }));
     }
 
     /// <summary>The gacha coin shop (ShopType 4, UIShopDialogGacha) opened with the NotImplementedException of its title; every shop

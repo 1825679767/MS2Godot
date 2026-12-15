@@ -385,7 +385,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>
     /// OnIconPacket (:884), packet 0x84 mode 0: the icons (LoadIconPacket; null = no server, no icons), in quest mode its
-    /// lines, the visited fields, the npc quest lines, then the tiles. The buddy icons are not ported.
+    /// lines, the visited fields, the npc quest lines, then the tiles.
     /// </summary>
     public void OnIconPacket(Worldmap packet = null)
     {
@@ -396,6 +396,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         AddNpcQuestIcons();
         AddDungeonIcons();
         AddPartyMemberIcons();
+        AddBuddyIcons();
         SelectPendingField();
         ApplyPendingSearch();
         BuildWorldTiles();
@@ -443,6 +444,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         bossIcons.Clear();
         dungeonIcons.Clear();
         partyIcons.Clear();
+        buddyIcons.Clear();
         if (p == null) return;
         if (p.Npcs != null) LoadSpecialNpcs(p.Npcs);
         if (p.Extra != null) LoadSpecialNpcs(p.Extra);
@@ -677,12 +679,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         var o = new Dictionary<string, object>();
         TileMembers(t, o);
         BossMembers(t.FieldId, o);
-        // the icon parts (e330 portals, e580 npc quests, e9e0 party, ec30 buddies): no portal or buddy icons
+        // the icon parts (e330 portals, e580 npc quests, e9e0 party, ec30 buddies): no portal icons
         o["portal"] = Array.Empty<object>(); o["portaltimes"] = Array.Empty<object>();
         Quests?.Members(Quests.NpcLines(t.FieldId), o);     // FUN_141b5e580: the npc quest lines
         if (Quests == null) { o["quest"] = Array.Empty<object>(); o["questType"] = Array.Empty<object>(); o["questLevel"] = Array.Empty<object>(); }
         PartyMembers(t.FieldId, o);
-        o["buddy"] = Array.Empty<object>(); o["buddyChannel"] = Array.Empty<object>();
+        BuddyMembers(t.FieldId, o);
         TaxiMembers(t, o);
         SpecialNpcMembers(t, o);
         FieldMissionMembers(t.FieldId, o);
@@ -742,6 +744,40 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             if (!partyIcons.TryGetValue(field, out var list)) partyIcons[field] = list = new();
             list.Add((Fill(Common("s_worldmap_tooltip_party"), m.User.Name), ChannelLine(m.User.Channel)));
         }
+    }
+
+    /// <summary>The friend list whose online friends the buddy icons list (CBuddyManager::GetAllBuddies).</summary>
+    public BuddyBook Buddies;
+
+    /// <summary>IconInfo m_b0 by field: the (name line, channel line) pairs of the buddy icons, AddBuddyIcons's output.</summary>
+    readonly Dictionary<uint, List<(string Name, string Channel)>> buddyIcons = new();
+
+    /// <summary>
+    /// AddBuddyIcons @0x141b59a80 (:1273): without a local player nothing; each entry that is online, is not a party member
+    /// (IsMemberByCharId of its character id) and is not in a dungeon (channel 0) adds (s_worldmap_tooltip_friend with the name,
+    /// FUN_141b621d0's channel line) to the icon info of the entry's map m_9c.
+    /// </summary>
+    void AddBuddyIcons()
+    {
+        if (!HasPlayer() || Buddies == null) return;
+        foreach (var b in Buddies.Buddies)
+        {
+            if (!b.Online) continue;
+            if (Party != null && Party.Members.Any(m => m.User.CharacterId == b.CharacterId)) continue;
+            if (b.Channel == 0) continue;
+            uint field = (uint)b.MapId;
+            if (!buddyIcons.TryGetValue(field, out var list)) buddyIcons[field] = list = new();
+            list.Add((Fill(Common("s_worldmap_tooltip_friend"), b.Name), ChannelLine(b.Channel)));
+        }
+    }
+
+    /// <summary>FUN_141b5ec30 @0x141b5ec30 (:2058): the tile's buddy and buddyChannel arrays.</summary>
+    void BuddyMembers(uint field, Dictionary<string, object> o)
+    {
+        var names = new List<object>(); var channels = new List<object>();
+        if (buddyIcons.TryGetValue(field, out var list))
+            foreach (var (name, channel) in list) { names.Add(name); channels.Add(channel); }
+        o["buddy"] = names.ToArray(); o["buddyChannel"] = channels.ToArray();
     }
 
     /// <summary>FUN_141b621d0 @0x141b621d0: BlockFormat(0x71b, channel) for the current channel, else (0x71c, channel).</summary>
@@ -805,8 +841,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     {
         var f = Table.FindField(t.FieldId);
         if (f == null) return;
-        // the shadow gate (m_54) is not read from the npcs: none
-        o["shadowgate"] = "";
+        // FUN_141b5d4b0 (uiworldmapdialog.cpp:1879-1892): common string 0x72c, and the gate's field line under it
+        uint gateField = TileShadowGate(t.FieldId);
+        o["shadowgate"] = gateField == 0 ? "" : Common("s_worldmap_tooltip_shadowgate") + "\n" + ShadowGateLine(gateField);
         o["mypc"] = field == t.FieldId && world == t.World ? Fill(Common("s_worldmap_tooltip_myname"), PlayerName) : "";   // 0x70e
         string house = Fill(Common("s_worldmap_tooltip_myhome"), HomeAddress);    // 0x70f
         o["myhouse"] = HomeField != 0 && ParentFieldId(HomeField) == t.FieldId ? house : "";
@@ -844,6 +881,36 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>CFishingManager::GetSpotDescription (fishingmanager.cpp:1102) with the player's fishing mastery (GetMastery(1)).</summary>
     string FishingSpot(uint field) => Model.Tables.Fishing.Description((int)field, Model.Player.FishingMastery, Common);
+
+    /// <summary>
+    /// The field a shadow gate npc moves to: an npc of kind 0x55 whose CJobConditionTable row names a moveFieldID (worldmapmanager.cpp:462,
+    /// :1060, :1314); 0 for any other npc.
+    /// </summary>
+    uint ShadowGateMove(NpcRow row, int npc) => ShadowGateMove(row.Kind, Model.Tables.JobConditions, npc);
+
+    /// <summary>The gate test on its own: kind 0x55 and a row in the job condition table. STILL-OPEN: neither shipped data set
+    /// has an npc of kind 0x55, so no tile shows a gate there; the path runs on a data set that has one.</summary>
+    public static uint ShadowGateMove(int kind, JobConditionTable jobs, int npc) =>
+        kind == 0x55 && jobs.GetData(npc) is { } gate ? gate.MoveFieldId : 0;
+
+    /// <summary>The "s_worldmap_tooltip_shadowgate_field" line for the target field, its value words replaced
+    /// (worldmapmanager.cpp:1063-1065, :1318-1320; uiworldmapdialog.cpp:1885-1886).</summary>
+    string ShadowGateLine(uint target) =>
+        Model.Tables.ReservedWords.ReplaceValueWords(Fill(Common("s_worldmap_tooltip_shadowgate_field"), MapName(target)), PlayerName);
+
+    /// <summary>
+    /// The shadow gate of a tile (WorldMapManager::BuildWorldTiles, worldmapmanager.cpp:451-473, m_54 / m_58): the last npc
+    /// of the field's list of kind 0x55 whose row names a move field that exists. 0 = no gate.
+    /// </summary>
+    uint TileShadowGate(uint field)
+    {
+        uint gate = 0;
+        if (Npcs == null || Meta == null || !Meta.FieldNpcs.TryGetValue((int)field, out var ids)) return 0;
+        foreach (int npc in ids)
+            if (Npcs.Find(npc) is { } row && ShadowGateMove(row, npc) is var move && move != 0 && Table.FindField(move) != null)
+                gate = move;
+        return gate;
+    }
 
     /// <summary>GetTileTooltip (:1566): name and level (red-free above the player's level + 5), the fishing spot, the hint.</summary>
     string TileTooltip(WorldMapTable.Tile t, WorldMapTable.Field f)
@@ -1297,7 +1364,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 o["rankingChannel"] = ChannelLine(r.Channel);
                 break;
             }
-            // 4 (fishing, FUN_141b60170) needs the fishing table: not ported
+            case 4:     // FUN_141b60170 (:2242): a field whose fishing spot suits the player's fishing mastery
+                if (Model.Tables.Fishing.Recommended((int)t.FieldId, Model.Player.FishingMastery)) o["recommendMap"] = 1;
+                break;
         }
         if (selected == t.FieldId) o["fieldSearchID"] = selected;
         return o;
@@ -1438,8 +1507,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// BuildFieldDetails (worldmapmanager.cpp:1248): the title (name and level), the dungeons behind the field's portalType 8
     /// portals (by group, then level: WorldMapDungeonLess :1440), the npcs of the field and its connected fields
     /// (FUN_1406fc2f0, those with a search entry; each name once) as monsters, elites, bosses and notable npcs, the
-    /// connected maps, the description and the cash taxi flag; a class 4 boss with a guaranteed spawn adds its time. The
-    /// shadow gate (npc kind 0x55, CJobConditionTable) is not ported.
+    /// connected maps, the description and the cash taxi flag; a class 4 boss with a guaranteed spawn adds its time. An npc of
+    /// kind 0x55 with a CJobConditionTable move field that exists is a shadow gate line.
     /// </summary>
     public Dictionary<string, object> FieldDetails(uint id)
     {
@@ -1465,7 +1534,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 if (row == null || NpcName(npc).Length == 0) continue;
                 string name = NpcSearchName(npc, c);
                 if (!seen.Add(name)) continue;
-                if (row.Kind == 0x55) continue;                         // the shadow gate: CJobConditionTable is not ported
+                if (row.Kind == 0x55)                                   // the shadow gate (:1314): a move field that exists
+                {
+                    if (ShadowGateMove(row, npc) is var move && move != 0 && Table.FindField(move) != null)
+                        gates.Add(new Dictionary<string, object> { ["text"] = ShadowGateLine(move) });
+                    continue;
+                }
                 if (row.Friendly is 1 or 2)
                 {
                     if (row.Icon.Length == 0 && row.Kind == 0) continue;
@@ -1504,7 +1578,8 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     /// (outdoor ones as maps, with the cash taxi icon where one may land; indoor ones as connected maps), in the dungeon
     /// room names behind the portalType 8 portals of fields with a tile, and in the npcs' search names (by m_npcFields'
     /// hash order, each name once; an npc counts in the first field it stands in, which must have a tile or an outdoor
-    /// field with one); a class 4 boss with a guaranteed spawn adds its clock. The shadow gates are not ported.
+    /// field with one); a class 4 boss with a guaranteed spawn adds its clock. An npc of kind 0x55 with a
+    /// CJobConditionTable move field is a shadow gate line (the line's text is searched, :1060).
     /// </summary>
     public Dictionary<string, object> NameSearch(string text)
     {
@@ -1550,7 +1625,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 if (NpcName(npc).Length == 0) continue;
                 string name = NpcSearchName(npc, field);
                 if (!seen.Add(name)) continue;
-                if (row.Kind == 0x55) continue;                         // the shadow gate: CJobConditionTable is not ported
+                if (row.Kind == 0x55)                                   // the shadow gate (:1060): a move field, no target check
+                {
+                    if (ShadowGateMove(row, npc) is var move && move != 0 && ShadowGateLine(move) is var label && Has(label))
+                        gates.Add(new Dictionary<string, object> { ["text"] = label, ["id"] = (uint)field });
+                    continue;
+                }
                 if (row.Friendly is 1 or 2)
                 {
                     if (row.Icon.Length == 0 && row.Kind == 0) continue;
@@ -1573,7 +1653,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             ["map"] = maps, ["dungeon"] = dungeons, ["monster"] = monsters, ["eliteMonster"] = elites, ["bossMonster"] = bosses,
             ["shadowgate"] = gates, ["indoor"] = indoors, ["npc"] = npcs,
         };
-        if (maps.Count + dungeons.Count + monsters.Count + elites.Count + bosses.Count + npcs.Count + indoors.Count == 0)
+        if (maps.Count + dungeons.Count + monsters.Count + elites.Count + bosses.Count + gates.Count + npcs.Count + indoors.Count == 0)
             o["title"] = Common("s_err_worldmap_search_none");
         if (Host.Child("m_searchInfo") is { } panel) Host.Invoke(panel, "setData", o);   // FUN_141b60d40 (:2371)
         return o;

@@ -97,7 +97,7 @@ public partial class HudScene
             live.UgdReceived -= ugd;
             live.Notice -= labNotice;
             live.OwnCubesEdited -= handCubes;
-            arcadeMain?.OnUnload();
+            arcadeMain?.RunUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
             arcadeMain = null;
             minigamesWatched = false;
@@ -179,7 +179,6 @@ public partial class HudScene
             ShowBox = MessageBoxQueue.Show,
             Send = p => live?.SendMinigame(p),
         };
-        c.Unloaded += c.OnUnload;
         c.OpenRequested = () => MountMini(c, () => arcadeMainMovie, m => arcadeMainMovie = m);
         return arcadeMain = c;
     }

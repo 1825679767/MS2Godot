@@ -212,6 +212,8 @@ public sealed class UgcItemEditDialogController : UiController, IMessageBoxListe
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
+        BindWebGuideButton("m_webGuideButton");        // FUN_1419260d0(name, 0), uiugcitemeditdialog.cpp:284
+        BindWebGuideButton("m_webGuideButton2", 2);    // FUN_1419260d0(name, 2), :285
         var radios = new List<object>();
         for (int i = 0; i < 5; i++)
         {

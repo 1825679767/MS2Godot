@@ -10,8 +10,9 @@ namespace Ms2.Ui.Hud;
 /// s_error_talk_battle_state_force_talk; otherwise it begins the npc's EnchantMasterScriptID talk without the npc
 /// (BeginTalkWithoutNpc(script, npc, 2, 0)), opens "ItemEnchantDialog" in the mode (FUN_141b1eb90) and closes.
 /// m_recommendType2 is shown by feature 0xfc.
-/// <para>STILL-OPEN: the "dialog_open" / "dialog_close" logs (CBigDataLogSystem::SendLog "enchant") and the web guide button
-/// (FUN_1419260d0, WebGuideTable) are not ported.</para>
+/// The web guide button is UIDialog::BindWebGuideButton's (<see cref="UiController.BindWebGuideButton"/>): no WebGuide row names
+/// "EnchantSelectDialog" on the KMS or GMS2 data, so it is hidden.
+/// <para>STILL-OPEN: the "dialog_open" / "dialog_close" logs (CBigDataLogSystem::SendLog "enchant") are not sent.</para>
 /// </summary>
 public sealed class EnchantSelectDialogController : UiController
 {
@@ -48,6 +49,7 @@ public sealed class EnchantSelectDialogController : UiController
     {
         base.OnLoadComplete();
         if (Host.Child("m_close") is { } close) Click(close, Close);   // BindCloseButton: vfunc_70 -> vfunc_67
+        BindWebGuideButton("m_webGuideButton");                        // FUN_1419260d0(name, 0)
         if (Host.Child("m_type1Button") is { } t1) Click(t1, () => OnTypeButtonClick(1));
         if (Host.Child("m_type2Button") is { } t2) Click(t2, () => OnTypeButtonClick(2));
         if (Host.Child("m_recommendType2") is { } rec)

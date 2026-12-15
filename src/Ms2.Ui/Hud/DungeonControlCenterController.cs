@@ -192,7 +192,7 @@ public sealed class DungeonControlCenterController : UiController
     {
         base.OnLoadComplete();
         BindCloseButton("m_closeButton");
-        if (Host.Child("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         if (LocalPlayer() is { } me) subTab = Tables.DungeonCategories.SubTabOfLevel(0, me.Level);
         UpdateWeeklyReward();
         UpdateFindComponent();

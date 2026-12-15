@@ -2120,4 +2120,34 @@ public partial class MyInfoTests
         Assert.That(unloads, Is.EqualTo(1), "Close invokes unloadRenderTarget");
         Assert.That(rt.Errors, Is.Empty);
     }
+
+    /// <summary>OnLoadComplete binds m_webGuideButton (FUN_1419260d0(name, 0), uimyinfodialog.cpp:312): shown with feature 0x5f and a
+    /// "MyInfoDialog" row, its click opens the row's page; without the row it is hidden.</summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonBindsToItsRow()
+    {
+        foreach (bool row in new[] { true, false })
+        {
+            var pages = new List<string>();
+            var tables = new GameTables(Packs(), "en");
+            if (row) tables = GuideRows.Over(tables, "MyInfoDialog"); else tables = tables.ReplaceWebGuides(Ms2.Formats.World.WebGuideTable.Empty);
+            var model = new UiModel(tables) { HasLocalPlayer = true, OpenWebPage = pages.Add };
+            model.Features.Add(UiController.WebGuideFeature);
+            var me = UiFixture.Character();
+            var c = new MyInfoController { Record = () => me.ToPcInfo(0), StatPoints = me.StatPoints };
+            var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1280; p.StageH = 720;
+            p.Translate = k => k.TrimStart('$');
+            var h = new UiHost(p, c, model);
+            Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+            for (int i = 0; i < 10; i++) { p.Tick(); c.Process(i * 16); }
+            var b = h.Child("m_webGuideButton");
+            Assert.That(b, Is.Not.Null, "the movie has the button");
+            Assert.That(Rt.ToBoolean(h.Get(b, "visible")), Is.EqualTo(row), "row " + row);
+            if (!row) continue;
+            h.Invoke(b, "dispatchEvent", h.RT.Construct(h.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+            Assert.That(pages, Is.EqualTo(new[] { GuideRows.Url("MyInfoDialog") }));
+        }
+    }
 }

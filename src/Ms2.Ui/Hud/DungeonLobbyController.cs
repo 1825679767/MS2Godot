@@ -9,9 +9,9 @@ namespace Ms2.Ui.Hud;
 /// type name "DungeonLobby") for its movie uidungeonlobby: a title (the room's group and name), a sub title (the lobby's second value) and a
 /// web guide button. The packet DungeonWaiting (opcode 0xF0, <see cref="DungeonWaiting"/>) reaches OnRoomPacket (@0x140e17930, :68), which
 /// stores the room id and the second value and opens the dialog; OnLoadComplete (@0x140e17990, :77) fills the texts from them.
-/// STILL-OPEN: UIDialog::BindWebGuideButton (@0x141926180) needs the WebGuideTable (FUN_141927640, whether the dialog's type name has a
-/// guide page) and the browser it opens, neither is here, so the button is hidden as the client hides it for a name without a page; the
-/// lobby's size is not refreshed by a second packet while the dialog stays open (the client sets the two members and the texts stay).
+/// The web guide button is UIDialog::BindWebGuideButton's (<see cref="UiController.BindWebGuideButton"/>): the KMS and GMS2 WebGuide
+/// tables have no row named "DungeonLobby", so it is hidden there. STILL-OPEN: the lobby's size is not refreshed by a second packet
+/// while the dialog stays open (the client sets the two members and the texts stay).
 /// </summary>
 public sealed class DungeonLobbyController : UiController
 {
@@ -43,7 +43,7 @@ public sealed class DungeonLobbyController : UiController
     /// OnLoadComplete (@0x140e17990, :77): UIDialog's; the m_webGuideButton and m_title must exist (the client throws a SwfLoad error);
     /// no title without the room in the table; else the title from s_dungeonLobby_title (the group name, the room's name from string table
     /// 0x14), the sub title from s_dungeonLobby_subTitle, and for a raid or chaos raid (groups 2 and 3) the web guide button moved right of
-    /// the title. The button stays hidden: BindWebGuideButton hides it without a WebGuideTable row for the dialog's type name (none on the
+    /// the title. The button's visibility is BindWebGuideButton's: hidden without a WebGuideTable row for the dialog's type name (none on the
     /// KMS or NA data), and this function never shows it.
     /// </summary>
     public override void OnLoadComplete()
@@ -52,7 +52,7 @@ public sealed class DungeonLobbyController : UiController
         var web = Host.Child("m_webGuideButton");
         var title = Host.Child("m_title");
         if (web == null || title == null) { Host.RT.NoteMissing("dungeon lobby: m_webGuideButton or m_title"); return; }
-        Host.SetVisible(web, false);                                    // BindWebGuideButton (uidialog.cpp:1005): no WebGuideTable row for the lobby, hidden
+        BindWebGuideButton("m_webGuideButton");                         // FUN_1419260d0(name, 0), uidungeonlobby.cpp:83
         var room = Model.Tables.DungeonRooms.GetRoom((uint)RoomId);
         if (room == null) return;
         string group = room.GroupType > 0 && room.GroupType < AchieveController.DungeonGroupKeys.Length
@@ -68,6 +68,7 @@ public sealed class DungeonLobbyController : UiController
             x += TextWidth(title) / 2.0 + WebGuideOffset;
             Host.Set(web, "x", x); Host.Set(web, "y", y);
         }
+        else Host.SetVisible(web, false);   // m_pWebGuideButton->vfunc_4(false), uidungeonlobby.cpp:113
     }
 
     void SetText(object clip, string text) { if (Field(clip) is { } f) Host.Set(f, "text", text); }

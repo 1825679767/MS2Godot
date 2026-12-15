@@ -38,11 +38,6 @@ public sealed class TimerDialogController : UiController, IRoomTimerWindow
     uint lastCheck;                       // m_tick's m_nLast (Unk_IntervalTimer::Check @0x140268870: 0 is due at once)
     bool closingNow;
 
-    public TimerDialogController()
-    {
-        Unloaded += OnUnload;
-    }
-
     /// <summary>The text the movie was given last and through which call, for checks.</summary>
     public string ShownTime { get; private set; } = "";
     public string LastTimeCall { get; private set; } = "";
@@ -151,7 +146,7 @@ public sealed class TimerDialogController : UiController, IRoomTimerWindow
     }
 
     /// <summary>vfunc_26 (@0x141b26a80): UIDialog's, then the effect stopped and the shown time and reset cleared.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         StopEffect();
         shownMin = shownSec = 0;

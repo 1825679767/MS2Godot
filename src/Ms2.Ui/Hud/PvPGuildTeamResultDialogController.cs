@@ -70,14 +70,12 @@ public sealed class PvPGuildTeamResultDialogController : UiController
     public Guild A { get; private set; } = new();
     public Guild B { get; private set; } = new();
 
-    public PvPGuildTeamResultDialogController() { Unloaded += OnUnload; }
-
     /// <summary>Whether the movie is loaded: vfunc_26 runs once per loaded movie. The client's vfunc_26 also runs for a movie that
     /// unloads before its load completed; ours sends nothing then.</summary>
     bool loaded;
 
     /// <summary>vfunc_26 (the unload): a guild battle's result sends Pvp 0x68.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         if (!loaded) return;
         loaded = false;

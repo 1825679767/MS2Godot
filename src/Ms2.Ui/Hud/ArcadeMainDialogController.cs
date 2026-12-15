@@ -162,7 +162,7 @@ public sealed class ArcadeMainDialogController : UiController
 
     /// <summary>vfunc_26 (@0x140ef6750): UIDialog's, then the buttons, rank view, empty view and enter dropped. The worker, the
     /// region, the scores, the boards, the selection and the request tick stay with the dialog object.</summary>
-    public void OnUnload()
+    protected internal override void OnUnload()
     {
         for (int i = 0; i < GameCount; i++) buttons[i] = null;
         rankView = emptyView = enter = null;

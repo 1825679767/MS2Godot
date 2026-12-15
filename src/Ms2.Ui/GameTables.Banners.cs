@@ -20,4 +20,15 @@ public sealed partial class GameTables
 
     /// <summary>Client::Constants RegistUgcDistance (default 225; actionkeyobject.cpp:1768).</summary>
     public float RegistUgcDistance => packs != null ? FeatureElements.Constants(packs).Float("RegistUgcDistance", 225f) : 225f;
+
+    WebGuideTable webGuides;
+
+    /// <summary>TSingleton&lt;WebGuideTable&gt; (<c>Table/WebGuide.xml</c>; webguide.cpp @0x141b81bd0); empty without packs.</summary>
+    public WebGuideTable WebGuides => webGuides ??= packs != null ? new WebGuideTable(packs) : WebGuideTable.Empty;
+
+    /// <summary>Tests: tables with no packs but the given web guide table.</summary>
+    internal static GameTables WithWebGuides(WebGuideTable table) => new() { webGuides = table };
+
+    /// <summary>Tests: these tables (own copy, not the shared one) with the given web guide table instead of the data's.</summary>
+    internal GameTables ReplaceWebGuides(WebGuideTable table) { webGuides = table; return this; }
 }

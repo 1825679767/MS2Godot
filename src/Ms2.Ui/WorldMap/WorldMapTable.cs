@@ -24,7 +24,6 @@ public sealed class WorldMapTable
         public int World;               // m_38
         public string NormalImage = "", SealedImage = "";   // m_40, m_48
         public uint Distance;           // m_50 to the current tile (BuildWorldTiles)
-        public int ShadowGate, ShadowGateField;   // m_54, m_58
         public int NameAlign;           // m_5c
         public string NameMovie = "";   // m_60 "tagMovie"
         public int NameOffsetX, NameOffsetY;      // m_68, m_6c
@@ -172,7 +171,7 @@ public sealed class WorldMapTable
                 tile.TileType = Int(m, "tileType");
                 tile.Dungeon = (uint)Int(m, "dungeon"); tile.Quest = (uint)Int(m, "quest");
                 tile.CustomContinent = (string)m.Attribute("customContinent") ?? "";
-                // the shadow gate (an npc of kind 0x55 with a CJobConditionTable move field) is not read here
+                // the shadow gate (m_54/m_58, worldmapmanager.cpp:451-473) needs the npc tables: WorldMapController.TileShadowGate
                 tile.X += adjustX; tile.Y += adjustY;
                 tile.NormalImage = string.Format(CultureInfo.InvariantCulture, "{0}{1:D8}.png", tilePath, tile.FieldId);
                 tile.SealedImage = string.Format(CultureInfo.InvariantCulture, "{0}G_{1:D8}.png", tilePath, tile.FieldId);
