@@ -18,7 +18,8 @@ public sealed class JobConditionTable
     /// <param name="available">IsElementAvailable on each &lt;condition&gt; row.</param>
     public JobConditionTable(XDocument doc, Func<XElement, bool> available)
     {
-        foreach (var e in doc?.Root?.Elements("condition") ?? Enumerable.Empty<XElement>())
+        if (doc?.Root?.Name.LocalName != "ms2") return;   // LoadFile: the root must be <ms2> (jobconditiontable.cpp:67)
+        foreach (var e in doc.Root.Elements("condition"))
         {
             if (!available(e)) continue;
             int npc = Int(e, "npcID", 0);

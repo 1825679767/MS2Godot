@@ -454,8 +454,8 @@ public sealed partial class GameTables
         // CFishingTable::LoadSpots (fishsimultedata.cpp:331) and CMasteryTable::LoadMastery (masterytable.cpp:173)
         XDocument Xml(string path) => packs.Exists("Xml", path) ? GameStrings.Parse(packs.Read("Xml", path)) : null;
         r.Fishing = new FishingSpots(Xml("table/fishingspot.xml"), Xml("table/mastery.xml"), e => FeatureElements.IsAvailable(packs, e));
-        // CJobConditionTable::Load (@0x140636000): GetXmlPath("Table", "jobConditionTable.xml")
-        r.JobConditions = new JobConditionTable(Xml("table/jobconditiontable.xml"), e => FeatureElements.IsAvailable(packs, e));
+        // CJobConditionTable::Load (@0x140636000, jobconditiontable.cpp:58): GetXmlPath("Table", "jobConditionTable.xml"), the locale folder first
+        r.JobConditions = new JobConditionTable(Xml(TablePath.Resolve(packs, "jobConditionTable.xml") ?? "table/jobconditiontable.xml"), e => FeatureElements.IsAvailable(packs, e));
         // CFameTable::Load (famegradedata.cpp): GetXmlPath("Table", "fameLimit.xml"), "fame.xml", "fameLog.xml" and "fameDef.xml"
         r.Fame = new FameTable(Xml("table/famedef.xml"), Xml("table/fame.xml"), Xml("table/famelog.xml"), Xml("table/famelimit.xml"),
             e => FeatureElements.IsAvailable(packs, e));

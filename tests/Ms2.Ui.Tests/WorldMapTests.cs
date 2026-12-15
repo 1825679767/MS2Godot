@@ -578,12 +578,14 @@ public partial class WorldMapTests
         Assert.That(WorldMapController.ShadowGateMove(0x52, names.JobConditions, any.Id), Is.EqualTo(0u), "any other kind has no gate");
         Assert.That(WorldMapController.ShadowGateMove(0x55, names.JobConditions, int.MaxValue), Is.EqualTo(0u), "a kind 0x55 npc without a row has none");
         // a row's later duplicate replaces, a missing attribute keeps the default (m_map.SetAt, ctor 0 / 0 / 200)
-        var doc = System.Xml.Linq.XDocument.Parse("<x><condition npcID='7' moveFieldID='5'/><condition npcID='7' moveFieldID='9' movePortalID='2' jobCode='10'/><condition npcID='0' moveFieldID='1'/></x>");
+        var doc = System.Xml.Linq.XDocument.Parse("<ms2><condition npcID='7' moveFieldID='5'/><condition npcID='7' moveFieldID='9' movePortalID='2' jobCode='10'/><condition npcID='0' moveFieldID='1'/></ms2>");
         var t = new JobConditionTable(doc, _ => true);
         Assert.That(t.Count, Is.EqualTo(1), "an npcID 0 row is dropped");
         Assert.That(t.GetData(7), Is.EqualTo(new JobConditionTable.NpcJobData(9, 2, 10)));
-        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<x><condition npcID='7'/></x>"), _ => true).GetData(7),
+        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<ms2><condition npcID='7'/></ms2>"), _ => true).GetData(7),
             Is.EqualTo(new JobConditionTable.NpcJobData(0, 0, 200)));
+        // LoadFile wants the <ms2> root (jobconditiontable.cpp:67): any other root loads no row
+        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<x><condition npcID='7' moveFieldID='5'/></x>"), _ => true).Count, Is.EqualTo(0));
         // with no npc of kind 0x55 in the data, no tile carries a gate line
         var (_, c, rt) = Load();
         if (!npcs.Rows.Any(r => r.Kind == 0x55))
