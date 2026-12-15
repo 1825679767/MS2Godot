@@ -25,6 +25,9 @@ namespace Ms2Godot.Net;
 ///              checks: at least one cell is kept.
 /// housestate[:tag]  logs the own state, the trigger editor, each label head (cell, colour, shown, visible), each animated
 ///              function cube actor (cell, sequence, upright), the balls and the object counts.
+/// setsfx:item:want  the set and house effects at the item's cube (the cell placefree kept, else the first placed one):
+///              logs the kept set effect, the house effect and the actor sequence its set played; want set / house / none
+///              checks a set effect / a house effect / neither is kept; any other want is the sequence the set played.
 /// editorclose  the trigger editor's close (the dialog's vfunc_67: FunctionCube mode 7), then the housestate line.
 /// ballwatch:s  logs each ball's place and speed once a second for s seconds; checks: every ball comes to rest.
 /// ballkick     the pc stands 80 off the nearest ball, faces it and attacks: a skill hit kicks a ball.
@@ -58,6 +61,7 @@ public partial class LiveSession
         if (step == "ownplot") { await OwnPlotStep(step, hud, frames, check); return true; }
         if (step == "keptcells:on" || step == "keptcells:gone") { KeptCellsStep(step, shot, check); return true; }
         if (step == "housestate" || step.StartsWith("housestate:", StringComparison.Ordinal)) { LogHouseState(step); return true; }
+        if (step.StartsWith("setsfx:", StringComparison.Ordinal)) { SetsFxStep(step, check); return true; }
         if (step.StartsWith("ballwatch:", StringComparison.Ordinal)) { await BallWatchStep(step, frames, check); return true; }
         if (step == "editorclose") { TriggerEditor.Close(); await frames(60); LogHouseState(step); shot("editorclose.png"); return true; }
         if (step == "ballkick") { await BallKickStep(hud, frames); return true; }
@@ -562,6 +566,18 @@ public partial class LiveSession
         shot($"removeat_{itemId}.png");
         SendCraftModeOff();
         await until(() => !CubeCraft.InCubeMode, 60 * 5); await frames(30);
+    }
+
+    void SetsFxStep(string step, Action<string, bool> check)
+    {
+        var a = step["setsfx:".Length..].Split(':');
+        int itemId = int.Parse(a[0]);
+        var placed = (player?.GetParent() as Field)?.PlacedCubes;
+        if (HousingCellOf(itemId) is not { } c || placed == null) { check($"{step}: a cube of item {itemId}", false); return; }
+        string got = placed.SetsScripted(Ms2.Ui.CubeCell.Key(c.X, c.Y, c.Z));
+        GD.Print($"live: housing {step}: cell ({c.X},{c.Y},{c.Z}) {got}");
+        bool set = !got.StartsWith("set 0 ", StringComparison.Ordinal), house = !got.Contains(" house 0 ", StringComparison.Ordinal);
+        check($"{step}: {got}", a[1] switch { "set" => set, "house" => house, "none" => !set && !house, _ => got.EndsWith(" seq " + a[1], StringComparison.Ordinal) });
     }
 
     void LogHouseState(string tag)
