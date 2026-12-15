@@ -797,7 +797,7 @@ public partial class As3View : Node2D
     {
         switch (o)
         {
-            case AsShape sh when sh.GraphicsOrNull is { HasDrawing: true } g: return new GraphicsNode(g);
+            case AsShape sh when sh.GraphicsOrNull is { HasDrawing: true } g: return new GraphicsNode(g, BitmapFill);
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null: return new ShapeNode(Scope(o.Scope), o.Symbol, sn);
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
             case AsTextField tf: return new FieldNode(tf, assets);
@@ -808,7 +808,7 @@ public partial class As3View : Node2D
                 // an image resource placed on a timeline (Player.Instantiate): its atlas region at its own size
                 return Scope(isc).Bitmap(ib.bitmapData.ImageId) is { } r
                     ? new Sprite2D { Texture = r.Tex, Centered = false, RegionEnabled = true, RegionRect = r.Region } : null;
-            case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2);
+            case AsSprite sp when sp.GraphicsOrNull is { HasDrawing: true } g2: return new GraphicsNode(g2, BitmapFill);
             default: return null;
         }
     }
@@ -838,6 +838,21 @@ public partial class As3View : Node2D
 
     /// <summary>A blend material's mode as <see cref="ColorMapState.Material"/> takes it (0: none).</summary>
     static int BlendIndex(Material blend) => blend != null && blendIndex.TryGetValue(blend, out var i) ? i : 0;
+
+    /// <summary>
+    /// The texture a drawing's bitmap fill samples and the part of it that is the bitmap (texture UVs): a loaded image
+    /// whole, a library image its atlas region.
+    /// </summary>
+    (Texture2D Tex, Rect2 Uv)? BitmapFill(AsBitmapData d)
+    {
+        if (d.Source is string url) return ResolveImage(url) is { } t ? (t, new Rect2(0, 0, 1, 1)) : null;
+        if (d.ImageScope is { } isc && Scope(isc).Bitmap(d.ImageId) is { } r)
+        {
+            var s = r.Tex.GetSize();
+            return (r.Tex, new Rect2(r.Region.Position / s, r.Region.Size / s));
+        }
+        return null;
+    }
 
     static Vector2 Fit(Texture2D t, AsBitmapData d)
     {
@@ -1486,7 +1501,7 @@ public partial class MaskShape : Node2D
             var q = mesh.Points;
             foreach (var part in mesh.Parts)
             {
-                if (part.Stroke || (part.Argb >> 24) == 0) continue;
+                if (part.Stroke || !part.Drawn) continue;
                 if (part.Count == 6 && MeshBox(q, part.First) is { } r) { list.Add(PlainBox(r)); continue; }
                 for (int t = part.First; t + 2 < part.First + part.Count; t += 3)
                 {
@@ -1523,22 +1538,70 @@ public partial class MaskShape : Node2D
 /// A drawing made by ActionScript through flash.display.Graphics: its mesh (<see cref="Ms2.Avm2.Flash.Drawing.Mesh"/>),
 /// fills as triangle arrays and strokes as polylines, in the client's layer order. The arrays are made when the drawing
 /// changes and kept, so a static drawing is tessellated and copied once.
-/// <para>STILL-OPEN: stroke caps and joins are Godot's (butt ends, no miter); strokes do not take part in a mask.</para>
+/// <para>A gradient fill samples the texture the client's renderer makes for it (GradientImage::Decode @0x1425e68e0,
+/// clamped and filtered) at the fill's image matrix, and a bitmap fill samples its bitmap the same way (the renderer's
+/// FillData for a complex fill, ShapeMeshProvider::GetFillData, sfr_render_03d.cpp:1420). A complex fill with neither
+/// a gradient nor a bitmap draws nothing (the client would read a null image there).</para>
+/// <para>STILL-OPEN: stroke caps and joins are Godot's (butt ends, no miter); strokes do not take part in a mask. A
+/// gradient stroke takes the gradient's colour at each point, blended along the segment, not per pixel. The node
+/// samples every texture with one mode, the first bitmap fill's (a gradient's clamp and filter otherwise), and a bitmap
+/// in an atlas region does not repeat inside its region. No client movie draws a bitmap fill or a gradient stroke.</para>
 /// </summary>
 public partial class GraphicsNode : Node2D
 {
     readonly AsGraphics g;
-    public GraphicsNode(AsGraphics g) { this.g = g; }
+    readonly Func<AsBitmapData, (Texture2D Tex, Rect2 Uv)?> bitmaps;
+    public GraphicsNode(AsGraphics g, Func<AsBitmapData, (Texture2D Tex, Rect2 Uv)?> bitmaps = null) { this.g = g; this.bitmaps = bitmaps; }
     /// <summary>MS2_PERF_SYNCCHECK: what the last draw drew (the sync check scene compares a view's history with a fresh build).</summary>
     public string DrawnKey { get; private set; }
     int drawn = -1;
     DrawingMesh built;
     Vector2[][] partPoints = Array.Empty<Vector2[]>();
     Color[][] partColors = Array.Empty<Color[]>();
+    Vector2[][] partUvs = Array.Empty<Vector2[]>();
+    Rid[] partTex = Array.Empty<Rid>();
     static readonly int[] noIndices = Array.Empty<int>();
+
+    /// <summary>A gradient's decoded texture, its image and its texels (RGBA rows), kept while the drawing still uses the
+    /// gradient; a redraw that changes a gradient decodes into a texture of the same size the last build no longer uses.</summary>
+    sealed record GradientTex(ImageTexture Tex, Image Img, byte[] Texels, int W, int H);
+    readonly GradientTextures<GradientTex> gradients = new();
+    static readonly byte[] ramp = new byte[256 * 4];
+    static readonly Action<GradientTex> dispose = t => { t.Tex.Dispose(); t.Img.Dispose(); };
 
     /// <summary>Queues a draw when the drawing changed since the last one.</summary>
     public void RedrawIfChanged() { if (g.Drawing.Version != drawn) QueueRedraw(); }
+
+    static Color Argb(uint c) => new(((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f, (c >> 24) / 255f);
+
+    GradientTex Gradient(GradientData gd)
+    {
+        if (gradients.TryGet(gd, out var t)) return t;
+        var (w, h) = gd.ImageSize;
+        if (gradients.TakeFree(w, h, out t))
+        {
+            gd.Decode(t.Texels, ramp);
+            t.Img.SetData(w, h, false, Image.Format.Rgba8, t.Texels);
+            t.Tex.Update(t.Img);
+        }
+        else
+        {
+            var texels = new byte[w * h * 4];
+            gd.Decode(texels, ramp);
+            var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, texels);
+            t = new GradientTex(ImageTexture.CreateFromImage(img), img, texels, w, h);
+        }
+        gradients.Add(gd, w, h, t);
+        return t;
+    }
+
+    /// <summary>Out of the scene the gradient textures are freed; back in, the drawing is built again.</summary>
+    public override void _ExitTree()
+    {
+        gradients.Clear(dispose);
+        built = null;
+        drawn = -1;
+    }
 
     void Build(DrawingMesh mesh)
     {
@@ -1546,17 +1609,83 @@ public partial class GraphicsNode : Node2D
         var parts = mesh.Parts;
         partPoints = new Vector2[parts.Length][];
         partColors = new Color[parts.Length][];
+        partUvs = new Vector2[parts.Length][];
+        partTex = new Rid[parts.Length];
+        // the gradients drawn again keep their textures; the others' textures are free for the changed ones
+        foreach (var part in parts)
+            if (part.Fill?.Gradient is { } gd) gradients.Claim(gd);
+        gradients.Release();
+        bool moded = false;
         for (int p = 0; p < parts.Length; p++)
         {
             var part = parts[p];
             var pts = new Vector2[part.Count];
             for (int i = 0; i < pts.Length; i++) pts[i] = new Vector2(mesh.Points[2 * (part.First + i)], mesh.Points[2 * (part.First + i) + 1]);
             partPoints[p] = pts;
-            uint c = part.Argb;
-            var col = new Color(((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f, (c >> 24) / 255f);
+            if (part.Fill is { } fill)
+            {
+                BuildComplex(p, part, fill, ref moded);
+                continue;
+            }
+            var col = Argb(part.Argb);
             if (part.Stroke) partColors[p] = new[] { col };
             else { var cs = new Color[pts.Length]; Array.Fill(cs, col); partColors[p] = cs; }
         }
+        // the free textures no changed gradient took are dropped
+        gradients.End(dispose);
+        if (gradients.Count > 0 && !moded) { TextureFilter = TextureFilterEnum.Linear; TextureRepeat = TextureRepeatEnum.Disabled; }
+    }
+
+    /// <summary>A gradient or bitmap part: its texture and the image matrix at each point (the matrix takes twips).</summary>
+    void BuildComplex(int p, DrawingMesh.Part part, ComplexFill fill, ref bool moded)
+    {
+        var pts = partPoints[p];
+        var cs = new Color[pts.Length];
+        if (fill.Gradient is { } gd)
+        {
+            var t = Gradient(gd);
+            partTex[p] = t.Tex.GetRid();
+            if (part.Stroke)
+            {
+                // the texel under each point (a linear gradient's texture is one row)
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    var (u, v) = fill.Apply(pts[i].X * 20, pts[i].Y * 20);
+                    int x = Math.Clamp((int)MathF.Floor(u * t.W), 0, t.W - 1), y = Math.Clamp((int)MathF.Floor(v * t.H), 0, t.H - 1);
+                    int o = (y * t.W + x) * 4;
+                    cs[i] = new Color(t.Texels[o] / 255f, t.Texels[o + 1] / 255f, t.Texels[o + 2] / 255f, t.Texels[o + 3] / 255f);
+                }
+                partColors[p] = cs;
+                return;
+            }
+            Uvs(p, fill, 1, 1, new Rect2(0, 0, 1, 1));
+        }
+        else if (fill.Image is { } bmp && !part.Stroke && bmp.width > 0 && bmp.height > 0 && bitmaps?.Invoke(bmp) is { } b)
+        {
+            partTex[p] = b.Tex.GetRid();
+            Uvs(p, fill, 1f / bmp.width, 1f / bmp.height, b.Uv);
+            if (!moded)
+            {
+                moded = true;
+                TextureFilter = fill.Smooth ? TextureFilterEnum.Linear : TextureFilterEnum.Nearest;
+                TextureRepeat = fill.Repeat ? TextureRepeatEnum.Enabled : TextureRepeatEnum.Disabled;
+            }
+        }
+        else return;
+        Array.Fill(cs, Colors.White);
+        partColors[p] = cs;
+    }
+
+    void Uvs(int p, ComplexFill fill, float su, float sv, Rect2 uv)
+    {
+        var pts = partPoints[p];
+        var uvs = new Vector2[pts.Length];
+        for (int i = 0; i < pts.Length; i++)
+        {
+            var (u, v) = fill.Apply(pts[i].X * 20, pts[i].Y * 20);
+            uvs[i] = new Vector2(uv.Position.X + u * su * uv.Size.X, uv.Position.Y + v * sv * uv.Size.Y);
+        }
+        partUvs[p] = uvs;
     }
 
     public override void _Draw()
@@ -1569,12 +1698,17 @@ public partial class GraphicsNode : Node2D
         for (int p = 0; p < parts.Length; p++)
         {
             var part = parts[p];
-            if ((part.Argb >> 24) == 0) continue;
+            if (!part.Drawn || partColors[p] == null) continue;
             if (part.Stroke)
             {
                 // under a pixel the client draws a hairline
-                if (partPoints[p].Length >= 2) DrawPolyline(partPoints[p], partColors[p][0], part.Width < 1 ? -1 : part.Width);
+                if (partPoints[p].Length < 2) continue;
+                float w = part.Width < 1 ? -1 : part.Width;
+                if (part.Fill != null) DrawPolylineColors(partPoints[p], partColors[p], w);
+                else DrawPolyline(partPoints[p], partColors[p][0], w);
             }
+            else if (part.Fill != null)
+                RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), noIndices, partPoints[p], partColors[p], partUvs[p], texture: partTex[p]);
             else RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), noIndices, partPoints[p], partColors[p]);
         }
     }
