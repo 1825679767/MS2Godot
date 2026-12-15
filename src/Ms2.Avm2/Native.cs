@@ -101,7 +101,7 @@ public sealed partial class Runtime
             }
             if (asAt == null || mi.IsSpecialName) continue;
             var name = asAt.Name ?? mi.Name;
-            var impl = new NativeMethod(at.Name + "/" + name, Caller(t, sig, at.Name, out var one), one);
+            var impl = new NativeMethod(at.Name + "/" + name, Caller(t, sig, at.Name, out var one), one, keepsNoArgs: true);
             var table = mi.IsStatic ? c.Traits : c.InstanceTraits;
             table.Set(new Binding { Ns = Ns.Public, Local = name, Kind = BindingKind.Method, Method = impl });
         }

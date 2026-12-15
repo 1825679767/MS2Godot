@@ -23,8 +23,13 @@ public sealed class NativeMethod : MethodImpl
     readonly Func<object, object, object> fn1;
     /// <summary>The same call for exactly two arguments, without an array (null: <see cref="Invoke2"/> makes one).</summary>
     readonly Func<object, object, object, object> fn2;
-    public NativeMethod(string name, Func<object, object[], object> fn, Func<object, object, object> fn1 = null, Func<object, object, object, object> fn2 = null)
-    { Name = name; this.fn = fn; this.fn1 = fn1; this.fn2 = fn2; }
+    /// <summary>Whether <see cref="fn"/> only reads its argument array while it runs (a flash class member's caller, which
+    /// coerces the values into the member's own parameters): three arguments then go in a reused array.</summary>
+    readonly bool keepsNoArgs;
+    [ThreadStatic] static object[][] threes;
+    [ThreadStatic] static int threeDepth;
+    public NativeMethod(string name, Func<object, object[], object> fn, Func<object, object, object> fn1 = null, Func<object, object, object, object> fn2 = null, bool keepsNoArgs = false)
+    { Name = name; this.fn = fn; this.fn1 = fn1; this.fn2 = fn2; this.keepsNoArgs = keepsNoArgs; }
     /// <summary>Sees every native call on this thread before it runs (the equivalence tests trace the interpreter and the
     /// compiled code; per thread, so a test's observer never sees another thread's movies).</summary>
     [ThreadStatic] public static Action<NativeMethod, object, object[]> Observer;
@@ -37,6 +42,19 @@ public sealed class NativeMethod : MethodImpl
         fn1 != null && Observer == null ? fn1(self, arg) : Invoke(self, new[] { arg });
     public override object Invoke2(object self, object a0, object a1) =>
         fn2 != null && Observer == null ? fn2(self, a0, a1) : Invoke(self, new[] { a0, a1 });
+    /// <summary><see cref="Invoke2"/> with three arguments: a reused array per call depth when the call keeps none
+    /// (an observer sees a new one, as it may keep it).</summary>
+    public override object Invoke3(object self, object a0, object a1, object a2)
+    {
+        if (!keepsNoArgs || Observer != null) return Invoke(self, new[] { a0, a1, a2 });
+        int d = threeDepth;
+        threes ??= new object[8][];
+        if (d == threes.Length) Array.Resize(ref threes, d * 2);
+        var a = threes[d] ??= new object[3];
+        a[0] = a0; a[1] = a1; a[2] = a2; threeDepth = d + 1;
+        try { return fn(self, a); }
+        finally { a[0] = null; a[1] = null; a[2] = null; threeDepth = d; }
+    }
 }
 
 /// <summary>Any AS3 object: traits of its class (slots, methods, accessors), dynamic properties and the prototype chain.</summary>

@@ -276,7 +276,7 @@ public static class Interp
                         {
                             var a = Args(B[at]); var nm = RName(A[at], out var key, out var hk); var obj = Pop();
                             var c = rt.GetProperty(obj, nm, key, hk);
-                            Push(rt.Construct(c, a, Qual(nm)));
+                            Push(c is AsClass or AsFunction ? rt.Construct(c, a) : rt.Construct(c, a, Qual(nm)));
                             break;
                         }
                         case 0x53: // applytype
