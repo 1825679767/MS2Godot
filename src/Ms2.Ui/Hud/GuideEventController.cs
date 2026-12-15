@@ -155,16 +155,17 @@ public sealed class GuideEventController : UiController, IGuideEventPane
 
     /// <summary>vfunc_3 (@0x1419599a0, uiguideeventarrow.cpp:104), leaving the game scene / field: FUN_1422dc080 unloads the
     /// movie, so whatever it showed goes whatever its frame. Here the movie is kept and put back as a fresh load has it: the
-    /// text tip removed, the summary and the tutorial emptied and hidden. Not through isShowing: GuideTutorial.isShowing (the
-    /// summary's too) is only the "show" label of the opening frames, so a panel left up reads not showing (a dungeon's
-    /// trigger summary stayed after the leave). The queue is dropped, and the loop effect stops.</summary>
+    /// text tip removed, the summary and the tutorial emptied, sent to their "hide" labels (the movie's hideSummary and
+    /// hideTutorial) and hidden. Not gated on isShowing: GuideTutorial.isShowing (the summary's too) is only the "show" label
+    /// of the opening frames, so a panel left up reads not showing (a dungeon's trigger summary stayed after the leave). The
+    /// queue is dropped, and the loop effect stops.</summary>
     public void Hide()
     {
         if (Loaded)
         {
             Host.Invoke("removeTextTip");
-            ClearPanel(summary);
-            ClearPanel(tutorial);
+            if (summary != null) { Host.Invoke("hideSummary"); Host.SetVisible(summary, false); }
+            if (tutorial != null) { Host.Invoke("hideTutorial"); Host.SetVisible(tutorial, false); }
         }
         tip = 0;
         tipQueue.Clear();
@@ -175,13 +176,6 @@ public sealed class GuideEventController : UiController, IGuideEventPane
             StopLoopEffect?.Invoke(loopEffect);
             loopEffect = 0;
         }
-    }
-
-    void ClearPanel(object panel)
-    {
-        if (panel == null) return;
-        Host.Invoke(panel, "clearContents");
-        Host.SetVisible(panel, false);
     }
 
     // ---- the summary ----------------------------------------------------------------------------------------------
