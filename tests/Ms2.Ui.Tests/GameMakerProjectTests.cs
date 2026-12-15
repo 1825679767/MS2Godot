@@ -77,6 +77,12 @@ public class GameMakerProjectTests
         }
 
         public object Button(string label, int nth = 0) => Part("export_btn_type_a", label, nth);
+        public IEnumerable<string> Texts()
+        {
+            for (int i = 0, n = Rt.ToInt32(H.Get(H.Entity, "numChildren")); i < n; i++)
+                if (H.Invoke(H.Entity, "getChildAt", (double)i) is AsDisplayObject ch && ch.Class.Name == "export_label_title")
+                    yield return Rt.ToString(H.Get(ch, "text"));
+        }
         // The movie's buttons ignore a click that follows another too soon (on the player's clock, as a user's clicks are apart).
         public void Click(object b)
         {
@@ -603,6 +609,24 @@ public class GameMakerProjectTests
         rig.Sent.Clear();
         rig.Click(rig.Button("Start"));
         Assert.That(rig.Sent.OfType<UgdStartRequest>(), Is.Empty);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void APlayedEntryDropsTheOldHeldProjectBeforeTheListReply(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.Click(rig.Button("Load"));   // the list shows project 7 as held
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        Assert.That(rig.Texts().Count(t => t.StartsWith("> ")), Is.EqualTo(1));
+        rig.C.OnPlayed("Maze Run");      // no list reply yet
+        Assert.That(rig.C.HeldId, Is.EqualTo(0), "the room no longer holds project 7");
+        Assert.That(rig.C.HoldsProject, Is.True);
+        Assert.That(rig.Texts().Any(t => t.StartsWith("> ")), Is.False, "no row is marked held");
+        rig.Sent.Clear();
+        Assert.That(rig.C.SaveScript("a=1"u8.ToArray()), Is.False);
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty, "a save never lands in the old project");
     }
 
     [TestCaseSource(nameof(Sets))]

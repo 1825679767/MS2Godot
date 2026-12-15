@@ -412,6 +412,8 @@ public sealed class GameMakerMainDialogController : UiController
     /// script stopped. The title takes the entry's name and Start runs it; the list answer that follows holds the copy as id 0.</summary>
     public void OnPlayed(string name)
     {
+        // the room now holds the entry's copy: the old project id goes at once, not when the list answers
+        HeldId = 0;
         playing = true;
         playedName = name ?? "";
         heldName = playedName;
@@ -419,6 +421,7 @@ public sealed class GameMakerMainDialogController : UiController
         CubesUnsaved = false;
         RequestList(quiet: true);
         RefreshState();
+        Rebuild();
     }
 
     void StartScript()
