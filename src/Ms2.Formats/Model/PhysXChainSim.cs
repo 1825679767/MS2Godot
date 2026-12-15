@@ -444,15 +444,16 @@ public sealed class PhysXChainSim
 
     /// <summary>The share of an angular error past a limit (<see cref="LimitBias"/>) or off a locked axis (<see cref="LockBias"/>)
     /// that a joint's rows turn back each substep, as a velocity bias error * share / h. Only on a joint whose angle projection
-    /// leaves an error (ProjectionAngle above 0): with a 0 threshold the projection cuts every overshoot, so the rows see none and
-    /// a push back would only add energy at every hit. INFERRED from the SDK 2.8.4 (no source line): five KMS and GMS2 hairs
-    /// author ProjectionAngle 5 rad, past any limit, so their angles are held by the solver alone; replayed on the same
-    /// kinematic paths under the SDK and under ours, these two shares give the SDK's swing past the cone and twist off a
-    /// locked axis on the short pigtail and the warrior hair (PhysXChainTests.AnUnprojectedJointTurnsBackAsTheSdks).</summary>
+    /// leaves an error (ProjectionAngle above 0, or a mode other than point min-dist, which cuts no angle): with a 0 threshold
+    /// the point projection cuts every overshoot, so the rows see none and a push back would only add energy at every hit.
+    /// INFERRED from the SDK 2.8.4 (no source line): five KMS and GMS2 hairs author ProjectionAngle 5 rad, past any limit, so
+    /// their angles are held by the solver alone; replayed on the same kinematic paths under the SDK and under ours, these two
+    /// shares give the SDK's swing past the cone and twist off a locked axis on the short pigtail and the warrior hair
+    /// (PhysXChainTests.AnUnprojectedJointTurnsBackAsTheSdks).</summary>
     const float LimitBias = 0.1f, LockBias = 0.7f;
 
     /// <summary>The joint's angular rows this substep: a locked swing or twist holds still; a limit near or past its bound
-    /// stops a turn past it. On a joint with an angle threshold, both turn an error left by the projection back.</summary>
+    /// stops a turn past it. Where the projection leaves an angle error, both turn it back.</summary>
     void Rows(int i, int p, bool pd, float h)
     {
         var body = b[i];
@@ -461,7 +462,9 @@ public sealed class PhysXChainSim
         var fy = Vector3.Transform(Vector3.UnitY, frame);
         var fz = Vector3.Transform(Vector3.UnitZ, frame);
         bool lock1 = body.Swing1 <= 1e-6f, lock2 = body.Swing2 <= 1e-6f;
-        float back = body.ProjectionAngle > 0 ? LimitBias / h : 0, hold = body.ProjectionAngle > 0 ? LockBias / h : 0;
+        // the angle projection (point mode only) leaves an error with a threshold above 0, and every error in the other modes
+        bool angErr = body.ProjectionMode != 1 || body.ProjectionAngle > 0;
+        float back = angErr ? LimitBias / h : 0, hold = angErr ? LockBias / h : 0;
         bool free1 = body.Swing1 >= MathF.PI, free2 = body.Swing2 >= MathF.PI;
         if (lock1) AddRow(i, ref r, fy, -4 * MathF.Atan(ty) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
         if (lock2) AddRow(i, ref r, fz, -4 * MathF.Atan(tz) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);

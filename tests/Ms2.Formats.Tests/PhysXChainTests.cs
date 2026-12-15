@@ -649,6 +649,50 @@ public class PhysXChainTests
         Assert.That(diff, Is.LessThan(1e-4f));
     }
 
+    /// <summary>A joint whose projection mode cuts no angle (linear min-dist, or none) leaves every angle error to its rows,
+    /// as a point-mode joint with an angle threshold past any limit does, so they turn it back as that joint's rows do (no
+    /// shipped joint has either mode: a synthetic rod with a locked twist, blown past its cone).</summary>
+    [Test]
+    public void AJointWhoseModeCutsNoAngleTurnsBackAsAnUnprojectedOne()
+    {
+        static PhysXChainSim Rod(int mode, float angle)
+        {
+            var chain = new PhysXChain
+            {
+                Bodies =
+                [
+                    new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                    new PhysXChainBody { Parent = 0, Mass = 1, Tip = new Vector3(20, 0, 0), Com = new Vector3(10, 0, 0),
+                        InertiaDiag = new Vector3(400 * 0.01f / 12, 400f / 12, 400f / 12), RestLocal = Quaternion.Identity,
+                        SwingFrame = Quaternion.Identity, ChildFrame = Quaternion.Identity, Swing1 = 0.2f, Swing2 = 0.2f,
+                        Swing1Limited = true, Swing2Limited = true, TwistLow = 0, TwistHigh = 0,
+                        ProjectionMode = mode, ProjectionDistance = 0, ProjectionAngle = angle },
+                ],
+            };
+            var sim = new PhysXChainSim(chain);
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Reset();
+            return sim;
+        }
+        float Over(PhysXChainSim sim)
+        {
+            float sum = 0;
+            for (int k = 0; k < 120; k++)
+            {
+                Hold(sim, 1, 1f / 60, new Vector3(0, 20000, 0));
+                sum += PhysXChainSim.SwingOver(Vector3.Transform(Vector3.UnitX, sim.NodeRotation(1)), Quaternion.Identity, 0.2f, 0.2f);
+            }
+            return sum / 120;
+        }
+        float point = Over(Rod(1, 5)), linear = Over(Rod(2, 0)), none = Over(Rod(0, 0));
+        TestContext.Out.WriteLine($"mean swing past the cone: point mode angle 5 {point:G4}, linear angle 0 {linear:G4}, none {none:G4}");
+        Assert.That(point, Is.GreaterThan(1e-3f));
+        Assert.That(linear, Is.EqualTo(point).Within(0.05f * point));
+        // mode none pulls no pivot in either, so its rod sits a little further out; without the push back both modes stay
+        // about 12 times further past the cone (0.211 rad)
+        Assert.That(none, Is.LessThan(2 * point));
+    }
+
     /// <summary>A joint whose angle projection leaves its error (ProjectionAngle 5 rad, past any limit, which five hairs
     /// author) is held by its rows alone, and they turn it back past its cone and off its locked twist as the SDK 2.8.4 does.
     /// Each hair hangs on its rest pose and runs 8 s at 60 fps: a cape's gust along y (periods from a seeded draw) and a
