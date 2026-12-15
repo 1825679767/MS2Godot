@@ -649,6 +649,87 @@ public class PhysXChainTests
         Assert.That(diff, Is.LessThan(1e-4f));
     }
 
+    /// <summary>A joint whose angle projection leaves its error (ProjectionAngle 5 rad, past any limit, which five hairs
+    /// author) is held by its rows alone, and they turn it back past its cone and off its locked twist as the SDK 2.8.4 does.
+    /// Each hair hangs on its rest pose and runs 8 s at 60 fps: a cape's gust along y (periods from a seeded draw) and a
+    /// 350 units/s run along y from 2 s to 4 s, the same kinematic path through the SDK (PhysXChainSim.LimitBias).
+    /// SDK: the short pigtail's first joint swings 18.5° on average, at most 55.6°; the warrior hair's three locked twists
+    /// sit at a median 0.31, 0.12 and 0.05°, at most 10.6, 7.2 and 7.7°. Here 18.9° (53.6°), and 0.35, 0.29 and 0.29°
+    /// (10.0, 7.4 and 8.5°); without the push back 32.2° (80.4°), and 12.7, 2.5 and 15.9° (48.1, 27.9 and 32.1°).</summary>
+    [Test]
+    [GameData]
+    public void AnUnprojectedJointTurnsBackAsTheSdks()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (pig, pigTwist) = SwingAndTwist(packs, spec, "00200028_m_shortpigtailhair_p_a.nif");
+        var (war, warTwist) = SwingAndTwist(packs, spec, "10200074_m_warriorhair_p_a.nif");
+        static float Mean(float[] a) => a.Average();
+        static float Median(float[] a) { var c = (float[])a.Clone(); Array.Sort(c); return c[c.Length / 2]; }
+        foreach (var (name, sw, tw) in new[] { ("pigtail", pig, pigTwist), ("warrior", war, warTwist) })
+            for (int j = 0; j < sw.Length; j++)
+                TestContext.Out.WriteLine($"{DataSets.Name} {name} joint {j + 1}: swing mean {Mean(sw[j]):F2} max {sw[j].Max():F2}, twist median {Median(tw[j]):F2} max {tw[j].Max():F2}");
+        // the SDK's figures for the same run
+        Assert.That(Mean(pig[0]), Is.EqualTo(18.5f).Within(2f), "pigtail joint 1 mean swing");
+        Assert.That(pig[0].Max(), Is.EqualTo(55.6f).Within(5f), "pigtail joint 1 widest swing");
+        Assert.That(Mean(war[0]), Is.EqualTo(19.3f).Within(2f), "warrior joint 1 mean swing");
+        Assert.That(war[0].Max(), Is.EqualTo(40.8f).Within(5f), "warrior joint 1 widest swing");
+        float[] sdkTwistMax = { 10.6f, 7.2f, 7.7f };
+        for (int j = 0; j < 3; j++)
+        {
+            Assert.That(Median(warTwist[j]), Is.LessThan(1f), $"warrior joint {j + 1} median twist");
+            Assert.That(warTwist[j].Max(), Is.EqualTo(sdkTwistMax[j]).Within(2f), $"warrior joint {j + 1} widest twist");
+        }
+    }
+
+    /// <summary>Per dynamic joint, its swing and |twist| (degrees) at every frame of the run above.</summary>
+    static (float[][] Swing, float[][] Twist) SwingAndTwist(PackSet packs, NifSpec spec, string file)
+    {
+        var (md, chain) = Load(packs, spec, file);
+        var bodies = chain.Bodies;
+        int n = bodies.Length;
+        var kpos = new Vector3[n];
+        var krot = new Quaternion[n];
+        for (int i = 0; i < n; i++)
+            if (bodies[i].Kinematic)
+            {
+                var w = md.RootLocal.Compose(md.Bones[bodies[i].Bone].World);
+                kpos[i] = V(w.T);
+                krot[i] = Q(w.Rotation);
+            }
+        var sim = AtRest(md, chain);
+        var joints = Enumerable.Range(0, n).Where(i => !bodies[i].Kinematic).ToArray();
+        const int fps = 60, frames = 8 * fps;
+        var swing = joints.Select(_ => new float[frames]).ToArray();
+        var twist = joints.Select(_ => new float[frames]).ToArray();
+        var rnd = new Random(7);
+        float elapsed = 0, period = 0, dt = 1f / fps;
+        var off = Vector3.Zero;
+        for (int f = 0; f < frames; f++)
+        {
+            float t = f * dt;
+            if (t >= 2 && t < 4) off += Vector3.UnitY * (350 * dt);
+            if (!(elapsed < period)) { period = 0.7f + 0.4f * ((float)rnd.NextDouble() - 0.5f); elapsed = 0; }
+            float gust = 1500 * (1f / 60) * (1 - MathF.Cos(elapsed / period * 2 * MathF.PI));
+            elapsed += dt;
+            for (int i = 0; i < n; i++)
+                if (bodies[i].Kinematic) sim.SetKinematic(i, kpos[i] + off, krot[i]);
+            sim.Simulate(dt, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), new Vector3(0, gust * 100, 0));
+            for (int k = 0; k < joints.Length; k++)
+            {
+                var b = bodies[joints[k]];
+                var frame = Quaternion.Normalize(sim.NodeRotation(b.Parent) * b.SwingFrame);
+                var q = Quaternion.Conjugate(frame) * Quaternion.Normalize(sim.NodeRotation(joints[k]) * b.ChildFrame);
+                if (q.W < 0) q = -q;
+                float tl = MathF.Sqrt(q.X * q.X + q.W * q.W);
+                var tw = new Quaternion(q.X / tl, 0, 0, q.W / tl);
+                var sw = q * Quaternion.Conjugate(tw);
+                swing[k][f] = 2 * MathF.Acos(MathF.Min(1, MathF.Abs(sw.W))) / Deg;
+                twist[k][f] = MathF.Abs(2 * MathF.Atan2(tw.X, tw.W)) / Deg;
+            }
+        }
+        return (swing, twist);
+    }
+
     [Test]
     public void AParentCarriesItsChildsWind()
     {

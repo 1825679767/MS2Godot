@@ -22,7 +22,8 @@ namespace Ms2.Formats.Model;
 /// (<see cref="Project"/>; every worn joint is NX_JPM_POINT_MINDIST). Most joints carry 0 / 0, which puts the child's pivot
 /// on its parent's anchor and its turn inside the limits, whatever the error (most capes). Hair, tail and a few back items
 /// carry thresholds (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is
-/// left for the next substep's point block to pull back (<see cref="PointBias"/>).</item>
+/// left for the next substep's point block to pull back (<see cref="PointBias"/>) and the angular rows to turn back
+/// (<see cref="LimitBias"/>).</item>
 /// </list>
 /// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
 /// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.
@@ -437,12 +438,21 @@ public sealed class PhysXChainSim
         r++;
     }
 
-    /// <summary>The turn rate a limit row lets through toward its bound <paramref name="room"/> away: all of the room, none
-    /// once past it (the projection puts it back; a push back would add energy at every hit).</summary>
-    static float Bias(float room, float h) => room > 0 ? room / h : 0;
+    /// <summary>The turn rate a limit row lets through toward its bound <paramref name="room"/> away: all of the room; once
+    /// past it, a push back of <paramref name="back"/> (per second) times the overshoot.</summary>
+    static float Bias(float room, float h, float back) => room > 0 ? room / h : room * back;
+
+    /// <summary>The share of an angular error past a limit (<see cref="LimitBias"/>) or off a locked axis (<see cref="LockBias"/>)
+    /// that a joint's rows turn back each substep, as a velocity bias error * share / h. Only on a joint whose angle projection
+    /// leaves an error (ProjectionAngle above 0): with a 0 threshold the projection cuts every overshoot, so the rows see none and
+    /// a push back would only add energy at every hit. INFERRED from the SDK 2.8.4 (no source line): five KMS and GMS2 hairs
+    /// author ProjectionAngle 5 rad, past any limit, so their angles are held by the solver alone; replayed on the same
+    /// kinematic paths under the SDK and under ours, these two shares give the SDK's swing past the cone and twist off a
+    /// locked axis on the short pigtail and the warrior hair (PhysXChainTests.AnUnprojectedJointTurnsBackAsTheSdks).</summary>
+    const float LimitBias = 0.1f, LockBias = 0.7f;
 
     /// <summary>The joint's angular rows this substep: a locked swing or twist holds still; a limit near or past its bound
-    /// stops a turn past it.</summary>
+    /// stops a turn past it. On a joint with an angle threshold, both turn an error left by the projection back.</summary>
     void Rows(int i, int p, bool pd, float h)
     {
         var body = b[i];
@@ -451,9 +461,10 @@ public sealed class PhysXChainSim
         var fy = Vector3.Transform(Vector3.UnitY, frame);
         var fz = Vector3.Transform(Vector3.UnitZ, frame);
         bool lock1 = body.Swing1 <= 1e-6f, lock2 = body.Swing2 <= 1e-6f;
+        float back = body.ProjectionAngle > 0 ? LimitBias / h : 0, hold = body.ProjectionAngle > 0 ? LockBias / h : 0;
         bool free1 = body.Swing1 >= MathF.PI, free2 = body.Swing2 >= MathF.PI;
-        if (lock1) AddRow(i, ref r, fy, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
-        if (lock2) AddRow(i, ref r, fz, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock1) AddRow(i, ref r, fy, -4 * MathF.Atan(ty) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock2) AddRow(i, ref r, fz, -4 * MathF.Atan(tz) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
         if (lock1 != lock2)
         {
             // one swing locked: the other turns alone, up to its limit
@@ -462,7 +473,7 @@ public sealed class PhysXChainSim
             {
                 float a = 4 * MathF.Atan(MathF.Abs(t)), err = a - lim;
                 if (err > -LimitMargin)
-                    AddRow(i, ref r, (lock1 ? fz : fy) * MathF.Sign(t), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, (lock1 ? fz : fy) * MathF.Sign(t), Bias(-err, h, back), float.NegativeInfinity, 0, p, pd);
             }
         }
         else if (!lock1 && !(free1 && free2))
@@ -473,7 +484,7 @@ public sealed class PhysXChainSim
                 float lim = ConeRadius(ty, tz, tl, tan1[i], tan2[i]);
                 float err = 4 * (MathF.Atan(tl) - MathF.Atan(lim));
                 if (err > -LimitMargin)
-                    AddRow(i, ref r, Vector3.Normalize(fy * ty + fz * tz), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, Vector3.Normalize(fy * ty + fz * tz), Bias(-err, h, back), float.NegativeInfinity, 0, p, pd);
             }
         }
         // twist about the child frame's x
@@ -481,13 +492,13 @@ public sealed class PhysXChainSim
         {
             var ax = Vector3.Transform(Vector3.UnitX, Quaternion.Normalize(rot[i] * body.ChildFrame));
             if (body.TwistHigh - body.TwistLow <= 1e-6f)
-                AddRow(i, ref r, ax, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+                AddRow(i, ref r, ax, (0.5f * (body.TwistLow + body.TwistHigh) - twist) * hold, float.NegativeInfinity, float.PositiveInfinity, p, pd);
             else
             {
                 if (twist > body.TwistHigh - LimitMargin)
-                    AddRow(i, ref r, ax, Bias(body.TwistHigh - twist, h), float.NegativeInfinity, 0, p, pd);
+                    AddRow(i, ref r, ax, Bias(body.TwistHigh - twist, h, back), float.NegativeInfinity, 0, p, pd);
                 else if (twist < body.TwistLow + LimitMargin)
-                    AddRow(i, ref r, ax, -Bias(twist - body.TwistLow, h), 0, float.PositiveInfinity, p, pd);
+                    AddRow(i, ref r, ax, -Bias(twist - body.TwistLow, h, back), 0, float.PositiveInfinity, p, pd);
             }
         }
         rowCount[i] = r - 3 * i;
