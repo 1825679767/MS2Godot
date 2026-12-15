@@ -93,9 +93,16 @@ public partial class LiveSession
         if (!ensemble) check($"{step}: the bag refuses to destroy the playing score", destroy == 0 && box != null);
         GD.Print($"live: score {step}: closing the dialog at {Time.GetTicksMsec()}");
         hud.InstrumentCloseScripted();
+        await frames(15);
+        if (hud.InstrumentIsOpen && hud.ShownBoxScripted() is { } ask)     // vfunc_71: while the score still plays the close asks first
+        {
+            GD.Print($"live: score {step}: the close asks '{ask.Msg}', answered yes");
+            hud.BagBoxAnswerScripted(ask, 0, ask.Extra ?? "");
+        }
         await until(() => !hud.InstrumentIsOpen, 60 * 5);
         await frames(30);
         GD.Print($"live: score {step}: after the close: playing score {hud.PlayingScoreUidScripted}");
+        check($"{step}: the close shuts the play dialog", !hud.InstrumentIsOpen);
         check($"{step}: the close clears the playing score", hud.PlayingScoreUidScripted == 0);
         return true;
     }
