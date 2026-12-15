@@ -1589,7 +1589,9 @@ public partial class MyInfoTests
         var sent = new List<long>(); view.RequestUnequip = sent.Add;
         var notices = new List<string>(); var raised = new List<string>();
         var shown = new List<MessageBoxData>();
-        var (h, c, _, errors) = Load(x => { x.Inventory = view; x.SystemNotice += notices.Add; x.Button += raised.Add; x.ShowBox = shown.Add; });
+        var itemSounds = new List<long>(); var warnings = new List<string>();
+        var (h, c, _, errors) = Load(x => { x.Inventory = view; x.SystemNotice += notices.Add; x.Button += raised.Add; x.ShowBox = shown.Add;
+            x.ItemSound += it => itemSounds.Add(it.Uid); x.WarningSound += warnings.Add; });
         Assert.That(errors, Is.Empty);
         long rh = c.Record().Equips.First(e => e.Id == 15000001).Uid;
         string Slot(int s) => MyInfoController.EquipBag + "." + s;
@@ -1605,6 +1607,7 @@ public partial class MyInfoTests
 
         Assert.That(c.OnCallback("notifySlotUse", new object[] { Slot(5), 1 }), Is.True);
         Assert.That(sent, Is.EqualTo(new[] { rh }), "the worn item's uid");
+        Assert.That(itemSounds, Is.EqualTo(new[] { rh }), "the item's material sound follows the request (inventory.cpp:1295-1299)");
         Assert.That(c.Record().Equips.Any(e => e.Uid == rh), Is.True, "nothing is taken off until the server says so");
         c.OnCallback("notifySlotUse", new object[] { Slot(4), 1 });
         Assert.That(sent.Last(), Is.EqualTo(rh), "an empty LH holds the two-handed RH item (vfunc_25)");
@@ -1625,8 +1628,10 @@ public partial class MyInfoTests
 
         book.Apply(new Ms2.Net.Packets.ItemMessage.Add(new Ms2.Net.Packets.EquipItem { Id = 15000002, Uid = 900, InventorySlot = 0, Amount = 1 }));
         book.Apply(new Ms2.Net.Packets.ItemMessage.Add(new Ms2.Net.Packets.EquipItem { Id = 15000003, Uid = 901, InventorySlot = 1, Amount = 1 }));
+        itemSounds.Clear();
         c.OnCallback("notifySlotUse", new object[] { Slot(5), 1 });
         Assert.That((sent.Count, notices.Single()), Is.EqualTo((0, MyInfoController.InventoryFullKey)), "no empty cell in the item's tab: notice 67");
+        Assert.That((itemSounds.Count, warnings.Single()), Is.EqualTo((0, InventoryController.BagWarningSound)), "the bag warning, no item sound");
         var w = c.WornSlot(Slot(4));
         Assert.That((w?.Item.Uid, w?.Slot, w?.Kind), Is.EqualTo(((long?)rh, (int?)5, (int?)0)), "LH shows the RH item: its own slot");
         Assert.That(c.WornSlot(Slot(6)).HasValue || c.WornSlot("InventoryDialog.0").HasValue, Is.False, "an empty slot or another name");

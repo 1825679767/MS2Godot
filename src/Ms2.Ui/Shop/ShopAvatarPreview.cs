@@ -25,9 +25,8 @@ namespace Ms2.Ui.Shop;
 /// FUN_1418bd050, FUN_1418bc110, FUN_1418bb2a0) are not ported: such an item stays in the list and has its icon, the avatar shows nothing
 /// for it. CreatePreviewItem's ItemChangeBeauty package and the gem's CreateGem are not ported (no preview item is made). InitWithItem's
 /// cube and pet avatars (mode 0) are not ported. The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
-/// is taken as the own item showing again. ItemPreview::SetupCameraForItem (itempreview.cpp:364-447) is not ported and ResetCamera's angle
-/// is taken as the angle the avatar control starts from: both read the table FUN_141b48480 and FUN_141b48710, which have no body in
-/// the decompiled source (ResetCamera's zoom, 1000 and 5 steps, is ported). Unequip of an item the preview rebuilt through
+/// is taken as the own item showing again. ItemPreview::SetupCameraForItem (itempreview.cpp:364-447) is ported as
+/// <see cref="Hud.ItemPreviewCamera"/> (the shop turns its avatar by it, the action items' steps done have no avatar here). Unequip of an item the preview rebuilt through
 /// InitWithItems (new uids, FUN_140d3fac0 :752-790) and of a non-equipment kind (the avatar rebuilt) keep the uids here. The hand slot of a dual-wield item (UIEquipIconContainer::GetHandSlot, :133) follows the icons
 /// the list would hold.</para>
 /// </summary>

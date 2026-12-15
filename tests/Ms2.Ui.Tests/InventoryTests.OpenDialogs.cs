@@ -230,6 +230,7 @@ public partial class InventoryTests
         var (_, c) = OneItemBag(model, Wear(SkinWearId, 63));
         c.Wearer = () => new PcInfo { Level = 50, JobGroup = 10, Equips = Array.Empty<EquipItem>() };
         var sent = new List<(long, byte, byte)>(); c.View.RequestEquip = (u, s, m) => sent.Add((u, s, m));
+        var itemSounds = new List<long>(); c.ItemSound += it => itemSounds.Add(it.Uid);
         var item = c.FindItem(63);
         var info = new MyInfoController { Record = () => new PcInfo { IsLocal = true, JobGroup = 10, Equips = Array.Empty<EquipItem>() }, Inventory = c.View };
         LoadShared(info, model);
@@ -241,6 +242,7 @@ public partial class InventoryTests
         Assert.That(c.UseMode(item, false), Is.EqualTo(5));
         c.OnCallback("notifySlotUse", new object[] { c.SlotNameOfItem(SkinWearId), 1 });
         Assert.That(sent.Select(s => s.Item3), Is.EqualTo(new byte[] { 1 }), "layer 1");
+        Assert.That(itemSounds, Is.EqualTo(new long[] { 63 }), "the item's material sound follows the equip request (inventory.cpp:1270-1274)");
     }
 
     /// <summary>Case 13 (invenslot.cpp:1030-1055) with the play instrument dialog at the head: a bag item that is no score says why.</summary>

@@ -1026,7 +1026,10 @@ void fragment() {
         for (int i = 0; i < scene.Nodes.Count; i++)
         {
             rest[i] = ModelBuilder.ToGodot(scene.Nodes[i].Local);
-            restBasis[i] = rest[i].Basis.Orthonormalized(); restScale[i] = rest[i].Basis.Scale.X;
+            // a nif node whose stored transform is not finite (the pink bean guitar's play effect has one) keeps it: a NaN matrix draws
+            // nothing, and Basis.Scale throws on it, so its rest basis and scale are taken without that call (the stored S for the scale)
+            if (rest[i].IsFinite()) { restBasis[i] = rest[i].Basis.Orthonormalized(); restScale[i] = rest[i].Basis.Scale.X; }
+            else { restBasis[i] = rest[i].Basis; restScale[i] = (float)scene.Nodes[i].Local.S; }
         }
         var dyn = new bool?[scene.Nodes.Count];
         bool Dyn(int i) => i >= 0 && (dyn[i] ??= scene.Nodes[i].Anim != null || scene.Nodes[i].Billboard || Dyn(scene.Nodes[i].Parent));
@@ -2698,7 +2701,7 @@ void fragment() {
             {
                 var w = Transform3D.Identity;
                 for (int i = ps.Def.Node; i >= 0; i = scene.Nodes[i].Parent) w = rest[i] * w;
-                reach = MathF.Max(reach, (w * new Vector3(b[0], b[1], b[2])).Length() + w.Basis.Column0.Length() * b[3]);
+                if (w.IsFinite()) reach = MathF.Max(reach, (w * new Vector3(b[0], b[1], b[2])).Length() + w.Basis.Column0.Length() * b[3]);   // a NaN node draws nothing, adds no reach
             }
             if (ps.HasBox)
             {

@@ -57,6 +57,7 @@ public class InventoryEquipPairTests
         public readonly PcInfo Record;
         public readonly List<MessageBoxData> Boxes = new();
         public readonly List<int> Notices = new();
+        public readonly List<string> Sounds = new();
         public readonly InventoryEquip Equip;
         public readonly ItemBook Book = new() { TabOf = _ => 1, BaseSlots = _ => 2 };
         long uid = 100;
@@ -67,7 +68,7 @@ public class InventoryEquipPairTests
             Record = new PcInfo { Gender = Gender, Level = 99, Equips = worn };
             var view = new InventoryView(Book) { ServerTime = () => 1000 };
             Book.Apply(new ItemMessage.LoadTab(1, new[] { new EquipItem { Id = r.OneHander.Id, Uid = 1, InventorySlot = 0, Amount = 1, Rarity = 1 } }));
-            Equip = new InventoryEquip { Model = () => r.Model, View = () => view, Wearer = () => Record, ShowBox = Boxes.Add, SystemNoticeId = Notices.Add };
+            Equip = new InventoryEquip { Model = () => r.Model, View = () => view, Wearer = () => Record, ShowBox = Boxes.Add, SystemNoticeId = Notices.Add, WarningSound = Sounds.Add };
         }
 
         public void Wear(ItemData d, int slot) => worn.Add(new EquipItem { Id = d.Id, Uid = ++uid, Slot = (EquipSlot)slot, Amount = 1, Rarity = 1 });
@@ -141,6 +142,7 @@ public class InventoryEquipPairTests
         }));
         Assert.That(w.Equip.CanEquipItem(w.Bag(r.TwoHander), 5, 0), Is.False, "the tab full: two hand items cannot both come off");
         Assert.That((w.Notices.Single(), w.Boxes.Count), Is.EqualTo((InventoryEquip.BagFullNoticeId, 0)), "notice 0x43, no box");
+        Assert.That(w.Sounds, Is.EqualTo(new[] { InventoryController.BagWarningSound }), "PlaySystemSound(DAT_143ab78e8) after the notice (inventory.cpp:1540)");
         var one = new Wearer(r);
         one.Book.Apply(new ItemMessage.LoadTab(1, new[]
         {

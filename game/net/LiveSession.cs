@@ -292,6 +292,7 @@ public partial class LiveSession : Node
         Me.OwnItemTakenOff += ExcludeOwnTakenOff;
         Me.EquipChanged += MarkQuestItemsDirty;   // the item events' put on / off (CQuestManager vfunc_21, vfunc_22)
         Me.EquipChanged += OwnSetItemsChanged;    // the set refresh's mark when a worn model is loaded or taken off
+        ownSetName.Effects = OwnSetEffectHost();
         Me.PreviewWornReplaced += RedressOwnFromPreview;   // Customize::Equipment::Equip / Unequip / Restore (customize.cpp:1287,1326,522 -> PC::vfunc_127 / vfunc_128)
         Me.HiddenSlotsChanged += RedressOwnFromPreview;    // Customize::Equipment::HideSlot / ShowSlot (customize.cpp:1373-1399 -> CEquipment::FUN_1411e75f0)
         // the server's state change (a death included) leaves the running interaction, react or ride summon state
@@ -1064,13 +1065,14 @@ public partial class LiveSession : Node
         if (equips == null) return null;
         var outfit = WornEquips.OutfitShown(CodiFeature(), Me.CodiStart, Me.CodiEnd, ServerTime) ? Me.Outfit2 : null;
         var hidden = Me.HiddenSlots;
-        bool hasHidden = hidden is { Count: > 0 };
+        var gemHidden = ownGemHidden;
+        bool hasHidden = hidden is { Count: > 0 }, hasGem = gemHidden.Count > 0;
         var result = new List<EquipItem>(equips.Count + (outfit?.Count ?? 0));
         for (int i = 0; i < equips.Count; i++)
-            if (!hasHidden || !hidden.Contains(equips[i].Slot)) result.Add(equips[i]);
+            if ((!hasHidden || !hidden.Contains(equips[i].Slot)) && (!hasGem || !gemHidden.Contains(equips[i].Slot))) result.Add(equips[i]);
         if (outfit != null)
             for (int i = 0; i < outfit.Count; i++)
-                if (!hasHidden || !hidden.Contains(outfit[i].Slot)) result.Add(outfit[i]);
+                if ((!hasHidden || !hidden.Contains(outfit[i].Slot)) && (!hasGem || !gemHidden.Contains(outfit[i].Slot))) result.Add(outfit[i]);
         return result;
     }
 
@@ -2368,6 +2370,7 @@ public partial class LiveSession : Node
     /// (FUN_1411ea430, equipmodel.cpp:729) and the refresh runs (FUN_1411ee930).</summary>
     void NewOwnSetName()
     {
+        ownSetFxReady = false;
         ownSetName.Reset();
         OwnSetItemsChanged();
     }
@@ -2379,7 +2382,7 @@ public partial class LiveSession : Node
     {
         if (SetItemTable() is not { } table) return;
         FillOwnSetName();
-        if (ownSetName.Commit(table) && player != null) player.SetName = ownSetName.Name;
+        if (ownSetName.Commit(table)) PushOwnSetName();
     }
 
     /// <summary>The 500 ms equipment tick (FUN_1411ebde0 @0x1411ebde0, equipment.cpp:2081-2093) for the own set name.</summary>
@@ -3197,6 +3200,7 @@ public partial class LiveSession : Node
         // StateUseFurniture::vfunc_5 runs before the old field's effects are cleared (its end effect, its kept start effect)
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
+        ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
         RandomTargetEffects.Stop(0); randomTargetHost?.Clear(); randomTargetHost = null; RandomTargetEffects.Host = null;   // WorldService::LoadMap (worldservice_1.cpp:3324)
@@ -3362,6 +3366,7 @@ public partial class LiveSession : Node
         CubeCraft.ModelAttached();   // PC::vfunc_12 (pc.cpp:844-852): a craft that waited for the model is made
         if (found == player && player.Live) return;   // a repeat of the own FieldAddUser on the same field
         BindPlayer(found);
+        ReplayOwnSetEffects();   // the new body: the set's effects, ground and name go on it
         AutoFindOwnPcIn();   // MyPC::vfunc_12 (mypc.cpp:1016): StartAutoFind (LiveSession.AutoFind.cs)
         SyncCarriedModel();   // a new body: the craft's carried model goes on it
     }
@@ -3402,7 +3407,6 @@ public partial class LiveSession : Node
     void BindPlayer(Player found)
     {
         player = found;
-        found.SetName = ownSetName.Name;
         found.MoveSpeed = OwnMoveSpeed;
         // the Maple2 server sends the field's property list after the own FieldAddUser, so the client's local player is there
         // when kind 3 applies (fieldpropertycli.cpp:149); ours is built after the field, so a kind 3 that came first applies now
@@ -3570,6 +3574,7 @@ public partial class LiveSession : Node
                 {
                     AutoEquip.ResetAutoEquip();   // the new MyPC (scenestategame.cpp:11123)
                     OwnKept.Clear();              // its kept cast records (PCBase m_unk_8e8) start empty (:11119)
+                    ResetOwnGems();               // and wears no gem effect yet (the transparency slots, the tag skin)
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
                     selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load

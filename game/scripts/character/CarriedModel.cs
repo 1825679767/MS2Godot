@@ -15,9 +15,16 @@ namespace Ms2Godot.Look;
 /// the body. The model is chosen as the construction guide's (<see cref="CubeCraftState.ConstructionGuide.ModelOf"/>): a
 /// fitting doll item (FUN_1410ad6a0, :763-776) gets CFittingDollCubeGuide::CreateDoll (:484-489), a preset item its
 /// CKfmCubeGuide (:497-501), else the install asset.
-/// STILL-OPEN: the doll's object id is the owner's (CreateDoll(1, m_pOwner-&gt;GetObjectId(), item)) and its model the asset
-/// kfm, here the body nif (<see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/>); the UGC look of a texture item
-/// (:509-519); the alpha and draw flags vfunc_12 sets.
+/// A designed item's UGC look (:509-519) is asked for when its file is missing and put on the install model's look mesh once
+/// it is in (<see cref="CarriedLookWait"/>).
+/// The call that follows the attach, m_spGuide2->vfunc_12() (:513), does nothing a Godot node tree needs: CCubeGuideWrapper::vfunc_12
+/// (@0x1410b24a0, cubeguide.h) is an empty body, CFittingDollCubeGuide and CKfmCubeGuide do not override it, and CNifCubeGuide's
+/// (@0x1410b0530, cubecraft_3.cpp:235) is NiNode::UpdateProperties + UpdateEffects + Update(0, true), a scene-graph refresh of the
+/// model just hung (it sets no alpha or draw flag; the alpha is vfunc_8, which this path does not call). Godot nodes carry their
+/// state live, so there is nothing to port for it.
+/// STILL-OPEN: the carried doll's object id is the owner's (CreateDoll(1, m_pOwner-&gt;GetObjectId(), item)) and its model the asset
+/// kfm, here the body nif (<see cref="Ms2Godot.Net.FittingDollLayer.BuildGuideDoll"/>), as for the field's dolls: that
+/// is the fitting doll's own gap (the kfm of InitFromItem), shared with the field dolls, not this call.
 /// </summary>
 public static class CarriedModel
 {
@@ -63,12 +70,13 @@ public static class CarriedModel
             return false;
         }
         int itemId = craft.Item.ItemId;
+        ModelData md = null;
         var kind = CubeCraftState.ConstructionGuide.ModelOf(craft.Mode, itemId, data, models?.ObjectData);
         var root = kind switch
         {
             CubeCraftState.ConstructionGuide.ModelKind.FittingDoll => models?.FittingDoll?.Invoke(itemId),   // :484-489
             CubeCraftState.ConstructionGuide.ModelKind.Preset when models?.Preset != null => models.Preset(itemId),   // :497-501
-            _ => BuildInstall(data, itemId, builder, packs, "CubeGuide2", "carried model"),   // :492-496
+            _ => BuildInstall(data, itemId, builder, packs, "CubeGuide2", "carried model", out md),   // :492-496
         };
         if (root == null) return false;
         root.Name = "CubeGuide2";
@@ -76,14 +84,31 @@ public static class CarriedModel
         skel.AddChild(att);
         root.Transform = OnPoint;
         att.AddChild(root);
+        WaitForLook(root, craft.Item, data, md);
         return true;
+    }
+
+    /// <summary>FUN_1410a9630's last step (:509-519): an item with an uploaded look (FUN_1408b3860) asks for the file when it is
+    /// missing (DownloadCubeLook, entity 0) and the guide's vfunc_15 holds the model's look mesh until it is in
+    /// (<see cref="CarriedLookWait"/>). Only the install model (CNifCubeGuide) has one: a preset or a doll takes no look.</summary>
+    internal static void WaitForLook(Node3D root, Ms2.Net.Packets.CubeItemInfo item, ItemData data, ModelData md,
+        Func<string, Texture2D> textures = null)
+    {
+        if (CubeLooks.KeyOf(item) is not { } look) return;
+        string file = CubeLooks.FileName(look);
+        if (textures == null && Ms2Godot.Net.ProfileImageService.LookTexture(file) == null) Ms2Godot.Net.ProfileImageService.Looks.Download(look, 0);
+        if (md == null || Ms2Godot.World.CubeLookDraw.TargetIn(root, md, data.UccMesh) is not { } mesh) return;
+        var wait = new CarriedLookWait { Name = "LookWait" };
+        root.AddChild(wait);
+        wait.Begin(mesh, file, textures);
     }
 
     /// <summary>
     /// The cube guide model of an item, as FUN_1410a9630 (:490-501) and the construction guide's FUN_1410a2a60
     /// (cubecraft_1.cpp:665-706) make it: a CNifCubeGuide of the item's install.asset (LoadAsset, cubecraft_3.cpp:146-152),
     /// built in godot space at scale 1; null when the asset is missing or does not load (no guide). A preset item
-    /// (CKfmCubeGuide) is not built (STILL-OPEN, the type doc); <paramref name="what"/> names the caller in the log.
+    /// (CKfmCubeGuide) is the field's preset model (<see cref="GuideModels.Preset"/>); with no maker for it nothing is built, as
+    /// before the field is in; <paramref name="what"/> names the caller in the log.
     /// </summary>
     public static Node3D BuildInstall(ItemData data, int itemId, ModelBuilder builder, PackSet packs, string name, string what) =>
         BuildInstall(data, itemId, builder, packs, name, what, out _);

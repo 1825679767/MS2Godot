@@ -1881,7 +1881,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
         PlayerItemUse = () => PlayerItemUse?.Invoke(),
         SystemNotice = key => SystemNotice?.Invoke(key), ShowBox = box => ShowBox(box),
         SystemNoticeId = id => NoticeText?.Invoke(Model?.Tables.Common(id) ?? ""),
-        WarningSound = key => WarningSound?.Invoke(key),
+        WarningSound = key => WarningSound?.Invoke(key), ItemSound = item => ItemSound?.Invoke(item),
     };
     InventoryEquip equip;
 

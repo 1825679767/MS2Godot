@@ -9,6 +9,9 @@ namespace Ms2Godot.Net;
 /// StateSync records (<see cref="RemotePcStates.PlayInstrumentEntered"/>, <see cref="RemotePcStates.PlayInstrumentSubChanged"/>,
 /// <see cref="RemotePcStates.PlayInstrumentLeft"/>, <see cref="RemotePcStates.PlayInstrumentFrame"/>) and by
 /// CInstrumentManager::PlayEvents tempo / motion level events.
+/// STILL-OPEN: the state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row
+/// effects, <see cref="PlayInstrumentState.StateEffectKey"/>) are played by the item preview avatar only (AvatarView.PlayInstrument);
+/// here they are not played yet. Another feature (the field's instrument players), found beside the preview port.
 /// </summary>
 public sealed partial class RemotePc
 {

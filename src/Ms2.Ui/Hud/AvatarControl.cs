@@ -106,15 +106,32 @@ public sealed class AvatarControl
     public event Action CameraReset;
 
     /// <summary>
-    /// ItemPreview::ResetCamera (@0x140d3e130): the avatar's angle set (vfunc_19(FUN_141b48480(1, 0))) and the camera back to its
-    /// start (ApplyCharCamera's distance, the range m_fMinDistance 1000 and m_nSteps 5 again). STILL-OPEN: FUN_141b48480's angle (a table with no
-    /// body in the decompiled source) is taken as the angle the control started from.
+    /// ItemPreview::ResetCamera (@0x140d3e130): the avatar's angle set (vfunc_19(FUN_141b48480(1, 0)), 270 =
+    /// <see cref="PlayerStartZ"/>, the angle a player copy's control starts from) and the camera back to its start
+    /// (ApplyCharCamera's distance, the range m_fMinDistance 1000 and m_nSteps 5 again).
     /// </summary>
     public void ResetCamera()
     {
         bx = ax = sx; by = ay = sy; bz = az = sz;
         Mode = 0;
         Turned?.Invoke();
+        CameraReset?.Invoke();
+    }
+
+    /// <summary>
+    /// ItemPreview::SetupCameraForItem's end (itempreview.cpp:364-447): the avatar turned to <paramref name="angle"/> when one of the
+    /// item branches gave it (vfunc_19(angle, 0): the angle set, the start <see cref="ResetCamera"/> goes back to kept), then the
+    /// view's camera set again (vfunc_13), which puts the zoom back to its start.
+    /// </summary>
+    public void SetupCamera(float? angle)
+    {
+        if (angle is { } z)
+        {
+            bx = ax = 0f; by = ay = 0f;
+            bz = az = NormalizeAngle(z);
+            Mode = 0;
+            Turned?.Invoke();
+        }
         CameraReset?.Invoke();
     }
 

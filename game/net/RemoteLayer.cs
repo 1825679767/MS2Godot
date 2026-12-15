@@ -22,6 +22,8 @@ public sealed partial class RemoteLayer : Node3D
     sealed class Remote
     {
         public RemotePc Pc; public Node3D Root, Visual;
+        /// <summary>The slots its transparency gem hides (<see cref="GemEquip.TransparentSlots"/>); null without any.</summary>
+        public HashSet<Ms2.Net.Packets.EquipSlot> GemHidden;
         /// <summary>The body on the baked pose route (<see cref="RemoteBakes"/>) and the face texture it takes off and puts
         /// back around a move between the routes.</summary>
         public RemoteBakes.Slot Baked;
@@ -1221,7 +1223,7 @@ public sealed partial class RemoteLayer : Node3D
     System.Collections.Generic.IEnumerable<Ms2.Net.Packets.EquipItem> LookOf(Remote r)
     {
         r.CodiShown = OutfitShown(r.CodiStart, r.CodiEnd);
-        return Ms2.Net.Packets.WornEquips.Look(r.Equips, r.Outfit2, r.CodiShown);
+        return Ms2.Net.Packets.WornEquips.Look(r.Equips, r.Outfit2, r.CodiShown, r.GemHidden);
     }
 
     // The client re-checks the layer period on a timer (CEquipment::FUN_1411ebde0 -> FUN_1411df910) and rebuilds the model
@@ -1326,6 +1328,7 @@ public sealed partial class RemoteLayer : Node3D
         if (r.Weapons?.SetState(r.InBattle, Ms2.Ui.Items.WeaponStance.StateHoldsWeapons(st.Cur, st.Sub, st.WalkRun, riding),
             stateForces: Ms2.Ui.Items.WeaponStance.StateForces(st.Cur, riding), inCubeMode: r.Cube.InCubeMode) == true)
             r.Baked?.Rescan();
+        r.Pc.WeaponActionHeld = r.Weapons is { WeaponsHeld: true, HasAction: true };   // PC::vfunc_61 (ground override, pcbase.cpp:2488)
         // PC::vfunc_60 (pc.cpp:1737-1749): the weapon's prefix while held, else the set name
         string setName = r.SetNames.Name;
         r.Pc.SetWeaponPrefix(r.Weapons?.PrefixOr(setName) ?? setName, setName);
@@ -1339,7 +1342,10 @@ public sealed partial class RemoteLayer : Node3D
         var watch = r.SetNames;
         watch.Fill(r.Equips, r.Outfit2, LiveSession.WornLayer, LiveSession.SetItemIdOf, ServerNow());
         string was = watch.Name;
-        return watch.Commit(table) && watch.Name != was;
+        bool ran = watch.Commit(table);
+        r.Pc.SetGround = watch.Ground;                 // PCBase::FUN_141671480's m_str960 and the set name's flag
+        r.Pc.SetNameShowsEffect = watch.HasName;
+        return ran && watch.Name != was;
     }
 
     /// <summary>CEquipment::FUN_1411ebde0's 500 ms check (equipment.cpp:2081-2093) for every other player: a worn item that
@@ -1464,6 +1470,7 @@ public sealed partial class RemoteLayer : Node3D
         r.Weapons = EquipApplier.RigOf(visual);
         pc.DyeCycles = EquipApplier.DyeCyclesOf(visual);
         r.Pc.States.WeaponKeyChanged = () => RefreshWeapons(r);
+        r.SetNames.Effects = SetEffectHost(r);
         UpdateSetName(r);   // the new PC's CEquipment: its worn models load and mark the set (equipmodel.cpp:729)
         EquipApplier.SetBattleStance(visual, r.InBattle);   // the models' stance effects (FUN_141202bd0 reads vfunc_65)
         RefreshWeapons(r);
@@ -1725,7 +1732,7 @@ public sealed partial class RemoteLayer : Node3D
                 case UserAddedEvent add:
                     if (add.User.User.CharacterId == selfCharacter) break;
                     // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
-                    if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
+                    if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
                     var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
                     OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
@@ -1747,7 +1754,7 @@ public sealed partial class RemoteLayer : Node3D
                     // nothing shows, so FreeRidee plays no effect
                     if (users.TryGetValue(rem.ObjectId, out var gone))
                     {
-                        gone.Buffs?.ClearAll();                  // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
+                        gone.Buffs?.ClearAll(); ReleaseSetEffects(gone);   // PCBase::vfunc_15 (pcbase.cpp:873) before m_118.RemoveKey (worldservice_1.cpp:3216-3220)
                         damageCarry?.FlushBoxOnly();             // the records read before the removal run first (PickCarry)
                         users.Remove(rem.ObjectId);
                         playerHide?.RemovePlayer(rem.ObjectId);   // PC::vfunc_14's RemoveSelectedPlayer

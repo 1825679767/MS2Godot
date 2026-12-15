@@ -120,6 +120,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
     }
 
     CoupleWorld coupleWorld;
+    EffectGems effectGems;
 
     readonly UiAssets assets;
     readonly ClientConstants constants;
@@ -602,6 +603,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             // system's SetEffectMode(1)); the kept badge effects go with the PC's model
             MyPc()?.Couple?.UserRemoved(gone);
             pcs[gone].Gems.CharEffect?.Remove();
+            pcs[gone].Gems.ReleaseEffects();
             balloons.RemovePc(pcs[gone].Balloon);
             profiles?.Remove(pcs[gone].Profile);      // FUN_141a8fbd0 (pcbase.cpp:895)
             s.PcHud.Detach(gone);
@@ -616,7 +618,7 @@ public sealed partial class NpcEmoticons : CanvasLayer
             {
                 if (x != null)
                 {
-                    x.Gems.CharEffect?.Remove(); balloons.RemovePc(x.Balloon); byPcBalloon.Remove(x.Balloon); profiles?.Remove(x.Profile);
+                    x.Gems.CharEffect?.Remove(); x.Gems.ReleaseEffects(); balloons.RemovePc(x.Balloon); byPcBalloon.Remove(x.Balloon); profiles?.Remove(x.Profile);
                     if (x.Emo != null) controller?.Release(id);
                 }
                 var b = new ChatBalloonController.Actor
@@ -641,6 +643,14 @@ public sealed partial class NpcEmoticons : CanvasLayer
                 // CGemCharEffect::vfunc_6 sets the query's m_nObject to 0 (itemgem.cpp:803): the system kind, not the PC's
                 x.Gems.CharEffect = new CharEffectGem(coupleWorld, x.Couple,
                     e => s.SpawnKeptEffect(e, root, Ms2.Audio.SoundMusicEffectState.CasterSystem), s.StopKeptEffect);
+                // CGemEffect (type 10): its effect kept on the PC (PCGemEquip::FUN_141271090, m_nObject 0 as the badge's)
+                var gems = x.Gems;
+                gems.Effects = effectGems ??= EffectGems.Load(assets.Packs);
+                gems.SpawnEffect = g => s.SpawnKeptEffect(g, root, Ms2.Audio.SoundMusicEffectState.CasterSystem);
+                gems.StopEffect = s.StopKeptEffect;
+                gems.NameTag = skin => s.SetNameTagSkin(id, skin);
+                // CGemTransparency (type 1): the hidden slots out of the PC's look
+                gems.TransparencyChanged += () => s.SetGemTransparency(id, gems.TransparentSlots);
                 byPcBalloon[b] = x;
                 // PC::CanUseItem of this player (pc.cpp:4683, PcItemUse) on each gem's packet record
                 var use = new PcItemUse.Pc
@@ -808,6 +818,16 @@ public sealed partial class NpcEmoticons : CanvasLayer
     /// <summary>FUN_141270740(type)'s gem id of a PC of the field (<see cref="GemEquip.WornGemId"/>); 0 for no gem or no such
     /// PC (an npc caster).</summary>
     public int WornGemId(int objectId, int type) => pcs.TryGetValue(objectId, out var x) ? x.Gems.WornGemId(type) : 0;
+
+    int petSkinFeature = -1;
+
+    /// <summary>PC::GetPetSkinGem (@0x14165df00) of a PC of the field: the worn pet skin gem's pet id, 0 for none, for a feature
+    /// 0x6c off or no such PC. Read per frame by the pets' name tags: no allocation.</summary>
+    public int WornPetSkinId(int objectId)
+    {
+        if (petSkinFeature < 0) petSkinFeature = GameOptions.FeatureEnabled(Ms2.Ui.Items.PetActor.PetSkinFeature) ? 1 : 0;
+        return petSkinFeature == 1 && pcs.TryGetValue(objectId, out var x) ? x.Gems.WornPetSkinId() : 0;
+    }
 
     /// <summary><see cref="WornGemId"/> for a PC that may have come in since the last frame's sync (a PC that spawns already
     /// dead builds its tomb before the balloons' tick saw it): the field's PCs synced first when it is not known yet.</summary>

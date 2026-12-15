@@ -22,8 +22,10 @@ namespace Ms2Godot.Ui;
 /// row's rider idle (StateRide), hidden for a hideRider row. While riding, a drag turns the mount (UIAvatarPC::vfunc_23 is
 /// the ridee), about the avatar's pivot.</item>
 /// <item>Glide (StateGlide): the glide row's idle sequence and idle effect on the avatar (the field's glide start,
-/// PlayerGlide); the avatar stays where it stands (INFERRED: the window avatar has no movement, so the glide never
-/// falls or runs).</item>
+/// PlayerGlide); the avatar stays where it stands: StateGlide's move is ClonePC::vfunc_68 (@0x141086ea0, clonepc.cpp:312) =
+/// false and AvatarPC does not override it, and with no input StateGlide::vfunc_8 never picks the run sequence
+/// (stateglide.cpp:109-156). The item preview (ItemPreview::ApplyItemToAvatar, FUN_1418bced0) and the Mushking Royale skin
+/// window enter it alike.</item>
 /// </list>
 /// A re-dress (the window's equip list) builds the avatar again: its rider or glide sequence, its glide effect and its
 /// hide are put back on the new model.

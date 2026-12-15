@@ -15,6 +15,29 @@ public sealed class PlayInstrumentStateTests
         "Piano_Play_Lv3_A",
         "Piano_Play_Lv4_A");
 
+    /// <summary>FUN_140ddfc00 (stateplayinstrumentdata.cpp:481-587): the state effect's CommonResource key by sub (cheap or EXPENSIVE,
+    /// MUTE_ for a buddy), none for the ready sub 0x7d; the row's ready effect for 0x7d and 0x80, its play effect for 0x7e, 0x7f, 0x81.</summary>
+    [Test]
+    public void TheStateEffectKeyAndTheRowEffectFollowTheSub()
+    {
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubIdle, false, false), Is.Null);
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubNotes, false, false), Is.EqualTo("EFFECT_INSTRUMENT_PLAY_DIRECT"));
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubNotes, true, true), Is.EqualTo("EFFECT_INSTRUMENT_MUTE_DIRECT_EXPENSIVE"));
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubScore, false, false), Is.EqualTo("EFFECT_INSTRUMENT_PLAY_SCORE_SOLO"));
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubScore, true, false), Is.EqualTo("EFFECT_INSTRUMENT_PLAY_SCORE_SOLO_EXPENSIVE"));
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubEnsemble, false, true), Is.EqualTo("EFFECT_INSTRUMENT_WAIT_SCORE_ENSEMBLE"), "waiting has no mute variant");
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubRemote, false, true), Is.EqualTo("EFFECT_INSTRUMENT_MUTE_SCORE_ENSEMBLE"));
+        Assert.That(PlayInstrumentState.StateEffectKey(PlayInstrumentState.SubRemote, true, false), Is.EqualTo("EFFECT_INSTRUMENT_PLAY_SCORE_ENSEMBLE_EXPENSIVE"));
+        Assert.That(PlayInstrumentState.StateEffectKey(0, false, false), Is.Null);
+        Assert.That(PlayInstrumentState.RowEffect(PlayInstrumentState.SubIdle, "ready", "play"), Is.EqualTo("ready"));
+        Assert.That(PlayInstrumentState.RowEffect(PlayInstrumentState.SubEnsemble, "ready", "play"), Is.EqualTo("ready"));
+        Assert.That(PlayInstrumentState.RowEffect(PlayInstrumentState.SubNotes, "ready", "play"), Is.EqualTo("play"));
+        Assert.That(PlayInstrumentState.RowEffect(PlayInstrumentState.SubScore, "ready", "play"), Is.EqualTo("play"));
+        Assert.That(PlayInstrumentState.RowEffect(PlayInstrumentState.SubRemote, "ready", null), Is.EqualTo(""));
+        Assert.That(PlayInstrumentState.RowEffect(0, "ready", "play"), Is.EqualTo(""));
+        Assert.That(PlayInstrumentState.StartMusicKey, Is.EqualTo("EFFECT_INSTRUMENT_START_MUSIC"));
+    }
+
     [Test]
     public void EnterSubChangesMotionEventsAndMasteryGatingMatchClient()
     {

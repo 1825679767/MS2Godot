@@ -34,6 +34,28 @@ public class SessionLeaveSiteTests
         Assert.That(leave.Groups["b"].Value, Does.Contain("LeaveCharacter();"));
     }
 
+    /// <summary>
+    /// The own gem state (the transparency gem's hidden slots, the name tag gem's skin) belongs to the PC that wore the gems: the
+    /// session outlives the field, so a field leave and the own FieldAddUser (a new MyPC) start it empty, and the HUD tag follows.
+    /// </summary>
+    [Test]
+    public void OwnGemStateEndsWithTheMyPcItBelongedTo()
+    {
+        var net = Path.Combine(GameDir(), "net");
+        var gems = File.ReadAllText(Path.Combine(net, "LiveSession.Gems.cs")).Replace("\r\n", "\n");
+        var reset = Regex.Match(gems, @"void ResetOwnGems\(\)\n    \{\n(?<b>.*?)\n    \}\n", RegexOptions.Singleline);
+        Assert.That(reset.Success, "LiveSession.ResetOwnGems not found");
+        Assert.That(reset.Groups["b"].Value, Does.Contain("ownGemHidden.Clear();").And.Contain("OwnNameTagSkin = \"\";").And.Contain("OwnNameTagSkinChanged?.Invoke();"));
+
+        var text = File.ReadAllText(Path.Combine(net, "LiveSession.cs")).Replace("\r\n", "\n");
+        var leave = Regex.Match(text, @"void LeaveField\(\)\n    \{\n(?<b>.*?)\n    \}\n", RegexOptions.Singleline);
+        Assert.That(leave.Success, "LeaveField not found");
+        Assert.That(leave.Groups["b"].Value, Does.Contain("ResetOwnGems();"), "a left field's MyPC keeps no gem effect");
+        var self = Regex.Match(text, @"if \(self\)\n\s*\{\n\s*AutoEquip\.ResetAutoEquip\(\);(?<b>.*?)HeldItem\.AddUser\(", RegexOptions.Singleline);
+        Assert.That(self.Success, "the own FieldAddUser branch not found");
+        Assert.That(self.Groups["b"].Value, Does.Contain("ResetOwnGems();"), "a new MyPC wears no gem effect yet");
+    }
+
     [Test]
     public void FieldBuiltWithoutAGameConnectionBuildsNoGameLayers()
     {

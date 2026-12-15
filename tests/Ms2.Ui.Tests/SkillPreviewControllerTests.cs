@@ -29,6 +29,25 @@ public class SkillPreviewControllerTests
         }
     }
 
+    // vfunc_65 (:45): an open dialog goes on top, the first open (closed, no movie yet) does not
+    [Test]
+    public void AnOpenDialogGoesOnTopWhenOpenedAgain()
+    {
+        var r = new Rig();
+        int top = 0;
+        r.C.TopMostLayer = () => top++;
+        r.C.Open();
+        Assert.That(top, Is.EqualTo(0), "the first open raises nothing");
+        Assert.That(r.C.IsClosed, Is.False, "vfunc_65 ends with m_68 = 0");
+        r.C.AvatarReady();
+        r.C.Preview(90200001, 0);
+        var avatar = r.C.Avatar;
+        r.C.Open();                        // the second shift + right click: OpenDialog of an open dialog
+        Assert.That(top, Is.EqualTo(1));
+        Assert.That(r.C.Avatar, Is.SameAs(avatar), "CreateAvatar keeps the held avatar");
+        Assert.That(r.C.PendingSkill, Is.EqualTo(0u));
+    }
+
     [Test]
     public void KeptUntilTheAvatarIsUpThenPlayedOnce()
     {

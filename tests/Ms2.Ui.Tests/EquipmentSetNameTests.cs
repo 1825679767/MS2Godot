@@ -94,6 +94,142 @@ public class EquipmentSetNameTests
     }
 }
 
+/// <summary>The set effects (CEquipment::FUN_1411eaa00 / FUN_1411efa00, equipment.cpp:2057-2070, :1672-1681, :2740-2792): started
+/// per layer, stopped when the layer's set breaks, all stopped together when every layer changed, replayed when one ended; the
+/// ground attribute override (PCBase::FUN_141671480, pcbase.cpp:2488-2500).</summary>
+public class EquipmentSetEffectTests
+{
+    static SetItemTable Table(string sets) => new(XDocument.Parse(sets), (p, c, k) => p.Elements(c), _ => true, _ => "", _ => "", null);
+
+    // set 1: items 10, 11 effect Eff_A with ground A; set 2: items 20, 21 effect Eff_B; set 4: items 40, 41 effect Eff_D
+    static readonly SetItemTable Sets = Table("<ms2>"
+        + "<set id=\"1\" itemIDs=\"10,11\" showEffectIfItsSetItemMotion=\"1\"><part count=\"2\" animationPrefix=\"A_\" setEffect=\"Eff_A.xml\" groundAttribute=\"A\"/></set>"
+        + "<set id=\"2\" itemIDs=\"20,21\"><part count=\"2\" setEffect=\"Eff_B.xml\"/></set>"
+        + "<set id=\"4\" itemIDs=\"40,41\"><part count=\"2\" setEffect=\"Eff_D.xml\"/></set>"
+        + "</ms2>");
+
+    sealed class Host
+    {
+        public readonly List<string> Log = new();
+        public readonly HashSet<int> Alive = new();
+        int next;
+        public EquipmentSetName.EffectHost Api => new()
+        {
+            Start = (name, group) => { Log.Add($"start {name}@{group}"); Alive.Add(++next); return next; },
+            Stop = id => { Log.Add($"stop {id}"); Alive.Remove(id); },
+            Alive = Alive.Contains,
+        };
+    }
+
+    static EquipmentSetName.Piece P(int id, long uid, int layer) => new(id, uid, layer, false);
+
+    static EquipmentSetName Dress(Host host, params EquipmentSetName.Piece[] worn)
+    {
+        var s = new EquipmentSetName { Host = host.Api };
+        Wear(s, worn);
+        return s;
+    }
+
+    static void Wear(EquipmentSetName s, params EquipmentSetName.Piece[] worn)
+    {
+        foreach (var w in worn) s.ItemChanged(Sets, w.SetItemId, w.Layer);
+        s.RefreshIfDirty(Sets, worn);
+    }
+
+    [Test]
+    public void ACompleteSetStartsItsEffectOnItsLayerAndBreakingItStopsIt()
+    {
+        var host = new Host();
+        var s = Dress(host, P(10, 1, 1), P(11, 2, 1));
+        Assert.That(host.Log, Is.EqualTo(new[] { "start Eff_A.xml@1" }));
+        Wear(s, P(10, 1, 1));
+        Assert.That(host.Log, Is.EqualTo(new[] { "start Eff_A.xml@1", "stop 1" }));
+        Assert.That(host.Alive, Is.Empty);
+    }
+
+    [Test]
+    public void ALayerThatDidNotChangeKeepsItsEffect()
+    {
+        var host = new Host();
+        var s = Dress(host, P(10, 1, 0), P(11, 2, 0));
+        Wear(s, P(10, 1, 0), P(11, 2, 0), P(20, 3, 1), P(21, 4, 1));
+        Assert.That(host.Log, Is.EqualTo(new[] { "start Eff_A.xml@0", "start Eff_B.xml@1" }), "layer 0 is not played again");
+        Wear(s, P(10, 1, 0), P(11, 2, 0), P(20, 3, 1));
+        Assert.That(host.Log[^1], Is.EqualTo("stop 2"), "only layer 1's effect stops");
+        Assert.That(host.Alive, Is.EquivalentTo(new[] { 1 }));
+    }
+
+    [Test]
+    public void EveryLayerChangingStopsAllAndStartsTheNew()
+    {
+        var host = new Host();
+        var s = Dress(host, P(10, 1, 0), P(11, 2, 0), P(20, 3, 1), P(21, 4, 1), P(40, 5, 2), P(41, 6, 2));
+        Assert.That(host.Alive, Has.Count.EqualTo(3));
+        foreach (int id in new[] { 10, 20, 40 }) s.ItemChanged(Sets, id, 0);   // the taken-off items mark the set (SetNameWatch.Commit)
+        Wear(s);   // all three sets taken off: ClearSetEffects
+        Assert.That(host.Alive, Is.Empty);
+        Assert.That((s.Name, s.HasName, s.Ground), Is.EqualTo(("", false, "")));
+    }
+
+    [Test]
+    public void AnEffectThatEndedStartsAgainAtTheNextRefresh()
+    {
+        var host = new Host();
+        var worn = new[] { P(10, 1, 0), P(11, 2, 0), P(20, 3, 1), P(21, 4, 1) };
+        var s = Dress(host, worn);
+        host.Alive.Remove(2);   // layer 1's effect ended on its own (OnSetEffectNotice, removed)
+        s.ItemChanged(Sets, 40, 3);
+        s.RefreshIfDirty(Sets, worn);
+        Assert.That(host.Log, Is.EqualTo(new[] { "start Eff_A.xml@0", "start Eff_B.xml@1", "start Eff_B.xml@1" }), "m_nEffect == 0 on the last layer");
+        Assert.That(host.Alive, Is.EquivalentTo(new[] { 1, 3 }));
+    }
+
+    [Test]
+    public void NothingChangedPlaysNothing()
+    {
+        var host = new Host();
+        var worn = new[] { P(10, 1, 0), P(11, 2, 0) };
+        var s = Dress(host, worn);
+        s.ItemChanged(Sets, 40, 3);
+        s.RefreshIfDirty(Sets, worn);
+        Assert.That(host.Log, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void TheGroundAttributeFollowsTheWornSet()
+    {
+        var host = new Host();
+        var s = Dress(host, P(10, 1, 1), P(11, 2, 1));
+        Assert.That(s.Ground, Is.EqualTo("A"));
+        Wear(s, P(10, 1, 1));
+        Assert.That(s.Ground, Is.Empty);
+    }
+
+    [TestCase("Grass", "A", 0, false, false, ExpectedResult = "A")]
+    [TestCase("Grass", "", 0, false, false, ExpectedResult = "Grass")]
+    [TestCase("Water", "A", EquipmentSetName.WaterKind, false, false, ExpectedResult = "Water")]
+    [TestCase("Grass", "A", 0, true, true, ExpectedResult = "Grass")]
+    [TestCase("Grass", "A", 0, true, false, ExpectedResult = "A")]
+    [TestCase("Grass", "A", 0, false, true, ExpectedResult = "A")]
+    public string TheGroundOverrideAsPcbaseSaysIt(string touched, string set, int kind, bool shows, bool weaponAction) =>
+        EquipmentSetName.GroundFor(touched, set, kind, shows, weaponAction);
+
+    [Test]
+    public void AWatchStopsItsEffectsOnReleaseAndReplaysThemOnANewBody()
+    {
+        var host = new Host();
+        var watch = new SetNameWatch { Effects = host.Api };
+        watch.Add(10, 1, 0, false); watch.Add(11, 2, 0, false);
+        watch.Commit(Sets);
+        Assert.That(host.Alive, Has.Count.EqualTo(1));
+        watch.Replay(Sets);
+        Assert.That(host.Log, Is.EqualTo(new[] { "start Eff_A.xml@0", "stop 1", "start Eff_A.xml@0" }), "a forced refresh plays anew");
+        watch.Release();
+        Assert.That(host.Alive, Is.Empty);
+        Assert.That(watch.Name, Is.Empty);
+    }
+}
+
 /// <summary>EquipmentSetName on the data's sets (needs MS2_DATA / MS2_GMS2_DATA): every set with an animation prefix on a part
 /// that also has a set effect names the equipment when all its items are worn on one layer.</summary>
 [DataFixture]
@@ -115,5 +251,58 @@ public class EquipmentSetNameDataTests
             if (s.Name.Length == 0) unnamed.Add(set.Id);
         }
         Assert.That(unnamed, Is.Empty, $"{motion.Count} motion sets");
+    }
+}
+
+/// <summary>The data's set effects and ground attributes (needs MS2_DATA / MS2_GMS2_DATA): every set effect name resolves to an
+/// effect with parts, and every ground attribute is one the ground table knows.</summary>
+[DataFixture]
+public class EquipmentSetEffectDataTests
+{
+    [Test, GameData]
+    public void EverySetEffectResolvesAndEveryGroundAttributeIsKnown()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var sets = GameTables.Shared(packs, "en").SetItems;
+        var effects = new Ms2.Formats.World.EffectTable(packs);
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        var grounds = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var set in sets.All)
+            foreach (var part in set.Parts.Values)
+            {
+                if (part.SetEffect.Length > 0) names.Add(part.SetEffect);
+                if (part.GroundAttribute.Length > 0) grounds.Add(part.GroundAttribute);
+            }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {sets.All.Count()} sets, {names.Count} set effects, {grounds.Count} ground attributes ({string.Join(",", grounds)})");
+        var missing = names.Where(n => !packs.Exists("Xml", "effect/" + n.ToLowerInvariant())).ToList();
+        Assert.That(missing, Is.Empty, $"{names.Count} set effects");
+        // the data's own empty effect files (a bare <ms2/>) play nothing, as in the client: only the second Lucifer skin's
+        var empty = names.Where(n => effects.Get(n) is not { Count: > 0 }).ToList();
+        Assert.That(empty, Is.EqualTo(new[] { "Item/SpecialSkin/Lucifer_B/Eff_Lucifer_Set_01.xml" }));
+        Assert.That(names.Count - empty.Count, Is.GreaterThan(10));
+    }
+
+    [Test, GameData]
+    public void EverySetWithAnEffectPartStartsItWhenWornOnAnyLayer()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var sets = GameTables.Shared(packs, "en").SetItems;
+        int played = 0;
+        var wrong = new List<string>();
+        foreach (var set in sets.All)
+            foreach (int layer in new[] { 0, 1, 2 })
+            {
+                var log = new List<string>();
+                var s = new EquipmentSetName { Host = new() { Start = (n, g) => { log.Add(n + "@" + g); return log.Count; }, Stop = _ => { }, Alive = _ => true } };
+                var worn = set.ItemIds.Select((id, i) => new EquipmentSetName.Piece(id, 1000 + i, layer, false)).ToList();
+                foreach (var w in worn) s.ItemChanged(sets, w.SetItemId, w.Layer);
+                s.RefreshIfDirty(sets, worn);
+                bool has = set.Parts.Any(p => p.Key <= set.ItemIds.Count && p.Value.SetEffect.Length > 0);
+                if (!has) continue;
+                played++;
+                if (log.Count == 0) wrong.Add($"{set.Id}@{layer}");
+            }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {played} set layers with an effect part");
+        Assert.That(wrong.Take(20), Is.Empty, $"{wrong.Count} of {played} set layers started no effect");
     }
 }

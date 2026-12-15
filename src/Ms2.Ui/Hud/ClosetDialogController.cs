@@ -33,10 +33,15 @@ public sealed class ClosetTab
 /// EY LH EA BE GL RI SH FH); an item the player no longer has is shown disabled, a two-handed item's left hand and a suit's
 /// pants gray. The movie asks each slot's tooltip with getTooltip(slot, index).
 /// </para>
-/// STILL-OPEN: the shortcut key input (OnInputKey / OnInputEnd / AssignKey with its swap box; the key's name is shown, and
-/// <see cref="RequestById"/> applies the tab of a key id). The upstream GMS2 server sends the equip slot itself (RH 5) where
-/// the client reads the packet slot n as the equip slot n + 1, so its saved items show one group over; the KMS server sends the
-/// client's numbering.
+/// <para>
+/// The shortcut key input is ported below: OnInputKey (@0x140bdea60), OnInputEnd (@0x140bdee80), the key press handler
+/// (vfunc_13 @0x140bdb1e0), AssignKey with its swap box (OnKeyConfirmed @0x140bdfe00), the key's name on each tab, and
+/// <see cref="RequestById"/> applying the tab of a key id.
+/// </para>
+/// <para>
+/// Server difference (not a client gap): the upstream GMS2 server sends the equip slot itself (RH 5) where the client reads the
+/// packet slot n as the equip slot n + 1, so its saved items show one group over; the KMS server sends the client's numbering.
+/// </para>
 /// <para>
 /// A row's packet slot goes through GetEquipSlotGroup (@0x140be4750, uiclosetdialog.cpp:179), which reads DAT_142d34e50
 /// (data_rdata_game.cpp:103): row n gives the equip slot n + 1 (packet slot 4 = RH 5).

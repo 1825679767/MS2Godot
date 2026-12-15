@@ -36,6 +36,10 @@ public partial class Player : CharacterBody3D
     /// <summary>The worn equipment's set name (CEquipment::GetSetName @0x1411eabd0, m_strSetName); the host sets it from
     /// EquipmentSetName for the own player.</summary>
     public string SetName = "";
+    /// <summary>CEquipment::IsHasSetName (m_bHasSetName): the set name's showEffectIfItsSetItemMotion.</summary>
+    public bool SetNameShowsEffect;
+    /// <summary>The worn sets' ground attribute (PCBase m_str960, set by FUN_141670e50): "" none.</summary>
+    public string SetGround = "";
     /// <summary>PC::vfunc_60 (@0x141658a30, pc.cpp:1737-1749): the weapon action's prefix while weapons are held and there is
     /// an action (m_nD80 and m_spWeaponActionD70), else the set name (empty when there is none).</summary>
     public string WeaponPrefix => Weapons?.PrefixOr(SetName) ?? SetName;
@@ -148,15 +152,14 @@ public partial class Player : CharacterBody3D
     /// PCBase::FUN_141671480 (pcbase.cpp:2488), read by CGroundEffectDataManager::PlayEffects (groundeffectdata.cpp:275):
     /// the stored m_str958 (<see cref="GroundMaterialSnapshot"/>), refreshed every 200 ms, on landing and on a dash skid, not the live hit
     /// report. "" plays nothing.
-    /// STILL-OPEN: the equipment's ground override is not ported. The set-effect update @0x1411ec480 (equipment.cpp:2790)
-    /// stores the worn set option part's groundAttribute (setitemoptionpart.h:34) in m_str960 via FUN_141670e50, and
-    /// FUN_141671480 (pcbase.cpp:2488) returns it instead of the touched ground when it is not empty, m_unk_9c4 != 8
-    /// and, when vfunc_62() is true, vfunc_61() == 2.
-    /// Other players keep their own: each remote PC replays its UserSync records through its own states and controller
+    /// The equipment's ground override (the worn sets' ground attribute, m_str960 set by the set refresh through FUN_141670e50,
+    /// equipment.cpp:2790) replaces it as PCBase::FUN_141671480 says (<see cref="Ms2.Ui.Items.EquipmentSetName.GroundFor"/>).
+    /// Other players do the same on their own: each remote PC replays its UserSync records through its own states and controller
     /// (Net.RemotePc, Ms2.Net.Replay.RemotePcStates; scenestategame.cpp:2509-2517), with PlayEffects' tests in
     /// Ms2.Net.Replay.GroundEffectGate (groundeffectdata.cpp:278-291) and the step keys of PCBase::TextKeyEvent.
     /// </summary>
-    public string GroundMaterial => ground.Material;
+    public string GroundMaterial => Ms2.Ui.Items.EquipmentSetName.GroundFor(ground.Material, SetGround, ground.Kind, SetNameShowsEffect,
+        Weapons is { WeaponsHeld: true, HasAction: true });
     /// <summary>The last controller move touched something below (NXCC_COLLISION_DOWN).</summary>
     public bool Grounded => (nxHit & NxController.Hit.Down) != 0;
     /// <summary>The last landing's drop (the height the client sends in StateFallDamage; the server applies damage).</summary>
@@ -922,6 +925,7 @@ public partial class Player : CharacterBody3D
         hitBreakable = tag.Breakable;
         hitCell = tag.Ground != null ? tag.Cell : ShapeTag.NoCell;
         ground.Entity = tag.Ground;
+        ground.EntityKind = hitGroup;
     }
 
     /// <summary>m_unk_9a8 as vfunc_93 sets it: on the ground (FUN_141671a30), or the down ray from the feet hit something.</summary>

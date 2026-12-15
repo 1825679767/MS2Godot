@@ -4452,6 +4452,13 @@ public partial class HudScene : Node, IUiStageHost
             }
         }
         Sync();
+        if (model == hudModel)
+        {
+            void SyncNameTagSkin() => playerNameTag?.SetSkin(live.OwnNameTagSkin);
+            SyncNameTagSkin();
+            live.OwnNameTagSkinChanged += SyncNameTagSkin;
+            unwatchLivePlayer += () => live.OwnNameTagSkinChanged -= SyncNameTagSkin;
+        }
         live.Me.Changed += Sync;
         unwatchLivePlayer += () => live.Me.Changed -= Sync;
         live.FieldProperties.UserTagSymbolApplied += Sync;   // field property 5 refreshes the own tag too (FUN_141bcabf0)
@@ -4831,6 +4838,7 @@ public partial class HudScene : Node, IUiStageHost
             .CheckTodayMemo(memo, out var refused) == 0 ? null : refused ?? "";
         c.SystemNotice += SystemNotice;
         c.ItemSound += item => PlayItemSound(item?.Data);
+        c.WarningSound = key => FieldAudio.Instance?.PlayUi(key);
         c.ToggleDialog += id =>
         {
             if (id == NametagSymbolSettingController.UiId) ToggleNametagSymbol();

@@ -26,11 +26,33 @@ public sealed class SetNameWatch
     public string Name => set.Name;
     /// <summary>m_bHasSetName.</summary>
     public bool HasName => set.HasName;
+    /// <summary>The PC's m_str960, the set's ground attribute ("" none).</summary>
+    public string Ground => set.Ground;
+
+    /// <summary>The effect service the set effects start and stop through (kept over <see cref="Reset"/>).</summary>
+    public EquipmentSetName.EffectHost Effects
+    {
+        get => set.Host;
+        set => set.Host = value;
+    }
+
+    /// <summary>The set refreshed again with the worn items the last commit saw, every effect played anew: the PC's body is a new
+    /// one (the effects of the old body are gone with it).</summary>
+    public void Replay(SetItemTable table) => set.Refresh(table, pieces, true);
+
+    /// <summary>The set effects stopped and the set forgotten: the PC leaves (PCBase::ClearEffects).</summary>
+    public void Release()
+    {
+        set.StopEffects();
+        Reset();
+    }
 
     /// <summary>A new CEquipment (a new PC): empty set name, nothing worn.</summary>
     public void Reset()
     {
-        set = new();
+        var host = set.Host;
+        set.StopEffects();
+        set = new() { Host = host };
         worn.Clear();
         pieces.Clear();
     }

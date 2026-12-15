@@ -14,7 +14,10 @@ namespace Ms2.Ui.Hud;
 /// the list keeps only skills of main type 0xe (FUN_14192c6b0, :424-430), which SkillData::IsEmotion (@0x1407e9d30, main
 /// types 14 and 15) always takes; the level it passes is always 0. So <see cref="PlaySkill"/> stays the host's no-op. The ride
 /// on with hidePCInfo above 1 closes the dialog (MyPC::vfunc_120, mypc.cpp:3314) through the host's ride close.
-/// STILL-OPEN: the skin colour list (UIAvatarBase's OnAvatarSkinColor) and the top-most layer (SetTopMostLayer).</para>
+/// The skin colour list (UIAvatarBase's OnAvatarSkinColor) never shows here: the movie builds it only from an initData
+/// "skinColors" member (AvatarController.buildSkinColors, uiskillpreviewdialog.gfx initData) and the dialog sends an empty
+/// object (vfunc_o178_1 @0x140e93d40, :117), so the movie never raises the call. The top-most layer is <see cref="Open"/>'s
+/// SetTopMostLayer on an open dialog.</para>
 /// </summary>
 public sealed class SkillPreviewController : UiController
 {
@@ -35,6 +38,8 @@ public sealed class SkillPreviewController : UiController
     public Func<uint, SkillData> Skill = _ => null;
     /// <summary>WorldService::GetLocalPlayer exists (CreateAvatar asserts and makes nothing without one).</summary>
     public Func<bool> HasLocalPlayer = () => true;
+    /// <summary>UIDialog::SetTopMostLayer (@0x1419235d0): the movie's window method setTopMostLayer; no movie, no call.</summary>
+    public Action TopMostLayer;
     /// <summary>UIAvatarPC::FUN_1418bce80 (uiavatarbase.cpp:1509): the avatar's PCBase::FUN_14166ed70 with the emotion's row.</summary>
     public Action<SkillData> PlayEmotion = _ => { };
     /// <summary>UIAvatarPC::FUN_1418bcf60 (uiavatarbase.cpp:1531): AvatarPC::PlaySkill(skill, level). Unreachable from the
@@ -45,6 +50,12 @@ public sealed class SkillPreviewController : UiController
     /// <summary>UIAvatarPC::vfunc_1's CLimitCharRotate; null: no limit.</summary>
     public AvatarRotateLimit RotateLimit;
 
+    void RaiseTopMost()
+    {
+        if (TopMostLayer != null) TopMostLayer();
+        else if (Host?.Entity != null) Host.Invoke("setTopMostLayer");
+    }
+
     /// <summary>m_skill / m_level: the action kept until the avatar is loaded, 0 when none.</summary>
     public uint PendingSkill { get; private set; }
     public int PendingLevel { get; private set; }
@@ -52,9 +63,14 @@ public sealed class SkillPreviewController : UiController
     public bool AvatarLoaded { get; private set; }
 
     /// <summary>vfunc_65 (@0x140e93870, :41): m_skill = m_level = 0 and CreateAvatar (@0x140e93ff0, :180): nothing when an
-    /// avatar is held or there is no local player; else the avatar, not loaded yet. STILL-OPEN: SetTopMostLayer.</summary>
+    /// avatar is held or there is no local player; else the avatar, not loaded yet. The override's first line (:45) is
+    /// <c>if (!vfunc_55()) SetTopMostLayer()</c>: a dialog that is already open (a second shift + right click) goes on top
+    /// (UIDialog::SetTopMostLayer @0x1419235d0: the window movie's setTopMostLayer, which answers OnTopMostLayer); the first open has
+    /// no movie yet and nothing to raise. UIDialog::vfunc_65 then sets m_68 = 0 (<see cref="UiController.IsClosed"/> false).</summary>
     public void Open()
     {
+        if (!IsClosed) RaiseTopMost();
+        else MarkOpen();
         PendingSkill = 0;
         PendingLevel = 0;
         if (Avatar != null || !HasLocalPlayer()) return;

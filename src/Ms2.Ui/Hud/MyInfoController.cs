@@ -1437,8 +1437,8 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// Then the unequip request: nothing is taken off here, the server's equip packets do. A dead local player (IsDead, :1282)
     /// gets box 66 (<see cref="DeadKey"/>) before the item is looked up; FUN_140a655b0's own dead check (:1568) is then never
     /// reached.
-    /// STILL-OPEN: the sounds (the warning DAT_143ab78e8, the item's
-    /// material sound).
+    /// The request is followed by the item's material sound (<see cref="ItemSound"/>, :1295-1299); no empty cell plays the bag
+    /// warning (<see cref="InventoryController.BagWarningSound"/>, PlaySystemSound(DAT_143ab78e8) after notice 67).
     /// </summary>
     void Unequip(int slot)
     {
@@ -1464,8 +1464,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
             ShowBox(MessageBoxQueue.Create(0, Model.Tables.Common(PutOffErrorKey) ?? "", null, ""));
             return;
         }
-        if (!Inventory.HasEmptyCell(Inventory.TabOfItem(item.Data.Id))) { SystemNotice?.Invoke(InventoryFullKey); return; }
+        if (!Inventory.HasEmptyCell(Inventory.TabOfItem(item.Data.Id)))
+        { SystemNotice?.Invoke(InventoryFullKey); WarningSound?.Invoke(InventoryController.BagWarningSound); return; }
         Inventory.RequestUnequip?.Invoke(item.Uid);
+        ItemSound?.Invoke(item);
     }
 
     /// <summary>The equip bag slot of a binding name (EquipSlot, FUN_14120d560): its item (vfunc_25), that item's equip slot
@@ -1664,6 +1666,9 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
 
     /// <summary>The item's material sound ("ms2sound/sound/item", CEffectService::FUN_1411a5110), as UnequipGem plays it.</summary>
     public Action<Item> ItemSound;
+
+    /// <summary>PlaySystemSound: a warning sound by its name.</summary>
+    public Action<string> WarningSound;
 
     /// <summary>
     /// UnequipGem @0x141271f90 (gemslot_2.cpp:485): no item or no local player: false. Dead: box 0x42; false. Else the gem
