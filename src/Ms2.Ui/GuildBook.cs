@@ -325,6 +325,10 @@ public sealed class GuildBook
     public GuildMember FindMemberByName(string name) =>
         Info?.Members.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>FindMemberByCharacterId (@0x1413b6200, guildmanager.cpp:284): the member whose character id (data.f08) is
+    /// <paramref name="characterId"/>, null when none.</summary>
+    public GuildMember FindMemberByCharacterId(long characterId) => Info?.Members.FirstOrDefault(m => m != null && m.CharId == characterId);
+
     /// <summary>GetMasterMember: the member whose id is the master's.</summary>
     public GuildMember MasterMember => Info?.Members.FirstOrDefault(m => m.CharId == Info.MasterCharId);
 
