@@ -78,7 +78,7 @@ public static class ItemColoringPayload
     /// <summary>
     /// UIBeautyShopDialog::ShowItem (@0x1418c7180, client/ms2/uibeautyshopdialog.cpp:1247-1263):
     /// FUN_140f32290(item, spData, m_1b8, modeFlags, colorFlags, 0) (unit_140f32290_charactercustomizepayloadwriters.cpp:99-123).
-    /// STILL-OPEN: morph/drag option pickers (FUN_140f32a70, CItemCustomizeController) stay empty (optionflag 0).
+    /// The option pickers are <see cref="WriteOption"/> (FUN_140f32a70).
     /// </summary>
     public static IDictionary<string, object> BuildBeautyItem(BeautyCustomize cust, int itemId, int modeFlags, int colorFlags,
         GameTables tables, Func<int, bool> featureEnabled = null, Func<int, int, (bool Found, bool Locked)> achieveLock = null,
@@ -113,10 +113,62 @@ public static class ItemColoringPayload
         }
         if ((modeFlags & 2) != 0)
         {
-            obj["option"] = new Dictionary<string, object>();
-            obj["optionflag"] = 0;
+            var option = new Dictionary<string, object>();
+            obj["option"] = option;
+            obj["optionflag"] = WriteOption(option, data, cust, tables);
         }
         return obj;
+    }
+
+    /// <summary>
+    /// FUN_140f32a70 (unit_140f32290_charactercustomizepayloadwriters.cpp:181): the pickers of the edit item's controller
+    /// (Customize::FUN_140cd1a30, <see cref="ItemCustomizeModel"/>), and the flags (Customize::GetEditFlags) it returns; 0 and
+    /// nothing written without an edit item worn, a controller or a flag. Sizes go from the last slider to the first, a reversed
+    /// range shown flipped; the position list is the shown item's (a decal's &lt;decal&gt; customs, else group 0's part 1).
+    /// The client source sets the degree's "cur" on the option object and adds an empty "degreedata"; the movie's
+    /// buildDegreeSlider reads degreedata.cur, so "cur" is written on degreedata here (that source function is not byte-matched).
+    /// </summary>
+    static int WriteOption(Dictionary<string, object> option, ItemData data, BeautyCustomize cust, GameTables tables)
+    {
+        var worn = cust.WornEditItem();
+        if (worn == null) return 0;
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(worn.Id));
+        if (!part.HasController) return 0;
+        int flags = part.EditFlags;
+        if (flags <= 0) return flags;
+        var app = worn.Appearance;
+        if ((flags & 3) != 0 && part.SliderCount > 0)
+        {
+            var sizes = new List<object>();
+            for (int i = part.SliderCount - 1; i >= 0; i--)
+            {
+                var r = part.RangeAt(i);
+                float cur = part.GetSize(app, i);
+                if (r.Reverse) cur = r.Max - cur + r.Min;
+                sizes.Add(new Dictionary<string, object> { ["id"] = i, ["cur"] = (double)cur, ["min"] = (double)r.Min, ["max"] = (double)r.Max });
+            }
+            option["sizedata"] = sizes;
+        }
+        if ((flags & 4) != 0)
+        {
+            float deg = part.Degree(app);
+            if (deg < 0) deg += 360f;
+            option["degreedata"] = new Dictionary<string, object> { ["cur"] = (double)deg };
+        }
+        if ((flags & 8) != 0)
+        {
+            var list = (data.Id == worn.Id ? part : tables.ItemModels.CustomizeFor(data)).Positions;
+            int selected = part.Selected(app);
+            var pos = new List<object>();
+            for (int k = 0; k < list.Count; k++)
+            {
+                var e = new Dictionary<string, object> { ["id"] = k, ["iconpath"] = list[k].Icon };
+                if (k == selected) e["selected"] = 1;
+                pos.Add(e);
+            }
+            option["posdata"] = pos;
+        }
+        return flags;
     }
 
     /// <summary>

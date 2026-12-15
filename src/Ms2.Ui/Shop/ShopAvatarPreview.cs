@@ -21,10 +21,15 @@ namespace Ms2.Ui.Shop;
 /// <item><see cref="Unequip"/> (@0x140d3fac0): an equipment item is taken off the avatar and the list (the player's own item of the slot
 /// shows again); any other kind rebuilds from the list (InitWithItems).</item>
 /// </list>
-/// <para>STILL-OPEN: ApplyItemToAvatar's action, skill, emotion, ride, gem and package branches (FUN_1418bced0, FUN_1418bce80, FUN_1418bcfc0,
-/// FUN_1418bd050, FUN_1418bc110, FUN_1418bb2a0) are not ported: such an item stays in the list and has its icon, the avatar shows nothing
-/// for it. CreatePreviewItem's ItemChangeBeauty package and the gem's CreateGem are not ported (no preview item is made). InitWithItem's
-/// cube and pet avatars (mode 0) are not ported. The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
+/// <para>ApplyItemToAvatar's glide, emotion, instrument and ride branches (FUN_1418bced0, FUN_1418bce80, FUN_1418bcfc0, FUN_1418bd050)
+/// are <see cref="ActionItem"/>, which the host plays on the avatar. InitWithItem's cube and pet avatars (itempreview.cpp:141-146) are
+/// unreachable in the shop: PreviewGachaItem calls InitWithItem only for the kinds FUN_141b487f0 refuses an action list
+/// (uishopdialog.cpp:3464-3470: the action items and gems of type 5, 8 or 6), all of them FUN_140d3de80 kinds that get the PC avatar;
+/// a cube or pet product goes through TryOnItem onto the PC avatar's equipment branch, which has no model group to show, as in the
+/// client.</para>
+/// <para>STILL-OPEN: ApplyItemToAvatar's gem and package branches (FUN_1418bc110, FUN_1418bb2a0 + ApplyToPCAvatar) are not ported: such
+/// an item stays in the list and has its icon, the avatar shows nothing for it. CreatePreviewItem's ItemChangeBeauty package and the
+/// gem's CreateGem are not ported (no preview item is made). The exact UIAvatarPC::ApplyItem result when a preview item is taken off (FUN_1418bc380)
 /// is taken as the own item showing again. ItemPreview::SetupCameraForItem (itempreview.cpp:364-447) is ported as
 /// <see cref="Hud.ItemPreviewCamera"/> (the shop turns its avatar by it, the action items' steps done have no avatar here). Unequip of an item the preview rebuilt through
 /// InitWithItems (new uids, FUN_140d3fac0 :752-790) and of a non-equipment kind (the avatar rebuilt) keep the uids here. The hand slot of a dual-wield item (UIEquipIconContainer::GetHandSlot, :133) follows the icons
@@ -38,6 +43,11 @@ public sealed class ShopAvatarPreview
     /// (the own items UIAvatarPC::UnequipSlot took off stay off, uiavatarbase.cpp:1198).</summary>
     readonly HashSet<int> stripped = new();
     long nextUid = 1L << 40;
+    /// <summary>m_spData: the data of the item InitWithItem or TryOnItem was last given (InitWithItems leaves it).</summary>
+    ItemData data;
+    /// <summary>m_spPreview: the last preview item InitWithItem, TryOnItem or InitWithItems made (null when InitWithItem or
+    /// TryOnItem could make none).</summary>
+    Item preview;
 
     /// <summary>The player's gender (the PC the avatar is a copy of).</summary>
     public Func<int> Gender = () => 1;
@@ -48,6 +58,31 @@ public sealed class ShopAvatarPreview
 
     /// <summary>m_items: the items on the avatar, in the order they were put on.</summary>
     public IReadOnlyList<Item> Items => items;
+
+    /// <summary>
+    /// The list's last item ApplyItemToAvatar plays an action for (<see cref="Hud.ItemPreviewAction.IsAction"/>: glide, emotion,
+    /// instrument, ride), or null. InitWithItem makes a new PC avatar and applies its one item (itempreview.cpp:116-155); the shop's
+    /// avatar load runs ApplyItemToAvatar per list item (FUN_140d3d0d0, itempreview.cpp:310-352, from vfunc_25 @0x141af8070), so the
+    /// last action applied is the one the avatar shows. Show My Equip and Unequip All clear the list and ReapplyPose
+    /// (@0x140d3fa30, @0x140d3f9a0): no action.
+    /// </summary>
+    public Item ActionItem
+    {
+        get
+        {
+            for (int i = items.Count - 1; i >= 0; i--)
+                if (Hud.ItemPreviewAction.IsAction(items[i].Data)) return items[i];
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// ItemPreview::GetPreviewData (@0x140d3ce10, itempreview.cpp:258): m_spData, else m_spPreview's data. The shop's avatar-ready
+    /// call (UIShopDialog::vfunc_o178_1 @0x141af7e10) gives the movie showActionList from it. InitWithItems sets neither m_spData nor
+    /// clears it (itempreview.cpp:158-180), so after a ride was previewed a new avatar of the main items still hides the pose list,
+    /// as in the client.
+    /// </summary>
+    public ItemData PreviewData => data ?? preview?.Data;
 
     /// <summary>The slots left bare by Unequip All.</summary>
     public IReadOnlyCollection<int> BareSlots => stripped;
@@ -70,10 +105,11 @@ public sealed class ShopAvatarPreview
             foreach (var item in source)
             {
                 if (item?.Data == null || !IsPreviewable(item)) continue;
-                var preview = CreatePreviewItem(item);
-                if (preview == null || !preview.Data.IsGenderAllowed(Gender())) continue;
-                preview.Uid = nextUid++;
-                items.Add(preview);
+                var shown = CreatePreviewItem(item);
+                if (shown == null || !shown.Data.IsGenderAllowed(Gender())) continue;
+                shown.Uid = nextUid++;
+                items.Add(shown);
+                preview = shown;
             }
         Changed?.Invoke();
     }
@@ -103,9 +139,11 @@ public sealed class ShopAvatarPreview
         return type == 0x13 ? 5 : type;      // ApplyItemToAvatar sets slot 5 for an OH group (itempreview.cpp:595-653) before AddWornItem
     }
 
-    /// <summary>The kinds ApplyItemToAvatar's last branch dresses: the ones with no special path (STILL-OPEN above) and a model.</summary>
+    /// <summary>The kinds ApplyItemToAvatar's last branch dresses: the ones with no special path (STILL-OPEN above) and a model. The
+    /// emotion and instrument kinds through the data-set aware tests (a GMS2 emotion item is type 2 with an empty slot model).</summary>
     public bool IsDressed(ItemData d) =>
-        d != null && d.Type is not (0x18 or 0x17 or 0x19) && !d.IsSkillItem && !d.IsRideItem && !d.IsGemItem
+        d != null && !d.IsEmotionItem && !Hud.ItemPreviewCamera.IsInstrumentItem(d) && d.Type != 0x19
+        && !d.IsSkillItem && !d.IsRideItem && !d.IsGemItem
         && models.ForItem(d) is { SlotTypes.Count: > 0 };
 
     /// <summary>ItemPreview::IsItemWorn (@0x140d3fda0): an item of this id is in the list.</summary>
@@ -132,7 +170,8 @@ public sealed class ShopAvatarPreview
     {
         shown = null;
         if (item?.Data == null || IsItemWorn(item)) return false;
-        var preview = CreatePreviewItem(item);
+        data = item.Data;
+        preview = CreatePreviewItem(item);
         if (preview == null) { shown = item; return true; }
         preview.Uid = nextUid++;
         AddWornItem(preview);
@@ -143,13 +182,14 @@ public sealed class ShopAvatarPreview
 
     /// <summary>
     /// ItemPreview::InitWithItem (@0x140d3bc90) for an item the PC avatar shows: the list is that one item (mode 0 and the shop's mode 1
-    /// alike; the cube and pet avatars are STILL-OPEN above).
+    /// alike; the shop never reaches the cube and pet avatars, see above).
     /// </summary>
     public bool InitWithItem(Item item)
     {
         items.Clear();
         stripped.Clear();
-        var preview = CreatePreviewItem(item);
+        if (item?.Data != null) data = item.Data;
+        preview = CreatePreviewItem(item);
         if (preview != null) { preview.Uid = nextUid++; AddWornItem(preview); }
         Changed?.Invoke();
         return preview != null;
@@ -187,17 +227,28 @@ public sealed class ShopAvatarPreview
 
     /// <summary>
     /// ItemPreview::FUN_140d3fac0 (@0x140d3fac0, UIShopDialog::Unequip, uishopdialog.cpp:3507): the item of this uid leaves the list and
-    /// the avatar (FUN_1418bc380); false when none has it. For a kind that is not an equipment item the client rebuilds the avatar from
-    /// the list, which here is the same list without it.
+    /// the avatar (FUN_1418bc380); false when none has it. For a kind that is not an equipment item (FUN_14053cbc0, type 1) the client
+    /// rebuilds the avatar from the list without it (InitWithItems: a new avatar, <paramref name="newAvatar"/>), which here is the same
+    /// list without it, the copy of the player started again and m_spPreview its last item.
     /// </summary>
-    public bool Unequip(long uid)
+    public bool Unequip(long uid, out bool newAvatar)
     {
+        newAvatar = false;
         int at = items.FindIndex(i => i.Uid == uid);
         if (at < 0) return false;
+        newAvatar = !items[at].Data.IsEquip;
         items.RemoveAt(at);
+        if (newAvatar)
+        {
+            stripped.Clear();
+            if (items.Count > 0) preview = items[^1];
+        }
         Changed?.Invoke();
         return true;
     }
+
+    /// <summary><see cref="Unequip(long, out bool)"/> without the rebuild flag.</summary>
+    public bool Unequip(long uid) => Unequip(uid, out _);
 
     /// <summary>
     /// UIEquipIconContainer::GetHandSlot (@0x140e2a7e0, uiequipiconcontainer.cpp:133) for the icons of slots 4 and 5 taken or free:

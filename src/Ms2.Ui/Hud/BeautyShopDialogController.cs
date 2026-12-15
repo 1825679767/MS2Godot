@@ -27,6 +27,9 @@ public interface IBeautyCustomize
     void RestoreSlot(int slot);
     /// <summary>Customize::SelectSlot: the slot's worn item becomes the edit item (the item edit dialog selects slot 6 at its load).</summary>
     void SelectSlot(int slot) { }
+    /// <summary>The item controller's set on the edit item (FUN_1418c79f0, FUN_1418c7830, SetPartSize): <paramref name="edit"/> changes
+    /// the worn edit item's appearance floats and answers whether it set one. False without an edit item worn.</summary>
+    bool ReshapeEditItem(Func<float[], bool> edit) => false;
 }
 
 /// <summary>
@@ -39,7 +42,7 @@ public interface IBeautyCustomize
 /// HasEnoughCurrency) and the "not enough" box (FUN_14134a2e0) belong to the shop host, so <see cref="FeePriceText"/>,
 /// <see cref="CanPay"/> and <see cref="NotEnough"/> are set by it and a path that needs one does nothing without it.
 /// The per-frame state (vfunc_15) is <see cref="Tick"/>, and the camera dialog 0x4ef2 is <see cref="CameraEditDialogController"/>.
-/// STILL-OPEN: SetGuideInfo (guide movie), morph/drag option pickers (FUN_140f32a70 / CItemCustomizeController), and debug shopId title suffix.</para>
+/// STILL-OPEN: SetGuideInfo (guide movie), the avatar drag of the item controller (Customize::IsDragging, UpdateEditItems), and debug shopId title suffix.</para>
 /// </summary>
 public sealed class BeautyShopDialogController : UiController
 {
@@ -854,6 +857,31 @@ public sealed class BeautyShopDialogController : UiController
 
     // ---- movie callbacks (vfunc_28) -----------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The item controller's set of OnChangeDegree, OnChangePosition and OnChangeSize (uibeautyshopdialog.cpp:724-757): the degree
+    /// (FUN_1418c79f0 with the int as a float), the position index (FUN_1418c7830) or the size of a slider (SetPartSize(index,
+    /// value)) on the edit item, through the controller its model gives (<see cref="ItemCustomizeModel"/>). Nothing without an
+    /// edit item worn or a controller.
+    /// </summary>
+    void ChangeEditPart(string name, object[] args)
+    {
+        var c = Customize;
+        var tables = Model?.Tables;
+        if (c == null || tables == null || c.EditItemId == 0) return;
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(c.EditItemId));
+        if (!part.HasController) return;
+        int n = ArgInt(args, 0);
+        switch (name)
+        {
+            case "onchangedegree": c.ReshapeEditItem(a => part.SetDegree(a, n)); break;
+            case "onchangeposition": c.ReshapeEditItem(a => part.SetPosition(a, n)); break;
+            default:
+                float size = args.Length > 1 ? (float)Ms2.Avm2.Rt.ToNumber(args[1]) : 0f;
+                c.ReshapeEditItem(a => part.SetSize(a, n, size));
+                break;
+        }
+    }
+
     static int ArgInt(object[] a, int i) => a != null && i < a.Length ? Ms2.Avm2.Rt.ToInt32(a[i]) : 0;
 
     /// <summary>FUN_1418c7400 (@0x1418c7400, uibeautyshopdialog.cpp:1268): with the movie loaded and the preview box not as asked, the cap slot
@@ -976,9 +1004,8 @@ public sealed class BeautyShopDialogController : UiController
             case "onchangedegree":
             case "onchangeposition":
             case "onchangesize":
-                // :724-757: the preview box off, the item controller's part set (STILL-OPEN: CItemCustomizeController, Customize::FUN_140cd1a30,
-                // is not ported, so degree, position and size change nothing), then the buttons and the fee
-                if (args is { Length: >= 1 }) { ForcePreviewWithCap(false); RefreshButtons(); }
+                // :724-757: the preview box off, the item controller's part set, then the buttons and the fee
+                if (args is { Length: >= 1 }) { ForcePreviewWithCap(false); ChangeEditPart(name.ToLowerInvariant(), args); RefreshButtons(); }
                 return true;
             case "oncheckpreviewwithcap": CheckPreviewWithCap(args); return true;
         }

@@ -49,6 +49,36 @@ public class AvatarControlTests
         Assert.That(Yaw(a), Is.EqualTo(-35).Within(1e-3), "turned 35 toward the screen's left");
     }
 
+    /// <summary>UIAvatarPC::vfunc_27 (@0x1418bac20): the base's mouse calls, then OnAvatarSkinColor and OnAvatarClickPose; SetPose
+    /// (@0x1418bd860) turns back to the start angle with the zoom kept and plays a pose of 0 or more.</summary>
+    [Test]
+    public void PcCallbackTakesThePoseAndSkinColour()
+    {
+        var a = new AvatarControl(None, 0, 0, AvatarControl.PlayerStartZ);
+        int resets = 0, turned = 0;
+        var poses = new List<int>();
+        uint skin0 = 0, skin1 = 0;
+        a.CameraReset += () => resets++;
+        a.Turned += () => turned++;
+        a.PoseChanged += poses.Add;
+        a.SkinColorChanged += (x, y) => { skin0 = x; skin1 = y; };
+        Assert.That(a.OnCallback("OnAvatarClickPose", new object[] { 1 }), Is.False, "UIAvatarBase alone does not take it");
+        a.Face(334f);                                   // an item's own angle (a slot 10 item) leaves the kind preset alone
+        Assert.That(a.OnPcCallback("OnAvatarMouseDown", new object[] { 1 }), Is.True);
+        a.OnPcCallback("OnAvatarMouseMove", new object[] { 100, 0, 1 });
+        Assert.That(a.Angle.Z, Is.EqualTo(299f).Within(1e-3));
+        Assert.That(a.OnPcCallback("onavatarclickpose", new object[] { 3.0 }), Is.True);
+        Assert.That(poses, Is.EqualTo(new[] { 3 }));
+        Assert.That((a.Pose, a.Angle, a.Mode, resets), Is.EqualTo((3, (0f, 0f, 270f), 0, 0)), "the PC preset again, zoom kept");
+        a.OnPcCallback("OnAvatarClickPose", new object[] { -1 });
+        Assert.That((a.Pose, poses.Count), Is.EqualTo((-1, 1)), "m_nPose kept, SetPoseIndex returns on a negative pose");
+        Assert.That(a.OnPcCallback("OnAvatarClickPose", Array.Empty<object>()), Is.True, "no arguments: taken, nothing done");
+        Assert.That(a.OnPcCallback("OnAvatarSkinColor", new object[] { 4278255360.0, 0xFF00FF00u }), Is.True);
+        Assert.That((skin0, skin1), Is.EqualTo((0xFF00FF00u, 0xFF00FF00u)));
+        Assert.That(a.OnPcCallback("OnAvatarMouseUp", Array.Empty<object>()), Is.False);
+        Assert.That(turned, Is.GreaterThan(0));
+    }
+
     [Test]
     public void RotationIsGamebryosClockwiseEulerXyz()
     {

@@ -118,6 +118,8 @@ public sealed partial class AvatarView : Node
         control.Turned += av.Turn;
         control.Zoom += av.StartZoom;
         control.CameraReset += av.ResetZoom;
+        control.PoseChanged += av.SetPose;               // UIAvatarPC::vfunc_27's OnAvatarClickPose / OnAvatarSkinColor
+        control.SkinColorChanged += av.SetSkinColor;
         if (other == null && Ms2Godot.Net.LiveSession.Active && Ms2Godot.Net.LiveSession.Instance.Me is { } me)
         {
             av.me = me;
@@ -193,10 +195,14 @@ public sealed partial class AvatarView : Node
                 Turn();
                 if (currentPose != 0) ApplyPose(currentPose);
                 ReapplySkinPreview();
+                Refreshed?.Invoke();
             }
             catch (Exception ex) { GD.PushWarning("avatar view: refresh: " + ex.Message); }
         }).CallDeferred();
     }
+
+    /// <summary>Raised after a <see cref="Refresh"/> built the model again (its emotion and instrument state start over).</summary>
+    public event Action Refreshed;
 
     /// <summary>MyCharacter.Changed: a new model when the equip lists changed (on the main thread).</summary>
     void Redress()
@@ -505,5 +511,7 @@ public sealed partial class AvatarView : Node
         control.Turned -= Turn;
         control.Zoom -= StartZoom;
         control.CameraReset -= ResetZoom;
+        control.PoseChanged -= SetPose;
+        control.SkinColorChanged -= SetSkinColor;
     }
 }

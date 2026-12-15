@@ -16,6 +16,10 @@ public sealed partial class ShopController
     /// <summary>m_spPreview: null until the gacha dialog is loaded and again once it is closed.</summary>
     public ShopAvatarPreview Preview { get; private set; }
 
+    /// <summary>The action the shop's avatar plays for its list (<see cref="ShopAvatarPreview.ActionItem"/>, ApplyItemToAvatar's glide,
+    /// emotion, instrument or ride branch); null for none.</summary>
+    public ItemPreviewAction PreviewAction => Preview?.ActionItem is { } item ? ItemPreviewAction.For(item.Data, Model?.Tables) : null;
+
     /// <summary>The avatar's turn and zoom (UIAvatarBase::vfunc_27's mouse handling); null while no avatar is loaded.</summary>
     public AvatarControl Avatar { get; private set; }
 
@@ -51,7 +55,9 @@ public sealed partial class ShopController
         InitAvatarData(null);
     }
 
-    /// <summary>vfunc_o178_1's initAvatarData: showActionList of the shown data (<see cref="ItemPreviewController.ShowsActionList"/>), true without data.</summary>
+    /// <summary>vfunc_o178_1's initAvatarData: showActionList of the preview's data (<see cref="ShopAvatarPreview.PreviewData"/>,
+    /// <see cref="ItemPreviewController.ShowsActionList"/>), true without data. The client sends it when a new avatar has loaded
+    /// (UIAvatarBase::vfunc_0, uiavatarbase.cpp:603): InitWithItems, InitWithItem and the rebuild of FUN_140d3fac0, not TryOnItem.</summary>
     void InitAvatarData(ItemData shown) =>
         Host.Invoke(shop, "initAvatarData", Host.Obj(("showActionList", shown == null || ItemPreviewController.ShowsActionList(shown))));
 
@@ -70,12 +76,13 @@ public sealed partial class ShopController
     }
 
     /// <summary>
-    /// The shop's avatar events (vfunc_28 @0x141af5730): the mouse calls go to the avatar's control; "OnUnEquip" is the icon
-    /// container's own event and is handled with the other shop calls.
+    /// The shop's avatar events (vfunc_28 @0x141af5730): the avatar's calls go to the preview's UIAvatarPC (vfunc_27 @0x1418bac20: the
+    /// mouse, then OnAvatarSkinColor and the pose list's OnAvatarClickPose); "OnUnEquip" is the icon container's own event and is
+    /// handled with the other shop calls.
     /// </summary>
     bool AvatarCallback(string name, object[] args) =>
         Avatar != null && name.StartsWith("OnAvatar", StringComparison.OrdinalIgnoreCase)
-        && Avatar.OnCallback(name, args ?? Array.Empty<object>());
+        && Avatar.OnPcCallback(name, args ?? Array.Empty<object>());
 
     /// <summary>The list changed through InitWithItems / FUN_140d3fa30 / ResetAvatarOutfit (vfunc_25 @0x141af8070): FUN_140d3d0d0 then
     /// UnEquipAll and AddPreviewIcon per item. TryOnItem and Unequip change the icons themselves.</summary>
@@ -157,13 +164,15 @@ public sealed partial class ShopController
     {
         if (Preview == null) return;
         Preview.InitWithItems(main);
+        InitAvatarData(Preview.PreviewData);                         // CreatePcAvatar: the new avatar's vfunc_o178_1
         RebuildPreviewIcons();
         if (Preview.Items.Count == 0) Avatar?.ResetCamera();      // FUN_140d3d0d0: an empty list resets the camera (itempreview.cpp:310-352)
     }
 
     /// <summary>
-    /// PreviewGachaItem's second half (@0x141b04050): a kind with no action list clears the icons and shows that one item (InitWithItem);
-    /// the other kinds are tried on (TryOnItem); the icon is added when the item is on.
+    /// PreviewGachaItem's second half (@0x141b04050): a kind with no action list clears the icons and shows that one item (InitWithItem,
+    /// a new avatar: initAvatarData); the other kinds are tried on (TryOnItem, the same avatar: the pose list stays as it was); the icon
+    /// is added when the item is on.
     /// </summary>
     void PreviewGachaItemNow(Item item)
     {
@@ -175,9 +184,9 @@ public sealed partial class ShopController
             UnEquipAllIcons();
             on = Preview.InitWithItem(item);
             if (on && Preview.Items.Count > 0) worn = Preview.Items[^1];
+            InitAvatarData(Preview.PreviewData);
         }
         else on = Preview.TryOnItem(item, out worn);
-        InitAvatarData(item.Data);
         if (on && worn != null)
         {
             AddPreviewIcon(worn);
@@ -201,11 +210,12 @@ public sealed partial class ShopController
         UnEquipAllIcons();
     }
 
-    /// <summary>OnUnEquip (@0x141b04530): the preview's item of this uid off the avatar, the icon of the slot off the container (FUN_140e2a640).</summary>
+    /// <summary>OnUnEquip (@0x141b04530): the preview's item of this uid off the avatar, the icon of the slot off the container (FUN_140e2a640);
+    /// a non-equipment item rebuilds the avatar (FUN_140d3fac0), whose load sends initAvatarData again.</summary>
     void UnequipNow(int slot, ulong uid)
     {
         if (Preview == null) return;
-        Preview.Unequip((long)uid);
+        if (Preview.Unequip((long)uid, out bool newAvatar) && newAvatar) InitAvatarData(Preview.PreviewData);
         if (previewIcons.TryGetValue(slot, out var icon) && shop != null && Host.Get(shop, "m_equipContainer") is { } clip && clip is not Undefined)
         {
             Host.Invoke(clip, "unEquipItem", icon.Icon);

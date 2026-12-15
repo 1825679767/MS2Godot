@@ -216,8 +216,10 @@ public sealed class MyInfoController : UiController, IEquipSlotOwner, IGemSlotOw
     /// <summary>
     /// LoadRenderTarget (@0x141a5d5d0) from vfunc_17 (@0x141a5d410): the movie's loadRenderTarget loads
     /// "img://&lt;id&gt;:avatar/&lt;w&gt;/&lt;h&gt;" (the render view vfunc_25 @0x141a5d0c0 sets up) into m_renderTarget and
-    /// takes the avatar's mouse calls once loaded. STILL-OPEN: vfunc_o178_1 (@0x141a5d450), run when the avatar's model has
-    /// loaded, also passes showActionList to initData (<see cref="InitAvatarData"/>); the action and pose lists are not ported.
+    /// takes the avatar's mouse calls once loaded. vfunc_o178_1 (@0x141a5d450) also passes showActionList to initData
+    /// (<see cref="InitAvatarData"/>), but the window has no pose list: the movie's MyInfoDialog.initData reads dpTab alone, and
+    /// unlike the item preview's and the gacha shop's initAvatarData it never shows an m_actionList (AvatarController.buildActionList),
+    /// so no OnAvatarClickPose or OnAvatarSkinColor comes from it.
     /// </summary>
     void LoadRenderTarget()
     {

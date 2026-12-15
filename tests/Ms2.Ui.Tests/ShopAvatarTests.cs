@@ -249,18 +249,14 @@ public class ShopAvatarTests
     [GameData]
     public void AnItemWithNoModelSlotIsListedButNotDressed()
     {
-        Packs();
+        var packs = Packs();
         var model = NewModel();
         var p = NewPreview(model);
-        var d = model.Tables.Items.Get(Ids[0]);
-        int type = d.Type;
-        try
-        {
-            d.Type = 0x18;                       // an emotion item: ApplyItemToAvatar's emotion branch (not ported), the icon only
-            Assert.That(p.IsDressed(d), Is.False);
-            Assert.That(p.Dress(new[] { Own(1, 3) }, null).Select(e => e.Id), Is.EqualTo(new[] { 1 }));
-        }
-        finally { d.Type = type; }
+        // an emotion item (ApplyItemToAvatar's emotion branch, the data set's own test): the icon only
+        var d = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).First(i => i != null && i.IsEmotionItem && i.IsGenderAllowed(1));
+        Assert.That(p.IsDressed(d), Is.False);
+        p.InitWithItem(Make(model, d.Id));
+        Assert.That(p.Dress(new[] { Own(1, 3) }, null).Select(e => e.Id), Is.EqualTo(new[] { 1 }));
     }
 
     [TestCase(false, false, 5)]
@@ -282,6 +278,51 @@ public class ShopAvatarTests
     {
         Serial = 1 + n, ItemId = id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP", MainItem = true,
     }).ToArray();
+
+    /// <summary>
+    /// PreviewGachaItem of an action product (uishopdialog.cpp:3464-3470: FUN_141b487f0 refuses it an action list, so InitWithItem):
+    /// the avatar plays ApplyItemToAvatar's branch for it (itempreview.cpp:604-612): a skill item glides, an emotion item its
+    /// emotion skill, an instrument item its instrument, a ride item its ridee. Show My Equip ends it (the list cleared, ReapplyPose).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AGachaActionProductPlaysItsActionOnTheAvatar()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, false);
+        bool Usable(ItemData d) => d.DoNotPreview == 0 && d.IsGenderAllowed(0) && d.IsGenderAllowed(1);
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).Where(d => d != null && Usable(d)).ToList();
+        var picks = new List<(string Kind, ItemData Data, Func<ItemPreviewAction, bool> Plays)>();
+        if (all.FirstOrDefault(d => d.IsSkillItem && d.GlideItemId > 0) is { } glide)
+            picks.Add(("glide", glide, a => a.Glide && a.GlideItemId == glide.GlideItemId));
+        if (all.FirstOrDefault(d => d.IsEmotionItem && model.Tables.Skills.GetSkillData((uint)d.SkillId) != null) is { } emotion)
+            picks.Add(("emotion", emotion, a => a.Emotion != null && a.Emotion.Id == (uint)emotion.SkillId));
+        if (all.FirstOrDefault(d => ItemPreviewCamera.IsInstrumentItem(d) && model.Tables.Instruments.FindInstrument(d.InstrumentId) != null) is { } instrument)
+            picks.Add(("instrument", instrument, a => a.Instrument?.Id == instrument.InstrumentId && a.InstrumentItemId == instrument.Id));
+        if (all.FirstOrDefault(d => d.IsRideItem && d.RideeId > 0) is { } ride)
+            picks.Add(("ride", ride, a => a.RideItemId == ride.Id && a.RideId == ride.RideeId));
+        Assert.That(picks.Select(p => p.Kind), Is.SupersetOf(new[] { "emotion", "ride" }), "the data has action items");
+        TestContext.Out.WriteLine("action products: " + string.Join(", ", picks.Select(p => $"{p.Kind} {p.Data.Id}")));
+        c.ReadProducts(picks.Select((p, n) => new ShopProduct
+        {
+            Serial = 101 + n, ItemId = p.Data.Id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP",
+        }).ToArray());
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        for (int n = 0; n < picks.Count; n++)
+        {
+            var (kind, data, plays) = picks[n];
+            Assert.That(ItemPreviewController.ShowsActionList(data), Is.False, kind + ": FUN_141b487f0 takes the InitWithItem path");
+            var row = h.Obj(("serialID", 101 + n), ("productType", 0), ("itemID", data.Id));
+            Assert.That(c.OnCallback("OnUsePreview", new object[] { row }), Is.True);
+            Assert.That(c.Preview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { data.Id }), kind + ": InitWithItem, the list is the one item");
+            Assert.That(c.PreviewAction, Is.Not.Null, kind + ": the avatar plays the item's action");
+            Assert.That(plays(c.PreviewAction), Is.True, kind + ": ApplyItemToAvatar's branch of the item");
+        }
+        c.OnCallback("onClickShowMyEquip", Array.Empty<object>());
+        Assert.That(c.PreviewAction, Is.Null, "Show My Equip: no action");
+        Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
 
     static (UiHost, ShopController) LoadGacha(UiModel model, bool main)
     {
@@ -324,6 +365,125 @@ public class ShopAvatarTests
         Assert.That(c.Preview, Is.Null);
         Assert.That(c.Avatar, Is.Null, "the avatar goes with the dialog");
         Assert.That(c.OnCallback("OnAvatarMouseWheel", new object[] { 1 }), Is.False, "no avatar: the call is not the dialog's");
+    }
+
+    [Test]
+    [GameData]
+    public void TheGachaPoseButtonsPlayAPoseAndTurnTheAvatarBack()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, true);
+        var a = c.Avatar;
+        Assert.That(a, Is.Not.Null);
+        var poses = new List<int>();
+        a.PoseChanged += poses.Add;
+        c.OnCallback("OnAvatarMouseDown", new object[] { 1 });
+        c.OnCallback("OnAvatarMouseMove", new object[] { 40, 0, 1 });
+        Assert.That(a.Angle.Z, Is.Not.EqualTo(AvatarControl.PlayerStartZ).Within(1e-3));
+        var list = h.FindNamed("m_actionList");
+        Assert.That(list?.IsVisible, Is.True, "shown with the avatar and no preview item");
+        Assert.That(list, Is.Not.Null, "ShopDialogGacha.initAvatarData: buildActionList(m_actionList)");
+        var p = h.Player;
+        foreach (var (name, index) in new[] { ("m_pose03", 2), ("m_pose02", 1) })
+        {
+            var button = h.FindNamed(name, list);
+            Assert.That(button, Is.Not.Null, name);
+            var b = button.GetBounds(null);
+            p.MouseMove(b.X + b.W / 2, b.Y + b.H / 2);
+            p.MouseButton(true);
+            p.MouseButton(false);
+            for (int i = 0; i < 3; i++) p.Tick();
+            Assert.That(poses.LastOrDefault(-1), Is.EqualTo(index), "OnAvatarClickPose from " + name);
+        }
+        Assert.That((a.Pose, a.Angle), Is.EqualTo((1, (0f, 0f, AvatarControl.PlayerStartZ))), "UIAvatarPC::SetPose: the PC preset again");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// UIShopDialog::vfunc_o178_1 (@0x141af7e10, uishopdialog.cpp:1396) gives the movie showActionList when a new avatar has loaded:
+    /// InitWithItem, InitWithItems (Show Main Items, RefreshCategories) and FUN_140d3fac0's rebuild for a non-equipment item
+    /// (itempreview.cpp:752), never on TryOnItem. Its data is GetPreviewData (itempreview.cpp:258): m_spData, the item InitWithItem or
+    /// TryOnItem was last given, which InitWithItems leaves as it was. So an outfit tried on over a ride keeps the pose list hidden
+    /// while the ride is on; taking the ride off, or Show Main Items, brings it back; Show Main Items right after the ride does not.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ThePoseListFollowsTheNewAvatarNotATryOn()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, true);
+        var preview = c.Preview;
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get)
+            .Where(d => d != null && d.DoNotPreview == 0 && d.IsGenderAllowed(0) && d.IsGenderAllowed(1)).ToList();
+        var ride = all.FirstOrDefault(d => d.IsRideItem && d.RideeId > 0);
+        Assert.That(ride, Is.Not.Null, "the data has a ride item");
+        var outfit = Dressable(model, preview)[0];
+        int outfitSerial = Array.IndexOf(Ids, outfit.ItemId) + 1;
+        c.ReadProducts(MainProducts().Append(new ShopProduct
+        {
+            Serial = 101, ItemId = ride.Id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP",
+        }).ToArray());
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var list = h.FindNamed("m_actionList");
+        Assert.That(list, Is.Not.Null);
+        bool Shown()
+        {
+            for (int i = 0; i < 3; i++) h.Player.Tick();
+            return list.IsVisible;
+        }
+        void Use(int serial, int id) =>
+            Assert.That(c.OnCallback("OnUsePreview", new object[] { h.Obj(("serialID", serial), ("productType", 0), ("itemID", id)) }), Is.True);
+        Assert.That(Shown(), Is.True, "the avatar with no preview item");
+
+        Use(101, ride.Id);
+        Assert.That(Shown(), Is.False, "InitWithItem of a ride: a new avatar without the list");
+        int rideSlot = c.PreviewIconSlots.Single();
+        long rideUid = preview.Items.Single().Uid;
+        Use(outfitSerial, outfit.ItemId);
+        Assert.That(preview.Items.Select(i => i.ItemId), Is.EquivalentTo(new[] { ride.Id, outfit.ItemId }), "TryOnItem over the ride");
+        Assert.That(Shown(), Is.False, "TryOnItem keeps the avatar: no initAvatarData while the ride is on");
+
+        Assert.That(c.OnCallback("OnUnEquip", new object[] { rideSlot.ToString(), h.Obj(("itemGUID", rideUid.ToString())) }), Is.True);
+        Assert.That(preview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { outfit.ItemId }));
+        Assert.That(Shown(), Is.True, "the ride off: FUN_140d3fac0 makes a new avatar, the preview data is the outfit");
+
+        Use(101, ride.Id);
+        Use(outfitSerial, outfit.ItemId);
+        Assert.That(Shown(), Is.False);
+        c.OnCallback("onClickShowMainItems", Array.Empty<object>());
+        Assert.That(Shown(), Is.True, "Show Main Items: InitWithItems makes a new avatar, the preview data is the outfit");
+
+        Use(101, ride.Id);
+        Assert.That(Shown(), Is.False);
+        c.OnCallback("onClickShowMainItems", Array.Empty<object>());
+        Assert.That(preview.PreviewData?.Id, Is.EqualTo(ride.Id), "InitWithItems leaves m_spData");
+        Assert.That(Shown(), Is.False, "Show Main Items right after the ride: GetPreviewData is still the ride");
+        Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
+
+    /// <summary>ApplyItemToAvatar's emotion and instrument branches (itempreview.cpp:604-612) take the items the data set's own tests
+    /// name: a GMS2 emotion item is type 2 subtype 14 with an empty slot model (slot type 0), and is not dressed.</summary>
+    [Test]
+    [GameData]
+    public void AnEmotionOrInstrumentItemIsNotDressedOnEitherDataSet()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var preview = NewPreview(model);
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).Where(d => d != null).ToList();
+        var emotions = all.Where(d => d.IsEmotionItem).ToList();
+        var instruments = all.Where(Hud.ItemPreviewCamera.IsInstrumentItem).ToList();
+        Assert.That(emotions, Is.Not.Empty);
+        Assert.That(instruments, Is.Not.Empty);
+        Assert.That(emotions.Where(preview.IsDressed).Select(d => d.Id), Is.Empty, "emotion items dressed");
+        Assert.That(instruments.Where(preview.IsDressed).Select(d => d.Id), Is.Empty, "instrument items dressed");
+
+        var emotion = emotions.First(d => d.IsGenderAllowed(1));
+        preview.InitWithItem(Make(model, emotion.Id));
+        var dressed = preview.Dress(new List<EquipItem>(), _ => default);
+        Assert.That(dressed.Select(e => (int)e.Slot), Has.No.Member(0), "no slot 0 item from an emotion item");
     }
 
     [Test]
