@@ -1220,6 +1220,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // the player's CObjectShadow, of the myPC row (MyPC::vfunc_49, mypc.cpp:2879-2887)
         FieldShadows.Character(player, visual, Ms2.Formats.Options.GraphicOptionTable.MyPC, 100f, 3f);
         player.Anims = Movement.ActionAnims.Load(packs, builder, md, anim, bodyDir);
+        // the idle bore's sequences, read and sampled on the worker (ActionAnims.PrefetchAct): its first play builds the clip
+        // from the samples instead of reading its kf in that frame of play
+        player.Anims.PrefetchAct(Movement.ActionAnims.Act.Bore);
         if (System.Array.IndexOf(TestHooks.Args(), Flag.BATTLE) >= 0 || Net.LiveSession.Instance?.SelfInBattle == true)
             player.SetBattleStance(true);
         player.Climbs = Movement.Climbables.From(map);

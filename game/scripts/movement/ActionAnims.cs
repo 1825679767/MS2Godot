@@ -187,6 +187,13 @@ public sealed class ActionAnims
         return Sequence(list[index].ToLowerInvariant());
     }
 
+    /// <summary>
+    /// <see cref="Prefetch"/> of every entry of the action's list, by the name the table gives (the key <see cref="Played"/>
+    /// takes without a prefix). The own body's BORE (<see cref="Act.Bore"/>, loaded on demand) at field entry: the idle picks
+    /// one at random every BoreWaitingTickMs, so its first play would otherwise read and sample its kf in that frame.
+    /// </summary>
+    public int PrefetchAct(Act a) => lists.TryGetValue(a, out var list) ? Prefetch(list) : 0;
+
     /// <summary>The action's list length (PCActionGroupDefault's count, FUN_141679120's modulus).</summary>
     public int Count(Act a) => lists.TryGetValue(a, out var list) ? list.Length : 0;
 
