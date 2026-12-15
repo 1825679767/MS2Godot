@@ -1953,6 +1953,52 @@ public class BeautyShopDialogTests
         Assert.That(part.SetSize(app, 0, 0f), Is.True, "0 is a size");
     }
 
+    /// <summary>A preview item the player does not own starts from its extra data's vfunc_4 (CItemData::CreateExtraData,
+    /// itemdata.cpp:1430-1450, from CItem::FUN_140523c40 in CloneItems::CreateItem): a hair that takes its size from the item gets a
+    /// value of its &lt;scale&gt; list and a pony preset's position (CHairExtraData::vfunc_4, itemextradata.cpp:588-621), not size 0;
+    /// a face decal its scale (CDecalExtraData::vfunc_4) and a cap its m_f58 (CCapExtraData::vfunc_4) the same way.</summary>
+    [Test, GameData]
+    public void AFreshPreviewItemStartsFromItsModelsValuesNotZero()
+    {
+        var tables = new Rig(load: false).Model.Tables;
+        var slots = new BeautyItemSlots(tables.Items.Get, tables.ItemModels.Get) { Customize = tables.ItemModels.CustomizeFor, Rng = new Random(7) };
+        static bool Listed(ItemCustomizeModel m) => m.RangeAt(0).Values is { Count: > 0 } v && v.All(x => x > 0);
+
+        int hair = FindCustomizable(tables, 10200001, 10209999, ItemCustomizeModel.Kind.Hair, 0, m => m.Scale && Listed(m) && m.PonyCustoms.Any(l => l.Count > 0));
+        Assert.That(hair, Is.Not.Zero, "a hair with a size flag, a scale list and pony presets");
+        var hm = tables.ItemModels.CustomizeFor(tables.Items.Get(hair));
+        for (int n = 0; n < 8; n++)
+        {
+            var a = slots.NewItem(hair).Appearance;
+            Assert.That(a, Has.Length.EqualTo(14));
+            Assert.That(hm.RangeAt(0).Values, Does.Contain(a[0]), $"{hair}: part 0 scale");
+            float s1 = a[7];
+            Assert.That(hm.RangeAt(1).Values is { Count: > 0 } v1 ? v1.Contains(s1) : s1 == 1f, Is.True, $"{hair}: part 1 scale {s1}");
+            var first = hm.PonyCustoms.First(l => l.Count > 0);
+            var pos = new System.Numerics.Vector3(a[1], a[2], a[3]);
+            var rot = new System.Numerics.Vector3(a[4], a[5], a[6]);
+            Assert.That(first.Any(p => p.Position == pos && p.Rotation == rot), Is.True, $"{hair}: part 0 sits at a preset");
+            Assert.That(hm.GetSize(a, 0), Is.GreaterThan(0f), $"{hair}: the size slider starts at the item's size");
+        }
+
+        int cap = FindCustomizable(tables, 11300001, 11309999, ItemCustomizeModel.Kind.Cap, 0, Listed);
+        Assert.That(cap, Is.Not.Zero, "a cap with a scale list");
+        var cm = tables.ItemModels.CustomizeFor(tables.Items.Get(cap));
+        var ca = slots.NewItem(cap).Appearance;
+        Assert.That(ca, Has.Length.EqualTo(13));
+        Assert.That(cm.RangeAt(0).Values, Does.Contain(ca[12]), $"{cap}: m_f58");
+
+        int decal = FindCustomizable(tables, 10300001, 10309999, ItemCustomizeModel.Kind.Decal, 0, m => m.Positions.Count > 0);
+        if (decal == 0) decal = FindCustomizable(tables, 10400001, 10409999, ItemCustomizeModel.Kind.Decal, 0, m => m.Positions.Count > 0);
+        Assert.That(decal, Is.Not.Zero, "a face decal with presets");
+        var dm = tables.ItemModels.CustomizeFor(tables.Items.Get(decal));
+        var da = slots.NewItem(decal).Appearance;
+        Assert.That(da, Has.Length.EqualTo(4));
+        Assert.That(dm.RangeAt(0).Values is { Count: > 0 } dv ? dv.Contains(da[2]) : da[2] == 1f, Is.True, $"{decal}: scale {da[2]}");
+        Assert.That(dm.Positions.Any(p => p.Position.X == da[0] && p.Position.Y == da[1] && p.Rotation.Z == da[3]), Is.True, $"{decal}: a preset");
+        TestContext.Progress.WriteLine($"fresh preview: hair {hair} cap {cap} decal {decal}");
+    }
+
     /// <summary>A cap's controller (CCapExtraData): the GMS2 presets carry its flags in &lt;customize&gt;&lt;CP scale xrotation
     /// yrotation zrotation&gt;, which give the KMS element's flags on every cap both data sets have; its size is m_f58, appearance
     /// float 12 (GetPartScale of an equip subtype 0xd, itemugcmesh.cpp:336-341).</summary>

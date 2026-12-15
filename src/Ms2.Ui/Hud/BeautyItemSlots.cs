@@ -27,6 +27,13 @@ public sealed class BeautyItemSlots
     /// <summary>FUN_141420b30: the slot (4 or 5, 0 for none) a two-hand-capable item goes on given what is worn; host-set.</summary>
     public Func<ItemData, int> WornPairSlot;
 
+    /// <summary>The item controller model of an item (<see cref="ItemModelTable.CustomizeFor"/>), whose <see cref="ItemCustomizeModel.NewAppearance"/>
+    /// gives a new item its extra data's starting values; host-set. Unset, a new item keeps zero appearance floats.</summary>
+    public Func<ItemData, ItemCustomizeModel> Customize;
+
+    /// <summary>The client's rand() for the starting values a new item picks.</summary>
+    public Random Rng = Random.Shared;
+
     // GetModelOrEmpty: the item's model preset, an empty model without one.
     ItemModelTable.Model ModelOf(ItemData d) =>
         (d.ItemPreset != 0 ? model(d.ItemPreset) : null) ?? new ItemModelTable.Model(false, 0, Array.Empty<int>(), Array.Empty<int>());
@@ -88,8 +95,11 @@ public sealed class BeautyItemSlots
     /// <summary>
     /// CloneItems::CreateItem's new item (customize.cpp:1000): CItem::FUN_140523c40(id, 1, 0) (item.cpp:2759) takes the rank from
     /// the item data (1 when it has none) and FUN_140526c10 sets the slot of FUN_141420f10. Null for an unknown item (the client
-    /// logs and returns false) and for one whose slot is unknown (slot 0 is the skin slot, which a put-on would take off the real skin). The uid is set by the caller (GenerateUniqueId). STILL-OPEN: CreateExtraData's default colours
-    /// and the item's status, socket and transfer blocks are not built; the record keeps its zero colour.
+    /// logs and returns false) and for one whose slot is unknown (slot 0 is the skin slot, which a put-on would take off the real skin). The uid is set by the caller (GenerateUniqueId). FUN_140523c40's CreateExtraData (itemdata.cpp:1430-1450) runs
+    /// the extra data's vfunc_4, which gives a hair its part scales and pony positions, a face decal its place and scale and a cap
+    /// its preset, rotation and size (<see cref="ItemCustomizeModel.NewAppearance"/>); without them a hair that takes its size from
+    /// the item would preview at size 0. STILL-OPEN: CreateExtraData's default colours and the item's status, socket and transfer
+    /// blocks are not built; the record keeps its zero colour.
     /// </summary>
     public EquipItem NewItem(int itemId)
     {
@@ -102,7 +112,7 @@ public sealed class BeautyItemSlots
             Id = itemId,
             Rarity = d.Rank == 0 ? 1 : d.Rank,
             Slot = slot,
-            Appearance = CreateItem.DefaultAppearance(slot),
+            Appearance = Customize?.Invoke(d)?.NewAppearance(slot, Rng) ?? CreateItem.DefaultAppearance(slot),
         };
     }
 }
