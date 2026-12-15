@@ -120,9 +120,7 @@ public sealed partial class NpcLayer
         public float PushHalfHeight;              // half the collision height: the box centre is that far over the npc's point
         public long PushMade, PushSlowSince = -1; // the throw's time and the time it went slow (ms, NowMs)
         public float PushGravity;                 // the field's gravity down at the throw (units/s²)
-        public float PushReach;                   // the push box's centre to a corner (units)
         public bool PushBouncy;                   // the push box's bounce is on (it may close on a contact at the bounce threshold)
-        public ulong PushFrame;                   // the physics frame the push box was last read at
         public PhysicsDirectBodyState3D PushState;   // the push box's direct state, read each frame it flies
         public string DeadAnim;                   // StateDeadNPC m_strAnim: the death sequence the dead state plays
         public SequencePass DeadPass;             // the death sequence's first pass: its EndOfSequence sets m_bFinished once
@@ -2349,8 +2347,9 @@ public sealed partial class NpcLayer
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularY, true);
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularZ, true);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
-        float reach = l.HalfExtents.Length();
-        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(l.Velocity.Length(), 0f, reach, -gravity / Engine.PhysicsTicksPerSecond);
+        // its turn is locked: no spin, so no reach
+        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(l.Velocity.Length(), 0f, 0f,
+            Ms2.Ui.PhysXScene.GravityGain(-gravity, Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond));
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? PushBounce : 0f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
@@ -2380,9 +2379,7 @@ public sealed partial class NpcLayer
         i.PushMade = NowMs;
         i.PushSlowSince = -1;
         i.PushGravity = -gravity;
-        i.PushReach = reach;
         i.PushBouncy = bouncy;
-        i.PushFrame = Engine.GetPhysicsFrames();
         i.PushState = null;
         PushBodies++;
     }
@@ -2401,12 +2398,10 @@ public sealed partial class NpcLayer
         var at = i.PushState.Transform.Origin;
         at.Y -= i.PushHalfHeight;
         // the bounce for the steps to the next read (its turn is locked: no spin)
-        ulong frame = Engine.GetPhysicsFrames();
-        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(i.PushState.LinearVelocity.Length(), 0f, i.PushReach,
-            i.PushGravity * (frame - i.PushFrame + 1) / Engine.PhysicsTicksPerSecond);
+        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(i.PushState.LinearVelocity.Length(), 0f, 0f,
+            Ms2.Ui.PhysXScene.GravityGain(i.PushGravity, Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond));
         if (bouncy != i.PushBouncy) PhysicsServer3D.BodySetParam(i.PushBody, PhysicsServer3D.BodyParameter.Bounce, bouncy ? PushBounce : 0f);
         i.PushBouncy = bouncy;
-        i.PushFrame = frame;
         // the speed is the frame's move, not the body's velocity. With the [physics] values (skin width 2.5 units) a settled
         // box moves at most 0.11 units a step (6.4 units/s, under the sleep speed), but in the two or three steps after it hits
         // the floor the solver lifts it out of the skin at up to 118 units/s (measured on the death push scene's floor); a

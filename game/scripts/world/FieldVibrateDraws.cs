@@ -53,15 +53,14 @@ public sealed class FieldVibrateDraws
     readonly Dictionary<FieldVibrates.Entry, DebrisBody> debris = new();
     readonly Dictionary<Vector3, Rid> debrisShapes = new();   // one box shape per half-extents, shared by the bodies and kept to Detach
 
-    /// <summary>A flying debris body: its direct state (taken at the make), the reach from its centre to a corner (units), its
-    /// gravity (units/s^2, down), whether its bounce is on now and the physics frame its state was last read at.</summary>
+    /// <summary>A flying debris body: its direct state (taken at the make), the reach from its centre to a corner (units), what
+    /// its gravity adds before the next read (units/s, <see cref="PhysXScene.GravityGain"/>) and whether its bounce is on now.</summary>
     struct DebrisBody
     {
         public Rid Body;
         public PhysicsDirectBodyState3D State;
-        public float Reach, Gravity;
+        public float Reach, Gain;
         public bool Bouncy;
-        public ulong Frame;
     }
     readonly HashSet<FieldEntity> removed = new();   // the CMIS actor map (f48) without the entity: its box was taken out
 
@@ -214,8 +213,9 @@ public sealed class FieldVibrateDraws
         PhysicsServer3D.BodySetCollisionLayer(body, DebrisLayer);
         PhysicsServer3D.BodySetCollisionMask(body, Ms2.Ui.FieldVibrates.DebrisMask);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
-        float reach = d.HalfExtents.Length(), gravity = Mathf.Abs(d.Gravity);
-        bool bouncy = PhysXScene.MayBounce(d.Velocity.Length(), 0f, reach, gravity / Engine.PhysicsTicksPerSecond);
+        float reach = d.HalfExtents.Length();
+        float gain = PhysXScene.GravityGain(Mathf.Abs(d.Gravity), Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond);
+        bool bouncy = PhysXScene.MayBounce(d.Velocity.Length(), 0f, reach, gain);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
@@ -228,8 +228,8 @@ public sealed class FieldVibrateDraws
             PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, start);
         PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, new Vector3(d.Velocity.X, d.Velocity.Z, -d.Velocity.Y));
         PhysicsServer3D.BodySetSpace(body, space);
-        debris[entry] = new DebrisBody { Body = body, State = PhysicsServer3D.BodyGetDirectState(body), Reach = reach, Gravity = gravity,
-                                         Bouncy = bouncy, Frame = Engine.GetPhysicsFrames() };
+        debris[entry] = new DebrisBody { Body = body, State = PhysicsServer3D.BodyGetDirectState(body), Reach = reach, Gain = gain,
+                                         Bouncy = bouncy };
         return true;
     }
 
@@ -247,12 +247,9 @@ public sealed class FieldVibrateDraws
         var v = b.State.LinearVelocity;
         var w = b.State.AngularVelocity;
         // the bounce for the steps to the next read: on while a point may close at the threshold, gravity's gain included
-        ulong frame = Engine.GetPhysicsFrames();
-        float gain = b.Gravity * (frame - b.Frame + 1) / Engine.PhysicsTicksPerSecond;
-        bool bouncy = PhysXScene.MayBounce(v.Length(), w.Length(), b.Reach, gain);
+        bool bouncy = PhysXScene.MayBounce(v.Length(), w.Length(), b.Reach, b.Gain);
         if (bouncy != b.Bouncy) PhysicsServer3D.BodySetParam(b.Body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
         b.Bouncy = bouncy;
-        b.Frame = frame;
         debris[entry] = b;
         var q = xf.Basis.GetRotationQuaternion();
         return new FieldVibrates.DebrisPose(Field(xf.Origin), new System.Numerics.Quaternion(q.X, -q.Z, q.Y, q.W), Field(v), Field(w));

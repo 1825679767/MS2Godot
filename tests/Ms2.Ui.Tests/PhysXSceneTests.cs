@@ -66,11 +66,22 @@ public class PhysXSceneTests
     [Test]
     public void ABodyBouncesOnlyWhileAPointMayCloseAtTheThreshold()
     {
-        float step = 4000f / 60f;   // the field's gravity over one 60 Hz step
-        Assert.That(PhysXScene.MayBounce(0f, 0f, 130f, step), Is.False, "a resting box");
-        Assert.That(PhysXScene.MayBounce(900f, 0f, 130f, step), Is.False);
-        Assert.That(PhysXScene.MayBounce(1000f, 0f, 130f, step), Is.True);
-        Assert.That(PhysXScene.MayBounce(940f, 0f, 130f, step), Is.True, "gravity may bring it to the threshold before the next read");
-        Assert.That(PhysXScene.MayBounce(600f, 3f, 130f, step), Is.True, "a corner of a spinning box");
+        // the field's gravity over Godot's most physics steps a rendered frame runs (8 at 60 Hz): 533 units/s
+        float gain = PhysXScene.GravityGain(4000f, 8, 60);
+        Assert.That(gain, Is.EqualTo(4000f * 8f / 60f).Within(1e-3f));
+        Assert.That(PhysXScene.MayBounce(0f, 0f, 130f, gain), Is.False, "a resting box");
+        Assert.That(PhysXScene.MayBounce(10f, 0.14f, 130f, gain), Is.False, "a box at the sleep speed and spin");
+        Assert.That(PhysXScene.MayBounce(400f, 0f, 130f, gain), Is.False);
+        Assert.That(PhysXScene.MayBounce(1000f, 0f, 130f, 0f), Is.True, "at the threshold");
+        Assert.That(PhysXScene.MayBounce(470f, 0f, 130f, gain), Is.True, "a hitch's steps of gravity may bring it to the threshold before the next read");
+        Assert.That(PhysXScene.MayBounce(300f, 3f, 130f, gain), Is.True, "a corner of a spinning box");
+        Assert.That(PhysXScene.MayBounce(300f, 0f, 130f, gain), Is.False, "the same box without the spin");
+    }
+
+    [Test]
+    public void TheGravityGainCoversAtLeastOneStep()
+    {
+        Assert.That(PhysXScene.GravityGain(4000f, 0, 60), Is.EqualTo(4000f / 60f).Within(1e-3f));
+        Assert.That(PhysXScene.GravityGain(4000f, 8, 0), Is.EqualTo(0f));
     }
 }

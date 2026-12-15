@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Ms2.Ui;
 
 /// <summary>
-/// The client's PhysX 2.8.3 values for the field's rigid bodies (the vibrate debris, MakePhysxActor entityvibrator.cpp:355-425,
+/// The client's PhysX values (its runtime, PhysXCore64.dll, is PhysX 2.8.4.6) for the field's rigid bodies (the vibrate debris, MakePhysxActor entityvibrator.cpp:355-425,
 /// and the npc death push box, CNpc::MakeDeadPhysXActor :1695-1789), in the field's units (1 unit = 1 cm; the client's
 /// PhysX runs in metres, its positions scaled by 0.01). Neither body sets its solver count or sleep values, so the
 /// NxBodyDesc::setToDefault values hold (NxBodyDesc.h:361-372); the SDK has only NX_BOUNCE_THRESHOLD set (ms2.cpp:1077) and
@@ -53,7 +53,7 @@ public static class PhysXScene
 
     /// <summary>
     /// True when a box of <paramref name="halfExtents"/> (units) moving at <paramref name="velocity"/> (units/s) and turning
-    /// at <paramref name="spin"/> (rad/s, the box's own axes) is under <see cref="SleepEnergy"/>: half of v² plus w·(I/m)w,
+    /// at <paramref name="spin"/> (rad/s, the box's own axes) is under <see cref="SleepEnergy"/>: 0.5 * (v² + w·(I/m)w),
     /// with a solid box's I/m = (b² + c²) / 3 about each axis from the other two half extents.
     /// </summary>
     public static bool Sleepy(Vector3 velocity, Vector3 spin, Vector3 halfExtents)
@@ -66,9 +66,21 @@ public static class PhysXScene
     /// <summary>
     /// True when a contact of the body may close at <see cref="BounceThreshold"/> or more before its pose is read again: its
     /// <paramref name="speed"/> (units/s), plus its <paramref name="spin"/> (rad/s) times the <paramref name="reach"/> from
-    /// its centre to its farthest point, plus what <paramref name="gravityGain"/> (units/s, the gravity over the physics steps
-    /// to the next read) may add.
+    /// its centre to its farthest point, plus what <paramref name="gravityGain"/> (units/s) may add before the next read
+    /// (<see cref="GravityGain"/>).
+    /// The test is per body, an upper bound on any one contact's closing speed: GodotPhysics3D has one bounce value per body,
+    /// not per contact. So a body sliding fast along the floor keeps its bounce on though it closes on the floor slowly, and
+    /// two bodies that close on each other at the threshold while each moves slower than it do not bounce.
     /// </summary>
     public static bool MayBounce(float speed, float spin, float reach, float gravityGain) =>
         speed + spin * reach + gravityGain >= BounceThreshold;
+
+    /// <summary>
+    /// What <paramref name="gravity"/> (units/s², down) adds to a body's speed over the most physics steps one rendered frame
+    /// runs (<paramref name="maxSteps"/>, Engine.MaxPhysicsStepsPerFrame, at <paramref name="ticksPerSecond"/>): the reads
+    /// run once a rendered frame, so a hitch's steps all pass before the next one. The field's 4000 units/s² over 8 steps at
+    /// 60 Hz is 533 units/s, under <see cref="BounceThreshold"/>: a resting body keeps its bounce off.
+    /// </summary>
+    public static float GravityGain(float gravity, int maxSteps, int ticksPerSecond) =>
+        ticksPerSecond > 0 ? gravity * Math.Max(maxSteps, 1) / ticksPerSecond : 0f;
 }
