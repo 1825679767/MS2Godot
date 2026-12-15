@@ -18,10 +18,14 @@ namespace Ms2.Ui.Hud;
 /// the game menu's included.
 /// </para>
 /// <para>
-/// STILL-OPEN: the dialog arrow kinds past 0 (1-12: the skill slots, the inventory, the minimap, the house marks, the
-/// party camera, the messenger, the cube palette), the focus dialog gate (FUN_141960510, a scene list no table fills)
-/// and the scene service's busy state of UpdateArrowSound. The ChromaSDK lighting calls and vfunc_26 (the movie's
-/// unload, which clears the child scripts) are not ported.
+/// The dialog arrow kinds 1-12 (the skill slots, the inventory items and tabs, the minimap, the house marks, the party
+/// camera, the messenger, the cube palette; GuideKindOf @0x141960620, uiguideeventarrow.cpp:566-591, :677-871) and the
+/// focus dialog gate (FUN_141960510, uiguideeventarrow.cpp:947-959, filled from the guide row's focusDialogName) are
+/// ported; the host wires each position provider (HudScene.cs, HudScene.GuideHud.cs).
+/// </para>
+/// <para>
+/// STILL-OPEN: the scene service's busy state of UpdateArrowSound (the cut scenes it reports are not ported). The
+/// ChromaSDK lighting calls and vfunc_26 (the movie's unload, which clears the child scripts) are not ported.
 /// </para>
 /// </summary>
 public sealed class GuideEventController : UiController, IGuideEventPane
