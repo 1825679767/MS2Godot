@@ -28,4 +28,7 @@ public sealed partial class GameTables
 
     /// <summary>Tests: tables with no packs but the given web guide table.</summary>
     internal static GameTables WithWebGuides(WebGuideTable table) => new() { webGuides = table };
+
+    /// <summary>Tests: these tables (own copy, not the shared one) with the given web guide table instead of the data's.</summary>
+    internal GameTables ReplaceWebGuides(WebGuideTable table) { webGuides = table; return this; }
 }
