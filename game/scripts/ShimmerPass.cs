@@ -36,7 +36,8 @@ public partial class ShimmerPass : SubViewport
 
     Camera3D src, cam;
     bool enabled;
-    volatile bool active, occlude;
+    bool active;
+    volatile bool occlude;
 
     public static ShimmerPass Attach(Node parent, Camera3D main)
     {
@@ -194,24 +195,35 @@ public partial class ShimmerPass : SubViewport
         set { occlude = value; rowsValid = false; }
     }
 
-    /// <summary>Whether the target is drawn this frame (read by Ms2Bloom on the render thread).</summary>
+    /// <summary>Main thread: whether the target is drawn from the next frame on (the field's depth, checks).</summary>
     public bool Active => active;
+
+    /// <summary>Render thread: whether the target is drawn in the frame being drawn (read by Ms2Bloom). <see cref="Active"/>
+    /// changes on the main thread while the render thread may still draw the frame before it, with the target not drawn.</summary>
+    public bool Drawn => drawnFlag.Drawn;
+
+    readonly PassDrawnFlag drawnFlag = new();
 
     /// <summary>Called on the main thread when <see cref="Active"/> changes (the field asks for the scene depth only then).</summary>
     public System.Action<bool> ActiveChanged;
 
-    public override void _EnterTree() { live.Add(this); Refresh(); }
+    /// <summary>Between _EnterTree and _ExitTree: IsInsideTree is still true inside _ExitTree, so a pass leaving while
+    /// active would otherwise stay active with the render side still reading its target.</summary>
+    bool inTree;
+
+    public override void _EnterTree() { live.Add(this); inTree = true; Refresh(); }
 
     public override void _ExitTree()
     {
         live.Remove(this);
+        inTree = false;
         Refresh();
         if (live.Count == 0) ReleaseDepth();
     }
 
     void Refresh()
     {
-        bool want = enabled && (nearTest ? anyNear : seen.Count > 0) && IsInsideTree();
+        bool want = enabled && (nearTest ? anyNear : seen.Count > 0) && inTree;
         if (want == active) return;
         if (want)
         {
@@ -219,12 +231,14 @@ public partial class ShimmerPass : SubViewport
             _Process(0);   // the first drawn frame has the window's size and the camera's place
         }
         active = want;
+        if (!want) drawnFlag.QueueOff();   // the render thread stops reading the target before it goes idle
         ActiveChanged?.Invoke(want);
         RenderTargetUpdateMode = want ? UpdateMode.Always : UpdateMode.Disabled;
         SetProcess(want);
+        if (want) drawnFlag.QueueOn();   // read from the first frame that draws it
         if (!want)
         {
-            Size = Idle;   // after Ms2Bloom stops reading it (Active is false first)
+            Size = Idle;   // after Ms2Bloom stops reading it (the render-side flag is off first)
             if (depthOwner == this) ResizeDepth(new Vector2I(1, 1));
         }
     }
