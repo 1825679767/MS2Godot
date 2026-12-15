@@ -41,6 +41,7 @@ public sealed class DesignLabBrowseController : UiController
     enum Choice { None, Rate, Report }
 
     UgdBrowseSort sort;
+    UgdBrowseSort entriesSort;   // the sort of the page shown; a tab click changes sort before its page comes
     int page, total;
     string search = "";
     IReadOnlyList<UgdPublishedEntry> entries = Array.Empty<UgdPublishedEntry>();
@@ -66,6 +67,7 @@ public sealed class DesignLabBrowseController : UiController
         try { Build(); }
         finally { building = false; }
         sort = UgdBrowseSort.Newest; page = 0; total = 0; search = ""; selected = 0; choice = Choice.None; playing = null;
+        entriesSort = UgdBrowseSort.Newest;
         entries = Array.Empty<UgdPublishedEntry>();
         Fill();
         ShowSelected();
@@ -207,9 +209,9 @@ public sealed class DesignLabBrowseController : UiController
         return null;
     }
 
-    /// <summary>The entry is the player's: the own list, or one its character wrote.</summary>
+    /// <summary>The entry is the player's: one on a shown own list, or one its character wrote (an empty author is no one's).</summary>
     public bool IsOwn(UgdPublishedEntry e) =>
-        sort == UgdBrowseSort.Mine || string.Equals(e.Author, MyName() ?? "", StringComparison.OrdinalIgnoreCase);
+        entriesSort == UgdBrowseSort.Mine || !string.IsNullOrEmpty(e.Author) && string.Equals(e.Author, MyName() ?? "", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The actions of an entry's page, in their order.</summary>
     public IReadOnlyList<string> ActionsOf(UgdPublishedEntry e)
@@ -333,7 +335,7 @@ public sealed class DesignLabBrowseController : UiController
         switch (r.Sub)
         {
             case UgdSub.Browse:
-                sort = r.Sort;
+                sort = entriesSort = r.Sort;
                 page = Math.Max(0, r.Page);
                 total = Math.Max(0, r.Total);
                 entries = r.Entries;

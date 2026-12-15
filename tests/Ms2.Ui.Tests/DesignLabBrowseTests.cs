@@ -176,6 +176,23 @@ public class DesignLabBrowseTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void OwnIsDecidedByTheShownPagesSortAndAnEmptyAuthorIsNotOwn(string set)
+    {
+        var rig = new Rig();
+        rig.Page(UgdBrowseSort.Newest, 0, 1, Entry(1, author: "Other"));
+        Assert.That(rig.C.SelectTabScripted(3), Is.True);   // Mine asked, its page not here yet
+        rig.H.Player.Advance(1000, 3);
+        rig.Select(0);
+        Assert.That(rig.Actions, Is.EqualTo(new[] { "Play", "Report" }), "another's entry on the old page is not own");
+        var noName = new Rig(me: "");
+        noName.Page(UgdBrowseSort.Newest, 0, 1, Entry(2, author: ""));
+        noName.Select(0);
+        Assert.That(noName.C.IsOwn(noName.C.Entries[0]), Is.False, "an empty author is no one's");
+        Assert.That(noName.Actions, Does.Not.Contain("Withdraw"));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void EachSortTabAsksForItsFirstPage(string set)
     {
         var rig = new Rig();
