@@ -17,6 +17,8 @@ namespace Ms2Godot.Tests;
 ///   up to 60 degrees), rises at least the push height, lands on the floor at least most of the push distance away, plays
 ///   an up dead action, and its push box is released once it rests (within 3 s); the npc then stays where it landed;
 /// - a dot's kill and a kill by a record of a skill without a push throw nothing (the spawn's dead action stays);
+/// - the pairs (NpcDeathPush.BoxMask, SweepStops): two corpses thrown at each other bump and land apart; a corpse thrown at a
+///   live npc or at a pc stops at it; the pc's own move passes through a flying box (one way);
 /// - a field pull: 80 mobs killed at once make at most NpcDeathPush.MaxBodies boxes, every one released after the landing;
 ///   the frame time and the bytes per frame of NpcLayer.Process while they fly, against 80 more killed by a skill without a
 ///   push (the same deaths without the boxes), are printed; the boxes add no bytes;
@@ -69,18 +71,21 @@ public partial class NpcDeathPushCheck : Node3D
         foreach (var r in table.Rows.Where(r => !r.IsBoss && r.PushUp > 0 && r.PushBack > 0 && r.DeadUpActions.Length > 0
                      && r.CollisionWidth > 0 && r.CollisionDepth > 0 && r.CollisionHeight > 0).OrderBy(r => r.Id).Take(40))
         {
-            npcs.Add(new NpcAddedEvent(0, Dying(++obj, r.Id, Vector3.Zero)));
+            // probed away from the throws: a removed npc keeps its capsule until its release (~PCBase), and the boxes meet it
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, r.Id, new Vector3(-15000, 0, -15000))));
             bool has = r.DeadUpActions.All(a => npcs.HasSequence(obj, a));
             npcs.Remove(obj, false);
             if (has) { mob = r; break; }
         }
         Check(mob != null, "no field mob row with a push and a model holding its up actions");
-        string flight = "none";
+        string flight = "none", pairs = "none";
         if (mob != null && pushLevel != null)
         {
             var start = new Vector3(0, 0, 0);
             npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, start)));
             int id = obj;
+            var capsule = npcs.RootOf(id).GetNodeOrNull<Node3D>("Capsule");
+            var died = capsule?.GlobalPosition ?? Vector3.Inf;
             int deaths0 = npcs.PushDeaths;
             npcs.Hit(id, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
             Check(npcs.IsDead(id), "the killing cast did not kill the npc");
@@ -114,6 +119,10 @@ public partial class NpcDeathPushCheck : Node3D
             Check(pose is { } p && (p.Pos - new System.Numerics.Vector3(at.X, -at.Z, at.Y)).Length() < 1e-3f, "the pose is not the landing");
             for (int f = 0; f < 30; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
             Check(npcs.RootOf(id).Position == at, $"the npc moved after its box went ({npcs.RootOf(id).Position} from {at})");
+            // its capsule (the controller) stays where it died, not with the flown body: FUN_141097a30 places the npc without the
+            // controller sync, so the later boxes meet it there
+            Check(capsule != null && capsule.GlobalPosition.DistanceTo(died) < 0.5f,
+                $"the dead npc's capsule is at {capsule?.GlobalPosition}, not where it died {died}");
 
             // a dot's kill and a kill by a skill without a push throw nothing
             int pushes = npcs.PushDeaths;
@@ -146,6 +155,66 @@ public partial class NpcDeathPushCheck : Node3D
             Check(npcs.PushDeaths == twice + 1 && npcs.PushBodies == 1, $"two killing records threw {npcs.PushDeaths - twice} bodies, {npcs.PushBodies} boxes");
             npcs.Remove(obj, false);
             Check(npcs.PushBodies == 0, "the npc removed mid-throw kept its box");
+
+            // the pairs (NpcDeathPush.BoxMask: the PhysX scene's default filter lets every pair collide; SweepStops), thrown
+            // straight (attack direction 0, no turn): two corpses thrown at each other bump and land apart, each on its own
+            // side; a corpse thrown at a live npc or a pc standing just in front stops at it and lands behind it; the pc's own
+            // move (its sweep's groups, PcGroups) passes through a flying box: one way
+            float size = Mathf.Min(mob.CollisionWidth, mob.CollisionDepth);
+            float gap = Mathf.Max(flat, backMin);
+            NpcHitPush Toward(float x) => new(pushLevel.Push, 0, new System.Numerics.Vector3(x, 0, 0));
+            async System.Threading.Tasks.Task Rest()
+            {
+                for (int f = 0; f < 600 && npcs.PushBodies > 0; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
+            }
+            var site = new Vector3(-6000, 0, 3000);
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, site)));
+            int west = obj;
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, site + new Vector3(gap, 0, 0))));
+            int east = obj;
+            npcs.Hit(west, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Toward(1));
+            npcs.Hit(east, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Toward(-1));
+            Check(npcs.PushBodies == 2, $"the two corpses made {npcs.PushBodies} boxes");
+            await Rest();
+            float wx = npcs.RootOf(west).Position.X - site.X, ex = npcs.RootOf(east).Position.X - site.X;
+            Check(ex - wx >= 0.9f * size, $"two corpses thrown at each other {gap:0.#} apart passed through (landed at {wx:0.#} and {ex:0.#}, box {size:0.#})");
+
+            site = new Vector3(-6000, 0, 6000);
+            float front = mob.CollisionWidth * 0.5f + Mathf.Max(1, mob.CapsuleRadius) + 5f;
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, site + new Vector3(front, 0, 0))));
+            int live = obj;
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, site)));
+            int atNpc = obj;
+            npcs.Hit(atNpc, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Toward(1));
+            await Rest();
+            float nx = npcs.RootOf(atNpc).Position.X - site.X;
+            Check(!npcs.IsDead(live) && nx < front, $"a corpse thrown at a live npc {front:0.#} in front landed {nx:0.#} away, through it");
+
+            site = new Vector3(-6000, 0, 9000);
+            float pcFront = mob.CollisionWidth * 0.5f + Movement.MoveConfig.Radius + 5f;
+            var pc = new CharacterBody3D { CollisionLayer = Movement.MoveConfig.PcLayer, CollisionMask = Movement.MoveConfig.PcGroups, Position = site + new Vector3(pcFront, 0, 0) };
+            pc.AddChild(new CollisionShape3D { Shape = new CapsuleShape3D { Radius = Movement.MoveConfig.Radius, Height = Movement.MoveConfig.Height }, Position = new Vector3(0, Movement.MoveConfig.Height / 2, 0) });
+            AddChild(pc);
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, site)));
+            int atPc = obj;
+            npcs.Hit(atPc, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Toward(1));
+            await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+            npcs.Process(1 / 60f);
+            var box = npcs.RootOf(atPc).Position;   // the box's bottom
+            var from = new Transform3D(Basis.Identity, new Vector3(box.X - 300, box.Y + 1, box.Z + 300));
+            var across = new Vector3(600, 0, -600);
+            bool walks = !pc.TestMove(from, across);
+            pc.CollisionMask = Movement.MoveConfig.PcGroups | 1u << NpcDeathPush.BoxGroup;
+            bool there = pc.TestMove(from, across);
+            pc.CollisionMask = Movement.MoveConfig.PcGroups;
+            Check(walks && there, $"the pc's move through a flying box: passes {walks} (wanted true), the same move with group 6 stops {there} (wanted true)");
+            await Rest();
+            float px = npcs.RootOf(atPc).Position.X - site.X;
+            Check(px < pcFront, $"a corpse thrown at a pc {pcFront:0.#} in front landed {px:0.#} away, through it");
+            pc.QueueFree();
+            pairs = $"corpses thrown at each other {gap:0.#} apart land at {wx:0.#} and {ex:0.#} (box {size:0.#}); thrown at a live npc {front:0.#} "
+                + $"in front lands at {nx:0.#}, at a pc {pcFront:0.#} in front at {px:0.#}; the pc's move through a flying box passes {walks}";
         }
 
         // the field pull: Pull mobs die at once by the push skill, then (once those rest) Pull more by a skill without a push:
@@ -226,7 +295,7 @@ public partial class NpcDeathPushCheck : Node3D
                     + $"{pm:0.###} ms {pb} B/frame, {nm:0.###} ms {nb} B/frame without a push ({pm - nm:+0.###;-0.###} ms);";
             }
         npcs.DropPushBodies();
-        GD.Print($"npc death push: {flight}; pull {pull}; bosses{bosses} {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
+        GD.Print($"npc death push: {flight}; pairs: {pairs}; pull {pull}; bosses{bosses} {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
 

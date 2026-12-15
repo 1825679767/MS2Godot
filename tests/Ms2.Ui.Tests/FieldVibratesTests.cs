@@ -390,6 +390,16 @@ public class FieldVibratesTests
         v.Clear();
         Assert.That(f.Released, Is.EqualTo(new[] { "door", "box" }));
     }
+
+    // the scene's default filter collides both ways: the debris meets the npc push boxes as they meet it, and keeps the
+    // down ray's groups
+    [Test]
+    public void DebrisMeetsThePushBoxes()
+    {
+        Assert.That(FieldVibrates.DebrisMask >> NpcDeathPush.BoxGroup & 1, Is.EqualTo(1u));
+        Assert.That(NpcDeathPush.BoxMeets(10), Is.True);
+        Assert.That(FieldVibrates.DebrisMask & 0x389u, Is.EqualTo(0x389u));
+    }
 }
 
 /// <summary>Every skill attack's brokenForce on the data sets, the flight length a break of it gives.</summary>
