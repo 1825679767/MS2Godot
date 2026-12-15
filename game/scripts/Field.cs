@@ -212,6 +212,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     void DropUnbuiltPlayer()
     {
         if (player == null || player.IsInsideTree()) return;
+        // its idle bore may already be queued on the worker (SpawnPlayer): the samples are let go with the body
+        player.Anims?.DropPrefetch();
         if (IsInstanceValid(player)) player.Free();
         player = null;
     }
