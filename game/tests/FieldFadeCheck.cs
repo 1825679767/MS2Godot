@@ -29,6 +29,11 @@ namespace Ms2Godot.Tests;
 /// (the name the live copies' counts look for);</item>
 /// <item>the camera option's background transparency off (SetUserFlags 0) sends a fading-out target back to fade-in and
 /// stops the test; on again, the test fades;</item>
+/// <item>a new fade reads the entity's Transparency as set now (bgtransparencymgr.cpp:498-500): off (a broken vibrate
+/// object), the aimed target is not faded; a fade already running goes on;</item>
+/// <item>the same through the session's vibrate objects (Ms2.Ui.FieldVibrates.TransparencyOf): on the first of a few small
+/// fields with a breakable Transparency vibrate object that is a fade target with a return, the camera aimed at it fades it at
+/// rest, not once a cast breaks it (entityvibrator.cpp:168-171), and again after its return (:262-264);</item>
 /// <item>a prop target with a mesh out of the tree when it is taken builds its outer sphere once, not on every test, and
 /// again once the mesh is back.</item>
 /// </list>
@@ -404,6 +409,7 @@ public partial class FieldFadeCheck : Node
         // targets are tried until one is hit with the flags on; with them off, none may be.
         var up = new Vector3(0, 1, 1).Normalized();
         int off = 0, on = 0, tried = 0;
+        FieldEntity aimed = null;
         foreach (var e in std)
         {
             if (DrawCentre(b, e) is not { } c || b.Fade.TargetBound(e) is not { Radius: >= 0 } bound) continue;
@@ -417,15 +423,107 @@ public partial class FieldFadeCheck : Node
             b.Fade.SetUserFlags(1);
             b.Fade.TestNow();
             on = b.Fade.Faded;
-            if (on > 0) break;
+            if (on > 0) { aimed = b.Fade.Holds(e) ? e : null; break; }
         }
         GD.Print($"field fade check: user flags: off {off} fading, on {on} fading ({tried} targets aimed at)");
         if (off != 0 || on == 0) fails.Add($"user flags: the test faded {off} with the flags off and {on} with them on ({tried} targets aimed at)");
+        Live(b, aimed);
         feet = null;
         b.Fade.SetUserFlags(0);   // all back in and over, so the settle cases start from nothing held
         b.Fade.StepFrame(Past);
         b.Fade.StepFrame(Past);
         b.Fade.SetUserFlags(1);
+    }
+
+    /// <summary>The live Transparency (bgtransparencymgr.cpp:498-500): with the aimed target's flag off a test starts no fade
+    /// of it, with no live value (the map's) it fades, and a fade already running goes on when the flag goes off.</summary>
+    void Live(Built b, FieldEntity aimed)
+    {
+        if (aimed == null) { fails.Add("live: the aimed target was not the one faded"); return; }
+        void AllBack()
+        {
+            b.Fade.SetUserFlags(0);
+            b.Fade.StepFrame(Past);
+            b.Fade.StepFrame(Past);
+            b.Fade.SetUserFlags(1);
+        }
+        AllBack();
+        b.Fade.LiveTransparency = e => e == aimed ? false : null;
+        b.Fade.TestNow();
+        bool offHeld = b.Fade.Holds(aimed);
+        b.Fade.LiveTransparency = null;
+        b.Fade.TestNow();
+        bool mapHeld = b.Fade.Holds(aimed);
+        b.Fade.LiveTransparency = e => e == aimed ? false : null;
+        b.Fade.TestNow();
+        bool runningHeld = b.Fade.Holds(aimed) && b.Fade.FadeMaterials(aimed).Count > 0;
+        b.Fade.LiveTransparency = null;
+        GD.Print($"field fade check: live: {aimed.Name} flag off {offHeld}, map value {mapHeld}, running then off {runningHeld}");
+        if (offHeld || !mapHeld || !runningHeld)
+            fails.Add($"live: {aimed.Name}: held with the flag off {offHeld} (want False), with the map value {mapHeld} (want True), a running fade after the flag went off {runningHeld} (want True)");
+        AllBack();
+    }
+
+    /// <summary>Aims the camera so the low ray meets the entity's draw centre (as <see cref="UserFlags"/>); false: it has no
+    /// drawn standard mesh or bound.</summary>
+    bool Aim(Built b, FieldEntity e)
+    {
+        if (DrawCentre(b, e) is not { } c || b.Fade.TargetBound(e) is not { Radius: >= 0 } bound) return false;
+        var up = new Vector3(0, 1, 1).Normalized();
+        var low = c - up * (bound.Radius + 50);
+        feet = low - Vector3.Up * FieldFade.RayLow;
+        cam.LookAtFromPosition(c + up * (bound.Radius + 900), c, Vector3.Up);
+        return true;
+    }
+
+    /// <summary>The live Transparency from the session's vibrate objects: a break clears it (no new fade of the object), the
+    /// return sets it again (it fades again).</summary>
+    void VibrateLive()
+    {
+        foreach (var xblock in new[] { "02000027_in", "02000034_in", "02000016_bf", "02000029_bf" })
+        {
+            var b = BuildField(xblock);
+            var v = new Ms2.Ui.FieldVibrates { SceneGravity = () => null, Random01 = () => 0.5f, RandomBit = () => 1 };
+            v.AttachField(b.Map.Entities, 0);
+            b.Fade.LiveTransparency = v.TransparencyOf;
+            void AllBack()
+            {
+                b.Fade.SetUserFlags(0);
+                b.Fade.StepFrame(Past);
+                b.Fade.StepFrame(Past);
+                b.Fade.SetUserFlags(1);
+            }
+            foreach (var e in b.Fb.FadeDraws.Keys.ToList())
+            {
+                if (!e.Bool("Transparency") || e.Number("resetTimer") <= 0 || v.Find(e.Raw?.Id?.ToLowerInvariant()) == null || !Aim(b, e)) continue;
+                AllBack();
+                b.Fade.TestNow();
+                bool rest = b.Fade.Holds(e);
+                if (!rest) continue;
+                AllBack();
+                var p = e.Position;
+                var cast = new Ms2.Net.Packets.Vibrate(0, e.Raw.Id.ToLowerInvariant(), 1, 70000065, 1, 0, 0,
+                    new Ms2.Net.Packets.Vector3S((short)(p.X + 100), (short)p.Y, (short)p.Z), 1, "", "", 0);
+                var outcome = v.Apply(cast, 1_000_000, 1000);
+                b.Fade.TestNow();
+                bool broken = b.Fade.Holds(e);
+                AllBack();
+                uint end = 1000 + (uint)e.Number("brokenTick") + (uint)e.Number("resetTimer") + 2000;
+                for (uint t = 1000; t <= end; t += 100) v.Update(t);
+                b.Fade.TestNow();
+                bool back = b.Fade.Holds(e);
+                b.Fade.LiveTransparency = null;
+                GD.Print($"field fade check: vibrate live: {xblock} {e.Raw.Id}: {outcome}, held at rest {rest}, broken {broken}, returned {back}");
+                if (outcome != Ms2.Ui.FieldVibrates.Outcome.Broke || broken || !back)
+                    fails.Add($"vibrate live: {xblock} {e.Raw.Id}: cast {outcome} (want Broke), held broken {broken} (want False), after the return {back} (want True)");
+                feet = null;
+                Drop(b);
+                return;
+            }
+            feet = null;
+            Drop(b);
+        }
+        fails.Add("vibrate live: no field had a breakable Transparency vibrate fade target the camera fades");
     }
 
     /// <summary>The 300 ms test's cost on the field (printed, MS2_FADE_COST=1): the camera over the field's middle, the feet below it.</summary>
@@ -505,7 +603,7 @@ public partial class FieldFadeCheck : Node
         if (done) return;
         done = true;
         if (fails.Count == 0)
-            foreach (var step in new Action[] { Settle, Gate,
+            foreach (var step in new Action[] { Settle, Gate, VibrateLive,
                 () => Props("52000094_qd", "he_fi_nature_reed_a02", "skinned"),
                 () => Props("02000161_bf", "clockwork", "rigid"), OutOfTree })
                 try { step(); }

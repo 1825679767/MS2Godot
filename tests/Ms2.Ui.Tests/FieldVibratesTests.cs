@@ -34,9 +34,16 @@ public class FieldVibratesTests
     {
         public readonly List<string> Lines = new();
         public float Random = 0.5f;
+        /// <summary>Also log the CMIS actor's removal and making (off: the older tests' lines stay as they were).</summary>
+        public bool Actors;
         public FieldVibrates Field(params FieldEntity[] e)
         {
             var v = new FieldVibrates { Random01 = () => Random, RandomBit = () => 1 };
+            if (Actors)
+            {
+                v.ActorRemoved = x => Lines.Add($"remove {x.Name}");
+                v.ActorMade = x => Lines.Add($"make {x.Name}");
+            }
             v.CollisionSet = (x, on) => Lines.Add($"collide {x.Name} {on}");
             v.Faded = (x, show, s) => Lines.Add($"fade {x.Name} {show} {s}");
             v.VisibleSet = (x, show) => Lines.Add($"visible {x.Name} {show}");
@@ -399,6 +406,129 @@ public class FieldVibratesTests
         Assert.That(FieldVibrates.DebrisMask >> NpcDeathPush.BoxGroup & 1, Is.EqualTo(1u));
         Assert.That(NpcDeathPush.BoxMeets(10), Is.True);
         Assert.That(FieldVibrates.DebrisMask & 0x389u, Is.EqualTo(0x389u));
+    }
+
+    // no group pair flag and no filter equation: the scene's default filter lets every pair of groups 0-10 collide, so a
+    // debris box meets the other debris (10), the pc capsule (2), the npc capsules (4 alive, 5 dead), a broken object's own
+    // actors (5) and the field (0, 3, 7, 8, 9), as the npc push box does
+    [Test]
+    public void DebrisMeetsEveryGroup()
+    {
+        for (int g = 0; g <= 10; g++)
+            Assert.That(FieldVibrates.DebrisMask >> g & 1, Is.EqualTo(1u), $"group {g}");
+        Assert.That(FieldVibrates.DebrisMask, Is.EqualTo(NpcDeathPush.BoxMask));
+    }
+
+    // MakePhysxActor :343-350: group 5 (unless DisableCollision), then RemovePhysXActor whatever DisableCollision says; the
+    // return's end (:281-287) makes the actor again (FUN_1410c5570) before its group 0
+    [Test]
+    public void ABreakTakesTheObjectsActorOutAndTheReturnMakesItAgain()
+    {
+        var log = new Log { Actors = true };
+        var v = log.Field(Entity("door"), Entity("gate", ("DisableCollision", "True")));
+        v.Apply(Cast("door", 1000), 99, 1000);
+        v.Apply(Cast("gate", 1000), 99, 1000);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "collide door False", "remove door", "effect door ''", "remove gate", "effect gate ''" }));
+        v.Update(5001);
+        log.Lines.Clear();
+        v.Update(15001);
+        v.Update(15501);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "fade door True 0", "fade gate True 0", "make door", "collide door True", "make gate" }));
+    }
+
+    // no PhysX scene: MakePhysxActor returns at :341, before the group and the removal
+    [Test]
+    public void NoPhysXSceneKeepsTheActor()
+    {
+        var log = new Log { Actors = true };
+        var v = log.Field(Entity("door"));
+        v.SceneGravity = () => null;
+        v.Apply(Cast("door", 1000), 99, 1000);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "effect door ''" }));
+    }
+
+    // FUN_141bc92e0 (worldservice_1.cpp:5067-5075): a hide of a broken object puts it back at rest first (RestoreRestPose,
+    // :476-486: FUN_1410c5570, then group 0), then the new vibrator's StartFall takes group 5
+    [Test]
+    public void AHideOfABrokenObjectMakesItsActorBeforeTheFall()
+    {
+        var log = new Log { Actors = true };
+        var v = log.Field(Entity("door"));
+        v.Apply(Cast("door", 1000), 99, 1000);
+        log.Lines.Clear();
+        v.Hide("door", 1100);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "make door", "collide door True", "collide door False", "fade door False 0.1" }));
+    }
+
+    // entityvibrator.cpp:168-171, :262-264: a break sets the entity's Transparency off when it had it (m_ab, read at the
+    // vibrator's make, :544), and the return's fade-in sets it on again; the camera fade reads it (TransparencyOf)
+    [Test]
+    public void ABreakTurnsTheTransparencyOffUntilTheReturn()
+    {
+        var log = new Log();
+        var see = Entity("door", ("Transparency", "True"));
+        var plain = Entity("box");
+        var v = log.Field(see, plain);
+        Assert.That((v.TransparencyOf(see), v.TransparencyOf(plain), v.TransparencyOf(Entity("other")), v.TransparencyOf(null)),
+            Is.EqualTo(((bool?)true, (bool?)false, (bool?)null, (bool?)null)));
+        v.Apply(Cast("door", 1000), 50, 1000);
+        Assert.That(v.TransparencyOf(see), Is.True, "a shake leaves it");
+        v.Update(3000);
+        v.Apply(Cast("door", 3000), 99, 3000);
+        v.Apply(Cast("box", 3000), 99, 3000);
+        Assert.That((v.TransparencyOf(see), v.TransparencyOf(plain)), Is.EqualTo(((bool?)false, (bool?)false)), "broken: off; an object without it writes nothing");
+        v.Update(7001);
+        Assert.That(v.TransparencyOf(see), Is.False, "hidden, not returned");
+        v.Update(17001);
+        Assert.That((v.TransparencyOf(see), v.TransparencyOf(plain)), Is.EqualTo(((bool?)true, (bool?)false)), "the return's fade-in");
+        v.Clear();
+        Assert.That(v.TransparencyOf(see), Is.Null, "the field went");
+    }
+
+    // StartFall (:584-586) sets it on when the new vibrator read it on; a vibrator made while it is off (a hide of a broken
+    // object: FUN_141bc92e0 makes a new one, whose make reads the value set now) reads it off and writes nothing after, so it
+    // stays off through the hide's show and return
+    [Test]
+    public void TheVibratorReadsTheTransparencySetNow()
+    {
+        var log = new Log();
+        var see = Entity("door", ("Transparency", "True"));
+        var v = log.Field(see);
+        v.Hide("door", 1000);
+        Assert.That(v.TransparencyOf(see), Is.True);
+        v.Show("door");
+        v.Update(16000);
+        v.Update(16600);
+        Assert.That(v.Running, Is.Zero);
+        v.Apply(Cast("door", 20000), 99, 20000);
+        Assert.That(v.TransparencyOf(see), Is.False);
+        v.Hide("door", 20100);
+        v.Show("door");
+        v.Update(40000);
+        v.Update(40600);
+        Assert.That((v.Running, v.TransparencyOf(see)), Is.EqualTo((0, (bool?)false)), "the hide's vibrator read it off");
+    }
+
+    // a cube entity's Transparency is the one set on its cube (SetCachedBoolProperty on the cube's entity), kept with the
+    // cube's away timer (CubeCellMap.TransparencySet)
+    [Test]
+    public void ACubeObjectsTransparencyGoesWithItsCube()
+    {
+        var log = new Log();
+        var see = Entity("door", ("Transparency", "True"), ("Position", "150, 150, 0"));
+        see.Flat.Mixins.Add("MS2CubeProp");
+        var v = log.Field(see);
+        var cells = new CubeCellMap();
+        var at = new Vector3(150, 150, 0);
+        Assert.That(cells.AddMapCube(RainCubeHeights.Cell(see.Position), at, CubeCellMap.MapTraits(see.Get)), Is.True);
+        v.Cells = () => cells;
+        int key = CubeCell.Key(1, 1, 0);
+        v.Apply(Cast("door", 1000), 99, 1000);
+        Assert.That((cells.TransparencySet(key), v.TransparencyOf(see)), Is.EqualTo(((bool?)false, (bool?)false)));
+        v.Update(15001);
+        Assert.That((cells.TransparencySet(key), v.TransparencyOf(see)), Is.EqualTo(((bool?)true, (bool?)true)));
+        cells.SetTransparency(key, false);   // another writer on the cube's entity
+        Assert.That(v.TransparencyOf(see), Is.False, "the cube's value is the entity's");
     }
 }
 
