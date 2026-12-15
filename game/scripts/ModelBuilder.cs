@@ -2047,11 +2047,20 @@ public sealed class ModelBuilder
     /// <see cref="BuildEffect"/>) is looked up as the client looks it up first. Reads no builder state, so any thread may call it.</summary>
     internal (string Archive, string Entry) FindTexture(string fileName, bool warn = false, string effectDir = null)
     {
+        if (warn) Interlocked.Increment(ref TextureLookups);
         if (effectDir != null && EffectTextureEntry(fileName, effectDir) is { } fx) return (EffectArchive, fx);
         var (archive, entry) = FindTexture(packs, TextureArchives, fileName);
-        if (entry == null && warn) GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
+        if (entry == null && warn)
+        {
+            Interlocked.Increment(ref TextureMisses);
+            GD.PushWarning($"texture {fileName} not found in {string.Join(", ", TextureArchives)}");
+        }
         return (archive, entry);
     }
+
+    /// <summary>The texture names a model of this builder looked up (<see cref="FindTexture(string, bool, string)"/> with a
+    /// warning) and those it found in no archive: a check of a list of models reads them before and after.</summary>
+    internal int TextureLookups, TextureMisses;
 
     /// <summary>The archive entry of a NIF's texture name in the first of <paramref name="archives"/> that has it (null archive
     /// and entry when none has it); no engine call.</summary>

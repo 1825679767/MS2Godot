@@ -120,6 +120,8 @@ public partial class FieldInstrumentModelCheck : Node3D
         }
 
         int runs = 0, held = 0, heldOk = 0, nif = 0, nifOk = 0, kfm = 0, kfmOk = 0, back = 0, leftover = 0, missingNif = 0;
+        // the textures the models of the whole list look up (each once: the builder keeps a texture it loaded)
+        int lookups0 = builder.TextureLookups, misses0 = builder.TextureMisses;
         foreach (string who in new[] { "own", "remote" })
         {
             bool isOwn = who == "own";
@@ -184,6 +186,11 @@ public partial class FieldInstrumentModelCheck : Node3D
                 }
             }
         }
+
+        int texLooked = builder.TextureLookups - lookups0, texMissed = builder.TextureMisses - misses0;
+        GD.Print($"field instrument model: textures of the hung nifs, kfm actors and held items found {texLooked - texMissed}/{texLooked}");
+        if (texLooked == 0) fails.Add("the instrument models looked up no texture");
+        if (texMissed != 0) fails.Add($"{texMissed} of {texLooked} instrument model textures not found (see the texture warnings)");
 
         // the own PC's other ways out of the state (Player.Enter runs PlayInstrumentExit from any new state): a fall
         // (CheckOwnTick's OwnExit.Fall), a hit (PC::vfunc_124) and a death (MyPC::vfunc_137), each on a held item and a kfm row

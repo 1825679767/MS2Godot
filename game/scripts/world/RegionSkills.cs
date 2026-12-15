@@ -68,6 +68,9 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public RegionSkills(PackSet packs, ModelBuilder builder)
     {
         this.packs = packs; this.builder = builder;
+        // the models it hangs are Effect pack nifs, whose textures the client finds under the Effect pack's textures
+        // (CFileSystem::FindTexturePath, filesystem.cpp:708-747, over FUN_14039ee50's list, :1354-1363) on any builder
+        if (Array.IndexOf(builder.TextureArchives, EffectArchive) < 0) builder.TextureArchives = [.. builder.TextureArchives, EffectArchive];
         table = EffectTable.For(packs);
         fadeSeconds = RegionSkillObjects.FadeOutDuration(packs);
         Name = "RegionSkills";

@@ -412,6 +412,9 @@ public sealed class FieldNpcs
         var (archive, entry) = kfmName.StartsWith(LlidPrefix, StringComparison.OrdinalIgnoreCase)
             ? assets.Resolve(kfmName)
             : Mount.FindModel(packs, kfmName.ToLowerInvariant() + ".kfm");
+        // the kfm's own pack has its textures (an instrument's, Effect: FindTexturePath, filesystem.cpp:708-747), on a
+        // builder that has not looked there yet
+        if (archive != null && Array.IndexOf(builder.TextureArchives, archive) < 0) builder.TextureArchives = [.. builder.TextureArchives, archive];
         var m = archive == null ? null : Model(archive, entry);
         if (m == null) { Missing++; return null; }
         var root = Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
