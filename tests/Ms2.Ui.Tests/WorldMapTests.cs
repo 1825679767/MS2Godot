@@ -293,6 +293,42 @@ public partial class WorldMapTests
         Assert.That(StringsOf(c.TileObject(tria), "partyChannel"), Is.Empty);
     }
 
+    [Test]
+    [GameData]
+    public void OnlineFriendsOutsideTheDungeonAndPartyShowOnTheirTilesWithTheirChannel()
+    {
+        // AddBuddyIcons (uiworldmapdialog.cpp:1273): an online entry that is no party member and is not in a dungeon (channel 0) adds
+        // (s_worldmap_tooltip_friend name, the channel line) to its map m_9c; createMap carries buddy and buddyChannel (FUN_141b5ec30)
+        var (_, c, _) = Load();
+        var henesys = table.FindSearch("Henesys").MappedId;
+        var tria = table.FindTile(Tria);
+        var other = table.FindTile(henesys);
+        BuddyInfo Friend(long id, string name, int map, int channel, bool online) =>
+            new() { Id = id, CharacterId = id + 50, Name = name, MapId = map, Channel = channel, Online = online };
+        var book = new BuddyBook();
+        book.Add(Friend(1, "Alpha", (int)Tria, 3, true));
+        book.Add(Friend(2, "Bravo", (int)henesys, 5, true));
+        book.Add(Friend(3, "Gone", (int)Tria, 3, false));
+        book.Add(Friend(4, "Delver", (int)Tria, 0, true));
+        book.Add(Friend(5, "Partied", (int)Tria, 3, true));
+        c.HasPlayer = () => true;
+        c.SelfCharacterId = () => 1;
+        c.CurrentChannel = () => 3;
+        c.Party = PartyBookOf((Member(1, "Selfy", (int)Tria, 3), false), (Member(55, "Partied", (int)Tria, 3), false));
+        c.Buddies = book;
+        c.OnIconPacket();
+        var tools = Common();
+        var a = c.TileObject(tria);
+        var b = c.TileObject(other);
+        Assert.That(StringsOf(a, "buddy"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_friend"), "Alpha") }), "offline, dungeon and party entries are skipped");
+        Assert.That(StringsOf(a, "buddyChannel"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_channel_enabled"), 3) }));
+        Assert.That(StringsOf(b, "buddy"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_friend"), "Bravo") }));
+        Assert.That(StringsOf(b, "buddyChannel"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_channel_disabled"), 5) }));
+        c.HasPlayer = () => false;
+        c.OnIconPacket();
+        Assert.That(StringsOf(c.TileObject(tria), "buddy"), Is.Empty, "without a local player nothing is added");
+    }
+
     static Func<string, string> Common() { var t = NewModel().Tables; return k => t.Common(k) ?? ""; }
     static string Fill(string text, object arg) => text.Replace("{0}", Convert.ToString(arg, System.Globalization.CultureInfo.InvariantCulture));
 

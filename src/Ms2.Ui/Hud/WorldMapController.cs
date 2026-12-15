@@ -385,7 +385,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
 
     /// <summary>
     /// OnIconPacket (:884), packet 0x84 mode 0: the icons (LoadIconPacket; null = no server, no icons), in quest mode its
-    /// lines, the visited fields, the npc quest lines, then the tiles. The buddy icons are not ported.
+    /// lines, the visited fields, the npc quest lines, then the tiles.
     /// </summary>
     public void OnIconPacket(Worldmap packet = null)
     {
@@ -396,6 +396,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         AddNpcQuestIcons();
         AddDungeonIcons();
         AddPartyMemberIcons();
+        AddBuddyIcons();
         SelectPendingField();
         ApplyPendingSearch();
         BuildWorldTiles();
@@ -443,6 +444,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         bossIcons.Clear();
         dungeonIcons.Clear();
         partyIcons.Clear();
+        buddyIcons.Clear();
         if (p == null) return;
         if (p.Npcs != null) LoadSpecialNpcs(p.Npcs);
         if (p.Extra != null) LoadSpecialNpcs(p.Extra);
@@ -677,12 +679,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         var o = new Dictionary<string, object>();
         TileMembers(t, o);
         BossMembers(t.FieldId, o);
-        // the icon parts (e330 portals, e580 npc quests, e9e0 party, ec30 buddies): no portal or buddy icons
+        // the icon parts (e330 portals, e580 npc quests, e9e0 party, ec30 buddies): no portal icons
         o["portal"] = Array.Empty<object>(); o["portaltimes"] = Array.Empty<object>();
         Quests?.Members(Quests.NpcLines(t.FieldId), o);     // FUN_141b5e580: the npc quest lines
         if (Quests == null) { o["quest"] = Array.Empty<object>(); o["questType"] = Array.Empty<object>(); o["questLevel"] = Array.Empty<object>(); }
         PartyMembers(t.FieldId, o);
-        o["buddy"] = Array.Empty<object>(); o["buddyChannel"] = Array.Empty<object>();
+        BuddyMembers(t.FieldId, o);
         TaxiMembers(t, o);
         SpecialNpcMembers(t, o);
         FieldMissionMembers(t.FieldId, o);
@@ -742,6 +744,40 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             if (!partyIcons.TryGetValue(field, out var list)) partyIcons[field] = list = new();
             list.Add((Fill(Common("s_worldmap_tooltip_party"), m.User.Name), ChannelLine(m.User.Channel)));
         }
+    }
+
+    /// <summary>The friend list whose online friends the buddy icons list (CBuddyManager::GetAllBuddies).</summary>
+    public BuddyBook Buddies;
+
+    /// <summary>IconInfo m_b0 by field: the (name line, channel line) pairs of the buddy icons, AddBuddyIcons's output.</summary>
+    readonly Dictionary<uint, List<(string Name, string Channel)>> buddyIcons = new();
+
+    /// <summary>
+    /// AddBuddyIcons @0x141b59a80 (:1273): without a local player nothing; each entry that is online, is not a party member
+    /// (IsMemberByCharId of its character id) and is not in a dungeon (channel 0) adds (s_worldmap_tooltip_friend with the name,
+    /// FUN_141b621d0's channel line) to the icon info of the entry's map m_9c.
+    /// </summary>
+    void AddBuddyIcons()
+    {
+        if (!HasPlayer() || Buddies == null) return;
+        foreach (var b in Buddies.Buddies)
+        {
+            if (!b.Online) continue;
+            if (Party != null && Party.Members.Any(m => m.User.CharacterId == b.CharacterId)) continue;
+            if (b.Channel == 0) continue;
+            uint field = (uint)b.MapId;
+            if (!buddyIcons.TryGetValue(field, out var list)) buddyIcons[field] = list = new();
+            list.Add((Fill(Common("s_worldmap_tooltip_friend"), b.Name), ChannelLine(b.Channel)));
+        }
+    }
+
+    /// <summary>FUN_141b5ec30 @0x141b5ec30 (:2058): the tile's buddy and buddyChannel arrays.</summary>
+    void BuddyMembers(uint field, Dictionary<string, object> o)
+    {
+        var names = new List<object>(); var channels = new List<object>();
+        if (buddyIcons.TryGetValue(field, out var list))
+            foreach (var (name, channel) in list) { names.Add(name); channels.Add(channel); }
+        o["buddy"] = names.ToArray(); o["buddyChannel"] = channels.ToArray();
     }
 
     /// <summary>FUN_141b621d0 @0x141b621d0: BlockFormat(0x71b, channel) for the current channel, else (0x71c, channel).</summary>

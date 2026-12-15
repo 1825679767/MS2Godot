@@ -3439,6 +3439,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         // AddPartyMemberIcons: the party's online members, the own character and the channel they are told apart by
         worldMapSide.Party = partyBook;
+        worldMapSide.Buddies = CommunityBook();
         worldMapSide.SelfCharacterId = () => Ms2Godot.Net.LiveSession.Instance?.CharacterId ?? 0;
         worldMapSide.CurrentChannel = () => Ms2Godot.Net.LiveSession.Instance?.CurrentChannel ?? 0;
         worldMapSide.OpenValue = openValue;
