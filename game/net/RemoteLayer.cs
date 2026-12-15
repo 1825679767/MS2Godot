@@ -1589,15 +1589,15 @@ public sealed partial class RemoteLayer : Node3D
         pc.InstrumentFx.CommonResource = key => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(key);
         pc.InstrumentFx.Insert = fx =>
         {
-            int h = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
-            if (FxTrace) GD.Print($"fx: remote instrument insert {fx} -> {h} on {asker} at {Time.GetTicksMsec()}");
-            ReleaseKeptEffect(h);
+            int instIns = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            if (FxTrace) GD.Print($"fx: remote instrument insert {fx} -> {instIns} on {asker} at {Time.GetTicksMsec()}");
+            ReleaseKeptEffect(instIns);
         };
         pc.InstrumentFx.Spawn = fx =>
         {
-            int h = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
-            if (FxTrace) GD.Print($"fx: remote instrument keep {fx} -> {h} on {asker} at {Time.GetTicksMsec()}");
-            return h;
+            int instKeep = SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            if (FxTrace) GD.Print($"fx: remote instrument keep {fx} -> {instKeep} on {asker} at {Time.GetTicksMsec()}");
+            return instKeep;
         };
         pc.InstrumentFx.Remove = h => { if (FxTrace) GD.Print($"fx: remote instrument stop {h} on {asker} at {Time.GetTicksMsec()}"); StopKeptEffect(h); };
         pc.InstrumentFx.Layer = () => KeptEffectScope;
