@@ -747,15 +747,15 @@ public sealed class CubeCellMap : ICubeCells
     /// trigger's entity left with it, <see cref="Remove"/>).</summary>
     public void SetVisible(int key, bool value) { if (IsMapCubeAt(key)) visibleSet[key] = value; }
     /// <summary>SetCachedBoolProperty(0x2a7fd9f4) on the cube's entity: nothing without a cube at the key.
-    /// STILL-OPEN: its writers on a cube are in passes not ported here: the set item pass (cubemapinformationservice_3.cpp:2947-2949,
+    /// STILL-OPEN: its writers on a cube are in passes not ported here: the set item pass (cubemapinformationservice_3.cpp:2948-2949,
     /// off before a completed set's effect plays, with the set's idle/work animation, the effect node and the per-effect use
-    /// limit, f348) and the house effect at a cube's add (FUN_1410c06b0, :5123-5125, off before the own house's icon-0xd cube
+    /// limit, f348) and the house effect at a cube's add (FUN_1410c06b0, :5124-5125, off before the own house's icon-0xd cube
     /// effect, f338), plus the alpha animation and the hardware instancing. Each is a feature of its own, not a one-line call;
     /// no port layer reads the value yet.</summary>
     public void SetStatic(int key, bool value) { if (cubes.ContainsKey(key)) staticSet[key] = value; }
     /// <summary>SetCachedBoolProperty(0x9004569a) on the cube's entity: nothing without a cube at the key. The writer is the
     /// vibrate objects' (entityvibrator.cpp:168-171, :262-264, :584-586, through <see cref="FieldVibrates.SetTransparency"/>),
-    /// and the camera fade's new fades read it (bgtransparencymgr.cpp:497-498, <see cref="FieldVibrates.TransparencyOf"/>).</summary>
+    /// and the camera fade's new fades read it (bgtransparencymgr.cpp:498-500, <see cref="FieldVibrates.TransparencyOf"/>).</summary>
     public void SetTransparency(int key, bool value) { if (cubes.ContainsKey(key)) transparencySet[key] = value; }
 
     /// <summary>The keys away now (in f1f8), for a layer that attaches after a 0x11 or a 0x1b.</summary>

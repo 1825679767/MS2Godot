@@ -48,6 +48,7 @@ public sealed class FieldRankingBoards
         if (fill == null || decals.Count == 0) return;
         posters = fill;
         posters.PictureChanged += Show;
+        posters.PreviewShown += ShowPreview;
         posters.Start(objects);
     }
 
@@ -55,7 +56,7 @@ public sealed class FieldRankingBoards
     {
         if (ranking != null) ranking.PictureChanged -= Show;
         ranking = null;
-        if (posters != null) posters.PictureChanged -= Show;
+        if (posters != null) { posters.PictureChanged -= Show; posters.PreviewShown -= ShowPreview; }
         posters = null;
         pictures.Clear();
     }
@@ -71,6 +72,16 @@ public sealed class FieldRankingBoards
         }
         // _waccess fails, or the file is decoding off the main thread: the mesh keeps its own decal until it is cached
         if (pictures.Picture(path, () => Redraw(o, path)) is not { } tex) return;
+        if (node.MaterialOverride == null) Drawn++;
+        CubeLookDraw.Apply(node, tex);
+    }
+
+    /// <summary>CInteractGuildPosterObject::FUN_141403180(thumbnail path) (the upload viewer's preview, ugcviewerequip.cpp:990): the
+    /// picked picture's thumbnail on the poster until the upload restores it (UpdatePoster(1)). Once per pick, not per frame.</summary>
+    void ShowPreview(LiveInteractObject o, string thumbnailPath)
+    {
+        if (o?.Entity == null || !decals.TryGetValue(o.Entity, out var node) || !GodotObject.IsInstanceValid(node)) return;
+        if (Net.UgcFileService.TextureOfPath(thumbnailPath) is not { } tex) return;
         if (node.MaterialOverride == null) Drawn++;
         CubeLookDraw.Apply(node, tex);
     }

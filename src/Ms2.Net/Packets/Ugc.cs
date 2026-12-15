@@ -376,6 +376,18 @@ public sealed record UgcUploadRequest(long ItemUid, UgcUploadHead Head, long Gui
 }
 
 /// <summary>
+/// SendUGCMode1 (@0x141883170) for the guild poster (kind 8): u8 1, i64 m_itemUid, the <see cref="UgcUploadHead"/>, then
+/// CUgcGuildPosterProxy::Write (@0x140891d20, ugcdef.cpp:1193): i64 the guild id, i32 the poster index.
+/// </summary>
+public sealed record UgcGuildPosterUploadRequest(long ItemUid, UgcUploadHead Head, long GuildId, int Index) : IProfileOutPacket {
+    public Outbound Op => Outbound.Ugc;
+    public void Write(ByteWriter w) => Write(w, ProtocolProfile.Kms2525);
+    public void Write(ByteWriter w, ProtocolProfile profile) {
+        w.WriteByte(1); w.WriteLong(ItemUid); Head.Write(w, profile); w.WriteLong(GuildId); w.WriteInt(Index);
+    }
+}
+
+/// <summary>
 /// SendUGCMode1 (@0x141883170, ugcmanager_4.cpp:1441) for item kinds 1 (equip), 2 (cube) and 7 (mount): u8 1, i64 m_itemUid,
 /// <see cref="UgcUploadHead"/>, then CUgcItemProxy::Write (@0x14088ee00, ugcdef.cpp:345): i64 itemUid, i32 itemId, i32 count,
 /// unicode name, u8 rarity, i64 price, bool useVoucher (m_nFlags == 1).

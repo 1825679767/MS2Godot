@@ -193,6 +193,7 @@ public partial class HudScene : Node, IUiStageHost
             livePortals.InteractUiDialog = OpenInteractDialog;
             livePortals.InteractUiDialogClosed = InteractDialogClosed;
             livePortals.InteractUiDialogClose = CloseInteractDialog;
+            livePortals.GuildPosterUpload = OpenGuildPosterUpload;
             livePortals.InteractFlagTooltipHide = HideGuildFlagTooltip;
             livePortals.InteractFlagTooltipShow = ShowGuildFlagTooltip;
             sinks.Own(v => livePortals.TaskEventSink = v, () => livePortals.TaskEventSink, (Action<Ms2.Net.Packets.TaskEventMessage, string>)((m, title) => TaskEventNotices.Show(m, title, EnsureRewardNotify(), key => hudModel.Tables.Common(key), hudModel.Tables.ItemName, SystemNoticeText)));
@@ -318,6 +319,7 @@ public partial class HudScene : Node, IUiStageHost
                 livePortals.InteractUiDialogClosed = null;
                 livePortals.InteractUiDialogClose = null;
             }
+            if (livePortals.GuildPosterUpload == (Action<string, int>)OpenGuildPosterUpload) livePortals.GuildPosterUpload = null;
             if (livePortals.InteractFlagTooltipHide == (Action)HideGuildFlagTooltip)
             {
                 livePortals.InteractFlagTooltipHide = null;
@@ -4998,6 +5000,8 @@ public partial class HudScene : Node, IUiStageHost
             SendUploadFailed = () => Ms2Godot.Net.LiveSession.Instance?.SendUgc(new Ms2.Net.Packets.UgcUploadFailedRequest()),
             GuildId = () => GuildState().GuildId,
             GuildDialog = () => guild,
+            GuildPosterPreview = (name, thumb) => Ms2Godot.Net.LiveSession.Instance?.GuildPosters.ShowFile(name, thumb),
+            GuildPosterRestore = name => Ms2Godot.Net.LiveSession.Instance?.GuildPosters.Restore(name),
             SendUpload = SendUgcMode1,
             SendBannerReserve = req => Ms2Godot.Net.LiveSession.Instance?.SendUgc(req),
             PlayerName = () => Ms2Godot.Net.LiveSession.Instance?.Me.User?.Name ?? "",
@@ -5010,6 +5014,9 @@ public partial class HudScene : Node, IUiStageHost
         };
         return ugc = m;
     }
+
+    /// <summary>CInteractGuildPosterObject::vfunc_10's CUgcManager::OpenGuildPosterUpload(name, house poster id).</summary>
+    void OpenGuildPosterUpload(string name, int housePosterId) => Ugc().OpenGuildPosterUpload(name, housePosterId);
 
     /// <summary>CUgcUpload::Write's fields of an upload: the kind, its user, uid, name, type and the web host's answer path.</summary>
     static Ms2.Net.Packets.UgcUploadHead UgcHead(Ms2.Ui.Hud.UgcUploadCtrl c) =>
@@ -5045,6 +5052,9 @@ public partial class HudScene : Node, IUiStageHost
                 break;
             case Ms2.Ui.Hud.GuildMarkUploadViewer gm:
                 live.SendUgc(new Ms2.Net.Packets.UgcUploadRequest(c.ItemUid, head, gm.GuildId));
+                break;
+            case Ms2.Ui.Hud.GuildPosterUploadViewer gp:
+                live.SendUgc(new Ms2.Net.Packets.UgcGuildPosterUploadRequest(c.ItemUid, head, gp.GuildId, gp.Index));
                 break;
             case Ms2.Ui.Hud.BannerUploadViewer bv:
                 live.SendUgc(new Ms2.Net.Packets.UgcBannerUploadRequest(head, bv.BannerId, bv.Reserves));

@@ -116,9 +116,27 @@ public class HomeVisitGateTests
         }));
         sent.Clear();
         Assert.That(m.Move(0, 301, 7) || m.Move(0, 300, 2) || m.Move(0, 300, 0xe) || m.Move(0, 300, 8), Is.False, "no match");
-        Assert.That(m.Move(0, 300, 3), Is.False, "the guild member's account has no feed (STILL-OPEN)");
+        Assert.That(m.Move(0, 300, 3), Is.False, "no guild book");
         m.HasLocalPlayer = () => false;
         Assert.That(m.Move(0, 300, 7), Is.False, "no local player");
         Assert.That(sent, Is.Empty);
+    }
+
+    [Test]
+    public void AGuildMembersVisitSendsTheMembersAccount()
+    {
+        // kind 3 (uicommon.cpp:554-561): FindMemberByCharacterId(id) (guildmanager.cpp:284, data.f08), then the record's +0x20,
+        // data.f00: the account id the guild packet writes first (GuildMember.FirstId)
+        var g = GuildDialogTests.InGuild();
+        g.Info.Members.Add(new Ms2.Net.Packets.GuildMember { Mode = 3, Name = "Bo", FirstId = 9400, CharId = 400 });
+        var sent = new List<string>();
+        var m = new HomeVisitMove
+        {
+            HasLocalPlayer = () => true, Guilds = () => g,
+            Send = (map, plot, apt, account) => sent.Add($"{map} {plot} {apt} {account}"),
+        };
+        Assert.That(m.Move(0, 400, 3), Is.True);
+        Assert.That(m.Move(0, 9400, 3), Is.False, "the id is the character id, not the account");
+        Assert.That(sent, Is.EqualTo(new[] { "0 0 0 9400" }));
     }
 }

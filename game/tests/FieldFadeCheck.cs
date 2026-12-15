@@ -29,7 +29,7 @@ namespace Ms2Godot.Tests;
 /// (the name the live copies' counts look for);</item>
 /// <item>the camera option's background transparency off (SetUserFlags 0) sends a fading-out target back to fade-in and
 /// stops the test; on again, the test fades;</item>
-/// <item>a new fade reads the entity's Transparency as set now (bgtransparencymgr.cpp:497-498): off (a broken vibrate
+/// <item>a new fade reads the entity's Transparency as set now (bgtransparencymgr.cpp:498-500): off (a broken vibrate
 /// object), the aimed target is not faded; a fade already running goes on;</item>
 /// <item>the same through the session's vibrate objects (Ms2.Ui.FieldVibrates.TransparencyOf): on the first of a few small
 /// fields with a breakable Transparency vibrate object that is a fade target with a return, the camera aimed at it fades it at
@@ -435,7 +435,7 @@ public partial class FieldFadeCheck : Node
         b.Fade.SetUserFlags(1);
     }
 
-    /// <summary>The live Transparency (bgtransparencymgr.cpp:497-498): with the aimed target's flag off a test starts no fade
+    /// <summary>The live Transparency (bgtransparencymgr.cpp:498-500): with the aimed target's flag off a test starts no fade
     /// of it, with no live value (the map's) it fades, and a fade already running goes on when the flag goes off.</summary>
     void Live(Built b, FieldEntity aimed)
     {

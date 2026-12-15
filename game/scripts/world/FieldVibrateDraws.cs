@@ -51,12 +51,14 @@ public sealed class FieldVibrateDraws
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
     readonly Dictionary<FieldVibrates.Entry, DebrisBody> debris = new();
+    readonly Dictionary<Vector3, Rid> debrisShapes = new();   // one box shape per half-extents, shared by the bodies and kept to Detach
 
-    /// <summary>A flying debris body: its shape, the reach from its centre to a corner (units), its gravity (units/s^2, down),
-    /// whether its bounce is on now and the physics frame its state was last read at.</summary>
+    /// <summary>A flying debris body: its direct state (taken at the make), the reach from its centre to a corner (units), its
+    /// gravity (units/s^2, down), whether its bounce is on now and the physics frame its state was last read at.</summary>
     struct DebrisBody
     {
-        public Rid Body, Shape;
+        public Rid Body;
+        public PhysicsDirectBodyState3D State;
         public float Reach, Gravity;
         public bool Bouncy;
         public ulong Frame;
@@ -113,8 +115,10 @@ public sealed class FieldVibrateDraws
     /// <summary>The field leaves: the session's vibrators stop calling in.</summary>
     public void Detach()
     {
-        foreach (var b in debris.Values) Free(b.Body, b.Shape);
+        foreach (var b in debris.Values) PhysicsServer3D.FreeRid(b.Body);
         debris.Clear();
+        foreach (var shape in debrisShapes.Values) PhysicsServer3D.FreeRid(shape);
+        debrisShapes.Clear();
         if (model == null || model.Moved != OnMoved) return;
         model.CollisionSet = null; model.Faded = null; model.VisibleSet = null; model.Moved = null; model.EffectPlayed = null;
         model.DebrisMade = null; model.DebrisRead = null; model.DebrisReleased = null; model.SceneGravity = null;
@@ -196,9 +200,14 @@ public sealed class FieldVibrateDraws
     {
         if (!Fader.IsInsideTree()) return false;
         var space = Fader.GetViewport().FindWorld3D().Space;
-        if (debris.Remove(entry, out var old)) Free(old.Body, old.Shape);
-        var shape = PhysicsServer3D.BoxShapeCreate();
-        PhysicsServer3D.ShapeSetData(shape, new Vector3(d.HalfExtents.X, d.HalfExtents.Z, d.HalfExtents.Y));
+        if (debris.Remove(entry, out var old)) PhysicsServer3D.FreeRid(old.Body);
+        var half = new Vector3(d.HalfExtents.X, d.HalfExtents.Z, d.HalfExtents.Y);
+        if (!debrisShapes.TryGetValue(half, out var shape))
+        {
+            shape = PhysicsServer3D.BoxShapeCreate();
+            PhysicsServer3D.ShapeSetData(shape, half);
+            debrisShapes[half] = shape;
+        }
         var body = PhysicsServer3D.BodyCreate();
         PhysicsServer3D.BodySetMode(body, PhysicsServer3D.BodyMode.Rigid);
         PhysicsServer3D.BodyAddShape(body, shape);
@@ -219,7 +228,8 @@ public sealed class FieldVibrateDraws
             PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, start);
         PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, new Vector3(d.Velocity.X, d.Velocity.Z, -d.Velocity.Y));
         PhysicsServer3D.BodySetSpace(body, space);
-        debris[entry] = new DebrisBody { Body = body, Shape = shape, Reach = reach, Gravity = gravity, Bouncy = bouncy, Frame = Engine.GetPhysicsFrames() };
+        debris[entry] = new DebrisBody { Body = body, State = PhysicsServer3D.BodyGetDirectState(body), Reach = reach, Gravity = gravity,
+                                         Bouncy = bouncy, Frame = Engine.GetPhysicsFrames() };
         return true;
     }
 
@@ -229,10 +239,13 @@ public sealed class FieldVibrateDraws
     FieldVibrates.DebrisPose? OnDebrisRead(FieldVibrates.Entry entry)
     {
         if (!debris.TryGetValue(entry, out var b)) return null;
-        Transform3D xf;
-        using (var state = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.Transform)) xf = state.AsTransform3D();     // read every tick while it flies: the Variant's native Transform3D freed at once
-        var v = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.LinearVelocity).AsVector3();
-        var w = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.AngularVelocity).AsVector3();
+        // read every tick while it flies, through the body's direct state taken once at the make: BodyGetState's Transform3D
+        // Variant is a managed disposer per call (112 B per body per frame)
+        if (b.State == null || !GodotObject.IsInstanceValid(b.State)) b.State = PhysicsServer3D.BodyGetDirectState(b.Body);
+        if (b.State == null) return null;
+        var xf = b.State.Transform;
+        var v = b.State.LinearVelocity;
+        var w = b.State.AngularVelocity;
         // the bounce for the steps to the next read: on while a point may close at the threshold, gravity's gain included
         ulong frame = Engine.GetPhysicsFrames();
         float gain = b.Gravity * (frame - b.Frame + 1) / Engine.PhysicsTicksPerSecond;
@@ -250,13 +263,7 @@ public sealed class FieldVibrateDraws
 
     void OnDebrisReleased(FieldVibrates.Entry entry)
     {
-        if (debris.Remove(entry, out var b)) Free(b.Body, b.Shape);
-    }
-
-    static void Free(Rid body, Rid shape)
-    {
-        PhysicsServer3D.FreeRid(body);
-        PhysicsServer3D.FreeRid(shape);
+        if (debris.Remove(entry, out var b)) PhysicsServer3D.FreeRid(b.Body);
     }
 
     void OnEffect(FieldVibrates.Entry entry, string path)

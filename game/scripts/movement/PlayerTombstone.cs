@@ -1,6 +1,5 @@
 using Godot;
 using Ms2.Formats.Model;
-using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui.Hud;
@@ -172,7 +171,7 @@ public sealed partial class PlayerTombstone : Node3D
             {
                 if (packs.Exists(archive, entry))
                 {
-                    var kf = KfAnimation.Load(NifFile.Load(builder.Spec, packs.Read(archive, entry)), seq.Name);
+                    var kf = KfAnimation.Read(builder.Spec, packs.Read(archive, entry), seq.Name);
                     a = ClipCache.Build(kf, md);
                     player?.GetAnimationLibrary("").AddAnimation(seq.Name, a);
                 }

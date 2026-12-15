@@ -142,6 +142,32 @@ public static class RecallChecks
         return true;
     }
 
+    /// <summary>onPartyRecall's box without a party_call item: the tag (uipartydialog.cpp:679), its common string (BlockFormat
+    /// with the price, :672) and ClientConstants PartyRecallMerat's default (constantsblocks.cpp:1069).</summary>
+    public const string BuyScrollTag = "buy_scroll";
+    public const int BuyScrollTextId = 0xc64;
+    public const int DefaultPartyRecallMerat = 30;
+
+    /// <summary>
+    /// onPartyRecall without a party_call item (uipartydialog.cpp:669-683), after <see cref="PartyButton"/> passed: the
+    /// platform's vfunc_40(price) (CClientPlatformBase @0x140c75bf0: GetMeratBalance() - price &gt;= 0) fails, the charge window
+    /// (CUIService::FUN_141add1f0) and no box; else the yes/no box <paramref name="text"/> tagged buy_scroll, returned not shown.
+    /// vfunc_43(2, false, 1000) before it does nothing on this platform (CClientPlatformBase @0x140c75d10). The answer is
+    /// UIPartyDialog::OnMessage (:750-766): the yes (0) with the buy_scroll tag starts StateRecall(-1) (StartRecallState with
+    /// <see cref="NoScroll"/>); any answer closes the box.
+    /// </summary>
+    public static MessageBoxData PartyMeratRecall(long meratBalance, long price, string text, Action openCharge, Action<long> startRecall)
+    {
+        if (meratBalance - price < 0) { openCharge?.Invoke(); return null; }
+        var box = MessageBoxQueue.Create(1, text, null, BuyScrollTag);
+        box.Callback = (result, _) =>
+        {
+            if (result == 0) startRecall?.Invoke(NoScroll);
+            return true;
+        };
+        return box;
+    }
+
     /// <summary>
     /// CGuildInfo::FUN_1404d3400 (@0x1404d3400, guilddef_1.cpp:2232): the members that are online (f158 0), full records
     /// (fb0 3) and in a field <paramref name="tutorialField"/> finds that is not a tutorial (HasTutorialType): the field

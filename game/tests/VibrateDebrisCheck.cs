@@ -25,7 +25,8 @@ namespace Ms2Godot.Tests;
 ///   isSleeping, entityvibrator.cpp:241), before the 3 s cut-off; when each site's body went is printed;
 /// - a pile: 40 GeneratePhysX boxes broken in one frame, in rows that fly into each other and into a row of pc capsules: the
 ///   model's Update median ms and bytes per frame (the debris pose read included) and the physics frame's median ms while
-///   they fly, and how many went by sleep before the cut-off, are printed; every body is released, and no capsule moves.
+///   they fly, and how many went by sleep before the cut-off, are printed; a flying frame allocates nothing (median 0 B), every
+///   body is released, and no capsule moves.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class VibrateDebrisCheck : Node3D
@@ -212,8 +213,9 @@ public partial class VibrateDebrisCheck : Node3D
             for (int c = 0; c < Columns; c++)
                 Break(pile[r * Columns + c], c * Spacing - 100, -9000 - r * Spacing);
         Check(draws.Flying == Rows * Columns, $"the pile's {Rows * Columns} breaks made {draws.Flying} debris bodies");
-        var ms = new List<double>();
-        var physics = new List<double>();
+        var ms = new List<double>(300);
+        var physics = new List<double>(300);
+        var frameBytes = new List<double>(300);
         long bytes = 0;
         int frames = 0;
         for (; frames < 300 && draws.Flying > 0; frames++)
@@ -224,15 +226,21 @@ public partial class VibrateDebrisCheck : Node3D
             long a0 = System.GC.GetAllocatedBytesForCurrentThread();
             ulong t0 = Time.GetTicksUsec();
             model.Update(Now());
-            ms.Add((Time.GetTicksUsec() - t0) / 1000.0);
-            bytes += System.GC.GetAllocatedBytesForCurrentThread() - a0;
+            ulong t1 = Time.GetTicksUsec();
+            long frameAlloc = System.GC.GetAllocatedBytesForCurrentThread() - a0;
+            ms.Add((t1 - t0) / 1000.0);
+            frameBytes.Add(frameAlloc);
+            bytes += frameAlloc;
         }
         Check(draws.Flying == 0, $"{draws.Flying} pile bodies were not released after {frames} frames");
         Check(wall.Select(w => w.Position).SequenceEqual(wallAt), "a capsule of the wall was pushed");
         static double Median(List<double> l) { if (l.Count == 0) return 0; var s = l.OrderBy(v => v).ToList(); return s[s.Count / 2]; }
         long perFrame = frames > 0 ? bytes / frames : 0;
+        // a frame of the flight reads every body's pose without allocating; the bytes left are one-offs at the releases
+        Check(Median(frameBytes) == 0, $"a flying frame of the pile allocates {Median(frameBytes)} B (median)");
         int asleep = pile.Count(e => Went(e) <= 3000);
-        string pileText = $"pile of {Rows * Columns}: released after {frames} frames, {asleep} asleep before the cut-off, Update median {Median(ms):0.###} ms {perFrame} B/frame ({perFrame / (Rows * Columns)} B a body), "
+        string pileText = $"pile of {Rows * Columns}: released after {frames} frames, {asleep} asleep before the cut-off, Update median {Median(ms):0.###} ms, "
+            + $"median {Median(frameBytes)} B/frame (mean {perFrame} B/frame, the releases' one-offs), "
             + $"physics frame median {Median(physics):0.###} ms, mask 0x{FieldVibrates.DebrisMask:x}";
 
         draws.Detach();

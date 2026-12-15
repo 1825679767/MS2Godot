@@ -165,12 +165,14 @@ public sealed class ModelBuilder
         var s = new ClipSamples { Kf = kf };
         int nfr = FrameCount(kf, fps);
         var bad = new bool[nfr];
+        // one set of frame arrays for the clip: Pack copies a channel's values out before the next channel overwrites them
+        var into = new ChannelKeys(new Vector3[nfr], new Quaternion[nfr], new Vector3[nfr]);
         foreach (var (node, ch) in kf.Channels)
         {
             int bone = md.BoneIndex(node);
             if (bone < 0) continue;
             string path = $"{SkeletonName}:{md.Bones[bone].SkeletonName}";
-            var k = SampleChannel(kf, md, ch, bone, nfr, bad);
+            var k = SampleChannel(kf, md, ch, bone, nfr, bad, into);
             if (k.Position is { } pv) Pack(s, path, Animation.TrackType.Position3D, kf, nfr, Same(pv) ? 1 : nfr, 3, (f, o, i) => { var v = pv[f]; o[i] = v.X; o[i + 1] = v.Y; o[i + 2] = v.Z; });
             if (k.Rotation is { } rv) Pack(s, path, Animation.TrackType.Rotation3D, kf, nfr, Same(rv) ? 1 : nfr, 4, (f, o, i) => { var q = rv[f]; o[i] = q.X; o[i + 1] = q.Y; o[i + 2] = q.Z; o[i + 3] = q.W; });
             if (k.Scale is { } sv) Pack(s, path, Animation.TrackType.Scale3D, kf, nfr, Same(sv) ? 1 : nfr, 3, (f, o, i) => { var v = sv[f]; o[i] = v.X; o[i + 1] = v.Y; o[i + 2] = v.Z; });
@@ -291,7 +293,10 @@ public sealed class ModelBuilder
         return md;
     }
 
-    public KfAnimation LoadKf(string entry, string sequenceName = null) => KfAnimation.Load(NifFile.Load(spec, packs.Read(ModelArchive, entry)), sequenceName);
+    /// <summary>Whether <see cref="ModelArchive"/> holds the kf <paramref name="entry"/> (<see cref="LoadKf"/> reads it), without reading it.</summary>
+    public bool HasKf(string entry) => packs.Exists(ModelArchive, entry);
+
+    public KfAnimation LoadKf(string entry, string sequenceName = null) => KfAnimation.Read(spec, packs.Read(ModelArchive, entry), sequenceName);
 
     /// <summary>A KF sequence sampled on a model (<see cref="BuildAnimation"/>); a kept builder hands out the one it built for the same model.</summary>
     public Animation KfAnimationFor(string entry, ModelData md) =>

@@ -379,6 +379,65 @@ public class UgcUploadTests
         Assert.That(m.Current, Is.Null);
     }
 
+    // ---- the guild poster (OpenGuildPosterUpload @0x141880230, kind 8: the game server takes it first) ------------------
+
+    [Test]
+    public void OpenGuildPosterUploadTakesTheObjectNameAndPosterIndexWithoutTheBlockCheck()
+    {
+        var (m, _) = Manager();
+        var notices = new List<int>(); var toggled = new List<int>();
+        m.CommonNotice = notices.Add; m.ToggleDialog = toggled.Add;
+        m.Mode = () => 1;
+        m.GuildId = () => 77;
+        m.OpenGuildPosterUpload("poster_a", 3);
+        Assert.That((notices.Single(), m.Current), Is.EqualTo((0x2e7, (UgcUploadCtrl)null)), "mode 1: notice 0x2e7");
+        m.Mode = () => 0;
+        m.DialogOpen = id => id == UgcManager.UploadDialogId;
+        m.OpenGuildPosterUpload("poster_a", 3);
+        Assert.That(m.Current, Is.Null, "OpenExclusiveUploadDialog refuses an open 0x4e56");
+        m.DialogOpen = _ => false;
+        m.GuildId = () => 0;
+        m.OpenGuildPosterUpload("poster_a", 3);
+        Assert.That(m.Current, Is.Null, "no guild");
+        m.GuildId = () => 77;
+        m.ActionBlocked = _ => true;
+        m.OpenGuildPosterUpload("poster_a", 3);
+        Assert.That((m.Current.Kind, m.Current.Dialog), Is.EqualTo((8, 0x4e56)), "no blocked action check, unlike the mark");
+        Assert.That(toggled, Is.EqualTo(new[] { 0x4e56 }));
+        var v = (GuildPosterUploadViewer) m.Current.Viewer;
+        Assert.That((v.GuildId, v.Name, v.Index, v.Value, v.Id), Is.EqualTo((77L, "poster_a", 3, 0L, 0x6b)));
+    }
+
+    [Test]
+    public void TheGuildPosterViewerPreviewsOnItsPosterAndGoesToTheGameServerFirst()
+    {
+        var (m, files) = Manager();
+        var shown = new List<(string, string)>(); var restored = new List<string>(); var sent = new List<UgcUploadCtrl>();
+        m.GuildPosterPreview = (n, p) => shown.Add((n, p));
+        m.GuildPosterRestore = restored.Add;
+        m.SendUpload = sent.Add;
+        m.GuildId = () => 77;
+        m.OpenGuildPosterUpload("poster_a", 3);
+        files.Add("poster.png", 1, (64, 64), folder: UgcManager.FolderOf(8));
+        m.RefreshLocalFiles(8);
+        var file = m.GetFile(0);
+        var v = m.Current.Viewer;
+        m.GuildId = () => 0;
+        Assert.That(v.Preview(file), Is.False, "no guild");
+        m.GuildId = () => 77;
+        Assert.That(v.Preview(null), Is.False);
+        Assert.That(v.Preview(file), Is.True);
+        Assert.That(m.Current.File, Is.SameAs(file));
+        Assert.That(shown, Is.EqualTo(new[] { ("poster_a", file.ThumbnailPath) }), "FUN_141403180(thumbnail) on FindProp(name)");
+        v.Restore();
+        Assert.That(restored, Is.EqualTo(new[] { "poster_a" }));
+
+        Assert.That(m.StartUpload(), Is.EqualTo(0));
+        Assert.That(sent.Single().Viewer, Is.SameAs(v), "SendUGCMode1 before any post (kind 8 is server first)");
+        Assert.That(m.Current.PrepareUploadByKind(files), Is.EqualTo(0));
+        Assert.That(m.Current.Result, Is.EqualTo(file.ThumbnailDir), "kind 8 posts the 107x107 thumbnail");
+    }
+
     [Test]
     public void GuildMarkBlockedUploadSendsNothing()
     {

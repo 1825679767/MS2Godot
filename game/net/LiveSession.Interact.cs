@@ -64,8 +64,10 @@ public partial class LiveSession
             Exists = name => name.Length > 0 && Godot.FileAccess.FileExists(ProfileImageService.PosterDir + name),
             FeatureEnabled = id => Guilds.FeatureEnabled(id),
             Objects = () => InteractObjects?.All ?? (IReadOnlyList<LiveInteractObject>)Array.Empty<LiveInteractObject>(),
+            Host = () => ProfileImageService.Marks.Host,
         };
         Guilds.PosterChanged += (id, show) => p.UpdateGuildPoster(id, show);
+        p.DownloadRequested += (key, url, name) => ProfileImageService.FetchPoster(key, url, name, ok => p.Downloaded(key, ok));
         return p;
     }
     /// <summary>The boards' Ready handlers on the static picture services, removed when the session leaves (_ExitTree).</summary>
@@ -98,6 +100,8 @@ public partial class LiveSession
     public Func<string, string, int> InteractUiDialog;
     public Func<int, bool> InteractUiDialogClosed;
     public Action<int> InteractUiDialogClose;
+    /// <summary>CUgcManager::OpenGuildPosterUpload(object name, house poster id): the HUD's upload; unset, nothing opens.</summary>
+    public Action<string, int> GuildPosterUpload;
     /// <summary>The field npcs InteractNpcAction (key 0x11) reads and its StateInteractionNpc cast; RemoteLayer fills it.</summary>
     public LiveInteractNpc InteractNpcs { get; private set; }
     bool npcPolled;
@@ -2110,6 +2114,11 @@ public partial class LiveSession
         public void OnGuideTrigger(int triggerType, int rowId) => s.guide?.AddTrigger((Ms2.Ui.Guide.GuideTrigger)triggerType, rowId);
 
         public void StillOpen(string what) => GD.Print($"live: STILL-OPEN {what}; nothing sent");
+        public void OpenGuildPosterUpload(string name, int housePosterId)
+        {
+            if (LiveCheck) GD.Print($"live: guild poster '{name}' upload, poster {housePosterId}");
+            s.GuildPosterUpload?.Invoke(name, housePosterId);
+        }
         public bool HoldOtherPcWeapon(int pcId, int weaponId) => s.remote != null && s.remote.HoldWeapon(pcId, weaponId);
 
         // ---- the telescope (CInteractTelescopeObject) ------------------------------------------------------------------------

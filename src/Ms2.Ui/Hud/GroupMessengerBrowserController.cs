@@ -13,9 +13,9 @@ namespace Ms2.Ui.Hud;
 /// window buttons and the insert button; the windows are <see cref="GroupMessengerController"/>s (at most 3, by slot), and
 /// the browser keeps each chat's lines (m_logs), the items they link (m_items) and the lines that came in this frame.
 /// STILL-OPEN: its settings file (vfunc_53 / vfunc_54: offsetX, offsetY, alignType) is not read or written; the place is the
-/// ctor's. OnMessage's "groupList" box is not ported.
+/// ctor's.
 /// </summary>
-public sealed class GroupMessengerBrowserController : UiController, IGroupMessengerUi
+public sealed class GroupMessengerBrowserController : UiController, IGroupMessengerUi, IMessageBoxListener, IMessageBoxGroupListener
 {
     /// <summary>The ctor (@0x141950770) has no SetTweenEnabled: m_c4 stays 0, no open / close tween.</summary>
     protected override bool TweenEnabled => false;
@@ -343,6 +343,51 @@ public sealed class GroupMessengerBrowserController : UiController, IGroupMessen
         if (!OpenWindow(w)) { windows.Remove(slot); return false; }
         if (deleteSave) w.SetMinimized(minimized);
         return true;
+    }
+
+    // ---- invite to a chat ---------------------------------------------------------------------------------------------
+
+    /// <summary>The "groupList" box's tag (s_strGroupList).</summary>
+    public const string GroupListTag = "groupList";
+
+    /// <summary>
+    /// FUN_141951f70 (:1784), the popup menu's Invite to Group Chat: with no chat, Create with the name; else (the
+    /// fewer-than-3 and the other branch are the same) box 0x16 GetStringCommon(0x81a) tagged "groupList" with this browser
+    /// as the listener, its choices GetStringCommon(0x5d1) then each window's name in slot order, and the name as its
+    /// default choice (SetChoices).
+    /// </summary>
+    public void InviteOrCreate(string name)
+    {
+        name ??= "";
+        if (Book.ChatCount == 0) { Book.Create(name); return; }
+        var box = MessageBoxQueue.Create(0x16, Common(0x81a), this, GroupListTag);
+        var choices = new List<string> { Common(0x5d1) };
+        foreach (var w in windows.Values) choices.Add(w.Name);
+        box.SetChoices(name, choices);
+        MessageBoxQueue.Show(box);
+    }
+
+    /// <summary>OnMessage's UIMsg 0 (the box's answer): UIDialog::OnMessage takes none of this browser's boxes, so 0.</summary>
+    public bool OnMessageBox(MessageBoxController sender, int button, string tag) => false;
+
+    /// <summary>
+    /// OnMessage (@0x141950e70, :1532), UIMsg 0x7d1 "groupList": an OK with the shown box takes its default choice (the
+    /// name) and the box's "m_dropdown"; with the dropdown, the box closes (FUN_14151f200) and the name is invited to the
+    /// window whose name is the selected label (GetSelectedLabel), else a chat is created with the name. Any other answer
+    /// only closes the box.
+    /// </summary>
+    public void OnGroupMessage(MessageBoxController sender, string group, int button, object movieBox)
+    {
+        if (group != GroupListTag) return;
+        if (button == 0 && MessageBoxQueue.Current() is { } box && sender?.DropdownLabel(movieBox, "m_dropdown") is { } label)
+        {
+            string name = box.DefaultChoice;
+            MessageBoxQueue.Next();
+            if (FindWindowByName(label) is { } w) Book.Invite(w.GroupId, name);
+            else Book.Create(name);
+            return;
+        }
+        MessageBoxQueue.Next();
     }
 
     /// <summary>FindWindowByGroupId (@0x141952f20, :1996).</summary>
