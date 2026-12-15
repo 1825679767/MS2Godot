@@ -45,7 +45,8 @@ public sealed class PhysXChainSim
     }
 
     /// <summary>A rod's inertia about its centre over its inertia about the pinned end (mL²/12 over mL²/3): the share of the
-    /// swing that the body's spin about its centre makes up, the only part Angular Damping takes.</summary>
+    /// swing that the body's spin about its centre makes up, the only part Angular Damping takes. INFERRED: a uniform-rod
+    /// model of each body, not a client or PhysX constant (PhysX takes each actor's inertia tensor from its shapes).</summary>
     const float RodSpinShare = 0.25f;
 
     /// <summary>The mass-normalised kinetic energy (units²/s²) under which a body may sleep: the SDK's default sleep energy
@@ -139,8 +140,11 @@ public sealed class PhysXChainSim
                 Reset();
                 return;
             }
-        int steps = (int)MathF.Ceiling(dt / MaxStep);
-        if (steps > MaxSteps) { steps = MaxSteps; dt = MaxSteps * MaxStep; }
+        if (dt > MaxSteps * MaxStep) dt = MaxSteps * MaxStep;
+        int steps = Math.Clamp((int)MathF.Ceiling(dt / MaxStep), 1, MaxSteps);
+        // wake before the step, as PhysX does: the wind's addForce wakes (wakeup true), and so does moving a kinematic actor
+        // (moveGlobalPose wakes the actors jointed to it), so a sleeping chain takes this frame's move as an awake one
+        if (asleep && (wind != Vector3.Zero || KinematicMoved())) { asleep = false; wakeLeft = WakeUpCounter; }
         float h = dt / steps;
         for (int s = 1; s <= steps; s++)
         {
@@ -161,6 +165,17 @@ public sealed class PhysXChainSim
         }
         for (int i = 0; i < b.Length; i++)
             if (b[i].Kinematic) { kinPrevPos[i] = kinPos[i]; kinPrevRot[i] = kinRot[i]; }
+    }
+
+    /// <summary>Whether a kinematic body moves or turns this frame (past float noise).</summary>
+    bool KinematicMoved()
+    {
+        float eps = 1e-3f * scale;
+        for (int i = 0; i < b.Length; i++)
+            if (b[i].Kinematic && (Vector3.DistanceSquared(kinPos[i], kinPrevPos[i]) > eps * eps
+                || MathF.Abs(Quaternion.Dot(kinRot[i], kinPrevRot[i])) < 1 - 1e-7f))
+                return true;
+        return false;
     }
 
     void Step(int i, PhysXChainBody body, float h, Vector3 gravity, Vector3 wind)
@@ -209,8 +224,8 @@ public sealed class PhysXChainSim
     /// body's mass-normalised kinetic energy (its centre's ½v² plus the spin's ½ω²L²/12) is over <see cref="SleepEnergy"/>
     /// for <see cref="WakeUpCounter"/> seconds, the chain sleeps and its slow creep stops. A force wakes it: the cape wind's
     /// addForce passes wakeup true (equipmodelforceapplier.cpp:217), so a cape in the wind never sleeps. PhysX leaves a
-    /// sleeping body where it is; here it rides its parent (<see cref="Follow"/>), and a parent that moves it with more than
-    /// the sleep energy wakes it.
+    /// sleeping body where it is; here it rides its parent (<see cref="Follow"/>) while the kinematic bodies stand still,
+    /// and a kinematic body's move wakes it before the step (<see cref="Simulate"/>).
     /// </summary>
     void Sleep(float h, Vector3 wind)
     {

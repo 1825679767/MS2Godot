@@ -354,15 +354,20 @@ public class PhysXChainTests
         var rootRot = sim.NodeRotation(root);
         var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);   // file space: z up
         var tip0 = sim.Tip(leaf) - rootPos;
-        // the drop from the file pose swings a few seconds: angular damping slows only the spin about each centre
-        for (int k = 0; k < 240; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        // the drop from the file pose swings a few seconds (angular damping slows only the spin about each centre), then the
+        // chain sleeps
+        for (int k = 0; k < 900; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        Assert.That(sim.Asleep, Is.True, "fifteen seconds on a still root: asleep");
         var hung = sim.Tip(leaf) - sim.Pivot(root);
-        for (int k = 0; k < 120; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
-        Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(0.5f), "a still root: the chain comes to rest");
+        for (int k = 0; k < 60; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(0.5f), "a still root: the chain stays at rest");
         Assert.That(tip0, Is.Not.EqualTo(hung), "gravity moves the rest pose");
 
         // run along +x at 350 units/s for half a second. The lag is the swing back after the start: with no linear damping a
-        // steady run has no lasting trail, and which way a single frame swings depends on the pendulum period (gravity).
+        // steady run has no lasting trail, and which way a single frame swings depends on the pendulum period (gravity). The
+        // chain was asleep: the root's move wakes it before the step (PhysX's moveGlobalPose wakes the actors jointed to a
+        // kinematic one), so it trails as an awake one does. Before, the sleeping chain rode the root's first step rigidly,
+        // took its speed and lost the lag.
         float trail = float.MaxValue;
         for (int k = 0; k < 30; k++)
         {
@@ -371,6 +376,7 @@ public class PhysXChainTests
             sim.Simulate(1f / 60, gravity, Vector3.Zero);
             trail = MathF.Min(trail, (sim.Tip(leaf) - sim.Pivot(root)).X);
         }
+        Assert.That(trail, Is.LessThan(hung.X - 15f), "the tail trails behind the run");
         // the client's tail still swings three seconds after a stop (same camera clip): only the spin about each centre is damped
         for (int k = 0; k < 180; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
         Assert.That(sim.Asleep, Is.False, "three seconds after the stop");

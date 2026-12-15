@@ -50,8 +50,8 @@ public static class HairPlacement
     /// The item defaults' random picks (CHairExtraData::vfunc_4, itemextradata.cpp:589-621): every pony part takes the
     /// &lt;custom&gt; entry rand() % the first pony part's count, and scale 0 the value rand() % the count of the slot's
     /// first &lt;scale&gt; list (ModelFloatList::GetRandomValue @0x140544c20, itemdatastruct.cpp:456-461). The client seeds
-    /// rand() with the tick count (srand(GetTickCountMs), cachedata.cpp:337), so a load can pick any entry; one item keeps
-    /// the picks its data was made with. Each number is taken modulo the entry count; default = the first entries.
+    /// rand() with the performance counter at start (MS2::MS2, efd::Srand(efd::GetPerformanceCounter()), ms2.cpp:584), so
+    /// a load can pick any entry; one item keeps the picks its data was made with. Each number is taken modulo the entry count; default = the first entries.
     /// </summary>
     public readonly record struct Pick(int Custom, int Scale)
     {
