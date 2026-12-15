@@ -2274,8 +2274,12 @@ public sealed partial class NpcLayer
     public int PushDeaths, PushBodies, PushBodiesCapped;
 
     /// <summary>The push box's collision group: FUN_141097b40(6) (:1777) moves its shape to group 6. Its mask is the ground's
-    /// (the groups the down rays hit), so the boxes do not hit each other or the npcs and pcs. STILL-OPEN: the client's pair
-    /// table for group 6 and its 8 groups' masks (s_aDeadGroupMask, :217) are not read.</summary>
+    /// (the groups the down rays hit), so the boxes do not hit each other or the npcs and pcs. The client sets no group pair flag
+    /// and no filter equation (no setGroupCollisionFlag, setFilterOps, setFilterBool or setFilterConstant call in the recovered
+    /// client or engine source), so group 6 pairs with every group and the box's groupsMask (one of s_aDeadGroupMask's 8 bits in
+    /// turn, :217 and :1760) decides only through PhysX 2.8.3's default filter equation (Nxp.h NxGroupsMask), whose default
+    /// ops, constants and bool the SDK headers do not state. STILL-OPEN until that default is read from the PhysX runtime:
+    /// with it the boxes either pass through each other (as here) or bump.</summary>
     const uint PushLayer = 1u << 6;
 
     static readonly Func<Model, string, bool> ModelHasSequence = static (m, name) => m != null && m.Kfm.ByName(name) != null;
