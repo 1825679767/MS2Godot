@@ -159,10 +159,12 @@ public sealed partial class AvatarView : Node
     void Dress(PackSet packs, string nifXml)
     {
         builder = ModelBuilder.Ui(packs, nifXml);
-        (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, dress, otherLook, skinOverride);
+        dressedItems = null;
+        var listed = dress;
+        (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, items => dressedItems = listed != null ? listed(items) : items, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop();
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false);
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -322,6 +324,7 @@ public sealed partial class AvatarView : Node
         string first = instrument.Enter(itemId, d.Id,
             new Ms2.Net.Replay.InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4),
             System.Numerics.Vector3.Zero);
+        EnterInstrumentModels(itemId, d.Asset);
         // the enter starts START_MUSIC (CommonResource +0x588; kept here, the preview has no fire and forget), then FUN_140ddfc00 runs for sub 0x7d
         // and again for 0x7f (its state effect and the row's effect; the ready effect of 0x7d is replaced at once, so only the 0x7f pair stays)
         instrumentFx.CommonResource = commonResource;
@@ -330,6 +333,48 @@ public sealed partial class AvatarView : Node
         instrumentFx.SubChanged(Ms2.Net.Replay.PlayInstrumentState.SubScore);
         PlaySequence(string.IsNullOrEmpty(sub) ? first : sub, true);
     }
+
+    IReadOnlyList<Ms2.Net.Packets.EquipItem> dressedItems;   // the items the model was dressed in (Build's list after the dress callback)
+    int heldInstrument;                                       // the instrument item worn on layer 5 now, 0 for none
+    int instrumentModel;                                      // the row's asset model in the effect layer, 0 for none
+
+    /// <summary>
+    /// The instrument's own models of StatePlayInstrument::vfunc_4 (@0x140dde460, stateplayinstrumentdata.cpp:247-316), after
+    /// the last instrument's are taken off as its exit does (vfunc_5 @0x140ddf110, :337-354: the asset model detached, the item
+    /// taken off by PC::vfunc_128). An item with an ItemPreset (the guitar 34000002's tool itemPreset 19100001) is put on as a
+    /// Variant 5 item, PC::vfunc_127 (:302-316): the held item's RH model in place of the worn weapon (EquipApplier's held item).
+    /// A row asset that is a nif hangs under the avatar's own root (:282-298). A kfm asset (the harps) is an entity of its own in
+    /// the field world, which an AvatarPC owner leaves hidden (property 0xa0b6b179 set false, :262-266): none in the window.
+    /// </summary>
+    void EnterInstrumentModels(int itemId, string asset)
+    {
+        DropInstrumentModels(true);
+        if (copy == null) return;
+        if (dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+                new Ms2.Net.Packets.EquipItem { Id = itemId, Slot = Ms2.Net.Packets.EquipSlot.RH, Amount = 1, Variant = 5 }))
+            heldInstrument = itemId;
+        if (!string.IsNullOrEmpty(asset) && !asset.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase))
+        {
+            try { instrumentModel = EffectLayer().HangModel(asset.Replace('\\', '/').ToLowerInvariant(), copy); }
+            catch (Exception ex) { GD.PushWarning($"avatar view: instrument model {asset}: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>StatePlayInstrument::vfunc_5's take-off (stateplayinstrumentdata.cpp:337-354): the asset model goes and the
+    /// held instrument item comes off (<paramref name="redress"/>; a model built again has neither).</summary>
+    void DropInstrumentModels(bool redress)
+    {
+        if (instrumentModel != 0) { effects?.FadeOut(instrumentModel, 0); instrumentModel = 0; }
+        if (heldInstrument != 0 && redress && copy != null && dressedItems != null) Look.PlayerLook.HoldOn(copy, dressedItems, null);
+        heldInstrument = 0;
+    }
+
+#if MS2_TESTHOOKS
+    /// <summary>The item whose model the avatar's right hand has built now, 0 for none (for the checks).</summary>
+    public int RightHandItem => Look.PlayerLook.BuiltItemOn(copy, Ms2.Net.Packets.EquipSlot.RH);
+    /// <summary>Whether the instrument row's asset model hangs on the avatar now (for the checks).</summary>
+    public bool InstrumentModelShown => instrumentModel != 0 && effects != null && effects.IsKept(instrumentModel);
+#endif
 
     Ms2.Net.Replay.PlayInstrumentEffects instrumentFx => instrumentFxBacking ??= InstrumentFxInit();
     Ms2.Net.Replay.PlayInstrumentEffects instrumentFxBacking;
@@ -506,7 +551,7 @@ public sealed partial class AvatarView : Node
     {
         if (me != null) { me.Changed -= Redress; me = null; }
         EndSkinPreview();
-        instrument.Exit(); instrumentFx.Drop();   // the avatar leaves the tree playing: its state and kept effects end with it
+        instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;
         control.Zoom -= StartZoom;

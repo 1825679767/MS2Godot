@@ -59,6 +59,24 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
         return h;
     }
 
+    /// <summary>A model nif of the Effect archive (<paramref name="entry"/>, the archive's lower case entry) hung on
+    /// <paramref name="actor"/>'s own root, kept (its handle, 0 when the file is missing) until <see cref="FadeOut"/>: the
+    /// instrument row's asset of StatePlayInstrument (CNifLoadingService::Load of FUN_140cc2ba0("Effect", asset), AttachChild
+    /// under the owner entity's scene root and Update(0), stateplayinstrumentdata.cpp:282-298). It is no effect part: no
+    /// effect xml, no lod tags; its controllers loop while it hangs.</summary>
+    public int HangModel(string entry, Node3D actor)
+    {
+        if (string.IsNullOrEmpty(entry) || actor == null || !IsInstanceValid(actor) || !IsInsideTree()) return 0;
+        var sc = Scene(entry);
+        if (sc == null) return 0;
+        var fx = new EffectInstance(sc, builder, 1e7f, seed++) { Name = "WindowModel_" + seed };
+        actor.AddChild(fx);
+        int h = nextHandle++;
+        kept[h] = new List<Node3D> { fx };
+        Spawned++;
+        return h;
+    }
+
     /// <summary>A one-shot effect at a place in the window's world (client space), owned by nothing.</summary>
     public void Insert(string effect, Xform at, bool always, int randomIndex, int casterKind)
     {
