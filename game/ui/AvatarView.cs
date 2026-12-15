@@ -81,7 +81,7 @@ public sealed partial class AvatarView : Node
     public bool ModelShown
     {
         get => !modelHidden;
-        set { modelHidden = !value; if (copy != null) copy.Visible = value; }
+        set { modelHidden = !value; if (copy != null) copy.Visible = value && !tombHides; }
     }
 
     /// <summary>The drawn copy's turn (its basis); null before the model is made.</summary>
@@ -164,7 +164,7 @@ public sealed partial class AvatarView : Node
         (var visual, anim, md, bodyDir) = Look.PlayerLook.Build(builder, packs, items => dressedItems = listed != null ? listed(items) : items, otherLook, skinOverride);
         copy = visual;
         copy.Visible = !modelHidden;
-        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false);
+        emotion = null; anims = null; face = null; faceGroup = null; playing = null; instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false); DropGem(false);
         view.AddChild(copy);
         // the face item's rest face at once, as the client puts the group on with the face item (CEquipItem::FUN_1411dd150,
         // equipitem.cpp:472-480: PCBase::FUN_14166f380 for the avatar pc too); without it the face mesh shows its own default
@@ -290,6 +290,7 @@ public sealed partial class AvatarView : Node
     public void PlayEmotion(SkillData row)
     {
         if (copy == null || anim == null || row == null) return;
+        DropGem(true);
         if (emotion == null)
         {
             anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
@@ -318,6 +319,7 @@ public sealed partial class AvatarView : Node
     {
         if (copy == null || anim == null || row is not { } d) return;
         if (instrument.Active && instrument.InstrumentId == d.Id) return;
+        DropGem(true);
         instrumentFx.Drop();
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         EnsureFace(false);
@@ -485,6 +487,7 @@ public sealed partial class AvatarView : Node
     void ApplyPose(int pose)
     {
         if (copy == null || anim == null) return;
+        if (gemKind is FishingRods.GemType or SwimGems.GemType) DropGem(true);   // the pose's state change leaves the gem's state
         if (pose == 2) { PlayWinPose(); return; }
         var rig = Ms2Godot.Net.EquipApplier.RigOf(copy);
         rig?.SetState(false, false);
@@ -539,19 +542,20 @@ public sealed partial class AvatarView : Node
     {
         if (camera != null && zoom.Update((float)delta)) Place();
         TickSkinPreview();
-        if (emotion == null && face == null && !instrument.Active) return;
+        if (emotion == null && face == null && !instrument.Active && gemKind == 0) return;
         clock += delta * 1000;
         face?.Tick(Ms);                // the face before the states, as PCBase::vfunc_53
         emotion?.Tick(delta);
         FaceKeys();
         TickInstrument();
+        TickGem();
     }
 
     public override void _ExitTree()
     {
         if (me != null) { me.Changed -= Redress; me = null; }
         EndSkinPreview();
-        instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false);   // the avatar leaves the tree playing: its state and kept effects end with it
+        instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(false); DropGem(false);   // the avatar leaves the tree playing: its state and kept effects end with it
         if (control == null) return;
         control.Turned -= Turn;
         control.Zoom -= StartZoom;
