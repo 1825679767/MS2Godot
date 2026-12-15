@@ -2223,13 +2223,17 @@ public sealed class ModelBuilder
         var anim = NewClip(kf);
         int nfr = FrameCount(kf, fps);
         var bad = new bool[nfr];
+        // one set of sample arrays for the clip, each channel's keys inserted before the next channel overwrites them
+        var into = bones ? new ChannelKeys(new Vector3[nfr], new Quaternion[nfr], new Vector3[nfr]) : default;
         if (bones)
             foreach (var (node, ch) in kf.Channels)
             {
                 int bone = md.BoneIndex(node);
                 if (bone < 0) continue;
-                var path = new NodePath($"{SkeletonName}:{md.Bones[bone].SkeletonName}");
-                var k = SampleChannel(kf, md, ch, bone, nfr, bad);
+                // the engine copies the path into each track: the wrapper is let go here, not left to the finalizer
+                // (one per bone of every clip built, 63 for a pc body's sequence)
+                using var path = new NodePath($"{SkeletonName}:{md.Bones[bone].SkeletonName}");
+                var k = SampleChannel(kf, md, ch, bone, nfr, bad, into);
                 if (k.Position is { } pv)
                 {
                     int keys = Same(pv) ? 1 : nfr;
@@ -2273,7 +2277,9 @@ public sealed class ModelBuilder
     /// translation and rotation and a zero scale, which draws the same nothing with finite numbers.
     /// </summary>
     /// <param name="bad">scratch, <paramref name="nfr"/> long</param>
-    public static ChannelKeys SampleChannel(KfAnimation kf, ModelData md, KfChannel ch, int bone, int nfr, bool[] bad)
+    /// <param name="into">arrays <paramref name="nfr"/> long the values are written to instead of new ones (the result then
+    /// holds them, valid until the next call with them); default: new arrays</param>
+    public static ChannelKeys SampleChannel(KfAnimation kf, ModelData md, KfChannel ch, int bone, int nfr, bool[] bad, ChannelKeys into = default)
     {
         bool anyBad = false;
         for (int f = 0; f < nfr; f++)
@@ -2289,7 +2295,7 @@ public sealed class ModelBuilder
         Quaternion[] rot = null;
         if (ch.T != null)
         {
-            pos = new Vector3[nfr];
+            pos = into.Position ?? new Vector3[nfr];
             for (int f = 0; f < nfr; f++)
             {
                 var v = ch.T(kf.Duration * f / (nfr - 1));
@@ -2298,7 +2304,7 @@ public sealed class ModelBuilder
         }
         if (ch.R != null)
         {
-            rot = new Quaternion[nfr];
+            rot = into.Rotation ?? new Quaternion[nfr];
             for (int f = 0; f < nfr; f++)
             {
                 var q = bad[f] ? rest.Basis.Orthonormalized().GetRotationQuaternion() : ToGodot(ch.R(kf.Duration * f / (nfr - 1)));
@@ -2309,7 +2315,7 @@ public sealed class ModelBuilder
         if (ch.S != null || anyBad)
         {
             float restS = (float)md.Bones[bone].Rest.S;
-            scale = new Vector3[nfr];
+            scale = into.Scale ?? new Vector3[nfr];
             for (int f = 0; f < nfr; f++)
             {
                 float sc = bad[f] ? 0f : ch.S != null ? (float)ch.S(kf.Duration * f / (nfr - 1)) : restS;

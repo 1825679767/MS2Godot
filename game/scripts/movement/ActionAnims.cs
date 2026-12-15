@@ -187,6 +187,13 @@ public sealed class ActionAnims
         return Sequence(list[index].ToLowerInvariant());
     }
 
+    /// <summary>
+    /// <see cref="Prefetch"/> of every entry of the action's list, by the name the table gives (the key <see cref="Played"/>
+    /// takes without a prefix). The own body's BORE (<see cref="Act.Bore"/>, loaded on demand) at field entry: the idle picks
+    /// one at random every BoreWaitingTickMs, so its first play would otherwise read and sample its kf in that frame.
+    /// </summary>
+    public int PrefetchAct(Act a) => lists.TryGetValue(a, out var list) ? Prefetch(list) : 0;
+
     /// <summary>The action's list length (PCActionGroupDefault's count, FUN_141679120's modulus).</summary>
     public int Count(Act a) => lists.TryGetValue(a, out var list) ? list.Length : 0;
 
@@ -429,11 +436,13 @@ public sealed class ActionAnims
     {
         if (string.IsNullOrEmpty(seq) || lib == null) return null;
         string key = seq.ToLowerInvariant();
-        if (lib.HasAnimation(key)) return key;
+        // the library's name for the key, let go at the return (a string argument leaves its StringName to the finalizer)
+        using var name = new StringName(key);
+        if (lib.HasAnimation(name)) return key;
         if (noKf.Contains(key)) return null;
         if (TakePrefetched(key, out var ready))
         {
-            lib.AddAnimation(key, ClipCache.Build(ready, md));
+            lib.AddAnimation(name, ClipCache.Build(ready, md));
             Kf[key] = ready.Kf;
             return key;
         }
@@ -441,7 +450,7 @@ public sealed class ActionAnims
         try { kf = builder.LoadKf(BodySequences.Entry(bodyDir, key), seq); }
         catch (Exception) { noKf.Add(key); return null; }
         AppendXmlKeys(key, kf);
-        lib.AddAnimation(key, ClipCache.Build(kf, md));
+        lib.AddAnimation(name, ClipCache.Build(kf, md));
         Kf[key] = kf;
         return key;
     }
