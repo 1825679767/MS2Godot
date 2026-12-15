@@ -325,4 +325,78 @@ public class GradientFillTests
         radial.Ratios[1] = 255; radial.Colors[0] = 0xFFCC3366; radial.Colors[1] = 0xFF000000;
         Assert.That(radial, Is.Not.EqualTo(Make(0xFFCC3366)));
     }
+
+    static GradientData Linear(uint c)
+    {
+        var g = new GradientData(GradientType.Linear, 2, false);
+        g.Ratios[1] = 255; g.Colors[0] = c; g.Colors[1] = 0xFF000000;
+        return g;
+    }
+
+    /// <summary>One build of a drawing's gradients: claims first, then each gradient's texture (kept, a free one or new).</summary>
+    static string[] Build(GradientTextures<string> tex, List<string> dropped, ref int made, params GradientData[] drawn)
+    {
+        foreach (var gd in drawn) tex.Claim(gd);
+        tex.Release();
+        var got = new string[drawn.Length];
+        for (int i = 0; i < drawn.Length; i++)
+        {
+            if (tex.TryGet(drawn[i], out var t)) { got[i] = t; continue; }
+            var (w, h) = drawn[i].ImageSize;
+            if (!tex.TakeFree(w, h, out t)) t = "tex" + made++;
+            tex.Add(drawn[i], w, h, t);
+            got[i] = t;
+        }
+        tex.End(dropped.Add);
+        return got;
+    }
+
+    [Test]
+    public void AChangedGradientTakesTheFreeTextureNotAnUnchangedOnes()
+    {
+        // [G1, G2] then [G3, G2]: G2 keeps its texture and G3 decodes into G1's, even though G3 is built first
+        var tex = new GradientTextures<string>();
+        var dropped = new List<string>();
+        int made = 0;
+        Assert.That(Build(tex, dropped, ref made, Linear(0xFF111111), Linear(0xFF222222)), Is.EqualTo(new[] { "tex0", "tex1" }));
+        Assert.That(Build(tex, dropped, ref made, Linear(0xFF333333), Linear(0xFF222222)), Is.EqualTo(new[] { "tex0", "tex1" }));
+        Assert.That(made, Is.EqualTo(2), "no new texture");
+        Assert.That(dropped, Is.Empty);
+        // the same drawing again keeps both
+        Assert.That(Build(tex, dropped, ref made, Linear(0xFF333333), Linear(0xFF222222)), Is.EqualTo(new[] { "tex0", "tex1" }));
+    }
+
+    [Test]
+    public void TexturesNoGradientTakesAreDropped()
+    {
+        var tex = new GradientTextures<string>();
+        var dropped = new List<string>();
+        int made = 0;
+        var radial = new GradientData(GradientType.Radial, 2, false);
+        radial.Ratios[1] = 255; radial.Colors[0] = 0xFFFFFFFF; radial.Colors[1] = 0xFF000000;
+        Build(tex, dropped, ref made, Linear(0xFF111111), radial);
+        // one linear gradient left: the radial texture (another size) is dropped, the linear one changes in place
+        Assert.That(Build(tex, dropped, ref made, Linear(0xFF444444)), Is.EqualTo(new[] { "tex0" }));
+        Assert.That(dropped, Is.EqualTo(new[] { "tex1" }));
+        Assert.That(tex.Count, Is.EqualTo(1));
+        tex.Clear(dropped.Add);
+        Assert.That(dropped, Is.EqualTo(new[] { "tex1", "tex0" }));
+        Assert.That(tex.Count, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void ManyRecordsRampWithoutCopying()
+    {
+        // the ramp reads the records in place: a script's large colour array does not go to the stack
+        const int n = 200_000;
+        var g = new GradientData(GradientType.Linear, n, false);
+        for (int i = 0; i < n; i++) { g.Ratios[i] = (byte)(i * 256L / n); g.Colors[i] = 0xFF000000 | (uint)(i * 256L / n); }
+        var ramp = new byte[256 * 4];
+        g.Ramp(ramp);
+        Assert.That(ramp[255 * 4 + 2], Is.EqualTo(255));
+        var none = new GradientData(GradientType.Linear, 0, false);
+        none.Ramp(ramp);
+        Assert.That(ramp[128 * 4 + 3], Is.EqualTo(255), "no records: opaque black");
+        Assert.That(ramp[128 * 4], Is.EqualTo(0));
+    }
 }

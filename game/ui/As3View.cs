@@ -1565,8 +1565,9 @@ public partial class GraphicsNode : Node2D
     /// <summary>A gradient's decoded texture, its image and its texels (RGBA rows), kept while the drawing still uses the
     /// gradient; a redraw that changes a gradient decodes into a texture of the same size the last build no longer uses.</summary>
     sealed record GradientTex(ImageTexture Tex, Image Img, byte[] Texels, int W, int H);
-    Dictionary<GradientData, GradientTex> gradients = new(), nextGradients = new();
+    readonly GradientTextures<GradientTex> gradients = new();
     static readonly byte[] ramp = new byte[256 * 4];
+    static readonly Action<GradientTex> dispose = t => { t.Tex.Dispose(); t.Img.Dispose(); };
 
     /// <summary>Queues a draw when the drawing changed since the last one.</summary>
     public void RedrawIfChanged() { if (g.Drawing.Version != drawn) QueueRedraw(); }
@@ -1575,23 +1576,31 @@ public partial class GraphicsNode : Node2D
 
     GradientTex Gradient(GradientData gd)
     {
-        if (nextGradients.TryGetValue(gd, out var t)) return t;
-        if (gradients.Remove(gd, out t)) return nextGradients[gd] = t;
+        if (gradients.TryGet(gd, out var t)) return t;
         var (w, h) = gd.ImageSize;
-        GradientData spare = null;
-        foreach (var (k, v) in gradients)
-            if (v.W == w && v.H == h) { spare = k; break; }
-        if (spare != null && gradients.Remove(spare, out t))
+        if (gradients.TakeFree(w, h, out t))
         {
             gd.Decode(t.Texels, ramp);
             t.Img.SetData(w, h, false, Image.Format.Rgba8, t.Texels);
             t.Tex.Update(t.Img);
-            return nextGradients[gd] = t;
         }
-        var texels = new byte[w * h * 4];
-        gd.Decode(texels, ramp);
-        var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, texels);
-        return nextGradients[gd] = new GradientTex(ImageTexture.CreateFromImage(img), img, texels, w, h);
+        else
+        {
+            var texels = new byte[w * h * 4];
+            gd.Decode(texels, ramp);
+            var img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, texels);
+            t = new GradientTex(ImageTexture.CreateFromImage(img), img, texels, w, h);
+        }
+        gradients.Add(gd, w, h, t);
+        return t;
+    }
+
+    /// <summary>Out of the scene the gradient textures are freed; back in, the drawing is built again.</summary>
+    public override void _ExitTree()
+    {
+        gradients.Clear(dispose);
+        built = null;
+        drawn = -1;
     }
 
     void Build(DrawingMesh mesh)
@@ -1602,7 +1611,10 @@ public partial class GraphicsNode : Node2D
         partColors = new Color[parts.Length][];
         partUvs = new Vector2[parts.Length][];
         partTex = new Rid[parts.Length];
-        nextGradients.Clear();
+        // the gradients drawn again keep their textures; the others' textures are free for the changed ones
+        foreach (var part in parts)
+            if (part.Fill?.Gradient is { } gd) gradients.Claim(gd);
+        gradients.Release();
         bool moded = false;
         for (int p = 0; p < parts.Length; p++)
         {
@@ -1619,9 +1631,8 @@ public partial class GraphicsNode : Node2D
             if (part.Stroke) partColors[p] = new[] { col };
             else { var cs = new Color[pts.Length]; Array.Fill(cs, col); partColors[p] = cs; }
         }
-        // the gradients this build did not use are dropped
-        (gradients, nextGradients) = (nextGradients, gradients);
-        nextGradients.Clear();
+        // the free textures no changed gradient took are dropped
+        gradients.End(dispose);
         if (gradients.Count > 0 && !moded) { TextureFilter = TextureFilterEnum.Linear; TextureRepeat = TextureRepeatEnum.Disabled; }
     }
 

@@ -81,15 +81,18 @@ public sealed class GradientData : IEquatable<GradientData>
         return ImageSizeTable[idx];
     }
 
+    static readonly byte[] NoRecordRatio = { 0 };
+    static readonly uint[] NoRecordColor = { 0xFF000000 };
+
     /// <summary>The 256 RGBA ramp entries (GradientRamp::GradientRamp @0x1425e5a90), gamma 2.17 for linearRGB.</summary>
     public void Ramp(byte[] ramp)
     {
         float gamma = LinearRGB ? 2.17f : 1.0f;
         int n = RecordCount;
-        Span<byte> ratios = stackalloc byte[Math.Max(n, 1)];
-        Span<uint> colors = stackalloc uint[Math.Max(n, 1)];
-        if (n == 0) { ratios[0] = 0; colors[0] = 0xFF000000; n = 1; }
-        else { Ratios.CopyTo(ratios); Colors.CopyTo(colors); }
+        ReadOnlySpan<byte> ratios = Ratios;
+        ReadOnlySpan<uint> colors = Colors;
+        // no records: one black record at ratio 0
+        if (n == 0) { ratios = NoRecordRatio; colors = NoRecordColor; n = 1; }
 
         Span<byte> c = stackalloc byte[4];
         Unpack(colors[0], c);
@@ -254,5 +257,81 @@ public sealed class ComplexFill
         float inv = 1 / det;
         float isx = sy * inv, isy = sx * inv, ishx = -shx * inv, ishy = -shy * inv;
         return (isx, ishx, -(isx * tx + ishx * ty), ishy, isy, -(ishy * tx + isy * ty));
+    }
+}
+
+/// <summary>
+/// The textures of one drawing's gradients across its redraws. A build first <see cref="Claim"/>s every gradient it
+/// draws, so an unchanged gradient keeps its texture; <see cref="Release"/> then frees the textures no gradient claimed,
+/// and a changed gradient takes a free texture of its size (<see cref="TakeFree"/>) before a new one is made. The free
+/// textures nothing took are handed back by <see cref="End"/>.
+/// </summary>
+public sealed class GradientTextures<T> where T : class
+{
+    record struct Entry(T Value, int W, int H);
+    Dictionary<GradientData, Entry> kept = new(), next = new();
+    readonly List<Entry> free = new();
+
+    /// <summary>The textures kept by the last build.</summary>
+    public int Count => kept.Count;
+
+    /// <summary>Keeps the texture of a gradient the last build drew (an equal one); false when it has none.</summary>
+    public bool Claim(GradientData gd)
+    {
+        if (next.ContainsKey(gd)) return true;
+        if (!kept.Remove(gd, out var e)) return false;
+        next[gd] = e;
+        return true;
+    }
+
+    /// <summary>After the claims: the last build's textures no gradient claimed become free.</summary>
+    public void Release()
+    {
+        foreach (var e in kept.Values) free.Add(e);
+        kept.Clear();
+    }
+
+    /// <summary>The texture this build claimed or added for the gradient.</summary>
+    public bool TryGet(GradientData gd, out T value)
+    {
+        bool found = next.TryGetValue(gd, out var e);
+        value = e.Value;
+        return found;
+    }
+
+    /// <summary>A free texture of the size, taken from the free ones.</summary>
+    public bool TakeFree(int w, int h, out T value)
+    {
+        for (int i = 0; i < free.Count; i++)
+        {
+            if (free[i].W != w || free[i].H != h) continue;
+            value = free[i].Value;
+            free[i] = free[^1];
+            free.RemoveAt(free.Count - 1);
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    /// <summary>The gradient's texture for this build (a free one taken or a new one).</summary>
+    public void Add(GradientData gd, int w, int h, T value) => next[gd] = new Entry(value, w, h);
+
+    /// <summary>Ends the build: the free textures nothing took go to <paramref name="drop"/>.</summary>
+    public void End(Action<T> drop)
+    {
+        foreach (var e in free) drop(e.Value);
+        free.Clear();
+        (kept, next) = (next, kept);
+        next.Clear();
+    }
+
+    /// <summary>Drops every texture (the drawing left the scene).</summary>
+    public void Clear(Action<T> drop)
+    {
+        foreach (var e in kept.Values) drop(e.Value);
+        foreach (var e in next.Values) drop(e.Value);
+        foreach (var e in free) drop(e.Value);
+        kept.Clear(); next.Clear(); free.Clear();
     }
 }
