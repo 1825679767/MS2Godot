@@ -354,7 +354,7 @@ public partial class FieldContents : Node3D
         // the first entry: CNetworkService::OnLoginToGame sets the mode to 0x3ed, UILoadingProgress (networkservice.cpp:910),
         // so the screen is the framed one (vfunc_52 is true on the lobby scene), not UILoadingProgressLobby's
         var picture = Picture(packs, Travel.LoadingImage);
-        cover.Start(picture, picture == null ? screenShot ?? ImageTexture.CreateFromImage(root.GetViewport().GetTexture().GetImage()) : null,
+        cover.Start(picture, picture == null ? screenShot ?? Capture(root.GetViewport()) : null,
                     Travel.LoadingTip, ShowInputGuide, true, Travel.ProgressMap != 0);
         shownCover = cover;
         carried = (overlay, cover);
@@ -507,7 +507,11 @@ public partial class FieldContents : Node3D
     }
 
     /// <summary>The viewport's last drawn frame, or null when no window can draw (headless or minimized: nothing to take).</summary>
-    Texture2D Capture() => DisplayServer.WindowCanDraw() ? ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage()) : null;
+    Texture2D Capture() => Capture(GetViewport());
+
+    /// <summary><paramref name="vp"/>'s last drawn frame, or null when no window can draw or the read gives no image.</summary>
+    static Texture2D Capture(Viewport vp) =>
+        DisplayServer.WindowCanDraw() && vp.GetTexture().GetImage() is { } image ? ImageTexture.CreateFromImage(image) : null;
 
     /// <summary>The picture entry when the data has it, else null (the screenshot).</summary>
     static string Picture(PackSet packs, string entry)

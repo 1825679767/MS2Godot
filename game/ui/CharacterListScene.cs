@@ -453,7 +453,7 @@ public partial class CharacterListScene : LobbyFieldScene
     async void CrossfadeReload()
     {
         var image = await CaptureField(this);
-        if (!IsInsideTree()) return;
+        if (!IsInstanceValid(this) || !IsInsideTree()) return;   // freed or left during the wait (DrawnFrame.Next)
         fadeFrom = image != null ? ImageTexture.CreateFromImage(image) : null;
         reselecting = true;
         Reload();
@@ -495,7 +495,8 @@ public partial class CharacterListScene : LobbyFieldScene
         // read once a frame queued after the viewport was made is drawn (DrawnFrame): at the next post-draw signal the
         // viewport had never been drawn, and its texture held old video memory (GitHub issue #172); none drawn, no fade
         bool drawn = await DrawnFrame.Next(host.GetTree());
-        var image = drawn && IsInstanceValid(sub) ? sub.GetTexture().GetImage() : null;
+        // a viewport out of the tree is inactive (SubViewport's exit-tree turns it off) and was not drawn
+        var image = drawn && IsInstanceValid(sub) && sub.IsInsideTree() ? sub.GetTexture().GetImage() : null;
         if (IsInstanceValid(sub)) sub.QueueFree();
         return image;
     }
@@ -536,7 +537,7 @@ public partial class CharacterListScene : LobbyFieldScene
     async void StartAfterFirstFrame(bool popup, TextureRect fade)
     {
         await DrawnFrame.Next(GetTree());   // a frame of this scene (the next post-draw signal can be the old scene's)
-        if (!IsInsideTree()) return;
+        if (!IsInstanceValid(this) || !IsInsideTree()) return;   // freed or left during the wait
         if (popup) BuildList(false, true);
         if (fade == null) { controller.FadeInComplete(); return; }
         var tween = CreateTween();

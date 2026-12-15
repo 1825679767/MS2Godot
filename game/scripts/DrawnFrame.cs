@@ -19,10 +19,12 @@ namespace Ms2Godot;
 public static class DrawnFrame
 {
     /// <summary>
-    /// Runs <paramref name="then"/> once at a process frame: true once a frame queued after this call is on its way,
-    /// false when none is and no window can draw (headless or minimized: Godot draws no frame, so a wait for one would
-    /// never end). Godot also skips the draw in low-processor mode with nothing changed, or with the render loop
-    /// disabled; neither is used by the game. Returns the cancel: <paramref name="then"/> does not run after it.
+    /// Runs <paramref name="then"/> once at a process frame: false when no window can draw (headless or minimized:
+    /// Godot draws no frame, so a wait for one would never end; asked first, since a minimized window can still count
+    /// a frame drawn for pending resource uploads, Main::iteration, without drawing the window), else true once a frame
+    /// queued after this call is on its way. Godot also skips the draw in low-processor mode with nothing changed, or
+    /// with the render loop disabled; neither is used by the game. Returns the cancel: <paramref name="then"/> does not
+    /// run after it. A caller whose node can be freed during the wait checks it is still valid when this runs.
     /// </summary>
     public static Action After(SceneTree tree, Action<bool> then)
     {
@@ -36,24 +38,28 @@ public static class DrawnFrame
         }
         void Process()
         {
-            bool drawn = Engine.GetFramesDrawn() > at;
-            if (!drawn && DisplayServer.WindowCanDraw()) return;
+            bool canDraw = DisplayServer.WindowCanDraw();
+            if (canDraw && Engine.GetFramesDrawn() <= at) return;
             Cancel();
-            then(drawn);
+            then(canDraw);
         }
         tree.ProcessFrame += Process;
         return Cancel;
     }
 
-    /// <summary><see cref="After"/> as a task: true once a frame queued after the call is on its way, false when no window can draw.</summary>
+    /// <summary>
+    /// <see cref="After"/> as a task: false when no window can draw, else true once a frame queued after the call is on its
+    /// way. It resumes through the scene tree, not the caller: a caller node freed during the wait is not disconnected,
+    /// so the caller checks IsInstanceValid(this) before it touches itself.
+    /// </summary>
     public static async Task<bool> Next(SceneTree tree)
     {
         long at = Engine.GetFramesDrawn();
         while (true)
         {
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-            if (Engine.GetFramesDrawn() > at) return true;
             if (!DisplayServer.WindowCanDraw()) return false;
+            if (Engine.GetFramesDrawn() > at) return true;
         }
     }
 }

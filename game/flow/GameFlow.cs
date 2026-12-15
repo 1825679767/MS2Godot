@@ -819,6 +819,15 @@ public partial class GameFlow : Node
         GD.Print($"flow: loading map {map} ({xblock ?? "default field"}), screenshot of the select scene");
         // the screenshot is the scene without the UI (GetScreenshotBuffer(1), uiloadingprogress.cpp:304-325): the canvas
         // layers are hidden for the one frame captured
+        // a capture still pending (a second load start before it ran) is cancelled first and its layers come back,
+        // so one capture runs and no layer stays hidden
+        if (pendingCapture != null)
+        {
+            pendingCapture();
+            pendingCapture = null;
+            if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
+            captureHidden = null;
+        }
         var hidden = new List<CanvasLayer>();
         void Hide(Node n)
         {
@@ -831,7 +840,8 @@ public partial class GameFlow : Node
             pendingCapture = null;
             captureHidden = null;
             // a frame without the layers (DrawnFrame: the next post-draw signal can be a frame from before they were hidden)
-            var shot = drawn ? ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage()) : null;
+            var image = drawn ? GetViewport().GetTexture().GetImage() : null;
+            var shot = image != null ? ImageTexture.CreateFromImage(image) : null;
             foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
             if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
             loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
