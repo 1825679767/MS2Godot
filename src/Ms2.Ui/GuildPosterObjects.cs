@@ -146,10 +146,11 @@ public sealed class GuildPosterObjects
     }
 
     /// <summary>CUgcViewerGuildPoster::vfunc_4 (@0x1418a2520, ugcviewerequip.cpp:996-1002): the poster of that name updates again
-    /// (UpdatePoster(1)).</summary>
+    /// (UpdatePoster(1)). Deviation: a poster with no key or no file yet draws nothing there in the client, so a cancelled
+    /// preview stayed on it until the field reloaded; here it goes back to its own decal.</summary>
     public void Restore(string name)
     {
-        if (FindPoster(name) is { } o) UpdatePoster(o, true);
+        if (FindPoster(name) is { Entity: not null } o && !UpdatePoster(o, true)) PictureChanged?.Invoke(o, "");
     }
 
     /// <summary>CGuildManager::UpdateGuildPoster's loop (@0x1413baef0): the posters of the field with this house poster id.</summary>
@@ -175,14 +176,17 @@ public sealed class GuildPosterObjects
     /// <summary>CInteractGuildPosterObject::GetHousePosterId (@0x141402e60): the row's housePosterId, 0 without a row.</summary>
     public static int HousePosterId(LiveInteractObject o) => o?.Row?.HousePosterId ?? 0;
 
-    /// <summary>CInteractGuildPosterObject::UpdatePoster (@0x141402eb0): nothing without the object's entity.</summary>
-    public void UpdatePoster(LiveInteractObject o, bool show)
+    /// <summary>CInteractGuildPosterObject::UpdatePoster (@0x141402eb0): nothing without the object's entity. True when the
+    /// poster was drawn (the default texture or a file).</summary>
+    public bool UpdatePoster(LiveInteractObject o, bool show)
     {
-        if (o?.Entity == null) return;
+        if (o?.Entity == null) return false;
         string key = PosterKey(HousePosterId(o)) ?? "";
         // FUN_1410299f0 runs first (it asks for the download), then the blind list is read
         string file = Path(key, HousePosterId(o), show);
-        if (Blocked(key)) { PictureChanged?.Invoke(o, ""); return; }
-        if (FileOfPath(file) != null) PictureChanged?.Invoke(o, file);   // FUN_141403180: only a file that is there
+        if (Blocked(key)) { PictureChanged?.Invoke(o, ""); return true; }
+        if (FileOfPath(file) == null) return false;                       // FUN_141403180: only a file that is there
+        PictureChanged?.Invoke(o, file);
+        return true;
     }
 }

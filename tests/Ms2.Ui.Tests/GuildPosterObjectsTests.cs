@@ -140,6 +140,21 @@ public class GuildPosterObjectsTests
     }
 
     [Test]
+    public void RestoreOnAPosterWithoutAKeyOrFileDropsThePreview()
+    {
+        var r = new Rig();
+        var a = Poster(5); a.Name = "poster_a";
+        var b = Poster(6); b.Name = "poster_b";
+        r.Objects.AddRange(new[] { a, b });
+        r.Keys[6] = KeyA;                                   // a key whose file is not downloaded yet
+        r.P.ShowFile("poster_a", "./Custom/Thumbnail/x.png");
+        r.P.Restore("poster_a");
+        r.P.Restore("poster_b");
+        r.P.Restore("nope");
+        Assert.That(r.Drawn, Is.EqualTo(new[] { (a, ""), (b, "") }), "the own decal again, not the cancelled thumbnail");
+    }
+
+    [Test]
     public void ABlockedKeyTakesTheDefaultTexture()
     {
         var r = new Rig();
