@@ -1750,10 +1750,13 @@ public sealed partial class NpcLayer
     /// StateSkill::FUN_1417f0940 (@0x1417f0940, stateskill.cpp:2206-2251)'s play of a cast's <paramref name="motion"/> on an npc:
     /// at GetMotionSpeedScale (<see cref="Ms2.Net.Replay.AttackSpeedRate.NpcMotion"/>: CalcNpcAsiR of the npc's attack speed and
     /// the motion's sequenceSpeed, or the sequence speed as is for move type 3), forced from its start (bNoBlend, PlayAnimation's
-    /// third argument) when it is the npc's last cast sequence again (m_strSequence, kept even when the body lacks it), the
+    /// third argument) when it is the npc's last cast sequence again (m_strSequence), the
     /// motion has a startNoneBlendDelay, does not play idle on the skill's end, or the skill is immediateActive
     /// (<paramref name="immediateActive"/>). Returns the animation's name on the body, null when it did not play.
-    /// STILL-OPEN: FUN_14166dbf0, the owner's name for the sequence, is taken as the name itself.
+    /// The client stores FUN_14166dbf0's name (pcbase.cpp:1507, CAnimationManager::ResolveAnimationName,
+    /// animationmanager.cpp:209-238): for an npc the name itself when the body has it, "" when not (the prefix is only for
+    /// an owner of class 0x6200003, FUN_14099eef0 :382). Keeping the name instead compares the same: a later motion
+    /// that plays is on the body, so it equals a stored name only when that name was its own, which was on the body too.
     /// </summary>
     public string PlayCastSequence(int id, Ms2.Formats.World.SkillMotion motion, bool immediateActive)
     {
