@@ -14,9 +14,9 @@ namespace Ms2Godot.Ui;
 public partial class HudScene : Ms2Godot.Net.IGuideHudState
 {
     /// <summary>Unk_BreakDialog&lt;UIInventoryDialog&gt;(0x4e2d) and vfunc_55 == 0 (unit_1413a76f0.cpp:137-139): the open
-    /// inventory's tab (m_194, the view's tab).</summary>
+    /// inventory's tab (m_194) in the client's own tab numbers (the GMS2 client's differ from 8 up, InventoryController.SelectedTab).</summary>
     public int? InventoryTab =>
-        inventory != null && inventoryMovie != null && !inventory.IsClosed ? inventory.View.Tab : null;
+        inventory != null && inventoryMovie != null && !inventory.IsClosed ? inventory.SelectedTab : null;
 
     /// <summary>GetUIDialog&lt;UIMasteryDialog&gt;(0x4f1e): the controller, built with the HUD; its getter answers -1 without the movie.</summary>
     public int? MasteryMainTab => mastery?.MainTabIndex();
