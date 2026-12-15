@@ -126,28 +126,16 @@ public partial class NpcDeathPushCheck : Node3D
             }
             Check(npcs.PushDeaths == pushes && npcs.PushBodies == 0, $"a dot's or a pushless skill's kill threw {npcs.PushDeaths - pushes}");
 
-            // the hp stat at 0 before the killing record in the same frame (both servers send the stat first): the npc is
-            // still standing for the record, which kills and throws it
+            // the hp stat at 0 before the killing record (both servers send the stat first): the npc is still standing for
+            // the record, however late, which kills and throws it (OnStat runs no death)
             npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(-900, 0, 900))));
             npcs.SetHp(obj, 0, 100);
-            Check(!npcs.IsDead(obj) && npcs.StatDeathDue(obj), "the hp stat at 0 killed the npc before the frame's record");
+            npcs.Process(2f);
+            Check(!npcs.IsDead(obj), "the hp stat at 0 killed the npc before its record");
             npcs.Hit(obj, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
-            Check(npcs.IsDead(obj) && npcs.PushDeaths == pushes + 1, $"the record in the stat's frame threw {npcs.PushDeaths - pushes} bodies");
+            Check(npcs.IsDead(obj) && npcs.PushDeaths == pushes + 1, $"the record after the stat threw {npcs.PushDeaths - pushes} bodies");
             for (int f = 0; f < 600 && npcs.PushBodies > 0; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
             pushes = npcs.PushDeaths;
-
-            // the hp stat at 0 with no record within the wait: the npc lies down then, and a record that follows later
-            // still throws it and picks the up action
-            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(0, 0, 900))));
-            npcs.SetHp(obj, 0, 100);
-            npcs.Process(NpcLayer.StatDeathWait);
-            Check(npcs.IsDead(obj) && npcs.PushBodies == 0, "the hp stat at 0 did not lay the npc down after the wait, or threw it");
-            npcs.Hit(obj, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
-            string statAnim = npcs.DeadStateOf(obj)?.Anim;
-            Check(npcs.PushDeaths == pushes + 1 && npcs.PushBodies == 1, $"the record after the stat death threw {npcs.PushDeaths - pushes} bodies, {npcs.PushBodies} boxes");
-            Check(mob.DeadUpActions.Contains(statAnim), $"the record after the stat death plays {statAnim}, not an up action");
-            for (int f = 0; f < 600 && npcs.PushBodies > 0; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
-            Check(npcs.PushBodies == 0, "the stat death's push box was not released");
 
             // two killing records in the same frame: the second finds the npc dead (IsDead, :1890) and throws nothing more;
             // the npc removed mid-throw takes its box with it

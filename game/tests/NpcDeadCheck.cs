@@ -18,9 +18,8 @@ namespace Ms2Godot.Tests;
 /// - the hold key's search (WorldService::FindNearestActor) finds a live npc's Hold_PointNN node and skips a dead one.
 /// - The HP stat before its last change (FUN_141670a60, the kill count's and target bar's read) is 0 at spawn and the old
 ///   current after a changed SetHp.
-/// - An hp 0 stat waits NpcLayer.StatDeathWait for its record: a FieldRemoveNpc takes the npc away with no death, a hit record
-///   kills it (also one half a second later), a stat with nothing after it lays it down once the wait is over, without the
-///   dead effect (the client's OnStat runs no death); a record after that plays the dead effect.
+/// - An hp 0 stat never kills the npc (the client's OnStat runs no death): it stands, however long, until a hit record kills
+///   it with the dead effect or a FieldRemoveNpc takes it away with no death.
 /// - A hit record (CNpc::vfunc_33/34/35) kills a living npc whose current hp stat is 0, whatever the total, the owner or the
 ///   hit kind; one with hp left stays alive.
 /// - A cast's hit below 0 by the own player adds the npc's colour boost (vfunc_33's AddColorBoost): the next frame writes
@@ -98,8 +97,8 @@ public partial class NpcDeadCheck : Node3D
         Check(PrevCur(13) == (40, 25), $"prev/cur {PrevCur(13)} after the same 25 again, not (40, 25)");
         npcs.SetHp(13, 0, 100);
         Check(PrevCur(13) == (25, 0), $"prev/cur {PrevCur(13)} after 25 -> 0, not (25, 0)");
-        // an hp 0 stat waits StatDeathWait for its record (SetHp): a removal takes the npc away standing (no death), a record
-        // kills it, also half a second later, a stat with nothing after it lays the npc down once the wait is over
+        // an hp 0 stat leaves the npc standing (OnStat, scenestategame.cpp:9424-9442, runs no vfunc_125): a removal takes
+        // it away with no death, a record kills it, however late; with neither it stands on
         npcs.Add(new NpcAddedEvent(0, WithHp(14, 40)));
         npcs.Add(new NpcAddedEvent(0, WithHp(15, 40)));
         npcs.Add(new NpcAddedEvent(0, WithHp(16, 40)));
@@ -107,18 +106,15 @@ public partial class NpcDeadCheck : Node3D
         npcs.SetHp(14, 0, 100);
         npcs.SetHp(15, 0, 100);
         npcs.SetHp(16, 0, 100);
-        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16) && npcs.StatDeathDue(16),
-            "an hp 0 stat killed the npc before its record");
-        npcs.Process(0.5f);
-        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16) && npcs.StatDeathDue(16),
-            "an hp 0 stat killed the npc half a second before the retail records' latest");
+        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16), "an hp 0 stat killed the npc");
+        npcs.Process(2f);
+        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16) && npcs.Deaths == deaths1,
+            $"an hp 0 stat with no record laid the npc down ({npcs.Deaths - deaths1} deaths)");
         npcs.Remove(14, false);
         npcs.Hit(15, NpcHitKind.Cast, -40, true, HitOwner.Pc, null);
-        Check(npcs.IsDead(15) && npcs.Deaths == deaths1 + 1, $"the record after the hp 0 stat did not kill the npc ({npcs.Deaths - deaths1} deaths)");
-        npcs.Process(NpcLayer.StatDeathWait - 0.5f);
-        npcs.KillTarget(16, out _, out _, out bool statDead, out _);
-        Check(npcs.IsDead(13) && npcs.IsDead(16) && !statDead && !npcs.StatDeathDue(16) && npcs.Deaths == deaths1 + 3,
-            $"the wait's end left {npcs.Deaths - deaths1} deaths, not the record's and the two lone stats' (the removed npc died)");
+        npcs.KillTarget(16, out _, out _, out bool standDead, out _);
+        Check(npcs.IsDead(15) && !standDead && npcs.Deaths == deaths1 + 1,
+            $"the removal and the late record left {npcs.Deaths - deaths1} deaths, not the record's one (or the standing npc read as dead)");
         // the colour boost: 1 + scale on its first frame (remain 1), back to 1 after its 0.1 s
         npcs.Add(new NpcAddedEvent(0, WithHp(20, 100)));
         npcs.Add(new NpcAddedEvent(0, WithHp(21, 100)));
@@ -172,16 +168,16 @@ public partial class NpcDeadCheck : Node3D
             Check(inserted.Count == 1 && inserted[0].fx == deadRow.DeadEffect && inserted[0].actor != null
                     && inserted[0].actor == (body32 ?? npcs.RootOf(32)) && inserted[0].kind == kind32,
                 $"dead effect not inserted on the npc's body ({inserted.Count}: {string.Join(", ", inserted.Select(x => x.fx + " on " + x.actor?.Name))})");
-            // an hp 0 stat with no record lays the npc down without the dead effect (OnStat runs no vfunc_125(1)); the record
-            // that kills it in the client plays it then
+            // an hp 0 stat plays no dead effect (OnStat runs no vfunc_125(1)); the record that kills the npc plays it once
             played.Clear();
             npcs.Add(new NpcAddedEvent(0, Of(33, deadRow.Id, false)));
             npcs.SetHp(33, 0, 100);
-            npcs.Process(NpcLayer.StatDeathWait);
-            Check(npcs.IsDead(33) && played.Count == 0, $"the lone hp 0 stat's death played {played.Count} dead effects (dead {npcs.IsDead(33)})");
+            npcs.Process(2f);
+            Check(!npcs.IsDead(33) && played.Count == 0, $"the lone hp 0 stat played {played.Count} dead effects (dead {npcs.IsDead(33)})");
             npcs.Hit(33, NpcHitKind.Dot, -10, false, HitOwner.Pc, null);
             npcs.Hit(33, NpcHitKind.Dot, -10, false, HitOwner.Pc, null);
-            Check(played.Count == 1 && played[0] == (deadRow.Id, deadRow.DeadEffect), $"dead effects {played.Count} from the records after the stat's death, not one");
+            Check(npcs.IsDead(33) && played.Count == 1 && played[0] == (deadRow.Id, deadRow.DeadEffect),
+                $"dead effects {played.Count} from the records after the stat, not one");
         }
         // the hit sound (vfunc_33 :1874-1880, vfunc_35 :1979-1982): a cast's below 0 not by the own player, a splash's below 0
         // by anyone; the attack's material by the owner (1 for none, an npc's attack's, nothing when it cannot be told), the
