@@ -37,6 +37,7 @@ public partial class HudScene
         if (!c.ApplyReport(data)) return false;
         c.SystemNotice += text => SystemNoticeText(text);
         c.TargetBlocked += BlindReported;
+        c.BannerBlinded += id => Ugc().RemoveBanner(id);                       // uireportdialog.cpp:438
         c.Unloaded += () => { reportMovie?.Host.Unload(); reportMovie?.QueueFree(); reportMovie = null; };
         report = c;
         reportMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
@@ -48,7 +49,8 @@ public partial class HudScene
 
     /// <summary>BlockReportedTarget's blinds (uireportdialog.cpp:435-447): a wall poster's upload id on list 2, a design
     /// item's id on list 3, a real estate page's name on list 4 (<see cref="BlindList"/>, written to the account folder).
-    /// STILL-OPEN: the poster's banner refresh (CUgcManager FUN_1418885b0) and the design item's NotifyBlindTarget, which
+    /// The poster's banner refresh (CUgcManager FUN_1418885b0) is <see cref="Ms2.Ui.Hud.UgcManager.RemoveBanner"/>.
+    /// STILL-OPEN: the design item's NotifyBlindTarget, which
     /// redraws the open merat / blueprint market's row (uimeratmarketdialog.cpp:5851, uiblueprintmarketdialog.cpp:786), are
     /// not sent: the report data does not carry the product key, so the row shows blinded from its next draw.</summary>
     static void BlindReported(Ms2.Net.Packets.ReportKind kind, long id, string target)

@@ -4948,6 +4948,7 @@ public partial class HudScene : Node, IUiStageHost
         var m = new Ms2.Ui.Hud.UgcManager(new Ms2Godot.Net.UgcFileService(this), hudModel.Tables)
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
+            BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
             CommonNotice = id => ShowSystemText(Ms2.Ui.Hud.MessageBoxData.Common(id)),     // FUN_141275260(id, 1, 1)
             Notice = ShowSystemText,                                                         // ShowSystemNotice(text, 1, 1)
             LackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),                         // CUIService::FUN_141add1f0

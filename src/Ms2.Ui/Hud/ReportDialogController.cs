@@ -103,6 +103,9 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     /// <summary>The blocks that are not buddy requests (BlindManager::BlockId(2, poster) and the banner, BlockId(3, item) and its
     /// notification, Block(4, page name)): the kind and the id or name; the HUD's handler writes them to BlindList.</summary>
     public event Action<ReportKind, long, string> TargetBlocked;
+    /// <summary>OnSelectWallPoster's CUgcManager::FUN_1418885b0(m_nBannerId) (uireportdialog.cpp:437-438): the reported
+    /// poster's banner id, after its upload id went to <see cref="TargetBlocked"/>.</summary>
+    public event Action<int> BannerBlinded;
 
     /// <summary>The kind the movie is told (OnLoadInit): "OnSelectCharacter" and so on; null when nothing is set.</summary>
     public string Mode => kind switch
@@ -294,7 +297,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
             if (request) Send(BuddyRequest.Block(buddyId, target, Common(BlockMemo)));
         }
         else if (string.Equals(reportMethod, "OnSelectWallPoster", StringComparison.OrdinalIgnoreCase))
+        {
             TargetBlocked?.Invoke(ReportKind.WallPoster, posterId, target);
+            BannerBlinded?.Invoke(bannerId);
+        }
         else if (string.Equals(reportMethod, "OnSelectDesignItem", StringComparison.OrdinalIgnoreCase))
             TargetBlocked?.Invoke(ReportKind.DesignItem, itemId, target);
         else if (string.Equals(reportMethod, "OnSelectRealStatePage", StringComparison.OrdinalIgnoreCase))

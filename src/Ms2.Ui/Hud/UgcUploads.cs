@@ -634,6 +634,9 @@ public sealed class UgcManager
     public Ms2.Net.Packets.UgcRegistBanner GetRegisteredBanner(int bannerId) =>
         registeredBanners.TryGetValue(bannerId, out var b) ? b : null;
 
+    /// <summary>BlindManager::IsBlockedId(2, uid): a wall poster upload the player blinded from a report.</summary>
+    public Func<ulong, bool> BannerBlinded = _ => false;
+
     /// <summary>Applies inbound banner packets (modes 0x12, 0x07, 0x08, 0x06, 0x14, 0x00; ugcmanager_4.cpp:2720-2785).</summary>
     public void ApplyBannerPacket(Ms2.Net.Packets.UgcMessage message)
     {
@@ -642,16 +645,11 @@ public sealed class UgcManager
             case Ms2.Net.Packets.UgcBannersLoaded loaded:
                 rollingBanners.Clear();
                 rollingBanners.AddRange(loaded.RollingImages);
-                foreach (var (id, banner) in loaded.Registrations)
-                {
-                    if (banner != null) registeredBanners[(int)id] = banner;
-                    else registeredBanners.Remove((int)id);
-                }
+                foreach (var (id, banner) in loaded.Registrations) SetRegisteredBanner((int)id, banner);
                 foreach (var (id, hours) in loaded.Reservations) SetReserveBannerList((int)id, hours);
                 break;
             case Ms2.Net.Packets.UgcBannerRegistration reg:
-                if (reg.Banner != null) registeredBanners[(int)reg.BannerId] = reg.Banner;
-                else registeredBanners.Remove((int)reg.BannerId);
+                SetRegisteredBanner((int)reg.BannerId, reg.Banner);
                 break;
             case Ms2.Net.Packets.UgcReserveBannerList list:
                 SetReserveBannerList((int)list.BannerId, list.Hours);
@@ -664,6 +662,25 @@ public sealed class UgcManager
                 break;
         }
     }
+
+    /// <summary>FUN_141887dc0 (@0x141887dc0, ugcmanager_4.cpp:2297-2347), called for every registration of the banners-loaded
+    /// packet (:3734) and of OnBannerRegistration (@0x14188f0e0, :3767): no registration removes the banner's key; a
+    /// registration whose upload uid is on blind list 2 goes to <see cref="RemoveBanner"/> (:2319-2321) and is not kept.
+    /// MS2-FUNCTIONAL: the client keeps the key only once the picture is shown (FUN_1418881e0, :2328-2337); the field's
+    /// banner pictures are not drawn here, so a registration that is not blinded is kept as soon as it comes.</summary>
+    void SetRegisteredBanner(int bannerId, Ms2.Net.Packets.UgcRegistBanner banner)
+    {
+        if (banner == null) registeredBanners.Remove(bannerId);
+        else if (BannerBlinded(unchecked((ulong)banner.UploadUid))) RemoveBanner(bannerId);
+        else registeredBanners[bannerId] = banner;
+    }
+
+    /// <summary>FUN_1418885b0 (@0x1418885b0, ugcmanager_4.cpp:2382-2405): removes the banner's registration, so GetRegistBanner
+    /// returns 0 and a right click on the banner opens no popup (uipartydialog.cpp:3821). UIReportDialog's OnSelectWallPoster
+    /// calls it with the reported banner (uireportdialog.cpp:437-438).
+    /// STILL-OPEN: the default texture it puts on the banner entity (FUN_141888770): registered banner pictures are not drawn
+    /// on the field's banners here (FUN_1418881e0, DownloadBannerImage, the rolling images), so there is nothing to put back.</summary>
+    public void RemoveBanner(int bannerId) => registeredBanners.Remove(bannerId);
 
     public void SetReserveBannerList(int bannerId, IReadOnlyList<Ms2.Net.Packets.UgcReserveBannerEntry> entries)
     {
