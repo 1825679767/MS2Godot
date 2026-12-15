@@ -114,6 +114,7 @@ public sealed class UiHost
         // the part of a subclass's OnLoadComplete that runs before it calls UIDialog's (UIShopDialog: initShop), then
         // UISwfEntity::OnLoadComplete (uiswfentity.cpp:443): the entity's visibility (vfunc_8(m_58), :184), the settings
         // file (vfunc_5), the layout (FUN_1422dc450), then the rest of the subclass's OnLoadComplete
+        Controller.ResetUnload();
         RT.Guard("OnLoadComplete start " + Id, Controller.OnLoadCompleteBeforeBase);
         if (Controller.LoadSetsVisibility)
         {
@@ -148,7 +149,7 @@ public sealed class UiHost
     {
         Model.Changed -= OnStatus;
         Model.AlignWidgets?.Remove(Controller);
-        RT.Guard("vfunc_26 " + Id, Controller.OnUnload);
+        RT.Guard("vfunc_26 " + Id, Controller.RunUnload);
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
         Entity = null;
     }

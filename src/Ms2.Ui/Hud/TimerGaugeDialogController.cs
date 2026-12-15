@@ -46,11 +46,6 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
     uint lastGauge, lastLap;                                  // m_tick1 / m_tick2's last (Unk_IntervalTimer::Check: 0 is due at once)
     bool closingNow;
 
-    public TimerGaugeDialogController()
-    {
-        Unloaded += OnUnload;
-    }
-
     /// <summary>The gauge's last setValue (elapsed, duration), for checks.</summary>
     public (int Cur, int Max)? ShownValue { get; private set; }
     /// <summary>The laps by id: their time and icon, for checks.</summary>
@@ -190,7 +185,7 @@ public sealed class TimerGaugeDialogController : UiController, IRoomTimerWindow
     }
 
     /// <summary>vfunc_26 (@0x140edf010): UIDialog's, then m_gauge dropped and the laps cleared.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         gauge = null;
         laps.Clear();

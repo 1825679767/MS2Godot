@@ -69,10 +69,8 @@ public sealed class WatchAGameDialogController : UiController
     public IReadOnlyList<int> Cameras => cameras;
     List<int> cameras = new();
 
-    public WatchAGameDialogController() { Unloaded += OnUnload; }
-
     /// <summary>vfunc_67 (the close): everything back to its start.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         Folded = false;
         Value = 0;

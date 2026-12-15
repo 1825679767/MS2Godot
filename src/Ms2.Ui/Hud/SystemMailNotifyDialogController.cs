@@ -68,11 +68,6 @@ public sealed class SystemMailNotifyDialogController : UiController
     object evt;               // m_event
     object onTimeEvent;       // m_onTimeEvent
 
-    public SystemMailNotifyDialogController()
-    {
-        Unloaded += OnUnload;
-    }
-
     public int Shown => shown;
     public int Pending => pending;
     public bool Noticed => noticed;
@@ -177,7 +172,7 @@ public sealed class SystemMailNotifyDialogController : UiController
 
     /// <summary>vfunc_26 (@0x1412a52b0, :294): UIDialog's, the url emptied, the item slot destroyed, m_event dropped. m_onTimeEvent is
     /// not cleared there: it stays until the next on-time load sets it again.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         url = "";
         DestroySlot();

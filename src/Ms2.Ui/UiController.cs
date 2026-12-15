@@ -326,6 +326,19 @@ public abstract class UiController
     /// the swf is dropped).</summary>
     protected internal virtual void OnUnload() { }
 
+    bool unloadRan;
+
+    /// <summary>The Unload call (UISwfEntity::Unload, uiswfentity.cpp:241) runs vfunc_26 once per loaded movie: a dialog's
+    /// OnEndClose runs it at the close, and UiHost.Unload runs it for a movie torn down without one.</summary>
+    public void RunUnload()
+    {
+        if (unloadRan) return;
+        unloadRan = true;
+        OnUnload();
+    }
+
+    internal void ResetUnload() => unloadRan = false;
+
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
 
@@ -556,7 +569,7 @@ public abstract class UiController
             case "onstopdrag": StopDrag(); return true;           // vfunc_77
             case "ontopmostlayer": BringToFront(); return true;   // vfunc_78
             case "onendclose":      // m_c0 not 2: closed, the guide's dialog occurrence (3), Unload
-                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); Unloaded?.Invoke(); }
+                if (closeState != 2) { closeState = 2; Guide.GuideManager.Current?.QueueOccurrence(Guide.GuideOccurrence.Dialog, 0); RunUnload(); Unloaded?.Invoke(); }
                 return true;
         }
         return false;
@@ -599,7 +612,7 @@ public abstract class UiController
             SaveTransform();
             openPos = default; hasOpenPos = false;    // UIDialog::vfunc_67 (uidialog.cpp:614): m_d8 = ZERO
             closed = true;
-            if (closeState != 2) { closeState = 2; Unloaded?.Invoke(); }
+            if (closeState != 2) { closeState = 2; RunUnload(); Unloaded?.Invoke(); }
             return;
         }
         Host.Invoke("stopTweens");
@@ -645,6 +658,7 @@ public abstract class UiController
         OnOpenPosition();                             // UIDialog::vfunc_66 (uidialog.cpp:701) before startOpen (:704)
         closed = false;
         closeState = 0;
+        unloadRan = false;
         if (ShownByDialogLoad) Host.SetVisible(Host.Entity, true);
         if (TweenEnabled) Host.Invoke("startOpen");
     }
@@ -658,7 +672,7 @@ public abstract class UiController
     /// UIDialog::OnLoadComplete's open state (m_c0 0, shown) for a dialog that is not run as one here
     /// (<see cref="IsDialog"/> false) but whose client OnLoadComplete still calls UIDialog's, so <see cref="IsClosed"/> is false.
     /// </summary>
-    protected void MarkOpen() { closed = false; closeState = 0; }
+    protected void MarkOpen() { closed = false; closeState = 0; unloadRan = false; }
     /// <summary>Pairs with <see cref="MarkOpen"/> when a non-dialog (<see cref="IsDialog"/> false) closes.</summary>
     protected void MarkClosed() { closed = true; closeState = 2; }
 

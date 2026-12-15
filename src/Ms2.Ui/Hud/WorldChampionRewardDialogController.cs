@@ -61,14 +61,12 @@ public sealed class WorldChampionRewardDialogController : UiController
     readonly List<object> stepSlots = new(), stepButtons = new(), items = new();
     object prev, next, move, title, area;
 
-    public WorldChampionRewardDialogController() { Unloaded += OnUnload; }
-
     string Common(string key) => Host?.Model?.Tables?.Common(key) ?? Model?.Tables?.Common(key) ?? "";
     /// <summary>The tables before the movie loads (the packet reads them while closed).</summary>
     public UiModel Model;
 
     /// <summary>vfunc_26 @0x140feb0d0: UIDialog's, the reward ids, the slots, buttons and items dropped.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         rewards.Clear();
         stepSlots.Clear();
