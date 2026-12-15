@@ -206,6 +206,26 @@ public class PartyDpsDialogTests
         Assert.That(Rt.ToString(Get(h, h.Entity, "m_titleBar", "m_titleText", "text")), Is.Not.Empty);
     }
 
+    /// <summary>The rollOver's gotoAndPlay("show") swaps the frame's children under the pointer; leaving still rolls the
+    /// dialog out (the player's rollover stack names it, not the swapped child's parents): onMouseRollOut hides the timer
+    /// and plays "hide". GitHub issue #164.</summary>
+    [Test]
+    [GameData]
+    public void LeavingAfterTheRollOverHidesTheTimerAgain()
+    {
+        var e = new Env();
+        var c = Dialog(e);
+        var h = c.Host;
+        double x = Rt.ToNumber(h.Get(h.Entity, "x")) + Rt.ToNumber(Get(h, h.Entity, "m_TopRank", "x")) + 20;
+        double y = Rt.ToNumber(h.Get(h.Entity, "y")) + Rt.ToNumber(Get(h, h.Entity, "m_TopRank", "y")) + 10;
+        h.Player.MouseMove(x, y);
+        for (int i = 0; i < 30; i++) h.Player.Tick();
+        Assert.That(Rt.ToString(h.Get(h.Entity, "currentLabel")), Is.EqualTo("show"));
+        h.Player.MouseMove(-500, -500);
+        for (int i = 0; i < 30; i++) h.Player.Tick();
+        Assert.That((Rt.ToString(h.Get(h.Entity, "currentLabel")), Rt.ToBoolean(Get(h, h.Entity, "m_timer", "visible"))), Is.EqualTo(("hide", false)));
+    }
+
     [Test]
     [GameData]
     public void OutOfAPartyTheMeterCloses()

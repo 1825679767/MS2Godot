@@ -660,6 +660,70 @@ public partial class WorldMapTests
         finally { UiHost.Tooltips = null; }
     }
 
+    /// <summary>
+    /// GitHub issue #164: the air taxi icon's tooltip stayed after the mouse left. The icon's rollOver plays its "over" frame,
+    /// which swaps the face under the mouse; the leave then rolled out only the detached face's own (empty) parent chain, so
+    /// the icon never got its rollOut and its tooltip stayed. The player's rollover stack (Scaleform's, sfr_as3_17.cpp:
+    /// 7072-7109) names the icon for the rollOut. Every taxi icon on the map: hovered, its tooltip shows; the mouse moved off
+    /// the map, no tooltip is left. With and without a mouse retest between (the view retests a still mouse).
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    [GameData]
+    public void TaxiIconTooltipClosesWhenTheMouseLeaves(bool retest)
+    {
+        var (tc, th) = TipLayer();
+        try
+        {
+            var (h, c, rt) = Load();
+            var p = h.Player;
+            void Tick() { for (int i = 0; i < 3; i++) { p.Tick(); th.Player.Tick(); } }
+            var tiles = new List<AsContainer>();
+            var queue = new Queue<AsDisplayObject>();
+            foreach (var k in (p.Stage as AsContainer).Children) queue.Enqueue(k);
+            while (queue.Count > 0)
+            {
+                var d = queue.Dequeue();
+                if (d.InstanceName == "m_hitarea" && d.Parent is AsContainer tile) tiles.Add(tile);
+                if (d is AsContainer cc) foreach (var k in cc.Children) queue.Enqueue(k);
+            }
+            (double, double)? HitOf(AsDisplayObject o)
+            {
+                var b = o.GetBounds(null);
+                for (double y = b.Y; y < b.Y + b.H; y += 2)
+                    for (double x = b.X; x < b.X + b.W; x += 2)
+                        for (var t = (AsDisplayObject)p.MouseTarget(x, y); t != null; t = t.Parent)
+                            if (t == o) return (x + 1, y + 1);
+                return null;
+            }
+            AsDisplayObject Child(AsContainer tile, string name)
+            {
+                foreach (var k in tile.Children) if (k.InstanceName == name) return k;
+                return null;
+            }
+            int shown = 0;
+            var stuck = new List<string>();
+            foreach (var tile in tiles)
+            {
+                var hit = Child(tile, "m_hitarea");
+                var icon = Child(tile, "m_cashtaxiIcon");
+                if (icon == null || HitOf(hit) is not { } hp) continue;
+                p.MouseMove(hp.Item1 + 1, hp.Item2 + 1); Tick();   // the tile first, as a mouse coming in does
+                if (!icon.visible || HitOf(icon) is not { } ip) continue;
+                p.MouseMove(ip.Item1, ip.Item2); Tick();
+                if (retest) { p.MouseRetest(false); Tick(); }
+                if (tc.Open.Count == 0) continue;
+                shown++;
+                p.MouseMove(1, 1); Tick();
+                if (tc.Open.Count > 0) stuck.Add(tile.InstanceName + ": " + string.Join(",", tc.Open));
+            }
+            Assert.That(shown, Is.GreaterThan(10), "taxi icon tooltips shown");
+            Assert.That(stuck, Is.Empty, $"{stuck.Count} of {shown} taxi icon tooltips stayed after the mouse left");
+            Assert.That(rt.Errors, Is.Empty);
+        }
+        finally { UiHost.Tooltips = null; }
+    }
+
     static string TaxiState(Dictionary<string, object> o) =>
         o.TryGetValue("taxi", out var a) && a is string sa && sa.Length > 0 ? sa : o.TryGetValue("goodtaxi", out var b) ? b as string : null;
 
