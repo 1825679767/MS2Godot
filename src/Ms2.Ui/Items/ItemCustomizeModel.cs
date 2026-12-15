@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using System.Xml.Linq;
+using Ms2.Net.Packets;
 
 namespace Ms2.Ui.Items;
 
@@ -17,8 +18,13 @@ public sealed class ItemCustomizeModel
 {
     public enum Kind { None, Hair, Decal, Cap }
 
-    /// <summary>A &lt;scale&gt; element (ModelFloatList): the range; Reverse: the slider shows max - value + min.</summary>
-    public sealed record Range(float Min, float Max, bool Reverse);
+    /// <summary>A &lt;scale&gt; element (ModelFloatList::Load, itemdatastruct.cpp:440-447): the range, Reverse (the slider shows
+    /// max - value + min) and the value list a new item picks from.</summary>
+    public sealed record Range(float Min, float Max, bool Reverse, IReadOnlyList<float> Values = null)
+    {
+        /// <summary>ModelFloatList::GetRandomValue (itemdatastruct.cpp:456-461): one of the values, 1 when there are none.</summary>
+        public float RandomValue(Random rng) => Values is { Count: > 0 } v ? v[rng.Next(v.Count)] : 1f;
+    }
 
     /// <summary>A &lt;custom&gt; preset: its icon and the position and rotation it applies.</summary>
     public sealed record Preset(string Icon, Vector3 Position, Vector3 Rotation);
@@ -34,6 +40,10 @@ public sealed class ItemCustomizeModel
     public IReadOnlyList<Preset> Positions { get; private init; } = Array.Empty<Preset>();
     /// <summary>The &lt;custom&gt; lists of a hair's pony assets, in asset order (the parts a position applies to).</summary>
     public IReadOnlyList<IReadOnlyList<Preset>> PonyCustoms { get; private init; } = Array.Empty<IReadOnlyList<Preset>>();
+    /// <summary>A cap's first asset: its &lt;custom&gt; list and its rotation defaults (ModelPart::Load, itemdatastruct.cpp:310-361:
+    /// the points the &lt;userrotation axis default&gt; lists make).</summary>
+    public IReadOnlyList<Preset> CapCustoms { get; private init; } = Array.Empty<Preset>();
+    public IReadOnlyList<Vector3> CapPoints { get; private init; } = Array.Empty<Vector3>();
 
     public static readonly ItemCustomizeModel None = new();
 
@@ -55,9 +65,9 @@ public sealed class ItemCustomizeModel
         var cust = model?.Element("customize");
         var slot = model?.Element("slots")?.Element("slot");
         if (slot == null) return None;
-        var type = (string)slot.Attribute("name") switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
+        var type = KindOf((string)slot.Attribute("name"));
         var ranges = slot.Elements("scale")
-            .Select(s => new Range(F(s, "min", 0), F(s, "max", 1), (string)s.Attribute("reverse") == "1")).ToList();
+            .Select(s => new Range(F(s, "min", 0), F(s, "max", 1), (string)s.Attribute("reverse") == "1", Floats((string)s.Attribute("value")))).ToList();
         var assets = slot.Elements("asset").ToList();
         bool morph = false;
         var pony = new List<IReadOnlyList<Preset>>();
@@ -68,21 +78,26 @@ public sealed class ItemCustomizeModel
         }
         var positions = type == Kind.Decal ? Presets(slot.Element("decal")) : assets.Count > 1 ? Presets(assets[1]) : new List<Preset>();
         var (scale, rotation, translation) = Flags(cust, type);
+        bool cap = type == Kind.Cap && assets.Count > 0;
         return new ItemCustomizeModel
         {
             Type = type, Scale = scale, Rotation = rotation, Translation = translation,
             Morph = morph, Ranges = ranges, Positions = positions, PonyCustoms = pony,
+            CapCustoms = cap ? Presets(assets[0]) : new List<Preset>(), CapPoints = cap ? Points(assets[0]) : new List<Vector3>(),
         };
     }
+
+    /// <summary>The controller kind of a model whose first slot is <paramref name="slotName"/>: hair (HR), face decal (FD) or cap (CP).</summary>
+    public static Kind KindOf(string slotName) => slotName switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
 
     /// <summary>
     /// The &lt;customize&gt; flags (itemdatastruct.cpp:941-943 reads scale, rotation and translation on the element). The GMS2
     /// item presets carry them per slot instead: &lt;HR scale pony&gt; for a hair (pony: the position list), &lt;FD scale
     /// rotation translation&gt; for a decal and &lt;CP scale xrotation yrotation zrotation&gt; for a cap (any axis: rotation); on
     /// the 465 hair and decal items and the 1362 caps both data sets have, those give the same flags as the KMS element's
-    /// attributes.
+    /// attributes. ItemModelTable.HeadOf and the character creation's reader take theirs from here too.
     /// </summary>
-    static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
+    public static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
     {
         if (cust == null) return default;
         static bool On(XElement e, string a) => (string)e?.Attribute(a) == "1";
@@ -95,6 +110,68 @@ public sealed class ItemCustomizeModel
             Kind.Cap when cust.Element("CP") is { } cp => (On(cp, "scale"), On(cp, "xrotation") || On(cp, "yrotation") || On(cp, "zrotation"), false),
             _ => default,
         };
+    }
+
+    /// <summary>
+    /// The appearance floats a new item of this model starts from. CItem::FUN_140523c40 (item.cpp:2759-2789), which
+    /// CloneItems::CreateItem (customize.cpp:1003-1006) runs for a preview item the player does not own, takes its extra data
+    /// from CItemData::CreateExtraData (itemdata.cpp:1430-1450), which runs the extra data's vfunc_4 on it:
+    /// CHairExtraData::vfunc_4 (itemextradata.cpp:588-621) picks one preset index for every pony part with presets (rand() % the
+    /// first such list's count) and takes its position and rotation, then gives each part scale its &lt;scale&gt; list's random
+    /// value (GetFloatList, 1 for a missing list), clamped at 0 (ClampScales); CDecalExtraData::vfunc_4 (:471-494) starts at
+    /// x 0, y 0, angle 0, scale 1 (CharacterDecalData::CharacterDecalData), takes a random &lt;decal&gt; preset's x, y and
+    /// rotation z, then the scale list's random value; CCapExtraData::vfunc_4 (:735-762) takes a random preset of the first
+    /// asset (position: floats 0-2, rotation: 3-5), a random rotation default (floats 9-11) and m_f58 (float 12) from the scale
+    /// list. Zeros (CreateItem.DefaultAppearance) for any other model.
+    /// </summary>
+    public float[] NewAppearance(EquipSlot slot, Random rng)
+    {
+        var app = CreateItem.DefaultAppearance(slot);
+        switch (Type)
+        {
+            case Kind.Hair:
+            {
+                int pick = -1, part = 0;
+                foreach (var list in PonyCustoms)
+                {
+                    if (part >= 2) break;
+                    if (list.Count == 0) continue;
+                    if (pick < 0) pick = rng.Next(list.Count);
+                    // the client reads customs[nPick] of every later list unchecked; a shorter list (none in the data) takes its last
+                    var p = list[Math.Min(pick, list.Count - 1)];
+                    int b = part * HairPart;
+                    Set(app, b + 1, p.Position.X); Set(app, b + 2, p.Position.Y); Set(app, b + 3, p.Position.Z);
+                    Set(app, b + 4, p.Rotation.X); Set(app, b + 5, p.Rotation.Y); Set(app, b + 6, p.Rotation.Z);
+                    part++;
+                }
+                for (int i = 0; i < 2; i++) Set(app, i * HairPart, Math.Max(0f, RangeAt(i).RandomValue(rng)));
+                break;
+            }
+            case Kind.Decal:
+                Set(app, 2, 1f);
+                if (Positions.Count > 0)
+                {
+                    var p = Positions[rng.Next(Positions.Count)];
+                    Set(app, 0, p.Position.X); Set(app, 1, p.Position.Y); Set(app, 3, p.Rotation.Z);
+                }
+                Set(app, 2, RangeAt(0).RandomValue(rng));
+                break;
+            case Kind.Cap:
+                if (CapCustoms.Count > 0)
+                {
+                    var p = CapCustoms[rng.Next(CapCustoms.Count)];
+                    Set(app, 0, p.Position.X); Set(app, 1, p.Position.Y); Set(app, 2, p.Position.Z);
+                    Set(app, 3, p.Rotation.X); Set(app, 4, p.Rotation.Y); Set(app, 5, p.Rotation.Z);
+                }
+                if (CapPoints.Count > 0)
+                {
+                    var r = CapPoints[rng.Next(CapPoints.Count)];
+                    Set(app, 9, r.X); Set(app, 10, r.Y); Set(app, 11, r.Z);
+                }
+                Set(app, CapSize, RangeAt(0).RandomValue(rng));
+                break;
+        }
+        return app;
     }
 
     // ---- the controller calls on the appearance floats ----
@@ -198,6 +275,30 @@ public sealed class ItemCustomizeModel
 
     static List<Preset> Presets(XElement parent) => parent == null ? new() : parent.Elements("custom")
         .Select(e => new Preset((string)e.Attribute("icon") ?? "", V((string)e.Attribute("position")), V((string)e.Attribute("rotation")))).ToList();
+
+    // ModelPart::Load's points: each &lt;userrotation axis="x|y|z" default="a,b,.."&gt; resizes the list to its count and sets that axis
+    static List<Vector3> Points(XElement asset)
+    {
+        var pts = new List<Vector3>();
+        foreach (var r in asset.Elements("userrotation"))
+        {
+            int axis = ((string)r.Attribute("axis") ?? "").ToLowerInvariant() switch { "x" => 0, "y" => 1, "z" => 2, _ => -1 };
+            if (axis < 0) continue;
+            var v = Floats((string)r.Attribute("default"));
+            if (pts.Count > v.Length) pts.RemoveRange(v.Length, pts.Count - v.Length);
+            while (pts.Count < v.Length) pts.Add(Vector3.Zero);
+            for (int i = 0; i < v.Length; i++)
+            {
+                var q = pts[i];
+                if (axis == 0) q.X = v[i]; else if (axis == 1) q.Y = v[i]; else q.Z = v[i];
+                pts[i] = q;
+            }
+        }
+        return pts;
+    }
+
+    static float[] Floats(string s) => (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Select(v => float.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : 0f).ToArray();
 
     static float F(XElement e, string attr, float def) =>
         float.TryParse((string)e.Attribute(attr), NumberStyles.Float, CultureInfo.InvariantCulture, out float f) ? f : def;

@@ -53,10 +53,11 @@ public static class HairPlacement
     /// rand() with the performance counter at start (MS2::MS2, efd::Srand(efd::GetPerformanceCounter()), ms2.cpp:584), so
     /// a load can pick any entry; one item keeps the picks its data was made with. Each number is taken modulo the entry count; default = the first entries.
     /// </summary>
-    public readonly record struct Pick(int Custom, int Scale)
+    public readonly record struct Pick(int Custom, int Scale, int Scale1 = 0)
     {
-        /// <summary>A pick drawn from <paramref name="random"/>, in the client's order (custom first, then scale 0).</summary>
-        public static Pick Roll(Random random) => new(random.Next(), random.Next());
+        /// <summary>A pick drawn from <paramref name="random"/>, in the client's order (custom first, then scale 0, then
+        /// scale 1 from the slot's second &lt;scale&gt; list).</summary>
+        public static Pick Roll(Random random) => new(random.Next(), random.Next(), random.Next());
 
         /// <summary>The picks of the item <paramref name="uid"/> / <paramref name="itemId"/>: random per launch (HashCode's
         /// seed is per process), the same every time the item is drawn in one launch.</summary>
@@ -73,7 +74,7 @@ public static class HairPlacement
 
     static bool Flag(XAttribute a) => a != null && ((string)a == "1" || string.Equals((string)a, "true", StringComparison.OrdinalIgnoreCase));
 
-    static bool AllFinite(float[] a)
+    internal static bool AllFinite(float[] a)
     {
         for (int i = 0; i < 14; i++) if (!float.IsFinite(a[i])) return false;
         return true;
@@ -86,7 +87,7 @@ public static class HairPlacement
     }
 
     /// <summary>Value <paramref name="n"/> (modulo the count) of a comma list; 1 for an empty list (GetRandomValue).</summary>
-    static double Nth(string s, int n)
+    internal static double Nth(string s, int n)
     {
         var values = (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (values.Length == 0) return 1;

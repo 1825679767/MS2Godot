@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml.Linq;
 using Godot;
 using Ms2.Net.Packets;
+using Ms2.Ui.Items;
 
 namespace Ms2Godot.Ui.Create;
 
@@ -57,9 +58,8 @@ public sealed class ItemCustomize
         var slot = model?.Element("slots")?.Element("slot");
         if (cust == null || slot == null) return c;
         c.Type = (string)slot.Attribute("name") switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
-        c.Scale = (string)cust.Attribute("scale") == "1";
-        c.Rotation = (string)cust.Attribute("rotation") == "1";
-        c.Translation = (string)cust.Attribute("translation") == "1";
+        // the KMS element's attributes, or the GMS2 preset's per-slot child (<HR scale pony>, <FD scale rotation translation>)
+        (c.Scale, c.Rotation, c.Translation) = ItemCustomizeModel.Flags(cust, ItemCustomizeModel.KindOf((string)slot.Attribute("name")));
         foreach (var s in slot.Elements("scale"))
             c.Ranges.Add(new Range(F(s, "min", 0), F(s, "max", 1), (string)s.Attribute("reverse") == "1",
                 ((string)s.Attribute("value") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray()));

@@ -336,12 +336,18 @@ public sealed class ModelMesh
     /// (<see cref="CapPlacementMath.MorphMeshName"/>), its target 0 in <see cref="MorphAnim.Base"/>: a cap without capAttach
     /// sets every target weight to CCapExtraData m_f58 (<see cref="CapPlacementMath.MorphedPositions"/>), or null.</summary>
     public MorphAnim CapMorph;
-    /// <summary>A copy of this mesh drawing <paramref name="positions"/> (its other arrays shared, no <see cref="CapMorph"/>).</summary>
+    /// <summary>A morph with fixed weights alone (Positions have them baked) on a mesh named "HR:0", "HR0:0" or "HR1:1"
+    /// (<see cref="HairMorphMath.PartOf"/>), its target 0 in <see cref="MorphAnim.Base"/>: a hair model sets every target weight to
+    /// the hair's part scale (<see cref="HairMorphMath.PartScale"/>, CNifModel::vfunc_10, nifmodel.cpp:202-204), or null.</summary>
+    public MorphAnim HairMorph;
+    /// <summary>A copy of this mesh drawing <paramref name="positions"/> (its other arrays shared, no <see cref="CapMorph"/>
+    /// or <see cref="HairMorph"/>).</summary>
     public ModelMesh WithPositions(float[] positions)
     {
         var c = (ModelMesh)MemberwiseClone();
         c.Positions = positions;
         c.CapMorph = null;
+        c.HairMorph = null;
         return c;
     }
     public string Material;               // active Gamebryo material name (MS2CharacterSkinMaterial, ...), or null
@@ -1203,11 +1209,18 @@ public sealed class ModelData
             pos[q] = (float)v;
         }
         mesh.Positions = pos;
-        // CEquipment::FUN_1411e5c10 (equipment.cpp:2829-2834) rewrites the weights of a cap's "Editable Mesh" (CapMorph)
+        // CEquipment::FUN_1411e5c10 (equipment.cpp:2829-2834) rewrites the weights of a cap's "Editable Mesh" (CapMorph), and
+        // CNifModel::vfunc_10 (nifmodel.cpp:202-204) those of a hair's "HR:0", "HR0:0" and "HR1:1" (HairMorph)
         bool cap = !keyed && mesh.FileName == CapPlacementMath.MorphMeshName;
-        if (!keyed && !cap) return;
+        bool hair = !keyed && HairMorphMath.PartOf(mesh.FileName) >= 0;
+        if (!keyed && !cap && !hair) return;
         for (int t = 1; t < nt; t++) anim.Deltas[t - 1] = targets[t].Select(x => (float)x).ToArray();
-        if (cap) { anim.Base = targets[0].Select(x => (float)x).ToArray(); mesh.CapMorph = anim; return; }
+        if (cap || hair)
+        {
+            anim.Base = targets[0].Select(x => (float)x).ToArray();
+            if (cap) mesh.CapMorph = anim; else mesh.HairMorph = anim;
+            return;
+        }
         if (!gpu) anim.Base = targets[0].Select(x => (float)x).ToArray();
         else mesh.Morph = anim;
         mesh.AnyMorph = anim;

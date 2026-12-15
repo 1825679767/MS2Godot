@@ -143,16 +143,14 @@ public sealed class ItemModelTable
             ItemData.Bool(customize, "scale", ref scale);
             ItemData.Bool(customize, "rotation", ref rotation);
             ItemData.Bool(customize, "translation", ref translation);
-            // GMS2 presets spell the cap's transform per part: <customize><CP scale xrotation yrotation zrotation/></customize> (no
-            // translation there); no KMS model has that child (TalkCapCheckTests' sweep reads the KMS sets as the client does).
-            // STILL-OPEN: taken from the GMS2 data; the GMS2 exe is packed, so its reader of the part element is not read.
-            if (customize.Element("CP") is { } cp)
-            {
-                bool cpScale = false, x = false, y = false, z = false;
-                ItemData.Bool(cp, "scale", ref cpScale); ItemData.Bool(cp, "xrotation", ref x);
-                ItemData.Bool(cp, "yrotation", ref y); ItemData.Bool(cp, "zrotation", ref z);
-                scale |= cpScale; rotation |= x || y || z;
-            }
+            // GMS2 presets spell the transform flags per part instead: <customize><HR scale pony/>, <FD scale rotation translation/>
+            // or <CP scale xrotation yrotation zrotation/></customize>; no KMS model has those children. The model's own part
+            // counts (its first slot; a cap without slots, as before), so a hair's flags are the ones its KMS row carries on the
+            // element (ItemCustomizeModel.Flags). STILL-OPEN: taken from the GMS2 data; the GMS2 exe is packed, so its reader of
+            // the part element is not read.
+            var kind = slotTypes.Count > 0 ? ItemCustomizeModel.KindOf(SlotName(slotTypes[0])) : ItemCustomizeModel.Kind.Cap;
+            var part = ItemCustomizeModel.Flags(customize, kind);
+            scale |= part.Scale; rotation |= part.Rotation; translation |= part.Translation;
             palette = ItemData.Atoi((string)customize.Attribute("colorPalette") ?? "0");
             ids = ((string)customize.Attribute("defaultColorIndex") ?? "-1").Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(ItemData.Atoi).ToList();
@@ -169,14 +167,19 @@ public sealed class ItemModelTable
 
     /// <summary>
     /// The model of an item's preset with the colour head the item is dyed by: the preset's, or, when the preset names no
-    /// palette, the item's own &lt;customize&gt; (<see cref="ItemData.OwnColourHead"/>). The KMS item rows have no customize, so
+    /// palette, the colour of the item's own &lt;customize&gt; (<see cref="ItemData.OwnColourHead"/>; the transform flags stay
+    /// the preset's). The KMS item rows have no customize, so
     /// this is the preset's model there. The GMS2 data moved the head into each item file and keeps a palette in only 262 of
     /// its 7079 presets: read from the data, not from a client source (the GMS2 exe's reader is not read). Null without a model.
     /// </summary>
     public Model ForItem(ItemData d)
     {
         if (d == null || d.ItemPreset == 0 || Get(d.ItemPreset) is not { } m) return null;
-        return m.Palette == 0 && d.OwnColourHead is { } own ? own with { SlotTypes = m.SlotTypes } : m;
+        // only the colour comes from the item's own head: the transform flags stay the preset's (its part child, which the
+        // own head, read without slots, cannot pick), so a GMS2 face decal dyed by its own palette keeps its size/rotate/move
+        return m.Palette == 0 && d.OwnColourHead is { } own
+            ? m with { ColorEnabled = own.ColorEnabled, Palette = own.Palette, DefaultColors = own.DefaultColors, ColorDelays = own.ColorDelays }
+            : m;
     }
 
     readonly PackSet packs;

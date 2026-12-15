@@ -21,6 +21,21 @@ public partial class HudScene
     /// <summary>A callback the movie raises (onchangeitem, onclicksave, onclickclose); false when no shop is open or the shop refused it.</summary>
     public bool BeautyShopCallback(string name, params object[] args) => beautyFlow.Current is { } c && c.OnCallback(name, args);
 
+    /// <summary>A size slider of the edit item's controller set to the min, mid or max of its range (ItemCustomizeModel.RangeAt), raised as the
+    /// movie's onchangesize (index, shown value); the line names the range, the value sent and the worn edit item's part scales after.</summary>
+    public string BeautyShopSize(int index, string at)
+    {
+        if (beautyFlow.Current is not { } c || c.Customize is not { EditItemId: not 0 } cu || c.Model?.Tables is not { } t) return "no edit item";
+        var part = t.ItemModels.CustomizeFor(t.Items.Get(cu.EditItemId));
+        var r = part.RangeAt(index);
+        float lo = System.Math.Min(r.Min, r.Max), hi = System.Math.Max(r.Min, r.Max);
+        float v = at == "min" ? lo : at == "max" ? hi : (lo + hi) / 2;
+        bool ok = c.OnCallback("onchangesize", new object[] { index, (double)v });
+        var app = (cu as BeautyCustomize)?.WornEditItem()?.Appearance;
+        string scales = app is { Length: >= 14 } ? $"{app[0]:0.###}/{app[7]:0.###}" : "none";
+        return $"item {cu.EditItemId} sliders {part.SliderCount} slider {index} range {r.Min:0.###}..{r.Max:0.###} reverse {r.Reverse} shown {v:0.###} callback {ok} part scales {scales}";
+    }
+
     /// <summary>The open bill's OnSubmit (result, check box) as the movie raises it: result 0 buys, any other answers the bill without a purchase; false when no bill is open.</summary>
     public bool BeautyBillSubmit(int result) => BillOpen && billDialog.OnCallback("OnSubmit", new object[] { result, false });
 

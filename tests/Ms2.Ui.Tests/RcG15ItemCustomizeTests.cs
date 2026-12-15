@@ -3,13 +3,14 @@ using System.Xml.Linq;
 using Ms2.Formats.Pack;
 using Ms2.Formats.Text;
 using Ms2.Formats.World;
+using Ms2.Ui.Items;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// G15 — item customize HR/FD/CP (D10): the reader is game/ui/create/ItemCustomize.cs, which no test project references
-/// (it takes Godot types). Its fixture is asserted here: GMS2 itempreset/1/02/10200001.xml &lt;customize&gt; holds the
+/// G15 — item customize HR/FD/CP (D10): the model head and the character creation reader both take the per-slot
+/// flags through ItemCustomizeModel.Flags, asserted here on its fixture: GMS2 itempreset/1/02/10200001.xml &lt;customize&gt; holds the
 /// flags as CHILDREN — HR scale="1" pony="0", FD translation/rotation/scale="0", CP xrotation/yrotation/zrotation/scale
 /// ="0" with a &lt;transform&gt; preset — and the slot's one &lt;scale value="0.2,0.4,0.6,0.8,1"&gt;. KMS itemmodel/102.xml
 /// 10200001 keeps customize@scale="1".
@@ -33,7 +34,6 @@ public class RcG15ItemCustomizeTests
     }
 
     [Test]
-    [Ignore("G15: the reader is game/ui/create/ItemCustomize.cs (Godot), referenced by no test project; the GMS2 preset shape is asserted only")]
     [GameData("gms2")]
     public void TheGms2PresetCarriesTheChildCustomizeFlags()
     {
@@ -51,6 +51,9 @@ public class RcG15ItemCustomizeTests
         var cp = cust.Element("CP");
         Assert.That(((string)cp?.Attribute("xrotation"), (string)cp?.Attribute("yrotation"), (string)cp?.Attribute("zrotation"), (string)cp?.Attribute("scale")),
             Is.EqualTo(("0", "0", "0", "0")));
+        Assert.That(ItemCustomizeModel.Flags(cust, ItemCustomizeModel.Kind.Hair), Is.EqualTo((true, false, false)), "the shared reader takes the HR child");
+        Assert.That(ItemCustomizeModel.Flags(cust, ItemCustomizeModel.Kind.Decal), Is.EqualTo((false, false, false)));
+        Assert.That(ItemCustomizeModel.Flags(cust, ItemCustomizeModel.Kind.Cap), Is.EqualTo((false, false, false)));
         var scale = model.Element("slots")?.Elements("slot").First(s => (string)s.Attribute("name") == "HR")?.Element("scale");
         Assert.That((string)scale?.Attribute("value"), Is.EqualTo("0.200000,0.400000,0.600000,0.800000,1.000000"));
     }
