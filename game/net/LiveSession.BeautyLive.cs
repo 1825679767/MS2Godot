@@ -6,8 +6,8 @@ namespace Ms2Godot.Net;
 
 /// <summary>
 /// The live run's beauty shop steps (MS2_LIVE_COMBAT_STEP), after a talk that opened the shop:
-/// beautyshop:look waits for the shop and logs its page and items; beautyshop:pick:&lt;index&gt; raises the movie's onchangeitem for that
-/// listed item; beautyshop:save raises onclicksave and logs whether the bill opened; beautyshop:billcancel answers the open bill with a result other than 0 (no purchase); beautyshop:drag:&lt;dx&gt; right-drags dx pixels mid screen (the camera edit dialog turns the avatar); beautyshop:camedit logs that dialog; beautyshop:close raises onclickclose and answers a leave box yes.
+/// beautyshop:look waits for the shop and logs its page and items; beautyshop:pick:&lt;index&gt; (or pickid:&lt;item id&gt;) raises the movie's onchangeitem for that
+/// listed item; beautyshop:save raises onclicksave and logs whether the bill opened; beautyshop:billcancel answers the open bill with a result other than 0 (no purchase), beautyshop:billbuy with 0 (the purchase); beautyshop:drag:&lt;dx&gt; right-drags dx pixels mid screen (the camera edit dialog turns the avatar); beautyshop:camedit logs that dialog; beautyshop:size:&lt;slider&gt;:&lt;min|mid|max&gt; sets a size slider of the edit item; beautyshop:close raises onclickclose and answers a leave box yes.
 /// </summary>
 public partial class LiveSession
 {
@@ -28,8 +28,16 @@ public partial class LiveSession
                 shot("beautyshop_look.png");
                 break;
             case "pick":
+            case "pickid":
             {
+                // beautyshop:pickid:<item id>: the listed index of that item
                 int index = int.Parse(a[2]);
+                if (a[1] == "pickid")
+                {
+                    int want = index;
+                    index = -1;
+                    for (int i = 0, got; (got = hud.BeautyShopItemId(i)) != 0; i++) if (got == want) { index = i; break; }
+                }
                 int id = hud.BeautyShopItemId(index);
                 check($"{step}: a listed item", id != 0);
                 bool ok = id != 0 && hud.BeautyShopCallback("onchangeitem", id.ToString(), index);
@@ -63,11 +71,13 @@ public partial class LiveSession
                 break;
             }
             case "billcancel":
+            case "billbuy":
             {
-                bool ok = hud.BeautyBillSubmit(1);
+                // billbuy: result 0, the purchase goes out
+                bool ok = hud.BeautyBillSubmit(a[1] == "billbuy" ? 0 : 1);
                 await frames(60);
-                GD.Print($"live: beautyshop billcancel: callback {ok}, bill open {hud.BeautyBillScripted}, {hud.BeautyShopLine()}");
-                shot("beautyshop_billcancel.png");
+                GD.Print($"live: beautyshop {a[1]}: callback {ok}, bill open {hud.BeautyBillScripted}, {hud.BeautyShopLine()}");
+                shot($"beautyshop_{a[1]}.png");
                 break;
             }
             case "drag":
@@ -96,6 +106,14 @@ public partial class LiveSession
                 float after = hud.OwnFacingScripted ?? float.NaN;
                 GD.Print($"live: beautyshop drag {dx}: facing {before:0.#} -> {after:0.#} (expected {before + dx / 256f * 180f:0.#} mod 360), {hud.CameraEditLine()}");
                 shot($"beautyshop_drag{dx}.png");
+                break;
+            }
+            case "size":
+            {
+                // beautyshop:size:<slider>:<min|mid|max>[:<shot tag>]: the hair's Length (slider 0) or Front/Back (slider 1) as the movie's slider sets it
+                GD.Print($"live: beautyshop size {a[2]} {a[3]}: {hud.BeautyShopSize(int.Parse(a[2]), a[3])}");
+                await frames(90);
+                shot($"beautyshop_size{a[2]}{a[3]}{(a.Length > 4 ? "_" + a[4] : "")}.png");
                 break;
             }
             case "camedit":
