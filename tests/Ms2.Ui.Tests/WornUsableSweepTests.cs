@@ -8,9 +8,10 @@ namespace Ms2.Ui.Tests;
 
 /// <summary>
 /// The whole list of the worn items a PC may not always use (the data's PCBang, "vip" and "wedding" limits, item.cpp:1004-1022), on
-/// both data sets: CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) tags an item the wearer's PC::CanUseItem (pc.cpp:4683)
-/// refuses, and the plain layer 0 item worn under it in the same slot draws instead of the layer 1 (outfit) one. A PC with no PC bang grade, no premium time and no
-/// wedding in progress draws the plain item; a PC with all three draws the flagged one.
+/// both data sets. CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) tags an item with a PCBang or VIP limit the wearer lacks, and
+/// such an item does not draw: the plain layer 0 item worn under it in the same slot draws instead of the layer 1 (outfit) one.
+/// The wedding limit and a bind to another character give no tag: such an item draws, PC::CanUseItem (pc.cpp:4683) refusing it
+/// only keeps it from covering the items under it. A PC with a PC bang grade and premium time draws the flagged item.
 /// </summary>
 [DataFixture]
 public class WornUsableSweepTests
@@ -37,15 +38,17 @@ public class WornUsableSweepTests
     static PcItemUse.Pc Pc(byte grade, long premium, short wedding) =>
         new() { CharacterId = 7, PcBangGrade = grade, PremiumTime = premium, WeddingState = wedding, ServerTime = () => Now };
 
-    static List<EquipItem> Drawn(ItemData flagged, EquipSlot slot, PcItemUse.Pc pc)
+    static List<EquipItem> Drawn(ItemData flagged, EquipSlot slot, PcItemUse.Pc pc, long boundTo = 0)
     {
-        var look = new List<EquipItem> { new() { Id = PlainId, Slot = slot }, new() { Id = flagged.Id, Slot = slot, Variant = 1 } };
-        return WornEquips.Drawn(look, _ => Array.Empty<EquipSlot>(),
-            it => PcItemUse.CanUseItem(it, it.Id == PlainId ? Plain : flagged, pc), it => WornEquips.Layer(it, null));
+        var top = new EquipItem { Id = flagged.Id, Slot = slot, Variant = 1 };
+        if (boundTo != 0) top.Transfer = new ItemTransfer { HasBinding = true, BindingId = boundTo };
+        var look = new List<EquipItem> { new() { Id = PlainId, Slot = slot }, top };
+        var rule = PcItemUse.WornRule.Of(id => id == PlainId ? Plain : flagged, () => pc);
+        return WornEquips.Drawn(look, _ => Array.Empty<EquipSlot>(), rule.Covers, it => WornEquips.Layer(it, null), rule.Shown);
     }
 
     [Test, GameData]
-    public void AFlaggedItemDrawsOnlyForAWearerWhoMayUseIt()
+    public void ATaggedItemDrawsOnlyForAWearerWhoMayUseIt()
     {
         var items = Items();
         var models = Models();
@@ -62,7 +65,8 @@ public class WornUsableSweepTests
             if (d.Wedding) wedding++;
             var denied = Drawn(d, slot, deny);
             var allowed = Drawn(d, slot, allow);
-            if (denied.Count != 1 || denied[0].Id != PlainId) wrong.Add($"{id} {slot}: a wearer without the limit draws {string.Join(",", denied.Select(x => x.Id))}");
+            int want = d.PCBang || d.Vip ? PlainId : id;   // the wedding limit alone gives no tag
+            if (denied.Count != 1 || denied[0].Id != want) wrong.Add($"{id} {slot}: a wearer without the limit draws {string.Join(",", denied.Select(x => x.Id))}, not {want}");
             if (allowed.Count != 1 || allowed[0].Id != id) wrong.Add($"{id} {slot}: a wearer with the limit draws {string.Join(",", allowed.Select(x => x.Id))}");
         }
         TestContext.Progress.WriteLine($"{DataSets.Var}: worn items with a limit: PCBang {pcBang}, vip {vip}, wedding {wedding}, no worn slot {noSlot}; {wrong.Count} wrong");
@@ -71,12 +75,23 @@ public class WornUsableSweepTests
     }
 
     [Test]
-    public void EachLimitAloneWithholdsTheItem()
+    public void APcBangOrVipLimitAloneWithholdsTheItem()
     {
         var both = new[] { (new ItemData { Id = 11_300_001, Type = 1, PCBang = true }, Pc(0, Now + 1, 3)),
-                           (new ItemData { Id = 11_300_002, Type = 1, Vip = true }, Pc(1, Now, 3)),
-                           (new ItemData { Id = 11_300_003, Type = 1, Wedding = true }, Pc(1, Now + 1, 1)) };
+                           (new ItemData { Id = 11_300_002, Type = 1, Vip = true }, Pc(1, Now, 3)) };
         foreach (var (d, pc) in both)
             Assert.That(Drawn(d, EquipSlot.CP, pc).Select(x => x.Id), Is.EqualTo(new[] { PlainId }), $"item {d.Id}");
+    }
+
+    // No tag for the wedding limit or a bind (equipment.cpp:1290-1307): the item draws though CanUseItem refuses it.
+    [Test]
+    public void AWeddingLimitOrABindToAnotherCharacterStillDraws()
+    {
+        var wedding = new ItemData { Id = 11_300_003, Type = 1, Wedding = true };
+        Assert.That(PcItemUse.CanUseItem(new EquipItem { Id = wedding.Id }, wedding, Pc(1, Now + 1, 1)), Is.False, "the limit refuses");
+        Assert.That(Drawn(wedding, EquipSlot.CP, Pc(1, Now + 1, 1)).Select(x => x.Id), Is.EqualTo(new[] { wedding.Id }), "wedding");
+        var plain = new ItemData { Id = 11_300_004, Type = 1 };
+        Assert.That(Drawn(plain, EquipSlot.CL, Pc(0, 0, 0), boundTo: 16).Select(x => x.Id), Is.EqualTo(new[] { plain.Id }), "bound to another character");
+        Assert.That(Drawn(plain, EquipSlot.CL, Pc(0, 0, 0), boundTo: 7).Select(x => x.Id), Is.EqualTo(new[] { plain.Id }), "bound to the wearer");
     }
 }

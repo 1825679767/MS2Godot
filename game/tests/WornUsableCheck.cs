@@ -10,12 +10,14 @@ using Ms2Godot.Net;
 namespace Ms2Godot.Tests;
 
 /// <summary>
-/// Headless check (res://tests/worn_usable.tscn) that a built body draws what its wearer's PC::CanUseItem (pc.cpp:4683) allows:
-/// CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) tags a worn item the PC may not use and the item under it in the same
-/// slot draws. For each limit the data has (PCBang, "vip", "wedding", item.cpp:1004-1022) and each body, the first such item in a
+/// Headless check (res://tests/worn_usable.tscn) that a built body draws what its wearer's tags allow: CEquipment::FUN_1411e46b0
+/// (equipment.cpp:1283-1325) tags a worn item Expired / PCBang / VIP from its own tests, and the items under the first one the
+/// wearer's PC::CanUseItem (pc.cpp:4683) passes Lower; a tagged item draws nothing and the item under it in the same slot draws.
+/// For each limit the data has (PCBang, "vip", "wedding", item.cpp:1004-1022) and each body, the first such item in a
 /// slot the starter look fills is worn on the other layer (EquipItem.Variant) than the starter item under it (a same-layer item would take the slot,
-/// FUN_1411ec190): a wearer without the limit (EquipApplier.Apply's canUse) draws the
-/// starter item, a wearer with it draws the flagged one, and a body without PC state (no canUse) draws it by expiry alone. A
+/// FUN_1411ec190): a wearer without the limit (EquipApplier.Apply's rule) draws the starter item (the wedding limit gives no tag:
+/// the item), a wearer with it draws the flagged one, and a body without PC state (no rule) draws it by expiry alone. The same
+/// item bound to another character draws too: CanUseItem refuses it, but the bind gives no tag. A
 /// put-on (Reapply) keeps the wearer's rule. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every look holds.
 /// </summary>
 public partial class WornUsableCheck : Node3D
@@ -39,7 +41,7 @@ public partial class WornUsableCheck : Node3D
         const long Now = 1_000_000;
         PcItemUse.Pc Pc(byte grade, long premium, short wedding) =>
             new() { CharacterId = 7, PcBangGrade = grade, PremiumTime = premium, WeddingState = wedding, ServerTime = () => Now };
-        Func<EquipItem, bool> Rule(PcItemUse.Pc pc) => it => PcItemUse.CanUseItem(it, items.Get(it.Id), pc);
+        PcItemUse.WornRule Rule(PcItemUse.Pc pc) => PcItemUse.WornRule.Of(items.Get, () => pc);
         var deny = Rule(Pc(0, 0, 0));
         var allow = Rule(Pc(1, Now + 1, 3));
         int looks = 0;
@@ -65,22 +67,30 @@ public partial class WornUsableCheck : Node3D
             foreach (var (kind, (id, slot)) in found)
             {
                 var worn = start.Append(new EquipItem { Id = id, Uid = 3001, Slot = slot, Variant = 1 - (items.WornLayer(filled[slot]) ?? 0) }).ToList();
-                void Expect(string what, Func<EquipItem, bool> canUse, int want, bool reapply = false)
+                var bound = worn.Select(i => i.Uid != 3001 ? i : new EquipItem { Id = i.Id, Uid = i.Uid, Slot = i.Slot, Variant = i.Variant,
+                    Transfer = new ItemTransfer { HasBinding = true, BindingId = 7 + 9 } }).ToList();
+                void Expect(string what, PcItemUse.WornRule rule, int want, bool reapply = false, List<EquipItem> look = null)
                 {
+                    look ??= worn;
                     var v = builder.Build(md, dir);
                     AddChild(v);
                     var equip = new EquipApplier(packs, builder);
-                    if (reapply) { equip.Apply(v, md, gender, start, canUse: canUse); equip.Reapply(v, worn); }
-                    else equip.Apply(v, md, gender, worn, canUse: canUse);
+                    if (reapply) { equip.Apply(v, md, gender, start, rule: rule); equip.Reapply(v, look); }
+                    else equip.Apply(v, md, gender, look, rule: rule);
                     int got = equip.BuiltItem(v, slot);
                     looks++;
                     if (got != want) fails.Add($"{dir} {kind} {id} {slot} {what}: drew {got}, want {want}");
                     v.QueueFree();
                 }
-                Expect("wearer without the limit", deny, filled[slot]);
-                Expect("wearer without the limit, put on", deny, filled[slot], reapply: true);
+                // the wedding limit gives no tag of its own: the item draws, it only does not cover the one under it
+                int untagged = kind == "wedding" ? id : filled[slot];
+                Expect("wearer without the limit", deny, untagged);
+                Expect("wearer without the limit, put on", deny, untagged, reapply: true);
                 Expect("wearer with the limit", allow, id);
                 Expect("no PC state", null, id);
+                // bound to another character: CanUseItem refuses it (the Lower cover), but the bind gives no tag, so it draws
+                Expect("bound to another character", allow, id, look: bound);
+                Expect("bound to another character, put on", allow, id, reapply: true, look: bound);
                 GD.Print($"worn usable: {dir} {kind} item {id} slot {slot} over {filled[slot]}");
             }
         }

@@ -267,14 +267,16 @@ public sealed partial class EquipApplier
     /// an item counts in the slot of every group of its model (CL+PA overalls, RH+LH weapons, OH = its own hand), the held item
     /// too: its LH group covers the worn left hand item (FUN_1411e46b0 over every group, WornEquips.WithHeld). An expired item
     /// is not usable (CanUseItem). A later item of the same layer takes the slots it shares with an earlier one (FUN_1411ec190).
-    /// The usable test is the wearer's PC::CanUseItem (pc.cpp:4683) when the look was applied with one (<see cref="BuiltLook.CanUse"/>:
-    /// the own player and the other players), else the expiry alone (a body with no PC state behind it).</summary>
-    List<EquipItem> Drawn(IEnumerable<EquipItem> items, BuiltLook look)
+    /// The tests are the wearer's (<see cref="BuiltLook.Rule"/>: the own player and the other players) when the look was applied
+    /// with one: an item draws without a tag of its own and covers the items under it when PC::CanUseItem (pc.cpp:4683) passes it,
+    /// so an item bound to another character still draws. Else the expiry alone (a body with no PC state behind it).
+    /// <paramref name="coversOnly"/>: the item FUN_1411e1860 (equipment.cpp:816) finds, the top one CanUseItem passes.</summary>
+    List<EquipItem> Drawn(IEnumerable<EquipItem> items, BuiltLook look, bool coversOnly = false)
     {
         var layer = WornLayerOf;
         var list = items as IReadOnlyList<EquipItem> ?? items.ToList();
-        if (look?.CanUse is { } canUse)
-            return WornEquips.Drawn(list, it => GroupSlots(it.Id), canUse, it => WornEquips.Layer(it, layer));
+        if (look?.Rule is { } rule)
+            return WornEquips.Drawn(list, it => GroupSlots(it.Id), rule.Covers, it => WornEquips.Layer(it, layer), coversOnly ? null : rule.Shown);
         long now = ServerNow?.Invoke() ?? 0;
         return WornEquips.Drawn(list, it => GroupSlots(it.Id), it => !WornEquips.Expired(it, now), it => WornEquips.Layer(it, layer));
     }
@@ -385,9 +387,9 @@ public sealed partial class EquipApplier
         public CapPlacement Cap;
         /// <summary>The visible item per slot the parts are built from (the worn cap picks the hair, ear and face variants).</summary>
         public List<EquipItem> Shown = new();
-        /// <summary>The wearer's PC::CanUseItem (pc.cpp:4683) the Lower / Expired / PCBang / VIP tags of CEquipment::FUN_1411e46b0
-        /// (equipment.cpp:1283-1325) ask; null for a body with no PC state (the expiry alone).</summary>
-        public Func<EquipItem, bool> CanUse;
+        /// <summary>The wearer's tests the tags of CEquipment::FUN_1411e46b0 (equipment.cpp:1283-1325) ask: the item's own Expired /
+        /// PCBang / VIP tags and PC::CanUseItem (pc.cpp:4683) for the Lower tag under it; null for a body with no PC state (the expiry alone).</summary>
+        public Ms2.Ui.Hud.PcItemUse.WornRule Rule;
         /// <summary>The cap the ear fold reads while a Customize tag hides it (Customize::Equipment::HideSlot, customize.cpp:1387-1399):
         /// the tag hides the cap's models, but FUN_1411e1860(6, 6, 0) (equipment.cpp:816-831) asks only PC::CanUseItem (pc.cpp:4683,
         /// no tag test), so FUN_1411eacf0 (equipment.cpp:2309-2350) still folds the ears by it. Null while no worn cap is hidden.</summary>
@@ -435,15 +437,15 @@ public sealed partial class EquipApplier
     /// <summary>Dresses a body. <paramref name="tagged"/>: the worn items a Customize tag hides (Customize::Equipment::HideSlot), left
     /// out of <paramref name="items"/>; they draw nothing, but the ear fold still reads a hidden cap (<see cref="BuiltLook.FoldCap"/>).</summary>
     public void Apply(Node3D visual, ModelData body, int gender, IEnumerable<EquipItem> items, Rgba? skinColor = null, Rgba? skinShade = null,
-        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null, Func<EquipItem, bool> canUse = null)
+        EquipItem held = null, IReadOnlyList<EquipItem> tagged = null, Ms2.Ui.Hud.PcItemUse.WornRule rule = null)
     {
         var skel = visual.GetNode<Skeleton3D>("Model/" + ModelBuilder.SkeletonName);
         var bodyNodes = skel.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().ToList();
         var look = new BuiltLook { Skel = skel, Body = body, Gender = gender, Skin = skinColor, Shade = skinShade, BodyNodes = bodyNodes,
-            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible), CanUse = canUse };
+            BodyShown = bodyNodes.ToDictionary(n => n, n => n.Visible), Rule = rule };
         look.Wind = looks.TryGetValue(visual, out var before) ? before.Wind : new Look.WindGate();
         look.EffectsHidden = before?.EffectsHidden == true;
-        if (canUse == null && before != null) look.CanUse = before.CanUse;   // dressed again: the same wearer
+        if (rule == null && before != null) look.Rule = before.Rule;   // dressed again: the same wearer
         looks.AddOrUpdate(visual, look);
         stances.GetOrCreateValue(visual).Owner = this;    // the stance swaps this look's effects (SetBattleStance)
         items = WithHeld(look, items, held);
@@ -764,7 +766,7 @@ public sealed partial class EquipApplier
     EquipItem FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged, BuiltLook look)
     {
         if (tagged is not { Count: > 0 }) return null;
-        foreach (var it in Drawn(items.Concat(tagged), look)) if (it.Slot == EquipSlot.CP) return it;
+        foreach (var it in Drawn(items.Concat(tagged), look, coversOnly: true)) if (it.Slot == EquipSlot.CP) return it;
         return null;
     }
 
@@ -845,7 +847,7 @@ public sealed partial class EquipApplier
         if (item.Slot != EquipSlot.HR && item.Slot != EquipSlot.ER && item.Slot != EquipSlot.FA) return name;
         EquipItem cap = null, hair = null, ear = null;
         foreach (var it in look.Shown)
-            if (it.Slot == EquipSlot.CP) cap = it;
+            if (it.Slot == EquipSlot.CP) cap = look.Rule == null || look.Rule.Covers(it) ? it : null;   // FUN_1411e1860 asks CanUseItem
             else if (it.Slot == EquipSlot.HR) hair = it;
             else if (it.Slot == EquipSlot.ER) ear = it;
         var capIm = cap != null ? FindItem(cap.Id) : null;

@@ -93,13 +93,15 @@ public static class WornEquips
     /// <summary>
     /// The items a look draws, the client's own rule. CEquipment::FUN_1411ec190 stores a worn item in the slot of every group
     /// of its model at its layer; FUN_1411e46b0 (equipment.cpp:1290-1320) then walks each of those slots from layer 5 down and
-    /// tags every item below the first one PC::CanUseItem passes (pc.cpp:4683: not expired, CItem::FUN_140528980 and
-    /// IsExpired, item.cpp:1303/1717; the outfit layer active) "Lower", and an item that fails it "Expired" or "Invalid". A tag
+    /// tags every item below the first one PC::CanUseItem passes (pc.cpp:4683) "Lower". The item's own tags come from its own
+    /// tests only: "Expired" or "Invalid" when CItem::FUN_140528980 fails (IsExpired, item.cpp:1303/1717), "PCBang" without the
+    /// PC bang grade and "VIP" without IsVip (equipment.cpp:1290-1307). The wedding limit and the owner bind give no tag: an
+    /// item bound to another character draws, it only does not cover the items under it. A tag
     /// on an item hides all its models (CEquipItem::AddTag, equipitem.cpp:410; FUN_1411dc670 / CEquipModel::vfunc_20, a model
     /// is shown while its tag list is empty, equipmodel.cpp:456), and FUN_1411e2e40 (equipment.cpp:970-985) draws per slot the
-    /// top layer item that is shown. So an item is drawn when it is usable and is the top usable item of every slot it is in:
-    /// an outfit overall (CL+PA) hides the gear pants under it, an outfit pants over a gear overall hides the whole overall, and
-    /// an expired top item lets the usable one under it show.
+    /// top layer item that is shown. So an item is drawn when it has no tag of its own and no item above it in any of its slots
+    /// passes CanUseItem, and per slot the top such item draws: an outfit overall (CL+PA) hides the gear pants under it, an
+    /// outfit pants over a gear overall hides the whole overall, and an expired top item lets the usable one under it show.
     /// <paramref name="look"/> is in layer order (<see cref="Look"/>, the held item last); <paramref name="slotsOf"/> gives an
     /// item's group slots (its own slot is always counted, as the put-on keeps it). With <paramref name="layerOf"/> (the item's
     /// layer, FUN_14052a170) an item is in a slot only while no later item of its layer claims it: FUN_1411ec190
@@ -107,17 +109,17 @@ public static class WornEquips
     /// take the overall's PA slot, the overall keeps CL (its first group, the one shown) and both draw; an item that lost its own
     /// slot draws nothing (FUN_1411e2e40 draws per slot the shown item). The result keeps the order in which each item's own
     /// slot first appears in the look, one item per slot.
-    /// <paramref name="usable"/> is the wearer's PC::CanUseItem: the avatar hosts pass PcItemUse.CanUseItem with the PC's PC bang
-    /// grade, premium time, wedding state and character id (the own player's and every other player's), so an item the wearer may
-    /// not use (PCBang / VIP / wedding limit, a bind or gem bind to another character) is tagged Lower-through like an expired
-    /// one and the usable item under it draws; a body with no PC state passes the expiry alone. CanUseItem's layer test
+    /// <paramref name="covers"/> is the wearer's PC::CanUseItem and <paramref name="shown"/> the item's own tags (PcItemUse.WornRule:
+    /// the own player's and every other player's PC bang grade, premium time, wedding state and character id); without
+    /// <paramref name="shown"/> an item is shown when it covers (a body with no PC state passes the expiry for both). CanUseItem's layer test
     /// (FUN_14052a170 == 2 while IsLayerActive is off, pc.cpp:4704) is the look leaving the layer 2 items out while the outfit
     /// period hides them (<see cref="Look"/>, <see cref="OutfitShown"/>), and the "Customize" tag of a hidden slot is the look
     /// leaving the slot out.
     /// </summary>
-    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> usable,
-        Func<EquipItem, int> layerOf = null)
+    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> covers,
+        Func<EquipItem, int> layerOf = null, Func<EquipItem, bool> shown = null)
     {
+        shown ??= covers;
         Dictionary<(EquipSlot, int), int> claim = null;
         if (layerOf != null)
         {
@@ -135,7 +137,7 @@ public static class WornEquips
         for (int k = look.Count - 1; k >= 0; k--)
         {
             var it = look[k];
-            if (!usable(it)) continue;
+            if (!covers(it)) continue;
             if (In(k, it.Slot)) top.TryAdd(it.Slot, k);
             foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s))) top.TryAdd(GroupSlot(it, s), k);
         }
@@ -144,10 +146,11 @@ public static class WornEquips
         {
             var it = look[k];
             bySlot.TryAdd(it.Slot, null);
-            if (!usable(it) || !top.TryGetValue(it.Slot, out int t) || t != k) continue;
+            if (!shown(it) || !In(k, it.Slot) || Covered(it.Slot)) continue;
             bool lower = false;
-            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s)) && top[GroupSlot(it, s)] != k) { lower = true; break; }
-            if (!lower) bySlot[it.Slot] = it;
+            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s)) && Covered(GroupSlot(it, s))) { lower = true; break; }
+            if (!lower) bySlot[it.Slot] = it;   // a later shown item of the slot is above it
+            bool Covered(EquipSlot slot) => top.TryGetValue(slot, out int t) && t > k;   // an item above it passes CanUseItem: Lower
         }
         var drawn = new List<EquipItem>(bySlot.Count);
         foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);

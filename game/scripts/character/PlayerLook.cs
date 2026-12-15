@@ -72,7 +72,7 @@ public static class PlayerLook
                 var equip = new EquipApplier(packs, builder) { Palettes = palettes, EnchantGlow = enchantGlow };
                 // the own PC's CanUseItem (MyPC, pc.cpp:4683) while a session dresses it; another character's copy keeps the expiry alone
                 equip.Apply(visual, md, gender, items, skin?.Primary, skin?.Secondary,
-                    canUse: other == null && LiveSession.Active ? OwnCanUse : null);
+                    rule: other == null && LiveSession.Active ? OwnRule : null);
                 visual.SetMeta(FaceTexture.FaceItemMeta, equip.FaceItem(visual));
                 dressers.AddOrUpdate(visual, new Dresser(equip, builder, packs));
                 if (Array.IndexOf(args, Flag.BATTLE) >= 0)
@@ -93,9 +93,9 @@ public static class PlayerLook
     /// scenestategame.cpp:11135, the user block and the equip list it reads into the PC) once it is in, before it the chosen
     /// character list entry's (CCharacterInfo::Read, the same user block and equip list). Null offline: the starter look.
     /// </summary>
-    /// <summary>The own body's usable test (<see cref="LiveSession.CanUseOwnItem"/>, PC::CanUseItem pc.cpp:4683) of the session
-    /// now; with no session the item is drawn as before. Made once, 0 B per call.</summary>
-    static readonly Func<EquipItem, bool> OwnCanUse = it => LiveSession.Instance is not { } s || s.CanUseOwnItem(it);
+    /// <summary>The own body's draw tests (PcItemUse.WornRule: the item's own tags and PC::CanUseItem pc.cpp:4683, MyPC) of the
+    /// session now (<see cref="LiveSession.OwnItemUsePc"/>); with no session every item is drawn as before. Made once, 0 B per call.</summary>
+    static readonly Ms2.Ui.Hud.PcItemUse.WornRule OwnRule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => LiveSession.Instance?.OwnItemUsePc());
 
     static (IReadOnlyList<EquipItem> items, SkinColor? skin)? Live()
     {

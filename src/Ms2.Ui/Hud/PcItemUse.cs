@@ -58,6 +58,31 @@ public static class PcItemUse
     }
 
     /// <summary>
+    /// The tags CEquipment::FUN_1411e46b0 (equipment.cpp:1290-1307) puts on a worn item from its own tests, each of which hides
+    /// its models: "Expired" or "Invalid" when CItem::FUN_140528980 fails (<see cref="ItemUsable"/>), "PCBang" without a PC bang
+    /// grade and "VIP" without IsVip. The wedding limit and the owner bind of <see cref="CanUseItem"/> give no tag: such an item
+    /// still draws, it only does not cover the items under it (the Lower tag, <see cref="WornRule"/>). No data: no tag.
+    /// </summary>
+    public static bool Untagged(EquipItem item, ItemData data, Pc pc) =>
+        item != null && (data == null || pc == null || ItemUsable(item, data, pc) && PcBangOk(data, pc) && VipOk(data, pc));
+
+    /// <summary>
+    /// A wearer's two tests of the body's draw (CEquipment::FUN_1411e46b0, equipment.cpp:1283-1325; WornEquips.Drawn):
+    /// <see cref="Shown"/> = the item has no tag of its own (<see cref="Untagged"/>), <see cref="Covers"/> = PC::CanUseItem
+    /// (<see cref="CanUseItem"/>), which tags the items under it in each of its slots Lower. <see cref="Of"/> reads the PC state
+    /// on every call; with no state (null) every item is shown and covers.
+    /// </summary>
+    public sealed class WornRule
+    {
+        public readonly Func<EquipItem, bool> Shown, Covers;
+        public WornRule(Func<EquipItem, bool> shown, Func<EquipItem, bool> covers) { Shown = shown; Covers = covers; }
+
+        public static WornRule Of(Func<int, ItemData> data, Func<Pc> pc) => new(
+            it => it != null && (pc() is not { } p || Untagged(it, data(it.Id), p)),
+            it => it != null && (pc() is not { } p || CanUseItem(it, data(it.Id), p)));
+    }
+
+    /// <summary>
     /// MyPC::FUN_1415272b0 (mypc.cpp:1887, the dungeon room window's recommended weapon line): the layer 0 item of the right hand
     /// slot (GetItemAt(5, 0)) must be usable (<see cref="CanUseItem"/>) and recommended for the job group
     /// (<see cref="ItemData.IsJobRecommended"/>); a weapon that is not two-handed (CItemData::FUN_14053d460,

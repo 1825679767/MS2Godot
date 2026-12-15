@@ -1387,9 +1387,10 @@ public sealed partial class RemoteLayer : Node3D
         // wedding state (m_n1190 / m_n1220) and character id; the bind and the PCBang / VIP tags of FUN_1411e46b0 read it
         var itemUse = new Ms2.Ui.Hud.PcItemUse.Pc { PcBangGrade = u.User.PcBangGrade, PremiumTime = u.PremiumTime, WeddingState = u.WeddingState,
             CharacterId = u.User.CharacterId, ServerTime = () => ServerNow() };
-        Func<Ms2.Net.Packets.EquipItem, bool> canUse = it => Ms2.Ui.Hud.PcItemUse.CanUseItem(it, LiveSession.ItemDataOf(it.Id), itemUse);
+        var rule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => itemUse);
+        Func<Ms2.Net.Packets.EquipItem, bool> canUse = rule.Covers;
         equip.Apply(visual, md, gender, Ms2.Net.Packets.WornEquips.Look(u.Equips, u.Outfit2, OutfitShown(u.SkinTabStart, u.SkinTabEnd)), u.Skin.Primary, u.Skin.Secondary,
-            canUse: canUse);
+            rule: rule);
         var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
         if (body.anims == null)
         {
