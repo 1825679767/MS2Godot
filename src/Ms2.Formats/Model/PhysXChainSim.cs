@@ -10,7 +10,8 @@ namespace Ms2.Formats.Model;
 /// NxJointLimitSoftDesc). A substep, in PhysX's order:
 /// <list type="number">
 /// <item>gravity and the wind's force (addForce, no torque) on every awake body, then PhysX's damping, the velocity times
-/// clamp(1 - damping * h, 0, 1), on the centre's velocity (Linear Damping) and the spin (Angular Damping); the spin is held
+/// clamp(1 - damping * h, 0, 1) (INFERRED from the SDK 2.8.4: a damped body's speed over steps measured against it, no
+/// source line), on the centre's velocity (Linear Damping) and the spin (Angular Damping); the spin is held
 /// to the SDK's NX_MAX_ANGULAR_VELOCITY 7 rad/s (every worn body's Max Angular Velocity is -1, the default; the client sets
 /// only NX_BOUNCE_THRESHOLD, ms2.cpp:1077);</item>
 /// <item>the joints solved by sequential impulses, <see cref="PhysXChainBody.SolverIterations"/> passes (4): the joint point
@@ -18,8 +19,11 @@ namespace Ms2.Formats.Model;
 /// child's momentum and load pull on its parent, and a heavy upper body carries a light hem. A kinematic parent is not moved;
 /// its velocity is its node's over the substep;</item>
 /// <item>the poses moved by the velocities, then each joint projected parent first (Projection Mode 1,
-/// NX_JPM_POINT_MINDIST, distance and angle 0): the child's pivot set on its parent's anchor and its turn put back inside the
-/// limits.</item>
+/// NX_JPM_POINT_MINDIST): the child's pivot set on its parent's anchor and its turn put back inside the limits, whatever
+/// the error. Not the data's: the nifs' Projection Distance and Angle are not read; most joints carry 0 (a few hundred
+/// carry 0.02 m / 0.02, nine 0.1 / 5), under which PhysX leaves a smaller error alone. Every comparison with the SDK ran
+/// with 0; the SDK given 0.02 / 0.02 on every joint moves a cape's hem about 4 units and widens its sway, so the
+/// thresholds wait for a run against the SDK with each item's own values.</item>
 /// </list>
 /// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
 /// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.
@@ -62,17 +66,28 @@ public sealed class PhysXChainSim
 
     /// <summary>
     /// The cape wind's gust force this frame, in the PhysX units of the client's strength constant: strength × frame time × (cos(2π·elapsed/period − π) + 1) (EquipModelWindApplier::OnTick @0x141209940,
-    /// equipmodelforceapplier.cpp:182), added once a frame (addForce, :217) and kept until a substep runs
+    /// equipmodelforceapplier.cpp:182), added once a frame (addForce, :218) and kept until a substep runs
     /// (<see cref="Simulate"/>). The frame time is in it, so at 28 fps each 1/60 substep is pushed 60/28 times harder than at
     /// 60 fps; above 60 fps the frames without a substep add up, and the push per substep stays about strength/60.
+    /// Not the client's: the frame time counts only up to the <see cref="MaxSteps"/> substeps the scene steps (8/60 s, so
+    /// 7.5 fps and up are untouched), and one that is not a positive number pushes nothing. The client multiplies a whole
+    /// hitch in while PhysXSceneData::Simulate drops the time past its eight substeps, so a 10 s hitch put a 75-times gust
+    /// on those substeps and threw the cape about.
     /// </summary>
     public static float WindGust(float strength, float dt, float elapsed, float period)
-        => strength * dt * (1 - MathF.Cos(elapsed / period * 2 * MathF.PI));
+    {
+        if (!(dt > 0)) return 0;
+        return strength * MathF.Min(dt, MaxSteps * MaxStep) * (1 - MathF.Cos(elapsed / period * 2 * MathF.PI));
+    }
 
-    /// <summary>A kinematic body that moves farther than this in one call (model units, scaled) teleported: the chain snaps to rest.</summary>
+    /// <summary>A kinematic body that moves farther than this in one call (model units, scaled) teleported: the chain snaps to
+    /// rest. INFERRED: no client counterpart (the client's chains ride a scene that a map change rebuilds); 3 m, past any
+    /// run or dash in a frame.</summary>
     public const float TeleportDistance = 300f;
 
-    /// <summary>A limit row joins the solve this close to its limit (radians), so a fast swing stops on it.</summary>
+    /// <summary>A limit row joins the solve this close to its limit (radians), so a fast swing stops on it. INFERRED: the
+    /// shipped core starts the cone row 0.025005 short in tan(θ/4) (about 0.1 rad, PhysXCore64.dll @0x1800830af); 0.2 holds
+    /// a fast swing on the limit within the 4 velocity passes without the SDK's position correction.</summary>
     const float LimitMargin = 0.2f;
 
     /// <summary>A symmetric 3x3 matrix.</summary>
@@ -174,7 +189,8 @@ public sealed class PhysXChainSim
             Vector3 d = body.InertiaDiag, o = body.InertiaOff;
             if (d == Vector3.Zero)
             {
-                // no hull: a thin rod from the pivot to the tip, m l²/12 across it (and a little along it, so it inverts)
+                // no hull: a thin rod from the pivot to the tip, m l²/12 across it (and a little along it, so it inverts).
+                // INFERRED: no worn item reaches this (every dynamic body has a hull); it keeps hand-made chains solvable
                 float l2 = body.Tip.LengthSquared();
                 var u = l2 > 1e-12f ? body.Tip / MathF.Sqrt(l2) : Vector3.UnitX;
                 float k = MathF.Max(l2, 1e-4f) / 12;
@@ -201,7 +217,7 @@ public sealed class PhysXChainSim
     public PhysXChainBody Body(int i) => b[i];
 
     /// <summary>The wearer's scale (world units per model unit), applied to every anchor, length and inertia.</summary>
-    public float Scale { get => scale; set => scale = value; }
+    public float Scale { get => scale; set { if (value > 0 && float.IsFinite(value)) scale = value; } }
 
     /// <summary>A kinematic body's node this frame: its world origin and rotation.</summary>
     public void SetKinematic(int i, Vector3 origin, Quaternion rotation)
@@ -268,7 +284,7 @@ public sealed class PhysXChainSim
         bool moved = false;
         for (int i = 0; i < b.Length; i++)
             if (b[i].Kinematic && (kinPos[i] != kinPrevPos[i] || kinRot[i] != kinPrevRot[i])) moved = true;
-        if (moved) asleep = false;
+        if (moved || force != Vector3.Zero) asleep = false;   // addForce wakes the body before the step (:218); Sleep restarts its count
         const float h = MaxStep;
         for (int s = 1; s <= steps; s++)
         {
@@ -330,7 +346,8 @@ public sealed class PhysXChainSim
             bool pd = !b[p].Kinematic;
             var anchor = pivot[i];
             rc[i] = anchor - com[i];
-            rp[i] = anchor - (pd ? com[p] : pivot[p]);
+            // a kinematic parent's arm is its anchor on its pose this substep: its pivot and turn are already the new ones
+            rp[i] = pd ? anchor - com[p] : Vector3.Transform(body.Anchor * scale, rot[p]);
             var k = new Sym3 { XX = invMass[i], YY = invMass[i], ZZ = invMass[i] }.PlusArm(invInertia[i], rc[i]);
             if (pd)
             {
@@ -514,7 +531,7 @@ public sealed class PhysXChainSim
     /// PhysX's energy sleep (every worn body has NX_BF_ENERGY_SLEEP_TEST, flags 0x900), for the chain as one island: once no
     /// body's mass-normalised kinetic energy (½v² of its centre plus ½ωᵀIω/m) is over <see cref="SleepEnergy"/> for
     /// <see cref="WakeUpCounter"/> seconds, the chain sleeps and its slow creep stops. A force wakes it: the cape wind's
-    /// addForce passes wakeup true (equipmodelforceapplier.cpp:217), so a cape in the wind never sleeps. A sleeping body
+    /// addForce passes wakeup true (equipmodelforceapplier.cpp:218), so a cape in the wind never sleeps. A sleeping body
     /// stays where it is, and a kinematic move (<paramref name="moved"/>, PhysX's moveGlobalPose) keeps the chain awake
     /// without restarting its count: in the SDK 2.8.4 a rod on a root that creeps 0.001 units a frame stays awake through
     /// the creep and sleeps the frame it stops. A worn chain's root is an animated bone, so a worn chain sleeps only on a

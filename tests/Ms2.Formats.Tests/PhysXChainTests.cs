@@ -568,7 +568,7 @@ public class PhysXChainTests
 
     /// <summary>A 20-unit, 1 kg rod on a kinematic root, its joint frame turned <paramref name="tilt"/> about the rod (x),
     /// swing limits <paramref name="s1"/> and <paramref name="s2"/> (rad), as the SDK probes set it up.</summary>
-    static PhysXChainSim Rod(float s1, float s2, float tilt, float linearDamping, float angularDamping)
+    static PhysXChainSim Rod(float s1, float s2, float tilt, float linearDamping, float angularDamping, bool freeTwist = false)
     {
         var frame = Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt);
         var chain = new PhysXChain
@@ -580,7 +580,8 @@ public class PhysXChainTests
                     SolverIterations = 4, Tip = new Vector3(20, 0, 0), Com = new Vector3(10, 0, 0),
                     InertiaDiag = new Vector3(400 * 0.01f / 12, 400f / 12, 400f / 12),
                     RestLocal = Quaternion.Identity, SwingFrame = frame, ChildFrame = frame,
-                    Swing1 = s1, Swing2 = s2, Swing1Limited = s1 < MathF.PI, Swing2Limited = s2 < MathF.PI },
+                    Swing1 = s1, Swing2 = s2, Swing1Limited = s1 < MathF.PI, Swing2Limited = s2 < MathF.PI,
+                    TwistLow = freeTwist ? -MathF.PI : 0, TwistHigh = freeTwist ? MathF.PI : 0 },
             ],
         };
         var sim = new PhysXChainSim(chain);
@@ -659,6 +660,105 @@ public class PhysXChainTests
         Assert.That(PhysXChainSim.WindGust(1500, 1f / 28, 0.35f, 0.7f), Is.EqualTo(2 * 1500f / 28).Within(1e-3f));
         Assert.That(PhysXChainSim.WindGust(1500, 1f / 60, 0.35f, 0.7f), Is.EqualTo(2 * 1500f / 60).Within(1e-3f));
         Assert.That(PhysXChainSim.WindGust(1500, 1f / 60, 0, 0.7f), Is.EqualTo(0).Within(1e-4f));
+    }
+
+    /// <summary>A hitch's frame time counts in the gust only up to the eight substeps the scene steps (8/60 s): a 10 s frame
+    /// pushes as an 8/60 one, and a frame time that is not a positive number pushes nothing. The client multiplies the whole
+    /// frame time in (equipmodelforceapplier.cpp:182) while PhysXSceneData::Simulate drops the time past eight substeps, so a
+    /// 10 s hitch put a 75-times gust on those eight substeps and threw the cape about for half a second.</summary>
+    [Test]
+    public void AHitchsGustIsCutToTheStepsTheSceneTakes()
+    {
+        float most = PhysXChainSim.WindGust(1500, PhysXChainSim.MaxSteps * PhysXChainSim.MaxStep, 0.35f, 0.7f);
+        Assert.That(most, Is.EqualTo(2 * 1500f * 8 / 60).Within(1e-2f));
+        Assert.That(PhysXChainSim.WindGust(1500, 10, 0.35f, 0.7f), Is.EqualTo(most));
+        Assert.That(PhysXChainSim.WindGust(1500, float.PositiveInfinity, 0.35f, 0.7f), Is.EqualTo(most));
+        Assert.That(PhysXChainSim.WindGust(1500, float.NaN, 0.35f, 0.7f), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.WindGust(1500, -1f / 60, 0.35f, 0.7f), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.WindGust(1500, 0, 0.35f, 0.7f), Is.EqualTo(0));
+    }
+
+    /// <summary>The wind wakes a sleeping chain before the substep, as addForce with wakeup true does
+    /// (equipmodelforceapplier.cpp:218): a rod asleep on a still root moves in its first gust's frame. Before, the step was
+    /// skipped while the chain still slept and that frame's gust was lost.</summary>
+    [Test]
+    public void TheWindWakesASleepingChainBeforeTheStep()
+    {
+        var sim = Rod(160 * Deg, 160 * Deg, 0, 5, 5);
+        Hold(sim, 180, 1f / 60);
+        Assert.That(sim.Asleep, Is.True, "a still root: the rod sleeps");
+        var before = sim.Tip(1);
+        Hold(sim, 1, 1f / 60, new Vector3(0, 5000, 0));
+        TestContext.Out.WriteLine($"first gust frame: tip moved {Vector3.Distance(sim.Tip(1), before):F4}");
+        Assert.That(sim.Asleep, Is.False);
+        Assert.That(sim.Tip(1).Y - before.Y, Is.GreaterThan(1), "the first gust moves it");
+    }
+
+    /// <summary>A kinematic parent's lever arm to the joint is its anchor turned by its pose this substep: a free rod (no
+    /// swing or twist limit) hung on the root's own origin (no anchor offset) is carried the same by a root that moves 200 units and by one that moves 200
+    /// units and turns 90°, since a turn about the joint point moves that point nowhere. Before, the arm ran from the root's
+    /// new origin to the joint's old place, and the turn threw the rod sideways.</summary>
+    [Test]
+    public void ARootsTurnAboutTheJointDoesNotThrowTheChain()
+    {
+        Vector3 TipAfter(Quaternion turn)
+        {
+            var sim = Rod(MathF.PI, MathF.PI, 0, 0, 0, freeTwist: true);
+            Hold(sim, 180, 1f / 60);
+            var root = new Vector3(200, 0, 0);
+            sim.SetKinematic(0, root, turn);
+            sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), Vector3.Zero);
+            for (int k = 0; k < 3; k++)
+            {
+                sim.SetKinematic(0, root, turn);
+                sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), Vector3.Zero);
+            }
+            return sim.Tip(1) - root;
+        }
+        var moved = TipAfter(Quaternion.Identity);
+        var turned = TipAfter(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+        TestContext.Out.WriteLine($"tip from the root: moved {moved}, moved and turned {turned}");
+        Assert.That(Vector3.Distance(moved, turned), Is.LessThan(0.5f));
+    }
+
+    /// <summary>Each hull of a body counts with its own volume whichever way its faces wind: two 2-unit cubes 4 units apart,
+    /// one wound outward and one inward, weigh as two outward ones (centre between them, the inertia of both about it).
+    /// Before, the signed volumes were summed across the hulls, and the opposite windings cancelled.</summary>
+    [Test]
+    public void EachHullCountsWhicheverWayItWinds()
+    {
+        int[] outward = [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6];
+        var inward = new int[outward.Length];
+        for (int t = 0; t < outward.Length; t += 3) (inward[t], inward[t + 1], inward[t + 2]) = (outward[t], outward[t + 2], outward[t + 1]);
+        Vector3[] Cube(float x0)
+        {
+            var p = new Vector3[8];
+            for (int k = 0; k < 8; k++) p[k] = new Vector3(x0 + 2 * (k & 1), 2 * ((k >> 1) & 1), 2 * ((k >> 2) & 1));
+            return p;
+        }
+        Assert.That(PhysXChain.HullMass([(Cube(0), outward)], out var one, out var oneDiag, out _), Is.True);
+        Assert.That(Vector3.Distance(one, new Vector3(1, 1, 1)), Is.LessThan(1e-5f));
+        Assert.That(Vector3.Distance(oneDiag, new Vector3(8f / 12)), Is.LessThan(1e-5f));
+        Assert.That(PhysXChain.HullMass([(Cube(0), outward), (Cube(4), inward)], out var com, out var diag, out var off), Is.True,
+            "the hulls hold volume");
+        TestContext.Out.WriteLine($"com {com} diag {diag} off {off}");
+        Assert.That(Vector3.Distance(com, new Vector3(3, 1, 1)), Is.LessThan(1e-4f));
+        Assert.That(Vector3.Distance(diag, new Vector3(8f / 12, 8f / 12 + 4, 8f / 12 + 4)), Is.LessThan(1e-4f));
+        Assert.That(off.Length(), Is.LessThan(1e-4f));
+    }
+
+    /// <summary>A scale that is not a positive number is ignored, so the chain keeps its last good one and stays finite.</summary>
+    [Test]
+    public void ABadScaleIsIgnored()
+    {
+        var sim = Rod(MathF.PI, MathF.PI, 0, 0, 0);
+        sim.Scale = 0;
+        Hold(sim, 30, 1f / 60);
+        sim.Scale = float.NaN;
+        Hold(sim, 30, 1f / 60);
+        Assert.That(sim.Scale, Is.EqualTo(1));
+        var tip = sim.Tip(1);
+        Assert.That(float.IsFinite(tip.X) && float.IsFinite(tip.Y) && float.IsFinite(tip.Z), Is.True, $"tip {tip}");
     }
 
     /// <summary>A kinematic move keeps a chain awake, and a sleeping chain stays where it is until one: on the SDK 2.8.4 a rod

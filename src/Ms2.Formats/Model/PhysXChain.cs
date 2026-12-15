@@ -36,7 +36,7 @@ public sealed class PhysXChainBody
     /// the twist axis toward z; swing 2 turns about z and bounds a turn toward y. Motion 0 (locked) = 0, motion 2 (free) = pi.
     /// PhysX 2.8.4 as the client ships it (PhysXCore64.dll): D6Joint::getLocalFrameQuat (CHECKED build @0x180088b80) maps
     /// x/y/z to Local Axis, Local Normal and their cross product; PxsD6Joint::updateDerived (@0x180285afb) keeps tan(s1/4) and
-    /// tan(s2/4); PxsD6Joint::generateConstraints (@0x18028a94a, the cone @0x18028b1b6, release @0x18008302e) bounds the
+    /// tan(s2/4); PxsD6Joint::generateConstraints (@0x18028a94a, the cone @0x18028b1b6, release @0x18008302d) bounds the
     /// swing, as tan(angle/4) times its axis, by the cone 1 / (cos²α/tan(s1/4) + sin²α/tan(s2/4)) along its own direction α,
     /// one row pushing straight back to the axis. Measured on the SDK 2.8.4: a rod on a 10°/5° cone with gravity between the
     /// axes rests 8.002°, 6.668° and 5.715° off the axis at 30°, 45° and 60° (PhysXChainTests).</summary>
@@ -320,15 +320,12 @@ public sealed class PhysXChain
 
     /// <summary>
     /// The body's centre of mass and inertia per kg from its convex hulls (closed triangle meshes) at uniform density, about
-    /// the centre, in its frame relative to the pivot (model units): the volume integrals over the tetrahedra each face makes
-    /// with the first vertex. Leaves the body untouched when no hull reads or the hulls hold no volume.
+    /// the centre, in its frame relative to the pivot (model units). Leaves the body untouched when no hull reads or the hulls
+    /// hold no volume.
     /// </summary>
     static void MassProps(List<NifStruct> B, NifStruct actor, Quaternion actorInBone, float scale, Vector3 pivot, PhysXChainBody body)
     {
-        double vol = 0;
-        Vector3 first = default;
-        double cx = 0, cy = 0, cz = 0;
-        double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;   // second moments ∫ x x dV
+        var hulls = new List<(Vector3[] Points, int[] Triangles)>();
         foreach (var si in actor.Ints("Shape Descriptions"))
         {
             if (si < 0) continue;
@@ -347,14 +344,40 @@ public sealed class PhysXChain
                 var p = local.Apply(new Vec3(v.X, v.Y, v.Z));
                 pts[k] = Vector3.Transform(new Vector3((float)p.X, (float)p.Y, (float)p.Z), actorInBone) * scale - pivot;
             }
-            var o = pts[0];
-            foreach (var f in px.Faces)
+            var tris = new int[px.Faces.Count * 3];
+            for (int k = 0; k < px.Faces.Count; k++)
             {
-                Vector3 a = pts[f.Vert0] - o, b = pts[f.Vert1] - o, c = pts[f.Vert2] - o;
+                tris[k * 3] = (int)px.Faces[k].Vert0; tris[k * 3 + 1] = (int)px.Faces[k].Vert1; tris[k * 3 + 2] = (int)px.Faces[k].Vert2;
+            }
+            hulls.Add((pts, tris));
+        }
+        if (!HullMass(hulls, out var com, out var diag, out var off)) return;
+        body.Com = com;
+        body.InertiaDiag = diag;
+        body.InertiaOff = off;
+    }
+
+    /// <summary>
+    /// The centre of mass and the inertia per unit mass about it (diagonal; off-diagonal xy, xz, yz) of closed triangle meshes
+    /// of one uniform density: the volume integrals over the tetrahedra each face makes with the hull's first vertex, each
+    /// hull's taken positive whichever way its faces wind. False when the hulls hold no volume.
+    /// </summary>
+    public static bool HullMass(IReadOnlyList<(Vector3[] Points, int[] Triangles)> hulls, out Vector3 com, out Vector3 inertiaDiag, out Vector3 inertiaOff)
+    {
+        double vol = 0;
+        double cx = 0, cy = 0, cz = 0;
+        double xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;   // second moments ∫ x x dV
+        foreach (var (pts, tris) in hulls)
+        {
+            double hv = 0, hcx = 0, hcy = 0, hcz = 0, hxx = 0, hyy = 0, hzz = 0, hxy = 0, hxz = 0, hyz = 0;
+            var o = pts[0];
+            for (int t = 0; t + 2 < tris.Length; t += 3)
+            {
+                Vector3 a = pts[tris[t]] - o, b = pts[tris[t + 1]] - o, c = pts[tris[t + 2]] - o;
                 double d = Vector3.Dot(a, Vector3.Cross(b, c)) / 6.0;   // signed volume of (o, a, b, c)
-                vol += d;
+                hv += d;
                 var s = a + b + c;
-                cx += d * (s.X / 4 + o.X); cy += d * (s.Y / 4 + o.Y); cz += d * (s.Z / 4 + o.Z);
+                hcx += d * (s.X / 4 + o.X); hcy += d * (s.Y / 4 + o.Y); hcz += d * (s.Z / 4 + o.Z);
                 // ∫ x_i x_j over a tetrahedron with one vertex at 0: V/20 (Σ v_i v_j + s_i s_j), then shifted by o
                 double Mom(float a1, float b1, float c1, float a2, float b2, float c2, float s1, float s2) =>
                     d / 20 * (a1 * a2 + b1 * b2 + c1 * c2 + s1 * s2);
@@ -362,22 +385,27 @@ public sealed class PhysXChain
                 double mzz = Mom(a.Z, b.Z, c.Z, a.Z, b.Z, c.Z, s.Z, s.Z), mxy = Mom(a.X, b.X, c.X, a.Y, b.Y, c.Y, s.X, s.Y);
                 double mxz = Mom(a.X, b.X, c.X, a.Z, b.Z, c.Z, s.X, s.Z), myz = Mom(a.Y, b.Y, c.Y, a.Z, b.Z, c.Z, s.Y, s.Z);
                 // shift: ∫ (x + o)(y + o) = ∫ x y + o_y ∫ x + o_x ∫ y + o_x o_y V, ∫ x = d s / 4
-                xx += mxx + 2 * o.X * d * s.X / 4 + o.X * o.X * d;
-                yy += myy + 2 * o.Y * d * s.Y / 4 + o.Y * o.Y * d;
-                zz += mzz + 2 * o.Z * d * s.Z / 4 + o.Z * o.Z * d;
-                xy += mxy + o.Y * d * s.X / 4 + o.X * d * s.Y / 4 + o.X * o.Y * d;
-                xz += mxz + o.Z * d * s.X / 4 + o.X * d * s.Z / 4 + o.X * o.Z * d;
-                yz += myz + o.Z * d * s.Y / 4 + o.Y * d * s.Z / 4 + o.Y * o.Z * d;
+                hxx += mxx + 2 * o.X * d * s.X / 4 + o.X * o.X * d;
+                hyy += myy + 2 * o.Y * d * s.Y / 4 + o.Y * o.Y * d;
+                hzz += mzz + 2 * o.Z * d * s.Z / 4 + o.Z * o.Z * d;
+                hxy += mxy + o.Y * d * s.X / 4 + o.X * d * s.Y / 4 + o.X * o.Y * d;
+                hxz += mxz + o.Z * d * s.X / 4 + o.X * d * s.Z / 4 + o.X * o.Z * d;
+                hyz += myz + o.Z * d * s.Y / 4 + o.Y * d * s.Z / 4 + o.Y * o.Z * d;
             }
+            double w = hv < 0 ? -1 : 1;   // a hull wound inward has every integral negated
+            vol += w * hv; cx += w * hcx; cy += w * hcy; cz += w * hcz;
+            xx += w * hxx; yy += w * hyy; zz += w * hzz; xy += w * hxy; xz += w * hxz; yz += w * hyz;
         }
-        if (Math.Abs(vol) < 1e-9) return;
-        // per unit volume (the faces may wind either way: the signs cancel), then about the centre
+        com = inertiaDiag = inertiaOff = default;
+        if (Math.Abs(vol) < 1e-9) return false;
+        // per unit volume, then about the centre
         cx /= vol; cy /= vol; cz /= vol;
         xx = xx / vol - cx * cx; yy = yy / vol - cy * cy; zz = zz / vol - cz * cz;
         xy = xy / vol - cx * cy; xz = xz / vol - cx * cz; yz = yz / vol - cy * cz;
-        body.Com = new Vector3((float)cx, (float)cy, (float)cz);
-        body.InertiaDiag = new Vector3((float)(yy + zz), (float)(xx + zz), (float)(xx + yy));
-        body.InertiaOff = new Vector3((float)-xy, (float)-xz, (float)-yz);
+        com = new Vector3((float)cx, (float)cy, (float)cz);
+        inertiaDiag = new Vector3((float)(yy + zz), (float)(xx + zz), (float)(xx + yy));
+        inertiaOff = new Vector3((float)-xy, (float)-xz, (float)-yz);
+        return true;
     }
 
     static Vector3 V(NifStruct v) => new(v.Float("x"), v.Float("y"), v.Float("z"));

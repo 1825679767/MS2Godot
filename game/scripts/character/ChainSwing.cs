@@ -154,8 +154,8 @@ public sealed partial class ChainSwing : SkeletonModifier3D
             windPeriod = WindPeriod + WindVariance * (GD.Randf() - 0.5f);
             windElapsed = 0;
         }
-        float gust = PhysXChainSim.WindGust(WindStrength, dt, windElapsed, windPeriod);   // scales with the frame time, as the client's
-        windElapsed += dt;
+        float gust = PhysXChainSim.WindGust(WindStrength, dt, windElapsed, windPeriod);   // scales with the frame time, as the client's (a hitch cut to 8/60 s)
+        if (dt > 0 && float.IsFinite(dt)) windElapsed += dt;
         var dir = windFrame.GlobalTransform.Basis.Y;
         dir.Y = 0;
         float len = dir.Length();
