@@ -141,7 +141,7 @@ void fragment() {
     /// - the others (type 1 Node :1079, 2 Mesh :1118, 3/4 weapon :1142): on the actor's named bone, worn mesh's parent or
     ///   weapon's Point01 node, through a SeparateNode for partial update bits (<see cref="EffectAttach"/>), so they follow
     ///   that node and go with the actor at once; one the client makes no target for is not made.
-    /// Sound and light parts play at its place now.
+    /// Sound parts play at its place now; light parts follow the node they hang under (<see cref="LightFollow"/>).
     /// These are inserts, kept by no id, so no release reaches them: vfunc_11 (:946), which leaves a type 1 part in the world
     /// on a skill state's release, is RegionSkills.ReleaseFromState's.
     /// A type 0 part with onGround starts on the ground below its root (<see cref="EffectGround"/>).
@@ -184,7 +184,7 @@ void fragment() {
                 EffectSounds++;
                 continue;
             }
-            if (part.Type == "light" && part.Light != null) { QueueLight(part, at, rotation); continue; }
+            if (part.Type == "light" && part.Light != null) { QueueLight(part, at, rotation, actor); continue; }
             if (string.Equals(part.Type, "soundMusic", StringComparison.OrdinalIgnoreCase))
             {
                 FieldAudio.Instance?.PlayEffectSoundMusic(part, casterKind);
@@ -321,21 +321,29 @@ void fragment() {
     /// <summary>An effect light waiting for its start delay or running (CLightEffect: it adds its light when it starts and the
     /// effect's end destroys it, FieldLightSet.StartEffect / EndEffect). The light entity is added at Init
     /// (lighteffectparam.cpp:382, AddEntity) and attached only after m_fStartDelay (:384, :401-411); whether the added but
-    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay.</summary>
+    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay. On an actor it follows the
+    /// node it hangs under (<see cref="LightFollow"/>).</summary>
     sealed class LiveLight
     {
         public EffectLightParam Param; public Ms2.Formats.Model.Vec3 Pos; public float Born, Start, End; public FieldLight Light;
+        public LightFollow Follow;
     }
     readonly List<LiveLight> lights = new();
     public int EffectLightsStarted;
 
-    void QueueLight(EffectPart part, Godot.Vector3 at, Basis rotation)
+    void QueueLight(EffectPart part, Godot.Vector3 at, Basis rotation, Node3D actor)
     {
-        // the part's translate is in the effect's own space (Z up, turned by the effect's rotation), the light's place in client space
-        var off = rotation * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
-        var g = at + off;
+        // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
+        // lighteffectparam.cpp:338-347); else the part's translate is in the effect's own space (Z up, turned by the
+        // effect's rotation), the light's place in client space
+        var follow = actor != null ? LightFollow.On(actor, part) : null;
+        if (follow == null || !follow.Place(out var pos))
+        {
+            var g = at + rotation * new Godot.Vector3(part.Translate[0], part.Translate[2], -part.Translate[1]);
+            pos = new Ms2.Formats.Model.Vec3(g.X, -g.Z, g.Y);
+        }
         float dur = part.Duration > 0 ? part.Duration : 0.6f;
-        lights.Add(new LiveLight { Param = part.Light, Pos = new Ms2.Formats.Model.Vec3(g.X, -g.Z, g.Y), Start = part.StartDelay, End = part.StartDelay + Mathf.Min(dur, 3f) });
+        lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + Mathf.Min(dur, 3f), Follow = follow });
     }
 
     /// <summary>
@@ -445,11 +453,17 @@ void fragment() {
 
     public void Process(float dt)
     {
-        for (int i = lights.Count - 1; i >= 0; i--)   // only a start or an end touches the light data
+        for (int i = lights.Count - 1; i >= 0; i--)   // a start, an end and a following light's move touch the light data
         {
             var l = lights[i];
             l.Born += dt;
-            if (l.Light == null && l.Born >= l.Start && l.Born < l.End) { l.Light = FieldLights.Start(l.Param, l.Pos); if (l.Light != null) EffectLightsStarted++; }
+            bool due = l.Born >= l.Start && l.Born < l.End;
+            if (due && l.Follow != null && l.Follow.Place(out var at))   // FUN_14144b0d0 @0x14144b0d0: the node's world translate
+            {
+                l.Pos = at;
+                if (l.Light != null) FieldLights.Move(l.Light, at);
+            }
+            if (l.Light == null && due) { l.Light = FieldLights.Start(l.Param, l.Pos); if (l.Light != null) EffectLightsStarted++; }
             if (l.Born >= l.End) { FieldLights.End(l.Light); lights.RemoveAt(i); }
         }
         for (int i = numbers.Count - 1; i >= 0; i--)

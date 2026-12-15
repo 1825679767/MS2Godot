@@ -52,11 +52,13 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// <summary>An effect xml's light part (CLightEffect, lighteffectparam.cpp:363-377): it adds its light at its start delay
     /// and the effect's end destroys it (FieldLights.Start / End), as CombatLayer's lights. The light entity is added at Init
     /// (lighteffectparam.cpp:382, AddEntity) and attached only after m_fStartDelay (:384, :401-411); whether the added but
-    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay.</summary>
+    /// unattached entity already lights is STILL-OPEN, so here the light starts at the delay. On an actor it follows the
+    /// node it hangs under (<see cref="LightFollow"/>): it starts at that node's place and moves with it each frame.</summary>
     sealed class LiveLight
     {
         public EffectLightParam Param; public Vec3 Pos; public float Born, Start, End; public FieldLight Light; public int Handle;
         public bool Hidden;   // CLightEffect::vfunc_10(false): the dimmer 0 (lighteffectparam.cpp:451-456)
+        public LightFollow Follow;
     }
     readonly List<LiveLight> lights = new();
     public readonly RegionSkillObjects Objects = new();
@@ -107,11 +109,17 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     public override void _Process(double delta)
     {
         if (Objects.Objects.Count > 0) Objects.Update(ServerTick, this);
-        for (int i = lights.Count - 1; i >= 0; i--)   // only a start or an end touches the light data
+        for (int i = lights.Count - 1; i >= 0; i--)   // a start, an end and a following light's move touch the light data
         {
             var l = lights[i];
             l.Born += (float)delta;
-            if (l.Light == null && l.Born >= l.Start && l.Born < l.End)
+            bool due = l.Born >= l.Start && l.Born < l.End;
+            if (due && l.Follow != null && l.Follow.Place(out var at))   // FUN_14144b0d0 @0x14144b0d0: the node's world translate
+            {
+                l.Pos = at;
+                if (l.Light != null) FieldLights.Move(l.Light, at);
+            }
+            if (l.Light == null && due)
             {
                 l.Light = FieldLights.Start(l.Param, l.Pos);
                 if (l.Hidden) FieldLights.SetDimmer(l.Light, 0);
@@ -297,8 +305,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
     /// (stateidle.cpp:720), which is not ported.
     /// <paramref name="points"/> is the request's point list (m_pIds): only with one are lightning parts made
     /// (<see cref="LightningEffect"/>).
-    /// STILL-OPEN: the light parts of such an effect stay where the actor was at the spawn; the following parts hang on the
-    /// actor's root, not on their named node.</summary>
+    /// Its light parts follow the node they hang under (<see cref="LightFollow"/>).</summary>
     public int SpawnOn(string effect, Node3D actor, int casterKind, bool noCull = false, LightningPoints points = null, bool ownerHidden = false)
     {
         if (actor == null || !IsInstanceValid(actor)) return 0;
@@ -428,7 +435,7 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
         var skipTable = casterKind != 0 ? Skip : null;   // kind 0 is never out of view (IsOutOfView, effectskipmgr.cpp:136)
         System.Numerics.Vector3? eye = skipTable != null ? Viewer : null;
         // an effect on an actor: the nif parts but attach type 0 ones are its children (they follow it), at in the actor's
-        // own space; sounds and lights take its place at the spawn
+        // own space; sounds take its place at the spawn, lights follow their node (LightFollow)
         Xform world = at;
         if (actor != null)
         {
@@ -480,9 +487,12 @@ public partial class RegionSkills : Node3D, IRegionSkillEffects, ITailEffects
             }
             if (part.Type == "light" && part.Light != null)
             {
-                var pos = world.Apply(new Vec3(part.Translate[0], part.Translate[1], part.Translate[2]));   // the part's place in the effect's space
+                // on an actor: under its named node, else its model root, followed each frame (CLightEffect::vfunc_3 @0x14144a2d0,
+                // lighteffectparam.cpp:338-347); else at the part's place in the effect's space
+                var follow = actor != null ? LightFollow.On(actor, part) : null;
+                if (follow == null || !follow.Place(out var pos)) pos = world.Apply(new Vec3(part.Translate[0], part.Translate[1], part.Translate[2]));
                 float dur = part.Loop ? 1e7f : part.Duration > 0 ? part.Duration : 0.6f;
-                lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + dur, Handle = keep ? handle : 0 });
+                lights.Add(new LiveLight { Param = part.Light, Pos = pos, Start = part.StartDelay, End = part.StartDelay + dur, Handle = keep ? handle : 0, Follow = follow });
                 if (keep && part.Loop) looping.Add(handle);
                 continue;
             }
