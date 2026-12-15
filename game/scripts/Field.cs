@@ -107,6 +107,8 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public World.FieldBannerDraws Banners { get; private set; }
     /// <summary>The ranking boards' pictures (CInteractDisplayImage's decal mesh).</summary>
     public World.FieldRankingBoards RankingBoards { get; private set; }
+    /// <summary>The ugc banners' pictures (CUgcManager::FUN_141888770): drawn on each banner's picture mesh.</summary>
+    public World.FieldBannerPictures BannerPictures { get; private set; }
     /// <summary>The portal entities' effects, by entity; <see cref="PortalDraws"/> shows them by their CPortal's flag.</summary>
     readonly Dictionary<Ms2.Formats.World.FieldEntity, Node3D> portalEffects = new();
     Ms2.Ui.PortalDraws portalDraws;
@@ -405,6 +407,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Banners = new World.FieldBannerDraws(Net.LiveSession.Instance?.BannerRegistry, fb.BannerMeshDraws, fb.BannerOutlineDraws, fb.BannerColliders);
         Interacts.BannerDraws = Banners.DrawsOf;   // RegistUgcAction::HighlightUgcEntity's outline
         RankingBoards = new World.FieldRankingBoards(fb.RankingBoardDecals);
+        BannerPictures = new World.FieldBannerPictures(fb.BannerDecals);
         contents.Props.Entities.AddRange(fb.DrawnElsewhere);
         contents.Props.NotReceiving.UnionWith(fb.NotReceivingElsewhere);
         foreach (var (e, off) in fb.LightOffElsewhere) contents.Props.LightOff[e] = off;
@@ -525,6 +528,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             BindInteracts(lsInteract, Interacts);
             RankingBoards.Bind(lsInteract.DisplayRanking, lsInteract.InteractObjects?.All);   // the boards' pictures (FUN_1414017b0)
             RankingBoards.BindPosters(lsInteract.GuildPosters, lsInteract.InteractObjects?.All);   // the guild house posters (UpdatePoster)
+            BannerPictures.Bind(lsInteract.BannerPictures);   // the banners' pictures (the HUD binds them when it opens later)
         }
         devBreakables?.AttachField(map.Entities);
         DevBreakableStates();
@@ -819,6 +823,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Liftables?.Detach();
         Banners?.Detach();
         RankingBoards?.Detach();
+        BannerPictures?.Detach();
         LiftMarkers?.Detach();
         portalDraws?.Detach();
         spawnedPortals?.Detach();

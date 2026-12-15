@@ -5016,7 +5016,21 @@ public partial class HudScene : Node, IUiStageHost
             LobbyProfile = (id, key) => GD.Print($"ugc: the lobby's profile key for {id} is not in the field"),
             SaveBuffer = SaveBackBuffer,
         };
+        WireBannerPictures(m.BannerPictures);
         return ugc = m;
+    }
+
+    /// <summary>The banners' pictures to the downloads, the field and the session (CUgcManager's banner map and its draw).</summary>
+    static void WireBannerPictures(Ms2.Ui.Hud.UgcBannerPictures pictures)
+    {
+        pictures.Exists = Ms2Godot.Net.ProfileImageService.FieldBannerExists;                    // FUN_141887dc0's PathFileExistsW
+        pictures.HasEntity = id => Ms2Godot.Net.LiveSession.Instance?.BannerRegistry.Find((uint)id) != null;
+        pictures.FieldId = () => Ms2Godot.Net.LiveSession.Instance?.FieldId ?? 0;
+        pictures.HasDefault = () => Ms2Godot.World.FieldBannerPictures.DefaultPicture != null;   // m_spDefaultTexture
+        pictures.DownloadRequested += (kind, key, name) =>                                         // DownloadBannerImage
+            Ms2Godot.Net.ProfileImageService.FetchFieldBanner(kind, key, name, ok => pictures.Downloaded(kind, key, ok));
+        if (Ms2Godot.Net.LiveSession.Instance is { } live) live.BannerPictures = pictures;
+        Field.Active?.BannerPictures?.Bind(pictures);
     }
 
     /// <summary>CInteractGuildPosterObject::vfunc_10's CUgcManager::OpenGuildPosterUpload(name, house poster id).</summary>

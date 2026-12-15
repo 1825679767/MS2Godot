@@ -1940,6 +1940,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelRankings();
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
+        ProfileImageService.ReleaseFieldBanners();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
@@ -5121,6 +5122,7 @@ public partial class LiveSession : Node
         ProfileImageService.CancelRankings();
         ProfileImageService.CancelUploads();
         ProfileImageService.ReleaseProductIcons();
+        ProfileImageService.ReleaseFieldBanners();
         BannerImageService.ReleaseAll();
         AdBanners.Clear();
         gameRanking?.Clear();
