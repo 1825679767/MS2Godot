@@ -157,7 +157,7 @@ public class GuildDialogTests
 
     /// <summary>FUN_1413b8fe0's recall skill (guildmanager.cpp:773-782): the members less the own one; none left shows box 0xb5c
     /// and sends nothing; CanRecall(count) refusing sends nothing; passing sends Guild 0x5a with the skill id. The skill row is
-    /// synthetic: no shipped guildbuff.xml row names the "recall" function.</summary>
+    /// synthetic (a guild skill id, <= 10000, guilddef_2.cpp:380): no shipped guildbuff.xml row names the "recall" function.</summary>
     [Test]
     public void TheRecallSkillCountsTheMembersAndAsksCanRecallBeforeTheSend()
     {
@@ -165,34 +165,34 @@ public class GuildDialogTests
         var b = InGuild();
         b.Send = sent.Add;
         b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse("<ms2>" +
-            "<guildBuff id=\"30000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"0\" cooltime=\"0\" functionName=\"recall\"/>" +
+            "<guildBuff id=\"99\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"0\" cooltime=\"0\" functionName=\"recall\"/>" +
             "</ms2>"));
         b.LevelByExp = _ => 5;
         b.ServerTime = () => 1000;
         b.Info.Fund = 9999;
-        b.Info.Skills.Add(new GuildSkillState(30000, 1, 0));
+        b.Info.Skills.Add(new GuildSkillState(99, 1, 0));
         var boxes = new List<int>();
         var asked = new List<int>();
         b.CommonBox = boxes.Add;
 
-        Assert.That(b.UseSkill(30000), Is.False, "no session: no members counted");
+        Assert.That(b.UseSkill(99), Is.False, "no session: no members counted");
         Assert.That((boxes.Single(), sent.Count), Is.EqualTo((RecallChecks.NoGuildMemberNotice, 0)));
         boxes.Clear();
 
         b.RecallMembers = () => 1;
         b.CanRecall = n => { asked.Add(n); return true; };
-        Assert.That(b.UseSkill(30000), Is.False);
+        Assert.That(b.UseSkill(99), Is.False);
         Assert.That((boxes.Single(), asked.Count, sent.Count), Is.EqualTo((RecallChecks.NoGuildMemberNotice, 0, 0)),
             "only the own member: box 0xb5c before CanRecall");
 
         b.RecallMembers = () => 3;
         b.CanRecall = n => { asked.Add(n); return false; };
-        Assert.That(b.UseSkill(30000), Is.False);
+        Assert.That(b.UseSkill(99), Is.False);
         Assert.That((asked.Single(), sent.Count), Is.EqualTo((2, 0)), "CanRecall gets the members less the own one");
 
         b.CanRecall = n => { asked.Add(n); return true; };
-        Assert.That(b.UseSkill(30000), Is.True);
-        Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUseRequest(30000)));
+        Assert.That(b.UseSkill(99), Is.True);
+        Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUseRequest(99)));
     }
 
     /// <summary>OnGuildSkillUse / OnGuildMemberSkillUse / OnGuildSkillUpgrade (uiguilddialog.cpp): each callback opens a confirm box; only its yes sends.</summary>
@@ -1017,6 +1017,99 @@ public class GuildDialogTests
         Assert.That(Rt.ToNumber(h.Get(h.Child("m_pageText", page), "text")), Is.EqualTo(1));
         c.OnCallback("OnAcceptMemberPrevPage", Array.Empty<object>());
         Assert.That(Rt.ToNumber(h.Get(h.Get(list, "dataProvider"), "length")), Is.EqualTo(7));     // page 1 keeps its rows
+    }
+
+    /// <summary>The live run's accept step finds an applicant by name: the request's page is shown and its row given, so an
+    /// older pending application in row 0 is not the one accepted.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptRowOfANameIsOnItsPage()
+    {
+        var b = InGuild();
+        var c = Load(b);
+        c.OpenCategoryPage("AcceptMember");
+        var h = c.Host;
+        b.Apply(new GuildMessage(0x55) { GuildRequests = Enumerable.Range(0, 9).Select(i => Request(i)).ToList() });
+        var list = h.Child("m_list", c.AcceptRequestPage);
+        string NameAt(int row) => Rt.ToString(h.Get(h.Get(h.Get(list, "dataProvider"), row.ToString()), "charname"));
+
+        Assert.That(c.ShowAcceptRowOf("bo3"), Is.EqualTo(3));
+        Assert.That(NameAt(3), Is.EqualTo("bo3"));
+        Assert.That(c.ShowAcceptRowOf("bo8"), Is.EqualTo(1));                                   // the second page's second row
+        Assert.That(Rt.ToNumber(h.Get(h.Child("m_pageText", c.AcceptRequestPage), "text")), Is.EqualTo(2));
+        Assert.That(NameAt(1), Is.EqualTo("bo8"));
+        Assert.That(c.ShowAcceptRowOf("nobody"), Is.EqualTo(-1));
+    }
+
+    /// <summary>A join (Guild 0x12, guildmanager.cpp:1947) reaches the open Members and Manage pages: the per-member refresh
+    /// (FUN_141973b20, uiguilddialog.cpp:2735) hands the row to each page's own public addGuildMember, which adds a missing
+    /// row and redraws the count field. The client's "addOrUpdateMember" exists on the root class only, so on the pages it did
+    /// nothing and the Members page kept the old count and rows until it was rebuilt.</summary>
+    [Test]
+    [GameData]
+    public void AJoinAddsTheRowToTheOpenMemberAndManagePages()
+    {
+        var b = InGuild();
+        var c = Load(b, translate: k => k switch { "$s_guild_member_guild_count" => "{0} / {1}", "$s_guild_manage_guild_count" => "{0}", _ => k.TrimStart('$') });
+        c.OpenCategoryPage("Member");
+        c.OpenCategoryPage("Manager");
+        var h = c.Host;
+        var pages = new[] { ("Member", c.MemberPage), ("Manager", c.ManagePage) };
+        string Count(object page) => Rt.ToString(h.Get(h.Child("m_memberCount", page), "text"));
+        int Rows(object page) => Rt.ToInt32(h.Get(h.Get(h.Child("m_list", page), "dataProvider"), "length"));
+        var before = pages.Select(p => (Rows(p.Item2), Count(p.Item2))).ToArray();
+        Assert.That(before, Is.EqualTo(new[] { (1, "0 / 1"), (1, "1") }), "the master's row; online / total (the fixture members are offline)");
+
+        b.Apply(new GuildMessage((byte)0x12)
+        {
+            Name = "Ma", Applicant = "Bo",
+            Member = new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 20, Triple = (0, 0, 0) },
+        });
+
+        Assert.That(pages.Select(p => (Rows(p.Item2), Count(p.Item2))), Is.EqualTo(new[] { (2, "0 / 2"), (2, "2") }), "rows and count after the join");
+    }
+
+    /// <summary>Whole list: every method the controller invokes on a page object is a method that page's class declares in the
+    /// data set's uiguilddialog movie. A missing one is a silent no-op in Scaleform (the cause of the stale Members page above).</summary>
+    [Test]
+    [GameData]
+    public void EveryPageMethodTheControllerInvokesExistsOnThePage()
+    {
+        var root = SrcRoot();
+        if (root == null) Assert.Ignore("no source tree next to the tests");
+        var code = File.ReadAllText(Path.Combine(root, "src", "Ms2.Ui", "Hud", "GuildDialogController.cs"));
+        var calls = System.Text.RegularExpressions.Regex.Matches(code, "Host\\.Invoke\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
+            .Select(m => (field: m.Groups[1].Value, method: m.Groups[2].Value)).Distinct().ToList();
+        Assert.That(calls.Count, Is.GreaterThan(30), "the census found the page calls");
+
+        var inGuild = Load(InGuild(), before: c => c.GuildChampionshipOpen = () => true);
+        foreach (var cat in new[] { "Info", "Member", "Skill", "MemberSkill", "Event", "AcceptMember", "Manager", "House", "Storage", "Raid", "ChampionShip", "ChampionShipHistroy" })
+            inGuild.OpenCategoryPage(cat);
+        var outside = Load(new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma" });
+        outside.OpenCategoryPage("Join");
+        outside.OpenCategoryPage("Create");
+
+        var missing = new List<string>();
+        foreach (var (field, method) in calls)
+        {
+            var prop = typeof(GuildDialogController).GetProperty(char.ToUpperInvariant(field[0]) + field[1..]);
+            Assert.That(prop, Is.Not.Null, field + " has a public accessor");
+            var c = field is "joinPage" or "createPage" ? outside : inGuild;
+            var page = prop.GetValue(c);
+            if (page == null) { missing.Add(field + " (page not created)"); continue; }
+            if (!c.Host.Has(page, method)) missing.Add(field + "." + method);
+        }
+        // the GMS2 movie has no guild exp event bar: the KMS client's SetGuildExpEvent invoke is a no-op there
+        if (DataSets.Name == "gms2") missing.Remove("infoPage.setGuildExpEvent");
+        Assert.That(missing, Is.Empty);
+    }
+
+    /// <summary>The repository root (the folder holding src/Ms2.Ui), found above the test's base directory.</summary>
+    static string SrcRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Ui"))) return d.FullName;
+        return null;
     }
 
     [Test]

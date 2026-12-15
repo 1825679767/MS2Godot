@@ -5608,7 +5608,7 @@ public partial class LiveSession : Node
         // MS2_LIVE_GUILD_SHOTS=<dir> with MS2_LIVE_GUILD_STEP: one scripted step of the guild dialog against the live
         // server, each with its shots. create: the Create page's button, the name (MS2_LIVE_GUILD_NAME) into the box, the
         // box's OK, the created box's OK. apply: the Join page's first row's join. accept: the accept page's first row's
-        // accept. look: the Info and Member pages. checkin: the attend button, then the Info and Skill pages. leave / break:
+        // accept; accept:<name>: that applicant's row's accept. look: the Info and Member pages. checkin: the attend button, then the Info and Skill pages. leave / break:
         // the Info page's button, the box's OK. mark: the guild mark upload. Steps joined with "+" run in order
         // ("create+mark+break").
         string guildShots = TestHooks.Env(Hook.LIVE_GUILD_SHOTS);
@@ -5657,7 +5657,7 @@ public partial class LiveSession : Node
             }
             if (!tagStep) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
             foreach (string step in guildSteps)
-            switch (tagStep ? "" : step)
+            switch (tagStep ? "" : step.StartsWith("accept:") ? "accept" : step)
             {
                 case "create":
                 {
@@ -5698,13 +5698,20 @@ public partial class LiveSession : Node
                 }
                 case "accept":
                 {
-                    await Until(() => Instance?.Guilds.RequestsForGuild.Count > 0, 60 * 240); await Frames(120);
+                    // accept:<name> takes that applicant's row (its page shown first), so an older pending application in
+                    // row 0 stays; a bare accept takes row 0.
+                    string who = step.StartsWith("accept:") ? step["accept:".Length..] : null;
+                    bool Pending() => who == null ? Instance?.Guilds.RequestsForGuild.Count > 0 : Instance?.Guilds.RequestsForGuild.Any(r => r?.Name == who) == true;
+                    await Until(Pending, 60 * 240); await Frames(120);
                     if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                     await Frames(180);
+                    int row = who == null ? 0 : guildHud.GuildDialog.ShowAcceptRowOf(who);
+                    await Frames(30);
                     Shot("guild_accept_list.png");
-                    GD.Print($"live: guild accept row {(guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:0", "m_accept") ? "clicked" : "not there")}");
-                    await Until(() => Instance?.Guilds.RequestsForGuild.Count == 0, 60 * 10); await Frames(120);
+                    bool accepted = row >= 0 && guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:" + row, "m_accept");
+                    GD.Print($"live: guild accept row {row} {(accepted ? "clicked" : "not there")}");
+                    await Until(() => !Pending(), 60 * 10); await Frames(120);
                     Shot("guild_accept_done.png");
                     guildHud.GuildDialog.OpenCategoryPage("Info");
                     await Frames(180);

@@ -19,8 +19,10 @@ namespace Ms2.Ui;
 /// <item>The poster upload's preview and its undo (CUgcViewerGuildPoster vfunc_3 / vfunc_4, <see cref="ShowFile"/> and
 /// <see cref="Restore"/>).</item>
 /// </list>
-/// STILL-OPEN: the client's no-guild image for a missing file is a UI picture, not a decal texture, and is not drawn (the poster
-/// keeps its own decal until the file is in).
+/// A missing or empty key draws nothing, as in the client: FUN_1410299f0 then returns CommonResource m_strNoGuild (+0x98,
+/// commonResource.xml DEFAULT_GUILD_MARK_IMAGE_PATH = "./Data/Resource/Image/Guild/default.png" on both data sets), but that file
+/// exists only packed in Image.m2d, so FUN_141403180's <c>_waccess</c> fails (interactobject.cpp:1645) and the poster keeps its
+/// own decal until the file is in.
 /// </summary>
 public sealed class GuildPosterObjects
 {
