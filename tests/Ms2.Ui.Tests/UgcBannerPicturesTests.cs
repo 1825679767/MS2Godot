@@ -15,7 +15,7 @@ public class UgcBannerPicturesTests
     const string FileName = "ms201_10010_17.m2u";
 
     static UgcRegistBanner Banner(long uploadUid, long bannerId, string url = Key) => new(
-        Type: 1, AccountId: 10001, CharacterId: 20001, CharacterName: "BannerOwner", UploadUid: uploadUid,
+        Type: 1, AccountId: 10001, CharacterId: 30001, CharacterName: "BannerOwner", UploadUid: uploadUid,
         UploadName: url, UploadPath: url, BannerId: bannerId, Reserves: Array.Empty<UgcBannerReserveSlot>(), Url: url);
 
     sealed class Field
@@ -59,6 +59,21 @@ public class UgcBannerPicturesTests
     }
 
     [Test]
+    public void ANameThatIsNotAPlainFileNameFetchesNothing()
+    {
+        // the file layer (UgcPaths.SafeFileName) refuses these names, so no download is asked for them (ProfileImages.FileName)
+        Assert.That(UgcBannerPictures.BannerFileName("banner/ms2/01/10010/..\\17.m2u"), Is.Empty);
+        Assert.That(UgcBannerPictures.BannerFileName("banner/c:/01/10010/17.m2u"), Is.Empty);
+        Assert.That(UgcBannerPictures.RollingFileName("ad/2026/.."), Is.Empty);
+        Assert.That(UgcBannerPictures.RollingFileName("ad/2026/a\\b.png"), Is.Empty);
+        var f = new Field();
+        f.Entities.Add(10010);
+        var ugc = f.Manager();
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, Banner(77001, 10010, "banner/ms2/01/10010/a:b.m2u")));
+        Assert.That(f.Fetched, Is.Empty);
+    }
+
+    [Test]
     public void ARegistrationIsKeptOnlyOnceItsPictureIsShownOnTheBannerObject()
     {
         // FUN_141887dc0 (ugcmanager_4.cpp:2325-2345) + FUN_1418881e0 (:2351-2366): the key is set only when the picture is on
@@ -88,10 +103,11 @@ public class UgcBannerPicturesTests
     }
 
     [Test]
-    public void ADownloadedPictureRegistersUnderTheLastPostWithTheFirstUploader()
+    public void ADownloadedPictureRegistersTheFirstPushOnly()
     {
-        // CUgcDownloadDown::Push (ugcmanager_2.cpp:1474): one download per url; CUgcDownloadBanner keeps the first push's param
-        // and AddProxy's last post (:684-700)
+        // CUgcDownloadDown::Push (ugcmanager_2.cpp:1474-1558): one download per url, the first push's param (:1554);
+        // CUgcDownloadBanner::AddProxy (:658-671) returns once m_spPost is set, so the first push's post is the one
+        // ProcessResult (:684-700) registers
         var f = new Field();
         f.Entities.Add(10010);
         f.Entities.Add(10011);
@@ -102,12 +118,12 @@ public class UgcBannerPicturesTests
 
         f.Files.Add((3, FileName));
         ugc.BannerPictures.Downloaded(3, Key, true);
-        Assert.That(ugc.GetRegisteredBanner(10010), Is.Null);
-        var kept = ugc.GetRegisteredBanner(10011);
+        var kept = ugc.GetRegisteredBanner(10010);
         Assert.That(kept, Is.Not.Null);
         Assert.That(kept.UploadUid, Is.EqualTo(77001));
-        Assert.That(kept.BannerId, Is.EqualTo(10011));
-        Assert.That(f.Drawn, Is.EqualTo(new[] { (10011, BannerFile()) }));
+        Assert.That(kept.BannerId, Is.EqualTo(10010));
+        Assert.That(ugc.GetRegisteredBanner(10011), Is.Null, "the second push's post is not kept: no other uploader on 10011");
+        Assert.That(f.Drawn, Is.EqualTo(new[] { (10010, BannerFile()) }));
 
         ugc.BannerPictures.Downloaded(3, Key, true);
         Assert.That(f.Drawn, Has.Count.EqualTo(1), "an answered download is gone");
@@ -231,10 +247,28 @@ public class UgcBannerPicturesTests
         Assert.That(ugc.GetRegisteredBanner(10010), Is.Null);
     }
 
+    [Test]
+    public void LeavingTheFieldDropsTheDownloadsSoTheNextFieldsPushFetchesAgain()
+    {
+        // the game layer cancels the field's banner downloads with its pictures (ProfileImageService.ReleaseFieldBanners), so
+        // their answer never comes: the next field's push of the registration (banners-loaded, :3734) downloads it again
+        var f = new Field();
+        f.Entities.Add(10010);
+        var ugc = f.Manager();
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, Banner(77001, 10010)));
+        Assert.That(f.Fetched, Has.Count.EqualTo(1));
+        ugc.BannerPictures.FieldLeft();
+        ugc.BannerPictures.Loaded(null, new[] { (10010L, Banner(77001, 10010)) });
+        Assert.That(f.Fetched, Has.Count.EqualTo(2));
+        Assert.That(f.Fetched[1], Is.EqualTo((UgcBannerPictures.BannerFileKind, Key, FileName)));
+    }
+
     /// <summary>The whole list (needs MS2_DATA and MS2_NIFXML): every banner of the banner table whose field has its banner
     /// object (MS2UccProp, UccID) names a decal mesh (Index00MeshName) its model has, which FUN_141888770
     /// (ugcmanager_4.cpp:2409) finds by name for the picture; and the default blind picture (CommonResource
-    /// DEFAULT_BLIND_BANNER_PATH, ugcmanager_4.cpp:557-559) is in the image archive.</summary>
+    /// DEFAULT_BLIND_BANNER_PATH, ugcmanager_4.cpp:557-559) is in the image archive. That the picture reaches the mesh the
+    /// field draws (a static banner's own draw, an animated one's prop mesh) is the game's scene check
+    /// game/tests/BannerPictureDrawCheck.cs over the same list.</summary>
     [Test, GameData]
     public void EveryPlacedBannerNamesADecalMeshItsModelHas()
     {
@@ -249,7 +283,8 @@ public class UgcBannerPicturesTests
         var table = new FieldBannerTable(packs);
         var lines = new List<string>();
         var bad = new List<string>();
-        int rows = 0, placed = 0, unplaced = 0, noField = 0;
+        int rows = 0, placed = 0, animated = 0, unplaced = 0, noField = 0;
+        var modelInfo = new Dictionary<(string Archive, string Entry), (List<string> Meshes, bool Animated)>();
         foreach (var field in table.All.Select(b => b.Field).Distinct().OrderBy(x => x))
         {
             var fd = FieldData.FindById(packs, field);
@@ -268,10 +303,23 @@ public class UgcBannerPicturesTests
                 string mesh = e.Get(InteractDisplayRanking.DecalMeshProperty) ?? "";
                 var (archive, entry) = assets.Resolve(FieldCollision.NifLlid(e) ?? "");
                 var meshes = new List<string>();
+                bool isAnimated = false;
                 if (archive != null && entry != null && packs.Exists(archive, entry))
-                    foreach (var m in Ms2.Formats.Model.ModelData.Load(Ms2.Formats.Nif.NifFile.Load(spec, packs.Read(archive, entry))).Meshes)
-                        meshes.Add(m.FileName);
-                lines.Add($"field {field} {fd.XBlock} banner {id} decal '{mesh}' model {entry}: {string.Join(",", meshes)}");
+                {
+                    if (!modelInfo.TryGetValue((archive, entry), out var info))
+                    {
+                        var nif = Ms2.Formats.Nif.NifFile.Load(spec, packs.Read(archive, entry));
+                        var md = Ms2.Formats.Model.ModelData.Load(nif);
+                        var anim = Ms2.Formats.Model.KfAnimation.FromControllers(nif);
+                        bool takesProp = anim != null && anim.Channels.Keys.Any(n => md.BoneIndex(n) >= 0 || md.Meshes.Any(m => !m.Skinned && m.Name == n));
+                        info = (md.Meshes.Select(m => m.FileName).ToList(), takesProp);
+                        modelInfo[(archive, entry)] = info;
+                    }
+                    meshes = info.Meshes;
+                    isAnimated = info.Animated;
+                }
+                if (isAnimated) animated++;
+                lines.Add($"field {field} {fd.XBlock} banner {id} {(isAnimated ? "animated" : "static")} decal '{mesh}' model {entry}: {string.Join(",", meshes)}");
                 if (mesh.Length == 0 || !meshes.Contains(mesh)) bad.Add($"{fd.XBlock} banner {id}: decal mesh '{mesh}' not in {entry}");
             }
             foreach (int id in ids.Where(i => !seen.Contains(i)).OrderBy(i => i))
@@ -283,10 +331,11 @@ public class UgcBannerPicturesTests
         string blind = tables.CommonResource(UgcBannerPictures.DefaultPictureKey);
         var (blindArchive, blindEntry) = UgcBannerPictures.DefaultPictureEntry(blind);
         bool blindInPack = blindEntry != null && packs.Exists(blindArchive, blindEntry);
-        TestContext.WriteLine($"{rows} banner rows, {placed} placed, {unplaced} without object, {noField} on fields without xblock; " +
+        TestContext.WriteLine($"{rows} banner rows, {placed} placed ({animated} animated), {unplaced} without object, {noField} on fields without xblock; " +
             $"default '{blind}' -> {blindArchive}/{blindEntry} in pack {blindInPack}\n" + string.Join("\n", lines));
         Assert.That(rows, Is.GreaterThan(200));
         Assert.That(placed, Is.GreaterThan(190));
+        Assert.That(animated, Is.GreaterThanOrEqualTo(40));
         Assert.That(bad, Is.Empty);
         Assert.That(blind, Is.Not.Empty);
         Assert.That(blindInPack, Is.True);

@@ -57,9 +57,10 @@ public sealed class UgcBannerPictures
     readonly Dictionary<int, UgcRegistBanner> registered = new();
     readonly Dictionary<int, Picture> shown = new();
     readonly List<UgcBannerRollingImage> rolling = new();
-    // CUgcDownloadDown::Push (ugcmanager_2.cpp:1474): one download per url; CUgcDownloadBanner keeps the first push's param
-    // (ugcmanager_2.cpp:690-693) and AddProxy's last post; CUgcDownloadBannerRollingImage's AddProxy keeps the last id list.
-    readonly Dictionary<string, (UgcRegistBanner First, UgcRegistBanner Last)> bannerDownloads = new(StringComparer.Ordinal);
+    // CUgcDownloadDown::Push (ugcmanager_2.cpp:1474-1558): one download per url; CUgcDownloadBanner keeps the first push's param
+    // (copied only for a new download, :1554) and its first post (AddProxy returns once m_spPost is set, :660);
+    // CUgcDownloadBannerRollingImage's AddProxy (:1195-1205) keeps the last id list.
+    readonly Dictionary<string, UgcRegistBanner> bannerDownloads = new(StringComparer.Ordinal);
     readonly Dictionary<string, IReadOnlyList<int>> rollingDownloads = new(StringComparer.Ordinal);
     readonly HashSet<string> refetched = new(StringComparer.Ordinal);
 
@@ -92,21 +93,26 @@ public sealed class UgcBannerPictures
     /// <summary>The rolling images of the last banners-loaded packet (m_rollingImages).</summary>
     public IReadOnlyList<UgcBannerRollingImage> RollingImages => rolling;
 
-    /// <summary>FUN_141027490 (ugcimagepath.cpp:173): "a/b/c/d/e" -> "bc_d_e"; any other part count gives "".</summary>
+    /// <summary>FUN_141027490 (ugcimagepath.cpp:173): "a/b/c/d/e" -> "bc_d_e"; any other part count gives "". A name that is
+    /// not a plain file name (<see cref="UgcPaths.SafeFileName"/>: "..", a separator, a drive) gives "" too, as
+    /// <see cref="ProfileImages"/>' names do: the file layer refuses it, so nothing is fetched for it.</summary>
     public static string BannerFileName(string key)
     {
         if (string.IsNullOrEmpty(key)) return "";
         var p = key.Split('/');
-        return p.Length == 5 ? p[1] + p[2] + "_" + p[3] + "_" + p[4] : "";
+        return p.Length == 5 ? Safe(p[1] + p[2] + "_" + p[3] + "_" + p[4]) : "";
     }
 
-    /// <summary>FUN_141027770 (ugcimagepath.cpp:195): "a/b/c" -> "c"; any other part count gives "".</summary>
+    /// <summary>FUN_141027770 (ugcimagepath.cpp:195): "a/b/c" -> "c"; any other part count, or a name that is not a plain
+    /// file name, gives "".</summary>
     public static string RollingFileName(string url)
     {
         if (string.IsNullOrEmpty(url)) return "";
         var p = url.Split('/');
-        return p.Length == 3 ? p[2] : "";
+        return p.Length == 3 ? Safe(p[2]) : "";
     }
+
+    static string Safe(string name) => UgcPaths.SafeFileName(name) ? name : "";
 
     /// <summary>The banners-loaded packet's handler (@0x14188eb30, :3697-3751): the rolling images, every registration through
     /// <see cref="Register"/> (:3734), then the rolling images on the banners nobody registered (FUN_14188c6f0, :3751).</summary>
@@ -160,28 +166,21 @@ public sealed class UgcBannerPictures
     /// <summary>DownloadBannerImage (@0x141884af0, ugcmanager_4.cpp:1748-1766): an empty url fetches nothing.</summary>
     void Download(UgcRegistBanner banner)
     {
-        if (string.IsNullOrEmpty(banner.Url)) return;
-        if (bannerDownloads.TryGetValue(banner.Url, out var d))
-        {
-            bannerDownloads[banner.Url] = (d.First, banner);
-            return;
-        }
-        bannerDownloads[banner.Url] = (banner, banner);
+        if (string.IsNullOrEmpty(banner.Url) || !bannerDownloads.TryAdd(banner.Url, banner)) return;
         DownloadRequested?.Invoke(BannerFileKind, banner.Url, BannerFileName(banner.Url));
     }
 
     /// <summary>The download of <paramref name="key"/> ended. CUgcDownloadBanner::ProcessResult (ugcmanager_2.cpp:684-700): on
-    /// success a new registration (the first push's type, user and upload, the url, the last push's post) goes through
-    /// <see cref="Register"/> under the post's banner id. CUgcDownloadBannerRollingImage::ProcessResult: ApplyBannerTexture
+    /// success a new registration (the first push's type, user, upload and post, the url) goes through <see cref="Register"/>
+    /// under that post's banner id; a later push of the same url while it downloads adds nothing (AddProxy, :658-671). CUgcDownloadBannerRollingImage::ProcessResult: ApplyBannerTexture
     /// (@0x141888420, :2369) on each banner of the last id list.</summary>
     public void Downloaded(int kind, string key, bool ok)
     {
         if (key == null) return;
         if (kind == BannerFileKind)
         {
-            if (!bannerDownloads.Remove(key, out var d) || !ok) return;
-            var banner = d.First with { BannerId = d.Last.BannerId, Reserves = d.Last.Reserves, Url = key };
-            Register((int)d.Last.BannerId, banner);
+            if (!bannerDownloads.Remove(key, out var first) || !ok) return;
+            Register((int)first.BannerId, first with { Url = key });
         }
         else if (kind == RollingFileKind)
         {
@@ -282,10 +281,13 @@ public sealed class UgcBannerPictures
     }
 
     /// <summary>The field's banner objects are gone (FUN_1418894d0, ugcmanager_4.cpp:2639, drops the cached textures): the
-    /// pictures put on them are forgotten; the next field's banners-loaded packet puts them on again.</summary>
+    /// pictures put on them are forgotten; the next field's banners-loaded packet puts them on again. The downloads still
+    /// running are dropped with the field's pictures (the game layer cancels them): the next field's push of a registration
+    /// whose file is not in starts its download again.</summary>
     public void FieldLeft()
     {
         shown.Clear();
+        bannerDownloads.Clear();
         rollingDownloads.Clear();
     }
 
