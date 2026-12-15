@@ -30,7 +30,10 @@ namespace Ms2Godot.World;
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
 /// material 1 (friction 0.3, restitution 0.5; every map nif's NiPhysXShapeDesc uses it), which PhysX averages to friction 0.15
 /// and restitution 0.25; Godot takes the lower friction and the sum of the bounces, and the field's bodies have friction 1 and
-/// bounce 0, so the body carries 0.15 and 0.25. It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
+/// bounce 0, so the body carries 0.15 and 0.25; the 0.25 is set only while a point of the body may close on a contact at the
+/// client's bounce threshold (PhysXScene.MayBounce, NX_BOUNCE_THRESHOLD -10 m/s, ms2.cpp:1077), and 0 below it, where PhysX
+/// does not bounce (GodotPhysics3D bounces every contact, so a resting box would hop on the floor and never sleep). The scene's
+/// solver and sleep values are the client's PhysX ones in cm (game/project.godot, PhysXScene). It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
 /// the other debris, the npc push boxes, the field and group 5 bodies (a NIF prop's own actors, which the box starts in) and
 /// the pc and npc capsules, which push it and are not pushed (a CharacterBody3D and an npc's StaticBody3D are not moved by
 /// a rigid body); the player's moves do not meet it (group 10, MoveConfig.PcGroups). Its gravity is the scene's.</item>
@@ -47,8 +50,18 @@ public sealed class FieldVibrateDraws
     readonly Dictionary<FieldEntity, FieldBuilder.TriggerCollider> colliders;
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
-    readonly Dictionary<FieldVibrates.Entry, (Rid Body, PhysicsDirectBodyState3D State)> debris = new();
+    readonly Dictionary<FieldVibrates.Entry, DebrisBody> debris = new();
     readonly Dictionary<Vector3, Rid> debrisShapes = new();   // one box shape per half-extents, shared by the bodies and kept to Detach
+
+    /// <summary>A flying debris body: its direct state (taken at the make), the reach from its centre to a corner (units), what
+    /// its gravity adds before the next read (units/s, <see cref="PhysXScene.GravityGain"/>) and whether its bounce is on now.</summary>
+    struct DebrisBody
+    {
+        public Rid Body;
+        public PhysicsDirectBodyState3D State;
+        public float Reach, Gain;
+        public bool Bouncy;
+    }
     readonly HashSet<FieldEntity> removed = new();   // the CMIS actor map (f48) without the entity: its box was taken out
 
     /// <summary>The field's scene gravity (units/s^2, Field's SetGravity), which the debris bodies fall by; null: the field has
@@ -200,7 +213,10 @@ public sealed class FieldVibrateDraws
         PhysicsServer3D.BodySetCollisionLayer(body, DebrisLayer);
         PhysicsServer3D.BodySetCollisionMask(body, Ms2.Ui.FieldVibrates.DebrisMask);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
-        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, 0.25f);
+        float reach = d.HalfExtents.Length();
+        float gain = PhysXScene.GravityGain(Mathf.Abs(d.Gravity), Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond);
+        bool bouncy = PhysXScene.MayBounce(d.Velocity.Length(), 0f, reach, gain);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDamp, 0f);
@@ -212,21 +228,29 @@ public sealed class FieldVibrateDraws
             PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, start);
         PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, new Vector3(d.Velocity.X, d.Velocity.Z, -d.Velocity.Y));
         PhysicsServer3D.BodySetSpace(body, space);
-        debris[entry] = (body, PhysicsServer3D.BodyGetDirectState(body));
+        debris[entry] = new DebrisBody { Body = body, State = PhysicsServer3D.BodyGetDirectState(body), Reach = reach, Gain = gain,
+                                         Bouncy = bouncy };
         return true;
     }
+
+    /// <summary>The body's restitution against the map's shapes while it may bounce (PhysX's average of 0 and 0.5).</summary>
+    const float Bounce = 0.25f;
 
     FieldVibrates.DebrisPose? OnDebrisRead(FieldVibrates.Entry entry)
     {
         if (!debris.TryGetValue(entry, out var b)) return null;
         // read every tick while it flies, through the body's direct state taken once at the make: BodyGetState's Transform3D
         // Variant is a managed disposer per call (112 B per body per frame)
-        var state = b.State;
-        if (state == null || !GodotObject.IsInstanceValid(state)) debris[entry] = b = (b.Body, state = PhysicsServer3D.BodyGetDirectState(b.Body));
-        if (state == null) return null;
-        var xf = state.Transform;
-        var v = state.LinearVelocity;
-        var w = state.AngularVelocity;
+        if (b.State == null || !GodotObject.IsInstanceValid(b.State)) b.State = PhysicsServer3D.BodyGetDirectState(b.Body);
+        if (b.State == null) return null;
+        var xf = b.State.Transform;
+        var v = b.State.LinearVelocity;
+        var w = b.State.AngularVelocity;
+        // the bounce for the steps to the next read: on while a point may close at the threshold, gravity's gain included
+        bool bouncy = PhysXScene.MayBounce(v.Length(), w.Length(), b.Reach, b.Gain);
+        if (bouncy != b.Bouncy) PhysicsServer3D.BodySetParam(b.Body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
+        b.Bouncy = bouncy;
+        debris[entry] = b;
         var q = xf.Basis.GetRotationQuaternion();
         return new FieldVibrates.DebrisPose(Field(xf.Origin), new System.Numerics.Quaternion(q.X, -q.Z, q.Y, q.W), Field(v), Field(w));
     }

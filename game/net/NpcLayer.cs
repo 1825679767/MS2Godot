@@ -120,6 +120,7 @@ public sealed partial class NpcLayer
         public float PushHalfHeight;              // half the collision height: the box centre is that far over the npc's point
         public long PushMade, PushSlowSince = -1; // the throw's time and the time it went slow (ms, NowMs)
         public float PushGravity;                 // the field's gravity down at the throw (units/s²)
+        public bool PushBouncy;                   // the push box's bounce is on (it may close on a contact at the bounce threshold)
         public PhysicsDirectBodyState3D PushState;   // the push box's direct state, read each frame it flies
         public string DeadAnim;                   // StateDeadNPC m_strAnim: the death sequence the dead state plays
         public SequencePass DeadPass;             // the death sequence's first pass: its EndOfSequence sets m_bFinished once
@@ -2298,7 +2299,8 @@ public sealed partial class NpcLayer
     /// point, rotation z and collision box, under the field's gravity. A rigid box goes into the field's physics space with its
     /// turn locked (NX_BF_FROZEN_ROT), no damping, the ground's friction and bounce (as the field's debris); the npc follows
     /// it each frame (<see cref="PushStep"/>). Then the dead action is picked again (<see cref="Ms2.Ui.Skills.NpcDeathPush.PickDeadAction"/>),
-    /// which <see cref="Die"/> plays. A push both of whose values are nearly 0, or a field without a physics scene, ends
+    /// which <see cref="Die"/> plays. The bounce is on only while the box may close on a contact at the client's bounce threshold
+    /// (<see cref="Ms2.Ui.PhysXScene.MayBounce"/>, as the debris). A push both of whose values are nearly 0, or a field without a physics scene, ends
     /// before the box and the pick; the spawn pick stays.
     /// The box's turn is the drawn one (vfunc_20, :1769), not the yaw it still turns to.
     /// The server is not told: the client sends no npc position, so loot, the corpse's hits and the next moves are the
@@ -2345,7 +2347,10 @@ public sealed partial class NpcLayer
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularY, true);
         PhysicsServer3D.BodySetAxisLock(body, PhysicsServer3D.BodyAxis.AngularZ, true);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
-        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, 0.25f);
+        // its turn is locked: no spin, so no reach
+        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(l.Velocity.Length(), 0f, 0f,
+            Ms2.Ui.PhysXScene.GravityGain(-gravity, Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond));
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? PushBounce : 0f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDamp, 0f);
@@ -2374,6 +2379,7 @@ public sealed partial class NpcLayer
         i.PushMade = NowMs;
         i.PushSlowSince = -1;
         i.PushGravity = -gravity;
+        i.PushBouncy = bouncy;
         i.PushState = null;
         PushBodies++;
     }
@@ -2391,9 +2397,15 @@ public sealed partial class NpcLayer
         if (i.PushState == null) { ReleasePushBody(i); return i.Root.Position; }
         var at = i.PushState.Transform.Origin;
         at.Y -= i.PushHalfHeight;
-        // the speed is the frame's move, not the body's velocity: a box resting in the field's cm-scale space under its gravity
-        // (40 m/s²) bobs about g dt² each step (±0.9 units, ±53 units/s) and reads a contact velocity of g dt; a vertical move
-        // within 2 g dt² is that bob, not a flight
+        // the bounce for the steps to the next read (its turn is locked: no spin)
+        bool bouncy = Ms2.Ui.PhysXScene.MayBounce(i.PushState.LinearVelocity.Length(), 0f, 0f,
+            Ms2.Ui.PhysXScene.GravityGain(i.PushGravity, Engine.MaxPhysicsStepsPerFrame, Engine.PhysicsTicksPerSecond));
+        if (bouncy != i.PushBouncy) PhysicsServer3D.BodySetParam(i.PushBody, PhysicsServer3D.BodyParameter.Bounce, bouncy ? PushBounce : 0f);
+        i.PushBouncy = bouncy;
+        // the speed is the frame's move, not the body's velocity. With the [physics] values (skin width 2.5 units) a settled
+        // box moves at most 0.11 units a step (6.4 units/s, under the sleep speed), but in the two or three steps after it hits
+        // the floor the solver lifts it out of the skin at up to 118 units/s (measured on the death push scene's floor); a
+        // vertical move within 2 g dt² a step (133 units/s at 60 Hz) is that lift, not a flight
         var moved = dt > 0f ? (at - i.Root.Position) / dt : Godot.Vector3.Zero;
         if (Mathf.Abs(moved.Y) <= 2f * i.PushGravity * dt) moved.Y = 0f;
         if (Ms2.Ui.Skills.NpcDeathPush.Landed(new System.Numerics.Vector3(moved.X, -moved.Z, moved.Y), nowMs, i.PushMade, ref i.PushSlowSince))
@@ -2405,6 +2417,9 @@ public sealed partial class NpcLayer
         }
         return at;
     }
+
+    /// <summary>The push box's restitution against the map's shapes while it may bounce (PhysX's average of 0 and 0.5).</summary>
+    const float PushBounce = 0.25f;
 
     /// <summary>CNpc::ReleaseDeadPhysXActor (@0x1410979a0, :1792): the push box goes (its shared shape stays).</summary>
     void ReleasePushBody(Inst i)

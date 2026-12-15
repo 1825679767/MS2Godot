@@ -30,6 +30,15 @@ window/stretch/aspect="expand"
 project/assembly_name="MS2Godot"
 project/solution_directory=".."
 
+[physics]
+
+3d/sleep_threshold_linear=10.0
+3d/time_before_sleep=0.4
+3d/solver/solver_iterations=4
+3d/solver/contact_recycle_radius=1.0
+3d/solver/contact_max_separation=5.0
+3d/solver/contact_max_allowed_penetration=2.5
+
 [rendering]
 
 driver/threads/thread_model.render_thread_fixes_2=2
