@@ -64,12 +64,41 @@ public partial class HudScene
 
     /// <summary>Scripted runs: why the palette's Enter is left (or "open"), the top-most dialog, the palette's key and the text focus.</summary>
     public string CubePaletteEnterGateScripted() =>
-        $"gate {cubePalette.EnterKeyGate() ?? "open"}, top {hudModel?.TopLayer}, palette {cubePalette.Host?.Id}, typing {UiFocus.IsTyping} (focus {GetViewport()?.GuiGetFocusOwner()?.GetPath()}), text field {Ms2.Ui.InputBlock.TextFieldFocused()}";
+        $"gate {cubePalette.EnterKeyGate() ?? cubePalette.EnterKeyLeftBy(MovieDialog.Live, cubePaletteMovie?.View?.IsVisibleInTree() == true, AnyChatInputActive()) ?? "open"}, "
+        + $"layer top {DialogGates.TopEntity(MovieDialog.Live, 4)?.Movie}, chat input {AnyChatInputActive()}, top {hudModel?.TopLayer}, palette {cubePalette.Host?.Id}, typing {UiFocus.IsTyping} (focus {GetViewport()?.GuiGetFocusOwner()?.GetPath()}), text field {Ms2.Ui.InputBlock.TextFieldFocused()}";
 
     /// <summary>Scripted runs: the search box's text set as typing would leave it (for a run where the typed keys miss the box).</summary>
     public void CubePaletteSearchTextScripted(string text)
     {
         if (CubePaletteOpen && cubePalette.Host?.Child("m_cubeSearch") is { } edit) cubePalette.Host.Set(edit, "text", text);
+    }
+    /// <summary>Scripted runs: the main chat window's input focused without raising the window (as its whisper key does);
+    /// false without one.</summary>
+    public bool FocusChatInputScripted()
+    {
+        if (messengers.Count == 0) return false;
+        var c = messengers[0].Side;
+        if (!c.InputActive)
+        {
+            foreach (int dik in c.Model?.Keys?.KeysOfAction(MessengerController.ActionWhisper) ?? System.Array.Empty<int>())
+                if (c.OnKey(dik, false)) break;
+            if (!c.InputActive) c.OnKey(MessengerController.DikReturn, false);
+        }
+        return c.InputActive;
+    }
+
+    /// <summary>Scripted runs: every chat input lets its focus go (the input's Escape).</summary>
+    public void ReleaseChatInputsScripted()
+    {
+        foreach (var (_, c) in messengers) if (c.InputActive) c.OnKey(0, true);
+        foreach (var (_, c) in groupWindows) if (c.InputActive) c.OnKey(0, true);
+    }
+
+    public bool ChatInputActiveScripted => AnyChatInputActive();
+
+    public void OpenWorldMapScripted()
+    {
+        if (!WorldMapOpen) OpenWorldMap();
     }
 #endif
 

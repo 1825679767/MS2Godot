@@ -14,6 +14,9 @@ namespace Ms2Godot.Net;
 ///             Space key again: checks the cube is on the guide's cell.
 /// cubesearch  the build mode (the palette open), Enter: checks the search box took the focus; the first row's first two
 ///             letters typed and Enter: checks the palette's search is that text and the list is shorter; the build mode off.
+/// cubeenter  the build mode (the palette open), Enter under each holder of the key: a focused chat input, a world map opened
+///             over the palette, a talk (the palette hidden); checks the palette's search box took no focus each time; then
+///             Enter with none of them: checks the box takes the focus.
 /// </summary>
 public partial class LiveSession
 {
@@ -121,6 +124,83 @@ public partial class LiveSession
         shot("cubetalk_placed.png");
         SendCraftModeOff();
         await until(() => !CubeCraft.InCubeMode, 60 * 5); await frames(30);
+    }
+
+    async Task<bool> OpenPalette(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string, bool> check)
+    {
+        SendCraftModeEnter();
+        await until(() => CubeCraft.InCubeMode && hud.CubePaletteReadyScripted, 60 * 10); await frames(60);
+        if (hud.CubePaletteSearchScripted() is { Focused: false }) return true;
+        check($"{step}: the palette is open with its box unfocused ({hud.CubePaletteSearchScripted()})", false);
+        return false;
+    }
+
+    async Task ClosePalette(Func<int, Task> frames, Func<Func<bool>, int, Task> until)
+    {
+        SendCraftModeOff();
+        await until(() => !CubeCraft.InCubeMode, 60 * 5); await frames(30);
+    }
+
+    async Task CubeEnterStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,
+        Action<string> shot, Action<string, bool> check)
+    {
+        // a chat input focused without its window raised (the whisper key's way)
+        if (!await OpenPalette(step, hud, frames, until, check)) return;
+        bool chat = hud.FocusChatInputScripted();
+        await frames(10);
+        GD.Print($"live: {step}: chat input focused {chat}: {hud.CubePaletteEnterGateScripted()}");
+        await PressKey(frames, Key.Enter);
+        var s = hud.CubePaletteSearchScripted();
+        GD.Print($"live: {step}: chat: after Enter: {s}, chat input {hud.ChatInputActiveScripted}, {hud.CubePaletteEnterGateScripted()}");
+        check($"{step}: a focused chat input keeps Enter (staged {chat}, box focused {s?.Focused})", chat && s?.Focused == false);
+        shot("cubeenter_chat.png");
+        hud.ReleaseChatInputsScripted();
+        await ClosePalette(frames, until);
+
+        // a world map opened over the palette
+        if (!await OpenPalette(step, hud, frames, until, check)) return;
+        hud.OpenWorldMapScripted();
+        await until(hud.WorldMapOpenScripted, 60 * 10); await frames(60);
+        GD.Print($"live: {step}: world map open {hud.WorldMapOpenScripted()}: {hud.CubePaletteEnterGateScripted()}");
+        await PressKey(frames, Key.Enter);
+        s = hud.CubePaletteSearchScripted();
+        GD.Print($"live: {step}: world map: after Enter: {s}, {hud.CubePaletteEnterGateScripted()}");
+        check($"{step}: a world map over the palette keeps Enter (map {hud.WorldMapOpenScripted()}, box focused {s?.Focused})",
+            hud.WorldMapOpenScripted() && s?.Focused == false);
+        shot("cubeenter_worldmap.png");
+        hud.CloseWorldMapScripted();
+        hud.ReleaseChatInputsScripted();
+        await frames(30);
+        await ClosePalette(frames, until);
+
+        // a talk (the dialog layer hidden)
+        if (!await OpenPalette(step, hud, frames, until, check)) return;
+        var talk = World.NpcTalk.Current;
+        var packs = Ms2.Formats.Pack.PackSet.Shared(Settings.DataDir);
+        if (talk != null && packs != null)
+            foreach (var q in World.NpcTalk.ClientQuests(packs).PostboxQuestIds)
+                if (talk.BeginTalkWithoutNpc((int)q, World.NpcTalk.ClientQuests(packs).Quest((int)q)?.StartNpc ?? 0)) break;
+        await until(() => talk?.Open == true, 60 * 5); await frames(60);
+        GD.Print($"live: {step}: talk open {talk?.Open}: {hud.CubePaletteEnterGateScripted()}");
+        await PressKey(frames, Key.Enter);
+        s = hud.CubePaletteSearchScripted();
+        GD.Print($"live: {step}: talk: after Enter: {s}, {hud.CubePaletteEnterGateScripted()}");
+        check($"{step}: a palette hidden under a talk reads no Enter (talk {talk?.Open}, box focused {s?.Focused})", talk?.Open == true && s?.Focused == false);
+        shot("cubeenter_talk.png");
+        talk?.End();
+        await until(() => talk?.Open != true, 60 * 5); await frames(60);
+        hud.ReleaseChatInputsScripted();
+        await ClosePalette(frames, until);
+
+        // none of them: the palette takes Enter
+        if (!await OpenPalette(step, hud, frames, until, check)) return;
+        GD.Print($"live: {step}: none: {hud.CubePaletteEnterGateScripted()}");
+        await PressKey(frames, Key.Enter);
+        s = hud.CubePaletteSearchScripted();
+        GD.Print($"live: {step}: none: after Enter: {s}");
+        check($"{step}: with none of them Enter focuses the box (box focused {s?.Focused})", s?.Focused == true);
+        shot("cubeenter_none.png");
+        await ClosePalette(frames, until);
     }
 
     async Task CubeSearchStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until,

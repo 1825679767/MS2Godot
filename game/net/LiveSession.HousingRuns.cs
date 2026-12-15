@@ -70,6 +70,7 @@ public partial class LiveSession
         if (step.StartsWith("spaceplace:", StringComparison.Ordinal)) { await SpacePlaceStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubetalk:", StringComparison.Ordinal)) { await CubeTalkStep(step, hud, frames, until, shot, check); return true; }
         if (step == "cubesearch") { await CubeSearchStep(step, hud, frames, until, shot, check); return true; }
+        if (step == "cubeenter") { await CubeEnterStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerkey") { await BannerKeyStep(hud, frames, until, shot, check); return true; }
         if (step == "bannerreserve" || step.StartsWith("bannerreserve:", StringComparison.Ordinal)) { await BannerReserveStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerprice" || step.StartsWith("bannerprice:", StringComparison.Ordinal)) { await BannerPriceStep(step, hud, frames, until, shot, check); return true; }
