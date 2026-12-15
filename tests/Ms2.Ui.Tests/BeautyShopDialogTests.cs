@@ -1770,4 +1770,145 @@ public class BeautyShopDialogTests
         Assert.That(opened!.Category, Is.EqualTo(tables.ItemName(hairId)), "bill category must resolve the edit item's name");
         Assert.That(opened.CheckText, Does.Contain(tables.ItemName(couponId)), "coupon line must include the display coupon's name");
     }
+
+    /// <summary>The first item in [<paramref name="from"/>, <paramref name="to"/>] whose model gives a controller of
+    /// <paramref name="kind"/> with every flag of <paramref name="flags"/>, and a check on its lists.</summary>
+    static int FindCustomizable(GameTables tables, int from, int to, ItemCustomizeModel.Kind kind, int flags, Func<ItemCustomizeModel, bool> ok)
+    {
+        for (int id = from; id <= to; id++)
+        {
+            var d = tables.Items.Get(id);
+            if (d == null) continue;
+            var m = tables.ItemModels.CustomizeFor(d);
+            if (m.Type == kind && (m.EditFlags & flags) == flags && ok(m)) return id;
+        }
+        return 0;
+    }
+
+    /// <summary>A shop of <paramref name="kind"/> open over the player wearing <paramref name="wornId"/> in <paramref name="slot"/>,
+    /// with ShowItem's payload the real BuildBeautyItem, and the item picked (OnChangeItem) so it is the edit item.</summary>
+    static (Rig R, MyCharacter Me, BeautyCustomize Cust) CustomizeShop(int wornId, EquipSlot slot, int kind)
+    {
+        var r = new Rig();
+        var tables = r.Model.Tables;
+        var me = new MyCharacter
+        {
+            User = new UserBlock { Level = 10, Skin = new SkinColor(new Rgba(1, 2, 3, 255), new Rgba(4, 5, 6, 255)) },
+            Equips = new List<EquipItem> { new() { Uid = 10, Id = wornId, Slot = slot, Appearance = CreateItem.DefaultAppearance(slot) } },
+            Outfit2 = new List<EquipItem>(),
+        };
+        long nextUid = -1;
+        var cust = new BeautyCustomize(new BeautyOwnAvatar(me, _ => 0))
+        {
+            SlotOfId = _ => slot,
+            HasItemData = id => tables.Items.Get(id) != null,
+            NewItem = id => new EquipItem { Id = id, Slot = slot, Appearance = CreateItem.DefaultAppearance(slot) },
+            NextUid = () => nextUid--,
+        };
+        Assert.That(cust.Init(), Is.True);
+        r.C.Customize = cust;
+        r.C.SlotOfKind = BeautyStyleDialogController.SlotOfKind;
+        r.C.PlayerLevel = () => me.User.Level;
+        r.C.HasItemData = id => tables.Items.Get(id) != null;
+        r.C.ItemInfo = id => new (string, object)[]
+        {
+            ("itemname", tables.ItemName(id)), ("itemid", id.ToString()), ("iconpath", ""),
+            ("editable", false), ("isSkinBg", false), ("isHideSlot", false), ("itemmovie", ""),
+        };
+        r.C.IsItemShown = id => me.Equips.Any(e => e.Id == id);
+        r.C.EquipPreview = id => { if (cust.CreateItem(id) is { } it) cust.Equip(it, (int)slot); };
+        r.C.SelectId = cust.SelectId;
+        r.C.CurrentItemData = (id, mode, flags) => ItemColoringPayload.BuildBeautyItem(cust, id, mode, flags, tables);
+        r.C.OnPacket(new BeautyShopPacket(0)
+        {
+            Kind = BeautyShopDialogController.PageItems,
+            SlotCount = 3,
+            Context = 42,
+            Shop = new BeautyShopData(7, kind, 0, false, 0, 0, false, Pay, Recolor),
+            Items = new[] { new BeautyShopItem(wornId, 0, 0, 0, 0, new BeautyPayment(1, 0, 530, "")) },
+        });
+        for (int i = 0; i < 3; i++) r.Host.Player.Tick();
+        Assert.That(r.C.OnCallback("OnChangeItem", new object[] { wornId.ToString(), 0 }), Is.True);
+        Assert.That(cust.EditItemId, Is.EqualTo(wornId), "the picked item must be the edit item");
+        return (r, me, cust);
+    }
+
+    /// <summary>UIBeautyShopDialog's item controller (uibeautyshopdialog.cpp:724-757, FUN_140f32a70): a hair whose model has
+    /// &lt;customize&gt; shows its size and position pickers in ShowItem's option, OnChangePosition puts every pony part at the
+    /// preset's position and rotation, OnChangeSize sets a part's scale; the shop then has a change to pay for.</summary>
+    [Test, GameData]
+    public void TheHairControllerPickersSetTheWornHairsPositionAndSize()
+    {
+        var tables = new Rig(load: false).Model.Tables;
+        int hair = FindCustomizable(tables, 10200001, 10209999, ItemCustomizeModel.Kind.Hair, 8,
+            m => m.PonyCustoms.Count > 0 && m.PonyCustoms[0].Count >= 2 && m.Positions.Count >= 2);
+        Assert.That(hair, Is.Not.Zero, "no hair with a position list in the data");
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(hair));
+        TestContext.Progress.WriteLine($"hair {hair}: flags {part.EditFlags}, sliders {part.SliderCount}, positions {part.Positions.Count}");
+        var (r, me, cust) = CustomizeShop(hair, EquipSlot.HR, BeautyShopDialogController.KindHair);
+
+        var shown = ItemColoringPayload.BuildBeautyItem(cust, hair, 2, 0, tables);
+        Assert.That(shown["optionflag"], Is.EqualTo(part.EditFlags));
+        var option = (IDictionary<string, object>)shown["option"];
+        Assert.That(((List<object>)option["posdata"]).Count, Is.EqualTo(part.Positions.Count));
+
+        Assert.That(r.C.OnCallback("OnChangePosition", new object[] { 1 }), Is.True);
+        var app = me.Equips.Single(e => e.Slot == EquipSlot.HR).Appearance;
+        var p = part.PonyCustoms[0][1];
+        Assert.That(new[] { app[1], app[2], app[3], app[4], app[5], app[6] },
+            Is.EqualTo(new[] { p.Position.X, p.Position.Y, p.Position.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z }), "pony part 0 at preset 1");
+        Assert.That(part.Selected(app), Is.EqualTo(1));
+        var pos = (List<object>)((IDictionary<string, object>)ItemColoringPayload.BuildBeautyItem(cust, hair, 2, 0, tables)["option"])["posdata"];
+        Assert.That(((IDictionary<string, object>)pos[1])["selected"], Is.EqualTo(1), "the picker shows preset 1 selected");
+        Assert.That(cust.IsEditItemAppearanceChanged, Is.True);
+
+        if ((part.EditFlags & 3) != 0)
+        {
+            var range = part.RangeAt(0);
+            float mid = (range.Min + range.Max) / 2 + (range.Max - range.Min) / 4;
+            Assert.That(r.C.OnCallback("OnChangeSize", new object[] { 0, (double)mid }), Is.True);
+            float want = range.Reverse ? range.Max - mid + range.Min : mid;
+            Assert.That(me.Equips.Single(e => e.Slot == EquipSlot.HR).Appearance[0], Is.EqualTo(want).Within(1e-4));
+        }
+    }
+
+    /// <summary>The makeup controller of a face decal (CMakeupController): ShowItem's option carries the angle and the position
+    /// list; OnChangeDegree keeps the angle in radians, OnChangePosition moves the decal to the preset's x and y.</summary>
+    [Test, GameData]
+    public void TheDecalControllerPickersSetTheWornDecalsAngleAndPlace()
+    {
+        var tables = new Rig(load: false).Model.Tables;
+        int decal = FindCustomizable(tables, 10300001, 10309999, ItemCustomizeModel.Kind.Decal, 0, m => m.EditFlags != 0);
+        if (decal == 0) decal = FindCustomizable(tables, 10400001, 10409999, ItemCustomizeModel.Kind.Decal, 0, m => m.EditFlags != 0);
+        Assert.That(decal, Is.Not.Zero, "no face decal with a controller flag in the data");
+        var part = tables.ItemModels.CustomizeFor(tables.Items.Get(decal));
+        TestContext.Progress.WriteLine($"decal {decal}: flags {part.EditFlags}, positions {part.Positions.Count}");
+        var (r, me, cust) = CustomizeShop(decal, EquipSlot.FD, 2);
+
+        var shown = ItemColoringPayload.BuildBeautyItem(cust, decal, 2, 0, tables);
+        Assert.That(shown["optionflag"], Is.EqualTo(part.EditFlags));
+        var option = (IDictionary<string, object>)shown["option"];
+        float[] App() => me.Equips.Single(e => e.Slot == EquipSlot.FD).Appearance;
+        if ((part.EditFlags & 4) != 0)
+        {
+            Assert.That(option.ContainsKey("degreedata"), Is.True);
+            Assert.That(r.C.OnCallback("OnChangeDegree", new object[] { 90 }), Is.True);
+            Assert.That(App()[3], Is.EqualTo(MathF.PI / 2).Within(1e-4), "the angle kept in radians");
+            var deg = (IDictionary<string, object>)((IDictionary<string, object>)ItemColoringPayload.BuildBeautyItem(cust, decal, 2, 0, tables)["option"])["degreedata"];
+            Assert.That((double)deg["cur"], Is.EqualTo(90).Within(1e-3));
+        }
+        if ((part.EditFlags & 8) != 0 && part.Positions.Count >= 2)
+        {
+            Assert.That(r.C.OnCallback("OnChangePosition", new object[] { 1 }), Is.True);
+            Assert.That((App()[0], App()[1]), Is.EqualTo((part.Positions[1].Position.X, part.Positions[1].Position.Y)));
+        }
+        if ((part.EditFlags & 3) != 0)
+        {
+            var range = part.RangeAt(0);
+            float v = range.Min + (range.Max - range.Min) * 0.75f;
+            Assert.That(r.C.OnCallback("OnChangeSize", new object[] { 0, (double)v }), Is.True);
+            Assert.That(App()[2], Is.EqualTo(range.Reverse ? range.Max - v + range.Min : v).Within(1e-4));
+        }
+        Assert.That(cust.IsEditItemAppearanceChanged, Is.True);
+    }
 }

@@ -190,6 +190,9 @@ public sealed class ItemModelTable
     readonly ConcurrentDictionary<int, bool> kmsFiles = new();
     readonly ConcurrentDictionary<int, Model> presetModels = new();
     readonly ConcurrentDictionary<int, IReadOnlyList<Asset>> presetAssets = new();
+    // the item controllers (ItemCustomizeModel), by preset; filled the same way, a KMS file's rows parsed once
+    readonly ConcurrentDictionary<int, Dictionary<int, ItemCustomizeModel>> customizeFiles = new();
+    readonly ConcurrentDictionary<int, ItemCustomizeModel> presetCustomizes = new();
 
     bool KmsFile(int file)
     {
@@ -229,6 +232,37 @@ public sealed class ItemModelTable
         if (!assetFiles.TryGetValue(file, out var byId))
             lock (fill) byId = assetFiles.GetOrAdd(file, LoadAssets);
         return byId.TryGetValue(preset, out var list) ? list : Array.Empty<Asset>();
+    }
+
+    /// <summary>The item controller of a preset's model (<see cref="ItemCustomizeModel.Read"/>), <see cref="ItemCustomizeModel.None"/>
+    /// when unknown.</summary>
+    public ItemCustomizeModel GetCustomize(int preset)
+    {
+        int file = (int)((uint)preset / 100000);
+        if (packs != null && !KmsFile(file))
+        {
+            if (presetCustomizes.TryGetValue(preset, out var pc)) return pc;
+            lock (fill)
+                return presetCustomizes.GetOrAdd(preset, p => ItemCustomizeModel.Read(PerFileTable.ItemModel(packs, (uint)p)));
+        }
+        if (!customizeFiles.TryGetValue(file, out var byId))
+            lock (fill) byId = customizeFiles.GetOrAdd(file, LoadCustomizes);
+        return byId.TryGetValue(preset, out var c) ? c : ItemCustomizeModel.None;
+    }
+
+    /// <summary>The item controller of an item's model preset; <see cref="ItemCustomizeModel.None"/> without one.</summary>
+    public ItemCustomizeModel CustomizeFor(ItemData d) => d == null || d.ItemPreset == 0 ? ItemCustomizeModel.None : GetCustomize(d.ItemPreset);
+
+    Dictionary<int, ItemCustomizeModel> LoadCustomizes(int file)
+    {
+        var byId = new Dictionary<int, ItemCustomizeModel>();
+        string path = $"itemmodel/{file}.xml";
+        if (packs == null) return byId;
+        var doc = PerFileTable.Choose(packs.Exists("Xml", path), () => GameStrings.Parse(packs.Read("Xml", path)), () => PerFileTable.ItemModels(packs, file));
+        if (doc == null) return byId;
+        foreach (var e in doc.Root.Elements("ItemModel"))
+            byId[ItemData.Atoi((string)e.Attribute("id") ?? "0")] = ItemCustomizeModel.Read(e);
+        return byId;
     }
 
     Dictionary<int, Model> Load(int file)

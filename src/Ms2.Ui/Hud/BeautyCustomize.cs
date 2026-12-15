@@ -1,6 +1,7 @@
 using Maple2.PacketLib.Tools;
 using Ms2.Net.Packets;
 using Ms2.Net.Wire;
+using Ms2.Ui.Items;
 
 namespace Ms2.Ui.Hud;
 
@@ -45,7 +46,8 @@ public interface IBeautyAvatar
 /// two-slot item tests (FUN_14053d2b0, FUN_14053d460), the item's slot by id (FUN_141420f10), the avatar colour item test
 /// (IsAvatarColorItem) and a new item of an id (CItem::FUN_140523c40) are host-set (<see cref="IsTopBottom"/>,
 /// <see cref="IsTwoHanded"/>, <see cref="SlotOfId"/>, <see cref="IsAvatarColorId"/>, <see cref="NewItem"/>); a path that needs one
-/// does nothing without it. The item controllers of EditItems (morph and drag: FUN_1414131e0), the palette colour tables
+/// does nothing without it. The item controllers' sets of the size, angle and position pickers are <see cref="ReshapeEditItem"/>
+/// (with <see cref="ItemCustomizeModel"/>); their avatar drag (FUN_1414131e0's controllers' update), the palette colour tables
 /// (ApplyColor, ApplyPalette) and the hidden-slot tag effects are not ported.</para>
 /// </summary>
 public sealed class BeautyCustomize : IBeautyCustomize
@@ -397,7 +399,7 @@ public sealed class BeautyCustomize : IBeautyCustomize
 
     // ---- EditItems ----
 
-    /// <summary>EditItems::Select @0x140ccb340: the worn item becomes the edit item (a copy of it); the item controller is STILL-OPEN.</summary>
+    /// <summary>EditItems::Select @0x140ccb340: the worn item becomes the edit item (a copy of it); its controller's pickers act on the worn item (<see cref="ReshapeEditItem"/>).</summary>
     void Select(EquipItem worn)
     {
         if (worn != null)
@@ -440,6 +442,23 @@ public sealed class BeautyCustomize : IBeautyCustomize
         return true;
     }
 
+    /// <summary>
+    /// The item controller's set on the edit item (CItemCustomizeController, Customize::FUN_140cd1a30): the controller writes the
+    /// worn item's CHairExtraData / CDecalExtraData and the avatar redraws it; here the worn edit item is copied, its appearance
+    /// changed by <paramref name="edit"/> and put on, which replaces it in its slot (as <see cref="DyeWorn"/> does for a dye), so
+    /// the change shows as modified (GetModified's appearance compare) and a commit sends it.
+    /// </summary>
+    public bool ReshapeEditItem(Func<float[], bool> edit)
+    {
+        var cur = WornEditItem();
+        if (cur == null || edit == null) return false;
+        var c = pc.Clone(cur);
+        c.Appearance = (float[])(c.Appearance ?? Array.Empty<float>()).Clone();
+        if (!edit(c.Appearance)) return false;
+        pc.Equip(c);
+        return true;
+    }
+
     /// <summary>The worn item of the uid when it differs from its copy (Equipment::GetModified(uid), customize.cpp:1253), else null.</summary>
     public EquipItem GetModifiedByUid(long uid) => GetModified().TryGetValue(uid, out var i) ? i : null;
 
@@ -458,9 +477,9 @@ public sealed class BeautyCustomize : IBeautyCustomize
     public int EditItemId => editItem != null ? editItem.Id : editDataId;
     /// <summary>Customize::GetEditItemUid @0x140cd1980.</summary>
     public long EditItemUid => editItem?.Uid ?? 0;
-    /// <summary>Customize::IsDragging @0x140cd27f0: the item controller's drag; STILL-OPEN (no controller), so never.</summary>
+    /// <summary>Customize::IsDragging @0x140cd27f0: the item controller's drag; STILL-OPEN (the drag is not ported), so never.</summary>
     public bool IsDragging => false;
-    /// <summary>Customize::UpdateEditItems @0x140cd1bf0: EditItems::Update only drives the item controller (STILL-OPEN), so it does nothing.</summary>
+    /// <summary>Customize::UpdateEditItems @0x140cd1bf0: EditItems::Update only drives the item controller's drag (STILL-OPEN), so it does nothing.</summary>
     public void UpdateEditItems() { }
 
     // ---- Customize ----
