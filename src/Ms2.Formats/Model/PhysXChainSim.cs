@@ -139,6 +139,7 @@ public sealed class PhysXChainSim
     }
 
     readonly PhysXChainBody[] b;
+    // perr: the joint point's error left by the last projection, as the point block's bias velocity (error * PointBias / MaxStep)
     readonly Vector3[] pivot, tip, com, vel, ang, kinPos, kinPrevPos, rc, rp, perr;
     readonly Quaternion[] rot, kinRot, kinPrevRot;
     readonly float[] invMass;
@@ -369,7 +370,7 @@ public sealed class PhysXChainSim
                 if (b[i].Kinematic) continue;
                 int p = b[i].Parent;
                 bool pd = !b[p].Kinematic;
-                var dv = vel[i] + Vector3.Cross(ang[i], rc[i]) - vel[p] - Vector3.Cross(ang[p], rp[i]) + perr[i] * (PointBias / h);
+                var dv = vel[i] + Vector3.Cross(ang[i], rc[i]) - vel[p] - Vector3.Cross(ang[p], rp[i]) + perr[i];
                 var imp = -kInv[i].Mul(dv);
                 vel[i] += imp * invMass[i];
                 ang[i] += invInertia[i].Mul(Vector3.Cross(rc[i], imp));
@@ -510,10 +511,15 @@ public sealed class PhysXChainSim
     {
         var body = b[i];
         int mode = body.ProjectionMode;
-        pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
         int p = body.Parent;
         var anchor = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
-        if (mode != 1 && mode != 2) { perr[i] = pivot[i] - anchor; Place(i); return; }
+        if (mode != 1 && mode != 2)
+        {
+            pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
+            perr[i] = (pivot[i] - anchor) * (PointBias / MaxStep);
+            Place(i);
+            return;
+        }
         if (mode == 1)
         {
             Relative(i, out var frame, out float ty, out float tz, out float twist);
@@ -540,31 +546,44 @@ public sealed class PhysXChainSim
             }
             if (changed)
             {
-                float a = body.ProjectionAngle > 0 ? body.ProjectionAngle : 0;   // a negative (or NaN) angle is 0, never a cut into the range
-                // each degree of freedom's excess cut back to the angle: a cone's swing along its own direction, a locked
-                // swing axis and the twist each on their own
-                if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
+                float a = body.ProjectionAngle;
+                if (a > 0)   // with 0 (most joints; a negative or NaN angle counts as 0) the turn stays on the limits
                 {
-                    float sl0 = MathF.Sqrt(ty0 * ty0 + tz0 * tz0), sl = MathF.Sqrt(ty * ty + tz * tz);
-                    float th0 = 4 * MathF.Atan(sl0), th = 4 * MathF.Atan(sl);
-                    if (th0 - th > a && sl0 > 1e-9f) { float k = MathF.Tan((th + a) / 4) / sl0; ty = ty0 * k; tz = tz0 * k; }
-                    else { ty = ty0; tz = tz0; }
+                    // each degree of freedom's excess cut back to the angle: a cone's swing along its own direction, a
+                    // locked swing axis and the twist each on their own
+                    if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
+                    {
+                        float sl0 = MathF.Sqrt(ty0 * ty0 + tz0 * tz0), sl = MathF.Sqrt(ty * ty + tz * tz);
+                        float th0 = 4 * MathF.Atan(sl0), th = 4 * MathF.Atan(sl);
+                        if (th0 - th > a && sl0 > 1e-9f) { float k = MathF.Tan((th + a) / 4) / sl0; ty = ty0 * k; tz = tz0 * k; }
+                        else { ty = ty0; tz = tz0; }
+                    }
+                    else
+                    {
+                        ty = Cut(ty0, ty, a);
+                        tz = Cut(tz0, tz, a);
+                    }
+                    if (MathF.Abs(tw0 - twist) > a) twist += MathF.CopySign(a, tw0 - twist); else twist = tw0;
                 }
-                else
-                {
-                    ty = Cut(ty0, ty, a);
-                    tz = Cut(tz0, tz, a);
-                }
-                if (MathF.Abs(tw0 - twist) > a) twist += MathF.CopySign(a, tw0 - twist); else twist = tw0;
                 var rel = Rel(ty, tz, twist);
                 rot[i] = Quaternion.Normalize(frame * rel * Quaternion.Conjugate(body.ChildFrame));
-                pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
             }
         }
+        float d = body.ProjectionDistance;
+        if (!(d > 0))
+        {
+            // 0 (most joints; a negative or NaN distance counts as 0): the pivot sits on the anchor, no error is left
+            pivot[i] = anchor;
+            perr[i] = Vector3.Zero;
+            Place(i);
+            return;
+        }
+        pivot[i] = com[i] - Vector3.Transform(comLocal[i] * scale, rot[i]);
         var e = pivot[i] - anchor;
-        float d = (body.ProjectionDistance > 0 ? body.ProjectionDistance : 0) * scale, el = e.Length();   // a negative distance is 0
+        float el = e.Length();
+        d *= scale;
         if (el > d) pivot[i] = anchor + e * (d / el);
-        perr[i] = pivot[i] - anchor;
+        perr[i] = (pivot[i] - anchor) * (PointBias / MaxStep);   // the point block's bias velocity, the same every iteration
         Place(i);
     }
 
