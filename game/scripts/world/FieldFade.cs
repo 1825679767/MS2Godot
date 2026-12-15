@@ -53,7 +53,7 @@ namespace Ms2Godot.World;
 /// A skinned mesh's node is placed at its file pose under the skeleton (ModelMesh.BoundToRoot), as for its alpha key.
 ///
 /// The targets are the entities whose map Transparency is set (the region list made at the scene add); a new fade reads the
-/// entity's Transparency as set now (Apply, bgtransparencymgr.cpp:497-498, <see cref="LiveTransparency"/>), so a broken
+/// entity's Transparency as set now (Apply, bgtransparencymgr.cpp:498-500, <see cref="LiveTransparency"/>), so a broken
 /// vibrate object, which has it off (entityvibrator.cpp:168-171), starts none until its return; a fade already running goes on.
 ///
 /// The camera option's background transparency switch is the user flags (<see cref="SetUserFlags"/>): off, the test stops
@@ -818,7 +818,7 @@ public partial class FieldFade : Node
         foreach (var t in hit)
         {
             if (fadeOut.ContainsKey(t) || fadeIn.ContainsKey(t)) continue;
-            // a new fade reads the entity's Transparency (0x9004569a) as set now (bgtransparencymgr.cpp:497-498): a broken
+            // a new fade reads the entity's Transparency (0x9004569a) as set now (bgtransparencymgr.cpp:498-500): a broken
             // vibrate object has it off (entityvibrator.cpp:168-171) until its return; a fade already running goes on
             if (LiveTransparency?.Invoke(t.Entity) == false) continue;
             // the alpha floor is property 0x188f01c1, which no flat model carries, so it stays 0.3
