@@ -1498,7 +1498,8 @@ public sealed partial class NpcLayer
     /// origin and still tests it (CNpc::vfunc_50 :2163-2172 poses only a box whose root and node are found;
     /// CBaseCollision::Detect, basecollision.cpp:259-284), so the npc could not be hit at all; the body box stands for them
     /// here (a placeholder is ours alone). The server boxes (m_arrE88, the all-anchors pick) are reached only by a magic with
-    /// m_n534, which none here makes (<see cref="Ms2.Ui.Skills.SkillHit"/>'s pick notes).
+    /// m_n534, which no area pick here makes (<see cref="Ms2.Ui.Skills.SkillHit"/>'s pick notes; link magics carry their own
+    /// m_n534 note in <see cref="Ms2.Ui.Hud.LinkMagics"/>).
     /// Ground is the npc's ground point (PCBase::FUN_141678710, <see cref="Ms2.Net.Replay.NpcGroundPoint"/>), the one a
     /// cube-path magic aims at.
     /// A dead npc in its dead state 0xc whose row has &lt;corpse hitAble&gt; (FUN_1410930a0) is hit by its corpse box
@@ -1880,12 +1881,14 @@ public sealed partial class NpcLayer
         if (!inst.TryGetValue(id, out var i)) return false;
         var row = table.Find(i.NpcId);
         bool cast = kind == NpcHitKind.Cast;
-        if (row != null && row.IsBoss && owner == Ms2.Ui.Skills.HitOwner.Pc && byLocalPlayer) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1853, :1919, :1971): nOwnerRel 1, MyPC's hit only
+        // nOwnerRel 1 (FUN_141bd19d0, :1846): the own PC's hit or the own ridee's (Ridee::vfunc_58 takes its rider's kind)
+        bool ownRel = Ms2.Ui.Skills.CombatVoice.ObjectKind(owner, byLocalPlayer, ownerBoss) == 1;
+        if (row != null && row.IsBoss && ownRel) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1851, :1919, :1971)
         if (kind != NpcHitKind.Dot && totalDamage < 0) { PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
-        if (cast && row != null && totalDamage < 0 && byLocalPlayer) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
-        if (cast && row != null && totalDamage < 0 && byLocalPlayer && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
+        if (cast && row != null && totalDamage < 0 && ownRel) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        if (cast && row != null && totalDamage < 0 && ownRel && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
         bool armed = cast && row != null
-            && i.Vibrate.OnHit(Now, totalDamage, byLocalPlayer, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
+            && i.Vibrate.OnHit(Now, totalDamage, ownRel, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
         if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {

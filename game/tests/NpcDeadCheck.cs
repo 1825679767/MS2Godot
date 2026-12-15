@@ -132,6 +132,13 @@ public partial class NpcDeadCheck : Node3D
         Check(npcs.ColorBoostOf(21) == 1, $"another's hit boosted the npc ({npcs.ColorBoostOf(21)})");
         npcs.Process(0.2f);
         Check(npcs.ColorBoostOf(20) == 1 && BodyBoost(20) == 1, $"boost {npcs.ColorBoostOf(20)}, body {BodyBoost(20)} after it ran out");
+        // nOwnerRel 1 is the own PC's hit or its own ridee's (vfunc_33 :1846-1871; Ridee::vfunc_58 takes its rider's kind):
+        // the own ridee's cast boosts the npc as the own PC's does
+        npcs.Add(new NpcAddedEvent(0, WithHp(22, 100)));
+        npcs.Hit(22, NpcHitKind.Cast, -10, false, HitOwner.OwnRidee, SkillAttackDamage.None);
+        npcs.Process(0);
+        Check(npcs.ColorBoostOf(22) == 1 + scale, $"boost {npcs.ColorBoostOf(22)} after the own ridee's hit, not {1 + scale}");
+        npcs.Process(0.2f);
         // the damage and dead effects on the first row with a dead effect (a body without a model plays them too); the data
         // gives no npc a damageEffect, so this table's row takes one
         var played = new System.Collections.Generic.List<(int, string)>();
@@ -203,6 +210,12 @@ public partial class NpcDeadCheck : Node3D
                     && Mathf.IsEqualApprox(sounds[1].vol, npcVol) && sounds[2].atk == 1 && sounds[2].def == def && sounds[2].rel == 0
                     && Mathf.IsEqualApprox(sounds[2].vol, noneVol),
                 $"hit sounds [{string.Join(", ", sounds)}], not an npc owner's cast (relation 5) and a boss owner's (6) at {npcVol} and an ownerless splash (0) at {noneVol}");
+            // the own ridee's cast: its id is not the player's, so it plays, at relation 1 and the own volume
+            sounds.Clear();
+            npcs.Hit(40, NpcHitKind.Cast, -10, false, HitOwner.OwnRidee, SkillAttackDamage.None);
+            float ownVol = NpcHitSound.Volume(1, constants);
+            Check(sounds.Count == 1 && sounds[0].rel == 1 && Mathf.IsEqualApprox(sounds[0].vol, ownVol),
+                $"the own ridee's hit sounds [{string.Join(", ", sounds)}], not one at relation 1 and {ownVol}");
         }
         // the corpse (CNpc::vfunc_125 :2136-2143, vfunc_50 :2180-2197, StateDeadNPC vfunc_4/5/6): the first box row with a
         // hittable corpse, a corpse rotation list and a model whose death sequence has a corpse damage sequence

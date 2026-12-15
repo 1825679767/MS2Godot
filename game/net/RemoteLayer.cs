@@ -1871,9 +1871,12 @@ public sealed partial class RemoteLayer : Node3D
                     // owner's kind, NpcHitSound.Owner): a PC, an npc, a pet (kind 2 for the own PC's, else 4), a ridee (its
                     // rider's kind). The other PCBase objects that are neither are no owner a server can name: a CGuideObject
                     // takes its owner PC's id (CGuideObject::vfunc_124, cubecraft_1.cpp:366), so the id finds the PC.
-                    var owner = Ms2.Ui.Skills.NpcHitSound.Owner(byLocal || users.ContainsKey(dmg.Damage.OwnerId),
-                        npcs.Contains(dmg.Damage.OwnerId), npcs.PetOwnerOrNone(dmg.Damage.OwnerId), RiderOf(dmg.Damage.OwnerId),
-                        Tracker.SelfObjectId);
+                    // each lookup only when the ones before it found nothing (Owner reads petOwner only for an npc, rider only
+                    // for neither)
+                    bool ownerPc = byLocal || users.ContainsKey(dmg.Damage.OwnerId);
+                    bool ownerNpc = !ownerPc && npcs.Contains(dmg.Damage.OwnerId);
+                    var owner = Ms2.Ui.Skills.NpcHitSound.Owner(ownerPc, ownerNpc, ownerNpc ? npcs.PetOwnerOrNone(dmg.Damage.OwnerId) : -1,
+                        ownerPc || ownerNpc ? -1 : RiderOf(dmg.Damage.OwnerId), Tracker.SelfObjectId);
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
                     if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)
