@@ -1471,6 +1471,15 @@ public partial class LiveSession : Node
             if (guilds != null) return guilds;
             guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
             guilds.HeadGuildName += HeadGuildName;
+            // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
+            guilds.RecallMembers = () => RecallChecks.GuildMembersOutsideTutorial(guilds.Members, TutorialField);
+            guilds.CanRecall = count =>
+            {
+                if (RecallChecks.CanRecall(RecallFactsNow(), count, out int notice)) return true;
+                if (notice != 0) CommonBoxSink?.Invoke(notice);
+                return false;
+            };
+            guilds.CommonBox = id => CommonBoxSink?.Invoke(id);
             return guilds;
         }
     }

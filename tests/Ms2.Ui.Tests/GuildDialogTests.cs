@@ -155,6 +155,45 @@ public class GuildDialogTests
         "<guildBuff id=\"20000\" level=\"1\" requireLevel=\"2\" upgradeCost=\"0\" cost=\"1000\" duration=\"0\" cooltime=\"0\"/>" +
         "</ms2>";
 
+    /// <summary>FUN_1413b8fe0's recall skill (guildmanager.cpp:773-782): the members less the own one; none left shows box 0xb5c
+    /// and sends nothing; CanRecall(count) refusing sends nothing; passing sends Guild 0x5a with the skill id.</summary>
+    [Test]
+    public void TheRecallSkillCountsTheMembersAndAsksCanRecallBeforeTheSend()
+    {
+        var sent = new List<IOutPacket>();
+        var b = InGuild();
+        b.Send = sent.Add;
+        b.SkillTable = new Ms2.Formats.World.GuildSkillTable(System.Xml.Linq.XDocument.Parse("<ms2>" +
+            "<guildBuff id=\"30000\" level=\"1\" requireLevel=\"1\" upgradeCost=\"0\" cost=\"10\" duration=\"0\" cooltime=\"0\" functionName=\"recall\"/>" +
+            "</ms2>"));
+        b.LevelByExp = _ => 5;
+        b.ServerTime = () => 1000;
+        b.Info.Fund = 9999;
+        b.Info.Skills.Add(new GuildSkillState(30000, 1, 0));
+        var boxes = new List<int>();
+        var asked = new List<int>();
+        b.CommonBox = boxes.Add;
+
+        Assert.That(b.UseSkill(30000), Is.False, "no session: no members counted");
+        Assert.That((boxes.Single(), sent.Count), Is.EqualTo((RecallChecks.NoGuildMemberNotice, 0)));
+        boxes.Clear();
+
+        b.RecallMembers = () => 1;
+        b.CanRecall = n => { asked.Add(n); return true; };
+        Assert.That(b.UseSkill(30000), Is.False);
+        Assert.That((boxes.Single(), asked.Count, sent.Count), Is.EqualTo((RecallChecks.NoGuildMemberNotice, 0, 0)),
+            "only the own member: box 0xb5c before CanRecall");
+
+        b.RecallMembers = () => 3;
+        b.CanRecall = n => { asked.Add(n); return false; };
+        Assert.That(b.UseSkill(30000), Is.False);
+        Assert.That((asked.Single(), sent.Count), Is.EqualTo((2, 0)), "CanRecall gets the members less the own one");
+
+        b.CanRecall = n => { asked.Add(n); return true; };
+        Assert.That(b.UseSkill(30000), Is.True);
+        Assert.That(sent.Single(), Is.EqualTo(new GuildSkillUseRequest(30000)));
+    }
+
     /// <summary>OnGuildSkillUse / OnGuildMemberSkillUse / OnGuildSkillUpgrade (uiguilddialog.cpp): each callback opens a confirm box; only its yes sends.</summary>
     [Test]
     public void TheSkillCallbacksOpenConfirmBoxesAndOnlyYesSends()

@@ -713,9 +713,20 @@ public sealed class GuildBook
         return SendThrottled(new GuildNpcUpgradeRequest(kind), 0x72, 1000);
     }
 
+    /// <summary>CGuildInfo::FUN_1404d3400 for the recall skill: the online members outside a tutorial field
+    /// (<see cref="RecallChecks.GuildMembersOutsideTutorial"/>; the session sets it).</summary>
+    public Func<int> RecallMembers = () => 0;
+    /// <summary>CCashCallManager::CanRecall(count) with its refusal box (<see cref="RecallChecks.CanRecall"/>; the session sets it).
+    /// False without a session: no own pc.</summary>
+    public Func<int, bool> CanRecall = _ => false;
+    /// <summary>FUN_140d73bc0(id, 0, 0, ""): a box of the common string.</summary>
+    public Action<int> CommonBox;
+
     /// <summary>FUN_1413b8fe0 (@0x1413b8fe0, guildmanager.cpp:743): use a guild skill. A non-master gets common 0x416; the guild
-    /// level, the fund (the event fund for an event skill), the record and IsUsable follow. STILL-OPEN: the "recall" skill's member
-    /// count box (0xb5c) and CCashCallManager::CanRecall are not ported, so the recall skill is refused without a send.</summary>
+    /// level, the fund (the event fund for an event skill), the record and IsUsable follow. The "recall" skill (:773-782) counts
+    /// the members with CGuildInfo::FUN_1404d3400 (<see cref="RecallMembers"/>) less the own one: none left shows box 0xb5c
+    /// (FUN_140d73bc0(0xb5c, 0, 0, "")); then CCashCallManager::CanRecall(count) (<see cref="CanRecall"/>, which shows its own
+    /// box) must pass. Then Guild 0x5a with the skill id.</summary>
     public bool UseSkill(int id)
     {
         if (!InGuild) return false;
@@ -728,7 +739,12 @@ public sealed class GuildBook
             return NoticeKey(s.IsEvent ? "s_guild_err_not_enough_guild_event_fund" : "s_guild_err_not_enough_guild_fund");
         if (Info.Skills.FirstOrDefault(r => r.Id == id) is not { } rec) return false;
         if (!SkillUsable(rec)) return NoticeKey("s_guild_err_cannot_use_skill");
-        if (s.FunctionName == "recall") return false;
+        if (s.FunctionName == "recall")
+        {
+            int count = RecallMembers() - 1;
+            if (count <= 0) { CommonBox?.Invoke(RecallChecks.NoGuildMemberNotice); return false; }
+            if (!CanRecall(count)) return false;
+        }
         Send(new GuildSkillUseRequest(id));
         return true;
     }
