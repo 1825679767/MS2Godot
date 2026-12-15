@@ -528,7 +528,8 @@ public sealed class ItemPreviewController : UiController
             case "onavatarclickpose":
                 if (AvatarEvent != null && AvatarEvent(name, args)) return true;
                 if (Avatar == AvatarKind.Pet && PetAvatar != null) return PetAvatar.OnCallback(name, args);
-                return AvatarControl != null && AvatarControl.OnCallback(name, args);
+                if (AvatarControl == null) return false;
+                return Avatar == AvatarKind.Pc ? AvatarControl.OnPcCallback(name, args) : AvatarControl.OnCallback(name, args);
             default:
                 return base.OnCallback(name, args);
         }

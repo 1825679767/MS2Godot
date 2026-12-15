@@ -118,6 +118,8 @@ public sealed partial class AvatarView : Node
         control.Turned += av.Turn;
         control.Zoom += av.StartZoom;
         control.CameraReset += av.ResetZoom;
+        control.PoseChanged += av.SetPose;               // UIAvatarPC::vfunc_27's OnAvatarClickPose / OnAvatarSkinColor
+        control.SkinColorChanged += av.SetSkinColor;
         if (other == null && Ms2Godot.Net.LiveSession.Active && Ms2Godot.Net.LiveSession.Instance.Me is { } me)
         {
             av.me = me;
@@ -505,5 +507,7 @@ public sealed partial class AvatarView : Node
         control.Turned -= Turn;
         control.Zoom -= StartZoom;
         control.CameraReset -= ResetZoom;
+        control.PoseChanged -= SetPose;
+        control.SkinColorChanged -= SetSkinColor;
     }
 }

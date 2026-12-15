@@ -70,12 +70,13 @@ public sealed partial class ShopController
     }
 
     /// <summary>
-    /// The shop's avatar events (vfunc_28 @0x141af5730): the mouse calls go to the avatar's control; "OnUnEquip" is the icon
-    /// container's own event and is handled with the other shop calls.
+    /// The shop's avatar events (vfunc_28 @0x141af5730): the avatar's calls go to the preview's UIAvatarPC (vfunc_27 @0x1418bac20: the
+    /// mouse, then OnAvatarSkinColor and the pose list's OnAvatarClickPose); "OnUnEquip" is the icon container's own event and is
+    /// handled with the other shop calls.
     /// </summary>
     bool AvatarCallback(string name, object[] args) =>
         Avatar != null && name.StartsWith("OnAvatar", StringComparison.OrdinalIgnoreCase)
-        && Avatar.OnCallback(name, args ?? Array.Empty<object>());
+        && Avatar.OnPcCallback(name, args ?? Array.Empty<object>());
 
     /// <summary>The list changed through InitWithItems / FUN_140d3fa30 / ResetAvatarOutfit (vfunc_25 @0x141af8070): FUN_140d3d0d0 then
     /// UnEquipAll and AddPreviewIcon per item. TryOnItem and Unequip change the icons themselves.</summary>

@@ -121,6 +121,46 @@ public class ItemPreviewTests
         Assert.That(r.C.Source, Is.Null);
     }
 
+    /// <summary>
+    /// The pose list initData shows for a worn item (m_actionList: AvatarController.buildActionList's m_pose01-03 in one ButtonGroup) sends
+    /// OnAvatarClickPose with the group's selectedIndex; vfunc_28 hands it to the preview's avatar (ItemPreview::OnAvatarEvent
+    /// @0x140d3d580), a UIAvatarPC, whose vfunc_27 (@0x1418bac20) runs SetPose (@0x1418bd860): the start angle again, the pose played.
+    /// </summary>
+    [GameData]
+    [Test]
+    public void APoseButtonPlaysItsPoseAndTurnsTheAvatarBack()
+    {
+        var r = new Rig();
+        Assert.That(r.C.Open(r.Model, r.Item, 1), Is.True);
+        var (host, rt) = Load(r);
+        Assert.That(ActionListShown(host), Is.True);
+        var a = r.C.AvatarControl;
+        Assert.That(a, Is.Not.Null);
+        var poses = new List<int>();
+        a.PoseChanged += poses.Add;
+        float start = a.Angle.Z;
+        a.MouseDown(1);
+        a.MouseMove(100, 0, 1);
+        Assert.That(a.Angle.Z, Is.Not.EqualTo(start).Within(1e-3));
+        var p = host.Player;
+        var list = host.Child("m_actionList") as AsDisplayObject;
+        Assert.That(list, Is.Not.Null);
+        foreach (var (name, index) in new[] { ("m_pose02", 1), ("m_pose03", 2), ("m_pose01", 0) })
+        {
+            var button = host.FindNamed(name, list);
+            Assert.That(button, Is.Not.Null, name);
+            var b = button.GetBounds(null);
+            p.MouseMove(b.X + b.W / 2, b.Y + b.H / 2);
+            p.MouseButton(true);
+            p.MouseButton(false);
+            for (int i = 0; i < 3; i++) p.Tick();
+            Assert.That(poses.LastOrDefault(-1), Is.EqualTo(index), name);
+        }
+        Assert.That(poses, Is.EqualTo(new[] { 1, 2, 0 }));
+        Assert.That(a.Angle, Is.EqualTo((0f, 0f, AvatarControl.PlayerStartZ)), "FUN_1418ba340: the PC preset FUN_141b48480(1, 0)");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     [Test]
     public void OnlyTheAvatarEventsTheClientAnswersReachTheHostAndAnyCaseWorks()
     {

@@ -328,6 +328,39 @@ public class ShopAvatarTests
 
     [Test]
     [GameData]
+    public void TheGachaPoseButtonsPlayAPoseAndTurnTheAvatarBack()
+    {
+        Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, true);
+        var a = c.Avatar;
+        Assert.That(a, Is.Not.Null);
+        var poses = new List<int>();
+        a.PoseChanged += poses.Add;
+        c.OnCallback("OnAvatarMouseDown", new object[] { 1 });
+        c.OnCallback("OnAvatarMouseMove", new object[] { 40, 0, 1 });
+        Assert.That(a.Angle.Z, Is.Not.EqualTo(AvatarControl.PlayerStartZ).Within(1e-3));
+        var list = h.FindNamed("m_actionList");
+        Assert.That(list?.IsVisible, Is.True, "shown with the avatar and no preview item");
+        Assert.That(list, Is.Not.Null, "ShopDialogGacha.initAvatarData: buildActionList(m_actionList)");
+        var p = h.Player;
+        foreach (var (name, index) in new[] { ("m_pose03", 2), ("m_pose02", 1) })
+        {
+            var button = h.FindNamed(name, list);
+            Assert.That(button, Is.Not.Null, name);
+            var b = button.GetBounds(null);
+            p.MouseMove(b.X + b.W / 2, b.Y + b.H / 2);
+            p.MouseButton(true);
+            p.MouseButton(false);
+            for (int i = 0; i < 3; i++) p.Tick();
+            Assert.That(poses.LastOrDefault(-1), Is.EqualTo(index), "OnAvatarClickPose from " + name);
+        }
+        Assert.That((a.Pose, a.Angle), Is.EqualTo((1, (0f, 0f, AvatarControl.PlayerStartZ))), "UIAvatarPC::SetPose: the PC preset again");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void TheMainItemsAreTheAvatarsFirstOutfitAndTheButtonsChangeIt()
     {
         Packs();

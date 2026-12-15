@@ -92,6 +92,7 @@ public sealed class AvatarControl
     float ax, ay, az;           // m_kAngle: the angle when the drag started
     float bx, by, bz;           // m_kAngleBase: the avatar's angle
     float sx, sy, sz;           // the angles the control started from (or was last faced to)
+    readonly float hx, hy, hz;  // the angles the control was created with (Face leaves them): the preview kind's preset
 
     /// <summary>The avatar's angles to start from (the facing the copy of the player is created with).</summary>
     public AvatarControl(AvatarRotateLimit limit, float x, float y, float z)
@@ -100,6 +101,7 @@ public sealed class AvatarControl
         bx = x; by = y; bz = z;
         ax = x; ay = y; az = z;
         sx = x; sy = y; sz = z;
+        hx = x; hy = y; hz = z;
     }
 
     /// <summary>Raised by <see cref="ResetCamera"/>: the view puts its zoom back to the start.</summary>
@@ -226,6 +228,57 @@ public sealed class AvatarControl
         }
         return false;
     }
+
+    /// <summary>m_nPose: the pose the movie's pose list last picked (SetPose keeps a negative one too).</summary>
+    public int Pose { get; private set; }
+
+    /// <summary>Raised by <see cref="SetPose"/> with a pose of 0 or more (SetPoseIndex @0x1418bcd20 returns on a
+    /// negative one): the view plays it (ApplyPose @0x1418bcd80).</summary>
+    public event Action<int> PoseChanged;
+
+    /// <summary>Raised by OnAvatarSkinColor with the two packed colours (FUN_1418bca10 @0x1418bca10).</summary>
+    public event Action<uint, uint> SkinColorChanged;
+
+    /// <summary>
+    /// UIAvatarPC::vfunc_27 (@0x1418bac20, uiavatarbase.cpp:986-1012): the base's <see cref="OnCallback"/> first, then
+    /// OnAvatarSkinColor (two PopUInt colours to FUN_1418bca10) and OnAvatarClickPose (PopInt to <see cref="SetPose"/>),
+    /// both handled even without arguments; false for any other name.
+    /// </summary>
+    public bool OnPcCallback(string name, IReadOnlyList<object> args)
+    {
+        if (OnCallback(name, args)) return true;
+        if (name.Equals("OnAvatarSkinColor", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Count > 0) SkinColorChanged?.Invoke(UInt(args[0]), args.Count > 1 ? UInt(args[1]) : 0u);
+            return true;
+        }
+        if (name.Equals("OnAvatarClickPose", StringComparison.OrdinalIgnoreCase))
+        {
+            if (args.Count > 0) SetPose(Int(args[0]));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// UIAvatarPC::SetPose (@0x1418bd860, uiavatarbase.cpp:1683): FUN_1418ba340(0) (:825) turns the avatar back to its
+    /// preview kind's start angle (vfunc_19(FUN_141b48480(GetPreviewKind(kind), 0)), the zoom kept), SetPoseIndex plays a
+    /// pose of 0 or more, m_nPose is kept; the listener's vfunc_o178_3 is not overridden by the windows that take it.
+    /// </summary>
+    public void SetPose(int pose)
+    {
+        bx = ax = hx; by = ay = hy; bz = az = hz;   // the PC preset FUN_141b48480(1, 0) = 270, the angle PC controls are created with
+        Mode = 0;
+        Turned?.Invoke();
+        Pose = pose;
+        if (pose >= 0) PoseChanged?.Invoke(pose);
+    }
+
+    static uint UInt(object o) => o switch
+    {
+        uint u => u, int i => (uint)i, double d => (uint)(long)d, float f => (uint)(long)f, long l => (uint)l,
+        string s when uint.TryParse(s, out uint n) => n, _ => 0u,
+    };
 
     static int Int(object o) => o switch
     {
