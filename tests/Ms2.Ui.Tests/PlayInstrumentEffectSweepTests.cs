@@ -33,6 +33,7 @@ public class PlayInstrumentEffectSweepTests
             rows++;
             if (row.ReadyEffect.Length == 0) readyEmpty++;
             if (row.PlayEffect.Length == 0) playEmpty++;
+            if (row.ReadyEffect.Length > 0 || row.PlayEffect.Length > 0) TestContext.Out.WriteLine($"item {id} (instrument {d.InstrumentId}): ready '{row.ReadyEffect}', play '{row.PlayEffect}', expensive {row.IsExpensive}");
             foreach (string effect in new[] { row.ReadyEffect, row.PlayEffect })
                 if (effect.Length > 0 && !Resolves(effect)) unresolved.Add($"item {id}: row effect '{effect}' has no parts");
 

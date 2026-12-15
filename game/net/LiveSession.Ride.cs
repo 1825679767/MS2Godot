@@ -83,9 +83,14 @@ public partial class LiveSession
         p.RideEffectScope = () => remote?.KeptEffectScope;
         // the instrument state's effects on the own PC, object kind 1 (StatePlayInstrument::FUN_140ddfc00, START_MUSIC / STOP_MUSIC)
         p.PlayInstrumentFx.CommonResource = CommonEffectPath;
-        p.PlayInstrumentFx.Insert = path => PlayOwnEffect(path);
-        p.PlayInstrumentFx.Spawn = path => p.Visual != null ? SpawnKeptEffect(path, p.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
-        p.PlayInstrumentFx.Remove = StopKeptEffect;
+        p.PlayInstrumentFx.Insert = path => { if (LiveCheck) GD.Print($"live: instrument own insert {path}"); PlayOwnEffect(path); };
+        p.PlayInstrumentFx.Spawn = path =>
+        {
+            int h = p.Visual != null ? SpawnKeptEffect(path, p.Visual, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
+            if (LiveCheck) GD.Print($"live: instrument own keep {path} -> {h}");
+            return h;
+        };
+        p.PlayInstrumentFx.Remove = h => { if (LiveCheck) GD.Print($"live: instrument own stop {h}"); StopKeptEffect(h); };
         p.PlayInstrumentFx.Layer = () => remote?.KeptEffectScope;
         // the own mount sequence's effect keys (PCBase::TextKeyEvent on the Ridee, pcbase.cpp:1009-1031): at the mount, with
         // the own PC's kind (Ridee::vfunc_58, ridee.cpp:539-545)
