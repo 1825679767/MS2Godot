@@ -1297,7 +1297,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
                 o["rankingChannel"] = ChannelLine(r.Channel);
                 break;
             }
-            // 4 (fishing, FUN_141b60170) needs the fishing table: not ported
+            case 4:     // FUN_141b60170 (:2242): a field whose fishing spot suits the player's fishing mastery
+                if (Model.Tables.Fishing.Recommended((int)t.FieldId, Model.Player.FishingMastery)) o["recommendMap"] = 1;
+                break;
         }
         if (selected == t.FieldId) o["fieldSearchID"] = selected;
         return o;

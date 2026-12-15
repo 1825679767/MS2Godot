@@ -8,7 +8,7 @@ namespace Ms2.Ui;
 /// </summary>
 public sealed class FishingSpots
 {
-    sealed record Spot(uint MinMastery, List<int> Liquids);
+    sealed record Spot(uint MinMastery, uint MaxMastery, List<int> Liquids);
 
     readonly Dictionary<int, Spot> spots = new();
     /// <summary>m_mastery[1]: grade to the value it starts at, in grade order (CRBMap).</summary>
@@ -24,7 +24,7 @@ public sealed class FishingSpots
             var liquids = new List<int>();
             foreach (var l in ((string)e.Attribute("liquidType") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
                 if (HabitatId(l.Trim()) is var h && h != 8) liquids.Add(h);
-            if (id != 0) spots[id] = new Spot(UInt(e, "minMastery"), liquids);   // m_mapSpot.SetAt: a later row replaces
+            if (id != 0) spots[id] = new Spot(UInt(e, "minMastery"), UInt(e, "maxMastery"), liquids);   // m_mapSpot.SetAt: a later row replaces
         }
         foreach (var t in masteryXml?.Root?.Elements("mastery") ?? Enumerable.Empty<XElement>())
         {
@@ -83,6 +83,14 @@ public sealed class FishingSpots
         var text = common(mastery < spot.MinMastery ? "s_worldmap_tooltip_fishingspot_high" : "s_worldmap_tooltip_fishingspot_low");
         return string.IsNullOrEmpty(text) ? "" : Ms2.Quest.ClientFormat.Format(text, habitat, level);   // FUN_14028dee0
     }
+
+    /// <summary>
+    /// UIWorldMapDialog::FUN_141b60170 (@0x141b60170, uiworldmapdialog.cpp:2242), the fishing tab's recommendMap: the field has a
+    /// spot (CFishingTable::GetSpot) and the player's fishing mastery (GetMastery(1)) lies within the spot's minMastery..maxMastery
+    /// (both ends included).
+    /// </summary>
+    public bool Recommended(int fieldId, uint mastery) =>
+        spots.TryGetValue(fieldId, out var spot) && mastery >= spot.MinMastery && mastery <= spot.MaxMastery;
 
     /// <summary>Common string 0xbba + n: s_fishing_grade_Lv{n} for n &gt; 0 (commonstringtable.cpp, ids 0xbbb on).</summary>
     public static string LevelKey(int n) => n > 0 ? "s_fishing_grade_Lv" + n : "s_err_ugcmap_nothing_to_export";

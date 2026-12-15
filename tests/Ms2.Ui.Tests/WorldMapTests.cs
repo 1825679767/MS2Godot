@@ -504,6 +504,28 @@ public partial class WorldMapTests
         Assert.That(spot, Is.Not.Empty, "CFishingManager::GetSpotDescription of Tria's spot");
     }
 
+    [Test]
+    [GameData]
+    public void TheFishingTabMarksTheFieldsWhoseSpotSuitsTheFishingMastery()
+    {
+        // UIWorldMapDialog::FUN_141b60170 (@0x141b60170, uiworldmapdialog.cpp:2242): mode 4 sets recommendMap when the field's
+        // fishing spot (Tria's: minMastery 0, maxMastery 79 in both tables) holds the player's GetMastery(1), ends included
+        var model = NewModel();
+        var (h, c, rt) = Load(model);
+        var tile = table.FindTile(Tria);
+        Assert.That(c.OnCallback("onRadioBtn", new object[] { 4 }), Is.True);
+        Assert.That(c.Mode, Is.EqualTo(4));
+        foreach (var (mastery, expected) in new[] { (0u, true), (79u, true), (80u, false), (640u, false) })
+        {
+            model.Player.FishingMastery = mastery;
+            Assert.That(c.AdditionalObject(tile).ContainsKey("recommendMap"), Is.EqualTo(expected), $"mastery {mastery}");
+        }
+        c.OnCallback("onRadioBtn", new object[] { 0 });
+        model.Player.FishingMastery = 0;
+        Assert.That(c.AdditionalObject(tile).ContainsKey("recommendMap"), Is.False, "only the fishing tab marks the spots");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
     // ---- the tooltip movie over the map (GFxManager::FindMovie(5), run once for the tests) -----------------------------
 
     static (TooltipController, UiHost) TipLayer()
