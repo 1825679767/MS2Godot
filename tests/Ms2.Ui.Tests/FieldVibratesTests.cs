@@ -36,9 +36,12 @@ public class FieldVibratesTests
         public float Random = 0.5f;
         /// <summary>Also log the CMIS actor's removal and making (off: the older tests' lines stay as they were).</summary>
         public bool Actors;
+        /// <summary>Also log the NifAsset sets.</summary>
+        public bool Models;
         public FieldVibrates Field(params FieldEntity[] e)
         {
             var v = new FieldVibrates { Random01 = () => Random, RandomBit = () => 1 };
+            if (Models) v.ModelSet = x => Lines.Add($"model {x.Name} {x.Asset}");
             if (Actors)
             {
                 v.ActorRemoved = x => Lines.Add($"remove {x.Name}");
@@ -151,6 +154,83 @@ public class FieldVibratesTests
         Assert.That(v.Apply(Cast("door", 0, mode: 2, flag: 2), 0, 0), Is.EqualTo(FieldVibrates.Outcome.Visibility));
         Assert.That(v.Apply(Cast("door", 0, mode: 2, flag: 1), 0, 0), Is.EqualTo(FieldVibrates.Outcome.Visibility));
         Assert.That(log.Lines, Is.EqualTo(new[] { "visible door False", "visible door True" }));
+    }
+
+    static readonly Dictionary<string, string> WoodFire = new() { ["wood"] = "fire.xml" };
+
+    /// <summary>The cast ctor (entityvibrator.cpp:186-215): the object's XmlFilePath effect, then the motion's effect for the
+    /// object's materialTag when the motion's tag map holds it; another material, or a motion without a map, plays only the
+    /// first. The shake plays them as a break does.</summary>
+    [Test]
+    public void TheMotionsEffectForTheObjectsMaterialPlaysAfterItsOwnEffect()
+    {
+        var log = new Log();
+        var v = log.Field(Entity("door", ("XmlFilePath", "own.xml"), ("materialTag", "wood")), Entity("bush", ("materialTag", "grass")),
+                          Entity("bare"));
+        Assert.That(v.Apply(Cast("door", 1000), 99, 1000, 0, WoodFire), Is.EqualTo(FieldVibrates.Outcome.Broke));
+        Assert.That(v.Apply(Cast("bush", 1000), 0, 1000, 0, WoodFire), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        Assert.That(v.Apply(Cast("bare", 1000), 0, 1000, 0, WoodFire), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "collide door False", "effect door 'own.xml'", "effect door 'fire.xml'",
+                                                  "effect bush ''", "effect bare ''" }));
+        log.Lines.Clear();
+        var w = log.Field(Entity("door", ("materialTag", "wood")));
+        Assert.That(w.Apply(Cast("door", 1000), 0, 1000), Is.EqualTo(FieldVibrates.Outcome.Shook));
+        Assert.That(log.Lines, Is.EqualTo(new[] { "effect door ''" }), "no tag map: no material effect");
+        log.Lines.Clear();
+        var x = log.Field(Entity("door", ("materialTag", "Wood")));
+        x.Apply(Cast("door", 1000), 0, 1000, 0, WoodFire);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "effect door ''" }), "the map's keys compare case-sensitively (CRBMap)");
+    }
+
+    [Test]
+    public void APacketHeldBeforeTheFieldKeepsItsTagEffects()
+    {
+        var log = new Log();
+        var v = log.Field();
+        v.Clear();
+        Assert.That(v.Apply(Cast("door", 1000), 0, 1000, 0, WoodFire), Is.EqualTo(FieldVibrates.Outcome.Held));
+        v.AttachField(new[] { Entity("door", ("materialTag", "wood")) }, 1000);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "effect door ''", "effect door 'fire.xml'" }));
+    }
+
+    static SkillLevelData Level(string tags) =>
+        new SkillDataTable(() => new[] { System.Xml.Linq.XDocument.Parse("<ms2><skill id=\"100\"><basic/><level value=\"1\">"
+            + "<motion sequenceName=\"A\" " + tags + "><attack point=\"Hit_01\" brokenOffence=\"80\" brokenForce=\"2\"/></motion>"
+            + "</level></skill></ms2>") }, (e, n, _) => e.Elements(n).ToList()).GetSkillData(100).GetLevelData(1);
+
+    /// <summary>OnVibrate's record: the motion's strTagEffects with its attack's brokenOffence and brokenForce; past the
+    /// level's motions GetMotionData is null (no map); past the motion's attacks the map stays.</summary>
+    [Test]
+    public void TheCastRecordGivesTheMotionsTagEffects()
+    {
+        var level = Level("strTagEffects=\"wood=fire.xml,stone=dust.xml\"");
+        var (offence, force, tags) = FieldVibrates.Attack(new Vibrate(0, "d", 1, 100, 1, 0, 0, default, 1, "", "", 0), level);
+        Assert.That((offence, force), Is.EqualTo(((int?)80, 2f)));
+        Assert.That(tags, Is.EquivalentTo(new Dictionary<string, string> { ["wood"] = "fire.xml", ["stone"] = "dust.xml" }));
+        Assert.That(FieldVibrates.Attack(new Vibrate(0, "d", 1, 100, 1, 0, 3, default, 1, "", "", 0), level).TagEffects?.Count, Is.EqualTo(2));
+        Assert.That(FieldVibrates.Attack(new Vibrate(0, "d", 1, 100, 1, 1, 0, default, 1, "", "", 0), level).TagEffects, Is.Null);
+        Assert.That(FieldVibrates.Attack(new Vibrate(0, "d", 1, 100, 1, 0, 0, default, 1, "", "", 0), Level("")).TagEffects, Is.Null);
+    }
+
+    /// <summary>FUN_1411cddc0 (entityvibrator.cpp:605-630) and FUN_141bc9560 (worldservice_1.cpp:5100-5130): a model name sets
+    /// a Mesh entity's NifAsset to its scene graph URN, before the visibility; an empty name or an entity without the Mesh
+    /// model keeps its own.</summary>
+    [Test]
+    public void AModelNameSetsTheMeshEntitysSceneGraph()
+    {
+        var log = new Log { Models = true };
+        var door = Entity("door");
+        door.Flat.Mixins.Add("Mesh");
+        var v = log.Field(door, Entity("plain"));
+        v.Apply(Cast("door", 1000) with { Bone = "door_open" }, 0, 1000);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "effect door ''", "model door urn:gamebryo-scenegraph:door_open" }));
+        Assert.That(v.Find("door").Asset, Is.EqualTo("urn:gamebryo-scenegraph:door_open"));
+        log.Lines.Clear();
+        v.Apply(Cast("door", 0, mode: 2, flag: 2) with { Model = "door_shut" }, 0, 0);
+        v.Apply(Cast("door", 0, mode: 2, flag: 1), 0, 0);
+        v.Apply(Cast("plain", 0, mode: 2, flag: 0) with { Model = "door_shut" }, 0, 0);
+        Assert.That(log.Lines, Is.EqualTo(new[] { "model door urn:gamebryo-scenegraph:door_shut", "visible door False", "visible door True" }));
+        Assert.That(v.Find("plain").Asset, Is.Null);
     }
 
     static SkillHitShape Box(Vector3 at) =>

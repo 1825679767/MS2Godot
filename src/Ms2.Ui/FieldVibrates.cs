@@ -35,8 +35,11 @@ namespace Ms2.Ui;
 /// GeneratePhysX box out of the scene, whatever DisableCollision says (<see cref="ActorRemoved"/>), so that box is not left
 /// around the debris; a NIF prop's actors stay in group 5 and the debris meets them like any other group. The return and
 /// RestoreRestPose make the box again (FUN_1410c5570, :283 and :481) before its group 0 (<see cref="ActorMade"/>).
-/// STILL-OPEN: the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5) and the model swap of
-/// the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6).
+/// A cast's motion also plays an effect by the object's material (the ctor, entityvibrator.cpp:192-215): the record's motion
+/// (GetMotionData, null past the level's motions) has its strTagEffects map (<see cref="Skills.SkillMotionData.TagEffects"/>),
+/// and the entity's materialTag (0x82e054a5) found in it plays that effect as the XmlFilePath one plays (<see cref="Attack"/>).
+/// A cast's model name and a mode 2 packet's set the entity's NifAsset (0x770e5fc6) to that scene graph
+/// (<see cref="Entry.Asset"/>, <see cref="ModelSet"/>; FUN_1411cddc0 :605-630 and FUN_141bc9560, worldservice_1.cpp:5100).
 /// </summary>
 public sealed class FieldVibrates
 {
@@ -69,6 +72,9 @@ public sealed class FieldVibrates
         /// <summary>The entity's turn while a debris body flies it (the vibrator's SetRotation of the body's pose, FUN_1411cd0c0),
         /// in the field's frame; null: its rest Rotation.</summary>
         public Quaternion? Turn { get; internal set; }
+        /// <summary>NifAsset (0x770e5fc6) as a vibrate packet set it: "urn:gamebryo-scenegraph:" and the model name; null: the
+        /// map's own.</summary>
+        public string Asset { get; internal set; }
         /// <summary>Transparency (0x9004569a) as set on the entity now: the map's value at the attach, then the vibrator's writes
         /// (a cube entity's write also goes with its cube, <see cref="CubeCellMap.SetTransparency"/>).</summary>
         internal bool TransparencyNow;
@@ -161,10 +167,13 @@ public sealed class FieldVibrates
         /// record's m_nTick, the packet's serial). The object breaks when brokenTick is above 0 and the attack's brokenOffence is
         /// above the entity's brokenDefence (0xf5d61d2b); otherwise it shakes from now. A break runs MakePhysxActor: the entity's
         /// collision goes to group 5 (unless DisableCollision). Then the entity's XmlFilePath (0xdd2ac78a) effect plays at it, and
-        /// the cast's model and visibility mode apply (FUN_1411cddc0, :605-630). The ctor keeps the record's point (m_70, the
-        /// packet's Position) and the server tick (m_30) for the break.
+        /// the motion's effect for the entity's materialTag (0x82e054a5) when <paramref name="tagEffects"/> (the motion's
+        /// m_mapTagEffects, null without a motion) holds it (:192-215), then the cast's model and visibility mode apply
+        /// (FUN_1411cddc0, :605-630). The ctor keeps the record's point (m_70, the packet's Position) and the server tick (m_30)
+        /// for the break.
         /// </summary>
-        internal void Cast(uint serial, int brokenOffence, float brokenForce, Vector3 hit, int mode, uint now)
+        internal void Cast(uint serial, int brokenOffence, float brokenForce, Vector3 hit, int mode, uint now,
+                           IReadOnlyDictionary<string, string> tagEffects = null, string model = null)
         {
             start = serial;
             made = now;
@@ -178,6 +187,9 @@ public sealed class FieldVibrates
             else start = now;
             if (Broken) MakeDebris(brokenForce, hit);
             owner.EffectPlayed?.Invoke(Entry, Entry.Entity.Get("XmlFilePath") ?? "");
+            if (tagEffects != null && tagEffects.TryGetValue(Entry.Entity.Get("materialTag") ?? "", out var byMaterial))
+                owner.EffectPlayed?.Invoke(Entry, byMaterial);
+            owner.SetModel(Entry, model);   // the vibrator's m_c8 is empty at its ctor: any model name is a change
             Mode = mode;
             if (mode == 1) owner.VisibleSet?.Invoke(Entry, true);
             if (mode == 2) owner.VisibleSet?.Invoke(Entry, false);
@@ -379,6 +391,44 @@ public sealed class FieldVibrates
     public Action<Entry, bool> VisibleSet;
     public Action<Entry> Moved;
     public Action<Entry, string> EffectPlayed;
+    /// <summary>The entity's NifAsset changed (<see cref="Entry.Asset"/>): SceneGraphService swaps its scene graph.</summary>
+    public Action<Entry> ModelSet;
+
+    /// <summary>The scene graph URN a vibrate packet's model name makes (entityvibrator.cpp:612, worldservice_1.cpp:5107).</summary>
+    public const string ScenegraphUrn = "urn:gamebryo-scenegraph:";
+
+    /// <summary>
+    /// SetAssetIdProperty(0x770e5fc6) of a vibrate packet's model (FUN_1411cddc0 :608-623, FUN_141bc9560 worldservice_1.cpp:
+    /// 5104-5112): nothing for an empty name or an entity without the Mesh model; the URN is set when it differs from the
+    /// entity's. (FUN_141bc9560's own test compares the entity's URN with the bare name, so it sets it every time; a set of
+    /// the same value changes nothing.)
+    /// </summary>
+    internal void SetModel(Entry e, string model)
+    {
+        if (string.IsNullOrEmpty(model) || !e.Entity.HasMixin("Mesh")) return;
+        string urn = ScenegraphUrn + model;
+        if (e.Asset == urn) return;
+        e.Asset = urn;
+        ModelSet?.Invoke(e);
+    }
+
+    /// <summary>
+    /// OnVibrate's cast record for modes 0 and 1 (CSkillRecord::Init with <paramref name="level"/>, the skill's level row):
+    /// null offence when there is none (Init fails and OnVibrate does nothing). The motion's attack's brokenOffence
+    /// (GetBrokenOffence, skillrecord.cpp:382) and brokenForce (GetBrokenForce, :391), 0 when the level has no such attack;
+    /// the motion's tag effects (GetMotionData, skillrecord.cpp:198: null past the level's motions).
+    /// </summary>
+    public static (int? Offence, float Force, IReadOnlyDictionary<string, string> TagEffects) Attack(Vibrate v, Skills.SkillLevelData level)
+    {
+        if (v == null || v.Mode is not (0 or 1)) return (0, 0, null);
+        if (level == null) return (null, 0, null);
+        if (v.Motion >= level.Motions.Count) return (0, 0, null);
+        var motion = level.Motions[v.Motion];
+        var attacks = motion.Attacks;
+        return v.AttackPoint < attacks.Count
+            ? (attacks[v.AttackPoint].BrokenOffence, attacks[v.AttackPoint].BrokenForce, motion.TagEffects)
+            : (0, 0, motion.TagEffects);
+    }
     /// <summary>A break (the cast ctor, entityvibrator.cpp:162-167) or a drop (StartFall, :590-593) cleared the height index
     /// cell of the rest position (CubeMapInformationService's FUN_1410b25a0, see <see cref="RainCubeHeights.VibrateCleared"/>).</summary>
     public Action<Entry> CellCleared;
@@ -511,7 +561,7 @@ public sealed class FieldVibrates
         Holding = false;
         foreach (var h in held)
         {
-            if (h.Packet != null) Apply(h.Packet, h.Offence, now, h.Force);
+            if (h.Packet != null) Apply(h.Packet, h.Offence, now, h.Force, h.Tags);
             else if (h.Hide) Hide(h.Name, now);
             else Show(h.Name);
         }
@@ -519,7 +569,7 @@ public sealed class FieldVibrates
         return byName.Count;
     }
 
-    readonly List<(Vibrate Packet, int? Offence, float Force, string Name, bool Hide)> held = new();
+    readonly List<(Vibrate Packet, int? Offence, float Force, IReadOnlyDictionary<string, string> Tags, string Name, bool Hide)> held = new();
 
     /// <summary>Whether packets wait for <see cref="AttachField"/>: from a field enter until its entities are attached.</summary>
     public bool Holding { get; private set; }
@@ -544,12 +594,15 @@ public sealed class FieldVibrates
     /// happens), its attack the packet's motion and attack index (GetBrokenOffence, skillrecord.cpp:382); then
     /// WorldService::FUN_141bc9020 (worldservice_1.cpp:5048): the named object, unless its vibrator is broken, is put back at
     /// rest and gets a new vibrator (the old one's debris body goes with it, ~CEntityVibrator :223). The record's
-    /// <paramref name="brokenForce"/> (GetBrokenForce) and point (the packet's Position) start a break's flight. Mode 2: FUN_141bc9560 (:5100), the object's IsVisible set by the flag (1 show, 2 hide).
+    /// <paramref name="brokenForce"/> (GetBrokenForce) and point (the packet's Position) start a break's flight; the motion's
+    /// <paramref name="tagEffects"/> (<see cref="Attack"/>) play the effect of the object's material. The packet's model name
+    /// (the client's strBone, the ctor's strModel) and flag go to the cast. Mode 2: FUN_141bc9560 (:5100), the object's
+    /// NifAsset set to the model (<see cref="SetModel"/>), then its IsVisible by the flag (1 show, 2 hide).
     /// </summary>
-    public Outcome Apply(Vibrate v, int? brokenOffence, uint now, float brokenForce = 0)
+    public Outcome Apply(Vibrate v, int? brokenOffence, uint now, float brokenForce = 0, IReadOnlyDictionary<string, string> tagEffects = null)
     {
         if (v == null) return Outcome.NotFound;
-        if (Holding) { held.Add((v, brokenOffence, brokenForce, null, false)); return Outcome.Held; }
+        if (Holding) { held.Add((v, brokenOffence, brokenForce, tagEffects, null, false)); return Outcome.Held; }
         if (v.Mode is 0 or 1)
         {
             if (brokenOffence is not int offence) return Outcome.NoSkill;
@@ -562,7 +615,8 @@ public sealed class FieldVibrates
                 cur.ReleaseDebris();
             }
             var vib = new Vibrator(this, entry, now);
-            vib.Cast(unchecked((uint)v.Serial), offence, brokenForce, new Vector3(v.Position.X, v.Position.Y, v.Position.Z), v.Flag, now);
+            vib.Cast(unchecked((uint)v.Serial), offence, brokenForce, new Vector3(v.Position.X, v.Position.Y, v.Position.Z), v.Flag, now,
+                     tagEffects, v.Bone);
             running[entry] = vib;
             return vib.Broken ? Outcome.Broke : Outcome.Shook;
         }
@@ -570,6 +624,7 @@ public sealed class FieldVibrates
         {
             var entry = Find(v.Entity);
             if (entry == null) return Outcome.NotFound;
+            SetModel(entry, v.Model);
             if (v.Flag == 1) VisibleSet?.Invoke(entry, true);
             if (v.Flag == 2) VisibleSet?.Invoke(entry, false);
             return Outcome.Visibility;
@@ -581,7 +636,7 @@ public sealed class FieldVibrates
     /// new one (FUN_1411cd570 alone) and its StartFall.</summary>
     public Outcome Hide(string name, uint now)
     {
-        if (Holding) { held.Add((null, null, 0, name, true)); return Outcome.Held; }
+        if (Holding) { held.Add((null, null, 0, null, name, true)); return Outcome.Held; }
         var entry = Find(name);
         if (entry == null) return Outcome.NotFound;
         if (running.TryGetValue(entry, out var cur)) { cur.RestoreRestPose(); cur.ReleaseDebris(); }
@@ -594,7 +649,7 @@ public sealed class FieldVibrates
     /// <summary>OnShowVibrate (@0x14172a850) -> FUN_141bc9480 (worldservice_1.cpp:5083): the running vibrator's hold ends.</summary>
     public Outcome Show(string name)
     {
-        if (Holding) { held.Add((null, null, 0, name, false)); return Outcome.Held; }
+        if (Holding) { held.Add((null, null, 0, null, name, false)); return Outcome.Held; }
         var entry = Find(name);
         if (entry == null) return Outcome.NotFound;
         if (!running.TryGetValue(entry, out var cur)) return Outcome.NotRunning;
