@@ -30,8 +30,8 @@ namespace Ms2Godot.World;
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
 /// material 1 (friction 0.3, restitution 0.5; every map nif's NiPhysXShapeDesc uses it), which PhysX averages to friction 0.15
 /// and restitution 0.25; Godot takes the lower friction and the sum of the bounces, and the field's bodies have friction 1 and
-/// bounce 0, so the body carries 0.15 and 0.25. It meets what the player's down ray meets and not the player's moves (group
-/// 10, MoveConfig.PcGroups); its gravity is the scene's.</item>
+/// bounce 0, so the body carries 0.15 and 0.25. It meets what the player's down ray meets and the npc push boxes
+/// (FieldVibrates.DebrisMask) and not the player's moves (group 10, MoveConfig.PcGroups); its gravity is the scene's.</item>
 /// </list>
 /// STILL-OPEN: the entity fades out where the flight left it, and an object whose collision group stays (m_a8) has its actors
 /// moved by the flight's Rotation updates (MS2PropService::OnPropertyUpdate); its collider stays at rest here.
@@ -164,7 +164,7 @@ public sealed class FieldVibrateDraws
         PhysicsServer3D.BodySetMode(body, PhysicsServer3D.BodyMode.Rigid);
         PhysicsServer3D.BodyAddShape(body, shape);
         PhysicsServer3D.BodySetCollisionLayer(body, DebrisLayer);
-        PhysicsServer3D.BodySetCollisionMask(body, Movement.MoveConfig.DownRayGroups);
+        PhysicsServer3D.BodySetCollisionMask(body, Ms2.Ui.FieldVibrates.DebrisMask);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, 0.25f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);

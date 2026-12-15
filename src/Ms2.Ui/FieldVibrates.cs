@@ -28,8 +28,11 @@ namespace Ms2.Ui;
 /// (<see cref="DebrisMade"/>), each update reads its pose back (<see cref="DebrisRead"/>) into the entity's Position and
 /// Rotation (<see cref="Entry.Offset"/>, <see cref="Entry.Turn"/>), and the body goes (<see cref="DebrisReleased"/>) when it
 /// sleeps, 3 s after the cast, or with its vibrator.</para>
-/// STILL-OPEN: the debris shape's groupsMask (the counter mod 8 into DAT_1439f7040's eight masks) and the scene's group pair
-/// table that says which groups meet group 10 are not in the decomp: the host's body meets what the player's down ray meets.
+/// The debris shape's groupsMask (the counter mod 8 into DAT_1439f7040's eight masks) filters nothing: the client sets no group
+/// pair flag or filter equation, so the PhysX scene's default filter lets every pair collide (see
+/// <see cref="Skills.NpcDeathPush.BoxMask"/>). The host's body meets what the player's down ray meets and the npc push boxes
+/// (<see cref="DebrisMask"/>). STILL-OPEN: the rest of that default, debris against debris, the controllers' capsules and
+/// the broken object's own collider (group 5 on a break, which the box starts inside), is not ported.
 /// The GeneratePhysX box the return makes again (FUN_1410c5570), the Transparency
 /// flag (0x9004569a) a break clears, the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5), the
 /// model swap of the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6).
@@ -38,6 +41,11 @@ public sealed class FieldVibrates
 {
     /// <summary>The model every vibrate object has: net hash 0x2a95a20 (worldservice_1.cpp:6822).</summary>
     public const string Model = "MS2Vibrate";
+
+    /// <summary>The groups a debris body (group 10, entityvibrator.cpp:418) meets: the player's down ray's (0x389: 0, 3, 7, 8, 9)
+    /// and the npc push boxes' (group 6): the scene's default filter collides both ways, so a corpse box nudges the debris as
+    /// the debris stops it (<see cref="Skills.NpcDeathPush.BoxMask"/>).</summary>
+    public const uint DebrisMask = 0x389u | 1u << Skills.NpcDeathPush.BoxGroup;
 
     /// <summary>One registered object: the m_5e8 key and entity, and its m_420 tag box.</summary>
     public sealed class Entry

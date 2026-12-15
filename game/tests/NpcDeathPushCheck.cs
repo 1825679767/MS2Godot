@@ -84,6 +84,8 @@ public partial class NpcDeathPushCheck : Node3D
             var start = new Vector3(0, 0, 0);
             npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, start)));
             int id = obj;
+            var capsule = npcs.RootOf(id).GetNodeOrNull<Node3D>("Capsule");
+            var died = capsule?.GlobalPosition ?? Vector3.Inf;
             int deaths0 = npcs.PushDeaths;
             npcs.Hit(id, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
             Check(npcs.IsDead(id), "the killing cast did not kill the npc");
@@ -117,6 +119,10 @@ public partial class NpcDeathPushCheck : Node3D
             Check(pose is { } p && (p.Pos - new System.Numerics.Vector3(at.X, -at.Z, at.Y)).Length() < 1e-3f, "the pose is not the landing");
             for (int f = 0; f < 30; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
             Check(npcs.RootOf(id).Position == at, $"the npc moved after its box went ({npcs.RootOf(id).Position} from {at})");
+            // its capsule (the controller) stays where it died, not with the flown body: FUN_141097a30 places the npc without the
+            // controller sync, so the later boxes meet it there
+            Check(capsule != null && capsule.GlobalPosition.DistanceTo(died) < 0.5f,
+                $"the dead npc's capsule is at {capsule?.GlobalPosition}, not where it died {died}");
 
             // a dot's kill and a kill by a skill without a push throw nothing
             int pushes = npcs.PushDeaths;

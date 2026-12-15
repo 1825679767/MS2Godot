@@ -65,8 +65,8 @@ public static class NpcDeathPush
 
     /// <summary>
     /// Whether a controller's move with these active groups stops at a push box (NxController::move's activeGroups; the pc
-    /// 0x389 and 0x399, an npc 0x38d, pcbase.cpp:917, pc.cpp:805, :540). None holds group 6, so a pc or npc walks through a
-    /// corpse while its proxy capsule pushes the box: one way.
+    /// 0x389 and 0x399, an npc 0x38d: pcbase.cpp:917, pc.cpp:805, unit_14108e1e0_npcactorandvibrate.cpp:540). None holds
+    /// group 6, so a pc or npc walks through a corpse while its proxy capsule pushes the box: one way.
     /// </summary>
     public static bool SweepStops(uint activeGroups) => (activeGroups >> BoxGroup & 1) != 0;
 
