@@ -18,6 +18,8 @@ namespace Ms2Godot.Tests;
 /// - the hold key's search (WorldService::FindNearestActor) finds a live npc's Hold_PointNN node and skips a dead one.
 /// - The HP stat before its last change (FUN_141670a60, the kill count's and target bar's read) is 0 at spawn and the old
 ///   current after a changed SetHp.
+/// - An hp 0 stat kills the npc only at the end of the frame's packets: a FieldRemoveNpc in the same frame takes it away with
+///   no death, a hit record in it kills it, a stat with nothing after it lays it down at the next Process.
 /// - A hit record (CNpc::vfunc_33/34/35) kills a living npc whose current hp stat is 0, whatever the total, the owner or the
 ///   hit kind; one with hp left stays alive.
 /// - A cast's hit below 0 by the own player adds the npc's colour boost (vfunc_33's AddColorBoost): the next frame writes
@@ -95,6 +97,24 @@ public partial class NpcDeadCheck : Node3D
         Check(PrevCur(13) == (40, 25), $"prev/cur {PrevCur(13)} after the same 25 again, not (40, 25)");
         npcs.SetHp(13, 0, 100);
         Check(PrevCur(13) == (25, 0), $"prev/cur {PrevCur(13)} after 25 -> 0, not (25, 0)");
+        // an hp 0 stat waits for the end of the frame's packets (SetHp): a removal in the same frame takes the npc away
+        // standing (no death), a record in it kills it, a stat with nothing after it lays the npc down at the next frame
+        npcs.Add(new NpcAddedEvent(0, WithHp(14, 40)));
+        npcs.Add(new NpcAddedEvent(0, WithHp(15, 40)));
+        npcs.Add(new NpcAddedEvent(0, WithHp(16, 40)));
+        int deaths1 = npcs.Deaths;
+        npcs.SetHp(14, 0, 100);
+        npcs.SetHp(15, 0, 100);
+        npcs.SetHp(16, 0, 100);
+        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16) && npcs.StatDeathDue(16),
+            "an hp 0 stat killed the npc before the end of the frame's packets");
+        npcs.Remove(14, false);
+        npcs.Hit(15, NpcHitKind.Cast, -40, true, HitOwner.Pc, null);
+        Check(npcs.IsDead(15) && npcs.Deaths == deaths1 + 1, $"the record after the hp 0 stat did not kill the npc ({npcs.Deaths - deaths1} deaths)");
+        npcs.Process(0);
+        npcs.KillTarget(16, out _, out _, out bool statDead, out _);
+        Check(npcs.IsDead(13) && npcs.IsDead(16) && !statDead && npcs.Deaths == deaths1 + 3,
+            $"the frame's end left {npcs.Deaths - deaths1} deaths, not the record's and the two lone stats' (the removed npc died)");
         // the colour boost: 1 + scale on its first frame (remain 1), back to 1 after its 0.1 s
         npcs.Add(new NpcAddedEvent(0, WithHp(20, 100)));
         npcs.Add(new NpcAddedEvent(0, WithHp(21, 100)));

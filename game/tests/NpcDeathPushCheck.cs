@@ -126,11 +126,22 @@ public partial class NpcDeathPushCheck : Node3D
             }
             Check(npcs.PushDeaths == pushes && npcs.PushBodies == 0, $"a dot's or a pushless skill's kill threw {npcs.PushDeaths - pushes}");
 
-            // the hp stat at 0 before the killing record (a server that sends the stat first): the npc dies on the stat, and
-            // the record that follows still throws it and picks the up action
+            // the hp stat at 0 before the killing record in the same frame (both servers send the stat first): the npc is
+            // still standing for the record, which kills and throws it
+            npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(-900, 0, 900))));
+            npcs.SetHp(obj, 0, 100);
+            Check(!npcs.IsDead(obj) && npcs.StatDeathDue(obj), "the hp stat at 0 killed the npc before the frame's record");
+            npcs.Hit(obj, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
+            Check(npcs.IsDead(obj) && npcs.PushDeaths == pushes + 1, $"the record in the stat's frame threw {npcs.PushDeaths - pushes} bodies");
+            for (int f = 0; f < 600 && npcs.PushBodies > 0; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
+            pushes = npcs.PushDeaths;
+
+            // the hp stat at 0 with no record in its frame: the npc dies at the frame's end, and a record that follows later
+            // still throws it and picks the up action
             npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(0, 0, 900))));
             npcs.SetHp(obj, 0, 100);
-            Check(npcs.IsDead(obj) && npcs.PushBodies == 0, "the hp stat at 0 did not kill the npc, or threw it");
+            npcs.Process(0);
+            Check(npcs.IsDead(obj) && npcs.PushBodies == 0, "the hp stat at 0 did not kill the npc at the frame's end, or threw it");
             npcs.Hit(obj, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
             string statAnim = npcs.DeadStateOf(obj)?.Anim;
             Check(npcs.PushDeaths == pushes + 1 && npcs.PushBodies == 1, $"the record after the stat death threw {npcs.PushDeaths - pushes} bodies, {npcs.PushBodies} boxes");

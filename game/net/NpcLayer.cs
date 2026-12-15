@@ -137,6 +137,9 @@ public sealed partial class NpcLayer
         /// <summary>The npc died from an hp stat at 0 (<see cref="SetHp"/>) and no hit record has run on it since: the client's
         /// npc would still be standing for that record (see <see cref="KillTarget"/>).</summary>
         public bool StatDeath;
+        /// <summary>An hp stat at 0 came this frame and the npc is not dead yet: it dies at the next <see cref="Process"/> unless
+        /// a hit record or a removal of this frame's packets comes first (<see cref="SetHp"/>).</summary>
+        public bool StatDue;
         public long HpPrev;                       // the HP stat's current before its last change (FUN_141670a60(4), m_unk_508): 0 at spawn (pcbase.cpp:799)
         public long AttackSpeed;                  // the attack speed stat's current value (FUN_141670a00(0xd)): FieldAddNpc's, then the Stat packets'
         public float MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(0);   // PCBase::vfunc_96: calc_msiR of the movement speed stat (0xe), 0 until a Stat packet sets it
@@ -2110,8 +2113,8 @@ public sealed partial class NpcLayer
     /// <summary>The npc's battle emotion (vfunc_65), null when there is no npc of the id.</summary>
     public bool? EmotionOf(int id) => inst.TryGetValue(id, out var i) ? i.Battle : null;
 
-    /// <summary>An hp update (OnStat, FUN_141992230): the bar is filled, never activated; at 0 the death sequence plays
-    /// and the body stays until it is removed. PCBase::SetCurrentStat (@0x141670700, pcbase.cpp:2375-2380): a changed
+    /// <summary>An hp update (OnStat, FUN_141992230): the bar is filled, never activated; at 0 the npc dies at the end of
+    /// the frame's packets unless a record or a removal comes first (<see cref="StatDeaths"/>). PCBase::SetCurrentStat (@0x141670700, pcbase.cpp:2375-2380): a changed
     /// current saves the old one (FUN_141670920 -> m_unk_508, read back by FUN_141670a60).</summary>
     public void SetHp(int id, long cur, long max)
     {
@@ -2124,21 +2127,47 @@ public sealed partial class NpcLayer
         // (CNpc::vfunc_80): on the live field a row without hpBar (most bosses) shows the top target bar alone
         else if (i.HpMat == null && Combat != null && Ms2.Ui.Hud.NpcHpBarRules.StandInBar(Bars != null, i.Talk?.Row) && cur < max && cur > 0) StandInBar(i);
         i.HpMat?.SetShaderParameter(ShaderParam.Fill, Mathf.Clamp((float)cur / max, 0f, 1f));
-        // STILL-OPEN: the client's OnStat only fills the bar; its npc dies on FieldDeadNpc, the add packet's flag (Die)
-        // or a hit record that finds the hp stat at 0 (Hit). Here a hit runs when its packet comes in, not when the cast's
-        // magic model lands it, so a stat packet after the damage packet would leave the npc standing: the hp 0 death
-        // stays here, and the record after it throws the body and picks the dead action as the client's death block does (Hit).
-        if (cur <= 0 && !i.Dead) { Die(id, true); i.StatDeath = true; }
+        // The client's OnStat only fills the bar; its npc dies on FieldDeadNpc, the add packet's flag (Die) or a hit record
+        // that finds the hp stat at 0 (CNpc::vfunc_33/34/35, Hit). In the retail recordings (NpcStatDeathCensusTests) an hp 0
+        // stat is followed in the same tick by a damage record (GMS2 10072 of 12971, KMS2 2102 of 2263), which then kills
+        // the npc, or by FieldRemoveNpc (GMS2 2873, KMS2 159; all but 2 with the record just before the stat), where
+        // the client never runs a death (no dead effect, no dead sound): the npc is taken away standing. So the stat's death
+        // waits for the end of the frame's packets (StatDeaths): a record kills it first, a removal drops it. A stat with
+        // nothing after it (GMS2 26, KMS2 2) still lays the npc down then: no npc stands at hp 0 here (a deviation).
+        i.StatDue = cur <= 0 && !i.Dead;
+        if (i.StatDue) statDue.Add(id);
     }
+
+    readonly List<int> statDue = new();          // the npcs an hp 0 stat came for this frame (SetHp), in order
+
+    /// <summary>The hp 0 stats of the frame's packets whose npc no record killed and no removal took (<see cref="SetHp"/>):
+    /// the npc dies now and the next record on it throws the body and picks the dead action (<see cref="Hit"/>).
+    /// A removed npc is gone from the map, a new npc of the id has no due stat.</summary>
+    void StatDeaths()
+    {
+        for (int k = 0; k < statDue.Count; k++)
+        {
+            int id = statDue[k];
+            if (!inst.TryGetValue(id, out var i) || !i.StatDue) continue;
+            i.StatDue = false;
+            if (i.Dead || i.HpCur > 0) continue;
+            Die(id, true);
+            i.StatDeath = true;
+        }
+        statDue.Clear();
+    }
+
+    /// <summary>Whether an hp 0 stat of this frame waits to kill the npc (<see cref="SetHp"/>); false when there is none.</summary>
+    public bool StatDeathDue(int id) => inst.TryGetValue(id, out var i) && i.StatDue && !i.Dead;
 
     /// <summary>
     /// What UIKillCount::OnNpcKilled (@0x1419df2a0, uikillcount.cpp:105) reads of a hit target, which PCBase::vfunc_112 hands
     /// it before the hit's death block (CNpc::vfunc_33 @0x141097c40, unit_14108e1e0_npcactorandvibrate.cpp:1843 then
     /// :1890): the HP stat's current before its last change and its current (FUN_141670a60(4) m_unk_508 / FUN_141670a00(4)),
     /// IsDead and vfunc_78. Both servers send
-    /// the killing hp stat before the damage packet, and <see cref="SetHp"/> lays the npc down at that stat, so an npc
-    /// that died from the stat with no hit record since reads as not dead here, as the client's would for the killing
-    /// record. False when there is no npc of the id (not a CNpc: DynamicCast&lt;CNpc&gt; fails).
+    /// the killing hp stat before the damage packet: <see cref="SetHp"/> lays the npc down only at the end of the frame's
+    /// packets, and an npc that died from the stat with no hit record since reads as not dead here, as the client's would
+    /// for the killing record. False when there is no npc of the id (not a CNpc: DynamicCast&lt;CNpc&gt; fails).
     /// </summary>
     public bool KillTarget(int id, out long prevHp, out long curHp, out bool dead, out int level)
     {
@@ -3582,6 +3611,7 @@ public sealed partial class NpcLayer
         long nowMs = NowMs;
         Vector3? me = null; bool viewerRead = false;
         if (leaving.Count > 0) Leave();
+        if (statDue.Count > 0) StatDeaths();
         foreach (var i in inst.Values)
         {
             if (i.Fade != null) FadeStep(i);

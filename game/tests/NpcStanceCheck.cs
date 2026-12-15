@@ -68,7 +68,7 @@ public partial class NpcStanceCheck : Node3D
         Check(npcs.HeadBarActive(2) == true, $"Stance(true) did not activate a class 1/2 npc's head bar: {npcs.HeadBarActive(2)}");
         // a dead npc's stance leaves its head bar (vfunc_66 activates it only while IsDead() is 0)
         npcs.Add(new NpcAddedEvent(0, new FieldAddNpc { ObjectId = 3, NpcId = plain }));
-        npcs.SetHp(3, 0, 100);
+        npcs.Remove(3, true);
         npcs.Stance(3, true);
         Check(npcs.HeadBarActive(3) == false, $"Stance(true) activated a dead npc's head bar: {npcs.HeadBarActive(3)}");
         // an owner actor 0 releases the kept owner effect
