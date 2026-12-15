@@ -2764,6 +2764,7 @@ public partial class HudScene : Node, IUiStageHost
         }
         if (GamePadMenuInput(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UIGamePadMenuDialog::vfunc_13
         if (TalkPanelSettingKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // UITalkPanelSettingDialog::vfunc_13
+        if (CubePaletteEnterKey(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // ahead of the chat's Return (HudScene.CubePalette)
         if (ChatKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }
         if (CartoonKeys(e)) { if (IsInstanceValid(vp)) vp.SetInputAsHandled(); return; }   // the story book's page keys (HudScene.CartoonBook)
         if (DialogKeys(e))

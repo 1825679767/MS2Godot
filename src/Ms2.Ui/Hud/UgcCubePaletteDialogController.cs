@@ -157,6 +157,53 @@ public sealed class UgcCubePaletteDialogController : UiController
         return true;
     }
 
+    /// <summary>
+    /// vfunc_13's Enter (@0x140eea8a0, uiugccubepalettedialog.cpp:892-923). While the craft holds a lift (PC::FUN_141659690)
+    /// only the place keys are read (:867-891), so Enter goes on. In cube mode 1 with an active craft: not the top-most
+    /// dialog (UISwfEntityManager FUN_1422d4e20 of m_20, <see cref="UiModel.TopLayer"/>) leaves the key; with the search
+    /// box (m_cubeSearch) focused, its processEnterKey runs, a true answer gives the focus back to the dialog, and the box's
+    /// text becomes the search (<see cref="SetSearchText"/>); with the box not focused, the box takes the focus. Taken.
+    /// </summary>
+    public bool EnterKey()
+    {
+        if (EnterKeyGate() != null) return false;
+        if (Host.Child("m_cubeSearch") is { } edit)
+        {
+            if (Rt.ToNumber(Host.Get(edit, "focused")) != 0)          // GetFocused (asuicomponent.cpp:132)
+            {
+                if (Rt.ToBoolean(Host.Invoke(edit, "processEnterKey")))
+                {
+                    SetFocused(Host.Entity, 1);
+                    SetFocused(edit, 0);
+                }
+                SetSearchText(Rt.ToString(Host.Get(edit, "text")));
+            }
+            else
+            {
+                SetFocused(Host.Entity, 0);
+                SetFocused(edit, 1);
+            }
+        }
+        return true;
+    }
+
+    /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): the int member, and losing it clears the stage focus.</summary>
+    void SetFocused(object c, int n)
+    {
+        Host.Set(c, "focused", n);
+        if (n == 0 && Host.Player?.Stage is { } stage) Host.Set(stage, "focus", null);
+    }
+
+    /// <summary>Why <see cref="EnterKey"/> leaves the key (a const string), null when it reads it.</summary>
+    public string EnterKeyGate() =>
+        IsClosed || Host?.Entity == null ? "closed"
+        : Craft == null ? "no craft"
+        : Building() ? "a lift is held"
+        : Craft.CubeMode != 1 ? "not cube mode 1"
+        : Craft.Active(Dead()) == null ? "no active craft"
+        : Model != null && Model.TopLayer != Host.Id ? "not the top dialog"
+        : null;
+
     /// <summary>ExitCraftMode (@0x140ef4010, uiugccubepalettedialog.cpp:2421-2433): an open npc shop (0x4e3b) closes, else
     /// MyPC::SendCraftModeOff. One step a press.</summary>
     public void ExitCraftMode()
