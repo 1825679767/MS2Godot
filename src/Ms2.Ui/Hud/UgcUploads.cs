@@ -473,7 +473,15 @@ public sealed class UgcManager
     /// <summary>AddImage's open-file filter.</summary>
     public const string ImageFilter = "Image Files (*.dds, *.png, *.jpg)";
 
-    public UgcManager(IUgcFiles files, GameTables tables) { Files = files; Tables = tables; }
+    public UgcManager(IUgcFiles files, GameTables tables)
+    {
+        Files = files;
+        Tables = tables;
+        BannerPictures = new UgcBannerPictures(tables?.FieldBanners);
+    }
+
+    /// <summary>The banner registrations and the pictures on the field's banner objects.</summary>
+    public UgcBannerPictures BannerPictures { get; }
 
     public IUgcFiles Files { get; }
     GameTables Tables { get; }
@@ -627,15 +635,15 @@ public sealed class UgcManager
     public GameTables GameTables => Tables;
 
     readonly Dictionary<int, Dictionary<ulong, (string Name, byte State)>> bannerReserves = new();
-    readonly List<Ms2.Net.Packets.UgcBannerRollingImage> rollingBanners = new();
-    readonly Dictionary<int, Ms2.Net.Packets.UgcRegistBanner> registeredBanners = new();
-
-    /// <summary>CUgcManager::GetRegistBanner (uipartydialog.cpp:3821): the active registered banner for <paramref name="bannerId"/>, or null.</summary>
-    public Ms2.Net.Packets.UgcRegistBanner GetRegisteredBanner(int bannerId) =>
-        registeredBanners.TryGetValue(bannerId, out var b) ? b : null;
+    /// <summary>CUgcManager::GetRegistBanner (uipartydialog.cpp:3821): the kept registration for <paramref name="bannerId"/>, or null.</summary>
+    public Ms2.Net.Packets.UgcRegistBanner GetRegisteredBanner(int bannerId) => BannerPictures.Registered(bannerId);
 
     /// <summary>BlindManager::IsBlockedId(2, uid): a wall poster upload the player blinded from a report.</summary>
-    public Func<ulong, bool> BannerBlinded = _ => false;
+    public Func<ulong, bool> BannerBlinded
+    {
+        get => BannerPictures.Blinded;
+        set => BannerPictures.Blinded = value;
+    }
 
     /// <summary>Applies inbound banner packets (modes 0x12, 0x07, 0x08, 0x06, 0x14, 0x00; ugcmanager_4.cpp:2720-2785).</summary>
     public void ApplyBannerPacket(Ms2.Net.Packets.UgcMessage message)
@@ -643,13 +651,11 @@ public sealed class UgcManager
         switch (message)
         {
             case Ms2.Net.Packets.UgcBannersLoaded loaded:
-                rollingBanners.Clear();
-                rollingBanners.AddRange(loaded.RollingImages);
-                foreach (var (id, banner) in loaded.Registrations) SetRegisteredBanner((int)id, banner);
+                BannerPictures.Loaded(loaded.RollingImages, loaded.Registrations);   // @0x14188eb30, :3720-3751
                 foreach (var (id, hours) in loaded.Reservations) SetReserveBannerList((int)id, hours);
                 break;
             case Ms2.Net.Packets.UgcBannerRegistration reg:
-                SetRegisteredBanner((int)reg.BannerId, reg.Banner);
+                BannerPictures.Register((int)reg.BannerId, reg.Banner);              // OnBannerRegistration, :3767
                 break;
             case Ms2.Net.Packets.UgcReserveBannerList list:
                 SetReserveBannerList((int)list.BannerId, list.Hours);
@@ -663,24 +669,10 @@ public sealed class UgcManager
         }
     }
 
-    /// <summary>FUN_141887dc0 (@0x141887dc0, ugcmanager_4.cpp:2297-2347), called for every registration of the banners-loaded
-    /// packet (:3734) and of OnBannerRegistration (@0x14188f0e0, :3767): no registration removes the banner's key; a
-    /// registration whose upload uid is on blind list 2 goes to <see cref="RemoveBanner"/> (:2319-2321) and is not kept.
-    /// MS2-FUNCTIONAL: the client keeps the key only once the picture is shown (FUN_1418881e0, :2328-2337); the field's
-    /// banner pictures are not drawn here, so a registration that is not blinded is kept as soon as it comes.</summary>
-    void SetRegisteredBanner(int bannerId, Ms2.Net.Packets.UgcRegistBanner banner)
-    {
-        if (banner == null) registeredBanners.Remove(bannerId);
-        else if (BannerBlinded(unchecked((ulong)banner.UploadUid))) RemoveBanner(bannerId);
-        else registeredBanners[bannerId] = banner;
-    }
-
     /// <summary>FUN_1418885b0 (@0x1418885b0, ugcmanager_4.cpp:2382-2405): removes the banner's registration, so GetRegistBanner
-    /// returns 0 and a right click on the banner opens no popup (uipartydialog.cpp:3821). UIReportDialog's OnSelectWallPoster
-    /// calls it with the reported banner (uireportdialog.cpp:437-438).
-    /// STILL-OPEN: the default texture it puts on the banner entity (FUN_141888770): registered banner pictures are not drawn
-    /// on the field's banners here (FUN_1418881e0, DownloadBannerImage, the rolling images), so there is nothing to put back.</summary>
-    public void RemoveBanner(int bannerId) => registeredBanners.Remove(bannerId);
+    /// returns 0 and a right click on the banner opens no popup (uipartydialog.cpp:3821), and puts the default blind picture
+    /// on the banner. UIReportDialog's OnSelectWallPoster calls it with the reported banner (uireportdialog.cpp:437-438).</summary>
+    public void RemoveBanner(int bannerId) => BannerPictures.Remove(bannerId);
 
     public void SetReserveBannerList(int bannerId, IReadOnlyList<Ms2.Net.Packets.UgcReserveBannerEntry> entries)
     {
@@ -716,17 +708,7 @@ public sealed class UgcManager
     }
 
     /// <summary>CUgcManager::FindRollingImageByBanner (ugcmanager_4.cpp:3250): active (Active == 1) rolling banner matching bannerId.</summary>
-    public Ms2.Net.Packets.UgcBannerRollingImage FindRollingBanner(int bannerId)
-    {
-        string target = bannerId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        foreach (var img in rollingBanners)
-        {
-            if (img.Active != 1 || string.IsNullOrEmpty(img.BannerIds)) continue;
-            foreach (var part in img.BannerIds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                if (part == target) return img;
-        }
-        return null;
-    }
+    public Ms2.Net.Packets.UgcBannerRollingImage FindRollingBanner(int bannerId) => BannerPictures.FindRolling(bannerId);
 
     /// <summary>
     /// CUgcManager::OpenBannerUpload (@0x14187f590, ugcmanager_4.cpp:670-730):
