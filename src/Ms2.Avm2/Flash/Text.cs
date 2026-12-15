@@ -274,7 +274,8 @@ public class AsTextField : AsInteractiveObject
         var wrapKey = (max, wordWrap, FontName, Size, Leading);
         bool keep = wordWrap && max > 0;
         if (!keep || wrapKey != paragraphKey) { laidParagraphs?.Clear(); paragraphKey = wrapKey; }
-        if (keep) { laidParagraphs ??= new(); laidParagraphsNext ??= new(); }
+        // a layout cut off part way (the measure threw) may have left lines in the next set: they are of that layout's key
+        if (keep) { laidParagraphs ??= new(); (laidParagraphsNext ??= new()).Clear(); }
         LayParagraphs(src, 0, map, lines, keep, max, laidParagraphsNext);
         if (keep)
         {
