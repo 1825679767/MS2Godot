@@ -962,7 +962,7 @@ public class PhysXChainTests
     {
         var (packs, spec) = NifEnv.Open();
         var (md, chain) = Load(packs, spec, "11800018_m_mtknightmantle.nif");
-        (Vector3 M6, float S6, Vector3 M10, float S10) Sway(float fps)
+        (Vector3 Mean6, float Sd6, Vector3 Mean10, float Sd10) Sway(float fps)
         {
             var sim = AtRest(md, chain);
             var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);
@@ -990,11 +990,11 @@ public class PhysXChainTests
         void Check(float fps, Vector3 m6, float sd6, Vector3 m10, float sd10)
         {
             var r = Sway(fps);
-            TestContext.Out.WriteLine($"{fps} fps: leaf 6 {r.M6} sd {r.S6:F3}, leaf 10 {r.M10} sd {r.S10:F3}");
-            Assert.That(Vector3.Distance(r.M6, m6), Is.LessThan(1f), $"{fps} fps leaf 6 place");
-            Assert.That(Vector3.Distance(r.M10, m10), Is.LessThan(1f), $"{fps} fps leaf 10 place");
-            Assert.That(r.S6, Is.EqualTo(sd6).Within(12).Percent, $"{fps} fps leaf 6 sway");
-            Assert.That(r.S10, Is.EqualTo(sd10).Within(12).Percent, $"{fps} fps leaf 10 sway");
+            TestContext.Out.WriteLine($"{fps} fps: leaf 6 {r.Mean6} sd {r.Sd6:F3}, leaf 10 {r.Mean10} sd {r.Sd10:F3}");
+            Assert.That(Vector3.Distance(r.Mean6, m6), Is.LessThan(1f), $"{fps} fps leaf 6 place");
+            Assert.That(Vector3.Distance(r.Mean10, m10), Is.LessThan(1f), $"{fps} fps leaf 10 place");
+            Assert.That(r.Sd6, Is.EqualTo(sd6).Within(12).Percent, $"{fps} fps leaf 6 sway");
+            Assert.That(r.Sd10, Is.EqualTo(sd10).Within(12).Percent, $"{fps} fps leaf 10 sway");
         }
         Check(60, new Vector3(-45.64f, -43.34f, -11.48f), 1.784f, new Vector3(-38.15f, -35.34f, -45.22f), 1.953f);
         Check(28, new Vector3(-50.14f, -40.33f, -7.68f), 3.12f, new Vector3(-42.05f, -30.92f, -44.24f), 3.558f);
