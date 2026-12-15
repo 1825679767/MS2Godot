@@ -1029,4 +1029,58 @@ public class PhysXChainTests
         });
         Assert.That(least, Is.Zero);
     }
+
+    /// <summary>A running wearer's cape trails because the attach point leans forward, not because of the run's speed or bob.
+    /// The client's Royal Cape 11800018 attach frame (the cape draw's skinning palette, slot 0 = MT_Point01) pitches its
+    /// forward axis about +6..+16° at rest and -14..-22° in a run (about 290 units/s), and its hem bone L05 rides 48 back /
+    /// -26 up from Bone01_ in the run against 42 / -37 at rest. This chain, driven by those poses at the client's frame
+    /// time, reproduces the client's skinned vertices within 3-6 units; with the lean taken out it hangs at rest height
+    /// through the run. So the drive must carry the attach bone's rotation, not only its position.</summary>
+    [Test]
+    [GameData]
+    public void ARunningWearersLeanIsWhatTrailsTheCape()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (md, chain) = Load(packs, spec, "11800018_m_mtknightmantle.nif");
+        Assert.That(chain.Bodies[0].Kinematic && !chain.Bodies[6].Kinematic, Is.True, "Bone01_ is driven, L05 swings");
+        // the hem's height below Bone01_, averaged over 0.3-1.5 s of a run along +x at 300 units/s, at 28 fps with the gust
+        // along -x (the wind blows the cape back from the wearer's facing)
+        float Run(float pitchDeg)
+        {
+            float p = pitchDeg * MathF.PI / 180;
+            // the attach frame: x up, y the facing, z to the side; the pitch tips the facing up (+) or down (-)
+            var rot = new[] { -(double)MathF.Sin(p), MathF.Cos(p), 0, 0, 0, 1, MathF.Cos(p), MathF.Sin(p), 0 };
+            var sim = new PhysXChainSim(chain);
+            var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);
+            const float dt = 1f / 28, period = 0.7f;
+            float elapsed = 0, sum = 0;
+            int count = 0;
+            for (int f = 0; f <= 3 * 28; f++)
+            {
+                var a = new Xform(new Vec3(f < 28 ? 0 : (f - 28) * dt * 300, 0, 0), rot, 1);
+                for (int i = 0; i < chain.Bodies.Length; i++)
+                    if (chain.Bodies[i].Kinematic)
+                    {
+                        var w = a.Compose(md.Bones[chain.Bodies[i].Bone].World);
+                        sim.SetKinematic(i, V(w.T), Q(w.Rotation));
+                    }
+                if (f == 0) { sim.Reset(); continue; }
+                if (!(elapsed < period)) elapsed = 0;
+                float gust = PhysXChainSim.WindGust(1500, dt, elapsed, period);
+                elapsed += dt;
+                sim.Simulate(dt, gravity, new Vector3(-gust * 100, 0, 0));
+                float t = (f - 28) * dt;
+                if (t < 0.3f || t > 1.5f) continue;
+                sum += sim.NodeOrigin(6).Z - sim.NodeOrigin(0).Z;
+                count++;
+            }
+            return sum / count;
+        }
+        float leaning = Run(-17.5f), upright = Run(11);
+        TestContext.Out.WriteLine($"hem below Bone01_ in the run: leaning {leaning:F1}, upright {upright:F1}");
+        // here -31 and -43: the frame is the client's pitch alone, without its roll and step-to-step sway
+        Assert.That(leaning, Is.GreaterThan(-35f), "leaning forward the hem rides up behind (client about -26)");
+        Assert.That(upright, Is.LessThan(-38f), "upright it hangs as at rest (client about -37)");
+        Assert.That(leaning - upright, Is.GreaterThan(8f));
+    }
 }
