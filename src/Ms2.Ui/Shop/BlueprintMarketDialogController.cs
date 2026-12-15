@@ -80,8 +80,9 @@ public sealed class BlueprintMarketDialogController : UiController
     public Func<long> Clock = () => Environment.TickCount64;
     /// <summary>OnClickBuy observer; when <see cref="OpenMarketBill"/> is set, Buy opens the bill dialog first.</summary>
     public Action<MeratProduct> Buy = _ => { };
-    /// <summary>OnClickReport (uiblueprintmarketdialog.cpp:255, uimeratmarketcommon.cpp:1223): (targetId, itemName, sellerName).</summary>
-    public Action<long, string, string> Report;
+    /// <summary>OnClickReport (uiblueprintmarketdialog.cpp:255, uimeratmarketcommon.cpp:1223): (productKey, targetId, itemName,
+    /// sellerName); the key is the row's productOID (args[0], ParseOid).</summary>
+    public Action<MeratKey, long, string, string> Report;
     /// <summary>OnClickCalculate observer (FUN_140ec0b50 sends BlueprintBillRequest 0x42 first).</summary>
     public Action<MeratProduct> Calculate = _ => { };
     /// <summary>Host hooks for bill opening, ownership check, affordability, bag room and self-report skip.</summary>
@@ -453,14 +454,17 @@ public sealed class BlueprintMarketDialogController : UiController
         Purchases.Start(pa.SourceKind);
     }
 
-    /// <summary>OnBlindTarget (@0x140bbdd50, uiblueprintmarketdialog.cpp:794): refreshes the blinded product's row.</summary>
-    public void OnBlindTarget(MeratKey key)
+    /// <summary>OnBlindTarget (@0x140bbdd50, uiblueprintmarketdialog.cpp:786-797): a reported product (NotifyBlindTarget) is
+    /// found among the held ones (FUN_140ec2300) and its row redrawn (UpdateItem), blinded by the list entry the report wrote;
+    /// false when the market is closed or does not hold it.</summary>
+    public bool OnBlindTarget(MeratKey key)
     {
-        if (Host?.Entity == null) return;
+        if (Host?.Entity == null) return false;
         var p = Products.Find(x => x != null && x.Key.Equals(key));
-        if (p == null) return;
-        var row = MeratMarketRows.Ugc(p, Model, isBlind: _ => true);
+        if (p == null) return false;
+        var row = MeratMarketRows.Ugc(p, Model, isBlind: IsBlindProduct);
         if (row != null) Host.Invoke(Host.Entity, "updateItemData", Host.ToAs(row));
+        return true;
     }
 
     /// <summary>OnProductChanged / UpdateItem (@0x140bbbc70 / @0x140bbd360, uiblueprintmarketdialog.cpp:447, 670): refreshes a changed product row.</summary>
@@ -529,7 +533,8 @@ public sealed class BlueprintMarketDialogController : UiController
                 {
                     string seller = Rt.ToString(args[3]) ?? "";
                     if (!string.Equals(PlayerName(), seller, StringComparison.OrdinalIgnoreCase))
-                        Report?.Invoke(NumberText.ParseInt64W(Rt.ToString(args[1])), Rt.ToString(args[2]) ?? "", seller);
+                        Report?.Invoke(MeratMarketRows.ParseKey(Rt.ToString(args[0]) ?? ""), NumberText.ParseInt64W(Rt.ToString(args[1])),
+                            Rt.ToString(args[2]) ?? "", seller);
                 }
                 return true;
         }

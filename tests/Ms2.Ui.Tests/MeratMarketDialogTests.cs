@@ -1197,7 +1197,7 @@ public partial class MeratMarketDialogTests
         var sent = new List<IOutPacket>();
         var boxes = new List<MessageBoxData>();
         var notices = new List<string>();
-        var reports = new List<(long, string, string)>();
+        var reports = new List<(MeratKey, long, string, string)>();
         var buys = new List<MeretMarketBuy>();
         MarketBillParam bill = null;
         var c = new BlueprintMarketDialogController
@@ -1205,7 +1205,7 @@ public partial class MeratMarketDialogTests
             Send = sent.Add,
             ShowData = boxes.Add,
             Notice = notices.Add,
-            Report = (id, r, s) => reports.Add((id, r, s)),
+            Report = (k, id, r, s) => reports.Add((k, id, r, s)),
             OpenMarketBill = b => bill = b,
             PlayerName = () => "Hero",
             AccountId = () => 10,
