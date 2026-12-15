@@ -108,6 +108,7 @@ public static class Hook
     public const string LIVE_LOOT_KILLS = "MS2_LIVE_LOOT_KILLS";
     public const string LIVE_LOOT_NO_REFUSAL = "MS2_LIVE_LOOT_NO_REFUSAL";
     public const string LIVE_MAIL_SHOTS = "MS2_LIVE_MAIL_SHOTS";
+    public const string LIVE_NET_DELAY_MS = "MS2_LIVE_NET_DELAY_MS";
     public const string LIVE_MAIL_STEPS = "MS2_LIVE_MAIL_STEPS";
     public const string LIVE_MAIL_TABS = "MS2_LIVE_MAIL_TABS";
     public const string LIVE_MAIL_WARP = "MS2_LIVE_MAIL_WARP";
@@ -250,6 +251,7 @@ public static class Hook
     public const string LIVE_LOOT_KILLS = null;
     public const string LIVE_LOOT_NO_REFUSAL = null;
     public const string LIVE_MAIL_SHOTS = null;
+    public const string LIVE_NET_DELAY_MS = null;
     public const string LIVE_MAIL_STEPS = null;
     public const string LIVE_MAIL_TABS = null;
     public const string LIVE_MAIL_WARP = null;

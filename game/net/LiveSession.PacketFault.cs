@@ -20,7 +20,25 @@ public partial class LiveSession
     /// <summary>The packets that came since the last frame, in arrival order.</summary>
     void DrainGame()
     {
+        if (NetDelayMs > 0) { DrainGameDelayed(); return; }
         while (game != null && game.Incoming.TryDequeue(out var p)) { Handle(p); SyncDeadFlag(); }
+    }
+
+    /// <summary>A test run's added latency (MS2_LIVE_NET_DELAY_MS, milliseconds): every game packet is handled that long after
+    /// the frame that took it off the connection, in arrival order, so a request's answer comes one added delay later (a
+    /// high-ping run on a local server). 0 (unset, and always in the release export) handles them at once.</summary>
+    static readonly int NetDelayMs = int.TryParse(TestHooks.Env(Hook.LIVE_NET_DELAY_MS), out var d) && d > 0 ? d : 0;
+
+    /// <summary>The packets taken off the connection and not yet due (<see cref="NetDelayMs"/>), with the tick they are due at.</summary>
+    readonly System.Collections.Generic.Queue<(ulong Due, RawPacket Packet)> delayed = new();
+
+    /// <summary><see cref="DrainGame"/> under <see cref="NetDelayMs"/>: the new packets are queued with their due tick, then
+    /// every due packet is handled in order.</summary>
+    void DrainGameDelayed()
+    {
+        ulong now = Time.GetTicksMsec();
+        while (game != null && game.Incoming.TryDequeue(out var p)) delayed.Enqueue((now + (ulong)NetDelayMs, p));
+        while (game != null && delayed.Count > 0 && delayed.Peek().Due <= now) { Handle(delayed.Dequeue().Packet); SyncDeadFlag(); }
     }
 
     /// <summary>Handle's catch: the packet's warning (its handling stopped at the throw; the session goes on).</summary>
