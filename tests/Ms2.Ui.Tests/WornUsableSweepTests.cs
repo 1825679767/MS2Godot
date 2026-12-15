@@ -94,4 +94,39 @@ public class WornUsableSweepTests
         Assert.That(Drawn(plain, EquipSlot.CL, Pc(0, 0, 0), boundTo: 16).Select(x => x.Id), Is.EqualTo(new[] { plain.Id }), "bound to another character");
         Assert.That(Drawn(plain, EquipSlot.CL, Pc(0, 0, 0), boundTo: 7).Select(x => x.Id), Is.EqualTo(new[] { plain.Id }), "bound to the wearer");
     }
+
+    /// <summary>
+    /// A fitting doll (FittingDollPC::InitFromItem sets the PC bang grade 1 and m_n1198, fittingdollslot_1.cpp:263-264; its wedding
+    /// state stays 0): every PC bang or VIP limited worn item draws and passes CanUseItem on it, a wedding limited one is refused
+    /// by CanUseItem (vfunc_146 false) but still draws; a bind to another character is refused unless feature 0xd4 skips the bind
+    /// for the doll (pc.cpp:4696).
+    /// </summary>
+    [Test, GameData]
+    public void ADollIsAPcBangAndVipWearerWithNoWedding()
+    {
+        var items = Items();
+        var models = Models();
+        var doll = PcItemUse.FittingDoll(false, () => Now);
+        var dollNoBind = PcItemUse.FittingDoll(true, () => Now);
+        int checkedItems = 0;
+        var wrong = new List<string>();
+        for (int id = 11_000_000; id < 16_000_000; id++)
+        {
+            if (items.Get(id) is not { Type: 1 } d || !(d.PCBang || d.Vip || d.Wedding)) continue;
+            if (SlotOf(d, models) is not { } slot) continue;
+            checkedItems++;
+            var drawn = Drawn(d, slot, doll);
+            if (drawn.Count != 1 || drawn[0].Id != id) wrong.Add($"{id} {slot}: the doll draws {string.Join(",", drawn.Select(x => x.Id))}");
+            var item = new EquipItem { Id = id, Slot = slot };
+            if (PcItemUse.CanUseItem(item, d, doll) == d.Wedding) wrong.Add($"{id}: CanUseItem {!d.Wedding} on a doll (wedding limit {d.Wedding})");
+            if (!d.Wedding && !PcItemUse.CanUseItem(item, d, dollNoBind)) wrong.Add($"{id}: refused with the bind skipped");
+        }
+        var plain = new EquipItem { Id = PlainId, Transfer = new ItemTransfer { HasBinding = true, BindingId = 16 } };
+        Assert.That(PcItemUse.CanUseItem(plain, Plain, doll), Is.False, "a bound item is checked against the doll's character id");
+        Assert.That(PcItemUse.CanUseItem(plain, Plain, dollNoBind), Is.True, "feature 0xd4: the bind is skipped for the doll");
+        Assert.That(PcItemUse.CanUseItem(plain, Plain, Pc(1, Now + 1, 3)), Is.False, "another PC still checks the bind");
+        TestContext.Progress.WriteLine($"{DataSets.Var}: doll worn items with a limit: {checkedItems}; {wrong.Count} wrong");
+        Assert.That(checkedItems, Is.GreaterThan(0));
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(40)));
+    }
 }

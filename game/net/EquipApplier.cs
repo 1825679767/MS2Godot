@@ -429,6 +429,9 @@ public sealed partial class EquipApplier
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(EquipSlot.FA, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;
 
 #if MS2_TESTHOOKS
+    /// <summary>The wearer's tests an applied character keeps (<see cref="BuiltLook.Rule"/>), null for a body with no PC state or not applied here.</summary>
+    public Ms2.Ui.Hud.PcItemUse.WornRule RuleOf(Node3D visual) => looks.TryGetValue(visual, out var l) ? l.Rule : null;
+
     /// <summary>The item whose model is built in a slot of an applied character (meshes on the look), else 0.</summary>
     public int BuiltItem(Node3D visual, EquipSlot slot) =>
         looks.TryGetValue(visual, out var l) && l.Parts.TryGetValue(slot, out var p) && p.Meshes.Count > 0 ? p.Item.Id : 0;

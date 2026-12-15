@@ -18,7 +18,8 @@ namespace Ms2Godot.Tests;
 /// FUN_1411ec190): a wearer without the limit (EquipApplier.Apply's rule) draws the starter item (the wedding limit gives no tag:
 /// the item), a wearer with it draws the flagged one, and a body without PC state (no rule) draws it by expiry alone. The same
 /// item bound to another character draws too: CanUseItem refuses it, but the bind gives no tag. A
-/// put-on (Reapply) keeps the wearer's rule. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every look holds.
+/// put-on (Reapply) keeps the wearer's rule. A fitting doll (PC bang grade 1, VIP flag, no wedding; fittingdollslot_1.cpp:263-264)
+/// gets its own rule: an expired item hides, a wedding or bound item does not cover. Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every look holds.
 /// </summary>
 public partial class WornUsableCheck : Node3D
 {
@@ -93,7 +94,43 @@ public partial class WornUsableCheck : Node3D
                 Expect("bound to another character, put on", allow, id, reapply: true, look: bound);
                 GD.Print($"worn usable: {dir} {kind} item {id} slot {slot} over {filled[slot]}");
             }
+            DollChecks(fails, packs, builder, items, gender, start, found, Now, ref looks);
         }
         GD.Print($"worn usable: {looks} looks");
+    }
+
+    /// <summary>
+    /// A FittingDollPC's worn tests (PcItemUse.FittingDoll, FittingDollPC::InitFromItem fittingdollslot_1.cpp:263-264, pc.cpp:4683-4700):
+    /// the doll is a PC bang and VIP wearer, so a flagged item draws on it; its wedding state is 0, so a wedding limit item does not
+    /// pass CanUseItem; the bind is skipped only with feature 0xd4; an expired item is tagged and draws nothing.
+    /// </summary>
+    void DollChecks(List<string> fails, PackSet packs, ModelBuilder builder, Ms2.Ui.Items.ItemDataTable items, int gender, List<EquipItem> start,
+        Dictionary<string, (int Id, EquipSlot Slot)> found, long now, ref int looks)
+    {
+        string dir = gender == 0 ? "male" : "female";
+        var equip = new EquipApplier(packs, builder) { ServerNow = () => now };
+        var doll = new FittingDollEntity { Gender = gender };
+        foreach (var (kind, (id, slot)) in found) doll.Worn[(byte)slot] = new EquipItem { Id = id, Uid = 4000 + id % 1000, Slot = slot };
+        var visual = FittingDollLayer.BuildBody(builder, packs, equip, new Dictionary<int, Ms2.Formats.Model.ModelData>(), doll);
+        AddChild(visual);
+        looks++;
+        var rule = equip.RuleOf(visual);
+        if (rule == null) { fails.Add($"{dir} doll: no worn rule"); visual.QueueFree(); return; }
+        foreach (var (kind, (id, slot)) in found)
+        {
+            var it = doll.Worn[(byte)slot];
+            if (!rule.Shown(it)) fails.Add($"{dir} doll {kind} item {id}: tagged (the doll has the PC bang grade and VIP)");
+            bool covers = rule.Covers(it);
+            if (covers == (kind == "wedding")) fails.Add($"{dir} doll {kind} item {id}: covers {covers} (the doll's wedding state is 0)");
+            if (kind != "wedding" && equip.BuiltItem(visual, slot) != id) fails.Add($"{dir} doll {kind} item {id}: not drawn");
+        }
+        var plain = start.First(i => i.Id != 0);
+        var bound = new EquipItem { Id = plain.Id, Slot = plain.Slot, Transfer = new ItemTransfer { HasBinding = true, BindingId = 16 } };
+        bool skipped = GameOptions.FeatureEnabled(0xd4);
+        if (rule.Covers(bound) != skipped) fails.Add($"{dir} doll bound item: covers {rule.Covers(bound)}, want {skipped} (feature 0xd4 skips the bind)");
+        var expired = new EquipItem { Id = plain.Id, Slot = plain.Slot, ExpiryTime = now - 1 };
+        if (rule.Shown(expired)) fails.Add($"{dir} doll expired item: shown");
+        GD.Print($"worn usable: {dir} doll ok (feature 0xd4 {skipped})");
+        visual.QueueFree();
     }
 }
