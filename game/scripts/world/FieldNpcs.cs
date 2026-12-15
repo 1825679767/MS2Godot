@@ -1,6 +1,5 @@
 using Godot;
 using Ms2.Formats.Model;
-using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -141,7 +140,7 @@ public sealed class FieldNpcs
         {
             float reach;
             var (kfe, kfn) = kfEntryOf[a];
-            try { reach = OffscreenAnimation.Reach(m.md, KfAnimation.Load(NifFile.Load(builder.Spec, packs.Read(m.archive, kfe)), kfn)); }
+            try { reach = OffscreenAnimation.Reach(m.md, KfAnimation.Read(builder.Spec, packs.Read(m.archive, kfe), kfn)); }
             catch (Exception ex) { GD.PushWarning($"kf {kfe}: {ex.Message}"); reach = Gate.ReachOf(m.md, null); }
             KeepReach(m.md, a, reach);
             KfRereads++;
@@ -152,7 +151,7 @@ public sealed class FieldNpcs
         {
             if (packs.Exists(m.archive, entry))
             {
-                var kf = KfAnimation.Load(NifFile.Load(builder.Spec, packs.Read(m.archive, entry)), seq.Name);
+                var kf = KfAnimation.Read(builder.Spec, packs.Read(m.archive, entry), seq.Name);
                 a = ClipCache.Build(kf, m.md);
                 kfEntryOf[a] = (entry, seq.Name);
                 if (Gate != null) KeepReach(m.md, a, OffscreenAnimation.Reach(m.md, kf));

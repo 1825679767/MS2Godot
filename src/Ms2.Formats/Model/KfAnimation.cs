@@ -13,7 +13,7 @@ public sealed class KfChannel
 }
 
 /// <summary>A KF sequence (NiSequenceData) with evaluators for keyed and B-spline transform channels.</summary>
-public sealed class KfAnimation
+public sealed partial class KfAnimation
 {
     public string Name;
     public double Duration;
@@ -36,6 +36,15 @@ public sealed class KfAnimation
     /// </summary>
     public Dictionary<(string Node, int Map), Func<double, double>> TextureFlip = new();
     public List<(double time, string text)> TextKeys = new();
+
+    /// <summary>The same sequence with <paramref name="textKeys"/> as its text keys: the channels and curves are this one's, not
+    /// copied, so a kf shared read only gets other keys without changing it.</summary>
+    public KfAnimation WithTextKeys(List<(double time, string text)> textKeys)
+    {
+        var c = (KfAnimation)MemberwiseClone();
+        c.TextKeys = textKeys;
+        return c;
+    }
 
     /// <summary>
     /// An estimate of the managed bytes the sequence keeps: its channels' key arrays (<see cref="KfChannel.KeyBytes"/>),
@@ -145,7 +154,7 @@ public sealed class KfAnimation
     /// differences to its neighbours weighted by tension, continuity and bias, scaled for uneven key spacing. The end keys use
     /// themselves as the missing neighbour.
     /// </summary>
-    static (Quat a, Quat b)[] TbcControls(QuatKeys keys, List<NifStruct> tbc)
+    static (Quat a, Quat b)[] TbcControls(QuatKeys keys, float[] tbc)
     {
         int n = keys.Count;
         var q = new Quat[n];
@@ -158,7 +167,7 @@ public sealed class KfAnimation
             var qp = q[Math.Max(0, i - 1)]; var qn = q[Math.Min(n - 1, i + 1)];
             var dIn = (qp.Conjugate() * q[i]).Log();
             var dOut = (q[i].Conjugate() * qn).Log();
-            double T = tbc[i]?.Float("t") ?? 0, B = tbc[i]?.Float("b") ?? 0, C = tbc[i]?.Float("c") ?? 0;
+            double T = tbc[3 * i], B = tbc[3 * i + 1], C = tbc[3 * i + 2];
             double dtIn = i > 0 ? (double)keys.Time[i] - keys.Time[i - 1] : 0, dtOut = i + 1 < n ? (double)keys.Time[i + 1] - keys.Time[i] : 0;
             double sum = dtIn + dtOut;
             double adjOut = sum > 0 && i > 0 && i + 1 < n ? 2 * dtOut / sum : 1, adjIn = sum > 0 && i > 0 && i + 1 < n ? 2 * dtIn / sum : 1;
@@ -224,7 +233,7 @@ public sealed class KfAnimation
         var src = g.Structs("Keys");
         int n = src.Length, dim = 0;
         Keys keys = null;
-        var tbc = new List<NifStruct>();
+        var tbc = it == 3 ? new float[3 * n] : null;
         for (int i = 0; i < n; i++)
         {
             var k = src[i];
@@ -238,23 +247,29 @@ public sealed class KfAnimation
             keys.Time[i] = k.Float("Time");
             for (int d = 0; d < dim; d++) keys.V[i * dim + d] = (float)v[d];
             if (it == 2) { conv(k["Forward"]).CopyTo(keys.Fwd, i * dim); conv(k["Backward"]).CopyTo(keys.Bwd, i * dim); }
-            if (it == 3) tbc.Add(k.Struct("TBC"));
+            if (it == 3) { var c = k.Struct("TBC"); tbc[3 * i] = c.Float("t"); tbc[3 * i + 1] = c.Float("b"); tbc[3 * i + 2] = c.Float("c"); }
         }
         if (keys == null) return null;
+        return Finish(keys, it, tbc);
+    }
+
+    /// <summary>A read key group's last step, on either reader: step keys marked, TBC keys turned into tangents.</summary>
+    static Keys Finish(Keys keys, long it, float[] tbc)
+    {
         keys.Step = it == 5;
         if (it == 3) TbcTangents(keys, tbc);
         return keys;
     }
 
     /// <summary>TBC (Kochanek-Bartels) keys as Hermite tangents per span, in the quadratic key slots (Bwd out, Fwd in).</summary>
-    static void TbcTangents(Keys keys, List<NifStruct> tbc)
+    static void TbcTangents(Keys keys, float[] tbc)
     {
         var time = keys.Time; var v = keys.V;
         int n = time.Length, dim = keys.Dim;
         for (int i = 0; i < n; i++)
         {
             int p = Math.Max(0, i - 1) * dim, c = i * dim, nx = Math.Min(n - 1, i + 1) * dim;
-            double T = tbc[i].Float("t"), B = tbc[i].Float("b"), C = tbc[i].Float("c");
+            double T = tbc[3 * i], B = tbc[3 * i + 1], C = tbc[3 * i + 2];
             double dtIn = i > 0 ? (double)time[i] - time[i - 1] : 0, dtOut = i + 1 < n ? (double)time[i + 1] - time[i] : 0;
             bool inner = i > 0 && i + 1 < n && dtIn + dtOut > 0;
             double adjOut = inner ? 2 * dtOut / (dtIn + dtOut) : 1, adjIn = inner ? 2 * dtIn / (dtIn + dtOut) : 1;
@@ -307,46 +322,97 @@ public sealed class KfAnimation
             for (int d = 0; d < dim; d++) o[d] += val[k] * cps[(imin + k) * dim + d];
     }
 
+    /// <summary>A compact B-spline channel's control points: <paramref name="n"/> shorts from <paramref name="handle"/>, as
+    /// offset + half range * value / SHRT_MAX.</summary>
+    static double[] CompCps(long[] raw, long handle, int n, double off, double half)
+    {
+        var cps = new double[n];
+        for (int i = 0; i < cps.Length; i++) cps[i] = off + half * raw[handle + i] / 32767.0;
+        return cps;
+    }
+
+    static double[] FloatCps(float[] raw, long handle, int n)
+    {
+        var cps = new double[n];
+        for (int i = 0; i < cps.Length; i++) cps[i] = raw[handle + i];
+        return cps;
+    }
+
     static Quat QuatOf(NifStruct q) => new(q.Float("w"), q.Float("x"), q.Float("y"), q.Float("z"));
+
+    /// <summary>An NiQuatTransform's floats: the constant pose a channel without keys (or without a B-spline handle) keeps.</summary>
+    readonly struct Pose
+    {
+        public readonly float Tx, Ty, Tz, Rw, Rx, Ry, Rz, S;
+        public Pose(float tx, float ty, float tz, float rw, float rx, float ry, float rz, float s) { Tx = tx; Ty = ty; Tz = tz; Rw = rw; Rx = rx; Ry = ry; Rz = rz; S = s; }
+        public static Pose Of(NifStruct v)
+        {
+            NifStruct t = v.Struct("Translation"), r = v.Struct("Rotation");
+            return new(t.Float("x"), t.Float("y"), t.Float("z"), r.Float("w"), r.Float("x"), r.Float("y"), r.Float("z"), v.Float("Scale"));
+        }
+    }
+
+    /// <summary>An NiTransformData's keys as either reader reads them: translation and scale key groups, quaternion keys
+    /// (with the rotation type and, for TBC keys, their tension, continuity and bias) or three Euler key groups.</summary>
+    struct TransformKeys
+    {
+        public Keys T, S;
+        public QuatKeys R;
+        public long Rt;
+        public float[] RTbc;
+        public Keys[] Euler;
+    }
 
     /// <summary>A keyed transform channel (NiTransformData keys, or the constant pose value when a channel has no keys).</summary>
     static void KeyedChannel(List<NifStruct> B, NifStruct v, long di, KfChannel ch, bool tOn, bool rOn, bool sOn)
     {
         var data = di >= 0 ? B[(int)di] : null;
-        Keys keysT = null, keysS = null;
-        QuatKeys keysR = null;
-        (Quat a, Quat b)[] tbcR = null;
-        Keys[] euler = null;
+        var d = new TransformKeys();
         if (data != null)
         {
             if (data.IntOr("Num Rotation Keys", 0) != 0)
             {
                 long rt = data.Int("Rotation Type");
                 if (rt == 4)
-                    euler = data.Structs("XYZ Rotations").Select(g => KeyGroup(g, Scalar)).ToArray();
+                    d.Euler = data.Structs("XYZ Rotations").Select(g => KeyGroup(g, Scalar)).ToArray();
                 else
                 {
                     if (rt < 1 || rt > 5) throw new NotSupportedException("rotation key type " + rt);
                     var qk = data.Structs("Quaternion Keys");
-                    keysR = new QuatKeys { Time = new float[qk.Length], Q = new float[4 * qk.Length] };
+                    var keysR = new QuatKeys { Time = new float[qk.Length], Q = new float[4 * qk.Length] };
                     for (int i = 0; i < qk.Length; i++) { keysR.Time[i] = qk[i].Float("Time"); keysR.Set(i, QuatOf(qk[i].Struct("Value"))); }
-                    if (rt == 3) tbcR = TbcControls(keysR, qk.Select(k => k.Struct("TBC")).ToList());
-                    else if (rt == 2) tbcR = BezControls(keysR);
+                    if (rt == 3)
+                    {
+                        d.RTbc = new float[3 * qk.Length];
+                        for (int i = 0; i < qk.Length; i++) { var c = qk[i].Struct("TBC"); d.RTbc[3 * i] = c.Float("t"); d.RTbc[3 * i + 1] = c.Float("b"); d.RTbc[3 * i + 2] = c.Float("c"); }
+                    }
+                    d.R = keysR; d.Rt = rt;
                 }
             }
-            keysT = KeyGroup(data.TryGetValue("Translations", out var tg) ? tg as NifStruct : null, VecConv);
-            keysS = KeyGroup(data.TryGetValue("Scales", out var sg) ? sg as NifStruct : null, Scalar);
+            d.T = KeyGroup(data.TryGetValue("Translations", out var tg) ? tg as NifStruct : null, VecConv);
+            d.S = KeyGroup(data.TryGetValue("Scales", out var sg) ? sg as NifStruct : null, Scalar);
+        }
+        KeyedChannel(d, Pose.Of(v), ch, tOn, rOn, sOn);
+    }
+
+    /// <summary>The curves of a keyed transform channel, on either reader.</summary>
+    static void KeyedChannel(in TransformKeys d, in Pose v, KfChannel ch, bool tOn, bool rOn, bool sOn)
+    {
+        Keys keysT = d.T, keysS = d.S;
+        QuatKeys keysR = d.R;
+        Keys[] euler = d.Euler;
+        (Quat a, Quat b)[] tbcR = null;
+        if (keysR != null)
+        {
+            if (d.Rt == 3) tbcR = TbcControls(keysR, d.RTbc);
+            else if (d.Rt == 2) tbcR = BezControls(keysR);
         }
         ch.KeyBytes += Size(keysT) + Size(keysS) + (keysR != null ? 4L * (keysR.Time.Length + keysR.Q.Length) : 0) + 64L * (tbcR?.Length ?? 0);
         if (euler != null) foreach (var k in euler) ch.KeyBytes += Size(k);
         if (tOn)
         {
             if (keysT != null) ch.T = t => { Span<double> a = stackalloc double[4]; Lerp(keysT, t, a); return new Vec3(a[0], a[1], a[2]); };
-            else
-            {
-                var c = V3(v.Struct("Translation"));
-                if (Math.Abs(c[0]) < FltMax) { var cv = new Vec3(c[0], c[1], c[2]); ch.T = _ => cv; }
-            }
+            else if (Math.Abs((double)v.Tx) < FltMax) { var cv = new Vec3(v.Tx, v.Ty, v.Tz); ch.T = _ => cv; }
         }
         if (rOn)
         {
@@ -360,9 +426,8 @@ public sealed class KfAnimation
             else if (keysR != null) ch.R = t => SlerpKeys(keysR, t);
             else
             {
-                var r = v.Struct("Rotation");
-                double w = r.Float("w");
-                if (w < FltMax && w > -FltMax) { var q = QuatOf(r); ch.R = _ => q; }
+                double w = v.Rw;
+                if (w < FltMax && w > -FltMax) { var q = new Quat(v.Rw, v.Rx, v.Ry, v.Rz); ch.R = _ => q; }
             }
         }
         if (sOn)
@@ -370,7 +435,33 @@ public sealed class KfAnimation
             if (keysS != null) ch.S = t => Lerp1(keysS, t);
             else
             {
-                double s = v.Float("Scale");
+                double s = v.S;
+                if (Math.Abs(s) < FltMax) ch.S = _ => s;
+            }
+        }
+    }
+
+    /// <summary>The curves of a B-spline transform channel, on either reader: each part's control points (null for an
+    /// invalid handle, which keeps the constant pose value) over [t0, t1].</summary>
+    static void BSplineChannel(KfChannel ch, int nq, double t0, double t1, in Pose x, bool tOn, bool rOn, bool sOn, double[] cpT, double[] cpR, double[] cpS)
+    {
+        double span = t1 - t0 == 0 ? 1.0 : t1 - t0;
+        if (tOn)
+        {
+            if (cpT != null) { var cp = cpT; ch.KeyBytes += 8L * cp.Length; ch.T = t => { Span<double> a = stackalloc double[3]; BSpline(cp, nq, (t - t0) / span, 3, a); return new Vec3(a[0], a[1], a[2]); }; }
+            else if (Math.Abs((double)x.Tx) < FltMax) { var cv = new Vec3(x.Tx, x.Ty, x.Tz); ch.T = _ => cv; }
+        }
+        if (rOn)
+        {
+            if (cpR != null) { var cp = cpR; ch.KeyBytes += 8L * cp.Length; ch.R = t => { Span<double> a = stackalloc double[4]; BSpline(cp, nq, (t - t0) / span, 4, a); return new Quat(a[0], a[1], a[2], a[3]).Normalized(); }; }
+            else if (Math.Abs((double)x.Rw) < FltMax) { var q = new Quat(x.Rw, x.Rx, x.Ry, x.Rz); ch.R = _ => q; }
+        }
+        if (sOn)
+        {
+            if (cpS != null) { var cp = cpS; ch.KeyBytes += 8L * cp.Length; ch.S = t => { Span<double> a = stackalloc double[1]; BSpline(cp, nq, (t - t0) / span, 1, a); return a[0]; }; }
+            else
+            {
+                double s = x.S;
                 if (Math.Abs(s) < FltMax) ch.S = _ => s;
             }
         }
@@ -393,58 +484,17 @@ public sealed class KfAnimation
             long di = e.Int("Data"), bi = e.Int("Basis Data");
             var data = di >= 0 ? B[(int)di] : null;
             int nq = bi >= 0 ? (int)B[(int)bi].Int("Num Control Points") : 0;
-            double t0 = e.Float("Start Time"), t1 = e.Float("End Time");
-            double span = t1 - t0 == 0 ? 1.0 : t1 - t0;
-            var x = e.Struct("Transform");
-
-            double[] Mk(long handle, int dim, string offKey, string halfKey)
+            double[] Mk(bool on, string handleKey, int dim, string offKey, string halfKey)
             {
-                var cps = new double[nq * dim];
-                if (comp)
-                {
-                    var raw = data.Ints("Compact Control Points");
-                    double off = e.Float(offKey), half = e.Float(halfKey);
-                    for (int i = 0; i < cps.Length; i++) cps[i] = off + half * raw[handle + i] / 32767.0;
-                }
-                else
-                {
-                    var raw = data.Floats("Float Control Points");
-                    for (int i = 0; i < cps.Length; i++) cps[i] = raw[handle + i];
-                }
-                ch.KeyBytes += 8L * cps.Length;
-                return cps;
+                long handle;
+                if (!on || (handle = e.Int(handleKey)) == Invalid) return null;
+                return comp ? CompCps(data.Ints("Compact Control Points"), handle, nq * dim, e.Float(offKey), e.Float(halfKey))
+                    : FloatCps(data.Floats("Float Control Points"), handle, nq * dim);
             }
-
-            if (ct[0] != 0)
-            {
-                long h = e.Int("Translation Handle");
-                if (h != Invalid) { var cp = Mk(h, 3, "Translation Offset", "Translation Half Range"); ch.T = t => { Span<double> a = stackalloc double[3]; BSpline(cp, nq, (t - t0) / span, 3, a); return new Vec3(a[0], a[1], a[2]); }; }
-                else
-                {
-                    var c = V3(x.Struct("Translation"));
-                    if (Math.Abs(c[0]) < FltMax) { var cv = new Vec3(c[0], c[1], c[2]); ch.T = _ => cv; }
-                }
-            }
-            if (ct[1] != 0)
-            {
-                long h = e.Int("Rotation Handle");
-                if (h != Invalid) { var cp = Mk(h, 4, "Rotation Offset", "Rotation Half Range"); ch.R = t => { Span<double> a = stackalloc double[4]; BSpline(cp, nq, (t - t0) / span, 4, a); return new Quat(a[0], a[1], a[2], a[3]).Normalized(); }; }
-                else
-                {
-                    var r = x.Struct("Rotation");
-                    if (Math.Abs(r.Float("w")) < FltMax) { var q = QuatOf(r); ch.R = _ => q; }
-                }
-            }
-            if (ct[2] != 0)
-            {
-                long h = e.Int("Scale Handle");
-                if (h != Invalid) { var cp = Mk(h, 1, "Scale Offset", "Scale Half Range"); ch.S = t => { Span<double> a = stackalloc double[1]; BSpline(cp, nq, (t - t0) / span, 1, a); return a[0]; }; }
-                else
-                {
-                    double s = x.Float("Scale");
-                    if (Math.Abs(s) < FltMax) ch.S = _ => s;
-                }
-            }
+            var cpT = Mk(ct[0] != 0, "Translation Handle", 3, "Translation Offset", "Translation Half Range");
+            var cpR = Mk(ct[1] != 0, "Rotation Handle", 4, "Rotation Offset", "Rotation Half Range");
+            var cpS = Mk(ct[2] != 0, "Scale Handle", 1, "Scale Offset", "Scale Half Range");
+            BSplineChannel(ch, nq, e.Float("Start Time"), e.Float("End Time"), Pose.Of(e.Struct("Transform")), ct[0] != 0, ct[1] != 0, ct[2] != 0, cpT, cpR, cpS);
         }
         else if (e.Type == "NiPathInterpolator")
         {
@@ -717,40 +767,39 @@ public sealed class KfAnimation
         var B = kf.Blocks;
         switch (e.Type)
         {
-            case "NiConstFloatEvaluator":
-            {
-                double v = e.Float("Value");
-                return Math.Abs(v) < FltMax ? _ => v : null;
-            }
+            case "NiConstFloatEvaluator": return ConstFloat(e.Float("Value"));
             case "NiFloatEvaluator":
             {
                 long di = e.IntOr("Data", -1);
-                var keys = di >= 0 ? KeyGroup(B[(int)di].Struct("Data"), Scalar) : null;
-                if (keys == null) return null;
-                return step && keys.Step ? t => StepAt(keys, t) : t => Lerp1(keys, t);
+                return KeyedFloat(di >= 0 ? KeyGroup(B[(int)di].Struct("Data"), Scalar) : null, step);
             }
             case "NiBSplineFloatEvaluator" or "NiBSplineCompFloatEvaluator":
             {
                 long h = e.Int("Handle"), di = e.Int("Data"), bi = e.Int("Basis Data");
                 if (h == Invalid || di < 0 || bi < 0) return null;
                 int nq = (int)B[(int)bi].Int("Num Control Points");
-                double t0 = e.Float("Start Time"), t1 = e.Float("End Time"), span = t1 - t0 == 0 ? 1.0 : t1 - t0;
-                var cp = new double[nq];
-                if (e.Type == "NiBSplineCompFloatEvaluator")
-                {
-                    var raw = B[(int)di].Ints("Compact Control Points");
-                    double off = e.Float("Offset"), half = e.Float("Half Range");
-                    for (int i = 0; i < nq; i++) cp[i] = off + half * raw[h + i] / 32767.0;
-                }
-                else
-                {
-                    var raw = B[(int)di].Floats("Float Control Points");
-                    for (int i = 0; i < nq; i++) cp[i] = raw[h + i];
-                }
-                return t => { Span<double> a = stackalloc double[1]; BSpline(cp, nq, (t - t0) / span, 1, a); return a[0]; };
+                var cp = e.Type == "NiBSplineCompFloatEvaluator"
+                    ? CompCps(B[(int)di].Ints("Compact Control Points"), h, nq, e.Float("Offset"), e.Float("Half Range"))
+                    : FloatCps(B[(int)di].Floats("Float Control Points"), h, nq);
+                return BSplineFloat(cp, nq, e.Float("Start Time"), e.Float("End Time"));
             }
             default: return null;
         }
+    }
+
+    // the float curves, on either reader
+    static Func<double, double> ConstFloat(double v) => Math.Abs(v) < FltMax ? _ => v : null;
+
+    static Func<double, double> KeyedFloat(Keys keys, bool step)
+    {
+        if (keys == null) return null;
+        return step && keys.Step ? t => StepAt(keys, t) : t => Lerp1(keys, t);
+    }
+
+    static Func<double, double> BSplineFloat(double[] cp, int nq, double t0, double t1)
+    {
+        double span = t1 - t0 == 0 ? 1.0 : t1 - t0;
+        return t => { Span<double> a = stackalloc double[1]; BSpline(cp, nq, (t - t0) / span, 1, a); return a[0]; };
     }
 
     /// <summary>

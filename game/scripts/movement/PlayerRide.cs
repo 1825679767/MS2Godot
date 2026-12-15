@@ -298,7 +298,7 @@ public sealed class Mount
         string kfName = Path.GetFileName(s.KfPath.Replace('\\', '/'));
         string entry = $"{folder}/{kfName.ToLowerInvariant()}";
         if (!packs.Exists(archive, entry)) return null;
-        var kf = KfAnimation.Load(NifFile.Load(mb.Spec, packs.Read(archive, entry)), s.Name);
+        var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), s.Name);
         var keys = new List<(double time, string text)>(kf.TextKeys);
         // the kf's keys, then the xml's, unsorted (NiTextKeyExtraData.cpp:69-72); the xml element is named like the kf file
         if (XmlKeys().TryGetValue(Path.GetFileNameWithoutExtension(kfName), out var extra)) keys.AddRange(extra);

@@ -104,7 +104,7 @@ public sealed class EffectObjectModel
             {
                 if (packs.Exists(archive, entry))
                 {
-                    var kf = KfAnimation.Load(NifFile.Load(mb.Spec, packs.Read(archive, entry)), seq.Name);
+                    var kf = KfAnimation.Read(mb.Spec, packs.Read(archive, entry), seq.Name);
                     var anim = ClipCache.Build(kf, Data);
                     c = new Clip { Kf = kf, Anim = anim, Name = new StringName("e" + seq.Id) };
                 }
