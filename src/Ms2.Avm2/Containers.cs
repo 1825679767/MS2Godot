@@ -10,6 +10,20 @@ public class AsArray : AsObject
         if (rt != null) Init(cls ?? rt.ArrayClass);
     }
     public AsArray() { Items = new List<object>(); }
+
+    /// <summary>An array of <paramref name="items"/>, copied once (no slice or enumerator in between).</summary>
+    public static AsArray Of(Runtime rt, ReadOnlySpan<object> items)
+    {
+        var a = new AsArray(items.Length, rt);
+        a.Items.AddRange(items);
+        return a;
+    }
+
+    AsArray(int capacity, Runtime rt)
+    {
+        Items = new List<object>(capacity);
+        if (rt != null) Init(rt.ArrayClass);
+    }
     public override bool IsDynamic => true;
 
     public int Length

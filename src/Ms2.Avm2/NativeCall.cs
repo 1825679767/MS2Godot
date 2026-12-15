@@ -22,6 +22,10 @@ abstract class NativeCall
     /// An exception the member throws comes out as itself, as the reflection path's callers unwrap it.</summary>
     public abstract object Call(object self, object[] a);
 
+    /// <summary><see cref="Call"/> for a member of one parameter, without the array (a native constructor, which takes
+    /// the AS3 arguments as one <c>object[]</c>).</summary>
+    public virtual object Call1(object self, object x) => Call(self, new[] { x });
+
     protected abstract void Bind(MethodInfo mi);
 
     /// <summary>The member's parameter names (for a coercion's TypeError).</summary>
@@ -244,6 +248,7 @@ abstract class NativeCall
         Func<TS, T1, TR> f;
         protected override void Bind(MethodInfo mi) => f = mi?.CreateDelegate<Func<TS, T1, TR>>();
         public override object Call(object self, object[] a) => Arg(a[0], out T1 x) ? f((TS)self, x) : Slow(self, a);
+        public override object Call1(object self, object x) => Arg(x, out T1 v) ? f((TS)self, v) : Slow(self, new[] { x });
         public override object CallAs(Runtime rt, object self, object[] a) => CallAs1(rt, self, a.Length > 0 ? a[0] : Defaults[0]);
         public override object CallAs1(Runtime rt, object self, object x) => Ret(f((TS)self, rt.From<T1>(x, names[0])));
     }
@@ -256,6 +261,11 @@ abstract class NativeCall
         {
             if (!Arg(a[0], out T1 x)) return Slow(self, a);
             f((TS)self, x); return null;
+        }
+        public override object Call1(object self, object x)
+        {
+            if (!Arg(x, out T1 v)) return Slow(self, new[] { x });
+            f((TS)self, v); return null;
         }
         public override object CallAs(Runtime rt, object self, object[] a) => CallAs1(rt, self, a.Length > 0 ? a[0] : Defaults[0]);
         public override object CallAs1(Runtime rt, object self, object x) { f((TS)self, rt.From<T1>(x, names[0])); return Rt.Undef; }

@@ -93,7 +93,7 @@ public sealed partial class Runtime
                 c.Ctor = new NativeMethod(at.Name + "/ctor", (self, a) =>
                 {
                     CheckSelf(t, self, at.Name);
-                    try { (ctor ??= NativeCall.Of(m)).Call(self, new object[] { a }); }
+                    try { (ctor ??= NativeCall.Of(m)).Call1(self, a); }
                     catch (Exception e) when (e is not TargetInvocationException) { throw new TargetInvocationException(e); }
                     return Rt.Undef;
                 });

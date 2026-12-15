@@ -76,7 +76,7 @@ public static class Interp
             var pt = ctx.TypeNameAt(info.ParamTypes[i]);
             locals[i + 1] = pt == null ? v : rt.CoerceTo(pt, v);
         }
-        if (info.NeedRest) locals[np + 1] = new AsArray(rt, args.Length > np ? args[np..] : Array.Empty<object>());
+        if (info.NeedRest) locals[np + 1] = AsArray.Of(rt, args.AsSpan(Math.Min(np, args.Length)));
         else if ((info.Flags & 1) != 0) locals[np + 1] = new AsArray(rt, args);
 
         var stack = new object[body.MaxStack + 4];
