@@ -3106,17 +3106,20 @@ public partial class LiveSession
                 var paceTalk = paceFc?.Talk;
                 if (paceTalk == null || !GodotObject.IsInstanceValid(live.player)) { Check($"{step}: the field's talk", false); continue; }
                 await until(() => live.TalkNpcs.Any(x => x.Row.Kind == 0 && x.Root.Visible && Alive(x)), 60 * 30);
-                // the npc's one talk script (no select, job or second script: the server answers the talk with it, flag 2)
+                // the npc's one talk script (no job or second script: with no quest for the pc the server answers the talk with
+                // it, flag 2; its select page counts only beside a second option)
                 Ms2.Formats.World.NpcScriptTable.Script PaceScript(FieldNpcs.Placed n)
                 {
                     var def = paceTalk.ScriptTable.Find(n.Row.Id);
-                    if (def == null || def.Scripts.Any(sc => sc.Kind is "select" or "job")) return null;
-                    var talks = def.Scripts.Where(sc => sc.Kind == "script").ToList();
-                    return talks.Count == 1 ? talks[0] : null;
+                    if (def == null || def.Scripts.Any(sc => sc.Kind == "job")) return null;
+                    var talks = def.Scripts.Where(sc => sc.Kind == "script").OrderByDescending(sc => sc.Contents.Count).ToList();
+                    return talks.Count == 1 || paceWant != 0 && talks.Count > 0 ? talks[0] : null;   // a named npc: its longest
                 }
                 var paceCands = live.TalkNpcs.Where(x => x.Row.Kind == 0 && x.Root.Visible && Alive(x) && (paceWant == 0 || x.Row.Id == paceWant) && PaceScript(x) != null)
                     .OrderByDescending(x => PaceScript(x).Contents.Count).ThenBy(x => x.Row.Id).Take(6).ToList();
                 GD.Print($"live: combat {step}: field {live.FieldId}, candidates {string.Join(" ", paceCands.Select(x => $"{x.Row.Id}/{PaceScript(x).Id}/{PaceScript(x).Contents.Count}"))}");
+                if (paceCands.Count == 0)
+                    GD.Print($"live: combat {step}: the field's plain npcs (id: script kinds/pages) {string.Join(" ", live.TalkNpcs.Where(x => x.Row.Kind == 0 && x.Root.Visible).Take(30).Select(x => $"{x.Row.Id}:{string.Join("+", paceTalk.ScriptTable.Find(x.Row.Id)?.Scripts.Select(sc => $"{sc.Kind}/{sc.Contents.Count}") ?? Enumerable.Empty<string>())}"))}");
                 FieldNpcs.Placed paceNpc = null;
                 foreach (var tn in paceCands)
                 {
