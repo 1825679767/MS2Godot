@@ -32,8 +32,12 @@ public sealed class PhysXChainBody
     public Vector3 Tip;
     /// <summary>The joint's frame on the parent (actor 0 Local Axis = x, the twist axis; Local Normal = y), in the parent's frame.</summary>
     public Quaternion SwingFrame;
-    /// <summary>The joint's swing limits (radians): swing 1 turns about the frame's y, swing 2 about its z. Motion 0 (locked)
-    /// = 0, motion 2 (free) = pi.</summary>
+    /// <summary>The joint's swing limits (radians): swing 1 turns about the frame's y (the Local Normal), so it bounds a turn of
+    /// the twist axis toward z; swing 2 turns about z and bounds a turn toward y. Motion 0 (locked) = 0, motion 2 (free) = pi.
+    /// PhysX 2.8.4 as the client ships it (PhysXCore64.dll): D6Joint::getLocalFrameQuat (CHECKED build @0x180088b80) maps
+    /// x/y/z to Local Axis, Local Normal and their cross product; PxsD6Joint::updateDerived (@0x180285afb) keeps tan(s1/4) and
+    /// tan(s2/4); PxsD6Joint::generateConstraints (@0x18028a94a, the elliptical cone @0x18028b1b6, release @0x18008302e)
+    /// bounds the swing quaternion's y part by tan(s1/4) and its z part by tan(s2/4).</summary>
     public float Swing1, Swing2;
     /// <summary>The joint's swing motions are limited (motion 1), the ones a limit value moves (<see cref="PhysXChain.WithPonyJoints"/>).</summary>
     public bool Swing1Limited, Swing2Limited;
