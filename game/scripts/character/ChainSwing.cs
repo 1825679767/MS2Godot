@@ -31,19 +31,18 @@ namespace Ms2Godot.Look;
 /// GameObjectController::CreateController (@0x14123f5b0, gameobjectcontrollerphysxhelpers.cpp:110) makes in
 /// CPhysXHelper::GetNxScene, cached scene 0, the field's PhysXDefaultSceneName (physxhelper.cpp:421-425,
 /// ms2sceneservice.cpp:112-119); the worn prop is in scene 1, PhysXItemSceneName, and two PhysX scenes never touch.
+/// A running wearer's cape trails as in the client. A capture of only the client's skinning palette for the Royal Cape
+/// 11800018 in a run, with the client at its own frame rate (17-31 fps), gives the attach bone's pose per frame: its forward
+/// lean (-14..-22° running, +6..+16° at rest), speed (about 290 u/s) and bob (about 30 units) are ours (-17.5°, 300-350 u/s,
+/// 33), and the lean is what trails the cape (PhysXChainTests.ARunningWearersLeanIsWhatTrailsTheCape). In the run the
+/// client's hem (L05 / R05) comes within 16 units below Bone01_ in 11% / 4% of the frames, mean -27 / -28 up; this chain on
+/// the client's poses at 28 fps gives 10-14% / 7-14% over 20 gust seeds (mean -28), and ours live at 28 fps 13-14% / 6-8%
+/// (mean -28). The gust takes the frame's game time in the client too (GetLastGameTimeDelta, worldservice_1.cpp:9673,
+/// through PC::vfunc_53 to OnTick), so the hem streams level more often at a lower frame rate: a full D3D9 trace that slowed
+/// the client to 10 fps showed it in 38-50% of the run's frames. An earlier screen clip's wider hem is not the chain's: on
+/// the skinned vertices the client's run hem is ours.
 /// STILL-OPEN:
 /// <list type="bullet">
-/// <item>a running wearer's cape trails less on screen than in the client's 28 fps clip of the Royal Cape 11800018 (hem width
-/// 160-233 px, ours 55-120; after the stop s+0.5..2.4 s 144 / sd 37 px, ours 122-134 / sd 14-18). The inputs and the solve
-/// are ruled out: a trace of the client's skinning palette for the cape in a run gives the attach bone's pose per frame, and
-/// its forward lean (-14..-22° running, +6..+16° at rest), speed (about 290 u/s) and bob (about 30 units) are ours (-17.5°,
-/// 300-350 u/s, 33). Driven by those poses at the trace's frame time, this chain puts the cape's skinned vertices within
-/// 3-6 units of the client's on average (the hem 63 back / -31 up from Bone01_ in the run, the client's the same), and the
-/// lean is what trails it (PhysXChainTests.ARunningWearersLeanIsWhatTrailsTheCape). Ours live at 28 fps rides as this chain
-/// does on the client's poses at 28 fps (L05 45-46 back / -24 up; the chain 48-49 / -24..-26). The gust takes the frame's game time
-/// in the client too (GetLastGameTimeDelta, worldservice_1.cpp:9673, through PC::vfunc_53 to OnTick). Open: the trace
-/// slowed the client to 10 fps, where the frame-time gust streams the hem level in 38-50% of the run's frames (ours 13-15%
-/// at 28 fps), so the client's own hem at 28 fps is not yet measured; it needs a capture lighter than a full trace.</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
