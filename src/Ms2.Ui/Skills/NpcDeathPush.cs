@@ -37,12 +37,13 @@ public static class NpcDeathPush
     public const int MaxBodies = 64;
 
     /// <summary>
-    /// The release: PhysX 2.8's sleep (NX_DEFAULT_SLEEP_LIN_VEL 0.15 m/s held for the wake counter's 0.4 s; the body's turn is
-    /// frozen, NX_BF_FROZEN_ROT) or <see cref="MaxFlightMs"/> after the throw. The client never releases the body before the npc
+    /// The release: PhysX 2.8's sleep (the body's default energy test, which for a body whose turn is frozen, NX_BF_FROZEN_ROT,
+    /// is a speed under 0.1 m/s, <see cref="PhysXScene.SleepSpeed"/>, held for the wake counter's 0.4 s) or
+    /// <see cref="MaxFlightMs"/> after the throw. The client never releases the body before the npc
     /// goes (CNpc::vfunc_53 keeps moving the npc to it, :2373); ours is released once it rests and the npc stays where it was put.
     /// </summary>
-    public const float SleepSpeed = 15f;
-    public const uint SleepMs = 400, MaxFlightMs = 3000;
+    public const float SleepSpeed = PhysXScene.SleepSpeed;
+    public const uint SleepMs = PhysXScene.WakeMs, MaxFlightMs = 3000;
 
     /// <summary>The push box's PhysX group: FUN_141097b40(6) (:1775) moves the box's shapes to group 6.</summary>
     public const int BoxGroup = 6;

@@ -124,7 +124,8 @@ public sealed class FieldVibrates
         readonly float forceScale;         // m_a4
         uint made;                         // m_30
         bool flying;                       // m_68 set
-        uint? slowSince;                   // the tick the body last fell under PhysX's sleep speeds
+        uint? slowSince;                   // the tick the body last fell under PhysX's sleep energy
+        Vector3 debrisHalf;                // the flying box's half extents
 
         /// <summary>m_7c (FUN_1411cd550): the object is broken.</summary>
         public bool Broken { get; private set; }
@@ -215,24 +216,26 @@ public sealed class FieldVibrates
             var half = (new Vector3((float)Entry.Size.X, (float)Entry.Size.Y, (float)Entry.Size.Z) - Vector3.One) * 0.5f;
             var body = new Debris(rest + new Vector3(0, 0, half.Z + 5f), half, (float)Entry.Rotation.Z * 3.1415927f / 180f, v, gravity);
             flying = owner.DebrisMade?.Invoke(Entry, body) ?? false;
+            debrisHalf = half;
             slowSince = null;
         }
 
         /// <summary>
         /// The debris step of Update (:239-246): the body goes when it sleeps or 3 s after the cast; otherwise FUN_1411cd0c0
         /// (:445-470) puts the entity where the body is: its Position the box centre less half the full height along the box's
-        /// up axis, its Rotation the box's turn. Sleep is PhysX 2.8's: a body whose speed stays under 0.15 m/s and spin under
-        /// 0.14 rad/s for 0.4 s (NX_DEFAULT_SLEEP_LIN_VEL, NX_DEFAULT_SLEEP_ANG_VEL, the wake counter of 20 steps of 0.02 s).
+        /// up axis, its Rotation the box's turn. Sleep is PhysX 2.8's: the box's mass-normalised kinetic energy stays under
+        /// 0.005 m²/s² for 0.4 s (<see cref="PhysXScene.Sleepy"/>: the body's default energy test, and the wake counter of 20
+        /// steps of 0.02 s), its spin taken in the box's own axes.
         /// </summary>
         void StepDebris(uint now)
         {
             if (!flying) return;
             var read = owner.DebrisRead?.Invoke(Entry);
             if (read is not DebrisPose pose) { ReleaseDebris(); return; }
-            bool slow = pose.Velocity.LengthSquared() < 15f * 15f && pose.Spin.LengthSquared() < 0.14f * 0.14f;
+            bool slow = PhysXScene.Sleepy(pose.Velocity, Vector3.Transform(pose.Spin, Quaternion.Conjugate(pose.Turn)), debrisHalf);
             if (!slow) slowSince = null;
             else slowSince ??= now;
-            if (now - slowSince >= 400 || now > made + 3000U)
+            if (now - slowSince >= PhysXScene.WakeMs || now > made + 3000U)
             {
                 ReleaseDebris();
                 return;

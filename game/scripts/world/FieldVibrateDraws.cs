@@ -30,7 +30,10 @@ namespace Ms2Godot.World;
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
 /// material 1 (friction 0.3, restitution 0.5; every map nif's NiPhysXShapeDesc uses it), which PhysX averages to friction 0.15
 /// and restitution 0.25; Godot takes the lower friction and the sum of the bounces, and the field's bodies have friction 1 and
-/// bounce 0, so the body carries 0.15 and 0.25. It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
+/// bounce 0, so the body carries 0.15 and 0.25; the 0.25 is set only while a point of the body may close on a contact at the
+/// client's bounce threshold (PhysXScene.MayBounce, NX_BOUNCE_THRESHOLD -10 m/s, ms2.cpp:1077), and 0 below it, where PhysX
+/// does not bounce (GodotPhysics3D bounces every contact, so a resting box would hop on the floor and never sleep). The scene's
+/// solver and sleep values are the client's PhysX ones in cm (game/project.godot, PhysXScene). It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
 /// the other debris, the npc push boxes, the field and group 5 bodies (a NIF prop's own actors, which the box starts in) and
 /// the pc and npc capsules, which push it and are not pushed (a CharacterBody3D and an npc's StaticBody3D are not moved by
 /// a rigid body); the player's moves do not meet it (group 10, MoveConfig.PcGroups). Its gravity is the scene's.</item>
@@ -47,7 +50,17 @@ public sealed class FieldVibrateDraws
     readonly Dictionary<FieldEntity, FieldBuilder.TriggerCollider> colliders;
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
-    readonly Dictionary<FieldVibrates.Entry, (Rid Body, Rid Shape)> debris = new();
+    readonly Dictionary<FieldVibrates.Entry, DebrisBody> debris = new();
+
+    /// <summary>A flying debris body: its shape, the reach from its centre to a corner (units), its gravity (units/s^2, down),
+    /// whether its bounce is on now and the physics frame its state was last read at.</summary>
+    struct DebrisBody
+    {
+        public Rid Body, Shape;
+        public float Reach, Gravity;
+        public bool Bouncy;
+        public ulong Frame;
+    }
     readonly HashSet<FieldEntity> removed = new();   // the CMIS actor map (f48) without the entity: its box was taken out
 
     /// <summary>The field's scene gravity (units/s^2, Field's SetGravity), which the debris bodies fall by; null: the field has
@@ -100,7 +113,7 @@ public sealed class FieldVibrateDraws
     /// <summary>The field leaves: the session's vibrators stop calling in.</summary>
     public void Detach()
     {
-        foreach (var (b, shape) in debris.Values) Free(b, shape);
+        foreach (var b in debris.Values) Free(b.Body, b.Shape);
         debris.Clear();
         if (model == null || model.Moved != OnMoved) return;
         model.CollisionSet = null; model.Faded = null; model.VisibleSet = null; model.Moved = null; model.EffectPlayed = null;
@@ -192,7 +205,9 @@ public sealed class FieldVibrateDraws
         PhysicsServer3D.BodySetCollisionLayer(body, DebrisLayer);
         PhysicsServer3D.BodySetCollisionMask(body, Ms2.Ui.FieldVibrates.DebrisMask);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Friction, 0.15f);
-        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, 0.25f);
+        float reach = d.HalfExtents.Length(), gravity = Mathf.Abs(d.Gravity);
+        bool bouncy = PhysXScene.MayBounce(d.Velocity.Length(), 0f, reach, gravity / Engine.PhysicsTicksPerSecond);
+        PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.AngularDampMode, (int)PhysicsServer3D.BodyDampMode.Replace);
         PhysicsServer3D.BodySetParam(body, PhysicsServer3D.BodyParameter.LinearDamp, 0f);
@@ -204,9 +219,12 @@ public sealed class FieldVibrateDraws
             PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, start);
         PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, new Vector3(d.Velocity.X, d.Velocity.Z, -d.Velocity.Y));
         PhysicsServer3D.BodySetSpace(body, space);
-        debris[entry] = (body, shape);
+        debris[entry] = new DebrisBody { Body = body, Shape = shape, Reach = reach, Gravity = gravity, Bouncy = bouncy, Frame = Engine.GetPhysicsFrames() };
         return true;
     }
+
+    /// <summary>The body's restitution against the map's shapes while it may bounce (PhysX's average of 0 and 0.5).</summary>
+    const float Bounce = 0.25f;
 
     FieldVibrates.DebrisPose? OnDebrisRead(FieldVibrates.Entry entry)
     {
@@ -215,6 +233,14 @@ public sealed class FieldVibrateDraws
         using (var state = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.Transform)) xf = state.AsTransform3D();     // read every tick while it flies: the Variant's native Transform3D freed at once
         var v = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.LinearVelocity).AsVector3();
         var w = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.AngularVelocity).AsVector3();
+        // the bounce for the steps to the next read: on while a point may close at the threshold, gravity's gain included
+        ulong frame = Engine.GetPhysicsFrames();
+        float gain = b.Gravity * (frame - b.Frame + 1) / Engine.PhysicsTicksPerSecond;
+        bool bouncy = PhysXScene.MayBounce(v.Length(), w.Length(), b.Reach, gain);
+        if (bouncy != b.Bouncy) PhysicsServer3D.BodySetParam(b.Body, PhysicsServer3D.BodyParameter.Bounce, bouncy ? Bounce : 0f);
+        b.Bouncy = bouncy;
+        b.Frame = frame;
+        debris[entry] = b;
         var q = xf.Basis.GetRotationQuaternion();
         return new FieldVibrates.DebrisPose(Field(xf.Origin), new System.Numerics.Quaternion(q.X, -q.Z, q.Y, q.W), Field(v), Field(w));
     }

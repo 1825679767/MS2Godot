@@ -355,8 +355,8 @@ public class FieldVibratesTests
         Assert.That(Vector3.Distance(e.Offset, new Vector3(10, -300, 80) - up * 75f - new Vector3(0, -100, 0)), Is.LessThan(1e-3f));
         Assert.That(e.Turn, Is.EqualTo(turn));
         Assert.That(f.Moves, Is.EqualTo(1));
-        // still for 0.4 s (under 0.15 m/s and 0.14 rad/s): released, the entity left where it was
-        f.Pose = f.Pose.Value with { Velocity = new Vector3(0, 14, 0), Spin = new Vector3(0, 0, 0.1f) };
+        // still for 0.4 s (its kinetic energy over its mass under 0.005 m²/s²): released, the entity left where it was
+        f.Pose = f.Pose.Value with { Velocity = new Vector3(0, 9, 0), Spin = new Vector3(0, 0, 0.05f) };
         v.Update(1200);
         v.Update(1500);
         Assert.That(f.Released, Is.Empty, "300 ms still");
@@ -369,6 +369,38 @@ public class FieldVibratesTests
         v.Update(15501);
         Assert.That((e.Offset, e.Turn), Is.EqualTo((Vector3.Zero, (Quaternion?)null)));
         Assert.That(f.Released, Has.Count.EqualTo(1));
+    }
+
+    // the body's sleep is PhysX's default energy test, not the velocity thresholds: 14 cm/s is under
+    // NX_DEFAULT_SLEEP_LIN_VEL (0.15 m/s) but over the energy's 0.1 m/s, and a spin counts by the box's inertia about its own axes
+    [Test]
+    public void TheBodySleepsByItsEnergyWithItsSpinInItsOwnAxes()
+    {
+        var f = new Flights();
+        var v = f.Field(Entity("door"));
+        v.Apply(CastAt("door", 1000, 0, 0, 0), 99, 1000);
+        f.Pose = new FieldVibrates.DebrisPose(new Vector3(0, -200, 80), Quaternion.Identity, new Vector3(0, 14, 0), Vector3.Zero);
+        v.Update(1100);
+        v.Update(1600);
+        Assert.That(f.Released, Is.Empty, "14 cm/s is awake");
+        f.Pose = f.Pose.Value with { Velocity = new Vector3(0, 9.9f, 0) };
+        v.Update(1700);
+        v.Update(2100);
+        Assert.That(f.Released, Is.EqualTo(new[] { "door" }), "under 0.1 m/s for 0.4 s");
+
+        // a rod 4 m long: 0.1 rad/s about its length is asleep, about its middle awake
+        f = new Flights();
+        v = f.Field(Entity("rod", ("ShapeDimensions", "401, 21, 21")));
+        v.Apply(CastAt("rod", 1000, 0, 0, 0), 99, 1000);
+        var upright = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);   // its length (x) along the field's z
+        f.Pose = new FieldVibrates.DebrisPose(new Vector3(0, -200, 200), Quaternion.Identity, Vector3.Zero, new Vector3(0, 0, 0.1f));
+        v.Update(1100);
+        v.Update(1600);
+        Assert.That(f.Released, Is.Empty, "flat, turning about the field's z: about its middle");
+        f.Pose = f.Pose.Value with { Turn = upright };
+        v.Update(1700);
+        v.Update(2100);
+        Assert.That(f.Released, Is.EqualTo(new[] { "rod" }), "upright, turning about the field's z: about its length");
     }
 
     [Test]

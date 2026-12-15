@@ -21,9 +21,11 @@ namespace Ms2Godot.Tests;
 ///   debris, which starts inside it, flies free; the return makes it again in group 9 (FUN_1410c5570) and then gives it
 ///   group 0: its layers go 9, none, 9, 0;
 /// - a NIF prop box (no GeneratePhysX): its own collider goes to group 5 and stays in the scene; where its debris ends is printed;
+/// - a box broken in the open: it slides to rest on the floor and its body is released by the PhysX sleep test (the client's
+///   isSleeping, entityvibrator.cpp:241), before the 3 s cut-off; when each site's body went is printed;
 /// - a pile: 40 GeneratePhysX boxes broken in one frame, in rows that fly into each other and into a row of pc capsules: the
 ///   model's Update median ms and bytes per frame (the debris pose read included) and the physics frame's median ms while
-///   they fly are printed; every body is released, and no capsule moves.
+///   they fly, and how many went by sleep before the cut-off, are printed; every body is released, and no capsule moves.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class VibrateDebrisCheck : Node3D
@@ -101,6 +103,7 @@ public partial class VibrateDebrisCheck : Node3D
         var east = Box("east", 400, -3000, true);
         var gen = Box("generated", 0, -4500, true, 3000, 1000);
         var prop = Box("prop", 0, -6000, false);
+        var rest = Box("rest", 0, -7500, true);
         var pile = new List<FieldEntity>();
         var wall = new List<CharacterBody3D>();
         for (int r = 0; r < Rows; r++)
@@ -138,6 +141,11 @@ public partial class VibrateDebrisCheck : Node3D
 
         double clock = 1000;
         uint Now() => (uint)clock;
+        // when each body went, from its break (ms): by 3000 it went by sleep, after it by the cut-off
+        var broke = new Dictionary<FieldEntity, uint>();
+        var went = new Dictionary<FieldEntity, uint>();
+        var release = model.DebrisReleased;
+        model.DebrisReleased = x => { release(x); went[x.Entity] = Now() - broke.GetValueOrDefault(x.Entity); };
         async System.Threading.Tasks.Task Frame()
         {
             await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
@@ -151,6 +159,7 @@ public partial class VibrateDebrisCheck : Node3D
         void Break(FieldEntity e, int fromX, int fromY)
         {
             string id = e.Raw.Id;
+            broke[e] = Now();
             var outcome = model.Apply(Cast(id, serial++, fromX, fromY), 99, Now());
             Check(outcome == FieldVibrates.Outcome.Broke, $"{id}: the cast gave {outcome}, not a break");
         }
@@ -160,8 +169,9 @@ public partial class VibrateDebrisCheck : Node3D
         Break(east, 500, -3000);
         Break(gen, -100, -4500);
         Break(prop, -100, -6000);
+        Break(rest, -100, -7500);
         Layer();
-        Check(draws.Flying == 6, $"the six breaks made {draws.Flying} debris bodies");
+        Check(draws.Flying == 7, $"the seven breaks made {draws.Flying} debris bodies");
         uint propFlying = 0, genFlying = 0;
         for (int f = 0; f < 360; f++)
         {
@@ -187,9 +197,13 @@ public partial class VibrateDebrisCheck : Node3D
         Check(layers == $"{FieldBuilder.GeneratedBoxGroup} none {FieldBuilder.GeneratedBoxGroup} 0", $"the GeneratePhysX box's groups went {layers}");
         Check(propFlying == 1u << 5, $"the NIF prop's own collider was in layer {propFlying} while its debris flew, not group 5");
         var propEnd = End(prop);
+        uint Went(FieldEntity e) => went.GetValueOrDefault(e, uint.MaxValue);
+        Check(Went(rest) <= 3000, $"the box broken in the open went {Went(rest)} ms after its break, not asleep before the 3000 ms cut-off");
+        string wentText = string.Join(" ", new[] { pcBox, npcBox, west, east, gen, prop, rest }.Select(e => $"{e.Raw.Id} {Went(e)}"));
         string sites = $"pc capsule at x {pc.Position.X:0.#}: debris ended at x {pcEnd.X:0.#}; npc capsule at x {npc.Position.X:0.#}: debris ended at x {npcEnd.X:0.#}; "
             + $"pair from x 0 and 400: ended at {westEnd.X:0.#} and {eastEnd.X:0.#}; GeneratePhysX: ended at x {genEnd.X:0.#}, groups {layers}; "
-            + $"NIF prop (own collider in group 5): ended at ({propEnd.X:0.#}, {propEnd.Y:0.#}), peak y {peak.GetValueOrDefault(prop):0.#}";
+            + $"NIF prop (own collider in group 5): ended at ({propEnd.X:0.#}, {propEnd.Y:0.#}), peak y {peak.GetValueOrDefault(prop):0.#}; "
+            + $"open box ended at x {End(rest).X:0.#}; bodies went after (ms) {wentText}";
 
         // the pile: every row hit from behind its first box, so the boxes fly into the one ahead and the last into the wall
         model.DebrisRead = read;
@@ -217,7 +231,8 @@ public partial class VibrateDebrisCheck : Node3D
         Check(wall.Select(w => w.Position).SequenceEqual(wallAt), "a capsule of the wall was pushed");
         static double Median(List<double> l) { if (l.Count == 0) return 0; var s = l.OrderBy(v => v).ToList(); return s[s.Count / 2]; }
         long perFrame = frames > 0 ? bytes / frames : 0;
-        string pileText = $"pile of {Rows * Columns}: released after {frames} frames, Update median {Median(ms):0.###} ms {perFrame} B/frame ({perFrame / (Rows * Columns)} B a body), "
+        int asleep = pile.Count(e => Went(e) <= 3000);
+        string pileText = $"pile of {Rows * Columns}: released after {frames} frames, {asleep} asleep before the cut-off, Update median {Median(ms):0.###} ms {perFrame} B/frame ({perFrame / (Rows * Columns)} B a body), "
             + $"physics frame median {Median(physics):0.###} ms, mask 0x{FieldVibrates.DebrisMask:x}";
 
         draws.Detach();
