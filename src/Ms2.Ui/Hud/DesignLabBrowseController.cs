@@ -46,7 +46,7 @@ public sealed class DesignLabBrowseController : UiController
     IReadOnlyList<UgdPublishedEntry> entries = Array.Empty<UgdPublishedEntry>();
     long selected;
     Choice choice;
-    long playing;
+    UgdPublishedEntry playing;   // the entry a Play was sent for: a newer page may no longer hold it
     bool building;
     object searchBox;
 
@@ -65,7 +65,7 @@ public sealed class DesignLabBrowseController : UiController
         building = true;
         try { Build(); }
         finally { building = false; }
-        sort = UgdBrowseSort.Newest; page = 0; total = 0; search = ""; selected = 0; choice = Choice.None;
+        sort = UgdBrowseSort.Newest; page = 0; total = 0; search = ""; selected = 0; choice = Choice.None; playing = null;
         entries = Array.Empty<UgdPublishedEntry>();
         Fill();
         ShowSelected();
@@ -299,7 +299,7 @@ public sealed class DesignLabBrowseController : UiController
         if (e == null) return;
         switch (label)
         {
-            case GameMakerText.Play: playing = e.Id; Send(new UgdPlayRequest(e.Id)); break;
+            case GameMakerText.Play: playing = e; Send(new UgdPlayRequest(e.Id)); break;
             case GameMakerText.Rate:
             case GameMakerText.Report:
                 choice = label == GameMakerText.Rate ? Choice.Rate : Choice.Report;
@@ -349,7 +349,9 @@ public sealed class DesignLabBrowseController : UiController
                 ShowSelected();
                 break;
             case UgdSub.Play:
-                Played(Find(r.Id) ?? Find(playing));
+                if (playing?.Id == r.Id) Played(playing);
+                else if (Find(r.Id) is { } shown) Played(shown);
+                playing = null;
                 break;
             case UgdSub.Rate:
             case UgdSub.Report:

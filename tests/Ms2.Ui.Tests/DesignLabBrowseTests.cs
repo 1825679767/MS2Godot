@@ -160,6 +160,22 @@ public class DesignLabBrowseTests
 
     [TestCaseSource(nameof(Sets))]
     [GameData]
+    public void APlayOkKeepsThePlayedEntryWhenThePageChangedInFlight(string set)
+    {
+        var rig = new Rig();
+        var e = Entry(9, "Run");
+        rig.Page(UgdBrowseSort.Newest, 0, 1, e);
+        rig.Select(0);
+        rig.Click(GameMakerText.Play);
+        rig.Page(UgdBrowseSort.Newest, 0, 1, Entry(10, "Other"));   // a newer page came before the play's answer
+        rig.C.OnReply(Answer(UgdSub.Play, UgdCode.Ok, 9));
+        Assert.That(rig.Played, Is.EqualTo(new[] { e }), "the played entry is kept by its id");
+        rig.C.OnReply(Answer(UgdSub.Play, UgdCode.Ok, 9));
+        Assert.That(rig.Played.Count, Is.EqualTo(1), "a second answer finds no play in flight");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
     public void EachSortTabAsksForItsFirstPage(string set)
     {
         var rig = new Rig();
