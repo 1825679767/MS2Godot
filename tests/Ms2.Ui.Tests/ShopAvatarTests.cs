@@ -249,18 +249,14 @@ public class ShopAvatarTests
     [GameData]
     public void AnItemWithNoModelSlotIsListedButNotDressed()
     {
-        Packs();
+        var packs = Packs();
         var model = NewModel();
         var p = NewPreview(model);
-        var d = model.Tables.Items.Get(Ids[0]);
-        int type = d.Type;
-        try
-        {
-            d.Type = 0x18;                       // an emotion item: ApplyItemToAvatar's emotion branch (not ported), the icon only
-            Assert.That(p.IsDressed(d), Is.False);
-            Assert.That(p.Dress(new[] { Own(1, 3) }, null).Select(e => e.Id), Is.EqualTo(new[] { 1 }));
-        }
-        finally { d.Type = type; }
+        // an emotion item (ApplyItemToAvatar's emotion branch, the data set's own test): the icon only
+        var d = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).First(i => i != null && i.IsEmotionItem && i.IsGenderAllowed(1));
+        Assert.That(p.IsDressed(d), Is.False);
+        p.InitWithItem(Make(model, d.Id));
+        Assert.That(p.Dress(new[] { Own(1, 3) }, null).Select(e => e.Id), Is.EqualTo(new[] { 1 }));
     }
 
     [TestCase(false, false, 5)]
@@ -402,6 +398,92 @@ public class ShopAvatarTests
         }
         Assert.That((a.Pose, a.Angle), Is.EqualTo((1, (0f, 0f, AvatarControl.PlayerStartZ))), "UIAvatarPC::SetPose: the PC preset again");
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// UIShopDialog::vfunc_o178_1 (@0x141af7e10, uishopdialog.cpp:1396) gives the movie showActionList when a new avatar has loaded:
+    /// InitWithItem, InitWithItems (Show Main Items, RefreshCategories) and FUN_140d3fac0's rebuild for a non-equipment item
+    /// (itempreview.cpp:752), never on TryOnItem. Its data is GetPreviewData (itempreview.cpp:258): m_spData, the item InitWithItem or
+    /// TryOnItem was last given, which InitWithItems leaves as it was. So an outfit tried on over a ride keeps the pose list hidden
+    /// while the ride is on; taking the ride off, or Show Main Items, brings it back; Show Main Items right after the ride does not.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void ThePoseListFollowsTheNewAvatarNotATryOn()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var (h, c) = LoadGacha(model, true);
+        var preview = c.Preview;
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get)
+            .Where(d => d != null && d.DoNotPreview == 0 && d.IsGenderAllowed(0) && d.IsGenderAllowed(1)).ToList();
+        var ride = all.FirstOrDefault(d => d.IsRideItem && d.RideeId > 0);
+        Assert.That(ride, Is.Not.Null, "the data has a ride item");
+        var outfit = Dressable(model, preview)[0];
+        int outfitSerial = Array.IndexOf(Ids, outfit.ItemId) + 1;
+        c.ReadProducts(MainProducts().Append(new ShopProduct
+        {
+            Serial = 101, ItemId = ride.Id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP",
+        }).ToArray());
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        var list = h.FindNamed("m_actionList");
+        Assert.That(list, Is.Not.Null);
+        bool Shown()
+        {
+            for (int i = 0; i < 3; i++) h.Player.Tick();
+            return list.IsVisible;
+        }
+        void Use(int serial, int id) =>
+            Assert.That(c.OnCallback("OnUsePreview", new object[] { h.Obj(("serialID", serial), ("productType", 0), ("itemID", id)) }), Is.True);
+        Assert.That(Shown(), Is.True, "the avatar with no preview item");
+
+        Use(101, ride.Id);
+        Assert.That(Shown(), Is.False, "InitWithItem of a ride: a new avatar without the list");
+        int rideSlot = c.PreviewIconSlots.Single();
+        long rideUid = preview.Items.Single().Uid;
+        Use(outfitSerial, outfit.ItemId);
+        Assert.That(preview.Items.Select(i => i.ItemId), Is.EquivalentTo(new[] { ride.Id, outfit.ItemId }), "TryOnItem over the ride");
+        Assert.That(Shown(), Is.False, "TryOnItem keeps the avatar: no initAvatarData while the ride is on");
+
+        Assert.That(c.OnCallback("OnUnEquip", new object[] { rideSlot.ToString(), h.Obj(("itemGUID", rideUid.ToString())) }), Is.True);
+        Assert.That(preview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { outfit.ItemId }));
+        Assert.That(Shown(), Is.True, "the ride off: FUN_140d3fac0 makes a new avatar, the preview data is the outfit");
+
+        Use(101, ride.Id);
+        Use(outfitSerial, outfit.ItemId);
+        Assert.That(Shown(), Is.False);
+        c.OnCallback("onClickShowMainItems", Array.Empty<object>());
+        Assert.That(Shown(), Is.True, "Show Main Items: InitWithItems makes a new avatar, the preview data is the outfit");
+
+        Use(101, ride.Id);
+        Assert.That(Shown(), Is.False);
+        c.OnCallback("onClickShowMainItems", Array.Empty<object>());
+        Assert.That(preview.PreviewData?.Id, Is.EqualTo(ride.Id), "InitWithItems leaves m_spData");
+        Assert.That(Shown(), Is.False, "Show Main Items right after the ride: GetPreviewData is still the ride");
+        Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
+
+    /// <summary>ApplyItemToAvatar's emotion and instrument branches (itempreview.cpp:604-612) take the items the data set's own tests
+    /// name: a GMS2 emotion item is type 2 subtype 14 with an empty slot model (slot type 0), and is not dressed.</summary>
+    [Test]
+    [GameData]
+    public void AnEmotionOrInstrumentItemIsNotDressedOnEitherDataSet()
+    {
+        var packs = Packs();
+        var model = NewModel();
+        var preview = NewPreview(model);
+        var all = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get).Where(d => d != null).ToList();
+        var emotions = all.Where(d => d.IsEmotionItem).ToList();
+        var instruments = all.Where(Hud.ItemPreviewCamera.IsInstrumentItem).ToList();
+        Assert.That(emotions, Is.Not.Empty);
+        Assert.That(instruments, Is.Not.Empty);
+        Assert.That(emotions.Where(preview.IsDressed).Select(d => d.Id), Is.Empty, "emotion items dressed");
+        Assert.That(instruments.Where(preview.IsDressed).Select(d => d.Id), Is.Empty, "instrument items dressed");
+
+        var emotion = emotions.First(d => d.IsGenderAllowed(1));
+        preview.InitWithItem(Make(model, emotion.Id));
+        var dressed = preview.Dress(new List<EquipItem>(), _ => default);
+        Assert.That(dressed.Select(e => (int)e.Slot), Has.No.Member(0), "no slot 0 item from an emotion item");
     }
 
     [Test]
