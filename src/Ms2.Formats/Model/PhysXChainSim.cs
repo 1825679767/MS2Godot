@@ -20,9 +20,9 @@ namespace Ms2.Formats.Model;
 /// its velocity is its node's over the substep;</item>
 /// <item>the poses moved by the velocities, then each joint projected parent first with its own mode, distance and angle
 /// (<see cref="Project"/>; every worn joint is NX_JPM_POINT_MINDIST). Most joints carry 0 / 0, which puts the child's pivot
-/// on its parent's anchor and its turn inside the limits, whatever the error. Hair and tail chains carry thresholds
-/// (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is left for the next
-/// substep's point block to pull back (<see cref="PointBias"/>).</item>
+/// on its parent's anchor and its turn inside the limits, whatever the error (most capes). Hair, tail and a few back items
+/// carry thresholds (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is
+/// left for the next substep's point block to pull back (<see cref="PointBias"/>).</item>
 /// </list>
 /// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
 /// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.

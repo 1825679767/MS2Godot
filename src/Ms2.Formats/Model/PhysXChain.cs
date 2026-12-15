@@ -61,8 +61,9 @@ public sealed class PhysXChainBody
     public Vector3 InertiaDiag, InertiaOff;
     /// <summary>The D6 joint's Projection Mode (NxJointProjectionMode: 0 none, 1 point min-dist, 2 linear min-dist), Projection
     /// Distance (model units, the desc's PhysX metres times the prop's scale) and Projection Angle (radians), as NiPhysX
-    /// stores the NxD6JointDesc (nif.xml NxJointDesc). Every worn joint of both data sets is mode 1; most carry 0 / 0, the
-    /// hair and tail chains a threshold (<see cref="PhysXChainSim"/>). A hand-made chain keeps mode 1 with 0 / 0.</summary>
+    /// stores the NxD6JointDesc (nif.xml NiPhysXD6JointDesc). Every worn joint of both data sets is mode 1; most carry 0 / 0
+    /// (most capes), hair, tail and a few back items a threshold (<see cref="PhysXChainSim"/>). A hand-made chain keeps mode 1
+    /// with 0 / 0.</summary>
     public int ProjectionMode = 1;
     public float ProjectionDistance, ProjectionAngle;
     /// <summary>Body Desc Solver Iteration Count (4 on every worn body).</summary>

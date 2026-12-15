@@ -149,8 +149,8 @@ public class PhysXChainTests
         TestContext.Out.WriteLine($"{nifs} pony hair nifs, {joints} joints, no anchor extra data");
     }
 
-    /// <summary>Every worn joint of the data projects with NX_JPM_POINT_MINDIST; the hair and tail chains carry their own
-    /// distance and angle (the short pigtail's three joints 2 / 0.02, 5 / 0.05, 10 / 5), the capes 0 / 0.</summary>
+    /// <summary>Every worn joint of the data projects with NX_JPM_POINT_MINDIST; hair, tail and a few back items carry their
+    /// own distance and angle (the short pigtail's three joints 2 / 0.02, 5 / 0.05, 10 / 5), most capes 0 / 0.</summary>
     [Test]
     [GameData]
     public void WornJointsCarryTheirOwnProjection()
