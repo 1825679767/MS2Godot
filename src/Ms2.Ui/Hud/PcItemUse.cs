@@ -20,11 +20,17 @@ namespace Ms2.Ui.Hud;
 /// <para>
 /// This is the worn gem's gate: not valid for layer-2 outfits (skipped, unreachable for a gem). Also not ported, each
 /// unreachable for a worn gem: the customize preview's flag 1 (CItem::SetFlags, customize.cpp:217; a packet item never
-/// has it, so the pc bang / vip / wedding tests run), the feature-0xd4 fitting doll skip of the bind (pc.cpp:4696: no
-/// FittingDollPC exists in this field, so the bind is always checked), m_n1198 of IsVip (set only by the fitting doll
-/// slot, fittingdollslot_1.cpp:264) and the layer test (GetVariant == 2, pc.cpp:4704: m_24 is only set on the layer-2
-/// outfits, SetVariant(2) at scenestategame.cpp:11264, never on a PCGemEquip badge, and the data's kind fallback is 0,
-/// 1 or 3, item.cpp:1629).
+/// has it, so the pc bang / vip / wedding tests run) and the layer test (GetVariant == 2, pc.cpp:4704: m_24 is only set on the
+/// layer-2 outfits, SetVariant(2) at scenestategame.cpp:11264, never on a PCGemEquip badge, and the data's kind fallback is 0,
+/// 1 or 3, item.cpp:1629). The fitting doll's own state (the feature-0xd4 skip of the bind, pc.cpp:4696, and m_n1198 of IsVip)
+/// is <see cref="FittingDoll"/>.
+/// </para>
+/// <para>
+/// The own wedding state needs no retag of the worn items: the client has none. WeddingManager's packet handler touches no
+/// equipment (weddingmanager.cpp), PC::FUN_141662e30 (pc.cpp:2215) only stores m_n1220 (FieldAddUser), and CEquipment::Update
+/// (equipment.cpp:2943-2990) rechecks the tags only for a PC bang (m_4c), VIP (m_58) or layer (m_5c) change. The wedding limit gives
+/// no tag (FUN_1411e46b0, equipment.cpp:1290-1307) and the cover test (equipment.cpp:1311-1320) runs at each retag, so the
+/// own <see cref="WornRule"/> reads the manager at the draw, as the client reads vfunc_146 then.
 /// </para>
 /// </summary>
 public static class PcItemUse
@@ -43,6 +49,10 @@ public static class PcItemUse
         /// <summary>The own player's wedding manager: MyPC::vfunc_146 (mypc.cpp:1409) asks it instead of the field state. Null for another player.</summary>
         public WeddingManagerState Manager;
         public long CharacterId;
+        /// <summary>PC::m_n1198 (FUN_141662da0, pc.cpp:2201): IsVip is true while it is set (pc.cpp:2209), whatever the premium time. Only the fitting doll sets it.</summary>
+        public bool VipFlag;
+        /// <summary>PC::CanUseItem's owner bind skip (pc.cpp:4696-4699): with feature 0xd4 on, a FittingDollPC (class id 0x06200046) does not check the bind.</summary>
+        public bool OwnerBindSkipped;
         public Func<long> ServerTime = () => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     }
 
@@ -54,7 +64,47 @@ public static class PcItemUse
         if (!ItemUsable(item, data, pc)) return false;
         // FUN_14052a2d0 / FUN_14052a330 / FUN_14052a390: the data flag when the preview's flag 1 is not set
         if (!PcBangOk(data, pc) || !VipOk(data, pc) || !WeddingOk(data, pc)) return false;
-        return OwnerBindOk(item, pc);
+        return pc.OwnerBindSkipped || OwnerBindOk(item, pc);
+    }
+
+    /// <summary>
+    /// The state of a FittingDollPC as PC::CanUseItem and the worn tags read it: FittingDollPC::InitFromItem
+    /// (@0x14121bab0, fittingdollslot_1.cpp:263-264) sets the PC bang grade to 1 (FUN_141658ed0) and m_n1198 (FUN_141662da0), so
+    /// the doll is a PC bang and VIP wearer; its wedding state m_n1220 stays 0 (only the add-user packet sets it,
+    /// scenestategame.cpp:11290, and FittingDollPC does not override vfunc_146, fittingdollpc.h:548-571), so a wedding limit
+    /// item does not pass; the premium time m_n1190 and the character id m_nCharIdDB8 stay 0. With feature 0xd4 on
+    /// (<paramref name="bindSkipped"/>) CanUseItem does not check the bind for the doll (pc.cpp:4696).
+    /// </summary>
+    public static Pc FittingDoll(bool bindSkipped, Func<long> serverTime = null)
+    {
+        var pc = new Pc { PcBangGrade = 1, VipFlag = true, OwnerBindSkipped = bindSkipped };
+        if (serverTime != null) pc.ServerTime = serverTime;
+        return pc;
+    }
+
+    /// <summary>
+    /// The tags CEquipment::FUN_1411e46b0 (equipment.cpp:1290-1307) puts on a worn item from its own tests, each of which hides
+    /// its models: "Expired" or "Invalid" when CItem::FUN_140528980 fails (<see cref="ItemUsable"/>), "PCBang" without a PC bang
+    /// grade and "VIP" without IsVip. The wedding limit and the owner bind of <see cref="CanUseItem"/> give no tag: such an item
+    /// still draws, it only does not cover the items under it (the Lower tag, <see cref="WornRule"/>). No data: no tag.
+    /// </summary>
+    public static bool Untagged(EquipItem item, ItemData data, Pc pc) =>
+        item != null && (data == null || pc == null || ItemUsable(item, data, pc) && PcBangOk(data, pc) && VipOk(data, pc));
+
+    /// <summary>
+    /// A wearer's two tests of the body's draw (CEquipment::FUN_1411e46b0, equipment.cpp:1283-1325; WornEquips.Drawn):
+    /// <see cref="Shown"/> = the item has no tag of its own (<see cref="Untagged"/>), <see cref="Covers"/> = PC::CanUseItem
+    /// (<see cref="CanUseItem"/>), which tags the items under it in each of its slots Lower. <see cref="Of"/> reads the PC state
+    /// on every call; with no state (null) every item is shown and covers.
+    /// </summary>
+    public sealed class WornRule
+    {
+        public readonly Func<EquipItem, bool> Shown, Covers;
+        public WornRule(Func<EquipItem, bool> shown, Func<EquipItem, bool> covers) { Shown = shown; Covers = covers; }
+
+        public static WornRule Of(Func<int, ItemData> data, Func<Pc> pc) => new(
+            it => it != null && (pc() is not { } p || Untagged(it, data(it.Id), p)),
+            it => it != null && (pc() is not { } p || CanUseItem(it, data(it.Id), p)));
     }
 
     /// <summary>
@@ -84,8 +134,8 @@ public static class PcItemUse
     /// <summary>IsPCBangItem (the data's PCBang flag, item.cpp:1004) against the PC bang grade (FUN_141658f30: grade above 0).</summary>
     public static bool PcBangOk(ItemData data, Pc pc) => !data.PCBang || pc.PcBangGrade != 0;
 
-    /// <summary>FUN_140525db0 (the limit flag "vip", item.cpp:1013) against IsVip (pc.cpp:2209: the premium time is ahead of the server time).</summary>
-    public static bool VipOk(ItemData data, Pc pc) => !data.Vip || pc.PremiumTime > pc.ServerTime();
+    /// <summary>FUN_140525db0 (the limit flag "vip", item.cpp:1013) against IsVip (pc.cpp:2209: m_n1198 is set or the premium time is ahead of the server time).</summary>
+    public static bool VipOk(ItemData data, Pc pc) => !data.Vip || pc.VipFlag || pc.PremiumTime > pc.ServerTime();
 
     /// <summary>
     /// HasWeddingLimit ("wedding", item.cpp:1022) against vfunc_146: MyPC's (mypc.cpp:1409) is WeddingManager::IsInProgress

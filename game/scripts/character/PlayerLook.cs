@@ -70,7 +70,9 @@ public static class PlayerLook
                 if (dress != null) items = dress(items);
                 if (skinOverride != null) skin = skinOverride;
                 var equip = new EquipApplier(packs, builder) { Palettes = palettes, EnchantGlow = enchantGlow };
-                equip.Apply(visual, md, gender, items, skin?.Primary, skin?.Secondary);
+                // the own PC's CanUseItem (MyPC, pc.cpp:4683) while a session dresses it; another character's copy keeps the expiry alone
+                equip.Apply(visual, md, gender, items, skin?.Primary, skin?.Secondary,
+                    rule: other == null && LiveSession.Active ? OwnRule : null);
                 visual.SetMeta(FaceTexture.FaceItemMeta, equip.FaceItem(visual));
                 dressers.AddOrUpdate(visual, new Dresser(equip, builder, packs));
                 if (Array.IndexOf(args, Flag.BATTLE) >= 0)
@@ -91,6 +93,10 @@ public static class PlayerLook
     /// scenestategame.cpp:11135, the user block and the equip list it reads into the PC) once it is in, before it the chosen
     /// character list entry's (CCharacterInfo::Read, the same user block and equip list). Null offline: the starter look.
     /// </summary>
+    /// <summary>The own body's draw tests (PcItemUse.WornRule: the item's own tags and PC::CanUseItem pc.cpp:4683, MyPC) of the
+    /// session now (<see cref="LiveSession.OwnItemUsePc"/>); with no session every item is drawn as before. Made once, 0 B per call.</summary>
+    static readonly Ms2.Ui.Hud.PcItemUse.WornRule OwnRule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => LiveSession.Instance?.OwnItemUsePc());
+
     static (IReadOnlyList<EquipItem> items, SkinColor? skin)? Live()
     {
         LiveLookOf = 0;
@@ -114,34 +120,42 @@ public static class PlayerLook
     /// (EquipApplier.Reapply, as RemoteLayer does for the other players; <paramref name="force"/> also rebuilds that slot),
     /// the player takes the rebuilt weapon rig, and a changed face item gives the face its new emotion group (the face item
     /// test of PC::vfunc_69, pc.cpp:3096-3101). <paramref name="held"/> is the held item worn on layer 5 (HeldItem.WornEquip,
-    /// PC::vfunc_127 from FUN_14165f1f0). False when this body was not built here.
+    /// PC::vfunc_127 from FUN_14165f1f0). <paramref name="tagged"/>: the worn items a Customize tag hides, left out of
+    /// <paramref name="items"/> (EquipApplier.Reapply). False when this body was not built here.
     /// </summary>
-    public static bool Redress(Player player, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null) =>
-        Dress(player, items, force, held, true) >= 0;
+    public static bool Redress(Player player, IEnumerable<EquipItem> items, EquipSlot? force = null, EquipItem held = null,
+        IReadOnlyList<EquipItem> tagged = null) =>
+        Dress(player, items, force, held, true, tagged) >= 0;
 
 #if MS2_TESTHOOKS
     /// <summary>The item whose model is built in a slot of the body <see cref="Build"/> dressed, else 0.</summary>
     public static int BuiltItem(Player player, EquipSlot slot) =>
         player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.BuiltItem(v, slot) : 0;
+
+    /// <summary>The model name built in a slot of the body <see cref="Build"/> dressed (the variant the worn cap picked), else null.</summary>
+    public static string BuiltModelName(Player player, EquipSlot slot) =>
+        player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.WornModelName(v, slot) : null;
 #endif
 
     /// <summary>
     /// A worn item read again in place (an enchant result): the worn items and their glows are brought up to date, and only a
     /// slot whose model changed is rebuilt (then the player takes the new rig and face as in <see cref="Redress"/>). The slots
     /// rebuilt: 0 when no model changed (UIItemEnchantDialog::RestoreItem, uiitemenchantdialog.cpp:1175-1182, sets the item
-    /// and refreshes its glow, no model); -1 when this body was not built here.
+    /// and refreshes its glow, no model); -1 when this body was not built here. <paramref name="tagged"/>: the worn items a Customize
+    /// tag hides, left out of <paramref name="items"/> (<see cref="Redress"/>): the refresh keeps the ear fold of a hidden cap.
     /// </summary>
-    public static int RefreshWorn(Player player, IEnumerable<EquipItem> items, EquipItem held = null) =>
-        Dress(player, items, null, held, false);
+    public static int RefreshWorn(Player player, IEnumerable<EquipItem> items, EquipItem held = null, IReadOnlyList<EquipItem> tagged = null) =>
+        Dress(player, items, null, held, false, tagged);
 
     /// <summary>Reapply on the body <see cref="Build"/> dressed, then the new rig and face (<paramref name="always"/>: even when no
     /// slot was rebuilt). The slots rebuilt, -1 when this body was not built here.</summary>
-    static int Dress(Player player, IEnumerable<EquipItem> items, EquipSlot? force, EquipItem held, bool always)
+    static int Dress(Player player, IEnumerable<EquipItem> items, EquipSlot? force, EquipItem held, bool always,
+        IReadOnlyList<EquipItem> tagged = null)
     {
         var visual = player?.Visual;
         if (visual == null || !GodotObject.IsInstanceValid(visual) || items == null || !dressers.TryGetValue(visual, out var d)) return -1;
         int faceBefore = d.Equip.FaceItem(visual);
-        if (!d.Equip.Reapply(visual, items, force, held)) return -1;
+        if (!d.Equip.Reapply(visual, items, force, held, tagged)) return -1;
         int rebuilt = d.Equip.SlotsRebuilt;
         if (rebuilt == 0 && !always) return 0;
         player.SetWeapons(EquipApplier.RigOf(visual));

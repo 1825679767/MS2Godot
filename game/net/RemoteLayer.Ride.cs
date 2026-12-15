@@ -121,8 +121,8 @@ public sealed partial class RemoteLayer
     /// <summary>
     /// CEquipment::GetAbilityRate (equipment.cpp:731-746) of another player: the worn items' part (kept like m_abilities,
     /// <see cref="Ms2.Ui.Items.WornEquipment.Abilities"/> of its level and worn items, usable at the server time), its
-    /// buffs' and the hot time sum (with the PC bang events for a PC bang grade above 0), over 1000. The set items' term is
-    /// 0, as for the own (see the STILL-OPEN at <see cref="Ms2.Ui.Items.WornEquipment.AbilityTotal(int, int, Ms2.Ui.Skills.AdditionalBuffList, Ms2.Ui.SpecialAbilityHotTimes, bool)"/>).
+    /// buffs' and the hot time sum (with the PC bang events for a PC bang grade above 0), over 1000. The worn part holds the
+    /// set items' and the pet item's terms.
     /// An item in the slot its buffs disable adds nothing (IsItemSlotDisabled, equipment.cpp:3005); the worn part is taken
     /// again when that slot changes (the sum's equipment refresh, additionalcli_2.cpp:1111-1112).
     /// </summary>
@@ -133,6 +133,17 @@ public sealed partial class RemoteLayer
 
     /// <summary>CEquipment::GetAbilityTotal of another player (the sum <see cref="RiderAbilityRate"/> takes over 1000): the worn
     /// items' part, its buffs' and the hot time sum.</summary>
+    /// <summary>The worn ability sum's usable test: the PC's own PC::CanUseItem (<see cref="Remote.CanUse"/>, pc.cpp:4683) on the
+    /// item's packet record; the expiry alone for a PC with no add record state.</summary>
+    static Func<Ms2.Ui.Items.Item, bool> CanUseItem(Remote r, long now) => r.CanUse is { } canUse
+        ? it => it.Record != null && canUse(it.Record)
+        : it => Ms2.Ui.Items.ItemLevels.Usable(it, now);
+
+#if MS2_TESTHOOKS
+    /// <summary>The worn ability total (<see cref="AbilityTotal(Remote, int)"/>) of the PC with the object id, for the live checks.</summary>
+    public int WornAbilityTotalOf(int objectId, int type) => users.TryGetValue(objectId, out var r) ? AbilityTotal(r, type) : 0;
+#endif
+
     int AbilityTotal(Remote r, int type)
     {
         int slotDisable = r.Buffs?.ItemSlotDisable ?? 0;
@@ -142,8 +153,8 @@ public sealed partial class RemoteLayer
             long now = ServerNow();
             r.WornSlotDisable = slotDisable;
             r.WornAbilities = Ms2.Ui.Items.WornEquipment.Abilities(new Ms2.Net.Packets.PcInfo { Level = (ushort)r.Level, Equips = r.Equips },
-                t.Items, t.ItemModels, it => Ms2.Ui.Items.ItemLevels.Usable(it, now), r.Buffs != null ? r.Buffs.IsItemSlotDisabled : null, t.SetItems,
-                LiveSession.Instance?.FieldIsPvp == true)
+                t.Items, t.ItemModels, CanUseItem(r, now), r.Buffs != null ? r.Buffs.IsItemSlotDisabled : null, t.SetItems,
+                LiveSession.Instance?.FieldIsPvp == true, Ms2.Ui.Items.WornEquipment.PetTerm.Of(r.PetItem, r.PetObjectId, t.Items, t.Pets))
                 ?? new Dictionary<int, int>();
         }
         int worn = r.WornAbilities.TryGetValue(type, out int v) ? v : 0;

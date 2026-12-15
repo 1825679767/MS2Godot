@@ -406,7 +406,7 @@ public sealed class FieldAddUser {
             b.ReadBool();
             f.SkinTabStart = b.ReadLong(); f.SkinTabEnd = b.ReadLong();
             n = b.ReadByte();
-            for (int i = 0; i < n; i++) f.Outfit2.Add(ItemReader.ReadEquip(b, profile));
+            for (int i = 0; i < n; i++) { var it = ItemReader.ReadEquip(b, profile); it.Variant = 2; f.Outfit2.Add(it); }   // SetVariant(2), scenestategame.cpp:11263
             b.ExpectEnd("FieldAddUser equips");
         }
         using (var b = r.ReadDeflated()) { b.ReadByte(); b.ExpectEnd("FieldAddUser unknown block"); }

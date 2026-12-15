@@ -60,6 +60,7 @@ public sealed class PcDataPack {
         ReadItemList(items, p.Equips, profile);
         p.CodiActive = items.ReadBool(); p.CodiStart = items.ReadLong(); p.CodiEnd = items.ReadLong();
         ReadItemList(items, p.Skins, profile);
+        foreach (var it in p.Skins) it.Variant = 2;   // the second outfit tab: layer 2, as FieldAddUser's (scenestategame.cpp:11263)
         int n = extra.ReadByte();
         for (int i = 0; i < n; i++) {
             var gem = ItemReader.ReadKnownBadge(extra, profile);

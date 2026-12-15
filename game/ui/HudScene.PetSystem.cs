@@ -115,7 +115,13 @@ public partial class HudScene
         c.SystemSound = key => FieldAudio.Instance?.PlayUi(key);
         c.ChatCommand = text => live.SendChat(new UserChatRequest(0, text, "", 0));
         c.GmGrade = () => live.Me?.User?.GmGrade ?? 0;
-        c.PetEvolved = uid => inventory?.RefreshItemSlot(uid);   // PC::SetPetItem: the pet item is read from the inventory here
+        c.PetEvolved = uid =>
+        {
+            inventory?.RefreshItemSlot(uid);
+            // PC::SetPetItem + CEquipment::FUN_1411e7660 for the summoned pet (tabcontentspetremakeoption.cpp:1210-1217,
+            // tabcontentspetevolution.cpp:651-656): the new item replaces the own pet item, the worn pet term follows it
+            if (live.Items.Get(uid) is { } updated) live.Me.ReplacePetItem(updated);
+        };
         var table = hudModel.Tables.Items;
         c.CountByTag = (tag, rarity) => (int)Ms2.Ui.Shop.ShopController.CountItemsByTag(live.Items.All, table, tag, itemUse.Error, rarity);
         c.Meso = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0;

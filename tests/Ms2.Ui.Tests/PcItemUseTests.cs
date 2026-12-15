@@ -150,6 +150,30 @@ public class PcItemUseTests
         Assert.That(new WeddingManagerState().IsInProgress, Is.False, "WeddingProxy's constructor sets the state 0 (weddingproxy.cpp:186)");
     }
 
+    /// <summary>
+    /// The client has no retag hook for the own wedding state: the wedding manager's packet handler touches no equipment
+    /// (weddingmanager.cpp OnPacket), PC::FUN_141662e30 (pc.cpp:2215) only stores m_n1220, and CEquipment::Update's
+    /// recheck flags (equipment.cpp:2943-2990) are the PC bang (m_4c), VIP (m_58) and layer (m_5c) changes. The cover test of
+    /// FUN_1411e46b0 (equipment.cpp:1311-1320) runs at each retag, and the wedding limit gives no tag. So the rule reads the
+    /// manager when the body is drawn: the same worn item covers once the manager's state is 2, 3 or 4, at the next draw,
+    /// with no explicit state push.
+    /// </summary>
+    [Test]
+    public void TheOwnWornRuleReadsTheManagersStateAtEachDraw()
+    {
+        var worn = new EquipItem { Id = 1 };
+        var data = Data(wedding: true);
+        var own = Pc(wedding: 0);
+        var rule = PcItemUse.WornRule.Of(_ => data, () => own);
+        foreach (int state in new[] { 0, 3, 1, 4 })
+        {
+            own.Manager = Manager(state);
+            bool on = state is 2 or 3 or 4;
+            Assert.That(rule.Covers(worn), Is.EqualTo(on), $"manager state {state}");
+            Assert.That(rule.Shown(worn), Is.True, $"manager state {state}: the wedding limit gives no tag, the item draws");
+        }
+    }
+
     [Test]
     public void OnlyTheProxyModesSetTheManagersState()
     {

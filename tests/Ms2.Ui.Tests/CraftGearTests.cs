@@ -21,6 +21,21 @@ public class CraftGearTests
         Assert.That(CraftGear.Items(true, true, Ids, All).All(g => g.Amount == 1 && g.Uid == 0), Is.True);
     }
 
+    // the pieces are worn on layer 5 (SetVariant(5), cubecraft_2.cpp:839-863): a light stick in the left hand covers a two-hander
+    // of layer 0 (RH+LH) as the held item does; on the gear's own layer it would only share the left hand slot with it
+    [Test]
+    public void EveryPieceIsWornOnLayerFiveAndACraftStickCoversATwoHandedWeapon()
+    {
+        var gear = CraftGear.Items(true, true, Ids, id => id != 13100046);
+        Assert.That(CraftGear.Items(true, true, Ids, All).Select(g => g.Variant), Is.All.EqualTo(5));
+        const int TwoHander = 15000001;
+        var weapon = new EquipItem { Id = TwoHander, Uid = 9, Slot = EquipSlot.RH };
+        var drawn = WornEquips.Drawn(CraftGear.With(new[] { weapon }, gear).ToList(),
+            it => it.Id == TwoHander ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot },
+            _ => true, it => WornEquips.Layer(it, _ => 0));
+        Assert.That(drawn.Select(e => e.Id), Is.EqualTo(new[] { 11300053, 13100014 }));
+    }
+
     [Test]
     public void NoGearWithoutACraft() =>
         Assert.That(CraftGear.Items(false, true, Ids, All), Is.Empty);

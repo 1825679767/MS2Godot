@@ -5922,6 +5922,10 @@ public partial class HudScene : Node, IUiStageHost
         Action onPutOnOrOff = SampleAbilityRate;
         live.Me.EquipChanged += onEquip;
         live.Me.Changed += onMe;
+        // the pet item and its field pet come and go with OnPetSummoned / OnPetUnsummoned (CEquipment::FUN_1411e7660,
+        // petmanager.cpp:800, :826), which take the worn part again
+        Action onPet = () => { RefreshOwnWorn(); SampleAbilityRate(); };
+        live.Me.PetChanged += onPet;
         live.Me.PutOnOrOff += onPutOnOrOff;
         // CSceneStateGame::OnJob mode 2 clears the PC's skill tier levels (scenestategame.cpp:7481); the next frame's update
         // takes them again for the new job group
@@ -5971,6 +5975,7 @@ public partial class HudScene : Node, IUiStageHost
             live.Me.RevivalEndTickSet -= onRevivalEnd;
             live.Me.EquipChanged -= onEquip;
             live.Me.Changed -= onMe;
+            live.Me.PetChanged -= onPet;
             live.Me.PutOnOrOff -= onPutOnOrOff;
             live.SkillBookChanged -= onJobTiers;
             live.OwnPushResistLevel = () => 0;
@@ -6019,7 +6024,7 @@ public partial class HudScene : Node, IUiStageHost
 
     /// <summary>
     /// The worn RH weapon's attackMaterial (the own magics' hit sounds) and the worn items' "skillCooldown" (0x23), push resistance (0x27), ride speed (0xae, 0xa5), swim speed (3) and revival fee reduction (0x42, 0xa4) parts of m_abilities (CEquipment::FUN_1411e76c0, equipment.cpp:2922), taken
-    /// again only when the equipment lists or the level change. STILL-OPEN: FUN_1411e76c0 also rebuilds when a worn item
+    /// again only when the equipment lists, the level or the summoned pet change. STILL-OPEN: FUN_1411e76c0 also rebuilds when a worn item
     /// expires; an item expiring while worn keeps its part here until the next change.
     /// </summary>
     void RefreshOwnWorn()
@@ -6035,7 +6040,8 @@ public partial class HudScene : Node, IUiStageHost
         // an item in the slot the own buffs disable adds nothing (IsItemSlotDisabled, equipment.cpp:3005)
         var buffs = ownBuffs;
         ownWornSlotDisable = buffs?.ItemSlotDisable ?? 0;
-        var worn = Ms2.Ui.Items.WornEquipment.Abilities(info, t.Items, t.ItemModels, canUse, buffs != null ? buffs.IsItemSlotDisabled : null, t.SetItems, live.FieldIsPvp);
+        var worn = Ms2.Ui.Items.WornEquipment.Abilities(info, t.Items, t.ItemModels, canUse, buffs != null ? buffs.IsItemSlotDisabled : null, t.SetItems, live.FieldIsPvp,
+            Ms2.Ui.Items.WornEquipment.PetTerm.Of(live.Me.Pet, live.Me.PetObjectId, t.Items, t.Pets));
         ownWornAbilities = worn;
         ownWeaponMaterial = Ms2.Ui.Items.WornEquipment.Of(info, t.Items)?.WeaponMaterial(canUse) ?? 0;
         FieldAudio.OwnWeaponMaterial(ownWeaponMaterial);   // its hit sounds decode ahead

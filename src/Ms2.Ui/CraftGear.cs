@@ -75,6 +75,6 @@ public static class CraftGear
 
     // the client gives each piece a new unique id (GenerateUniqueId); ours keeps uid 0 (no inventory row, a slot-keyed
     // display, the item's default dye), so the slot key stays the same across redresses and the parts are not rebuilt
-    // while the craft stays
-    static EquipItem Piece(int id, EquipSlot slot) => new() { Id = id, Slot = slot, Amount = 1 };
+    // while the craft stays. Each piece is worn on layer 5 (SetVariant(5), cubecraft_2.cpp:839-863), over the gear of its slots
+    static EquipItem Piece(int id, EquipSlot slot) => new() { Id = id, Slot = slot, Amount = 1, Variant = 5 };
 }

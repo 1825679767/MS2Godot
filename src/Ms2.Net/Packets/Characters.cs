@@ -255,7 +255,7 @@ public sealed class CharacterEntry {
         if (e.HasSkinTab) {
             e.SkinTabStart = r.ReadLong(); e.SkinTabEnd = r.ReadLong();
             n = r.ReadByte();
-            for (int i = 0; i < n; i++) e.Outfit2.Add(ItemReader.ReadEquip(r, profile));
+            for (int i = 0; i < n; i++) { var it = ItemReader.ReadEquip(r, profile); it.Variant = 2; e.Outfit2.Add(it); }   // the second outfit tab: layer 2, as FieldAddUser's
         }
         return e;
     }
