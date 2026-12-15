@@ -137,6 +137,38 @@ public class GuideEventTests
         Assert.That(GuideCache.ReadStringsBody(m), Is.Null);
     }
 
+    /// <summary>
+    /// GitHub issue #162. vfunc_3 (@0x1419599a0, uiguideeventarrow.cpp:104) unloads the movie at the field leave
+    /// (FUN_1422dc080), so a summary or tutorial still up goes with it. Their isShowing (GuideTutorial.isShowing, the
+    /// summary inherits it) is only the "show" label of the opening frames: a panel left up reads not showing, and a leave
+    /// that asked it first kept a trigger summary with no duration (a dungeon's lever hint) on the next field.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheLeaveHidesASummaryOrTutorialLeftUpAfterItsOpening()
+    {
+        Model();
+        uint now = 10_000;
+        var c = new GuideEventController { NowMs = () => now, Strings = GuideStrings.Parse(packs, "en") };
+        var h = Load(c);
+        foreach (var (name, show) in new (string, System.Action)[]
+                 {
+                     ("guideSummary", () => c.ShowSummary(7, 110, 0)),
+                     ("guideTutorial", () => c.ShowTutorial(7, 110, true)),
+                 })
+        {
+            var panel = Child(h, name);
+            show();
+            for (int i = 0; i < 300 && Rt.ToBoolean(h.Invoke(panel, "isShowing")); i++) { h.Player.Tick(); now += 16; c.Process(); }
+            Assert.That((Rt.ToBoolean(h.Invoke(panel, "isShowing")), Rt.ToBoolean(h.Get(panel, "visible"))), Is.EqualTo((false, true)),
+                name + ": past its opening the panel is up and reads not showing");
+            c.Hide();
+            for (int i = 0; i < 60; i++) { h.Player.Tick(); now += 16; c.Process(); }
+            Assert.That(Rt.ToBoolean(h.Get(panel, "visible")), Is.False, name + ": the leave hides it");
+            Assert.That(Contents(h, panel), Is.Empty, name + ": and empties it");
+        }
+    }
+
     [Test]
     [GameData]
     public void ASummaryShowsItsTextKeyButtonAndIconAndExpires()
