@@ -24,6 +24,9 @@ public partial class HudScene
     ArcadeLifeBarController arcadeLife;          MovieDialog arcadeLifeMovie;
     ArcadeTextEffectDialogController arcadeText; MovieDialog arcadeTextMovie;
     GameMakerMainDialogController gameMaker;     MovieDialog gameMakerMovie;
+    DesignLabBrowseController labBrowse;         MovieDialog labBrowseMovie;
+    DesignLabEditorController labEditor;         MovieDialog labEditorMovie;
+    string labScript = "";                       // the editor's text of this session (the server sends no saved script back)
     UgcPvpControlDialogController ugcPvp;        MovieDialog ugcPvpMovie;
     CardReverseGameDialogController cardReverse; MovieDialog cardReverseMovie;
     BlueMarbleGameDialogController blueMarble;   MovieDialog blueMarbleMovie;
@@ -34,6 +37,8 @@ public partial class HudScene
     bool BlueMarbleOpen => blueMarble is { IsClosed: false } && blueMarbleMovie != null;
     bool CardReverseOpen => cardReverse is { IsClosed: false } && cardReverseMovie != null;
     bool GameMakerOpen => gameMaker is { IsClosed: false } && gameMakerMovie != null;
+    bool LabBrowseOpen => labBrowse is { IsClosed: false } && labBrowseMovie != null;
+    bool LabEditorOpen => labEditor is { IsClosed: false } && labEditorMovie != null;
 
     /// <summary>The movie of a controller (FUN_141924680): none without a local player; <paramref name="set"/> keeps it, and the
     /// controller's unload frees it.</summary>
@@ -72,7 +77,13 @@ public partial class HudScene
         live.UgcPvpControlReceived += pvp;
         Action ownPc = OpenGameMakerOnEntry;   // the Design Lab's console, once the player exists
         live.OwnPcCreated += ownPc;
-        Action<UgdReply> ugd = m => { if (GameMakerOpen) gameMaker.OnReply(m); };
+        Action<UgdReply> ugd = m =>
+        {
+            if (!GameMakerEntry.IsBrowseAnswer(m.Sub)) { if (GameMakerOpen) gameMaker.OnReply(m); }
+            else if (LabBrowseOpen) labBrowse.OnReply(m);
+        };
+        Action<NoticeMessage> labNotice = n => { if (LabEditorOpen && !n.Text.Formatted) labEditor.OnNotice(n.Text.Text); };
+        live.Notice += labNotice;
         Action handCubes = () => { if (GameMakerOpen) gameMaker.CubesUnsaved = true; };
         live.UgdReceived += ugd;
         live.OwnCubesEdited += handCubes;
@@ -84,6 +95,7 @@ public partial class HudScene
             live.UgcPvpControlReceived -= pvp;
             live.OwnPcCreated -= ownPc;
             live.UgdReceived -= ugd;
+            live.Notice -= labNotice;
             live.OwnCubesEdited -= handCubes;
             arcadeMain?.OnUnload();
             arcadeMain?.DetachRankingSource?.Invoke();   // the dialog object goes with the HUD (the client's dtor waits for the worker)
@@ -227,7 +239,53 @@ public partial class HudScene
             SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
             ReadFile = ReadLuaFile,
             Confirm = AskGameMakerBox,
+            OpenBrowse = () => OpenLabBrowse(),
+            OpenEditor = () => OpenLabEditor(),
         };
+    }
+
+    bool LabDialogAllowed() =>
+        Ms2Godot.Net.LiveSession.Instance is { } live && GameMakerEntry.MayOpenLabDialog(GameMakerOpen, live.GameProfile.IsGms2);
+
+    /// <summary>The console's Browse: the published projects (our own dialog on the mail list movie); an open one stays.</summary>
+    bool OpenLabBrowse()
+    {
+        if (LabBrowseOpen) return true;
+        if (!LabDialogAllowed()) return false;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        var c = new DesignLabBrowseController
+        {
+            Send = p => live.SendMinigame(p),
+            SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
+            IsGm = () => GameMakerEntry.IsGmGrade(live.Me?.User?.GmGrade ?? 0),
+            MyName = () => hudModel.HasLocalPlayer ? hudModel.Player.Name : "",
+            Played = e => { if (GameMakerOpen && e != null) gameMaker.OnPlayed(e.Name); },
+        };
+        labBrowse = c;
+        MountMini(c, () => labBrowseMovie, m => labBrowseMovie = m);
+        return LabBrowseOpen;
+    }
+
+    /// <summary>The console's Script: the held project's script editor (our own dialog on the mail writing movie); an open one
+    /// stays. It opens with the text typed or opened in it this session.</summary>
+    bool OpenLabEditor()
+    {
+        if (LabEditorOpen) return true;
+        if (!LabDialogAllowed()) return false;
+        var c = new DesignLabEditorController
+        {
+            Project = () => GameMakerOpen ? gameMaker.HeldName : "",
+            SaveScript = b => GameMakerOpen && gameMaker.SaveScript(b),
+            RunScript = b => GameMakerOpen && gameMaker.RunScript(b),
+            ChooseFile = ChooseLuaFile,
+            ReadFile = ReadLuaFile,
+            SystemMessage = text => ChatLog.AddSystemLine(text, TalkKind.SystemNotice),
+            Initial = labScript,
+            Keep = t => labScript = t,
+        };
+        labEditor = c;
+        MountMini(c, () => labEditorMovie, m => labEditorMovie = m);
+        return LabEditorOpen;
     }
 
     /// <summary>The console's yes/no question in the client's own confirm box (type 1, OK and Cancel); the answer is true for OK.</summary>
@@ -418,6 +476,76 @@ public partial class HudScene
 
     static void GameMakerClick(Ms2.Ui.UiHost h, string button) =>
         h.Invoke(h.Child(button), "dispatchEvent", h.RT.Construct(h.RT.GetClass("flash.events.MouseEvent"), new object[] { "click" }));
+    /// <summary>The console's Browse or Script button; true when that dialog is open after it.</summary>
+    internal bool LabOpenScripted(bool browse)
+    {
+        if (!GameMakerOpen || !gameMaker.ClickLabelScripted(browse ? GameMakerText.Browse : GameMakerText.Editor)) return false;
+        return browse ? LabBrowseOpen : LabEditorOpen;
+    }
+
+    /// <summary>Publish of the held project's row in the open list, the description typed, then the box's Publish.</summary>
+    internal bool LabPublishHeldScripted(string description)
+    {
+        if (!GameMakerOpen || !gameMaker.ListOpen || gameMaker.HeldId == 0) return false;
+        int nth = -1;
+        for (int i = 0; i < gameMaker.Projects.Count; i++) if (gameMaker.Projects[i].Id == gameMaker.HeldId) { nth = i; break; }
+        if (nth < 0 || !gameMaker.ClickLabelScripted(GameMakerText.Publish, nth)) return false;
+        return gameMaker.TypeDescriptionScripted(description) && gameMaker.ClickLabelScripted(GameMakerText.Publish, 0);
+    }
+
+    /// <summary>One browse dialog action: tab=i, search=text, clearsearch, next, prev, pick=name (the row of that entry), or a
+    /// page or choice button by its label.</summary>
+    internal bool LabBrowseScripted(string what)
+    {
+        if (!LabBrowseOpen) return false;
+        int eq = what.IndexOf('=');
+        string key = eq < 0 ? what : what[..eq], arg = eq < 0 ? "" : what[(eq + 1)..];
+        switch (key)
+        {
+            case "tab": return labBrowse.SelectTabScripted(int.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
+            case "search": return labBrowse.TypeSearchScripted(arg) && labBrowse.ClickLabelScripted(GameMakerText.Search);
+            case "clearsearch": return labBrowse.ClickLabelScripted(GameMakerText.Clear);
+            case "next": return labBrowse.PageScripted(true);
+            case "prev": return labBrowse.PageScripted(false);
+            case "pick":
+                for (int i = 0; i < labBrowse.Entries.Count; i++)
+                    if (labBrowse.Entries[i].Name == arg) return labBrowse.SelectRowScripted(i);
+                return false;
+            default: return labBrowse.ClickLabelScripted(what);
+        }
+    }
+
+    /// <summary>The editor: type=text (\n as line ends), save, run.</summary>
+    internal bool LabEditorScripted(string what)
+    {
+        if (!LabEditorOpen) return false;
+        if (what.StartsWith("type=")) return labEditor.TypeScripted(what[5..]);
+        return what switch
+        {
+            "save" => labEditor.ClickScripted(GameMakerText.Save),
+            "run" => labEditor.ClickScripted(GameMakerText.Run),
+            _ => false,
+        };
+    }
+
+    /// <summary>The lab dialogs as the live log shows them.</summary>
+    internal string LabStateScripted()
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append($"console={GameMakerOpen} held={(gameMaker?.HeldId ?? 0)}:'{gameMaker?.HeldName}' holds={gameMaker?.HoldsProject == true} ");
+        if (LabBrowseOpen)
+        {
+            sb.Append($"browse sort={labBrowse.Sort} page={labBrowse.Page + 1}/{labBrowse.Pages} search='{labBrowse.SearchText}' selected={labBrowse.Selected} rows=[");
+            foreach (var e in labBrowse.Entries)
+                sb.Append($"{e.Id}:{e.Name}/{e.Author} v{e.Version} r{e.RatingCount}@{e.Average100} c{e.Clears}{(e.Hidden ? " hidden" : "")}{(e.ClearedByMe ? " cleared" : "")} s{e.MyScore}; ");
+            sb.Append("] ");
+        }
+        else sb.Append("browse=closed ");
+        if (LabEditorOpen) sb.Append($"editor bytes={labEditor.Bytes} errors=[{string.Join(" | ", labEditor.Errors)}]");
+        else sb.Append("editor=closed");
+        return sb.ToString();
+    }
+
     internal bool ArcadeMainOpenScripted() { ToggleArcadeMain(); return ArcadeMainOpen; }
     internal bool ArcadeSelectGameScripted(int index) { if (!ArcadeMainOpen) return false; arcadeMain.OnGameButton(index); return true; }
     internal string ArcadeBoardSummaryScripted()
@@ -450,6 +578,8 @@ public partial class HudScene
         CloseMinigameDialog(BlueMarbleGameDialogController.UiId);
         CloseMinigameDialog(CardReverseGameDialogController.UiId);
         CloseMinigameDialog(GameMakerMainDialogController.UiId);
+        if (LabBrowseOpen) labBrowse.Close();
+        if (LabEditorOpen) labEditor.Close();
         if (ArcadeMainOpen) arcadeMain.Close();
         return true;
     }

@@ -36,6 +36,27 @@ public class DesignLabClientTests
         Assert.That(GameMakerEntry.Decide(62900000, 5, true, false, isGms2: false), Is.True, "the other profile is unchanged");
     }
 
+    [Test]
+    public void TheBrowseDialogAndTheEditorOpenOnlyFromTheConsoleAndNeverOnGms2()
+    {
+        Assert.That(GameMakerEntry.MayOpenLabDialog(consoleOpen: true, isGms2: false), Is.True);
+        Assert.That(GameMakerEntry.MayOpenLabDialog(consoleOpen: false, isGms2: false), Is.False, "no console, no lab dialog");
+        Assert.That(GameMakerEntry.MayOpenLabDialog(consoleOpen: true, isGms2: true), Is.False, "GMS2: never, even with a console");
+        Assert.That(GameMakerEntry.MayOpenLabDialog(consoleOpen: false, isGms2: true), Is.False);
+    }
+
+    [Test]
+    public void ThePublishedAnswersGoToTheBrowseDialogAndTheRestToTheConsole()
+    {
+        for (short sub = 0x20; sub <= 0x27; sub++) Assert.That(GameMakerEntry.IsBrowseAnswer(sub), Is.False, $"sub {sub:x}");
+        for (short sub = 0x28; sub <= 0x2D; sub++) Assert.That(GameMakerEntry.IsBrowseAnswer(sub), Is.True, $"sub {sub:x}");
+        Assert.That(GameMakerEntry.IsBrowseAnswer(0x2E), Is.False);
+        Assert.That(GameMakerEntry.IsBrowseAnswer(0x1E), Is.False);
+    }
+
+    [TestCase(0, false)] [TestCase(1, false)] [TestCase(49, false)] [TestCase(50, true)] [TestCase(255, true)]
+    public void OnlyAGmGradeIsAGm(int grade, bool gm) => Assert.That(GameMakerEntry.IsGmGrade(grade), Is.EqualTo(gm));
+
     [Test] public void WithoutALocalPlayerNothingOpens() => Assert.That(GameMakerEntry.Decide(62900000, 5, false, false), Is.False);
 
     // ----- the lab is no home

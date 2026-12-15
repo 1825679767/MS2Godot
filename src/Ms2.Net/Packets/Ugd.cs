@@ -57,6 +57,13 @@ public static class UgdSub
     public const short Stop = 0x24;
     public const short Rename = 0x25;
     public const short Delete = 0x26;
+    public const short Publish = 0x27;
+    public const short Browse = 0x28;
+    public const short Play = 0x29;
+    public const short Rate = 0x2A;
+    public const short Report = 0x2B;
+    public const short Withdraw = 0x2C;
+    public const short Hide = 0x2D;
 }
 
 /// <summary>Outbound Ugd 0x20: the account's projects (no body).</summary>
@@ -122,6 +129,77 @@ public sealed record UgdDeleteRequest(long Id) : IOutPacket
     public void Write(ByteWriter w) { w.WriteShort(UgdSub.Delete); w.WriteLong(Id); }
 }
 
+/// <summary>
+/// Outbound Ugd 0x27: i64 the own project id to publish, the description as a unicode string (empty: none). The server takes 0-200
+/// characters on one line and one publish per account every 10 minutes.
+/// </summary>
+public sealed record UgdPublishRequest(long ProjectId, string Description) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Publish); w.WriteLong(ProjectId); w.WriteUnicodeString(Description ?? ""); }
+}
+
+/// <summary>The sort byte of a browse request; the server lists an unknown one as Newest.</summary>
+public enum UgdBrowseSort : byte
+{
+    Newest = 0,
+    TopRated = 1,
+    Friends = 2,
+    Mine = 3,
+}
+
+/// <summary>Outbound Ugd 0x28: u8 the sort, i32 the page from 0, the name search as a unicode string (empty: all, at most 30).</summary>
+public sealed record UgdBrowseRequest(UgdBrowseSort Sort, int Page, string Search) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Browse); w.WriteByte((byte)Sort); w.WriteInt(Page); w.WriteUnicodeString(Search ?? ""); }
+}
+
+/// <summary>Outbound Ugd 0x29: i64 the published entry to load into the room and play.</summary>
+public sealed record UgdPlayRequest(long Id) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Play); w.WriteLong(Id); }
+}
+
+/// <summary>Outbound Ugd 0x2A: i64 the published entry, u8 the score 1-5.</summary>
+public sealed record UgdRateRequest(long Id, byte Score) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Rate); w.WriteLong(Id); w.WriteByte(Score); }
+}
+
+/// <summary>The reason byte of a report.</summary>
+public enum UgdReportReason : byte
+{
+    Offensive = 1,
+    Copied = 2,
+    Broken = 3,
+    Spam = 4,
+    Other = 5,
+}
+
+/// <summary>Outbound Ugd 0x2B: i64 the published entry, u8 the reason 1-5.</summary>
+public sealed record UgdReportRequest(long Id, UgdReportReason Reason) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Report); w.WriteLong(Id); w.WriteByte((byte)Reason); }
+}
+
+/// <summary>Outbound Ugd 0x2C: i64 the own published entry to take down.</summary>
+public sealed record UgdWithdrawRequest(long Id) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Withdraw); w.WriteLong(Id); }
+}
+
+/// <summary>Outbound Ugd 0x2D, a GM's: i64 the published entry, bool hide (false: unhide).</summary>
+public sealed record UgdHideRequest(long Id, bool Hide) : IOutPacket
+{
+    public Outbound Op => Outbound.Ugd;
+    public void Write(ByteWriter w) { w.WriteShort(UgdSub.Hide); w.WriteLong(Id); w.WriteBool(Hide); }
+}
+
 /// <summary>The result byte of an inbound Ugd project answer (the server's DesignLabProjects.Code).</summary>
 public enum UgdCode : byte
 {
@@ -136,7 +214,32 @@ public enum UgdCode : byte
     NoProject = 8,
     ScriptError = 9,
     TooSoon = 10,
+    /// <summary>Another publish of the account came less than 10 minutes ago.</summary>
+    TooOften = 11,
+    /// <summary>The description is over 200 characters or not one line.</summary>
+    Description = 12,
+    /// <summary>A rating before this character cleared this version.</summary>
+    NotCleared = 13,
+    AlreadyRated = 14,
+    /// <summary>A score outside 1-5.</summary>
+    Score = 15,
+    /// <summary>A rating or report of the own entry.</summary>
+    OwnEntry = 16,
+    AlreadyReported = 17,
+    /// <summary>A report reason outside 1-5.</summary>
+    Reason = 18,
+    /// <summary>The entry is hidden (by reports or a GM): it can't be played or withdrawn.</summary>
+    Hidden = 19,
+    NotGm = 20,
+    /// <summary>A save while the room holds another account's published project (it is played, not copied).</summary>
+    PublishedHeld = 21,
+    /// <summary>A browse search over 30 characters.</summary>
+    Search = 22,
 }
+
+/// <summary>One published entry of a browse answer. Average100 is the rating average x100 (0: no rating); Published is unix seconds.</summary>
+public sealed record UgdPublishedEntry(long Id, int Version, string Name, string Description, string Author, int Cubes, int ScriptBytes,
+    int RatingCount, short Average100, int Clears, long Published, bool Hidden, bool ClearedByMe, byte MyScore);
 
 /// <summary>One project of the list answer.</summary>
 public sealed record UgdProjectInfo(long Id, string Name, int Cubes, int ScriptBytes, int Version, long LastModified);
@@ -146,13 +249,31 @@ public sealed record UgdProjectInfo(long Id, string Name, int Cubes, int ScriptB
 /// List: i32 count, each (i64 id, unicode name, i32 cubes, i32 script bytes, i32 version, i64 saved as unix seconds), i64 the held
 /// project id (0: none), bool the script runs. Save and Load: i64 id, i32 version. Start and Stop: bool the script runs. Rename and
 /// Delete: i64 id. A sub of another number is read as no body.
+/// The published subs: Publish and Play: i64 id, i32 version. Browse: u8 the sort listed, i32 the page (clamped), i32 the total, i32 the
+/// count, each entry as UgdPublishedEntry in its field order. Rate: i64 id, i32 rating count, i16 average x100. Report and Withdraw:
+/// i64 id. Hide: i64 id, bool hidden. Their bodies are read with a length check: a short body, a body after a refusal or bytes left
+/// over set Malformed (the answer then carries only its sub and code) and never throw, so a broken answer leaves the dialog as it was.
 /// </summary>
 public sealed record UgdReply(short Sub, byte Code, IReadOnlyList<UgdProjectInfo> Projects, long HeldId, bool Running, long Id, int Version)
 {
     /// <summary>The most projects an answer lists: the server holds five, so a larger count is a broken packet.</summary>
     public const int MaxProjects = 64;
 
+    /// <summary>The most entries a browse answer lists: the server pages by 10.</summary>
+    public const int MaxEntries = 64;
+
     public bool Ok => Code == (byte)UgdCode.Ok;
+    public IReadOnlyList<UgdPublishedEntry> Entries { get; init; } = Array.Empty<UgdPublishedEntry>();
+    public UgdBrowseSort Sort { get; init; }
+    public int Page { get; init; }
+    public int Total { get; init; }
+    public int RatingCount { get; init; }
+    public short Average100 { get; init; }
+    public bool Hidden { get; init; }
+    /// <summary>A published sub's body was short, unexpected or left bytes over; only Sub and Code are kept.</summary>
+    public bool Malformed { get; init; }
+
+    static bool IsPublishedSub(short sub) => sub >= UgdSub.Publish && sub <= UgdSub.Hide;
 
     public static UgdReply Read(ByteReader r)
     {
@@ -160,6 +281,8 @@ public sealed record UgdReply(short Sub, byte Code, IReadOnlyList<UgdProjectInfo
         byte code = r.ReadByte();
         var none = Array.Empty<UgdProjectInfo>();
         var m = new UgdReply(sub, code, none, 0, false, 0, 0);
+        if (IsPublishedSub(sub))
+            return ReadPublished(r, m) ?? m with { Malformed = true };
         if (code == (byte)UgdCode.Ok)
         {
             switch (sub)
@@ -194,5 +317,61 @@ public sealed record UgdReply(short Sub, byte Code, IReadOnlyList<UgdProjectInfo
         return m;
     }
 
-    public override string ToString() => $"Ugd sub 0x{Sub:x2} code {Code} id {Id} held {HeldId} running {Running} projects {Projects.Count}";
+    /// <summary>A published sub's answer, or null when its body does not fit (see the summary).</summary>
+    static UgdReply ReadPublished(ByteReader r, UgdReply m)
+    {
+        if (!m.Ok) return r.Available == 0 ? m : null;
+        switch (m.Sub)
+        {
+            case UgdSub.Publish:
+            case UgdSub.Play:
+                if (r.Available != 12) return null;
+                return m with { Id = r.ReadLong(), Version = r.ReadInt() };
+            case UgdSub.Rate:
+                if (r.Available != 14) return null;
+                return m with { Id = r.ReadLong(), RatingCount = r.ReadInt(), Average100 = r.ReadShort() };
+            case UgdSub.Report:
+            case UgdSub.Withdraw:
+                if (r.Available != 8) return null;
+                return m with { Id = r.ReadLong() };
+            case UgdSub.Hide:
+                if (r.Available != 9) return null;
+                return m with { Id = r.ReadLong(), Hidden = r.ReadBool() };
+            case UgdSub.Browse:
+            {
+                if (r.Available < 13) return null;
+                byte sort = r.ReadByte();
+                int page = r.ReadInt(), total = r.ReadInt(), n = r.ReadInt();
+                if (n < 0 || n > MaxEntries) return null;
+                var list = new UgdPublishedEntry[n];
+                for (int i = 0; i < n; i++)
+                {
+                    if (r.Available < 12) return null;
+                    long id = r.ReadLong();
+                    int version = r.ReadInt();
+                    if (!TryUnicode(r, out string name) || !TryUnicode(r, out string description) || !TryUnicode(r, out string author)) return null;
+                    if (r.Available < 4 + 4 + 4 + 2 + 4 + 8 + 1 + 1 + 1) return null;
+                    list[i] = new UgdPublishedEntry(id, version, name, description, author, r.ReadInt(), r.ReadInt(), r.ReadInt(), r.ReadShort(),
+                        r.ReadInt(), r.ReadLong(), r.ReadBool(), r.ReadBool(), r.ReadByte());
+                }
+                if (r.Available != 0) return null;
+                return m with { Sort = (UgdBrowseSort)sort, Page = page, Total = total, Entries = list };
+            }
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>A unicode string (i16 character count, UTF-16) when the reader holds all of it.</summary>
+    static bool TryUnicode(ByteReader r, out string s)
+    {
+        s = "";
+        if (r.Available < 2) return false;
+        short n = r.ReadShort();
+        if (n < 0 || r.Available < n * 2) return false;
+        s = System.Text.Encoding.Unicode.GetString(r.ReadBytes(n * 2));
+        return true;
+    }
+
+    public override string ToString() => $"Ugd sub 0x{Sub:x2} code {Code} id {Id} held {HeldId} running {Running} projects {Projects.Count} entries {Entries.Count}";
 }

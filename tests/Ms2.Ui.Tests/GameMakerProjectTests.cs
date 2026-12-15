@@ -77,6 +77,12 @@ public class GameMakerProjectTests
         }
 
         public object Button(string label, int nth = 0) => Part("export_btn_type_a", label, nth);
+        public IEnumerable<string> Texts()
+        {
+            for (int i = 0, n = Rt.ToInt32(H.Get(H.Entity, "numChildren")); i < n; i++)
+                if (H.Invoke(H.Entity, "getChildAt", (double)i) is AsDisplayObject ch && ch.Class.Name == "export_label_title")
+                    yield return Rt.ToString(H.Get(ch, "text"));
+        }
         // The movie's buttons ignore a click that follows another too soon (on the player's clock, as a user's clicks are apart).
         public void Click(object b)
         {
@@ -298,7 +304,7 @@ public class GameMakerProjectTests
     public void EveryRefusalShowsItsOwnNoticeForEverySub(UgdCode code)
     {
         var seen = new HashSet<string>();
-        foreach (short sub in new[] { UgdSub.Save, UgdSub.Load, UgdSub.Start, UgdSub.Stop, UgdSub.Rename, UgdSub.Delete })
+        foreach (short sub in new[] { UgdSub.Save, UgdSub.Load, UgdSub.Start, UgdSub.Stop, UgdSub.Rename, UgdSub.Delete, UgdSub.Publish })
         {
             var rig = new Rig();
             rig.C.OnReply(Answer(sub, code));
@@ -472,5 +478,195 @@ public class GameMakerProjectTests
             Assert.That(HomeMenuEntry.AllowsInteriorBuild(lab.Id, lab.MapType), Is.EqualTo(lab.MapType == 3), "the lab builds when its data says map type 3");
             Assert.That(HomeMenuEntry.EntryMapType(lab.Id, lab.MapType), Is.EqualTo(0), "and opens no home menu");
         }
+    }
+
+    // ---- publish from the console, Script and Browse ----
+
+    /// <summary>Opens the list, answers it with the projects and clicks the Publish of the nth one.</summary>
+    static Rig Publishing(int nth = 0)
+    {
+        var rig = new Rig();
+        rig.Click(rig.Button("Load"));
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave")));
+        rig.Sent.Clear();
+        rig.Click(rig.Button(GameMakerText.Publish, nth));
+        return rig;
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ScriptAndBrowseOpenTheirDialogs(string set)
+    {
+        var rig = new Rig();
+        int editor = 0, browse = 0;
+        rig.C.OpenEditor = () => editor++;
+        rig.C.OpenBrowse = () => browse++;
+        rig.Click(rig.Button(GameMakerText.Editor));
+        rig.Click(rig.Button(GameMakerText.Browse));
+        Assert.That((editor, browse), Is.EqualTo((1, 1)));
+        Assert.That(rig.Sent, Is.Empty, "opening a dialog sends nothing by itself");
+        Assert.That(rig.H.RT.Errors, Is.Empty);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void EachListedProjectHasPublishWhichOpensTheDescriptionBox(string set)
+    {
+        var rig = Publishing(1);
+        Assert.That(rig.C.Publishing?.Id, Is.EqualTo(8), "the second row's Publish");
+        Assert.That(rig.Sent, Is.Empty, "the box opens first; nothing is sent yet");
+        var box = rig.Part("export_input_text_common", null, 2);
+        Assert.That(box, Is.Not.Null, "the description box, of the movie's own input class");
+        Assert.That(Rt.ToInt32(rig.H.Get(box, "maxChars")), Is.EqualTo(GameMakerText.MaxDescription));
+        Assert.That(rig.Button(GameMakerText.Load, 1), Is.Null, "the box takes the list's place");
+        Assert.That(rig.Button(GameMakerText.Cancel), Is.Not.Null);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void PublishSendsTheTrimmedDescriptionAndAnOkClosesTheBox(string set)
+    {
+        var rig = Publishing(1);
+        Assert.That(rig.C.TypeDescriptionScripted("  A short maze.  "), Is.True);
+        rig.Click(rig.Button(GameMakerText.Publish));
+        var sent = rig.Sent.OfType<UgdPublishRequest>().Single();
+        Assert.That((sent.ProjectId, sent.Description), Is.EqualTo((8L, "A short maze.")));
+        rig.C.OnReply(Answer(UgdSub.Publish, UgdCode.Ok, 31));
+        Assert.That(rig.Chat, Is.Empty, "the server's own line names the entry");
+        Assert.That(rig.C.Publishing, Is.Null);
+        Assert.That(rig.Button(GameMakerText.Load, 2), Is.Not.Null, "the list is back");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnEmptyOr200CharacterDescriptionIsSent(string set)
+    {
+        foreach (var text in new[] { "", new string('a', GameMakerText.MaxDescription) })
+        {
+            var rig = Publishing();
+            rig.C.TypeDescriptionScripted(text);
+            rig.Click(rig.Button(GameMakerText.Publish));
+            Assert.That(rig.Sent.OfType<UgdPublishRequest>().Single().Description, Is.EqualTo(text));
+        }
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ALongOrMultiLineDescriptionIsNeverSent(string set)
+    {
+        foreach (var text in new[] { new string('a', GameMakerText.MaxDescription + 1), "two\nlines", "tab\there" })
+        {
+            var rig = Publishing();
+            rig.C.TypeDescriptionScripted(text);
+            rig.Click(rig.Button(GameMakerText.Publish));
+            Assert.That(rig.Sent, Is.Empty, text.Length.ToString());
+            Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.DescriptionRule }));
+            Assert.That(rig.C.Publishing, Is.Not.Null, "the box stays open to fix the text");
+        }
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ARefusedPublishKeepsTheBoxAndCancelClosesIt(string set)
+    {
+        var rig = Publishing();
+        rig.C.TypeDescriptionScripted("Maze");
+        rig.Click(rig.Button(GameMakerText.Publish));
+        rig.C.OnReply(Answer(UgdSub.Publish, UgdCode.TooOften));
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.For(Answer(UgdSub.Publish, UgdCode.TooOften)) }));
+        Assert.That(rig.C.Publishing, Is.Not.Null);
+        rig.C.OnReply(List(7, false, Info(7, "Hall"), Info(8, "Cave")));
+        Assert.That(Rt.ToString(rig.H.Get(rig.Part("export_input_text_common", null, 2), "text")), Is.EqualTo("Maze"),
+            "a list answer redraws the box with the typed text");
+        rig.Click(rig.Button(GameMakerText.Cancel));
+        Assert.That(rig.C.Publishing, Is.Null);
+        Assert.That(rig.Sent.OfType<UgdPublishRequest>().Count(), Is.EqualTo(1));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void APlayedPublishedProjectNamesTheTitleAndStartRunsIt(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.C.OnPlayed("Maze Run");
+        Assert.That(rig.Sent.OfType<UgdListRequest>().Count(), Is.EqualTo(1), "the list brings the held id");
+        rig.C.OnReply(List(0, false, Info(7, "Hall")));   // the room holds the entry's copy, which has no project id
+        Assert.That(rig.Title, Is.EqualTo("Maze Run"));
+        Assert.That(rig.C.HeldId, Is.EqualTo(0));
+        Assert.That(rig.C.HoldsProject, Is.True);
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Start"));
+        Assert.That(rig.Sent.OfType<UgdStartRequest>().Count(), Is.EqualTo(1));
+        rig.C.OnReply(Answer(UgdSub.Start, UgdCode.Ok, running: true));
+        Assert.That(rig.Title, Is.EqualTo("Maze Run (running)"));
+        rig.C.OnReply(List(0, true, Info(7, "Hall")));
+        Assert.That(rig.C.Running, Is.True, "a list keeps the played entry's run");
+        // loading an own project ends the play: an empty list then holds nothing
+        rig.C.OnReply(Answer(UgdSub.Load, UgdCode.Ok, 7));
+        rig.C.OnReply(List(0, false, Info(7, "Hall")));
+        Assert.That(rig.C.HoldsProject, Is.False);
+        rig.Sent.Clear();
+        rig.Click(rig.Button("Start"));
+        Assert.That(rig.Sent.OfType<UgdStartRequest>(), Is.Empty);
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void APlayedEntryDropsTheOldHeldProjectBeforeTheListReply(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.Click(rig.Button("Load"));   // the list shows project 7 as held
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        Assert.That(rig.Texts().Count(t => t.StartsWith("> ")), Is.EqualTo(1));
+        rig.C.OnPlayed("Maze Run");      // no list reply yet
+        Assert.That(rig.C.HeldId, Is.EqualTo(0), "the room no longer holds project 7");
+        Assert.That(rig.C.HoldsProject, Is.True);
+        Assert.That(rig.Texts().Any(t => t.StartsWith("> ")), Is.False, "no row is marked held");
+        rig.Sent.Clear();
+        Assert.That(rig.C.SaveScript("a=1"u8.ToArray()), Is.False);
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty, "a save never lands in the old project");
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheEditorsSaveGoesIntoTheHeldProjectAndNeedsOne(string set)
+    {
+        var rig = new Rig();
+        Assert.That(rig.C.SaveScript("print(1)"u8.ToArray()), Is.False);
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.EditorNeedsProject }));
+        Assert.That(rig.Sent.OfType<UgdSaveRequest>(), Is.Empty);
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        Assert.That(rig.C.HeldName, Is.EqualTo("Hall"));
+        Assert.That(rig.C.SaveScript("print(2)"u8.ToArray()), Is.True);
+        var s = rig.Sent.OfType<UgdSaveRequest>().Single();
+        Assert.That((s.Id, s.Name, s.Script), Is.EqualTo((7L, "Hall", "print(2)"u8.ToArray())));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void TheEditorsRunGoesThroughTheScriptPathAndNoScriptOverTheCapIsSent(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(List(7, false, Info(7, "Hall")));
+        rig.Sent.Clear();
+        Assert.That(rig.C.RunScript("a=1"u8.ToArray()), Is.True);
+        Assert.That(rig.Sent.OfType<UgdScriptRequest>().Single().Script, Is.EqualTo("a=1"u8.ToArray()));
+        var big = new byte[GameMakerMainDialogController.MaxScriptBytes + 1];
+        Array.Fill(big, (byte)'a');
+        Assert.That(rig.C.RunScript(big), Is.False);
+        Assert.That(rig.C.SaveScript(big), Is.False);
+        Assert.That(rig.Sent.Count, Is.EqualTo(1));
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerMainDialogController.TooLongText, GameMakerMainDialogController.TooLongText }));
+    }
+
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void AnUnreadableAnswerSaysSo(string set)
+    {
+        var rig = new Rig();
+        rig.C.OnReply(new UgdReply(UgdSub.Publish, 0, Array.Empty<UgdProjectInfo>(), 0, false, 0, 0) { Malformed = true });
+        Assert.That(rig.Chat, Is.EqualTo(new[] { GameMakerText.Unreadable }));
     }
 }

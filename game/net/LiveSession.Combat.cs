@@ -7785,6 +7785,29 @@ public partial class LiveSession
                 await RunPetUiStep(step[6..]);
                 continue;
             }
+            if (step.StartsWith("lab:"))      // the design lab dialogs: lab:browse / lab:editor (the console's buttons), lab:publish=<desc>, lab:b:<browse action>, lab:e:<editor action>, lab:waitfile=<path>=<s>, lab:state
+            {
+                var w = step[4..];
+                var sent0 = live.MinigamePacketsSent;
+                bool ok;
+                if (w == "browse" || w == "editor") ok = hud.LabOpenScripted(w == "browse");
+                else if (w.StartsWith("publish=")) ok = hud.LabPublishHeldScripted(w[8..]);
+                else if (w.StartsWith("b:")) ok = hud.LabBrowseScripted(w[2..]);
+                else if (w.StartsWith("e:typefile=")) ok = hud.LabEditorScripted("type=" + System.IO.File.ReadAllText(w[11..]));
+                else if (w.StartsWith("e:")) ok = hud.LabEditorScripted(w[2..]);
+                else if (w.StartsWith("waitfile="))      // waits for the run script's go file (the other client's step done)
+                {
+                    var a = w[9..].Split('=');
+                    var path = a[0];
+                    await until(() => System.IO.File.Exists(path), 60 * int.Parse(a[1]));
+                    ok = System.IO.File.Exists(path);
+                }
+                else ok = w == "state";
+                await frames(60);
+                GD.Print($"live: lab {w}: ok {ok}, sent {live.MinigamePacketsSent - sent0}, last {live.LastMinigameOut}, in {live.LastMinigameIn}; {hud.LabStateScripted()}");
+                Check($"lab {w}", ok);
+                continue;
+            }
             if (step.StartsWith("minigames:"))      // the minigame windows: open each, feed the packets a live server never sends, check, shoot
             {
                 var w = step[10..];

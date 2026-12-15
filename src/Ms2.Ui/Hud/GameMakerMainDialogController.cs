@@ -17,6 +17,9 @@ namespace Ms2.Ui.Hud;
 /// the options dialog builds its own tab): a name box, Save, Load, Start and Stop, and under them the project list the server's
 /// Ugd 0x20 answer fills, each project with Load, Rename and Delete. The title follows the project the room holds. Start,
 /// Load and Delete ask first with the client's confirm box where they would lose work.</para>
+/// <para>Also ours: Script and Browse on the movie's icon row (free right of its Play and Console icons) open the script editor and
+/// the browse dialog, and each listed project has Publish, which swaps the list for a one-line description box with Publish and
+/// Cancel (Ugd 0x27; the description is checked here first by the server's rule, so a wrong one is never sent).</para>
 /// </summary>
 public sealed class GameMakerMainDialogController : UiController
 {
@@ -52,6 +55,10 @@ public sealed class GameMakerMainDialogController : UiController
     public const string UnreadableText = "The script file could not be read.";
     /// <summary>Shows a system chat line (a host stand-in for the chat's system message).</summary>
     public Action<string> SystemMessage = _ => { };
+    /// <summary>Opens the published projects' browse dialog (the host's).</summary>
+    public Action OpenBrowse = () => { };
+    /// <summary>Opens the script editor of the held project (the host's).</summary>
+    public Action OpenEditor = () => { };
 
     public string Path => path;
 
@@ -126,6 +133,10 @@ public sealed class GameMakerMainDialogController : UiController
     public const int MaxNameChars = 30;
     /// <summary>The y of the first row under the movie's own parts, and the gap between rows.</summary>
     const double RowTop = 134, RowH = 34, ListRowH = 30, Pad = 8, NameBoxWidth = 125;
+    /// <summary>The y of Script and Browse: the movie's icon row (its Play and Console icons at y 60), between the Open button and the command box.</summary>
+    const double IconRowTop = 58;
+    /// <summary>The description box's width (the command box's look) and the list label's text width, left of the row's four buttons.</summary>
+    const double DescriptionBoxWidth = 315, ListLabelWidth = 230;
     /// <summary>The highest the open console reaches: under the minimized minimap's bar (33 high).</summary>
     public const double MinTop = 40;
     /// <summary>The room the list has between the console's shut frame and <see cref="MinTop"/>.</summary>
@@ -148,6 +159,8 @@ public sealed class GameMakerMainDialogController : UiController
 
     /// <summary>The project the room holds (0: none), whether its script runs, and the last list the server sent.</summary>
     public long HeldId { get; private set; }
+    /// <summary>Whether the room holds a project Start can run: an own project, or a played published entry (whose copy has no id).</summary>
+    public bool HoldsProject => HeldId != 0 || playing;
     public bool Running { get; private set; }
     public IReadOnlyList<UgdProjectInfo> Projects => projects;
     /// <summary>Whether the project list is shown under the buttons.</summary>
@@ -155,6 +168,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     readonly List<UgdProjectInfo> projects = new();
     string heldName = "", defaultTitle = "";
+    bool playing;   // the room holds a played published entry: the server's list gives its copy no id (0), so HeldId stays 0
     int quietLists;   // list requests of ours whose answer shows no refusal notice
     (double W, double H) stage;
     object bg, nameBox, btnSave, btnLoad, btnStart, btnStop;
@@ -163,8 +177,8 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>The title text: the held project's name (running or not), else the picked file, else the movie's own "No Project".</summary>
     string TitleText()
     {
-        string t = HeldId != 0 && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
-        return HeldId != 0 && Running ? $"{t} (running)" : t;
+        string t = HoldsProject && heldName.Length > 0 ? heldName : fileName.Length > 0 ? fileName : defaultTitle;
+        return HoldsProject && Running ? $"{t} (running)" : t;
     }
 
     void UpdateTitle()
@@ -229,6 +243,8 @@ public sealed class GameMakerMainDialogController : UiController
         stateScaleX = sx; stateScaleY = sy;
         btnStart = StateButton(GameMakerText.Start, 320, StartScript, false);
         btnStop = StateButton(GameMakerText.Stop, 405, () => Send(new UgdStopRequest()), false);
+        Button(GameMakerText.Editor, 320, IconRowTop, sx, sy, () => OpenEditor());
+        Button(GameMakerText.Browse, 405, IconRowTop, sx, sy, () => OpenBrowse());
         SetHeight(ClosedHeight);
     }
 
@@ -246,7 +262,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     void RefreshState()
     {
-        SetState(ref btnStart, HeldId != 0, ref startOn, GameMakerText.Start, 320, StartScript);
+        SetState(ref btnStart, HoldsProject, ref startOn, GameMakerText.Start, 320, StartScript);
         SetState(ref btnStop, Running, ref stopOn, GameMakerText.Stop, 405, () => Send(new UgdStopRequest()));
         UpdateTitle();
     }
@@ -291,6 +307,40 @@ public sealed class GameMakerMainDialogController : UiController
     /// <summary>The live run's keyboard: puts the text in the name box.</summary>
     public void TypeNameScripted(string text) { if (nameBox != null) Host.Set(nameBox, "text", text); }
 
+    /// <summary>The live run's keyboard: puts the text in the description box of an open publish. False when none is open.</summary>
+    public bool TypeDescriptionScripted(string text)
+    {
+        if (descBox == null) return false;
+        Host.Set(descBox, "text", text);
+        return true;
+    }
+
+    /// <summary>The project whose description box is open (null: none).</summary>
+    public UgdProjectInfo Publishing => publishing;
+    UgdProjectInfo publishing;
+    object descBox;
+
+    void AskDescription(UgdProjectInfo p)
+    {
+        publishing = p;
+        Rebuild();
+    }
+
+    /// <summary>Publish of the open description box: the server's description rule first (nothing is sent when it is broken).</summary>
+    void SendPublish()
+    {
+        if (publishing == null) return;
+        string raw = descBox == null ? "" : Ms2.Avm2.Rt.ToString(Host.Get(descBox, "text")) ?? "";
+        if (GameMakerText.CleanDescription(raw) is not { } text) { SystemMessage(GameMakerText.DescriptionRule); return; }
+        Send(new UgdPublishRequest(publishing.Id, text));
+    }
+
+    void CancelPublish()
+    {
+        publishing = null;
+        Rebuild();
+    }
+
     string NameText() => nameBox == null ? "" : (Ms2.Avm2.Rt.ToString(Host.Get(nameBox, "text")) ?? "").Trim();
 
     void ClearName()
@@ -308,7 +358,7 @@ public sealed class GameMakerMainDialogController : UiController
 
     void ToggleList()
     {
-        if (ListOpen) { ListOpen = false; Rebuild(); return; }
+        if (ListOpen) { ListOpen = false; publishing = null; Rebuild(); return; }
         ListOpen = true;
         page = 0;
         RequestList(quiet: false);
@@ -336,9 +386,47 @@ public sealed class GameMakerMainDialogController : UiController
     }
     string pendingName = "";
 
+    /// <summary>The held project's name (empty when none).</summary>
+    public string HeldName => HoldsProject ? heldName : "";
+
+    /// <summary>The script editor's Save: the typed script into the held project, under its name (the console's save path, so the
+    /// answer names it as a Save from here would). False, with a system line, when no project is held or the script is too long.</summary>
+    public bool SaveScript(byte[] script)
+    {
+        if (HeldId == 0 || heldName.Length == 0) { SystemMessage(GameMakerText.EditorNeedsProject); return false; }
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
+        pendingName = heldName;
+        return Send(new UgdSaveRequest(HeldId, heldName, script));
+    }
+
+    /// <summary>The script editor's Run: the typed script through the console's script path (Ugd 0x1e, as Play sends a file).</summary>
+    public bool RunScript(byte[] script)
+    {
+        if (script.Length > MaxScriptBytes) { SystemMessage(TooLongText); return false; }
+        return Send(new UgdScriptRequest(script));
+    }
+
+    string playedName = "";
+
+    /// <summary>The browse dialog's Play went through (Ugd 0x29 Ok): the room now holds that published entry, its cubes put and its
+    /// script stopped. The title takes the entry's name and Start runs it; the list answer that follows holds the copy as id 0.</summary>
+    public void OnPlayed(string name)
+    {
+        // the room now holds the entry's copy: the old project id goes at once, not when the list answers
+        HeldId = 0;
+        playing = true;
+        playedName = name ?? "";
+        heldName = playedName;
+        Running = false;
+        CubesUnsaved = false;
+        RequestList(quiet: true);
+        RefreshState();
+        Rebuild();
+    }
+
     void StartScript()
     {
-        if (HeldId == 0) return;
+        if (!HoldsProject) return;
         if (!CubesUnsaved) { Send(new UgdStartRequest()); return; }
         Confirm(GameMakerText.StartDropsCubes, yes => { if (yes) Send(new UgdStartRequest()); });
     }
@@ -365,14 +453,19 @@ public sealed class GameMakerMainDialogController : UiController
     /// </summary>
     public void OnReply(UgdReply r)
     {
+        // a broken answer says so and changes nothing (the packet keeps only its sub and code then)
+        if (r.Malformed) { SystemMessage(GameMakerText.Unreadable); return; }
         if (r.Sub == UgdSub.List)
         {
             bool quiet = quietLists > 0;
             if (quiet) quietLists--;
             if (!r.Ok) { if (!quiet) SystemMessage(GameMakerText.For(r)); return; }
             projects.Clear(); projects.AddRange(r.Projects);
-            HeldId = r.HeldId; Running = r.Running && r.HeldId != 0;
-            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? "";
+            HeldId = r.HeldId;
+            if (HeldId != 0) playing = false;
+            Running = r.Running && HoldsProject;
+            // a played published entry's copy is held as id 0 (not in our list): it keeps the entry's name
+            heldName = projects.FirstOrDefault(p => p.Id == HeldId)?.Name ?? (HoldsProject ? playedName : "");
             RefreshState();
             Rebuild();
             return;
@@ -383,7 +476,7 @@ public sealed class GameMakerMainDialogController : UiController
         {
             case UgdSub.Save:
             case UgdSub.Load:
-                HeldId = r.Id; CubesUnsaved = false;
+                HeldId = r.Id; CubesUnsaved = false; playing = false;
                 if (r.Sub == UgdSub.Save && pendingName.Length > 0) heldName = pendingName;
                 else heldName = projects.FirstOrDefault(p => p.Id == r.Id)?.Name ?? heldName;
                 if (r.Sub == UgdSub.Load) Running = false;   // only a load stops the script; a save leaves it running
@@ -403,7 +496,13 @@ public sealed class GameMakerMainDialogController : UiController
                 break;
             case UgdSub.Delete:
                 if (r.Id == HeldId) { HeldId = 0; heldName = ""; Running = false; }
+                if (publishing?.Id == r.Id) publishing = null;
                 RequestList(quiet: true);
+                break;
+            case UgdSub.Publish:
+                // the server's chat line names the published entry; the box closes and the list comes back
+                publishing = null;
+                Rebuild();
                 break;
         }
         RefreshState();
@@ -415,25 +514,47 @@ public sealed class GameMakerMainDialogController : UiController
         if (Host?.Entity == null) return;
         foreach (var part in listParts) Host.Invoke(Host.Entity, "removeChild", part);
         listParts.Clear();
+        // a list answer while the box is open draws it again: the typed text stays
+        string typed = descBox == null ? "" : Ms2.Avm2.Rt.ToString(Host.Get(descBox, "text")) ?? "";
+        descBox = null;
         double y = ClosedHeight;
-        if (ListOpen)
+        if (ListOpen && publishing != null)
+        {
+            // the description box in place of the list: a line naming the project, then the box, Publish and Cancel
+            if (Label(GameMakerText.DescriptionOf(publishing.Name), y, 560) is { } ask) listParts.Add(ask);
+            y += ListRowH;
+            descBox = New("export_input_text_common");
+            if (descBox != null)
+            {
+                Host.Set(descBox, "name", "m_inputDescription");
+                Host.Set(descBox, "x", 15); Host.Set(descBox, "y", y);
+                if (Host.Child("m_inputCommand") is { } cmd)
+                {
+                    double w = Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "width"));
+                    Host.Set(descBox, "scaleX", Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "scaleX")) * (w > 0 ? DescriptionBoxWidth / w : 1));
+                    Host.Set(descBox, "scaleY", Ms2.Avm2.Rt.ToNumber(Host.Get(cmd, "scaleY")) * 0.85);
+                }
+                Host.Set(descBox, "maxChars", GameMakerText.MaxDescription);
+                if (typed.Length > 0) Host.Set(descBox, "text", typed);
+                Host.Invoke(Host.Entity, "addChild", descBox);
+                listParts.Add(descBox);
+            }
+            if (Button(GameMakerText.Publish, 340, y, 0.7, 0.7, SendPublish) is { } pb) listParts.Add(pb);
+            if (Button(GameMakerText.Cancel, 410, y, 0.7, 0.7, CancelPublish) is { } cb) listParts.Add(cb);
+            y += RowH;
+        }
+        else if (ListOpen)
         {
             int per = RowsPerPage(projects.Count), pages = Math.Max(1, (projects.Count + per - 1) / per);
             page = Math.Clamp(page, 0, pages - 1);
             foreach (var p in projects.Skip(page * per).Take(per))
             {
                 var info = p;
-                if (New("export_label_title") is { } label)
-                {
-                    Host.Set(label, "x", 15); Host.Set(label, "y", y + 2);
-                    Host.Set(label, "scaleX", 0.8); Host.Set(label, "scaleY", 0.8);
-                    Host.Set(label, "text", GameMakerText.Row(info, info.Id == HeldId));
-                    Host.Invoke(Host.Entity, "addChild", label);
-                    listParts.Add(label);
-                }
+                if (Label(GameMakerText.Row(info, info.Id == HeldId), y, ListLabelWidth) is { } label) listParts.Add(label);
                 foreach (var (text, x, act) in new (string, double, Action)[]
                 {
-                    (GameMakerText.Load, 270, () => LoadProject(info)),
+                    (GameMakerText.Load, 200, () => LoadProject(info)),
+                    (GameMakerText.Publish, 270, () => AskDescription(info)),
                     (GameMakerText.Rename, 340, () => RenameProject(info)),
                     (GameMakerText.Delete, 410, () => DeleteProject(info)),
                 })
@@ -470,5 +591,17 @@ public sealed class GameMakerMainDialogController : UiController
             }
         }
         SetHeight(y);
+    }
+
+    /// <summary>A list line: the movie's title label at 0.8, its text field <paramref name="width"/> wide (unscaled) so it ends before the row's buttons.</summary>
+    object Label(string text, double y, double width)
+    {
+        if (New("export_label_title") is not { } label) return null;
+        Host.Set(label, "x", 15); Host.Set(label, "y", y + 2);
+        Host.Set(label, "scaleX", 0.8); Host.Set(label, "scaleY", 0.8);
+        if (Host.Get(label, "textField") is { } tf) Host.Set(tf, "width", width);
+        Host.Set(label, "text", text);
+        Host.Invoke(Host.Entity, "addChild", label);
+        return label;
     }
 }
