@@ -190,15 +190,17 @@ public partial class CapPlaceCheck : Node3D
         if (pa != pants.Id) fails.Add($"layer pick: the outfit pants {pants.Id} are not drawn over the gear overall (PA {pa})");
         if (cl != 0 || Meshes(skel, overallId).Count > 0) fails.Add($"layer pick: the gear overall {overallId} under the outfit pants is drawn (CL {cl})");
 
-        // an expired outfit cap over a gear hat, then the same cap not expired
+        // an expired outfit cap over a gear hat, then the same cap not expired. Neither cap's data names a layer (both 0), so
+        // the cap is worn on the outfit layer as a packet places it (Variant 1, WornEquips.Layer); on one layer the later cap
+        // would take the hat's slot and leave none.
         var hat = new EquipItem { Id = NonCapAttachHat, Uid = 9504, Slot = EquipSlot.CP };
-        var expired = new EquipItem { Id = Crown, Uid = 9505, Slot = EquipSlot.CP, ExpiryTime = 500 };
+        var expired = new EquipItem { Id = Crown, Uid = 9505, Slot = EquipSlot.CP, ExpiryTime = 500, Variant = 1 };
         equip.Reapply(v, start.Append(hat).Append(expired));
         await Settle();
         int cp = equip.BuiltItem(v, EquipSlot.CP);
         GD.Print($"cap place layer pick: expired cap {Crown} over hat {NonCapAttachHat}: CP {cp}");
         if (cp != NonCapAttachHat || Meshes(skel, Crown).Count > 0) fails.Add($"layer pick: the expired cap {Crown} is drawn over the hat (CP {cp})");
-        var live = new EquipItem { Id = Crown, Uid = 9506, Slot = EquipSlot.CP, ExpiryTime = 2000 };
+        var live = new EquipItem { Id = Crown, Uid = 9506, Slot = EquipSlot.CP, ExpiryTime = 2000, Variant = 1 };
         equip.Reapply(v, start.Append(hat).Append(live));
         await Settle();
         cp = equip.BuiltItem(v, EquipSlot.CP);
