@@ -25,6 +25,8 @@ namespace Ms2Godot.Tests;
 /// (passed as tagged, left out of the look). It draws nothing and the hair takes its own model (FUN_1411eb3c0 asks
 /// FUN_1411dc670), but the ear keeps the worn cap's fold: FUN_1411eacf0 finds the cap by FUN_1411e1860(6, 6, 0), which asks
 /// only PC::CanUseItem (pc.cpp:4683, no tag test).</item>
+/// <item>a cap above that fails CanUseItem (bound to another character): it draws and covers nothing, so the usable cap under it
+/// (layer 0) still picks the hair's variant and folds the ears (FUN_1411e1860(6, 6, 0) takes the top usable cap).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Prints the counts; quits with 0 when every look holds, else 1.
 /// </summary>
@@ -58,8 +60,10 @@ public partial class HairUnderCapCheck : Node3D
         if (hairs.Count == 0) fails.Add("no hair in itemmodel 102");
         if (caps.Count == 0) fails.Add("no cap in itemmodel 113");
         const int Ear = 10500001;
-        int looks = 0, variants = 0, redrawn = 0, own = 0, folded = 0, unfolded = 0, earRedrawn = 0, hiddenFolded = 0, hiddenHair = 0;
+        var tables = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        int looks = 0, covered = 0, variants = 0, redrawn = 0, own = 0, folded = 0, unfolded = 0, earRedrawn = 0, hiddenFolded = 0, hiddenHair = 0;
         var missing = new SortedSet<int>();
+        int bindSkipped = 0;
 
         foreach (int gender in new[] { 0, 1 })
         {
@@ -84,6 +88,7 @@ public partial class HairUnderCapCheck : Node3D
             }
             GD.Print($"hair under cap {dir}: caps by letter {string.Join(" ", byLetter.Select(p => $"{p.Key}:{p.Value}"))}");
 
+            (int Hair, int Cap, string Want)? hairProbe = null;
             foreach (int h in hairs.Where(h => Fits(h, gender)))
             {
                 var hair = new EquipItem { Id = h, Uid = 1001, Slot = EquipSlot.HR };
@@ -107,6 +112,7 @@ public partial class HairUnderCapCheck : Node3D
                     if (packed)
                     {
                         variants++;
+                        hairProbe ??= (h, c, want);
                         if (got != want) fails.Add($"{at}: wears {got}, the client {want}");
                         if (verts != ownVerts) redrawn++;
                     }
@@ -132,6 +138,7 @@ public partial class HairUnderCapCheck : Node3D
             }
 
             // the ear item under every cap this body can wear (the starter hair, no earfold on its own)
+            int foldProbe = 0;
             var ear = new EquipItem { Id = Ear, Uid = 1002, Slot = EquipSlot.ER };
             var withEar = start.Append(ear).ToList();
             equip.Reapply(v, withEar);
@@ -153,6 +160,7 @@ public partial class HairUnderCapCheck : Node3D
                     string want = folds && Exists(earFolded) ? earFolded : earOwn;
                     string got = equip.WornModelName(v, EquipSlot.ER);
                     if (folds) folded++; else unfolded++;
+                    if (folds && foldProbe == 0 && got == earFolded) foldProbe = c;
                     if (got != want) fails.Add($"{dir} ear under cap {c}: wears {got}, the client {want}");
                     if (folds && Shape(skel, Ear) != earShape) earRedrawn++;
                     // the cap hidden by a Customize tag: no cap model, the ear as under the worn cap
@@ -167,9 +175,38 @@ public partial class HairUnderCapCheck : Node3D
                 await Frame();
                 if (equip.WornModelName(v, EquipSlot.ER) != earOwn) fails.Add($"{dir}: the ear kept {equip.WornModelName(v, EquipSlot.ER)} with the cap off");
             }
+
+            // a usable layer 0 cap under a layer 1 cap bound to another character: the bound one draws and covers nothing
+            var rule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(tables.Items.Get, () => new Ms2.Ui.Hud.PcItemUse.Pc { CharacterId = 7, ServerTime = () => 1_000_000 });
+            EquipItem Bound(int notId) => new()
+            {
+                Id = caps.First(c => c != notId && Fits(c, gender)), Uid = 9002, Slot = EquipSlot.CP, Variant = 1,
+                Transfer = new ItemTransfer { HasBinding = true, BindingId = 16 },
+            };
+            if (hairProbe is { } hp && foldProbe != 0)
+            {
+                var under = new EquipItem { Id = hp.Cap, Uid = 9001, Slot = EquipSlot.CP, Variant = 0 };
+                var over = Bound(hp.Cap);
+                if (rule.Covers(over)) bindSkipped++;
+                else
+                {
+                    equip.Apply(v, md, gender, start.Append(new EquipItem { Id = hp.Hair, Uid = 1001, Slot = EquipSlot.HR }).Append(under).Append(over).ToList(), rule: rule);
+                    await Frame();
+                    covered++;
+                    string got = equip.WornModelName(v, EquipSlot.HR);
+                    if (got != hp.Want) fails.Add($"{dir} hair {hp.Hair} under cap {hp.Cap} under a bound cap: wears {got}, the client {hp.Want}");
+                    var underFold = new EquipItem { Id = foldProbe, Uid = 9001, Slot = EquipSlot.CP, Variant = 0 };
+                    equip.Apply(v, md, gender, start.Append(ear).Append(underFold).Append(Bound(foldProbe)).ToList(), rule: rule);
+                    await Frame();
+                    string earGot = equip.WornModelName(v, EquipSlot.ER);
+                    if (earGot != earFolded) fails.Add($"{dir} ear under folding cap {foldProbe} under a bound cap: wears {earGot}, the client {earFolded}");
+                }
+            }
+            else fails.Add($"{dir}: no hair variant or folding cap to probe a bound cap over a usable one");
             v.QueueFree();
             await Frame();
         }
+        GD.Print($"hair under cap: {covered} looks with a bound cap over a usable one ({bindSkipped} skipped: the bind is skipped)");
         GD.Print($"hair under cap: {looks} hair x cap looks ({variants} take the cap's variant, {redrawn} of them drawn "
             + $"from other geometry, {own} keep their own), ear under {folded} folding caps ({earRedrawn} drawn from the _D geometry, {hiddenFolded} kept folded with the cap hidden) and {unfolded} other caps, {hiddenHair} hair looks under a hidden cap, {(DateTime.UtcNow - started).TotalSeconds:F0} s");
         GD.Print($"hair under cap: {missing.Count} items with no model file in the data: {string.Join(",", missing)}");

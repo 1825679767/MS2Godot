@@ -394,6 +394,9 @@ public sealed partial class EquipApplier
         /// the tag hides the cap's models, but FUN_1411e1860(6, 6, 0) (equipment.cpp:816-831) asks only PC::CanUseItem (pc.cpp:4683,
         /// no tag test), so FUN_1411eacf0 (equipment.cpp:2309-2350) still folds the ears by it. Null while no worn cap is hidden.</summary>
         public EquipItem FoldCap;
+        /// <summary>The cap FUN_1411eb3c0 (equipment.cpp:2355-2365) picks the hair's variant by: FUN_1411e1860(6, 6, 0) (the top cap
+        /// PC::CanUseItem passes, whatever draws above it), and only when it carries no tag (FUN_1411dc670). Null without one.</summary>
+        public EquipItem HairCap;
         /// <summary>The held item worn on layer 5 (HeldItem.WornEquip), null without one, and the worn right and left hand
         /// types under it (PC::FUN_141655ee0), which PC::FUN_141658150 still reads for the left hand.</summary>
         public EquipItem Held; public int WornRhSubtype, WornLhSubtype;
@@ -455,7 +458,7 @@ public sealed partial class EquipApplier
         Skin(look, bodyNodes);       // the body takes the skin colour pair too (every mesh drawn with the skin material)
         var list = Drawn(items, look);
         look.Shown = list;
-        look.FoldCap = FoldCapOf(items, tagged, look);
+        (look.FoldCap, look.HairCap) = FoldCapOf(items, tagged, look);
         foreach (var item in list) AddPart(look, item);
         Hide(look);
         PlaceCap(look);
@@ -485,7 +488,7 @@ public sealed partial class EquipApplier
         var slots = WornEquips.Changed(look.Keys, now);
         if (force is { } f && WornEquips.DrawsModel(f) && !slots.Contains(f)) slots.Add(f);
         look.Shown = list;
-        look.FoldCap = FoldCapOf(items, tagged, look);
+        (look.FoldCap, look.HairCap) = FoldCapOf(items, tagged, look);
         // a cap or hair put on or off changes the model the hair, the ears and the face wear (FUN_1411e6ab0 runs FUN_1411eacf0 and
         // FUN_1411eb3c0 again): a kept part whose variant changed is rebuilt with the slots that changed
         foreach (var dep in VariantSlots)
@@ -764,13 +767,22 @@ public sealed partial class EquipApplier
     /// types: PC::FUN_141655ee0 (pc.cpp) takes the hand's item of layer 0, else 1, else 2, the first listed here (the gear
     /// is listed by layer, the outfits after it); an empty left hand holds the right hand item whose model has an LH
     /// group (CEquipment::FUN_1411ec190 stores it in every slot of its groups).</summary>
-    /// <summary>The cap FUN_1411e1860(6, 6, 0) finds among the worn items with the Customize-tagged ones back in (the top usable
-    /// cap, <see cref="Drawn"/>'s rule: no cap model groups CP with another slot), when a tag hides it; null without tagged items.</summary>
-    EquipItem FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged, BuiltLook look)
+    /// <summary>The cap FUN_1411e1860(6, 6, 0) finds among the worn items with the Customize-tagged ones back in: the top cap
+    /// PC::CanUseItem passes (<see cref="Drawn"/>'s rule: no cap model groups CP with another slot), which is not the drawn one when a
+    /// cap above it fails the test (bound to another character, a wedding limit outside a wedding: it draws, it covers nothing).
+    /// <c>FoldCap</c> is that cap for the ear and face fold (FUN_1411eacf0, no tag test); <c>HairCap</c> the same cap unless a tag
+    /// hides it (FUN_1411eb3c0 asks FUN_1411dc670). Both null without a usable cap.</summary>
+    (EquipItem FoldCap, EquipItem HairCap) FoldCapOf(IEnumerable<EquipItem> items, IReadOnlyList<EquipItem> tagged, BuiltLook look)
     {
-        if (tagged is not { Count: > 0 }) return null;
-        foreach (var it in Drawn(items.Concat(tagged), look, coversOnly: true)) if (it.Slot == EquipSlot.CP) return it;
-        return null;
+        bool hidden = tagged is { Count: > 0 };
+        if (look.Rule == null && !hidden)
+        {
+            foreach (var it in look.Shown) if (it.Slot == EquipSlot.CP) return (it, it);
+            return (null, null);
+        }
+        EquipItem cap = null;
+        foreach (var it in Drawn(hidden ? items.Concat(tagged) : items, look, coversOnly: true)) if (it.Slot == EquipSlot.CP) { cap = it; break; }
+        return (cap, cap != null && (!hidden || !tagged.Contains(cap)) ? cap : null);
     }
 
     IEnumerable<EquipItem> WithHeld(BuiltLook look, IEnumerable<EquipItem> items, EquipItem held)
@@ -833,14 +845,14 @@ public sealed partial class EquipApplier
 
     /// <summary>
     /// The model name an item's first model (<paramref name="name"/>) wears on the look (<see cref="CapModelVariant"/>):
-    /// - The hair (FUN_1411eb3c0 / FUN_1411eb550, equipment.cpp:2355-2420): the shown cap's variant letter swapped into its name,
-    ///   when that model is packed. Ours shows every worn cap (the client's FUN_1411dc670 asks that no tag hides it: Lower,
-    ///   Expired, PCBang, VIP, Customize; the port tags no cap).
+    /// - The hair (FUN_1411eb3c0 / FUN_1411eb550, equipment.cpp:2355-2420): the variant letter of the cap
+    ///   <see cref="BuiltLook.HairCap"/> names swapped into its name, when that model is packed.
     /// - The ear item and the face (FUN_1411eacf0, :2300-2350): the "_D" model when the ears fold, when packed. The client
     ///   folds the face only with an ear item worn and swaps neither while the fold has not changed from 0 (its m_00).
-    /// The cap, hair and ear are the drawn ones (<see cref="Drawn"/>): FUN_1411e1860(slot, 6, 0) (equipment.cpp:816) takes the
-    /// top layer item of the slot that passes CanUseItem, which is the drawn one, as no item model groups CP, HR, ER or FA with
-    /// another slot (ItemSlotPickSweepTests), and the hair asks FUN_1411dc670 (no hide tag) of it too.
+    /// The hair and ear are the drawn ones (<see cref="Drawn"/>), as no item model groups HR or ER with another slot
+    /// (ItemSlotPickSweepTests). The cap is not always the drawn one: FUN_1411e1860(6, 6, 0) (equipment.cpp:816) takes the top layer
+    /// cap that passes CanUseItem, so a cap bound to another character over a usable one still draws but the one under it picks
+    /// the variants (<see cref="FoldCapOf"/>); the hair asks FUN_1411dc670 (no hide tag) of it too.
     /// A cap a Customize tag hides (Customize::Equipment::HideSlot) is left out of the look (<see cref="WornEquips.Look"/>) and
     /// draws nothing, and the hair takes its own model (FUN_1411eb3c0 asks FUN_1411dc670), but the ear fold has no FUN_1411dc670
     /// check and still folds by it (<see cref="BuiltLook.FoldCap"/>).
@@ -848,17 +860,16 @@ public sealed partial class EquipApplier
     string VariantName(BuiltLook look, EquipItem item, string name)
     {
         if (item.Slot != EquipSlot.HR && item.Slot != EquipSlot.ER && item.Slot != EquipSlot.FA) return name;
-        EquipItem cap = null, hair = null, ear = null;
+        EquipItem hair = null, ear = null;
         foreach (var it in look.Shown)
-            if (it.Slot == EquipSlot.CP) cap = look.Rule == null || look.Rule.Covers(it) ? it : null;   // FUN_1411e1860 asks CanUseItem
-            else if (it.Slot == EquipSlot.HR) hair = it;
+            if (it.Slot == EquipSlot.HR) hair = it;
             else if (it.Slot == EquipSlot.ER) ear = it;
-        var capIm = cap != null ? FindItem(cap.Id) : null;
         Func<XElement, bool> forGender = a => ForGender(a, look.Gender);
         if (item.Slot == EquipSlot.HR)
-            return Ms2.Ui.Items.CapModelVariant.HairOn(FindItem(item.Id), capIm, forGender, ModelExists) ?? name;
+            return Ms2.Ui.Items.CapModelVariant.HairOn(FindItem(item.Id), look.HairCap != null ? FindItem(look.HairCap.Id) : null, forGender, ModelExists) ?? name;
         if (ear == null) return name;
-        if (cap == null && look.FoldCap is { } hiddenCap) { cap = hiddenCap; capIm = FindItem(cap.Id); }
+        var cap = look.FoldCap;
+        var capIm = cap != null ? FindItem(cap.Id) : null;
         bool folded = Ms2.Ui.Items.CapModelVariant.EarsFold(hair != null ? FindItem(hair.Id) : null, capIm, cap != null, forGender);
         return Ms2.Ui.Items.CapModelVariant.FoldedOn(name, folded, ModelExists);
     }
