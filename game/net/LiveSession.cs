@@ -5708,7 +5708,8 @@ public partial class LiveSession : Node
                     int row = who == null ? 0 : guildHud.GuildDialog.ShowAcceptRowOf(who);
                     await Frames(30);
                     Shot("guild_accept_list.png");
-                    GD.Print($"live: guild accept row {row} {(row >= 0 && guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:" + row, "m_accept") ? "clicked" : "not there")}");
+                    bool accepted = row >= 0 && guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:" + row, "m_accept");
+                    GD.Print($"live: guild accept row {row} {(accepted ? "clicked" : "not there")}");
                     await Until(() => !Pending(), 60 * 10); await Frames(120);
                     Shot("guild_accept_done.png");
                     guildHud.GuildDialog.OpenCategoryPage("Info");
