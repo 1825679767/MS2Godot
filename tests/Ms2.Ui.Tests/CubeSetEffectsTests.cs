@@ -264,8 +264,8 @@ public class CubeSetEffectsTests
     }
 
     /// <summary>
-    /// Another player's home: a set works for the visitor as for the owner (the set pass reads no owner), but an icon 0xd cube
-    /// takes no house effect (FUN_1410c06b0 indoors: the house owner is not the own account, :5107-5117).
+    /// Another player's home: a set works and breaks for the visitor as for the owner (the set pass reads no owner), but an
+    /// icon 0xd cube takes no house effect (FUN_1410c06b0 indoors: the house owner is not the own account, :5107-5117).
     /// </summary>
     [Test]
     public void InAnotherPlayersHomeTheSetWorksButNoHouseEffect()
@@ -279,6 +279,11 @@ public class CubeSetEffectsTests
         Assert.That(view.AliveOf(Tea), Is.EqualTo(2));
         Assert.That(fx.HouseEffectAt(t), Is.Zero);
         Assert.That(view.AliveOf(Trophy), Is.Zero);
+        // breaking it there idles every piece and stops its effects
+        Take(c);
+        foreach (int k in new[] { a, b }) Assert.That(view.Playing[k], Is.EqualTo("Idle_A"));
+        Assert.That(view.AliveOf(Tea), Is.Zero);
+        Assert.That(fx.CountOf(Tea), Is.Zero);
     }
 
     [Test]
