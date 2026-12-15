@@ -23,6 +23,10 @@ public class NativeProbe : AsObject
     [As] public string join(string a, int b, bool c) => $"{a}|{b}|{c}";
     [As] public void put(object a, string b, double c) => Log.Add($"put {a ?? "null"} {b ?? "null"} {c}");
     [As] public double four(double a, double b, double c, double d) => a + b + c + d;
+    [As] public void listen(string type, object f, bool capture = false, int priority = 0, bool weak = false) => Log.Add($"listen {type} {f ?? "null"} {capture} {priority} {weak}");
+    [As] public void five(string type, object f, bool capture, int priority, bool weak) => Fives++;
+    public int Fives;
+    [As] public double six(double a, double b, double c, double d, double e, double f) => a + b + c + d + e + f;
     [As] public int count(params object[] rest) => rest.Length;
     [As] public void fail() => throw new ArgumentOutOfRangeException("fail");
     [As] public static string hello() => "hi";
@@ -63,9 +67,12 @@ public class NativeCallTests
         rt.CallProperty(p, Name.Public("move"), new object[] { 1, "2.5" });
         Assert.That(rt.CallProperty(p, Name.Public("join"), new object[] { "a", 3, 0 }), Is.EqualTo("a|3|False"));
         rt.CallProperty(p, Name.Public("put"), new object[] { null, null, 1 });
-        Assert.That(rt.CallProperty(p, Name.Public("four"), new object[] { 1, 2, 3, 4 }), Is.EqualTo(10.0), "four parameters: the reflection call");
+        Assert.That(rt.CallProperty(p, Name.Public("four"), new object[] { 1, 2, 3, 4 }), Is.EqualTo(10.0), "four parameters");
+        rt.CallProperty(p, Name.Public("listen"), new object[] { "click", null });
+        rt.CallProperty(p, Name.Public("listen"), new object[] { "over", "f", 1, 2.7, true });
+        Assert.That(rt.CallProperty(p, Name.Public("six"), new object[] { 1, 2, 3, 4, 5, 6 }), Is.EqualTo(21.0), "six parameters: the reflection call");
         Assert.That(rt.CallProperty(p, Name.Public("count"), new object[] { 1, "a", null }), Is.EqualTo(3));
-        Assert.That(p.Log, Is.EqualTo(new[] { "clear", "move 1 2.5", "put null null 1" }));
+        Assert.That(p.Log, Is.EqualTo(new[] { "clear", "move 1 2.5", "put null null 1", "listen click null False 0 False", "listen over f True 2 True" }));
         Assert.That(rt.CallProperty(cls, Name.Public("hello"), Array.Empty<object>()), Is.EqualTo("hi"));
         Assert.That(rt.CallProperty(cls, Name.Public("twice"), new object[] { 4 }), Is.EqualTo(8.0));
         int before = NativeProbe.Touched;
@@ -97,11 +104,31 @@ public class NativeCallTests
         c.Call(p, new object[] { 3, 4f });   // MethodBase.Invoke widens int and float to double
         Assert.That(p.Log, Is.EqualTo(new[] { "move 1 2", "move 3 4" }));
         Assert.Throws<ArgumentException>(() => c.Call(p, new object[] { "a", 1.0 }), "a string for a double: as MethodBase.Invoke");
-        Assert.That(NativeCall.Of(typeof(NativeProbe).GetMethod("four")).Typed, Is.False);
+        Assert.That(NativeCall.Of(typeof(NativeProbe).GetMethod("six")).Typed, Is.False);
     }
 
     /// <summary>
-    /// Every [As] member (and constructor) of every flash class: a member of up to three parameters (two for a static
+    /// addEventListener (five parameters) is called hundreds of times per tooltip a hover builds: its call is typed and a
+    /// call from script takes the direct call (Signature.Direct), so it boxes no result and makes no argument array for
+    /// MethodBase.Invoke (64 B a call there).
+    /// </summary>
+    [Test]
+    public void AddEventListenerTakesTheTypedCall()
+    {
+        Assert.That(NativeCall.Of(typeof(AsEventDispatcher).GetMethod("addEventListener")).Typed, Is.True);
+        var (rt, cls) = Probe();
+        var p = (NativeProbe)rt.Construct(cls, Array.Empty<object>());
+        var five = Name.Public("five");
+        var args = new object[] { "over", "f", Rt.Box(true), Rt.Box(2), Rt.Box(false) };
+        rt.CallProperty(p, five, args);
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) rt.CallProperty(p, five, args);
+        Assert.That(GC.GetAllocatedBytesForCurrentThread() - a0, Is.LessThan(100), "under a byte a call (the reflection call made 64 B a call)");
+        Assert.That(p.Fives, Is.EqualTo(101));
+    }
+
+    /// <summary>
+    /// Every [As] member (and constructor) of every flash class: a member of up to five parameters (two for a static
     /// one) gets a typed call, so none of them compiles a reflection invoke stub, of a shape whose code is precompiled.
     /// </summary>
     [Test]
@@ -127,7 +154,7 @@ public class NativeCallTests
             {
                 members++;
                 int n = m.GetParameters().Length;
-                bool shape = m.IsStatic ? n <= 2 : n <= 3;
+                bool shape = m.IsStatic ? n <= 2 : n <= 5;
                 var c = NativeCall.Of(m);
                 if (c.Typed)
                 {

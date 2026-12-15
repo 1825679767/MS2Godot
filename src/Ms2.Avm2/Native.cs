@@ -170,7 +170,7 @@ public sealed partial class Runtime
             Missing = Array.ConvertAll(ps, NativeCall.Missing);
             Rest = ps.Length > 0 && ps[^1].ParameterType == typeof(object[]) && ps[^1].GetCustomAttribute<ParamArrayAttribute>() != null;
             // the typed call (NativeCall.CallAs): every parameter a type FromAs coerces without a box of its own
-            Direct = !Rest && ps.Length <= 3 && Array.TrueForAll(ps, p => Runtime.Direct(p.ParameterType));
+            Direct = !Rest && ps.Length <= 5 && Array.TrueForAll(ps, p => Runtime.Direct(p.ParameterType));
         }
     }
 
