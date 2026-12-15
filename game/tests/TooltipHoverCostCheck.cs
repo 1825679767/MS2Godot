@@ -74,7 +74,12 @@ public partial class TooltipHoverCostCheck : Node
                 var tip = new ItemTooltip(model, 0x80) { Localize = k => k };
                 if (tip.Fill(items[i])) await Shot(tip.Data, $"gear_{items[i].ItemId}");
             }
-            await Shot(Data(4), $"compare_{items[5].ItemId}_{items[4].ItemId}");
+            // the pair Data(i) builds: items[(i + 1) % Count] against items[i]
+            if (items.Count >= 2)
+            {
+                int c = 4 % items.Count;
+                await Shot(Data(c), $"compare_{items[(c + 1) % items.Count].ItemId}_{items[c].ItemId}");
+            }
             GD.Print($"tooltip hover cost: shots in {shots}");
             GetTree().Quit(0);
             return;
