@@ -4790,16 +4790,23 @@ public class RemotePcStatesTests {
         return crowd;
     }
 
-    /// <summary>Warm, then 600 frames of the crowd: the ns a frame (all 24) and the bytes allocated.</summary>
+    /// <summary>Warm, then 600 frames of the crowd: the ns a frame (all 24) and the bytes allocated. The bytes are the least of
+    /// several windows (Alloc.Least): under a parallel run the JIT compiles the loop's own method on this thread (on-stack
+    /// replacement) inside one window and allocates a few KB there, once; a per-frame allocation shows in every window.</summary>
     static (double ns, long bytes) FrameCost((Body b, RemotePcStates sm)[] crowd) {
         for (int f = 0; f < 240; f++) foreach (var (b, sm) in crowd) { sm.Update(1 / 60f); Trim(b); }
         var sw = new System.Diagnostics.Stopwatch();
-        long a0 = GC.GetAllocatedBytesForCurrentThread();
-        sw.Start();
-        for (int f = 0; f < 600; f++) foreach (var (b, sm) in crowd) { sm.Update(1 / 60f); Trim(b); }
-        sw.Stop();
-        long bytes = GC.GetAllocatedBytesForCurrentThread() - a0;
-        return (sw.Elapsed.TotalMilliseconds * 1e6 / 600, bytes);
+        double ns = double.MaxValue;
+        long bytes = Alloc.Least(() => {
+            sw.Restart();
+            long a0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int f = 0; f < 600; f++) foreach (var (b, sm) in crowd) { sm.Update(1 / 60f); Trim(b); }
+            long used = GC.GetAllocatedBytesForCurrentThread() - a0;
+            sw.Stop();
+            ns = Math.Min(ns, sw.Elapsed.TotalMilliseconds * 1e6 / 600);
+            return used;
+        });
+        return (ns, bytes);
     }
 
     [Test] public void ACrowdOfRemotesOnTheOldPathsAllocatesNothingPerFrame() {
