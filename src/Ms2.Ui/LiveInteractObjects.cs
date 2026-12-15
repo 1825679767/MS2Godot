@@ -132,6 +132,8 @@ public interface IInteractHost
     /// <summary>CGuideManager::AddTrigger(9, rowId, 0) (stateinteractdata.cpp:484).</summary>
     void OnGuideTrigger(int triggerType, int rowId);
     void StillOpen(string what);
+    /// <summary>CUgcManager::OpenGuildPosterUpload(object name, house poster id) (@0x141880230).</summary>
+    void OpenGuildPosterUpload(string name, int housePosterId) { }
     /// <summary>SSG_INTERACT_WEAPON for another pc (scenestategame.cpp:6482-6490): FindPCById(pcId), then
     /// PC::FUN_14165f1f0(weaponId, 1) on it. False when the field shows no such pc or the item cannot be made.</summary>
     bool HoldOtherPcWeapon(int pcId, int weaponId) => false;
@@ -1265,12 +1267,13 @@ public sealed class LiveInteractObjects : ICastingEventListener
         {
             // instant interact: actionkeyobject.cpp:1591-1600 -> CInteractObject::vfunc_10 (mode 0x0c)
             if (host.PlayerStateId == 0x10) return false;
+            host.FlushPlayerState();
             if (obj.Kind == InteractObjectMessage.KindGuildPoster)
             {
-                host.StillOpen($"InteractObject guild poster '{obj.Name}': upload dialog not ported");
+                // CInteractGuildPosterObject::vfunc_10 (@0x141402dd0, interactobject.cpp:1600): the upload, no packet
+                if (CanUse(obj)) host.OpenGuildPosterUpload(obj.Name, GuildPosterObjects.HousePosterId(obj));
                 return false;
             }
-            host.FlushPlayerState();
             if (!CanUse(obj)) return false;
             host.Send(new InteractObjectCompleteRequest(obj.Name));
             return true;
@@ -1499,7 +1502,8 @@ public sealed class LiveInteractObjects : ICastingEventListener
         }
         else if (obj.Kind == InteractObjectMessage.KindGuildPoster)
         {
-            host.StillOpen($"InteractObject guild poster '{obj.Name}': upload dialog not ported");
+            // FUN_1417d2230 (stateinteractdata.cpp:471-485) -> CInteractGuildPosterObject::vfunc_10
+            if (CanUse(obj)) host.OpenGuildPosterUpload(obj.Name, GuildPosterObjects.HousePosterId(obj));
         }
         else if (CanUse(obj))
         {

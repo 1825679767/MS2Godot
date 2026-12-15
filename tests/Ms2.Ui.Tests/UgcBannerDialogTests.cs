@@ -469,4 +469,26 @@ public class UgcBannerDialogTests
         Assert.That(dlg.OnCallback("onupload", new object[] { 0 }), Is.True);
         Assert.That(boxes, Is.EqualTo(new[] { 0x34 }));
     }
+
+    /// <summary>IsUploadKind (@0x141b3a780, uiugcimageuploaddialog.cpp:353-361) takes kind 8 with a guild poster viewer: the
+    /// dialog the poster's OpenGuildPosterUpload opens stays up with changeOpenType(8).</summary>
+    [TestCaseSource(nameof(Sets))]
+    [GameData]
+    public void ImageUploadDialogTakesTheGuildPosterKind(string set)
+    {
+        var (packs, src) = Data();
+        var tables = GameTables.Shared(packs, "en");
+        var mgr = new UgcManager(new OneImageFiles(), tables) { HasLocalPlayer = () => true, InField = () => true, GuildId = () => 77 };
+        mgr.OpenGuildPosterUpload("poster_a", 3);
+        Assert.That(mgr.Current?.Kind, Is.EqualTo(UgcManager.GuildPosterKind));
+        var dlg = new UgcImageUploadController(mgr);
+
+        var (rt, p) = src.Open(dlg.Movie, x => x.Budget = 40_000_000);
+        p.StageW = 1280; p.StageH = 720;
+        var host = new UiHost(p, dlg, new UiModel(tables) { HasLocalPlayer = true });
+        Assert.That(host.Load(), Is.True, dlg.Movie + " load: " + string.Join("; ", rt.Errors));
+        for (int i = 0; i < 30; i++) p.Tick();
+        Assert.That(dlg.IsClosed, Is.False, "the image upload dialog takes the guild poster kind on " + set);
+        Assert.That(dlg.OpenKind, Is.EqualTo(UgcManager.GuildPosterKind));
+    }
 }

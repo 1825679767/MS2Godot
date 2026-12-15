@@ -183,6 +183,47 @@ public sealed class GuildMarkUploadViewer : IUgcViewer
 }
 
 /// <summary>
+/// CUgcViewerGuildPoster (ugcviewerequip.cpp:957-1042): the picked picture previews on the guild house poster clicked.
+/// <list type="bullet">
+/// <item>vfunc_3 (@0x1418a21e0) needs a file, the current upload, a local player, a guild, the file on disk and a thumbnail
+/// path; the upload's file becomes it, then FindProp(the object name) as a poster draws the thumbnail (FUN_141403180).
+/// No such poster still gives true.</item>
+/// <item>vfunc_4 (@0x1418a2520): that poster's UpdatePoster(1); vfunc_5: m_bRefreshed; vfunc_9: 0x6b; vfunc_6 (@0x1418a26b0):
+/// CUgcGuildPosterProxy::Write, the guild id and the poster index. vfunc_10 is the base's 0.</item>
+/// </list>
+/// </summary>
+public sealed class GuildPosterUploadViewer : IUgcViewer
+{
+    readonly UgcManager manager;
+    public GuildPosterUploadViewer(UgcManager manager, long guildId, string name, int index)
+    { this.manager = manager; GuildId = guildId; Name = name ?? ""; Index = index; }
+
+    /// <summary>m_poster.m_nGuildId.</summary>
+    public long GuildId { get; }
+    /// <summary>m_poster.m_strName: the poster object's name.</summary>
+    public string Name { get; }
+    /// <summary>m_poster's index: the object's house poster id.</summary>
+    public int Index { get; }
+    public bool Refreshed { get; private set; }
+    public bool HasContent => false;
+    public long Value => 0;
+    public int Id => 0x6b;
+
+    public bool Preview(UgcUploadFile file)
+    {
+        var ctrl = manager.Current;
+        if (file == null || ctrl == null || !manager.HasLocalPlayer() || manager.GuildId() == 0) return false;
+        if (!manager.Files.Exists(file.Path) || file.ThumbnailPath.Length == 0) return false;
+        ctrl.File = file;
+        manager.GuildPosterPreview?.Invoke(Name, file.ThumbnailPath);
+        return true;
+    }
+
+    public void Restore() => manager.GuildPosterRestore?.Invoke(Name);
+    public void MarkRefreshed() => Refreshed = true;
+}
+
+/// <summary>
 /// CUgcViewerWeddingProfile (ugcviewerequip.cpp:788-865, 1327): the wedding profile picture previews on the married
 /// couple window (0x4f8c).
 /// <list type="bullet">
@@ -313,7 +354,7 @@ public sealed class UgcUploadCtrl
         {
             case UgcManager.ProfileKind:
             case UgcManager.GuildMarkKind:
-            case 8:
+            case UgcManager.GuildPosterKind:
             case UgcManager.WeddingProfileKind:
                 if (File == null) return 0xb;
                 Result = File.ThumbnailDir;
@@ -398,6 +439,8 @@ public sealed class UgcManager
     public const int BannerKind = 3;
     /// <summary>The guild mark upload's kind (OpenGuildMarkUpload's SetKind(6)).</summary>
     public const int GuildMarkKind = 6;
+    /// <summary>The guild poster upload's kind (OpenGuildPosterUpload's SetKind(8), ugcmanager_4.cpp:850).</summary>
+    public const int GuildPosterKind = 8;
     /// <summary>The wedding profile upload's kind (OpenWeddingProfileUpload's SetKind(10), ugcmanager_4.cpp:792).</summary>
     public const int WeddingProfileKind = 10;
     public const int UploadDialogId = 0x4e56;
@@ -533,6 +576,10 @@ public sealed class UgcManager
     public Func<long> GuildId = () => 0;
     /// <summary>The guild window (0x4e4f) the guild mark viewer shows on, or null.</summary>
     public Func<GuildDialogController> GuildDialog = () => null;
+    /// <summary>The guild poster viewer's preview: FindProp(name) as a poster draws the thumbnail path.</summary>
+    public Action<string, string> GuildPosterPreview;
+    /// <summary>The guild poster viewer's restore: FindProp(name) as a poster, UpdatePoster(1).</summary>
+    public Action<string> GuildPosterRestore;
     /// <summary>SendUGCMode1 (@0x141883170): the upload asked of the game server first.</summary>
     public Action<UgcUploadCtrl> SendUpload;
     /// <summary>SendUGCMode3 (@0x1418832a0): the posted upload confirmed to the game server.</summary>
@@ -848,6 +895,25 @@ public sealed class UgcManager
         ToggleDialog?.Invoke(UploadDialogId);
     }
 
+    /// <summary>
+    /// OpenGuildPosterUpload (@0x141880230, ugcmanager_4.cpp:835-857; CInteractGuildPosterObject::vfunc_10): mode 1 gives
+    /// notice 0x2e7; OpenExclusiveUploadDialog(0x4e56); no guild stops. No blocked action check, unlike the mark. Then the
+    /// upload: a poster viewer for the guild, the object name and its poster index, kind 8, the dialog 0x4e56, toggled open.
+    /// </summary>
+    public void OpenGuildPosterUpload(string name, int index)
+    {
+        if (Mode() == 1) { CommonNotice?.Invoke(0x2e7); return; }
+        if (DialogOpen(UploadDialogId)) return;
+        CloseDialog?.Invoke(EquipDialogId);
+        CloseDialog?.Invoke(0x4e70);
+        long guildId = GuildId();
+        if (guildId == 0) return;
+        var ctrl = new UgcUploadCtrl { Kind = GuildPosterKind, User = User(), Dialog = UploadDialogId };
+        ctrl.Viewer = new GuildPosterUploadViewer(this, guildId, name, index);
+        Current = ctrl;
+        ToggleDialog?.Invoke(UploadDialogId);
+    }
+
     /// <summary>FUN_14088db30 / FUN_14088db90 (ugccubecategorytable.cpp:477): the kinds the game server takes first (1, 2,
     /// 3, 6, 7, 8, 9).</summary>
     public static bool ServerFirst(int kind) => kind is 1 or 2 or 3 or 6 or 7 or 8 or 9;
@@ -1130,7 +1196,7 @@ public sealed class UgcManager
         else
         {
             Locked = true;
-            if (ServerFirst(ctrl.Kind) && ctrl.Viewer is GuildMarkUploadViewer or UgcItemViewer or UgcBlueprintImageViewer or BannerUploadViewer)
+            if (ServerFirst(ctrl.Kind) && ctrl.Viewer is GuildMarkUploadViewer or GuildPosterUploadViewer or UgcItemViewer or UgcBlueprintImageViewer or BannerUploadViewer)
             {
                 if (UploadBlocked()) r = 0x7a;
                 else { SendUpload?.Invoke(ctrl); return 0; }

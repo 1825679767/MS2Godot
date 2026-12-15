@@ -26,6 +26,8 @@ public class GuildPosterObjectsTests
         public readonly HashSet<string> Blind = new();
         public bool Feature = true;
         public List<LiveInteractObject> Objects = new();
+        public readonly List<(string Key, string Url, string File)> Fetches = new();
+        public readonly List<(LiveInteractObject O, string Path)> Previews = new();
         public Rig()
         {
             P = new GuildPosterObjects
@@ -35,8 +37,11 @@ public class GuildPosterObjectsTests
                 Exists = Files.Contains,
                 FeatureEnabled = _ => Feature,
                 Objects = () => Objects,
+                Host = () => "http://ugc",
             };
             P.PictureChanged += (o, path) => Drawn.Add((o, path));
+            P.DownloadRequested += (k, u, f) => Fetches.Add((k, u, f));
+            P.PreviewShown += (o, path) => Previews.Add((o, path));
         }
     }
 
@@ -77,10 +82,61 @@ public class GuildPosterObjectsTests
         Assert.That(r.Drawn, Is.Empty, "no key");
         r.Keys[5] = KeyA;
         r.P.UpdateGuildPoster(5, true);
-        Assert.That(r.Drawn, Is.Empty, "a key whose file is not in the folder (the download is STILL-OPEN)");
+        Assert.That(r.Drawn, Is.Empty, "a key whose file is not in the folder (its download is asked for)");
         r.Files.Add("aabb_cc_ee");
         r.P.UpdateGuildPoster(5, true);
         Assert.That(r.Drawn, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void AMissingPosterFileIsFetchedOnceAndItsEndDrawsThePostersOfItsId()
+    {
+        var r = new Rig();
+        var a = Poster(5); var b = Poster(6);
+        r.Objects.AddRange(new[] { a, b });
+        r.Keys[5] = KeyA; r.Keys[6] = KeyA;
+        r.P.UpdateGuildPoster(5, true);
+        Assert.That(r.Fetches, Is.EqualTo(new[] { (KeyA, "http://ugc/" + KeyA, "aabb_cc_ee") }),
+            "FUN_1410299f0 with bDownload: DownloadGuildPoster of the key");
+        r.P.UpdateGuildPoster(6, true);
+        Assert.That(r.Fetches, Has.Count.EqualTo(1), "Push keeps one download per url; AddProxy takes the newer index");
+        r.P.UpdateGuildPoster(5, false);
+        Assert.That(r.Fetches, Has.Count.EqualTo(1), "UpdatePoster(0) asks for no download");
+
+        r.P.Downloaded(KeyA, false);
+        Assert.That(r.Drawn, Is.Empty, "a failed download updates nothing");
+        r.P.UpdateGuildPoster(5, true);
+        Assert.That(r.Fetches, Has.Count.EqualTo(2), "asked for again after the failure");
+
+        r.Files.Add("aabb_cc_ee");
+        r.P.Downloaded(KeyA, true);
+        Assert.That(r.Drawn, Is.EqualTo(new[] { (a, "./Custom/Download/Guild/Poster/aabb_cc_ee") }),
+            "ProcessResult: UpdateGuildPoster(the proxy's index, 0)");
+        r.P.Downloaded(KeyA, true);
+        Assert.That(r.Drawn, Has.Count.EqualTo(1), "a key not being fetched does nothing");
+
+        r.Keys[7] = "a/b/c";
+        r.Objects.Add(Poster(7));
+        r.P.UpdateGuildPoster(7, true);
+        Assert.That(r.Fetches, Has.Count.EqualTo(2), "a key without a file name fetches nothing");
+    }
+
+    [Test]
+    public void TheUploadPreviewDrawsTheThumbnailOnThePosterOfThatNameAndRestoreRedraws()
+    {
+        var r = new Rig();
+        var a = Poster(5); a.Name = "poster_a";
+        var other = Poster(5, kind: 5); other.Name = "poster_b";
+        r.Objects.AddRange(new[] { a, other });
+        r.Keys[5] = KeyA; r.Files.Add("aabb_cc_ee");
+        r.P.ShowFile("poster_a", "./Custom/Thumbnail/x.png");
+        r.P.ShowFile("poster_b", "./Custom/Thumbnail/x.png");
+        r.P.ShowFile("poster_a", "");
+        r.P.ShowFile("nope", "./Custom/Thumbnail/x.png");
+        Assert.That(r.Previews, Is.EqualTo(new[] { (a, "./Custom/Thumbnail/x.png") }), "FindProp as a poster, a path");
+        r.P.Restore("poster_a");
+        r.P.Restore("poster_b");
+        Assert.That(r.Drawn, Is.EqualTo(new[] { (a, "./Custom/Download/Guild/Poster/aabb_cc_ee") }), "vfunc_4: UpdatePoster(1)");
     }
 
     [Test]

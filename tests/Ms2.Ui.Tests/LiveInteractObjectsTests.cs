@@ -139,6 +139,8 @@ public class LiveInteractObjectsTests
         public void OnGuideTrigger(int triggerType, int rowId) => GuideTriggers.Add((triggerType, rowId));
         public readonly List<string> Open = new();
         public void StillOpen(string what) => Open.Add(what);
+        public readonly List<(string Name, int Index)> PosterUploads = new();
+        public void OpenGuildPosterUpload(string name, int housePosterId) => PosterUploads.Add((name, housePosterId));
         public readonly List<(int PcId, int WeaponId)> OtherHolds = new();
         public bool HoldOtherPcWeapon(int pcId, int weaponId) { OtherHolds.Add((pcId, weaponId)); return true; }
     }
@@ -392,6 +394,47 @@ public class LiveInteractObjectsTests
         Assert.That(host.Sent, Has.Count.EqualTo(2));
         Assert.That(((InteractObjectCompleteRequest)host.Sent[1]).Names, Is.EqualTo(new[] { "lever-1" }));
         Assert.That(host.GuideTriggers, Is.EqualTo(new[] { (9, 300) }));
+    }
+
+    /// <summary>CInteractGuildPosterObject::vfunc_10 (@0x141402dd0, interactobject.cpp:1600): a usable poster opens the
+    /// guild poster upload with its object name and house poster id (OpenGuildPosterUpload) and sends no complete packet; the
+    /// instant one flushes the player state first (actionkeyobject.cpp:1591-1600), the timed one opens it at the cast's end
+    /// before guide trigger 9 (stateinteractdata.cpp:471-485).</summary>
+    [Test]
+    public void AGuildPosterOpensTheUploadWithItsNameAndPosterIdAndSendsNoComplete()
+    {
+        var host = new Host();
+        var tbl = MakeTable(
+            new InteractObjectRow { Id = 700, Type = InteractObjectMessage.KindGuildPoster, InteractionDistance = 250, HousePosterId = 4 },
+            new InteractObjectRow { Id = 701, Type = InteractObjectMessage.KindGuildPoster, InteractionDistance = 250, HousePosterId = 9,
+                ReactTimeMs = 1000 });
+        var live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("poster-1", 700, new Vec3(0, 0, 0)) });
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "poster-1", State = 1, Kind = 7 });
+
+        Assert.That(live.Poll(new Vec3(10, 0, 0)), Is.True);
+        Assert.That(live.Use(new Vec3(10, 0, 0)), Is.False);
+        Assert.That(host.PosterUploads, Is.EqualTo(new[] { ("poster-1", 4) }));
+        Assert.That(host.Sent, Is.Empty, "the poster's vfunc_10 sends no InteractObject packet");
+        Assert.That(host.FlushCalls, Is.EqualTo(1));
+        Assert.That(host.Open, Is.Empty);
+
+        host.Shutdown.Add((host.FieldId, 700));
+        live.Poll(new Vec3(10, 0, 0));
+        live.Use(new Vec3(10, 0, 0));
+        Assert.That(host.PosterUploads, Has.Count.EqualTo(1), "vfunc_4 refuses: no upload");
+
+        live = new LiveInteractObjects(host, tbl);
+        live.Attach(new[] { XblockEntity("poster-2", 701, new Vec3(0, 0, 0)) });
+        live.Apply(new InteractObjectMessage { Mode = InteractObjectMessage.ModeState, Name = "poster-2", State = 1, Kind = 7 });
+        Assert.That(live.Poll(new Vec3(10, 0, 0)), Is.True);
+        Assert.That(live.Use(new Vec3(10, 0, 0)), Is.True);
+        Assert.That(host.Sent.Single(), Is.InstanceOf<InteractObjectStartRequest>());
+        live.OnCastingFinished();
+        live.Tick(new Vec3(10, 0, 0), playerMoved: false);
+        Assert.That(host.PosterUploads, Is.EqualTo(new[] { ("poster-1", 4), ("poster-2", 9) }));
+        Assert.That(host.Sent, Has.Count.EqualTo(1), "no complete packet after the cast");
+        Assert.That(host.GuideTriggers, Is.EqualTo(new[] { (9, 701) }));
     }
 
     static QuestMaskTable.Mask Taken(int q) { var m = new QuestMaskTable.Mask(); m.Ranges.Add(new QuestMaskTable.Range(q, 1, q, 1)); return m; }

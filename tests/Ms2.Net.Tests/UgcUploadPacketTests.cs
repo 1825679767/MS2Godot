@@ -42,6 +42,20 @@ public class UgcUploadPacketTests
     }
 
     [Test]
+    public void GuildPosterUploadWritesTheHeadThenTheGuildIdAndPosterIndex()
+    {
+        // CUgcGuildPosterProxy::Write (@0x140891d20, ugcdef.cpp:1193): i64 guild id, i32 index; the server reads long + int
+        var head = new UgcUploadHead(8, 1, 0x64, 0xc8, 0, "", 1, "");
+        Assert.That(Hex(new UgcGuildPosterUploadRequest(0, head, 0x1234, 3)), Is.EqualTo(
+            "01" + "0000000000000000" + "08" + GuildHead[2..] + "0000000000000000" + "0000" + "01" + "FF" + "0000"
+            + "3412000000000000" + "03000000"));
+        var gms2 = new ByteWriter();
+        new UgcGuildPosterUploadRequest(0, head, 0x1234, 3).Write(gms2, ProtocolProfile.Gms2);
+        Assert.That(Convert.ToHexString(gms2.Buffer.AsSpan(0, gms2.Length)), Does.EndWith("01" + "FF" + "3412000000000000" + "03000000"),
+            "GMS2: no upload path, the poster proxy after the state");
+    }
+
+    [Test]
     public void ConfirmWritesTheHeadWithTheUidAndPath()
     {
         var head = new UgcUploadHead(6, 1, 0x64, 0xc8, 0x2a, "42", 1, "p");
