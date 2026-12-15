@@ -51,8 +51,10 @@ public partial class HudScene
         live.FieldEntered += entered;
         live.FieldPcLeft += pcLeft;
         SoundBuses.InstrumentMuteChanged += mute;
+        var unhookBuddies = Ms2.Ui.Hud.InstrumentBuddyHooks.Attach(live.Buddies, () => mgr.UpdateVolume(false), live.RefreshInstrumentEffectsByCharacter);
         unwatchInstrument = () =>
         {
+            unhookBuddies();
             live.InstrumentReceived -= got; live.FieldEntered -= entered; live.FieldPcLeft -= pcLeft; SoundBuses.InstrumentMuteChanged -= mute; instrumentWatched = false;
             if (InstrumentOpen) instrumentDialog.Close();
             live.LeaveOwnPlayInstrument();

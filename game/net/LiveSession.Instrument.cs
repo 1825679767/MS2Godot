@@ -81,6 +81,10 @@ public partial class LiveSession
         return false;
     }
 
+    /// <summary>The buddy block list changed for this character (vfunc_buddy_4 / vfunc_buddy_7): the effects of a remote PC playing
+    /// an instrument are chosen again.</summary>
+    public void RefreshInstrumentEffectsByCharacter(long characterId) => remote?.RefreshInstrumentEffectsByCharacter(characterId);
+
     /// <summary>Enters StatePlayInstrument (0x2f) on the own PC (StatePlayInstrument::vfunc_4, stateplayinstrumentdata.cpp:227).</summary>
     public bool EnterOwnPlayInstrument(int itemId, int instrumentId, Ms2.Net.Replay.InstrumentAnimations anims, Action onExited, Ms2.Net.Replay.InstrumentEffectRow? effects = null)
     {

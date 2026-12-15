@@ -2142,6 +2142,17 @@ public sealed partial class RemoteLayer : Node3D
         combat.Process(dt);
     }
 
+    /// <summary>CInstrumentManager::vfunc_buddy_4 / vfunc_buddy_7 (instrumentmanager.cpp:294-320): the PC with this character id that
+    /// is in StatePlayInstrument runs FUN_140ddfc00 again, so the block list picks the PLAY_ or MUTE_ effect variants.</summary>
+    public void RefreshInstrumentEffectsByCharacter(long characterId)
+    {
+        foreach (var r in users.Values)
+        {
+            if (r.CharacterId != characterId || r.Pc == null) continue;
+            if (r.Pc.States.Cur == Ms2.Net.Replay.RemotePcStates.StatePlayInstrument) r.Pc.InstrumentFx.Refresh();
+        }
+    }
+
     /// <summary>Looks up a remote PC by character id for CFishingGuideObject line/visibility sync (zero allocation).</summary>
     public bool TryFishingPc(long characterId, out Node3D root, out int fishingSub)
     {
