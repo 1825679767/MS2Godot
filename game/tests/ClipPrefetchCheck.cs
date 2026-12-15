@@ -41,7 +41,8 @@ public partial class ClipPrefetchCheck : Node
                 .Where(s => packs.Exists(ModelBuilder.ModelArchive, $"{dir}/{s.ToLowerInvariant()}.kf")).ToList();
             if (seqs.Count == 0) { fails.Add($"{dir}: the normal attack has no body sequence"); continue; }
             // 1. the bulk clip equals the key-by-key clip, for the cast sequences and the body's action sequences
-            long bulkBytes = 0, insertBytes = 0;
+            long bulkBytes = 0, insertBytes = 0, sampleExtra = 0, sampleAllowed = 0;
+            int channels = 0;
             // and every 40th kf of the body's folder (by name), for sequences of many kinds
             var spread = packs.List(ModelBuilder.ModelArchive).Where(e => e.StartsWith(dir + "/") && e.EndsWith(".kf") && e.IndexOf('/', dir.Length + 1) < 0)
                 .OrderBy(e => e, System.StringComparer.Ordinal).Where((_, i) => i % 40 == 0).Select(e => e[(dir.Length + 1)..^3]).ToList();
@@ -59,10 +60,20 @@ public partial class ClipPrefetchCheck : Node
                 long t3 = System.GC.GetAllocatedBytesForCurrentThread();
                 insertBytes += t1 - t0;
                 bulkBytes += t3 - t2;
+                // the worker's sampling keeps the packed keys; past them it may make one set of frame arrays a clip and, per
+                // channel, its path, packing delegates and track entries (~0.6 KB), not new frame arrays for every channel
+                // (40 bytes a frame, ~1.7 KB a channel here)
+                int nfr = ModelBuilder.FrameCount(kf);
+                int ch = kf.Channels.Keys.Count(n => md.BoneIndex(n) >= 0);
+                sampleExtra += t2 - t1 - (samples.Bytes - kf.EstimatedBytes());
+                sampleAllowed += 1024 + 41L * nfr + 1024L * ch;
+                channels += ch;
                 Compare($"{dir} {name}", insert, bulk, fails);
                 compared++;
             }
             GD.Print($"clip prefetch: {dir} main-thread build bytes: key by key {insertBytes / 1024} KB, from samples {bulkBytes / 1024} KB");
+            GD.Print($"clip prefetch: {dir} worker sampling past the packed keys: {sampleExtra / 1024} KB over {channels} channels (allowed {sampleAllowed / 1024} KB)");
+            if (sampleExtra > sampleAllowed) fails.Add($"{dir}: sampling allocated {sampleExtra / 1024} KB past the packed keys (allowed {sampleAllowed / 1024} KB): new frame arrays per channel");
             // 2. prefetch, wait for the worker, then the first play takes its result
             int taken = ActionAnims.PrefetchTaken;
             int queued = aa.Prefetch(seqs);
