@@ -24,14 +24,15 @@ public static class HairPlacement
     /// with a NaN or infinite value changes nothing (FUN_14059d190 / FUN_14059d150, itemextradata.cpp:860-876).
     /// So a hair without translation keeps its authored tail even when the packet carries zero positions. The packet holds
     /// two parts; a part index outside 0-1 keeps the item's place.
-    /// STILL-OPEN: the client picks the &lt;custom&gt; entry and the scale value with rand(); this takes the first of each.
+    /// The defaults' &lt;custom&gt; entry and scale value are the ones <paramref name="pick"/> names (the client's rand(),
+    /// <see cref="Pick"/>); the default pick takes the first of each.
     /// </summary>
-    public static Pose Of(XElement asset, XElement customize, float[] appearance, int index)
+    public static Pose Of(XElement asset, XElement customize, float[] appearance, int index, Pick pick = default)
     {
-        var custom = asset.Element("custom");
+        var custom = Nth(asset.Elements("custom"), pick.Custom);
         var pos = Vec((string)custom?.Attribute("position"));
         var rot = Vec((string)custom?.Attribute("rotation"));
-        double scale = FirstValue((string)asset.Parent?.Element("scale")?.Attribute("value"));
+        double scale = Nth((string)asset.Parent?.Element("scale")?.Attribute("value"), pick.Scale);
         if (appearance != null && appearance.Length >= 14 && AllFinite(appearance))
         {
             int o = index * 7;
@@ -43,6 +44,23 @@ public static class HairPlacement
             }
         }
         return new Pose(pos, rot, scale < 0 ? 0 : scale);
+    }
+
+    /// <summary>
+    /// The item defaults' random picks (CHairExtraData::vfunc_4, itemextradata.cpp:589-621): every pony part takes the
+    /// &lt;custom&gt; entry rand() % the first pony part's count, and scale 0 the value rand() % the count of the slot's
+    /// first &lt;scale&gt; list (ModelFloatList::GetRandomValue @0x140544c20, itemdatastruct.cpp:456-461). The client seeds
+    /// rand() with the tick count (srand(GetTickCountMs), cachedata.cpp:337), so a load can pick any entry; one item keeps
+    /// the picks its data was made with. Each number is taken modulo the entry count; default = the first entries.
+    /// </summary>
+    public readonly record struct Pick(int Custom, int Scale)
+    {
+        /// <summary>A pick drawn from <paramref name="random"/>, in the client's order (custom first, then scale 0).</summary>
+        public static Pick Roll(Random random) => new(random.Next(), random.Next());
+
+        /// <summary>The picks of the item <paramref name="uid"/> / <paramref name="itemId"/>: random per launch (HashCode's
+        /// seed is per process), the same every time the item is drawn in one launch.</summary>
+        public static Pick ForItem(long uid, int itemId) => Roll(new Random(HashCode.Combine(uid, itemId)));
     }
 
     /// <summary>ItemModelHead scale (FUN_140547130): customize scale, or GMS2's customize/HR scale.</summary>
@@ -61,10 +79,19 @@ public static class HairPlacement
         return true;
     }
 
-    static double FirstValue(string s)
+    static XElement Nth(IEnumerable<XElement> items, int n)
     {
-        string first = (s ?? "").Split(',')[0].Trim();
-        return double.TryParse(first, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : 1;
+        var list = items as IList<XElement> ?? items.ToList();
+        return list.Count == 0 ? null : list[(int)((uint)n % (uint)list.Count)];
+    }
+
+    /// <summary>Value <paramref name="n"/> (modulo the count) of a comma list; 1 for an empty list (GetRandomValue).</summary>
+    static double Nth(string s, int n)
+    {
+        var values = (s ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (values.Length == 0) return 1;
+        string v = values[(int)((uint)n % (uint)values.Length)];
+        return double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : 1;
     }
 
     static Vec3 Vec(string s)

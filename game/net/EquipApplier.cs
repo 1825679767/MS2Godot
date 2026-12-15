@@ -2636,8 +2636,9 @@ public sealed partial class EquipApplier
     /// Attack_Idle_A in battle stance, a rod's Fishing_ sequences;</item>
     /// <item>a pony part's self nodes take the hair data of its pony index instead (CKfmModel::FUN_141440bc0,
     /// kfmmodel.cpp:943): translation m_aPt1[i], rotation Euler XYZ degrees m_aPt2[i], uniform scale m_fScale[0]. The
-    /// item's &lt;custom&gt; place and the first entry of its slot's &lt;scale value&gt; come first; the packet replaces them
-    /// only where the item's customize allows (<see cref="HairPlacement.Of"/>).</item>
+    /// item's &lt;custom&gt; place and an entry of its slot's &lt;scale value&gt; come first, picked at random once per item
+    /// (<see cref="HairPlacement.Pick"/>); the packet replaces them only where the item's customize allows
+    /// (<see cref="HairPlacement.Of"/>).</item>
     /// </list>
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
@@ -2673,7 +2674,8 @@ public sealed partial class EquipApplier
         Loaded++;
         NoteNodes(part, md);
         bool pony = index >= 0;
-        var hair = pony ? HairPlacement.Of(asset, FindItem(item.Id)?.Element("customize"), item.Appearance, index) : default;
+        var hair = pony ? HairPlacement.Of(asset, FindItem(item.Id)?.Element("customize"), item.Appearance, index,
+            HairPlacement.Pick.ForItem(item.Uid, item.Id)) : default;
         double scale = pony ? hair.Scale : 1;
         string target = (string)asset.Attribute("targetnode") ?? "Bip01 Head";
         string bone = target;
