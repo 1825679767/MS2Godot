@@ -61,24 +61,42 @@ public sealed class NameTagSkin
     /// <summary>setSkin. <paramref name="skin"/> is the gem id as text or empty. True when the skin is shown.</summary>
     public bool Set(MovieClipNode node, UiMovie movie, float scale, string skin)
     {
-        var bgSkin = node?.FindClip("m_bgSkin");
-        if (bgSkin == null) return false;
-        var bg = bgSkin.FindClip("m_bg");
-        bgSkin.SetNamedVisible("m_dummy", false);
-        if (string.IsNullOrEmpty(skin) || bg == null || movie == null)
+        var skinChild = node?.Direct("m_bgSkin");
+        if (skinChild?.Node is not MovieClipNode bgSkin) return false;
+        if (string.IsNullOrEmpty(skin))
+        {
+            if (built.Length == 0 && !skinChild.Node.Visible && skinChild.Last < 0) return false;
+            ClearBg(bgSkin.FindClip("m_bg"));
+            HideDummy(bgSkin);
+            built = ""; natural = 0; slicedSx = float.NaN;
+            node.SetNamedVisible("m_bgSkin", false);
+            return false;
+        }
+        var bgChild = bgSkin.Direct("m_bg");
+        var bg = bgChild?.Node as MovieClipNode ?? bgSkin.FindClip("m_bg");
+        HideDummy(bgSkin);
+        if (bg == null || movie == null)
         {
             ClearBg(bg);
-            built = ""; natural = 0;
+            built = ""; natural = 0; slicedSx = float.NaN;
             node.SetNamedVisible("m_bgSkin", false);
             return false;
         }
         string cls = ClassOf(skin);
-        var bgChild = bgSkin.Direct("m_bg");
-        if (built != cls || bg.GetChildCount() == 0)
+        var grid = Grid(skinChild, bgChild);
+        var made = bg.GetChildCount() > 0 ? bg.GetChild(0) as MovieClipNode : null;
+        if (built != cls || made == null)
         {
             ClearBg(bg);
-            var made = Make(movie, cls, scale, null);
-            if (made == null) { built = ""; node.SetNamedVisible("m_bgSkin", false); return false; }
+            // ShapeNode's constructor only checks nine != null and nine.Chain (not Bounds or Sx, read at _Draw), so build
+            // once with the Chain grid, measure its authored bounds, and fill Bounds/Sx on each shape in place below.
+            made = Make(movie, cls, scale, grid);
+            if (made == null)
+            {
+                built = ""; natural = 0; slicedSx = float.NaN;
+                node.SetNamedVisible("m_bgSkin", false);
+                return false;
+            }
             bg.AddChild(made);
             built = cls; slicedSx = float.NaN;
             var r = made.ContentRect() ?? new Rect2();
@@ -89,31 +107,57 @@ public sealed class NameTagSkin
                 .Expand(at * r.End);
             natural = box.Size.X;
         }
-        node.SetNamedVisible("m_bgSkin", true);
-        bgSkin.SetNamedVisible("m_bg", true);
+        if (bgChild == null || !bgChild.Node.Visible || bgChild.Last < 0) bgSkin.SetNamedVisible("m_bg", true);
         float tw = StageTextWidth(node), width = tw + Extra;
-        var skinChild = node.Direct("m_bgSkin");
-        if (Grid(skinChild, bgChild, box) is { } grid && natural > 0.0001f)
+        float x = NameX(node, tw) + (tw - width) * 0.5f + 3;
+        if (grid != null && natural > 0.0001f)
         {
             // Scaleform keeps m_bgSkin's scaled matrix (S9gMatrix = (sx, sy)) and maps shapes under it through its scale9 grid
             // with the full nested matrix chain (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534; Scale9GridInfo::Transform,
-            // sfr_render_05e.cpp:162).
+            // sfr_render_05e.cpp:162); width changes update each shape's NineCtx in place without rebuilding the subtree.
             float sx = width / natural;
             if (sx != slicedSx)
             {
-                grid.Sx = sx;
-                var made = Make(movie, cls, scale, grid);
-                if (made != null) { ClearBg(bg); bg.AddChild(made); slicedSx = sx; }
+                UpdateShapes(made, box, sx);
+                slicedSx = sx;
             }
-            skinChild.Base = new Transform2D(new Vector2(sx, 0), new Vector2(0, grid.Sy), skinChild.Base.Origin);
+            var target = new Transform2D(new Vector2(sx, 0), new Vector2(0, grid.Sy), new Vector2(x, skinChild.Base.Origin.Y));
+            bool changed = skinChild.Base != target || skinChild.Node.Transform != target;
+            if (changed) skinChild.Base = target;
+            if (!skinChild.Node.Visible || skinChild.Last < 0) node.SetNamedVisible("m_bgSkin", true);
+            else if (changed) node.GotoFrame(node.Frame);
         }
-        else node.SetChildWidth(skinChild, width, natural);
-        node.SetChildX(skinChild, NameX(node, tw) + (tw - width) * 0.5f + 3);
+        else
+        {
+            if (!skinChild.Node.Visible || skinChild.Last < 0) node.SetNamedVisible("m_bgSkin", true);
+            node.SetChildWidth(skinChild, width, natural);
+            node.SetChildX(skinChild, x);
+        }
         return true;
     }
 
     static MovieClipNode Make(UiMovie movie, string cls, float scale, NineCtx nine) =>
         movie.BuildClass(cls, scale, scale, nine) ?? movie.External(Library)?.BuildClass(cls, scale, scale, nine);
+
+    static void HideDummy(MovieClipNode bgSkin)
+    {
+        if (bgSkin.Direct("m_dummy") is { } d && (d.Node.Visible || d.Last >= 0)) bgSkin.SetNamedVisible("m_dummy", false);
+    }
+
+    static void UpdateShapes(MovieClipNode clip, Rect2 bounds, float sx)
+    {
+        for (int i = 0, n = clip.Children.Count; i < n; i++)
+        {
+            var ch = clip.Children[i].Node;
+            if (ch is ShapeNode { Nine: { } g } s)
+            {
+                g.Bounds = bounds;
+                g.Sx = sx;
+                s.QueueRedraw();
+            }
+            else if (ch is MovieClipNode sub) UpdateShapes(sub, bounds, sx);
+        }
+    }
 
     /// <summary>
     /// The grid the skin class is drawn through, null when m_bgSkin is not drawn sliced. m_bgSkin is the Nameplate class, a sprite
@@ -121,15 +165,15 @@ public sealed class NameTagSkin
     /// sfr_render_05e.cpp:162): the banner's ends keep their size and the grid's middle column takes the width. The y scale is
     /// the placement's; <see cref="NineCtx.Chain"/> starts at m_bg's matrix in m_bgSkin and accumulates every nested child's
     /// matrix (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534) so mirrored, scaled, and rotated ornaments stay anchored and
-    /// non-origin classes keep Scaleform's Bounds.Position.X * Sx edge. The grid's bounds are the grid node's local bounds as
-    /// drawn, its visible children's (calcMeshKey sfr_render_03f.cpp:553, TreeContainer::NodeData::PropagateUp
-    /// sfr_render_03c.cpp:676): setSkin hides m_dummy, so they are the built class's <paramref name="box"/>, not the symbol's.
+    /// non-origin classes keep Scaleform's Bounds.Position.X * Sx edge. Bounds and Sx are filled in place after the built
+    /// class's visible box is measured (calcMeshKey sfr_render_03f.cpp:553, TreeContainer::NodeData::PropagateUp
+    /// sfr_render_03c.cpp:676: setSkin hides m_dummy, so the grid's bounds are the built class's box, not the symbol's).
     /// </summary>
-    static NineCtx Grid(MovieClipNode.Child skin, MovieClipNode.Child bg, Rect2 box)
+    static NineCtx Grid(MovieClipNode.Child skin, MovieClipNode.Child bg)
     {
         if (skin is not { Static9: true, Node: MovieClipNode clip } || clip.Symbol?["scale9"] is not { } g9) return null;
         double sy = skin.Def?["matrix"] is { } m ? Math.Abs(UiBuilder.F(m["d"], 1)) : 1;
-        return new NineCtx { Grid = UiBuilder.Rc(g9), Bounds = box, Sx = 1, Sy = (float)sy, Chain = bg?.Base ?? Transform2D.Identity };
+        return new NineCtx { Grid = UiBuilder.Rc(g9), Sx = 1, Sy = (float)sy, Chain = bg?.Base ?? Transform2D.Identity };
     }
 
     static void ClearBg(MovieClipNode bg)

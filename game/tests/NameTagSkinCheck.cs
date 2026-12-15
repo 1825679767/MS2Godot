@@ -124,14 +124,50 @@ public partial class NameTagSkinCheck : Node3D
         var first = bg.GetChild(0);
         Check(tags.SetSkin(root, b) && bg.GetChildCount() == 1 && bg.GetChild(0) != first, "another skin did not replace the class");
         Check(tags.SkinOf(root) == b, "SkinOf does not hold the skin");
+        var kept = bg.GetChild(0);
         if (title != 0)
         {
             tags.SetTitle(root, title);
             float tw2 = NameTagSkin.TextWidth(node);
             var (w2, d2, c2) = Fit(node);
             Check(tw2 > tw && Mathf.Abs(w2) < 0.05f && Mathf.Abs(d2) < 0.05f && c2 < 0.05f, $"after a title width off {w2} centre off {d2} corner off {c2} (text {tw2} vs {tw})");
+            Check(bg.GetChildCount() == 1 && bg.GetChild(0) == kept, "title width change rebuilt the skin subtree instead of resizing in place");
         }
+        tags.SetGuild(root, "Guild");
+        Check(bg.GetChildCount() == 1 && bg.GetChild(0) == kept, "guild change rebuilt the skin subtree");
         Check(tags.SetSkin(root, "") && !Shown() && bg.GetChildCount() == 0, "an empty skin did not clear");
+
+        // single-build, in-place resize, and empty-skin fast-path on a fresh NameTagSkin (no extra API on NameTagSkin)
+        var probe = new NameTagSkin();
+        var ownBg = ownNode.FindClip("m_bgSkin.m_bg");
+        int entered = 0, exited = 0;
+        void OnEnter(Node _) => entered++;
+        void OnExit(Node _) => exited++;
+        ownBg.ChildEnteredTree += OnEnter;
+        ownBg.ChildExitingTree += OnExit;
+        var ownName = ownNode.Direct("m_name").Node;
+        var savedPos = ownName.Position;
+        ownName.Position = savedPos + Vector2.Right;
+        probe.Set(ownNode, ownNode.Movie, 1f, "");
+        probe.Set(ownNode, ownNode.Movie, 1f, "");
+        bool fastEmpty = ownName.Position == savedPos + Vector2.Right;
+        ownName.Position = savedPos;
+        Check(fastEmpty && entered == 0 && exited == 0, $"empty skin on hidden tag ran GotoFrame/tree churn (fastEmpty={fastEmpty}, entered={entered}, exited={exited})");
+        Check(probe.Set(ownNode, ownNode.Movie, 1f, a) && entered == 1 && exited == 0, $"first skin added {entered} / removed {exited} subtrees (want 1/0)");
+        var ownKept = ownBg.GetChild(0);
+        own.SetName("A");
+        Check(probe.Set(ownNode, ownNode.Movie, 1f, a) && entered == 1 && exited == 0 && ownBg.GetChild(0) == ownKept, $"width change rebuilt skin (entered={entered}, exited={exited})");
+        var (pw, pd, pc) = Fit(ownNode, fails, "probe after in-place resize");
+        Check(Mathf.Abs(pw) < 0.05f && Mathf.Abs(pd) < 0.05f && pc < 0.05f, $"probe resize width off {pw} centre off {pd} corner off {pc}");
+        probe.Set(ownNode, ownNode.Movie, 1f, "");
+        ownName.Position = savedPos + Vector2.Right;
+        probe.Set(ownNode, ownNode.Movie, 1f, "");
+        bool fastAfterClear = ownName.Position == savedPos + Vector2.Right;
+        ownName.Position = savedPos;
+        Check(fastAfterClear && exited == 1, $"repeat empty skin after clear ran GotoFrame/extra clear (fast={fastAfterClear}, exited={exited})");
+        ownBg.ChildEnteredTree -= OnEnter;
+        ownBg.ChildExitingTree -= OnExit;
+
         var stray = new Node3D();
         Check(!tags.SetSkin(stray, a), "a root with no tag was changed");
         stray.Free();
