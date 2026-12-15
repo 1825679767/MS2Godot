@@ -1,4 +1,3 @@
-#if MS2_DEVTOOLS
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -117,4 +116,3 @@ public partial class TooltipHoverCostCheck : Node
         GetTree().Quit(0);
     }
 }
-#endif

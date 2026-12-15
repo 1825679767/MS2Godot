@@ -108,21 +108,21 @@ public class NativeCallTests
     }
 
     /// <summary>
-    /// addEventListener (five parameters) is called hundreds of times per tooltip a hover builds: its call is typed, so a
-    /// call boxes no result and makes no argument array for MethodBase.Invoke (64 B a call there).
+    /// addEventListener (five parameters) is called hundreds of times per tooltip a hover builds: its call is typed and a
+    /// call from script takes the direct call (Signature.Direct), so it boxes no result and makes no argument array for
+    /// MethodBase.Invoke (64 B a call there).
     /// </summary>
     [Test]
     public void AddEventListenerTakesTheTypedCall()
     {
-        var c = NativeCall.Of(typeof(AsEventDispatcher).GetMethod("addEventListener"));
-        Assert.That(c.Typed, Is.True);
-        var p = new NativeProbe();
-        var five = NativeCall.Of(typeof(NativeProbe).GetMethod("five"));
-        Assert.That(five.Typed, Is.True);
-        var args = new object[] { "over", "f", true, 2, false };
-        five.Call(p, args);
+        Assert.That(NativeCall.Of(typeof(AsEventDispatcher).GetMethod("addEventListener")).Typed, Is.True);
+        var (rt, cls) = Probe();
+        var p = (NativeProbe)rt.Construct(cls, Array.Empty<object>());
+        var five = Name.Public("five");
+        var args = new object[] { "over", "f", Rt.Box(true), Rt.Box(2), Rt.Box(false) };
+        rt.CallProperty(p, five, args);
         long a0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++) five.Call(p, args);
+        for (int i = 0; i < 100; i++) rt.CallProperty(p, five, args);
         Assert.That(GC.GetAllocatedBytesForCurrentThread() - a0, Is.LessThan(100), "under a byte a call (the reflection call made 64 B a call)");
         Assert.That(p.Fives, Is.EqualTo(101));
     }
