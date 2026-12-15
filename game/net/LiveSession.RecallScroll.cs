@@ -138,8 +138,8 @@ public partial class LiveSession
     /// onPartyRecall (uipartydialog.cpp:664-688): <see cref="RecallChecks.PartyButton"/>, then the first usable "party_call" item
     /// (FindItemByTag(0x14)) starts StateRecall with its uid (StartRecallState, :964). Without such an item,
     /// <see cref="RecallChecks.PartyMeratRecall"/> with ClientConstants PartyRecallMerat and GetMeratBalance (as the cash call reads
-    /// it): the box BlockFormat(0xc64, price) tagged buy_scroll, whose yes starts StateRecall(-1).
-    /// STILL-OPEN: the charge window (CUIService::FUN_141add1f0) shown when the balance is short is not ported anywhere.
+    /// it): the box BlockFormat(0xc64, price) tagged buy_scroll, whose yes starts StateRecall(-1). A short balance shows
+    /// CUIService::FUN_141add1f0 (uipartydialog.cpp:673-677), the wrapper of ShowLackMeratAsk (uiservice.cpp:1101-1115).
     /// </summary>
     public void RecallFromPartyWindow()
     {
@@ -157,7 +157,7 @@ public partial class LiveSession
             int price = Constants()?.Int("PartyRecallMerat", RecallChecks.DefaultPartyRecallMerat) ?? RecallChecks.DefaultPartyRecallMerat;
             string text = Ms2.Quest.ClientFormat.Format(MessageBoxData.Common(RecallChecks.BuyScrollTextId), price);
             var box = RecallChecks.PartyMeratRecall(CashCallMerats?.Invoke() ?? Me.MeratBalance, price, text,
-                () => NotApplied.Print("live: party recall: the meret charge window (CUIService::FUN_141add1f0) is not ported"),
+                () => LackMeratAskSink?.Invoke(),
                 StartRecallCast);
             if (box != null) MessageBoxQueue.Show(box);   // FUN_140d73c60
             return;
