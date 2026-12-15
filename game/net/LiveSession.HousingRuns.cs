@@ -67,6 +67,9 @@ public partial class LiveSession
         if (step.StartsWith("cubewheel:", StringComparison.Ordinal)) { await CubeWheelStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeesc:", StringComparison.Ordinal)) { await CubeEscStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("cubeface:", StringComparison.Ordinal)) { await CubeFaceStep(step, hud, frames, until, shot, check); return true; }
+        if (step.StartsWith("spaceplace:", StringComparison.Ordinal)) { await SpacePlaceStep(step, hud, frames, until, shot, check); return true; }
+        if (step.StartsWith("cubetalk:", StringComparison.Ordinal)) { await CubeTalkStep(step, hud, frames, until, shot, check); return true; }
+        if (step == "cubesearch") { await CubeSearchStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerkey") { await BannerKeyStep(hud, frames, until, shot, check); return true; }
         if (step == "bannerreserve" || step.StartsWith("bannerreserve:", StringComparison.Ordinal)) { await BannerReserveStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerprice" || step.StartsWith("bannerprice:", StringComparison.Ordinal)) { await BannerPriceStep(step, hud, frames, until, shot, check); return true; }
@@ -533,8 +536,10 @@ public partial class LiveSession
 
     async Task RemoveAtStep(string step, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
     {
-        int itemId = int.Parse(step["removeat:".Length..]);
-        if (HousingCellOf(itemId) is not { } c) { check($"{step}: a cube of item {itemId}", false); return; }
+        // removeat:last: the cube the last spaceplace/cubetalk step put down
+        bool last = step == "removeat:last";
+        int itemId = last ? lastPlaced.Item : int.Parse(step["removeat:".Length..]);
+        if ((last ? lastPlaced.Cell : HousingCellOf(itemId)) is not { } c) { check($"{step}: a cube of item {itemId}", false); return; }
         int key = Ms2.Ui.CubeCell.Key(c.X, c.Y, c.Z);
         int state = OwnCurStateIdNow;
         bool sent = SendCraftModeEnter();
