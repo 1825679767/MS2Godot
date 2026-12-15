@@ -743,8 +743,12 @@ public sealed partial class NpcLayer
     /// there (m_strED8 is still set). The body is built again from the kfm's model with the row's dummies and scale, in place of
     /// the old one (a placeholder too), turned as it was; the name tag, the hp bar's anchor, the talk body, the Eff_UI effect
     /// nif and the shadow casters follow it. False when there is no npc of the id.
-    /// STILL-OPEN: which sequence the new actor starts with (here the old one's name when the kfm has it, else Idle_A), and
-    /// what a kfm the packs lack shows (here the old body stays, the name counted in MissingModels).
+    /// The new actor starts with the old one's sequence id when the new kfm has it, nothing when it does not, and Idle_A
+    /// when nothing played (<see cref="Ms2.Formats.Model.NpcModelSwap"/>, Gamebryo AnimationService.cpp:1322-1406).
+    /// A kfm the packs lack: the client's ReplaceAsset (AnimationService.cpp:1368-1388) removes the old actor first and the
+    /// failed load (OnAssetLoadFailure :1826-1841, MS2AnimationService::OnAssetLoadFailure ms2animationservice.cpp:319-322)
+    /// leaves the npc with no body. Here the old body stays and the name is counted in MissingModels: a null model here also
+    /// covers a kfm the client loads that this loader cannot build, where hiding the npc would lose a body the client shows.
     /// </summary>
     public bool ChangeModel(int id, string kfm)
     {
@@ -755,7 +759,7 @@ public sealed partial class NpcLayer
         var model = ModelFor(row, i.Kfm);
         if (model == null) return true;
         var old = i.Visual;
-        string playing = i.Model?.Kfm.ById(i.Sequence)?.Name;
+        int playing = i.Sequence;   // the target sequence id UnsetActorManager keeps (AnimationService.cpp:1333-1337)
         var turn = i.Placeholder || old == null ? new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0) : old.Rotation;
         bool shadow = i.Root.GetNodeOrNull(FieldShadows.ShadowNode) != null;
         if (old != null) { i.Root.RemoveChild(old); old.QueueFree(); }
@@ -779,8 +783,8 @@ public sealed partial class NpcLayer
         }
         if (i.CorpseEffectId != 0 && row != null) { StopCorpseEffect(i); StartCorpseEffect(i, row); }   // the same for the corpse effect
         if (Tags != null) { Tags.AddNpc(i.Root, i.Visual, row, i.PetAdd, i.TamingMax, i.Talk?.MaidUid ?? 0); if (i.Dead) Tags.Died(i.Root); }
-        var seq = (playing != null ? model.Kfm.ByName(playing) : null) ?? model.Kfm.ByName("Idle_A");
-        if (seq != null) Play(i, seq.Id);
+        int start = Ms2.Formats.Model.NpcModelSwap.StartSequence(model.Kfm, playing);
+        if (start >= 0) Play(i, start);
         return true;
     }
 
