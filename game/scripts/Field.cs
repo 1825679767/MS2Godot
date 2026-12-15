@@ -503,6 +503,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Fade.WarmProps();   // and the animated props' (built just now), not in the first test's frame
         World.FieldContents.WarmInstanceForms("load");   // the instance forms of the characters built, not compiled in their first fade, chaos or portrait
         Triggers.Bind(contents.TriggerActors);   // the actor trigger objects' drawn actors
+        BannerPictures.UseProps(contents.Props, fb.DrawnElsewhere);   // the animated banners' picture meshes (built just now)
         PlacedCubes?.BindSpawner(contents.Actors, contents.ActorParent);   // the KFM function cubes' actors (Y-up parent)
         // the portal entities' draws: live, the registered portals' shown flags (contents.Start attached them), then each change;
         // offline, the sandbox's list (its quest masks for a fresh character)

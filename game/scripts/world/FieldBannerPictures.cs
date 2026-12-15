@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Ms2.Formats.World;
+using Ms2.Ui;
 using Ms2.Ui.Hud;
 
 namespace Ms2Godot.World;
@@ -9,23 +10,33 @@ namespace Ms2Godot.World;
 /// <summary>
 /// The ugc banners' pictures in the field (CUgcManager::FUN_141888770, ugcmanager_4.cpp:2409-2436): the picture a banner shows
 /// (<see cref="UgcBannerPictures"/>: a registered banner's downloaded look, a rolling image, the default blind picture or the
-/// object's own decal) set as decal map 0 of the banner's Index00MeshName mesh. The mesh is a draw of its own
-/// (FieldBuilder.BannerDecals); a picture's material is the decal copy of the field mesh's
-/// (<see cref="CubeLookDraw.Apply(MultiMeshInstance3D, Texture2D)"/>), made once per picture change, never per frame. The
-/// object's own decal (CacheBannerObjectTextures, :2594-2634, kept to put back) is the field mesh's own material: no override.
-/// A downloaded file not in the texture cache yet is decoded on a worker first (ProfileImageService.Warm); one that does not
-/// decode is reported back (<see cref="UgcBannerPictures.DecodeFailed"/>).
+/// object's own decal) set as decal map 0 of the banner's Index00MeshName mesh. On a static banner the mesh is a draw of its
+/// own (FieldBuilder.BannerDecals), whose override takes the decal copy of the field mesh's material
+/// (<see cref="CubeLookDraw.Apply(MultiMeshInstance3D, Texture2D)"/>); on an animated one (co_fi_funct_board_e01/e02, drawn
+/// as a prop, FieldBuilder.DrawnElsewhere) it is that mesh of the prop (<see cref="UseProps"/>), whose surface override takes
+/// the copy (its material override is world/FieldFade's). Made once per picture change, never per frame. The object's own
+/// decal (CacheBannerObjectTextures, :2594-2634, kept to put back) is the field mesh's own material: no override.
+/// A downloaded file not in the texture cache yet is decoded on a worker first (ProfileImageService.Warm), once for all the
+/// banners showing it; one that does not decode is reported back (<see cref="UgcBannerPictures.DecodeFailed"/>).
 /// </summary>
 public sealed class FieldBannerPictures
 {
-    readonly Dictionary<int, MultiMeshInstance3D> decals = new();
+    readonly Dictionary<int, GeometryInstance3D> decals = new();
+    readonly HashSet<int> drawn = new();
+    /// <summary>The files decoding now, each with the banners waiting for it.</summary>
+    readonly Dictionary<(string Dir, string Name), HashSet<int>> waiting = new();
+    /// <summary>Bumped by <see cref="Detach"/>: a decode asked before it is not drawn.</summary>
+    int generation;
     UgcBannerPictures pictures;
 
     /// <summary>The banners whose picture is drawn now (a material set on their picture mesh).</summary>
-    public int Drawn { get; private set; }
+    public int Drawn => drawn.Count;
 
     /// <summary>The banners this field can draw a picture on, by banner id (UccID).</summary>
     public int Count => decals.Count;
+
+    /// <summary>The banner ids this field can draw a picture on.</summary>
+    public IEnumerable<int> Ids => decals.Keys;
 
     public FieldBannerPictures(IReadOnlyDictionary<FieldEntity, MultiMeshInstance3D> banners)
     {
@@ -36,12 +47,36 @@ public sealed class FieldBannerPictures
         }
     }
 
+    /// <summary>The banners drawn as animated props (<paramref name="elsewhere"/>, built by <paramref name="props"/>): the
+    /// prop's mesh named by the banner's Index00MeshName takes the picture. Called once the props are built, before
+    /// <see cref="Bind"/>; returns how many banners it added.</summary>
+    public int UseProps(FieldProps props, IReadOnlyList<FieldEntity> elsewhere)
+    {
+        int added = 0;
+        if (props == null || elsewhere == null) return 0;
+        foreach (var e in elsewhere)
+        {
+            if (!FieldBuilder.IsUgcBanner(e)) continue;
+            int id = (int)e.Number(UgcBannerObject.BannerIdProperty, 0);
+            string mesh = e.Get(InteractDisplayRanking.DecalMeshProperty);
+            if (id == 0 || string.IsNullOrEmpty(mesh) || decals.ContainsKey(id)) continue;
+            foreach (var pm in props.MeshesOf(e))
+            {
+                if (!string.Equals(pm.Mesh.FileName, mesh, StringComparison.Ordinal) || !GodotObject.IsInstanceValid(pm.Node)) continue;
+                decals[id] = pm.Node;
+                added++;
+                break;
+            }
+        }
+        return added;
+    }
+
     /// <summary>Whether the field has a picture mesh for a banner id.</summary>
     public bool Has(int bannerId) => decals.ContainsKey(bannerId);
 
     /// <summary>Whether a picture is set on the banner's picture mesh now (not the object's own decal).</summary>
     public bool IsDrawn(int bannerId) =>
-        decals.TryGetValue(bannerId, out var node) && GodotObject.IsInstanceValid(node) && node.MaterialOverride != null;
+        drawn.Contains(bannerId) && decals.TryGetValue(bannerId, out var node) && GodotObject.IsInstanceValid(node);
 
     /// <summary>Draws the pictures the banners show already, then each change.</summary>
     public void Bind(UgcBannerPictures source)
@@ -58,43 +93,71 @@ public sealed class FieldBannerPictures
     {
         if (pictures != null) pictures.PictureChanged -= Show;
         pictures = null;
+        generation++;
+        waiting.Clear();
     }
 
     void Show(int bannerId, UgcBannerPictures.Picture picture)
     {
-        if (!decals.TryGetValue(bannerId, out var node) || !GodotObject.IsInstanceValid(node)) return;
+        if (!decals.ContainsKey(bannerId)) return;
         switch (picture.Source)
         {
             case UgcBannerPictures.Source.Own:
-                Put(node, null);
+                Put(bannerId, null);
                 return;
             case UgcBannerPictures.Source.Default:
-                Put(node, DefaultPicture);
+                Put(bannerId, DefaultPicture);
                 return;
         }
         string dir = Net.ProfileImageService.FieldBannerFolder(picture.Kind);
         if (dir == null) return;
-        if (Net.ProfileImageService.TryCached(dir, picture.Name, out var tex)) { Put(node, tex); return; }
+        if (Net.ProfileImageService.TryCached(dir, picture.Name, out var tex)) { Put(bannerId, tex); return; }
+        var file = (dir, picture.Name);
+        if (waiting.TryGetValue(file, out var ids)) { ids.Add(bannerId); return; }
+        waiting[file] = new HashSet<int> { bannerId };
         var source = pictures;
+        int gen = generation;
         Net.ProfileImageService.Warm(dir, picture.Name, ok =>
         {
-            // the field or the banner's picture changed while the file decoded: the newer picture is drawn already
-            if (!ReferenceEquals(source, pictures) || source.Shown(bannerId) != picture) return;
-            if (!ok) { source.DecodeFailed(bannerId, picture); return; }
-            if (Net.ProfileImageService.TryCached(dir, picture.Name, out var t)) Put(node, t);
+            // the field went (or was bound again) while the file decoded: nothing waits for it here
+            if (gen != generation || !waiting.Remove(file, out var waiters)) return;
+            bool cached = ok && Net.ProfileImageService.TryCached(dir, picture.Name, out tex);
+            foreach (int id in waiters)
+            {
+                // the banner's picture changed while the file decoded: the newer picture is drawn already
+                if (source.Shown(id) != picture) continue;
+                if (!ok) source.DecodeFailed(id, picture);
+                else if (cached) Put(id, tex);
+            }
         });
     }
 
-    void Put(MultiMeshInstance3D node, Texture2D tex)
+    void Put(int bannerId, Texture2D tex)
     {
-        if (!GodotObject.IsInstanceValid(node)) return;
+        if (!decals.TryGetValue(bannerId, out var node) || !GodotObject.IsInstanceValid(node)) return;
         if (tex == null)
         {
-            if (node.MaterialOverride != null) { node.MaterialOverride = null; Drawn--; }
+            if (!drawn.Remove(bannerId)) return;
+            if (node is MultiMeshInstance3D mm) mm.MaterialOverride = null;
+            else if (node is MeshInstance3D mi) mi.SetSurfaceOverrideMaterial(0, null);
             return;
         }
-        bool had = node.MaterialOverride != null;
-        if (CubeLookDraw.Apply(node, tex)) { if (!had) Drawn++; }
+        bool set = node switch
+        {
+            MultiMeshInstance3D mm => CubeLookDraw.Apply(mm, tex),
+            MeshInstance3D mi => SetOnProp(mi, tex),
+            _ => false,
+        };
+        if (set) drawn.Add(bannerId);
+    }
+
+    /// <summary>The picture on a prop's mesh: the decal copy of its field_lit material as surface override 0.</summary>
+    static bool SetOnProp(MeshInstance3D node, Texture2D tex)
+    {
+        if (node.Mesh == null || node.Mesh.GetSurfaceCount() == 0 || CubeLookDraw.Decal(node.Mesh.SurfaceGetMaterial(0), tex, character: false) is not { } m)
+            return false;
+        node.SetSurfaceOverrideMaterial(0, m);
+        return true;
     }
 
     static Texture2D defaultPicture;

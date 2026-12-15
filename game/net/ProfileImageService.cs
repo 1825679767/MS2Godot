@@ -140,13 +140,16 @@ public sealed partial class ProfileImageService : Node
     {
         if (instance == null || FieldBannerFolder(kind) is not { } dir) { done(false); return; }
         instance.Fetch(Images.Host, dir, key, Images.DownloadUrl(key), name, CacheOf(dir), done,
-            look: kind == Ms2.Ui.Hud.UgcBannerPictures.BannerFileKind);
+            group: instance.fieldBannerGroup, look: kind == Ms2.Ui.Hud.UgcBannerPictures.BannerFileKind);
     }
 
     /// <summary>The field's banner pictures go with the field (FUN_1418894d0 on the field teardown, worldservice_1.cpp:10100)
-    /// and at the logout: their textures leave the cache (a banner still drawing one keeps its engine texture).</summary>
+    /// and at the logout: their textures leave the cache (a banner still drawing one keeps its engine texture), and their
+    /// downloads and decodes still running are dropped (a late one is not cached and reports nothing: the registrations'
+    /// downloads start again from the next field's banners-loaded packet, <see cref="Ms2.Ui.Hud.UgcBannerPictures.FieldLeft"/>).</summary>
     public static void ReleaseFieldBanners()
     {
+        instance?.Cancel(instance.fieldBannerGroup);
         fieldBannerTextures.Clear();
         rollingBannerTextures.Clear();
     }
@@ -171,7 +174,7 @@ public sealed partial class ProfileImageService : Node
         {
             int iconGen = pi.Generation;
             instance?.Fetch(ProductIcons.Host, ProductIconDir(kind), key, url, name, ProductIconCache(kind),
-                ok => ProductIcons.Downloaded(kind, key, ok, iconGen), isProductIcon: true);
+                ok => ProductIcons.Downloaded(kind, key, ok, iconGen), group: instance.productIconGroup);
         };
         pi.CancelRequested += () => instance?.CancelProductIconDownloads();
         return pi;
@@ -245,32 +248,47 @@ public sealed partial class ProfileImageService : Node
 
     readonly HashSet<HttpRequest> downloadRequests = new();
     readonly HashSet<string> ownParts = new(StringComparer.Ordinal);
-    readonly HashSet<HttpRequest> productIconRequests = new();
-    readonly HashSet<string> productIconParts = new(StringComparer.Ordinal);
-    int productIconGen;
 
-    void CancelProductIconDownloads()
+    /// <summary>Downloads that are cancelled together (the product icons; the field banner pictures): a cancel bumps
+    /// <see cref="Gen"/>, so an answer or decode of an older one is dropped.</summary>
+    sealed class DownloadGroup
     {
-        productIconGen++;
-        foreach (var h in productIconRequests)
+        public readonly HashSet<HttpRequest> Requests = new();
+        public readonly HashSet<string> Parts = new(StringComparer.Ordinal);
+        public int Gen;
+
+        public void Forget()
+        {
+            Gen++;
+            Requests.Clear();
+            Parts.Clear();
+        }
+    }
+
+    readonly DownloadGroup productIconGroup = new();
+    readonly DownloadGroup fieldBannerGroup = new();
+
+    void CancelProductIconDownloads() => Cancel(productIconGroup);
+
+    void Cancel(DownloadGroup group)
+    {
+        foreach (var h in group.Requests)
         {
             downloadRequests.Remove(h);
             if (IsInstanceValid(h)) { h.CancelRequest(); h.QueueFree(); }
         }
-        productIconRequests.Clear();
-        foreach (var p in productIconParts)
+        foreach (var p in group.Parts)
         {
             ownParts.Remove(p);
             if (FileAccess.FileExists(p)) DirAccess.RemoveAbsolute(p);
         }
-        productIconParts.Clear();
+        group.Forget();
     }
 
     void CancelAllDownloads()
     {
-        productIconGen++;
-        productIconRequests.Clear();
-        productIconParts.Clear();
+        productIconGroup.Forget();
+        fieldBannerGroup.Forget();
         foreach (var h in downloadRequests)
             if (IsInstanceValid(h)) { h.CancelRequest(); h.QueueFree(); }
         downloadRequests.Clear();
@@ -354,8 +372,12 @@ public sealed partial class ProfileImageService : Node
         var into = new Decoded();
         // a registered field banner's file is a look (the m2u's DDS, as CUgcDownloadBanner reads it)
         var work = dir == FieldBannerDir ? s.DecodeLook(g, into) : System.Threading.Tasks.Task.Run(() => s.DecodeOffThread(g, into));
+        bool fieldBanner = dir == FieldBannerDir || dir == RollingBannerDir;
+        int gen = s.fieldBannerGroup.Gen;
         s.decoding.Add((work, into, img =>
         {
+            // the field's banner pictures were released while this decoded (ReleaseFieldBanners): not cached, no answer
+            if (fieldBanner && gen != s.fieldBannerGroup.Gen) { img?.Dispose(); return; }
             bool ok = img != null;
             if (ok) cache.Set(name, ImageTexture.CreateFromImage(img));
             else if (FileAccess.FileExists(dir + name)) DirAccess.RemoveAbsolute(dir + name);
@@ -501,31 +523,28 @@ public sealed partial class ProfileImageService : Node
     /// <see cref="ProfileImages.MaxDownloadSize"/>; the body is decoded on a worker (<see cref="Decode"/>), and only a
     /// picture is kept: its texture goes into <paramref name="cache"/> on the main thread before <paramref name="done"/>.
     /// </summary>
-    void Fetch(string host, string dir, string key, string url, string name, LruCache<string, ImageTexture> cache, Action<bool> done, bool isProductIcon = false, bool look = false)
+    void Fetch(string host, string dir, string key, string url, string name, LruCache<string, ImageTexture> cache, Action<bool> done, DownloadGroup group = null, bool look = false)
     {
         if (string.IsNullOrEmpty(host) || Ms2.Ui.UgcPaths.FileUnder(dir, name) == null) { done(false); return; }
         string part = Ms2.Ui.UgcPaths.PartFileUnder(dir, name, System.Environment.ProcessId, System.Threading.Interlocked.Increment(ref partSeq));
         string targetGlobal = UnderUgc(dir + name);
         if (part == null || targetGlobal == null || UnderUgc(part) == null) { done(false); return; }
         DirAccess.MakeDirRecursiveAbsolute(dir);
-        int gen = productIconGen;
+        int gen = group?.Gen ?? 0;
         var http = new HttpRequest { DownloadFile = part, Timeout = 20, BodySizeLimit = ProfileImages.MaxDownloadSize, UseThreads = true };
         downloadRequests.Add(http);
         ownParts.Add(part);
-        if (isProductIcon)
-        {
-            productIconRequests.Add(http);
-            productIconParts.Add(part);
-        }
+        group?.Requests.Add(http);
+        group?.Parts.Add(part);
         AddChild(http);
         http.RequestCompleted += (result, code, _, _) =>
         {
             downloadRequests.Remove(http);
-            if (isProductIcon) productIconRequests.Remove(http);
+            group?.Requests.Remove(http);
             http.QueueFree();
-            if (!IsInstanceValid(this) || !IsInsideTree() || (isProductIcon && gen != productIconGen))
+            if (!IsInstanceValid(this) || !IsInsideTree() || (group != null && gen != group.Gen))
             {
-                if (isProductIcon) productIconParts.Remove(part);
+                group?.Parts.Remove(part);
                 if (ownParts.Remove(part) && FileAccess.FileExists(part)) DirAccess.RemoveAbsolute(part);
                 return;
             }
@@ -543,11 +562,8 @@ public sealed partial class ProfileImageService : Node
         if (http.Request(url) != Error.Ok)
         {
             downloadRequests.Remove(http);
-            if (isProductIcon)
-            {
-                productIconRequests.Remove(http);
-                productIconParts.Remove(part);
-            }
+            group?.Requests.Remove(http);
+            group?.Parts.Remove(part);
             if (ownParts.Remove(part) && FileAccess.FileExists(part)) DirAccess.RemoveAbsolute(part);
             http.QueueFree();
             done(false);
@@ -555,9 +571,9 @@ public sealed partial class ProfileImageService : Node
 
         void Finish(Image img, string why)
         {
-            if (isProductIcon) productIconParts.Remove(part);
+            group?.Parts.Remove(part);
             ownParts.Remove(part);
-            if (isProductIcon && gen != productIconGen)
+            if (group != null && gen != group.Gen)
             {
                 img?.Dispose();
                 if (FileAccess.FileExists(part)) DirAccess.RemoveAbsolute(part);
