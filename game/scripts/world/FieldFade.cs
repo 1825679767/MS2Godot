@@ -52,7 +52,8 @@ namespace Ms2Godot.World;
 /// FindIntersectionsMeshPosition); the stream access flags are not read here, so every mesh is picked as if readable.
 /// A skinned mesh's node is placed at its file pose under the skeleton (ModelMesh.BoundToRoot), as for its alpha key.
 ///
-/// The targets are the entities whose map Transparency is set (the region list made at the scene add); a new fade reads the
+/// The targets are the entities whose map Transparency is set (the region list made at the scene add), and the placed cubes'
+/// entities whose preset sets it, added and removed with the cube (<see cref="AddPlaced"/>); a new fade reads the
 /// entity's Transparency as set now (Apply, bgtransparencymgr.cpp:498-500, <see cref="LiveTransparency"/>), so a broken
 /// vibrate object, which has it off (entityvibrator.cpp:168-171), starts none until its return; a fade already running goes on.
 ///
@@ -178,6 +179,59 @@ public partial class FieldFade : Node
             t.Centre = t.DrawsCentre = box.GetCenter(); t.Radius = t.DrawsRadius = box.Size.Length() / 2;
             AddTarget(t);
         }
+    }
+
+    /// <summary>
+    /// A placed cube's entity (world/FieldCubes) as a target, when it is one (FieldBuilder.IsFadeTarget): WorldService::FUN_141bbfe30
+    /// (worldservice_1.cpp:3631-3659) records every entity with MS2MapProperties and Transparency set as it enters the world,
+    /// unless the hardware instancing service excludes it, and CreateCube's entity (EntityWorldManager::FUN_1411ce7c0,
+    /// entityworldmanager.cpp:253) is never excluded: only MS2EntityManagerService::CreateEntity puts one on that list
+    /// (FUN_1413d7d10, ms2entitymanagerservice.cpp:167). So a placed preset whose Transparency is set fades as a field's own
+    /// entity does (the Garden Party fence, GitHub issue #174). Its draws are the cube's own MultiMesh copies
+    /// (<paramref name="draws"/>, each in the cube's node, which must be in the tree), or with <paramref name="byProps"/> the
+    /// meshes world/FieldProps built for it (FieldProps.BuildPlaced). Their fade passes are warmed now, as <see cref="Warm"/>
+    /// does a field's. False when it is no target or has nothing to fade.
+    /// </summary>
+    public bool AddPlaced(FieldEntity e, List<FieldBuilder.FadeDraw> draws, bool byProps)
+    {
+        if (e == null || byEntity.ContainsKey(e) || !FieldBuilder.IsFadeTarget(e)) return false;
+        if (byProps && props == null) byProps = false;
+        draws ??= new List<FieldBuilder.FadeDraw>();
+        if (draws.Count == 0 && !byProps) return false;
+        var t = new Target { Entity = e, Draws = draws, Group = (int)e.Number("TransparencyGroupID", -1), DrawsRadius = -1 };
+        if (draws.Count > 0)
+        {
+            var box = new Aabb();
+            for (int i = 0; i < draws.Count; i++)
+            {
+                var d = draws[i];
+                byDraw[(d.Mm, d.Index)] = t;
+                var b = d.Parent.GlobalTransform * InstanceRows.Transform(d.Mm, d.Index) * d.Mm.Mesh.GetAabb();
+                box = i == 0 ? b : box.Merge(b);
+            }
+            t.Centre = t.DrawsCentre = box.GetCenter(); t.Radius = t.DrawsRadius = box.Size.Length() / 2;
+            foreach (var d in draws) WarmDraw(d);
+        }
+        if (byProps)
+        {
+            t.PropEntities = new List<FieldEntity> { e };
+            propTargets.Add(t);
+            PropsBuilt(t);
+        }
+        AddTarget(t);
+        return true;
+    }
+
+    /// <summary>A placed cube's entity leaves (world/FieldCubes, before its node is freed): its fade goes at once, its draws
+    /// left as they are (they go with the node), and it is no longer a target.</summary>
+    public void RemovePlaced(FieldEntity e)
+    {
+        if (e == null || !byEntity.Remove(e, out var t)) return;
+        Release(t);
+        targets.Remove(t);
+        propTargets.Remove(t);
+        if (t.Group > 0 && groups.TryGetValue(t.Group, out var g)) g.Remove(t);
+        foreach (var d in t.Draws) byDraw.Remove((d.Mm, d.Index));
     }
 
     void AddTarget(Target t)
@@ -320,18 +374,21 @@ public partial class FieldFade : Node
     public void Warm()
     {
         foreach (var t in targets)
-            foreach (var d in t.Draws)
-            {
-                if (!ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial)) continue;
-                var (add, cull) = ModelBuilder.FadeForm(d.Mesh);
-                if (warmed.Contains((add, cull, Format(d.Mm.Mesh), false)) || Colour(d.Mm.Mesh) is not { } colour) continue;
-                warmed.Add((add, cull, Format(d.Mm.Mesh), false));
-                var shell = ModelBuilder.FadeShell(ModelBuilder.FadeMaterial(colour, d.Mesh), d.Mesh);
-                var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = d.Mm.Mesh, InstanceCount = 1 };
-                one.SetInstanceTransform(0, InstanceRows.Transform(d.Mm, d.Index));
-                d.Parent.AddChild(new MultiMeshInstance3D { Name = "warm_pass", Multimesh = one, MaterialOverride = shell, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
-                Warmed++;
-            }
+            foreach (var d in t.Draws) WarmDraw(d);
+    }
+
+    /// <summary>A static draw's fade passes, as <see cref="Warm"/>: one hidden copy per new format.</summary>
+    void WarmDraw(FieldBuilder.FadeDraw d)
+    {
+        if (!ModelData.IsStandardMaterial(d.Mesh.ActiveMaterial)) return;
+        var (add, cull) = ModelBuilder.FadeForm(d.Mesh);
+        if (warmed.Contains((add, cull, Format(d.Mm.Mesh), false)) || Colour(d.Mm.Mesh) is not { } colour) return;
+        warmed.Add((add, cull, Format(d.Mm.Mesh), false));
+        var shell = ModelBuilder.FadeShell(ModelBuilder.FadeMaterial(colour, d.Mesh), d.Mesh);
+        var one = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = d.Mm.Mesh, InstanceCount = 1 };
+        one.SetInstanceTransform(0, InstanceRows.Transform(d.Mm, d.Index));
+        d.Parent.AddChild(new MultiMeshInstance3D { Name = "warm_pass", Multimesh = one, MaterialOverride = shell, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false });
+        Warmed++;
     }
 
     /// <summary>A prop mesh's fade passes, as <see cref="Warm"/>: a hidden copy of its mesh beside it.</summary>
@@ -697,6 +754,11 @@ public partial class FieldFade : Node
     public void Release(FieldEntity e)
     {
         if (e == null || !byEntity.TryGetValue(e, out var t)) return;
+        Release(t);
+    }
+
+    void Release(Target t)
+    {
         if (fadeOut.Remove(t, out var a)) foreach (var p in a.Parts) p.Free();
         if (fadeIn.Remove(t, out var b)) foreach (var p in b.Parts) p.Free();
     }

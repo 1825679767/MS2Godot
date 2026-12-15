@@ -64,6 +64,8 @@ public sealed partial class FieldCubes
             }
             var root = TrySpawnAnimatedFunctionCube(key, p.Entity, itemOf?.Invoke(item.ItemId));
             if (root == null) continue;
+            Fade?.RemovePlaced(p.Entity);
+            if (p.ByProps) { Props?.Forget(p.Entity); p.ByProps = false; }
             if (p.Node != null) { p.Node.GetParent()?.RemoveChild(p.Node); p.Node.QueueFree(); }
             p.Node = root;
             p.Xf = root.Transform;

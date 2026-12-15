@@ -68,6 +68,7 @@ public sealed class FieldInteractDraws
     readonly Dictionary<int, List<Node>> outlinedCubes = new();             // the highlighted map weapon cubes' (cell key)
     readonly Dictionary<string, List<Node>> outlinedBanners = new(StringComparer.Ordinal);   // the highlighted ugc banners' (entity id)
     readonly Dictionary<string, List<Node>> outlinedLifts = new(StringComparer.Ordinal);     // the highlighted field lifts' (lift name)
+    readonly Dictionary<int, List<Node>> outlinedPlaced = new();            // the highlighted placed function cubes' (cell key)
     readonly List<Node> playerOutline = new();                              // the local player's, in black
     static StandardMaterial3D outlineColour, outlineBlack;
 
@@ -83,6 +84,8 @@ public sealed class FieldInteractDraws
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> BannerDraws { get; set; }
     /// <summary>A field lift's drawn instances (world/FieldLiftables.DrawsOf) by lift name; null for none.</summary>
     public Func<string, IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)>> LiftDraws { get; set; }
+    /// <summary>A placed cube's node (world/FieldCubes.NodeAt: its copies, its props model or its actor) by cell key; null for none.</summary>
+    public Func<int, Node3D> PlacedNode { get; set; }
     /// <summary>The drawn instances of the interact objects that have no state draws (FieldBuilder.InteractOutlineDraws: telescopes,
     /// UI objects, ranking boards, guild posters), which only the highlight outlines.</summary>
     public IReadOnlyDictionary<FieldEntity, List<(MultiMesh Mm, int Index, Transform3D Xf)>> OutlineOnlyDraws { get; set; }
@@ -97,6 +100,7 @@ public sealed class FieldInteractDraws
             foreach (var l in outlinedCubes.Values) n += l.Count;
             foreach (var l in outlinedBanners.Values) n += l.Count;
             foreach (var l in outlinedLifts.Values) n += l.Count;
+            foreach (var l in outlinedPlaced.Values) n += l.Count;
             return n;
         }
     }
@@ -213,6 +217,8 @@ public sealed class FieldInteractDraws
         foreach (var l in outlinedBanners.Values) Free(l);
         outlinedBanners.Clear();
         foreach (var l in outlinedLifts.Values) Free(l);
+        foreach (var l in outlinedPlaced.Values) Free(l);
+        outlinedPlaced.Clear();
         outlinedLifts.Clear();
         UpdateOutline();
         model = null;
@@ -412,6 +418,47 @@ public sealed class FieldInteractDraws
         UpdateOutline();
     }
 
+    /// <summary>
+    /// FunctionCubeAction::vfunc_1 (@0x14095ae90, actionkeyobject.cpp:2054-2059) and vfunc_3 (:2112-2116):
+    /// SetEntityHighlight(m_id, on, 1, false) (util.cpp:1426-1435) on the placed function cube the action key polled
+    /// (GitHub issue #174: a speaker or disco ball in reach had no outline). Whatever draws the cube (its MultiMesh copies,
+    /// the props' self-animating model or its KFM actor) gets green outline copies as its own children, so they move and
+    /// go with it; built only on a change.
+    /// STILL-OPEN: a cube whose node is swapped while it is highlighted (its actor spawned late, FieldCubes.BindSpawner)
+    /// loses the outline until the poll highlights another cube.
+    /// </summary>
+    public void HighlightPlaced(int key, bool on)
+    {
+        if (outlinedPlaced.Remove(key, out var old)) Free(old);
+        if (on && Outline != null)
+        {
+            var copies = new List<Node>();
+            outlineColour ??= OutlineMaterial(new Color(0, 1, 0));
+            var node = PlacedNode?.Invoke(key);
+            CopyMeshes(node, outlineColour, copies);
+            CopyInstances(node, outlineColour, copies);
+            outlinedPlaced[key] = copies;
+        }
+        UpdateOutline();
+    }
+
+    /// <summary>A copy of each drawn MultiMesh instance under <paramref name="root"/> (a placed cube's one-instance copies),
+    /// as the MultiMeshInstance3D's child at the instance's transform.</summary>
+    static void CopyInstances(Node root, Material material, List<Node> copies)
+    {
+        if (root == null || !GodotObject.IsInstanceValid(root)) return;
+        if (root is MultiMeshInstance3D { Multimesh: { Mesh: not null } mm } mmi && (mmi.Layers & NotDrawn) == 0
+            && mmi.CastShadow != GeometryInstance3D.ShadowCastingSetting.ShadowsOnly)
+            for (int i = 0; i < mm.InstanceCount; i++)
+            {
+                var copy = new MeshInstance3D { Name = "Outline", Mesh = mm.Mesh, Transform = InstanceRows.Transform(mm, i), Layers = OutlinePass.Bit, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                mmi.AddChild(copy);
+                copies.Add(copy);
+            }
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++) CopyInstances(root.GetChild(i), material, copies);
+    }
+
     /// <summary>The outline copies (colour index 1, green) of a set of MultiMesh instances at their transforms.</summary>
     List<Node> InstanceOutline(IReadOnlyList<(MultiMesh Mm, int Index, Transform3D Xf)> draws)
     {
@@ -505,6 +552,7 @@ public sealed class FieldInteractDraws
         if (!any) foreach (var l in outlinedCubes.Values) if (l.Count > 0) { any = true; break; }
         if (!any) foreach (var l in outlinedBanners.Values) if (l.Count > 0) { any = true; break; }
         if (!any) foreach (var l in outlinedLifts.Values) if (l.Count > 0) { any = true; break; }
+        if (!any) foreach (var l in outlinedPlaced.Values) if (l.Count > 0) { any = true; break; }
         if (any && playerOutline.Count == 0)
         {
             outlineBlack ??= OutlineMaterial(new Color(0, 0, 0));

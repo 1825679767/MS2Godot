@@ -148,6 +148,46 @@ public sealed class FunctionCubeActionTests
         Assert.That(t2, Is.EqualTo(2));
     }
 
+    /// <summary>
+    /// FunctionCubeAction::vfunc_1 (@0x14095ae90, actionkeyobject.cpp:2054-2059) highlights the polled cube's entity
+    /// (SetEntityHighlight(m_id, 1, 1, 0)), switching the old one off first; a refused poll leaves it; vfunc_3
+    /// (@0x14095b6b0, :2112-2116) switches it off. GitHub issue #174: a speaker or disco ball in reach had no outline.
+    /// </summary>
+    [Test]
+    public void FunctionCubePollHighlightsThePolledCubeAndClearSwitchesItOff()
+    {
+        var cubes = new FunctionCubes();
+        var near = cubes.Place(10, 3, MakeCubeObject(), itemId: 50400320, owner: 1, new Vector3(100, 0, 0));
+        var closer = cubes.Place(20, 3, MakeCubeObject(), itemId: 50400090, owner: 1, new Vector3(50, 0, 0));
+        var calls = new List<(int Key, bool On)>();
+        var state = new FunctionCubeActionState { Highlight = (key, on) => calls.Add((key, on)) };
+
+        Assert.That(state.Poll(cubes, Vector3.Zero, FunctionCubes.DefaultActionRange, inFurnitureState: false), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { (closer.CellKey, true) }), "the polled cube is highlighted");
+        Assert.That(state.Poll(cubes, Vector3.Zero, FunctionCubes.DefaultActionRange, inFurnitureState: false), Is.True);
+        Assert.That(calls, Has.Count.EqualTo(1), "the same cube polled again: no new highlight");
+
+        Assert.That(state.Poll(cubes, new Vector3(120, 0, 0), FunctionCubes.DefaultActionRange, inFurnitureState: false), Is.True);
+        Assert.That(calls, Is.EqualTo(new[] { (closer.CellKey, true), (closer.CellKey, false), (near.CellKey, true) }),
+            "another cube: the old one's highlight off, then the new one's on");
+
+        Assert.That(state.Poll(cubes, new Vector3(500, 0, 0), FunctionCubes.DefaultActionRange, inFurnitureState: false), Is.False);
+        Assert.That(state.Poll(cubes, Vector3.Zero, FunctionCubes.DefaultActionRange, inFurnitureState: true), Is.False);
+        Assert.That(calls, Has.Count.EqualTo(3), "a refused poll leaves the highlight (only vfunc_3 takes it away)");
+
+        state.Clear();
+        Assert.That(calls[^1], Is.EqualTo((near.CellKey, false)), "vfunc_3: the highlight off");
+        Assert.That(state.Highlighted, Is.False);
+        state.Clear();
+        Assert.That(calls, Has.Count.EqualTo(4), "nothing highlighted: Clear switches nothing");
+
+        // a refused kind (subKind 2: the fitting doll's UI function) is never highlighted (:2045 returns before :2054)
+        var excluded = new FunctionCubes();
+        excluded.Place(40, 3, MakeCubeObject(uiFunction: 2), itemId: 50400004, owner: 1, Vector3.Zero);
+        Assert.That(state.Poll(excluded, Vector3.Zero, FunctionCubes.DefaultActionRange, inFurnitureState: false), Is.False);
+        Assert.That(calls, Has.Count.EqualTo(4));
+    }
+
     [Test]
     public void FunctionCubePollAllocatesZeroBytes()
     {

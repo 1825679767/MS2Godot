@@ -1003,6 +1003,14 @@ public partial class LiveSession
     /// action takes the key.</summary>
     public void ClearFunctionCubePoll() => functionCubeAction.Clear();
 
+    /// <summary>SetEntityHighlight on the polled function cube (cell key, on): the field's outline of it
+    /// (<see cref="Ms2.Ui.FunctionCubeActionState.Highlight"/>).</summary>
+    public System.Action<int, bool> FunctionCubeHighlight
+    {
+        get => functionCubeAction.Highlight;
+        set => functionCubeAction.Highlight = value;
+    }
+
     /// <summary>FunctionCubeAction::vfunc_2 (@0x14095b280, actionkeyobject.cpp:2064-2089) -> CFunctionCubeObject::vfunc_8
     /// (@0x1412265d0, functioncubeobject.cpp:608-621): Space press on the polled function cube.</summary>
     public bool UseFunctionCube()
