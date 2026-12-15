@@ -124,6 +124,18 @@ public partial class DialogLayerOrderDriver : Node
         }
     }
 
+    /// <summary>The quest navigation's slot (its markers and the player's distance text follow world points) must come before every
+    /// window under the same parent: GitHub issue #151, the distance drew over the inventory. The client's own layer for it
+    /// (0x1f, uiquestnavigation.cpp:502) is over the windows (0x19); ours is the action guide's layer (9), under them.</summary>
+    void NavigationUnderWindows(string step, Node parent, params MovieDialog[] windows)
+    {
+        var slot = parent.GetNodeOrNull("uiquestnavigation");
+        if (slot == null) { Fail($"{step}: no uiquestnavigation slot under the dialogs' parent"); return; }
+        foreach (var d in windows)
+            if (slot.GetIndex() > d.GetIndex()) Fail($"{step}: the quest navigation slot (index {slot.GetIndex()}) is over {d.Host?.Id ?? d.Name} (index {d.GetIndex()})");
+        GD.Print($"dialog layer order: {step}: uiquestnavigation slot at index {slot.GetIndex()} of {parent.GetChildCount()}");
+    }
+
     /// <summary>A child's movie: the child itself, or the first movie in it (a slot or pane that holds one).</summary>
     static MovieDialog MovieIn(Node n)
     {
@@ -200,6 +212,7 @@ public partial class DialogLayerOrderDriver : Node
                 if (Get(hud, "gameMenuMovie") is not MovieDialog) Fail("the game menu did not open");
                 Sorted("opened", inv.GetParent());
                 SlotsAfterLowerDialogs("opened", inv.GetParent());
+                NavigationUnderWindows("opened", inv.GetParent(), inv, mail, enchant);
                 OverLowerHudMovies("opened", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
                 OverLowerHudMovies("opened", inv.GetParent(), ById(inv.GetParent(), "uimessengerdialog", "uieventwidgetdialog", "uiwhispernotifydialog"), "uimessengerdialog");
                 var w = FindWindow(inv.Player);
@@ -212,6 +225,7 @@ public partial class DialogLayerOrderDriver : Node
                 Order("after the mail send dialog was opened again", inv, mail, enchant);
                 Sorted("at the end", inv.GetParent());
                 SlotsAfterLowerDialogs("at the end", inv.GetParent());
+                NavigationUnderWindows("at the end", inv.GetParent(), inv, mail, enchant);
                 OverLowerHudMovies("at the end", inv.GetParent(), new[] { inv, mail, enchant }, "uiexpbar", "uiupperhuddialog", "uiupperhpbar", "uismartpush");
                 Finish("inventory, mail send and enchant kept in their layers");
                 return;

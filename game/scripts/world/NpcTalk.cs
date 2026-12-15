@@ -411,7 +411,7 @@ public sealed partial class NpcTalk : Node
     }
 
     /// <summary>TalkAction::vfunc_1's check (actionkeyobject.cpp:1385-1398) on the found npc, on the character's quest records.</summary>
-    bool HasTalk(NpcRow r) => QuestMarks(packs).HasTalk(r.Id, r.Kind, Scripts(packs).Find(r.Id) != null, QuestContext, Rules,
+    bool HasTalk(NpcRow r) => QuestMarks(packs).HasTalk(r.Id, r.Kind, Scripts(packs).HasNpcTalks(r.Id), QuestContext, Rules,
         hasQuestTalk ??= (quest, script) => QuestScripts(packs).Find(quest, script) != null);
     Func<int, int, bool> hasQuestTalk;
 
@@ -535,7 +535,7 @@ public sealed partial class NpcTalk : Node
         foreach (var n in (live != null ? live.TalkNpcs : npcs).OrderBy(x => x.ObjectId))
         {
             if (!n.Root.Visible || n.Row.Friendly == 0) continue;
-            if (!NpcMousePick.Picks(n.Row.Kind, Scripts(packs).Find(n.Row.Id) != null, QuestMark(n.Row.Id).State,
+            if (!NpcMousePick.Picks(n.Row.Kind, Scripts(packs).HasNpcTalks(n.Row.Id), QuestMark(n.Row.Id).State,
                     live != null && live.NpcHoldable(n.ObjectId), talkAllowed, holdAllowed)) continue;
             float half = n.Row.CapsuleHeight * 0.5f;
             var c = n.Position + new Vector3(0, half, 0);

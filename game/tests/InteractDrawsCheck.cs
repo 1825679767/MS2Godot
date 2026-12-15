@@ -92,7 +92,7 @@ public partial class InteractDrawsCheck : Node
         foreach (var (name, check) in new (string, Action)[]
                  {
                      ("drawn apart", CheckDrawnApart), ("no twin collision", CheckNoTwinCollision), ("collision", CheckCollisionSwap), ("fade", CheckFade), ("hidden at the load", CheckHiddenAtLoad),
-                     ("spawned chests", CheckSpawnedChests),
+                     ("spawned chests", CheckSpawnedChests), ("outline of every interact kind", CheckOutlineEveryKind),
                  })
         {
             try { check(); }
@@ -333,6 +333,44 @@ public partial class InteractDrawsCheck : Node
             b.State(o, 0);
         }
         GD.Print($"interact draws check: {xblock} {list.Count} fade targets through the fade in state 0, the swap, the fade in state 1 and state 2");
+    }
+
+    /// <summary>
+    /// The whole list: the highlight (CInteractObject::SetVisible's SetEntityHighlight, interactobject.cpp:485-494) outlines every
+    /// interact object kind that has a drawn model, not only the MS2InteractMesh and MS2InteractActor ones. On the fields that
+    /// hold the kinds (the ranking boards and guild posters, the telescopes, the UI objects, the meshes and gathering objects),
+    /// each registered object that is not a spawned actor gets outline copies when highlighted, and none once it is not.
+    /// </summary>
+    void CheckOutlineEveryKind()
+    {
+        var kinds = new SortedDictionary<int, int>();
+        foreach (var xblock in new[] { "02000001_tw_tria", "02000036_tw", "02000100_tw_kerningcity", "02000217_bf", "66100001_gd", "66100003_gd", "02000284_bf" })
+        {
+            var b = BuildField(xblock);
+            var cam = new Camera3D();
+            AddChild(cam);
+            b.Draws.OutlineParent = b.Fb.Visuals;
+            b.Draws.Outline = OutlinePass.Attach(this, cam);
+            b.Draws.OutlineOnlyDraws = b.Fb.InteractOutlineDraws;
+            int n = 0;
+            // an interact mesh whose asset A is empty draws nothing in state 0 (asset B shows in state 1): nothing to outline
+            foreach (var o in b.Live.All.Where(o => o.Entity != null && o.AssetType != 2 && b.Draws.Shown(o.Entity) != false))
+            {
+                int before = b.Draws.OutlineCopies;
+                b.Draws.Highlight(o, true);
+                int copies = b.Draws.OutlineCopies - before;
+                // the local player's copies (none here) come with the first outline; an object's own are its drawn instances
+                if (copies <= 0) fails.Add($"outline: {xblock} {o.Name} (kind {o.Kind}, flat {o.Entity.Flat?.Name}) has no outline copy when highlighted (state {o.State})");
+                b.Draws.Highlight(o, false);
+                if (b.Draws.OutlineCopies != before) fails.Add($"outline: {xblock} {o.Name} keeps outline copies after the highlight ends");
+                kinds[o.Kind] = kinds.GetValueOrDefault(o.Kind) + 1;
+                n++;
+            }
+            GD.Print($"interact draws check: {xblock} {n} interact objects outlined and cleared");
+        }
+        foreach (var kind in new[] { InteractObjectMessage.KindDisplayImage, InteractObjectMessage.KindGuildPoster })
+            if (!kinds.ContainsKey(kind)) fails.Add($"outline: no object of kind {kind} on the checked fields");
+        GD.Print("interact draws check: outlined kinds " + string.Join(", ", kinds.Select(kv => $"{kv.Key}x{kv.Value}")));
     }
 
     /// <summary>02000348_bf: an interact mesh hidden at the load, drawn once registered.</summary>

@@ -37,7 +37,7 @@ public sealed class CurrencyFeed(UiModel model)
         Pc.MeratWallet[0] = m.Meret; Pc.MeratWallet[1] = m.ExtraMeret; Pc.MeratWallet[2] = m.GameMeret; Pc.MeratWallet[3] = m.ExtraGameMeret;
         Pc.Merats = m.Meret + m.ExtraMeret + m.GameMeret + m.ExtraGameMeret;
         Spend(m.Delta, 0x2c6, 0x2d8, MeratNotice);
-        model.Notify(StatusEvent.Merat);
+        model.Notify(StatusEvent.Merat, m.Delta);
     }
 
     /// <summary>SetRedMeratBalance; the same shape with strings 0x2c8 and 0x2da and the red notice; status event 0xd.</summary>
@@ -89,7 +89,7 @@ public sealed class CurrencyFeed(UiModel model)
             string text = fmt == null ? "" : ClientFormat.Format(fmt, m.Delta.ToString());
             Line?.Invoke(text, TalkKind.Token);
         }
-        model.Notify(StatusEvent.TokenMoney);
+        model.Notify(StatusEvent.TokenMoney, m.Delta);
         TokenChanged?.Invoke();
         TokenMoneyNotice?.Invoke(m.Type, m.Delta);
         if (m.Overflow != 0)

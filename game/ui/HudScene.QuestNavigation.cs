@@ -46,8 +46,14 @@ public partial class HudScene
     Func<string, bool> questNavigationPropActive;
     const string QuestBeamArchive = "Resource/Model/Effect", QuestBeamEntry = "etc/eff_quest_navigation.nif";
 
+    // The client loads the markers into layer 0x1f (uiquestnavigation.cpp:502), over the windows (0x19), so the player's "38 m"
+    // drew across an open inventory (GitHub issue #151). Ours sits in the action guide's layer (9): under every window, over
+    // the field, and shown and hidden by the same layer switches as the layer it replaces (field layers, visible steps, talk,
+    // cut scene, beauty shop, mini games).
+    const int QuestNavigationLayer = Ms2.Ui.CommonDepth.ActionGuide;   // = QuestNavigationController.LoadLayer
+
     void QuestNavigationSlot(Control ui) =>
-        ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = Ms2.Ui.CommonDepth.HeadUpDisplay, MouseFilter = Control.MouseFilterEnum.Ignore });
+        ui.AddChild(questNavigationSlot = new DepthSlot { Name = "uiquestnavigation", Layer = QuestNavigationLayer, MouseFilter = Control.MouseFilterEnum.Ignore });
 
     /// <summary>The field is up: the navigator and the movie are made and every object of the field gets its marker.</summary>
     void OpenQuestNavigation(World.FieldContents fc)
@@ -401,6 +407,15 @@ public partial class HudScene
         if (questLogSide?.Log == null) OpenQuestLogIgnoringGuide();
         if (questLogSide == null) return false;
         questLogSide.OnCallback("onRegister", new object[] { (uint)questId, tracked });
+        return true;
+    }
+
+    /// <summary>For the live run: the quest guide's trace button of <paramref name="questId"/> pressed (onTrace), which selects the
+    /// quest in the navigator and so shows its ring and distance at the pc; false while the guide is not open.</summary>
+    public bool QuestTraceScripted(int questId, bool on)
+    {
+        if (questGuideSide == null) return false;
+        questGuideSide.OnCallback("onTrace", new object[] { (uint)questId, on });
         return true;
     }
 }

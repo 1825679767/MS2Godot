@@ -70,7 +70,7 @@ public class NpcTalkableTests
     }
 
     static bool HasTalk(Data d, NpcQuestMarks marks, int npc, Ctx ctx) =>
-        marks.HasTalk(npc, d.Npcs.Find(npc)?.Kind ?? 0, d.Scripts.Find(npc) != null, ctx, new QuestRules(d.Quests, ctx),
+        marks.HasTalk(npc, d.Npcs.Find(npc)?.Kind ?? 0, d.Scripts.HasNpcTalks(npc), ctx, new QuestRules(d.Quests, ctx),
             (q, s) => d.QuestScripts.Find(q, s) != null);
 
     /// <summary>The wizard tutorial's first quest (20002286) starts at an npc with no kind and no npc script: a new level 1
@@ -229,5 +229,64 @@ public class NpcTalkableTests
                                   $"complete checks {complete}, running quests whose start npc only the key reaches {keyOnly}, fails {fails.Count}");
         Assert.That(fails, Is.Empty, string.Join("; ", fails.Take(20)));
         Assert.That(start + complete, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// HasNpcTalks (talkscript.cpp:345) is the npc's s_npcTalks, which holds only its &lt;script&gt; talks: an npc whose file has a
+    /// &lt;select&gt; or &lt;job&gt; element and no &lt;script&gt; (the Wanted Boards, 1440 of the npc scripts) has nothing to say, so the
+    /// talk key (TalkAction::vfunc_1) and the mouse pick (mouseinteract.cpp:333) offer it nothing. Every npc of the script table: the key
+    /// talks to it exactly with a quest mark, a function kind or a &lt;script&gt; talk; the pick on a quest-less npc exactly with a kind or
+    /// a &lt;script&gt; talk.
+    /// </summary>
+    /// <summary>HasNpcTalks runs every frame near a friendly npc and per npc on each mouse pick: no allocation.</summary>
+    [Test]
+    [GameData]
+    public void HasNpcTalksAllocatesNothing()
+    {
+        var d = Load("MS2_DATA", "KR");
+        int npcId = d.Scripts.AllNpcs().First(n => n.Scripts.Count > 0).Id;
+        for (int i = 0; i < 2000; i++) d.Scripts.HasNpcTalks(npcId);      // past the jit's tiers
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 100; i++) d.Scripts.HasNpcTalks(npcId);
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.That(after - before, Is.LessThan(100), "100 calls (boxing the list's enumerator costs 40 bytes each)");
+    }
+
+    [DataCase("MS2_DATA", "KR")]
+    [DataCase("MS2_GMS2_DATA", "NA")]
+    [GameData]
+    public void NpcsWithoutScriptTalksAreOfferedNothing(string env, string locale)
+    {
+        var d = Load(env, locale);
+        var marks = new NpcQuestMarks(d.Quests);
+        var ctx = new Ctx();
+        var rules = new QuestRules(d.Quests, ctx);
+        var fails = new List<string>();
+        int mute = 0, checkedNpcs = 0;
+        foreach (var n in d.Scripts.AllNpcs())
+        {
+            var row = d.Npcs.Find(n.Id);
+            if (row == null) continue;
+            checkedNpcs++;
+            bool talks = n.Scripts.Any(NpcScriptTable.InNpcTalks);
+            if (d.Scripts.HasNpcTalks(n.Id) != talks) fails.Add($"HasNpcTalks {n.Id}");
+            bool marked = marks.Get(n.Id, ctx, rules, all: true).Icon != NpcQuestMarks.Mark.None.Icon;
+            bool key = HasTalk(d, marks, n.Id, ctx);
+            if (key != (marked || row.Kind != 0 || talks || marks.HasTalkScriptForNpc(n.Id, ctx, (q, sc) => d.QuestScripts.Find(q, sc) != null)))
+                fails.Add($"key {n.Id}");
+            bool pick = NpcMousePick.Picks(row.Kind, d.Scripts.HasNpcTalks(n.Id), 4, false, true, true);
+            if (pick != (row.Kind != 0 || talks)) fails.Add($"pick {n.Id}");
+            if (row.Kind == 0 && !talks && !marked)
+            {
+                mute++;
+                if (key || pick) fails.Add($"offered {n.Id}");
+            }
+        }
+        TestContext.Out.WriteLine($"{env}: npc scripts {checkedNpcs}, npcs with nothing to say {mute}, fails {fails.Count}");
+        Assert.That(fails, Is.Empty, string.Join("; ", fails.Take(20)));
+        Assert.That(mute, Is.GreaterThan(0));
+        foreach (int board in new[] { 11000343, 11000344, 11000346, 11000347 })
+            if (d.Npcs.Find(board) != null)
+                Assert.That(HasTalk(d, marks, board, ctx), Is.False, $"Dark Wind Wanted Board {board} has only a select talk");
     }
 }

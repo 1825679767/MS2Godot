@@ -277,6 +277,16 @@ public sealed partial class FieldBuilder
     /// <summary>The drawn instances (no shadow-only ones) of every ugc banner entity at their load transform, which the
     /// RegistUgcAction highlight outlines (HighlightUgcEntity, actionkeyobject.cpp:1801-1806).</summary>
     public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index, Transform3D Xf)>> BannerOutlineDraws = new();
+    /// <summary>The drawn instances (no shadow-only ones) of every interact object entity that has neither the MS2InteractMesh nor the
+    /// MS2InteractActor mixin (the telescopes, the UI objects, the ranking boards, the guild posters: kinds 2, 3, 5, 7), at their
+    /// load transform. Nothing hides them; CInteractObject::SetVisible's highlight (SetEntityHighlight, util.cpp:1426-1435) walks
+    /// their scene graph like any other interact object's, so world/FieldInteractDraws outlines these.</summary>
+    public readonly Dictionary<FieldEntity, List<(MultiMesh Mm, int Index, Transform3D Xf)>> InteractOutlineDraws = new();
+
+    /// <summary>An interact object entity whose draws only <see cref="InteractOutlineDraws"/> holds (no state hides them).</summary>
+    public static bool OutlineOnlyInteract(FieldEntity e) =>
+        Ms2.Ui.LiveInteractObjects.IsInteractEntity(e) && !e.HasMixin("MS2InteractMesh") && !e.HasMixin("MS2InteractActor");
+
     /// <summary>The colliders of every ugc banner entity: its own body, whose group SetVisible switches (5 hidden, its
     /// PropCollisionGroup shown; FUN_140b60e40, unit_140b602f0_gamerankingitemtail.cpp:109-121).</summary>
     public readonly Dictionary<FieldEntity, TriggerCollider> BannerColliders = new();
@@ -398,6 +408,11 @@ public sealed partial class FieldBuilder
     void AddFadeDraw(FieldEntity e, MultiMesh mm, int index, in Transform3D xf, ModelMesh mesh, Node3D parent, bool notReceiving, uint lightOff)
     {
         AddTriggerDraw(e, mm, index, xf);
+        if (OutlineOnlyInteract(e))
+        {
+            if (!InteractOutlineDraws.TryGetValue(e, out var outline)) InteractOutlineDraws[e] = outline = new List<(MultiMesh, int, Transform3D)>();
+            outline.Add((mm, index, xf));
+        }
         if (Ms2.Ui.InteractDisplayRanking.IsBoard(e)
             && string.Equals(mesh?.FileName, e.Get(Ms2.Ui.InteractDisplayRanking.DecalMeshProperty), StringComparison.Ordinal))
             boardDecalOf[mm] = e;

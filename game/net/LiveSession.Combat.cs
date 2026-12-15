@@ -756,6 +756,13 @@ public partial class LiveSession
                 Check($"quest {id} tracked {live.Quests.Get(id)?.Tracked} (wanted {on})", live.Quests.Get(id) is { } t && t.Tracked == on);
                 continue;
             }
+            if (step.StartsWith("trace:"))      // trace:<quest id>:<0|1>: the quest guide's trace button (onTrace), which puts the quest's ring and distance at the pc
+            {
+                var parts = step[6..].Split(':');
+                Check($"quest {parts[0]} trace {parts[1]} was asked", hud.QuestTraceScripted(int.Parse(parts[0]), parts[1] == "1"));
+                await frames(60);
+                continue;
+            }
             if (step.StartsWith("giveup:"))      // giveup:<quest id>: the quest log's give-up as its message box sends it (Quest 6, uiquestdialog.cpp:1813 and :1826), then until the server's answer
             {
                 int id = int.Parse(step[7..]);
