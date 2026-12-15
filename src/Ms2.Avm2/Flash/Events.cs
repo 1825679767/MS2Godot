@@ -3,8 +3,22 @@ namespace Ms2.Avm2.Flash;
 [AsClass("flash.events.EventDispatcher")]
 public class AsEventDispatcher : AsObject
 {
-    sealed class Listener { public AsFunction F; public int Priority; }
-    Dictionary<string, List<Listener>> bubble, capture;
+    /// <summary>One listener: its event type and phase (capture or not), in the order the phase's listeners are called.</summary>
+    struct Listener { public string Type; public AsFunction F; public int Priority; public bool Capture; }
+
+    // every listener of both phases in one array: an object keeps one or two, and per type and phase a map of lists made
+    // a dictionary, a list and a listener object for each (some 0.4 KB per listener, GitHub issue #12)
+    Listener[] listeners;
+    int listenerCount;
+
+    bool Is(int i, string type, bool useCapture) => listeners[i].Capture == useCapture && string.Equals(listeners[i].Type, type, StringComparison.Ordinal);
+
+    /// <summary>Whether the object has a listener of <paramref name="type"/> in that phase.</summary>
+    bool Has(string type, bool useCapture)
+    {
+        for (int i = 0; i < listenerCount; i++) if (Is(i, type, useCapture)) return true;
+        return false;
+    }
     AsObject target;
 
     [AsCtor] void Ctor(object[] a) { target = a.Length > 0 ? a[0] as AsObject : null; }
@@ -17,29 +31,48 @@ public class AsEventDispatcher : AsObject
     [As] public void addEventListener(string type, AsFunction listener, bool useCapture = false, int priority = 0, bool useWeakReference = false)
     {
         if (type == null || listener == null) return;
-        var map = useCapture ? (capture ??= new()) : (bubble ??= new());
-        if (!map.TryGetValue(type, out var l)) map[type] = l = new();
-        // higher priority first, then in the order added: the new one goes after every listener of its priority or above
-        int at = l.Count;
-        for (int i = l.Count - 1; i >= 0; i--)
+        // higher priority first, then in the order added: the new one goes before the first listener of its type and phase
+        // with a lower priority, else after every listener
+        int at = listenerCount;
+        for (int i = listenerCount - 1; i >= 0; i--)
         {
-            if (Rt.StrictEquals(l[i].F, listener)) return;
-            if (l[i].Priority < priority) at = i;
+            if (!Is(i, type, useCapture)) continue;
+            if (Rt.StrictEquals(listeners[i].F, listener)) return;
+            if (listeners[i].Priority < priority) at = i;
         }
-        l.Insert(at, new Listener { F = listener, Priority = priority });
+        if (listeners == null) listeners = new Listener[2];
+        else if (listenerCount == listeners.Length) Array.Resize(ref listeners, listenerCount * 2);
+        Array.Copy(listeners, at, listeners, at + 1, listenerCount - at);
+        listeners[at] = new Listener { Type = type, F = listener, Priority = priority, Capture = useCapture };
+        listenerCount++;
         if (BroadcastTypes.Contains(type)) RT.Player?.Broadcast(type, this, true);
     }
 
     [As] public void removeEventListener(string type, AsFunction listener, bool useCapture = false)
     {
-        var map = useCapture ? capture : bubble;
-        if (type == null || map == null || !map.TryGetValue(type, out var l)) return;
-        l.RemoveAll(x => Rt.StrictEquals(x.F, listener));
-        if (l.Count == 0) map.Remove(type);
+        if (type == null || !Has(type, useCapture)) return;
+        int n = 0;
+        for (int i = 0; i < listenerCount; i++)
+            if (!Is(i, type, useCapture) || !Rt.StrictEquals(listeners[i].F, listener)) listeners[n++] = listeners[i];
+        Array.Clear(listeners, n, listenerCount - n);
+        listenerCount = n;
         if (BroadcastTypes.Contains(type) && !hasEventListener(type)) RT.Player?.Broadcast(type, this, false);
     }
 
-    [As] public bool hasEventListener(string type) => (bubble?.ContainsKey(type ?? "") ?? false) || (capture?.ContainsKey(type ?? "") ?? false);
+    [As] public bool hasEventListener(string type)
+    {
+        for (int i = 0; i < listenerCount; i++) if (string.Equals(listeners[i].Type, type ?? "", StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    /// <summary>How many listeners of <paramref name="type"/> the object holds in that phase (tests: a listener added
+    /// again and again must not pile up).</summary>
+    internal int ListenerCount(string type, bool useCapture = false)
+    {
+        int n = 0;
+        for (int i = 0; i < listenerCount; i++) if (Is(i, type, useCapture)) n++;
+        return n;
+    }
 
     /// <summary>
     /// Every listener of this object goes (Loader::unloadAndStop's ForceShutdown drops the loaded content's listeners,
@@ -49,14 +82,10 @@ public class AsEventDispatcher : AsObject
     {
         // both phases' kinds: an enterFrame added with useCapture is a broadcast listener too (addEventListener), and the
         // player kept the object (and ran its broadcasts) after its listeners went
-        if (bubble != null)
-            foreach (var k in bubble.Keys)
-                if (BroadcastTypes.Contains(k)) RT.Player?.Broadcast(k, this, false);
-        if (capture != null)
-            foreach (var k in capture.Keys)
-                if (BroadcastTypes.Contains(k)) RT.Player?.Broadcast(k, this, false);
-        bubble?.Clear();
-        capture?.Clear();
+        for (int i = 0; i < listenerCount; i++)
+            if (BroadcastTypes.Contains(listeners[i].Type)) RT.Player?.Broadcast(listeners[i].Type, this, false);
+        if (listeners != null) Array.Clear(listeners, 0, listenerCount);
+        listenerCount = 0;
     }
 
     [As] public bool willTrigger(string type)
@@ -130,8 +159,7 @@ public class AsEventDispatcher : AsObject
     /// OutputAndIgnoreException, rv = false, break); false then, and the dispatch stops. dispatchEvent itself does not throw it.</summary>
     internal bool Fire(AsEvent e, bool useCapture)
     {
-        var map = useCapture ? capture : bubble;
-        if (map == null || !map.TryGetValue(e.type, out var l) || l.Count == 0) return true;
+        if (!Has(e.type, useCapture)) return true;
         // a listener that dispatches its own event type on the same object again (SkillSlot.handleMousePress re-dispatches a
         // bubbling MOUSE_DOWN that bubbles back to itself) recurses until the VM's 128 frame limit throws Error #1023 in a
         // listener, output and ignored here; every level costs a dispatch and the error's stack. This object's nested calls
@@ -146,35 +174,36 @@ public class AsEventDispatcher : AsObject
         }
         e.CurrentTarget = target ?? this;
         // the listeners as they are now, in a pooled copy (one added or removed by a listener does not change this dispatch)
-        int n = l.Count;
-        var ls = System.Buffers.ArrayPool<Listener>.Shared.Rent(n);
-        for (int i = 0; i < n; i++) ls[i] = l[i];   // per element: a bulk copy card-marks the whole range of the pooled (old) array
+        int n = 0;
+        for (int i = 0; i < listenerCount; i++) if (Is(i, e.type, useCapture)) n++;
+        var ls = System.Buffers.ArrayPool<AsFunction>.Shared.Rent(n);
+        for (int i = 0, k = 0; k < n; i++) if (Is(i, e.type, useCapture)) ls[k++] = listeners[i].F;
         firing.Add((this, e.type, useCapture));
         try
         {
             for (int i = 0; i < n; i++)
             {
                 if (e.StoppedNow) break;
-                try { ls[i].F.Call1(null, e); }
+                try { ls[i].Call1(null, e); }
                 catch (AsThrow t) { RT.OutputError("listener", e.type, t); return false; }
             }
         }
-        finally { firing.RemoveAt(firing.Count - 1); Array.Clear(ls, 0, n); System.Buffers.ArrayPool<Listener>.Shared.Return(ls); }
+        finally { firing.RemoveAt(firing.Count - 1); Array.Clear(ls, 0, n); System.Buffers.ArrayPool<AsFunction>.Shared.Return(ls); }
         return true;
     }
 
     /// <summary>
     /// Whether an event of <paramref name="type"/> dispatched from here calls any listener: an ancestor's capture listener,
-    /// this object's own (target phase, the bubble map) or, for a bubbling event, an ancestor's bubble listener (the phases of
+    /// this object's own (target phase, its bubble listeners) or, for a bubbling event, an ancestor's bubble listener (the phases of
     /// <see cref="Dispatch"/>). willTrigger also counts the ancestors' bubble listeners of an event that does not bubble,
-    /// which never hear it: a clip whose own addedToStage listener is in the bubble map would make an event for every child
+    /// which never hear it: a clip whose own addedToStage listener is a bubble one would make an event for every child
     /// a timeline places under it. With no listener called, no listener can add one during the dispatch either.
     /// </summary>
     internal bool Reaches(string type, bool bubbles)
     {
-        if (bubble != null && bubble.ContainsKey(type)) return true;
+        if (Has(type, false)) return true;
         for (var p = (this as AsDisplayObject)?.Parent; p != null; p = p.Parent)
-            if (p.capture != null && p.capture.ContainsKey(type) || bubbles && p.bubble != null && p.bubble.ContainsKey(type)) return true;
+            if (p.Has(type, true) || bubbles && p.Has(type, false)) return true;
         return false;
     }
 

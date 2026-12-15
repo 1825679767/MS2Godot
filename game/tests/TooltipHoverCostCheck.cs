@@ -55,6 +55,35 @@ public partial class TooltipHoverCostCheck : Node
         }
         for (int i = 0; i < 10; i++) await Frame();
 
+        // MS2_HOVER_SHOTS=<dir>: instead of the measure, saves the screen with three gear tooltips (gear_<id>.png) and one
+        // compare pair (compare_<id>_<id>.png), each shown as a hover does, at the same place (a same-camera before/after)
+        if (System.Environment.GetEnvironmentVariable("MS2_HOVER_SHOTS") is { Length: > 0 } shots)
+        {
+            async System.Threading.Tasks.Task Shot(object data, string name)
+            {
+                UiHost.Tooltips.Call("createTooltip", new object[] { 50, data, rect });
+                for (int i = 0; i < 8; i++) await Frame();
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng($"{shots}/{name}.png");
+                UiHost.Tooltips.Call("destroyTooltip", new object[] { 50 });
+                for (int i = 0; i < 4; i++) await Frame();
+            }
+            foreach (int i in new[] { 0, items.Count / 3, 2 * items.Count / 3 })
+            {
+                var tip = new ItemTooltip(model, 0x80) { Localize = k => k };
+                if (tip.Fill(items[i])) await Shot(tip.Data, $"gear_{items[i].ItemId}");
+            }
+            // the pair Data(i) builds: items[(i + 1) % Count] against items[i]
+            if (items.Count >= 2)
+            {
+                int c = 4 % items.Count;
+                await Shot(Data(c), $"compare_{items[(c + 1) % items.Count].ItemId}_{items[c].ItemId}");
+            }
+            GD.Print($"tooltip hover cost: shots in {shots}");
+            GetTree().Quit(0);
+            return;
+        }
+
         int nextId = 100;
         double f = 1000.0 / Stopwatch.Frequency;
         // every frame: the last frame's process time (read at the start of the next one), bytes and the call time

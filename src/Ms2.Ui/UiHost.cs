@@ -580,9 +580,29 @@ public sealed class UiHost
         byte by => Rt.Box(by),
         float f => Rt.Num(f),
         double d => Rt.Num(d),
-        IDictionary<string, object> dict => Obj(dict.Select(kv => (kv.Key, kv.Value)).ToArray()),
-        Func<object[], object> fn => new AsPlainFunction(RT, new NativeMethod("host function", (s, a) => ToAs(fn(a)))),
-        IEnumerable e => new AsArray(RT, e.Cast<object>().Select(ToAs).ToList()),
+        IDictionary<string, object> dict => ObjOf(dict),
+        Func<object[], object> fn => Function(fn),
+        IEnumerable e => ArrayOf(e),
         _ => v,
     };
+
+    // the cases that allocate live in their own methods: a lambda in the switch made its closure on every call (any value)
+
+    AsObject ObjOf(IDictionary<string, object> dict)
+    {
+        var o = new AsObject(RT.ObjectClass);
+        o.ReserveDynamic(dict.Count);
+        foreach (var kv in dict) o.SetDynamic(kv.Key, ToAs(kv.Value));
+        return o;
+    }
+
+    AsPlainFunction Function(Func<object[], object> fn) => new(RT, new NativeMethod("host function", (s, a) => ToAs(fn(a))));
+
+    AsArray ArrayOf(IEnumerable e)
+    {
+        var a = new AsArray(RT);
+        if (e is ICollection c) a.Items.Capacity = c.Count;
+        foreach (var x in e) a.Items.Add(ToAs(x));
+        return a;
+    }
 }

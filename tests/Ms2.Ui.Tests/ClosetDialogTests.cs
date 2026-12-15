@@ -416,15 +416,7 @@ public class ClosetDialogTests
         var e = Open();
         var inputKey = e.Host.Child("m_inputKey") as AsEventDispatcher;
         Assert.That(inputKey, Is.Not.Null);
-        var bubbleField = typeof(AsEventDispatcher).GetField("bubble", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        Assert.That(bubbleField, Is.Not.Null);
-
-        int FocusOutCount()
-        {
-            var dict = bubbleField.GetValue(inputKey) as System.Collections.IDictionary;
-            if (dict == null || !dict.Contains("focusOut")) return 0;
-            return ((System.Collections.ICollection)dict["focusOut"]!).Count;
-        }
+        int FocusOutCount() => inputKey.ListenerCount("focusOut");
 
         int initial = FocusOutCount();
         Assert.That(initial, Is.GreaterThanOrEqualTo(1), "focusOut bound once in OnLoadComplete");

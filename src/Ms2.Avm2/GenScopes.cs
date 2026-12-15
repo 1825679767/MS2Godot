@@ -49,7 +49,7 @@ public static partial class Gen
         }
         if (i == np + 1)
         {
-            if (info.NeedRest) return new AsArray(ctx.Rt, args.Length > np ? args[np..] : Array.Empty<object>());
+            if (info.NeedRest) return AsArray.Of(ctx.Rt, args.AsSpan(Math.Min(np, args.Length)));
             if ((info.Flags & 1) != 0) return new AsArray(ctx.Rt, args);
         }
         return Rt.Undef;

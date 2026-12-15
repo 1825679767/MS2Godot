@@ -109,6 +109,45 @@ public class NativeCallAllocTests
         Assert.That(bytes, Is.EqualTo(0), "the left-out arguments come from the defaults read once, not a new argument array");
     }
 
+    /// <summary>
+    /// A call of three arguments passes them in an array reused per call depth (a member's caller coerces them into the
+    /// member's parameters and keeps none): it made a new array of three per call (32 B; tooltip hovers, GitHub issue #12).
+    /// </summary>
+    [Test]
+    public void ThreeArgumentMethodCallAllocatesNothing()
+    {
+        var (rt, p) = Probe();
+        var m = Name.Public("plus");
+        object one = Rt.Box(1), two = Rt.Box(2), yes = Rt.Box(true);
+        Assert.That(rt.CallProperty3(p, m, one, two, yes), Is.EqualTo(6));
+        long bytes = Alloc.Least(() => { for (int i = 0; i < N; i++) rt.CallProperty3(p, m, one, two, yes); });
+        TestContext.WriteLine($"three arguments: {bytes / (double)N:F1} B per call");
+        Assert.That(bytes, Is.EqualTo(0));
+    }
+
+    /// <summary>An object whose number value runs a call (as a class's valueOf does).</summary>
+    sealed class CallingValue : AsObject
+    {
+        public CallingValue(AsClass c) : base(c) { }
+        public Func<object> OnValue;
+        public override object ToPrimitive(bool numberHint) => OnValue();
+    }
+
+    /// <summary>A three-argument call made while another one coerces its arguments (a valueOf that calls the same member)
+    /// takes the next depth's array: the outer call still has its own second and third arguments.</summary>
+    [Test]
+    public void AThreeArgumentCallInsideAnotherKeepsItsArguments()
+    {
+        var (rt, p) = Probe();
+        var m = Name.Public("plus");
+        int inner = 0;
+        var a = new CallingValue(rt.ObjectClass);
+        a.OnValue = () => { inner = (int)rt.CallProperty3(p, m, Rt.Box(100), Rt.Box(200), Rt.Box(false)); return Rt.Box(1); };
+        Assert.That(rt.CallProperty3(p, m, a, Rt.Box(2), Rt.Box(true)), Is.EqualTo(6), "2 * (1 + 2)");
+        Assert.That(inner, Is.EqualTo(300));
+        Assert.That(rt.CallProperty3(p, m, Rt.Box(1), Rt.Box(2), Rt.Box(true)), Is.EqualTo(6), "the arrays are clear after the calls");
+    }
+
     [Test]
     public void NativeListenerCallAllocatesNothing()
     {

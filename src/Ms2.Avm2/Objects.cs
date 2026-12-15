@@ -23,8 +23,13 @@ public sealed class NativeMethod : MethodImpl
     readonly Func<object, object, object> fn1;
     /// <summary>The same call for exactly two arguments, without an array (null: <see cref="Invoke2"/> makes one).</summary>
     readonly Func<object, object, object, object> fn2;
-    public NativeMethod(string name, Func<object, object[], object> fn, Func<object, object, object> fn1 = null, Func<object, object, object, object> fn2 = null)
-    { Name = name; this.fn = fn; this.fn1 = fn1; this.fn2 = fn2; }
+    /// <summary>Whether <see cref="fn"/> only reads its argument array while it runs (a flash class member's caller, which
+    /// coerces the values into the member's own parameters): three arguments then go in a reused array.</summary>
+    readonly bool keepsNoArgs;
+    [ThreadStatic] static object[][] threes;
+    [ThreadStatic] static int threeDepth;
+    public NativeMethod(string name, Func<object, object[], object> fn, Func<object, object, object> fn1 = null, Func<object, object, object, object> fn2 = null, bool keepsNoArgs = false)
+    { Name = name; this.fn = fn; this.fn1 = fn1; this.fn2 = fn2; this.keepsNoArgs = keepsNoArgs; }
     /// <summary>Sees every native call on this thread before it runs (the equivalence tests trace the interpreter and the
     /// compiled code; per thread, so a test's observer never sees another thread's movies).</summary>
     [ThreadStatic] public static Action<NativeMethod, object, object[]> Observer;
@@ -37,6 +42,19 @@ public sealed class NativeMethod : MethodImpl
         fn1 != null && Observer == null ? fn1(self, arg) : Invoke(self, new[] { arg });
     public override object Invoke2(object self, object a0, object a1) =>
         fn2 != null && Observer == null ? fn2(self, a0, a1) : Invoke(self, new[] { a0, a1 });
+    /// <summary><see cref="Invoke2"/> with three arguments: a reused array per call depth when the call keeps none
+    /// (an observer sees a new one, as it may keep it).</summary>
+    public override object Invoke3(object self, object a0, object a1, object a2)
+    {
+        if (!keepsNoArgs || Observer != null) return Invoke(self, new[] { a0, a1, a2 });
+        int d = threeDepth;
+        threes ??= new object[8][];
+        if (d == threes.Length) Array.Resize(ref threes, d * 2);
+        var a = threes[d] ??= new object[3];
+        a[0] = a0; a[1] = a1; a[2] = a2; threeDepth = d + 1;
+        try { return fn(self, a); }
+        finally { a[0] = null; a[1] = null; a[2] = null; threeDepth = d; }
+    }
 }
 
 /// <summary>Any AS3 object: traits of its class (slots, methods, accessors), dynamic properties and the prototype chain.</summary>
@@ -56,8 +74,9 @@ public class AsObject
     Dictionary<string, int> dynIndex;
     const int DynIndexMin = 8;
     int dynVersion;                          // bumped when a dynamic key is added or deleted (for-in key lists)
-    // the method closures made of this object, kept so one method gives the same closure each time: an AsMethodClosure[]
-    // read in order (most objects make one to a few, and a Dictionary per object was 3 arrays), a Dictionary past ClosureListMax
+    // the method closures made of this object, kept so one method gives the same closure each time: the one closure itself
+    // (most display objects make one, their listener), an AsMethodClosure[] read in order for a few (a Dictionary per object
+    // was 3 arrays), a Dictionary past ClosureListMax
     object closures;
     const int ClosureListMax = 8;
 
@@ -155,11 +174,16 @@ public class AsObject
             if (!d.TryGetValue(m, out var c)) d[m] = c = new AsMethodClosure(Class?.Runtime, this, m);
             return c;
         }
+        if (closures is AsMethodClosure one)
+        {
+            if (one.Method == m) return one;
+            closures = new AsMethodClosure[2] { one, null };
+        }
+        else if (closures == null) return (AsMethodClosure)(closures = new AsMethodClosure(Class?.Runtime, this, m));
         var l = (AsMethodClosure[])closures;
         int n = 0;
-        if (l != null)
-            for (; n < l.Length && l[n] != null; n++)
-                if (l[n].Method == m) return l[n];
+        for (; n < l.Length && l[n] != null; n++)
+            if (l[n].Method == m) return l[n];
         var made = new AsMethodClosure(Class?.Runtime, this, m);
         if (n == ClosureListMax)
         {
@@ -169,7 +193,7 @@ public class AsObject
             closures = big;
             return made;
         }
-        if (l == null || n == l.Length) { Array.Resize(ref l, l == null ? 2 : Math.Min(l.Length * 2, ClosureListMax)); closures = l; }
+        if (n == l.Length) { Array.Resize(ref l, Math.Min(l.Length * 2, ClosureListMax)); closures = l; }
         l[n] = made;
         return made;
     }

@@ -788,16 +788,20 @@ public sealed class Timeline
 {
     public int Frames;
     /// <summary>Read once per layout timeline and shared by every clip of it: never changed.</summary>
-    public List<(int Frame, string Name)> Labels = new();
+    public List<(int Frame, string Name)> Labels;
     /// <summary>Read once per layout timeline and shared by every clip of it: never changed.</summary>
-    public List<JsonObject> Placements = new();
+    public List<JsonObject> Placements;
     public SymbolScope Scope;
+
+    public Timeline() { Labels = new(); Placements = new(); }
+
+    // a layout timeline's clip takes the shared lists (field initializers made two lists per clip only to drop them)
+    Timeline(SymbolScope scope, Parts r) { Scope = scope; Frames = r.Frames; Labels = r.Labels; Placements = r.Placements; Tracks = r.Tracks; }
 
     public static Timeline From(JsonObject tl, SymbolScope scope)
     {
         if (tl == null) return new Timeline { Scope = scope, Frames = 1 };
-        var r = ReadCache.GetValue(tl, Read);
-        return new Timeline { Scope = scope, Frames = r.Frames, Labels = r.Labels, Placements = r.Placements, Tracks = r.Tracks };
+        return new Timeline(scope, ReadCache.GetValue(tl, Read));
     }
 
     // each clip of a symbol used to copy the labels and placements into new lists (7 MB of a 26 s tooltip hover sweep)

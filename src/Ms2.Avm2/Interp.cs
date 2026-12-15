@@ -76,7 +76,7 @@ public static class Interp
             var pt = ctx.TypeNameAt(info.ParamTypes[i]);
             locals[i + 1] = pt == null ? v : rt.CoerceTo(pt, v);
         }
-        if (info.NeedRest) locals[np + 1] = new AsArray(rt, args.Length > np ? args[np..] : Array.Empty<object>());
+        if (info.NeedRest) locals[np + 1] = AsArray.Of(rt, args.AsSpan(Math.Min(np, args.Length)));
         else if ((info.Flags & 1) != 0) locals[np + 1] = new AsArray(rt, args);
 
         var stack = new object[body.MaxStack + 4];
@@ -276,7 +276,7 @@ public static class Interp
                         {
                             var a = Args(B[at]); var nm = RName(A[at], out var key, out var hk); var obj = Pop();
                             var c = rt.GetProperty(obj, nm, key, hk);
-                            Push(rt.Construct(c, a, Qual(nm)));
+                            Push(c is AsClass or AsFunction ? rt.Construct(c, a) : rt.Construct(c, a, Qual(nm)));
                             break;
                         }
                         case 0x53: // applytype

@@ -182,8 +182,12 @@ public static partial class Gen
         return new AsObject { Class = m.Ctx.Rt.ObjectClass, Traits = t, Slots = t.NewSlots() };
     }
 
-    public static object ConstructProp(Runtime rt, object obj, in Name nm, object key, bool hasKey, object[] a) =>
-        rt.Construct(rt.GetProperty(obj, nm, key, hasKey), a, Interp.Qual(nm));
+    public static object ConstructProp(Runtime rt, object obj, in Name nm, object key, bool hasKey, object[] a)
+    {
+        var c = rt.GetProperty(obj, nm, key, hasKey);
+        // the name is only for the error: made when the value is not a constructor
+        return c is AsClass or AsFunction ? rt.Construct(c, a) : rt.Construct(c, a, Interp.Qual(nm));
+    }
 
     public static void ConstructSuper(AbcMethod m, object obj, object[] a) => m.Declaring?.Super?.Ctor?.Invoke(obj, a);
 

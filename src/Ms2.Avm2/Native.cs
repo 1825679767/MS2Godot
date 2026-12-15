@@ -93,7 +93,7 @@ public sealed partial class Runtime
                 c.Ctor = new NativeMethod(at.Name + "/ctor", (self, a) =>
                 {
                     CheckSelf(t, self, at.Name);
-                    try { (ctor ??= NativeCall.Of(m)).Call(self, new object[] { a }); }
+                    try { (ctor ??= NativeCall.Of(m)).Call1(self, a); }
                     catch (Exception e) when (e is not TargetInvocationException) { throw new TargetInvocationException(e); }
                     return Rt.Undef;
                 });
@@ -101,7 +101,7 @@ public sealed partial class Runtime
             }
             if (asAt == null || mi.IsSpecialName) continue;
             var name = asAt.Name ?? mi.Name;
-            var impl = new NativeMethod(at.Name + "/" + name, Caller(t, sig, at.Name, out var one), one);
+            var impl = new NativeMethod(at.Name + "/" + name, Caller(t, sig, at.Name, out var one), one, keepsNoArgs: true);
             var table = mi.IsStatic ? c.Traits : c.InstanceTraits;
             table.Set(new Binding { Ns = Ns.Public, Local = name, Kind = BindingKind.Method, Method = impl });
         }

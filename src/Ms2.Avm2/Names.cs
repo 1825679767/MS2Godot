@@ -162,8 +162,11 @@ public sealed class TraitTable
         return slots;
     }
 
+    /// <summary>A new object's slots, set to their defaults. A table of no slots gives the one shared empty array (no
+    /// write can reach it; <see cref="GrowSlots"/> makes a new one).</summary>
     public object[] NewSlots()
     {
+        if (SlotCount == 0) return Array.Empty<object>();
         var s = new object[SlotCount];
         for (int i = 0; i < SlotCount; i++) s[i] = i < SlotDefaults.Count ? SlotDefaults[i] : Rt.Undef;
         return s;
