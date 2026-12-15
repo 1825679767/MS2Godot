@@ -149,6 +149,37 @@ public class PhysXChainTests
         TestContext.Out.WriteLine($"{nifs} pony hair nifs, {joints} joints, no anchor extra data");
     }
 
+    /// <summary>Every worn joint of the data projects with NX_JPM_POINT_MINDIST; the hair and tail chains carry their own
+    /// distance and angle (the short pigtail's three joints 2 / 0.02, 5 / 0.05, 10 / 5), the capes 0 / 0.</summary>
+    [Test]
+    [GameData]
+    public void WornJointsCarryTheirOwnProjection()
+    {
+        var (packs, spec) = NifEnv.Open();
+        int joints = 0, thresholds = 0;
+        foreach (var entry in packs.List(ItemArchive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
+        {
+            var bytes = packs.Read(ItemArchive, entry);
+            if (bytes.AsSpan().IndexOf("NiPhysXD6JointDesc"u8) < 0) continue;
+            var nif = NifFile.Load(spec, bytes);
+            var chain = PhysXChain.Read(nif, ModelData.Load(nif));
+            if (chain == null) continue;
+            foreach (var b in chain.Bodies.Where(b => !b.Kinematic))
+            {
+                joints++;
+                Assert.That(b.ProjectionMode, Is.EqualTo(1), entry);
+                if (b.ProjectionDistance != 0 || b.ProjectionAngle != 0) thresholds++;
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {joints} worn joints, {thresholds} with a projection distance or angle");
+        Assert.That(thresholds, Is.InRange(200, 300));
+        var (_, pig) = Load(packs, spec, "00200028_m_shortpigtailhair_p_a.nif");
+        Assert.That(pig.Bodies.Where(b => !b.Kinematic).Select(b => (MathF.Round(b.ProjectionDistance, 3), MathF.Round(b.ProjectionAngle, 3))),
+            Is.EquivalentTo(new[] { (2f, 0.02f), (5f, 0.05f), (10f, 5f) }));
+        var (_, cape) = Load(packs, spec, "11800018_m_mtknightmantle.nif");
+        Assert.That(cape.Bodies.Where(b => !b.Kinematic).All(b => b.ProjectionDistance == 0 && b.ProjectionAngle == 0));
+    }
+
     /// <summary>The snapshot's actor poses and the nodes agree: reset on the rest kinematic nodes, every dynamic node sits at its
     /// rest origin and rotation, on every item chain of the data.</summary>
     [Test]
@@ -299,8 +330,10 @@ public class PhysXChainTests
         var y = Settle(Vector3.Transform(Vector3.UnitY, frame0) * -PhysXChainSim.ItemSceneGravity);
         TestContext.Out.WriteLine($"{DataSets.Name}: gravity along z: {z.TowardY:F1} toward y, {z.TowardZ:F1} toward z; along y: {y.TowardY:F1} toward y, {y.TowardZ:F1} toward z");
         Assert.That(z.TowardZ, Is.GreaterThan(45f), "swing 1 is free: the hinge swings toward z");
-        Assert.That(z.TowardY, Is.LessThan(1f), "swing 2 is locked: nothing toward y");
-        Assert.That(y.TowardY, Is.LessThan(1f), "gravity along y: the locked side holds");
+        // the hinge's joint projects with an angle (0.02 or 0.05 rad), which PhysX leaves alone on the locked side
+        float slack = chain.Bodies[hinge].ProjectionAngle * 180 / MathF.PI + 0.1f;
+        Assert.That(z.TowardY, Is.LessThan(slack), "swing 2 is locked: nothing toward y past the projection angle");
+        Assert.That(y.TowardY, Is.LessThan(slack), "gravity along y: the locked side holds");
     }
 
     /// <summary>Only an entity whose flat model contains PhysXProp gets its nif's PhysX prop (PropService::HandleSceneGraphAddedMessage
@@ -496,6 +529,84 @@ public class PhysXChainTests
         const float physX = 2.933f;
         TestContext.Out.WriteLine($"tip x {sim.Tip(1).X:F3}, PhysX {physX}");
         Assert.That(sim.Tip(1).X, Is.EqualTo(physX).Within(physX * 0.02f));
+    }
+
+    /// <summary>A 40-unit rod on a root swung in a circle, its joint projected with a distance of 2: PhysX leaves the joint
+    /// point's error under the distance alone (NX_JPM_POINT_MINDIST), so the pivot comes off the root's anchor, never more
+    /// than 2, and once the root stops the point block pulls it back. With 0 the pivot stays on the anchor.</summary>
+    [Test]
+    public void AProjectionDistanceLeavesASmallJointErrorAlone()
+    {
+        static (float Max, float End) Gap(float distance)
+        {
+            var chain = new PhysXChain
+            {
+                Bodies =
+                [
+                    new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                    new PhysXChainBody { Parent = 0, Mass = 1, Tip = new Vector3(0, 0, -40), RestLocal = Quaternion.Identity,
+                        SwingFrame = Quaternion.Identity, Swing1 = MathF.PI, Swing2 = MathF.PI, ProjectionDistance = distance },
+                ],
+            };
+            var sim = new PhysXChainSim(chain);
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Reset();
+            float max = 0;
+            for (int k = 0; k < 240; k++)
+            {
+                float t = MathF.Min(k, 120) / 60f;
+                var root = new Vector3(30 * MathF.Sin(6 * t), 30 * MathF.Cos(6 * t) - 30, 0);
+                sim.SetKinematic(0, root, Quaternion.Identity);
+                sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), Vector3.Zero);
+                float gap = Vector3.Distance(sim.Pivot(1), root);
+                max = MathF.Max(max, gap);
+                if (k == 239) return (max, gap);
+            }
+            return (max, 0);
+        }
+        var (max0, _) = Gap(0);
+        var (max2, end2) = Gap(2);
+        TestContext.Out.WriteLine($"distance 0: max gap {max0:F4}; distance 2: max gap {max2:F4}, 2 s after the stop {end2:F4}");
+        Assert.That(max0, Is.LessThan(1e-3f));
+        Assert.That(max2, Is.GreaterThan(0.5f).And.LessThanOrEqualTo(2.001f));
+        Assert.That(end2, Is.LessThan(0.05f));
+    }
+
+    /// <summary>A rod in a 0.2 rad cone blown hard past it, its joint projected with an angle of 0.05: the SDK cuts the turn
+    /// back until it is 0.05 outside the limit, so the rod sits past the cone by up to that (the limit row holds most of
+    /// it), never more. With 0 it rests on the cone.</summary>
+    [Test]
+    public void AProjectionAngleLeavesASmallLimitErrorAlone()
+    {
+        static float Over(float angle)
+        {
+            var chain = new PhysXChain
+            {
+                Bodies =
+                [
+                    new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                    new PhysXChainBody { Parent = 0, Mass = 1, Tip = new Vector3(0, 0, -40), RestLocal = Quaternion.Identity,
+                        SwingFrame = Quaternion.Identity, Swing1 = 0.2f, Swing2 = 0.2f, ProjectionAngle = angle },
+                ],
+            };
+            var sim = new PhysXChainSim(chain);
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Reset();
+            float max = 0;
+            for (int k = 0; k < 120; k++)
+            {
+                sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+                sim.Simulate(1f / 60, Vector3.Zero, new Vector3(20000, 0, 0));
+                // the swing frames are the identity: the twist axis is the body's x
+                var axis = Vector3.Transform(Vector3.UnitX, sim.NodeRotation(1));
+                max = MathF.Max(max, PhysXChainSim.SwingOver(axis, Quaternion.Identity, 0.2f, 0.2f));
+            }
+            return max;
+        }
+        float over0 = Over(0), over5 = Over(0.05f);
+        TestContext.Out.WriteLine($"angle 0: past the cone {over0:F4}; angle 0.05: {over5:F4}");
+        Assert.That(over0, Is.LessThan(1e-3f));
+        Assert.That(over5, Is.GreaterThan(0.003f).And.LessThanOrEqualTo(0.0505f));
     }
 
     [Test]

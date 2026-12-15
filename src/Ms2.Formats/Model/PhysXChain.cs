@@ -59,6 +59,12 @@ public sealed class PhysXChainBody
     /// no Space Inertia; zero when no hull reads (<see cref="PhysXChainSim"/> then takes a thin rod from the pivot to
     /// <see cref="Tip"/>).</summary>
     public Vector3 InertiaDiag, InertiaOff;
+    /// <summary>The D6 joint's Projection Mode (NxJointProjectionMode: 0 none, 1 point min-dist, 2 linear min-dist), Projection
+    /// Distance (model units, the desc's PhysX metres times the prop's scale) and Projection Angle (radians), as NiPhysX
+    /// stores the NxD6JointDesc (nif.xml NxJointDesc). Every worn joint of both data sets is mode 1; most carry 0 / 0, the
+    /// hair and tail chains a threshold (<see cref="PhysXChainSim"/>). A hand-made chain keeps mode 1 with 0 / 0.</summary>
+    public int ProjectionMode = 1;
+    public float ProjectionDistance, ProjectionAngle;
     /// <summary>Body Desc Solver Iteration Count (4 on every worn body).</summary>
     public int SolverIterations = 4;
     /// <summary>The D6 joint's Joint Name (UConstraint01 on the pony hairs), null for a kinematic body.</summary>
@@ -268,6 +274,9 @@ public sealed class PhysXChain
                 };
                 pb.TwistLimited = tm == 1;
                 pb.SolverIterations = (int)a.Body.Int("Solver Iteration Count");
+                pb.ProjectionMode = (int)j.Int("Projection Mode");
+                pb.ProjectionDistance = j.Float("Projection Distance") * scale;
+                pb.ProjectionAngle = j.Float("Projection Angle");
                 pb.ParentActorFrame = ActorInBone(pa);
                 // the leaf's tip: the far hull point along its twist axis (the child side's Local Axis)
                 var twist = Vector3.Normalize(ActorVec(ai, jc.Struct("Local Axis")));
