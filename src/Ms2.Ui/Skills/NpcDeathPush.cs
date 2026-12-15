@@ -159,7 +159,8 @@ public static class NpcDeathPush
 
     /// <summary>
     /// True when the body moving at <paramref name="velocity"/> (units/s; the game passes the frame's displacement over the
-    /// frame time, with a vertical part within 2 g dt dropped: a resting box bobs on its contact each step) is released at
+    /// frame time, with a vertical part within 2 g dt dropped: the solver lifts a box that hits the floor out of the contact's
+    /// skin for a few steps) is released at
     /// <paramref name="now"/> (ms): slow
     /// (under <see cref="SleepSpeed"/>) since <paramref name="slowSince"/> for <see cref="SleepMs"/>, or
     /// <see cref="MaxFlightMs"/> after <paramref name="made"/>. <paramref name="slowSince"/> is -1 while moving.

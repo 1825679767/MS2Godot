@@ -2407,9 +2407,10 @@ public sealed partial class NpcLayer
         if (bouncy != i.PushBouncy) PhysicsServer3D.BodySetParam(i.PushBody, PhysicsServer3D.BodyParameter.Bounce, bouncy ? PushBounce : 0f);
         i.PushBouncy = bouncy;
         i.PushFrame = frame;
-        // the speed is the frame's move, not the body's velocity: a box resting in the field's cm-scale space under its gravity
-        // (40 m/s²) bobs about g dt² each step (±0.9 units, ±53 units/s) and reads a contact velocity of g dt; a vertical move
-        // within 2 g dt² is that bob, not a flight
+        // the speed is the frame's move, not the body's velocity. With the [physics] values (skin width 2.5 units) a settled
+        // box moves at most 0.11 units a step (6.4 units/s, under the sleep speed), but in the two or three steps after it hits
+        // the floor the solver lifts it out of the skin at up to 118 units/s (measured on the death push scene's floor); a
+        // vertical move within 2 g dt² a step (133 units/s at 60 Hz) is that lift, not a flight
         var moved = dt > 0f ? (at - i.Root.Position) / dt : Godot.Vector3.Zero;
         if (Mathf.Abs(moved.Y) <= 2f * i.PushGravity * dt) moved.Y = 0f;
         if (Ms2.Ui.Skills.NpcDeathPush.Landed(new System.Numerics.Vector3(moved.X, -moved.Z, moved.Y), nowMs, i.PushMade, ref i.PushSlowSince))
