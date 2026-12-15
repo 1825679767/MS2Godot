@@ -421,7 +421,7 @@ public sealed partial class RemoteLayer : Node3D
                     : ev is UserAddedEvent u && u.User.ObjectId == objectId || ev is UserRemovedEvent g && g.ObjectId == objectId)
                 upTo = n;
         }
-        if (upTo > 0) Drain(upTo);
+        if (upTo > 0) Drain(upTo, force: true);
     }
 
     /// <summary>An npc for the own pc's StateTriggerFollowNpc (<see cref="NpcLayer.FollowPoseOf"/>); null when it is not here.</summary>
@@ -801,6 +801,7 @@ public sealed partial class RemoteLayer : Node3D
         if (!mb.TextureArchives.Contains(ModelBuilder.ModelArchive)) mb.TextureArchives = mb.TextureArchives.Prepend(ModelBuilder.ModelArchive).ToArray();
         var packs = this.packs = field.Packs;
         equip = new EquipApplier(packs, mb) { Palettes = new Look.ColorPalettes(packs), EnchantGlow = true, OwnerKind = Ms2.Audio.SoundMusicEffectState.CasterOtherPc };
+        HookGearPrep();
         if (Settings.BakedRemoteAnimation) AddChild(bakes = new RemoteBakes(packs, mb));
         var table = Ms2Godot.World.FieldContents.Npcs(packs);   // the string language, as every npc table user asks (NpcTable.For)
         Tracker.NpcLayoutOf = id => { var r = table.Find(id); return r == null ? default : new NpcLayout(r.IsBoss, r.HasDamagedHpBarTag); };
@@ -1401,14 +1402,9 @@ public sealed partial class RemoteLayer : Node3D
         bodies.TryGetValue(gender, out var body);
         var md = body.md ??= builder.LoadModel($"{dir}/{(gender == 0 ? "m_body.nif" : "f_body.nif")}");
         var visual = builder.Build(md, gender == 0 ? "Male" : "Female");
-        // PC::CanUseItem of this PC (pc.cpp:4683): the add record's PC bang grade (scenestategame.cpp:11151), premium time and
-        // wedding state (m_n1190 / m_n1220) and character id; the bind and the PCBang / VIP tags of FUN_1411e46b0 read it
-        var itemUse = new Ms2.Ui.Hud.PcItemUse.Pc { PcBangGrade = u.User.PcBangGrade, PremiumTime = u.PremiumTime, WeddingState = u.WeddingState,
-            CharacterId = u.User.CharacterId, ServerTime = () => ServerNow() };
-        var rule = Ms2.Ui.Hud.PcItemUse.WornRule.Of(LiveSession.ItemDataOf, () => itemUse);
+        var rule = RuleOf(u, out var itemUse);
         Func<Ms2.Net.Packets.EquipItem, bool> canUse = rule.Covers;
-        equip.Apply(visual, md, gender, Ms2.Net.Packets.WornEquips.Look(u.Equips, u.Outfit2, OutfitShown(u.SkinTabStart, u.SkinTabEnd)), u.Skin.Primary, u.Skin.Secondary,
-            rule: rule);
+        equip.Apply(visual, md, gender, WornOf(u), u.Skin.Primary, u.Skin.Secondary, rule: rule);
         var anim = visual.GetNode<AnimationPlayer>("Model/AnimationPlayer");
         if (body.anims == null)
         {
@@ -1781,10 +1777,12 @@ public sealed partial class RemoteLayer : Node3D
         LiveSession.Instance?.RemotePcDied(r.Pvp);
     }
 
-    void Drain(int budget = 200)
+    void Drain(int budget = 200, bool force = false)
     {
-        while (budget-- > 0 && Tracker.Events.TryDequeue(out var ev))
+        // an add waits at the head for its gear prep (GearReady), holding the events after it in their order
+        while (budget-- > 0 && Tracker.Events.TryPeek(out var ev) && (ev is not UserAddedEvent head || GearReady(head, force)))
         {
+            Tracker.Events.TryDequeue(out ev);
             switch (ev)
             {
                 case UserAddedEvent add:
@@ -1792,7 +1790,11 @@ public sealed partial class RemoteLayer : Node3D
                     // a replaced or leaving PC: PCBase::vfunc_15 (pcbase.cpp:873) clears buffs while the PC is still in the map (worldservice_1.cpp:3216-3220)
                     if (users.TryGetValue(add.User.ObjectId, out var old)) { old.Buffs?.ClearAll(); ReleaseSetEffects(old); users.Remove(add.User.ObjectId); playerHide?.RemovePlayer(old.ObjectId); Hud?.Remove(old.ObjectId); ClearRemoteFurniture(old.ObjectId); old.Body?.Tails?.Set.Clear(); remoteMagics.Remove(old.ObjectId); hitEffects.Remove(old.ObjectId); old.Invincible.End(null, RegionFx); tags.Remove(old.Root); bars.Remove(old.Root); banners?.Remove(old.ObjectId); old.Death.Free(); FreeRidee(old); bakes?.Remove(old.Baked); old.Pc.Free(); }
                     if (old != null) { TargetBar()?.Untrack(old.ObjectId); PcLeft?.Invoke(old.ObjectId); PcDestroyed?.Invoke(old.Name ?? ""); }
-                    var added = users[add.User.ObjectId] = Spawn(add.User); UsersSpawned++; ArmCodi();
+                    var gear = TakeGear(add);
+                    Remote added;
+                    try { added = users[add.User.ObjectId] = Spawn(add.User); }
+                    finally { if (gear != null) equip.Release(gear); }
+                    UsersSpawned++; ArmCodi();
                     OptimizerAdded(add.User.ObjectId, added);   // PC::vfunc_10's ApplyModeToPlayer (pc.cpp:862)
                     added.PetObjectId = add.User.PetObjectId; added.PetItem = add.User.HasPet ? add.User.Pet : null;
                     TargetBar()?.Track(added.ObjectId);
