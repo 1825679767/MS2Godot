@@ -44,6 +44,9 @@ namespace Ms2Godot.Net;
 /// bannerprice[:hour]  in the open banner dialog: tomorrow's hour (default 15) picked, its fee label checked for the pay type's
 ///              icon, the mouse over that hour's slot until its tooltip shows, the tooltip's text checked for the icon; a shot.
 /// bannerlist[:days]  in the open banner dialog: the given days ahead (default 1), the hour list logged and shot.
+/// bannerdrawn[:s]  Esc (the login's guide window), a walk to 300 off the nearest banner, facing it, a shot; then waits up to s seconds (default 600) for a
+///              banner whose shown picture is a downloaded file set on its picture mesh (another client's registration);
+///              logs the banner, the file and the drawn count; checks: the picture is drawn; a shot.
 /// </summary>
 public partial class LiveSession
 {
@@ -71,6 +74,7 @@ public partial class LiveSession
         if (step == "bannerreserve" || step.StartsWith("bannerreserve:", StringComparison.Ordinal)) { await BannerReserveStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerprice" || step.StartsWith("bannerprice:", StringComparison.Ordinal)) { await BannerPriceStep(step, hud, frames, until, shot, check); return true; }
         if (step == "bannerlist" || step.StartsWith("bannerlist:", StringComparison.Ordinal)) { await BannerListStep(step, hud, frames, shot, check); return true; }
+        if (step == "bannerdrawn" || step.StartsWith("bannerdrawn:", StringComparison.Ordinal)) { await BannerDrawnStep(step, hud, frames, until, shot, check); return true; }
         return false;
     }
 
@@ -665,6 +669,44 @@ public partial class LiveSession
         GD.Print($"live: housing bannerkey: dialog {(hud.BannerDialog != null ? $"open on banner {hud.BannerDialog.BannerId}" : "not open")}");
         check("bannerkey: the action key opens the banner dialog", hud.BannerDialog != null);
         shot("bannerkey.png");
+    }
+
+    async Task BannerDrawnStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)
+    {
+        int secs = step.Length > "bannerdrawn:".Length ? int.Parse(step["bannerdrawn:".Length..]) : 600;
+        await until(() => UgcBanners.Count > 0, 60 * 20);
+        if (UgcBanners.Count == 0 || player == null) { check("bannerdrawn: the field has banners", false); return; }
+        // the login's guide window covers the field: Esc closes it
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true });
+        await frames(2);
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false });
+        await frames(30);
+        var me = FieldPortals.ToMs2(player.GlobalPosition);
+        var near = UgcBanners.OrderBy(b => (b.X - me.X) * (b.X - me.X) + (b.Y - me.Y) * (b.Y - me.Y)).First();
+        var at = GodotOf(near);
+        float dist = hud.DriveTowardScripted(at, true);
+        for (int i = 0; i < 60 * 30 && dist > 300; i++) { dist = hud.DriveTowardScripted(at, true); await frames(1); }
+        hud.DriveEnd(); hud.FaceScripted(at); await frames(60);
+        var field = Field.Active?.BannerPictures;
+        GD.Print($"live: housing bannerdrawn: at {dist:F0} from the banner ({near.X:F0},{near.Y:F0},{near.Z:F0}); field picture meshes {field?.Count ?? 0}, drawn {field?.Drawn ?? 0}");
+        shot("bannerdrawn_before.png");
+        int id = 0;
+        Ms2.Ui.Hud.UgcBannerPictures.Picture pic = default;
+        bool Drawn()
+        {
+            var pics = BannerPictures; var f = Field.Active?.BannerPictures;
+            if (pics == null || f == null) return false;
+            foreach (var (b, p) in pics.AllShown)
+                if (p.Source == Ms2.Ui.Hud.UgcBannerPictures.Source.File && f.IsDrawn(b)) { id = b; pic = p; return true; }
+            return false;
+        }
+        await until(Drawn, 60 * secs);
+        bool ok = Drawn();
+        await frames(60);
+        var reg = ok ? BannerPictures?.Registered(id) : null;
+        GD.Print($"live: housing bannerdrawn: {(ok ? $"banner {id} draws file kind {pic.Kind} \"{pic.Name}\" (registered {(reg != null ? "yes" : "no")})" : "no downloaded picture drawn")}; drawn {Field.Active?.BannerPictures?.Drawn ?? 0}");
+        check("bannerdrawn: a registered banner's downloaded picture is drawn on its mesh", ok);
+        shot("bannerdrawn.png");
     }
 
     async Task BannerReserveStep(string step, Ui.HudScene hud, Func<int, Task> frames, Func<Func<bool>, int, Task> until, Action<string> shot, Action<string, bool> check)

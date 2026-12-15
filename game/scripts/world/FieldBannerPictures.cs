@@ -39,6 +39,10 @@ public sealed class FieldBannerPictures
     /// <summary>Whether the field has a picture mesh for a banner id.</summary>
     public bool Has(int bannerId) => decals.ContainsKey(bannerId);
 
+    /// <summary>Whether a picture is set on the banner's picture mesh now (not the object's own decal).</summary>
+    public bool IsDrawn(int bannerId) =>
+        decals.TryGetValue(bannerId, out var node) && GodotObject.IsInstanceValid(node) && node.MaterialOverride != null;
+
     /// <summary>Draws the pictures the banners show already, then each change.</summary>
     public void Bind(UgcBannerPictures source)
     {
