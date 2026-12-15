@@ -16,28 +16,41 @@ static class TextWidths
 {
     const int Capacity = 8192;
 
-    readonly struct Key(Font font, int size, string text) : IEquatable<Key>
+    // a class key, not a struct: a map keyed by a struct is a generic instance no precompiled image holds (the JIT compiled
+    // its 17 methods at the first measure, during the field load), while a map keyed by a class runs the shared code. A
+    // lookup fills the thread's probe key, so a measure kept allocates nothing.
+    sealed class Key : IEquatable<Key>
     {
-        readonly Font font = font;
-        readonly int size = size;
-        readonly string text = text;
-        public bool Equals(Key o) => ReferenceEquals(font, o.font) && size == o.size && string.Equals(text, o.text);
-        public override bool Equals(object o) => o is Key k && Equals(k);
-        public override int GetHashCode() => HashCode.Combine(RuntimeHelpers.GetHashCode(font), size, text);
+        Font font;
+        int size, hash;
+        string text;
+        public Key Set(Font f, int s, string t)
+        {
+            font = f; size = s; text = t;
+            hash = (RuntimeHelpers.GetHashCode(f) * 31 + s) * 31 + t.GetHashCode();
+            return this;
+        }
+        public void Clear() { font = null; text = null; }
+        public bool Equals(Key o) => o != null && ReferenceEquals(font, o.font) && size == o.size && string.Equals(text, o.text);
+        public override bool Equals(object o) => Equals(o as Key);
+        public override int GetHashCode() => hash;
     }
 
     [ThreadStatic] static Dictionary<Key, float> widths;
+    [ThreadStatic] static Key probe;
 
     /// <summary>The width of <paramref name="text"/> (one line, left aligned, no width limit) at font size <paramref name="size"/>.</summary>
     public static float Of(Font font, string text, int size)
     {
         if (string.IsNullOrEmpty(text)) return 0;
         var map = widths ??= new Dictionary<Key, float>();
-        var key = new Key(font, size, text);
-        if (map.TryGetValue(key, out float w)) return w;
+        var key = (probe ??= new Key()).Set(font, size, text);
+        bool kept = map.TryGetValue(key, out float w);
+        key.Clear();
+        if (kept) return w;
         w = font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X;
         if (map.Count >= Capacity) map.Clear();
-        map[key] = w;
+        map[new Key().Set(font, size, text)] = w;
         return w;
     }
 }

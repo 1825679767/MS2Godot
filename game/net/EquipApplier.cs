@@ -287,10 +287,21 @@ public sealed partial class EquipApplier
     EquipSlot[] GroupSlots(int id)
     {
         if (groupSlots.TryGetValue(id, out var g)) return g;
-        var l = new List<EquipSlot>(2);
+        // an array and a count, not a List of the slot (a value type's List is compiled at the first item read)
+        var l = new EquipSlot[4];
+        int n = 0;
         foreach (var slot in FindItem(id)?.Element("slots")?.Elements("slot") ?? Enumerable.Empty<XElement>())
-            if (Enum.TryParse<EquipSlot>((string)slot.Attribute("name"), true, out var s) && !l.Contains(s)) l.Add(s);
-        return groupSlots[id] = l.ToArray();
+        {
+            if (!Enum.TryParse<EquipSlot>((string)slot.Attribute("name"), true, out var s)) continue;
+            bool seen = false;
+            for (int i = 0; i < n; i++) seen |= l[i] == s;
+            if (seen) continue;
+            if (n == l.Length) { var grown = new EquipSlot[n * 2]; System.Array.Copy(l, grown, n); l = grown; }
+            l[n++] = s;
+        }
+        var r = new EquipSlot[n];
+        System.Array.Copy(l, r, n);
+        return groupSlots[id] = r;
     }
 
     public Look.ColorPalettes Palettes;   // optional: default dye of items whose record has no colour
