@@ -121,6 +121,26 @@ public sealed class NpcScriptTable
             return (flags & 0x10) != 0 ? 3 : 0;
         }
 
+        /// <summary>
+        /// A plain next on <paramref name="page"/> leads to the following page of this script with the set
+        /// <see cref="ButtonSet(int, int, int)"/> gives it, whatever the server holds: a talk (flag 2 or 0x20) or quest (flag 4) script,
+        /// not a select (flag 8, whose every page the server answers with set 5), a job or a component talk; the page left a next
+        /// page (set 4) with no choices, function, reward or redirect; the page reached with no function (the server runs its
+        /// ProcessScriptFunction by the function id), reward, redirect or movie. Both the Maple2 server and its fork answer such a
+        /// next by moving its page index one on in the same script and sending it with that set. A page reached may carry choices:
+        /// a pick on it still waits for the server.
+        /// </summary>
+        public bool NextPageIsPlain(int page, int flags, int questId)
+        {
+            if (flags == 0 || (flags & ~(2 | 4 | 0x20)) != 0) return false;
+            if (page < 0 || page + 1 >= Contents.Count) return false;
+            var left = Contents[page];
+            var next = Contents[page + 1];
+            if (left.Distractors.Count > 0 || left.FunctionId != 0 || left.OpenTalkReward || left.Redirect != 0) return false;
+            if (next.FunctionId != 0 || next.OpenTalkReward || next.Redirect != 0 || !string.IsNullOrEmpty(next.Movie)) return false;
+            return ButtonSet(page, flags, questId) == 4;
+        }
+
         /// <summary>The script the talk moves on to after its last page through gotoConditionTalkID: no condition table exists offline, so
         /// the first listed script the npc has (with a page), null when there is none.</summary>
         public Script GotoConditionTarget(Npc npc) =>
