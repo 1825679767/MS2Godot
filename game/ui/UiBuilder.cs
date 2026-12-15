@@ -481,6 +481,14 @@ public partial class TextNode : Node2D
     {
         placedSize = size;
         Label.Size = size;
+        // Godot's minimum size is cached until its deferred update: a label whose font size Rescale just changed was kept to
+        // its text's width at the old ramp (the world map's zoom out: each name stayed as wide as its text at the zoomed-in
+        // size and its centred line sat right of the banner). Taken again at the placed width, it keeps only a real minimum.
+        if (Label.Size != size)
+        {
+            Label.UpdateMinimumSize();
+            Label.Size = size;
+        }
     }
 
     /// <summary>The format's left and right margins in field units (DefineEditText's or a script's setTextFormat), 0 when unset.</summary>

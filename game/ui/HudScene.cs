@@ -82,7 +82,7 @@ public partial class HudScene : Node, IUiStageHost
     long partyMenuShot;                     // --uigen-party-menu ID: the party slot menu of that member
     string hoverShot;                       // --uigen-hover MOVIE:a.b.c (or MOVIE:@x,y): the pointer on that child of a hosted movie, or at that point (its tooltip shows)
     int msgboxShot = -1;                    // --uigen-msgbox KIND: 1 the exit box (Esc, Exit Game); with --uigen-options, 2 the reset box, 3 the unsaved changes box
-    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles
+    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles; 5 zooms it out by the wheel
     int sysmenuShot = -1;                   // --uigen-sysmenu STATE: the shot opens the system menu with Esc; 1 shows the channel combo, 2 opens its list
     string openShot;                        // --uigen-open inventory|myinfo|levelupguide|gamedictionary[:tab:text]|achieve|chatscroll|meratmarket|famepoint|chapterbook:ID[:prologue]|changejob|randomcoupon: the shot opens that window, as I, P or Y does
     string guideShot;                       // --uigen-guide summary:TEXTID|tip:TEXTID|tutorial:TEXTID: the guide pane shows that text
@@ -6931,6 +6931,14 @@ public partial class HudScene : Node, IUiStageHost
         if (worldMapShot is 1 or 2 && frames == 240) worldMapSide?.SetPendingSearch("Henesys");
         if (worldMapShot == 2 && frames == 260) worldMapSide?.OnCallback("onClickSearchInfo", new object[] { 2000076u });
         if (worldMapShot is 3 or 4 && frames >= 200) MapTipCycles(frames - 200, worldMapShot == 4);
+        if (worldMapShot == 5 && frames is 240 or 250)
+        {
+            // the zoomed-out map: the pointer onto the map, then the wheel down (handleScroll's zoomout)
+            var movie = FindMovies(GetTree().Root).FirstOrDefault(m => m.Host.Id == "uiworldmapdialog");
+            if (movie == null) GD.PushWarning("worldmap: not open for the zoom-out");
+            else if (frames == 240) movie.Player.MouseMove(640, 380);
+            else movie.Player.Wheel(-3);
+        }
         if (windowShot != null)
             foreach (var w in windowShot)
                 if (frames == w[3]) global::Ms2Godot.ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(w[0] == 1, false, w[1], w[2]));

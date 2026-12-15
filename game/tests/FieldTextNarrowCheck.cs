@@ -19,6 +19,8 @@ namespace Ms2Godot.Tests;
 /// <item>a field takes the text node another field of the same look let go (FieldText.Pool) that held a longer text;</item>
 /// <item>the script sets the shorter text and the narrower width before one sync;</item>
 /// <item>the script sets the narrower width a sync before the shorter text.</item>
+/// <item>the field's accumulated scale halves (the world map's zoom out scales its map layers by 0.5): the label takes the
+/// lower ramp's font size, and Godot's minimum size it was kept to still held the text's width at the higher one.</item>
 /// </list>
 /// Each time the label spans the field's box and its centre is the box's. Quits with 0 when all hold, else 1.
 /// </summary>
@@ -110,6 +112,20 @@ public partial class FieldTextNarrowCheck : Node
         twoTf.text = Short;
         two.Sync();
         Spans(two, twoTf, "the narrower width a sync before the shorter text");
+
+        // the accumulated scale halves: the node takes the new scale's raster in place (TextNode.Rescale)
+        var layer = new Node2D();
+        AddChild(layer);
+        var halfTf = Field(Long, Wide);
+        halfTf.antiAliasType = "normal";   // an advanced field draws with the readability font and is built again at a new scale
+        var half = new FieldText(halfTf, scope);
+        layer.AddChild(half);
+        await Frames(3);
+        int rescaled = FieldText.Rescaled;
+        layer.Scale = new Vector2(0.5f, 0.5f);
+        half.Sync();
+        if (FieldText.Rescaled != rescaled + 1) fails.Add("the halved field did not take the new scale in place");
+        Spans(half, halfTf, "the accumulated scale halved");
 
         pool.Clear();
         GD.Print($"field text narrow: {(fails.Count == 0 ? "ok" : "FAIL " + string.Join("; ", fails))}");
