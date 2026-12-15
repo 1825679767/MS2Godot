@@ -83,7 +83,10 @@ public sealed class NameTagSkin
             built = cls; slicedSx = float.NaN;
             var r = made.ContentRect() ?? new Rect2();
             var at = bgChild?.Base ?? Transform2D.Identity;
-            box = new Rect2(at * r.Position, Vector2.Zero).Expand(at * r.End);
+            box = new Rect2(at * r.Position, Vector2.Zero)
+                .Expand(at * new Vector2(r.End.X, r.Position.Y))
+                .Expand(at * new Vector2(r.Position.X, r.End.Y))
+                .Expand(at * r.End);
             natural = box.Size.X;
         }
         node.SetNamedVisible("m_bgSkin", true);
@@ -92,8 +95,9 @@ public sealed class NameTagSkin
         var skinChild = node.Direct("m_bgSkin");
         if (Grid(skinChild, bgChild, box) is { } grid && natural > 0.0001f)
         {
-            // m_bgSkin is drawn sliced at a unit matrix (MovieClipNode.Build): the width goes into the grid's x scale and the
-            // class is built through it, again only when that scale changes (a new name, title or guild line)
+            // Scaleform keeps m_bgSkin's scaled matrix (S9gMatrix = (sx, sy)) and maps shapes under it through its scale9 grid
+            // with the full nested matrix chain (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534; Scale9GridInfo::Transform,
+            // sfr_render_05e.cpp:162).
             float sx = width / natural;
             if (sx != slicedSx)
             {
@@ -101,6 +105,7 @@ public sealed class NameTagSkin
                 var made = Make(movie, cls, scale, grid);
                 if (made != null) { ClearBg(bg); bg.AddChild(made); slicedSx = sx; }
             }
+            skinChild.Base = new Transform2D(new Vector2(sx, 0), new Vector2(0, grid.Sy), skinChild.Base.Origin);
         }
         else node.SetChildWidth(skinChild, width, natural);
         node.SetChildX(skinChild, NameX(node, tw) + (tw - width) * 0.5f + 3);
@@ -114,15 +119,17 @@ public sealed class NameTagSkin
     /// The grid the skin class is drawn through, null when m_bgSkin is not drawn sliced. m_bgSkin is the Nameplate class, a sprite
     /// with a scale9 grid, and Scaleform slices the shapes of the clips added under it as its own (Scale9GridInfo::Transform,
     /// sfr_render_05e.cpp:162): the banner's ends keep their size and the grid's middle column takes the width. The y scale is
-    /// the placement's; <see cref="NineCtx.Offset"/> is m_bg's place in m_bgSkin. The grid's bounds are the grid node's local
-    /// bounds as drawn, its visible children's (calcMeshKey sfr_render_03f.cpp:553, TreeContainer::NodeData::PropagateUp
+    /// the placement's; <see cref="NineCtx.Chain"/> starts at m_bg's matrix in m_bgSkin and accumulates every nested child's
+    /// matrix (Scale9GridData::ShapeMtx, sfr_render_03f.cpp:534) so mirrored, scaled, and rotated ornaments stay anchored and
+    /// non-origin classes keep Scaleform's Bounds.Position.X * Sx edge. The grid's bounds are the grid node's local bounds as
+    /// drawn, its visible children's (calcMeshKey sfr_render_03f.cpp:553, TreeContainer::NodeData::PropagateUp
     /// sfr_render_03c.cpp:676): setSkin hides m_dummy, so they are the built class's <paramref name="box"/>, not the symbol's.
     /// </summary>
     static NineCtx Grid(MovieClipNode.Child skin, MovieClipNode.Child bg, Rect2 box)
     {
         if (skin is not { Static9: true, Node: MovieClipNode clip } || clip.Symbol?["scale9"] is not { } g9) return null;
         double sy = skin.Def?["matrix"] is { } m ? Math.Abs(UiBuilder.F(m["d"], 1)) : 1;
-        return new NineCtx { Grid = UiBuilder.Rc(g9), Bounds = box, Sx = 1, Sy = (float)sy, Offset = bg?.Base.Origin ?? Vector2.Zero };
+        return new NineCtx { Grid = UiBuilder.Rc(g9), Bounds = box, Sx = 1, Sy = (float)sy, Chain = bg?.Base ?? Transform2D.Identity };
     }
 
     static void ClearBg(MovieClipNode bg)
