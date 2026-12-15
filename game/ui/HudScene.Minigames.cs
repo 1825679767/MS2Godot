@@ -487,9 +487,7 @@ public partial class HudScene
     internal bool LabPublishHeldScripted(string description)
     {
         if (!GameMakerOpen || !gameMaker.ListOpen || gameMaker.HeldId == 0) return false;
-        int nth = -1;
-        for (int i = 0; i < gameMaker.Projects.Count; i++) if (gameMaker.Projects[i].Id == gameMaker.HeldId) { nth = i; break; }
-        if (nth < 0 || !gameMaker.ClickLabelScripted(GameMakerText.Publish, nth)) return false;
+        if (!gameMaker.ClickRowButtonScripted(GameMakerText.Publish, gameMaker.HeldId)) return false;
         return gameMaker.TypeDescriptionScripted(description) && gameMaker.ClickLabelScripted(GameMakerText.Publish, 0);
     }
 

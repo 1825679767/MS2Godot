@@ -3431,7 +3431,7 @@ public partial class LiveSession
                 live.FieldEntered += Entered;
                 int sends = live.PortalSends, moves = live.ServerMoves;
                 // a portal into the field the pc stands in arrives by UserMoveByPortal of the own object, not a field entry
-                bool sameMap = p != null && p.TargetMap == (live.CurrentEntry?.MapId ?? -1);
+                bool sameMap = p != null && (p.TargetMap == (live.CurrentEntry?.MapId ?? -1) || p.TargetMap == 0 && p.Type == 3);      // type 3 with no target map: a runtime portal inside the room (design lab)
                 if (p != null && pfc.StandInPortal(p.Id))
                 {
                     // the put's record goes out before any frame passes: the put clears the last-used latch, so the field's own portal
