@@ -161,6 +161,7 @@ public sealed partial class NpcLayer
         public List<ShaderMaterial> BoostMaterials;                // the body's character-shader materials, gathered on the first boost
         public int[] AnchorBones;                 // the skeleton's bone per <nodeCollisions> row (-1: none), found on the first hit
         public Ms2.Ui.Skills.HitBox[] PartBoxes;  // the <nodeCollisions> rows' posed boxes for the area pick (CNpc m_arrE68)
+        public Ms2.Net.Replay.NpcGroundPoint GroundPoint; // PCBase::FUN_141678710 (m_pos9ac): the ground under the npc, read again when it moves
         public ulong PartsFrame = ulong.MaxValue; // the process frame PartBoxes were posed in (the picks of one frame share it)
         public int PartsCount;                    // PoseParts's result in that frame
         byte state;
@@ -1471,9 +1472,13 @@ public sealed partial class NpcLayer
     /// Parts is whether the npc has node collision boxes (m_arrE68, one per &lt;nodeCollisions&gt; row); on a model with a
     /// skeleton they are posed at their nodes (CNpc::vfunc_50 @0x141095bd0, <see cref="Ms2.Ui.Skills.SkillHit.NodeBox"/>) and
     /// the pick tests them instead of the body box (<see cref="Ms2.Ui.Skills.HitCandidate.PartsPosed"/>).
-    /// STILL-OPEN: on a placeholder or a model without a skeleton the parts cannot be posed and the body box stands for them;
-    /// the server boxes (m_arrE88, a magic's all-anchors pick) and the ground point (PCBase::FUN_141678710, zero here so a magic
-    /// takes the position).
+    /// On a placeholder or a model without a skeleton the parts cannot be posed: the client keeps such a box unposed at its
+    /// origin and still tests it (CNpc::vfunc_50 :2163-2172 poses only a box whose root and node are found;
+    /// CBaseCollision::Detect, basecollision.cpp:259-284), so the npc could not be hit at all; the body box stands for them
+    /// here (a placeholder is ours alone). The server boxes (m_arrE88, the all-anchors pick) are reached only by a magic with
+    /// m_n534, which none here makes (<see cref="Ms2.Ui.Skills.SkillHit"/>'s pick notes).
+    /// Ground is the npc's ground point (PCBase::FUN_141678710, <see cref="Ms2.Net.Replay.NpcGroundPoint"/>), the one a
+    /// cube-path magic aims at.
     /// A dead npc in its dead state 0xc whose row has &lt;corpse hitAble&gt; (FUN_1410930a0) is hit by its corpse box
     /// (<see cref="CorpseBox"/>) in place of its body box.
     /// </summary>
@@ -1500,6 +1505,7 @@ public sealed partial class NpcLayer
                 BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,
                 Lift = SequenceLift(i),
                 Parts = row.NodeCollisions.Length != 0,
+                Ground = i.GroundPoint.Under(p, stepProbe ??= new StepProbe(parent)),
                 Hidden = BuffHidden(id) || HasHideReason(i, Ms2.Ui.AutoHideZones.HideReason) || HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason),
             });
         }
