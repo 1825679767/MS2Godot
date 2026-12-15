@@ -177,6 +177,8 @@ public class EffectCasterKindSiteTests
         new("net/ReactorLayer.cs", "Fx?.Spawn(effect,", "RegionSkills.Spawn: CasterSystem", "0: a reactor's effect (reactor.cpp:287)"),
         new("scripts/world/LiftTargetMarkers.cs", "effects.Spawn(b.Effect,", "RegionSkills.Spawn: CasterSystem",
             "0: the lift target's marker (liftabletarget.cpp:147)"),
+        new("scripts/world/FieldCubes.Sets.cs", "effects.Spawn(effect, p.Entity.Transform,", "RegionSkills.Spawn: CasterSystem",
+            "0: a set item's effect and the own house's TROPHY_BUFF at the cube's entity, m_nObject 0 (FUN_1410bf610 :2932, FUN_1410c06b0 :5121, cubemapinformationservice_3.cpp)"),
         new("scripts/world/FieldLiftables.cs", "effects.Spawn(questEffect,", "RegionSkills.Spawn: CasterSystem",
             "0: a lift's quest effect (liftableobject.cpp:242-263)"),
         // world objects (7)

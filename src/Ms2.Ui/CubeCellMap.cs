@@ -746,12 +746,11 @@ public sealed class CubeCellMap : ICubeCells
     /// nothing without a map cube at the key (a key whose map cube was removed or replaced holds another entity or none; the
     /// trigger's entity left with it, <see cref="Remove"/>).</summary>
     public void SetVisible(int key, bool value) { if (IsMapCubeAt(key)) visibleSet[key] = value; }
-    /// <summary>SetCachedBoolProperty(0x2a7fd9f4) on the cube's entity: nothing without a cube at the key.
-    /// STILL-OPEN: its writers on a cube are in passes not ported here: the set item pass (cubemapinformationservice_3.cpp:2948-2949,
-    /// off before a completed set's effect plays, with the set's idle/work animation, the effect node and the per-effect use
-    /// limit, f348) and the house effect at a cube's add (FUN_1410c06b0, :5124-5125, off before the own house's icon-0xd cube
-    /// effect, f338), plus the alpha animation and the hardware instancing. Each is a feature of its own, not a one-line call;
-    /// no port layer reads the value yet.</summary>
+    /// <summary>SetCachedBoolProperty(0x2a7fd9f4) on the cube's entity: nothing without a cube at the key. The set item and
+    /// house effects set it false before they start (cubemapinformationservice_3.cpp:2948-2949 and
+    /// :5124-5125, <see cref="CubeSetEffects"/>).
+    /// STILL-OPEN: the client's other writers on a cube (an alpha animation, alphaanimation.cpp:582 and :614, and the hardware
+    /// instancing, hardwareinstancingservice.cpp:647, :698 and :733) are not ported to call it, and no port layer reads it yet.</summary>
     public void SetStatic(int key, bool value) { if (cubes.ContainsKey(key)) staticSet[key] = value; }
     /// <summary>SetCachedBoolProperty(0x9004569a) on the cube's entity: nothing without a cube at the key. The writer is the
     /// vibrate objects' (entityvibrator.cpp:168-171, :262-264, :584-586, through <see cref="FieldVibrates.SetTransparency"/>),
@@ -974,8 +973,9 @@ public sealed class CubeCellMap : ICubeCells
     /// with the entity's traits and the removed cube's group and floor (FUN_1410c2610, :1729-1737).
     /// True when a cube was at the key.
     /// The design changed flag it sets first is <see cref="MarksDesignChanged(ResponseCubeRemove, bool)"/>.
-    /// STILL-OPEN: the housing set and inventory counts a removed cube changes first (FUN_1410bec60 and FUN_1410d4cb0);
-    /// the rebuilt entity waits in f78 for its entity in the client, ours is back at once.
+    /// The housing set pass a removed cube runs first (FUN_1410bec60) runs on its Removed change (<see cref="CubeSetEffects.Removed"/>).
+    /// STILL-OPEN: the inventory counts a removed cube changes first (FUN_1410d4cb0); the rebuilt entity waits in f78 for its
+    /// entity in the client, ours is back at once.
     /// </summary>
     public bool RemoveCube(int key, bool keep = true)
     {

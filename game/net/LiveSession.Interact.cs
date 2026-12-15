@@ -1115,6 +1115,11 @@ public partial class LiveSession
     }));
 
     /// <summary>FUN_1410cd440 for the field's cube map (<see cref="Ms2.Ui.CubeCellMap.RebuildBuildCells"/>).</summary>
+    /// <summary>The field facts a placed cube's house effect reads (FUN_1410c06b0, cubemapinformationservice_3.cpp:5107-5117):
+    /// the field has a UGC map (f218), it is indoors (f208->IsIndoor), the own account.</summary>
+    public Ms2.Ui.CubeSetEffects.HouseFacts CubeHouseFacts()
+        => new(UgcMaps()?.HasMap(fieldEntry.Current?.MapId ?? 0) == true, CurrentFieldData()?.IsIndoor == true, accountId);
+
     void RebuildBuildCells(Ms2.Ui.CubeCellMap cells) => cells?.RebuildBuildCells(accountId, craftOwnerPass, CubeMap?.MapId ?? 0,
         CurrentFieldData()?.IsIndoor == true, UgcMaps(), fieldEntry.Current?.MapId ?? 0);
 
