@@ -609,6 +609,46 @@ public class PhysXChainTests
         Assert.That(over5, Is.GreaterThan(0.003f).And.LessThanOrEqualTo(0.0505f));
     }
 
+    /// <summary>A negative projection distance or angle (no shipped joint has one) projects as 0: a still rod stays finite
+    /// (a negative distance divided the joint's zero error by zero: NaN), and a rod blown past its cone keeps the turn it has
+    /// inside its twist range (a negative angle cut every unviolated degree of freedom inward at each projection).</summary>
+    [Test]
+    public void ANegativeProjectionThresholdProjectsAsZero()
+    {
+        static PhysXChainSim Rod(float distance, float angle)
+        {
+            var chain = new PhysXChain
+            {
+                Bodies =
+                [
+                    new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                    new PhysXChainBody { Parent = 0, Mass = 1, Tip = new Vector3(20, 0, 0), Com = new Vector3(10, 0, 0),
+                        InertiaDiag = new Vector3(400 * 0.01f / 12, 400f / 12, 400f / 12), RestLocal = Quaternion.Identity,
+                        SwingFrame = Quaternion.Identity, ChildFrame = Quaternion.Identity, Swing1 = 0.2f, Swing2 = 0.2f,
+                        Swing1Limited = true, Swing2Limited = true, TwistLow = -0.3f, TwistHigh = 0.3f,
+                        ProjectionDistance = distance, ProjectionAngle = angle },
+                ],
+            };
+            var sim = new PhysXChainSim(chain);
+            sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+            sim.Reset();
+            return sim;
+        }
+        var still = Rod(-2, -0.05f);
+        for (int k = 0; k < 10; k++) still.Simulate(1f / 60, Vector3.Zero, Vector3.Zero);   // no force: the joint's error stays 0
+        Assert.That(float.IsFinite(still.Tip(1).X) && float.IsFinite(still.Tip(1).Y) && float.IsFinite(still.Tip(1).Z), Is.True, $"still tip {still.Tip(1)}");
+        Assert.That(Vector3.Distance(still.Tip(1), new Vector3(20, 0, 0)), Is.LessThan(1e-3f));
+        PhysXChainSim[] pair = [Rod(-2, -0.05f), Rod(0, 0)];
+        float diff = 0;
+        for (int k = 0; k < 120; k++)
+        {
+            foreach (var sim in pair) Hold(sim, 1, 1f / 60, new Vector3(0, 20000, 0));
+            diff = MathF.Max(diff, Vector3.Distance(pair[0].Tip(1), pair[1].Tip(1)));
+        }
+        TestContext.Out.WriteLine($"blown past the cone: negative thresholds against 0 / 0, tip apart up to {diff:G3}");
+        Assert.That(diff, Is.LessThan(1e-4f));
+    }
+
     [Test]
     public void AParentCarriesItsChildsWind()
     {

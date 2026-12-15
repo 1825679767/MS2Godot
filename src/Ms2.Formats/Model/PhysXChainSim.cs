@@ -540,7 +540,7 @@ public sealed class PhysXChainSim
             }
             if (changed)
             {
-                float a = body.ProjectionAngle;
+                float a = body.ProjectionAngle > 0 ? body.ProjectionAngle : 0;   // a negative (or NaN) angle is 0, never a cut into the range
                 // each degree of freedom's excess cut back to the angle: a cone's swing along its own direction, a locked
                 // swing axis and the twist each on their own
                 if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
@@ -562,7 +562,7 @@ public sealed class PhysXChainSim
             }
         }
         var e = pivot[i] - anchor;
-        float d = body.ProjectionDistance * scale, el = e.Length();
+        float d = (body.ProjectionDistance > 0 ? body.ProjectionDistance : 0) * scale, el = e.Length();   // a negative distance is 0
         if (el > d) pivot[i] = anchor + e * (d / el);
         perr[i] = pivot[i] - anchor;
         Place(i);
