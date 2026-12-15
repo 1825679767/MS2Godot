@@ -99,6 +99,7 @@ public partial class LiveSession
                 GD.Print($"live: labx mail: open {open}, filled {filled}, sent {sent}, window up after {hud.MailSendOpenScripted}, mails {mails0} -> {Mails.Mails.Count}, {Notices()}, {Box()}");
                 shot("labx_mail.png");
                 check($"{step}: the send was tried", open && filled && sent != null);
+                check($"{step}: no mail came ({mails0} -> {Mails.Mails.Count})", Mails.Mails.Count == mails0);
                 return true;
             }
             case "shop":
