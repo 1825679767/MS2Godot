@@ -39,9 +39,15 @@ public partial class OutlinePass : SubViewport
         return vp;
     }
 
-    /// <summary>Whether the mask is drawn this frame: set by world/FieldOutlines when the first copy comes and the last goes.</summary>
+    /// <summary>Main thread: whether the mask is drawn from the next frame on, set by world/FieldOutlines when the first copy
+    /// comes and the last goes.</summary>
     public bool Active => active;
-    volatile bool active;   // read by Ms2Bloom on the render thread
+    bool active;
+
+    /// <summary>Render thread: whether the mask is drawn in the frame being drawn (read by Ms2Bloom); see <see cref="PassDrawnFlag"/>.</summary>
+    public bool Drawn => drawnFlag.Drawn;
+
+    readonly PassDrawnFlag drawnFlag = new();
 
     public override void _Process(double delta)
     {
@@ -58,9 +64,11 @@ public partial class OutlinePass : SubViewport
         if (active == this.active) return;
         if (active) _Process(0);   // the first drawn frame has the window's size and the camera's place
         this.active = active;
+        if (!active) drawnFlag.QueueOff();   // the render thread stops reading the mask before it goes idle
         RenderTargetUpdateMode = active ? UpdateMode.Always : UpdateMode.Disabled;
         SetProcess(active);
-        if (!active) Size = Idle;   // after Ms2Bloom stops reading it (Active is false first)
+        if (active) drawnFlag.QueueOn();   // read from the first frame that draws it
+        else Size = Idle;   // after Ms2Bloom stops reading it (the render-side flag is off first)
     }
 
     /// <summary>The viewport texture's id, taken on the main thread at <see cref="Attach"/>: it stays the same for the viewport's
