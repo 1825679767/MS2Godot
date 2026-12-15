@@ -14,19 +14,22 @@ public static class MovieLayerHost
     /// <summary>
     /// The canvas layer a world movie of CommonDepth layer <paramref name="depth"/> (DamageEffect 1 .. Damage 8) is drawn in.
     /// The client's layer sprites stack in CommonDepth order (CommonDepth.addLayer), so a chat balloon (7) draws over a
-    /// name tag (2). Godot draws canvas layers by their layer number and, on a tie, by each node's index in its own parent,
-    /// so world movies added by different parents (the live name tags under the field, the npc balloons under its
-    /// contents) tied on one number in no set order. Each CommonDepth group has its own number, under the HUD's (9 and up)
-    /// and over the effects' screen mask (<see cref="World.ScreenMaskEffectNode.Layer"/>, 2): DamageEffect 1, NameTag 3,
-    /// HpBar 4, Emoticon to ChatBalloon 5 (the emoticon and chat balloon movies share one node), Damage 6.
+    /// name tag (2) and damage numbers (8) draw over chat balloons (7). Godot draws canvas layers by their layer number and,
+    /// on a tie, by each node's index in its own parent, so world movies added by different parents (the live name tags under
+    /// the field, the npc balloons under its contents) tied on one number in no set order. Each CommonDepth group gets its own
+    /// canvas layer under the HUD's (9 and up, HudScene.screenMaskLayer) and over the effects' screen mask
+    /// (<see cref="World.ScreenMaskEffectNode.Layer"/>, 2): DamageEffect 1, NameTag 3, HpBar 4, Emoticon 5,
+    /// DropIcon/Monologue 6, ChatBalloon 7, Damage 8.
     /// </summary>
     public static int WorldCanvasLayer(int depth) => depth switch
     {
         <= CommonDepth.DamageEffect => 1,
         CommonDepth.NameTag => 3,
         CommonDepth.HpBar => 4,
-        < CommonDepth.Damage => 5,
-        _ => 6,
+        CommonDepth.Emoticon => 5,
+        < CommonDepth.ChatBalloon => 6,
+        CommonDepth.ChatBalloon => 7,
+        _ => 8,
     };
 
     /// <summary>Draws <paramref name="node"/> only while CommonDepth layer <paramref name="layer"/> is visible, from the
