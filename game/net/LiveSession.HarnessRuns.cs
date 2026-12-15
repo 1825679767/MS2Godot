@@ -19,6 +19,7 @@ namespace Ms2Godot.Net;
 /// displayimage:[name=]xml  the nearest display image interact object (of that name) is given the ranking answer xml (a comma or
 ///              pipe in it written %2C, %7C), the player is put at it and the action key pick shows the guild flag tooltip;
 ///              checks: the object, the tooltip shows.
+/// labx:drop|pickup|trade|mail|shop|portal  the checks of a room that rewards nothing, see LiveSession.LabRuns.cs.
 /// trigger:camera:id:on|off | trigger:cameras:id;id:end | trigger:actor:id:show|hide[:anim]  a Trigger packet of the field's trigger
 ///              object (id, or first of the kind) built as the server sends it and given to the packet handler (OnTrigger);
 ///              logs the camera effect state and the minimap trigger mark; checks: the event was applied.
@@ -36,6 +37,7 @@ public partial class LiveSession
         if (step.StartsWith("sysshop:", StringComparison.Ordinal)) { await SysShopStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("displayimage:", StringComparison.Ordinal)) { await DisplayImageStep(step, hud, frames, until, shot, check); return true; }
         if (step.StartsWith("trigger:", StringComparison.Ordinal)) { await TriggerStep(step, hud, frames, until, shot, check); return true; }
+        if (step.StartsWith("labx:", StringComparison.Ordinal)) return await LabRefusalStep(step, hud, frames, until, shot, check);
         if (step.StartsWith("cashpremium", StringComparison.Ordinal)) { await CashPremiumStep(step, hud, frames, until, shot, check); return true; }
         return false;
     }
