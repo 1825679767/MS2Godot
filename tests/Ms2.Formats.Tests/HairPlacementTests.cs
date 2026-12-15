@@ -16,6 +16,9 @@ namespace Ms2.Formats.Tests;
 public class HairPlacementTests
 {
     static readonly float[] ServerDefault = { 0.5f, 0, 0, 0, 0, 0, 0, 0.5f, 0, 0, 0, 0, 0, 0 };
+    /// <summary>A packet whose two parts differ in every float: part 0 scale 1.15, place 1,2,3 turned 4,5,6; part 1 scale 0.7,
+    /// place 7,8,9 turned 10,11,12.</summary>
+    static readonly float[] Distinct = { 1.15f, 1, 2, 3, 4, 5, 6, 0.7f, 7, 8, 9, 10, 11, 12 };
 
     /// <summary>A pony asset with its item's customize element (customize sits beside slots in both layouts).</summary>
     static IEnumerable<(int Id, XElement Asset, XElement Customize)> PonyParts(PackSet packs)
@@ -34,6 +37,12 @@ public class HairPlacementTests
                 yield return (id, asset, model?.Element("customize"));
             }
         }
+    }
+
+    static double FirstScale(XElement asset)
+    {
+        string first = ((string)asset.Parent?.Element("scale")?.Attribute("value") ?? "").Split(',')[0].Trim();
+        return double.TryParse(first, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v) ? Math.Max(v, 0) : 1;
     }
 
     static Vec3 Vec(string s)
@@ -99,5 +108,51 @@ public class HairPlacementTests
         Assert.That(bad, Is.Empty);
         Assert.That(translated, Is.GreaterThan(0));
         Assert.That(kept, Is.GreaterThan(20));
+    }
+
+    /// <summary>
+    /// Every pony part under a packet whose parts differ in every float: a part of an item with translation takes its own
+    /// index's place and turn (part 1 does not read part 0's), any other keeps its &lt;custom&gt;; an item with scale takes
+    /// part 0's scale for both parts (m_fScale[0], kfmmodel.cpp:947), any other keeps the slot's first &lt;scale&gt; value.
+    /// A part index past the packet's two keeps the item's place.
+    /// </summary>
+    [Test, GameData]
+    public void EveryPonyPartReadsItsOwnPacketSlot()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        int parts = 0, second = 0, scaled = 0, unscaled = 0;
+        var bad = new List<string>();
+        var indexOf = new Dictionary<int, int>();
+        foreach (var (id, asset, customize) in PonyParts(packs))
+        {
+            int index = indexOf.TryGetValue(id, out int n) ? n : 0;
+            indexOf[id] = index + 1;
+            if (index > 1) continue;
+            parts++;
+            if (index == 1) second++;
+            var pose = HairPlacement.Of(asset, customize, Distinct, index);
+            var custom = asset.Element("custom");
+            bool moves = HairPlacement.UsesTranslation(customize);
+            var wantPos = moves ? (index == 0 ? new Vec3(1, 2, 3) : new Vec3(7, 8, 9)) : Vec((string)custom?.Attribute("position"));
+            var wantRot = moves ? (index == 0 ? new Vec3(4, 5, 6) : new Vec3(10, 11, 12)) : Vec((string)custom?.Attribute("rotation"));
+            bool scales = HairPlacement.UsesScale(customize);
+            if (scales) scaled++; else unscaled++;
+            double wantScale = scales ? 1.15f : FirstScale(asset);
+            if (Math.Abs(pose.Position.X - wantPos.X) + Math.Abs(pose.Position.Y - wantPos.Y) + Math.Abs(pose.Position.Z - wantPos.Z) > 1e-3)
+                bad.Add($"{id}#{index} position {pose.Position}");
+            if (Math.Abs(pose.RotationDeg.X - wantRot.X) + Math.Abs(pose.RotationDeg.Y - wantRot.Y) + Math.Abs(pose.RotationDeg.Z - wantRot.Z) > 1e-3)
+                bad.Add($"{id}#{index} rotation {pose.RotationDeg}");
+            if (Math.Abs(pose.Scale - wantScale) > 1e-5) bad.Add($"{id}#{index} scale {pose.Scale} want {wantScale}");
+            if (moves)
+            {
+                var past = HairPlacement.Of(asset, customize, Distinct, 2);
+                if (past.Position != Vec((string)custom?.Attribute("position"))) bad.Add($"{id}#2 takes a packet place");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {parts} pony parts ({second} second parts), {scaled} take the packet scale, {unscaled} keep the slot's");
+        Assert.That(bad, Is.Empty);
+        Assert.That(second, Is.GreaterThan(0));
+        Assert.That(scaled, Is.GreaterThan(0));
+        Assert.That(unscaled, Is.GreaterThan(0));
     }
 }

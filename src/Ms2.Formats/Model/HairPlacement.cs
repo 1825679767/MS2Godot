@@ -22,7 +22,8 @@ public static class HairPlacement
     /// (m_bUseScale), and the position and rotation only when it sets translation (m_bUsePt1 = m_bUsePt2;
     /// ItemModelHead::Load, itemdatastruct.cpp:930-957; the GMS2 data writes these as customize/HR scale and pony). A packet
     /// with a NaN or infinite value changes nothing (FUN_14059d190 / FUN_14059d150, itemextradata.cpp:860-876).
-    /// So a hair without translation keeps its authored tail even when the packet carries zero positions.
+    /// So a hair without translation keeps its authored tail even when the packet carries zero positions. The packet holds
+    /// two parts; a part index outside 0-1 keeps the item's place.
     /// STILL-OPEN: the client picks the &lt;custom&gt; entry and the scale value with rand(); this takes the first of each.
     /// </summary>
     public static Pose Of(XElement asset, XElement customize, float[] appearance, int index)
@@ -35,7 +36,7 @@ public static class HairPlacement
         {
             int o = index * 7;
             if (UsesScale(customize)) scale = appearance[0];
-            if (UsesTranslation(customize))
+            if (UsesTranslation(customize) && index is >= 0 and < 2)
             {
                 pos = new Vec3(appearance[o + 1], appearance[o + 2], appearance[o + 3]);
                 rot = new Vec3(appearance[o + 4], appearance[o + 5], appearance[o + 6]);

@@ -2569,11 +2569,9 @@ public sealed partial class EquipApplier
     /// follows each sequence its wearer's body plays (<see cref="FollowKfms"/>): a cannon's Cannon_Attack_01_A, a weapon's
     /// Attack_Idle_A in battle stance, a rod's Fishing_ sequences;</item>
     /// <item>a pony part's self nodes take the hair data of its pony index instead (CKfmModel::FUN_141440bc0,
-    /// kfmmodel.cpp:943): translation m_aPt1[i], rotation Euler XYZ degrees m_aPt2[i], uniform scale m_fScale[0]
-    /// (CHairExtraData, read in the packet order of vfunc_6 @0x14059af30: per index a length, Pt1, Pt2); without hair
-    /// data from the server, the values the item gives a new hair: Pt1 and Pt2 from the part's &lt;custom&gt;
-    /// (CHairExtraData::vfunc_4 @0x14059aaa0; the client picks one custom at random, the hair items hold one) and the
-    /// length from the slot's &lt;scale&gt; (the client picks at random between min and max; min here).</item>
+    /// kfmmodel.cpp:943): translation m_aPt1[i], rotation Euler XYZ degrees m_aPt2[i], uniform scale m_fScale[0]. The
+    /// item's &lt;custom&gt; place and the first entry of its slot's &lt;scale value&gt; come first; the packet replaces them
+    /// only where the item's customize allows (<see cref="HairPlacement.Of"/>).</item>
     /// </list>
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
