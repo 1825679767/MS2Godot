@@ -257,4 +257,24 @@ public class RecallChecksTests
         var back = PartyUser.Read(new Maple2.PacketLib.Tools.ByteReader(u.Buffer.AsSpan(0, u.Length).ToArray()));
         Assert.That((back.CurrentMapId, back.MapId), Is.EqualTo((111, 222)));
     }
+
+    [Test]
+    public void PartyRecallWithoutAScrollAsksForTheMeratPriceOrOpensTheCharge()
+    {
+        // onPartyRecall without a party_call item (uipartydialog.cpp:669-683): vfunc_40 (balance - price >= 0) fails -> the charge
+        // window and no box; else the yes/no box tagged buy_scroll whose yes starts StateRecall(-1) (OnMessage :750-766)
+        int charges = 0;
+        var recalls = new List<long>();
+        var none = RecallChecks.PartyMeratRecall(29, 30, "t", () => charges++, recalls.Add);
+        Assert.That((none, charges, recalls.Count), Is.EqualTo(((MessageBoxData)null, 1, 0)), "short by one: the charge window only");
+
+        var box = RecallChecks.PartyMeratRecall(30, 30, "price 30", () => charges++, recalls.Add);
+        Assert.That(box, Is.Not.Null, "the exact balance passes (>= 0)");
+        Assert.That((box.Type, box.Extra, box.Msg, charges), Is.EqualTo((1, RecallChecks.BuyScrollTag, "price 30", 1)));
+        Assert.That(box.InvokeCallback(1, null), Is.True, "no: the box closes");
+        Assert.That(recalls, Is.Empty, "no: nothing starts");
+        Assert.That(box.InvokeCallback(0, null), Is.True);
+        Assert.That(recalls, Is.EqualTo(new[] { RecallChecks.NoScroll }), "yes: StateRecall with the merat target");
+        Assert.That((RecallChecks.BuyScrollTextId, RecallChecks.DefaultPartyRecallMerat), Is.EqualTo((0xc64, 30)));
+    }
 }
