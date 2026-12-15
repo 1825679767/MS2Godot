@@ -136,12 +136,12 @@ public partial class NpcDeathPushCheck : Node3D
             for (int f = 0; f < 600 && npcs.PushBodies > 0; f++) { await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); npcs.Process(1 / 60f); }
             pushes = npcs.PushDeaths;
 
-            // the hp stat at 0 with no record in its frame: the npc dies at the frame's end, and a record that follows later
+            // the hp stat at 0 with no record within the wait: the npc lies down then, and a record that follows later
             // still throws it and picks the up action
             npcs.Add(new NpcAddedEvent(0, Dying(++obj, mob.Id, new Vector3(0, 0, 900))));
             npcs.SetHp(obj, 0, 100);
-            npcs.Process(0);
-            Check(npcs.IsDead(obj) && npcs.PushBodies == 0, "the hp stat at 0 did not kill the npc at the frame's end, or threw it");
+            npcs.Process(NpcLayer.StatDeathWait);
+            Check(npcs.IsDead(obj) && npcs.PushBodies == 0, "the hp stat at 0 did not lay the npc down after the wait, or threw it");
             npcs.Hit(obj, NpcHitKind.Cast, -10, true, HitOwner.Pc, null, Push(pushLevel));
             string statAnim = npcs.DeadStateOf(obj)?.Anim;
             Check(npcs.PushDeaths == pushes + 1 && npcs.PushBodies == 1, $"the record after the stat death threw {npcs.PushDeaths - pushes} bodies, {npcs.PushBodies} boxes");
