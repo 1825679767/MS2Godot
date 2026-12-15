@@ -104,6 +104,8 @@ public sealed partial class RemoteLayer : Node3D
         public readonly Ms2.Ui.HeldItem Held = new();
         /// <summary>The PC's mount (PCBase m_spB10, RemoteLayer.Ride.cs), null when not riding.</summary>
         public RemotePc Ridee;
+        /// <summary>The mount's object id, its ride action's (spAction-&gt;m_n20, pcbase.cpp:3308; Ridee SetObjectId ridee.cpp:426).</summary>
+        public int RideeObjectId;
         /// <summary>The last record whose reaction pushed this PC out of the grab state (bPush, PcHitFeedback.GrabPush), for
         /// its hit sound (PlayRecordSounds); default once played.</summary>
         public Ms2.Ui.Skills.CombatVoice.RecordKey GrabPushRecord;
@@ -442,6 +444,20 @@ public sealed partial class RemoteLayer : Node3D
         if (npcs.PetOwnerOrNone(objectId) is var petOwner and >= 0)
             return petOwner != 0 && petOwner == selfObjectId ? 2 : 4;
         return Tracker.NpcLayoutOf(Tracker.NpcIdOf(objectId)).IsBoss ? 6 : 5;
+    }
+
+    /// <summary>The own PC's ridee's object id (its ride action's, PCBase::vfunc_120 pcbase.cpp:3308), 0 when not riding.</summary>
+    public int OwnRideeObjectId;
+
+    /// <summary>The rider's object id of the ridee registered under <paramref name="objectId"/> (the own PC's or another
+    /// player's, <see cref="OwnRideeObjectId"/> and Remote.RideeObjectId), -1 when no ridee has the id.</summary>
+    public int RiderOf(int objectId)
+    {
+        if (objectId == 0) return -1;
+        if (objectId == OwnRideeObjectId) return Tracker.SelfObjectId;
+        foreach (var r in users.Values)
+            if (r.Ridee != null && r.RideeObjectId == objectId) return r.ObjectId;
+        return -1;
     }
 
     /// <summary>WorldService::FindNpcById: whether an npc of the object id is here.</summary>
@@ -1851,17 +1867,13 @@ public sealed partial class RemoteLayer : Node3D
                     bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
                     // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
-                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602).
-                    // STILL-OPEN: a PCBase owner that is neither a PC nor an npc (Ridee, ridee.h:39; CGuideObject;
-                    // CubeSpawnObject) takes its attack's material with no weapon fallback (GetAttackMaterial, skillrecord.cpp:
-                    // 586-602: neither cast matches, the attack's material stays), and a ridee's relation is its rider's kind,
-                    // else 3 (Ridee::vfunc_58, ridee.cpp:539-545). It counts as nothing here (material 1, kind 0): telling one
-                    // by its id needs the field's ridee object ids (the ride-on action's object id, RideOnAction.ObjectId,
-                    // is read but not kept) and the guide and cube spawn objects as field objects, which this port does not
-                    // have. No server we run sends one: every damage record's caster is a player or an npc actor (pets
-                    // included), a vibrate hit goes out as Vibrate 0x26, a region's as mode 5.
-                    var owner = byLocal || users.ContainsKey(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Pc
-                        : npcs.Contains(dmg.Damage.OwnerId) ? Ms2.Ui.Skills.HitOwner.Npc : Ms2.Ui.Skills.HitOwner.None;
+                    // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
+                    // owner's kind, NpcHitSound.Owner): a PC, an npc, a pet (kind 2 for the own PC's, else 4), a ridee (its
+                    // rider's kind). The other PCBase objects that are neither are no owner a server can name: a CGuideObject
+                    // takes its owner PC's id (CGuideObject::vfunc_124, cubecraft_1.cpp:366), so the id finds the PC.
+                    var owner = Ms2.Ui.Skills.NpcHitSound.Owner(byLocal || users.ContainsKey(dmg.Damage.OwnerId),
+                        npcs.Contains(dmg.Damage.OwnerId), npcs.PetOwnerOrNone(dmg.Damage.OwnerId), RiderOf(dmg.Damage.OwnerId),
+                        Tracker.SelfObjectId);
                     int ownerWeapon = owner == Ms2.Ui.Skills.HitOwner.Pc ? OwnerWeaponMaterial(dmg.Damage.OwnerId, byLocal) : -1;
                     bool ownerBoss = owner == Ms2.Ui.Skills.HitOwner.Npc && npcs.CasterKind(dmg.Damage.OwnerId) == Ms2.Audio.SoundMusicEffectState.CasterBoss;
                     if (dmg.Damage.Mode is 1 or 3 or 5 or 6) ReactToHits(dmg.Damage);   // PC::vfunc_33 (pc.cpp:885), vfunc_34 (:968), vfunc_35 (:1010)

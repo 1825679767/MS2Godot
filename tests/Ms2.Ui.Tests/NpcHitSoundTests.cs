@@ -34,6 +34,34 @@ public class NpcHitSoundTests
     }
 
     [Test]
+    public void APetOrRideeOwnerTakesItsAttacksMaterialAndItsOwnKind()
+    {
+        // FUN_141bd1200's object: a pet is an npc with an owner, a ridee is found by its ride action's object id
+        Assert.That(NpcHitSound.Owner(false, true, -1, -1, 9), Is.EqualTo(HitOwner.Npc));
+        Assert.That(NpcHitSound.Owner(false, true, 9, -1, 9), Is.EqualTo(HitOwner.OwnPet), "a pet of the own PC");
+        Assert.That(NpcHitSound.Owner(false, true, 12, -1, 9), Is.EqualTo(HitOwner.Pet), "another PC's pet");
+        Assert.That(NpcHitSound.Owner(false, true, 0, -1, 0), Is.EqualTo(HitOwner.Pet), "a pet without an owner is no own pet");
+        Assert.That(NpcHitSound.Owner(false, false, -1, 9, 9), Is.EqualTo(HitOwner.OwnRidee), "the own PC's ridee");
+        Assert.That(NpcHitSound.Owner(false, false, -1, 12, 9), Is.EqualTo(HitOwner.Ridee), "another PC's ridee");
+        Assert.That(NpcHitSound.Owner(false, false, -1, -1, 9), Is.EqualTo(HitOwner.None));
+        Assert.That(NpcHitSound.Owner(true, false, -1, 9, 9), Is.EqualTo(HitOwner.Pc));
+        // CPet::vfunc_58 (petactor.cpp:375-381) and Ridee::vfunc_58 (ridee.cpp:539-545)
+        Assert.That(NpcHitSound.Relation(HitOwner.OwnPet, false), Is.EqualTo(2));
+        Assert.That(NpcHitSound.Relation(HitOwner.Pet, false), Is.EqualTo(4));
+        Assert.That(NpcHitSound.Relation(HitOwner.OwnRidee, false), Is.EqualTo(1));
+        Assert.That(NpcHitSound.Relation(HitOwner.Ridee, false), Is.EqualTo(3));
+        // GetAttackMaterial (skillrecord.cpp:589-602): a pet is a CNpc, a ridee neither cast: the attack's, 0 kept, no weapon
+        foreach (var o in new[] { HitOwner.Pet, HitOwner.OwnPet, HitOwner.Ridee, HitOwner.OwnRidee })
+        {
+            Assert.That(NpcHitSound.AttackMaterial(o, Attack(7), 4), Is.EqualTo(7), o.ToString());
+            Assert.That(NpcHitSound.AttackMaterial(o, Attack(0), 4), Is.EqualTo(0), o + ": no weapon fallback");
+        }
+        // vfunc_33 (:1876): VolumeMyPcToNpc for kinds 1 and 2, VolumePcToNpc for 4
+        Assert.That(NpcHitSound.Volume(NpcHitSound.Relation(HitOwner.OwnPet, false), null), Is.EqualTo(1f));
+        Assert.That(NpcHitSound.Volume(NpcHitSound.Relation(HitOwner.Pet, false), null), Is.EqualTo(0.5f));
+    }
+
+    [Test]
     public void ARegionSkillsRecordTakesItsRegionsAttack()
     {
         (int, int, int, int) asked = default;
