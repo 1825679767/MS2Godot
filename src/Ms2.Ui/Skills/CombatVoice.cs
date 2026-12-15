@@ -20,12 +20,18 @@ public static class CombatVoice
     /// <summary>
     /// The object kind of what an id finds (WorldService::FUN_141bd19d0, worldservice_1.cpp:6296, GetObjectKind :6304):
     /// 0 for nothing, 1 for the own PC (MyPC::vfunc_58, mypc.cpp:1247), 3 for another PC (PCBase::vfunc_58,
-    /// pcbase.cpp:1092), 5 for an npc and 6 for a boss npc (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655).
+    /// pcbase.cpp:1092), 5 for an npc and 6 for a boss npc (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655), 2 for
+    /// a pet of the own PC and 4 for another pet (CPet::vfunc_58, unit_140b0f4c0_petactor.cpp:375-381: its owner's class is
+    /// MyPC 0x6200004 or not), and a ridee's rider's kind, 3 without one (Ridee::vfunc_58, ridee.cpp:539-545).
     /// </summary>
     public static int ObjectKind(HitOwner owner, bool local, bool boss) => owner switch
     {
         HitOwner.Pc => local ? 1 : 3,
         HitOwner.Npc => boss ? 6 : 5,
+        HitOwner.OwnPet => 2,
+        HitOwner.Pet => 4,
+        HitOwner.OwnRidee => 1,
+        HitOwner.Ridee => 3,
         _ => 0,
     };
 

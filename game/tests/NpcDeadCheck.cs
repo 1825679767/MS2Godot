@@ -18,6 +18,8 @@ namespace Ms2Godot.Tests;
 /// - the hold key's search (WorldService::FindNearestActor) finds a live npc's Hold_PointNN node and skips a dead one.
 /// - The HP stat before its last change (FUN_141670a60, the kill count's and target bar's read) is 0 at spawn and the old
 ///   current after a changed SetHp.
+/// - An hp 0 stat never kills the npc (the client's OnStat runs no death): it stands, however long, until a hit record kills
+///   it with the dead effect or a FieldRemoveNpc takes it away with no death.
 /// - A hit record (CNpc::vfunc_33/34/35) kills a living npc whose current hp stat is 0, whatever the total, the owner or the
 ///   hit kind; one with hp left stays alive.
 /// - A cast's hit below 0 by the own player adds the npc's colour boost (vfunc_33's AddColorBoost): the next frame writes
@@ -95,6 +97,24 @@ public partial class NpcDeadCheck : Node3D
         Check(PrevCur(13) == (40, 25), $"prev/cur {PrevCur(13)} after the same 25 again, not (40, 25)");
         npcs.SetHp(13, 0, 100);
         Check(PrevCur(13) == (25, 0), $"prev/cur {PrevCur(13)} after 25 -> 0, not (25, 0)");
+        // an hp 0 stat leaves the npc standing (OnStat, scenestategame.cpp:9424-9442, runs no vfunc_125): a removal takes
+        // it away with no death, a record kills it, however late; with neither it stands on
+        npcs.Add(new NpcAddedEvent(0, WithHp(14, 40)));
+        npcs.Add(new NpcAddedEvent(0, WithHp(15, 40)));
+        npcs.Add(new NpcAddedEvent(0, WithHp(16, 40)));
+        int deaths1 = npcs.Deaths;
+        npcs.SetHp(14, 0, 100);
+        npcs.SetHp(15, 0, 100);
+        npcs.SetHp(16, 0, 100);
+        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16), "an hp 0 stat killed the npc");
+        npcs.Process(2f);
+        Check(!npcs.IsDead(13) && !npcs.IsDead(14) && !npcs.IsDead(15) && !npcs.IsDead(16) && npcs.Deaths == deaths1,
+            $"an hp 0 stat with no record laid the npc down ({npcs.Deaths - deaths1} deaths)");
+        npcs.Remove(14, false);
+        npcs.Hit(15, NpcHitKind.Cast, -40, true, HitOwner.Pc, null);
+        npcs.KillTarget(16, out _, out _, out bool standDead, out _);
+        Check(npcs.IsDead(15) && !standDead && npcs.Deaths == deaths1 + 1,
+            $"the removal and the late record left {npcs.Deaths - deaths1} deaths, not the record's one (or the standing npc read as dead)");
         // the colour boost: 1 + scale on its first frame (remain 1), back to 1 after its 0.1 s
         npcs.Add(new NpcAddedEvent(0, WithHp(20, 100)));
         npcs.Add(new NpcAddedEvent(0, WithHp(21, 100)));
@@ -108,6 +128,13 @@ public partial class NpcDeadCheck : Node3D
         Check(npcs.ColorBoostOf(21) == 1, $"another's hit boosted the npc ({npcs.ColorBoostOf(21)})");
         npcs.Process(0.2f);
         Check(npcs.ColorBoostOf(20) == 1 && BodyBoost(20) == 1, $"boost {npcs.ColorBoostOf(20)}, body {BodyBoost(20)} after it ran out");
+        // nOwnerRel 1 is the own PC's hit or its own ridee's (vfunc_33 :1846-1871; Ridee::vfunc_58 takes its rider's kind):
+        // the own ridee's cast boosts the npc as the own PC's does
+        npcs.Add(new NpcAddedEvent(0, WithHp(22, 100)));
+        npcs.Hit(22, NpcHitKind.Cast, -10, false, HitOwner.OwnRidee, SkillAttackDamage.None);
+        npcs.Process(0);
+        Check(npcs.ColorBoostOf(22) == 1 + scale, $"boost {npcs.ColorBoostOf(22)} after the own ridee's hit, not {1 + scale}");
+        npcs.Process(0.2f);
         // the damage and dead effects on the first row with a dead effect (a body without a model plays them too); the data
         // gives no npc a damageEffect, so this table's row takes one
         var played = new System.Collections.Generic.List<(int, string)>();
@@ -141,6 +168,16 @@ public partial class NpcDeadCheck : Node3D
             Check(inserted.Count == 1 && inserted[0].fx == deadRow.DeadEffect && inserted[0].actor != null
                     && inserted[0].actor == (body32 ?? npcs.RootOf(32)) && inserted[0].kind == kind32,
                 $"dead effect not inserted on the npc's body ({inserted.Count}: {string.Join(", ", inserted.Select(x => x.fx + " on " + x.actor?.Name))})");
+            // an hp 0 stat plays no dead effect (OnStat runs no vfunc_125(1)); the record that kills the npc plays it once
+            played.Clear();
+            npcs.Add(new NpcAddedEvent(0, Of(33, deadRow.Id, false)));
+            npcs.SetHp(33, 0, 100);
+            npcs.Process(2f);
+            Check(!npcs.IsDead(33) && played.Count == 0, $"the lone hp 0 stat played {played.Count} dead effects (dead {npcs.IsDead(33)})");
+            npcs.Hit(33, NpcHitKind.Dot, -10, false, HitOwner.Pc, null);
+            npcs.Hit(33, NpcHitKind.Dot, -10, false, HitOwner.Pc, null);
+            Check(npcs.IsDead(33) && played.Count == 1 && played[0] == (deadRow.Id, deadRow.DeadEffect),
+                $"dead effects {played.Count} from the records after the stat, not one");
         }
         // the hit sound (vfunc_33 :1874-1880, vfunc_35 :1979-1982): a cast's below 0 not by the own player, a splash's below 0
         // by anyone; the attack's material by the owner (1 for none, an npc's attack's, nothing when it cannot be told), the
@@ -169,6 +206,12 @@ public partial class NpcDeadCheck : Node3D
                     && Mathf.IsEqualApprox(sounds[1].vol, npcVol) && sounds[2].atk == 1 && sounds[2].def == def && sounds[2].rel == 0
                     && Mathf.IsEqualApprox(sounds[2].vol, noneVol),
                 $"hit sounds [{string.Join(", ", sounds)}], not an npc owner's cast (relation 5) and a boss owner's (6) at {npcVol} and an ownerless splash (0) at {noneVol}");
+            // the own ridee's cast: its id is not the player's, so it plays, at relation 1 and the own volume
+            sounds.Clear();
+            npcs.Hit(40, NpcHitKind.Cast, -10, false, HitOwner.OwnRidee, SkillAttackDamage.None);
+            float ownVol = NpcHitSound.Volume(1, constants);
+            Check(sounds.Count == 1 && sounds[0].rel == 1 && Mathf.IsEqualApprox(sounds[0].vol, ownVol),
+                $"the own ridee's hit sounds [{string.Join(", ", sounds)}], not one at relation 1 and {ownVol}");
         }
         // the corpse (CNpc::vfunc_125 :2136-2143, vfunc_50 :2180-2197, StateDeadNPC vfunc_4/5/6): the first box row with a
         // hittable corpse, a corpse rotation list and a model whose death sequence has a corpse damage sequence

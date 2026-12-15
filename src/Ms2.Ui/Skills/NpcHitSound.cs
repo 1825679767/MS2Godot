@@ -2,8 +2,12 @@ using Ms2.Formats.World;
 
 namespace Ms2.Ui.Skills;
 
-/// <summary>What a damage record's owner id finds in the field (WorldService::FUN_141bd1200): nothing, an npc or a PC.</summary>
-public enum HitOwner { None, Npc, Pc }
+/// <summary>
+/// What a damage record's owner id finds in the field (WorldService::FUN_141bd1200, FindObjectById + DynamicCast&lt;PCBase&gt;):
+/// nothing, an npc, a PC, a pet of another PC or none (<see cref="Pet"/>), a pet of the own PC (<see cref="OwnPet"/>), a ridee
+/// whose rider is not the own PC (<see cref="Ridee"/>) or the own PC's ridee (<see cref="OwnRidee"/>).
+/// </summary>
+public enum HitOwner { None, Npc, Pc, Pet, OwnPet, Ridee, OwnRidee }
 
 /// <summary>
 /// The inputs of the hit sound an npc plays for a damage record: CEffectService::PlayHitSound(GetAttackMaterial(),
@@ -15,8 +19,9 @@ public static class NpcHitSound
     /// <summary>
     /// The owner's object kind (WorldService::FUN_141bd19d0, worldservice_1.cpp:6296, GetObjectKind :6304;
     /// <see cref="CombatVoice.ObjectKind"/>): 0 when the id finds nothing, 1 for the own PC, 3 for another PC, 5 for an npc
-    /// and 6 for a boss npc (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655).
-    /// STILL-OPEN: kind 2 (a pet of the own PC; <see cref="AttackMaterial"/>) is not produced here: a pet's id is an npc's.
+    /// and 6 for a boss npc (CNpc::vfunc_58, unit_14108e1e0_npcactorandvibrate.cpp:655), 2 for a pet of the own PC and 4 for
+    /// any other pet (CPet::vfunc_58, unit_140b0f4c0_petactor.cpp:375-381), a ridee's rider's kind (Ridee::vfunc_58,
+    /// ridee.cpp:539-545).
     /// </summary>
     public static int Relation(HitOwner owner, bool byLocalPlayer, bool ownerBoss = false) =>
         CombatVoice.ObjectKind(owner, byLocalPlayer, ownerBoss);
@@ -27,16 +32,32 @@ public static class NpcHitSound
     /// (CEquipment::FUN_1411e1860(5, 6, 0), the item data's m_nAttackMaterial; 0 left as it is without a weapon item).
     /// <paramref name="ownerWeapon"/> is that weapon material, -1 when it is not known here (an owner that is no PC).
     /// -1 when it cannot be told: no attack row, or a PC's attack of material 0 without a known weapon.
-    /// STILL-OPEN: kind 2/4 owners (a CPet is neither a CNpc nor a PC in the casts, so its attack's material would be taken as
-    /// it is) are read as npcs by the callers, as no recovered server sends a pet's damage record.
+    /// A pet is a CNpc (CPet : CNpc, cpet.h:13), so the DynamicCast&lt;CNpc&gt; at :589 takes its attack's material as an npc's;
+    /// a ridee is a PCBase that is neither (Ridee, ridee.h:39): both casts fail and the attack's material stays, 0 included.
     /// </summary>
     public static int AttackMaterial(HitOwner owner, SkillAttackDamage attack, int ownerWeapon = -1)
     {
         if (owner == HitOwner.None) return 1;
         if (attack == null) return -1;
         int material = attack.AttackMaterial;
-        if (owner == HitOwner.Npc || material != 0) return material;
+        if (owner != HitOwner.Pc || material != 0) return material;
         return ownerWeapon >= 0 ? ownerWeapon : -1;
+    }
+
+    /// <summary>
+    /// What a damage record's owner id finds (WorldService::FUN_141bd1200 over the field's objects): a PC (<paramref name="pc"/>),
+    /// an npc or pet (<paramref name="npc"/>; <paramref name="petOwner"/> is the pet's owner object id, 0 for none, -1 when the
+    /// npc is no pet), else a ridee, registered under its ride action's object id (PCBase::vfunc_120 makes it with
+    /// spAction-&gt;m_n20, pcbase.cpp:3308, Ridee::FUN_1417043a0 SetObjectId ridee.cpp:426, OnObjectCreated :3321;
+    /// <paramref name="rider"/> is its rider's object id, -1 when no ridee has the id), else nothing.
+    /// </summary>
+    public static HitOwner Owner(bool pc, bool npc, int petOwner, int rider, int selfObjectId)
+    {
+        if (pc) return HitOwner.Pc;
+        if (npc)
+            return petOwner < 0 ? HitOwner.Npc : petOwner != 0 && petOwner == selfObjectId ? HitOwner.OwnPet : HitOwner.Pet;
+        if (rider < 0) return HitOwner.None;
+        return rider != 0 && rider == selfObjectId ? HitOwner.OwnRidee : HitOwner.Ridee;
     }
 
     /// <summary>

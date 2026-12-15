@@ -473,7 +473,10 @@ public sealed partial class NpcEmoticons : CanvasLayer
     public bool ObjectBalloonReady(int objectId) => ObjectBalloon(objectId) != null;
 
     /// <summary>A cinematic balloon line: the object's balloon is kept (so the monologue leaves it alone), set to the line and
-    /// started, as <see cref="OnSpecialNpcBalloon"/>. STILL-OPEN: Start's own fixed duration, not the line's duration.</summary>
+    /// started, as <see cref="OnSpecialNpcBalloon"/>. Start runs the balloon's own timer as the client's does
+    /// (spBalloon->vfunc_2, TimerEntity::vfunc_2, uicutscenecinematic.cpp:451-454, uichatballoon.cpp:128-131); the line's end
+    /// (m_nEnd) is only the group's hide time, at which vfunc_3 stops it (:438-442, :456,
+    /// <see cref="Ms2.Ui.Hud.CutSceneCinematic"/>'s UpdateBalloons and <see cref="HideObjectBalloon"/>).</summary>
     public void ShowObjectBalloon(int objectId, string text)
     {
         if (ObjectBalloon(objectId) is not { } b) return;

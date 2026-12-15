@@ -1199,6 +1199,19 @@ public sealed class ModelBuilder
     }
 
     static readonly Dictionary<Shader, string> fieldForms = new();
+
+    /// <summary>
+    /// Whether a mesh material draws the height fog: NiStandardMaterial::GenerateDescriptor sets HEIGHTFOG only when the mesh's
+    /// own alpha property does not have dest blend ONE (NiStandardMaterial.cpp:687-697), which is field_lit's ADD form and
+    /// character_lit's height_fog off. True for any other material.
+    /// </summary>
+    internal static bool HeightFogged(Material m)
+    {
+        if (m is not ShaderMaterial sm) return true;
+        if (sm.Shader != null && fieldForms.TryGetValue(sm.Shader, out var forms)) return !forms.Contains("#define ADD\n");
+        using var v = sm.GetShaderParameter(ShaderParam.HeightFog);
+        return v.VariantType != Variant.Type.Bool || v.AsBool();
+    }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Material, ShaderMaterial> fieldCasters = new();
 
     /// <summary>

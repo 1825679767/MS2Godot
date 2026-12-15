@@ -84,6 +84,7 @@ public sealed partial class RemoteLayer
         r.Ridee = ridee;
         r.Pc.Ridee = ridee;
         HookRideeSkill(r, ridee);          // the rider's casts run the ridee's StateSkill (PCBase::vfunc_59)
+        r.RideeObjectId = a.ObjectId;
         r.Pc.States.RideOn(ridee.States, r.HpCur, r.HpMax);
         PlayRideEffect(r, CommonPath(ref rideOnPath, LiveSession.RideOnEffectKey));   // pcbase.cpp:3324-3330
         if (m.Data.HideRider) r.Pc.SetHideReason(RemotePc.HideReasonRide, true);       // :3331-3333
@@ -303,6 +304,7 @@ public sealed partial class RemoteLayer
         r.Ridee.Mount?.LoopFx.Stop(RegionFx, StopKeptEffect);
         r.Ridee.Free();
         r.Ridee = null;
+        r.RideeObjectId = 0;
         if (r.Pc != null) r.Pc.Ridee = null;
         r.Passengers.Clear();               // PCBase::vfunc_121's ClearPassengers (pcbase.cpp:3430)
     }

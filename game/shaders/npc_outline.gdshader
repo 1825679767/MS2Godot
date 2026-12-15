@@ -3,13 +3,15 @@
 // then again with its own material. OutlineMaterial's vertex part is the ExtractOutline fragment (ms2materialnodelibrary.cpp:629-715):
 // the projected position pushed along the projected normal's xy by OutlineWidth * 2 in clip space (so the line shrinks with the
 // distance), its pixel part writes the OutlineColor after the same HandleApplyFog and
-// HandleAlphaTest every MS2 material runs (outlinematerial.cpp HandleMS2FinalPixelOutputs). The trigger effect nif's outline sets width 3 and colour
+// HandleAlphaTest every MS2 material runs (outlinematerial.cpp HandleMS2FinalPixelOutputs). It is an MS2StandardMaterial, so
+// its vertex part still runs MS2StandardMaterial::HandleFinalVertexOutputs (ms2standardmaterial.cpp:804, the height fog
+// when the descriptor has HEIGHTFOG) and HandleApplyFog lerps the height fog, then the depth fog. The trigger effect nif's outline sets width 3 and colour
 // (1, 0.95, 0.5058) on every render object (PCBase::FUN_141678ad0, pcbase.cpp:4303-4311).
-// Here: the mesh again, front faces culled, unshaded, the colour written as the gamma value as field_lit.gdshader, the depth fog
-// of ms2_fog.gdshaderinc, and the mesh's own base map alpha tested with its alpha_test / alpha_ref / alpha_clip (copied by
-// NpcLayer.AddOutline from the mesh's first surface material).
-// STILL-OPEN: no height fog (mapxblock heightfog); the base map's UV transform and a mesh with several surface materials
-// are not followed (the first surface's test applies to all).
+// Here: the mesh again, front faces culled, unshaded, the colour written as the gamma value as field_lit.gdshader, the height
+// fog as character_lit's (off with height_fog, a surface whose material has HEIGHTFOG off), the depth fog of
+// ms2_fog.gdshaderinc, and each surface's own base map alpha tested with its alpha_test / alpha_ref / alpha_clip (copied by
+// NpcLayer.AddOutline from that surface's material).
+// STILL-OPEN: the base map's UV transform is not followed.
 shader_type spatial;
 #include "res://shaders/ms2_fog.gdshaderinc"
 #ifdef MS2_FOG_SHARE_PACKED
@@ -26,6 +28,11 @@ uniform float alpha_ref = 0.5;
 // clip above / below / equal to alpha_ref, as field_lit.gdshader
 uniform vec3 alpha_clip = vec3(0.0, 1.0, 0.0);
 uniform float mat_alpha = 1.0;
+// the height fog (mapxblock heightfog), as character_lit
+global uniform vec3 ms2_hfog_color;
+global uniform vec3 ms2_hfog;
+uniform bool height_fog = true;
+varying vec3 world_pos;
 
 void vertex() {
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
@@ -35,7 +42,8 @@ void vertex() {
 	float len = length(proj_normal);
 	if (len > 0.00001) proj.xy += outline_width * (proj_normal / len) * 2.0;
 	POSITION = proj;
-	fog_share = ms2_fog_share(VIEW_MATRIX, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_VISIBLE_LAYERS);
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	fog_share = ms2_fog_share(VIEW_MATRIX, world_pos, CAMERA_VISIBLE_LAYERS);
 }
 
 void fragment() {
@@ -43,5 +51,10 @@ void fragment() {
 	if (alpha_test && (alpha_clip.x > 0.5 && a > alpha_ref || alpha_clip.y > 0.5 && a < alpha_ref || alpha_clip.z > 0.5 && a == alpha_ref)) {
 		discard;
 	}
-	ALBEDO = mix(outline_colour, ms2_fog_color, fog_share);
+	vec3 c = outline_colour;
+	if ((CAMERA_VISIBLE_LAYERS & FOG_LAYER) != 0u && height_fog) {
+		float hf = ms2_hfog.z * (1.0 - clamp((world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+		c = mix(c, ms2_hfog_color, hf);
+	}
+	ALBEDO = mix(c, ms2_fog_color, fog_share);
 }

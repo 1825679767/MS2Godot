@@ -134,9 +134,6 @@ public sealed partial class NpcLayer
         /// <summary>CNpc::vfunc_78 (@0x14108fdc0, unit_14108e1e0_npcactorandvibrate.cpp:675): FieldAddNpc's level (m_nE58,
         /// FUN_14174a580, scenestategame.cpp:3562) as an unsigned short, the row's level when that is 0.</summary>
         public int Level;
-        /// <summary>The npc died from an hp stat at 0 (<see cref="SetHp"/>) and no hit record has run on it since: the client's
-        /// npc would still be standing for that record (see <see cref="KillTarget"/>).</summary>
-        public bool StatDeath;
         public long HpPrev;                       // the HP stat's current before its last change (FUN_141670a60(4), m_unk_508): 0 at spawn (pcbase.cpp:799)
         public long AttackSpeed;                  // the attack speed stat's current value (FUN_141670a00(0xd)): FieldAddNpc's, then the Stat packets'
         public float MoveRate = Ms2.Net.Replay.MoveSpeedRate.Pc(0);   // PCBase::vfunc_96: calc_msiR of the movement speed stat (0xe), 0 until a Stat packet sets it
@@ -161,6 +158,7 @@ public sealed partial class NpcLayer
         public List<ShaderMaterial> BoostMaterials;                // the body's character-shader materials, gathered on the first boost
         public int[] AnchorBones;                 // the skeleton's bone per <nodeCollisions> row (-1: none), found on the first hit
         public Ms2.Ui.Skills.HitBox[] PartBoxes;  // the <nodeCollisions> rows' posed boxes for the area pick (CNpc m_arrE68)
+        public Ms2.Net.Replay.NpcGroundPoint GroundPoint; // PCBase::FUN_141678710 (m_pos9ac): the ground under the npc, read again when it moves
         public ulong PartsFrame = ulong.MaxValue; // the process frame PartBoxes were posed in (the picks of one frame share it)
         public int PartsCount;                    // PoseParts's result in that frame
         byte state;
@@ -739,8 +737,12 @@ public sealed partial class NpcLayer
     /// there (m_strED8 is still set). The body is built again from the kfm's model with the row's dummies and scale, in place of
     /// the old one (a placeholder too), turned as it was; the name tag, the hp bar's anchor, the talk body, the Eff_UI effect
     /// nif and the shadow casters follow it. False when there is no npc of the id.
-    /// STILL-OPEN: which sequence the new actor starts with (here the old one's name when the kfm has it, else Idle_A), and
-    /// what a kfm the packs lack shows (here the old body stays, the name counted in MissingModels).
+    /// The new actor starts with the old one's sequence id when the new kfm has it, nothing when it does not, and Idle_A
+    /// when nothing played (<see cref="Ms2.Formats.Model.NpcModelSwap"/>, Gamebryo AnimationService.cpp:1322-1406).
+    /// A kfm the packs lack: the client's ReplaceAsset (AnimationService.cpp:1368-1388) removes the old actor first and the
+    /// failed load (OnAssetLoadFailure :1826-1841, MS2AnimationService::OnAssetLoadFailure ms2animationservice.cpp:319-322)
+    /// leaves the npc with no body. Here the old body stays and the name is counted in MissingModels: a null model here also
+    /// covers a kfm the client loads that this loader cannot build, where hiding the npc would lose a body the client shows.
     /// </summary>
     public bool ChangeModel(int id, string kfm)
     {
@@ -751,7 +753,7 @@ public sealed partial class NpcLayer
         var model = ModelFor(row, i.Kfm);
         if (model == null) return true;
         var old = i.Visual;
-        string playing = i.Model?.Kfm.ById(i.Sequence)?.Name;
+        int playing = i.Sequence;   // the target sequence id UnsetActorManager keeps (AnimationService.cpp:1333-1337)
         var turn = i.Placeholder || old == null ? new Godot.Vector3(0, Mathf.DegToRad(i.TargetYaw), 0) : old.Rotation;
         bool shadow = i.Root.GetNodeOrNull(FieldShadows.ShadowNode) != null;
         if (old != null) { i.Root.RemoveChild(old); old.QueueFree(); }
@@ -775,8 +777,8 @@ public sealed partial class NpcLayer
         }
         if (i.CorpseEffectId != 0 && row != null) { StopCorpseEffect(i); StartCorpseEffect(i, row); }   // the same for the corpse effect
         if (Tags != null) { Tags.AddNpc(i.Root, i.Visual, row, i.PetAdd, i.TamingMax, i.Talk?.MaidUid ?? 0); if (i.Dead) Tags.Died(i.Root); }
-        var seq = (playing != null ? model.Kfm.ByName(playing) : null) ?? model.Kfm.ByName("Idle_A");
-        if (seq != null) Play(i, seq.Id);
+        int start = Ms2.Formats.Model.NpcModelSwap.StartSequence(model.Kfm, playing);
+        if (start >= 0) Play(i, start);
         return true;
     }
 
@@ -1019,17 +1021,18 @@ public sealed partial class NpcLayer
     }
 
     static Shader outlineShader;
-    static ShaderMaterial outlineMaterial;
+    static ShaderMaterial outlineMaterial, outlineMaterialNoHeightFog;
 
     /// <summary>
     /// The outline of an effect nif (<see cref="NpcEffectOutline"/>): each mesh under <paramref name="root"/> gets a child copy of
     /// the same mesh and skin drawn with npc_outline.gdshader (MS2RenderListProcessor::RenderOutlines draws the back faces first).
-    /// One material shared by the meshes without an alpha test, built once; a mesh whose first surface material tests alpha gets its
-    /// own copy carrying that test and its base map (the client's OutlineMaterial alpha tests as every material does). The copies are
-    /// made when the nif is attached.
-    /// STILL-OPEN: a mesh with several surface materials takes the first one's test; no height fog (npc_outline.gdshader header).
+    /// Each surface takes the outline material its own material calls for (the client's OutlineMaterial builds its descriptor
+    /// per render object, as every MS2StandardMaterial): one shared material for the surfaces without an alpha test, one
+    /// shared for those whose material has the height fog off (<see cref="ModelBuilder.HeightFogged"/>), built once; a surface
+    /// whose material tests alpha gets its own copy carrying that test, its base map and its height fog switch (the client's
+    /// OutlineMaterial alpha tests and fogs as every material does). The copies are made when the nif is attached.
     /// </summary>
-    static void AddOutline(Node root)
+    internal static void AddOutline(Node root)
     {
         if (outlineMaterial == null)
         {
@@ -1037,23 +1040,29 @@ public sealed partial class NpcLayer
             outlineMaterial = new ShaderMaterial { Shader = outlineShader };
             outlineMaterial.SetShaderParameter(ShaderParam.OutlineWidth, Ms2.Ui.NpcEffectOutline.Width);
             outlineMaterial.SetShaderParameter(ShaderParam.OutlineColour, new Godot.Vector3(Ms2.Ui.NpcEffectOutline.Red, Ms2.Ui.NpcEffectOutline.Green, Ms2.Ui.NpcEffectOutline.Blue));
+            outlineMaterialNoHeightFog = MaterialCopy.Of(outlineMaterial);
+            outlineMaterialNoHeightFog.SetShaderParameter(ShaderParam.HeightFog, false);
         }
         var found = new List<MeshInstance3D>();
         CollectMeshes(root, found);
         foreach (var mi in found)
         {
-            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, MaterialOverride = OutlineMaterialFor(mi), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var copy = new MeshInstance3D { Name = "Outline", Mesh = mi.Mesh, Skin = mi.Skin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            for (int s = 0, n = mi.Mesh.GetSurfaceCount(); s < n; s++) copy.SetSurfaceOverrideMaterial(s, OutlineMaterialFor(mi.GetActiveMaterial(s)));
             mi.AddChild(copy);
             if (mi.Skin != null && mi.GetNodeOrNull(mi.Skeleton) is Node skel) copy.Skeleton = copy.GetPathTo(skel);
         }
     }
 
-    /// <summary>The shared outline material, or one with the mesh's alpha test when its first surface material has one.</summary>
-    static ShaderMaterial OutlineMaterialFor(MeshInstance3D mi)
+    /// <summary>The outline material of a surface drawn with <paramref name="surface"/>: a shared one (with or without the height
+    /// fog) when it does not test alpha, else one with its alpha test.</summary>
+    static ShaderMaterial OutlineMaterialFor(Material surface)
     {
-        if (mi.GetActiveMaterial(0) is not ShaderMaterial src || !(bool)src.GetShaderParameter(ShaderParam.AlphaTest)) return outlineMaterial;
+        bool fogged = ModelBuilder.HeightFogged(surface);
+        if (surface is not ShaderMaterial src || !AlphaTested(src)) return fogged ? outlineMaterial : outlineMaterialNoHeightFog;
         var m = MaterialCopy.Of(outlineMaterial);   // not Duplicate(): its parameter reads wait for the render thread
         m.SetShaderParameter(ShaderParam.AlphaTest, true);
+        if (!fogged) m.SetShaderParameter(ShaderParam.HeightFog, false);
         CopyParam(src, m, ShaderParam.AlphaRef);
         CopyParam(src, m, ShaderParam.AlphaClip);
         CopyParam(src, m, ShaderParam.MatAlpha);
@@ -1067,6 +1076,13 @@ public sealed partial class NpcLayer
     {
         using var v = from.GetShaderParameter(name);
         if (v.VariantType != Variant.Type.Nil) to.SetShaderParameter(name, v);
+    }
+
+    /// <summary>The material's alpha_test, false when it has none set.</summary>
+    static bool AlphaTested(ShaderMaterial m)
+    {
+        using var v = m.GetShaderParameter(ShaderParam.AlphaTest);
+        return v.VariantType == Variant.Type.Bool && v.AsBool();
     }
 
     static void CollectMeshes(Node n, List<MeshInstance3D> found)
@@ -1471,9 +1487,14 @@ public sealed partial class NpcLayer
     /// Parts is whether the npc has node collision boxes (m_arrE68, one per &lt;nodeCollisions&gt; row); on a model with a
     /// skeleton they are posed at their nodes (CNpc::vfunc_50 @0x141095bd0, <see cref="Ms2.Ui.Skills.SkillHit.NodeBox"/>) and
     /// the pick tests them instead of the body box (<see cref="Ms2.Ui.Skills.HitCandidate.PartsPosed"/>).
-    /// STILL-OPEN: on a placeholder or a model without a skeleton the parts cannot be posed and the body box stands for them;
-    /// the server boxes (m_arrE88, a magic's all-anchors pick) and the ground point (PCBase::FUN_141678710, zero here so a magic
-    /// takes the position).
+    /// On a placeholder or a model without a skeleton the parts cannot be posed: the client keeps such a box unposed at its
+    /// origin and still tests it (CNpc::vfunc_50 :2163-2172 poses only a box whose root and node are found;
+    /// CBaseCollision::Detect, basecollision.cpp:259-284), so the npc could not be hit at all; the body box stands for them
+    /// here (a placeholder is ours alone). The server boxes (m_arrE88, the all-anchors pick) are reached only by a magic with
+    /// m_n534, which no area pick here makes (<see cref="Ms2.Ui.Skills.SkillHit"/>'s pick notes; link magics carry their own
+    /// m_n534 note in <see cref="Ms2.Ui.Hud.LinkMagics"/>).
+    /// Ground is the npc's ground point (PCBase::FUN_141678710, <see cref="Ms2.Net.Replay.NpcGroundPoint"/>), the one a
+    /// cube-path magic aims at.
     /// A dead npc in its dead state 0xc whose row has &lt;corpse hitAble&gt; (FUN_1410930a0) is hit by its corpse box
     /// (<see cref="CorpseBox"/>) in place of its body box.
     /// </summary>
@@ -1500,6 +1521,7 @@ public sealed partial class NpcLayer
                 BoundOffset = i.RideOwner != 0 && ActorPosOf(i.RideOwner) is { } owner ? owner - p : null,
                 Lift = SequenceLift(i),
                 Parts = row.NodeCollisions.Length != 0,
+                Ground = i.GroundPoint.Under(p, stepProbe ??= new StepProbe(parent)),
                 Hidden = BuffHidden(id) || HasHideReason(i, Ms2.Ui.AutoHideZones.HideReason) || HasHideReason(i, Ms2.Ui.FieldSightBand.HideReason),
             });
         }
@@ -1750,10 +1772,13 @@ public sealed partial class NpcLayer
     /// StateSkill::FUN_1417f0940 (@0x1417f0940, stateskill.cpp:2206-2251)'s play of a cast's <paramref name="motion"/> on an npc:
     /// at GetMotionSpeedScale (<see cref="Ms2.Net.Replay.AttackSpeedRate.NpcMotion"/>: CalcNpcAsiR of the npc's attack speed and
     /// the motion's sequenceSpeed, or the sequence speed as is for move type 3), forced from its start (bNoBlend, PlayAnimation's
-    /// third argument) when it is the npc's last cast sequence again (m_strSequence, kept even when the body lacks it), the
+    /// third argument) when it is the npc's last cast sequence again (m_strSequence), the
     /// motion has a startNoneBlendDelay, does not play idle on the skill's end, or the skill is immediateActive
     /// (<paramref name="immediateActive"/>). Returns the animation's name on the body, null when it did not play.
-    /// STILL-OPEN: FUN_14166dbf0, the owner's name for the sequence, is taken as the name itself.
+    /// The client stores FUN_14166dbf0's name (pcbase.cpp:1507, CAnimationManager::ResolveAnimationName,
+    /// animationmanager.cpp:209-238): for an npc the name itself when the body has it, "" when not (the prefix is only for
+    /// an owner of class 0x6200003, FUN_14099eef0 :382). Keeping the name instead compares the same: a later motion
+    /// that plays is on the body, so it equals a stored name only when that name was its own, which was on the body too.
     /// </summary>
     public string PlayCastSequence(int id, Ms2.Formats.World.SkillMotion motion, bool immediateActive)
     {
@@ -1849,12 +1874,14 @@ public sealed partial class NpcLayer
         if (!inst.TryGetValue(id, out var i)) return false;
         var row = table.Find(i.NpcId);
         bool cast = kind == NpcHitKind.Cast;
-        if (row != null && row.IsBoss && owner == Ms2.Ui.Skills.HitOwner.Pc && byLocalPlayer) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1853, :1919, :1971): nOwnerRel 1, MyPC's hit only
+        // nOwnerRel 1 (FUN_141bd19d0, :1846): the own PC's hit or the own ridee's (Ridee::vfunc_58 takes its rider's kind)
+        bool ownRel = Ms2.Ui.Skills.CombatVoice.ObjectKind(owner, byLocalPlayer, ownerBoss) == 1;
+        if (row != null && row.IsBoss && ownRel) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1851, :1919, :1971)
         if (kind != NpcHitKind.Dot && totalDamage < 0) { PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
-        if (cast && row != null && totalDamage < 0 && byLocalPlayer) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
-        if (cast && row != null && totalDamage < 0 && byLocalPlayer && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
+        if (cast && row != null && totalDamage < 0 && ownRel) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        if (cast && row != null && totalDamage < 0 && ownRel && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
         bool armed = cast && row != null
-            && i.Vibrate.OnHit(Now, totalDamage, byLocalPlayer, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
+            && i.Vibrate.OnHit(Now, totalDamage, ownRel, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
         if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {
@@ -1867,20 +1894,6 @@ public sealed partial class NpcLayer
             if (kind != NpcHitKind.Dot) DeathPush(i, row);
             Die(id, true);
         }
-        else if (i.StatDeath && kind != NpcHitKind.Dot && i.HpCur == 0 && !i.Pushed)
-        {
-            // the hp stat came first and the npc died on it (SetHp); the client dies on this record, so its push throws
-            // the body now and the dead action it picks plays from here
-            string before = i.DeadAction;
-            DeathPush(i, row);
-            if (i.DeadAction != before)
-            {
-                i.DeadAnim = row?.DeadSequence(true, i.DeadAction);
-                i.DeadFinished = false;
-                PlayDeadSequence(i, row);
-            }
-        }
-        i.StatDeath = false;                       // the client's death block ran on this record
         if (i.HpCur == 0) PlayBossDeathVoice(id, i, row, owner, byLocalPlayer);
         return armed;
     }
@@ -2101,8 +2114,8 @@ public sealed partial class NpcLayer
     /// <summary>The npc's battle emotion (vfunc_65), null when there is no npc of the id.</summary>
     public bool? EmotionOf(int id) => inst.TryGetValue(id, out var i) ? i.Battle : null;
 
-    /// <summary>An hp update (OnStat, FUN_141992230): the bar is filled, never activated; at 0 the death sequence plays
-    /// and the body stays until it is removed. PCBase::SetCurrentStat (@0x141670700, pcbase.cpp:2375-2380): a changed
+    /// <summary>An hp update (OnStat, FUN_141992230): the bar is filled, never activated; at 0 the npc stays standing until
+    /// a hit record, FieldDeadNpc or a removal comes. PCBase::SetCurrentStat (@0x141670700, pcbase.cpp:2375-2380): a changed
     /// current saves the old one (FUN_141670920 -> m_unk_508, read back by FUN_141670a60).</summary>
     public void SetHp(int id, long cur, long max)
     {
@@ -2115,11 +2128,12 @@ public sealed partial class NpcLayer
         // (CNpc::vfunc_80): on the live field a row without hpBar (most bosses) shows the top target bar alone
         else if (i.HpMat == null && Combat != null && Ms2.Ui.Hud.NpcHpBarRules.StandInBar(Bars != null, i.Talk?.Row) && cur < max && cur > 0) StandInBar(i);
         i.HpMat?.SetShaderParameter(ShaderParam.Fill, Mathf.Clamp((float)cur / max, 0f, 1f));
-        // STILL-OPEN: the client's OnStat only fills the bar; its npc dies on FieldDeadNpc, the add packet's flag (Die)
-        // or a hit record that finds the hp stat at 0 (Hit). Here a hit runs when its packet comes in, not when the cast's
-        // magic model lands it, so a stat packet after the damage packet would leave the npc standing: the hp 0 death
-        // stays here, and the record after it throws the body and picks the dead action as the client's death block does (Hit).
-        if (cur <= 0 && !i.Dead) { Die(id, true); i.StatDeath = true; }
+        // The client's OnStat (scenestategame.cpp:9424-9442) only sets the stats (CNpc::vfunc_90) and fills the bar
+        // (PCBase::vfunc_74); the npc dies only in CNpc::vfunc_125: the add packet's flag (OnFieldAddNpc :3558, Die),
+        // FieldDeadNpc (:3610) or a hit record that finds the hp stat at 0 (CNpc::vfunc_33/34/35 :1891/1936/1986, Hit),
+        // and OnSkillDamage runs those on the packet. In the retail recordings (NpcStatDeathCensusTests) every hp 0 stat
+        // on a living npc is followed by its killing record, but for 5 KMS2 ones whose npc FieldRemoveNpc takes away
+        // standing.
     }
 
     /// <summary>
@@ -2127,14 +2141,13 @@ public sealed partial class NpcLayer
     /// it before the hit's death block (CNpc::vfunc_33 @0x141097c40, unit_14108e1e0_npcactorandvibrate.cpp:1843 then
     /// :1890): the HP stat's current before its last change and its current (FUN_141670a60(4) m_unk_508 / FUN_141670a00(4)),
     /// IsDead and vfunc_78. Both servers send
-    /// the killing hp stat before the damage packet, and <see cref="SetHp"/> lays the npc down at that stat, so an npc
-    /// that died from the stat with no hit record since reads as not dead here, as the client's would for the killing
-    /// record. False when there is no npc of the id (not a CNpc: DynamicCast&lt;CNpc&gt; fails).
+    /// the killing hp stat before the damage packet, and <see cref="SetHp"/> leaves the npc standing for the record, as the
+    /// client's is. False when there is no npc of the id (not a CNpc: DynamicCast&lt;CNpc&gt; fails).
     /// </summary>
     public bool KillTarget(int id, out long prevHp, out long curHp, out bool dead, out int level)
     {
         if (!inst.TryGetValue(id, out var i)) { prevHp = curHp = 0; dead = false; level = 0; return false; }
-        prevHp = i.HpPrev; curHp = i.HpCur; dead = i.Dead && !i.StatDeath; level = i.Level;
+        prevHp = i.HpPrev; curHp = i.HpCur; dead = i.Dead; level = i.Level;
         return true;
     }
 
@@ -2271,8 +2284,12 @@ public sealed partial class NpcLayer
     public int PushDeaths, PushBodies, PushBodiesCapped;
 
     /// <summary>The push box's collision group: FUN_141097b40(6) (:1777) moves its shape to group 6. Its mask is the ground's
-    /// (the groups the down rays hit), so the boxes do not hit each other or the npcs and pcs. STILL-OPEN: the client's pair
-    /// table for group 6 and its 8 groups' masks (s_aDeadGroupMask, :217) are not read.</summary>
+    /// (the groups the down rays hit), so the boxes do not hit each other or the npcs and pcs. The client sets no group pair flag
+    /// and no filter equation (no setGroupCollisionFlag, setFilterOps, setFilterBool or setFilterConstant call in the recovered
+    /// client or engine source), so group 6 pairs with every group and the box's groupsMask (one of s_aDeadGroupMask's 8 bits in
+    /// turn, :217 and :1760) decides only through PhysX 2.8.3's default filter equation (Nxp.h NxGroupsMask), whose default
+    /// ops, constants and bool the SDK headers do not state. STILL-OPEN until that default is read from the PhysX runtime:
+    /// with it the boxes either pass through each other (as here) or bump.</summary>
     const uint PushLayer = 1u << 6;
 
     static readonly Func<Model, string, bool> ModelHasSequence = static (m, name) => m != null && m.Kfm.ByName(name) != null;
@@ -2577,9 +2594,7 @@ public sealed partial class NpcLayer
         Tags?.Died(i.Root);
         if (i.Bar != null) { i.Bar.Dead = true; Bars?.Remove(i.Root); }      // vfunc_8: a dead npc's bar drops for good; its entry and clip go back to the pool
         var row = table.Find(i.NpcId);
-        if (show) { PlayNpcEffect(i, row, row?.DeadEffect); StopKeepEffect(i); }   // FUN_141098fb0(0): the dead effect, then m_nE54 stops
-        var dead = show ? row?.SoundDead : null;
-        if (!string.IsNullOrEmpty(dead)) FieldAudio.Instance?.PlayEventAt(dead, i.Root.GlobalPosition);
+        if (show) ShowDeath(i, row);
         BossGone(id, i);
         if (i.HpMat != null) { i.HpBarNode?.QueueFree(); i.HpMat = null; i.HpBarNode = null; }
         SetCapsuleGroup(i, World.NpcPresence.DeadGroup);   // StateDeadNPC::vfunc_4 (statedead.cpp:248)
@@ -2588,6 +2603,15 @@ public sealed partial class NpcLayer
         i.DeadFinished = false;
         if (row != null) StartCorpseEffect(i, row);
         PlayDeadSequence(i, row);
+    }
+
+    /// <summary>CNpc::vfunc_125(1)'s show (:2123): the dead effect (FUN_141098fb0(0)), m_nE54 stops, the dead sound.</summary>
+    void ShowDeath(Inst i, NpcRow row)
+    {
+        PlayNpcEffect(i, row, row?.DeadEffect);
+        StopKeepEffect(i);
+        var dead = row?.SoundDead;
+        if (!string.IsNullOrEmpty(dead)) FieldAudio.Instance?.PlayEventAt(dead, i.Root.GlobalPosition);
     }
 
     /// <summary>
@@ -2718,7 +2742,10 @@ public sealed partial class NpcLayer
             }
             if (i.Model != null && name != null && fresh && b.State == 0xd) Play(i, b.Sequence, speed, true);
         }
-        if (fresh && b.State == 6 && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && i.Arc.Moving) PlayNamed(i, i.Arc.Name, 1f, false);
+        // StateJumpNpc::vfunc_4 (stateidle.cpp:1014-1021) runs only when the block changes the npc into the state: not when it is
+        // stunned or dead (i.State stays) and not when it was jumping already (the unforced same-state change is refused)
+        if (fresh && b.State == 6 && i.State == 6 && Ms2.Net.Replay.NpcStates.EntryRuns(6, before)
+            && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && i.Arc.Moving) PlayNamed(i, i.Arc.Name, 1f, false);
         // vfunc_59(0x16) after the block's own sequence (:955, :1006): StateTalkNpc::vfunc_4 plays its talk or idle sequence
         if (fresh && talk == Ms2.Net.Replay.NpcTalkFacing.Step.Enter && b.State == Ms2.Net.Replay.NpcTalkFacing.TalkState
             && i.State == Ms2.Net.Replay.NpcTalkFacing.TalkState) EnterTalk(i);
@@ -3130,8 +3157,10 @@ public sealed partial class NpcLayer
     /// from <see cref="Talking"/> (StateTalkNpc::vfunc_4).
     /// A stunned npc (AdditionalCliList::FUN_1409709b0, :1025) takes no other state than those four branches'
     /// (<see cref="Ms2.Net.Replay.NpcStates.BlockEnters(byte, bool)"/>).
-    /// STILL-OPEN: the current state's refusal of the same state again (State::vfunc_25, statemanager.cpp:297) is not followed;
-    /// the state is taken as entered.
+    /// The same state again is entered only when forced (talk, hit); otherwise the current state refuses it (State::vfunc_25,
+    /// statemanager.cpp:297, <see cref="Ms2.Net.Replay.NpcStates.EntryRuns"/>) and no entry runs: the walk entry
+    /// (<see cref="Ms2.Net.Replay.NpcWalkRate.Enters"/>), the spawn and regen entries and the jump play in <see cref="Move"/>
+    /// test the state before the block.
     /// Entering the talk state plays its sequence in <see cref="Move"/> after the block's own (<see cref="EnterTalk"/>).
     /// </summary>
     Ms2.Net.Replay.NpcTalkFacing.Step SyncState(Inst i, byte state, ushort serial, bool stunned)
