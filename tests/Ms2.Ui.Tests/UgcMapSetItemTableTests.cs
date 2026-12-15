@@ -26,6 +26,7 @@ public class UgcMapSetItemTableTests
         Assert.That(s.Pieces.Keys, Is.EqualTo(new uint[] { 10, 20, 30 }));
         Assert.That(s.Pieces[10], Is.EqualTo(new UgcMapSetItemTable.Piece(1, "b", "f", "", "")));     // the first 10 is kept
         Assert.That(s.Pieces[30], Is.EqualTo(new UgcMapSetItemTable.Piece(1, "a", "e", "x", "")));
+        Assert.That(s.ById, Is.EquivalentTo(s.Pieces));                                              // the lookup map holds the same pieces
         Assert.That(t.Get(2), Is.Null);
         Assert.That(t.Get(3), Is.Null);
         Assert.That(t.Get(4), Is.Null);

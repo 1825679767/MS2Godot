@@ -183,7 +183,7 @@ public sealed class CubeSetEffects
         uint setId = setItemOf?.Invoke(itemId) ?? 0;
         if (setId == 0) return;
         var set = sets.Get(setId);
-        if (set == null || !set.Pieces.ContainsKey((uint)itemId)) return;
+        if (set == null || !set.ById.ContainsKey((uint)itemId)) return;
         if (!cells.TryTraits(key, out var t)) return;
         var b = BucketOf(t.Group, setId, set);
         if (members.TryGetValue(key, out var was) && was.Bucket != b) was.Bucket.Keys.Remove(key);
@@ -202,7 +202,7 @@ public sealed class CubeSetEffects
             if (b.Group > group || (b.Group == group && b.SetId > setId)) break;
         }
         var n = new Bucket { Group = group, SetId = setId, Set = set };
-        foreach (var p in set.Pieces.Values) if (p.Count != 0) { n.AnyLimited = true; break; }
+        foreach (var p in set.ById.Values) if (p.Count != 0) { n.AnyLimited = true; break; }
         buckets.Insert(i, n);
         return n;
     }
@@ -223,7 +223,7 @@ public sealed class CubeSetEffects
         long limited = 0;
         if (b.AnyLimited)
             foreach (var (itemId, have) in counting)
-                if (set.Pieces.TryGetValue((uint)itemId, out var p))
+                if (set.ById.TryGetValue((uint)itemId, out var p))
                     limited += Math.Min((uint)have, p.Count);
         bool complete = b.AnyLimited ? limited >= set.MinCount : placed >= set.MinCount;
 
@@ -231,7 +231,7 @@ public sealed class CubeSetEffects
         {
             int key = keys[i];
             if (!cells.TryCubeItemAtKey(key, out var item) || item == null) continue;
-            if (!set.Pieces.TryGetValue((uint)item.ItemId, out var piece)) continue;
+            if (!set.ById.TryGetValue((uint)item.ItemId, out var piece)) continue;
             if (view.IsActor(key)) view.PlayAnimation(key, complete ? piece.AniWork : piece.AniIdle);
             if (string.IsNullOrEmpty(piece.Effect)) continue;
             if (complete)
@@ -251,7 +251,7 @@ public sealed class CubeSetEffects
             else StopSetEffect(key);
         }
 
-        if (hasOther && set.Pieces.TryGetValue((uint)otherItem, out var gone) && !string.IsNullOrEmpty(gone.Effect))
+        if (hasOther && set.ById.TryGetValue((uint)otherItem, out var gone) && !string.IsNullOrEmpty(gone.Effect))
             StopSetEffect(otherKey);
     }
 

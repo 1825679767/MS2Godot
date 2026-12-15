@@ -23,6 +23,9 @@ public sealed class UgcMapSetItemTable
         public uint Group, MinCount;
         /// <summary>m_items: the pieces by item id, in id order.</summary>
         public readonly SortedDictionary<uint, Piece> Pieces = new();
+        /// <summary>The same pieces in a hash map for the set pass's lookups (SortedDictionary.TryGetValue allocates
+        /// per call on .NET 8); walks keep using <see cref="Pieces"/> for the id order.</summary>
+        public readonly Dictionary<uint, Piece> ById = new();
     }
 
     readonly Dictionary<uint, Set> sets = new();
@@ -45,8 +48,11 @@ public sealed class UgcMapSetItemTable
             var effect = Words(e, "effect");
             var effectNode = Words(e, "effectNode");
             for (int i = 0; i < ids.Count; i++)
-                s.Pieces.TryAdd(ids[i], new Piece(counts[i], idle[i], work[i], i < effect.Length ? effect[i] : "",
-                    i < effectNode.Length ? effectNode[i] : ""));
+            {
+                var piece = new Piece(counts[i], idle[i], work[i], i < effect.Length ? effect[i] : "",
+                    i < effectNode.Length ? effectNode[i] : "");
+                if (s.Pieces.TryAdd(ids[i], piece)) s.ById.Add(ids[i], piece);
+            }
             sets[s.Group] = s;
         }
     }
