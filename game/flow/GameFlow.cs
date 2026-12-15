@@ -43,7 +43,7 @@ public partial class GameFlow : Node
     LoginBgBgmTable loginBgBgm;
     FieldAudio loginAudio;
     int loadingFrames = -1;
-    /// <summary>The loading screenshot not yet taken (BeginLoading) and the canvas layers hidden for it.</summary>
+    /// <summary>The cancel of the loading screenshot not yet taken (BeginLoading) and the canvas layers hidden for it.</summary>
     Action pendingCapture;
     List<CanvasLayer> captureHidden;
     /// <summary>The move <see cref="BeginLoading"/> set for the login entry's field, until that field is built or the load is given up.</summary>
@@ -826,19 +826,18 @@ public partial class GameFlow : Node
             foreach (var ch in n.GetChildren()) Hide(ch);
         }
         Hide(GetTree().Root);
-        void Captured()
+        void Captured(bool drawn)
         {
-            RenderingServer.FramePostDraw -= Captured;
             pendingCapture = null;
             captureHidden = null;
-            var shot = ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage());
+            // a frame without the layers (DrawnFrame: the next post-draw signal can be a frame from before they were hidden)
+            var shot = drawn ? ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage()) : null;
             foreach (var c in hidden) if (IsInstanceValid(c)) c.Visible = true;
             if (Travel.Pending != null) World.FieldContents.CoverLoad(PackSet.Shared(Settings.DataDir), this, shot);
             loadingFrames = 0;                       // the cover draws for a few frames before the scene change blocks
         }
-        pendingCapture = Captured;
         captureHidden = hidden;
-        RenderingServer.FramePostDraw += pendingCapture;
+        pendingCapture = DrawnFrame.After(GetTree(), Captured);
     }
 
     /// <summary>
@@ -853,7 +852,7 @@ public partial class GameFlow : Node
         bool capturing = pendingCapture != null;
         if (capturing)
         {
-            RenderingServer.FramePostDraw -= pendingCapture;
+            pendingCapture();   // the capture's cancel
             pendingCapture = null;
             if (captureHidden != null) foreach (var c in captureHidden) if (IsInstanceValid(c)) c.Visible = true;
             captureHidden = null;

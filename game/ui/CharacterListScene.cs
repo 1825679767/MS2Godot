@@ -452,7 +452,7 @@ public partial class CharacterListScene : LobbyFieldScene
     /// </summary>
     async void CrossfadeReload()
     {
-        var image = await CaptureField();
+        var image = await CaptureField(this);
         if (!IsInsideTree()) return;
         fadeFrom = image != null ? ImageTexture.CreateFromImage(image) : null;
         reselecting = true;
@@ -462,11 +462,12 @@ public partial class CharacterListScene : LobbyFieldScene
     /// <summary>
     /// The field alone as the camera sees it: the dialog stays on screen over the crossfade, so the kept frame must not
     /// hold it (a frame with the dialog showed through the new, translucent dialog: the old row's swap arrows stayed as
-    /// a faint pair). One render of the same world through a copy of the camera, in a viewport the size of the window.
+    /// a faint pair). One render of the same world through a copy of the camera, in a viewport the size of the window,
+    /// made under <paramref name="host"/>; null when no frame could be drawn.
     /// </summary>
-    async Task<Image> CaptureField()
+    internal static async Task<Image> CaptureField(Node host)
     {
-        var vp = GetViewport();
+        var vp = host.GetViewport();
         if (vp.GetCamera3D() is not { } cam) return null;
         var sub = new SubViewport
         {
@@ -488,12 +489,14 @@ public partial class CharacterListScene : LobbyFieldScene
             foreach (var node in vp.FindChildren("*", nameof(CanvasLayer), true, false))
                 if (node is CanvasLayer { Visible: true } bg && bg.Layer <= env.BackgroundCanvasMaxLayer && bg.GetViewport() == vp)
                     sub.AddChild(bg.Duplicate());
-        AddChild(sub);
+        host.AddChild(sub);
         copy.GlobalTransform = cam.GlobalTransform;
         copy.Current = true;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        var image = sub.GetTexture().GetImage();
-        sub.QueueFree();
+        // read once a frame queued after the viewport was made is drawn (DrawnFrame): at the next post-draw signal the
+        // viewport had never been drawn, and its texture held old video memory (GitHub issue #172); none drawn, no fade
+        bool drawn = await DrawnFrame.Next(host.GetTree());
+        var image = drawn && IsInstanceValid(sub) ? sub.GetTexture().GetImage() : null;
+        if (IsInstanceValid(sub)) sub.QueueFree();
         return image;
     }
 
@@ -532,7 +535,7 @@ public partial class CharacterListScene : LobbyFieldScene
     /// </summary>
     async void StartAfterFirstFrame(bool popup, TextureRect fade)
     {
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await DrawnFrame.Next(GetTree());   // a frame of this scene (the next post-draw signal can be the old scene's)
         if (!IsInsideTree()) return;
         if (popup) BuildList(false, true);
         if (fade == null) { controller.FadeInComplete(); return; }

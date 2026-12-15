@@ -493,7 +493,7 @@ public partial class FieldContents : Node3D
             foreach (var ch in n.GetChildren()) Hide(ch);
         }
         Hide(GetTree().Root);
-        AfterDrawnFrame(GetTree(), drawn =>
+        DrawnFrame.After(GetTree(), drawn =>   // a frame without the layers (DrawnFrame)
         {
             // the field gone meanwhile (the session went back to the login scene) or its move given up: the hidden layers
             // come back (the message box layer among them) and nothing is taken or shown over the scene that follows
@@ -508,29 +508,6 @@ public partial class FieldContents : Node3D
 
     /// <summary>The viewport's last drawn frame, or null when no window can draw (headless or minimized: nothing to take).</summary>
     Texture2D Capture() => DisplayServer.WindowCanDraw() ? ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage()) : null;
-
-    /// <summary>
-    /// Runs <paramref name="then"/> once: after the next frame Godot draws (true), or at the next process frame when no
-    /// window can draw (false). Headless, or with the window minimized, Godot draws no frame and emits no FramePostDraw,
-    /// so a wait on it alone would never end. It also never fires while a window can draw but Godot skips the draw
-    /// (low-processor mode with nothing changed, or a disabled render loop); neither is used by the game.
-    /// </summary>
-    internal static void AfterDrawnFrame(SceneTree tree, Action<bool> then)
-    {
-        bool done = false;
-        void Finish(bool drawn)
-        {
-            if (done) return;
-            done = true;
-            RenderingServer.FramePostDraw -= Drawn;
-            tree.ProcessFrame -= Process;
-            then(drawn);
-        }
-        void Drawn() => Finish(true);
-        void Process() { if (!DisplayServer.WindowCanDraw()) Finish(false); }
-        RenderingServer.FramePostDraw += Drawn;
-        tree.ProcessFrame += Process;
-    }
 
     /// <summary>The picture entry when the data has it, else null (the screenshot).</summary>
     static string Picture(PackSet packs, string entry)
@@ -625,7 +602,7 @@ public partial class FieldContents : Node3D
         if (Travel.LoadingImage != null) { ShowLoading(Travel.LoadingImage, Travel.LoadingTip); Go(); }
         else ShowLoadingOverField(Travel.LoadingTip, () => Go());
 
-        void Go() => AfterDrawnFrame(GetTree(), _ => Fire());
+        void Go() => DrawnFrame.After(GetTree(), _ => Fire());
         void Fire()
         {
             if (!IsInstanceValid(this) || !IsInsideTree()) return;

@@ -275,8 +275,7 @@ public partial class LoginScene : Control
     {
         if (dialog != null) dialog.Visible = false;
         if (serverListDialog != null) serverListDialog.Visible = false;
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        await DrawnFrame.Next(GetTree());   // a frame without the dialogs (DrawnFrame)
         return ImageTexture.CreateFromImage(GetViewport().GetTexture().GetImage());
     }
 
