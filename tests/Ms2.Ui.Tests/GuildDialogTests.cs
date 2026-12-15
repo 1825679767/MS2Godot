@@ -1019,6 +1019,28 @@ public class GuildDialogTests
         Assert.That(Rt.ToNumber(h.Get(h.Get(list, "dataProvider"), "length")), Is.EqualTo(7));     // page 1 keeps its rows
     }
 
+    /// <summary>The live run's accept step finds an applicant by name: the request's page is shown and its row given, so an
+    /// older pending application in row 0 is not the one accepted.</summary>
+    [Test]
+    [GameData]
+    public void TheAcceptRowOfANameIsOnItsPage()
+    {
+        var b = InGuild();
+        var c = Load(b);
+        c.OpenCategoryPage("AcceptMember");
+        var h = c.Host;
+        b.Apply(new GuildMessage(0x55) { GuildRequests = Enumerable.Range(0, 9).Select(i => Request(i)).ToList() });
+        var list = h.Child("m_list", c.AcceptRequestPage);
+        string NameAt(int row) => Rt.ToString(h.Get(h.Get(h.Get(list, "dataProvider"), row.ToString()), "charname"));
+
+        Assert.That(c.ShowAcceptRowOf("bo3"), Is.EqualTo(3));
+        Assert.That(NameAt(3), Is.EqualTo("bo3"));
+        Assert.That(c.ShowAcceptRowOf("bo8"), Is.EqualTo(1));                                   // the second page's second row
+        Assert.That(Rt.ToNumber(h.Get(h.Child("m_pageText", c.AcceptRequestPage), "text")), Is.EqualTo(2));
+        Assert.That(NameAt(1), Is.EqualTo("bo8"));
+        Assert.That(c.ShowAcceptRowOf("nobody"), Is.EqualTo(-1));
+    }
+
     /// <summary>A join (Guild 0x12, guildmanager.cpp:1947) reaches the open Members and Manage pages: the per-member refresh
     /// (FUN_141973b20, uiguilddialog.cpp:2735) hands the row to each page's own public addGuildMember, which adds a missing
     /// row and redraws the count field. The client's "addOrUpdateMember" exists on the root class only, so on the pages it did

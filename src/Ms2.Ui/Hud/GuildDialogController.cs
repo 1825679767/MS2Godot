@@ -205,6 +205,21 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public object MemberPage => memberPage;
     /// <summary>The accept page (m_acceptRequestPage) once made.</summary>
     public object AcceptRequestPage => acceptRequestPage;
+
+    /// <summary>The scripted live run: shows the accept page's page that holds the request of <paramref name="name"/> (as
+    /// the page buttons do, seven rows a page) and returns that request's row on it; -1 when no request has the name.</summary>
+    public int ShowAcceptRowOf(string name)
+    {
+        var all = Book.RequestsForGuild;
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (!string.Equals(all[i]?.Name, name, StringComparison.Ordinal)) continue;
+            acceptPage = i / 7 + 1;
+            OnRequestsForGuild();
+            return i % 7;
+        }
+        return -1;
+    }
     /// <summary>m_skillPage.</summary>
     public object SkillPage => skillPage;
     /// <summary>m_skillPage2.</summary>
