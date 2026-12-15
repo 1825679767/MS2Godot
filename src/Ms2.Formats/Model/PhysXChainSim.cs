@@ -7,25 +7,63 @@ namespace Ms2.Formats.Model;
 /// prop to; it is not PhysX. Each dynamic body is a segment from its pivot to its tip. The pivot rides on the parent: the D6
 /// joint's X/Y/Z motion is locked. The tip moves as a damped point mass under gravity and wind. The segment keeps its length and
 /// stays inside the joint's elliptical swing cone. Twist is locked: a body turns with its parent plus the shortest arc to its
-/// segment. A joint's limited twist (some cape joints allow up to 0.21 rad) is not modelled. Children do not pull back on
-/// their parent.
-/// Damping follows PhysX's per-step velocity scale, clamp(1 - damping * h, 0, 1). Angular Damping scales the tip's velocity
-/// relative to its pivot, and Linear Damping scales the whole velocity.
+/// segment. A joint's limited twist (some cape joints allow up to 0.21 rad) is not modelled. A child's inertia does not pull
+/// back on its parent. Its wind does: the joints carry every dynamic body's force up the chain, so a body takes the wind
+/// of itself and the dynamic bodies below it over their total mass. A steady wind leans each segment like a hanging chain,
+/// at atan(wind on it and below / weight on it and below). Gravity gives every mass the same pull, so this changes
+/// nothing without wind.
+/// Damping follows PhysX's per-step velocity scale k = clamp(1 - damping * h, 0, 1). Linear Damping scales the whole velocity.
+/// Angular Damping scales a body's spin about its centre of mass only. The pinned joint then hands back the part of the
+/// swing that the moving centre carries, so a rod pinned at one end (centre halfway, a quarter of its pivot inertia about
+/// the centre) keeps 1 - (1 - k)/4 of its swing rate relative to its pivot. The king mantle's hem bodies take Angular Damping
+/// 200 and 300 (k = 0) and still sway in the gusts.
+/// A chain whose bodies stay slow sleeps as PhysX's do (<see cref="Sleep"/>).
 /// No allocation after construction.
 /// </summary>
 public sealed class PhysXChainSim
 {
     /// <summary>The longest substep (s): the client's PhysX scene steps at 1/60.</summary>
     public const float MaxStep = 1f / 60;
-    /// <summary>Substeps per call at most; a longer frame is cut to this many steps (a hitch does not explode the chain).</summary>
-    public const int MaxSteps = 4;
+    /// <summary>Substeps per call at most; a longer frame is cut to this many steps (a hitch does not explode the chain). The
+    /// client's item scene takes MaxSubSteps 8 (flat ms2physxsceneforitem; PhysXSceneData::Simulate truncates past it).</summary>
+    public const int MaxSteps = 8;
+    /// <summary>The item scene's gravity (units/s²) where a field sets none: MS2PhysXSceneForItem Gravity (0, 0, -9.8) m/s²
+    /// (flat ms2physxsceneforitem), at the PhysX to world scale 100.</summary>
+    public const float ItemSceneGravity = -980f;
+
+    /// <summary>
+    /// The gravity (units/s², negative) of <paramref name="map"/>'s item PhysX scene, the one every worn item's prop is added
+    /// to (MS2EquipItem's SceneName is PhysXItemSceneName, the MS2PhysXSceneForItem entity's), apart from the field's
+    /// MS2PhysXScene (-40 m/s²). Most fields keep -9.8; a few set -7 or -4. The field property of kind 1 never changes it:
+    /// WorldService::SetGravity skips the entity holding this model, 0x7b4582d6 (worldservice_1.cpp:5268-5289).
+    /// </summary>
+    public static float ItemGravity(World.FieldMap map)
+    {
+        var scene = map.OfModel("MS2PhysXSceneForItem").FirstOrDefault();
+        double z = scene?.Vector("Gravity").Z ?? 0;
+        return z < 0 ? (float)(z * 100) : ItemSceneGravity;
+    }
+
+    /// <summary>A rod's inertia about its centre over its inertia about the pinned end (mL²/12 over mL²/3): the share of the
+    /// swing that the body's spin about its centre makes up, the only part Angular Damping takes. INFERRED: a uniform-rod
+    /// model of each body, not a client or PhysX constant (PhysX takes each actor's inertia tensor from its shapes).</summary>
+    const float RodSpinShare = 0.25f;
+
+    /// <summary>The mass-normalised kinetic energy (units²/s²) under which a body may sleep: the SDK's default sleep energy
+    /// 0.005 m²/s² (every worn body's Sleep Energy Threshold is -1, the default), at the PhysX to world scale 100.</summary>
+    public const float SleepEnergy = 0.005f * 100 * 100;
+    /// <summary>The time (s) a body stays below <see cref="SleepEnergy"/> before it sleeps: every worn body's Wake Up Counter.</summary>
+    public const float WakeUpCounter = 0.4f;
+
     /// <summary>A kinematic body that moves farther than this in one call (model units, scaled) teleported: the chain snaps to rest.</summary>
     public const float TeleportDistance = 300f;
 
     readonly PhysXChainBody[] b;
-    readonly Vector3[] pivot, tip, vel, kinPos, kinPrevPos, tipDir;
-    readonly Quaternion[] rot, kinRot, kinPrevRot;
-    readonly float[] length;
+    readonly Vector3[] pivot, tip, vel, pivotVel, kinPos, kinPrevPos, tipDir;
+    readonly Quaternion[] rot, kinRot, kinPrevRot, sleepLocal;
+    float wakeLeft = WakeUpCounter;
+    bool asleep;
+    readonly float[] length, windShare;
     float scale = 1;
     bool primed, kinSet;
 
@@ -33,10 +71,19 @@ public sealed class PhysXChainSim
     {
         b = chain.Bodies;
         int n = b.Length;
-        pivot = new Vector3[n]; tip = new Vector3[n]; vel = new Vector3[n];
+        pivot = new Vector3[n]; tip = new Vector3[n]; vel = new Vector3[n]; pivotVel = new Vector3[n]; sleepLocal = new Quaternion[n];
         kinPos = new Vector3[n]; kinPrevPos = new Vector3[n]; tipDir = new Vector3[n];
         rot = new Quaternion[n]; kinRot = new Quaternion[n]; kinPrevRot = new Quaternion[n];
-        length = new float[n];
+        length = new float[n]; windShare = new float[n];   // a body's wind per unit force: its subtree's body count over its mass
+        var subMass = new float[n]; var subCount = new int[n];
+        for (int i = n - 1; i >= 0; i--)
+        {
+            if (b[i].Kinematic || !(b[i].Mass > 0)) continue;
+            subMass[i] += b[i].Mass; subCount[i]++;
+            windShare[i] = subCount[i] / subMass[i];
+            int p = b[i].Parent;
+            if (p >= 0 && !b[p].Kinematic) { subMass[p] += subMass[i]; subCount[p] += subCount[i]; }
+        }
         for (int i = 0; i < n; i++)
         {
             length[i] = b[i].Tip.Length();
@@ -72,15 +119,16 @@ public sealed class PhysXChainSim
             rot[i] = Quaternion.Normalize(rot[p] * b[i].RestLocal);
             pivot[i] = pivot[p] + Vector3.Transform(b[i].Anchor * scale, rot[p]);
             tip[i] = pivot[i] + Vector3.Transform(b[i].Tip * scale, rot[i]);
-            vel[i] = Vector3.Zero;
+            vel[i] = pivotVel[i] = Vector3.Zero;
         }
         primed = kinSet;
+        asleep = false; wakeLeft = WakeUpCounter;
     }
 
     /// <summary>
     /// Advances <paramref name="dt"/> seconds in substeps of at most <see cref="MaxStep"/>, the kinematic nodes going from
     /// last call's to this call's. <paramref name="gravity"/> is an acceleration (units/s²); <paramref name="wind"/> a force
-    /// (kg·units/s²) each dynamic body takes divided by its mass.
+    /// (kg·units/s²) on every dynamic body, carried up the chain (see the class notes).
     /// </summary>
     public void Simulate(float dt, Vector3 gravity, Vector3 wind)
     {
@@ -92,8 +140,11 @@ public sealed class PhysXChainSim
                 Reset();
                 return;
             }
-        int steps = (int)MathF.Ceiling(dt / MaxStep);
-        if (steps > MaxSteps) { steps = MaxSteps; dt = MaxSteps * MaxStep; }
+        if (dt > MaxSteps * MaxStep) dt = MaxSteps * MaxStep;
+        int steps = Math.Clamp((int)MathF.Ceiling(dt / MaxStep), 1, MaxSteps);
+        // wake before the step, as PhysX does: the wind's addForce wakes (wakeup true), and so does moving a kinematic actor
+        // (moveGlobalPose wakes the actors jointed to it), so a sleeping chain takes this frame's move as an awake one
+        if (asleep && (wind != Vector3.Zero || KinematicMoved())) { asleep = false; wakeLeft = WakeUpCounter; }
         float h = dt / steps;
         for (int s = 1; s <= steps; s++)
         {
@@ -107,11 +158,24 @@ public sealed class PhysXChainSim
                     rot[i] = Quaternion.Slerp(kinPrevRot[i], kinRot[i], f);
                     continue;
                 }
-                Step(i, body, h, gravity, wind);
+                if (asleep) Follow(i, body, h);
+                else Step(i, body, h, gravity, wind);
             }
+            Sleep(h, wind);
         }
         for (int i = 0; i < b.Length; i++)
             if (b[i].Kinematic) { kinPrevPos[i] = kinPos[i]; kinPrevRot[i] = kinRot[i]; }
+    }
+
+    /// <summary>Whether a kinematic body moves or turns this frame (past float noise).</summary>
+    bool KinematicMoved()
+    {
+        float eps = 1e-3f * scale;
+        for (int i = 0; i < b.Length; i++)
+            if (b[i].Kinematic && (Vector3.DistanceSquared(kinPos[i], kinPrevPos[i]) > eps * eps
+                || MathF.Abs(Quaternion.Dot(kinRot[i], kinPrevRot[i])) < 1 - 1e-7f))
+                return true;
+        return false;
     }
 
     void Step(int i, PhysXChainBody body, float h, Vector3 gravity, Vector3 wind)
@@ -119,15 +183,15 @@ public sealed class PhysXChainSim
         int p = body.Parent;
         var rp = rot[p];
         var np = pivot[p] + Vector3.Transform(body.Anchor * scale, rp);
-        var pivotVel = (np - pivot[i]) / h;
+        var pivotVel = this.pivotVel[i] = (np - pivot[i]) / h;
         pivot[i] = np;
 
         var v = vel[i];
-        float ad = Math.Clamp(1 - body.AngularDamping * h, 0, 1);
+        float ad = 1 - (1 - Math.Clamp(1 - body.AngularDamping * h, 0, 1)) * RodSpinShare;
         float ld = Math.Clamp(1 - body.LinearDamping * h, 0, 1);
         v = (pivotVel + (v - pivotVel) * ad) * ld;
         v += gravity * h;
-        if (body.Mass > 0) v += wind * (h / body.Mass);
+        v += wind * (h * windShare[i]);
         var pred = tip[i] + v * h;
 
         var d = pred - np;
@@ -140,6 +204,49 @@ public sealed class PhysXChainSim
         vel[i] = (nt - tip[i]) / h;
         tip[i] = nt;
         rot[i] = Quaternion.Normalize(Arc(Vector3.Transform(tipDir[i], pre), dir) * pre);
+    }
+
+    /// <summary>A sleeping body rides its parent with the turn it fell asleep in.</summary>
+    void Follow(int i, PhysXChainBody body, float h)
+    {
+        int p = body.Parent;
+        var np = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
+        pivotVel[i] = (np - pivot[i]) / h;
+        pivot[i] = np;
+        rot[i] = Quaternion.Normalize(rot[p] * sleepLocal[i]);
+        var nt = np + Vector3.Transform(tipDir[i] * (length[i] * scale), rot[i]);
+        vel[i] = (nt - tip[i]) / h;
+        tip[i] = nt;
+    }
+
+    /// <summary>
+    /// PhysX's energy sleep (every worn body has NX_BF_ENERGY_SLEEP_TEST, flags 0x900), for the chain as one island: once no
+    /// body's mass-normalised kinetic energy (its centre's ½v² plus the spin's ½ω²L²/12) is over <see cref="SleepEnergy"/>
+    /// for <see cref="WakeUpCounter"/> seconds, the chain sleeps and its slow creep stops. A force wakes it: the cape wind's
+    /// addForce passes wakeup true (equipmodelforceapplier.cpp:217), so a cape in the wind never sleeps. PhysX leaves a
+    /// sleeping body where it is; here it rides its parent (<see cref="Follow"/>) while the kinematic bodies stand still,
+    /// and a kinematic body's move wakes it before the step (<see cref="Simulate"/>).
+    /// </summary>
+    void Sleep(float h, Vector3 wind)
+    {
+        float e = 0;
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (b[i].Kinematic) continue;
+            var centre = (vel[i] + pivotVel[i]) * 0.5f;
+            var spin = vel[i] - pivotVel[i];
+            e = MathF.Max(e, 0.5f * centre.LengthSquared() + spin.LengthSquared() / 24);
+        }
+        if (wind != Vector3.Zero || e > SleepEnergy)
+        {
+            asleep = false;
+            wakeLeft = WakeUpCounter;
+            return;
+        }
+        if (asleep || (wakeLeft -= h) > 0) return;
+        asleep = true;
+        for (int i = 0; i < b.Length; i++)
+            if (!b[i].Kinematic) sleepLocal[i] = Quaternion.Normalize(Quaternion.Conjugate(rot[b[i].Parent]) * rot[i]);
     }
 
     /// <summary>
@@ -193,4 +300,6 @@ public sealed class PhysXChainSim
     public Quaternion NodeRotation(int i) => rot[i];
     public Vector3 Tip(int i) => tip[i];
     public Vector3 Pivot(int i) => pivot[i];
+    /// <summary>Whether the chain sleeps (<see cref="Sleep"/>).</summary>
+    public bool Asleep => asleep;
 }

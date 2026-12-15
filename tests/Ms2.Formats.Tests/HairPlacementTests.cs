@@ -155,4 +155,63 @@ public class HairPlacementTests
         Assert.That(scaled, Is.GreaterThan(0));
         Assert.That(unscaled, Is.GreaterThan(0));
     }
+
+    static string[] ScaleValues(XElement asset) =>
+        ((string)asset.Parent?.Element("scale")?.Attribute("value") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// Every pony part with no packet: pick n takes &lt;custom&gt; entry n (modulo the count) and value n of the slot's first
+    /// &lt;scale&gt; list, as the client's rand() picks (CHairExtraData::vfunc_4, itemextradata.cpp:589-621). Under the default
+    /// packet a hair whose customize does not set scale keeps its picked value. Both data sets hold hairs with several
+    /// custom places and a hair with two scale values and no scale flag (the base always took the first).
+    /// </summary>
+    [Test, GameData]
+    public void EveryPonyPartTakesItsPickedCustomAndScale()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        int multiCustom = 0, multiScale = 0;
+        var bad = new List<string>();
+        foreach (var (id, asset, customize) in PonyParts(packs))
+        {
+            var customs = asset.Elements("custom").ToList();
+            var values = ScaleValues(asset);
+            if (customs.Count > 1) multiCustom++;
+            if (values.Length > 1 && !HairPlacement.UsesScale(customize)) multiScale++;
+            for (int n = 0; n < 4; n++)
+            {
+                var pick = new HairPlacement.Pick(n, n);
+                var pose = HairPlacement.Of(asset, customize, null, 0, pick);
+                var custom = customs.Count == 0 ? null : customs[n % customs.Count];
+                double wantScale = values.Length == 0 ? 1 : Math.Max(0, double.Parse(values[n % values.Length], System.Globalization.CultureInfo.InvariantCulture));
+                if (pose.Position != Vec((string)custom?.Attribute("position")) || pose.RotationDeg != Vec((string)custom?.Attribute("rotation")))
+                    bad.Add($"{id} pick {n} place {pose.Position} {pose.RotationDeg}");
+                if (Math.Abs(pose.Scale - wantScale) > 1e-6) bad.Add($"{id} pick {n} scale {pose.Scale} want {wantScale}");
+                var sent = HairPlacement.Of(asset, customize, ServerDefault, 0, pick);
+                if (!HairPlacement.UsesScale(customize) && Math.Abs(sent.Scale - wantScale) > 1e-6) bad.Add($"{id} pick {n} packet scale {sent.Scale}");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {multiCustom} pony parts with several custom places, {multiScale} with several unflagged scale values");
+        Assert.That(bad, Is.Empty);
+        Assert.That(multiCustom, Is.GreaterThan(0));
+        Assert.That(multiScale, Is.GreaterThan(0));
+    }
+
+    /// <summary>
+    /// One item keeps its pick every time it is drawn; over many items the hair with two unflagged scale values shows both
+    /// (the base drew every one at the first value).
+    /// </summary>
+    [Test, GameData]
+    public void AnItemKeepsItsPickAndItemsDiffer()
+    {
+        using var packs = new PackSet(DataSets.Dir());
+        var (id, asset, customize) = PonyParts(packs).First(p => ScaleValues(p.Asset).Length > 1 && !HairPlacement.UsesScale(p.Customize));
+        var seen = new HashSet<double>();
+        for (long uid = 1; uid <= 64; uid++)
+        {
+            var pick = HairPlacement.Pick.ForItem(uid, id);
+            Assert.That(HairPlacement.Pick.ForItem(uid, id), Is.EqualTo(pick), "the same item, the same pick");
+            seen.Add(HairPlacement.Of(asset, customize, ServerDefault, 0, pick).Scale);
+        }
+        Assert.That(seen.Count, Is.EqualTo(ScaleValues(asset).Distinct().Count()), $"{id}: every scale value shows over 64 items");
+    }
 }

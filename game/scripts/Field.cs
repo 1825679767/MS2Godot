@@ -996,15 +996,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     /// Gravity becomes (0, 0, z), which every controller's GetGravity(false) reads (gameobjectcontrollerphysxhelpers.cpp:393-405):
     /// the jump speed sqrt(2 * 2h * -g) and its apex (:314-319), the jump curve (:361) and the fall (:385-387). The PhysX to world
     /// scale is 100. No scene entity: nothing changes.
-    /// STILL-OPEN: SetGravity skips an entity that holds model 0x7b4582d6 (unnamed); a zero or positive value makes the client's
-    /// jump speed the square root of zero or less, so ours keeps the gravity it has for it (no main quest field sends one).</summary>
+    /// SetGravity skips the entity holding model 0x7b4582d6 (MS2PhysXSceneForItem), so the worn chains' item scene keeps its
+    /// gravity (<see cref="Ms2.Formats.Model.PhysXChainSim.ItemGravity"/>).
+    /// STILL-OPEN: a zero or positive value makes the client's jump speed the square root of zero or less, so ours keeps the
+    /// gravity it has for it (no main quest field sends one).</summary>
     bool Ms2.Ui.Hud.IFieldScene.SetGravity(float z)
     {
         if (!hasPhysXScene) return false;
         if (!(z < 0f)) return true;
         float g = z * 100f;
         if (player != null) player.Gravity = g;
-        Look.ChainSwing.SceneGravity = g;
         if (Vibrates != null) Vibrates.Gravity = g;
         World.FieldContents.Current?.UgcBalls?.WakeAll();   // WorldService::FUN_141bca630 (worldservice_1.cpp:856-864)
         SceneGravitySet?.Invoke(g);
@@ -1234,7 +1235,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         player.Cubes.Cells.ItemDataOf = Net.LiveSession.ItemDataOf;
         Movement.MoveConfig.LoadConstants(packs);
         player.Gravity = Movement.MoveConfig.FieldGravity(map);
-        Look.ChainSwing.SceneGravity = player.Gravity;   // the worn PhysX chains fall in the same scene
+        Look.ChainSwing.SceneGravity = PhysXChainSim.ItemGravity(map);   // the worn PhysX chains fall in the item scene
         hasPhysXScene = map.OfModel("MS2PhysXScene").Any();
         var sp = map.Entities.FirstOrDefault(e => e.ModelName == "SpawnPointPC")
               ?? map.Entities.FirstOrDefault(e => e.ModelName.StartsWith("SpawnPointPC"));
