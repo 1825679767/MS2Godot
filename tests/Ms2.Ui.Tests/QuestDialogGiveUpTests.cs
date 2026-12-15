@@ -1,3 +1,4 @@
+using Ms2.Avm2;
 using System.Xml.Linq;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
@@ -53,7 +54,7 @@ public class QuestDialogGiveUpTests
     static GameTables tables { get => tablesBySet.Value; set => tablesBySet.Value = value; }
     static readonly PerDataSet<GameTables> tablesBySet = new();
 
-    static UiHost Open(QuestDialogController c)
+    static UiHost Open(QuestDialogController c, UiModel model = null)
     {
         if (packs == null)
         {
@@ -64,7 +65,7 @@ public class QuestDialogGiveUpTests
         }
         var (rt, p) = src.Open(c.Movie, r => { r.Budget = 20_000_000; r.FixedWallClock = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc); });
         p.StageW = 1920; p.StageH = 1080;
-        var h = new UiHost(p, c, new UiModel(tables)) { Folder = new Folder(), ClientStageW = 1920, ClientStageH = 1080 };
+        var h = new UiHost(p, c, model ?? new UiModel(tables)) { Folder = new Folder(), ClientStageW = 1920, ClientStageH = 1080 };
         Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
         for (int i = 0; i < 30; i++) p.Tick();
         return h;
@@ -118,5 +119,29 @@ public class QuestDialogGiveUpTests
             Assert.That(boxes, Is.Empty);
         }
         Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    /// <summary>UIQuestDialog::OnLoadComplete binds m_webGuideButton after UIDialog's (uiquestdialog.cpp:345): shown with feature 0x5f
+    /// and a "QuestDialog" row, its click opens the row's page; hidden without the row.</summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonBindsToItsRow()
+    {
+        Open(new QuestDialogController());   // loads the packs
+        foreach (bool row in new[] { true, false })
+        {
+            var pages = new List<string>();
+            var t = new GameTables(packs, "en");
+            t = row ? GuideRows.Over(t, "QuestDialog") : t.ReplaceWebGuides(Ms2.Formats.World.WebGuideTable.Empty);
+            var model = new UiModel(t) { OpenWebPage = pages.Add };
+            model.Features.Add(UiController.WebGuideFeature);
+            var h = Open(new QuestDialogController(), model);
+            var b = h.Child("m_webGuideButton");
+            Assert.That(b, Is.Not.Null, "the movie has the button");
+            Assert.That(Rt.ToBoolean(h.Get(b, "visible")), Is.EqualTo(row), "row " + row);
+            if (!row) continue;
+            h.Invoke(b, "dispatchEvent", h.RT.Construct(h.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+            Assert.That(pages, Is.EqualTo(new[] { GuideRows.Url("QuestDialog") }));
+        }
     }
 }

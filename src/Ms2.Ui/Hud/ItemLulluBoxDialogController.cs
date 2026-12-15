@@ -12,7 +12,7 @@ namespace Ms2.Ui.Hud;
 /// and opens it). The item's function xml names the key and box item tags, the box price, the drop boxes and the theme; the
 /// open buttons check the keys (and boxes, or the mesos of the auto pay) and send the key item's use with "single" / "multi"
 /// (plus "autoPay"); the server's ItemScript mode 0 shows the result.
-/// STILL-OPEN: PC::CanUseItem's skip in the tag count and find (as in the bag count); the web guide button (FUN_1419260d0).
+/// STILL-OPEN: PC::CanUseItem's skip in the tag count and find (as in the bag count).
 /// </summary>
 public sealed class ItemLulluBoxDialogController : UiController
 {

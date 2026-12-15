@@ -69,6 +69,7 @@ public sealed class QuestDialogController : UiController
         Host.Invoke(Host.Entity, "initializeSetting", "world", DisplayWorld);
         Host.Invoke(Host.Entity, "initializeSetting", "repeat", DisplayRepeat);
         base.OnLoadComplete();
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiquestdialog.cpp:345
     }
 
     /// <summary>vfunc_28 (uiquestdialog.cpp:349): the movie's calls.</summary>

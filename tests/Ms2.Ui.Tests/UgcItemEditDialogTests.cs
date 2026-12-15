@@ -61,11 +61,14 @@ public class UgcItemEditDialogTests
         public int Sounds; public IEnumerable<string> Errs; Action tick;
         public List<string> Urls = new();
 
-        public Rig(bool load = true)
+        public readonly List<string> Pages = new();
+
+        public Rig(bool load = true, string[] guideRows = null)
         {
             Packs();
-            var tables = GameTables.Shared(packs, "en");
-            var model = new UiModel(tables) { HasLocalPlayer = true };
+            var tables = guideRows == null ? GameTables.Shared(packs, "en") : GuideRows.Over(new GameTables(packs, "en"), guideRows);
+            var model = new UiModel(tables) { HasLocalPlayer = true, OpenWebPage = Pages.Add };
+            if (guideRows != null) model.Features.Add(UiController.WebGuideFeature);
             model.Player.Mesos = 1_000_000;
             M = new UgcManager(Fs, tables)
             {
@@ -927,5 +930,26 @@ public class UgcItemEditDialogTests
                 for (int i = 0; i < 120; i++) { if (!zooms[m].Update(1f / 60f)) zooms[m].Start(i % 2 == 0); }
         });
         Assert.That((idle, captureFirst, afterMake, zoom), Is.EqualTo((0L, 0L, 0L, 0L)), "idle, capture frame 1, after a make, zoom");
+    }
+
+    /// <summary>OnLoadComplete binds both guide buttons (uiugcitemeditdialog.cpp:284-285): m_webGuideButton by the dialog's name and
+    /// m_webGuideButton2 by the name with index 2; each shows with its own row and opens that row's page; a row for one leaves the other hidden.</summary>
+    [Test]
+    [GameData]
+    public void BothWebGuideButtonsBindToTheirRows()
+    {
+        var r = new Rig(guideRows: new[] { "UGCItemEditDialog", "UGCItemEditDialog2" });
+        var h = r.C.Host;
+        foreach (var (name, row) in new[] { ("m_webGuideButton", "UGCItemEditDialog"), ("m_webGuideButton2", "UGCItemEditDialog2") })
+        {
+            var b = h.Child(name);
+            Assert.That(b, Is.Not.Null, name);
+            Assert.That(Rt.ToBoolean(h.Get(b, "visible")), Is.True, name);
+            h.Invoke(b, "dispatchEvent", h.RT.Construct(h.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+            Assert.That(r.Pages.Last(), Is.EqualTo(GuideRows.Url(row)), name);
+        }
+        var one = new Rig(guideRows: new[] { "UGCItemEditDialog" });
+        Assert.That(Rt.ToBoolean(one.C.Host.Get(one.C.Host.Child("m_webGuideButton"), "visible")), Is.True);
+        Assert.That(Rt.ToBoolean(one.C.Host.Get(one.C.Host.Child("m_webGuideButton2"), "visible")), Is.False);
     }
 }
