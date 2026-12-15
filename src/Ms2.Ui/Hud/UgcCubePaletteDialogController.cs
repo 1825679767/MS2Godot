@@ -187,6 +187,22 @@ public sealed class UgcCubePaletteDialogController : UiController
         return true;
     }
 
+    /// <summary>
+    /// The HUD's ask for the Enter above: the palette reads it only while shown (a talk hides the dialog layer), as the tail of
+    /// its layer over every live dialog (GetTopEntity, <see cref="DialogGates.IsTop"/>: a world map or party search opened
+    /// over it keeps its Enter), and while no chat input has the focus (the whisper key and a pasted link focus the chat
+    /// input without raising its window; that input keeps Enter to send its line).
+    /// </summary>
+    public bool EnterKey(IReadOnlyList<UiController> live, bool shown, bool chatTyping) =>
+        EnterKeyLeftBy(live, shown, chatTyping) == null && EnterKey();
+
+    /// <summary>Why the HUD's Enter is left before <see cref="EnterKeyGate"/> (a const string), null when it goes on.</summary>
+    public string EnterKeyLeftBy(IReadOnlyList<UiController> live, bool shown, bool chatTyping) =>
+        chatTyping ? "a chat input has the focus"
+        : !shown ? "hidden"
+        : !DialogGates.IsTop(live, this) ? "not the top of its layer"
+        : null;
+
     /// <summary>ASUIComponent::SetFocused (asuicomponent.cpp:123): the int member, and losing it clears the stage focus.</summary>
     void SetFocused(object c, int n)
     {

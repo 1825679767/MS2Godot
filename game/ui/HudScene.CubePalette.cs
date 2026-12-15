@@ -31,9 +31,22 @@ public partial class HudScene
     /// palette's Enter is read only while it is the top-most dialog (FUN_1422d4e20 of m_20), so opened or raised after the
     /// messenger it takes Enter first (the box takes the focus, or its text becomes the search), and a chat window raised over
     /// it leaves Enter to the chat. The palette walks with a focused text field too (FUN_1422dc3b0(1)). GitHub issue #171.
+    /// The top-most test is the layer's tail over every live dialog (<see cref="DialogGates.IsTop"/>), so a world map, party
+    /// search or quest log opened over it keeps its Enter; a chat input that already has the focus (the whisper key, a pasted
+    /// link, a group chat) keeps Enter to send its line, and a palette hidden under a talk reads no key
+    /// (<see cref="UgcCubePaletteDialogController.EnterKeyLeftBy"/>).
     /// </summary>
     bool CubePaletteEnterKey(Godot.InputEvent e) =>
-        e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen && cubePalette.EnterKey();
+        e is Godot.InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter } && !UiFocus.IsTyping && CubePaletteOpen
+        && cubePalette.EnterKey(MovieDialog.Live, cubePaletteMovie.View.IsVisibleInTree(), AnyChatInputActive());
+
+    /// <summary>A chat window (a messenger or a group chat) whose input has the focus.</summary>
+    bool AnyChatInputActive()
+    {
+        foreach (var (_, c) in messengers) if (c.InputActive) return true;
+        foreach (var (_, c) in groupWindows) if (c.InputActive) return true;
+        return false;
+    }
 
 #if MS2_TESTHOOKS
     /// <summary>Scripted runs: the palette is open, loaded, and has run its initial list refresh.</summary>
