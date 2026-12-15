@@ -83,6 +83,36 @@ public class KfReadDirectTests
         Assert.That(diffs, Is.Empty);
     }
 
+    /// <summary>
+    /// The game shares a pc body's kfs read on demand by entry alone (the lower-case sequence name's), whatever case the
+    /// caller gives the name in. That gives the same sequence only while no body kf holds two sequences whose names differ
+    /// only in case: the pick is exact match first, then any case, so two such names would answer each case differently.
+    /// </summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void NoBodyKfHasSequenceNamesDifferingOnlyInCase(string env)
+    {
+        var dir = DataSets.DirOf(env);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) Assert.Ignore($"{env} not set");
+        using var packs = new PackSet(dir);
+        var spec = new NifSpec(NifEnv.NifXml());
+        const string arch = "Resource/Model/Character";
+        int files = 0;
+        var clashes = new List<string>();
+        foreach (var entry in packs.List(arch))
+        {
+            if (!(entry.StartsWith("male/", StringComparison.Ordinal) || entry.StartsWith("female/", StringComparison.Ordinal))
+                || !entry.EndsWith(".kf", StringComparison.OrdinalIgnoreCase)) continue;
+            files++;
+            var kf = NifFile.Load(spec, packs.Read(arch, entry));
+            var names = kf.Blocks.Where(x => x.Type == "NiSequenceData").Select(x => kf.StrField(x, "Name")).Where(n => n != null).Distinct(StringComparer.Ordinal).ToList();
+            if (names.Count != names.Distinct(StringComparer.OrdinalIgnoreCase).Count()) clashes.Add($"{entry}: {string.Join(", ", names)}");
+        }
+        Assert.That(files, Is.GreaterThan(1000));
+        Assert.That(clashes, Is.Empty);
+    }
+
     static string Diff(KfAnimation a, KfAnimation b)
     {
         if (a.Name != b.Name) return $"name {a.Name} vs {b.Name}";

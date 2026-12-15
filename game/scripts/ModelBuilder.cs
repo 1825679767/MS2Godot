@@ -291,6 +291,9 @@ public sealed class ModelBuilder
         return md;
     }
 
+    /// <summary>Whether <see cref="ModelArchive"/> holds the kf <paramref name="entry"/> (<see cref="LoadKf"/> reads it), without reading it.</summary>
+    public bool HasKf(string entry) => packs.Exists(ModelArchive, entry);
+
     public KfAnimation LoadKf(string entry, string sequenceName = null) => KfAnimation.Read(spec, packs.Read(ModelArchive, entry), sequenceName);
 
     /// <summary>A KF sequence sampled on a model (<see cref="BuildAnimation"/>); a kept builder hands out the one it built for the same model.</summary>

@@ -222,12 +222,77 @@ public sealed class ActionAnims
         public readonly Dictionary<(string Entry, string Seq), KfAnimation> ActionKfs = new();
     }
 
-    /// <summary>Per pack set: the bodies read so far, and table/pcactiondata.xml's group 0 (type to names), read once.</summary>
+    /// <summary>Per pack set: the bodies read so far, table/pcactiondata.xml's group 0 (type to names), read once, and the
+    /// body kfs read on demand (<see cref="KfShare"/>).</summary>
     sealed class PackData
     {
         public readonly Dictionary<string, BodyData> Bodies = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Table;
+        public readonly KfShare Kfs = new();
     }
+
+    /// <summary>
+    /// The body kfs read on demand (<see cref="Sequence"/>, <see cref="KfOf"/>, <see cref="Prefetch"/>) by entry, with the
+    /// companion xml's keys appended, shared by every ActionAnims of the pack set: the own player of each field,
+    /// each remote body, the avatar and portrait views. A bore the own player read, a remote body of the same gender plays
+    /// without reading and parsing its kf again. A kept kf is read only. The least recently used leave once the kept ones'
+    /// <see cref="KfAnimation.EstimatedBytes"/> pass <see cref="KfShareCapBytes"/> (a body kf is ~60 KB, 210 KB at the 90th
+    /// percentile). The entry is the lower-case sequence name's, and that name in any case picks the same sequence of the kf
+    /// (exact match first, then any case; no body kf of either data set has two sequences whose names differ only in case),
+    /// so the name a caller gives does not split the share. Any thread.
+    /// </summary>
+    sealed class KfShare
+    {
+        const long CapBytes = KfShareCapBytes;
+        sealed class Kept { public KfAnimation Kf; public long Bytes, Used; }
+        readonly Dictionary<string, Kept> kept = new(StringComparer.Ordinal);
+        long bytes, tick;
+
+        public KfAnimation Get(string entry)
+        {
+            lock (kept)
+            {
+                if (!kept.TryGetValue(entry, out var k)) return null;
+                k.Used = ++tick;
+                Interlocked.Increment(ref KfShared);
+                return k.Kf;
+            }
+        }
+
+        /// <summary>Keeps <paramref name="kf"/>; the one kept already when another reader got there first.</summary>
+        public KfAnimation Put(string entry, KfAnimation kf)
+        {
+            long b = kf.EstimatedBytes();
+            lock (kept)
+            {
+                if (kept.TryGetValue(entry, out var k)) { k.Used = ++tick; return k.Kf; }
+                if (b > CapBytes) return kf;
+                kept[entry] = new Kept { Kf = kf, Bytes = b, Used = ++tick };
+                bytes += b;
+                while (bytes > CapBytes)
+                {
+                    string old = null;
+                    long first = long.MaxValue;
+                    foreach (var (key, v) in kept)
+                        if (v.Used < first) { first = v.Used; old = key; }
+                    bytes -= kept[old].Bytes;
+                    kept.Remove(old);
+                }
+                return kf;
+            }
+        }
+
+        public long Bytes { get { lock (kept) return bytes; } }
+    }
+
+    /// <summary>The estimated bytes the pack set's shared on-demand kfs keep at most (<see cref="KfShare"/>).</summary>
+    public const long KfShareCapBytes = 16L << 20;
+
+    /// <summary>On-demand body kfs read from the pack, and taken from the pack set's share instead (all bodies, for the checks).</summary>
+    public static int KfRead, KfShared;
+
+    /// <summary>The estimated bytes of the shared on-demand kfs of <paramref name="packs"/> (for the checks).</summary>
+    public static long KfShareBytes(PackSet packs) => perPacks.GetValue(packs, _ => new PackData()).Kfs.Bytes;
 
     static readonly PackCache<PackData> perPacks = new();
 
@@ -290,13 +355,16 @@ public sealed class ActionAnims
         AddSortedKeys(name, kf);
     }
 
-    /// <summary><see cref="AddSequenceKeys"/> of a kf whose companion keys a prefetch already appended (<see cref="TakePrefetched"/>).</summary>
+    /// <summary><see cref="AddSequenceKeys"/> of a kf whose companion keys a prefetch already appended (<see cref="TakePrefetched"/>).
+    /// A kf whose keys are out of time order is kept as a copy with them in order (<see cref="KfAnimation.WithTextKeys"/>):
+    /// a prefetched kf may be the pack set's shared one (<see cref="KfShare"/>), which another body holds as it is.</summary>
     public void AddSortedKeys(string name, KfAnimation kf)
     {
-        var sorted = kf.TextKeys.OrderBy(k => k.time).ToList();   // stable: keys of one time keep their order
-        kf.TextKeys.Clear();
-        kf.TextKeys.AddRange(sorted);
-        Kf[name] = kf;
+        var keys = kf.TextKeys;
+        bool inOrder = true;
+        for (int i = 1; i < keys.Count && inOrder; i++) inOrder = keys[i - 1].time <= keys[i].time;
+        // stable: keys of one time keep their order
+        Kf[name] = inOrder ? kf : kf.WithTextKeys(keys.OrderBy(k => k.time).ToList());
     }
 
     /// <summary>
@@ -336,7 +404,10 @@ public sealed class ActionAnims
             // PC's StatePush KNOCK_BACK)
             if (a is Act.BattleIdle or Act.Stun or Act.KnockBack or Act.CrawlIdle or Act.CrawlCrawling or Act.ModePvpDead or Act.ModePvpWin or (>= Act.UgcCraftIdle and <= Act.CraftJumpLand)
                 || a is Act.StuntIdle or Act.Bore or Act.FittingIdle or Act.CharacterSelectBore or Act.CharacterSelectBoreIdle) { aa.names[a] = key; continue; }
-            if (!lib.HasAnimation(key))
+            // the library's name for the key, let go at the block's end (a string argument leaves its StringName to the finalizer,
+            // one per action each load of a body)
+            using (var name = new StringName(key))
+            if (!lib.HasAnimation(name))
             {
                 var at = ($"{bodyDir}/{key}.kf", list[0]);
                 KfAnimation kf;
@@ -359,7 +430,7 @@ public sealed class ActionAnims
                         if (!body.ActionKfs.TryAdd(at, kf)) kf = body.ActionKfs[at];
                 }
                 if (kf == null) continue;
-                lib.AddAnimation(key, ClipCache.Build(kf, md));
+                lib.AddAnimation(name, ClipCache.Build(kf, md));
                 aa.Kf[key] = kf;
             }
             aa.names[a] = key;
@@ -372,10 +443,26 @@ public sealed class ActionAnims
     public static ActionAnims Body(PackSet packs, ModelBuilder builder, ModelData md, AnimationPlayer player, string bodyDir)
     {
         var b = ReadBody(packs, bodyDir);
-        return new ActionAnims { builder = builder, md = md, lib = player?.GetAnimationLibrary(""), bodyDir = bodyDir, kfm = b.Kfm, seqIds = b.SeqIds, xmlKeys = b.XmlKeys };
+        return new ActionAnims { builder = builder, md = md, lib = player?.GetAnimationLibrary(""), bodyDir = bodyDir, kfm = b.Kfm, seqIds = b.SeqIds, xmlKeys = b.XmlKeys,
+            kfs = perPacks.GetValue(packs, _ => new PackData()).Kfs };
     }
 
     ModelBuilder builder;
+    KfShare kfs;
+
+    /// <summary>The body's kf of <paramref name="seq"/> (lower case <paramref name="key"/>) with its companion keys: the pack
+    /// set's shared one (<see cref="KfShare"/>), else read and shared; null when the body has none or it does not parse. Any
+    /// thread.</summary>
+    KfAnimation SharedKf(string key, string seq)
+    {
+        string entry = BodySequences.Entry(bodyDir, key);
+        if (kfs.Get(entry) is { } kf) return kf;
+        try { kf = builder.LoadKf(entry, seq); }
+        catch (Exception) { return null; }
+        Interlocked.Increment(ref KfRead);
+        AppendXmlKeys(key, kf);
+        return kfs.Put(entry, kf);
+    }
     ModelData md;
     /// <summary>The body's animation library (the load's player's): the remote layer shares one ActionAnims and its library
     /// among the PCs of a body, so the player the load came with is freed when its PC leaves while the library lives on.</summary>
@@ -422,8 +509,43 @@ public sealed class ActionAnims
     {
         if (key == null || !lists.TryGetValue(a, out var list)) return false;
         foreach (var n in list)
-            if (n.Length > 0 && Played(n, prefix) == key) return true;
+            if (n.Length > 0 && PlayedKey(n, prefix) == key) return true;
         return false;
+    }
+
+    /// <summary>
+    /// The key <see cref="Played"/> gives for <paramref name="seq"/> under <paramref name="prefix"/>, without building a clip:
+    /// Played's own answer once it ran, else the same resolve over <see cref="HasSequence"/>. An action list names sequences
+    /// the remote PC may never play (each bore, the ladder's four ways), and asking which action the current sequence belongs
+    /// to built each one's clip from its kf. Remembered per (prefix, name) as Played is.
+    /// </summary>
+    string PlayedKey(string seq, string prefix)
+    {
+        if (string.IsNullOrEmpty(seq)) return null;
+        prefix ??= "";
+        if (played.TryGetValue((prefix, seq), out var key) || named.TryGetValue((prefix, seq), out key)) return key;
+        hasKf ??= HasSequence;
+        key = Ms2.Ui.SequenceResolve.Resolve(seq, prefix, hasKf)?.ToLowerInvariant();
+        named[(prefix, seq)] = key;
+        return key;
+    }
+
+    readonly Dictionary<(string Prefix, string Name), string> named = new();
+    Func<string, bool> hasKf;
+
+    /// <summary>
+    /// Whether <see cref="Sequence"/> finds <paramref name="seq"/>, without loading it: the library holds it, or the body's
+    /// pack has its kf (one already found missing or unreadable answers no). A kf the pack has that does not parse would
+    /// answer yes here and no in Sequence; every kf of both data sets parses (KfReadDirectTests).
+    /// </summary>
+    public bool HasSequence(string seq)
+    {
+        if (string.IsNullOrEmpty(seq) || lib == null) return false;
+        string key = seq.ToLowerInvariant();
+        if (Kf.ContainsKey(key)) return true;
+        using (var name = new StringName(key))
+            if (lib.HasAnimation(name)) return true;
+        return !noKf.Contains(key) && builder.HasKf(BodySequences.Entry(bodyDir, key));
     }
     /// <summary>Keys whose kf the body's pack lacks: a repeat <see cref="Sequence"/> of one does not read the pack and throw again.</summary>
     readonly HashSet<string> noKf = new(StringComparer.Ordinal);
@@ -446,10 +568,8 @@ public sealed class ActionAnims
             Kf[key] = ready.Kf;
             return key;
         }
-        KfAnimation kf;
-        try { kf = builder.LoadKf(BodySequences.Entry(bodyDir, key), seq); }
-        catch (Exception) { noKf.Add(key); return null; }
-        AppendXmlKeys(key, kf);
+        var kf = SharedKf(key, seq);
+        if (kf == null) { noKf.Add(key); return null; }
         lib.AddAnimation(name, ClipCache.Build(kf, md));
         Kf[key] = kf;
         return key;
@@ -463,9 +583,8 @@ public sealed class ActionAnims
         string key = seq.ToLowerInvariant();
         if (Kf.TryGetValue(key, out var kf)) return kf;
         if (noKf.Contains(key)) return null;
-        try { kf = builder.LoadKf(BodySequences.Entry(bodyDir, key), seq); }
-        catch (Exception) { noKf.Add(key); return null; }
-        AppendXmlKeys(key, kf);
+        kf = SharedKf(key, seq);
+        if (kf == null) { noKf.Add(key); return null; }
         Kf[key] = kf;
         return kf;
     }
@@ -513,15 +632,15 @@ public sealed class ActionAnims
         {
             if (string.IsNullOrEmpty(seq)) continue;
             string key = seq.ToLowerInvariant();
-            if (noKf.Contains(key) || prefetched.ContainsKey(key) || lib.HasAnimation(key)) continue;
+            if (noKf.Contains(key) || prefetched.ContainsKey(key)) continue;
+            using (var name = new StringName(key))
+                if (lib.HasAnimation(name)) continue;
             var p = new Prefetched();
             prefetched[key] = p;
             (work ??= new()).Add((key, seq, p));
         }
         if (work == null) return 0;
-        var b = builder;
         var m = md;
-        string dir = bodyDir;
         void Run()
         {
             foreach (var (key, seq, p) in work)
@@ -532,9 +651,7 @@ public sealed class ActionAnims
                 long at = GC.GetAllocatedBytesForCurrentThread();
                 try
                 {
-                    var kf = b.LoadKf(BodySequences.Entry(dir, key), seq);
-                    AppendXmlKeys(key, kf);
-                    s = ModelBuilder.SampleBones(kf, m);
+                    if (SharedKf(key, seq) is { } kf) s = ModelBuilder.SampleBones(kf, m);
                 }
                 catch (Exception) { }   // the play reads it again as before and keeps the miss (noKf)
                 Interlocked.Add(ref prefetchWorkerBytes, GC.GetAllocatedBytesForCurrentThread() - at);
