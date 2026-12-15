@@ -14,6 +14,7 @@ namespace Ms2Godot.Tests;
 ///   and centred on it (x = m_name.x + (textWidth - width) * 0.5 + 3), with the client's values after setData's auto-size:
 ///   textWidth in the tag's units (the COUNTER_SCALE Label draws its field unscaled) and m_name.x the auto-sized label's
 ///   (centre - ceil(textWidth + 5) / 2). The check measures the drawn boxes: the banner's box against the drawn name line;
+/// - the class is drawn through m_bgSkin's scale9 grid at that width (its ends keep their size), not stretched;
 /// - every nametag_bg_ class of the data set's library, on a short, a mid and a long name, on another player's tag and on the
 ///   own tag; the first two and the ones whose box is not at the class origin also with and without a guild line and a title,
 ///   at three window sizes;
@@ -57,7 +58,7 @@ public partial class NameTagSkinCheck : Node3D
         Check(Shown() && bg.GetChildCount() == 1, $"skin {a} shown {Shown()} children {bg.GetChildCount()}");
         float tw = NameTagSkin.TextWidth(node);
         Check(tw > 0, "the name has no text width");
-        var (w1, d1) = Fit(node);
+        var (w1, d1) = Fit(node, fails, $"skin {a} on Alice");
         float gotX = node.Direct("m_bgSkin").Base.Origin.X;
         Check(Mathf.Abs(w1) < 0.05f && Mathf.Abs(d1) < 0.05f, $"skin {a} on Alice: width off {w1}, centre off {d1}");
 
@@ -77,7 +78,7 @@ public partial class NameTagSkinCheck : Node3D
             var n = tags.TagNode(r);
             cases++;
             if (!tags.SetSkin(r, id)) { fails.Add($"{what}: skin {id} not built"); return; }
-            var (dw, dc) = Fit(n);
+            var (dw, dc) = Fit(n, fails, $"{what} skin {id}");
             worstW = Mathf.Max(worstW, Mathf.Abs(dw)); worstD = Mathf.Max(worstD, Mathf.Abs(dc));
             if (Mathf.Abs(dw) > 0.05f || Mathf.Abs(dc) > 0.05f) fails.Add($"{what}: skin {id} width off {dw} centre off {dc}");
         }
@@ -112,7 +113,7 @@ public partial class NameTagSkinCheck : Node3D
             {
                 cases++;
                 own.SetSkin(id);
-                var (dw, dc) = Fit(ownNode);
+                var (dw, dc) = Fit(ownNode, fails, $"own '{name}' skin {id}");
                 worstW = Mathf.Max(worstW, Mathf.Abs(dw)); worstD = Mathf.Max(worstD, Mathf.Abs(dc));
                 if (Mathf.Abs(dw) > 0.05f || Mathf.Abs(dc) > 0.05f) fails.Add($"own '{name}': skin {id} width off {dw} centre off {dc}");
             }
@@ -139,15 +140,29 @@ public partial class NameTagSkinCheck : Node3D
         Finish(fails);
     }
 
-    /// <summary>The drawn background's box in the tag's units: m_bgSkin's and m_bg's transforms over the built class's box (null
-    /// without one).</summary>
+    /// <summary>The grid context of the built class's shapes (null when they are drawn plain).</summary>
+    static NineCtx ShapeGrid(MovieClipNode made)
+    {
+        foreach (var c in made.AllClips()) foreach (var ch in c.Children) if (ch.Node is ShapeNode { Nine: { } n }) return n;
+        return null;
+    }
+
+    /// <summary>The drawn background's box in the tag's units: the built class's box through the grid its shapes are sliced by
+    /// (taken where m_bg sits in m_bgSkin), then m_bgSkin's, m_bg's and its own transforms (null without one).</summary>
     static Rect2? Banner(MovieClipNode node)
     {
         var skin = node.Direct("m_bgSkin");
         if (skin?.Node is not MovieClipNode bgSkin || bgSkin.Direct("m_bg") is not { Node: MovieClipNode bg } bgc) return null;
         if (bg.GetChildCount() == 0 || bg.GetChild(0) is not MovieClipNode made || made.ContentRect() is not { } r) return null;
+        float l = r.Position.X, e = r.End.X;
+        if (ShapeGrid(made) is { } g)
+        {
+            var at = new NineCtx { Grid = g.Grid, Bounds = g.Bounds, Sx = g.Sx, Sy = g.Sy, Offset = bgc.Base.Origin };
+            float o = at.Offset.X;
+            l = at.MapX(l + o) - o; e = at.MapX(e + o) - o;
+        }
         var xf = skin.Node.Transform * bgc.Node.Transform * made.Transform;
-        float x0 = (xf * r.Position).X, x1 = (xf * r.End).X;
+        float x0 = (xf * new Vector2(l, 0)).X, x1 = (xf * new Vector2(e, 0)).X;
         return new Rect2(Mathf.Min(x0, x1), 0, Mathf.Abs(x1 - x0), 0);
     }
 
@@ -156,13 +171,33 @@ public partial class NameTagSkinCheck : Node3D
         node.FindClip("m_bgSkin.m_bg") is { } bg && bg.GetChildCount() > 0 && bg.GetChild(0) is MovieClipNode made ? made.ContentRect() : null;
 
     /// <summary>
-    /// How far the drawn background is from the client's: width less (textWidth + 120), and centre less the name line's drawn
-    /// centre plus the client's offset 3 + (textWidth - ceil(textWidth + 5)) / 2 (m_name.x = centre - ceil(textWidth + 5) / 2,
-    /// m_bgSkin.x = m_name.x + (textWidth - width) / 2 + 3). textWidth is the drawn line's width in the tag's units; the
-    /// centre is the line's label middle (a centred line), both through m_name's and the field's transforms. A class whose box
-    /// does not start at its origin is moved by that much in the client too (the box is what width scales).
+    /// Empty when the built class's shapes are sliced as the client's: by m_bgSkin's symbol grid (the Nameplate scale9) over the
+    /// class's box (the grid node's visible bounds; m_dummy is hidden) at x scale width / box width and the placement's y
+    /// scale, else what differs. Scaleform maps the shapes of clips under a
+    /// scaled scale9 sprite through its grid (Scale9GridInfo::Transform), so the banner's ends keep their size.
     /// </summary>
-    static (float Width, float Centre) Fit(MovieClipNode node)
+    static string Sliced(MovieClipNode node, float width)
+    {
+        var skin = node.Direct("m_bgSkin");
+        if (skin?.Node is not MovieClipNode bgSkin || bgSkin.Symbol?["scale9"] is not { } g9) return "m_bgSkin has no grid";
+        if (BoxAt(node) is not { } own || node.FindClip("m_bgSkin.m_bg") is not { } bg || bg.GetChild(0) is not MovieClipNode made) return "no class";
+        if (ShapeGrid(made) is not { } g) return "the class is drawn plain";
+        float sy = Mathf.Abs(UiBuilder.F(skin.Def["matrix"]?["d"], 1));
+        var at = bgSkin.Direct("m_bg").Base.Origin;
+        if (g.Grid != UiBuilder.Rc(g9) || !g.Bounds.Position.IsEqualApprox(own.Position + at) || !g.Bounds.Size.IsEqualApprox(own.Size) || Mathf.Abs(g.Sx * own.Size.X - width) > 0.01f || Mathf.Abs(g.Sy - sy) > 1e-4f)
+            return $"grid {g.Grid} bounds {g.Bounds} at {g.Sx} x {g.Sy}";
+        return "";
+    }
+
+    /// <summary>
+    /// How far the drawn background is from the client's: width less (textWidth + 120), and centre less the client's. The client
+    /// puts m_bgSkin at m_name.x + (textWidth - width) / 2 + 3 (m_name.x = the name line's drawn centre - ceil(textWidth + 5) / 2)
+    /// and draws the class's box through m_bgSkin's grid at x scale width / box width over that box (the grid's bounds), so a
+    /// box that does not start at the class origin keeps that margin and the drawn box is width wide. textWidth is the drawn line's width in the tag's units; the centre is the line's label
+    /// middle (a centred line), both through m_name's and the field's transforms. Also adds to <paramref name="fails"/> when
+    /// the class is not sliced (<see cref="Sliced"/>).
+    /// </summary>
+    static (float Width, float Centre) Fit(MovieClipNode node, System.Collections.Generic.List<string> fails = null, string what = "")
     {
         if (Banner(node) is not { } box || BoxAt(node) is not { } own) return (float.NaN, float.NaN);
         var name = node.Direct("m_name");
@@ -174,8 +209,13 @@ public partial class NameTagSkinCheck : Node3D
         var lab = t.Label;
         float mid = (toTag * new Vector2(lab.Position.X + lab.Size.X * lab.Scale.X * 0.5f, 0)).X;
         float wantWidth = tw + NameTagSkin.Extra;
-        float scale = box.Size.X / Mathf.Max(own.Size.X, 0.001f);
-        float wantCentre = mid + 3 + (tw - Mathf.Ceil(tw + 5)) * 0.5f + (own.Position.X + own.Size.X * 0.5f) * scale - wantWidth * 0.5f;
+        var bgSkin = (MovieClipNode)node.Direct("m_bgSkin").Node;
+        var bgc = bgSkin.Direct("m_bg");
+        float o = bgc.Base.Origin.X;
+        var grid = new NineCtx { Grid = UiBuilder.Rc(bgSkin.Symbol["scale9"]), Bounds = new Rect2(own.Position + bgc.Base.Origin, own.Size), Sx = wantWidth / Mathf.Max(own.Size.X, 0.001f), Sy = 1 };
+        float l = grid.MapX(own.Position.X + o), e = grid.MapX(own.End.X + o);
+        float wantCentre = mid + 3 + (tw - Mathf.Ceil(tw + 5)) * 0.5f - wantWidth * 0.5f + (l + e) * 0.5f;
+        if (fails != null && Sliced(node, wantWidth) is { Length: > 0 } why) fails.Add($"{what}: not sliced: {why}");
         return (box.Size.X - wantWidth, box.Position.X + box.Size.X * 0.5f - wantCentre);
     }
 

@@ -14,6 +14,8 @@ namespace Ms2Godot.Ui;
 ///   ceil(textWidth + left + right + 5) (calculateWidth; left + right = 0 for this field), so x = centre - width / 2
 ///   (<see cref="NameX"/>). The authored x (-120) is the 240-wide label before any text.
 /// So the skin is textWidth + 120 wide and centred on the name, 3 units to the right less half the ceil's rounding.
+/// m_bgSkin (the Nameplate class) has a scale9 grid, so the width does not stretch the banner: its ends keep their size and the
+/// grid's middle column takes the rest (<see cref="Grid"/>).
 /// </summary>
 public sealed class NameTagSkin
 {
@@ -22,6 +24,8 @@ public sealed class NameTagSkin
     public const float Extra = 120;
     string built = "";
     float natural;                         // the built skin's box width inside m_bgSkin (the timeline box does not hold it)
+    float slicedSx = float.NaN;            // the grid x scale the class was last built through (NaN: built plain)
+    Rect2 box;                             // the built skin's box in m_bgSkin's space (the grid's bounds)
 
     /// <summary>NameTag.getTextWidth: the name line's text width (0 without a field).</summary>
     public static float TextWidth(MovieClipNode node)
@@ -69,22 +73,56 @@ public sealed class NameTagSkin
             return false;
         }
         string cls = ClassOf(skin);
+        var bgChild = bgSkin.Direct("m_bg");
         if (built != cls || bg.GetChildCount() == 0)
         {
             ClearBg(bg);
-            var made = movie.BuildClass(cls, scale) ?? movie.External(Library)?.BuildClass(cls, scale);
+            var made = Make(movie, cls, scale, null);
             if (made == null) { built = ""; node.SetNamedVisible("m_bgSkin", false); return false; }
             bg.AddChild(made);
-            built = cls;
-            natural = (made.ContentRect()?.Size.X ?? 0) * Math.Abs(bgSkin.Direct("m_bg")?.Base.X.X ?? 1);
+            built = cls; slicedSx = float.NaN;
+            var r = made.ContentRect() ?? new Rect2();
+            var at = bgChild?.Base ?? Transform2D.Identity;
+            box = new Rect2(at * r.Position, Vector2.Zero).Expand(at * r.End);
+            natural = box.Size.X;
         }
         node.SetNamedVisible("m_bgSkin", true);
         bgSkin.SetNamedVisible("m_bg", true);
-        float tw = StageTextWidth(node);
+        float tw = StageTextWidth(node), width = tw + Extra;
         var skinChild = node.Direct("m_bgSkin");
-        node.SetChildWidth(skinChild, tw + Extra, natural);
-        node.SetChildX(skinChild, NameX(node, tw) + (tw - (tw + Extra)) * 0.5f + 3);
+        if (Grid(skinChild, bgChild, box) is { } grid && natural > 0.0001f)
+        {
+            // m_bgSkin is drawn sliced at a unit matrix (MovieClipNode.Build): the width goes into the grid's x scale and the
+            // class is built through it, again only when that scale changes (a new name, title or guild line)
+            float sx = width / natural;
+            if (sx != slicedSx)
+            {
+                grid.Sx = sx;
+                var made = Make(movie, cls, scale, grid);
+                if (made != null) { ClearBg(bg); bg.AddChild(made); slicedSx = sx; }
+            }
+        }
+        else node.SetChildWidth(skinChild, width, natural);
+        node.SetChildX(skinChild, NameX(node, tw) + (tw - width) * 0.5f + 3);
         return true;
+    }
+
+    static MovieClipNode Make(UiMovie movie, string cls, float scale, NineCtx nine) =>
+        movie.BuildClass(cls, scale, scale, nine) ?? movie.External(Library)?.BuildClass(cls, scale, scale, nine);
+
+    /// <summary>
+    /// The grid the skin class is drawn through, null when m_bgSkin is not drawn sliced. m_bgSkin is the Nameplate class, a sprite
+    /// with a scale9 grid, and Scaleform slices the shapes of the clips added under it as its own (Scale9GridInfo::Transform,
+    /// sfr_render_05e.cpp:162): the banner's ends keep their size and the grid's middle column takes the width. The y scale is
+    /// the placement's; <see cref="NineCtx.Offset"/> is m_bg's place in m_bgSkin. The grid's bounds are the grid node's local
+    /// bounds as drawn, its visible children's (calcMeshKey sfr_render_03f.cpp:553, TreeContainer::NodeData::PropagateUp
+    /// sfr_render_03c.cpp:676): setSkin hides m_dummy, so they are the built class's <paramref name="box"/>, not the symbol's.
+    /// </summary>
+    static NineCtx Grid(MovieClipNode.Child skin, MovieClipNode.Child bg, Rect2 box)
+    {
+        if (skin is not { Static9: true, Node: MovieClipNode clip } || clip.Symbol?["scale9"] is not { } g9) return null;
+        double sy = skin.Def?["matrix"] is { } m ? Math.Abs(UiBuilder.F(m["d"], 1)) : 1;
+        return new NineCtx { Grid = UiBuilder.Rc(g9), Bounds = box, Sx = 1, Sy = (float)sy, Offset = bg?.Base.Origin ?? Vector2.Zero };
     }
 
     static void ClearBg(MovieClipNode bg)
