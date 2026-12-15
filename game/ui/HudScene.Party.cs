@@ -368,6 +368,7 @@ public partial class HudScene
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
                 // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
                 InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
+                GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
             c.Send = PartySend;
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage

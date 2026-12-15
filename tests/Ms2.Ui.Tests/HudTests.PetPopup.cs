@@ -119,6 +119,33 @@ public partial class HudTests
 
     [Test]
     [GameData]
+    public void InviteToGroupChatHandsTheNameToTheGroupMessenger()
+    {
+        // FUN_141a86920 (uipartydialog.cpp:3371): with the state's m_50, FUN_141951f70(m_90); with no chat that is Create
+        var m = Model();
+        var sent = new List<Ms2.Net.Wire.IOutPacket>();
+        GroupMessengerBrowserController browser = null;
+        var c = new PopupMenuController
+        {
+            SelfCharacterId = 12, ProfileImagePath = (_, _) => "", PlayerInField = _ => true, WorldToMovie = w => (w.X, w.Y),
+            MenuHeightOffset = () => 0, GroupMessenger = () => browser,
+        };
+        var h = Load(c, m);
+        var target = new PopupMenuTarget { Name = "Friend", CharacterId = 4003, Alive = true, Online = true, World = new(100, 200, 0) };
+        c.OpenOnFieldPc(99, 2, target);
+        Assert.That(c.Items, Does.Contain(PopupMenuController.InviteToGroupChat));
+        c.OnCallback("MenuItemClick", new object[] { (uint)PopupMenuController.InviteToGroupChat });   // no browser: nothing
+
+        browser = new GroupMessengerBrowserController();
+        browser.Book.Send = sent.Add;
+        c.OpenOnFieldPc(98, 2, target);
+        c.OnCallback("MenuItemClick", new object[] { (uint)PopupMenuController.InviteToGroupChat });
+        Assert.That(sent, Is.EqualTo(new Ms2.Net.Wire.IOutPacket[] { new GroupChatCreateRequest("Friend") }));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
     public void PopupMenuEscapeClosesTheOpenMenuAndTakesTheKey()
     {
         // UIPopUpMenu::vfunc_13 (uipartydialog.cpp:1874): Esc with the list shown closes the menu and returns 1, so the

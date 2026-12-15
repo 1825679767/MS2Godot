@@ -14,6 +14,14 @@ public interface IMessageBoxTimerListener
     void OnTimerComplete(MessageBoxController sender, string extra);
 }
 
+/// <summary>A listener that also takes UIMsg 2001 (0x7d1), which UIMessageBox::FUN_1419f97a0 (uimessagebox.cpp:872-890)
+/// sends to the box's listener once for each of "groupEdit", "groupList" and "groupExit" the tag holds: the group, the
+/// button, then the box's movie object.</summary>
+public interface IMessageBoxGroupListener
+{
+    void OnGroupMessage(MessageBoxController sender, string group, int button, object movieBox);
+}
+
 /// <summary>
 /// CMsgBoxData (client/ms2/uimessageboxdata.h; ctor and setters unit_141a00db0.cpp, FillObj uimessageboxdata.cpp): the
 /// record of one message box: its type, texts, buttons, tag, listener or callback, arguments, item uid, first item entry,
@@ -97,6 +105,10 @@ public sealed class MessageBoxData
     /// <summary>m_values: the extra members FillObj sets last (std::map&lt;CString, GFx::Value&gt;, ordinal key order);
     /// FUN_140613810(name, text) adds a string (unit_1406125d0_itemlockmanager.cpp:311).</summary>
     public readonly SortedDictionary<string, object> Values = new(StringComparer.Ordinal);
+    /// <summary>m_choices' m_strDefault (SetChoices / GetDefaultChoice @0x141a02d00): the text a "groupList" box carries.</summary>
+    public string DefaultChoice = "";
+    /// <summary>m_choices' m_list (SetChoices): the rows FillGroupListObj gives a "groupList" box's dropdown.</summary>
+    public readonly List<string> Choices = new();
     /// <summary>m_spItem (SetItemEntry @0x141a01ee0, flag 1): the item FillObj binds as "MsgBoxData_&lt;id&gt;".</summary>
     public MessageBoxItem ItemEntry;
 
@@ -274,6 +286,13 @@ public sealed class MessageBoxData
         CountMsg = Common(0x984);
     }
 
+    /// <summary>SetChoices @0x141a02b00 (unit_141a00db0.cpp:442): the default text, the list's rows added after the ones held.</summary>
+    public void SetChoices(string def, IEnumerable<string> list)
+    {
+        DefaultChoice = def ?? "";
+        Choices.AddRange(list);
+    }
+
     /// <summary>SetAgreement @0x141a02730.</summary>
     public void SetAgreement(bool agreed) => Agreement = agreed;
 
@@ -436,6 +455,8 @@ public sealed class MessageBoxData
             o["charDetail"] = CharDetail;
             o["profile"] = Profile;
         }
+        if (Type == 0x16 && Choices.Count > 0)          // FillGroupListObj (@0x141a05540, uimessageboxdata.cpp:468)
+            o["dropdownList"] = Choices.Select(c => (object)new Dictionary<string, object> { ["label"] = c }).ToList();
         if (Type == 0x23 && model != null) o["requireItems"] = FillRequireItems(model);
         if (Type == 0x25 && model != null) o["dropdownList"] = FillClubBuffList(model);   // FUN_141a05f30, then FillBuffObj
         if (Type is 0x20 or 0x24 or 0x25 or 0x26 && model != null) FillBuffObj(o, model);

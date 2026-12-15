@@ -45,9 +45,8 @@ public sealed record PopupPetInfo(long AccountId, long CharacterId, string Owner
 /// (<see cref="CommunityTab"/>, <see cref="CommunityMessage"/>), else ask the query dialog; 0x385/0x386 are the home block
 /// queries (FUN_141a84130). 0x1f7 Visit House is FUN_141a86970 (:3378): <see cref="HomeVisitGate.TryRequestVisit"/> with the
 /// menu's account (m_a0), character (m_a8) and menu type (m_110), whose yes is <see cref="Visit"/> (FUN_1418fd740).
-/// STILL-OPEN, by handler: 0x1f6 group chat (FUN_141a86920 :3371 -> UIGroupMessengerBrowser FUN_141951f70, uigroupmessenger.cpp:1784: with no
-/// group chat CGroupChatManager::Create sends GroupChat u8 1 + name, with any a choice box (type 0x16, common 0x81a) of
-/// the chats; the chat count comes from the GroupChat packets, not decoded).
+/// 0x1f6 Invite to Group Chat is FUN_141a86920 (:3371): with the state's group messenger browser (m_50),
+/// <see cref="GroupMessengerBrowserController.InviteOrCreate"/> (FUN_141951f70) with the name (m_90).
 /// Also opened for the guild dialog's members (<see cref="OpenForGuildMember"/>).
 /// </summary>
 public sealed class PopupMenuController : UiController, IMessageBoxListener
@@ -226,6 +225,8 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
     /// owner (CubeMapInformationService FUN_1410c3180, set by CSceneStateGame::OnLoadUgcMap, scenestategame.cpp:2252) is the own
     /// account (DAT_143ab2820). The scene reads the live session's owner per open; false with none.</summary>
     public Func<bool> InOwnHome = () => false;
+    /// <summary>The state's group messenger browser (Unk_PmMdState::m_50); null without one (0x1f6 does nothing).</summary>
+    public Func<GroupMessengerBrowserController> GroupMessenger = () => null;
     /// <summary>FUN_141028be0 (ugcimagepath.cpp:417) with no download: the character's profile image path for its picture.</summary>
     public Func<long, string, string> ProfileImagePath = (_, _) => "";
     /// <summary>CAchieveManager::GetTally (the own PC's proxy tally, proxygameobject.cpp:354), summed. STILL-OPEN: the tally
@@ -1087,6 +1088,9 @@ public sealed class PopupMenuController : UiController, IMessageBoxListener
                 if (HomeBlockId != 0 && CommunityTab() == 4)
                     CommunityMessage("editMemoHomeBlock", HomeBlockId.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 else QueryHomeBlock(0, 5, name, charId);
+                break;
+            case InviteToGroupChat:                                     // FUN_141a86920 (:3371): the state's m_50
+                GroupMessenger()?.InviteOrCreate(name);
                 break;
             case VisitHouse:                                            // FUN_141a86970 (:3378)
                 HomeVisitGate.TryRequestVisit(VisitState(), AccountId, charId, MenuKind, name, i => Model?.Tables.Common(i) ?? "",

@@ -556,7 +556,7 @@ public sealed class MessageBoxController : UiController
     /// <summary>vfunc_28 @0x1419f7980: OnClick(button, sID, tag, box); OnTopMostLayer is the layer order (one layer here).
     /// OnChangeTime and OnPopupTimerComplete are the timed boxes' countdown (CMsgBoxData); onHyperLinkClick
     /// (uimessagebox.cpp:535-543) opens the box's link in the external browser. OnPopupTimerComplete's UIMsg 2002 (the extra text) goes to a listener that implements
-    /// IMessageBoxTimerListener; the other listeners here take no UIMsgs (STILL-OPEN).</summary>
+    /// IMessageBoxTimerListener; a group tag's UIMsg 0x7d1 goes to an IMessageBoxGroupListener (HandleTag).</summary>
     public override bool OnCallback(string name, object[] args)
     {
         if (string.Equals(name, "OnClick", StringComparison.OrdinalIgnoreCase))
@@ -619,7 +619,7 @@ public sealed class MessageBoxController : UiController
         {
             bool handled = true;
             if (data.Listener is { } l) handled = l.OnMessageBox(this, button, tag);
-            bool consumed = HandleTag(button, tag);
+            bool consumed = HandleTag(button, tag, extra);
             if (tag == "rankArenaJoin" && !handled && !closing) return;
             if (consumed || !handled) close = true;
         }
@@ -634,16 +634,38 @@ public sealed class MessageBoxController : UiController
         }
     }
 
-    /// <summary>FUN_1419f97a0: the tag handlers; true when the box is used up (a type 0 box always is). The group tags'
-    /// UIMsg 0x7d1 is not ported (no group boxes).</summary>
-    bool HandleTag(int button, string tag)
+    /// <summary>FUN_1419f97a0: the tag handlers; true when the box is used up (a type 0 box always is). A tag no handler
+    /// takes goes to the box's listener as UIMsg 0x7d1 once for each of "groupEdit", "groupList" and "groupExit" it holds
+    /// (uimessagebox.cpp:872-890), with the button and the box's movie object, when the listener takes that message
+    /// (<see cref="IMessageBoxGroupListener"/>).</summary>
+    bool HandleTag(int button, string tag, object extra)
     {
         if (data == null) return true;
         if (tag.Length == 0) return !IsIdle;
         var box = data;
         if (HandlePlainTag(button, tag)) return true;
         if (HandleArgTag(button, tag)) return true;
+        if (box.Listener is IMessageBoxGroupListener g)
+            foreach (var group in GroupTags)
+                if (tag.Contains(group, StringComparison.Ordinal)) g.OnGroupMessage(this, group, button, extra);
         return box.Type == 0;
+    }
+
+    static readonly string[] GroupTags = { "groupEdit", "groupList", "groupExit" };   // s_143af3c00, s_143af3c08, s_143af3c10
+
+    /// <summary>ASObj::GetDropdownMenu(member) then ASDropdownMenu::GetSelectedLabel (@0x1422dfe00, asdropdownmenu.cpp:191):
+    /// the "label" of the dropdown's dataProvider row at selectedIndex, "" when the index is out of the rows or the label
+    /// is not a string; null when the box has no such dropdown.</summary>
+    public string DropdownLabel(object movieBox, string member)
+    {
+        if (movieBox == null || Avm2.Rt.IsNullish(movieBox)) return null;
+        var menu = Host.Get(movieBox, member);
+        if (Avm2.Rt.IsNullish(menu)) return null;
+        int index = Avm2.Rt.ToInt32(Host.Get(menu, "selectedIndex"));
+        var rows = Host.Get(menu, "dataProvider");
+        if (index < 0 || Avm2.Rt.IsNullish(rows) || index >= Avm2.Rt.ToInt32(Host.Get(rows, "length"))) return "";
+        var row = Host.Get(rows, index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        return Avm2.Rt.IsNullish(row) ? "" : Host.Get(row, "label") as string ?? "";
     }
 
     /// <summary>HandlePlainTag @0x1419f9ba0 (uimessagebox.cpp:899), its "gameexit", "useBindFuncItem", "useBindEquipItem",
