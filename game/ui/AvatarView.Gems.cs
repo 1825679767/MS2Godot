@@ -132,7 +132,7 @@ public sealed partial class AvatarView
             catch (System.Exception ex) { GD.PushWarning($"avatar view: fishing chair {rod.Chair}: {ex.Message}"); }
         }
         if (!string.IsNullOrEmpty(rod.ChairEffect))
-            chairEffect = fx.SpawnOn(rod.ChairEffect, copy, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            chairEffect = fx.SpawnOn(rod.ChairEffect, copy, Ms2.Audio.SoundMusicEffectState.CasterMyPc);
         fishingIdle = false;
         PlaySequence(FishingStart, true);
         gemPos = 0;
@@ -155,7 +155,7 @@ public sealed partial class AvatarView
         if (PlaySequence(swimSequence, first) == null) return;
         if (swimEffect != 0) effects?.FadeOut(swimEffect, 0);
         swimEffect = EffectLayer().SpawnOn(SwimGems.EffectName(ActWaterSwim, swimGem, bodyDir == "male" ? 0 : 1), copy,
-            Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+            Ms2.Audio.SoundMusicEffectState.CasterMyPc);
     }
 
     /// <summary>StateFishing::EndOfSequence for a ClonePC (statefishingdata.cpp:305-350): the start's end gives the idle, the
