@@ -3,26 +3,34 @@ using System.Numerics;
 namespace Ms2.Formats.Model;
 
 /// <summary>
-/// One worn model's <see cref="PhysXChain"/> in motion, in world space. It stands in for the PhysX scene the client adds the
-/// prop to; it is not PhysX. Each dynamic body is a segment from its pivot to its tip. The pivot rides on the parent: the D6
-/// joint's X/Y/Z motion is locked. The tip moves as a damped point mass under gravity and wind. The segment keeps its length and
-/// stays inside the joint's elliptical swing cone. Twist is locked: a body turns with its parent plus the shortest arc to its
-/// segment. A joint's limited twist (some cape joints allow up to 0.21 rad) is not modelled. A child's inertia does not pull
-/// back on its parent. Its wind does: the joints carry every dynamic body's force up the chain, so a body takes the wind
-/// of itself and the dynamic bodies below it over their total mass. A steady wind leans each segment like a hanging chain,
-/// at atan(wind on it and below / weight on it and below). Gravity gives every mass the same pull, so this changes
-/// nothing without wind.
-/// Damping follows PhysX's per-step velocity scale k = clamp(1 - damping * h, 0, 1). Linear Damping scales the whole velocity.
-/// Angular Damping scales a body's spin about its centre of mass only. The pinned joint then hands back the part of the
-/// swing that the moving centre carries, so a rod pinned at one end (centre halfway, a quarter of its pivot inertia about
-/// the centre) keeps 1 - (1 - k)/4 of its swing rate relative to its pivot. The king mantle's hem bodies take Angular Damping
-/// 200 and 300 (k = 0) and still sway in the gusts.
-/// A chain whose bodies stay slow sleeps as PhysX's do (<see cref="Sleep"/>).
+/// One worn model's <see cref="PhysXChain"/> in motion, in world space: a small rigid-body solver standing in for the PhysX 2.8
+/// item scene the client adds the prop to. Each dynamic body is a rigid body (its mass, its centre and inertia from its hulls,
+/// <see cref="PhysXChainBody.Com"/>) hung on its parent by the D6 joint: a ball joint (X/Y/Z motion locked) with the swing
+/// cone (<see cref="PhysXChainBody.Swing1"/>) and the twist range, all hard (every worn limit's Spring is 0, so its Damping does nothing:
+/// NxJointLimitSoftDesc). A substep, in PhysX's order:
+/// <list type="number">
+/// <item>gravity and the wind's force (addForce, no torque) on every awake body, then PhysX's damping, the velocity times
+/// clamp(1 - damping * h, 0, 1), on the centre's velocity (Linear Damping) and the spin (Angular Damping); the spin is held
+/// to the SDK's NX_MAX_ANGULAR_VELOCITY 7 rad/s (every worn body's Max Angular Velocity is -1, the default; the client sets
+/// only NX_BOUNCE_THRESHOLD, ms2.cpp:1077);</item>
+/// <item>the joints solved by sequential impulses, <see cref="PhysXChainBody.SolverIterations"/> passes (4): the joint point
+/// as one 3x3 block, the swing limit, the twist range and any locked swing as angular rows. Impulses act on both sides, so a
+/// child's momentum and load pull on its parent, and a heavy upper body carries a light hem. A kinematic parent is not moved;
+/// its velocity is its node's over the substep;</item>
+/// <item>the poses moved by the velocities, then each joint projected parent first (Projection Mode 1,
+/// NX_JPM_POINT_MINDIST, distance and angle 0): the child's pivot set on its parent's anchor and its turn put back inside the
+/// limits.</item>
+/// </list>
+/// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
+/// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.
+/// A chain whose bodies stay slow sleeps as PhysX's do (<see cref="Sleep"/>). Fed the same root poses, frame times and
+/// forces, it follows the SDK 2.8.4 within a few percent: a cape's hem sway, a pony tail's trail and decay after a run.
 /// No allocation after construction.
 /// </summary>
 public sealed class PhysXChainSim
 {
-    /// <summary>The longest substep (s): the client's PhysX scene steps at 1/60.</summary>
+    /// <summary>The substep (s): the client's PhysX scene steps a fixed 1/60 (NX_TIMESTEP_FIXED), the frame's leftover
+    /// carried to the next frame.</summary>
     public const float MaxStep = 1f / 60;
     /// <summary>Substeps per call at most; a longer frame is cut to this many steps (a hitch does not explode the chain). The
     /// client's item scene takes MaxSubSteps 8 (flat ms2physxsceneforitem; PhysXSceneData::Simulate truncates past it).</summary>
@@ -30,6 +38,8 @@ public sealed class PhysXChainSim
     /// <summary>The item scene's gravity (units/s²) where a field sets none: MS2PhysXSceneForItem Gravity (0, 0, -9.8) m/s²
     /// (flat ms2physxsceneforitem), at the PhysX to world scale 100.</summary>
     public const float ItemSceneGravity = -980f;
+    /// <summary>The SDK's NX_MAX_ANGULAR_VELOCITY default (rad/s), Nxp.h: every worn body leaves its own at -1.</summary>
+    public const float MaxAngularVelocity = 7f;
 
     /// <summary>
     /// The gravity (units/s², negative) of <paramref name="map"/>'s item PhysX scene, the one every worn item's prop is added
@@ -44,58 +54,153 @@ public sealed class PhysXChainSim
         return z < 0 ? (float)(z * 100) : ItemSceneGravity;
     }
 
-    /// <summary>A rod's inertia about its centre over its inertia about the pinned end (mL²/12 over mL²/3): the share of the
-    /// swing that the body's spin about its centre makes up, the only part Angular Damping takes. INFERRED: a uniform-rod
-    /// model of each body, not a client or PhysX constant (PhysX takes each actor's inertia tensor from its shapes).</summary>
-    const float RodSpinShare = 0.25f;
-
     /// <summary>The mass-normalised kinetic energy (units²/s²) under which a body may sleep: the SDK's default sleep energy
     /// 0.005 m²/s² (every worn body's Sleep Energy Threshold is -1, the default), at the PhysX to world scale 100.</summary>
     public const float SleepEnergy = 0.005f * 100 * 100;
     /// <summary>The time (s) a body stays below <see cref="SleepEnergy"/> before it sleeps: every worn body's Wake Up Counter.</summary>
     public const float WakeUpCounter = 0.4f;
 
+    /// <summary>
+    /// The cape wind's gust force this frame, in the PhysX units of the client's strength constant: strength × frame time × (cos(2π·elapsed/period − π) + 1) (EquipModelWindApplier::OnTick @0x141209940,
+    /// equipmodelforceapplier.cpp:182), added once a frame (addForce, :217) and kept until a substep runs
+    /// (<see cref="Simulate"/>). The frame time is in it, so at 28 fps each 1/60 substep is pushed 60/28 times harder than at
+    /// 60 fps; above 60 fps the frames without a substep add up, and the push per substep stays about strength/60.
+    /// </summary>
+    public static float WindGust(float strength, float dt, float elapsed, float period)
+        => strength * dt * (1 - MathF.Cos(elapsed / period * 2 * MathF.PI));
+
     /// <summary>A kinematic body that moves farther than this in one call (model units, scaled) teleported: the chain snaps to rest.</summary>
     public const float TeleportDistance = 300f;
 
+    /// <summary>A limit row joins the solve this close to its limit (radians), so a fast swing stops on it.</summary>
+    const float LimitMargin = 0.2f;
+
+    /// <summary>A symmetric 3x3 matrix.</summary>
+    struct Sym3
+    {
+        public float XX, YY, ZZ, XY, XZ, YZ;
+        public readonly Vector3 Mul(Vector3 v) => new(XX * v.X + XY * v.Y + XZ * v.Z, XY * v.X + YY * v.Y + YZ * v.Z, XZ * v.X + YZ * v.Y + ZZ * v.Z);
+        public readonly float Quad(Vector3 v) => Vector3.Dot(v, Mul(v));
+        public readonly Sym3 Inverse()
+        {
+            float c00 = YY * ZZ - YZ * YZ, c01 = XZ * YZ - XY * ZZ, c02 = XY * YZ - XZ * YY;
+            float det = XX * c00 + XY * c01 + XZ * c02;
+            if (!(MathF.Abs(det) > 1e-30f)) return default;
+            float id = 1 / det;
+            return new Sym3
+            {
+                XX = c00 * id, XY = c01 * id, XZ = c02 * id,
+                YY = (XX * ZZ - XZ * XZ) * id, YZ = (XY * XZ - XX * YZ) * id, ZZ = (XX * YY - XY * XY) * id,
+            };
+        }
+        /// <summary>R M Rᵀ for the rotation <paramref name="q"/>.</summary>
+        public readonly Sym3 Rotated(Quaternion q)
+        {
+            var c0 = Vector3.Transform(Vector3.UnitX, q);
+            var c1 = Vector3.Transform(Vector3.UnitY, q);
+            var c2 = Vector3.Transform(Vector3.UnitZ, q);
+            // columns of M Rᵀ...: R M Rᵀ = Σ M_ij c_i c_jᵀ
+            var a = c0 * XX + c1 * XY + c2 * XZ;   // R M e_x
+            var b = c0 * XY + c1 * YY + c2 * YZ;   // R M e_y
+            var c = c0 * XZ + c1 * YZ + c2 * ZZ;   // R M e_z
+            // (R M Rᵀ) = [a b c] Rᵀ: entry (i, j) = a_i c0_j + b_i c1_j + c_i c2_j
+            return new Sym3
+            {
+                XX = a.X * c0.X + b.X * c1.X + c.X * c2.X,
+                YY = a.Y * c0.Y + b.Y * c1.Y + c.Y * c2.Y,
+                ZZ = a.Z * c0.Z + b.Z * c1.Z + c.Z * c2.Z,
+                XY = a.X * c0.Y + b.X * c1.Y + c.X * c2.Y,
+                XZ = a.X * c0.Z + b.X * c1.Z + c.X * c2.Z,
+                YZ = a.Y * c0.Z + b.Y * c1.Z + c.Y * c2.Z,
+            };
+        }
+        /// <summary>This plus -[r]x M [r]x for a symmetric M: the turn an impulse at r makes at r.</summary>
+        public readonly Sym3 PlusArm(Sym3 m, Vector3 r)
+        {
+            var x = Vector3.Cross(m.Mul(Vector3.Cross(r, Vector3.UnitX)), r);
+            var y = Vector3.Cross(m.Mul(Vector3.Cross(r, Vector3.UnitY)), r);
+            var z = Vector3.Cross(m.Mul(Vector3.Cross(r, Vector3.UnitZ)), r);
+            return new Sym3 { XX = XX + x.X, YY = YY + y.Y, ZZ = ZZ + z.Z, XY = XY + y.X, XZ = XZ + z.X, YZ = YZ + z.Y };
+        }
+    }
+
     readonly PhysXChainBody[] b;
-    readonly Vector3[] pivot, tip, vel, pivotVel, kinPos, kinPrevPos, tipDir;
-    readonly Quaternion[] rot, kinRot, kinPrevRot, sleepLocal;
+    readonly Vector3[] pivot, tip, com, vel, ang, kinPos, kinPrevPos, rc, rp;
+    readonly Quaternion[] rot, kinRot, kinPrevRot;
+    readonly float[] invMass;
+    readonly Sym3[] invInertiaBody, invInertia, kInv;
+    readonly Sym3[] inertiaPerKg;
+    // up to 3 angular rows per joint: world axis, the axis through each side's inverse inertia, effective mass, bias (rad/s),
+    // impulse bounds, accumulated impulse
+    readonly Vector3[] rowAxis, rowChild, rowParent;
+    readonly float[] rowMass, rowBias, rowLo, rowHi, rowAcc;
+    readonly int[] rowCount;
+    readonly int iterations;
+    readonly float[] tan1, tan2;   // tan(limit/4) of each swing, the form the cone is bounded in
     float wakeLeft = WakeUpCounter;
     bool asleep;
-    readonly float[] length, windShare;
     float scale = 1;
+    float carry;
+    Vector3 force;   // the forces added since the last substep (PhysX keeps an actor's added force until a step uses it)
     bool primed, kinSet;
+    // each body's kinematic ancestor (itself when kinematic): between steps the chain rides it
+    readonly int[] root;
 
     public PhysXChainSim(PhysXChain chain)
     {
         b = chain.Bodies;
         int n = b.Length;
-        pivot = new Vector3[n]; tip = new Vector3[n]; vel = new Vector3[n]; pivotVel = new Vector3[n]; sleepLocal = new Quaternion[n];
-        kinPos = new Vector3[n]; kinPrevPos = new Vector3[n]; tipDir = new Vector3[n];
+        pivot = new Vector3[n]; tip = new Vector3[n]; com = new Vector3[n]; vel = new Vector3[n]; ang = new Vector3[n];
+        kinPos = new Vector3[n]; kinPrevPos = new Vector3[n]; rc = new Vector3[n]; rp = new Vector3[n];
         rot = new Quaternion[n]; kinRot = new Quaternion[n]; kinPrevRot = new Quaternion[n];
-        length = new float[n]; windShare = new float[n];   // a body's wind per unit force: its subtree's body count over its mass
-        var subMass = new float[n]; var subCount = new int[n];
-        for (int i = n - 1; i >= 0; i--)
-        {
-            if (b[i].Kinematic || !(b[i].Mass > 0)) continue;
-            subMass[i] += b[i].Mass; subCount[i]++;
-            windShare[i] = subCount[i] / subMass[i];
-            int p = b[i].Parent;
-            if (p >= 0 && !b[p].Kinematic) { subMass[p] += subMass[i]; subCount[p] += subCount[i]; }
-        }
+        invMass = new float[n];
+        invInertiaBody = new Sym3[n]; invInertia = new Sym3[n]; kInv = new Sym3[n]; inertiaPerKg = new Sym3[n];
+        rowAxis = new Vector3[3 * n]; rowChild = new Vector3[3 * n]; rowParent = new Vector3[3 * n]; rowMass = new float[3 * n]; rowBias = new float[3 * n];
+        rowLo = new float[3 * n]; rowHi = new float[3 * n]; rowAcc = new float[3 * n]; rowCount = new int[n];
+        root = new int[n];
+        tan1 = new float[n]; tan2 = new float[n];
+        for (int i = 0; i < n; i++) root[i] = b[i].Kinematic || b[i].Parent < 0 ? i : root[b[i].Parent];
+        int iters = 0;
         for (int i = 0; i < n; i++)
         {
-            length[i] = b[i].Tip.Length();
-            tipDir[i] = length[i] > 1e-6f ? b[i].Tip / length[i] : Vector3.UnitX;
             rot[i] = kinRot[i] = kinPrevRot[i] = Quaternion.Identity;
+            var body = b[i];
+            if (body.Kinematic) continue;
+            tan1[i] = MathF.Tan(MathF.Min(body.Swing1, MathF.PI) / 4);
+            tan2[i] = MathF.Tan(MathF.Min(body.Swing2, MathF.PI) / 4);
+            iters = Math.Max(iters, body.SolverIterations);
+            float m = body.Mass > 0 ? body.Mass : 1;
+            invMass[i] = 1 / m;
+            Vector3 d = body.InertiaDiag, o = body.InertiaOff;
+            if (d == Vector3.Zero)
+            {
+                // no hull: a thin rod from the pivot to the tip, m l²/12 across it (and a little along it, so it inverts)
+                float l2 = body.Tip.LengthSquared();
+                var u = l2 > 1e-12f ? body.Tip / MathF.Sqrt(l2) : Vector3.UnitX;
+                float k = MathF.Max(l2, 1e-4f) / 12;
+                d = new Vector3(k * (1 - u.X * u.X), k * (1 - u.Y * u.Y), k * (1 - u.Z * u.Z)) + new Vector3(k * 0.01f);
+                o = new Vector3(-k * u.X * u.Y, -k * u.X * u.Z, -k * u.Y * u.Z);
+                comLocal ??= new Vector3[n];
+                comLocal[i] = body.Tip * 0.5f;
+            }
+            else
+            {
+                comLocal ??= new Vector3[n];
+                comLocal[i] = body.Com;
+            }
+            inertiaPerKg[i] = new Sym3 { XX = d.X, YY = d.Y, ZZ = d.Z, XY = o.X, XZ = o.Y, YZ = o.Z };
+            invInertiaBody[i] = inertiaPerKg[i].Inverse();   // per kg, unscaled: divided by m scale² when used
         }
+        comLocal ??= new Vector3[n];
+        iterations = iters > 0 ? iters : 4;
     }
+
+    Vector3[] comLocal;
 
     public int Count => b.Length;
     public PhysXChainBody Body(int i) => b[i];
 
-    /// <summary>The wearer's scale (world units per model unit), applied to every anchor and length.</summary>
+    /// <summary>The wearer's scale (world units per model unit), applied to every anchor, length and inertia.</summary>
     public float Scale { get => scale; set => scale = value; }
 
     /// <summary>A kinematic body's node this frame: its world origin and rotation.</summary>
@@ -113,22 +218,36 @@ public sealed class PhysXChainSim
             {
                 pivot[i] = kinPrevPos[i] = kinPos[i];
                 rot[i] = kinPrevRot[i] = kinRot[i];
+                vel[i] = ang[i] = Vector3.Zero;
                 continue;
             }
             int p = b[i].Parent;
             rot[i] = Quaternion.Normalize(rot[p] * b[i].RestLocal);
             pivot[i] = pivot[p] + Vector3.Transform(b[i].Anchor * scale, rot[p]);
-            tip[i] = pivot[i] + Vector3.Transform(b[i].Tip * scale, rot[i]);
-            vel[i] = pivotVel[i] = Vector3.Zero;
+            Place(i);
+            vel[i] = ang[i] = Vector3.Zero;
         }
         primed = kinSet;
+        carry = 0; force = Vector3.Zero;
         asleep = false; wakeLeft = WakeUpCounter;
     }
 
+    /// <summary>Body <paramref name="i"/>'s centre and tip from its pivot and rotation.</summary>
+    void Place(int i)
+    {
+        com[i] = pivot[i] + Vector3.Transform(comLocal[i] * scale, rot[i]);
+        tip[i] = pivot[i] + Vector3.Transform(b[i].Tip * scale, rot[i]);
+    }
+
     /// <summary>
-    /// Advances <paramref name="dt"/> seconds in substeps of at most <see cref="MaxStep"/>, the kinematic nodes going from
-    /// last call's to this call's. <paramref name="gravity"/> is an acceleration (units/s²); <paramref name="wind"/> a force
-    /// (kg·units/s²) on every dynamic body, carried up the chain (see the class notes).
+    /// Advances <paramref name="dt"/> seconds in whole <see cref="MaxStep"/> substeps as the client's fixed-step scene does,
+    /// the leftover carried to the next call; the kinematic nodes go from their pose at the last substep to this call's over
+    /// the substeps. A call too short for a substep moves nothing: the bodies read back riding their kinematic ancestor
+    /// (<see cref="Pivot"/>). <paramref name="gravity"/> is an acceleration (units/s²); <paramref name="wind"/> a force
+    /// (kg·units/s²) on every dynamic body (the joints carry it up the chain). As PhysX's addForce, a force stays on the
+    /// bodies until a substep runs and then acts on every substep of that call: the forces of calls too short for a substep
+    /// add up, so a constant per-frame force acts harder above the step rate (the cape's gust carries the frame time, which
+    /// evens that out: <see cref="WindGust"/>).
     /// </summary>
     public void Simulate(float dt, Vector3 gravity, Vector3 wind)
     {
@@ -140,102 +259,275 @@ public sealed class PhysXChainSim
                 Reset();
                 return;
             }
-        if (dt > MaxSteps * MaxStep) dt = MaxSteps * MaxStep;
-        int steps = Math.Clamp((int)MathF.Ceiling(dt / MaxStep), 1, MaxSteps);
-        // wake before the step, as PhysX does: the wind's addForce wakes (wakeup true), and so does moving a kinematic actor
-        // (moveGlobalPose wakes the actors jointed to it), so a sleeping chain takes this frame's move as an awake one
-        if (asleep && (wind != Vector3.Zero || KinematicMoved())) { asleep = false; wakeLeft = WakeUpCounter; }
-        float h = dt / steps;
+        carry += dt;
+        force += wind;
+        int steps = (int)((carry + 1e-5f) / MaxStep);
+        if (steps > MaxSteps) { steps = MaxSteps; carry = 0; }
+        else carry = MathF.Max(carry - steps * MaxStep, 0);
+        if (steps == 0) return;
+        bool moved = false;
+        for (int i = 0; i < b.Length; i++)
+            if (b[i].Kinematic && (kinPos[i] != kinPrevPos[i] || kinRot[i] != kinPrevRot[i])) moved = true;
+        if (moved) asleep = false;
+        const float h = MaxStep;
         for (int s = 1; s <= steps; s++)
         {
             float f = (float)s / steps;
             for (int i = 0; i < b.Length; i++)
             {
-                var body = b[i];
-                if (body.Kinematic)
-                {
-                    pivot[i] = Vector3.Lerp(kinPrevPos[i], kinPos[i], f);
-                    rot[i] = Quaternion.Slerp(kinPrevRot[i], kinRot[i], f);
-                    continue;
-                }
-                if (asleep) Follow(i, body, h);
-                else Step(i, body, h, gravity, wind);
+                if (!b[i].Kinematic) continue;
+                var np = s == steps ? kinPos[i] : Vector3.Lerp(kinPrevPos[i], kinPos[i], f);
+                var nr = s == steps ? kinRot[i] : Quaternion.Slerp(kinPrevRot[i], kinRot[i], f);
+                vel[i] = (np - pivot[i]) / h;
+                ang[i] = Spin(rot[i], nr, h);
+                pivot[i] = np; rot[i] = nr;
             }
-            Sleep(h, wind);
+            if (!asleep) Step(h, gravity, force);
+            Sleep(h, force, moved);
         }
+        force = Vector3.Zero;
         for (int i = 0; i < b.Length; i++)
             if (b[i].Kinematic) { kinPrevPos[i] = kinPos[i]; kinPrevRot[i] = kinRot[i]; }
     }
 
-    /// <summary>Whether a kinematic body moves or turns this frame (past float noise).</summary>
-    bool KinematicMoved()
+    /// <summary>The angular velocity turning <paramref name="from"/> into <paramref name="to"/> over <paramref name="h"/>.</summary>
+    static Vector3 Spin(Quaternion from, Quaternion to, float h)
     {
-        float eps = 1e-3f * scale;
+        var d = to * Quaternion.Conjugate(from);
+        if (d.W < 0) d = -d;
+        var v = new Vector3(d.X, d.Y, d.Z);
+        float sin = v.Length();
+        if (sin < 1e-9f) return Vector3.Zero;
+        float angle = 2 * MathF.Atan2(sin, d.W);
+        return v * (angle / (sin * h));
+    }
+
+    void Step(float h, Vector3 gravity, Vector3 wind)
+    {
+        float s2 = scale * scale;
+        // 1. forces, damping, the spin cap
         for (int i = 0; i < b.Length; i++)
-            if (b[i].Kinematic && (Vector3.DistanceSquared(kinPos[i], kinPrevPos[i]) > eps * eps
-                || MathF.Abs(Quaternion.Dot(kinRot[i], kinPrevRot[i])) < 1 - 1e-7f))
-                return true;
-        return false;
+        {
+            var body = b[i];
+            if (body.Kinematic) continue;
+            var v = vel[i] + (gravity + wind * invMass[i]) * h;
+            vel[i] = v * Math.Clamp(1 - body.LinearDamping * h, 0, 1);
+            var w = ang[i] * Math.Clamp(1 - body.AngularDamping * h, 0, 1);
+            float wl = w.LengthSquared();
+            if (wl > MaxAngularVelocity * MaxAngularVelocity) w *= MaxAngularVelocity / MathF.Sqrt(wl);
+            ang[i] = w;
+            var ib = invInertiaBody[i];
+            float k = invMass[i] / s2;
+            ib.XX *= k; ib.YY *= k; ib.ZZ *= k; ib.XY *= k; ib.XZ *= k; ib.YZ *= k;
+            invInertia[i] = ib.Rotated(rot[i]);
+        }
+        // 2. the joints' rows
+        for (int i = 0; i < b.Length; i++)
+        {
+            var body = b[i];
+            if (body.Kinematic) continue;
+            int p = body.Parent;
+            bool pd = !b[p].Kinematic;
+            var anchor = pivot[i];
+            rc[i] = anchor - com[i];
+            rp[i] = anchor - (pd ? com[p] : pivot[p]);
+            var k = new Sym3 { XX = invMass[i], YY = invMass[i], ZZ = invMass[i] }.PlusArm(invInertia[i], rc[i]);
+            if (pd)
+            {
+                k.XX += invMass[p]; k.YY += invMass[p]; k.ZZ += invMass[p];
+                k = k.PlusArm(invInertia[p], rp[i]);
+            }
+            kInv[i] = k.Inverse();
+            Rows(i, p, pd, h);
+        }
+        // 3. sequential impulses
+        for (int it = 0; it < iterations; it++)
+            for (int i = 0; i < b.Length; i++)
+            {
+                if (b[i].Kinematic) continue;
+                int p = b[i].Parent;
+                bool pd = !b[p].Kinematic;
+                var dv = vel[i] + Vector3.Cross(ang[i], rc[i]) - vel[p] - Vector3.Cross(ang[p], rp[i]);
+                var imp = -kInv[i].Mul(dv);
+                vel[i] += imp * invMass[i];
+                ang[i] += invInertia[i].Mul(Vector3.Cross(rc[i], imp));
+                if (pd)
+                {
+                    vel[p] -= imp * invMass[p];
+                    ang[p] -= invInertia[p].Mul(Vector3.Cross(rp[i], imp));
+                }
+                for (int r = 3 * i, end = 3 * i + rowCount[i]; r < end; r++)
+                {
+                    float jv = Vector3.Dot(ang[i] - ang[p], rowAxis[r]);
+                    float acc = rowAcc[r];
+                    float nacc = Math.Clamp(acc + rowMass[r] * (rowBias[r] - jv), rowLo[r], rowHi[r]);
+                    float l = nacc - acc;
+                    rowAcc[r] = nacc;
+                    ang[i] += rowChild[r] * l;
+                    if (pd) ang[p] -= rowParent[r] * l;
+                }
+            }
+        // 4. move, then project each joint, parent first
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (b[i].Kinematic) continue;
+            com[i] += vel[i] * h;
+            var w = ang[i] * (0.5f * h);
+            var q = rot[i];
+            rot[i] = Quaternion.Normalize(q + new Quaternion(w, 0) * q);
+        }
+        for (int i = 0; i < b.Length; i++)
+        {
+            if (b[i].Kinematic) continue;
+            Project(i);
+        }
     }
 
-    void Step(int i, PhysXChainBody body, float h, Vector3 gravity, Vector3 wind)
+    /// <summary>The joint's swing and twist: the child frame's turn against the parent's, split into the swing (its y and z
+    /// as tan(angle/4) times the axis, the form PhysX bounds) and the twist angle about x.</summary>
+    void Relative(int i, out Quaternion frame, out float ty, out float tz, out float twist)
     {
-        int p = body.Parent;
-        var rp = rot[p];
-        var np = pivot[p] + Vector3.Transform(body.Anchor * scale, rp);
-        var pivotVel = this.pivotVel[i] = (np - pivot[i]) / h;
-        pivot[i] = np;
-
-        var v = vel[i];
-        float ad = 1 - (1 - Math.Clamp(1 - body.AngularDamping * h, 0, 1)) * RodSpinShare;
-        float ld = Math.Clamp(1 - body.LinearDamping * h, 0, 1);
-        v = (pivotVel + (v - pivotVel) * ad) * ld;
-        v += gravity * h;
-        v += wind * (h * windShare[i]);
-        var pred = tip[i] + v * h;
-
-        var d = pred - np;
-        float len = d.Length();
-        var pre = Quaternion.Normalize(rp * body.RestLocal);
-        var dir = len > 1e-6f ? d / len : Vector3.Transform(tipDir[i], pre);
-        dir = Clamp(dir, Quaternion.Normalize(rp * body.SwingFrame), body.Swing1, body.Swing2);
-
-        var nt = np + dir * (length[i] * scale);
-        vel[i] = (nt - tip[i]) / h;
-        tip[i] = nt;
-        rot[i] = Quaternion.Normalize(Arc(Vector3.Transform(tipDir[i], pre), dir) * pre);
+        var body = b[i];
+        frame = Quaternion.Normalize(rot[body.Parent] * body.SwingFrame);
+        var q = Quaternion.Conjugate(frame) * Quaternion.Normalize(rot[i] * body.ChildFrame);
+        if (q.W < 0) q = -q;
+        float tl = MathF.Sqrt(q.X * q.X + q.W * q.W);
+        Quaternion tw = tl > 1e-9f ? new Quaternion(q.X / tl, 0, 0, q.W / tl) : Quaternion.Identity;
+        var sw = q * Quaternion.Conjugate(tw);
+        if (sw.W < 0) sw = -sw;
+        ty = sw.Y / (1 + sw.W);
+        tz = sw.Z / (1 + sw.W);
+        twist = 2 * MathF.Atan2(tw.X, tw.W);
     }
 
-    /// <summary>A sleeping body rides its parent with the turn it fell asleep in.</summary>
-    void Follow(int i, PhysXChainBody body, float h)
+    /// <summary>The swing cone's bound (in tan(angle/4)) along the swing's own direction: 1 / (cos²/t1 + sin²/t2) of the swing
+    /// direction's angle from y, the cone the client's PhysX holds a two-limit swing in.</summary>
+    static float ConeRadius(float ty, float tz, float tl, float t1, float t2) => tl * tl / (ty * ty / t1 + tz * tz / t2);
+
+    void AddRow(int i, ref int r, Vector3 axis, float bias, float lo, float hi, int p, bool pd)
     {
+        var jc = invInertia[i].Mul(axis);
+        var jp = pd ? invInertia[p].Mul(axis) : Vector3.Zero;
+        float m = Vector3.Dot(axis, jc + jp);
+        if (!(m > 1e-20f)) return;
+        rowAxis[r] = axis; rowChild[r] = jc; rowParent[r] = jp; rowMass[r] = 1 / m; rowBias[r] = bias; rowLo[r] = lo; rowHi[r] = hi; rowAcc[r] = 0;
+        r++;
+    }
+
+    /// <summary>The turn rate a limit row lets through toward its bound <paramref name="room"/> away: all of the room, none
+    /// once past it (the projection puts it back; a push back would add energy at every hit).</summary>
+    static float Bias(float room, float h) => room > 0 ? room / h : 0;
+
+    /// <summary>The joint's angular rows this substep: a locked swing or twist holds still; a limit near or past its bound
+    /// stops a turn past it.</summary>
+    void Rows(int i, int p, bool pd, float h)
+    {
+        var body = b[i];
+        int r = 3 * i;
+        Relative(i, out var frame, out float ty, out float tz, out float twist);
+        var fy = Vector3.Transform(Vector3.UnitY, frame);
+        var fz = Vector3.Transform(Vector3.UnitZ, frame);
+        bool lock1 = body.Swing1 <= 1e-6f, lock2 = body.Swing2 <= 1e-6f;
+        bool free1 = body.Swing1 >= MathF.PI, free2 = body.Swing2 >= MathF.PI;
+        if (lock1) AddRow(i, ref r, fy, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock2) AddRow(i, ref r, fz, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+        if (lock1 != lock2)
+        {
+            // one swing locked: the other turns alone, up to its limit
+            float t = lock1 ? tz : ty, lim = lock1 ? body.Swing2 : body.Swing1;
+            if (lim < MathF.PI)
+            {
+                float a = 4 * MathF.Atan(MathF.Abs(t)), err = a - lim;
+                if (err > -LimitMargin)
+                    AddRow(i, ref r, (lock1 ? fz : fy) * MathF.Sign(t), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+            }
+        }
+        else if (!lock1 && !(free1 && free2))
+        {
+            float tl = MathF.Sqrt(ty * ty + tz * tz);
+            if (tl > 1e-9f)
+            {
+                float lim = ConeRadius(ty, tz, tl, tan1[i], tan2[i]);
+                float err = 4 * (MathF.Atan(tl) - MathF.Atan(lim));
+                if (err > -LimitMargin)
+                    AddRow(i, ref r, Vector3.Normalize(fy * ty + fz * tz), Bias(-err, h), float.NegativeInfinity, 0, p, pd);
+            }
+        }
+        // twist about the child frame's x
+        if (body.TwistHigh - body.TwistLow < 2 * MathF.PI - 1e-3f)
+        {
+            var ax = Vector3.Transform(Vector3.UnitX, Quaternion.Normalize(rot[i] * body.ChildFrame));
+            if (body.TwistHigh - body.TwistLow <= 1e-6f)
+                AddRow(i, ref r, ax, 0, float.NegativeInfinity, float.PositiveInfinity, p, pd);
+            else
+            {
+                if (twist > body.TwistHigh - LimitMargin)
+                    AddRow(i, ref r, ax, Bias(body.TwistHigh - twist, h), float.NegativeInfinity, 0, p, pd);
+                else if (twist < body.TwistLow + LimitMargin)
+                    AddRow(i, ref r, ax, -Bias(twist - body.TwistLow, h), 0, float.PositiveInfinity, p, pd);
+            }
+        }
+        rowCount[i] = r - 3 * i;
+    }
+
+    /// <summary>NX_JPM_POINT_MINDIST projection: the child's pivot back on its parent's anchor, its turn back inside the swing
+    /// limit and the twist range.</summary>
+    void Project(int i)
+    {
+        var body = b[i];
         int p = body.Parent;
-        var np = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
-        pivotVel[i] = (np - pivot[i]) / h;
-        pivot[i] = np;
-        rot[i] = Quaternion.Normalize(rot[p] * sleepLocal[i]);
-        var nt = np + Vector3.Transform(tipDir[i] * (length[i] * scale), rot[i]);
-        vel[i] = (nt - tip[i]) / h;
-        tip[i] = nt;
+        Relative(i, out var frame, out float ty, out float tz, out float twist);
+        bool changed = false;
+        if (body.Swing1 <= 1e-6f) { changed |= ty != 0; ty = 0; }
+        if (body.Swing2 <= 1e-6f) { changed |= tz != 0; tz = 0; }
+        float t1 = tan1[i], t2 = tan2[i];
+        if (body.Swing1 > 1e-6f && body.Swing2 > 1e-6f)
+        {
+            float tl = MathF.Sqrt(ty * ty + tz * tz);
+            if (tl > 1e-9f)
+            {
+                float lim = ConeRadius(ty, tz, tl, t1, t2);
+                if (tl > lim) { float k = lim / tl; ty *= k; tz *= k; changed = true; }
+            }
+        }
+        else if (body.Swing1 > 1e-6f && MathF.Abs(ty) > t1) { ty = MathF.CopySign(t1, ty); changed = true; }
+        else if (body.Swing2 > 1e-6f && MathF.Abs(tz) > t2) { tz = MathF.CopySign(t2, tz); changed = true; }
+        if (body.TwistHigh - body.TwistLow < 2 * MathF.PI - 1e-3f)
+        {
+            float c = Math.Clamp(twist, body.TwistLow, body.TwistHigh);
+            if (c != twist) { twist = c; changed = true; }
+        }
+        pivot[i] = pivot[p] + Vector3.Transform(body.Anchor * scale, rot[p]);
+        if (changed)
+        {
+            // the swing back from its modified Rodrigues form: w = (1 - |t|²) / (1 + |t|²), (x, y, z) = 2 t / (1 + |t|²)
+            float m = ty * ty + tz * tz, d = 1 / (1 + m);
+            var sw = new Quaternion(0, 2 * ty * d, 2 * tz * d, (1 - m) * d);
+            var (sin, cos) = MathF.SinCos(twist / 2);
+            var rel = sw * new Quaternion(sin, 0, 0, cos);
+            rot[i] = Quaternion.Normalize(frame * rel * Quaternion.Conjugate(body.ChildFrame));
+        }
+        Place(i);
     }
 
     /// <summary>
     /// PhysX's energy sleep (every worn body has NX_BF_ENERGY_SLEEP_TEST, flags 0x900), for the chain as one island: once no
-    /// body's mass-normalised kinetic energy (its centre's ½v² plus the spin's ½ω²L²/12) is over <see cref="SleepEnergy"/>
-    /// for <see cref="WakeUpCounter"/> seconds, the chain sleeps and its slow creep stops. A force wakes it: the cape wind's
-    /// addForce passes wakeup true (equipmodelforceapplier.cpp:217), so a cape in the wind never sleeps. PhysX leaves a
-    /// sleeping body where it is; here it rides its parent (<see cref="Follow"/>) while the kinematic bodies stand still,
-    /// and a kinematic body's move wakes it before the step (<see cref="Simulate"/>).
+    /// body's mass-normalised kinetic energy (½v² of its centre plus ½ωᵀIω/m) is over <see cref="SleepEnergy"/> for
+    /// <see cref="WakeUpCounter"/> seconds, the chain sleeps and its slow creep stops. A force wakes it: the cape wind's
+    /// addForce passes wakeup true (equipmodelforceapplier.cpp:217), so a cape in the wind never sleeps. A sleeping body
+    /// stays where it is, and a kinematic move (<paramref name="moved"/>, PhysX's moveGlobalPose) keeps the chain awake
+    /// without restarting its count: in the SDK 2.8.4 a rod on a root that creeps 0.001 units a frame stays awake through
+    /// the creep and sleeps the frame it stops. A worn chain's root is an animated bone, so a worn chain sleeps only on a
+    /// root that holds still.
     /// </summary>
-    void Sleep(float h, Vector3 wind)
+    void Sleep(float h, Vector3 wind, bool moved)
     {
-        float e = 0;
+        float e = 0, s2 = scale * scale;
         for (int i = 0; i < b.Length; i++)
         {
             if (b[i].Kinematic) continue;
-            var centre = (vel[i] + pivotVel[i]) * 0.5f;
-            var spin = vel[i] - pivotVel[i];
-            e = MathF.Max(e, 0.5f * centre.LengthSquared() + spin.LengthSquared() / 24);
+            var wb = Vector3.Transform(ang[i], Quaternion.Conjugate(rot[i]));
+            e = MathF.Max(e, 0.5f * vel[i].LengthSquared() + 0.5f * inertiaPerKg[i].Quad(wb) * s2);
         }
         if (wind != Vector3.Zero || e > SleepEnergy)
         {
@@ -243,42 +535,35 @@ public sealed class PhysXChainSim
             wakeLeft = WakeUpCounter;
             return;
         }
-        if (asleep || (wakeLeft -= h) > 0) return;
+        if (asleep) return;
+        wakeLeft -= h;
+        if (wakeLeft > 0 || moved) return;
         asleep = true;
         for (int i = 0; i < b.Length; i++)
-            if (!b[i].Kinematic) sleepLocal[i] = Quaternion.Normalize(Quaternion.Conjugate(rot[b[i].Parent]) * rot[i]);
+            if (!b[i].Kinematic) vel[i] = ang[i] = Vector3.Zero;
     }
 
     /// <summary>
-    /// <paramref name="dir"/> held inside the elliptical swing cone around the frame's x axis: a turn of θ toward the frame's
-    /// z is swing 1 (about y), toward y is swing 2 (about z); the limit is (θz/s1)² + (θy/s2)² ≤ 1. A locked swing (limit 0)
-    /// keeps the axis on the other swing's plane, held by that swing's limit alone: the maid tails' last joint, swing 1 free
-    /// and swing 2 locked, swings freely toward z. Before, the least rounding toward the locked side made the ellipse's bound
-    /// 0 and pulled the segment back to the frame's x every step.
+    /// How far (radians) the swing turning the frame's x onto <paramref name="dir"/> lies past the joint's swing limits, 0
+    /// inside: the cone <see cref="Rows"/> holds (<see cref="ConeRadius"/> in tan(angle/4)); a locked swing allows no turn
+    /// toward its side, and with the other swing locked or free each side is bounded alone.
     /// </summary>
-    public static Vector3 Clamp(Vector3 dir, Quaternion frame, float s1, float s2)
+    public static float SwingOver(Vector3 dir, Quaternion frame, float s1, float s2)
     {
-        if (s1 >= MathF.PI && s2 >= MathF.PI) return dir;
-        var l = Vector3.Transform(dir, Quaternion.Conjugate(frame));
+        var l = Vector3.Normalize(Vector3.Transform(dir, Quaternion.Conjugate(frame)));
         float r = MathF.Sqrt(l.Y * l.Y + l.Z * l.Z);
-        float theta = MathF.Atan2(r, l.X);
-        if (theta < 1e-6f) return dir;
+        if (r < 1e-7f) return l.X > 0 ? 0 : MathF.PI;
+        float tl = MathF.Tan(MathF.Atan2(r, l.X) / 4);
+        float ty = -l.Z / r * tl, tz = l.Y / r * tl;   // the swing's y and z in tan(angle/4): a turn toward z is about -y
         bool lock1 = s1 <= 1e-6f, lock2 = s2 <= 1e-6f;
-        if (lock1 || lock2)
+        if (lock1 || lock2 || (s1 >= MathF.PI) != (s2 >= MathF.PI))
         {
-            if (lock1 && lock2) return Vector3.Transform(Vector3.UnitX, frame);
-            // one swing locked: the axis stays on the other swing's plane, held by that swing's limit alone
-            float side = lock2 ? l.Z : l.Y, lim = lock2 ? s1 : s2;
-            float turn = Math.Clamp(MathF.Atan2(side, l.X), -lim, lim);
-            var (st, ct) = MathF.SinCos(turn);
-            return Vector3.Transform(lock2 ? new Vector3(ct, 0, st) : new Vector3(ct, st, 0), frame);
+            static float Side(float t, float lim, bool locked) => MathF.Max(0, 4 * MathF.Atan(MathF.Abs(t)) - (locked ? 0 : lim));
+            return MathF.Max(Side(ty, s1, lock1), Side(tz, s2, lock2));
         }
-        float cy = l.Y / r, cz = l.Z / r;
-        float a = cz / s1, c = cy / s2;
-        float max = 1 / MathF.Sqrt(a * a + c * c);
-        if (theta <= max) return dir;
-        var (sin, cos) = MathF.SinCos(max);
-        return Vector3.Transform(new Vector3(cos, sin * cy, sin * cz), frame);
+        if (s1 >= MathF.PI) return 0;
+        float lim = ConeRadius(ty, tz, tl, MathF.Tan(s1 / 4), MathF.Tan(s2 / 4));
+        return MathF.Max(0, 4 * (MathF.Atan(tl) - MathF.Atan(lim)));
     }
 
     /// <summary>The shortest rotation taking unit <paramref name="from"/> to unit <paramref name="to"/>.</summary>
@@ -296,10 +581,24 @@ public sealed class PhysXChainSim
     }
 
     /// <summary>Body <paramref name="i"/>'s node this step: world origin (pivot plus the rotated <see cref="PhysXChainBody.Origin"/>) and rotation.</summary>
-    public Vector3 NodeOrigin(int i) => pivot[i] + Vector3.Transform(b[i].Origin * scale, rot[i]);
-    public Quaternion NodeRotation(int i) => rot[i];
-    public Vector3 Tip(int i) => tip[i];
-    public Vector3 Pivot(int i) => pivot[i];
+    public Vector3 NodeOrigin(int i) => Pivot(i) + Vector3.Transform(b[i].Origin * scale, NodeRotation(i));
+    /// <summary>Body <paramref name="i"/>'s rotation, carried by its kinematic ancestor's turn since the last substep.</summary>
+    public Quaternion NodeRotation(int i)
+    {
+        int r = root[i];
+        return !b[r].Kinematic || kinRot[r] == rot[r] ? rot[i] : Quaternion.Normalize(kinRot[r] * Quaternion.Conjugate(rot[r]) * rot[i]);
+    }
+    public Vector3 Tip(int i) => Carried(i, tip[i]);
+    /// <summary>Body <paramref name="i"/>'s pivot, carried by its kinematic ancestor's move since the last substep.</summary>
+    public Vector3 Pivot(int i) => Carried(i, pivot[i]);
+
+    /// <summary>A point of body <paramref name="i"/> at the last substep, moved as its kinematic ancestor has moved since.</summary>
+    Vector3 Carried(int i, Vector3 x)
+    {
+        int r = root[i];
+        if (!b[r].Kinematic || kinPos[r] == pivot[r] && kinRot[r] == rot[r]) return x;
+        return kinPos[r] + Vector3.Transform(x - pivot[r], kinRot[r] * Quaternion.Conjugate(rot[r]));
+    }
     /// <summary>Whether the chain sleeps (<see cref="Sleep"/>).</summary>
     public bool Asleep => asleep;
 }
