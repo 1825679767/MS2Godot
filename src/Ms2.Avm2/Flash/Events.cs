@@ -65,6 +65,15 @@ public class AsEventDispatcher : AsObject
         return false;
     }
 
+    /// <summary>How many listeners of <paramref name="type"/> the object holds in that phase (tests: a listener added
+    /// again and again must not pile up).</summary>
+    internal int ListenerCount(string type, bool useCapture = false)
+    {
+        int n = 0;
+        for (int i = 0; i < listenerCount; i++) if (Is(i, type, useCapture)) n++;
+        return n;
+    }
+
     /// <summary>
     /// Every listener of this object goes (Loader::unloadAndStop's ForceShutdown drops the loaded content's listeners,
     /// sfr_as3_19.cpp:8453): the broadcast kinds stop hearing it too, so a detached object gets no more enterFrame.
