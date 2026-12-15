@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using Godot;
 using Ms2.Formats.Model;
-using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Ui;
 
@@ -99,7 +98,7 @@ public partial class ReactorLayer : Node3D
             {
                 if (packs.Exists(EffectArchive, entry))
                 {
-                    var kf = KfAnimation.Load(NifFile.Load(mb.Spec, packs.Read(EffectArchive, entry)), seq.Name);
+                    var kf = KfAnimation.Read(mb.Spec, packs.Read(EffectArchive, entry), seq.Name);
                     var anim = ClipCache.Build(kf, m.Data);
                     a = (anim, new StringName("r" + seq.Id));
                 }

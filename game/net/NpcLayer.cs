@@ -504,7 +504,7 @@ public sealed partial class NpcLayer
     {
         string entry = ClipEntry(folder, seq);
         if (!packs.Exists(NpcArchive, entry)) return null;
-        var kf = KfAnimation.Load(NifFile.Load(spec, packs.Read(NpcArchive, entry)), seq.Name);
+        var kf = KfAnimation.Read(spec, packs.Read(NpcArchive, entry), seq.Name);
         var c = new ClipData { Kf = kf, Reach = World.OffscreenAnimation.Reach(md, kf) };
         // the kf's keys with the kfm's companion xml's (NiTextKeyExtraData::LoadBinary): its "end" key may be there,
         // the first one in that order; then in time order once, as the sequence throws them, so a cast walks them

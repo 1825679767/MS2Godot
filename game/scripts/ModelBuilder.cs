@@ -291,7 +291,7 @@ public sealed class ModelBuilder
         return md;
     }
 
-    public KfAnimation LoadKf(string entry, string sequenceName = null) => KfAnimation.Load(NifFile.Load(spec, packs.Read(ModelArchive, entry)), sequenceName);
+    public KfAnimation LoadKf(string entry, string sequenceName = null) => KfAnimation.Read(spec, packs.Read(ModelArchive, entry), sequenceName);
 
     /// <summary>A KF sequence sampled on a model (<see cref="BuildAnimation"/>); a kept builder hands out the one it built for the same model.</summary>
     public Animation KfAnimationFor(string entry, ModelData md) =>

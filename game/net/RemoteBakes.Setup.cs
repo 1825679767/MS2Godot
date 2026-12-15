@@ -73,7 +73,7 @@ public sealed partial class RemoteBakes
             if (!packs.Exists(ModelBuilder.ModelArchive, entry)) continue;
             try
             {
-                var kf = KfAnimation.Load(NifFile.Load(spec, packs.Read(ModelBuilder.ModelArchive, entry)), stem);
+                var kf = KfAnimation.Read(spec, packs.Read(ModelBuilder.ModelArchive, entry), stem);
                 list.Add((i, kf, AnimBake.LoopOf(kf.Cycle)));
                 seq[k] = i;
                 if (idle < 0 && k == "idle_a") idle = i;
