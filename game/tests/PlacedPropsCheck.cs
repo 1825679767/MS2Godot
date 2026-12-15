@@ -23,7 +23,9 @@ namespace Ms2Godot.Tests;
 /// <item>removed, the cube leaves the fade and the props;</item>
 /// <item>a placed function cube the action key polls is outlined (FunctionCubeAction::vfunc_1 @0x14095ae90,
 /// actionkeyobject.cpp:2054-2059; SetEntityHighlight, util.cpp:1426-1435), whatever draws it, and the outline goes as the
-/// highlight ends (vfunc_3, :2112-2116).</item>
+/// highlight ends (vfunc_3, :2112-2116);</item>
+/// <item>the disco ball's actor meshes draw their detail map (the halo's soft mask on uv set 1) and their maps' texture
+/// transforms.</item>
 /// </list>
 /// MS2_PLACED_OLD: the cubes layer without the props and the fade (the failing-before shape: the fence drawn as still copies
 /// and never faded). Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when every check holds, else 1.
@@ -151,6 +153,36 @@ public partial class PlacedPropsCheck : Node3D
                 Expect(draws.OutlineCopies == before, $"{what}: the highlight off takes its outline away ({draws.OutlineCopies - before} left)");
             }
         }));
+        // the disco ball's halo (ry_functobj_mirrorball_a01): an MS2StandardMaterial whose rainbow maps turn by their texture
+        // transform and whose detail map (gradient_2, uv set 1) is the soft mask, colour x2 and alpha into the opacity
+        // (MS2StandardMaterial::HandleDetailMap, ms2standardmaterial.cpp:681-694): its actor meshes draw character_lit's MAP_UV
+        // form with the detail map on the second uv set, which their mesh carries
+        steps.Add(("disco maps", () => { }, () =>
+        {
+            var node = cubes.NodeAt(disco);
+            int detail = 0, turned = 0;
+            foreach (var mi in All<MeshInstance3D>(node))
+            {
+                if (mi.Layers == OutlinePass.Bit || mi.Mesh is not ArrayMesh am || am.GetSurfaceCount() == 0) continue;
+                if (am.SurfaceGetMaterial(0) is not ShaderMaterial sm || !ModelBuilder.IsCharacterShader(sm.Shader)) continue;
+                bool form = sm.Shader.Code.Contains(ModelBuilder.MapUvDefine, StringComparison.Ordinal);
+                if (form && (bool)sm.GetShaderParameter("has_detail") && (bool)sm.GetShaderParameter("detail_uv2")
+                    && (am.SurfaceGetFormat(0) & Mesh.ArrayFormat.FormatTexUV2) != 0 && (bool)sm.GetShaderParameter("detail_opacity"))
+                    detail++;
+                if (form && sm.GetShaderParameter("uv_tt_method").AsInt32Array() is { Length: > 0 } method && method[0] > 0)
+                    turned++;
+            }
+            Expect(detail > 0, $"disco ball {DiscoBall}: meshes draw the detail map on uv set 1 into the opacity ({detail})");
+            Expect(turned > 0, $"disco ball {DiscoBall}: meshes draw the base map through its texture transform ({turned})");
+        }));
+    }
+
+    static IEnumerable<T> All<T>(Node n) where T : Node
+    {
+        if (n == null) yield break;
+        if (n is T t) yield return t;
+        for (int i = 0; i < n.GetChildCount(); i++)
+            foreach (var c in All<T>(n.GetChild(i))) yield return c;
     }
 
     /// <summary>The placed cube at the key is drawn by the props, its ctrl animation playing; its player, else null.</summary>

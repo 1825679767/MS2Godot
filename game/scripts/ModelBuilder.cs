@@ -407,7 +407,7 @@ public sealed class ModelBuilder
 
     /// <summary>A model mesh's own mesh: <see cref="BuildMesh"/> with its defaults, or a shimmer mesh's
     /// <see cref="ShimmerMesh"/>.</summary>
-    ArrayMesh OwnMesh(ModelMesh m) => m.Shimmer ? ShimmerMesh(m) : BuildMesh(m);
+    ArrayMesh OwnMesh(ModelMesh m) => m.Shimmer ? ShimmerMesh(m) : BuildMesh(m, uv2: DetailOnUv2(m));
 
     /// <summary>
     /// A shimmer mesh in its field_lit SHIMMER form (<see cref="FieldShader"/>), as field entities draw it: the vertex
@@ -1542,10 +1542,35 @@ public sealed class ModelBuilder
 
     static (string Modes, string Defines) CharacterForm(ModelMesh m, BlendForm blend)
     {
+        string uv = MapUv(m) ? MapUvDefine : "";
         if (blend == BlendForm.Opaque)
-            return (CullMode(m), "");
-        return (BlendModes(blend, Net.EffectInstance.RenderModes(m)), BlendDefines(blend));
+            return (CullMode(m), uv);
+        return (BlendModes(blend, Net.EffectInstance.RenderModes(m)), BlendDefines(blend) + uv);
     }
+
+    /// <summary>The define of character_lit's MAP_UV form: the base and glow maps through their texture transforms, and the
+    /// detail map (<see cref="MapUv"/>).</summary>
+    internal const string MapUvDefine = "#define MAP_UV\n";
+
+    /// <summary>
+    /// Whether a character-path mesh draws in character_lit's MAP_UV form: it has a detail map (applied after the base map,
+    /// NiStandardMaterial::HandlePreLightTextureApplication, NiStandardMaterial.cpp:5469-5560), or its base, glow or detail map
+    /// has a transform to draw (<see cref="ModelMesh.DrawnTransform"/>: its own, or a running uv controller's). Other meshes
+    /// keep the plain form, which reads the mesh uv as it is.
+    /// </summary>
+    internal static bool MapUv(ModelMesh m)
+    {
+        if (m.Textures.ContainsKey("detail")) return true;
+        foreach (var slot in CharacterUvMaps)
+            if (m.DrawnTransform(slot, m.UvAnims.Exists(u => u.Slot == slot)) != null) return true;
+        return false;
+    }
+
+    static readonly string[] CharacterUvMaps = { "base", "glow", "detail" };
+
+    /// <summary>Whether the mesh's detail map reads the second uv set (its map's UvSet 1), which its mesh then carries.</summary>
+    static bool DetailOnUv2(ModelMesh m) =>
+        m.Uvs1 != null && m.Textures.ContainsKey("detail") && m.Maps.TryGetValue("detail", out var dm) && dm.UvSet == 1;
 
     static string BlendModes(BlendForm blend, string state) =>
         $"{blend switch { BlendForm.Mix => "blend_mix", BlendForm.Add => "blend_add", _ => "blend_premul_alpha" }}, {state}";
@@ -1922,6 +1947,21 @@ public sealed class ModelBuilder
         sm.SetShaderParameter(ShaderParam.AlphaRef, m.AlphaTestRef);
         SetAlphaClip(sm, m);
         SetBillboard(sm, m);
+        if (MapUv(m))
+        {
+            // the MAP_UV form (CharacterForm): the maps' transforms and controllers, and the detail map, as field_lit takes them
+            SetUvTransforms(sm, m);
+            var detail = m.Textures.TryGetValue("detail", out var detailName) ? Texture(detailName) : null;
+            sm.SetShaderParameter(ShaderParam.HasDetail, detail != null);
+            if (detail != null)
+            {
+                sm.SetShaderParameter(ShaderParam.DetailTex, detail);
+                // every MS2StandardMaterial type takes the detail alpha into the opacity (MS2StandardMaterial::HandleDetailMap,
+                // ms2standardmaterial.cpp:681-694); the renderer's NiStandardMaterial (no material name) only the colour
+                sm.SetShaderParameter(ShaderParam.DetailOpacity, ModelData.IsStandardMaterial(m.ActiveMaterial));
+                sm.SetShaderParameter(ShaderParam.DetailUv2, DetailOnUv2(m));
+            }
+        }
         return sm;
     }
 
