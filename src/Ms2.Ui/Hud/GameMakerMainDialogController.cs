@@ -288,6 +288,17 @@ public sealed class GameMakerMainDialogController : UiController
         was = on;
     }
 
+    /// <summary>The live run's click on a list row's button: turns to the page that holds the project, then presses the label of its row.</summary>
+    public bool ClickRowButtonScripted(string label, long projectId)
+    {
+        if (!ListOpen) return false;
+        int at = projects.FindIndex(p => p.Id == projectId);
+        if (at < 0) return false;
+        int per = RowsPerPage(projects.Count);
+        if (page != at / per) { page = at / per; Rebuild(); }
+        return ClickLabelScripted(label, at % per);
+    }
+
     /// <summary>The live run's hands: clicks the nth button of the row (the shut console's four, then each listed project's three) that
     /// carries the label, as a user's click would. False when there is none.</summary>
     public bool ClickLabelScripted(string label, int nth = 0)
