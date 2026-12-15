@@ -238,6 +238,7 @@ public class AsTextField : AsInteractiveObject
         // the paragraphs laid out so far stay kept (a full layout drops the ones its text no longer has), except the old
         // last one when the append continues it: that text is no paragraph of this one, and typing or appendText into one
         // paragraph would otherwise keep every prefix of it
+        laidParagraphs ??= new(); laidParagraphsNext ??= new();
         if (text[old.Length] != '\r') laidParagraphs.Remove(old[from..]);
         LayParagraphs(text, from, null, spans, true, max, laidParagraphs);
         return kept;
@@ -272,11 +273,14 @@ public class AsTextField : AsInteractiveObject
         // sizes and reused only while they are the same (an IMG char's width is its image's).
         var wrapKey = (max, wordWrap, FontName, Size, Leading);
         bool keep = wordWrap && max > 0;
-        if (!keep || wrapKey != paragraphKey) { laidParagraphs.Clear(); paragraphKey = wrapKey; }
-        laidParagraphsNext.Clear();
+        if (!keep || wrapKey != paragraphKey) { laidParagraphs?.Clear(); paragraphKey = wrapKey; }
+        if (keep) { laidParagraphs ??= new(); laidParagraphsNext ??= new(); }
         LayParagraphs(src, 0, map, lines, keep, max, laidParagraphsNext);
-        (laidParagraphs, laidParagraphsNext) = (laidParagraphsNext, laidParagraphs);
-        laidParagraphsNext.Clear();
+        if (keep)
+        {
+            (laidParagraphs, laidParagraphsNext) = (laidParagraphsNext, laidParagraphs);
+            laidParagraphsNext.Clear();
+        }
         return lines;
     }
 
@@ -348,11 +352,11 @@ public class AsTextField : AsInteractiveObject
 
     /// <summary>The lines of each paragraph of the last text (by its text), with their offsets from the paragraph's start and
     /// the sizes of its IMG chars in order (null: none); <see cref="paragraphKey"/>: the width, wrap, font, size and leading
-    /// they were broken at.</summary>
-    Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images)> laidParagraphs = new(), laidParagraphsNext = new();
+    /// they were broken at. Made by the first wrapped layout (a field that does not wrap keeps none).</summary>
+    Dictionary<string, (List<(string Line, int Rel)> Lines, double[] Images)> laidParagraphs, laidParagraphsNext;
 
     /// <summary>How many laid-out paragraphs the field keeps (tests).</summary>
-    internal int KeptParagraphs => laidParagraphs.Count;
+    internal int KeptParagraphs => laidParagraphs?.Count ?? 0;
     (double, bool, string, double, double) paragraphKey;
 
     /// <summary>The width, height and ascent of each IMG char of the paragraph at <paramref name="start"/> (an index in the
@@ -397,7 +401,7 @@ public class AsTextField : AsInteractiveObject
             foreach (int i in imageIndices)
             {
                 var (w, h, a) = ImageAt(i) ?? default;
-                if (n == sizesSeen.Count) { sizesSeen.Add((i, w, h, a)); imageChangeAt = Math.Min(imageChangeAt, i); }
+                if (n == (sizesSeen?.Count ?? 0)) { (sizesSeen ??= new()).Add((i, w, h, a)); imageChangeAt = Math.Min(imageChangeAt, i); }
                 else if (sizesSeen[n] != (i, w, h, a))
                 {
                     imageChangeAt = Math.Min(imageChangeAt, Math.Min(i, sizesSeen[n].Index));
@@ -405,11 +409,11 @@ public class AsTextField : AsInteractiveObject
                 }
                 n++;
             }
-        if (n < sizesSeen.Count) { imageChangeAt = Math.Min(imageChangeAt, sizesSeen[n].Index); sizesSeen.RemoveRange(n, sizesSeen.Count - n); }
+        if (n < (sizesSeen?.Count ?? 0)) { imageChangeAt = Math.Min(imageChangeAt, sizesSeen[n].Index); sizesSeen.RemoveRange(n, sizesSeen.Count - n); }
         if (imageChangeAt != int.MaxValue) sizesVersion++;
         return has ? sizesVersion : 0;
     }
-    readonly List<(int Index, double W, double H, double Ascent)> sizesSeen = new();
+    List<(int Index, double W, double H, double Ascent)> sizesSeen;      // made by the first IMG char
     int sizesVersion = 1, imageChangeAt = int.MaxValue;
 
     /// <summary>
@@ -436,8 +440,8 @@ public class AsTextField : AsInteractiveObject
     // chat log's array has a format per char. appendHtml writes the appended text's formats into the same array (HtmlText.Parser, each
     // format written once), so a longer text with the same array reads only the formats from the last text's end on.
     HtmlFormat[] flagsFor; double flagsSize; string flagsText; bool flagImages, flagSized;
-    /// <summary>The indices of the IMG chars of <see cref="flagsFor"/>.</summary>
-    readonly List<int> imageIndices = new();
+    /// <summary>The indices of the IMG chars of <see cref="flagsFor"/> (made by the first one).</summary>
+    List<int> imageIndices;
     void FormatFlags()
     {
         var f = Formats;
@@ -445,8 +449,8 @@ public class AsTextField : AsInteractiveObject
         int from = f != null && ReferenceEquals(f, flagsFor) && flagsSize == Size && flagsText != null && Text.Length >= flagsText.Length
             ? flagsText.Length : 0;
         flagsFor = f; flagsSize = Size; flagsText = Text;
-        if (from == 0) { flagSized = false; imageIndices.Clear(); }
-        else
+        if (from == 0) { flagSized = false; imageIndices?.Clear(); }
+        else if (imageIndices != null)
         {
             int keep = imageIndices.Count;
             while (keep > 0 && imageIndices[keep - 1] >= from) keep--;
@@ -455,10 +459,10 @@ public class AsTextField : AsInteractiveObject
         if (f != null)
             for (int i = from, end = from == 0 ? f.Length : Math.Min(f.Length, Text.Length + 1); i < end; i++)
             {
-                if (f[i].Image != null) imageIndices.Add(i);
+                if (f[i].Image != null) (imageIndices ??= new()).Add(i);
                 if (f[i].Size is int z && z != Size) flagSized = true;
             }
-        flagImages = imageIndices.Count > 0;
+        flagImages = imageIndices?.Count > 0;
     }
 
     /// <summary>A text whose lines are not all the field's line height: IMG chars, or runs in another FONT size (the formatter tracks
