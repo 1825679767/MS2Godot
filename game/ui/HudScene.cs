@@ -6931,14 +6931,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldMapShot is 1 or 2 && frames == 240) worldMapSide?.SetPendingSearch("Henesys");
         if (worldMapShot == 2 && frames == 260) worldMapSide?.OnCallback("onClickSearchInfo", new object[] { 2000076u });
         if (worldMapShot is 3 or 4 && frames >= 200) MapTipCycles(frames - 200, worldMapShot == 4);
-        if (worldMapShot == 5 && frames is 240 or 250)
-        {
-            // the zoomed-out map: the pointer onto the map, then the wheel down (handleScroll's zoomout)
-            var movie = FindMovies(GetTree().Root).FirstOrDefault(m => m.Host.Id == "uiworldmapdialog");
-            if (movie == null) GD.PushWarning("worldmap: not open for the zoom-out");
-            else if (frames == 240) movie.Player.MouseMove(640, 380);
-            else movie.Player.Wheel(-3);
-        }
+        if (worldMapShot == 5 && frames is 240 or 250) WorldMapZoomOut(frames == 240);
         if (windowShot != null)
             foreach (var w in windowShot)
                 if (frames == w[3]) global::Ms2Godot.ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(w[0] == 1, false, w[1], w[2]));
@@ -7046,6 +7039,18 @@ public partial class HudScene : Node, IUiStageHost
             return;
         }
         if (!TryHover(parts[0], parts[1])) GD.PushWarning("hover: no hit on " + spec);
+    }
+
+    /// <summary>The --worldmap 5 shot's zoomed-out map: the pointer onto the map, then the wheel down (handleScroll's
+    /// zoomout).</summary>
+    void WorldMapZoomOut(bool pointer)
+    {
+        MovieDialog movie = null;
+        foreach (var m in FindMovies(GetTree().Root))
+            if (m.Host.Id == "uiworldmapdialog") { movie = m; break; }
+        if (movie == null) GD.PushWarning("worldmap: not open for the zoom-out");
+        else if (pointer) movie.Player.MouseMove(640, 380);
+        else movie.Player.Wheel(-3);
     }
 
     /// <summary>The named descendant of the hosted movie with that id, the pointer at the first point of its art the movie's
