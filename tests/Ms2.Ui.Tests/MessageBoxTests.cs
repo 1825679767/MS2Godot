@@ -3,6 +3,7 @@ using Ms2.Avm2.Flash;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
+using Ms2.Net.Wire;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
 
@@ -151,6 +152,70 @@ public class MessageBoxTests
 
     /// <summary>The imageYesNo box's text: m_contents' textField (MessageBoxImageYesNo.setBoxType).</summary>
     static string Text(UiHost h) => Rt.ToString(h.Get(h.Invoke(h.Child("m_contents", Box(h)), "getChildByName", "textField"), "text"));
+
+    /// <summary>UIGroupMessengerBrowser FUN_141951f70 (uigroupmessenger.cpp:1784) and OnMessage's "groupList" (:1532), run by
+    /// the box movie: with no chat the name makes one at once; with chats box 0x16 lists GetStringCommon(0x5d1) then the
+    /// windows (FillGroupListObj's dropdownList), and its OK reaches the browser as UIMsg 0x7d1 (uimessagebox.cpp:872-890):
+    /// a window's label invites the name to that chat, the first row makes a new one, a cancel sends nothing.</summary>
+    [Test]
+    [GameData]
+    public void TheGroupListBoxInvitesTheNameToTheChosenChatOrMakesANewOne()
+    {
+        var (h, c) = Load();
+        var sent = new List<IOutPacket>();
+        var b = new GroupMessengerBrowserController
+        {
+            Common = id => $"c{id:x}", LocalName = () => "Me", LocalCharacterId = () => PartyFixture.SelfCharacterId,
+        };
+        b.Book.Common = b.Common;
+        b.Book.Send = sent.Add;
+        b.Book.LocalName = b.LocalName;
+        b.Book.Messenger = () => b;
+        b.OpenWindow = _ => true;
+        b.Names.Model = new UiModel(null) { HasLocalPlayer = true };
+
+        b.InviteOrCreate("Bo");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatCreateRequest("Bo") }), "no chat: Create");
+        Assert.That(MessageBoxQueue.Current(), Is.Null);
+
+        b.Book.AddChat(new GroupChat { Oid = 7 }.With(PartyFixture.SelfCharacterId));
+        b.Book.AddChat(new GroupChat { Oid = 9 }.With(PartyFixture.SelfCharacterId));
+        b.OpenJoinedChatWindows();
+        var names = b.Windows.Select(w => w.Name).ToList();
+        Assert.That(names, Has.Count.EqualTo(2));
+
+        object Dropdown() => h.Get(Box(h), "m_dropdown");
+        void Ask(int row)
+        {
+            sent.Clear();
+            b.InviteOrCreate("Bo");
+            var box = MessageBoxQueue.Current();
+            Assert.That((box.Type, box.Msg, box.Extra, box.DefaultChoice), Is.EqualTo((0x16, "c81a", "groupList", "Bo")));
+            Assert.That(box.Choices, Is.EqualTo(new[] { "c5d1" }.Concat(names)));
+            for (int i = 0; i < 5; i++) h.Player.Tick();
+            var dd = Dropdown();
+            Assert.That(Rt.IsNullish(dd), Is.False, "the groupList box has m_dropdown");
+            Assert.That(Rt.ToInt32(h.Get(h.Get(dd, "dataProvider"), "length")), Is.EqualTo(3));
+            h.Set(dd, "selectedIndex", row);
+            Assert.That(c.DropdownLabel(Box(h), "m_dropdown"), Is.EqualTo(row == 0 ? "c5d1" : names[row - 1]));
+        }
+
+        Ask(2);
+        Click(h, "m_button0");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatInviteRequest("Bo", b.FindWindowByName(names[1]).GroupId) }),
+            "a window's row invites the name to its chat");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "the box closed");
+
+        Ask(0);
+        Click(h, "m_button0");
+        Assert.That(sent, Is.EqualTo(new IOutPacket[] { new GroupChatCreateRequest("Bo") }), "the first row makes a new chat");
+
+        Ask(1);
+        Click(h, "m_button1");
+        Assert.That(sent, Is.Empty, "a cancel sends nothing");
+        Assert.That(MessageBoxQueue.Current(), Is.Null, "and closes the box");
+        Assert.That(errors, Is.Empty);
+    }
 
     [Test]
     public void TypesTakeTheirButtonPresets()

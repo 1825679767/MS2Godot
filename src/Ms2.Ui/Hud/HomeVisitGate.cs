@@ -114,10 +114,10 @@ public readonly record struct FieldProxyHome(int MapId, int Plot, int Apartment,
 /// FUN_1418fd740 (uicommon.cpp:537-614), the home visit box's yes: SendRequestMoveFieldMode2(map, plot, apartment, account,
 /// "") (<see cref="Send"/>) by the kind. No local player, nothing. 7 a friend (CBuddyManager::FindByAccount(id): its home map,
 /// plot, apartment and account); 2 a party member (FindMemberByCharId: user.m_0, its account); 0xe a club member (the open
-/// club dialog 0x4f25's club, FindMember: the member's account); 4 and 0x11 the param; 3 a guild member (FindMemberByCharacterId,
-/// the record's +0x20); any other the field proxy whose character id is the id (its home fields and account). 1 when sent.
-/// STILL-OPEN: kind 3 reads CGuildMember +0x20 through the Unk_UcGuildObj cast (uicommon.cpp:502), a field the guild
-/// member record here does not name, so <see cref="GuildMemberAccount"/> has no feed and the guild menu's visit sends nothing.
+/// club dialog 0x4f25's club, FindMember: the member's account); 4 and 0x11 the param; 3 a guild member (CGuildManager::
+/// FindMemberByCharacterId, guildmanager.cpp:284: its record's +0x20 through the Unk_UcGuildObj cast, uicommon.cpp:502-512, which
+/// is CGuildMember's data.f00 after CPtred and f18 (guilddef_1.h:255): the account id, <see cref="GuildMember.FirstId"/>); any
+/// other the field proxy whose character id is the id (its home fields and account). 1 when sent.
 /// </summary>
 public sealed class HomeVisitMove
 {
@@ -127,8 +127,8 @@ public sealed class HomeVisitMove
     public BuddyBook Buddies = new();
     /// <summary>CPartyManager::FindMemberByCharId's user.m_0 (kind 2); null = no member.</summary>
     public Func<long, long?> PartyMemberAccount = _ => null;
-    /// <summary>CGuildManager::FindMemberByCharacterId's +0x20 (kind 3); null = no member.</summary>
-    public Func<long, long?> GuildMemberAccount = _ => null;
+    /// <summary>CGuildManager (kind 3), read at the move; null = none.</summary>
+    public Func<GuildBook> Guilds = () => null;
     /// <summary>The open club dialog's FindMember(GetClubId(), id) account (kind 0xe); null = no dialog or member.</summary>
     public Func<long, long?> ClubMemberAccount = _ => null;
     /// <summary>WorldService's proxy map by character id (the other kinds); null = not in the field.</summary>
@@ -146,8 +146,8 @@ public sealed class HomeVisitMove
                 Send(b.HomeMapId, b.HomePlot, b.HomeApartment, b.AccountId);
                 return true;
             case 3:
-                if (GuildMemberAccount(id) is not { } guild) return false;
-                Send(0, 0, 0, guild);
+                if (Guilds()?.FindMemberByCharacterId(id) is not { } guild) return false;
+                Send(0, 0, 0, guild.FirstId);
                 return true;
             case 2:
                 if (PartyMemberAccount(id) is not { } party) return false;
