@@ -176,6 +176,8 @@ public sealed class FieldVibrateDraws
 
     void OnMoved(FieldVibrates.Entry entry)
     {
+        // every fade the vibrator starts keeps Shown (fade-outs, and the return's untimed fade-in); a timed fade-in would leave
+        // Shown false while it runs and would need the Fader.Fading check here to re-pose its copy
         if (!targets.TryGetValue(entry.Entity, out var t) || !t.Target.Shown) return;
         var m = Motion(entry, t.RestInverse);
         foreach (var (mm, i, xf) in t.Target.All) Fader.Place(t.Id, t.Target, mm, i, m * xf);
@@ -194,7 +196,7 @@ public sealed class FieldVibrateDraws
         var off = new Vector3(o.X, o.Y, o.Z);
         if (entry.Turn is not System.Numerics.Quaternion q) return new Transform3D(Basis.Identity, off);
         var turn = Turn(q, restInverse);
-        var at = entry.Entity.Position;
+        var at = entry.Position;   // the rest position, read at the attach
         var pivot = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
         return new Transform3D(turn, pivot + off - turn * pivot);
     }
