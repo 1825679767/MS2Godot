@@ -90,7 +90,7 @@ public class WornEquipsTests {
     }
     // the client's draw rule (WornEquips.Drawn): ids 122xxxxx are CL+PA overalls, 150xxxxx with uid 9 a two-hander (RH+LH),
     // 131xxxxx daggers and 134xxxxx throwing stars one OH group (itemmodel/131.xml, 134.xml), 180-183xxxxx held objects RH+LH
-    static IReadOnlyList<EquipSlot> Groups(EquipItem it) =>
+    static EquipSlot[] Groups(EquipItem it) =>
         it.Id / 100000 == 122 ? new[] { EquipSlot.CL, EquipSlot.PA }
         : it.Id / 100000 is 131 or 134 ? new[] { EquipSlot.OH }
         : it.Uid == 9 || it.Id / 100000 is >= 180 and <= 183 ? new[] { EquipSlot.RH, EquipSlot.LH } : new[] { it.Slot };

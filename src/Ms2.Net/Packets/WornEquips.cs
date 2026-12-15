@@ -116,46 +116,52 @@ public static class WornEquips
     /// period hides them (<see cref="Look"/>, <see cref="OutfitShown"/>), and the "Customize" tag of a hidden slot is the look
     /// leaving the slot out.
     /// </summary>
-    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, IReadOnlyList<EquipSlot>> slotsOf, Func<EquipItem, bool> covers,
+    // the maps are keyed by int (the slot, and the layer above its byte), not by the slot enum: a map over the slot (a value type)
+    // is a generic instance no precompiled image holds, which the JIT compiled on the first look drawn
+    public static List<EquipItem> Drawn(IReadOnlyList<EquipItem> look, Func<EquipItem, EquipSlot[]> slotsOf, Func<EquipItem, bool> covers,
         Func<EquipItem, int> layerOf = null, Func<EquipItem, bool> shown = null)
     {
         shown ??= covers;
-        Dictionary<(EquipSlot, int), int> claim = null;
+        Dictionary<int, int> claim = null;
         if (layerOf != null)
         {
-            claim = new Dictionary<(EquipSlot, int), int>();
+            claim = new Dictionary<int, int>();
             for (int k = 0; k < look.Count; k++)
             {
                 var it = look[k];
                 int layer = layerOf(it);
-                claim[(it.Slot, layer)] = k;
-                foreach (var s in slotsOf(it)) claim[(GroupSlot(it, s), layer)] = k;
+                claim[ClaimKey(it.Slot, layer)] = k;
+                foreach (var s in slotsOf(it)) claim[ClaimKey(GroupSlot(it, s), layer)] = k;
             }
         }
-        bool In(int k, EquipSlot s) => claim == null || claim[(s, layerOf(look[k]))] == k;
-        var top = new Dictionary<EquipSlot, int>();
+        bool In(int k, EquipSlot s) => claim == null || claim[ClaimKey(s, layerOf(look[k]))] == k;
+        var top = new Dictionary<int, int>();
         for (int k = look.Count - 1; k >= 0; k--)
         {
             var it = look[k];
             if (!covers(it)) continue;
-            if (In(k, it.Slot)) top.TryAdd(it.Slot, k);
-            foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s))) top.TryAdd(GroupSlot(it, s), k);
+            if (In(k, it.Slot) && !top.ContainsKey((int)it.Slot)) top[(int)it.Slot] = k;
+            foreach (var s in slotsOf(it))
+                if (In(k, GroupSlot(it, s)) && !top.ContainsKey((int)GroupSlot(it, s))) top[(int)GroupSlot(it, s)] = k;
         }
-        var bySlot = new Dictionary<EquipSlot, EquipItem>();
+        var bySlot = new Dictionary<int, EquipItem>();
         for (int k = 0; k < look.Count; k++)
         {
             var it = look[k];
-            bySlot.TryAdd(it.Slot, null);
+            bySlot.TryAdd((int)it.Slot, null);
             if (!shown(it) || !In(k, it.Slot) || Covered(it.Slot)) continue;
             bool lower = false;
             foreach (var s in slotsOf(it)) if (In(k, GroupSlot(it, s)) && Covered(GroupSlot(it, s))) { lower = true; break; }
-            if (!lower) bySlot[it.Slot] = it;   // a later shown item of the slot is above it
-            bool Covered(EquipSlot slot) => top.TryGetValue(slot, out int t) && t > k;   // an item above it passes CanUseItem: Lower
+            if (!lower) bySlot[(int)it.Slot] = it;   // a later shown item of the slot is above it
+            bool Covered(EquipSlot slot) => top.TryGetValue((int)slot, out int t) && t > k;   // an item above it passes CanUseItem: Lower
         }
         var drawn = new List<EquipItem>(bySlot.Count);
         foreach (var it in bySlot.Values) if (it != null) drawn.Add(it);
         return drawn;
     }
+
+    /// <summary><see cref="Drawn"/>'s claim key: the slot's byte, the layer above it.</summary>
+    static int ClaimKey(EquipSlot slot, int layer) => (layer << 8) | (byte)slot;
 
     /// <summary>The layer an item is worn on (CItem::FUN_14052a170, item.cpp:1629-1641): its variant when set, else the data's
     /// (<paramref name="dataLayer"/>: 1 for a skin item, 0 otherwise; 0 when the data is missing).</summary>

@@ -339,11 +339,16 @@ public partial class LiveSession
 
     /// <summary>The gear the own pc's craft wears (<see cref="Ms2.Ui.CraftGear"/>), as last dressed on the bound body.</summary>
     readonly Ms2.Ui.CraftGear.Dressed ownGear = new();
-    static Ms2.Ui.CraftGear.Ids? craftGearIds;
+    // read once; a flag beside the struct, not a Nullable of it (a value type's Nullable is compiled when first called)
+    static Ms2.Ui.CraftGear.Ids craftGearIds;
+    static bool craftGearIdsRead;
     static readonly System.Func<int, bool> craftGearItemExists = id => ItemDataOf(id) != null;
     /// <summary>A pc's craft gear: the constants' item ids, the item data as FUN_140523c40's test.</summary>
-    internal static IReadOnlyList<EquipItem> CraftGearOf(Ms2.Ui.CubeCraftState cube) =>
-        Ms2.Ui.CraftGear.Of(cube, craftGearIds ??= Ms2.Ui.CraftGear.Ids.From(Constants()), craftGearItemExists);
+    internal static IReadOnlyList<EquipItem> CraftGearOf(Ms2.Ui.CubeCraftState cube)
+    {
+        if (!craftGearIdsRead) { craftGearIds = Ms2.Ui.CraftGear.Ids.From(Constants()); craftGearIdsRead = true; }
+        return Ms2.Ui.CraftGear.Of(cube, craftGearIds, craftGearItemExists);
+    }
 
     /// <summary>WorldService::FUN_141bd3920 (worldservice_1.cpp:7117-7131) at the end of a craft start or stop
     /// (cubecraft_2.cpp:416), the own pc's or another's: each lift target box's and target guide's marker by the own pc's cube mode and craft

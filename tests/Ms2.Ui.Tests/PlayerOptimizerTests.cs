@@ -17,10 +17,10 @@ public class PlayerOptimizerTests
         public readonly List<PlayerOptimizer.Pc> Pcs = new();
         public readonly Dictionary<int, (bool Hidden, bool Model)> Last = new();
         public int Calls;
-        public void Players(List<PlayerOptimizer.Pc> into)
+        public void Players(PlayerOptimizer.PcList into)
         {
             into.Clear();
-            into.AddRange(Pcs);
+            foreach (var pc in Pcs) into.Add(pc);
         }
         public void Applied(int id, bool hidden, bool model)
         {
@@ -222,6 +222,13 @@ public class PlayerOptimizerTests
         var o = new PlayerOptimizer(w);
         o.Configure(2, false, false, true, 10, false);
         int n = 0;
+        // a first run outside the windows: Update's compiles and tier-ups (spread over two windows when other tests run in
+        // parallel) happen here, and the windows read only the calls
+        for (int i = 0; i < 1000; i++, n++)
+        {
+            w.Move(1 + n % 40, (n * 37) % 400);
+            o.Update(0.06f);
+        }
         Assert.That(Alloc.Least(() =>
         {
             for (int i = 0; i < 1000; i++, n++)

@@ -31,6 +31,8 @@ public sealed class KeyTable : IKeyTable
     byte[] defaultKeys;
     byte[] defaultMouseKeys;
     byte[] defaultPadKeysPs, defaultPadKeysXbox;
+    // the files' rows, parsed on first use (the pad checks read them several times per table load)
+    Dictionary<int, PadRow> padRowsPs, padRowsXbox;
     readonly Dictionary<int, List<KeySetting>> settings = new();
     readonly GameStrings strings;
     Dictionary<string, string> skillNames;
@@ -93,6 +95,7 @@ public sealed class KeyTable : IKeyTable
         }
         if (packs.Exists("Xml", DefaultKeyPath)) defaultKeys = packs.Read("Xml", DefaultKeyPath);
         if (packs.Exists("Xml", DefaultMouseControlKeyPath)) defaultMouseKeys = packs.Read("Xml", DefaultMouseControlKeyPath);
+        padRowsPs = padRowsXbox = null;
         if (packs.Exists("Xml", DefaultPsKeyPath)) defaultPadKeysPs = packs.Read("Xml", DefaultPsKeyPath);
         if (packs.Exists("Xml", DefaultXboxKeyPath)) defaultPadKeysXbox = packs.Read("Xml", DefaultXboxKeyPath);
         LoadDefaultKeys();
@@ -144,7 +147,8 @@ public sealed class KeyTable : IKeyTable
         foreach (var (k, key) in keys)
         {
             if (!IsGamepadKey(k)) continue;
-            (key.Type, key.Code, key.Priority) = rows.TryGetValue(k, out var r) ? r : default;
+            var r = RowOf(rows, k);
+            key.Type = r.Type; key.Code = r.Code; key.Priority = r.Priority;
         }
         IsDirty = true;
         RebuildActionKeyMaps();
@@ -348,7 +352,7 @@ public sealed class KeyTable : IKeyTable
         var rows = DefaultPadRows(padKind);
         if (rows == null) return false;
         foreach (var (k, key) in keys)
-            if (IsGamepadKey(k) && !SamePadRow((key.Type, key.Code, key.Priority), RowOf(rows, k))) return false;
+            if (IsGamepadKey(k) && !SamePadRow(key.Type, key.Code, key.Priority, RowOf(rows, k))) return false;
         return true;
     }
 
@@ -377,9 +381,8 @@ public sealed class KeyTable : IKeyTable
         foreach (int k in layoutKeys)
         {
             var key = keys[k];
-            var have = (key.Type, key.Code, key.Priority);
-            asXbox &= SamePadRow(have, RowOf(xbox, k));
-            asPs &= SamePadRow(have, RowOf(ps, k));
+            asXbox &= SamePadRow(key.Type, key.Code, key.Priority, RowOf(xbox, k));
+            asPs &= SamePadRow(key.Type, key.Code, key.Priority, RowOf(ps, k));
         }
         return asXbox ? 1 : asPs ? 2 : 0;
     }
@@ -394,7 +397,8 @@ public sealed class KeyTable : IKeyTable
         foreach (int k in layoutKeys)
         {
             var key = keys[k];
-            (key.Type, key.Code, key.Priority) = RowOf(own, k);
+            var row = RowOf(own, k);
+            key.Type = row.Type; key.Code = row.Code; key.Priority = row.Priority;
         }
         IsDirty = true;
         RebuildActionKeyMaps();
@@ -402,23 +406,38 @@ public sealed class KeyTable : IKeyTable
         return true;
     }
 
-    static (int Type, long Code, int Priority) RowOf(Dictionary<int, (int Type, long Code, int Priority)> rows, int key) =>
-        rows.TryGetValue(key, out var r) ? r : default;
+    /// <summary>A default pad file row: the type, code and priority of one keyCode. A class, not a tuple: a map over a tuple
+    /// (a value type) is a generic instance no precompiled image holds, which the JIT compiled on the first table load.</summary>
+    sealed class PadRow
+    {
+        public static readonly PadRow Unbound = new(0, 0, 0);
+        public readonly int Type, Priority;
+        public readonly long Code;
+        public PadRow(int type, long code, int priority) { Type = type; Code = code; Priority = priority; }
+    }
+
+    static PadRow RowOf(Dictionary<int, PadRow> rows, int key) => rows.TryGetValue(key, out var r) ? r : PadRow.Unbound;
 
     /// <summary>Two pad rows bind the same: equal, or both unbound (ClearAllBindings keeps a stale priority).</summary>
-    static bool SamePadRow((int Type, long Code, int Priority) a, (int Type, long Code, int Priority) b) =>
-        (a.Code == 0 && b.Code == 0) || a == b;
+    static bool SamePadRow(PadRow a, PadRow b) => SamePadRow(a.Type, a.Code, a.Priority, b);
+
+    static bool SamePadRow(int type, long code, int priority, PadRow b) =>
+        (code == 0 && b.Code == 0) || (type == b.Type && code == b.Code && priority == b.Priority);
 
     /// <summary>The rows of DefaultPSKey.xml (pad kind 2) or DefaultXboxKey.xml (any other kind) by keyCode; null without the file.</summary>
-    Dictionary<int, (int Type, long Code, int Priority)> DefaultPadRows(int padKind)
+    Dictionary<int, PadRow> DefaultPadRows(int padKind)
     {
-        byte[] bytes = padKind == 2 ? defaultPadKeysPs : defaultPadKeysXbox;
+        bool ps = padKind == 2;
+        var cached = ps ? padRowsPs : padRowsXbox;
+        if (cached != null) return cached;
+        byte[] bytes = ps ? defaultPadKeysPs : defaultPadKeysXbox;
         if (bytes == null) return null;
-        var rows = new Dictionary<int, (int, long, int)>();
+        var rows = new Dictionary<int, PadRow>();
         foreach (var e in GameStrings.Parse(bytes).Descendants("KeyConfig").Descendants("key"))
             if (int.TryParse((string)e.Attribute("keyCode"), out var kc))
-                rows[kc] = (Atoi((string)e.Attribute("type")), long.TryParse((string)e.Attribute("code"), out var c) ? c : 0,
+                rows[kc] = new PadRow(Atoi((string)e.Attribute("type")), long.TryParse((string)e.Attribute("code"), out var c) ? c : 0,
                     Atoi((string)e.Attribute("priority")));
+        if (ps) padRowsPs = rows; else padRowsXbox = rows;
         return rows;
     }
 

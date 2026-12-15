@@ -24,7 +24,7 @@ public partial class HudScene
     double gateDumpRes, gateDumpOrphans;
     DateTime gateDumpFrom;
     long[] gateDumpBakes;
-    readonly List<(string Name, DateTime From, DateTime To, JsonObject Dump)> gateDumps = new();
+    List<(string Name, DateTime From, DateTime To, JsonObject Dump)> gateDumps;   // made by the first dump: no list compiled without one
 
     [DllImport("libc", EntryPoint = "gettid")] static extern int GateTid();
 
@@ -84,7 +84,7 @@ public partial class HudScene
         for (int i = 0; i < bakes.Length; i++) b[bakeNames[i]] = bakes[i] - gateDumpBakes[i];
         d["bakes"] = b;
         o["dump"] = d;
-        gateDumps.Add((name, gateDumpFrom, to, d));
+        (gateDumps ??= new()).Add((name, gateDumpFrom, to, d));
     }
 
     /// <summary>At the session's end, before the result is written: each window's JIT names (the events are in by then).</summary>
@@ -93,7 +93,7 @@ public partial class HudScene
         if (!GateDumpOn || gateJit == null) return;
         System.Threading.Thread.Sleep(2000);   // the dispatch thread's delay
         var all = gateJit.Take();
-        foreach (var (name, from, to, d) in gateDumps)
+        if (gateDumps != null) foreach (var (name, from, to, d) in gateDumps)
         {
             var jit = new JsonArray();
             foreach (var (at, m) in all) if (at >= from && at <= to) jit.Add(m);
