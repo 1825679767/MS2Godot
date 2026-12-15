@@ -144,7 +144,10 @@ public sealed class PhysXChainSim
 
     /// <summary>
     /// <paramref name="dir"/> held inside the elliptical swing cone around the frame's x axis: a turn of θ toward the frame's
-    /// z is swing 1 (about y), toward y is swing 2 (about z); the limit is (θz/s1)² + (θy/s2)² ≤ 1.
+    /// z is swing 1 (about y), toward y is swing 2 (about z); the limit is (θz/s1)² + (θy/s2)² ≤ 1. A locked swing (limit 0)
+    /// keeps the axis on the other swing's plane, held by that swing's limit alone: the maid tails' last joint, swing 1 free
+    /// and swing 2 locked, swings freely toward z. Before, the least rounding toward the locked side made the ellipse's bound
+    /// 0 and pulled the segment back to the frame's x every step.
     /// </summary>
     public static Vector3 Clamp(Vector3 dir, Quaternion frame, float s1, float s2)
     {
@@ -153,11 +156,19 @@ public sealed class PhysXChainSim
         float r = MathF.Sqrt(l.Y * l.Y + l.Z * l.Z);
         float theta = MathF.Atan2(r, l.X);
         if (theta < 1e-6f) return dir;
+        bool lock1 = s1 <= 1e-6f, lock2 = s2 <= 1e-6f;
+        if (lock1 || lock2)
+        {
+            if (lock1 && lock2) return Vector3.Transform(Vector3.UnitX, frame);
+            // one swing locked: the axis stays on the other swing's plane, held by that swing's limit alone
+            float side = lock2 ? l.Z : l.Y, lim = lock2 ? s1 : s2;
+            float turn = Math.Clamp(MathF.Atan2(side, l.X), -lim, lim);
+            var (st, ct) = MathF.SinCos(turn);
+            return Vector3.Transform(lock2 ? new Vector3(ct, 0, st) : new Vector3(ct, st, 0), frame);
+        }
         float cy = l.Y / r, cz = l.Z / r;
-        float a = s1 > 1e-6f ? cz / s1 : (MathF.Abs(cz) > 1e-6f ? float.PositiveInfinity : 0);
-        float c = s2 > 1e-6f ? cy / s2 : (MathF.Abs(cy) > 1e-6f ? float.PositiveInfinity : 0);
-        float k = a * a + c * c;
-        float max = float.IsPositiveInfinity(k) ? 0 : 1 / MathF.Sqrt(k);
+        float a = cz / s1, c = cy / s2;
+        float max = 1 / MathF.Sqrt(a * a + c * c);
         if (theta <= max) return dir;
         var (sin, cos) = MathF.SinCos(max);
         return Vector3.Transform(new Vector3(cos, sin * cy, sin * cz), frame);

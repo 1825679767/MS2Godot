@@ -2569,11 +2569,9 @@ public sealed partial class EquipApplier
     /// follows each sequence its wearer's body plays (<see cref="FollowKfms"/>): a cannon's Cannon_Attack_01_A, a weapon's
     /// Attack_Idle_A in battle stance, a rod's Fishing_ sequences;</item>
     /// <item>a pony part's self nodes take the hair data of its pony index instead (CKfmModel::FUN_141440bc0,
-    /// kfmmodel.cpp:943): translation m_aPt1[i], rotation Euler XYZ degrees m_aPt2[i], uniform scale m_fScale[0]
-    /// (CHairExtraData, read in the packet order of vfunc_6 @0x14059af30: per index a length, Pt1, Pt2); without hair
-    /// data from the server, the values the item gives a new hair: Pt1 and Pt2 from the part's &lt;custom&gt;
-    /// (CHairExtraData::vfunc_4 @0x14059aaa0; the client picks one custom at random, the hair items hold one) and the
-    /// length from the slot's &lt;scale&gt; (the client picks at random between min and max; min here).</item>
+    /// kfmmodel.cpp:943): translation m_aPt1[i], rotation Euler XYZ degrees m_aPt2[i], uniform scale m_fScale[0]. The
+    /// item's &lt;custom&gt; place and the first entry of its slot's &lt;scale value&gt; come first; the packet replaces them
+    /// only where the item's customize allows (<see cref="HairPlacement.Of"/>).</item>
     /// </list>
     /// The nif's NiPhysX chain swings on the model's skeleton (<see cref="Look.ChainSwing"/>).
     /// The replace path (CKfmModel::vfunc_13, kfmmodel.cpp:548-584) is gated by the asset's replace attribute, which is what
@@ -2610,24 +2608,8 @@ public sealed partial class EquipApplier
         Loaded++;
         NoteNodes(part, md);
         bool pony = index >= 0;
-        double[] pos = null, rot = null; double scale = 1;
-        var a = item.Appearance;
-        if (!pony) { }
-        else if (a != null && a.Length >= 14)
-        {
-            int o = index * 7;
-            pos = new double[] { a[o + 1], a[o + 2], a[o + 3] };
-            rot = new double[] { a[o + 4], a[o + 5], a[o + 6] };
-            scale = a[0];
-        }
-        else
-        {
-            var custom = asset.Element("custom");
-            pos = Floats((string)custom?.Attribute("position"));
-            rot = Floats((string)custom?.Attribute("rotation"));
-            var sc = asset.Parent?.Element("scale");
-            scale = double.TryParse((string)sc?.Attribute("min"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double mn) ? mn : 1;
-        }
+        var hair = pony ? HairPlacement.Of(asset, FindItem(item.Id)?.Element("customize"), item.Appearance, index) : default;
+        double scale = pony ? hair.Scale : 1;
         string target = (string)asset.Attribute("targetnode") ?? "Bip01 Head";
         string bone = target;
         var targetLocal = Transform3D.Identity;     // the target node relative to its bone
@@ -2666,7 +2648,7 @@ public sealed partial class EquipApplier
         // efd::Matrix3::FromEulerAnglesXYZ = MakeXRotation(x) * MakeYRotation(y) * MakeZRotation(z), and Gamebryo's
         // Make*Rotation turn clockwise (MakeXRotation puts +sin at [1][2]: Foundation/efd/Win32/Matrix3_Win32.cpp:76-107,
         // 1146-1154), so each angle is the negated counter-clockwise turn
-        Transform3D? xf = pony ? ModelBuilder.ToGodot(new Xform(new Vec3(pos[0], pos[1], pos[2]), DummyWorld.EulerXyz(rot[0], rot[1], rot[2]), scale)) : null;
+        Transform3D? xf = pony ? ModelBuilder.ToGodot(new Xform(hair.Position, DummyWorld.EulerXyz(hair.RotationDeg.X, hair.RotationDeg.Y, hair.RotationDeg.Z), scale)) : null;
         // the self nodes: the outermost nodes whose name starts with selfnode (Point01, not its child "Point01 NonAccum")
         bool Self(int b) => selfName != null && md.Bones[b].Name != null && md.Bones[b].Name.StartsWith(selfName, StringComparison.Ordinal);
         bool Under(int b) { for (int u = md.Bones[b].Parent; u >= 0; u = md.Bones[u].Parent) if (Self(u)) return true; return false; }

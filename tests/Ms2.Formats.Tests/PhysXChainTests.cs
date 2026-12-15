@@ -185,6 +185,122 @@ public class PhysXChainTests
         Assert.That(bad, Is.Empty);
     }
 
+    /// <summary>
+    /// Every item chain's rest shape holds up under the solver: its authored rest lies inside its own swing cone (no snap at
+    /// the first step), and settled for 3 s under gravity along each file axis (the worn up differs per item) no position is
+    /// NaN and no segment on a joint limited both ways folds back onto its parent's (the chain does not hang inside the
+    /// parent's mesh; a free swing, as on the maid tails' last joint, may fold). Prints the counts,
+    /// with the bodies whose two swing limits differ. It does not check which limit holds which side: every rest lies within
+    /// a degree of its frame's x, so both orders pass (see <see cref="MaidTailSwingsSidewaysAndIsLockedFrontToBack"/>).
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryItemChainSettlesFromItsRestShape()
+    {
+        var (packs, spec) = NifEnv.Open();
+        int chains = 0, bodies = 0, uneven = 0, locked = 0, settles = 0;
+        var bad = new List<string>();
+        var gravities = new[] { new Vector3(0, 0, -4000), new Vector3(0, 0, 4000), new Vector3(-4000, 0, 0), new Vector3(4000, 0, 0), new Vector3(0, -4000, 0), new Vector3(0, 4000, 0) };
+        foreach (var entry in packs.List(ItemArchive).Where(e => e.EndsWith(".nif", StringComparison.OrdinalIgnoreCase)))
+        {
+            var bytes = packs.Read(ItemArchive, entry);
+            if (bytes.AsSpan().IndexOf("NiPhysXD6JointDesc"u8) < 0) continue;
+            var nif = NifFile.Load(spec, bytes);
+            var md = ModelData.Load(nif);
+            var chain = PhysXChain.Read(nif, md);
+            if (chain == null) continue;
+            chains++;
+            var rest = AtRest(md, chain);
+            for (int i = 0; i < chain.Bodies.Length; i++)
+            {
+                var b = chain.Bodies[i];
+                if (b.Kinematic) continue;
+                bodies++;
+                if (MathF.Abs(b.Swing1 - b.Swing2) > 1e-4f) uneven++;
+                if (MathF.Min(b.Swing1, b.Swing2) <= 1e-6f) locked++;
+                var seg = Vector3.Normalize(rest.Tip(i) - rest.Pivot(i));
+                var frame = Quaternion.Normalize(rest.NodeRotation(b.Parent) * b.SwingFrame);
+                if (Vector3.Dot(PhysXChainSim.Clamp(seg, frame, b.Swing1, b.Swing2), seg) < 0.9998f)
+                    bad.Add($"{entry} {md.Bones[b.Bone].Name}: the rest lies outside its swing cone");
+            }
+            foreach (var g in gravities)
+            {
+                var sim = AtRest(md, chain);
+                for (int k = 0; k < 180; k++)
+                {
+                    for (int i = 0; i < chain.Bodies.Length; i++)
+                        if (chain.Bodies[i].Kinematic)
+                        {
+                            var w = md.RootLocal.Compose(md.Bones[chain.Bodies[i].Bone].World);
+                            sim.SetKinematic(i, V(w.T), Q(w.Rotation));
+                        }
+                    sim.Simulate(1f / 60, g, Vector3.Zero);
+                }
+                settles++;
+                for (int i = 0; i < chain.Bodies.Length; i++)
+                {
+                    var b = chain.Bodies[i];
+                    if (b.Kinematic) continue;
+                    var t = sim.Tip(i);
+                    if (!(float.IsFinite(t.X) && float.IsFinite(t.Y) && float.IsFinite(t.Z))) { bad.Add($"{entry} {md.Bones[b.Bone].Name} g {g}: NaN"); continue; }
+                    if (chain.Bodies[b.Parent].Kinematic || MathF.Max(b.Swing1, b.Swing2) >= MathF.PI) continue;
+                    var seg = Vector3.Normalize(t - sim.Pivot(i));
+                    var up = Vector3.Normalize(sim.Pivot(b.Parent) - sim.Tip(b.Parent));
+                    if (Vector3.Dot(seg, up) > MathF.Cos(0.5f))
+                        bad.Add($"{entry} {md.Bones[b.Bone].Name} g {g}: folds onto its parent");
+                }
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {chains} chains, {bodies} dynamic bodies ({uneven} with two different swing limits, {locked} with a locked swing), {settles} settles");
+        Assert.That(chains, Is.GreaterThan(100));
+        Assert.That(uneven, Is.GreaterThan(0));
+        Assert.That(bad, Is.Empty);
+    }
+
+
+    /// <summary>
+    /// The maid costume tail (11850157) hangs on 1-DOF joints: its last joint has swing 1 free and swing 2 locked. PhysX 2.8.4
+    /// lets swing 1 turn the twist axis toward the frame's z and swing 2 toward y (<see cref="PhysXChainBody.Swing1"/>), so
+    /// under gravity along the frame's z the segment swings far, and under gravity along its y it stays on the frame's xz
+    /// plane. With the two limits swapped it was the other way round: rigid toward z, free toward y.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void MaidTailSwingsSidewaysAndIsLockedFrontToBack()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (md, chain) = Load(packs, spec, "11850157_c_mtmaid01.nif");
+        Assert.That(chain, Is.Not.Null);
+        int hinge = Array.FindIndex(chain.Bodies, b => !b.Kinematic && b.Swing1 >= MathF.PI - 1e-4f && b.Swing2 < 1e-6f);
+        Assert.That(hinge, Is.GreaterThanOrEqualTo(0), "a joint with swing 1 free and swing 2 locked");
+        int parent = chain.Bodies[hinge].Parent;
+        var rest = AtRest(md, chain);
+        var frame0 = Quaternion.Normalize(rest.NodeRotation(parent) * chain.Bodies[hinge].SwingFrame);
+        (float TowardY, float TowardZ) Settle(Vector3 g)
+        {
+            var sim = AtRest(md, chain);
+            for (int k = 0; k < 300; k++)
+            {
+                for (int i = 0; i < chain.Bodies.Length; i++)
+                    if (chain.Bodies[i].Kinematic)
+                    {
+                        var w = md.RootLocal.Compose(md.Bones[chain.Bodies[i].Bone].World);
+                        sim.SetKinematic(i, V(w.T), Q(w.Rotation));
+                    }
+                sim.Simulate(1f / 60, g, Vector3.Zero);
+            }
+            var frame = Quaternion.Normalize(sim.NodeRotation(parent) * chain.Bodies[hinge].SwingFrame);
+            var l = Vector3.Transform(Vector3.Normalize(sim.Tip(hinge) - sim.Pivot(hinge)), Quaternion.Conjugate(frame));
+            return (MathF.Atan2(MathF.Abs(l.Y), l.X) * 180 / MathF.PI, MathF.Atan2(MathF.Abs(l.Z), l.X) * 180 / MathF.PI);
+        }
+        var z = Settle(Vector3.Transform(Vector3.UnitZ, frame0) * 4000);
+        var y = Settle(Vector3.Transform(Vector3.UnitY, frame0) * 4000);
+        TestContext.Out.WriteLine($"{DataSets.Name}: gravity along z: {z.TowardY:F1} toward y, {z.TowardZ:F1} toward z; along y: {y.TowardY:F1} toward y, {y.TowardZ:F1} toward z");
+        Assert.That(z.TowardZ, Is.GreaterThan(45f), "swing 1 is free: the hinge swings toward z");
+        Assert.That(z.TowardY, Is.LessThan(1f), "swing 2 is locked: nothing toward y");
+        Assert.That(y.TowardY, Is.LessThan(1f), "gravity along y: the locked side holds");
+    }
+
     /// <summary>A hanging chain on a root that starts running lags behind it, then settles back under it; a chain whose root
     /// stands still stays still. Before the solver the worn chain kept its rest pose whatever the body did.</summary>
     [Test]
@@ -232,6 +348,22 @@ public class PhysXChainTests
         // inside: untouched
         var inside = Vector3.Normalize(new Vector3(1, 0.05f, 0.1f));
         Assert.That(PhysXChainSim.Clamp(inside, frame, 0.5f, 0.2f), Is.EqualTo(inside));
+    }
+
+    [Test]
+    public void SwingClampKeepsALockedSideOnThePlane()
+    {
+        var frame = Quaternion.Identity;
+        // swing 2 locked, swing 1 free: a turn toward z with a hair toward y stays at its z turn, the y part dropped
+        var d = PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(MathF.Cos(1), 1e-5f, MathF.Sin(1))), frame, MathF.PI, 0);
+        Assert.That(MathF.Atan2(d.Z, d.X), Is.EqualTo(1f).Within(1e-4f));
+        Assert.That(d.Y, Is.EqualTo(0f));
+        // swing 1 locked at 0, swing 2 at 0.3: a turn toward y is held at 0.3, toward z dropped
+        d = PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(MathF.Cos(1), MathF.Sin(1), 0.2f)), frame, 0, 0.3f);
+        Assert.That(MathF.Atan2(d.Y, d.X), Is.EqualTo(0.3f).Within(1e-4f));
+        Assert.That(d.Z, Is.EqualTo(0f));
+        // both locked: the frame's x
+        Assert.That(PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(1, 1, 1)), frame, 0, 0), Is.EqualTo(Vector3.UnitX));
     }
 
     [Test]
