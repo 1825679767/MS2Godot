@@ -9,7 +9,8 @@ namespace Ms2.Ui.Items;
 /// for a hair, CMakeupController for a face decal, a cap controller for a cap), read from the model's &lt;customize scale rotation
 /// translation&gt; and its first &lt;slot&gt;'s &lt;scale&gt; and &lt;custom&gt; lists, and the controller calls the beauty shop
 /// makes on the edit item's appearance floats (CHairExtraData: per pony part a scale, a position and a rotation, 14 floats;
-/// CDecalExtraData: x, y, scale and an angle in radians, 4 floats). The character creation reads the same lists
+/// CDecalExtraData: x, y, scale and an angle in radians, 4 floats; CCapExtraData: its size m_f58 at float 12). The character
+/// creation reads the same lists
 /// (game/ui/create/ItemCustomize.cs); this is the copy the Ui-side Customize can use.
 /// </summary>
 public sealed class ItemCustomizeModel
@@ -76,9 +77,10 @@ public sealed class ItemCustomizeModel
 
     /// <summary>
     /// The &lt;customize&gt; flags (itemdatastruct.cpp:941-943 reads scale, rotation and translation on the element). The GMS2
-    /// item presets carry them per slot instead: &lt;HR scale pony&gt; for a hair (pony: the position list) and &lt;FD scale
-    /// rotation translation&gt; for a decal; on the 465 hair and decal items both data sets have, those give the same flags as
-    /// the KMS element's attributes.
+    /// item presets carry them per slot instead: &lt;HR scale pony&gt; for a hair (pony: the position list), &lt;FD scale
+    /// rotation translation&gt; for a decal and &lt;CP scale xrotation yrotation zrotation&gt; for a cap (any axis: rotation); on
+    /// the 465 hair and decal items and the 1362 caps both data sets have, those give the same flags as the KMS element's
+    /// attributes.
     /// </summary>
     static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
     {
@@ -90,6 +92,7 @@ public sealed class ItemCustomizeModel
         {
             Kind.Hair when cust.Element("HR") is { } hr => (On(hr, "scale"), false, On(hr, "pony")),
             Kind.Decal when cust.Element("FD") is { } fd => (On(fd, "scale"), On(fd, "rotation"), On(fd, "translation")),
+            Kind.Cap when cust.Element("CP") is { } cp => (On(cp, "scale"), On(cp, "xrotation") || On(cp, "yrotation") || On(cp, "zrotation"), false),
             _ => default,
         };
     }
@@ -97,21 +100,40 @@ public sealed class ItemCustomizeModel
     // ---- the controller calls on the appearance floats ----
 
     const int HairPart = 7;   // per pony part: scale, position xyz, rotation xyz
+    const int CapSize = 12;   // CCapExtraData m_f58 (GetPartScale of an equip subtype 0xd, itemugcmesh.cpp:336-341)
 
-    /// <summary>vfunc_22: the size of slider <paramref name="index"/> (a hair part's scale, a decal's scale).</summary>
-    public float GetSize(float[] app, int index) =>
-        Type == Kind.Decal ? At(app, 2) : Type == Kind.Hair && index is >= 0 and < 2 ? At(app, index * HairPart) : 0;
+    /// <summary>vfunc_22: the size of slider <paramref name="index"/> (a hair part's scale, a decal's scale, a cap's size).</summary>
+    public float GetSize(float[] app, int index) => Type switch
+    {
+        Kind.Decal => At(app, 2),
+        Kind.Hair when index is >= 0 and < 2 => At(app, index * HairPart),
+        Kind.Cap when index == 0 => At(app, CapSize),
+        _ => 0,
+    };
 
     /// <summary>SetPartSize (OnChangeSize): the value as the slider gives it, a reversed range flipped back, clamped to the range.
-    /// False when the slider is not one of the controller's.</summary>
+    /// False when the slider is not one of the controller's, the controller has no size (m_bEnabled) or the value is not a size
+    /// (CItemCustomizeController::vfunc_8, itemcustomizecontroller_1.cpp:250: fValue &gt;= 0, which a NaN fails). A pony hair's
+    /// one size goes to both its parts: CPonyTailController::vfunc_14 (ponytailphysxhelper.cpp:423-431) applies the part pose
+    /// through SetPartTransform, which sets part scale 0 and 1 (itemugcmesh.cpp:382-383).</summary>
     public bool SetSize(float[] app, int index, float shown)
     {
-        if (index < 0 || index >= SliderCount) return false;
+        if (!Scale || index < 0 || index >= SliderCount) return false;
         var r = RangeAt(index);
         float v = r.Reverse ? r.Max - shown + r.Min : shown;
+        if (!float.IsFinite(v) || v < 0f) return false;
         v = Math.Clamp(v, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
-        if (Type == Kind.Decal) return Set(app, 2, v);
-        return Type == Kind.Hair && index < 2 && Set(app, index * HairPart, v);
+        switch (Type)
+        {
+            case Kind.Decal: return Set(app, 2, v);
+            case Kind.Cap: return Set(app, CapSize, v);
+            case Kind.Hair when !Morph:
+                bool set = Set(app, 0, v);
+                if (set && app.Length > HairPart) Set(app, HairPart, v);
+                return set;
+            case Kind.Hair: return index < 2 && Set(app, index * HairPart, v);
+            default: return false;
+        }
     }
 
     /// <summary>vfunc_18: the makeup angle in degrees (0 for any other controller).</summary>
