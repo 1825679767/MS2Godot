@@ -68,6 +68,7 @@ public sealed class DungeonLobbyController : UiController
             x += TextWidth(title) / 2.0 + WebGuideOffset;
             Host.Set(web, "x", x); Host.Set(web, "y", y);
         }
+        else Host.SetVisible(web, false);   // m_pWebGuideButton->vfunc_4(false), uidungeonlobby.cpp:113
     }
 
     void SetText(object clip, string text) { if (Field(clip) is { } f) Host.Set(f, "text", text); }
