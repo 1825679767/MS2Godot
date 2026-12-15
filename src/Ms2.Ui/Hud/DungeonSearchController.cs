@@ -148,7 +148,7 @@ public sealed class DungeonSearchController : UiController
     {
         base.OnLoadComplete();
         BindCloseButton("m_closeButton");
-        if (Host.Child("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         for (int n = 1; n <= 2; n++)
             if (!InitPage(n)) return;
         reward = new DungeonUnitedReward(Host, Model, env);

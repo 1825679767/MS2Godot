@@ -205,6 +205,21 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     public object MemberPage => memberPage;
     /// <summary>The accept page (m_acceptRequestPage) once made.</summary>
     public object AcceptRequestPage => acceptRequestPage;
+
+    /// <summary>The scripted live run: shows the accept page's page that holds the request of <paramref name="name"/> (as
+    /// the page buttons do, seven rows a page) and returns that request's row on it; -1 when no request has the name.</summary>
+    public int ShowAcceptRowOf(string name)
+    {
+        var all = Book.RequestsForGuild;
+        for (int i = 0; i < all.Count; i++)
+        {
+            if (!string.Equals(all[i]?.Name, name, StringComparison.Ordinal)) continue;
+            acceptPage = i / 7 + 1;
+            OnRequestsForGuild();
+            return i % 7;
+        }
+        return -1;
+    }
     /// <summary>m_skillPage.</summary>
     public object SkillPage => skillPage;
     /// <summary>m_skillPage2.</summary>
@@ -379,8 +394,8 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     {
         // FUN_1419260d0("m_webGuideButton", 0) = UIDialog::BindWebGuideButton (uidialog.cpp:997-1026): the button shows only for a
         // Table/WebGuide.xml row named "GuildDialog" (with feature 0x5f on); else it is hidden (:1016). Neither the KMS table (no rows) nor
-        // the NA table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it and the click is unreachable.
-        if (Host.Child("m_webGuideButton") is { } webGuide) Host.SetVisible(webGuide, false);
+        // the GMS2 table (ItemLulluBoxDialog, ShopDialog) has such a row, so a retail player never sees it.
+        BindWebGuideButton("m_webGuideButton");
         // SetupCategory: IsGuildChampionshipOpen && IsInGuild (the setupCategory call @0x14196b2b9). The GMS2 client has no such call
         // (InitializeGuildDialog @0x140d65034 goes from the web guide button to showGuildDialog @0x140d65097, and its exe has no
         // setupCategory string): its movie's configUI calls setupCategory() itself, with no argument. The movie decides, not
@@ -1437,16 +1452,22 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>A member's row drawn by FUN_141973b20 (the member's name), for the tests.</summary>
     public event Action<string> MemberRowDrawn;
 
-    /// <summary>FUN_141973b20 (@0x141973b20): one member's row to the root and the member page, then the master's info and
-    /// the player's rights when the row's member is the master or the player.</summary>
+    /// <summary>FUN_141973b20 (@0x141973b20, uiguilddialog.cpp:2735): one member's row to the root and the member page, then the
+    /// master's info and the player's rights when the row's member is the master or the player.
+    /// Deviation (a client bug, fixed): the client invokes "addOrUpdateMember" on the member and manage pages too
+    /// (uiguilddialog.cpp:2749-2752), but only the root class GuildDialog defines it; GuildMemberPage and GuildManagePage (every
+    /// data set's uiguilddialog movie) have no such method, so the Scaleform invoke did nothing and an open Members or Manage page
+    /// kept the old rows and count after a join (OnPacketMemberJoined, guildmanager.cpp:1947) or any member update. The pages'
+    /// own public add-or-update is addGuildMember (it updates the row in place when the name is listed and adds it otherwise,
+    /// then onSort redraws the count field; their updateMember is protected), so that is what the pages get.</summary>
     void OnMemberRefresh(string name)
     {
         if (IsClosed || NoMovie || Book.FindMemberByName(name) is not { } m) return;
         var row = MemberRow(m);
         MemberRowDrawn?.Invoke(name);
         Host.Invoke(Host.Entity, "addOrUpdateMember", row);
-        if (memberPage != null) Host.Invoke(memberPage, "addOrUpdateMember", row);
-        if (managePage != null) Host.Invoke(managePage, "addOrUpdateMember", row);
+        if (memberPage != null) Host.Invoke(memberPage, "addGuildMember", row);
+        if (managePage != null) Host.Invoke(managePage, "addGuildMember", row);
         if (Book.IsMaster(name)) SetMasterInfo();
         if (PlayerName() == name) SetPlayer();
     }

@@ -61,14 +61,12 @@ public sealed class WorldChampionRewardDialogController : UiController
     readonly List<object> stepSlots = new(), stepButtons = new(), items = new();
     object prev, next, move, title, area;
 
-    public WorldChampionRewardDialogController() { Unloaded += OnUnload; }
-
     string Common(string key) => Host?.Model?.Tables?.Common(key) ?? Model?.Tables?.Common(key) ?? "";
     /// <summary>The tables before the movie loads (the packet reads them while closed).</summary>
     public UiModel Model;
 
     /// <summary>vfunc_26 @0x140feb0d0: UIDialog's, the reward ids, the slots, buttons and items dropped.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         rewards.Clear();
         stepSlots.Clear();
@@ -86,7 +84,7 @@ public sealed class WorldChampionRewardDialogController : UiController
         base.OnLoadComplete();
         if (Find("m_closeButton") is { } close) Click(close, Close);
         else Host.RT.NoteMissing("world champion reward dialog: m_closeButton");
-        if (Find("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         for (int i = 0; i < StepsPerPage; i++)
         {
             if (Find("m_stepSlot" + i) is not { } slot) break;   // FUN_140bc7a40: m_stepSlot0.. up to 10, stopping at the first missing

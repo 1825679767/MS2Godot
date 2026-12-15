@@ -7,7 +7,8 @@ namespace Ms2.Ui.Hud;
 /// with home / back / forward / refresh buttons and a min / max size toggle. The page itself is the browser manager's
 /// (<see cref="WebBrowserService.Pages"/>); without one no page draws here, and the host keeps the system browser route instead of
 /// opening this dialog.
-/// STILL-OPEN: NavigateToGuide (@0x141b50490) needs the WebGuideTable (not ported); the "dialog_open" / "dialog_close" logs
+/// NavigateToGuide (@0x141b50490, a web guide button's click) is <see cref="UiController.BindWebGuideButton"/>'s: the guide row's page
+/// goes through <see cref="UiModel.OpenWebPage"/> into this dialog. STILL-OPEN: the "dialog_open" / "dialog_close" logs
 /// (CBigDataLogSystem::SendLog "webbrowser") are not sent; the mouse and key forward of vfunc_74 and the page texture of vfunc_25
 /// belong to the page backend.
 /// </summary>

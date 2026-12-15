@@ -17,9 +17,9 @@ namespace Ms2Godot.Look;
 /// equipmodelforceapplier.cpp:156-220): a gust s * dt * (1 - cos(2 pi e / period)) newtons, s 1500, a new period
 /// 0.7 + 0.4 * (rand - 0.5) s each time one ends, along (-sin z, cos z, 0) of the wearer's rotation z (the body model's +y),
 /// on every dynamic actor. The client's dt is the frame's game time (CMainSystem::GetLastGameTimeDelta, worldservice_1.cpp:9673,
-/// down through PC::vfunc_53 and CEquipItem::Update to CKfmModel::vfunc_19, kfmmodel.cpp:660-667), so its wind grows with
-/// the frame time. Ours takes 1/60: the client's rate with vsync on, which clears its frame limit (COptimizer::ClearFrameLimit,
-/// ms2renderservice.cpp:607-609), so the gusts do not fade at higher frame rates. A client at 30 fps blows about twice as hard. A
+/// down through PC::vfunc_53 and CEquipItem::Update to CKfmModel::vfunc_19, kfmmodel.cpp:660-667), and ours is too
+/// (<see cref="PhysXChainSim.WindGust"/>): the force waits for the next 1/60 substep and adds up until one runs, so from 60 fps
+/// up each substep is pushed about s/60, and below it harder: a client at 28 fps blows 60/28 times as hard. A
 /// crawling wearer (GetCurStateId 3, :171) gets none and its gust clock stands (<see cref="WindGate"/>; a remote PC's
 /// StateCrawl; the own PC has no crawl state, the crawl key is unbound, PlayerEmotion).</item>
 /// <item>The client has no level of detail or off-screen skip for these; PhysX puts still bodies to sleep (wake 0.4).</item>
@@ -33,10 +33,10 @@ namespace Ms2Godot.Look;
 /// ms2sceneservice.cpp:112-119); the worn prop is in scene 1, PhysXItemSceneName, and two PhysX scenes never touch.
 /// STILL-OPEN:
 /// <list type="bullet">
-/// <item>a running wearer's trail is approximate: <see cref="PhysXChainSim"/> is a damped point per body inside the swing
-/// cone, not PhysX 2.8's rigid bodies and joint solve (a port of that solver is its own job), so the lag and the settle look
-/// alike but are not stepped as PhysX steps them. The children's momentum does not pull on their parents, so a cape's hem
-/// flares and sways after a stop but less wide than the client's;</item>
+/// <item>after a stop a cape's hem still flares less than on the client (Royal Cape 11800018, hem width at the capture's
+/// 28 fps: ours 120 / sd 22 px, the client 135-141 / sd 34). The joint solve follows PhysX 2.8 on the same inputs
+/// (PhysXChainTests), so what is left is in the inputs: the wearer's bone motion that drives the kinematic root, and the
+/// client's sway at rest in the wind (its hem moves 90-138 px before the walk).</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
@@ -54,7 +54,6 @@ public sealed partial class ChainSwing : SkeletonModifier3D
 
     // client constants 0x2ff8 (strength), 0x2fa0 (base period), 0x2f48 (variance) (unit_1402ab440_constantsblocks.cpp:867-869)
     const float WindStrength = 1500f, WindPeriod = 0.7f, WindVariance = 0.4f;
-    const float PhysXStep = 1f / 60;
     const float PhysXToWorld = 100f;   // NiPhysXProp PhysX to World Scale of every item prop
 
     readonly PhysXChain chain;
@@ -155,8 +154,8 @@ public sealed partial class ChainSwing : SkeletonModifier3D
             windPeriod = WindPeriod + WindVariance * (GD.Randf() - 0.5f);
             windElapsed = 0;
         }
-        float gust = WindStrength * PhysXStep * (1 - MathF.Cos(windElapsed / windPeriod * 2 * MathF.PI));
-        windElapsed += dt;
+        float gust = PhysXChainSim.WindGust(WindStrength, dt, windElapsed, windPeriod);   // scales with the frame time, as the client's (a hitch cut to 8/60 s)
+        if (dt > 0 && float.IsFinite(dt)) windElapsed += dt;
         var dir = windFrame.GlobalTransform.Basis.Y;
         dir.Y = 0;
         float len = dir.Length();

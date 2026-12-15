@@ -240,7 +240,7 @@ public sealed class LapenshardSystemController : ModalDialogController, IDragSlo
             Host.Invoke(bar, "validateNow");
             Host.Set(bar, "selectedIndex", 0);
         }
-        if (Host.Child("m_webGuideButton") is { } guide) Host.SetVisible(guide, false);       // FUN_1419260d0
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
     }
 
     /// <summary>vfunc_28 (@0x140c61be0) after UIDialog's: the page's callbacks, OnLeaveTab, OnChangeTab(tab, root).</summary>

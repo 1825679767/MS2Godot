@@ -62,8 +62,6 @@ public sealed class PvPGuildTeamDialogController : UiController
     public override bool AlwaysOn => true;
     protected override bool TweenEnabled => false;
 
-    public PvPGuildTeamDialogController() { Unloaded += OnUnload; }
-
     /// <summary>CGuildManager's own CGuildInfo: GetGuildId (0 outside a guild) and GetGuildName.</summary>
     public Func<long> OwnGuildId = () => 0;
     public Func<string> OwnGuildName = () => "";
@@ -126,7 +124,7 @@ public sealed class PvPGuildTeamDialogController : UiController
     }
 
     /// <summary>vfunc_26 (the unload): the component, the six slots and the slot map dropped.</summary>
-    void OnUnload()
+    protected internal override void OnUnload()
     {
         component = null;
         Array.Clear(leftPlayers);

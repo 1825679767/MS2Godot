@@ -293,6 +293,42 @@ public partial class WorldMapTests
         Assert.That(StringsOf(c.TileObject(tria), "partyChannel"), Is.Empty);
     }
 
+    [Test]
+    [GameData]
+    public void OnlineFriendsOutsideTheDungeonAndPartyShowOnTheirTilesWithTheirChannel()
+    {
+        // AddBuddyIcons (uiworldmapdialog.cpp:1273): an online entry that is no party member and is not in a dungeon (channel 0) adds
+        // (s_worldmap_tooltip_friend name, the channel line) to its map m_9c; createMap carries buddy and buddyChannel (FUN_141b5ec30)
+        var (_, c, _) = Load();
+        var henesys = table.FindSearch("Henesys").MappedId;
+        var tria = table.FindTile(Tria);
+        var other = table.FindTile(henesys);
+        BuddyInfo Friend(long id, string name, int map, int channel, bool online) =>
+            new() { Id = id, CharacterId = id + 50, Name = name, MapId = map, Channel = channel, Online = online };
+        var book = new BuddyBook();
+        book.Add(Friend(1, "Alpha", (int)Tria, 3, true));
+        book.Add(Friend(2, "Bravo", (int)henesys, 5, true));
+        book.Add(Friend(3, "Gone", (int)Tria, 3, false));
+        book.Add(Friend(4, "Delver", (int)Tria, 0, true));
+        book.Add(Friend(5, "Partied", (int)Tria, 3, true));
+        c.HasPlayer = () => true;
+        c.SelfCharacterId = () => 1;
+        c.CurrentChannel = () => 3;
+        c.Party = PartyBookOf((Member(1, "Selfy", (int)Tria, 3), false), (Member(55, "Partied", (int)Tria, 3), false));
+        c.Buddies = book;
+        c.OnIconPacket();
+        var tools = Common();
+        var a = c.TileObject(tria);
+        var b = c.TileObject(other);
+        Assert.That(StringsOf(a, "buddy"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_friend"), "Alpha") }), "offline, dungeon and party entries are skipped");
+        Assert.That(StringsOf(a, "buddyChannel"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_channel_enabled"), 3) }));
+        Assert.That(StringsOf(b, "buddy"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_friend"), "Bravo") }));
+        Assert.That(StringsOf(b, "buddyChannel"), Is.EqualTo(new[] { Fill(tools("s_worldmap_tooltip_channel_disabled"), 5) }));
+        c.HasPlayer = () => false;
+        c.OnIconPacket();
+        Assert.That(StringsOf(c.TileObject(tria), "buddy"), Is.Empty, "without a local player nothing is added");
+    }
+
     static Func<string, string> Common() { var t = NewModel().Tables; return k => t.Common(k) ?? ""; }
     static string Fill(string text, object arg) => text.Replace("{0}", Convert.ToString(arg, System.Globalization.CultureInfo.InvariantCulture));
 
@@ -502,6 +538,60 @@ public partial class WorldMapTests
         var spot = (string)c.FieldDetails(Tria)["fishingSpot"];
         TestContext.WriteLine(spot);
         Assert.That(spot, Is.Not.Empty, "CFishingManager::GetSpotDescription of Tria's spot");
+    }
+
+    [Test]
+    [GameData]
+    public void TheFishingTabMarksTheFieldsWhoseSpotSuitsTheFishingMastery()
+    {
+        // UIWorldMapDialog::FUN_141b60170 (@0x141b60170, uiworldmapdialog.cpp:2242): mode 4 sets recommendMap when the field's
+        // fishing spot (Tria's: minMastery 0, maxMastery 79 in both tables) holds the player's GetMastery(1), ends included
+        var model = NewModel();
+        var (h, c, rt) = Load(model);
+        var tile = table.FindTile(Tria);
+        Assert.That(c.OnCallback("onRadioBtn", new object[] { 4 }), Is.True);
+        Assert.That(c.Mode, Is.EqualTo(4));
+        foreach (var (mastery, expected) in new[] { (0u, true), (79u, true), (80u, false), (640u, false) })
+        {
+            model.Player.FishingMastery = mastery;
+            Assert.That(c.AdditionalObject(tile).ContainsKey("recommendMap"), Is.EqualTo(expected), $"mastery {mastery}");
+        }
+        c.OnCallback("onRadioBtn", new object[] { 0 });
+        model.Player.FishingMastery = 0;
+        Assert.That(c.AdditionalObject(tile).ContainsKey("recommendMap"), Is.False, "only the fishing tab marks the spots");
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void OnlyAKindShadowGateNpcWithAJobConditionRowMovesToAField()
+    {
+        // CJobConditionTable (jobConditionTable.xml) names the field an npc of kind 0x55 moves to; BuildWorldTiles
+        // (worldmapmanager.cpp:451-473), BuildNameSearch (:1060) and BuildFieldDetails (:1314) read it only for kind 0x55
+        var names = GameTables.Shared(Packs(), "en");
+        var withMove = npcs.Rows.Where(r => names.JobConditions.GetData(r.Id) is { MoveFieldId: not 0 }).ToList();
+        Assert.That(names.JobConditions.Count, Is.GreaterThan(0), "the table loads");
+        Assert.That(withMove, Is.Not.Empty, "job condition rows name a move field");
+        var any = withMove[0];
+        uint move = names.JobConditions.GetData(any.Id).MoveFieldId;
+        Assert.That(WorldMapController.ShadowGateMove(0x55, names.JobConditions, any.Id), Is.EqualTo(move), "kind 0x55 moves to the row's field");
+        Assert.That(WorldMapController.ShadowGateMove(0x52, names.JobConditions, any.Id), Is.EqualTo(0u), "any other kind has no gate");
+        Assert.That(WorldMapController.ShadowGateMove(0x55, names.JobConditions, int.MaxValue), Is.EqualTo(0u), "a kind 0x55 npc without a row has none");
+        // a row's later duplicate replaces, a missing attribute keeps the default (m_map.SetAt, ctor 0 / 0 / 200)
+        var doc = System.Xml.Linq.XDocument.Parse("<ms2><condition npcID='7' moveFieldID='5'/><condition npcID='7' moveFieldID='9' movePortalID='2' jobCode='10'/><condition npcID='0' moveFieldID='1'/></ms2>");
+        var t = new JobConditionTable(doc, _ => true);
+        Assert.That(t.Count, Is.EqualTo(1), "an npcID 0 row is dropped");
+        Assert.That(t.GetData(7), Is.EqualTo(new JobConditionTable.NpcJobData(9, 2, 10)));
+        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<ms2><condition npcID='7'/></ms2>"), _ => true).GetData(7),
+            Is.EqualTo(new JobConditionTable.NpcJobData(0, 0, 200)));
+        // LoadFile wants the <ms2> root (jobconditiontable.cpp:67): any other root loads no row
+        Assert.That(new JobConditionTable(System.Xml.Linq.XDocument.Parse("<x><condition npcID='7' moveFieldID='5'/></x>"), _ => true).Count, Is.EqualTo(0));
+        // with no npc of kind 0x55 in the data, no tile carries a gate line
+        var (_, c, rt) = Load();
+        if (!npcs.Rows.Any(r => r.Kind == 0x55))
+            foreach (var tile in table.Worlds.Values.SelectMany(l => l).DistinctBy(t2 => t2.FieldId).Take(40))
+                Assert.That(c.TileObject(tile)["shadowgate"], Is.EqualTo(""));
+        Assert.That(rt.Errors, Is.Empty);
     }
 
     // ---- the tooltip movie over the map (GFxManager::FindMovie(5), run once for the tests) -----------------------------

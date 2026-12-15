@@ -2843,7 +2843,7 @@ public sealed partial class EquipApplier
         KfAnimation LoadKf(KfmFile.Sequence s)
         {
             string kfEntry = kfDir + System.IO.Path.GetFileName(s.KfPath.Replace('\\', '/')).ToLowerInvariant();
-            return packs.Exists(ItemArchive, kfEntry) ? KfAnimation.Load(Ms2.Formats.Nif.NifFile.Load(mb.Spec, packs.Read(ItemArchive, kfEntry)), s.Name) : null;
+            return packs.Exists(ItemArchive, kfEntry) ? KfAnimation.Read(mb.Spec, packs.Read(ItemArchive, kfEntry), s.Name) : null;
         }
         var player = root.GetNode<AnimationPlayer>(ModelPlayerPath);
         var follow = new KfmFollow(player, kfmSeqs, md, LoadKf, $"item {item.Id}");

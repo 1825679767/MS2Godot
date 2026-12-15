@@ -30,8 +30,13 @@ namespace Ms2Godot.World;
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
 /// material 1 (friction 0.3, restitution 0.5; every map nif's NiPhysXShapeDesc uses it), which PhysX averages to friction 0.15
 /// and restitution 0.25; Godot takes the lower friction and the sum of the bounces, and the field's bodies have friction 1 and
-/// bounce 0, so the body carries 0.15 and 0.25. It meets what the player's down ray meets and the npc push boxes
-/// (FieldVibrates.DebrisMask) and not the player's moves (group 10, MoveConfig.PcGroups); its gravity is the scene's.</item>
+/// bounce 0, so the body carries 0.15 and 0.25. It meets every group (FieldVibrates.DebrisMask, the scene's default filter):
+/// the other debris, the npc push boxes, the field and group 5 bodies (a NIF prop's own actors, which the box starts in) and
+/// the pc and npc capsules, which push it and are not pushed (a CharacterBody3D and an npc's StaticBody3D are not moved by
+/// a rigid body); the player's moves do not meet it (group 10, MoveConfig.PcGroups). Its gravity is the scene's.</item>
+/// <item>ActorRemoved, ActorMade: RemovePhysXActor and FUN_1410c5570 for a GeneratePhysX entity, whose own body holds only its
+/// generated box (FieldBuilder): the body leaves the world on a break and comes back in group 9 (GeneratedBoxGroup) before
+/// the return's group 0. An entity without GeneratePhysX has no CMIS actor: nothing happens.</item>
 /// </list>
 /// STILL-OPEN: the entity fades out where the flight left it, and an object whose collision group stays (m_a8) has its actors
 /// moved by the flight's Rotation updates (MS2PropService::OnPropertyUpdate); its collider stays at rest here.
@@ -42,7 +47,9 @@ public sealed class FieldVibrateDraws
     readonly Dictionary<FieldEntity, FieldBuilder.TriggerCollider> colliders;
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
-    readonly Dictionary<FieldVibrates.Entry, (Rid Body, Rid Shape)> debris = new();
+    readonly Dictionary<FieldVibrates.Entry, (Rid Body, PhysicsDirectBodyState3D State)> debris = new();
+    readonly Dictionary<Vector3, Rid> debrisShapes = new();   // one box shape per half-extents, shared by the bodies and kept to Detach
+    readonly HashSet<FieldEntity> removed = new();   // the CMIS actor map (f48) without the entity: its box was taken out
 
     /// <summary>The field's scene gravity (units/s^2, Field's SetGravity), which the debris bodies fall by; null: the field has
     /// no PhysX scene (no MS2PhysXScene entity).</summary>
@@ -80,6 +87,8 @@ public sealed class FieldVibrateDraws
         model.DebrisMade = OnDebrisMade;
         model.DebrisRead = OnDebrisRead;
         model.DebrisReleased = OnDebrisReleased;
+        model.ActorRemoved = OnActorRemoved;
+        model.ActorMade = OnActorMade;
         model.SceneGravity = () => Gravity;
     }
 
@@ -92,11 +101,15 @@ public sealed class FieldVibrateDraws
     /// <summary>The field leaves: the session's vibrators stop calling in.</summary>
     public void Detach()
     {
-        foreach (var (b, shape) in debris.Values) Free(b, shape);
+        foreach (var b in debris.Values) PhysicsServer3D.FreeRid(b.Body);
         debris.Clear();
+        foreach (var shape in debrisShapes.Values) PhysicsServer3D.FreeRid(shape);
+        debrisShapes.Clear();
         if (model == null || model.Moved != OnMoved) return;
         model.CollisionSet = null; model.Faded = null; model.VisibleSet = null; model.Moved = null; model.EffectPlayed = null;
         model.DebrisMade = null; model.DebrisRead = null; model.DebrisReleased = null; model.SceneGravity = null;
+        model.ActorRemoved = null; model.ActorMade = null;
+        removed.Clear();
     }
 
     /// <summary>Whether the entity is drawn (null: no drawn instances).</summary>
@@ -109,6 +122,22 @@ public sealed class FieldVibrateDraws
     void OnCollision(FieldVibrates.Entry entry, bool on)
     {
         if (colliders != null && colliders.TryGetValue(entry.Entity, out var c)) c.SetGroup(on ? 0 : 5);
+    }
+
+    /// <summary>RemovePhysXActor (cubemapinformationservice_3.cpp:1354): only a GeneratePhysX entity has a CMIS actor.</summary>
+    void OnActorRemoved(FieldVibrates.Entry entry)
+    {
+        if (colliders == null || !entry.Entity.Bool("GeneratePhysX") || !colliders.TryGetValue(entry.Entity, out var c)) return;
+        if (!removed.Add(entry.Entity)) return;
+        c.SetOn(false);
+    }
+
+    /// <summary>FUN_1410c5570 (cubemapinformationservice_3.cpp:1702): GeneratePhysX makes the box again in group 9, nothing
+    /// when the entity's actor is still there (:4308).</summary>
+    void OnActorMade(FieldVibrates.Entry entry)
+    {
+        if (!removed.Remove(entry.Entity) || !colliders.TryGetValue(entry.Entity, out var c)) return;
+        c.SetGroup(FieldBuilder.GeneratedBoxGroup);
     }
 
     void OnFaded(FieldVibrates.Entry entry, bool show, float seconds)
@@ -157,9 +186,14 @@ public sealed class FieldVibrateDraws
     {
         if (!Fader.IsInsideTree()) return false;
         var space = Fader.GetViewport().FindWorld3D().Space;
-        if (debris.Remove(entry, out var old)) Free(old.Body, old.Shape);
-        var shape = PhysicsServer3D.BoxShapeCreate();
-        PhysicsServer3D.ShapeSetData(shape, new Vector3(d.HalfExtents.X, d.HalfExtents.Z, d.HalfExtents.Y));
+        if (debris.Remove(entry, out var old)) PhysicsServer3D.FreeRid(old.Body);
+        var half = new Vector3(d.HalfExtents.X, d.HalfExtents.Z, d.HalfExtents.Y);
+        if (!debrisShapes.TryGetValue(half, out var shape))
+        {
+            shape = PhysicsServer3D.BoxShapeCreate();
+            PhysicsServer3D.ShapeSetData(shape, half);
+            debrisShapes[half] = shape;
+        }
         var body = PhysicsServer3D.BodyCreate();
         PhysicsServer3D.BodySetMode(body, PhysicsServer3D.BodyMode.Rigid);
         PhysicsServer3D.BodyAddShape(body, shape);
@@ -178,17 +212,21 @@ public sealed class FieldVibrateDraws
             PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.Transform, start);
         PhysicsServer3D.BodySetState(body, PhysicsServer3D.BodyState.LinearVelocity, new Vector3(d.Velocity.X, d.Velocity.Z, -d.Velocity.Y));
         PhysicsServer3D.BodySetSpace(body, space);
-        debris[entry] = (body, shape);
+        debris[entry] = (body, PhysicsServer3D.BodyGetDirectState(body));
         return true;
     }
 
     FieldVibrates.DebrisPose? OnDebrisRead(FieldVibrates.Entry entry)
     {
         if (!debris.TryGetValue(entry, out var b)) return null;
-        Transform3D xf;
-        using (var state = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.Transform)) xf = state.AsTransform3D();     // read every tick while it flies: the Variant's native Transform3D freed at once
-        var v = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.LinearVelocity).AsVector3();
-        var w = PhysicsServer3D.BodyGetState(b.Body, PhysicsServer3D.BodyState.AngularVelocity).AsVector3();
+        // read every tick while it flies, through the body's direct state taken once at the make: BodyGetState's Transform3D
+        // Variant is a managed disposer per call (112 B per body per frame)
+        var state = b.State;
+        if (state == null || !GodotObject.IsInstanceValid(state)) debris[entry] = b = (b.Body, state = PhysicsServer3D.BodyGetDirectState(b.Body));
+        if (state == null) return null;
+        var xf = state.Transform;
+        var v = state.LinearVelocity;
+        var w = state.AngularVelocity;
         var q = xf.Basis.GetRotationQuaternion();
         return new FieldVibrates.DebrisPose(Field(xf.Origin), new System.Numerics.Quaternion(q.X, -q.Z, q.Y, q.W), Field(v), Field(w));
     }
@@ -198,13 +236,7 @@ public sealed class FieldVibrateDraws
 
     void OnDebrisReleased(FieldVibrates.Entry entry)
     {
-        if (debris.Remove(entry, out var b)) Free(b.Body, b.Shape);
-    }
-
-    static void Free(Rid body, Rid shape)
-    {
-        PhysicsServer3D.FreeRid(body);
-        PhysicsServer3D.FreeRid(shape);
+        if (debris.Remove(entry, out var b)) PhysicsServer3D.FreeRid(b.Body);
     }
 
     void OnEffect(FieldVibrates.Entry entry, string path)

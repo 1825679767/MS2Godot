@@ -256,6 +256,7 @@ public partial class LiveSession : Node
         Movie = new Ms2.Ui.Hud.CutSceneMovie(Send) { SoundFade = Ms2Godot.FieldAudio.CutSceneSoundFade, Layers = Ms2Godot.Ui.MovieLayerHost.Layers, AutoFindPause = () => AutoFind.Pause(), AutoFindResume = () => autoFind?.Resume() };
         fieldEntry.CubeServiceCleared += ResetCubeService;   // FUN_1410b76a0 at each field teardown (worldservice_1.cpp:10015)
         CubeSelection = new Ms2.Ui.Hud.CubeSelection(() => CraftHolder);
+        Vibrates.Cells = FieldCubeCells;   // a cube vibrate object's Transparency goes with its cube
         CubeCraft.CurrentItemSelected += CubeSelection.CraftItemSelected;
         Party.BattleRecords = BattleRecords;
         WireCashMarket();
@@ -1471,6 +1472,15 @@ public partial class LiveSession : Node
             if (guilds != null) return guilds;
             guilds = new Ms2.Ui.GuildBook { Send = SendGuild };
             guilds.HeadGuildName += HeadGuildName;
+            // the recall skill (guildmanager.cpp:773-782): FUN_1404d3400, then CanRecall with its box
+            guilds.RecallMembers = () => RecallChecks.GuildMembersOutsideTutorial(guilds.Members, TutorialField);
+            guilds.CanRecall = count =>
+            {
+                if (RecallChecks.CanRecall(RecallFactsNow(), count, out int notice)) return true;
+                if (notice != 0) CommonBoxSink?.Invoke(notice);
+                return false;
+            };
+            guilds.CommonBox = id => CommonBoxSink?.Invoke(id);
             return guilds;
         }
     }
@@ -5598,7 +5608,7 @@ public partial class LiveSession : Node
         // MS2_LIVE_GUILD_SHOTS=<dir> with MS2_LIVE_GUILD_STEP: one scripted step of the guild dialog against the live
         // server, each with its shots. create: the Create page's button, the name (MS2_LIVE_GUILD_NAME) into the box, the
         // box's OK, the created box's OK. apply: the Join page's first row's join. accept: the accept page's first row's
-        // accept. look: the Info and Member pages. checkin: the attend button, then the Info and Skill pages. leave / break:
+        // accept; accept:<name>: that applicant's row's accept. look: the Info and Member pages. checkin: the attend button, then the Info and Skill pages. leave / break:
         // the Info page's button, the box's OK. mark: the guild mark upload. Steps joined with "+" run in order
         // ("create+mark+break").
         string guildShots = TestHooks.Env(Hook.LIVE_GUILD_SHOTS);
@@ -5647,7 +5657,7 @@ public partial class LiveSession : Node
             }
             if (!tagStep) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
             foreach (string step in guildSteps)
-            switch (tagStep ? "" : step)
+            switch (tagStep ? "" : step.StartsWith("accept:") ? "accept" : step)
             {
                 case "create":
                 {
@@ -5688,13 +5698,20 @@ public partial class LiveSession : Node
                 }
                 case "accept":
                 {
-                    await Until(() => Instance?.Guilds.RequestsForGuild.Count > 0, 60 * 240); await Frames(120);
+                    // accept:<name> takes that applicant's row (its page shown first), so an older pending application in
+                    // row 0 stays; a bare accept takes row 0.
+                    string who = step.StartsWith("accept:") ? step["accept:".Length..] : null;
+                    bool Pending() => who == null ? Instance?.Guilds.RequestsForGuild.Count > 0 : Instance?.Guilds.RequestsForGuild.Any(r => r?.Name == who) == true;
+                    await Until(Pending, 60 * 240); await Frames(120);
                     if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // joining a guild replaces the window
                     guildHud.GuildDialog.OpenCategoryPage("AcceptMember");
                     await Frames(180);
+                    int row = who == null ? 0 : guildHud.GuildDialog.ShowAcceptRowOf(who);
+                    await Frames(30);
                     Shot("guild_accept_list.png");
-                    GD.Print($"live: guild accept row {(guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:0", "m_accept") ? "clicked" : "not there")}");
-                    await Until(() => Instance?.Guilds.RequestsForGuild.Count == 0, 60 * 10); await Frames(120);
+                    bool accepted = row >= 0 && guildHud.ClickGuild(guildHud.GuildDialog.AcceptRequestPage, "m_list", "row:" + row, "m_accept");
+                    GD.Print($"live: guild accept row {row} {(accepted ? "clicked" : "not there")}");
+                    await Until(() => !Pending(), 60 * 10); await Frames(120);
                     Shot("guild_accept_done.png");
                     guildHud.GuildDialog.OpenCategoryPage("Info");
                     await Frames(180);
@@ -6880,7 +6897,8 @@ public partial class LiveSession : Node
             bool dpsRun = pp[0] is "askdps" or "answerdps";                     // the party damage meter run: two clients
             bool clubRun = pp[0] is "askclub" or "answerclub";                  // the club run: two clients, the asker creates a club from the party
             bool dungeonRun = pp[0] == "dungeonroom";                            // the dungeon room window run: one client
-            bool asker = pp[0] is "ask" or "askframes" or "askchat" or "askvote" or "asksearch" or "askdps" or "askgiveup" or "askclub";
+            bool socialRun = pp[0] is "asksocial" or "answersocial";            // the group chat invite and party recall run: two clients
+            bool asker = pp[0] is "ask" or "askframes" or "askchat" or "askvote" or "asksearch" or "askdps" or "askgiveup" or "askclub" or "asksocial";
             string partner = asker && pp.Length > 1 ? pp[1] : "";
             string role = asker ? "A" : "B";
             string partyShots = TestHooks.Env(Hook.LIVE_PARTY_SHOTS);
@@ -7043,6 +7061,87 @@ public partial class LiveSession : Node
                 GD.Print($"live: party {role}: book after: {BookText()}");
                 PShot("club");
                 await Frames(60 * 10);
+            }
+            else if (socialRun)
+            {
+                // MS2_LIVE_PARTY "asksocial:<name>" / "answersocial": after the invite and the join the asker opens the popup menu on
+                // the answerer's PC and picks Invite to Group Chat (0x1f6) twice: with no chat it creates one with the name, with one
+                // it shows the groupList box. Then the asker's party recall without a party_call scroll: box 0xc64 (buy_scroll), its
+                // yes casts the recall (Party 0x1d) and the answerer gets the recall box, whose yes takes it to the asker's field.
+                if (asker)
+                {
+                    await Until(() => pl.FieldUsers().Any(u => u.Name == partner), 60 * 120);
+                    await Frames(120);
+                    ph.PartyLinkClick("inviteParty," + partner);
+                }
+                else await Box("invite", 120);
+                bool joined = await Joined(true, 60);
+                GD.Print($"live: party {role}: joined {joined}");
+                await Frames(60 * 3);
+                if (asker)
+                {
+                    for (int round = 1; round <= 2; round++)
+                    {
+                        int before = pl.GroupChats.ChatCount;
+                        var items = ph.RightClickPcScripted(partner);
+                        string via = "field";
+                        if (items == null || !items.Contains(Ms2.Ui.Hud.PopupMenuController.InviteToGroupChat))
+                        {
+                            // both stand on the spawn point, so the field click can land on the own body (the own menu);
+                            // the community window's nearby tab opens the same flags (0x3f3fe) for the partner
+                            long partnerId = pl.FieldUsers().FirstOrDefault(u => u.Name == partner)?.CharacterId ?? 0;
+                            items = ph.NearbyMenuScripted(partnerId);
+                            via = "nearby";
+                        }
+                        GD.Print($"live: party A: group round {round}: {via} popup items {(items == null ? "none" : string.Join(",", items.Select(i => "0x" + i.ToString("x"))))}");
+                        if (items == null || !items.Contains(Ms2.Ui.Hud.PopupMenuController.InviteToGroupChat)) break;
+                        ph.ClickPopupItemScripted(Ms2.Ui.Hud.PopupMenuController.InviteToGroupChat);
+                        await Frames(60 * 2);
+                        if (MessageBoxLayer.Instance?.Shown == true)
+                        {
+                            PShot($"group{round}_box");
+                            GD.Print($"live: party A: group round {round}: box shown ({pl.GroupChats.ChatCount} chats)");
+                            MessageBoxLayer.Instance.Click(1);
+                            await Frames(60);
+                        }
+                        else
+                        {
+                            await Until(() => pl.GroupChats.ChatCount > before, 60 * 10);
+                            GD.Print($"live: party A: group round {round}: chats {before} -> {pl.GroupChats.ChatCount}");
+                            PShot($"group{round}_created");
+                        }
+                        await Frames(60 * 2);
+                    }
+                    await Frames(60 * 25);                               // the answerer warps to another field first
+                    GD.Print($"live: party A: recall: merets {pl.Me.MeratBalance}, field {pl.FieldId}");
+                    pl.RecallFromPartyWindow();
+                    bool shown = await Box("recall_buy_scroll", 10);
+                    await Frames(60 * 12);                               // the recall cast, then the send
+                    GD.Print($"live: party A: recall: box {shown}, merets after {pl.Me.MeratBalance}");
+                    PShot("recall_after");
+                }
+                else
+                {
+                    await Frames(60 * 8);
+                    if (MessageBoxLayer.Instance?.Shown == true) { PShot("group_box"); MessageBoxLayer.Instance.Click(0); await Frames(60 * 2); }
+                    GD.Print($"live: party B: group chats {pl.GroupChats.ChatCount}");
+                    PShot("group_after");
+                    int home = pl.FieldId ?? 0;
+                    GD.Print($"live: party B: warp away: {ph.SubmitChatLine("/warp 2000062")}");
+                    await Until(() => (pl.FieldId ?? 0) != home, 60 * 15);
+                    await Frames(60 * 3);
+                    int field = pl.FieldId ?? 0;
+                    // the offer is a notice of UIRecallScrollNotifyDialog (RecallScroll 0xBC); its click shows the yes / no box 0xb62
+                    await Until(() => ph.RecallNoticeSlot() >= 0, 60 * 90);
+                    int slot = ph.RecallNoticeSlot();
+                    GD.Print($"live: party B: recall notice slot {slot}");
+                    if (slot >= 0) PShot("recall_notice");
+                    bool offered = slot >= 0 && ph.ClickRecallNotice(slot) && await Box("recall_offer", 10);
+                    await Until(() => (pl.FieldId ?? 0) != field, 60 * 30);
+                    await Frames(60 * 4);
+                    GD.Print($"live: party B: recall: offer {offered}, field {field} -> {pl.FieldId}");
+                    PShot("recall_arrived");
+                }
             }
             else if (dpsRun)
             {

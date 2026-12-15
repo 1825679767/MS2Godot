@@ -9,10 +9,11 @@ namespace Ms2.Avm2.Flash;
 /// same finished shapes.
 /// <para>Fills hit and draw even-odd per shape layer (HitTestFill @0x1425fd750); strokes are drawn as polylines with
 /// round-joined bounds (ComputeBoundsFillAndStrokesSimplified, render_boundbox.h:231).</para>
-/// <para>STILL-OPEN: caps, joins and miter limits are not drawn (Godot polylines have butt ends); gradient and bitmap
-/// fills draw a flat placeholder colour (<see cref="GradientColor"/>, <see cref="BitmapColor"/>); line gradient
-/// styles (CreateLineComplexFill @0x1425fee30) are ignored; two different fills of one layer that overlap are drawn
-/// one over the other, each even-odd, where the client tessellates the layer as a whole.</para>
+/// <para>A gradient or bitmap fill is a <see cref="ComplexFill"/> on its fill or stroke style (CreateNewComplexFill
+/// @0x1425feff0, CreateLineComplexFill @0x1425fee30, BeginBitmapFill @0x1425fe480); the style's own colour is 0.</para>
+/// <para>STILL-OPEN: caps, joins and miter limits are not drawn (Godot polylines have butt ends); two different fills
+/// of one layer that overlap are drawn one over the other, each even-odd, where the client tessellates the layer as a
+/// whole.</para>
 /// </summary>
 public sealed class Drawing
 {
@@ -20,13 +21,9 @@ public sealed class Drawing
     const byte NewShapeFlag = 1, FreshLineStyle = 2, FreshFillStyle = 4, NeedEndPath = 8, NeedClosePath = 0x10, DirtyState = 0x80;
     const float FltMin = 1.17549435E-38f;
 
-    /// <summary>STILL-OPEN: the colour a gradient fill is drawn with (the gradient is not drawn).</summary>
-    public const uint GradientColor = 0xFF808080;
-    /// <summary>STILL-OPEN: the colour a bitmap fill is drawn with (the bitmap is not drawn).</summary>
-    public const uint BitmapColor = 0xFFFFFFFF;
-
-    /// <summary>A stroke style (StrokeStyleType): width in twips, ARGB colour, the hinting / scaling / cap / join flags.</summary>
-    public struct StrokeStyle { public float Width; public uint Argb; public uint Flags; public float Miter; }
+    /// <summary>A stroke style (StrokeStyleType): width in twips, ARGB colour, the hinting / scaling / cap / join flags
+    /// and a gradient (lineGradientStyle) when it has one.</summary>
+    public struct StrokeStyle { public float Width; public uint Argb; public uint Flags; public float Miter; public ComplexFill Fill; }
     /// <summary>One path: its styles (1-based into the style lists, 0 = none), start point and edges.</summary>
     public struct PathData { public bool NewLayer; public int Fill0, Fill1, Stroke, StartX, StartY, FirstEdge, EdgeCount; }
     /// <summary>A line (Quad false) or a quadratic curve to (X, Y) through the control point (Cx, Cy), whole twips.</summary>
@@ -35,6 +32,8 @@ public sealed class Drawing
     struct Finished { public int FirstPath, PathCount; public float X1, Y1, X2, Y2; }
 
     readonly List<uint> fills = new();
+    // the complex fill of each fill style (FillStyleType::pFill), null for a solid one
+    readonly List<ComplexFill> fillComplex = new();
     readonly List<StrokeStyle> strokes = new();
     readonly List<PathData> paths = new();
     readonly List<EdgeData> edges = new();
@@ -55,6 +54,8 @@ public sealed class Drawing
     public IReadOnlyList<PathData> Paths => paths;
     public IReadOnlyList<EdgeData> Edges => edges;
     public IReadOnlyList<uint> FillStyles => fills;
+    /// <summary>The gradient or bitmap of each fill style, null for a solid colour.</summary>
+    public IReadOnlyList<ComplexFill> FillComplex => fillComplex;
     public IReadOnlyList<StrokeStyle> StrokeStyles => strokes;
 
     bool IsEmpty => paths.Count == openPath;
@@ -69,7 +70,7 @@ public sealed class Drawing
     /// <summary>DrawingContext::Clear @0x1425feb50.</summary>
     public void Clear()
     {
-        fills.Clear(); strokes.Clear(); paths.Clear(); edges.Clear(); finished.Clear();
+        fills.Clear(); fillComplex.Clear(); strokes.Clear(); paths.Clear(); edges.Clear(); finished.Clear();
         openPath = openStroke = 0;
         states = NewShapeFlag;
         ex = ey = 0;
@@ -90,7 +91,7 @@ public sealed class Drawing
     }
 
     /// <summary>DrawingContext::BeginFill @0x1425fe860.</summary>
-    void BeginFill()
+    public void BeginFill()
     {
         if ((states & NeedClosePath) != 0) EndFill();
         states |= NeedClosePath | FreshFillStyle;
@@ -101,19 +102,60 @@ public sealed class Drawing
     {
         fillColor = argb;
         fills.Add(argb);
+        fillComplex.Add(null);
         fillStyle0 = fills.Count;
         fillStyle1 = 0;
         BeginFill();
     }
 
-    /// <summary>A gradient or bitmap fill: SetNewFill @0x142600550 (mFillStyle colour 0) with the complex fill on the
-    /// new style, then BeginFill. The style draws <paramref name="drawnAs"/> (STILL-OPEN placeholder).</summary>
-    public void BeginComplexFill(uint drawnAs)
+    // SetNewFill @0x142600550: a new fill style of colour 0 (mFillStyle), its index
+    int SetNewFill()
     {
         fillColor = 0;
-        fills.Add(drawnAs);
+        fills.Add(0);
+        fillComplex.Add(null);
         fillStyle0 = fills.Count;
         fillStyle1 = 0;
+        return fillStyle0;
+    }
+
+    /// <summary>DrawingContext::CreateNewComplexFill @0x1425feff0: a new fill style holding a new complex fill (the
+    /// caller fills it in and begins the fill).</summary>
+    public ComplexFill CreateNewComplexFill()
+    {
+        int idx = SetNewFill();
+        var cf = new ComplexFill();
+        fillComplex[idx - 1] = cf;
+        return cf;
+    }
+
+    /// <summary>DrawingContext::CreateLineComplexFill @0x1425fee30: the line style (a new entry unless it was just set)
+    /// takes a new complex fill.</summary>
+    public ComplexFill CreateLineComplexFill()
+    {
+        if ((states & FreshLineStyle) == 0)
+        {
+            strokes.Add(lineStyle);
+            strokeStyle = strokes.Count;
+        }
+        var cf = new ComplexFill();
+        var ls = strokes[strokeStyle - 1];
+        ls.Fill = cf;
+        strokes[strokeStyle - 1] = ls;
+        return cf;
+    }
+
+    /// <summary>
+    /// DrawingContext::BeginBitmapFill @0x1425fe480: a new fill style drawing <paramref name="image"/> through the inverse
+    /// of the matrix scaled to twips (sx shx tx / shy sy ty in pixels), repeated or clamped, filtered or point sampled.
+    /// </summary>
+    public void BeginBitmapFill(AsBitmapData image, bool repeat, bool smooth, float sx, float shx, float tx, float shy, float sy, float ty)
+    {
+        int idx = SetNewFill();
+        var cf = new ComplexFill { Image = image, Repeat = repeat, Smooth = smooth };
+        // m.AppendScaling(20) scales the translation too; ImageMatrix = m.GetInverse()
+        (cf.Sx, cf.Shx, cf.Tx, cf.Shy, cf.Sy, cf.Ty) = ComplexFill.Inverse(sx * 20, shx * 20, tx * 20, shy * 20, sy * 20, ty * 20);
+        fillComplex[idx - 1] = cf;
         BeginFill();
     }
 
@@ -150,6 +192,7 @@ public sealed class Drawing
     {
         if (strokes.Count == openStroke || strokeStyle == 0) return false;
         var ls = strokes[strokeStyle - 1];
+        if (ls.Fill != null) return false;
         return ls.Argb == argb && Twip(ls.Width * 20) == Twip(width * 20)
             && ls.Flags == ((hinting ? 1u : 0u) | scaling | caps | joins) && Twip(ls.Miter * 20) == Twip(miter * 20);
     }
@@ -246,7 +289,9 @@ public sealed class Drawing
         openStroke = strokes.Count;
         if (fill0 != 0)
         {
+            // mFillStyle: a complex fill goes on as colour 0 without its gradient or bitmap
             fills.Add(fillColor);
+            fillComplex.Add(null);
             fillStyle0 = fills.Count;
             BeginFill();
         }
@@ -263,6 +308,7 @@ public sealed class Drawing
     public void CopyFrom(Drawing o)
     {
         fills.Clear(); fills.AddRange(o.fills);
+        fillComplex.Clear(); fillComplex.AddRange(o.fillComplex);
         strokes.Clear(); strokes.AddRange(o.strokes);
         paths.Clear(); paths.AddRange(o.paths);
         edges.Clear(); edges.AddRange(o.edges);
@@ -491,15 +537,30 @@ public sealed class Drawing
     internal int FinishedCount => finished.Count;
     internal (int First, int Count) FinishedPaths(int i) => (finished[i].FirstPath, finished[i].PathCount);
 
+    static void DescribeFill(System.Text.StringBuilder sb, ComplexFill cf)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        if (cf.Gradient is { } g)
+        {
+            sb.Append('[').Append(g.Type).Append(g.LinearRGB ? " linearRGB" : "");
+            if (g.Type == GradientType.FocalPoint) sb.Append(" focal ").Append(g.FocalRatio.ToString("0.###", inv));
+            for (int i = 0; i < g.RecordCount; i++) sb.Append(' ').Append(g.Ratios[i]).Append(':').Append(g.Colors[i].ToString("x8"));
+        }
+        else sb.Append("[bitmap").Append(cf.Repeat ? " repeat" : "").Append(cf.Smooth ? " smooth" : "");
+        sb.Append(" m ").AppendJoin(' ', new[] { cf.Sx, cf.Shx, cf.Tx, cf.Shy, cf.Sy, cf.Ty }.Select(v => v.ToString("0.#######", inv))).Append(']');
+    }
+
     /// <summary>A text form of the recorded paths (twips), for tests and sync checks.</summary>
     public string Describe()
     {
         var sb = new System.Text.StringBuilder();
         foreach (var p in paths)
         {
-            sb.Append(p.NewLayer ? "| " : "").Append("f").Append(p.Fill0 == 0 ? "-" : fills[p.Fill0 - 1].ToString("x8"))
-              .Append(" s").Append(p.Stroke == 0 ? "-" : $"{strokes[p.Stroke - 1].Argb:x8}/{strokes[p.Stroke - 1].Width:0.##}")
-              .Append(" M").Append(p.StartX).Append(',').Append(p.StartY);
+            sb.Append(p.NewLayer ? "| " : "").Append("f").Append(p.Fill0 == 0 ? "-" : fills[p.Fill0 - 1].ToString("x8"));
+            if (p.Fill0 != 0 && fillComplex[p.Fill0 - 1] is { } cf) DescribeFill(sb, cf);
+            sb.Append(" s").Append(p.Stroke == 0 ? "-" : $"{strokes[p.Stroke - 1].Argb:x8}/{strokes[p.Stroke - 1].Width:0.##}");
+            if (p.Stroke != 0 && strokes[p.Stroke - 1].Fill is { } sf) DescribeFill(sb, sf);
+            sb.Append(" M").Append(p.StartX).Append(',').Append(p.StartY);
             for (int e = p.FirstEdge; e < p.FirstEdge + p.EdgeCount; e++)
             {
                 var d = edges[e];
@@ -519,7 +580,12 @@ public sealed class DrawingMesh
     public struct Part
     {
         public bool Stroke;
+        /// <summary>The style's colour (0 for a gradient or bitmap one).</summary>
         public uint Argb;
+        /// <summary>The style's gradient or bitmap, null for a solid colour.</summary>
+        public ComplexFill Fill;
+        /// <summary>Anything to draw: a complex fill, or a colour with alpha.</summary>
+        public readonly bool Drawn => Fill != null || (Argb >> 24) != 0;
         /// <summary>The stroke width in pixels (the client's hairline width below a pixel).</summary>
         public float Width;
         public int First, Count;
@@ -568,7 +634,7 @@ static class MeshBuilder
                     int start = pts.Count / 2;
                     Tessellate(segs, pts);
                     if (pts.Count / 2 > start)
-                        parts.Add(new DrawingMesh.Part { Argb = d.FillStyles[style - 1], First = start, Count = pts.Count / 2 - start });
+                        parts.Add(new DrawingMesh.Part { Argb = d.FillStyles[style - 1], Fill = d.FillComplex[style - 1], First = start, Count = pts.Count / 2 - start });
                 }
                 // then each stroke style, a polyline per path
                 for (int i = a; i < b; i++)
@@ -583,7 +649,7 @@ static class MeshBuilder
                         Flatten(d, paths[j], line);
                         int start = pts.Count / 2;
                         foreach (var v in line) pts.Add(v / 20f);
-                        parts.Add(new DrawingMesh.Part { Stroke = true, Argb = ss.Argb, Width = ss.Width / 20f, First = start, Count = line.Count / 2 });
+                        parts.Add(new DrawingMesh.Part { Stroke = true, Argb = ss.Argb, Fill = ss.Fill, Width = ss.Width / 20f, First = start, Count = line.Count / 2 });
                     }
                 }
                 a = b;

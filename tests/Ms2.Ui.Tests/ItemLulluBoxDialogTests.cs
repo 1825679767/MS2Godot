@@ -81,10 +81,13 @@ public class ItemLulluBoxDialogTests
         public readonly List<MessageBoxData> Shown = new();
         public readonly List<string> Sounds = new();
         public readonly List<int> ShopTabs = new();
+        public readonly List<string> Pages = new();
 
-        public Rig(int itemId)
+        public Rig(int itemId, bool webGuideFeature = false)
         {
             Model = new UiModel(GameTables.Shared(packs, "en")) { HasLocalPlayer = true };
+            if (webGuideFeature) Model.Features.Add(UiController.WebGuideFeature);
+            Model.OpenWebPage = Pages.Add;
             Data = Model.Tables.Items.Get(itemId);
             KeyTag = ItemTags.ByName(Data.FunctionXmlString("keyItemTag"));
             BoxTag = ItemTags.ByName(Data.FunctionXmlString("boxItemTag"));
@@ -111,6 +114,30 @@ public class ItemLulluBoxDialogTests
         public void SetSkip(bool on) => Host.Set(Host.Child("m_isSkipEffect"), "selected", on);
         public void SetAutoPay(bool on) => Host.Set(Host.Child("m_autoPayBox"), "selected", on);
         public bool AutoPay => Rt.ToBoolean(Host.Get(Host.Child("m_autoPayBox"), "selected"));
+    }
+
+    /// <summary>
+    /// FUN_1419260d0("m_webGuideButton", 0) (uiitemlulluboxdialog.cpp:175, UIDialog::BindWebGuideButton uidialog.cpp:1005): the button shows
+    /// with feature 0x5f on and a WebGuide.xml row named "ItemLulluBoxDialog" (the GMS2 table has one, the KMS table none), else it is
+    /// hidden; its click navigates the web browser to the row's page. Without the feature it is hidden whatever the table has.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonFollowsTheWebGuideTableRow()
+    {
+        int id = FirstLullu(ItemLulluBoxDialogController.BoxFunction);
+        string url = new Rig(id).Model.Tables.WebGuides.Find("ItemLulluBoxDialog");
+        TestContext.Out.WriteLine($"{DataSets.Name}: row {(url == null ? "none" : url)}");
+
+        var off = new Rig(id);
+        Assert.That(Rt.ToBoolean(off.Host.Get(off.Host.Child("m_webGuideButton"), "visible")), Is.False, "feature 0x5f off");
+
+        var r = new Rig(id, webGuideFeature: true);
+        var button = r.Host.Child("m_webGuideButton");
+        Assert.That(Rt.ToBoolean(r.Host.Get(button, "visible")), Is.EqualTo(url != null), "shown with a row");
+        if (url == null) return;
+        r.Host.Invoke(button, "dispatchEvent", r.Host.RT.Construct(r.Host.RT.GetClass("scaleform.clik.events.ButtonEvent"), new object[] { "buttonClick" }));
+        Assert.That(r.Pages, Is.EqualTo(new[] { url }), "the click opens the row's page in the web browser");
     }
 
     static int FirstLullu(string function, bool needPrice = false)

@@ -289,3 +289,12 @@ public sealed record FurnishingDestroyRequest(long Uid) : IOutPacket {
     public Outbound Op => Outbound.FurnishingStorage;
     public void Write(ByteWriter w) { w.WriteByte(6); w.WriteLong(Uid); }
 }
+
+/// <summary>UIPopUpMenu::RequestHomeActionMode1/3/2 (uipartydialog.cpp:3446-3479, @0x141a86d20/@0x141a86db0/@0x141a86e40), the own
+/// home's visitor actions: HomeAction u8 mode (1, 3 or 2) and the target's name.</summary>
+public sealed record HomeActionVisitorRequest(byte Mode, string Name) : IOutPacket
+{
+    public const byte Smite = 1, Kick = 2, Revive = 3;
+    public Outbound Op => Outbound.HomeAction;
+    public void Write(ByteWriter w) { w.WriteByte(Mode); w.WriteUnicodeString(Name ?? ""); }
+}

@@ -14,7 +14,7 @@ public class NpcBakeFormTests
 {
     /// <summary>The AnimBake.Version the pinned hash was taken at, and the hash of <see cref="BakeCode"/>.</summary>
     const int PinnedVersion = 5;
-    const string PinnedHash = "35ab4b0f22317830";
+    const string PinnedHash = "f89316debc8150ba";
 
     /// <summary>The files the bake's output comes from (under the repository root): the marked regions of AnimBake and of
     /// ModelBuilder (its sampling helpers; the rest of that file changes for other reasons), whole files for the rest: the
@@ -23,6 +23,7 @@ public class NpcBakeFormTests
     {
         "game/scripts/BoneTrackCodec.cs",
         "src/Ms2.Formats/Model/KfAnimation.cs",
+        "src/Ms2.Formats/Model/KfRead.cs",
         "src/Ms2.Formats/Model/KfmFile.cs",
         "src/Ms2.Formats/Model/KfCycle.cs",
         "src/Ms2.Formats/Model/SkinJointMap.cs",

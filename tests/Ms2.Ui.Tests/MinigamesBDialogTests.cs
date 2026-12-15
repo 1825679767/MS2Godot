@@ -504,7 +504,7 @@ public class MinigamesBDialogTests
 
         // Close and unload the dialog BEFORE cli.Update() and the remaining replies arrive
         c.CloseAtOnce();
-        c.OnUnload();
+        c.RunUnload();
         h.Unload();
         Assert.That(sent, Has.Count.EqualTo(1), "the first open asks for the region (mode 9)");
         c.OnPlayArcade(new PlayArcadeMessage(PlayArcadeMessage.Ranking, 0, 0, null, 0, 0, 0, 0, 0, 4,

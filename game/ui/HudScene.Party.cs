@@ -347,6 +347,9 @@ public partial class HudScene
         popupMenu.OpenForPartySlot(x, y, characterId, hudModel.Player);
     }
 
+    /// <summary>The popup menu movie's model, made over the HUD's local player (<see cref="NewModel"/>).</summary>
+    UiModel popupMenuModel;
+
     /// <summary>The popup menu (UIPopUpMenu, 0x4e39), its movie loaded on first use and kept, with the books it reads set
     /// for this open (the field, the trade and buddy managers, the own guild).</summary>
     PopupMenuController EnsurePopupMenu()
@@ -366,6 +369,9 @@ public partial class HudScene
                 FieldUserByName = live != null ? live.OtherUserInFieldByName : _ => null,
                 // PCBase::IsDead; read per open, the menu outlives a session. Offline (null): the fixture's health stands in
                 LocalPlayerDead = () => Ms2Godot.Net.LiveSession.Instance?.Me.Dead,
+                // FUN_1418fd280: the house owner of the last LoadUgcMap is the own account; read per open
+                InOwnHome = () => Ms2Godot.Net.LiveSession.Instance?.OwnsHome ?? false,
+                GroupMessenger = () => groupBrowser,                              // Unk_PmMdState::m_50 (0x1f6)
             };
             c.Send = PartySend;
             // FUN_141a83ed0: the buddy and block items' UIMsg to UICommunityQueryDialog (0x4e4e)'s OnMessage
@@ -394,10 +400,11 @@ public partial class HudScene
             {
                 // UIPopUpMenu::ReportUser (@0x141a85760, uipartydialog.cpp:3285-3368): cases 0 char, 1 chat, 2 poster, 7 pet
                 if (id == PopupMenuController.Report && popupMenu?.BuildReport() is { } rep) OpenReport(rep);
-                else GD.Print($"popup menu: item {id} ({menuModel.Tables.PopupMenuName(id)}) for {t?.Name}: its handler is not ported");
+                else GD.Print($"popup menu: item {id} ({popupMenuModel.Tables.PopupMenuName(id)}) for {t?.Name}: its handler is not ported");
             };
             if (popupLayer == null) AddChild(popupLayer = new CanvasLayer { Layer = 11 });
-            var m = new MovieDialog(assets, c, menuModel ??= NewModel(), ScreenMode.PixelSize(GetWindow()));
+            // over the HUD's local player: SendRequestHome (Invite to My Home, FUN_1418fd580) sends only with GetLocalPlayer set
+            var m = new MovieDialog(assets, c, popupMenuModel = NewModel(hudModel), ScreenMode.PixelSize(GetWindow()));
             popupMenu = c; popupMovie = m;
             popupLayer.AddChild(m);
         }

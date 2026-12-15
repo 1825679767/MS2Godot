@@ -29,23 +29,26 @@ namespace Ms2.Ui;
 /// Rotation (<see cref="Entry.Offset"/>, <see cref="Entry.Turn"/>), and the body goes (<see cref="DebrisReleased"/>) when it
 /// sleeps, 3 s after the cast, or with its vibrator.</para>
 /// The debris shape's groupsMask (the counter mod 8 into DAT_1439f7040's eight masks) filters nothing: the client sets no group
-/// pair flag or filter equation, so the PhysX scene's default filter lets every pair collide (see
-/// <see cref="Skills.NpcDeathPush.BoxMask"/>). The host's body meets what the player's down ray meets and the npc push boxes
-/// (<see cref="DebrisMask"/>). STILL-OPEN: the rest of that default, debris against debris, the controllers' capsules and
-/// the broken object's own collider (group 5 on a break, which the box starts inside), is not ported.
-/// The GeneratePhysX box the return makes again (FUN_1410c5570), the Transparency
-/// flag (0x9004569a) a break clears, the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5), the
-/// model swap of the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6).
+/// pair flag or filter equation, so the PhysX scene's default filter lets every pair collide (<see cref="DebrisMask"/>).
+/// The broken object's own collision before the box flies (MakePhysxActor :343-350): its actors go to group 5 (unless
+/// DisableCollision), then CubeMapInformationService::RemovePhysXActor (cubemapinformationservice_3.cpp:1354) takes its
+/// GeneratePhysX box out of the scene, whatever DisableCollision says (<see cref="ActorRemoved"/>), so that box is not left
+/// around the debris; a NIF prop's actors stay in group 5 and the debris meets them like any other group. The return and
+/// RestoreRestPose make the box again (FUN_1410c5570, :283 and :481) before its group 0 (<see cref="ActorMade"/>).
+/// STILL-OPEN: the motion's material effect (the motion's zone map keyed by materialTag 0x82e054a5) and the model swap of
+/// the cast's model name (FUN_1411cddc0 and FUN_141bc9560: NifAsset 0x770e5fc6).
 /// </summary>
 public sealed class FieldVibrates
 {
     /// <summary>The model every vibrate object has: net hash 0x2a95a20 (worldservice_1.cpp:6822).</summary>
     public const string Model = "MS2Vibrate";
 
-    /// <summary>The groups a debris body (group 10, entityvibrator.cpp:418) meets: the player's down ray's (0x389: 0, 3, 7, 8, 9)
-    /// and the npc push boxes' (group 6): the scene's default filter collides both ways, so a corpse box nudges the debris as
-    /// the debris stops it (<see cref="Skills.NpcDeathPush.BoxMask"/>).</summary>
-    public const uint DebrisMask = 0x389u | 1u << Skills.NpcDeathPush.BoxGroup;
+    /// <summary>The groups a debris body (group 10, entityvibrator.cpp:418) meets: every group, as the scene's default filter
+    /// has it (<see cref="Skills.NpcDeathPush.BoxMask"/>): the field groups, the other debris (10), the npc push boxes (6), the
+    /// broken and dead (5) and the controllers' kinematic capsules (2 the pc's, 4 an npc's). A capsule pushes the debris and is
+    /// not pushed back (kinematic against dynamic); a controller's move does not stop on it (no active group holds 10:
+    /// MoveConfig.PcGroups, NpcDeathPush.SweepStops).</summary>
+    public const uint DebrisMask = Skills.NpcDeathPush.BoxMask;
 
     /// <summary>One registered object: the m_5e8 key and entity, and its m_420 tag box.</summary>
     public sealed class Entry
@@ -66,6 +69,9 @@ public sealed class FieldVibrates
         /// <summary>The entity's turn while a debris body flies it (the vibrator's SetRotation of the body's pose, FUN_1411cd0c0),
         /// in the field's frame; null: its rest Rotation.</summary>
         public Quaternion? Turn { get; internal set; }
+        /// <summary>Transparency (0x9004569a) as set on the entity now: the map's value at the attach, then the vibrator's writes
+        /// (a cube entity's write also goes with its cube, <see cref="CubeCellMap.SetTransparency"/>).</summary>
+        internal bool TransparencyNow;
 
         Skills.HitBox? box;
 
@@ -143,7 +149,7 @@ public sealed class FieldVibrates
             disableCollision = e.Bool("DisableCollision");
             resetTimer = (int)e.Number("resetTimer");
             brokenTick = (int)e.Number("brokenTick");
-            transparency = e.Bool("Transparency");
+            transparency = owner.Transparency(entry);   // GetPropertyValue(0x9004569a): the value set now, :544
             forceScale = e.Get("brokenForceScale") != null ? (float)e.Number("brokenForceScale") : 1.0f;   // 0x80448caa, :518
         }
 
@@ -167,6 +173,7 @@ public sealed class FieldVibrates
             {
                 Broken = true;
                 owner.CellCleared?.Invoke(Entry);   // the height index's FUN_1410b25a0 at m_ac's cell (:162-167)
+                if (transparency) owner.SetTransparency(Entry, false);   // SetCachedBoolProperty(0x9004569a, false), :168-171
             }
             else start = now;
             if (Broken) MakeDebris(brokenForce, hit);
@@ -191,6 +198,7 @@ public sealed class FieldVibrates
             float? scene = owner.SceneGravity == null ? DefaultSceneGravity : owner.SceneGravity();
             if (scene is not float gravity) return;   // no NxScene, :341
             if (!disableCollision) owner.CollisionSet?.Invoke(Entry, false);   // :343-347
+            owner.ActorRemoved?.Invoke(Entry);                                 // RemovePhysXActor, :348-350
             float scale = 1.5f;
             if (brokenForce != 0.0f) scale = brokenForce;
             if (0.0f < forceScale) scale *= forceScale;
@@ -248,6 +256,7 @@ public sealed class FieldVibrates
         {
             if (!disableCollision) owner.CollisionSet?.Invoke(Entry, false);
             owner.Faded?.Invoke(Entry, false, 0.1f);
+            if (transparency) owner.SetTransparency(Entry, true);   // SetCachedBoolProperty(0x9004569a, m_ab), :584-586
             Broken = true;
             held = true;
             owner.CellCleared?.Invoke(Entry);   // FUN_1410b25a0 at m_ac's cell (:590-593)
@@ -260,12 +269,14 @@ public sealed class FieldVibrates
             showAgain = true;
         }
 
-        /// <summary>RestoreRestPose (@0x1411cd3b0, :474): the rest position again; a broken object gets its collision back
-        /// (group 0).</summary>
+        /// <summary>RestoreRestPose (@0x1411cd3b0, :474): the rest position again; a broken object gets its GeneratePhysX box
+        /// made again (FUN_1410c5570, :481) and its collision back (group 0).</summary>
         internal void RestoreRestPose()
         {
             SetPose(Vector3.Zero, null);
-            if (Broken && !disableCollision) owner.CollisionSet?.Invoke(Entry, true);
+            if (!Broken) return;
+            owner.ActorMade?.Invoke(Entry);
+            if (!disableCollision) owner.CollisionSet?.Invoke(Entry, true);
         }
 
         void SetOffset(Vector3 off) => SetPose(off, Entry.Turn);
@@ -309,6 +320,7 @@ public sealed class FieldVibrates
                         {
                             owner.Faded?.Invoke(Entry, true, 0f);
                             showAgain = false;
+                            if (transparency) owner.SetTransparency(Entry, true);   // SetCachedBoolProperty(0x9004569a, m_ab), :262-264
                         }
                         SetPose(Entry.Offset, null);   // SetRotation(m_54), :266
                         dropStart = now;
@@ -323,6 +335,7 @@ public sealed class FieldVibrates
                     if (1.0f <= k)
                     {
                         SetPose(Vector3.Zero, null);
+                        owner.ActorMade?.Invoke(Entry);   // FUN_1410c5570, :281-284
                         if (!disableCollision) owner.CollisionSet?.Invoke(Entry, true);
                         owner.CellReturned?.Invoke(Entry);   // FindCubeByEntityRef, then FUN_1410b2510 at m_ac's cell (:291-295)
                         return false;
@@ -372,6 +385,13 @@ public sealed class FieldVibrates
     /// <summary>The return ended (Update, :291-295): the height index gets the rest position's cell back when the entity is a
     /// cube (FindCubeByEntityRef, then FUN_1410b2510; see <see cref="RainCubeHeights.VibrateReturned"/>).</summary>
     public Action<Entry> CellReturned;
+    /// <summary>A break (MakePhysxActor :348-350): CubeMapInformationService::RemovePhysXActor takes the entity's GeneratePhysX box
+    /// out of the scene (only a GeneratePhysX entity has one; its NIF gets no PhysX prop).</summary>
+    public Action<Entry> ActorRemoved;
+    /// <summary>The return's end (Update :283) and RestoreRestPose (:481): FUN_1410c5570 makes the GeneratePhysX box again,
+    /// in group 9 (GeneratePhysX, cubemapinformationservice_3.cpp:4306-4343), when the entity has GeneratePhysX (0x38141815)
+    /// and its box is not there.</summary>
+    public Action<Entry> ActorMade;
     /// <summary>A break's debris body (<see cref="Debris"/>); false: the host made none (the client without a PhysX scene).</summary>
     public Func<Entry, Debris, bool> DebrisMade;
     /// <summary>The entry's debris body as it is now; null: it has none.</summary>
@@ -389,6 +409,40 @@ public sealed class FieldVibrates
     public Func<float> Random01 = () => Random.Shared.NextSingle();
     /// <summary>GetRandomRange(2, 0): 0 or 1. Tests set it.</summary>
     public Func<int> RandomBit = () => Random.Shared.Next(2);
+
+    /// <summary>The field's cubes (CubeMapInformationService f98): a cube entity's Transparency goes with its cube. Unset or
+    /// null: no cubes.</summary>
+    public Func<CubeCellMap> Cells;
+
+    readonly Dictionary<FieldEntity, Entry> byEntity = new();
+
+    /// <summary>The entity's Transparency (0x9004569a) as GetPropertyValue reads it now, for BGTransparencyMgr's Apply
+    /// (bgtransparencymgr.cpp:499); null: not a registered vibrate object (its map value stands).</summary>
+    public bool? TransparencyOf(FieldEntity e) => e != null && byEntity.TryGetValue(e, out var entry) ? Transparency(entry) : null;
+
+    /// <summary>The entry's Transparency now: a cube entity's set on its cube (kept and restored across the cube's away
+    /// timer, <see cref="CubeCellMap.TransparencySet"/>), else the entry's.</summary>
+    internal bool Transparency(Entry e)
+    {
+        var cells = Cells?.Invoke();
+        if (cells != null && CubeKey(e, cells) is { } key && cells.TransparencySet(key) is { } set) return set;
+        return e.TransparencyNow;
+    }
+
+    /// <summary>The vibrator's SetCachedBoolProperty(0x9004569a) on its entity (entityvibrator.cpp:170, :263, :586).</summary>
+    internal void SetTransparency(Entry e, bool value)
+    {
+        e.TransparencyNow = value;
+        var cells = Cells?.Invoke();
+        if (cells != null && CubeKey(e, cells) is { } key) cells.SetTransparency(key, value);
+    }
+
+    static int? CubeKey(Entry e, CubeCellMap cells)
+    {
+        if (!RainCubeHeights.IsCubeEntity(e, cells)) return null;
+        var (x, y, z) = RainCubeHeights.Cell(e.Position);
+        return CubeCell.Key(x, y, z);
+    }
 
     public int Count => byName.Count;
     public int Running => running.Count;
@@ -447,9 +501,11 @@ public sealed class FieldVibrates
             {
                 Name = id.ToLowerInvariant(), Entity = e, Size = e.Vector("ShapeDimensions"), Position = e.Position,
                 Rotation = e.Vector("Rotation"), SkillPauseFeedback = e.Bool("SkillPauseControllFeedback"),
-                HitSound = (int)e.Number("SoundMaterial"),
+                HitSound = (int)e.Number("SoundMaterial"), TransparencyNow = e.Bool("Transparency"),
             };
+            if (byName.TryGetValue(entry.Name, out var was)) byEntity.Remove(was.Entity);
             byName[entry.Name] = entry;
+            byEntity[e] = entry;
         }
         sortedDirty = true;
         Holding = false;
@@ -474,6 +530,7 @@ public sealed class FieldVibrates
     public void Clear()
     {
         byName.Clear();
+        byEntity.Clear();
         foreach (var v in running.Values) v.ReleaseDebris();   // ~CEntityVibrator, :223
         running.Clear();
         sortedDirty = true;

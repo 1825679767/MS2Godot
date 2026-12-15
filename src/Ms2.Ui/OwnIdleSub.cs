@@ -56,7 +56,8 @@ public sealed class OwnIdleSub
     /// vfunc_8 off water: the battle stance (vfunc_65) resets the bore timer. In sub 1, out of the battle stance and with no
     /// cinematic (<paramref name="busy"/>: GFxSceneService::FUN_1422b9ea0, the cutscene / game cinematic sub scenes, or
     /// GFxManager::FUN_1422ae940, UICutSceneMovie's flag), an expired bore timer with the head not turned to a target
-    /// (<paramref name="looking"/>, CBoneRotateManager::IsLooking) picks a BORE entry
+    /// (<paramref name="looking"/>, CBoneRotateManager::IsLooking @0x140a35780, always 0 in the shipped client: its m_bEnabled
+    /// is never set and no look action is ever started) picks a BORE entry
     /// (FUN_141679120(0x27) = rand() % count, -1 for none) as sub index + 2, clamped to 2..5, and resets the timer; a timer
     /// not running then starts with BoreWaitingTick (m_delayBore +0xa00). Outside those the client's leave timer
     /// (vfunc_21's talk sub 6) is the only other path, and the own PC never starts it (no MyPC caller of vfunc_21), so it

@@ -111,7 +111,7 @@ public sealed class RankPvPDialogController : UiController, IMessageBoxListener,
     {
         base.OnLoadComplete();
         Click(Host.Child("m_closeButton"), "rank duel close", Close);
-        if (Host.Child("m_webGuideButton") is { } web) Host.SetVisible(web, false);   // FUN_1419260d0(name, 0)
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         registMenu = Host.Child("m_registMenu");
         statisticsMenu = Host.Child("m_statisticsMenu");
         shopButton = Host.Child("m_shopButton");

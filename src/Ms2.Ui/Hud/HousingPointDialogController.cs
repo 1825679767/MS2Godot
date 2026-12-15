@@ -68,7 +68,7 @@ public class HousingPointDialogController : HomeResizeDialogController
     /// RefreshList (then the item event listener, which the HUD's cube change hook stands for).</summary>
     protected override void AfterDialogLoad()
     {
-        if (Host?.Entity != null && Host.Child("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        if (Host?.Entity != null) BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         RefreshFoldButton();
         RefreshInfo();
         Refresh();

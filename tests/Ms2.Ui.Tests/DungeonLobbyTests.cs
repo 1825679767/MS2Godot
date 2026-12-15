@@ -29,14 +29,20 @@ public class DungeonLobbyTests
         return tables ??= GameTables.Shared(packs, "en");
     }
 
-    static DungeonLobbyController Open(int roomId, int size, out UiHost host)
+    static DungeonLobbyController Open(int roomId, int size, out UiHost host, bool guideRow = false)
     {
         var t = Tables();
+        var model = new UiModel(t);
+        if (guideRow)
+        {
+            model = new UiModel(GuideRows.Over(new GameTables(packs, "en"), "DungeonLobby"));
+            model.Features.Add(UiController.WebGuideFeature);
+        }
         var c = new DungeonLobbyController();
         c.OnRoomPacket(new DungeonWaiting(roomId, size));
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000, c.Libraries);
         p.StageW = 1920; p.StageH = 1080;
-        host = new UiHost(p, c, new UiModel(t));
+        host = new UiHost(p, c, model);
         Assert.That(host.Load(), Is.True, "load: " + string.Join("; ", rt.Errors) + " missing: " + string.Join("; ", rt.Missing.Keys));
         for (int i = 0; i < 5; i++) p.Tick();
         return c;
@@ -118,5 +124,22 @@ public class DungeonLobbyTests
         var normal = RoomOfGroup(g => g > 0 && g != 2 && g != 3);
         Open((int)normal.Id, 1, out var hn);
         Assert.That(Rt.ToBoolean(hn.Get(hn.Child("m_webGuideButton"), "visible")), Is.False);
+    }
+
+    /// <summary>UIDungeonLobby (uidungeonlobby.cpp:104-114) with a "DungeonLobby" WebGuide row and feature 0x5f on: the raid groups (2, 3)
+    /// move the shown button to the right of the title; every other group hides it (m_pWebGuideButton->vfunc_4(false), :113).</summary>
+    [Test]
+    [GameData]
+    public void TheWebGuideButtonShowsForARaidAndIsHiddenForEveryOtherGroup()
+    {
+        var raid = RoomOfGroup(g => g == 2 || g == 3);
+        Open((int)raid.Id, 1, out var hr, guideRow: true);
+        var web = hr.Child("m_webGuideButton");
+        Assert.That(Rt.ToBoolean(hr.Get(web, "visible")), Is.True, "a raid keeps the bound button");
+        Assert.That(Rt.ToNumber(hr.Get(web, "x")), Is.GreaterThan(Rt.ToNumber(hr.Get(hr.Child("m_title"), "x"))));
+
+        var normal = RoomOfGroup(g => g > 0 && g != 2 && g != 3);
+        Open((int)normal.Id, 1, out var hn, guideRow: true);
+        Assert.That(Rt.ToBoolean(hn.Get(hn.Child("m_webGuideButton"), "visible")), Is.False, "a normal group hides it");
     }
 }

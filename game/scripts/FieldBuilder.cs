@@ -32,7 +32,7 @@ public sealed partial class FieldBuilder
     /// <summary>Meta on a collision shape whose entity has a MapAttribute (0xde5dd580): the ground material that
     /// PCBase::UpdateGroundMaterial reads from the entity in the controller's hit report.</summary>
     public static readonly StringName GroundMeta = "ms2_ground";
-    const int GeneratedBoxGroup = 9;
+    public const int GeneratedBoxGroup = 9;
 
     readonly PackSet packs;
     readonly AssetIndex assets;

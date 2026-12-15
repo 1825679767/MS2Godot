@@ -104,6 +104,15 @@ public sealed partial class ProfileImageService : Node
         return gm;
     }
 
+    /// <summary>CUgcManager::DownloadGuildPoster (@0x1418851e0, ugcmanager_4.cpp:1835): the poster key's file into
+    /// <see cref="PosterDir"/> (from the guild mark host, the same UGC download host); <paramref name="done"/> gets whether it
+    /// is in, also at once when there is no service.</summary>
+    public static void FetchPoster(string key, string url, string name, Action<bool> done)
+    {
+        if (instance == null) { done(false); return; }
+        instance.Fetch(Marks.Host, PosterDir, key, url, name, posterTextures, done);
+    }
+
     static WeddingProfiles NewWedding()
     {
         var wp = new WeddingProfiles { Exists = name => name.Length > 0 && FileAccess.FileExists(WeddingDir + name) };
