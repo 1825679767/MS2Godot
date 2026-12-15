@@ -65,6 +65,8 @@ public sealed partial class TriggerFade : Node
     {
         public FieldBuilder.FadeDraw Draw; public MultiMeshInstance3D Node; public ShaderMaterial Mat; public ModelMesh Model;
         public MeshInstance3D Prop; public Material Was;
+        /// <summary>The copy's transform as last written (one-instance copies are never read back).</summary>
+        public Transform3D Xf;
         /// <summary><see cref="Was"/> is a camera fade's shell (world/FieldFade).</summary>
         public bool WasShell;
 
@@ -173,14 +175,30 @@ public sealed partial class TriggerFade : Node
     /// </summary>
     public void Moved(int id, Target t)
     {
+        foreach (var (mm, i, xf) in t.All) Place(id, t, mm, i, xf);
+    }
+
+    /// <summary>
+    /// One of the target's instances drawn at <paramref name="xf"/> (a vibrate object's pose, world/FieldVibrateDraws, whose
+    /// <see cref="Target.All"/> stays the rest): a running fade's copy of it goes there while the instance stays hidden, else
+    /// the instance goes there when the target is shown.
+    /// </summary>
+    public void Place(int id, Target t, MultiMesh mm, int index, Transform3D xf)
+    {
+        var copy = CopyOf(id, mm, index);
+        if (copy != null) { copy.Xf = xf; copy.Node.Multimesh.SetInstanceTransform(0, xf); }
+        InstanceRows.SetTransform(mm, index, t.Shown && copy == null ? xf : new Transform3D(Zero, xf.Origin));
+    }
+
+    /// <summary>Where a running fade draws its copy of the instance (null: no fade copies it).</summary>
+    public Transform3D? CopyAt(int id, MultiMesh mm, int index) => CopyOf(id, mm, index)?.Xf;
+
+    Part CopyOf(int id, MultiMesh mm, int index)
+    {
         Run run = showers.TryGetValue(id, out var a) ? a : hiders.TryGetValue(id, out var b) ? b : null;
-        foreach (var (mm, i, xf) in t.All)
-        {
-            Part copy = null;
-            if (run != null) foreach (var p in run.Parts) if (p.Draw != null && p.Draw.Mm == mm && p.Draw.Index == i) { copy = p; break; }
-            if (copy != null) copy.Node.Multimesh.SetInstanceTransform(0, xf);
-            InstanceRows.SetTransform(mm, i, t.Shown && copy == null ? xf : new Transform3D(Zero, xf.Origin));
-        }
+        if (run == null) return null;
+        foreach (var p in run.Parts) if (p.Draw != null && p.Draw.Mm == mm && p.Draw.Index == index) return p;
+        return null;
     }
 
     /// <summary>Drops any fade of the object and shows or hides it at once (a breakable's state change, world/FieldBreakables).</summary>
@@ -211,7 +229,7 @@ public sealed partial class TriggerFade : Node
             d.Parent.AddChild(node, forceReadableName: true);   // the name stays findable beside its siblings
             InstanceRows.SetTransform(d.Mm, d.Index, new Transform3D(Zero, xf.Origin));
             Switched?.Invoke(d.Mm, d.Index);
-            var part = new Part { Draw = d, Node = node, Mat = mat, Model = d.Mesh };
+            var part = new Part { Draw = d, Node = node, Mat = mat, Model = d.Mesh, Xf = xf };
             run.Parts.Add(part);
         }
         if (run.Target.Props != null) BeginProp(run);

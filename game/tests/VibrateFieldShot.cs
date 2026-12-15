@@ -20,6 +20,8 @@ namespace Ms2Godot.Tests;
 ///   _3_settled). Every debris body is released, no capsule moves, and no debris ends inside a capsule;
 /// - the field load: every breakable object within 1500 of the cluster broken in one frame; the model's Update median ms and
 ///   bytes per frame (the debris pose reads included) and the physics frame's median ms while they fly are printed;
+/// - the return fade: a broken object with a resetTimer fades out where its flight left it: each fade copy at the object's
+///   pose, the instance hidden under it (vibrate_7_return_fade);
 /// - the fade: a breakable Transparency object the camera fades at rest (vibrate_4_fade_rest), broken by a cast (not faded,
 ///   vibrate_5_fade_broken), and back after its brokenTick and resetTimer (faded again, vibrate_6_fade_back).
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when all hold, else 1.
@@ -223,6 +225,66 @@ public partial class VibrateFieldShot : Node3D
         long per = n > 0 ? bytes / n : 0;
         GD.Print($"vibrate field shot: load on {xblock}: {load.Count} broken in one frame, {loadFlying} flew, released after {n} frames; "
             + $"Update median {Median(ms):0.###} ms {per} B/frame ({(loadFlying > 0 ? per / loadFlying : 0)} B a body), physics frame median {Median(physics):0.###} ms");
+
+        // the return fade (Update, entityvibrator.cpp:247-252): a broken object with a resetTimer fades out after its brokenTick
+        // where its flight left it (ReleaseActor, :430-440, frees only the actor), so the fade's copies of its instances start
+        // at its pose, not at its rest, and the instances stay hidden under them
+        clock += 60_000;
+        model.Update(Now());
+        var returning = solid.Where(x => !cluster.Contains(x) && !load.Contains(x) && x.Entity.Number("resetTimer") > 0
+                && fb.VibrateFadeDraws.TryGetValue(x.Entity, out var l) && l.Count > 0)
+            .OrderBy(x => Apart(x, hub)).FirstOrDefault();
+        if (returning == null) fails.Add($"return fade: no breakable object with a resetTimer and fade draws on {xblock}");
+        else
+        {
+            var fadeDraws = fb.VibrateFadeDraws[returning.Entity];
+            var rest = fadeDraws.Select(d => InstanceRows.Transform(d.Mm, d.Index)).ToList();
+            var inner = model.Faded;
+            string seen = null;
+            Vector3 at = default;
+            model.Faded = (entry, show, seconds) =>
+            {
+                inner(entry, show, seconds);
+                if (entry != returning || show || seen != null) return;
+                var m = FieldVibrateDraws.Motion(entry);
+                var bad = new List<string>();
+                for (int k = 0; k < fadeDraws.Count; k++)
+                {
+                    var d = fadeDraws[k];
+                    var copy = draws.FadeCopyAt(entry.Entity, d.Mm, d.Index);
+                    var want = m * rest[k];
+                    if (copy is not { } c) bad.Add($"draw {k}: no fade copy");
+                    else if (!c.Origin.IsEqualApprox(want.Origin) || !c.Basis.IsEqualApprox(want.Basis)) bad.Add($"draw {k}: copy at {c.Origin}, want {want.Origin} (rest {rest[k].Origin})");
+                    if (InstanceRows.Transform(d.Mm, d.Index).Basis.Determinant() != 0) bad.Add($"draw {k}: the instance draws under its copy");
+                    if (k == 0) at = d.Parent.GlobalTransform * want.Origin;
+                }
+                var o = entry.Offset;
+                seen = $"offset ({o.X:0}, {o.Y:0}, {o.Z:0}), turned {entry.Turn != null}, {fadeDraws.Count} draws"
+                    + (bad.Count == 0 ? ", every copy at the pose" : ": " + string.Join("; ", bad));
+                if (bad.Count > 0) fails.Add($"return fade: {returning.Name}: {string.Join("; ", bad)}");
+                if (o.Length() < 1 && entry.Turn == null) fails.Add($"return fade: {returning.Name} did not move before its fade");
+            };
+            var rp = returning.Position;
+            var cast = model.Apply(Cast(returning.Name, serial++, new Vec3(rp.X - 100, rp.Y, rp.Z)), 1_000_000, Now());
+            uint start = Now();
+            await Drive(200);
+            if (seen == null)
+            {
+                clock = start + returning.Entity.Number("brokenTick") + 1;
+                model.Update(Now());
+            }
+            if (seen != null)
+            {
+                var up = new Vector3(0, 1, 1).Normalized();
+                cam.LookAtFromPosition(at + up * 900, at, Vector3.Up);
+                await Frames(1);
+                Shot("vibrate_7_return_fade.png");
+            }
+            model.Faded = inner;
+            GD.Print($"vibrate field shot: return fade on {xblock}: {returning.Name} ({returning.Entity.ModelName}): {cast}, {seen ?? "no fade"}");
+            if (cast != FieldVibrates.Outcome.Broke || seen == null) fails.Add($"return fade: {returning.Name}: cast {cast}, fade seen {seen != null}");
+            await Drive(30);
+        }
 
         // the fade: a breakable Transparency object, aimed at as the fade check aims
         clock += 60_000;
