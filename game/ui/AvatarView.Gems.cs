@@ -67,7 +67,8 @@ public sealed partial class AvatarView
     /// <item>8, FUN_1409f6950 (avatarpc.cpp:1037-1068): SetEnabled(true) and StateFishing (0x2d) with the gem's rod. vfunc_4
     /// (statefishingdata.cpp:201-222) takes the worn fishing gem's data id, else the state data's rod (FUN_140ddb620, :443-461),
     /// and EquipRod (:464-539): no rod row ends the state (vfunc_59(1): the idle); else the rod item put on as a Variant 3
-    /// item (an AvatarPC, class 0x6200044) in the right hand, the row's chair nif hung on the avatar (AvatarPC::AddExternalNode)
+    /// item (an AvatarPC, class 0x6200044) in the right hand (data whose rod items name no preset: the row's itemCode, <see
+    /// cref="Net.HeldTool"/>), the row's chair nif hung on the avatar (AvatarPC::AddExternalNode)
     /// and its chair effect played on the avatar. The sequence (vfunc_9, :385-413) is Fishing_Start_A, then at its end
     /// Fishing_Idle_A (EndOfSequence for a ClonePC, :305-350). The guide is made only while IsFishing (the own player's), never
     /// on the avatar.</item>
@@ -82,9 +83,10 @@ public sealed partial class AvatarView
         if (copy == null || anim == null || kind is not (TombGems.GemType or FishingRods.GemType or SwimGems.GemType)) return;
         if (gemKind == kind && gemItem == itemId && gemData == dataId) return;
         DropGem(true);
-        // the state change leaves the action the avatar played (the instrument state's exit, the emotion)
-        instrument.Exit(); instrumentFx.Drop(); DropInstrumentModels(true);
+        // the state change leaves the action the avatar played (the instrument state's exit, the emotion, the ride or glide)
+        LeaveInstrument();
         emotion = null;
+        EndItemActions();
         var t = GemTablesOf(packs);
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         gemKind = kind; gemItem = itemId; gemData = dataId;
@@ -118,9 +120,11 @@ public sealed partial class AvatarView
     {
         var rod = t.Rods.FindForGem(GemRowId);
         if (rod == null) { IdleBody(); gemKind = 0; return; }   // EquipRod's vfunc_59(1)
-        if (dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
-                new Ms2.Net.Packets.EquipItem { Id = rod.Code, Slot = Ms2.Net.Packets.EquipSlot.RH, Amount = 1, Variant = 3 }))
-            heldRod = rod.Code;
+        // the rod item, or the row's itemCode where the rod items name no preset (Net.HeldTool)
+        var (rodItem, rodSlot) = Net.HeldTool.Rod(Net.HeldTool.Tables(packs), rod);
+        if (rodItem != 0 && dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+                new Ms2.Net.Packets.EquipItem { Id = rodItem, Slot = rodSlot, Amount = 1, Variant = 3 }))
+            heldRod = rodItem;
         var fx = EffectLayer();
         if (FishingRods.ModelPath(rod.Chair) is { } chair)
         {
@@ -155,9 +159,10 @@ public sealed partial class AvatarView
     }
 
     /// <summary>StateFishing::EndOfSequence for a ClonePC (statefishingdata.cpp:305-350): the start's end gives the idle, the
-    /// idle plays on.</summary>
+    /// idle plays on: only the start (sub 0x75) moves on (:345-353), nothing is read once the idle plays.</summary>
     void TickFishing()
     {
+        if (fishingIdle) return;
         bool ended = !anim.IsPlaying();
         double pos = anim.CurrentAnimationPosition;
         if (!ended && playingLoops) ended = pos + 1e-4 < gemPos && gemPos <= playingLength + 1e-4;

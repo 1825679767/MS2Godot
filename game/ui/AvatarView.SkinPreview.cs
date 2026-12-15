@@ -101,6 +101,7 @@ public sealed partial class AvatarView
         if (copy == null || view == null) return;
         skin ??= new AvatarSkinPreview();
         if (!skin.Ride(itemId, isRideItem, rideId)) return;
+        LeaveItemStates();
         StopGlideEffect();
         DropMount();
         Mount m;
@@ -123,7 +124,16 @@ public sealed partial class AvatarView
         if (copy == null || view == null) return;
         skin ??= new AvatarSkinPreview();
         if (!skin.Glide(row)) return;
+        LeaveItemStates();
         ApplyGlide();
+    }
+
+    /// <summary>The ride and the glide are states of their own: the gem's, the instrument's and the emotion's end first.</summary>
+    void LeaveItemStates()
+    {
+        DropGem(true);
+        LeaveInstrument();
+        emotion = null;
     }
 
     void ApplyGlide()

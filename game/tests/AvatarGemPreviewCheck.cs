@@ -19,7 +19,8 @@ namespace Ms2Godot.Tests;
 /// the kind, the item and the data id CreatePreviewItem's CreateGem(subtype, Param1) gives it, itempreview.cpp:246-251) and
 /// <see cref="AvatarView.PlayGem"/>:
 /// a tomb hides the avatar behind its tomb (pc.cpp:4058-4064), a fishing gem holds its rod with the chair
-/// (StateFishing::EquipRod, statefishingdata.cpp:464-539), a swim gem starts its swim (StateSwim). The gem's data id must name
+/// (StateFishing::EquipRod, statefishingdata.cpp:464-539; the row's itemCode where the rod items name no preset,
+/// <see cref="HeldTool"/>), a swim gem starts its swim (StateSwim). The gem's data id must name
 /// its row (the tomb and swim rows when the feature is on, the rod). A re-dress leaves the state with nothing kept.
 /// Needs MS2_DATA and MS2_NIFXML. Quits with 0 when every gem shows what the client puts on, else 1.
 /// </summary>
@@ -75,13 +76,14 @@ public partial class AvatarGemPreviewCheck : Node3D
                     break;
                 case FishingRods.GemType:
                     var rod = GemRods(packs).FindForGem(a.GemDataId);
-                    // a rod item whose model names no slot group (every GMS2 rod: <slot name="">) is put in no slot
-                    // (FUN_1411ec190): the worn weapon stays in the right hand
-                    bool model = rod != null && equip.WornModel(rod.Code)?.Element("slots")?.Elements("slot")
+                    // the rod item, or the row's itemCode where the rod items name no preset (the GMS2 rods, HeldTool.Rod)
+                    var (rodItem, rodSlot) = HeldTool.Rod(tables, rod);
+                    // a held item whose model names no slot group is put in no slot (FUN_1411ec190): the worn item stays
+                    bool model = rodItem != 0 && equip.WornModel(rodItem)?.Element("slots")?.Elements("slot")
                         .Any(sl => !string.IsNullOrEmpty((string)sl.Attribute("name"))) == true;
-                    if (rod == null || view.HeldRod != rod.Code) fails.Add($"{at}: rod {rod?.Code} held {view.HeldRod}");
-                    else if (model ? view.RightHandItem == rod.Code : view.RightHandItem == wornRh) { if (model) rodsHeld++; else rodsNoModel++; }
-                    else fails.Add($"{at}: rod {rod.Code} (model {model}) yet the right hand builds {view.RightHandItem}");
+                    if (rod == null || rodItem == 0 || view.HeldRod != rodItem) fails.Add($"{at}: rod {rod?.Code} item {rodItem} held {view.HeldRod}");
+                    else if (model ? view.BuiltItemIn(rodSlot) == rodItem : view.RightHandItem == wornRh) { if (model) rodsHeld++; else rodsNoModel++; }
+                    else fails.Add($"{at}: rod {rod.Code} item {rodItem} (model {model}) yet {rodSlot} builds {view.BuiltItemIn(rodSlot)}");
                     if (rod != null && FishingRods.ModelPath(rod.Chair) is { } chair && packs.Exists(chair.Archive, chair.Entry))
                     {
                         chairPaths++;
@@ -105,9 +107,102 @@ public partial class AvatarGemPreviewCheck : Node3D
             $"({featureOff} with the feature off); tomb shown {tombs}/{counts[5]}, rod in the hand {rodsHeld}/{counts[8]} ({rodsNoModel} rods with no model group: the worn weapon stays), chair hung {chairs}/{chairPaths}, " +
             $"swim effect {swimFx}/{counts[6]}; {leftover} left over after the re-dress");
         if (leftover > 0) fails.Add($"{leftover} runs kept the gem state after the re-dress");
-        if (rodsHeld == 0 && rodsNoModel < counts[8]) fails.Add("no fishing rod is built in the hand");
+        if (rodsHeld == 0) fails.Add($"no fishing rod is built in the hand ({rodsNoModel} of {counts[8]} rods without a model group)");
         if (counts.Values.Any(c => c == 0)) fails.Add("the data lacks a tomb, fishing or swim gem");
+        var fishing = gems.FirstOrDefault(g => g.GemSubtype == FishingRods.GemType);
+        if (fishing != null) await FishingIdleStays(fails, packs, tables, control, look, fishing);
+        await Transitions(fails, packs, tables, control, look, gems);
     }
+
+    /// <summary>StateFishing::EndOfSequence (statefishingdata.cpp:345-353) moves on only from the start (sub 0x75): once
+    /// Fishing_Idle_A plays it loops on, never started again at its loop's end.</summary>
+    async System.Threading.Tasks.Task FishingIdleStays(List<string> fails, PackSet packs, GameTables tables, AvatarControl control,
+        CharacterLook look, ItemData gem)
+    {
+        var a = ItemPreviewAction.For(Item.Create(tables.Items, gem.Id, 1), tables);
+        var view = AvatarView.Create(packs, Settings.NifXml, new Vector2I(64, 64), control, other: look);
+        AddChild(view);
+        for (int k = 0; k < 2; k++) await Frame();
+        view.PlayGem(a.GemKind, a.GemItemId, a.GemDataId);
+        bool Idle() => view.PlayingSequence.StartsWith("Fishing_Idle", StringComparison.OrdinalIgnoreCase);
+        ulong until = Time.GetTicksMsec() + 15000;
+        while (!Idle() && Time.GetTicksMsec() < until) await Frame();
+        if (!Idle()) fails.Add($"gem {gem.Id}: the fishing start never gave the idle (plays {view.PlayingSequence})");
+        else
+        {
+            var (plays, length) = view.Sequences;
+            await ToSignal(GetTree().CreateTimer(length + 0.5), SceneTreeTimer.SignalName.Timeout);
+            int again = view.Sequences.Plays - plays;
+            GD.Print($"avatar gem preview: fishing idle ({length:0.00} s) over one loop and a half second: started again {again} times");
+            if (again != 0 || !Idle()) fails.Add($"gem {gem.Id}: the fishing idle started {again} more sequences over its loop (plays {view.PlayingSequence})");
+        }
+        view.QueueFree();
+        await Frame();
+    }
+
+    /// <summary>Each state the preview avatar enters ends the one before (the client's state change runs the old state's exit):
+    /// an emotion, a ride or a glide after an instrument or a gem leaves none of their models, a gem after a ride no mount.</summary>
+    async System.Threading.Tasks.Task Transitions(List<string> fails, PackSet packs, GameTables tables, AvatarControl control,
+        CharacterLook look, List<ItemData> gems)
+    {
+        ItemPreviewAction emotion = null, ride = null, glide = null, held = null;
+        foreach (int id in AvatarInstrumentModelCheck.ItemIds(packs))
+        {
+            if (emotion != null && ride != null && glide != null && held != null) break;
+            if (tables.Items.Get(id) is not { } d || !ItemPreviewAction.IsAction(d)) continue;
+            var a = ItemPreviewAction.For(d, tables);
+            if (a == null) continue;
+            if (a.Emotion != null) emotion ??= a;
+            else if (a.RideItemId != 0) ride ??= a;
+            else if (a.Glide) glide ??= a;
+            else if (a.Instrument is { } r && HeldTool.Instrument(tables, a.InstrumentItemId, r.EquipItemId).Id != 0
+                     && !string.IsNullOrEmpty(r.Asset) && !r.Asset.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase)) held ??= a;
+        }
+        var rodGem = gems.FirstOrDefault(g => g.GemSubtype == FishingRods.GemType);
+        var tombGem = gems.FirstOrDefault(g => g.GemSubtype == TombGems.GemType);
+        if (emotion == null || ride == null || glide == null || held == null || rodGem == null || tombGem == null)
+        {
+            fails.Add($"transitions: the data lacks an emotion {emotion != null}, ride {ride != null}, glide {glide != null}, held instrument {held != null}, rod {rodGem != null} or tomb {tombGem != null}");
+            return;
+        }
+        var glides = Ms2.Ui.Skills.GlideDataTable.Shared(packs);
+        var rodAction = ItemPreviewAction.For(Item.Create(tables.Items, rodGem.Id, 1), tables);
+        var tombAction = ItemPreviewAction.For(Item.Create(tables.Items, tombGem.Id, 1), tables);
+        var steps = new (string Name, Action<AvatarView> First, Action<AvatarView> Then, Func<AvatarView, string> Left)[]
+        {
+            ("instrument -> emotion", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PlayEmotion(emotion.Emotion), InstrumentLeft),
+            ("instrument -> ride", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), InstrumentLeft),
+            ("instrument -> glide", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), InstrumentLeft),
+            ("rod -> ride", v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), GemLeft),
+            ("rod -> glide", v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.PreviewSkinGlide(glides.Find(glide.GlideItemId)), GemLeft),
+            ("tomb -> emotion", v => v.PlayGem(tombAction.GemKind, tombAction.GemItemId, tombAction.GemDataId), v => v.PlayEmotion(emotion.Emotion), GemLeft),
+            ("ride -> rod", v => v.PreviewSkinRide(ride.RideItemId, true, ride.RideId), v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), v => v.MountModel != null ? "the mount" : null),
+            ("instrument -> rod", v => v.PlayInstrument(held.InstrumentItemId, held.Instrument, tables.CommonResource), v => v.PlayGem(rodAction.GemKind, rodAction.GemItemId, rodAction.GemDataId), InstrumentLeft),
+        };
+        int ok = 0;
+        foreach (var (name, first, then, left) in steps)
+        {
+            var view = AvatarView.Create(packs, Settings.NifXml, new Vector2I(64, 64), control, other: look);
+            AddChild(view);
+            for (int k = 0; k < 2; k++) await Frame();
+            first(view);
+            for (int k = 0; k < 3; k++) await Frame();
+            then(view);
+            for (int k = 0; k < 3; k++) await Frame();
+            if (left(view) is { } kept) fails.Add($"transition {name}: {kept} stays");
+            else ok++;
+            view.QueueFree();
+            await Frame();
+        }
+        GD.Print($"avatar gem preview: state transitions leaving nothing of the state before {ok}/{steps.Length}");
+    }
+
+    static string InstrumentLeft(AvatarView v) =>
+        v.HeldInstrument != 0 ? $"the held instrument {v.HeldInstrument}" : v.InstrumentModelShown ? "the instrument model" : null;
+
+    static string GemLeft(AvatarView v) =>
+        v.HeldRod != 0 ? $"the rod {v.HeldRod}" : v.FishingChair.Chair ? "the fishing chair" : v.TombShown || !v.CopyDrawn ? "the tomb" :
+        v.GemState.Kind != 0 ? $"gem state {v.GemState.Kind}" : null;
 
     FishingRods rods;
     FishingRods GemRods(PackSet packs) => rods ??= FishingRods.Load(packs);

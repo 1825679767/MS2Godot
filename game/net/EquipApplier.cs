@@ -852,8 +852,10 @@ public sealed partial class EquipApplier
 
     IEnumerable<EquipItem> WithHeld(BuiltLook look, IEnumerable<EquipItem> items, EquipItem held)
     {
-        // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays
-        look.Held = held != null && FindItem(held.Id)?.Element("slots")?.Elements("slot").Any() == true ? held : null;
+        // a preset without an item model (GMS2 18100073) has no group, so FUN_1411ec190 puts it in no slot: the worn look stays;
+        // nor has an item whose one slot has no name (the GMS2 tool items' <slot name=""/>)
+        look.Held = held != null && FindItem(held.Id)?.Element("slots")?.Elements("slot")
+            .Any(e => !string.IsNullOrEmpty((string)e.Attribute("name"))) == true ? held : null;
         look.WornRhSubtype = look.WornLhSubtype = 0;
         if (look.Held == null) return items;
         var rh = items.FirstOrDefault(i => i.Slot == EquipSlot.RH);

@@ -291,6 +291,7 @@ public sealed partial class AvatarView : Node
     {
         if (copy == null || anim == null || row == null) return;
         DropGem(true);
+        LeaveInstrument();
         if (emotion == null)
         {
             anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
@@ -320,13 +321,14 @@ public sealed partial class AvatarView : Node
         if (copy == null || anim == null || row is not { } d) return;
         if (instrument.Active && instrument.InstrumentId == d.Id) return;
         DropGem(true);
+        emotion = null;                // the state change leaves the emotion it played
         instrumentFx.Drop();
         anims ??= Movement.ActionAnims.Body(packs, builder, md, anim, bodyDir);
         EnsureFace(false);
         string first = instrument.Enter(itemId, d.Id,
             new Ms2.Net.Replay.InstrumentAnimations(d.AnimationReady, d.AnimationPlayIdle, d.AnimationPlayLevel1, d.AnimationPlayLevel2, d.AnimationPlayLevel3, d.AnimationPlayLevel4),
             System.Numerics.Vector3.Zero);
-        EnterInstrumentModels(itemId, d.Asset);
+        EnterInstrumentModels(itemId, d.EquipItemId, d.Asset);
         // the enter starts START_MUSIC (CommonResource +0x588; kept here, the preview has no fire and forget), then FUN_140ddfc00 runs for sub 0x7d
         // and again for 0x7f (its state effect and the row's effect; the ready effect of 0x7d is replaced at once, so only the 0x7f pair stays)
         instrumentFx.CommonResource = commonResource;
@@ -344,22 +346,33 @@ public sealed partial class AvatarView : Node
     /// The instrument's own models of StatePlayInstrument::vfunc_4 (@0x140dde460, stateplayinstrumentdata.cpp:247-316), after
     /// the last instrument's are taken off as its exit does (vfunc_5 @0x140ddf110, :337-354: the asset model detached, the item
     /// taken off by PC::vfunc_128). An item with an ItemPreset (the guitar 34000002's tool itemPreset 19100001) is put on as a
-    /// Variant 5 item, PC::vfunc_127 (:302-316): the held item's RH model in place of the worn weapon (EquipApplier's held item).
+    /// Variant 5 item, PC::vfunc_127 (:302-316): the held item's model in its first group's slot in place of the worn weapon
+    /// (EquipApplier's held item); data whose instrument items name no preset holds the row's equipItemId (<see cref="Net.HeldTool"/>).
     /// A row asset that is a nif hangs under the avatar's own root (:282-298). A kfm asset (the harps) is an entity of its own in
     /// the field world, which an AvatarPC owner leaves hidden (property 0xa0b6b179 set false, :262-266): none in the window.
     /// </summary>
-    void EnterInstrumentModels(int itemId, string asset)
+    void EnterInstrumentModels(int itemId, int equipItemId, string asset)
     {
         DropInstrumentModels(true);
         if (copy == null) return;
-        if (dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
-                new Ms2.Net.Packets.EquipItem { Id = itemId, Slot = Ms2.Net.Packets.EquipSlot.RH, Amount = 1, Variant = 5 }))
-            heldInstrument = itemId;
+        // the held item: the item with a preset, else the row's equipItemId (data whose items name no preset, Net.HeldTool)
+        var (heldId, heldSlot) = Net.HeldTool.Instrument(Net.HeldTool.Tables(packs), itemId, equipItemId);
+        if (heldId != 0 && dressedItems != null && Look.PlayerLook.HoldOn(copy, dressedItems,
+                new Ms2.Net.Packets.EquipItem { Id = heldId, Slot = heldSlot, Amount = 1, Variant = 5 }))
+            heldInstrument = heldId;
         if (!string.IsNullOrEmpty(asset) && !asset.EndsWith(".kfm", StringComparison.OrdinalIgnoreCase))
         {
             try { instrumentModel = EffectLayer().HangModel(asset.Replace('\\', '/').ToLowerInvariant(), copy); }
             catch (Exception ex) { GD.PushWarning($"avatar view: instrument model {asset}: {ex.Message}"); }
         }
+    }
+
+    /// <summary>The instrument state left for another state (vfunc_5): its held item, row model and kept effects go.</summary>
+    void LeaveInstrument()
+    {
+        instrument.Exit();
+        instrumentFxBacking?.Drop();
+        DropInstrumentModels(true);
     }
 
     /// <summary>StatePlayInstrument::vfunc_5's take-off (stateplayinstrumentdata.cpp:337-354): the asset model goes and the
@@ -374,8 +387,18 @@ public sealed partial class AvatarView : Node
 #if MS2_TESTHOOKS
     /// <summary>The item whose model the avatar's right hand has built now, 0 for none (for the checks).</summary>
     public int RightHandItem => Look.PlayerLook.BuiltItemOn(copy, Ms2.Net.Packets.EquipSlot.RH);
+    /// <summary>The item whose model the avatar has built in <paramref name="slot"/> now, 0 for none (for the checks).</summary>
+    public int BuiltItemIn(Ms2.Net.Packets.EquipSlot slot) => Look.PlayerLook.BuiltItemOn(copy, slot);
+    /// <summary>The instrument state's held item put on now, 0 for none (for the checks).</summary>
+    public int HeldInstrument => heldInstrument;
     /// <summary>Whether the instrument row's asset model hangs on the avatar now (for the checks).</summary>
     public bool InstrumentModelShown => instrumentModel != 0 && effects != null && effects.IsKept(instrumentModel);
+    /// <summary>The sequences started so far and the length of the one playing (for the checks).</summary>
+    public (int Plays, double Length) Sequences => (sequencePlays, playingLength);
+    /// <summary>The texture names the view's builders (the shared UI builder of the look, the effects' own of the hung
+    /// models) have looked up so far and those found in no archive (for the checks: read before and after).</summary>
+    public (int Looked, int Missed) TextureCounts =>
+        (builder.TextureLookups + (effects?.Builder.TextureLookups ?? 0), builder.TextureMisses + (effects?.Builder.TextureMisses ?? 0));
 #endif
 
     Ms2.Net.Replay.PlayInstrumentEffects instrumentFx => instrumentFxBacking ??= InstrumentFxInit();
@@ -412,6 +435,7 @@ public sealed partial class AvatarView : Node
     static readonly Func<int, int, int> InstrumentLevel = static (range, baseValue) => baseValue + (range <= 0 ? 0 : Random.Shared.Next(range));
     bool playingLoops;
     double playingLength;
+    int sequencePlays;
 
     /// <summary>StatePlayInstrument::EndOfSequence (stateplayinstrumentdata.cpp:457-461): the next sequence once the playing one
     /// stopped or went into its next pass.</summary>
@@ -517,6 +541,7 @@ public sealed partial class AvatarView : Node
         playingLoops = played.LoopMode == Godot.Animation.LoopModeEnum.Linear;
         playingLength = played.Length;
         instrumentPos = 0;
+        sequencePlays++;
         return (played.Length, kf?.Cycle ?? 0);
     }
 

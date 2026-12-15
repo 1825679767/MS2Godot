@@ -35,6 +35,11 @@ public sealed partial class WindowEffects : Node3D, ITailEffects
     /// <summary>The nif parts made so far (for the checks).</summary>
     public int Spawned { get; private set; }
 
+#if MS2_TESTHOOKS
+    /// <summary>The effects' own builder (for the checks: its texture counts).</summary>
+    internal ModelBuilder Builder => builder;
+#endif
+
     /// <summary>The effects' own builder on <paramref name="spec"/>: the window builder's look order (the shared UI
     /// builder, <see cref="ModelBuilder.Ui"/>) has no effect textures, so effect meshes look theirs up as the field's
     /// effects do (the model textures, then Effect.m2d, <see cref="FieldBuilder"/>), the map archive aside.</summary>
