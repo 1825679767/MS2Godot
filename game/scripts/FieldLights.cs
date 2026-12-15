@@ -98,7 +98,8 @@ public static class FieldLights
     /// <summary>An effect light that follows its parent node moved (CLightEffect::vfunc_9 @0x14144acc0 to FUN_14144b0d0
     /// @0x14144b0d0, lighteffectparam.cpp: each update sets the light entity's place to its node's world translate) to
     /// <paramref name="position"/> (client space). Its rows are set only when it is <see cref="EffectMoveStep"/> from where they
-    /// were last set, and then only its place row changes. No allocation.</summary>
+    /// were last set, and then only its place row is set (and <see cref="Version"/> moves, so the path tracer's copy follows). No
+    /// allocation.</summary>
     public static void Move(FieldLight l, Ms2.Formats.Model.Vec3 position)
     {
         if (current == null || l == null) return;
@@ -107,8 +108,13 @@ public static class FieldLights
         int i = l.Index - current.Lights.Count, n = Math.Min(current.Lights.Count, MaxLights);
         if (i < 0 || i >= current.Effects.Length || current.Effects[i] != l || n + i >= MaxLights) return;
         l.Position = position;
-        PutLight(n + i, l, scale);
-        Publish(published);
+        // only its place row (row 0: x, y, z and the kind flags, which stay) changes; the count does not
+        int o = (n + i) * 4;
+        var pos = FieldBuilder.ToGodotPoint(position);
+        data[o] = sent[o] = pos.X; data[o + 1] = sent[o + 1] = pos.Y; data[o + 2] = sent[o + 2] = pos.Z;
+        sent[o + 3] = data[o + 3];
+        RenderingServer.GlobalShaderParameterSet(rowNames[n + i], new Vector4(pos.X, pos.Y, pos.Z, data[o + 3]));
+        Version++;
     }
 
     /// <summary>An effect light moves only when it is this far (client units) from where its rows were last set.</summary>

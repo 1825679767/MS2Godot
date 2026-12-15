@@ -15,10 +15,12 @@ namespace Ms2Godot.Tests;
 /// - the Temple of the Forgotten's keep light (BG/Common/Eff_Light_defalt03.xml, parent "Scene Root", translate (0, -250, 150),
 ///   all update bits), kept on the actor through RegionSkills.SpawnOn: it starts at the model root's place of the translate,
 ///   and after the actor walks and turns it is at the new one (it stayed at the spawn before);
-/// - CH/Common/Eff_Light.xml (parent Eff_UI, no such node so the model root; update translate only, a SeparateNode): the
+/// - CH/Common/Eff_Light.xml (parent Eff_UI, on an actor without the dummy the model root; update translate only, a SeparateNode): the
 ///   translate is added to the root's place unturned, whatever way the actor faces;
 /// - the same keep light played on the actor through CombatLayer.PlayEffectOn follows too;
-/// - a move below the step does not rewrite the light; 1000 frames of a walking actor allocate 0 B.
+/// - CH/Common/Eff_Light.xml on an actor with an Eff_UI effect dummy hangs under the dummy and follows it;
+/// - a slow walk (0.6 a frame) leaves the light and its rows for three frames and sets them on the fourth, past the 2-unit
+///   step; 1000 frames of walking actors allocate 0 B.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class EffectLightFollowCheck : Node3D
@@ -71,16 +73,40 @@ public partial class EffectLightFollowCheck : Node3D
         Place(new Vector3(1800, 60, -1500), 1.2f);
         fx._Process(0.016);
         Check(Near(keep, KeepAt(new Vector3(1800, 60, -1500), 1.2f)) is null, $"keep light after the walk and turn: {Near(keep, KeepAt(new Vector3(1800, 60, -1500), 1.2f))}");
+        // a slow walk, 0.6 a frame: the rows stay at their place for three frames (each under the 2-unit step from where they
+        // were set, not from the last frame) and are set again on the fourth, which crosses it
+        var traced = new Node3D { Name = "Traced" };
+        AddChild(traced);
+        var copies = new FieldLights.Copies();
+        FieldLights.Mirror(traced, copies);
         var before = keep?.Position ?? default;
-        Place(new Vector3(1800.5f, 60, -1500), 1.2f);
-        fx._Process(0.016);
-        Check(keep == null || keep.Position == before, "a move below the step rewrote the light");
+        int version = FieldLights.Version;
+        for (int f = 1; f <= 4; f++)
+        {
+            var at = new Vector3(1800 + 0.6f * f, 60, -1500);
+            Place(at, 1.2f);
+            fx._Process(0.016);
+            if (f < 4)
+                Check(keep == null || (keep.Position == before && FieldLights.Version == version),
+                    $"slow walk frame {f} ({0.6f * f:0.0} from the rows) rewrote the light");
+            else
+            {
+                Check(Near(keep, KeepAt(at, 1.2f)) is null, $"slow walk frame 4 (past the step): {Near(keep, KeepAt(at, 1.2f))}");
+                Check(FieldLights.Version == version + 1, $"slow walk frame 4 moved the version by {FieldLights.Version - version}, not 1");
+                // the place row as the path tracer's copy reads it (FieldLights.Mirror turns slot 0's rows into its light)
+                FieldLights.Mirror(traced, copies);
+                var copy = copies.Nodes[0];
+                Check(copy != null && copy.GlobalPosition.DistanceTo(KeepAt(at, 1.2f)) < 0.5f,
+                    $"slow walk frame 4: the place row's light at {copy?.GlobalPosition}, want {KeepAt(at, 1.2f)}");
+            }
+        }
+        var walked = new Vector3(1802.4f, 60, -1500);
 
         int h2 = fx.SpawnOn(TranslateOnly, actor, 0);
         Check(h2 != 0, "the translate-only light effect did not spawn");
         fx._Process(0.016);
         var ui = Slot(1);
-        Check(Near(ui, UiAt(new Vector3(1800.5f, 60, -1500))) is null, $"translate-only light at the start: {Near(ui, UiAt(new Vector3(1800.5f, 60, -1500)))}");
+        Check(Near(ui, UiAt(walked)) is null, $"translate-only light at the start: {Near(ui, UiAt(walked))}");
         Place(new Vector3(500, 0, 300), -2.5f);
         fx._Process(0.016);
         Check(Near(ui, UiAt(new Vector3(500, 0, 300))) is null, $"translate-only light after the walk and turn: {Near(ui, UiAt(new Vector3(500, 0, 300)))}");
@@ -93,17 +119,43 @@ public partial class EffectLightFollowCheck : Node3D
         combat.Process(0.016f);
         Check(Near(fromCombat, KeepAt(new Vector3(-700, 20, 900), 0.4f)) is null, $"combat keep light after the walk: {Near(fromCombat, KeepAt(new Vector3(-700, 20, 900), 0.4f))}");
 
+        // an actor with a PC's Eff_UI dummy (upright on the model root, nif (0, 0, 170)): the translate-only light hangs under
+        // the dummy, its translate added unturned to the dummy's place, Godot (0, 170, 0) over the actor
+        var withUi = new Node3D { Name = "ActorUi" };
+        field.AddChild(withUi);
+        var uiModel = new Node3D { Name = "Model", Transform = Ui.EffectNif.ZUp };
+        withUi.AddChild(uiModel);
+        uiModel.AddChild(new Skeleton3D { Name = "Skeleton" });
+        EffectAttach.SetDummies(withUi, new[]
+        {
+            new EffectDummy { Name = "Eff_UI", ParentNode = "Scene Root", ApplyWorldTransform = true, ApplyLocalScale = false, Translate = new System.Numerics.Vector3(0, 0, 170) },
+        });
+        void PlaceUi(Vector3 at, float yaw) => withUi.GlobalTransform = new Transform3D(new Basis(Vector3.Up, yaw), at);
+        Vector3 DummyAt(Vector3 at) => UiAt(at) + new Vector3(0, 170, 0);
+        PlaceUi(new Vector3(300, 10, -400), 0.7f);
+        var others = new HashSet<FieldLight>();
+        for (int i = 0; i < set.Effects.Length; i++) if (set.Effects[i] != null) others.Add(set.Effects[i]);
+        Check(fx.SpawnOn(TranslateOnly, withUi, 0) != 0, "the translate-only light effect did not spawn on the Eff_UI actor");
+        fx._Process(0.016);
+        FieldLight onDummy = null;
+        for (int i = 0; i < set.Effects.Length; i++) if (set.Effects[i] != null && !others.Contains(set.Effects[i])) onDummy = set.Effects[i];
+        Check(Near(onDummy, DummyAt(new Vector3(300, 10, -400))) is null, $"Eff_UI light at the start: {Near(onDummy, DummyAt(new Vector3(300, 10, -400)))}");
+        PlaceUi(new Vector3(-1200, 40, 650), -1.9f);
+        fx._Process(0.016);
+        Check(Near(onDummy, DummyAt(new Vector3(-1200, 40, 650))) is null, $"Eff_UI light after the walk and turn: {Near(onDummy, DummyAt(new Vector3(-1200, 40, 650)))}");
+
         int step = 0;
         long bytes = CheckAlloc.Least(() =>
         {
             for (int i = 0; i < 1000; i++)
             {
                 Place(new Vector3(-700 + (++step & 1) * 5, 20, 900), 0.4f);
+                PlaceUi(new Vector3(-1200 + (step & 1) * 5, 40, 650), -1.9f);
                 fx._Process(0.001);
                 combat.Process(0.001f);
             }
         });
-        Check(bytes == 0, $"1000 frames of a walking actor with three following lights allocated {bytes} B");
+        Check(bytes == 0, $"1000 frames of a walking actor with four following lights allocated {bytes} B");
 
         GD.Print($"effect light follow: keep {Godot(keep?.Position ?? default)}, translate-only {Godot(ui?.Position ?? default)}, combat {Godot(fromCombat?.Position ?? default)}, bytes {bytes}");
         FieldLights.Clear(set);

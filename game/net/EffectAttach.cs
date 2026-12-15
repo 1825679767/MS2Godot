@@ -530,9 +530,10 @@ public sealed class LightFollow
     {
         client = default;
         if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return false;
-        if (node is EffectDummyNode3D d) d.Hold();
-        else if (node is EffectBoneNode3D b) b.Hold();
         var frame = zUp ? node.GlobalTransform : node.GlobalTransform * Ui.EffectNif.ZUp;
+        // a dummy follows its parent late in the frame (its own process): its world now, not the one it was last placed at
+        if (node is EffectDummyNode3D d) { d.Hold(); if (d.ClientWorld() is { } w) frame = Ui.EffectNif.ZUp * w; }
+        else if (node is EffectBoneNode3D b) b.Hold();
         var g = EffectAttach.LightPoint(frame, local, translate, rotation, scale);
         client = new Vec3(g.X, -g.Z, g.Y);
         return true;
