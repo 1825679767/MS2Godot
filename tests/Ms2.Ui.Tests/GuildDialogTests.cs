@@ -1019,6 +1019,77 @@ public class GuildDialogTests
         Assert.That(Rt.ToNumber(h.Get(h.Get(list, "dataProvider"), "length")), Is.EqualTo(7));     // page 1 keeps its rows
     }
 
+    /// <summary>A join (Guild 0x12, guildmanager.cpp:1947) reaches the open Members and Manage pages: the per-member refresh
+    /// (FUN_141973b20, uiguilddialog.cpp:2735) hands the row to each page's own public addGuildMember, which adds a missing
+    /// row and redraws the count field. The client's "addOrUpdateMember" exists on the root class only, so on the pages it did
+    /// nothing and the Members page kept the old count and rows until it was rebuilt.</summary>
+    [Test]
+    [GameData]
+    public void AJoinAddsTheRowToTheOpenMemberAndManagePages()
+    {
+        var b = InGuild();
+        var c = Load(b, translate: k => k switch { "$s_guild_member_guild_count" => "{0} / {1}", "$s_guild_manage_guild_count" => "{0}", _ => k.TrimStart('$') });
+        c.OpenCategoryPage("Member");
+        c.OpenCategoryPage("Manager");
+        var h = c.Host;
+        var pages = new[] { ("Member", c.MemberPage), ("Manager", c.ManagePage) };
+        string Count(object page) => Rt.ToString(h.Get(h.Child("m_memberCount", page), "text"));
+        int Rows(object page) => Rt.ToInt32(h.Get(h.Get(h.Child("m_list", page), "dataProvider"), "length"));
+        var before = pages.Select(p => (Rows(p.Item2), Count(p.Item2))).ToArray();
+        Assert.That(before, Is.EqualTo(new[] { (1, "0 / 1"), (1, "1") }), "the master's row; online / total (the fixture members are offline)");
+
+        b.Apply(new GuildMessage((byte)0x12)
+        {
+            Name = "Ma", Applicant = "Bo",
+            Member = new GuildMember { Mode = 3, Grade = 1, Name = "Bo", CharId = 13, Level = 20, Triple = (0, 0, 0) },
+        });
+
+        Assert.That(pages.Select(p => (Rows(p.Item2), Count(p.Item2))), Is.EqualTo(new[] { (2, "0 / 2"), (2, "2") }), "rows and count after the join");
+    }
+
+    /// <summary>Whole list: every method the controller invokes on a page object is a method that page's class declares in the
+    /// data set's uiguilddialog movie. A missing one is a silent no-op in Scaleform (the cause of the stale Members page above).</summary>
+    [Test]
+    [GameData]
+    public void EveryPageMethodTheControllerInvokesExistsOnThePage()
+    {
+        var root = SrcRoot();
+        if (root == null) Assert.Ignore("no source tree next to the tests");
+        var code = File.ReadAllText(Path.Combine(root, "src", "Ms2.Ui", "Hud", "GuildDialogController.cs"));
+        var calls = System.Text.RegularExpressions.Regex.Matches(code, "Host\\.Invoke\\(([a-z][A-Za-z0-9]*Page[0-9]?), \"([A-Za-z]+)\"")
+            .Select(m => (field: m.Groups[1].Value, method: m.Groups[2].Value)).Distinct().ToList();
+        Assert.That(calls.Count, Is.GreaterThan(30), "the census found the page calls");
+
+        var inGuild = Load(InGuild(), before: c => c.GuildChampionshipOpen = () => true);
+        foreach (var cat in new[] { "Info", "Member", "Skill", "MemberSkill", "Event", "AcceptMember", "Manager", "House", "Storage", "Raid", "ChampionShip", "ChampionShipHistroy" })
+            inGuild.OpenCategoryPage(cat);
+        var outside = Load(new GuildBook { Common = id => $"c{id:x}", CommonByKey = k => k, PlayerName = () => "Ma" });
+        outside.OpenCategoryPage("Join");
+        outside.OpenCategoryPage("Create");
+
+        var missing = new List<string>();
+        foreach (var (field, method) in calls)
+        {
+            var prop = typeof(GuildDialogController).GetProperty(char.ToUpperInvariant(field[0]) + field[1..]);
+            Assert.That(prop, Is.Not.Null, field + " has a public accessor");
+            var c = field is "joinPage" or "createPage" ? outside : inGuild;
+            var page = prop.GetValue(c);
+            if (page == null) { missing.Add(field + " (page not created)"); continue; }
+            if (!c.Host.Has(page, method)) missing.Add(field + "." + method);
+        }
+        // the GMS2 movie has no guild exp event bar: the KMS client's SetGuildExpEvent invoke is a no-op there
+        if (DataSets.Name == "gms2") missing.Remove("infoPage.setGuildExpEvent");
+        Assert.That(missing, Is.Empty);
+    }
+
+    /// <summary>The repository root (the folder holding src/Ms2.Ui), found above the test's base directory.</summary>
+    static string SrcRoot()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Ui"))) return d.FullName;
+        return null;
+    }
+
     [Test]
     [GameData]
     public void TheMemberCallsOpenTheirBoxesAndTheAnswersSend() {

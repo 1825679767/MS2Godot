@@ -1437,16 +1437,22 @@ public sealed class GuildDialogController : UiController, IMessageBoxListener
     /// <summary>A member's row drawn by FUN_141973b20 (the member's name), for the tests.</summary>
     public event Action<string> MemberRowDrawn;
 
-    /// <summary>FUN_141973b20 (@0x141973b20): one member's row to the root and the member page, then the master's info and
-    /// the player's rights when the row's member is the master or the player.</summary>
+    /// <summary>FUN_141973b20 (@0x141973b20, uiguilddialog.cpp:2735): one member's row to the root and the member page, then the
+    /// master's info and the player's rights when the row's member is the master or the player.
+    /// Deviation (a client bug, fixed): the client invokes "addOrUpdateMember" on the member and manage pages too
+    /// (uiguilddialog.cpp:2749-2752), but only the root class GuildDialog defines it; GuildMemberPage and GuildManagePage (every
+    /// data set's uiguilddialog movie) have no such method, so the Scaleform invoke did nothing and an open Members or Manage page
+    /// kept the old rows and count after a join (OnPacketMemberJoined, guildmanager.cpp:1947) or any member update. The pages'
+    /// own public add-or-update is addGuildMember (it updates the row in place when the name is listed and adds it otherwise,
+    /// then onSort redraws the count field; their updateMember is protected), so that is what the pages get.</summary>
     void OnMemberRefresh(string name)
     {
         if (IsClosed || NoMovie || Book.FindMemberByName(name) is not { } m) return;
         var row = MemberRow(m);
         MemberRowDrawn?.Invoke(name);
         Host.Invoke(Host.Entity, "addOrUpdateMember", row);
-        if (memberPage != null) Host.Invoke(memberPage, "addOrUpdateMember", row);
-        if (managePage != null) Host.Invoke(managePage, "addOrUpdateMember", row);
+        if (memberPage != null) Host.Invoke(memberPage, "addGuildMember", row);
+        if (managePage != null) Host.Invoke(managePage, "addGuildMember", row);
         if (Book.IsMaster(name)) SetMasterInfo();
         if (PlayerName() == name) SetPlayer();
     }
