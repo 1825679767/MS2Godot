@@ -5609,7 +5609,7 @@ public partial class LiveSession : Node
         // server, each with its shots. create: the Create page's button, the name (MS2_LIVE_GUILD_NAME) into the box, the
         // box's OK, the created box's OK. apply: the Join page's first row's join. accept: the accept page's first row's
         // accept; accept:<name>: that applicant's row's accept. look: the Info and Member pages. checkin: the attend button, then the Info and Skill pages. leave / break:
-        // the Info page's button, the box's OK. mark: the guild mark upload. Steps joined with "+" run in order
+        // the Info page's button, the box's OK. mark: the guild mark upload. poster: the guild house poster upload; posterseen: a member sees it after entering the house. Steps joined with "+" run in order
         // ("create+mark+break").
         string guildShots = TestHooks.Env(Hook.LIVE_GUILD_SHOTS);
         if (!string.IsNullOrEmpty(guildShots) && tree.CurrentScene is Ui.HudScene guildHud)
@@ -5880,6 +5880,7 @@ public partial class LiveSession : Node
                 }
                 case "leave":
                 {
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }   // a field change closes the window
                     await Until(() => guildHud.GuildDialog?.InfoPage != null, 600); await Frames(60);
                     Shot("guild_info_before_leave.png");
                     GD.Print($"live: guild leave button {(guildHud.ClickGuild(guildHud.GuildDialog.InfoPage, "m_leaveGuild") ? "clicked" : "not there")}");
@@ -5953,6 +5954,102 @@ public partial class LiveSession : Node
                     if (markLive != null) markLive.UgcUploadAnswer -= Answer;
                     await Frames(180);
                     Shot("guild_mark_after.png");
+                    break;
+                }
+                case "poster":
+                case "posterseen":
+                {
+                    // poster: the guild house poster upload (UGC kind 8). The Info page's house button (onClickEnterHouse),
+                    // the house's first poster object walked to, its interact (CInteractGuildPosterObject::vfunc_10,
+                    // OpenGuildPosterUpload) with MS2_LIVE_GUILD_MARK_IMAGE copied into the poster folder, the dialog's
+                    // first thumbnail, Upload, the terms box agreed; then the stored path, the guild's poster key and the
+                    // poster's drawn file waited for. posterseen: a second member waits for a poster change (the guild
+                    // packet 0x3a), then enters the house and waits for the poster's downloaded file to be drawn.
+                    var posterLive = Instance;
+                    if (posterLive == null) break;
+                    await Until(() => posterLive.Guilds.InGuild, 60 * 10);
+                    LiveInteractObject HousePoster()
+                    {
+                        var all = posterLive.InteractObjects?.All;
+                        for (int i = 0; all != null && i < all.Count; i++)
+                            if (all[i].Kind == InteractObjectMessage.KindGuildPoster && all[i].Entity != null) return all[i];
+                        return null;
+                    }
+                    string drawn = null; string drawnOn = null;
+                    void Drawn(LiveInteractObject o, string file) { if (!string.IsNullOrEmpty(file)) { drawn = file; drawnOn = o?.Name; } }
+                    int changes = 0;
+                    void Changed(int id, bool show) { changes++; GD.Print($"live: guild poster {id} changed (show {show})"); }
+                    int downloads = 0;
+                    void Fetching(string key, string url, string name) => downloads++;
+                    posterLive.GuildPosters.PictureChanged += Drawn;
+                    posterLive.GuildPosters.DownloadRequested += Fetching;
+                    posterLive.Guilds.PosterChanged += Changed;
+                    if (step == "posterseen")
+                    {
+                        await Until(() => changes > 0, 60 * 60 * 20);
+                        GD.Print($"live: guild poster changes before the house {changes}");
+                        await Frames(120);
+                    }
+                    if (guildHud.GuildDialog == null) { guildHud.OpenGuildScripted(); await Until(() => guildHud.GuildDialog != null, 600); await Frames(180); }
+                    int fieldBefore = posterLive.Portals?.FieldId ?? 0;
+                    guildHud.GuildDialog?.OnCallback("onClickEnterHouse", System.Array.Empty<object>());
+                    await Until(() => (posterLive.Portals?.FieldId ?? 0) != fieldBefore && HousePoster() != null, 60 * 60);
+                    var poster = HousePoster();
+                    GD.Print($"live: guild house field {fieldBefore} -> {posterLive.Portals?.FieldId}, poster object {poster?.Name ?? "NONE"}");
+                    if (poster == null) { Shot("guild_house_none.png"); posterLive.GuildPosters.PictureChanged -= Drawn; posterLive.GuildPosters.DownloadRequested -= Fetching; posterLive.Guilds.PosterChanged -= Changed; break; }
+                    await Frames(180);
+                    var at = FieldBuilder.ToGodotPoint(poster.Entity.Position);
+                    for (int f = 0; f < 60 * 20 && guildHud.DriveTowardScripted(at, false) > 300; f++) await Frames(1);
+                    guildHud.DriveEnd();
+                    guildHud.FaceScripted(at);
+                    await Frames(60);
+                    int posterId = Ms2.Ui.GuildPosterObjects.HousePosterId(poster);
+                    Shot($"{step}_house.png");
+                    if (step == "poster")
+                    {
+                        string image = TestHooks.Env(Hook.LIVE_GUILD_MARK_IMAGE);
+                        if (!string.IsNullOrEmpty(image) && System.IO.File.Exists(image))
+                        {
+                            string to = UgcFileService.Global(Ms2.Ui.Hud.UgcManager.FolderOf(Ms2.Ui.Hud.UgcManager.GuildPosterKind) + "\\" + System.IO.Path.GetFileName(image));
+                            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(to)!);
+                            System.IO.File.Copy(image, to, true);
+                        }
+                        string keyBefore = posterLive.Guilds.PosterKey(posterId);
+                        string stored = null;
+                        void Answer(Ms2.Net.Packets.UgcMessage m) { if (m is Ms2.Net.Packets.UgcUploadPath p && p.Kind == Ms2.Ui.Hud.UgcManager.GuildPosterKind) stored = p.Path; }
+                        posterLive.UgcUploadAnswer += Answer;
+                        bool can = posterLive.InteractObjects.CanUse(poster);
+                        if (can) posterLive.GuildPosterUpload?.Invoke(poster.Name, posterId);     // LiveInteractObjects.cs: the instant interact of a kind 7 object
+                        await Until(() => guildHud.UploadDialog != null, 600); await Frames(120);
+                        GD.Print($"live: guild poster {posterId} on {poster.Name}: usable {can}, dialog {(guildHud.UploadDialog != null ? "open" : "NOT OPEN")}, {guildHud.UploadDialog?.Manager.FileCount} file(s), key before '{keyBefore}'");
+                        Shot("guild_poster_dialog.png");
+                        guildHud.ClickUploadDialog("m_imageList", 0.125, 0.125);
+                        await Frames(60);
+                        Shot("guild_poster_preview.png");
+                        guildHud.ClickUploadDialog("m_btnUpload");
+                        await Frames(60);
+                        Shot("guild_poster_terms.png");
+                        MessageBoxLayer.Instance?.Tick(0);
+                        await Frames(10);
+                        MessageBoxLayer.Instance?.Click(0);
+                        await Until(() => stored != null, 60 * 20);
+                        GD.Print(stored != null ? $"live: guild poster stored at {stored}" : "live: guild poster: no stored path came back");
+                        await Until(() => posterLive.Guilds.PosterKey(posterId) != keyBefore, 60 * 10);
+                        GD.Print($"live: guild poster {posterId} key '{keyBefore}' -> '{posterLive.Guilds.PosterKey(posterId)}'");
+                        posterLive.UgcUploadAnswer -= Answer;
+                    }
+                    // the current key's file drawn on this poster (downloaded first when it is not there yet)
+                    bool Current() => drawn != null && drawnOn == poster.Name && drawn == Ms2.Ui.GuildPosterObjects.PosterPath(posterLive.Guilds.PosterKey(posterId));
+                    await Until(Current, 60 * 30);
+                    if (!Current()) posterLive.GuildPosters.UpdatePoster(poster, true);    // the poster as the field's start draws it
+                    await Until(Current, 60 * 30);
+                    string onDisk = drawn == null ? null : Ms2.Ui.GuildPosterObjects.FileOfPath(drawn);
+                    GD.Print($"live: guild poster {posterId} key '{posterLive.Guilds.PosterKey(posterId)}' drawn on {drawnOn ?? "NONE"} from '{drawn}' ({downloads} download(s) asked in this step, file {(onDisk != null && Godot.FileAccess.FileExists(ProfileImageService.PosterDir + onDisk) ? "there" : "MISSING")})");
+                    await Frames(120);
+                    Shot($"{step}_after.png");
+                    posterLive.GuildPosters.PictureChanged -= Drawn;
+                    posterLive.GuildPosters.DownloadRequested -= Fetching;
+                    posterLive.Guilds.PosterChanged -= Changed;
                     break;
                 }
             }

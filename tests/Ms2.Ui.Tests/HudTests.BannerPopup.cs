@@ -100,6 +100,66 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    static UgcRegistBanner PosterBanner(long uploadUid, long bannerId) => new(
+        Type: 1, AccountId: 10001, CharacterId: 20001, CharacterName: "BannerOwner", UploadUid: uploadUid,
+        UploadName: "banner/ms2/01/17.m2u", UploadPath: "banner/ms2/01/17.m2u", BannerId: bannerId,
+        Reserves: Array.Empty<UgcBannerReserveSlot>(), Url: "http://example.invalid/banner/17.m2u");
+
+    [Test]
+    [GameData]
+    public void ReportedWallPosterRemovesTheBannerRegistrationSoItsPopupNoLongerOpens()
+    {
+        // UIReportDialog OnSelectWallPoster (uireportdialog.cpp:435-438): BlockId(2, m_nPosterId) then
+        // CUgcManager::FUN_1418885b0(m_nBannerId) (ugcmanager_4.cpp:2382), which removes the banner's m_mapBanner key
+        var m = Model();
+        var blinded = new HashSet<ulong>();
+        var ugc = new UgcManager(null, m.Tables) { BannerBlinded = blinded.Contains };
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77001, 10010)));
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10011, PosterBanner(77002, 10011)));
+
+        var boxes = new List<MessageBoxData>();
+        var rep = new ReportDialogController { Common = m.Tables.Common, Send = _ => { }, ShowBox = boxes.Add };
+        rep.TargetBlocked += (kind, id, _) => { if (kind == ReportKind.WallPoster) blinded.Add((ulong)id); };
+        rep.BannerBlinded += ugc.RemoveBanner;
+        Assert.That(rep.ApplyReport(UserReportData.WallPoster(77001, 10010, "banner/ms2/01/17.m2u", "BannerOwner")), Is.True);
+        var rh = Load(rep, m);
+        // a mode other than 1 asks the report-and-block box (vfunc_28 @0x141ab9350: 0x8a9 tagged "reportAndBan")
+        Assert.That(rep.OnCallback("onReport", new object[] { "OnSelectWallPoster", 2, "inappropriate poster", true, false, false, false, false }), Is.True);
+        Assert.That(boxes, Has.Count.EqualTo(1));
+        Assert.That(boxes[0].Extra, Is.EqualTo("reportAndBan"));
+        rep.OnMessageBox(null, 0, boxes[0].Extra);
+
+        Assert.That(blinded, Is.EqualTo(new[] { 77001UL }));
+        Assert.That(ugc.GetRegisteredBanner(10010), Is.Null, "the reported banner's registration is gone");
+        Assert.That(ugc.GetRegisteredBanner(10011), Is.Not.Null, "another banner keeps its registration");
+        var popup = new PopupMenuController { SelfCharacterId = 30001, ProfileImagePath = (_, _) => "", PlayerInField = _ => true,
+            WorldToMovie = w => (w.X, w.Y), MenuHeightOffset = () => 0 };
+        var ph = Load(popup, m);
+        Assert.That(popup.OpenForBanner(200, 150, 10010, ugc.GetRegisteredBanner(10010), new PlayerState { Name = "VisitorChar" }), Is.False);
+        Assert.That(rh.RT.Errors, Is.Empty);
+        Assert.That(ph.RT.Errors, Is.Empty);
+    }
+
+    [Test]
+    [GameData]
+    public void BannerRegistrationOfABlindedUploadIsNotKept()
+    {
+        // FUN_141887dc0 (ugcmanager_4.cpp:2319-2321): a registration whose m_upload.m_uid is on blind list 2 goes to
+        // FUN_1418885b0 instead of being kept, for the banners-loaded packet (:3734) and OnBannerRegistration (:3767)
+        var m = Model();
+        var ugc = new UgcManager(null, m.Tables) { BannerBlinded = uid => uid == 77001 };
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77002, 10010)));
+        Assert.That(ugc.GetRegisteredBanner(10010), Is.Not.Null);
+        ugc.ApplyBannerPacket(new UgcBannerRegistration(10010, PosterBanner(77001, 10010)));
+        Assert.That(ugc.GetRegisteredBanner(10010), Is.Null, "a blinded upload replaces and removes the earlier registration");
+
+        ugc.ApplyBannerPacket(new UgcBannersLoaded(Array.Empty<UgcBannerRollingImage>(),
+            new List<(long, UgcRegistBanner)> { (10011, PosterBanner(77001, 10011)), (10012, PosterBanner(77003, 10012)) },
+            Array.Empty<(long, IReadOnlyList<UgcReserveBannerEntry>)>()));
+        Assert.That(ugc.GetRegisteredBanner(10011), Is.Null);
+        Assert.That(ugc.GetRegisteredBanner(10012), Is.Not.Null);
+    }
+
     [Test]
     public void UgcBannerRegistryTryPickBannerPicksNearestVisibleBannerAndSkipsHidden()
     {

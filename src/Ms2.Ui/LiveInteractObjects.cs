@@ -237,7 +237,7 @@ public sealed class LiveInteractObject
 /// allocations.
 /// </para>
 /// <para>
-/// STILL-OPEN: ShutdownInteractObjectId event gate, CInteractMeshObject dynamic PhysX box toggle / NIF asset swap, CInteractGuildPosterObject upload,
+/// STILL-OPEN: ShutdownInteractObjectId event gate, CInteractMeshObject dynamic PhysX box toggle / NIF asset swap,
 /// CInteractBillBoardObject owner dialog check, RideOffActionInteract dismount-then-interact, and OnInteractObject
 /// mode 15 (field weapon equip PC::FUN_14165f1f0), and the react animation's asset type 1 case for a URN that is neither the mesh's asset A
 /// nor asset B (CInteractMeshObject::PlayReactAni, interactobject.cpp:909-937).

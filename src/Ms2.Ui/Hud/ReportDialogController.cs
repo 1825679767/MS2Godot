@@ -52,7 +52,8 @@ public sealed record UserReportData(int Type, string Target, long Id = 0, string
 /// page), closes the dialog on a send (a refusal is the 0x8ac box) and for reportAndBan blocks the target
 /// (BlockReportedTarget @0x141aba110). OnCancel closes.
 /// <para>The block of those kinds is the <see cref="TargetBlocked"/> event; the HUD puts it on the blind list (BlindList:
-/// BlindManager::BlockId, Block). STILL-OPEN: the design item / wall poster notices.</para>
+/// BlindManager::BlockId, Block). A wall poster block also drops its banner registration (<see cref="BannerBlinded"/>).
+/// STILL-OPEN: the design item notice (NotifyBlindTarget).</para>
 /// </summary>
 public sealed class ReportDialogController : UiController, IMessageBoxListener
 {
@@ -103,6 +104,9 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
     /// <summary>The blocks that are not buddy requests (BlindManager::BlockId(2, poster) and the banner, BlockId(3, item) and its
     /// notification, Block(4, page name)): the kind and the id or name; the HUD's handler writes them to BlindList.</summary>
     public event Action<ReportKind, long, string> TargetBlocked;
+    /// <summary>OnSelectWallPoster's CUgcManager::FUN_1418885b0(m_nBannerId) (uireportdialog.cpp:437-438): the reported
+    /// poster's banner id, after its upload id went to <see cref="TargetBlocked"/>.</summary>
+    public event Action<int> BannerBlinded;
 
     /// <summary>The kind the movie is told (OnLoadInit): "OnSelectCharacter" and so on; null when nothing is set.</summary>
     public string Mode => kind switch
@@ -294,7 +298,10 @@ public sealed class ReportDialogController : UiController, IMessageBoxListener
             if (request) Send(BuddyRequest.Block(buddyId, target, Common(BlockMemo)));
         }
         else if (string.Equals(reportMethod, "OnSelectWallPoster", StringComparison.OrdinalIgnoreCase))
+        {
             TargetBlocked?.Invoke(ReportKind.WallPoster, posterId, target);
+            BannerBlinded?.Invoke(bannerId);
+        }
         else if (string.Equals(reportMethod, "OnSelectDesignItem", StringComparison.OrdinalIgnoreCase))
             TargetBlocked?.Invoke(ReportKind.DesignItem, itemId, target);
         else if (string.Equals(reportMethod, "OnSelectRealStatePage", StringComparison.OrdinalIgnoreCase))
