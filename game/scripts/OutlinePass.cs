@@ -49,6 +49,11 @@ public partial class OutlinePass : SubViewport
 
     readonly PassDrawnFlag drawnFlag = new();
 
+    // a viewport out of the tree is not drawn: the render side stops reading the mask while the pass is away, and reads it
+    // again from the first frame it is drawn after coming back (Active stays as world/FieldOutlines set it)
+    public override void _ExitTree() { if (active) drawnFlag.QueueOff(); }
+    public override void _EnterTree() { if (active) drawnFlag.QueueOn(); }
+
     public override void _Process(double delta)
     {
         var size = RendererSettings.PassSize(GetParent().GetViewport());   // full size, as the client's texture 10

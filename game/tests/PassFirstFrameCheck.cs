@@ -9,9 +9,12 @@ namespace Ms2Godot.Tests;
 /// next frame (a shimmer mesh coming on screen at a skill's start, an outline added) must not reach the frame being drawn:
 /// its target has not been drawn yet, and the shimmer's bends the whole picture by the full perturbation (0.01 of the
 /// view) for that one frame.
+/// Likewise a pass turned off during that next frame must still be read in the frame being drawn, which draws its target.
 /// The check holds the render thread inside a view's frame (a compositor effect before the bloom waits), turns the pass on
-/// from the main thread meanwhile, lets the frame finish and compares it with the same view drawn with the pass off; then
-/// draws a few frames with the pass on, which must bend the top half (the shimmer mesh) and nothing below it.
+/// or off from the main thread meanwhile, lets the frame finish and compares it with the same view drawn with the pass off.
+/// With the pass on, the shimmer must bend the top half (the shimmer mesh) and nothing below it, and the outline must
+/// show around an outlined object in the bottom half. An undrawn outline mask is zero and outlines nothing, so the outline's
+/// turn-on frame looks the same either way; its turn-off frame is the one that shows a wrong read (the outline missing).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
 public partial class PassFirstFrameCheck : Node
@@ -22,8 +25,10 @@ public partial class PassFirstFrameCheck : Node
 
     SubViewport vp;
     PassFirstFrameGate gate;
+    Callable armGate;
     ShimmerPass shimmer;
     OutlinePass outline;
+    Ms2Bloom bloom;
 
     public override async void _Ready()
     {
@@ -38,7 +43,8 @@ public partial class PassFirstFrameCheck : Node
         shimmer = ShimmerPass.Attach(vp, cam);
         outline = OutlinePass.Attach(vp, cam);
         gate = new PassFirstFrameGate { MainThread = mainThread };
-        cam.Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { gate, new Ms2Bloom { BloomScale = 0, Shimmer = shimmer, Outline = outline } } };
+        armGate = Callable.From(() => { gate.Armed = true; });
+        cam.Compositor = new Compositor { CompositorEffects = new Godot.Collections.Array<CompositorEffect> { gate, (bloom = new Ms2Bloom { BloomScale = 0, Shimmer = shimmer, Outline = outline }) } };
 
         // white upright stripes across the view: a sideways bend moves their edges
         var white = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.White };
@@ -56,35 +62,51 @@ public partial class PassFirstFrameCheck : Node
         var off = Grab();   // the view with the shimmer option off (the pass never drawn)
 
         // the race: the pass goes on while the render thread is inside the view's frame
-        Expect(await TurnOnInsideFrame(() => shimmer.Enabled = true), "the render thread was held inside the frame");
+        Expect(await ChangeInsideFrame(() => shimmer.Enabled = true), "the render thread was held inside the frame");
         var first = Grab();
         Compare("shimmer, the frame being drawn as it goes on", first, off, top: false, bottom: false);
         vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         await Frames(4);
         Compare("shimmer, drawn frames after", Grab(), off, top: true, bottom: false);
 
-        shimmer.Enabled = false;
+        Expect(await ChangeInsideFrame(() => shimmer.Enabled = false), "the render thread was held inside the frame (shimmer off)");
+        Compare("shimmer, the frame being drawn as it goes off", Grab(), off, top: true, bottom: false);
+        vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         await Frames(4);
         Compare("shimmer off again", Grab(), off, top: false, bottom: false);
 
-        // the outline mask the same way (nothing is on the outline layer: a drawn mask outlines nothing)
-        Expect(await TurnOnInsideFrame(() => outline.SetActive(true)), "the render thread was held inside the frame (outline)");
+        // the outline mask the same way, with an object on the outline layer (only the mask draws it) in the bottom half
+        var red = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = Colors.Red };
+        vp.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(6f, 1.6f) }, MaterialOverride = red, Position = new Vector3(0, -2.4f, 0), Layers = OutlinePass.Bit });
+        await Frames(2);
+        Expect(await ChangeInsideFrame(() => outline.SetActive(true)), "the render thread was held inside the frame (outline)");
         Compare("outline, the frame being drawn as it goes on", Grab(), off, top: false, bottom: false);
         vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
-        outline.SetActive(false);
         await Frames(4);
+        Compare("outline, drawn frames after", Grab(), off, top: false, bottom: true);
+        Expect(await ChangeInsideFrame(() => outline.SetActive(false)), "the render thread was held inside the frame (outline off)");
+        Compare("outline, the frame being drawn as it goes off", Grab(), off, top: false, bottom: true);
+        vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+        await Frames(4);
+        Compare("outline off again", Grab(), off, top: false, bottom: false);
+
+        cam.Compositor = null;
+        bloom.Release();   // the bloom's render-thread resources, as the field frees them when it leaves
+        await Frames(2);
 
         GD.Print(failures == 0 ? "pass_first_frame: ALL OK" : $"pass_first_frame: {failures} FAILED");
         GetTree().Quit(failures == 0 ? 0 : 1);
     }
 
     /// <summary>Draws the view once with the gate armed; in the next main frame (the render thread then inside the view's
-    /// frame) runs <paramref name="turnOn"/> and lets the frame finish. The view is not drawn again until set back.</summary>
-    async System.Threading.Tasks.Task<bool> TurnOnInsideFrame(System.Action turnOn)
+    /// frame) runs <paramref name="change"/> and lets the frame finish. The view is not drawn again until set back.</summary>
+    async System.Threading.Tasks.Task<bool> ChangeInsideFrame(System.Action change)
     {
         gate.Entered.Reset(); gate.Release.Reset(); gate.SameThread = false;
-        gate.Armed = true;
         vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        // armed from the render thread's command queue, after the update mode: a draw of the view already queued or in
+        // flight does not open the gate, only the frame drawn once (the one grabbed) does
+        RenderingServer.CallOnRenderThread(armGate);
         // the view's frame is drawn after the main frame it was queued in has ended; look for the render thread inside it at
         // the start of each main frame (before that frame waits for the previous draw to finish)
         bool held = false;
@@ -95,7 +117,7 @@ public partial class PassFirstFrameCheck : Node
         }
         held &= !gate.SameThread;
         if (gate.SameThread) GD.PrintErr("pass_first_frame: the render callback ran on the main thread (no separate render thread)");
-        turnOn();
+        change();
         gate.Release.Set();
         await Frames(3);
         return held;

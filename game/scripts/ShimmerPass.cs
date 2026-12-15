@@ -207,18 +207,23 @@ public partial class ShimmerPass : SubViewport
     /// <summary>Called on the main thread when <see cref="Active"/> changes (the field asks for the scene depth only then).</summary>
     public System.Action<bool> ActiveChanged;
 
-    public override void _EnterTree() { live.Add(this); Refresh(); }
+    /// <summary>Between _EnterTree and _ExitTree: IsInsideTree is still true inside _ExitTree, so a pass leaving while
+    /// active would otherwise stay active with the render side still reading its target.</summary>
+    bool inTree;
+
+    public override void _EnterTree() { live.Add(this); inTree = true; Refresh(); }
 
     public override void _ExitTree()
     {
         live.Remove(this);
+        inTree = false;
         Refresh();
         if (live.Count == 0) ReleaseDepth();
     }
 
     void Refresh()
     {
-        bool want = enabled && (nearTest ? anyNear : seen.Count > 0) && IsInsideTree();
+        bool want = enabled && (nearTest ? anyNear : seen.Count > 0) && inTree;
         if (want == active) return;
         if (want)
         {
