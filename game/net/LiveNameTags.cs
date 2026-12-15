@@ -204,6 +204,7 @@ public sealed partial class LiveNameTags : CanvasLayer, IMovieLayer
 
     /// <summary>The title reads since the tag was built (the test's counter; zero in a steady state).</summary>
     public int TitleReads { get; private set; }
+
     /// <summary>The owner's worn pet skin gem's pet id (PC::GetPetSkinGem), by the owner's object id; 0 for none.</summary>
     public Func<int, int> PetSkinOf = owner => Ms2Godot.World.NpcEmoticons.Live?.WornPetSkinId(owner) ?? 0;
 
