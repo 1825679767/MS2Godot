@@ -949,6 +949,57 @@ public class PhysXChainTests
         Assert.That(Vector3.Distance(m10, new Vector3(-34.65f, -43.65f, -42.19f)), Is.LessThan(1.5f), "leaf 10");
     }
 
+    /// <summary>A standing cape sways in the wind as the client's: EquipModelWindApplier::OnTick's gust, strength × frame time
+    /// × (1 - cos), added to every dynamic actor once a frame with wakeup true (equipmodelforceapplier.cpp:182, :218), keeps
+    /// the Royal Cape swinging, and at 28 fps it blows 60/28 times as hard per substep as at 60 fps. Over 2-8 s on a still root
+    /// the leaf tips' mean place (from the root's pivot) and their sway (the sd of the tip, all axes) are the SDK 2.8.4's on
+    /// the same input: at 60 fps leaf 6 (-45.64, -43.34, -11.48) sd 1.78, leaf 10 (-38.15, -35.34, -45.22) sd 1.95; at 28 fps
+    /// leaf 6 (-50.14, -40.33, -7.68) sd 3.12, leaf 10 (-42.05, -30.92, -44.24) sd 3.56. A gust of strength/60 a frame
+    /// whatever the frame time leaves the 28 fps leaf tips 6.4 units off and swaying 0.6 as far.</summary>
+    [Test]
+    [GameData]
+    public void AStandingCapeSwaysInTheWindAsTheSdksAt60And28Fps()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (md, chain) = Load(packs, spec, "11800018_m_mtknightmantle.nif");
+        (Vector3 M6, float S6, Vector3 M10, float S10) Sway(float fps)
+        {
+            var sim = AtRest(md, chain);
+            var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);
+            var rnd = new Random(7);
+            float dt = 1 / fps, elapsed = 0, period = 0;
+            Vector3 s6 = Vector3.Zero, s10 = Vector3.Zero, q6 = Vector3.Zero, q10 = Vector3.Zero;
+            int count = 0;
+            for (int f = 0; f < (int)(8 * fps); f++)
+            {
+                if (!(elapsed < period)) { period = 0.7f + 0.4f * ((float)rnd.NextDouble() - 0.5f); elapsed = 0; }
+                float gust = PhysXChainSim.WindGust(1500, dt, elapsed, period);
+                elapsed += dt;
+                sim.Simulate(dt, gravity, new Vector3(0, gust * 100, 0));   // the wind along the wearer's +y, PhysX to world 100
+                if (f < (int)(2 * fps)) continue;
+                Assert.That(sim.Asleep, Is.False, "the wind keeps the cape awake");
+                var a = sim.Tip(6) - sim.Pivot(0);
+                var b = sim.Tip(10) - sim.Pivot(0);
+                s6 += a; q6 += a * a; s10 += b; q10 += b * b;
+                count++;
+            }
+            Vector3 m6 = s6 / count, m10 = s10 / count;
+            float Sd(Vector3 q, Vector3 m) { var v = q / count - m * m; return MathF.Sqrt(MathF.Max(v.X + v.Y + v.Z, 0)); }
+            return (m6, Sd(q6, m6), m10, Sd(q10, m10));
+        }
+        void Check(float fps, Vector3 m6, float sd6, Vector3 m10, float sd10)
+        {
+            var r = Sway(fps);
+            TestContext.Out.WriteLine($"{fps} fps: leaf 6 {r.M6} sd {r.S6:F3}, leaf 10 {r.M10} sd {r.S10:F3}");
+            Assert.That(Vector3.Distance(r.M6, m6), Is.LessThan(1f), $"{fps} fps leaf 6 place");
+            Assert.That(Vector3.Distance(r.M10, m10), Is.LessThan(1f), $"{fps} fps leaf 10 place");
+            Assert.That(r.S6, Is.EqualTo(sd6).Within(12).Percent, $"{fps} fps leaf 6 sway");
+            Assert.That(r.S10, Is.EqualTo(sd10).Within(12).Percent, $"{fps} fps leaf 10 sway");
+        }
+        Check(60, new Vector3(-45.64f, -43.34f, -11.48f), 1.784f, new Vector3(-38.15f, -35.34f, -45.22f), 1.953f);
+        Check(28, new Vector3(-50.14f, -40.33f, -7.68f), 3.12f, new Vector3(-42.05f, -30.92f, -44.24f), 3.558f);
+    }
+
     [Test]
     public void SimulateAllocatesNothing()
     {
