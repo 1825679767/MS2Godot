@@ -227,6 +227,60 @@ public class CubeSetEffectsTests
         Assert.That(fx.CountOf(Tea), Is.EqualTo(2));
     }
 
+    /// <summary>
+    /// A LoadCubes batch (CubeCellMap.Load, the field entry's cubes): each cube loads as it is placed, but the sets run only
+    /// once the batch is in (f248, cubemapinformationservice_3.cpp:5700-5709), not after each of its cubes.
+    /// </summary>
+    [Test]
+    public void LoadCubesBatchRunsTheSetsOnceAfterItsLastCube()
+    {
+        New();
+        map.Changed += c => fx.Changed(c, () => Indoor);
+        map.BatchLoaded += fx.RunAll;
+        int playsInBatch = 0, spawnsInBatch = 0;
+        map.Changed += _ => { if (map.Loading) { playsInBatch += view.Plays; spawnsInBatch += view.Spawns; } };
+        var cubes = new List<ResponseCubePlace>();
+        void Add(int x, int y, int id) => cubes.Add(new ResponseCubePlace(ResponseCubePlace.ModePlace, 0, 0, CubeCell.Key(x, y, 0),
+            Acct, new CubeItemInfo { ItemId = id, Count = 1 }, Group: 1));
+        Add(0, 0, 21); Add(1, 0, 22); Add(2, 0, 23);
+        // many unrelated cubes after the set is complete: 24 names set 2 without being listed, 92 is in no set
+        for (int i = 0; i < 200; i++) Add(i % 20, 1 + i / 20, i % 2 == 0 ? 24 : 92);
+        int added = map.Load(new LoadCubes(0, cubes), _ => true);
+
+        Assert.That(added, Is.EqualTo(203));
+        Assert.That(map.Loading, Is.False);
+        Assert.That(playsInBatch, Is.Zero, "no set pass while the batch places its cubes");
+        Assert.That(spawnsInBatch, Is.Zero);
+        // one pass: each piece plays aniWork once, each effect piece spawns once
+        Assert.That(view.Plays, Is.EqualTo(3));
+        Assert.That(view.Spawns, Is.EqualTo(2));
+        foreach (int x in new[] { 0, 1, 2 }) Assert.That(view.Playing[CubeCell.Key(x, 0, 0)], Is.EqualTo("Work_A"));
+        Assert.That(fx.CountOf(Tea), Is.EqualTo(2));
+        Assert.That(view.AliveOf(Tea), Is.EqualTo(2));
+        // after the batch a cube's own load runs the sets again, a removal at once (FUN_1410bec60)
+        Assert.That(map.RemoveCube(CubeCell.Key(2, 0, 0)), Is.True);
+        Assert.That(view.Playing[CubeCell.Key(0, 0, 0)], Is.EqualTo("Idle_A"));
+        Assert.That(view.AliveOf(Tea), Is.Zero);
+    }
+
+    /// <summary>
+    /// Another player's home: a set works for the visitor as for the owner (the set pass reads no owner), but an icon 0xd cube
+    /// takes no house effect (FUN_1410c06b0 indoors: the house owner is not the own account, :5107-5117).
+    /// </summary>
+    [Test]
+    public void InAnotherPlayersHomeTheSetWorksButNoHouseEffect()
+    {
+        New(owner: Other);
+        int a = Put(21, facts: Indoor), b = Put(22, facts: Indoor), c = Put(23, facts: Indoor);
+        int t = Put(90, facts: Indoor);
+        foreach (int k in new[] { a, b, c }) Assert.That(view.Playing[k], Is.EqualTo("Work_A"));
+        Assert.That(fx.SetEffectAt(a), Is.Not.Zero);
+        Assert.That(fx.SetEffectAt(b), Is.Not.Zero);
+        Assert.That(view.AliveOf(Tea), Is.EqualTo(2));
+        Assert.That(fx.HouseEffectAt(t), Is.Zero);
+        Assert.That(view.AliveOf(Trophy), Is.Zero);
+    }
+
     [Test]
     public void ClearStopsEveryEffectAndTheCounts()
     {

@@ -7,8 +7,8 @@ namespace Ms2Godot.World;
 /// <summary>
 /// The placed cubes' set items and house effect (<see cref="CubeSetEffects"/>, CubeMapInformationService f440 / f348 / f338):
 /// a cube's entity load runs its house effect and set membership, then every set once the field's cubes are in (the field's
-/// own cubes at <see cref="BindSets"/>, each later one at its Placed change); a removal or replacement runs its set
-/// (FUN_1410bec60). A set piece's aniWork / aniIdle plays on the cube's actor; one not spawned yet plays it when it spawns.
+/// own cubes at <see cref="BindSets"/>, a LoadCubes batch's once the batch is in, each later one at its Placed change); a
+/// removal or replacement runs its set (FUN_1410bec60). A set piece's aniWork / aniIdle plays on the cube's actor; one not spawned yet plays it when it spawns.
 /// </summary>
 public sealed partial class FieldCubes : CubeSetEffects.IView
 {
@@ -24,6 +24,8 @@ public sealed partial class FieldCubes : CubeSetEffects.IView
         System.Func<CubeSetEffects.HouseFacts> facts)
     {
         sets?.Clear();
+        cells.BatchLoaded -= RunSetsAfterLoad;
+        cells.BatchLoaded += RunSetsAfterLoad;
         sets = new CubeSetEffects(cells, table, setItemOf, itemOf, limit, houseEffect, this);
         houseFacts = facts;
         var f = facts?.Invoke() ?? default;
@@ -32,25 +34,20 @@ public sealed partial class FieldCubes : CubeSetEffects.IView
         sets.RunAll();
     }
 
-    // OnChanged's part: a placed cube loads (the field's cubes are in), a removed one leaves its set
+    // OnChanged's part: a placed cube loads (its sets run unless a LoadCubes batch is placing it), a removed one leaves its set
     void SetsChanged(CubeChange c)
     {
         if (sets == null) return;
-        switch (c.Kind)
-        {
-            case CubeChangeKind.Placed:
-                if (c.Item != null && c.Item.ItemId != 0) sets.Loaded(c.Key, c.Item.ItemId, houseFacts?.Invoke() ?? default, true);
-                break;
-            case CubeChangeKind.Removed:
-            case CubeChangeKind.MapRemoved:
-                setSequences.Remove(c.Key);
-                sets.Removed(c.Key);
-                break;
-        }
+        if (c.Kind is CubeChangeKind.Removed or CubeChangeKind.MapRemoved) setSequences.Remove(c.Key);
+        sets.Changed(c, houseFacts);
     }
+
+    // a LoadCubes batch is in (f248, cubemapinformationservice_3.cpp:5708-5709): every set runs once
+    void RunSetsAfterLoad() => sets?.RunAll();
 
     void ClearSets()
     {
+        cells.BatchLoaded -= RunSetsAfterLoad;
         sets?.Clear();
         sets = null;
         setSequences.Clear();

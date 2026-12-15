@@ -42,6 +42,11 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>FUN_1410c3670 ran (<see cref="ApplyArea"/>): the f2b8 cells' cubes show or hide by <see cref="IsCellInBounds"/>
     /// and the walls are rebuilt from <see cref="Bounds"/> and <see cref="Height"/>.</summary>
     public event Action AreaApplied;
+    /// <summary>A <see cref="Load"/> batch ended: every cube in it is placed (FUN_1410cf5c0's f248 gate,
+    /// cubemapinformationservice_3.cpp:5700-5709, runs the sets once the field's cubes are in, not per cube of the batch).</summary>
+    public event Action BatchLoaded;
+    /// <summary>A <see cref="Load"/> batch is placing its cubes (f248 off): the Placed changes raised now are part of it.</summary>
+    public bool Loading { get; private set; }
 
     /// <summary>A map cube's item: FUN_1410cf160 (@0x1410cf160, :4045) passes no CubeItemInfo, so FUN_1410c1330's
     /// CopyFrom(0) leaves it cleared (item id 0, no look; ugcmapoptions.cpp:103-127, CopyFrom and Clear). Shared, read only.</summary>
@@ -1053,18 +1058,28 @@ public sealed class CubeCellMap : ICubeCells
     /// (f2e0, STILL-OPEN here as in <see cref="Place"/>, so never); then FUN_1410c4850 places it as ResponseCube 0xa does
     /// (<see cref="Place"/>). The number of cubes added.
     /// STILL-OPEN: the floor state (FUN_1410c3f50: f1dc and GenerateFloorPhysX).
+    /// The batch raises <see cref="Loading"/> while its cubes go in and <see cref="BatchLoaded"/> once after.
     /// </summary>
     public int Load(LoadCubes m, Func<int, bool> itemExists)
     {
         if (m == null) return 0;
         int added = 0;
-        foreach (var c in m.Cubes)
+        Loading = true;
+        try
         {
-            var (x, y, z) = CubeCell.Unpack(c.Cell);
-            int key = CubeCell.Key(x, y, z);
-            if (HasCubeAtKey(key)) Remove(key);
-            if (Place(key, c.Item, itemExists, c.Rotation, c.Group, c.Floor, c.House, c.NoticeText, c.NoticeType)) added++;
+            foreach (var c in m.Cubes)
+            {
+                var (x, y, z) = CubeCell.Unpack(c.Cell);
+                int key = CubeCell.Key(x, y, z);
+                if (HasCubeAtKey(key)) Remove(key);
+                if (Place(key, c.Item, itemExists, c.Rotation, c.Group, c.Floor, c.House, c.NoticeText, c.NoticeType)) added++;
+            }
         }
+        finally
+        {
+            Loading = false;
+        }
+        BatchLoaded?.Invoke();
         return added;
     }
 

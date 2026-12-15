@@ -113,6 +113,25 @@ public sealed class CubeSetEffects
         if (runSets) RunAll();
     }
 
+    /// <summary>
+    /// A cell map change: a placed cube loads (<see cref="Loaded"/>), its sets run only outside a <see cref="CubeCellMap.Load"/>
+    /// batch (f248, :5708-5709: the batch's caller runs <see cref="RunAll"/> once at <see cref="CubeCellMap.BatchLoaded"/>); a
+    /// removed or replaced one leaves its set at once (FUN_1410bec60 calls FUN_1410bf610 with no f248 check, :3011-3051).
+    /// </summary>
+    public void Changed(CubeChange c, Func<HouseFacts> facts)
+    {
+        switch (c.Kind)
+        {
+            case CubeChangeKind.Placed:
+                if (c.Item != null && c.Item.ItemId != 0) Loaded(c.Key, c.Item.ItemId, facts?.Invoke() ?? default, !cells.Loading);
+                break;
+            case CubeChangeKind.Removed:
+            case CubeChangeKind.MapRemoved:
+                Removed(c.Key);
+                break;
+        }
+    }
+
     /// <summary>FUN_1410bf470: every set's pass, by group then set id.</summary>
     public void RunAll()
     {
