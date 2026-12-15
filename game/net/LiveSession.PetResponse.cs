@@ -235,14 +235,12 @@ public partial class LiveSession
         public bool PcExists(int objectId) => Self(objectId) || (s.remote?.HasUser(objectId) ?? false);
         public bool IsLocalPc(int objectId) => Self(objectId);
 
-        /// <summary>The own pc's pet fields; another pc's pet item is not kept by the port (its field pet comes and goes by
-        /// FieldAddPet / FieldRemovePet), only its pet object id (OnSkillUse's pet effect).</summary>
+        /// <summary>The own pc's pet fields; another pc's pet item and pet object id are kept by the remote layer (the pet
+        /// object id for OnSkillUse's pet effect, the item for its worn ability sum).</summary>
         public void SetPcPet(int objectId, bool replaceItem, EquipItem item, int petObjectId, long summonedUid)
         {
-            if (!Self(objectId)) { s.remote?.SetPcPet(objectId, petObjectId); return; }
-            if (replaceItem) s.Me.Pet = item;
-            s.Me.PetObjectId = petObjectId;
-            s.Me.PetUid = summonedUid;
+            if (!Self(objectId)) { s.remote?.SetPcPet(objectId, replaceItem, item, petObjectId); return; }
+            s.Me.SetPet(replaceItem, item, petObjectId, summonedUid);
         }
 
         public long PcSummonedUid(int objectId) => Self(objectId) ? s.Me.PetUid : 0;

@@ -505,6 +505,45 @@ public partial class InventoryTests
 
     [Test]
     [GameData]
+    public void ASummonedPetAddsItsOptionsAndTheLevelScaledBaseToTheWornAbilities()
+    {
+        var model = NewModel(); var t = model.Tables;
+        var packs = Packs();
+        // a real pet item whose pet row has a constant option factor
+        ItemData pet = null; PetData row = null;
+        foreach (var d in ItemSweep.All(packs, t.Items))
+        {
+            if (d.PetId == 0 || t.Pets.Find((uint)d.PetId) is not { } r || r.ConstantOptionFactor < 0.01f) continue;
+            pet = d; row = r; break;
+        }
+        Assert.That(pet, Is.Not.Null, "the data has a pet item whose row has a constant option factor");
+        EquipItem Item(int level)
+        {
+            var e = new EquipItem { Id = pet.Id, Uid = 77, Slot = EquipSlot.Unknown, Rarity = 1, PetLevel = level };
+            e.Options.Special[0][0x5b] = 100;
+            e.Options.Special[2][0x5b] = 2;
+            e.Options.Special[1][0xcf] = 50;                                  // not below 0xcf
+            e.LimitBreak.Special[0xca] = 7;
+            return e;
+        }
+        var record = new PcInfo { Level = 100, Equips = new List<EquipItem>() };
+        Dictionary<int, int> Sum(EquipItem item, int objectId, bool pvp = false) =>
+            WornEquipment.Abilities(record, t.Items, t.ItemModels, _ => true, pvpField: pvp, pet: WornEquipment.PetTerm.Of(item, objectId, t.Items, t.Pets));
+        int scaled = (int)(100 * (double)row.ConstantOptionFactor + 1e-06);
+        Assert.That(scaled, Is.GreaterThan(0));
+
+        Assert.That(Sum(Item(5), 9), Is.EqualTo(new Dictionary<int, int> { [0x5b] = 102 + scaled * 4, [0xca] = 7 }),
+            "the five groups and the limit break, plus the first group's base scaled per level above 1");
+        Assert.That(Sum(Item(1), 9), Is.EqualTo(new Dictionary<int, int> { [0x5b] = 102, [0xca] = 7 }), "level 1 scales nothing");
+        Assert.That(Sum(Item(5), 9, pvp: true), Is.EqualTo(Sum(Item(5), 9)), "the pet term does not depend on the PvP field");
+        Assert.That(Sum(Item(5), 0), Is.Empty, "no summoned field pet, no term");
+        Assert.That(Sum(null, 9), Is.Empty, "no pet item, no term");
+        var unknown = Item(5); unknown.Id = 11400001;
+        Assert.That(Sum(unknown, 9), Is.Empty, "an item with no pet row gives no term");
+    }
+
+    [Test]
+    [GameData]
     public void TheRightClickEquipSlotIsTheClients()
     {
         var model = NewModel(); var t = model.Tables;

@@ -19,6 +19,9 @@ namespace Ms2Godot.Tests;
 /// Then the pet's FUN_14166cc40(0x10) (StateIdlePet sub 0x10, stateidle.cpp:961-969, run only for the own PC's pet by vfunc_9
 /// :832-873): the own idle pet starts a sequence of action 0x43 ("SKILL", pcactiondata group 0), once while one plays; another
 /// PC's pet and a cast without the flag start none.
+/// The pet item's term of another PC's worn abilities (CEquipment::FUN_1411e76c0, equipment.cpp:3023-3049): none before
+/// OnPetSummoned named its item and pet, the item's special value plus its level-scaled base after, none again once
+/// OnPetUnsummoned took the item away.
 /// The constant names a file of the effect pack on the loaded data (its doubled backslash taken as one separator).
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -77,7 +80,8 @@ public partial class PetSkillEffectCheck : Node3D
         Cast(WithPet, true, 1, "a PC with a FieldAddUser pet");
         Cast(WithPet, false, 0, "the same cast without the pet flag");
         Cast(Later, true, 0, "a PC before OnPetSummoned named its pet");
-        layer.SetPcPet(Later, LaterPet);
+        PetAbilityChecks(packs);
+        layer.SetPcPet(Later, false, null, LaterPet);
         Cast(Later, true, 1, "a PC whose pet OnPetSummoned named");
         Cast(NoPet, true, 0, "a PC with no pet");
         Cast(Gone, true, 0, "a PC whose pet id names no placed pet");
@@ -93,6 +97,29 @@ public partial class PetSkillEffectCheck : Node3D
         foreach (var f in fails) GD.PrintErr("FAIL " + f);
         GD.Print(fails.Count == 0 ? $"pet skill effect: ok ({fx})" : $"pet skill effect: {fails.Count} FAILED");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
+    }
+
+    const int PetAbility = 0x5b;
+
+    /// <summary>The worn ability total of <see cref="Later"/> (no worn items) with a pet item of a pet row that has a constant option
+    /// factor: 0 before the summon, the group sum plus the scaled base after, 0 after the unsummon.</summary>
+    void PetAbilityChecks(PackSet packs)
+    {
+        var t = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
+        Ms2.Ui.Items.PetData row = null;
+        foreach (uint id in t.Pets.Ids)
+            if (t.Pets.Find(id) is { } r && r.ConstantOptionFactor >= 0.01f && t.Items.Get((int)r.GetItemId())?.PetId == (int)id) { row = r; break; }
+        if (row == null) { Check(false, "no pet row with a constant option factor and an item"); return; }
+        var item = new EquipItem { Id = (int)row.GetItemId(), Uid = 5, Slot = EquipSlot.Unknown, Rarity = 1, PetLevel = 4 };
+        item.Options.Special[0][PetAbility] = 100;
+        item.Options.Special[3][PetAbility] = 2;
+        int expected = 102 + (int)(100 * (double)row.ConstantOptionFactor + 1e-06) * 3;
+        Check(layer.WornAbilityTotalOf(Later, PetAbility) == 0, "a PC with no pet has a pet ability term");
+        layer.SetPcPet(Later, true, item, LaterPet);
+        Check(layer.WornAbilityTotalOf(Later, PetAbility) == expected, $"the summoned pet's ability term is {layer.WornAbilityTotalOf(Later, PetAbility)}, not {expected}");
+        layer.SetPcPet(Later, true, null, 0);
+        Check(layer.WornAbilityTotalOf(Later, PetAbility) == 0, "an unsummoned pet keeps its ability term");
+        layer.SetPcPet(Later, true, item, LaterPet);   // the checks below expect the pet named
     }
 
     /// <summary>The npc of the lowest pet id (Table/petProperty.xml) whose kfm (in the npc archive) has a SKILL name.</summary>

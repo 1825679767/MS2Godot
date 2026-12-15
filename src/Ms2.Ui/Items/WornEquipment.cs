@@ -234,11 +234,14 @@ public sealed partial class WornEquipment
     /// slot group) adds nothing. In a PvP field (<paramref name="pvpField"/>: CFieldData::FUN_1403744a0, map type 9) the item's value is
     /// CItemStatus::FUN_14062ff70 (@0x14062ff70, itemsocketsystemutil.cpp:1893) = the five option groups only, without the limit break's
     /// special option that GetSpecialValue(k, 3, 5) adds (equipment.cpp:3018-3022). The client reads the field when it rebuilds the list.
-    /// STILL-OPEN: the pet item; GetAbilityTotal's buff and
+    /// The summoned pet's item (<paramref name="pet"/>, equipment.cpp:3023-3049) adds its option groups and limit break's special
+    /// option (GetSpecialValue(k, 3, 5), also in a PvP field) plus its first group's value scaled by the pet row's constant option
+    /// factor per level above 1; see <see cref="PetTerm"/>. GetAbilityTotal's buff and
     /// game rule (hot time) terms are in <see cref="AbilityTotal(int, int, AdditionalBuffList, SpecialAbilityHotTimes, bool)"/>. Null when the record has no equipment lists.
     /// </summary>
     public static Dictionary<int, int> Abilities(PcInfo record, ItemDataTable items, ItemModelTable models, Func<Item, bool> canUse,
-                                                 Func<int, bool> slotDisabled = null, SetItemTable setItems = null, bool pvpField = false)
+                                                 Func<int, bool> slotDisabled = null, SetItemTable setItems = null, bool pvpField = false,
+                                                 PetTerm pet = default)
     {
         if (record?.Equips == null) return null;
         var sum = new Dictionary<int, int>();
@@ -247,6 +250,7 @@ public sealed partial class WornEquipment
             if (k is < 0 or >= 0xcf || v == 0) return;
             sum[k] = (sum.TryGetValue(k, out var x) ? x : 0) + v;
         }
+        AddPet(pet, Add);
         // CEquipment::FUN_1411e76c0 (equipment.cpp:2934-3051): count set pieces per (setId, setLayer) for usable
         // level-allowed worn items in layers 0 (Game -> setLayer 1) and 1 (Skin -> setLayer 2); layer 2 (Outfit2 -> setLayer 3)
         // passes bActive = false so it never adds stat/special bonuses (equipment.cpp:2980, setiteminfo_2.cpp:128).
@@ -286,6 +290,39 @@ public sealed partial class WornEquipment
             }
         }
         return sum;
+    }
+
+    /// <summary>
+    /// The pet item's part of CEquipment::FUN_1411e76c0's m_abilities (equipment.cpp:3023-3049), taken while the wearer has a
+    /// summoned field pet (PC::FUN_141676a10) with a pet row. <see cref="Item"/> is the PC's pet item (PCBase m_spItem11b8),
+    /// <see cref="Factor"/> the row's constantOptionFactor (CPetData m_fConstantOptionFactor). No item: no term.
+    /// </summary>
+    public readonly record struct PetTerm(EquipItem Item, float Factor)
+    {
+        /// <summary>The term of a PC's pet item while its field pet exists (<paramref name="petObjectId"/> not 0, FUN_141676a10
+        /// non-null) and the item's pet has a row (GetRow, equipment.cpp:3025); none otherwise.</summary>
+        public static PetTerm Of(EquipItem item, int petObjectId, ItemDataTable items, PetDataTable pets)
+        {
+            if (item == null || petObjectId == 0 || items == null || pets == null) return default;
+            int petId = items.Get(item.Id)?.PetId ?? 0;
+            return pets.Find((uint)petId) is { } row ? new PetTerm(item, row.ConstantOptionFactor) : default;
+        }
+    }
+
+    /// <summary>Per special ability k below 0xcf: CItemStatus::GetSpecialValue(k, 3, 5) of the pet item (the five option groups and the
+    /// limit break's special option) plus floor(FUN_1406198a0(base, factor)) * (GetPetLevel() - 1) of the first group's value
+    /// base (GetSpecialValue(k, 0, 0)); FUN_1406198a0(n, f) = (int)(n * (double)f + 1e-06). GetPetLevel is an unsigned short.</summary>
+    static void AddPet(PetTerm pet, Action<int, int> add)
+    {
+        var item = pet.Item;
+        if (item == null) return;
+        foreach (var g in item.Options.Special) foreach (var (k, v) in g) add(k, v);
+        foreach (var (k, v) in item.LimitBreak.Special) add(k, v);
+        int levels = (ushort)item.PetLevel - 1;
+        var first = item.Options.Special.Length > 0 ? item.Options.Special[0] : null;
+        if (first == null) return;
+        foreach (var (k, v) in first)
+            if (v != 0) add(k, (int)(v * (double)pet.Factor + 1e-06) * levels);
     }
 
     /// <summary>CSetItemManager::GetSpecialAbility (@0x1407b0cb0, setiteminfo_2.cpp:313): computes only the active
