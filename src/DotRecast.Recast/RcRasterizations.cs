@@ -66,6 +66,29 @@ namespace DotRecast.Recast
             int previousSpan = 0;
             int currentSpan = heightfield.spans[columnIndex];
 
+            // Altered from the release: the column's spans are sorted and apart (each one's smax below the next one's
+            // smin), so when the span this column last added ends below the new one, neither it nor any span under it
+            // can merge with the new one and the walk starts after it. Same spans as the walk from the bottom, but a
+            // column stacked a hundred spans high, its triangles fed bottom up (NavMeshBuilder sorts them), is not
+            // walked from the bottom for each span added on top. A new span that reaches the last one (a cube's bottom
+            // face on the top of the cube under it) starts at the last one, after the span under it.
+            int lastAdded = heightfield.lastAdded[columnIndex];
+            if (lastAdded != 0)
+            {
+                int below = heightfield.belowLastAdded[columnIndex];
+                if (heightfield.Span(lastAdded).smax < newMin)
+                {
+                    previousSpan = lastAdded;
+                    currentSpan = heightfield.Span(lastAdded).next;
+                }
+                else if (below != 0 && heightfield.Span(below).smax < newMin)
+                {
+                    // the new span touches the last one (a cube's bottom face on the top of the cube under it)
+                    previousSpan = below;
+                    currentSpan = lastAdded;
+                }
+            }
+
             // Insert the new span, possibly merging it with existing spans.
             while (currentSpan != 0)
             {
@@ -139,6 +162,9 @@ namespace DotRecast.Recast
                 span.next = heightfield.spans[columnIndex];
                 heightfield.spans[columnIndex] = newSpan;
             }
+
+            heightfield.lastAdded[columnIndex] = newSpan;
+            heightfield.belowLastAdded[columnIndex] = previousSpan;
         }
 
         /// Divides a convex polygon of max 12 vertices into two convex polygons

@@ -20,7 +20,6 @@ public static class NavMeshBuilder
         if (g.Empty) return null;
         var verts = g.Verts.ToArray();
         var tris = g.Tris.ToArray();
-        var geom = new SimpleInputGeomProvider(verts, tris);
         var s = NavConfig.BuildSettings();
         var cfg = new RcConfig(
             partitionType: (RcPartition)s.partitioning, cellSize: s.cellSize, cellHeight: s.cellHeight,
@@ -30,11 +29,13 @@ public static class NavMeshBuilder
             filterLowHangingObstacles: s.filterLowHangingObstacles, filterLedgeSpans: s.filterLedgeSpans,
             filterWalkableLowHeightSpans: s.filterWalkableLowHeightSpans,
             walkableAreaMod: SampleAreaModifications.SAMPLE_AREAMOD_WALKABLE, buildMeshDetail: true);
+        var areas = Flags(g, cfg, verts);
+        BottomUp(verts, tris, areas);
+        var geom = new SimpleInputGeomProvider(verts, tris);
         var bcfg = new RcBuilderConfig(cfg, geom.GetMeshBoundsMin(), geom.GetMeshBoundsMax());
         var ctx = new RcContext();
 
         var solid = new RcHeightfield(bcfg.width, bcfg.height, bcfg.bmin, bcfg.bmax, bcfg.cfg.Cs, bcfg.cfg.Ch, bcfg.cfg.BorderSize);
-        var areas = Flags(g, cfg, verts);
         RcRasterizations.RasterizeTriangles(ctx, verts, tris, areas, tris.Length / 3, solid, bcfg.cfg.WalkableClimb);
 
         // the intermediate heightfields are not kept: only the poly and detail meshes go into the navmesh
@@ -63,6 +64,34 @@ public static class NavMeshBuilder
         DemoNavMeshBuilder.UpdateAreaAndFlags(data);
         var nav = new DtNavMesh();
         return nav.Init(data, NavConfig.VertsPerPoly, 0).Failed() ? null : nav;
+    }
+
+    /// <summary>
+    /// Puts the triangles in the order of their lowest vertex (ties: the field's order), so each heightfield column is
+    /// filled bottom up and Recast adds every span above the one it added last instead of walking the column from the
+    /// bottom. A field of stacked floor cubes (80000010: 196k triangles, columns of 219 spans) rasterized in 20 s and more in
+    /// the field's order, 2.5 s sorted. The spans' heights are the same; the area kept where two spans of different
+    /// triangles merge can follow the order, as it followed the field's order before.
+    /// </summary>
+    static void BottomUp(float[] verts, int[] tris, int[] areas)
+    {
+        int n = areas.Length;
+        var low = new float[n];
+        var order = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            low[i] = Math.Min(verts[tris[i * 3] * 3 + 1], Math.Min(verts[tris[i * 3 + 1] * 3 + 1], verts[tris[i * 3 + 2] * 3 + 1]));
+            order[i] = i;
+        }
+        Array.Sort(order, (a, b) => low[a] != low[b] ? low[a].CompareTo(low[b]) : a.CompareTo(b));
+        var t = (int[])tris.Clone();
+        var ar = (int[])areas.Clone();
+        for (int k = 0; k < n; k++)
+        {
+            int i = order[k];
+            tris[k * 3] = t[i * 3]; tris[k * 3 + 1] = t[i * 3 + 1]; tris[k * 3 + 2] = t[i * 3 + 2];
+            areas[k] = ar[i];
+        }
     }
 
     // walkable where the triangle is flat enough; water triangles never are

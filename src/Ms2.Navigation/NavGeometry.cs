@@ -18,19 +18,25 @@ public sealed class NavGeometry
 
     public bool Empty => Verts.Count == 0 || Tris.Count == 0;
 
-    // the 150-unit generated cube: x/y +-75, z 0..150 (CubeMapInformationService::GeneratePhysX)
+    // the 150-unit generated cube: x/y +-75, z 0..150 (CubeMapInformationService::GeneratePhysX), plus the face at half
+    // height the server's navmesh mapper adds to every cube (NavMeshMapper vertexBuffer 8-11). It leaves 0.75 m under a
+    // cube's top, below the 1.4 m agent height, so the top of a cube with another cube on it is not walkable: without it
+    // a stack of N cubes keeps N walkable layers in a column (a pocket realm stacked 100+ cubes high went past Recast's
+    // 62 layers, its build failed after 20-45 s and the field had no navmesh).
     static readonly int[] CubeIdx =
     {
         1, 4, 5, 4, 6, 7, 7, 5, 4, 2, 5, 7, 6, 4, 1, 3, 7, 6, 5, 2, 1, 7, 3, 2, 2, 3, 0, 1, 0, 6, 6, 0, 3, 0, 1, 2,
+        11, 10, 9, 9, 8, 11,
     };
 
     static (double x, double y, double z)[] CubeCorners(double sx, double sy, double sz, double oz) => new[]
     {
         (-sx / 2, sy / 2, oz), (-sx / 2, -sy / 2, oz), (-sx / 2, -sy / 2, oz + sz), (-sx / 2, sy / 2, oz + sz),
         (sx / 2, -sy / 2, oz), (sx / 2, -sy / 2, oz + sz), (sx / 2, sy / 2, oz), (sx / 2, sy / 2, oz + sz),
+        (-sx / 2, sy / 2, oz + sz / 2), (-sx / 2, -sy / 2, oz + sz / 2), (sx / 2, -sy / 2, oz + sz / 2), (sx / 2, sy / 2, oz + sz / 2),
     };
 
-    void AddBox(Xform xf, double sx, double sy, double sz, double oz, int area)
+    internal void AddBox(Xform xf, double sx, double sy, double sz, double oz, int area)
     {
         int b = Verts.Count / 3;
         foreach (var c in CubeCorners(sx, sy, sz, oz))

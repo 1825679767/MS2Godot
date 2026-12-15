@@ -3403,12 +3403,22 @@ public partial class LiveSession
                 await frames(120);
                 continue;
             }
-            if (step.StartsWith("portal:") && flow.GetTree().GetFirstNodeInGroup(FieldContents.Group) is FieldContents pfc)      // portal:<id|any|map:<map id>>: into a server-listed open portal (map: the last listed one to that map, as a portal the server adds at runtime is listed after the field's), then the action key
+            if (step.StartsWith("portal:") && flow.GetTree().GetFirstNodeInGroup(FieldContents.Group) is FieldContents pfc)      // portal:<id|any|map:<map id>|type:<portal type>|wait<s>:<map>/<map>>: into a server-listed open portal (map: the last listed one to that map, as a portal the server adds at runtime is listed after the field's), then the action key
             {
                 string pid = step[7..];
-                var list = live.Portals?.All ?? (System.Collections.Generic.IReadOnlyList<Ms2.Ui.LivePortal>)Array.Empty<Ms2.Ui.LivePortal>();
+                System.Collections.Generic.IReadOnlyList<Ms2.Ui.LivePortal> Listed() => live.Portals?.All ?? (System.Collections.Generic.IReadOnlyList<Ms2.Ui.LivePortal>)Array.Empty<Ms2.Ui.LivePortal>();
+                // portal:wait<s>:<map>/<map>/...: the first portal the server opens to one of the maps within s seconds (a timed event portal)
+                if (pid.StartsWith("wait"))
+                {
+                    var w = pid[4..].Split(':', 2);
+                    var maps = w[1].Split('/');
+                    await until(() => Listed().Any(x => maps.Contains(x.TargetMap.ToString())), 60 * int.Parse(w[0]));
+                    pid = "map:" + (Listed().LastOrDefault(x => maps.Contains(x.TargetMap.ToString()))?.TargetMap.ToString() ?? "-");
+                }
+                var list = Listed();
                 var p = pid == "any" ? list.FirstOrDefault(x => x.HasBox && x.Glow && x.TargetMap != 0)
                     : pid.StartsWith("map:") ? list.LastOrDefault(x => x.TargetMap.ToString() == pid[4..])
+                    : pid.StartsWith("type:") ? list.FirstOrDefault(x => x.Type.ToString() == pid[5..])
                     : list.FirstOrDefault(x => x.Id.ToString() == pid);
                 int entered = 0; void Entered(int map, long ms) => entered++;
                 live.FieldEntered += Entered;
@@ -4799,17 +4809,18 @@ public partial class LiveSession
                 Shot("home.png");
                 continue;
             }
-            if (step is "menuhome" or "leavehome")      // the game menu's home entry and its box, or the leave home box; then the field entry
+            if (step is "menuhome" or "leavehome" or "leavefield")      // the game menu's home entry and its box, the leave home box, or the system menu's leave (its box counts down and moves by itself); then the field entry
             {
                 int entered = 0; void Entered(int map, long ms) => entered++;
                 live.FieldEntered += Entered;
                 int from = live.CurrentEntry?.MapId ?? 0;
                 if (step == "menuhome") Check($"{step}: the home entry is dispatched", hud.GameMenuEntryScripted(22));
+                else if (step == "leavefield") Check($"{step}: the field has the leave entry", hud.LeaveFieldScripted());
                 else hud.LeaveHomeScripted();
                 Ms2.Ui.Hud.MessageBoxData box = null;
                 for (int t = 0; t < 60 && (box = hud.ShownBoxScripted()) == null && entered == 0; t++) await frames(10);
                 GD.Print($"live: combat {step}: box '{box?.Msg}'");
-                if (box != null) { await frames(30); Shot($"{step}_box.png"); hud.MessageBoxClickScripted(0, null); }
+                if (box != null) { await frames(30); Shot($"{step}_box.png"); if (step != "leavefield") hud.MessageBoxClickScripted(0, null); }
                 await until(() => entered > 0, 60 * 90); await frames(240);
                 live.FieldEntered -= Entered;
                 Check($"{step}: the field entry (map {from} -> {live.CurrentEntry?.MapId})", entered > 0);

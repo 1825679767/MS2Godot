@@ -161,6 +161,9 @@ public sealed class FieldNavigation
         return (geometry, Path.Combine(cacheDir, $"{xblock}.v{NavConfig.Version}.{Key(geometry)}.navmesh"));
     }
 
+    /// <summary>The navmesh build of a load (a test puts in one that throws, as Recast does for geometry it refuses).</summary>
+    internal static Func<NavGeometry, DtNavMesh> BuildMesh = NavMeshBuilder.Build;
+
     static FieldNavigation Build(string xblock, NavGeometry geometry, string path, CancellationToken cancel)
     {
         building.Wait(cancel);
@@ -168,7 +171,7 @@ public sealed class FieldNavigation
         {
             if (Cached(xblock, path) is { } built) return built;                     // built by the load before this one
             cancel.ThrowIfCancellationRequested();
-            var mesh = NavMeshBuilder.Build(geometry);
+            var mesh = BuildMesh(geometry);
             if (mesh == null) return null;
             try { NavMeshBuilder.Save(mesh, path); }
             catch { /* not cached: the mesh still serves this visit */ }

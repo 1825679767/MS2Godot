@@ -20,7 +20,7 @@ public partial class NavDebug : Node3D
     readonly System.Threading.CancellationTokenSource cancel = new();
     MeshInstance3D drawn;
     public FieldNavigation Navigation { get; private set; }
-    /// <summary>The worker thread's time for the load (a read of the cached file, or the first visit's build).</summary>
+    /// <summary>The worker thread's time for the load (a read of the cached file, or the first visit's build), also when it failed.</summary>
     public double LoadMs { get; private set; }
 
     public static NavDebug Start(Node parent, PackSet packs, AssetIndex assets, NifSpec spec, FlatLibrary flats, string xblock, bool on)
@@ -32,9 +32,8 @@ public partial class NavDebug : Node3D
         n.loading = Task.Run(() =>
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
-            var nav = FieldNavigation.Load(packs, assets, spec, flats, CacheName(packs, xblock), dir, cancel, LoadInputs(packs, spec));
-            n.LoadMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-            return nav;
+            try { return FieldNavigation.Load(packs, assets, spec, flats, CacheName(packs, xblock), dir, cancel, LoadInputs(packs, spec)); }
+            finally { n.LoadMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds; }
         }, cancel);
         if (on) n.Toggle();
         return n;
@@ -107,6 +106,8 @@ public partial class NavDebug : Node3D
 
     /// <summary>The load finished: the navmesh, or none (no navigation geometry, or the load failed).</summary>
     public bool Loaded => loading.IsCompleted;
+    /// <summary>Why the finished load has no navmesh (the build or the read threw), or null.</summary>
+    public string Failure => loading.IsFaulted ? loading.Exception?.GetBaseException().Message : null;
 
     /// <summary>
     /// kms2525 FieldManager.ValidPosition (FieldManager.cs:373-398): FindNearestPoly around the point with extents (2, 4, 2)
