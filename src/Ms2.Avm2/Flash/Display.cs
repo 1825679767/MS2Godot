@@ -1145,9 +1145,8 @@ public class AsStage : AsContainer
 /// <summary>
 /// flash.display.Graphics: the client's natives (sfr_as3_07.cpp:986-2160) over a <see cref="Flash.Drawing"/>, the
 /// DrawingContext port. Coordinates go to the drawing in twips with the client's float conversions.
-/// <para>STILL-OPEN: gradient and bitmap fills draw a flat placeholder (see <see cref="Flash.Drawing"/>);
-/// lineGradientStyle is ignored; drawPath, drawTriangles and drawGraphicsData have no client native and draw nothing;
-/// drawRoundRectComplex is not exposed.</para>
+/// <para>drawPath, drawTriangles and drawGraphicsData have no client native and draw nothing; no client movie calls
+/// them (every movie's ABC, both data sets). drawRoundRectComplex is not exposed.</para>
 /// </summary>
 [AsClass("flash.display.Graphics")]
 public class AsGraphics : AsObject
@@ -1175,14 +1174,86 @@ public class AsGraphics : AsObject
         Drawing.BeginSolidFill((U32(alpha * 255.0) << 24) | color);
         Changed();
     }
-    /// <summary>@0x142448460: a new complex fill and BeginFill, without ending the open path first (STILL-OPEN: drawn flat).</summary>
-    [As] public void beginGradientFill(params object[] a) { Drawing.BeginComplexFill(Drawing.GradientColor); Changed(); }
-    /// <summary>@0x1424482e0: nothing without a bitmap (STILL-OPEN: drawn flat).</summary>
+    /// <summary>@0x142448460: a new complex fill read from the arguments, then BeginFill. The fill is made and begun
+    /// even when the arguments are not read (fewer than four, or a colour, alpha or ratio list that is not an Array).</summary>
+    [As] public void beginGradientFill(params object[] a)
+    {
+        ReadGradient(a, Drawing.CreateNewComplexFill());
+        Drawing.BeginFill();
+        Changed();
+    }
+
+    /// <summary>
+    /// FUN_142441010 (@0x142441010, sfr_as3_06.cpp:2743): the gradient arguments into <paramref name="fill"/>. The type
+    /// must be "linear" or "radial"; the colour, alpha and ratio lists must be Arrays; the matrix (a flash.geom.Matrix,
+    /// identity otherwise) is in pixels. The spread method is read and not used: every gradient pads (the texture is
+    /// clamped). A radial gradient with a focal ratio other than 0 is a focal one. The fill's matrix maps twips to
+    /// the gradient's unit square.
+    /// </summary>
+    void ReadGradient(object[] a, ComplexFill fill)
+    {
+        if (a.Length < 4) return;
+        string type = Rt.ToString(a[0]);
+        if (type != "linear" && type != "radial")
+            throw Class.Runtime.MakeError("ArgumentError", "Error #2008: Parameter type must be one of the accepted values.", 2008);
+        if (a[1] is not AsArray colors || a[2] is not AsArray alphas || a[3] is not AsArray ratios) return;
+        Mat m = a.Length > 4 && a[4] is AsMatrix mx ? mx.M : Mat.Identity;
+        bool linearRGB = false;
+        float focal = 0;
+        if (a.Length > 5)
+        {
+            _ = Rt.ToString(a[5]);   // spreadMethod: read but not used
+            if (a.Length > 6)
+            {
+                linearRGB = Rt.ToString(a[6]) == "linearRGB";
+                if (a.Length > 7)
+                {
+                    focal = (float)Rt.ToNumber(a[7]);
+                    if (float.IsNaN(focal)) focal = 0;
+                    else if (focal < -1) focal = -1;
+                    else if (focal > 1) focal = 1;
+                }
+            }
+        }
+        var gt = type == "radial" ? (focal != 0 ? GradientType.FocalPoint : GradientType.Radial) : GradientType.Linear;
+        int n = colors.Items.Count;
+        var g = new GradientData(gt, n, linearRGB) { FocalRatio = focal };
+        fill.Gradient = g;
+        for (int i = 0; i < n; i++)
+        {
+            uint color = Rt.ToUint32(colors.Items[i]);
+            uint alpha = Math.Min(U32(Rt.ToNumber(At(alphas, i)) * 255.0), 255u);
+            float r = (float)Rt.ToNumber(At(ratios, i));
+            r = r < 255.0f ? r : 255.0f;   // Alg::Min, then Alg::Max: NaN gives 255
+            r = 0.0f < r ? r : 0.0f;
+            g.Ratios[i] = (byte)r;
+            g.Colors[i] = (color & 0xFFFFFF) | (alpha << 24);
+        }
+        Drawing.AcquirePath(true);
+        Changed();
+        // matF: the matrix in floats with its translation in twips
+        float sx = (float)m.A, shy = (float)m.B, shx = (float)m.C, sy = (float)m.D;
+        float tx = (float)(m.Tx * 20.0), ty = (float)(m.Ty * 20.0);
+        var (isx, ishx, itx, ishy, isy, ity) = ComplexFill.Inverse(sx, shx, tx, shy, sy, ty);
+        // ImageMatrix = identity, AppendScaling(1/32768), AppendTranslation(0.5, 0 or 0.5), Prepend(matF.GetInverse())
+        const float k = 1.0f / 32768.0f;
+        float ox = 0.5f, oy = gt == GradientType.Linear ? 0.0f : 0.5f;
+        fill.Sx = k * isx; fill.Shx = k * ishx; fill.Tx = k * itx + ox;
+        fill.Shy = k * ishy; fill.Sy = k * isy; fill.Ty = k * ity + oy;
+    }
+
+    // Array::At past the end reads undefined
+    static object At(AsArray arr, int i) => i < arr.Items.Count ? arr.Items[i] : Rt.Undef;
+
+    /// <summary>@0x1424482e0: nothing without a bitmap; the matrix (identity when none) places the bitmap in pixels.</summary>
     [As] public void beginBitmapFill(params object[] a)
     {
-        if (a.Length == 0 || a[0] is not AsBitmapData) return;
+        if (a.Length == 0 || a[0] is not AsBitmapData bmp) return;
+        Mat m = a.Length > 1 && a[1] is AsMatrix mx ? mx.M : Mat.Identity;
+        bool repeat = a.Length <= 2 || Rt.ToBoolean(a[2]);
+        bool smooth = a.Length > 3 && Rt.ToBoolean(a[3]);
         Drawing.AcquirePath(true);
-        Drawing.BeginComplexFill(Drawing.BitmapColor);
+        Drawing.BeginBitmapFill(bmp, repeat, smooth, (float)m.A, (float)m.C, (float)m.Tx, (float)m.B, (float)m.D, (float)m.Ty);
         Changed();
     }
     /// <summary>@0x14244b9f0</summary>
@@ -1206,7 +1277,9 @@ public class AsGraphics : AsObject
         Drawing.ChangeLineStyle(thickness * 20.0f, (U32(alpha * 255.0f) << 24) | (rgb & 0xFFFFFF), hinting, scaling, caps, joints, miter);
         Changed();
     }
-    [As] public void lineGradientStyle(params object[] a) { }
+    /// <summary>@0x14244f9a0: the line style takes a gradient read as beginGradientFill reads it (a line style that
+    /// was not just set is added again first).</summary>
+    [As] public void lineGradientStyle(params object[] a) { ReadGradient(a, Drawing.CreateLineComplexFill()); Changed(); }
     /// <summary>@0x1424508c0</summary>
     [As] public void moveTo(double x, double y) { Drawing.AcquirePath(false); Drawing.MoveTo((float)(x * 20.0), (float)(y * 20.0)); Changed(); }
     /// <summary>@0x14244fdd0</summary>

@@ -149,12 +149,24 @@ public class AsMatrix : AsObject
     [As] public AsMatrix clone() => New(Class.Runtime, M);
     [As] public AsPoint transformPoint(AsPoint p) { var (x, y) = M.Apply(p.x, p.y); return AsPoint.New(Class.Runtime, x, y); }
     [As] public AsPoint deltaTransformPoint(AsPoint p) => AsPoint.New(Class.Runtime, a * p.x + c * p.y, b * p.x + d * p.y);
-    [As] public void createBox(double sx, double sy, double rot = 0, double dx = 0, double dy = 0)
+    /// <summary>Rotation, then scaling, then translation, appended to the current matrix (Matrix::createBox
+    /// @0x142488df0): b = sy*sin and c = -sx*sin.</summary>
+    [As] public void createBox(double sx, double sy, double rot = 0, double dx = 0, double dy = 0) => M = Box(M, sx, sy, rot, dx, dy);
+    /// <summary>The unit gradient square (1638.4 twips) scaled to the box and centred on it, from the identity and in
+    /// float (Matrix::createGradientBox @0x142488ef0).</summary>
+    [As] public void createGradientBox(double width, double height, double rot = 0, double dx = 0, double dy = 0)
+    {
+        float w = (float)width, h = (float)height, r = (float)rot;
+        float cx = w * 0.5f + (float)dx, cy = h * 0.5f + (float)dy;
+        w *= 1.0f / 1638.4f;
+        h *= 1.0f / 1638.4f;
+        M = Box(Mat.Identity, w, h, r, cx, cy);
+    }
+    static Mat Box(Mat m, double sx, double sy, double rot, double dx, double dy)
     {
         double cs = Math.Cos(rot), sn = Math.Sin(rot);
-        M = new Mat(sx * cs, sx * sn, -sy * sn, sy * cs, dx, dy);
+        return m.Then(new Mat(cs, sn, -sn, cs, 0, 0)).Then(new Mat(sx, 0, 0, sy, 0, 0)).Then(new Mat(1, 0, 0, 1, dx, dy));
     }
-    [As] public void createGradientBox(double w, double h, double rot = 0, double dx = 0, double dy = 0) => createBox(w / 1638.4, h / 1638.4, rot, dx + w / 2, dy + h / 2);
     [As] public void setTo(double aa, double bb, double cc, double dd, double x, double y) => M = new Mat(aa, bb, cc, dd, x, y);
     [As] public void copyFrom(AsMatrix m) => M = m.M;
     [As("toString")] public string ToAsString() => $"(a={a}, b={b}, c={c}, d={d}, tx={tx}, ty={ty})";

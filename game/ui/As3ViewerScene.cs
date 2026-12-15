@@ -124,6 +124,22 @@ public partial class As3ViewerScene : Control
                 if (dlg != null) p.Call(dlg, "setExp", 42.5, 10.0, "42.50%", 3);
                 break;
             }
+            case "saturation":
+            {
+                // the dye palette (component_v1 export_custom_palette, which the dye and beauty shop movies place) with its
+                // saturation bar coloured by the bar's own setRGB (GradientButton.drawLinearRGB: a linear gradient fill),
+                // scaled 1.5 times on the stage
+                object pal = null;
+                p.RT.Guard("palette", null, p.RT, r => pal = r.Construct(r.GetClass("export_custom_palette"), System.Array.Empty<object>()));
+                if (pal is not AsDisplayObject d) { GD.PushError("saturation: no export_custom_palette"); return; }
+                d.x = 100; d.y = 60; d.scaleX = d.scaleY = 1.5;
+                p.Stage.addChild(d);
+                var bar = (AsDisplayObject)p.RT.GetProperty(pal, AsName.Public("m_saturation"));
+                p.Call(bar, "setRGB", 0xCC3366u);
+                var b = bar.GetBounds(null);
+                GD.Print($"saturation bar at {b.X:0.#},{b.Y:0.#} {b.W:0.#}x{b.H:0.#}");
+                break;
+            }
         }
     }
 

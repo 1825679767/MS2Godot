@@ -7,7 +7,8 @@ namespace Ms2.Ui.Tests;
 /// <summary>
 /// The movies' own Graphics path callers, run from the game data: the minimap storm ring (controls.Storm.drawCircle: an
 /// alpha 0 fill under a 3 px ring), the cut scene letterbox bars (entity.Matinee.onAddedToStage: a black fill under a
-/// hairline) and the pop-up blocker (PopUpManager.showModal: an invisible fill over the stage that takes every click).
+/// hairline), the pop-up blocker (PopUpManager.showModal: an invisible fill over the stage that takes every click) and
+/// the dye palette's saturation bar (GradientButton.drawLinearRGB: the only beginGradientFill in the client's movies).
 /// Each draws what the client's DrawingContext records and is hit by its filled path, not by its rectangle.
 /// </summary>
 [DataFixture]
@@ -110,5 +111,27 @@ public class GraphicsCallerTests
             Assert.That(g, Is.Not.Null, "the blocker's drawing");
             Assert.That(g.Drawing.Mesh().Parts, Has.All.Matches<Ms2.Avm2.Flash.DrawingMesh.Part>(q => (q.Argb >> 24) == 0), "nothing visible drawn");
         }
+    }
+    [Test]
+    [GameData]
+    public void SaturationBarRunsTheColourToBlackDownTheBar()
+    {
+        Init();
+        // export_custom_palette sets the bar's inspector values (20 x 114, white / red / black at 0 / 0x80 / 0xff, as
+        // strings); setRGB puts the picked colour first and black second, so the bar runs colour to black over its first
+        // half box: the gradient box is twice the bar's height, turned 90 degrees (createGradientBox @0x142488ef0)
+        var (rt, p, palette) = Make("component_v1", "export_custom_palette");
+        var bar = Get(p, palette, "m_saturation");
+        Call(rt, bar, "setRGB", 0xCC3366);
+        Assert.That(rt.Errors, Is.Empty, string.Join("; ", rt.Errors));
+        var border = (AsSprite)Get(p, bar, "m_border");
+        var text = border.graphics.Drawing.Describe();
+        var fill = System.Text.RegularExpressions.Regex.Match(text, @"\[Linear 0:ffcc3366 128:ff000000 255:ff000000 m ([^\]]*)\]");
+        Assert.That(fill.Success, Is.True, text);
+        // the image matrix takes twips to the ramp: u = sx x + shx y + tx
+        var m = fill.Groups[1].Value.Split(' ').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        double U(double x, double y) => m[0] * x * 20 + m[1] * y * 20 + m[2];
+        Assert.That(new[] { U(0, 0), U(10, 57), U(20, 114) }, Is.EqualTo(new[] { 0, 0.25, 0.5 }).Within(1e-4), "the ramp runs down the bar");
+        Assert.That(U(20, 57), Is.EqualTo(U(0, 57)).Within(1e-4), "and not across it");
     }
 }
