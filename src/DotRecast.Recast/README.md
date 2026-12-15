@@ -15,6 +15,13 @@ the release's for a set of fields):
 - `RcCompactSpan` is a mutable struct written in place in `RcCompacts.BuildCompactHeightfield` and `RcRegions`;
   `RcCompactSpanBuilder` is gone. `RcRecast.SetCon` takes the span by `ref`.
 - `RcRegions.ExpandRegions` takes the dirty-entry list from `BuildRegions`, which hands the same one to every call.
+- `RcFilters.FilterLedgeSpans` keeps, per column, a cursor to the first neighbour span of each direction that can still
+  overlap one of the column's spans, and stops a neighbour walk once a neighbour's floor reaches the span's ceiling. A
+  column of a hundred stacked spans no longer walks its neighbours' hundred spans for each of its own.
+- `RcHeightfield` records, per column, the span `RcRasterizations.AddSpan` added last and the span under it (`lastAdded`,
+  `belowLastAdded`). `AddSpan` starts its walk there when the new span lies above it, instead of at the column's bottom
+  (the column's spans are sorted and apart, so no span under it can merge with the new one). With the triangles fed
+  bottom up (`NavMeshBuilder` sorts them), a tall stack of spans is no longer walked from the bottom for each span added.
 
 Files with a change say so in a comment ("Altered from the release"). The heightfield layers (`RcLayers`) are not
 used by the field navigation and are left as released, except that two source comments in Korean (`RcLayers`, `RcMeshs`)

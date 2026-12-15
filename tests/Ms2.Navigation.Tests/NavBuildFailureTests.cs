@@ -14,6 +14,7 @@ namespace Ms2.Navigation.Tests;
 /// change) builds again. No field fails now, so the test's build throws the way Recast does.
 /// </summary>
 [DataFixture]
+[NonParallelizable]   // swaps the process-wide FieldNavigation.BuildMesh for its tests
 public class NavBuildFailureTests
 {
     const string Field = "02000001_tw_tria";
