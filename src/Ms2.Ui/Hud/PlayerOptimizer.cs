@@ -33,6 +33,26 @@ public sealed class PlayerOptimizer
     /// a member of the local player's party (CPartyManager::IsMemberByCharId) and guild (CGuildManager::FindMemberByName).</summary>
     public readonly record struct Pc(int Id, float Distance, bool Party, bool Guild);
 
+    /// <summary>The PCs of one pass, an array and a count (a List of the struct is a generic instance no precompiled image holds:
+    /// the JIT compiled its 13 methods when the first other player came in).</summary>
+    public sealed class PcList
+    {
+        Pc[] items = new Pc[8];
+        public int Count { get; private set; }
+        public ref Pc this[int i] => ref items[i];
+        public void Clear() => Count = 0;
+        public void Add(in Pc pc)
+        {
+            if (Count == items.Length)
+            {
+                var grown = new Pc[Count * 2];
+                System.Array.Copy(items, grown, Count);
+                items = grown;
+            }
+            items[Count++] = pc;
+        }
+    }
+
     public interface IWorld
     {
         /// <summary>WorldService::FUN_141bca2e0: a field is loaded.</summary>
@@ -40,7 +60,7 @@ public sealed class PlayerOptimizer
         /// <summary>MyPC::IsInParty.</summary>
         bool LocalInParty { get; }
         /// <summary>The other PCs now (GetPlayerMap without the MyPC) into <paramref name="into"/>, cleared first.</summary>
-        void Players(List<Pc> into);
+        void Players(PcList into);
         /// <summary>The hide of a PC changed (PC::vfunc_24): <paramref name="hidden"/> is m_unk_40; <paramref name="model"/> is
         /// true when mode 0 makes the model follow it.</summary>
         void Applied(int id, bool hidden, bool model);
@@ -59,7 +79,7 @@ public sealed class PlayerOptimizer
     readonly Dictionary<int, bool> hidden = new();
     Dictionary<int, float> selected = new(), next = new();
     readonly HashSet<int> preload = new();
-    readonly List<Pc> pcs = new(), candidates = new();
+    readonly PcList pcs = new(), candidates = new();
     readonly List<int> preferred = new();
     float updateTime;
 
@@ -142,7 +162,7 @@ public sealed class PlayerOptimizer
             if (preload.Count != 0)
             {
                 world.Players(pcs);
-                foreach (var pc in pcs) if (preload.Contains(pc.Id)) Hide(pc, Flags);
+                for (int i = 0; i < pcs.Count; i++) if (preload.Contains(pcs[i].Id)) Hide(pcs[i], Flags);
                 preload.Clear();
             }
             return;
@@ -163,7 +183,7 @@ public sealed class PlayerOptimizer
     {
         if (!world.Loaded) return;
         world.Players(pcs);
-        foreach (var pc in pcs) Hide(pc, flags);
+        for (int i = 0; i < pcs.Count; i++) Hide(pcs[i], flags);
     }
 
     void UpdateSelectedPlayers(bool force)
@@ -173,20 +193,23 @@ public sealed class PlayerOptimizer
         next.Clear();
         preferred.Clear();
         bool party = (Flags & 2) != 0 && world.LocalInParty, guild = (Flags & 4) != 0;
-        foreach (var pc in pcs)
+        for (int i = 0; i < pcs.Count; i++)
+        {
+            ref readonly var pc = ref pcs[i];
             if ((party && pc.Party) || (guild && pc.Guild))
             {
                 preferred.Add(pc.Id);
                 if (selected.Remove(pc.Id, out var old)) next[pc.Id] = old;
                 else { Hide(pc, Flags); next[pc.Id] = 0; }
             }
+        }
         if ((Flags & 8) != 0)
         {
             candidates.Clear();
-            foreach (var pc in pcs) if (!next.ContainsKey(pc.Id)) candidates.Add(pc);
+            for (int i = 0; i < pcs.Count; i++) if (!next.ContainsKey(pcs[i].Id)) candidates.Add(pcs[i]);
             if (force)
             {
-                foreach (var pc in candidates) Hide(pc, Flags);
+                for (int i = 0; i < candidates.Count; i++) Hide(candidates[i], Flags);
                 selected.Clear();
             }
             if (preferred.Count < Limit)
@@ -195,20 +218,20 @@ public sealed class PlayerOptimizer
                 int want = Limit - preferred.Count;
                 for (int i = 0; i < candidates.Count && i < want; i++)
                 {
-                    var pc = candidates[i];
+                    ref readonly var pc = ref candidates[i];
                     if (selected.Remove(pc.Id)) next[pc.Id] = pc.Distance;
                     else { Hide(pc, 0); next[pc.Id] = 0; }
                 }
             }
         }
         if (selected.Count != 0)
-            foreach (var pc in pcs) if (selected.ContainsKey(pc.Id)) Hide(pc, Flags);
+            for (int i = 0; i < pcs.Count; i++) if (selected.ContainsKey(pcs[i].Id)) Hide(pcs[i], Flags);
         (selected, next) = (next, selected);
         next.Clear();
     }
 
     /// <summary>std::list::sort by the distance: stable (an insertion sort, no allocation).</summary>
-    static void SortByDistance(List<Pc> list)
+    static void SortByDistance(PcList list)
     {
         for (int i = 1; i < list.Count; i++)
         {

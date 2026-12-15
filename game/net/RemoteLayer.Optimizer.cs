@@ -22,7 +22,7 @@ public sealed partial class RemoteLayer : PlayerOptimizer.IWorld
 
     bool PlayerOptimizer.IWorld.LocalInParty => LiveSession.Instance?.Party is { PartyId: not 0 };
 
-    void PlayerOptimizer.IWorld.Players(List<PlayerOptimizer.Pc> into)
+    void PlayerOptimizer.IWorld.Players(PlayerOptimizer.PcList into)
     {
         into.Clear();
         if (magicPlayer == null || !IsInstanceValid(magicPlayer)) return;

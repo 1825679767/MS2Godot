@@ -17,10 +17,10 @@ public class PlayerOptimizerTests
         public readonly List<PlayerOptimizer.Pc> Pcs = new();
         public readonly Dictionary<int, (bool Hidden, bool Model)> Last = new();
         public int Calls;
-        public void Players(List<PlayerOptimizer.Pc> into)
+        public void Players(PlayerOptimizer.PcList into)
         {
             into.Clear();
-            into.AddRange(Pcs);
+            foreach (var pc in Pcs) into.Add(pc);
         }
         public void Applied(int id, bool hidden, bool model)
         {
