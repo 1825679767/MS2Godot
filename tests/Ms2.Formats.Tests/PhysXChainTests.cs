@@ -222,7 +222,7 @@ public class PhysXChainTests
                 if (MathF.Min(b.Swing1, b.Swing2) <= 1e-6f) locked++;
                 var seg = Vector3.Normalize(rest.Tip(i) - rest.Pivot(i));
                 var frame = Quaternion.Normalize(rest.NodeRotation(b.Parent) * b.SwingFrame);
-                if (Vector3.Dot(PhysXChainSim.Clamp(seg, frame, b.Swing1, b.Swing2), seg) < 0.9998f)
+                if (PhysXChainSim.SwingOver(seg, frame, b.Swing1, b.Swing2) > 0.02f)
                     bad.Add($"{entry} {md.Bones[b.Bone].Name}: the rest lies outside its swing cone");
             }
             foreach (var g in gravities)
@@ -338,9 +338,12 @@ public class PhysXChainTests
         Assert.That(npcChains, Is.GreaterThan(0));
     }
 
-    /// <summary>A hanging chain on a root that starts running lags behind it, swings a few seconds after the stop, then sleeps
-    /// back under it; a chain whose root stands still stays still. Before the solver the worn chain kept its rest pose whatever
-    /// the body did; before the spin-only damping it stopped within a second.</summary>
+    /// <summary>A hanging chain on a root that starts running lags behind it and still swings ten seconds after the stop, its
+    /// swing shrinking as the PhysX 2.8.4 SDK's does on the same chain and run (the last body's pivot: 12.9 units off its
+    /// hanging place 3-4 s after the stop, 9.4 at 9-10 s; the SDK never puts it to sleep). A chain whose root stands still
+    /// comes to rest, and the run wakes it with no speed of its own, so it trails. Before the solver the worn chain kept its
+    /// rest pose whatever the body did; before the spin-only damping it stopped within a second; before a root's move woke
+    /// the chain, a sleeping chain rode its root and set off with it.</summary>
     [Test]
     [GameData]
     public void PonyTailLagsBehindARunningRootThenSettles()
@@ -376,6 +379,7 @@ public class PhysXChainTests
             sim.Simulate(1f / 60, gravity, Vector3.Zero);
             trail = MathF.Min(trail, (sim.Tip(leaf) - sim.Pivot(root)).X);
         }
+        TestContext.Out.WriteLine($"hung x {hung.X:F2}, trail {trail:F2}");
         Assert.That(trail, Is.LessThan(hung.X - 15f), "the tail trails behind the run");
         // the client's tail still swings three seconds after a stop (same camera clip): only the spin about each centre is damped
         for (int k = 0; k < 180; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
@@ -387,9 +391,16 @@ public class PhysXChainTests
             swing = MathF.Max(swing, Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung));
         }
         Assert.That(swing, Is.GreaterThan(5f), "it still swings three to four seconds after the stop");
-        for (int k = 0; k < 360; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
-        Assert.That(sim.Asleep, Is.True, "ten seconds after the stop it has slowed to sleep");
-        Assert.That(Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung), Is.LessThan(2f), "stopped: it settles back");
+        for (int k = 0; k < 300; k++) { sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero); }
+        float late = 0;
+        for (int k = 0; k < 60; k++)
+        {
+            sim.SetKinematic(root, rootPos, rootRot); sim.Simulate(1f / 60, gravity, Vector3.Zero);
+            late = MathF.Max(late, Vector3.Distance(sim.Tip(leaf) - sim.Pivot(root), hung));
+        }
+        TestContext.Out.WriteLine($"swing 3-4 s after the stop {swing:F2}, 9-10 s {late:F2} (SDK pivot 12.85, 9.37: x0.73)");
+        Assert.That(sim.Asleep, Is.False, "ten seconds after the stop it still swings, as the SDK's");
+        Assert.That(late / swing, Is.InRange(0.6f, 0.85f), "the swing shrinks as the SDK's");
     }
 
     /// <summary>Worn chains fall in the field's item PhysX scene (MS2PhysXSceneForItem, -9.8 m/s² on most fields), not in its
@@ -458,9 +469,10 @@ public class PhysXChainTests
     }
 
     /// <summary>Angular Damping scales a body's spin about its centre of mass, not its swing about the joint: the joint gives
-    /// the rod back the turn its moving centre carries. A rod pinned at one end keeps 1 - (1 - k)/4 of its swing rate a step
-    /// (k the per-step scale), 3/4 even when the damping takes all its spin; the king mantle's hem bodies (Angular Damping 200
-    /// and 300) still sway in the gusts. Before, the damping scaled the whole swing, and a k of 0 held the hem flat.</summary>
+    /// the rod back the turn its moving centre carries, so a rod whose damping takes all its spin each step (the king mantle's
+    /// hem bodies, Angular Damping 200 and 300) still sways in the gusts. A hanging 40-unit rod of 10 kg pushed sideways for
+    /// half a second: the PhysX 2.8.4 SDK moves its tip 2.933 units (same rod, joint and steps). Before, the damping scaled
+    /// the whole swing, and a k of 0 held the hem flat.</summary>
     [Test]
     public void AFullySpinDampedRodStillSwings()
     {
@@ -476,24 +488,22 @@ public class PhysXChainTests
         var sim = new PhysXChainSim(chain);
         sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
         sim.Reset();
-        const float h = 1f / 60, force = 1000;
-        float a = force / 10, v = 0, x = 0;
         for (int k = 0; k < 30; k++)
         {
             sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
-            sim.Simulate(h, Vector3.Zero, new Vector3(force, 0, 0));
-            v = 0.75f * v + a * h;
-            x += v * h;
+            sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), new Vector3(1000, 0, 0));
         }
-        TestContext.Out.WriteLine($"tip x {sim.Tip(1).X:F3}, a rod pinned at its end {x:F3}");
-        Assert.That(sim.Tip(1).X, Is.EqualTo(x).Within(x * 0.05f));
+        const float physX = 2.933f;
+        TestContext.Out.WriteLine($"tip x {sim.Tip(1).X:F3}, PhysX {physX}");
+        Assert.That(sim.Tip(1).X, Is.EqualTo(physX).Within(physX * 0.02f));
     }
 
     [Test]
     public void AParentCarriesItsChildsWind()
     {
-        // PhysX's joints hand a child's load to its parent: under a steady wind a hanging chain leans like one, each segment
-        // at atan(wind on it and below / weight on it and below).
+        // PhysX's joints hand a child's load to its parent: under a steady wind each rigid rod of a hanging chain leans where
+        // the torques about its joint balance, its own wind and weight at its centre and its child's at its tip:
+        // tan(upper) = (w/2 + w) / (30g/2 + 5g), tan(lower) = w / 5g. Alone the upper rod would lean at atan(w / 30g).
         static PhysXChainBody Rod(int parent, float mass) => new()
         {
             Parent = parent, Mass = mass, LinearDamping = 5, Tip = new Vector3(0, 0, -40), Anchor = parent > 0 ? new Vector3(0, 0, -40) : Vector3.Zero,
@@ -518,40 +528,268 @@ public class PhysXChainTests
         }
         static float Lean(Vector3 seg) => MathF.Atan2(seg.X, -seg.Z);
         float upper = Lean(sim.Tip(1) - sim.Pivot(1)), lower = Lean(sim.Tip(2) - sim.Pivot(2));
-        TestContext.Out.WriteLine($"lean upper {upper:F3} (chain {MathF.Atan(2 * wind / (35 * g)):F3}, alone {MathF.Atan(wind / (30 * g)):F3}), lower {lower:F3}");
-        Assert.That(upper, Is.EqualTo(MathF.Atan(2 * wind / (35 * g))).Within(0.03f));
+        float chained = MathF.Atan(1.5f * wind / (20 * g));
+        TestContext.Out.WriteLine($"lean upper {upper:F3} (chain {chained:F3}, alone {MathF.Atan(wind / (30 * g)):F3}), lower {lower:F3}");
+        Assert.That(upper, Is.EqualTo(chained).Within(0.03f));
         Assert.That(lower, Is.EqualTo(MathF.Atan(wind / (5 * g))).Within(0.03f));
     }
 
+    /// <summary>The cone check the sweep uses is the one the solver holds: on a 0.5/0.2 cone a turn of 0.5 toward z and 0.2
+    /// toward y sit on it, a 1 rad turn toward z is 0.5 past it, and a turn between the axes is bounded by the quarter-angle
+    /// tangents' harmonic mean, not the angles' ellipse.</summary>
     [Test]
-    public void SwingClampHoldsTheEllipse()
+    public void SwingOverMeasuresPastTheCone()
     {
         var frame = Quaternion.Identity;
-        // 1 rad toward z against a 0.5 swing 1 limit: held at 0.5
-        var d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), 0, MathF.Sin(1)), frame, 0.5f, 0.2f);
-        Assert.That(MathF.Atan2(d.Z, d.X), Is.EqualTo(0.5f).Within(1e-4f));
-        // toward y the swing 2 limit holds
-        d = PhysXChainSim.Clamp(new Vector3(MathF.Cos(1), MathF.Sin(1), 0), frame, 0.5f, 0.2f);
-        Assert.That(MathF.Atan2(d.Y, d.X), Is.EqualTo(0.2f).Within(1e-4f));
-        // inside: untouched
-        var inside = Vector3.Normalize(new Vector3(1, 0.05f, 0.1f));
-        Assert.That(PhysXChainSim.Clamp(inside, frame, 0.5f, 0.2f), Is.EqualTo(inside));
+        Vector3 Turn(float toZ, float toY) => Vector3.Normalize(new Vector3(1, MathF.Tan(toY), MathF.Tan(toZ)));
+        Assert.That(PhysXChainSim.SwingOver(Turn(0.5f, 0), frame, 0.5f, 0.2f), Is.EqualTo(0).Within(1e-4f));
+        Assert.That(PhysXChainSim.SwingOver(Turn(0, 0.2f), frame, 0.5f, 0.2f), Is.EqualTo(0).Within(1e-4f));
+        Assert.That(PhysXChainSim.SwingOver(Turn(1, 0), frame, 0.5f, 0.2f), Is.EqualTo(0.5f).Within(1e-4f));
+        Assert.That(PhysXChainSim.SwingOver(Turn(-1, 0), frame, 0.5f, 0.2f), Is.EqualTo(0.5f).Within(1e-4f));
+        // 45° between the axes on a 10°/5° cone: the SDK's rod rests 6.668° off the axis (the angles' ellipse gives 6.32°)
+        float s1 = 10 * Deg, s2 = 5 * Deg;
+        Vector3 At(float a) => new(MathF.Cos(a), MathF.Sin(a) * MathF.Sqrt(0.5f), MathF.Sin(a) * MathF.Sqrt(0.5f));
+        Assert.That(PhysXChainSim.SwingOver(At(6.66f * Deg), frame, s1, s2), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.SwingOver(At(6.68f * Deg), frame, s1, s2), Is.GreaterThan(0));
     }
 
     [Test]
-    public void SwingClampKeepsALockedSideOnThePlane()
+    public void SwingOverKeepsALockedSideOnThePlane()
     {
         var frame = Quaternion.Identity;
-        // swing 2 locked, swing 1 free: a turn toward z with a hair toward y stays at its z turn, the y part dropped
-        var d = PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(MathF.Cos(1), 1e-5f, MathF.Sin(1))), frame, MathF.PI, 0);
-        Assert.That(MathF.Atan2(d.Z, d.X), Is.EqualTo(1f).Within(1e-4f));
-        Assert.That(d.Y, Is.EqualTo(0f));
-        // swing 1 locked at 0, swing 2 at 0.3: a turn toward y is held at 0.3, toward z dropped
-        d = PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(MathF.Cos(1), MathF.Sin(1), 0.2f)), frame, 0, 0.3f);
-        Assert.That(MathF.Atan2(d.Y, d.X), Is.EqualTo(0.3f).Within(1e-4f));
-        Assert.That(d.Z, Is.EqualTo(0f));
-        // both locked: the frame's x
-        Assert.That(PhysXChainSim.Clamp(Vector3.Normalize(new Vector3(1, 1, 1)), frame, 0, 0), Is.EqualTo(Vector3.UnitX));
+        // swing 2 locked, swing 1 free: any turn toward z is inside, a turn toward y is past
+        Assert.That(PhysXChainSim.SwingOver(Vector3.Normalize(new Vector3(MathF.Cos(1), 0, MathF.Sin(1))), frame, MathF.PI, 0), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.SwingOver(Vector3.Normalize(new Vector3(1, 0.1f, 0)), frame, MathF.PI, 0), Is.EqualTo(MathF.Atan(0.1f)).Within(1e-3f));
+        // swing 1 locked, swing 2 at 0.3: a turn toward y of 0.5 is 0.2 past
+        Assert.That(PhysXChainSim.SwingOver(Vector3.Normalize(new Vector3(1, MathF.Tan(0.5f), 0)), frame, 0, 0.3f), Is.EqualTo(0.2f).Within(1e-3f));
+        // both locked: any turn is past
+        Assert.That(PhysXChainSim.SwingOver(Vector3.Normalize(new Vector3(1, 0, 0.1f)), frame, 0, 0), Is.EqualTo(MathF.Atan(0.1f)).Within(1e-3f));
+    }
+
+    /// <summary>A 20-unit, 1 kg rod on a kinematic root, its joint frame turned <paramref name="tilt"/> about the rod (x),
+    /// swing limits <paramref name="s1"/> and <paramref name="s2"/> (rad), as the SDK probes set it up.</summary>
+    static PhysXChainSim Rod(float s1, float s2, float tilt, float linearDamping, float angularDamping, bool freeTwist = false)
+    {
+        var frame = Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt);
+        var chain = new PhysXChain
+        {
+            Bodies =
+            [
+                new PhysXChainBody { Kinematic = true, RestLocal = Quaternion.Identity, SwingFrame = Quaternion.Identity },
+                new PhysXChainBody { Parent = 0, Mass = 1, LinearDamping = linearDamping, AngularDamping = angularDamping,
+                    SolverIterations = 4, Tip = new Vector3(20, 0, 0), Com = new Vector3(10, 0, 0),
+                    InertiaDiag = new Vector3(400 * 0.01f / 12, 400f / 12, 400f / 12),
+                    RestLocal = Quaternion.Identity, SwingFrame = frame, ChildFrame = frame,
+                    Swing1 = s1, Swing2 = s2, Swing1Limited = s1 < MathF.PI, Swing2Limited = s2 < MathF.PI,
+                    TwistLow = freeTwist ? -MathF.PI : 0, TwistHigh = freeTwist ? MathF.PI : 0 },
+            ],
+        };
+        var sim = new PhysXChainSim(chain);
+        sim.SetKinematic(0, Vector3.Zero, Quaternion.Identity);
+        sim.Reset();
+        return sim;
+    }
+
+    static void Hold(PhysXChainSim sim, int frames, float dt, Vector3 wind = default, Vector3 root = default)
+    {
+        for (int k = 0; k < frames; k++)
+        {
+            sim.SetKinematic(0, root, Quaternion.Identity);
+            sim.Simulate(dt, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), wind);
+        }
+    }
+
+    const float Deg = MathF.PI / 180;
+
+    /// <summary>PhysX 2.8's elliptical swing limit, measured on the SDK 2.8.4 with a rod on a 10°/5° cone whose frame is turned
+    /// so gravity pulls between the cone's axes: the rod rests 8.002° off the axis at a 30° turn, 6.668° at 45°, 5.715° at 60°,
+    /// straight down. That is the bound 1/(cos²α/tan(s1/4) + sin²α/tan(s2/4)) on tan(θ/4) along the swing's own direction α,
+    /// held by a row that pushes straight back to the axis. Before, an ellipse in angles held it at 6.32° at 45°, pushed back
+    /// along the ellipse's normal.</summary>
+    [TestCase(30, 8.002f)]
+    [TestCase(45, 6.668f)]
+    [TestCase(60, 5.715f)]
+    public void ASwingConeIsTheSdksInQuarterAngleTangents(float tilt, float sdk)
+    {
+        var sim = Rod(10 * Deg, 5 * Deg, tilt * Deg, 0, 5);
+        Hold(sim, 180, 1f / 60);
+        var dir = Vector3.Normalize(sim.Tip(1) - sim.Pivot(1));
+        float off = MathF.Acos(Math.Clamp(dir.X, -1, 1)) / Deg;
+        TestContext.Out.WriteLine($"tilt {tilt}: {off:F3}° off the axis (SDK {sdk}), sideways {dir.Y:F5}");
+        Assert.That(off, Is.EqualTo(sdk).Within(0.02f));
+        Assert.That(dir.Y, Is.EqualTo(0).Within(1e-3f), "it rests straight below the root");
+    }
+
+    /// <summary>The item scene steps a fixed 1/60 and carries the rest of a frame to the next (setTiming 1/60, 8,
+    /// NX_TIMESTEP_FIXED), so a swing ends a second in the same place at 30, 60 and 144 frames a second. Before, each frame
+    /// was cut into its own substeps, and the swing's path changed with the frame rate.</summary>
+    [Test]
+    public void TheSwingIsTheSameAtEveryFrameRate()
+    {
+        Vector3 TipAfterASecond(int fps)
+        {
+            var sim = Rod(MathF.PI, MathF.PI, 0, 0, 0);
+            Hold(sim, fps, 1f / fps);
+            return sim.Tip(1);
+        }
+        var at60 = TipAfterASecond(60);
+        Assert.That(at60.Z, Is.LessThan(-5), "the rod falls");
+        Assert.That(Vector3.Distance(TipAfterASecond(30), at60), Is.LessThan(0.01f));
+        Assert.That(Vector3.Distance(TipAfterASecond(144), at60), Is.LessThan(0.05f));
+    }
+
+    /// <summary>A force added in a frame too short for a substep stays on the body until the next substep, as PhysX's
+    /// addForce does: two 1/120 frames with a push each move a rod as one 1/60 frame with both pushes. Before, a frame's push
+    /// acted only over that frame's own substep time.</summary>
+    [Test]
+    public void AForceWaitsForTheNextSubstep()
+    {
+        var at120 = Rod(MathF.PI, MathF.PI, 0, 0, 0);
+        Hold(at120, 120, 1f / 120, new Vector3(0, 500, 0));
+        var at60 = Rod(MathF.PI, MathF.PI, 0, 0, 0);
+        Hold(at60, 60, 1f / 60, new Vector3(0, 1000, 0));
+        Assert.That(at60.Tip(1).Y, Is.GreaterThan(5), "the push moves the rod");
+        Assert.That(Vector3.Distance(at120.Tip(1), at60.Tip(1)), Is.LessThan(0.05f));
+    }
+
+    /// <summary>The cape gust is the client's strength × frame time × (1 - cos(2π·elapsed/period)), so a 28 fps frame pushes
+    /// 60/28 times as hard as a 60 fps one (equipmodelforceapplier.cpp:182). Before, every frame pushed strength/60.</summary>
+    [Test]
+    public void TheCapeGustScalesWithTheFrameTime()
+    {
+        Assert.That(PhysXChainSim.WindGust(1500, 1f / 28, 0.35f, 0.7f), Is.EqualTo(2 * 1500f / 28).Within(1e-3f));
+        Assert.That(PhysXChainSim.WindGust(1500, 1f / 60, 0.35f, 0.7f), Is.EqualTo(2 * 1500f / 60).Within(1e-3f));
+        Assert.That(PhysXChainSim.WindGust(1500, 1f / 60, 0, 0.7f), Is.EqualTo(0).Within(1e-4f));
+    }
+
+    /// <summary>A hitch's frame time counts in the gust only up to the eight substeps the scene steps (8/60 s): a 10 s frame
+    /// pushes as an 8/60 one, and a frame time that is not a positive number pushes nothing. The client multiplies the whole
+    /// frame time in (equipmodelforceapplier.cpp:182) while PhysXSceneData::Simulate drops the time past eight substeps, so a
+    /// 10 s hitch put a 75-times gust on those eight substeps and threw the cape about for half a second.</summary>
+    [Test]
+    public void AHitchsGustIsCutToTheStepsTheSceneTakes()
+    {
+        float most = PhysXChainSim.WindGust(1500, PhysXChainSim.MaxSteps * PhysXChainSim.MaxStep, 0.35f, 0.7f);
+        Assert.That(most, Is.EqualTo(2 * 1500f * 8 / 60).Within(1e-2f));
+        Assert.That(PhysXChainSim.WindGust(1500, 10, 0.35f, 0.7f), Is.EqualTo(most));
+        Assert.That(PhysXChainSim.WindGust(1500, float.PositiveInfinity, 0.35f, 0.7f), Is.EqualTo(most));
+        Assert.That(PhysXChainSim.WindGust(1500, float.NaN, 0.35f, 0.7f), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.WindGust(1500, -1f / 60, 0.35f, 0.7f), Is.EqualTo(0));
+        Assert.That(PhysXChainSim.WindGust(1500, 0, 0.35f, 0.7f), Is.EqualTo(0));
+    }
+
+    /// <summary>The wind wakes a sleeping chain before the substep, as addForce with wakeup true does
+    /// (equipmodelforceapplier.cpp:218): a rod asleep on a still root moves in its first gust's frame. Before, the step was
+    /// skipped while the chain still slept and that frame's gust was lost.</summary>
+    [Test]
+    public void TheWindWakesASleepingChainBeforeTheStep()
+    {
+        var sim = Rod(160 * Deg, 160 * Deg, 0, 5, 5);
+        Hold(sim, 180, 1f / 60);
+        Assert.That(sim.Asleep, Is.True, "a still root: the rod sleeps");
+        var before = sim.Tip(1);
+        Hold(sim, 1, 1f / 60, new Vector3(0, 5000, 0));
+        TestContext.Out.WriteLine($"first gust frame: tip moved {Vector3.Distance(sim.Tip(1), before):F4}");
+        Assert.That(sim.Asleep, Is.False);
+        Assert.That(sim.Tip(1).Y - before.Y, Is.GreaterThan(1), "the first gust moves it");
+    }
+
+    /// <summary>A kinematic parent's lever arm to the joint is its anchor turned by its pose this substep: a free rod (no
+    /// swing or twist limit) hung on the root's own origin (no anchor offset) is carried the same by a root that moves 200 units and by one that moves 200
+    /// units and turns 90°, since a turn about the joint point moves that point nowhere. Before, the arm ran from the root's
+    /// new origin to the joint's old place, and the turn threw the rod sideways.</summary>
+    [Test]
+    public void ARootsTurnAboutTheJointDoesNotThrowTheChain()
+    {
+        Vector3 TipAfter(Quaternion turn)
+        {
+            var sim = Rod(MathF.PI, MathF.PI, 0, 0, 0, freeTwist: true);
+            Hold(sim, 180, 1f / 60);
+            var root = new Vector3(200, 0, 0);
+            sim.SetKinematic(0, root, turn);
+            sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), Vector3.Zero);
+            for (int k = 0; k < 3; k++)
+            {
+                sim.SetKinematic(0, root, turn);
+                sim.Simulate(1f / 60, new Vector3(0, 0, PhysXChainSim.ItemSceneGravity), Vector3.Zero);
+            }
+            return sim.Tip(1) - root;
+        }
+        var moved = TipAfter(Quaternion.Identity);
+        var turned = TipAfter(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2));
+        TestContext.Out.WriteLine($"tip from the root: moved {moved}, moved and turned {turned}");
+        Assert.That(Vector3.Distance(moved, turned), Is.LessThan(0.5f));
+    }
+
+    /// <summary>Each hull of a body counts with its own volume whichever way its faces wind: two 2-unit cubes 4 units apart,
+    /// one wound outward and one inward, weigh as two outward ones (centre between them, the inertia of both about it).
+    /// Before, the signed volumes were summed across the hulls, and the opposite windings cancelled.</summary>
+    [Test]
+    public void EachHullCountsWhicheverWayItWinds()
+    {
+        int[] outward = [0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6];
+        var inward = new int[outward.Length];
+        for (int t = 0; t < outward.Length; t += 3) (inward[t], inward[t + 1], inward[t + 2]) = (outward[t], outward[t + 2], outward[t + 1]);
+        Vector3[] Cube(float x0)
+        {
+            var p = new Vector3[8];
+            for (int k = 0; k < 8; k++) p[k] = new Vector3(x0 + 2 * (k & 1), 2 * ((k >> 1) & 1), 2 * ((k >> 2) & 1));
+            return p;
+        }
+        Assert.That(PhysXChain.HullMass([(Cube(0), outward)], out var one, out var oneDiag, out _), Is.True);
+        Assert.That(Vector3.Distance(one, new Vector3(1, 1, 1)), Is.LessThan(1e-5f));
+        Assert.That(Vector3.Distance(oneDiag, new Vector3(8f / 12)), Is.LessThan(1e-5f));
+        Assert.That(PhysXChain.HullMass([(Cube(0), outward), (Cube(4), inward)], out var com, out var diag, out var off), Is.True,
+            "the hulls hold volume");
+        TestContext.Out.WriteLine($"com {com} diag {diag} off {off}");
+        Assert.That(Vector3.Distance(com, new Vector3(3, 1, 1)), Is.LessThan(1e-4f));
+        Assert.That(Vector3.Distance(diag, new Vector3(8f / 12, 8f / 12 + 4, 8f / 12 + 4)), Is.LessThan(1e-4f));
+        Assert.That(off.Length(), Is.LessThan(1e-4f));
+    }
+
+    /// <summary>A scale that is not a positive number is ignored, so the chain keeps its last good one and stays finite.</summary>
+    [Test]
+    public void ABadScaleIsIgnored()
+    {
+        var sim = Rod(MathF.PI, MathF.PI, 0, 0, 0);
+        sim.Scale = 0;
+        Hold(sim, 30, 1f / 60);
+        sim.Scale = float.NaN;
+        Hold(sim, 30, 1f / 60);
+        Assert.That(sim.Scale, Is.EqualTo(1));
+        var tip = sim.Tip(1);
+        Assert.That(float.IsFinite(tip.X) && float.IsFinite(tip.Y) && float.IsFinite(tip.Z), Is.True, $"tip {tip}");
+    }
+
+    /// <summary>A kinematic move keeps a chain awake, and a sleeping chain stays where it is until one: on the SDK 2.8.4 a rod
+    /// on a root that creeps 0.001 units a frame stays awake through the creep and sleeps the frame it stops, and when the root
+    /// then runs at 5 units a frame the rod, woken with no speed, swings back 70° in five frames. Before, a sleeping chain rode
+    /// its root and set off with it.</summary>
+    [Test]
+    public void ARootMoveWakesTheChainAndItTrails()
+    {
+        var sim = Rod(160 * Deg, 160 * Deg, 0, 5, 5);
+        Hold(sim, 180, 1f / 60);
+        Assert.That(sim.Asleep, Is.True, "a still root: the rod sleeps");
+        var root = Vector3.Zero;
+        for (int k = 0; k < 60; k++)
+        {
+            root.X += 0.001f;
+            Hold(sim, 1, 1f / 60, root: root);
+            Assert.That(sim.Asleep, Is.False, "a creeping root keeps it awake");
+        }
+        Hold(sim, 1, 1f / 60, root: root);
+        Assert.That(sim.Asleep, Is.True, "it sleeps the frame the root stops");
+        for (int k = 0; k < 5; k++)
+        {
+            root.X += 5;
+            Hold(sim, 1, 1f / 60, root: root);
+        }
+        var dir = Vector3.Normalize(sim.Tip(1) - sim.Pivot(1));
+        float back = MathF.Acos(Math.Clamp(-dir.Z, -1, 1)) / Deg;
+        TestContext.Out.WriteLine($"swung back {back:F1}° (SDK 70)");
+        Assert.That(dir.X, Is.LessThan(0), "behind the root");
+        Assert.That(back, Is.EqualTo(70).Within(5));
     }
 
     [Test]
