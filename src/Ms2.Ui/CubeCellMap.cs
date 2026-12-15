@@ -42,6 +42,11 @@ public sealed class CubeCellMap : ICubeCells
     /// <summary>FUN_1410c3670 ran (<see cref="ApplyArea"/>): the f2b8 cells' cubes show or hide by <see cref="IsCellInBounds"/>
     /// and the walls are rebuilt from <see cref="Bounds"/> and <see cref="Height"/>.</summary>
     public event Action AreaApplied;
+    /// <summary>A <see cref="Load"/> batch ended: every cube in it is placed (FUN_1410cf5c0's f248 gate,
+    /// cubemapinformationservice_3.cpp:5700-5709, runs the sets once the field's cubes are in, not per cube of the batch).</summary>
+    public event Action BatchLoaded;
+    /// <summary>A <see cref="Load"/> batch is placing its cubes (f248 off): the Placed changes raised now are part of it.</summary>
+    public bool Loading { get; private set; }
 
     /// <summary>A map cube's item: FUN_1410cf160 (@0x1410cf160, :4045) passes no CubeItemInfo, so FUN_1410c1330's
     /// CopyFrom(0) leaves it cleared (item id 0, no look; ugcmapoptions.cpp:103-127, CopyFrom and Clear). Shared, read only.</summary>
@@ -746,12 +751,11 @@ public sealed class CubeCellMap : ICubeCells
     /// nothing without a map cube at the key (a key whose map cube was removed or replaced holds another entity or none; the
     /// trigger's entity left with it, <see cref="Remove"/>).</summary>
     public void SetVisible(int key, bool value) { if (IsMapCubeAt(key)) visibleSet[key] = value; }
-    /// <summary>SetCachedBoolProperty(0x2a7fd9f4) on the cube's entity: nothing without a cube at the key.
-    /// STILL-OPEN: its writers on a cube are in passes not ported here: the set item pass (cubemapinformationservice_3.cpp:2948-2949,
-    /// off before a completed set's effect plays, with the set's idle/work animation, the effect node and the per-effect use
-    /// limit, f348) and the house effect at a cube's add (FUN_1410c06b0, :5124-5125, off before the own house's icon-0xd cube
-    /// effect, f338), plus the alpha animation and the hardware instancing. Each is a feature of its own, not a one-line call;
-    /// no port layer reads the value yet.</summary>
+    /// <summary>SetCachedBoolProperty(0x2a7fd9f4) on the cube's entity: nothing without a cube at the key. The set item and
+    /// house effects set it false before they start (cubemapinformationservice_3.cpp:2948-2949 and
+    /// :5124-5125, <see cref="CubeSetEffects"/>).
+    /// STILL-OPEN: the client's other writers on a cube (an alpha animation, alphaanimation.cpp:582 and :614, and the hardware
+    /// instancing, hardwareinstancingservice.cpp:647, :698 and :733) are not ported to call it, and no port layer reads it yet.</summary>
     public void SetStatic(int key, bool value) { if (cubes.ContainsKey(key)) staticSet[key] = value; }
     /// <summary>SetCachedBoolProperty(0x9004569a) on the cube's entity: nothing without a cube at the key. The writer is the
     /// vibrate objects' (entityvibrator.cpp:168-171, :262-264, :584-586, through <see cref="FieldVibrates.SetTransparency"/>),
@@ -974,8 +978,9 @@ public sealed class CubeCellMap : ICubeCells
     /// with the entity's traits and the removed cube's group and floor (FUN_1410c2610, :1729-1737).
     /// True when a cube was at the key.
     /// The design changed flag it sets first is <see cref="MarksDesignChanged(ResponseCubeRemove, bool)"/>.
-    /// STILL-OPEN: the housing set and inventory counts a removed cube changes first (FUN_1410bec60 and FUN_1410d4cb0);
-    /// the rebuilt entity waits in f78 for its entity in the client, ours is back at once.
+    /// The housing set pass a removed cube runs first (FUN_1410bec60) runs on its Removed change (<see cref="CubeSetEffects.Removed"/>).
+    /// STILL-OPEN: the inventory counts a removed cube changes first (FUN_1410d4cb0); the rebuilt entity waits in f78 for its
+    /// entity in the client, ours is back at once.
     /// </summary>
     public bool RemoveCube(int key, bool keep = true)
     {
@@ -1053,18 +1058,28 @@ public sealed class CubeCellMap : ICubeCells
     /// (f2e0, STILL-OPEN here as in <see cref="Place"/>, so never); then FUN_1410c4850 places it as ResponseCube 0xa does
     /// (<see cref="Place"/>). The number of cubes added.
     /// STILL-OPEN: the floor state (FUN_1410c3f50: f1dc and GenerateFloorPhysX).
+    /// The batch raises <see cref="Loading"/> while its cubes go in and <see cref="BatchLoaded"/> once after.
     /// </summary>
     public int Load(LoadCubes m, Func<int, bool> itemExists)
     {
         if (m == null) return 0;
         int added = 0;
-        foreach (var c in m.Cubes)
+        Loading = true;
+        try
         {
-            var (x, y, z) = CubeCell.Unpack(c.Cell);
-            int key = CubeCell.Key(x, y, z);
-            if (HasCubeAtKey(key)) Remove(key);
-            if (Place(key, c.Item, itemExists, c.Rotation, c.Group, c.Floor, c.House, c.NoticeText, c.NoticeType)) added++;
+            foreach (var c in m.Cubes)
+            {
+                var (x, y, z) = CubeCell.Unpack(c.Cell);
+                int key = CubeCell.Key(x, y, z);
+                if (HasCubeAtKey(key)) Remove(key);
+                if (Place(key, c.Item, itemExists, c.Rotation, c.Group, c.Floor, c.House, c.NoticeText, c.NoticeType)) added++;
+            }
         }
+        finally
+        {
+            Loading = false;
+        }
+        BatchLoaded?.Invoke();
         return added;
     }
 

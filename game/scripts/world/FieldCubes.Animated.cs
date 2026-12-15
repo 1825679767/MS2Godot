@@ -145,6 +145,7 @@ public sealed partial class FieldCubes
         animNodes.Add(node);
         animByCell[key] = node;
         if (entry != null && !string.IsNullOrEmpty(entry.Sequence)) PlaySequence(node, entry);
+        PlaySetSequence(key, node);   // its set's aniWork / aniIdle, played before it spawned (FieldCubes.Sets.cs)
         return actor.Root;
     }
 

@@ -165,6 +165,7 @@ public sealed partial class FieldCubes : Node
         cells.Changed -= OnChanged;
         cells.AreaApplied -= OnArea;
         Net.ProfileImageService.Looks.Ready -= OnLookReady;
+        ClearSets();   // the field's clear stops the set and house effects (:5519-5530)
         DetachAnimatedTracker();
     }
 
@@ -226,6 +227,7 @@ public sealed partial class FieldCubes : Node
             case CubeChangeKind.Back: SetAway(c.Key, false); break;
             case CubeChangeKind.Regenerate: Regenerate(c.Key); break;
         }
+        SetsChanged(c);   // the set items and house effect (FieldCubes.Sets.cs)
         // WorldService::FUN_141bc8e00: a cube's colliders going or switching group wake the bodies standing still (their
         // ground may have gone): CubeMapInformationService::RemovePhysXActor / RemovePhysActor / DestroyFloorPhysX
         // (cubemapinformationservice_3.cpp:1362, 1391, 1377) on a remove, and the away / back group switch

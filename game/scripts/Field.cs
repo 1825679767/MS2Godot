@@ -474,6 +474,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
             commonFx.CommonResource(Ms2.Ui.CubeCellMap.RemoveEffectKey));   // a placed cube's removal effect
+        // the set items and the own house's TROPHY_BUFF (CubeSetEffects): the field's cubes are in, every set runs
+        PlacedCubes?.BindSets(commonFx.UgcMapSetItems, id => commonFx.Housing?.Get(id)?.SetItemId ?? 0u, commonFx.UgcMapSetItemEffectCountLimit,
+            commonFx.CommonResource(Ms2.Ui.CubeSetEffects.HouseEffectKey), Net.LiveSession.Instance is { } live ? live.CubeHouseFacts : null);
         SaleEffects = new World.SalePostEffects(map, regionSkills, Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(Ms2.Ui.SalePosts.EffectKey));   // a plot owner change's effect at its sale post
         if (player != null) { Triggers.Bind(player.Climbs); player.ForceRegions = regionSkills.Objects; player.Platforms = Net.LiveSession.Instance?.Breakables ?? devBreakables; }   // FUN_141bc8420's zones
         if (player?.Platforms != null) AddChild(new World.MarkerStep { Markers = player.Platforms, Live = Net.LiveSession.Instance != null });   // the markers move before the player steps

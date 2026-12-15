@@ -150,6 +150,7 @@ public sealed partial class GameTables
         EnchantItemBindingRequireLevel = k.Int("EnchantItemBindingRequireLevel", EnchantItemBindingRequireLevel);
         MeratMarketHomeBannerShowTick = k.Int("MeratMarketHomeBannerShowTick", MeratMarketHomeBannerShowTick);
         MaxClosetTabNameLength = k.Int("MaxClosetTabNameLength", MaxClosetTabNameLength);
+        UgcMapSetItemEffectCountLimit = k.Int("UGCMapSetItemEffectCountLimit", UgcMapSetItemEffectCountLimit);
         WeddingCoolingOffDay = k.Int("WeddingCoolingOffDay", WeddingCoolingOffDay);
         WisperIgnoreTime = k.Int("WisperIgnoreTime", WisperIgnoreTime);
         WisperDurationTime = k.Int("WisperDurationTime", WisperDurationTime);
@@ -817,6 +818,10 @@ public sealed partial class GameTables
     public int ItemBoxMultiOpenMaxCount = 20, ItemBoxMultiOpenLimitCount = 1000;
     /// <summary>The closet's tab limit (Client::Constants MaxClosetMaxCount) and its tab name length (MaxClosetTabNameLength), read by UIClosetDialog.</summary>
     public int MaxClosetMaxCount = 5, MaxClosetTabNameLength = 10;
+    /// <summary>Client::Constants UGCMapSetItemEffectCountLimit (clientconstants.h:616, +0xa288; default 3,
+    /// unit_1402ab440_constantsblocks.cpp:1218): how many of one set piece effect play at once in a house
+    /// (<see cref="CubeSetEffects"/>, cubemapinformationservice_3.cpp:2927-2929).</summary>
+    public int UgcMapSetItemEffectCountLimit = 3;
     /// <summary>The name tag enchant condition's least rarity and enchant level (Client::Constants ShowNameTagEnchantItemGrade,
     /// ShowNameTagEnchantLevel; constantsblocks.cpp:1497-1498).</summary>
     public int EnchantFailStackUsingMaxCount = 10;
