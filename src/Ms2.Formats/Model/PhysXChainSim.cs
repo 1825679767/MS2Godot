@@ -21,8 +21,8 @@ namespace Ms2.Formats.Model;
 /// <item>the poses moved by the velocities, then each joint projected parent first with its own mode, distance and angle
 /// (<see cref="Project"/>; every worn joint is NX_JPM_POINT_MINDIST). Most joints carry 0 / 0, which puts the child's pivot
 /// on its parent's anchor and its turn inside the limits, whatever the error. Hair and tail chains carry thresholds
-/// (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is left for the next substep's point block to pull
-/// back (<see cref="PointBias"/>).</item>
+/// (KMS 257 of 869 worn joints, GMS2 245 of 857, most 2 units / 0.02), under which a smaller error is left for the next
+/// substep's point block to pull back (<see cref="PointBias"/>).</item>
 /// </list>
 /// A body's Angular Damping kills its spin about its own centre; the joint then turns the body with the swing its moving
 /// centre carries: the king mantle's hem bodies, Angular Damping 200 and 300, still sway in the gusts.
@@ -263,6 +263,12 @@ public sealed class PhysXChainSim
     /// bodies until a substep runs and then acts on every substep of that call: the forces of calls too short for a substep
     /// add up, so a constant per-frame force acts harder above the step rate (the cape's gust carries the frame time, which
     /// evens that out: <see cref="WindGust"/>).
+    /// The kinematic drive is the client's: every worn chain's sources are NiPhysXDynamicSrc with Interpolate 0 (KMS 317,
+    /// GMS2 313), whose UpdateToActors gives a kinematic actor moveGlobalPose to the latest sampled pose
+    /// (NiPhysXDynamicSrc.cpp:50-80; setGlobalPose only after a forced update, ours <see cref="Reset"/>), once before
+    /// NiPhysXScene::Simulate's fixed substeps (NiPhysXScene.cpp:307-360, the item scene stepped by PropService
+    /// HandleStartingSimulationMessage, PropService.cpp:577/667, synchronous: ms2.cpp:1010-1015); the SDK carries the body
+    /// from its last pose to that target across the substeps, a velocity of the move over each one.
     /// </summary>
     public void Simulate(float dt, Vector3 gravity, Vector3 wind)
     {

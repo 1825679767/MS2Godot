@@ -903,6 +903,52 @@ public class PhysXChainTests
         Assert.That(back, Is.EqualTo(70).Within(5));
     }
 
+    /// <summary>A worn chain's kinematic root is driven as the client's: every worn source is a NiPhysXDynamicSrc with
+    /// Interpolate 0, whose UpdateToActors moves a kinematic actor with moveGlobalPose to the latest sampled pose
+    /// (NiPhysXDynamicSrc.cpp:50-80; setGlobalPose only on a forced update, ours <see cref="PhysXChainSim.Reset"/>), pushed
+    /// once before NiPhysXScene::Simulate's fixed substeps (NiPhysXScene.cpp:307-360), and the SDK carries the kinematic
+    /// body from its last pose to the target across them. The Royal Cape on a root that runs 350 units/s along +y at
+    /// 28 fps: the leaf tips' mean place over the run (2.5-4 s, from the root's pivot) is the SDK 2.8.4's on the same input
+    /// (leaf 6 (-37.84, -48.58, -14.15), leaf 10 (-34.65, -43.65, -42.19)). Before, a root that jumped to its target in the
+    /// first substep left the tips 14.7 units off.</summary>
+    [Test]
+    [GameData]
+    public void ACapeRootIsDrivenAcrossTheSubstepsAsTheSdks()
+    {
+        var (packs, spec) = NifEnv.Open();
+        var (md, chain) = Load(packs, spec, "11800018_m_mtknightmantle.nif");
+        var sim = AtRest(md, chain);
+        int n = chain.Bodies.Length;
+        var kpos = new Vector3[n];
+        var krot = new Quaternion[n];
+        for (int i = 0; i < n; i++)
+            if (chain.Bodies[i].Kinematic) { kpos[i] = sim.Pivot(i); krot[i] = sim.NodeRotation(i); }
+        Assert.That(n, Is.EqualTo(11), "the Royal Cape's chain");
+        Assert.That(chain.Bodies[6].Kinematic || chain.Bodies[10].Kinematic, Is.False);
+        const float fps = 28, dt = 1 / fps;
+        var gravity = new Vector3(0, 0, PhysXChainSim.ItemSceneGravity);
+        var off = Vector3.Zero;
+        Vector3 sum6 = Vector3.Zero, sum10 = Vector3.Zero;
+        int count = 0;
+        for (int f = 0; f < (int)(4 * fps); f++)
+        {
+            float t = f * dt;
+            if (t >= 2) off += Vector3.UnitY * (350 * dt);
+            for (int i = 0; i < n; i++)
+                if (chain.Bodies[i].Kinematic) sim.SetKinematic(i, kpos[i] + off, krot[i]);
+            sim.Simulate(dt, gravity, Vector3.Zero);
+            if (f < (int)(2.5f * fps)) continue;
+            sum6 += sim.Tip(6) - sim.Pivot(0);
+            sum10 += sim.Tip(10) - sim.Pivot(0);
+            count++;
+        }
+        var m6 = sum6 / count;
+        var m10 = sum10 / count;
+        TestContext.Out.WriteLine($"run mean leaf 6 {m6}, leaf 10 {m10} (SDK (-37.84, -48.58, -14.15), (-34.65, -43.65, -42.19))");
+        Assert.That(Vector3.Distance(m6, new Vector3(-37.84f, -48.58f, -14.15f)), Is.LessThan(1.5f), "leaf 6");
+        Assert.That(Vector3.Distance(m10, new Vector3(-34.65f, -43.65f, -42.19f)), Is.LessThan(1.5f), "leaf 10");
+    }
+
     [Test]
     public void SimulateAllocatesNothing()
     {

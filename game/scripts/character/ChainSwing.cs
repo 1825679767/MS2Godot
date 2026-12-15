@@ -35,7 +35,8 @@ namespace Ms2Godot.Look;
 /// <list type="bullet">
 /// <item>after a stop a cape's hem still flares less than on the client (Royal Cape 11800018, hem width at the capture's
 /// 28 fps: ours 120 / sd 22 px, the client 135-141 / sd 34). The joint solve follows PhysX 2.8 on the same inputs
-/// (PhysXChainTests), so what is left is in the inputs: the wearer's bone motion that drives the kinematic root, and the
+/// (PhysXChainTests), and so does the kinematic root's drive, the latest bone pose carried across the substeps as
+/// moveGlobalPose (PhysXChainSim.Simulate), so what is left is in the inputs: the wearer's bone motion itself, and the
 /// client's sway at rest in the wind (its hem moves 90-138 px before the walk).</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
