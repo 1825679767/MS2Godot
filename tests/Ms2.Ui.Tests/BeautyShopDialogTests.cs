@@ -1999,6 +1999,35 @@ public class BeautyShopDialogTests
         TestContext.Progress.WriteLine($"fresh preview: hair {hair} cap {cap} decal {decal}");
     }
 
+    /// <summary>The model head's transform flags (ItemModelHead::Load, itemdatastruct.cpp:941-943; FUN_1405471d0 answers any of
+    /// them for the dye row's "editable" and the mirror talk) are the controller's (EditItems::GetFlags) for every hair, face decal
+    /// and cap: the GMS2 presets hold them in the part's &lt;customize&gt; child (&lt;HR&gt;, &lt;FD&gt;, &lt;CP&gt;), which the head
+    /// read only for a cap, so a GMS2 hair or decal with a size flag had a head without it.</summary>
+    [Test, GameData]
+    public void TheModelHeadTakesThePartFlagsOfEveryHairDecalAndCap()
+    {
+        var tables = new Rig(load: false).Model.Tables;
+        var counts = new Dictionary<ItemCustomizeModel.Kind, int>();
+        var wrong = new List<string>();
+        foreach (var (from, to) in new[] { (10200001, 10209999), (10300001, 10309999), (10400001, 10409999), (11300001, 11309999) })
+            for (int id = from; id <= to; id++)
+            {
+                var d = tables.Items.Get(id);
+                if (d == null) continue;
+                var c = tables.ItemModels.CustomizeFor(d);
+                if (c.Type == ItemCustomizeModel.Kind.None || tables.ItemModels.Get(d.ItemPreset) is not { } head) continue;
+                if (c.EditFlags == 0) continue;
+                counts[c.Type] = counts.GetValueOrDefault(c.Type) + 1;
+                if ((head.Scale, head.Rotation, head.Translation) != (c.Scale, c.Rotation, c.Translation))
+                    wrong.Add($"{id} {c.Type}: head {(head.Scale, head.Rotation, head.Translation)} part {(c.Scale, c.Rotation, c.Translation)}");
+            }
+        TestContext.Progress.WriteLine($"editable: {string.Join(", ", counts.Select(kv => $"{kv.Key} {kv.Value}"))}; wrong {wrong.Count}");
+        Assert.That(counts.GetValueOrDefault(ItemCustomizeModel.Kind.Hair), Is.GreaterThan(0), "an editable hair");
+        Assert.That(counts.GetValueOrDefault(ItemCustomizeModel.Kind.Decal), Is.GreaterThan(0), "an editable face decal");
+        Assert.That(counts.GetValueOrDefault(ItemCustomizeModel.Kind.Cap), Is.GreaterThan(0), "an editable cap");
+        Assert.That(wrong, Is.Empty, string.Join("\n", wrong.Take(20)));
+    }
+
     /// <summary>A cap's controller (CCapExtraData): the GMS2 presets carry its flags in &lt;customize&gt;&lt;CP scale xrotation
     /// yrotation zrotation&gt;, which give the KMS element's flags on every cap both data sets have; its size is m_f58, appearance
     /// float 12 (GetPartScale of an equip subtype 0xd, itemugcmesh.cpp:336-341).</summary>

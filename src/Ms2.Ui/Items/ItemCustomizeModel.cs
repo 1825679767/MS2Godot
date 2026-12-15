@@ -65,7 +65,7 @@ public sealed class ItemCustomizeModel
         var cust = model?.Element("customize");
         var slot = model?.Element("slots")?.Element("slot");
         if (slot == null) return None;
-        var type = (string)slot.Attribute("name") switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
+        var type = KindOf((string)slot.Attribute("name"));
         var ranges = slot.Elements("scale")
             .Select(s => new Range(F(s, "min", 0), F(s, "max", 1), (string)s.Attribute("reverse") == "1", Floats((string)s.Attribute("value")))).ToList();
         var assets = slot.Elements("asset").ToList();
@@ -87,14 +87,17 @@ public sealed class ItemCustomizeModel
         };
     }
 
+    /// <summary>The controller kind of a model whose first slot is <paramref name="slotName"/>: hair (HR), face decal (FD) or cap (CP).</summary>
+    public static Kind KindOf(string slotName) => slotName switch { "HR" => Kind.Hair, "FD" => Kind.Decal, "CP" => Kind.Cap, _ => Kind.None };
+
     /// <summary>
     /// The &lt;customize&gt; flags (itemdatastruct.cpp:941-943 reads scale, rotation and translation on the element). The GMS2
     /// item presets carry them per slot instead: &lt;HR scale pony&gt; for a hair (pony: the position list), &lt;FD scale
     /// rotation translation&gt; for a decal and &lt;CP scale xrotation yrotation zrotation&gt; for a cap (any axis: rotation); on
     /// the 465 hair and decal items and the 1362 caps both data sets have, those give the same flags as the KMS element's
-    /// attributes.
+    /// attributes. ItemModelTable.HeadOf and the character creation's reader take theirs from here too.
     /// </summary>
-    static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
+    public static (bool Scale, bool Rotation, bool Translation) Flags(XElement cust, Kind type)
     {
         if (cust == null) return default;
         static bool On(XElement e, string a) => (string)e?.Attribute(a) == "1";
