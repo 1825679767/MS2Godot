@@ -36,6 +36,8 @@ public partial class LiveSession
                 if (!int.TryParse(Arg(2), out int id)) { check($"{step}: the item id is a number", false); return true; }
                 long Count() { long n = 0; foreach (var e in Items.All) if (e.Id == id) n += e.Amount; return n; }
                 long n0 = Count();
+                hud.OpenInventoryScripted();
+                await frames(60);
                 var boxes = new List<Ms2.Ui.Hud.MessageBoxData>();
                 hud.WatchBagBoxes(boxes.Add);
                 string slot = hud.BagSlotScripted(id, Items.TabOf(id));
@@ -45,8 +47,8 @@ public partial class LiveSession
                     Input.WarpMouse(p); await frames(12);
                     if (!hud.CursorOverUiNow()) { overField = true; break; }
                 }
-                check($"{step}: the item is held ({n0}) and the pointer is over the field", n0 > 0 && slot != null && overField);
-                if (n0 == 0 || slot == null || !overField) return true;
+                check($"{step}: the item is held ({n0}), the bag shows it and the pointer is over the field", n0 > 0 && slot != null && overField);
+                if (n0 == 0 || slot == null || !overField) { hud.CloseInventoryScripted(); hud.WatchBagBoxes(null); return true; }
                 bool ended = hud.BagDragEndScripted(slot);
                 await frames(30);
                 var drop = boxes.LastOrDefault(b => b.Extra == Ms2.Ui.Hud.InventoryController.DropBox);
@@ -57,6 +59,7 @@ public partial class LiveSession
                 shot("labx_drop.png");
                 check($"{step}: the bag kept the item ({n0} -> {Count()})", Count() == n0);
                 hud.WatchBagBoxes(null);
+                hud.CloseInventoryScripted();
                 return true;
             }
             case "pickup":
