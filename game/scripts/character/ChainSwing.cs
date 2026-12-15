@@ -33,11 +33,14 @@ namespace Ms2Godot.Look;
 /// ms2sceneservice.cpp:112-119); the worn prop is in scene 1, PhysXItemSceneName, and two PhysX scenes never touch.
 /// STILL-OPEN:
 /// <list type="bullet">
-/// <item>after a stop a cape's hem still flares less than on the client (Royal Cape 11800018, hem width at the capture's
-/// 28 fps: ours 120 / sd 22 px, the client 135-141 / sd 34). The joint solve follows PhysX 2.8 on the same inputs
-/// (PhysXChainTests), and so does the kinematic root's drive, the latest bone pose carried across the substeps as
-/// moveGlobalPose (PhysXChainSim.Simulate), so what is left is in the inputs: the wearer's bone motion itself, and the
-/// client's sway at rest in the wind (its hem moves 90-138 px before the walk).</item>
+/// <item>a running wearer's cape trails less than on the client: the client's Royal Cape 11800018 streams back within
+/// 0.3-0.8 s of a run's start (hem width 160-233 px at the capture's 28 fps, ours 55-120), and so flares more after the
+/// stop (s+0.5..2.4 s: 144 / sd 37 px, ours 122-134 / sd 14-18). At rest in the wind ours sways as the client's does
+/// (125 / sd 21 px, the client's 108 / sd 14). The joint solve, the projection and the kinematic root's drive follow
+/// PhysX 2.8 on the same inputs (PhysXChainTests); the wind is the only force (CreateForceApplier @0x141209640,
+/// equipmodelforceapplier.cpp:107-113); the cape's kfm has no sequences, so its kinematic bones only follow the attach
+/// point; and the run speed is the client's (about 250 u/s). What is left is the root's motion during the run as the
+/// client poses the attach bone, not yet captured.</item>
 /// <item>the pony joint anchors from NiFloatsExtraData "&lt;joint&gt;0" / "1" are not read: no pony nif of either data set
 /// carries them (PhysXChainTests), so the nif's anchors are the client's too.</item>
 /// </list>
