@@ -1586,6 +1586,12 @@ public sealed partial class RemoteLayer : Node3D
             var t = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
             return t.Items.Get(itemId) is { InstrumentId: > 0 } it ? t.Instruments.FindInstrument(it.InstrumentId) : null;
         };
+        pc.InstrumentFx.CommonResource = key => Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage).CommonResource(key);
+        pc.InstrumentFx.Insert = fx => ReleaseKeptEffect(SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc));
+        pc.InstrumentFx.Spawn = fx => SpawnKeptEffect(fx, visual, Ms2.Audio.SoundMusicEffectState.CasterOtherPc);
+        pc.InstrumentFx.Remove = StopKeptEffect;
+        pc.InstrumentFx.Layer = () => KeptEffectScope;
+        pc.InstrumentFx.Muted = () => LiveSession.Instance?.IsActorBlockedBuddy(asker) ?? false;   // CBuddyManager block list: the MUTE_ variants
         pc.HookPlayInstrument();
         HookMagics(r);
         pc.Spawn();

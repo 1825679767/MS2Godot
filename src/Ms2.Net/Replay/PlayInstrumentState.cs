@@ -61,15 +61,15 @@ public sealed class PlayInstrumentState
     /// </summary>
     public static string StateEffectKey(int sub, bool expensive, bool buddy)
     {
-        string name = sub switch
+        // constants: the key is looked up at each sub change, which allocates nothing
+        return sub switch
         {
-            SubNotes => buddy ? "MUTE_DIRECT" : "PLAY_DIRECT",
-            SubScore => buddy ? "MUTE_SCORE_SOLO" : "PLAY_SCORE_SOLO",
-            SubEnsemble => "WAIT_SCORE_ENSEMBLE",
-            SubRemote => buddy ? "MUTE_SCORE_ENSEMBLE" : "PLAY_SCORE_ENSEMBLE",
+            SubNotes => buddy ? (expensive ? "EFFECT_INSTRUMENT_MUTE_DIRECT_EXPENSIVE" : "EFFECT_INSTRUMENT_MUTE_DIRECT") : (expensive ? "EFFECT_INSTRUMENT_PLAY_DIRECT_EXPENSIVE" : "EFFECT_INSTRUMENT_PLAY_DIRECT"),
+            SubScore => buddy ? (expensive ? "EFFECT_INSTRUMENT_MUTE_SCORE_SOLO_EXPENSIVE" : "EFFECT_INSTRUMENT_MUTE_SCORE_SOLO") : (expensive ? "EFFECT_INSTRUMENT_PLAY_SCORE_SOLO_EXPENSIVE" : "EFFECT_INSTRUMENT_PLAY_SCORE_SOLO"),
+            SubEnsemble => expensive ? "EFFECT_INSTRUMENT_WAIT_SCORE_ENSEMBLE_EXPENSIVE" : "EFFECT_INSTRUMENT_WAIT_SCORE_ENSEMBLE",
+            SubRemote => buddy ? (expensive ? "EFFECT_INSTRUMENT_MUTE_SCORE_ENSEMBLE_EXPENSIVE" : "EFFECT_INSTRUMENT_MUTE_SCORE_ENSEMBLE") : (expensive ? "EFFECT_INSTRUMENT_PLAY_SCORE_ENSEMBLE_EXPENSIVE" : "EFFECT_INSTRUMENT_PLAY_SCORE_ENSEMBLE"),
             _ => null,
         };
-        return name == null ? null : "EFFECT_INSTRUMENT_" + name + (expensive ? "_EXPENSIVE" : "");
     }
 
     /// <summary>The instrument row's own effect of a sub (FUN_140ddfc00 :555-582): the ready effect for 0x7d and 0x80, the play effect

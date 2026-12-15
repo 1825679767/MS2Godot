@@ -10,13 +10,15 @@ namespace Ms2Godot;
 /// (instrumentmanager.cpp:1388) and motion events (stateplayinstrumentdata.cpp:591), and exits cleanly on close, fall,
 /// displacement &gt; 50 units, hit, death, field change, relogin, or server state change — always restoring animation
 /// speed to 1.0 and invoking <see cref="PlayInstrumentLeft"/> (StatePlayInstrument::vfunc_5 -> CInstrumentManager::Stop).
-/// STILL-OPEN: the state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row
-/// effects, <see cref="PlayInstrumentState.StateEffectKey"/>) are played by the item preview avatar only (AvatarView.PlayInstrument);
-/// here they are not played yet. Another feature (the field's instrument players), found beside the preview port.
+/// The state's effects (FUN_140ddfc00 @0x140ddfc00: the START_MUSIC / STOP_MUSIC one-shots and the per-sub state and row effects,
+/// <see cref="PlayInstrumentState.StateEffectKey"/>) are <see cref="PlayInstrumentFx"/>, the class the remote PCs and the item
+/// preview avatar share; the live session gives it the own PC's effect hooks (object kind 1).
 /// </summary>
 public partial class Player
 {
     public readonly PlayInstrumentState PlayInstrument = new();
+    /// <summary>The state's START_MUSIC / STOP_MUSIC and per-sub kept effects on the own PC; set by the live session.</summary>
+    public readonly PlayInstrumentEffects PlayInstrumentFx = new();
 
     /// <summary>PC::GetMasteryGrade(2) for the own PC (stateplayinstrumentdata.cpp:641).</summary>
     public Func<int> InstrumentMasteryGrade = () => 1;
@@ -28,7 +30,7 @@ public partial class Player
         @base + (range <= 0 ? 0 : Random.Shared.Next(range));
 
     /// <summary>StatePlayInstrument::vfunc_4 (@0x140dde460, stateplayinstrumentdata.cpp:227-330): enters state 0x2f at sub 0x7d.</summary>
-    public bool EnterPlayInstrument(int itemId, int instrumentId, InstrumentAnimations anims)
+    public bool EnterPlayInstrument(int itemId, int instrumentId, InstrumentAnimations anims, InstrumentEffectRow? effects = null)
     {
         if (DeadFlag || RideeRefuses(PlayInstrumentState.StateId)) return false;
         CancelSkillSequence();
@@ -36,6 +38,7 @@ public partial class Player
         Enter(MoveState.PlayInstrument);
         var feet = new System.Numerics.Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y);
         string first = PlayInstrument.Enter(itemId, instrumentId, anims, feet);
+        PlayInstrumentFx.Enter(effects);
         ApplyPlayInstrumentAnim(first, restart: true);
         if (Net.LiveSession.LiveCheck) GD.Print($"instrument: state enter item={itemId} inst={instrumentId} anim='{first}'");
         return true;
@@ -46,6 +49,7 @@ public partial class Player
     {
         if (State != MoveState.PlayInstrument || !PlayInstrument.Active) return;
         string anim = PlayInstrument.SetSub(sub);
+        PlayInstrumentFx.SubChanged(sub);
         if (anim != null) ApplyPlayInstrumentAnim(anim, restart: true);
     }
 
@@ -77,6 +81,7 @@ public partial class Player
         if (!PlayInstrument.Active) return;
         if (Anim != null) Anim.SpeedScale = 1f;
         PlayInstrument.Exit();
+        PlayInstrumentFx.Exit();
         PlayInstrumentLeft?.Invoke();
     }
 

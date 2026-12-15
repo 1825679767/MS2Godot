@@ -193,7 +193,7 @@ public partial class HudScene
         {
             // StatePlayInstrument::vfunc_5 (@0x140ddf110, stateplayinstrumentdata.cpp:380-381): leaves state 0x2f -> Stop()
             if (mgr.InstrumentSelected || InstrumentOpen) mgr.Stop();
-        })) return;
+        }, inst is { } row ? new Ms2.Net.Replay.InstrumentEffectRow(row.IsExpensive, row.ReadyEffect, row.PlayEffect) : null)) return;
         mgr.EnterPcState();
         var c = new PlayInstrumentDialogController
         {

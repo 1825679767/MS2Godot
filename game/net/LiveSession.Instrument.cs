@@ -82,14 +82,14 @@ public partial class LiveSession
     }
 
     /// <summary>Enters StatePlayInstrument (0x2f) on the own PC (StatePlayInstrument::vfunc_4, stateplayinstrumentdata.cpp:227).</summary>
-    public bool EnterOwnPlayInstrument(int itemId, int instrumentId, Ms2.Net.Replay.InstrumentAnimations anims, Action onExited)
+    public bool EnterOwnPlayInstrument(int itemId, int instrumentId, Ms2.Net.Replay.InstrumentAnimations anims, Action onExited, Ms2.Net.Replay.InstrumentEffectRow? effects = null)
     {
         if (!HasOwnPlayer) return false;
         player.InstrumentMasteryGrade = () => MasteryGradeOf(2);
         if (ownPlayInstrumentExitHook != null) player.PlayInstrumentLeft -= ownPlayInstrumentExitHook;
         ownPlayInstrumentExitHook = onExited;
         if (onExited != null) player.PlayInstrumentLeft += onExited;
-        return player.EnterPlayInstrument(itemId, instrumentId, anims);
+        return player.EnterPlayInstrument(itemId, instrumentId, anims, effects);
     }
 
     Action ownPlayInstrumentExitHook;

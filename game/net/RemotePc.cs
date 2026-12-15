@@ -1283,6 +1283,7 @@ public sealed partial class RemotePc : IRemotePc
         States.SwimTubes.Free();                      // ~StateSwim, ~StateIdle, ~StateSwimDash: the kept swim effects stop
         States.FreeStateEffects();                    // ~State (state.h:104): the kept state effects stop
         FreeFace();                                   // ~PCBase: ClearEffects (pcbase.cpp:830)
+        InstrumentFx.Drop();                          // ~StatePlayInstrument: the kept instrument effects stop
         EffectKeys.Clear();                           // ~PCBase: FUN_141679e90 (pcbase.cpp:831)
         DyeCycles = null;
         Anim.AnimationFinished -= OnAnimationFinished;
