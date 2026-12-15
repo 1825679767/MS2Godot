@@ -143,7 +143,7 @@ public sealed class SkillBookTreeController : UiController, IDragSlotOwner
         base.OnLoadComplete();
         closeSent = false;
         Host.Invoke("SetMaxTabCount", 3u);
-        if (Host.Child("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         if (JobChange01 && Jobs != null) JobLevel = JobTable.GetJobRank(Jobs.SubJob);
         Host.SetVisible(Host.Entity, false);
         RequestTree?.Invoke();

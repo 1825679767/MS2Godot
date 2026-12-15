@@ -86,7 +86,7 @@ public sealed class WorldChampionRewardDialogController : UiController
         base.OnLoadComplete();
         if (Find("m_closeButton") is { } close) Click(close, Close);
         else Host.RT.NoteMissing("world champion reward dialog: m_closeButton");
-        if (Find("m_webGuideButton") is { } web) Host.SetVisible(web, false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         for (int i = 0; i < StepsPerPage; i++)
         {
             if (Find("m_stepSlot" + i) is not { } slot) break;   // FUN_140bc7a40: m_stepSlot0.. up to 10, stopping at the first missing

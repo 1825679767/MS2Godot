@@ -721,6 +721,7 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
             data.Add(("coinAmount", GachaCoinValue()));
         }
         Host.Invoke(shop, "initData", Host.Obj(data.ToArray()));
+        if (info.ShopType == 3) BindWebGuideButton("m_webGuideButton", 0, shop);   // BindWebGuideButton(m_spShop, ..., 0), uishopdialog.cpp:885
         OpenAvatar();
         UpdateMoney();
         var reset = new List<(string, object)> { ("resetEnable", info.ResetEnable && info.ResetType != 99) };

@@ -81,6 +81,38 @@ public abstract class UiController
     /// <summary>GetTypeName (UIDialog: "Dialog"): the settings file's name and root element.</summary>
     public virtual string TypeName => "Dialog";
 
+    /// <summary>CFeatureManager 0x5f (WebGuide): UIDialog::BindWebGuideButton shows the guide button only with it on.</summary>
+    public const int WebGuideFeature = 0x5f;
+
+    /// <summary>UIDialog::GetTypeNameWithIndex (@0x1419268a0, uidialog.cpp:1100): GetTypeName() for 0, else GetTypeName() and the number.</summary>
+    public string TypeNameWithIndex(int n) => n == 0 ? TypeName : TypeName + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// UIDialog::FUN_1419260d0 / BindWebGuideButton (@0x1419260d0, @0x141926180, uidialog.cpp:997-1025): the movie's button
+    /// <paramref name="name"/> stays hidden when feature 0x5f is off or the WebGuideTable has no row for
+    /// <see cref="TypeNameWithIndex"/>; else it is shown and its click runs FUN_141925e10: FUN_140d01960 (@0x140d01960) asks the
+    /// web browser 0x4e6a for NavigateToGuide (@0x141b50490), which opens that row's page in it. A movie without the button does
+    /// nothing. <paramref name="root"/> is the clip the button is looked up in (the dialog's movie by default;
+    /// UIShopDialog passes its shop movie m_spShop). Returns whether the button is shown with its click bound.
+    /// </summary>
+    protected bool BindWebGuideButton(string name, int n = 0, object root = null)
+    {
+        if (Host.Child(name, root) is not { } button) return false;
+        string url = Model.IsFeatureEnabled(WebGuideFeature) ? Model.Tables.WebGuides.Find(TypeNameWithIndex(n)) : null;
+        if (url == null) { Host.SetVisible(button, false); return false; }
+        Host.SetVisible(button, true);
+        Func<object[], object> click = _ => { NavigateToGuide(TypeNameWithIndex(n)); return null; };
+        Host.Invoke(button, "addEventListener", "buttonClick", click, false, 0, false);   // ASButton::AddClickHandler
+        return true;
+    }
+
+    /// <summary>FUN_140d01960 (@0x140d01960) and UIWebBrowser::NavigateToGuide (@0x141b50490): the page of the guide row
+    /// <paramref name="key"/> in the web browser (0x4e6a, Navigate(url, true)); nothing without a row or a browser.</summary>
+    void NavigateToGuide(string key)
+    {
+        if (Model.Tables.WebGuides.Find(key) is { } url) Model.OpenWebPage?.Invoke(url);
+    }
+
     /// <summary>UIDialog::vfunc_82 (@0x141925bf0, uidialog.cpp:914): the dialog's sub index for guide conditions (-1 by default).</summary>
     public virtual int GuideSubIndex => -1;
 

@@ -122,7 +122,8 @@ public sealed class ItemLulluBoxDialogController : UiController
         base.OnLoadComplete();
         if (Data() is not { } data) { Close(); return; }
         multi = Sent = simple = false;
-        BindCloseButton("m_closeButton");   // UIDialog::BindCloseButton (@0x141925ec0): the X runs FUN_141925de0, vfunc_70: vfunc_71 is 0 here, so vfunc_67, the close; the web guide button (FUN_1419260d0) is STILL-OPEN (WebGuideTable)
+        BindCloseButton("m_closeButton");   // UIDialog::BindCloseButton (@0x141925ec0): the X runs FUN_141925de0, vfunc_70: vfunc_71 is 0 here, so vfunc_67, the close
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0), uiitemlulluboxdialog.cpp:175
         string theme = data.HasFunctionXmlKey("boxTheme") ? data.FunctionXmlString("boxTheme") : "default";
         title = Host.Child("m_title");
         if ((singleOpen = Host.Child("m_singleOpenButton")) != null) Click(singleOpen, () => OnSelectMode(0));

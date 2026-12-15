@@ -143,7 +143,7 @@ public sealed class GameRankingDialogController : UiController
         LoadGameRankingCategory();
         SelectFirstCategory();
         InitTabs();
-        Host.SetChildVisible("m_webGuideButton", false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         SetList();
         SelectCategoryInList();
     }

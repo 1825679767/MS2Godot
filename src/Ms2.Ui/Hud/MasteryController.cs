@@ -182,7 +182,7 @@ public sealed class MasteryController : UiController, IMessageBoxListener, ICast
     public override void OnLoadComplete()
     {
         base.OnLoadComplete();
-        if (Host.Child("m_webGuideButton") is { } web) Host.Set(web, "visible", false);
+        BindWebGuideButton("m_webGuideButton");   // FUN_1419260d0(name, 0)
         Host.Set(Host.Entity, "m_lastSelectedIndex", lastSelected.Select(i => (object)i).ToList());
         if (Host.Child("m_magicScrollControl") is { } scrollControl)
             Host.Invoke(scrollControl, "setSelectedSlotIndex", DefaultWeaponSlot() - 1);
