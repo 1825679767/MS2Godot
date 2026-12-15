@@ -322,6 +322,10 @@ public abstract class UiController
     int closeState = 2;        // m_c0: 0 open, 1 closing (the close tween), 2 closed
     bool closed = true;        // m_68
 
+    /// <summary>vfunc_26: the entity's listeners and cached child scripts go when its movie is unloaded (UiHost.Unload, before
+    /// the swf is dropped).</summary>
+    protected internal virtual void OnUnload() { }
+
     /// <summary>The dialog finished closing (OnEndClose, uidialog.cpp:893: Unload): the host drops the movie.</summary>
     public event Action Unloaded;
 

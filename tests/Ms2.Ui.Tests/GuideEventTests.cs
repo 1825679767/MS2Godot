@@ -576,6 +576,74 @@ public class GuideEventTests
     }
 
     /// <summary>
+    /// UpdateArrowSound (@0x14195be30) asks the scene service first (FUN_1422b9ea0, gfxsceneservice.cpp:91): while the cut
+    /// scene's sub scene is up the loop effect is not wanted, so none starts and a playing one stops, arrow or not.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void TheArrowLoopEffectHoldsWhileTheSceneServiceIsBusy()
+    {
+        Model();
+        uint now = 1000;
+        bool busy = true;
+        var played = new List<string>();
+        var stopped = new List<int>();
+        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), NowMs = () => now, SceneBusy = () => busy };
+        c.PlayLoopEffect = n => { played.Add(n); return 40 + played.Count; };
+        c.StopLoopEffect = stopped.Add;
+        Load(c);
+        c.ProjectWorld = o => (o.X, o.Y);
+        c.AddArrow(new GuideArrow(50, new System.Numerics.Vector3(100, 200, 0), 2, 1, 5));
+
+        now += 300;
+        c.Process();
+        Assert.That(played, Is.Empty, "an arrow shows but the cut scene holds the loop");
+
+        busy = false;
+        now += 300;
+        c.Process();
+        Assert.That(played, Has.Count.EqualTo(1), "the scene ends, the loop starts");
+
+        busy = true;
+        now += 300;
+        c.Process();
+        Assert.That(stopped, Is.EqualTo(new[] { 41 }), "the next cut scene stops it while the arrow stays");
+    }
+
+    /// <summary>
+    /// vfunc_26 (@0x1419596e0, uiguideeventarrow.cpp:84) resets the sound timer (m_timer.Init) when the movie unloads: the
+    /// reloaded movie checks the arrow sound on its first frame instead of waiting out the 300 ms of the old timer.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void UnloadingTheMovieResetsTheArrowSoundTimer()
+    {
+        Model();
+        uint now = 1000;
+        var played = new List<string>();
+        var stopped = new List<int>();
+        var c = new GuideEventController { Strings = GuideStrings.Parse(packs, "en"), NowMs = () => now };
+        c.PlayLoopEffect = n => { played.Add(n); return 40 + played.Count; };
+        c.StopLoopEffect = stopped.Add;
+        var h = Load(c);
+        c.ProjectWorld = o => (o.X, o.Y);
+        c.AddArrow(new GuideArrow(50, new System.Numerics.Vector3(100, 200, 0), 2, 1, 5));
+        now += 300;
+        c.Process();
+        Assert.That(played, Has.Count.EqualTo(1));
+        c.ReleaseArrow(50);
+        now += 100;
+        c.Process();
+        Assert.That(stopped, Is.Empty, "the timer holds the check for 300 ms");
+
+        h.Unload();
+        Assert.That(c.Loaded, Is.False);
+        Load(c);
+        c.Process();
+        Assert.That(stopped, Is.EqualTo(new[] { 41 }), "the reset timer checks on the first frame");
+    }
+
+    /// <summary>
     /// DEVIATION from the client (no screen clamp: uiguideeventarrow.cpp:519-600, guideentity_1b.cpp:350-440): the
     /// menu buttons' "mouse over" balloons (events 10553, 10740, 70000: text 5, arrow down, centered) all open for a
     /// character with an empty guide record. The screen's right edge cut the rightmost one; now each one is kept on the

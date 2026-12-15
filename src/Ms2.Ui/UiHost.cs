@@ -148,6 +148,7 @@ public sealed class UiHost
     {
         Model.Changed -= OnStatus;
         Model.AlignWidgets?.Remove(Controller);
+        RT.Guard("vfunc_26 " + Id, Controller.OnUnload);
         if (Player?.HostLoader is { } loader) RT.Guard("unload " + Id, () => loader.unloadAndStop());
         Entity = null;
     }

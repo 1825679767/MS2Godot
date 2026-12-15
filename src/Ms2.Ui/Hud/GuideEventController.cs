@@ -24,8 +24,16 @@ namespace Ms2.Ui.Hud;
 /// ported; the host wires each position provider (HudScene.cs, HudScene.GuideHud.cs).
 /// </para>
 /// <para>
-/// STILL-OPEN: the scene service's busy state of UpdateArrowSound (the cut scenes it reports are not ported). The
-/// ChromaSDK lighting calls and vfunc_26 (the movie's unload, which clears the child scripts) are not ported.
+/// The arrow loop effect holds while the scene service is busy (FUN_1422b9ea0, <see cref="SceneBusy"/>) and the movie's
+/// unload (vfunc_26 @0x1419596e0, <see cref="OnUnload"/>) drops the child scripts and restarts the sound timer.
+/// </para>
+/// <para>
+/// Out of scope, no on-screen effect: the ChromaSDK calls (ResetKeys, OnKeyName, OnKeySkill at uiguideeventarrow.cpp:121,
+/// :151, :157, :164, :388-441) light the keys of a Razer Chroma keyboard through IChromaManager and draw nothing in the game.
+/// </para>
+/// <para>
+/// STILL-OPEN: the cinematic play sub scene (0x620007f, uiscenegamecinematicplay.cpp:32) is not ported, so
+/// <see cref="SceneBusy"/> covers the cut scene (0x6200041) only.
 /// </para>
 /// </summary>
 public sealed class GuideEventController : UiController, IGuideEventPane
@@ -108,10 +116,23 @@ public sealed class GuideEventController : UiController, IGuideEventPane
     /// <summary>The common resource key of the guide arrow's loop effect (m_strTutorialSoundArrow).</summary>
     public const string ArrowSoundKey = "tutorial_Sound_arrow";
 
+    /// <summary>GFxSceneService::FUN_1422b9ea0: a cinematic sub scene is up (0x6200041, the cut scene; 0x620007f, the
+    /// cinematic play, is not ported). The host wires the movie layers' cut scene state.</summary>
+    public Func<bool> SceneBusy = () => false;
+
+    /// <summary>vfunc_26 (@0x1419596e0, uiguideeventarrow.cpp:84): UIObject's, then m_summary, m_tutorial and m_hasArrow are
+    /// dropped and the sound timer is reset (Init), so the next frame after a reload checks the sound at once.</summary>
+    protected internal override void OnUnload()
+    {
+        tutorial = null;
+        summary = null;
+        arrowSoundTick = 0;
+    }
+
     /// <summary>
     /// UpdateArrowSound (@0x14195be30), every 300 ms (m_timer): the loop effect plays while the movie reports an arrow
-    /// and no scene gate holds (FUN_1422b9ea0, the scene service's busy state; the cut scenes it reports are not ported,
-    /// so the gate reads false). The effect is the common resource's tutorial_Sound_arrow value
+    /// and the scene service is not busy (FUN_1422b9ea0 @0x1422b9ea0, gfxsceneservice.cpp:91: sub scene 0x6200041 or
+    /// 0x620007f; <see cref="SceneBusy"/>). The effect is the common resource's tutorial_Sound_arrow value
     /// (table/commonResource.xml) the client's m_strTutorialSoundArrow member holds.
     /// </summary>
     void UpdateArrowSound()
@@ -119,7 +140,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         if (arrowSoundTick != 0 && NowMs() - arrowSoundTick < 300) return;
         arrowSoundTick = NowMs();
         bool playing = loopEffect != 0;
-        bool wanted = HasGuideArrow();     // m_hasArrow->InvokeSelf
+        bool wanted = !SceneBusy() && HasGuideArrow();     // FUN_1422b9ea0 == 0, then m_hasArrow->InvokeSelf
         if (playing == wanted) return;
         if (playing)
         {
@@ -369,7 +390,7 @@ public sealed class GuideEventController : UiController, IGuideEventPane
         {
             var (name, value) = TagNameValue(part);
             if (name == "keyText" || name == "keyAction" || name == "keyActionSub")
-                info.SetDynamic("key", KeyOfTag(name, value, summary: false, gamepad: false));     // the ChromaSDK key light is not ported
+                info.SetDynamic("key", KeyOfTag(name, value, summary: false, gamepad: false));     // ChromaSDK's OnKeyName/OnKeySkill: keyboard LEDs only (class doc)
         }
         else info.SetDynamic("text", part);
         if (Loaded)

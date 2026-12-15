@@ -1303,6 +1303,8 @@ public partial class HudScene : Node, IUiStageHost
         GuideEvent = new Ms2.Ui.Hud.GuideEventController
         {
             NowMs = () => (uint)Time.GetTicksMsec(),
+            // FUN_1422b9ea0: the cut scene's sub scene holds the arrow loop effect
+            SceneBusy = () => MovieLayerHost.Layers.InCutScene,
             // the summary's keyAction tags name the pad's binding with the pad option on (uiguideeventarrow.cpp:483-500)
             GamepadState = static () => KeyTable.GamepadInUse ? 1 : 0,
             Strings = Ms2.Ui.Guide.GuideStrings.Shared(assets.Packs, assets.Language),
