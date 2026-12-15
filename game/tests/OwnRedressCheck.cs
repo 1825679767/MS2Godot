@@ -21,6 +21,8 @@ namespace Ms2Godot.Tests;
 /// <item>an object weapon held (HeldItem.WornEquip, PC::vfunc_127 from FUN_14165f1f0 on layer 5) hangs its model in the
 /// right hand in place of the worn weapon, keeps the worn left hand item, and gives the ObjectWeapon_Type?_ prefix in the
 /// battle stance (UpdateWeaponAction with the item in both hands); let go, the body is the starting look again;</item>
+/// <item>an enchant refresh (RefreshWorn) of a body whose cap a Customize tag hides keeps the ear fold of that cap, as the put-on
+/// of the same look does (FUN_1411eacf0 asks no tag, FUN_1411e1860(6, 6, 0) only CanUseItem);</item>
 /// <item>a body PlayerLook did not build is not touched (false).</item>
 /// </list>
 /// Needs MS2_DATA and MS2_NIFXML (or local.cfg). Quits with 0 when it holds, else 1.
@@ -38,6 +40,33 @@ public partial class OwnRedressCheck : Node3D
 
     // the crown of the client capture (map 2000110), else the first cap model the data has
     const int Crown = 11300000;
+
+    /// <summary>The ear under a cap that folds it and a Customize tag hides: a put-on and a refresh of the same look both keep the
+    /// folded ear model.</summary>
+    static async System.Threading.Tasks.Task HiddenCapRefresh(List<string> fails, Player pc, PackSet packs, ModelBuilder builder,
+        List<int> caps, List<EquipItem> start)
+    {
+        const int Ear = 10500001;
+        var probe = new EquipApplier(packs, builder);
+        bool ForGender(System.Xml.Linq.XElement a) => AssetGender.Matches((string)a.Attribute("gender"), pc.Gender);
+        int fold = caps.FirstOrDefault(c => probe.WornModel(c) is { } m && Ms2.Ui.Items.CapModelVariant.EarsFold(null, m, true, ForGender));
+        var withEar = start.Append(new EquipItem { Id = Ear, Uid = 9003, Slot = EquipSlot.ER }).ToList();
+        if (fold == 0 || !Look.PlayerLook.Redress(pc, withEar)) { fails.Add("hidden cap refresh: no folding cap or no ear to dress"); return; }
+        await pc.ToSignal(pc.GetTree(), SceneTree.SignalName.ProcessFrame);
+        string own = Look.PlayerLook.BuiltModelName(pc, EquipSlot.ER);
+        string folded = Ms2.Ui.Items.CapModelVariant.Folded(own ?? "", true);
+        var tagged = new[] { new EquipItem { Id = fold, Uid = 9001, Slot = EquipSlot.CP } };
+        Look.PlayerLook.Redress(pc, withEar, tagged: tagged);
+        await pc.ToSignal(pc.GetTree(), SceneTree.SignalName.ProcessFrame);
+        string put = Look.PlayerLook.BuiltModelName(pc, EquipSlot.ER);
+        if (put != folded || folded == own) fails.Add($"hidden cap {fold} put on: the ear wears {put}, the client {folded} (own {own})");
+        Look.PlayerLook.RefreshWorn(pc, withEar, tagged: tagged);
+        await pc.ToSignal(pc.GetTree(), SceneTree.SignalName.ProcessFrame);
+        string refreshed = Look.PlayerLook.BuiltModelName(pc, EquipSlot.ER);
+        if (refreshed != folded) fails.Add($"hidden cap {fold} refreshed (enchant): the ear wears {refreshed}, the client {folded}");
+        Look.PlayerLook.Redress(pc, start);
+        await pc.ToSignal(pc.GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
 
     async System.Threading.Tasks.Task Run(List<string> fails)
     {
@@ -95,6 +124,7 @@ public partial class OwnRedressCheck : Node3D
         if (Describe(visual) != startLook) fails.Add($"put off: not the starting look\n    want: {startLook}\n    got:  {Describe(visual)}");
         if (!pc.WeaponsHeld) fails.Add("put off: the weapons left the hands in the battle stance");
         SetNamePrefix(fails, pc);
+        await HiddenCapRefresh(fails, pc, packs, builder, caps, start);
 
         await Held(fails, pc, visual, start, startLook, HeldIds.FirstOrDefault(i => LiveSession.WornLayer(i) != null));
         await Held(fails, pc, visual, start, startLook, Flamethrower);

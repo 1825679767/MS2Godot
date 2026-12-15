@@ -1111,7 +1111,7 @@ public partial class LiveSession : Node
         if (Me.ReplaceWornItem(item))
         {
             if (player != null && GodotObject.IsInstanceValid(player)
-                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer)) > 0)
+                && Look.PlayerLook.RefreshWorn(player, OwnWornWithGear(), HeldItem.WornEquip(WornLayer), OwnTagged()) > 0)
                 OwnBuffList?.ApplyAlphaBlending();
         }
         else Items.Apply(new ItemMessage.Update(item.Uid, item));

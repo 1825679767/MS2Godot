@@ -131,16 +131,21 @@ public static class PlayerLook
     /// <summary>The item whose model is built in a slot of the body <see cref="Build"/> dressed, else 0.</summary>
     public static int BuiltItem(Player player, EquipSlot slot) =>
         player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.BuiltItem(v, slot) : 0;
+
+    /// <summary>The model name built in a slot of the body <see cref="Build"/> dressed (the variant the worn cap picked), else null.</summary>
+    public static string BuiltModelName(Player player, EquipSlot slot) =>
+        player?.Visual is { } v && dressers.TryGetValue(v, out var d) ? d.Equip.WornModelName(v, slot) : null;
 #endif
 
     /// <summary>
     /// A worn item read again in place (an enchant result): the worn items and their glows are brought up to date, and only a
     /// slot whose model changed is rebuilt (then the player takes the new rig and face as in <see cref="Redress"/>). The slots
     /// rebuilt: 0 when no model changed (UIItemEnchantDialog::RestoreItem, uiitemenchantdialog.cpp:1175-1182, sets the item
-    /// and refreshes its glow, no model); -1 when this body was not built here.
+    /// and refreshes its glow, no model); -1 when this body was not built here. <paramref name="tagged"/>: the worn items a Customize
+    /// tag hides, left out of <paramref name="items"/> (<see cref="Redress"/>): the refresh keeps the ear fold of a hidden cap.
     /// </summary>
-    public static int RefreshWorn(Player player, IEnumerable<EquipItem> items, EquipItem held = null) =>
-        Dress(player, items, null, held, false);
+    public static int RefreshWorn(Player player, IEnumerable<EquipItem> items, EquipItem held = null, IReadOnlyList<EquipItem> tagged = null) =>
+        Dress(player, items, null, held, false, tagged);
 
     /// <summary>Reapply on the body <see cref="Build"/> dressed, then the new rig and face (<paramref name="always"/>: even when no
     /// slot was rebuilt). The slots rebuilt, -1 when this body was not built here.</summary>
