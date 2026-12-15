@@ -38,6 +38,21 @@ public sealed partial class MinimapController
     }
 
     /// <summary>
+    /// The pad's half of <see cref="TabKeyPoll"/>, once per pad frame: vfunc_13's IsActionKeyPressed / IsActionKeyReleased
+    /// (keytable.cpp:1079-1105) walk every key bound to the action, the pad keys too (WasKeyPressedGated / WasKeyReleasedGated
+    /// read the pad, ms2inputservice), and DefaultXboxKey.xml and DefaultPSKey.xml bind d-pad up to it. A press counts only
+    /// when <paramref name="canShow"/> (the same gates as the key's: in the field, no loading cover, no dialog that took the
+    /// key first); a release always lets go. <paramref name="textFieldFocused"/> is read only on a press or release.
+    /// </summary>
+    public void PadPoll(PadInput pad, bool canShow, Func<bool> textFieldFocused)
+    {
+        if (pad == null || !pad.Present) return;
+        bool pressed = pad.IsActionKeyPressed(FieldShortcuts.MinimapExtendViewAction);
+        bool released = pad.IsActionKeyReleased(FieldShortcuts.MinimapExtendViewAction);
+        if (pressed || released) TabKeyPoll(pressed && canShow, released, pressed && textFieldFocused(), true);
+    }
+
+    /// <summary>
     /// UIMinimapDialog::OnTabKeyDown @0x141a3aca0 (:2054): not while the field has no minimap (m_forceMinimize) or its image is not
     /// loaded (m_1fc); the movie's onTabKeyDown, m_1fa, then the window is drawn in layer 26.
     /// </summary>

@@ -44,6 +44,7 @@ public partial class HudScene
             pad.PressedKeys(padPressed);
             for (int i = 0; i < padPressed.Count; i++) PadKeyPressed(padPressed[i]);
         }
+        if (pad.Present) MinimapPad(pad);
         PadHeldActions(pad);
     }
 
