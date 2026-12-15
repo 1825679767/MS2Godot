@@ -33,7 +33,7 @@ public sealed partial class EquipApplier
     readonly ModelBuilder mb;
     readonly Dictionary<string, ModelData> nifs = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<ModelMesh, ArrayMesh> meshes = new();
-    readonly Dictionary<(ModelMesh, float), ArrayMesh> capMorphMeshes = new();
+    readonly Dictionary<(ModelMesh, float), (ModelMesh Mesh, ArrayMesh Drawn)> morphMeshes = new();
     public int Resolved, NoModelEntry, NoAsset, Loaded, Failed, MissingItemIds, NotAttached;
     public readonly HashSet<int> MissingIds = new();
 
@@ -250,10 +250,21 @@ public sealed partial class EquipApplier
 
     ArrayMesh Mesh(ModelMesh m) => meshes.TryGetValue(m, out var am) ? am : meshes[m] = mb.SharedMesh(m);
 
-    /// <summary>A cap "Editable Mesh" drawn with its morph weight <paramref name="w"/> (CapPlacementMath.MorphedPositions),
-    /// one mesh per weight.</summary>
-    ArrayMesh MorphMesh(ModelMesh m, float w) => capMorphMeshes.TryGetValue((m, w), out var am) ? am
-        : capMorphMeshes[(m, w)] = mb.SharedMesh(m.WithPositions(CapPlacementMath.MorphedPositions(m.CapMorph, w)));
+    /// <summary>A cap "Editable Mesh" or a hair "HR" mesh drawn with its morph <paramref name="morph"/> at weight <paramref name="w"/>
+    /// (CapPlacementMath.MorphedPositions), one mesh per weight. A beauty shop slider makes a new weight per step: past
+    /// <see cref="MorphMeshesKept"/> the table starts over (the meshes drawn stay on their nodes).</summary>
+    (ModelMesh Mesh, ArrayMesh Drawn) MorphMesh(ModelMesh m, MorphAnim morph, float w)
+    {
+        if (morphMeshes.TryGetValue((m, w), out var made)) return made;
+        if (morphMeshes.Count >= MorphMeshesKept) morphMeshes.Clear();
+        var copy = m.WithPositions(CapPlacementMath.MorphedPositions(morph, w));
+        return morphMeshes[(m, w)] = (copy, mb.SharedMesh(copy));
+    }
+
+    const int MorphMeshesKept = 256;
+
+    /// <summary>The morph meshes made and kept (for the checks).</summary>
+    public int MorphMeshCount => morphMeshes.Count;
 
     static bool ForGender(XElement asset, int gender) => AssetGender.Matches((string)asset.Attribute("gender"), gender);
 
@@ -324,6 +335,8 @@ public sealed partial class EquipApplier
         public Vec3 CapDeltaPos, CapDeltaRot;               // last FUN_1411ef2e0 pos/rot applied to capModels[0] (m_pos60 / m_pos6c)
         public float AppliedCapScale = 1f;                  // last vfunc_22 hair capscale applied to KFM roots
         public float CapMorphWeight = float.NaN;            // last SetMorphWeight m_f58 drawn on its "Editable Mesh" (NaN: the file's)
+        public float HairWeight0 = float.NaN, HairWeight1 = float.NaN;   // last part scales drawn on its "HR" morph meshes (NaN: the file's)
+        public Dictionary<MeshInstance3D, ModelMesh> Morphed;   // the positions its "HR" morph meshes draw (the cap pick's triangles)
         public Ms2.Ui.Items.ItemColorCycle Cycle;           // CItemExtraData multi-slot colour cycle (null for single-colour items)
         public string OwnName, WornName;                    // the first model's asset name, and the variant of it worn (VariantName)
         public readonly List<MeshInstance3D> CycleMeshes = new();      // meshes whose live override material is tinted on cycle ticks
@@ -472,6 +485,7 @@ public sealed partial class EquipApplier
         (look.FoldCap, look.HairCap) = FoldCapOf(items, tagged, look);
         foreach (var item in list) AddPart(look, item);
         Hide(look);
+        WeightHair(look);   // before the cap pick: the hair model morphed when it loaded (CNifModel::vfunc_6)
         PlaceCap(look);
         look.Keys = WornEquips.Shown(list);
         look.Worn = items as List<EquipItem> ?? items.ToList();
@@ -513,6 +527,7 @@ public sealed partial class EquipApplier
             look.Worn = items as List<EquipItem> ?? items.ToList();
             foreach (var item in list)
                 if (look.Parts.TryGetValue(item.Slot, out var part)) part.Item = item;
+            WeightHair(look);   // a hair size edit keeps the model: CNifModel::vfunc_16 runs vfunc_10 again on it
             SyncEnchantGlows(visual, look, EnchantEffectShown());
             ApplySkinDecal(look, list);     // a makeup item draws no model: its change lands here
             return true;
@@ -528,6 +543,7 @@ public sealed partial class EquipApplier
             if (item != null) AddPart(look, item);
         }
         Hide(look);
+        WeightHair(look);   // before the cap pick: the hair model morphed when it loaded (CNifModel::vfunc_6)
         PlaceCap(look);
         // the effects after every changed slot is built, against this character's nodes only (as a fresh Apply)
         if (model != null)
@@ -544,6 +560,38 @@ public sealed partial class EquipApplier
         PlayEnchantGlows(visual, look, EnchantEffectShown());
         Ms2Godot.FieldShadows.Recast(visual);   // the rebuilt parts out of the sun's shadow too, where the model's casters are off
         return true;
+    }
+
+    /// <summary>
+    /// CNifModel::vfunc_10 (@0x141565ae0, nifmodel.cpp:195-207; CKfmModel::vfunc_10, kfmmodel.cpp:454-473) on the worn hair:
+    /// its meshes named "HR:0" and "HR0:0" take part scale 0 and "HR1:1" part scale 1 as their morph weight
+    /// (HairMorphMath.PartScale, the item's CHairExtraData m_fScale). The client runs it when the model loads (vfunc_6) and when
+    /// a part scale changes (vfunc_16): here on a build and on each Reapply, drawing again only when a scale changed.
+    /// </summary>
+    void WeightHair(BuiltLook look)
+    {
+        if (!look.Parts.TryGetValue(EquipSlot.HR, out var hair) || hair.Item == null) return;
+        XElement row = null;
+        float w0 = 0, w1 = 0;
+        bool read = false;
+        foreach (var (mi, m) in hair.Picks)
+        {
+            if (m.HairMorph == null || !GodotObject.IsInstanceValid(mi)) continue;
+            if (!read)
+            {
+                row = FindItem(hair.Item.Id);
+                var pick = HairPlacement.Pick.ForItem(hair.Item.Uid, hair.Item.Id);
+                var slot = row?.Element("slots")?.Element("slot");
+                w0 = HairMorphMath.PartScale(slot, row?.Element("customize"), hair.Item.Appearance, 0, pick);
+                w1 = HairMorphMath.PartScale(slot, row?.Element("customize"), hair.Item.Appearance, 1, pick);
+                if (w0.Equals(hair.HairWeight0) && w1.Equals(hair.HairWeight1)) return;
+                read = true;
+            }
+            var (copy, drawn) = MorphMesh(m, m.HairMorph, HairMorphMath.PartOf(m.FileName) == 1 ? w1 : w0);
+            mi.Mesh = drawn;
+            (hair.Morphed ??= new())[mi] = copy;
+        }
+        if (read) (hair.HairWeight0, hair.HairWeight1) = (w0, w1);
     }
 
     /// <summary>
@@ -600,7 +648,7 @@ public sealed partial class EquipApplier
             if (!w.Equals(cap.CapMorphWeight))
             {
                 foreach (var (mi, m) in cap.Picks)
-                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) mi.Mesh = MorphMesh(m, w);
+                    if (m.CapMorph != null && GodotObject.IsInstanceValid(mi)) mi.Mesh = MorphMesh(m, m.CapMorph, w).Drawn;
                 cap.CapMorphWeight = w;
             }
             look.Cap = new CapPlacement { Roots = roots.Count };
@@ -699,10 +747,11 @@ public sealed partial class EquipApplier
     {
         empty = true; nearest = default;
         bool any = false; float best = 0;
-        foreach (var (mi, m) in part.Picks)
+        foreach (var (mi, file) in part.Picks)
         {
             if (!GodotObject.IsInstanceValid(mi) || mi.IsQueuedForDeletion()) continue;
             empty = false;
+            var m = part.Morphed != null && part.Morphed.TryGetValue(mi, out var drawn) ? drawn : file;   // a hair morph: what it draws
             if (m.Positions == null || m.Indices == null) continue;
             var p = SkeletonPositions(mi, m, skel);
             for (int i = 0; i + 2 < m.Indices.Length; i += 3)
