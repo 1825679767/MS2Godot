@@ -9,7 +9,10 @@ namespace Ms2Godot;
 /// The own PC's StateIdle subs that last past a frame (<see cref="OwnIdleSub"/>): MyPC's bore subs 2-5 from the bore timer
 /// (StateIdle::UpdateIdleTimers @0x1417cef60) and the equip-change poses 0x4c-0x53 a put-on item sets
 /// (UIInventoryDialog::vfunc_26). Both play their sequence until it ends (StateIdle::EndOfSequence), then the stand.
-/// The head look of CBoneRotateManager (IsLooking) is not ported: the bore pick never waits for it.
+/// The bore pick passes looking = false: the client never turns the head. CBoneRotateManager (PC::vfunc_12 @0x1416515a0)
+/// keeps m_bEnabled (+0x18) false (written only by its ctor @0x140a347c0 and by a setter @0x140a34b60 with no caller), and
+/// StartMode / LookAtPosition / LookAtEntity and the CHeadEmotionAction ctor @0x1413f9290 have no callers, so
+/// IsLooking @0x140a35780 is always 0 (GMS2 the same: ctor 0x140571560, setter 0x140571940 unreferenced).
 /// </summary>
 public partial class Player
 {
