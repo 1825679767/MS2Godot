@@ -67,7 +67,7 @@ public sealed partial class LiveBanners : CanvasLayer, IMovieLayer
     public LiveBanners(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveBanners";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.HpBar);
         var constants = FieldContents.Constants(packs);

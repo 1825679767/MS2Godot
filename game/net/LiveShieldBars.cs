@@ -71,7 +71,7 @@ public sealed partial class LiveShieldBars : CanvasLayer, IMovieLayer
     public LiveShieldBars(Ms2.Formats.Pack.PackSet packs)
     {
         Name = "LiveShieldBars";
-        Layer = 5;                       // with the name tags and the HP bars
+        Layer = MovieLayerHost.WorldCanvasLayer(CommonDepth.HpBar);
         Offset = UiScale.MovieOrigin;
         MovieLayerHost.Bind(this, CommonDepth.HpBar);   // uiservice.cpp:939-940: LoadSwf(3)
         var constants = FieldContents.Constants(packs);
