@@ -14,17 +14,23 @@ namespace Ms2Godot.World;
 /// return (:287, :485); the player's moves meet group 0 and not group 5 (MoveConfig.PcGroups).</item>
 /// <item>Faded: WorldService::FadeEntity, a fade of the entity's drawn instances (<see cref="TriggerFade"/>).</item>
 /// <item>VisibleSet: IsVisible (0xa0b6b179), the instances shown or hidden at once.</item>
-/// <item>Moved: the entity's Position set to the rest position plus the vibrator's offset: each shown instance moved by it.</item>
+/// <item>Moved: the entity's Position set to the rest position plus the vibrator's offset: each shown instance moved by it, and
+/// a running fade's copy of it (<see cref="TriggerFade.Place"/>) while the instance stays hidden under the copy.</item>
 /// <item>EffectPlayed: CEffectService::InsertEffect of the entity's XmlFilePath at the entity, object kind 7 (background,
-/// entityvibrator.cpp:190); an empty name plays nothing.</item>
+/// entityvibrator.cpp:190), and of the cast motion's effect for the entity's materialTag (m_mapTagEffects, :192-215); an empty
+/// name plays nothing.</item>
 /// Nothing runs per frame: the session's vibrators call in from the world tick, and the fader runs only while a fade does.
 /// The collider body stays at the rest position, as the client's does: the vibrator sets only the entity's Position while it
 /// shakes or drops, and MS2PropService::OnPropertyUpdate (ms2propservice.cpp:163-245) moves a prop's static actors only for
 /// a Rotation change, never one in group 5 (a broken or dropping object's); a Position change only keeps the new place for
 /// the next time the prop is added (PropService::PropData::UpdateProp, NiPhysXProp::SetXform).
-/// No fade starts away from rest in the ported paths: a HideVibrate puts the running vibrator back at rest before StartFall
-/// (FUN_141bc92e0, worldservice_1.cpp:5067), a broken object does not shake, and the return's fade-in is at once, before its
-/// drop; so a fade copy stands at the rest position.
+/// A fade draws the entity where it stands: the fade-out after a break's brokenTick (Update, entityvibrator.cpp:247-252)
+/// starts where the flight left the entity (ReleaseActor, :430-440, only frees the body: the entity keeps the last Position and
+/// Rotation FUN_1411cd0c0 set) and SetNodeAlpha fades that
+/// scene node in place, so the fade's copies take the entity's pose at the fade's start and any pose it gets
+/// during the fade; a switch at once (Stop) puts the instances at their rest transforms, and a posed entity's are put back
+/// at its pose. A HideVibrate puts the running vibrator back at rest before StartFall (FUN_141bc92e0,
+/// worldservice_1.cpp:5067), and the return's fade-in is at once, before its drop.
 /// <item>DebrisMade, DebrisRead, DebrisReleased: a break's flying box (MakePhysxActor, entityvibrator.cpp:332-425), a rigid
 /// body in the field's physics space, and its pose read back; the entity's turn is applied to its instances about its rest
 /// position. The body's material is the scene default (PhysX material 0: no friction, no restitution) against the map shapes'
@@ -41,12 +47,23 @@ namespace Ms2Godot.World;
 /// generated box (FieldBuilder): the body leaves the world on a break and comes back in group 9 (GeneratedBoxGroup) before
 /// the return's group 0. An entity without GeneratePhysX has no CMIS actor: nothing happens.</item>
 /// </list>
-/// STILL-OPEN: the entity fades out where the flight left it, and an object whose collision group stays (m_a8) has its actors
-/// moved by the flight's Rotation updates (MS2PropService::OnPropertyUpdate); its collider stays at rest here.
+/// No collider moves with a flight, the client's included: MS2PropService::OnPropertyUpdate (ms2propservice.cpp:163-245)
+/// moves actors only on a Rotation (0x68c7c29d) change and skips a static actor with a shape in group 5 or a zero groups
+/// mask. A broken object without DisableCollision (m_a8 clear) is in group 5 from the break (:345) to the return; one with
+/// it keeps its group, but its NIF actors were made with a zero mask (FUN_141bbd640, worldservice_1.cpp:10478-10488; ours
+/// has no body for it, FieldBuilder) and its GeneratePhysX actor was removed at the break (cubemapinformationservice_3.cpp:1354)
+/// and is made again only after the return's last SetRotation. A Position change goes to the pending props
+/// (PropService.cpp:1121), taken only while the simulation is off.
+/// STILL-OPEN: a vibrate packet's model name (modes 0 and 1 its bone field, mode 2 its model) sets the entity's NifAsset
+/// (FUN_1411cddc0, entityvibrator.cpp:605-630; FUN_141bc9560, worldservice_1.cpp:5100-5130); the session keeps it
+/// (FieldVibrates.Entry.Asset, ModelSet) and the instances here keep drawing the field's model. No sniffed vibrate packet
+/// (320,391, KMS and GMS2) and neither server sends a model name.
 /// </summary>
 public sealed class FieldVibrateDraws
 {
-    readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target)> targets = new();
+    // with each entity's rest turn inverted (its Rotation never changes while the field stands), so a turned pose costs no
+    // matrix per move
+    readonly Dictionary<FieldEntity, (int Id, TriggerFade.Target Target, Basis RestInverse)> targets = new();
     readonly Dictionary<FieldEntity, FieldBuilder.TriggerCollider> colliders;
     readonly FieldVibrates model;
     IRegionSkillEffects effects;
@@ -89,7 +106,7 @@ public sealed class FieldVibrateDraws
             var t = new TriggerFade.Target();
             foreach (var (mm, i) in draws) t.All.Add((mm, i, InstanceRows.Transform(mm, i)));
             if (fadeDraws.TryGetValue(e, out var drawn)) t.Draws.AddRange(drawn);
-            targets[e] = (id++, t);
+            targets[e] = (id++, t, RestInverse(e));
         }
         if (model == null) return;
         model.CollisionSet = OnCollision;
@@ -158,41 +175,64 @@ public sealed class FieldVibrateDraws
         if (!targets.TryGetValue(entry.Entity, out var t)) return;
         if (seconds <= 0) Fader.Stop(t.Id, t.Target, show);
         else Fader.FadeEntity(t.Id, t.Target, show, seconds);
+        if (Posed(entry)) OnMoved(entry);   // the copies and instances start at the rest transforms: the entity's pose again
     }
 
     void OnVisible(FieldVibrates.Entry entry, bool visible)
     {
-        if (targets.TryGetValue(entry.Entity, out var t)) Fader.Stop(t.Id, t.Target, visible);
+        if (!targets.TryGetValue(entry.Entity, out var t)) return;
+        Fader.Stop(t.Id, t.Target, visible);
+        if (Posed(entry)) OnMoved(entry);
     }
 
-    // The drawn instances sit under the field's World node (FieldBuilder's ZupToYup), so their transforms are in the field
-    // frame (x, y, z up): the offset, the turn and its pivot are put on them as the field gives them, unconverted
+    static bool Posed(FieldVibrates.Entry entry) => entry.Turn != null || entry.Offset != System.Numerics.Vector3.Zero;
+
     void OnMoved(FieldVibrates.Entry entry)
     {
+        // every fade the vibrator starts keeps Shown (fade-outs, and the return's untimed fade-in); a timed fade-in would leave
+        // Shown false while it runs and would need the Fader.Fading check here to re-pose its copy
         if (!targets.TryGetValue(entry.Entity, out var t) || !t.Target.Shown) return;
+        var m = Motion(entry, t.RestInverse);
+        foreach (var (mm, i, xf) in t.Target.All) Fader.Place(t.Id, t.Target, mm, i, m * xf);
+    }
+
+    /// <summary>
+    /// What the entity's pose puts on each of its drawn instances' rest transforms: the offset, and the turn about the entity's
+    /// rest position. The drawn instances sit under the field's World node (FieldBuilder's ZupToYup), so their transforms are
+    /// in the field frame (x, y, z up): the offset, the turn and its pivot are put on them as the field gives them, unconverted.
+    /// </summary>
+    public static Transform3D Motion(FieldVibrates.Entry entry) => Motion(entry, RestInverse(entry.Entity));
+
+    static Transform3D Motion(FieldVibrates.Entry entry, Basis restInverse)
+    {
         var o = entry.Offset;
         var off = new Vector3(o.X, o.Y, o.Z);
-        if (entry.Turn is not System.Numerics.Quaternion q)
-        {
-            foreach (var (mm, i, xf) in t.Target.All) InstanceRows.SetTransform(mm, i, new Transform3D(xf.Basis, xf.Origin + off));
-            return;
-        }
-        var turn = Turn(entry.Entity, q);
-        var at = entry.Entity.Position;
+        if (entry.Turn is not System.Numerics.Quaternion q) return new Transform3D(Basis.Identity, off);
+        var turn = Turn(q, restInverse);
+        var at = entry.Position;   // the rest position, read at the attach
         var pivot = new Vector3((float)at.X, (float)at.Y, (float)at.Z);
-        foreach (var (mm, i, xf) in t.Target.All)
-            InstanceRows.SetTransform(mm, i, new Transform3D(turn * xf.Basis, turn * (xf.Origin - pivot) + pivot + off));
+        return new Transform3D(turn, pivot + off - turn * pivot);
     }
+
+    /// <summary>Where a running fade draws its copy of one of the entity's instances (null: no fade copies it).</summary>
+    public Transform3D? FadeCopyAt(FieldEntity e, MultiMesh mm, int index) =>
+        e != null && targets.TryGetValue(e, out var t) ? Fader.CopyAt(t.Id, mm, index) : null;
 
     /// <summary>The rotation, in the field frame, that takes the entity from its rest Rotation (R = Rx * Ry * Rz) to the turn
     /// <paramref name="q"/> (field frame).</summary>
-    public static Basis Turn(FieldEntity e, System.Numerics.Quaternion q)
+    public static Basis Turn(FieldEntity e, System.Numerics.Quaternion q) => Turn(q, RestInverse(e));
+
+    static Basis Turn(System.Numerics.Quaternion q, Basis restInverse) =>
+        new Basis(new Quaternion(q.X, q.Y, q.Z, q.W).Normalized()) * restInverse;
+
+    /// <summary>The inverse of the entity's rest Rotation (R = Rx * Ry * Rz) in the field frame (the Transform read builds
+    /// its matrix: once per entity at the attach).</summary>
+    static Basis RestInverse(FieldEntity e)
     {
         var r = e.Transform.R;
         var rest = new Basis(new Vector3((float)r[0], (float)r[3], (float)r[6]), new Vector3((float)r[1], (float)r[4], (float)r[7]),
                              new Vector3((float)r[2], (float)r[5], (float)r[8]));
-        var now = new Basis(new Quaternion(q.X, q.Y, q.Z, q.W).Normalized());
-        return now * rest.Inverse();
+        return rest.Inverse();
     }
 
     bool OnDebrisMade(FieldVibrates.Entry entry, FieldVibrates.Debris d)

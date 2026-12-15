@@ -74,6 +74,81 @@ public class FieldVibratesDataTests
         Assert.That(registered + disabled + noSize, Is.EqualTo(mixin));
     }
 
+    /// <summary>
+    /// The whole list for a cast's material effect, model name and collision (entityvibrator.cpp:186-215, :605-630, :345):
+    /// every skill motion with a strTagEffects map (the session's table, as OnVibrate's record reads it), and every map's
+    /// registered vibrate objects by materialTag, DisableCollision, GeneratePhysX and the Mesh model. Each object whose
+    /// materialTag is a key of a motion's map plays that motion's effect after its own when a cast of it shakes it.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void EveryVibrateObjectOfATaggedMaterialPlaysTheMotionsEffect()
+    {
+        var packs = Packs();
+        var skills = GameTables.Shared(packs, "en").Skills;
+        int tagged = 0;
+        var taggedSkills = new HashSet<uint>();
+        // per key, the first motion (skill, level, motion order) whose map has it: the cast that shakes an object of that material
+        var byKey = new Dictionary<string, (Vibrate Cast, Ms2.Ui.Skills.SkillLevelData Level)>(StringComparer.Ordinal);
+        var keyMotions = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var skill in skills.Skills.Values.OrderBy(k => k.Id))
+            foreach (var level in skill.Levels.OrderBy(l => l.Level))
+                for (int m = 0; m < level.Motions.Count; m++)
+                {
+                    if (level.Motions[m].TagEffects is not { Count: > 0 } map) continue;
+                    tagged++;
+                    taggedSkills.Add(skill.Id);
+                    foreach (var k in map.Keys)
+                    {
+                        keyMotions[k] = keyMotions.GetValueOrDefault(k) + 1;
+                        byKey.TryAdd(k, (new Vibrate(0, "", 1, (int)skill.Id, (short)level.Level, (byte)m, 0, default, 1, "", "", 0), level));
+                    }
+                }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {tagged} motions in {taggedSkills.Count} skills have tag effects, {byKey.Count} keys");
+        Assert.That(tagged, Is.GreaterThan(0));
+
+        var flats = new FlatLibrary(packs);
+        int maps = 0, mapsMatched = 0, objects = 0, matched = 0, played = 0, noCollision = 0, generated = 0, withMesh = 0;
+        var byTag = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var matchedTags = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var entry in packs.List(XBlock.Archive).Where(n => n.StartsWith("xblock/") && n.EndsWith(".xblock")).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            FieldMap map;
+            try { map = FieldMap.Load(packs, flats, entry["xblock/".Length..^".xblock".Length]); } catch (Exception) { continue; }
+            maps++;
+            var v = new FieldVibrates { Random01 = () => 0.5f, RandomBit = () => 1 };
+            if (v.AttachField(map.Entities, 0) == 0) continue;
+            string expect = null;
+            v.EffectPlayed = (_, fx) => { if (fx == expect) played++; };
+            bool any = false;
+            foreach (var o in v.Sorted)
+            {
+                objects++;
+                string tag = o.Entity.Get("materialTag") ?? "";
+                byTag[tag] = byTag.GetValueOrDefault(tag) + 1;
+                if (o.Entity.Bool("DisableCollision")) noCollision++;
+                if (o.Entity.Bool("GeneratePhysX")) generated++;
+                if (o.Entity.HasMixin("Mesh")) withMesh++;
+                if (!byKey.TryGetValue(tag, out var by)) continue;
+                var (_, _, tags) = FieldVibrates.Attack(by.Cast, by.Level);
+                Assert.That(tags, Is.Not.Null, "the cast record of a tagged motion carries its map");
+                expect = tags[tag];
+                matched++;
+                matchedTags[tag] = matchedTags.GetValueOrDefault(tag) + 1;
+                any = true;
+                Assert.That(v.Apply(by.Cast with { Entity = o.Name }, 0, 0, 0, tags), Is.Not.EqualTo(FieldVibrates.Outcome.NotFound));
+            }
+            if (any) mapsMatched++;
+        }
+        TestContext.Out.WriteLine($"{DataSets.Name}: {maps} maps, {objects} registered vibrate objects ({noCollision} DisableCollision, "
+            + $"{generated} GeneratePhysX, {withMesh} with the Mesh model); {matched} on {mapsMatched} maps have a material a motion's map "
+            + $"names ({string.Join(", ", matchedTags.Select(kv => $"'{kv.Key}' {kv.Value} objects, {keyMotions[kv.Key]} motions, {byKey[kv.Key].Cast.SkillId}"))}); "
+            + $"by materialTag: {string.Join(", ", byTag.Select(kv => $"'{kv.Key}' {kv.Value}"))}");
+        Assert.That(matched, Is.GreaterThan(0), "objects of a tagged material");
+        Assert.That(played, Is.EqualTo(matched), "each plays the motion's effect");
+        Assert.That(withMesh, Is.EqualTo(objects), "every vibrate object has the Mesh model a model name needs");
+    }
+
     /// <summary>Every map: the registered vibrate objects that are an object weapon map cube, the ones the tag pass skips
     /// while the weapon waits for its respawn tick (FindCubeByEntityRef's minTick, worldservice_1.cpp:9194-9199), through
     /// <see cref="CubeCellMap.WeaponRespawning"/>. Each one is skipped while its weapon's tick is ahead and hit again after.</summary>

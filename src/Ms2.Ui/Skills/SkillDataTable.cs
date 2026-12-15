@@ -99,6 +99,10 @@ public sealed class SkillMotionData
     /// <summary>"selfInputCombo" (SkillMotionData::Load @0x140808350, :1165), m_strSelfInputCombo: the text key that opens the
     /// motion's self combo (<see cref="SkillFollow.MayFollow"/>).</summary>
     public string SelfInputCombo = "";
+    /// <summary>"strTagEffects" (skillleveldata.cpp:1180-1188), m_mapTagEffects: a key to an effect xml, as
+    /// <see cref="Ms2.Formats.World.SkillMotion.ParseTagEffects"/> splits it; null without any. A vibrate cast looks its
+    /// object's materialTag up in it (CEntityVibrator's ctor, entityvibrator.cpp:192-215; <see cref="FieldVibrates"/>).</summary>
+    public Dictionary<string, string> TagEffects;
 
     /// <summary>GetMoveKey @0x140808040 (:1124): (u64)((float)(u64)(movetype &lt;&lt; 10) + sequenceSpeed * 100).</summary>
     public ulong MoveKey => (ulong)((float)(ulong)((long)MoveType << 10) + SequenceSpeed * 100f);
@@ -828,7 +832,8 @@ public sealed class SkillData
             foreach (var m in l.Elements("motion"))
             {
                 var md = new SkillMotionData { SequenceName = (string)m.Attribute("sequenceName") ?? "", MoveType = Xml.Int(m, "movetype"), LoopCount = Xml.Int(m, "loopCount"), MoveDistance = Xml.Float(m, "movedistance"), KeyMove = Xml.Float(m, "keyMove"), SelfInputCombo = (string)m.Attribute("selfInputCombo") ?? "",
-                    WeaponSequenceName = (string)m.Attribute("weaponSequenceName") ?? "" };
+                    WeaponSequenceName = (string)m.Attribute("weaponSequenceName") ?? "",
+                    TagEffects = Ms2.Formats.World.SkillMotion.ParseTagEffects((string)m.Attribute("strTagEffects")) };
                 if (m.Attribute("sequenceSpeed") != null) md.SequenceSpeed = Xml.Float(m, "sequenceSpeed");
                 foreach (var a in m.Elements("attack")) md.Attacks.Add(SkillAttackData.Load(a, gms2Row, intern));
                 lv.Motions.Add(intern != null ? intern.Of(md) : md);
@@ -1114,15 +1119,25 @@ public sealed class SkillIntern
             if (x == null || y == null || x.SequenceName != y.SequenceName || x.WeaponSequenceName != y.WeaponSequenceName
                 || !F(x.SequenceSpeed, y.SequenceSpeed) || x.MoveType != y.MoveType || x.LoopCount != y.LoopCount
                 || !F(x.MoveDistance, y.MoveDistance) || !F(x.KeyMove, y.KeyMove) || x.SelfInputCombo != y.SelfInputCombo
-                || x.Attacks.Count != y.Attacks.Count) return false;
+                || x.Attacks.Count != y.Attacks.Count || !SameTags(x.TagEffects, y.TagEffects)) return false;
             for (int i = 0; i < x.Attacks.Count; i++)
                 if (!ReferenceEquals(x.Attacks[i], y.Attacks[i])) return false;
             return true;
         }
+        static bool SameTags(IReadOnlyDictionary<string, string> x, IReadOnlyDictionary<string, string> y)
+        {
+            if ((x?.Count ?? 0) != (y?.Count ?? 0)) return false;
+            if (x == null || y == null) return true;
+            foreach (var (k, v) in x)
+                if (!y.TryGetValue(k, out var w) || v != w) return false;
+            return true;
+        }
+
         public int GetHashCode(SkillMotionData m)
         {
             var h = new HashCode();
             h.Add(m.SequenceName); h.Add(m.MoveType); h.Add(m.LoopCount); h.Add(B(m.SequenceSpeed)); h.Add(m.Attacks.Count);
+            h.Add(m.TagEffects?.Count ?? 0);
             foreach (var a in m.Attacks) h.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(a));
             return h.ToHashCode();
         }
