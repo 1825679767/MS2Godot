@@ -429,11 +429,13 @@ public sealed class ActionAnims
     {
         if (string.IsNullOrEmpty(seq) || lib == null) return null;
         string key = seq.ToLowerInvariant();
-        if (lib.HasAnimation(key)) return key;
+        // the library's name for the key, let go at the return (a string argument leaves its StringName to the finalizer)
+        using var name = new StringName(key);
+        if (lib.HasAnimation(name)) return key;
         if (noKf.Contains(key)) return null;
         if (TakePrefetched(key, out var ready))
         {
-            lib.AddAnimation(key, ClipCache.Build(ready, md));
+            lib.AddAnimation(name, ClipCache.Build(ready, md));
             Kf[key] = ready.Kf;
             return key;
         }
@@ -441,7 +443,7 @@ public sealed class ActionAnims
         try { kf = builder.LoadKf(BodySequences.Entry(bodyDir, key), seq); }
         catch (Exception) { noKf.Add(key); return null; }
         AppendXmlKeys(key, kf);
-        lib.AddAnimation(key, ClipCache.Build(kf, md));
+        lib.AddAnimation(name, ClipCache.Build(kf, md));
         Kf[key] = kf;
         return key;
     }
