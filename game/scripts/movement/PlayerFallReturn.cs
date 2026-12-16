@@ -135,6 +135,9 @@ public partial class Player
     public Func<int> ServerTick;
     /// <summary>CameraMgr::GetModeType (camera.cpp:780-783), the sync record's Unknown1: 2 for the follow mode, 17 in the home mode.</summary>
     public Func<int> CameraModeType;
+    /// <summary>When true and already idle, suppresses the 1-second idle StateSync heartbeat (used by client-only Photo Mode so
+    /// the server sees no new movement packets while Photo Mode is active).</summary>
+    public Func<bool> SuppressIdleSync;
     /// <summary>MyPC::SendStateChange (mypc.cpp:3655-3666): mode, argument and the feet position in field units (live only).</summary>
     public event Action<byte, byte, Vector3> StateChangeOut;
     /// <summary>The body entered another move state: its client state id (<see cref="StateId"/>). CStateManager::ChangeState
@@ -259,8 +262,9 @@ public partial class Player
         // controller step moved the body (FUN_1417edc20 :2859-2873; PCBase::vfunc_68's bMoved, pcbase.cpp:1863-1870)
         bool skillNow = SkillSequencePlaying();
         var idle = onFoot && !skillNow && State == MoveState.Idle ? IdleState : default;
+        bool idleSuppressed = SuppressIdleSync?.Invoke() == true && State == MoveState.Idle && current != null && current.State == MoveState.Idle && moveDir == Vector3.Zero;
         if (!(force || (onFoot ? syncPushed : ridePushed) || current == null || State != current.State || idle.Id != current.Idle.Id || skillNow != current.Skill || moveDir != current.Dir
-              || onFoot && (syncClock - current.Made >= 1.0 || targetYawDeg != current.Yaw) || (skillNow ? skillMoved : StateVfunc22())))
+              || (!idleSuppressed && onFoot && (syncClock - current.Made >= 1.0 || targetYawDeg != current.Yaw)) || (skillNow ? skillMoved : StateVfunc22())))
             return;
         if (onFoot) syncPushed = false;
         else ridePushed = false;

@@ -87,7 +87,7 @@ public sealed partial class LightningEffect : MeshInstance3D
 
     /// <summary>The lightning of <paramref name="part"/> on <paramref name="points"/>, null when the client makes none
     /// (<see cref="Makes"/>). Its textures are looked up here, once. A loop part lives until its effect is stopped.</summary>
-    public static LightningEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, ModelBuilder mb)
+    public static LightningEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, LightningPoints points, ModelBuilder mb, bool danger = false)
     {
         if (!Makes(parts, part, points)) return null;
         var p = part.Strip;
@@ -99,7 +99,7 @@ public sealed partial class LightningEffect : MeshInstance3D
             mats[c] = new Material[names.Length];
             for (int i = 0; i < names.Length; i++)
                 mats[c][i] = SwooshEffect.MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(names[i])),
-                    p.AlphaMode, 1f);
+                    p.AlphaMode, 1f, danger);
         }
         Made++;
         return ScriptKeep.Hold(new LightningEffect(path, points, mats, part.StartDelay, part.Loop ? float.MaxValue : part.Duration));

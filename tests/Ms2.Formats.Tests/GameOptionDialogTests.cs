@@ -9,7 +9,7 @@ namespace Ms2.Formats.Tests;
 
 public class GameOptionDialogTests
 {
-    sealed class FakeTab : IOptionTab
+    internal sealed class FakeTab : IOptionTab
     {
         public readonly Dictionary<string, bool> Selected = new();
         public readonly Dictionary<string, float> Values = new();
@@ -45,14 +45,15 @@ public class GameOptionDialogTests
         public int GetResolution(int type) => Resolution;
     }
 
-    sealed class FakeHost : IGameOptionDialogHost
+    internal sealed class FakeHost : IGameOptionDialogHost
     {
         public readonly FakeTab T = new();
         public IOptionTab Tab => T;
         public List<string> Log = new();
         public readonly HashSet<int> Features = new();
         public int Build = 0x32, Scene, Benchmark = 1;
-        public bool Bound = true, Free = true, Playing, Active = true;
+        public bool Bound = true, Free = true, Playing, Active = true, DamageTextScaleOverridden;
+        public bool IsDamageTextScaleOverridden => DamageTextScaleOverridden;
         public GameOption Opt = new(2);
         public ScreenModes M = new(new[]
         {
@@ -240,7 +241,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "discord_presence" or "discord_hide_map" => "Applies at once.",
+                "fsr" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "discord_presence" or "discord_hide_map" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -338,6 +339,26 @@ public class GameOptionDialogTests
         Assert.That(store.Saves, Is.EqualTo(new[] { "discord_hide_map=True" }));
         Assert.That(page.Value("discord_presence"), Is.False);
         Assert.That(page.Value("discord_hide_map"), Is.True);
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesLosslessPngScreenshotOptionDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(page.Has("screenshot_png"), Is.True);
+        Assert.That(page.Value("screenshot_png"), Is.False, "default is JPEG (off)");
+        Assert.That(h.T.Selected["m_screenshotPng"], Is.False);
+        h.T.Selected["m_screenshotPng"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=True" }));
+        Assert.That(page.Value("screenshot_png"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "screenshot_png=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

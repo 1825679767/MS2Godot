@@ -21,6 +21,7 @@ namespace Ms2Godot.Movement;
 /// takes the gem's sequences and effects (<see cref="Tombstone.ForGem"/>). The effects the states start
 /// (<see cref="Tombstone.Effects"/>) are kept on this node (FUN_140ae0a90, breakableobject.cpp:797-809: the entity's root
 /// node, object kind 1) and stopped at once when the tomb goes (the destructor, breakableobject.cpp:146-188).
+/// On a window avatar (<see cref="BuildInWindow"/>) the tomb is the item preview's tomb gem: see there.
 /// STILL-OPEN: the position snap (CubeMapInformationService::FUN_1410b9150: a ray down 750 onto a cube whose field70 is set
 /// takes that cube's x,y) is not done, field70 is not known.
 /// </summary>
@@ -42,6 +43,22 @@ public sealed partial class PlayerTombstone : Node3D
     /// <summary>The gems whose missing model was warned about: once per gem, not per death.</summary>
     static readonly HashSet<int> MissingGemWarned = new();
     object effectScope;
+    Ms2Godot.Ui.WindowEffects window;   // the window avatar's effect layer: a preview tomb (BuildInWindow), null on the field
+
+    /// <summary>
+    /// The tomb gem's preview on a window avatar: AvatarPC::FUN_1409f68e0 (avatarpc.cpp:1027-1034, from AvatarPC::EquipItem of a
+    /// type 5 gem, avatarpc.cpp:611-623) hides the avatar, clears m_n10f0 (FUN_141661ba0(0), pc.cpp:2058) and runs the same
+    /// PC::FUN_14165cac0 (pc.cpp:4036-4085): the flat MS2TombStone (IsRevivalBlocked, pc.cpp:2009-2016, false with m_n10f0
+    /// cleared on a copy that never died), the gem's row kfm and rotation, made at ZERO for an AvatarPC (class 0x06200044,
+    /// pc.cpp:4053-4054), here the origin of the window's world (<paramref name="parent"/>), which the avatar's drag does
+    /// not turn. The entity add reads the copy's m_nFF4, 0 as it never saw a death: idle. The states' effects play in the
+    /// window's layer (<paramref name="fx"/>). AvatarPC::vfunc_142 (@0x1409f52e0, avatarpc.cpp:707-712)
+    /// only runs CBreakableObject::Update: no drop, no follow, and no tomb bar. <paramref name="gem"/> null (the GemTombStone
+    /// feature off, pc.cpp:4059) gives the plain flat tomb, as the field's.
+    /// </summary>
+    public static PlayerTombstone BuildInWindow(Node3D parent, PackSet packs, ModelBuilder builder, Ms2.Ui.TombGems.Worn gem,
+        Ms2Godot.Ui.WindowEffects fx) =>
+        Build(parent, packs, builder, null, static () => false, false, false, gem, fx);
 
     /// <summary>The tomb for the PC body <paramref name="pc"/> (its feet position) under <paramref name="parent"/>, or null when the
     /// flat or its model is missing. <paramref name="inDeath"/> tells whether the PC is in StateDead (GetCurStateId() == 0xc);
@@ -49,7 +66,7 @@ public sealed partial class PlayerTombstone : Node3D
     /// <paramref name="gem"/> is the PC's worn tomb gem (null: none, or the feature off).
     /// STILL-OPEN: the client reads m_nFF4 when the world service adds the entity, a later tick; it is read here at the build.</summary>
     public static PlayerTombstone Build(Node3D parent, PackSet packs, ModelBuilder builder, Node3D pc, Func<bool> inDeath, bool revivalBlocked,
-        bool seenDying, Ms2.Ui.TombGems.Worn gem = null)
+        bool seenDying, Ms2.Ui.TombGems.Worn gem = null, Ms2Godot.Ui.WindowEffects window = null)
     {
         try
         {
@@ -83,7 +100,7 @@ public sealed partial class PlayerTombstone : Node3D
             string P(string k) => flat.Props.TryGetValue(k, out var v) ? v : null;
             var t = new PlayerTombstone
             {
-                Name = "Tombstone", pc = pc, inDeath = inDeath, packs = packs, builder = builder, kfm = kfm, md = md, archive = archive, folder = folder,
+                Name = "Tombstone", pc = pc, window = window, inDeath = inDeath, packs = packs, builder = builder, kfm = kfm, md = md, archive = archive, folder = folder,
                 State = gem != null
                     ? Tombstone.ForGem(P("InitialSequence"), P("reactionSequenceName"), attr)
                     : new Tombstone(P("SpawnAnimation"), P("HitAnimation"), P("InitialSequence"), P("reactionSequenceName"), reactionEffect: P("reactionEffectXml")),
@@ -99,7 +116,8 @@ public sealed partial class PlayerTombstone : Node3D
             if (gem?.Data is { } row && row.Rotation != System.Numerics.Vector3.Zero)
                 t.Basis = Ms2Godot.Net.ReactorLayer.Placement(System.Numerics.Vector3.Zero, row.Rotation).Basis;
             parent.AddChild(t);
-            t.GlobalPosition = pc.GlobalPosition;
+            if (window != null) t.Position = Vector3.Zero;
+            else t.GlobalPosition = pc.GlobalPosition;
             t.Play(t.State.Initial, true);
             // the entity add (worldservice_1.cpp:10474 -> PC::FUN_14165c970 -> vfunc_1, breakableobject.cpp:244-266)
             t.State.Added(seenDying, (long)Time.GetTicksMsec());
@@ -136,6 +154,16 @@ public sealed partial class PlayerTombstone : Node3D
     {
         var fx = State.Effects;
         if (fx.Count == 0) return;
+        if (window != null)
+        {
+            for (int i = 0; i < fx.Count; i++)
+            {
+                int h = IsInstanceValid(window) ? window.SpawnOn(fx[i], this, Ms2.Audio.SoundMusicEffectState.CasterMyPc) : 0;
+                if (h != 0) effectIds.Add(h);
+            }
+            State.EffectsTaken();
+            return;
+        }
         var session = Ms2Godot.Net.LiveSession.Instance;
         for (int i = 0; i < fx.Count; i++)
         {
@@ -151,6 +179,12 @@ public sealed partial class PlayerTombstone : Node3D
     public override void _ExitTree()
     {
         if (effectIds.Count == 0) return;
+        if (window != null)
+        {
+            if (IsInstanceValid(window)) foreach (int h in effectIds) window.FadeOut(h, 0);
+            effectIds.Clear();
+            return;
+        }
         var session = Ms2Godot.Net.LiveSession.Instance;
         if (session != null && ReferenceEquals(effectScope, session.KeptEffectScope))
             foreach (int id in effectIds) session.StopKeptEffect(id);
@@ -233,14 +267,21 @@ public sealed partial class PlayerTombstone : Node3D
     public string Current => player?.AssignedAnimation;
 
     /// <summary>The tomb bars look at the new tomb (TombGaugeBar.TombBuilt).</summary>
-    public override void _Ready() => GetTree().CallGroup(Ms2Godot.Ui.TombGaugeBar.Group, Ms2Godot.Ui.TombGaugeBar.MethodName.TombBuilt);
+    public override void _Ready()
+    {
+        if (window == null) GetTree().CallGroup(Ms2Godot.Ui.TombGaugeBar.Group, Ms2Godot.Ui.TombGaugeBar.MethodName.TombBuilt);
+    }
 
     public override void _Process(double delta)
     {
-        // PC::vfunc_142 (pc.cpp:4612): the drop test, then the position, then CBreakableObject::Update
-        bool pcDead = pc != null && IsInstanceValid(pc) && inDeath();
-        if (!State.KeepFor(pcDead) || pc == null || !IsInstanceValid(pc)) { QueueFree(); return; }
-        GlobalPosition = pc.GlobalPosition;
+        // PC::vfunc_142 (pc.cpp:4612): the drop test, then the position, then CBreakableObject::Update; a window's tomb
+        // only updates (AvatarPC::vfunc_142)
+        if (window == null)
+        {
+            bool pcDead = pc != null && IsInstanceValid(pc) && inDeath();
+            if (!State.KeepFor(pcDead) || pc == null || !IsInstanceValid(pc)) { QueueFree(); return; }
+            GlobalPosition = pc.GlobalPosition;
+        }
         State.Update((long)Time.GetTicksMsec());
         if (State.Play != null) { Play(State.Play, State.PlayForce); State.Played(); }
         if (State.Effects.Count > 0) StartEffects();

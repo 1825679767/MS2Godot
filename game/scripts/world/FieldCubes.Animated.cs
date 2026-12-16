@@ -60,15 +60,19 @@ public sealed partial class FieldCubes
                 // Add left it out (no model to draw and no generated body); counted as NoModel then
                 NoModel--;
                 Add(key, item, cells.TryRotation(key, out var r) ? r : 0f);
+                NodeChanged?.Invoke(key);
                 continue;
             }
             var root = TrySpawnAnimatedFunctionCube(key, p.Entity, itemOf?.Invoke(item.ItemId));
             if (root == null) continue;
+            Fade?.RemovePlaced(p.Entity);
+            if (p.ByProps) { Props?.Forget(p.Entity); p.ByProps = false; }
             if (p.Node != null) { p.Node.GetParent()?.RemoveChild(p.Node); p.Node.QueueFree(); }
             p.Node = root;
             p.Xf = root.Transform;
             p.YUp = true;
             ApplyPlaced(p);
+            NodeChanged?.Invoke(key);
         }
     }
 

@@ -2,6 +2,7 @@
 // server. MS2_CENSUS=<case> turns it on: the setup screen goes on to the hud, not the game flow (SetupScreen.Continue), and
 // HudScene._EnterTree calls Init; nothing happens without it. The case comes from:
 //   MS2_CENSUS_NPCS=id:count,...  npcs in a grid in front of the PC (away from the camera), cycling their Attack/Skill sequences
+//   MS2_CENSUS_ENTER=file         players entering and leaving one at a time (GpuCensus.Enter.cs)
 //   MS2_CENSUS_WALK=1             the PC walks a fixed square
 //   MS2_CENSUS_FX=n               n skill effects near the PC on a loop
 //   MS2_CENSUS_GLOW_AB=1          effect glow lights (path tracing, option on) shown and hidden in turns per window
@@ -239,6 +240,7 @@ public sealed partial class GpuCensus : Node
         if (Env("MS2_CENSUS_PASSES").Length > 0) SpawnPassBoxes(at, fwd, right);
         int nrem = EnvI("MS2_CENSUS_REMOTES", 0);
         if (nrem > 0) SpawnRemotes(nrem, builder, at);
+        else if (Env("MS2_CENSUS_ENTER").Length > 0) SpawnEnter(builder, at);
         int nfx = EnvI("MS2_CENSUS_FX", 0);
         if (nfx > 0)
         {
@@ -391,6 +393,7 @@ public sealed partial class GpuCensus : Node
         frame++;
         if (frame == SpawnAt) Spawn();
         if (frame < SpawnAt) return;
+        if (EnterMode) TickEnter();
         float dt = (float)delta;
         clock += dt;
         npcs?.Process(dt);

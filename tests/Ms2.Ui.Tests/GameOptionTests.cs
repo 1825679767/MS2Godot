@@ -289,6 +289,14 @@ public class GameOptionTests
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
         }
+        foreach (var ch in ExperimentalOptionPage.Choices)
+        {
+            var dd = h.Invoke(h.Entity, "getTabChild", ch.Control, -1);
+            Assert.That(Rt.IsNullish(dd), Is.False, ch.Key + " dropdown exists");
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ch.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ch.Key + " note fits");
+            Assert.That(c.GetSelectedIndex(ch.Control), Is.EqualTo(0), ch.Key + " defaults to index 0");
+        }
 
         // Cancel: the change is dropped, nothing stored
         c.SetSelected("m_dayNight", true);
@@ -325,12 +333,15 @@ public class GameOptionTests
     }
 
     /// <summary>When the Experimental page grows past 524px, BuildOwnTab sizes the dynamic GameOptionTab so
-    /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the bottom Chat options.</summary>
+    /// GameOptionTab.scrollBarEnable() activates m_scrollBar and scrolling reaches the Discord and Combat readability
+    /// sections at the bottom.</summary>
     [Test]
     [GameData]
-    public void ExperimentalTabEnablesScrollbarAndScrollsToChatSection()
+    public void ExperimentalTabEnablesScrollbarAndScrollsToBottomSection()
     {
-        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(new ExperimentalOptionPage(new Store())));
+        var store = new Store();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
         var option = h.Get(h.Entity, "m_option");
         h.Set(option, "selectedIndex", 5);
         h.Invoke(h.Entity, "onOption", (object)null);
@@ -347,17 +358,27 @@ public class GameOptionTests
         for (int i = 0; i < 3; i++) h.Player.Tick();
 
         double tabY = Rt.ToNumber(h.Get(tab, "y"));
-        string lastControl = ExperimentalOptionPage.Options[^1].Control;
-        var lastBox = h.Invoke(h.Entity, "getTabChild", lastControl, -1);
-        double visibleY = tabY + Rt.ToNumber(h.Get(lastBox, "y"));
-        Assert.That(visibleY, Is.InRange(0, 500), $"scrolling brings {lastControl} inside the viewport");
+        var scaleDd = h.Invoke(h.Entity, "getTabChild", "m_damageTextScale", -1);
+        var cbDd = h.Invoke(h.Entity, "getTabChild", "m_colourBlind", -1);
+        Assert.That(scaleDd, Is.Not.Null, "m_damageTextScale dropdown present");
+        Assert.That(cbDd, Is.Not.Null, "m_colourBlind dropdown present");
+        Assert.That(tabY + Rt.ToNumber(h.Get(scaleDd, "y")), Is.InRange(0, 500), "scrolling brings m_damageTextScale inside viewport");
+        Assert.That(tabY + Rt.ToNumber(h.Get(cbDd, "y")), Is.InRange(0, 500), "scrolling brings m_colourBlind inside viewport");
         foreach (var key in new[] { "discord_presence", "discord_hide_map" })
         {
             string ctrl = ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
             var box = h.Invoke(h.Entity, "getTabChild", ctrl, -1);
-            double rowY = tabY + Rt.ToNumber(h.Get(box, "y"));
-            Assert.That(rowY, Is.InRange(0, 500), $"scrolling brings {key} ({ctrl}) inside the viewport");
+            Assert.That(box, Is.Not.Null, $"{key} ({ctrl}) present");
+            Assert.That(tabY + Rt.ToNumber(h.Get(box, "y")), Is.InRange(0, 500), $"scrolling brings {key} ({ctrl}) inside viewport");
         }
+        // Verify the bottom-most interactive control on ExperimentalOptionPage also scrolls into view
+        var lastCtrlName = page.Rows.Last(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice).Name;
+        var lastCtrl = h.Invoke(h.Entity, "getTabChild", lastCtrlName, -1);
+        Assert.That(tabY + Rt.ToNumber(h.Get(lastCtrl, "y")), Is.InRange(0, 500), $"scrolling brings {lastCtrlName} inside viewport");
+        // Selecting a choice via the movie dropdown updates the page and saves cleanly
+        host.Movie.SetSelectedIndex("m_colourBlind", 2);
+        host.Movie.OnCallback("OnSave", Array.Empty<object>());
+        Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(2));
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

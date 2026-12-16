@@ -285,6 +285,9 @@ public partial class HudScene
     /// <summary>The play dialog's score play (CInstrumentManager::PlayScore) of the bag score <paramref name="scoreUid"/>.</summary>
     internal bool InstrumentPlayScoreScripted(long scoreUid) => InstrumentOpen && instrumentManager.PlayScore(scoreUid);
     internal long PlayingScoreUidScripted => PlayingScoreUid();
+    /// <summary>The play dialog's party ensemble (CInstrumentManager::PlayEnsemble) of the bag score <paramref name="scoreUid"/>.</summary>
+    internal bool InstrumentPlayEnsembleScripted(long scoreUid) => InstrumentOpen && instrumentManager.PlayEnsemble(scoreUid);
+    internal bool InstrumentPerformingScripted => instrumentManager is { Performing: true };
     /// <summary>The bag's destroy check (InvenSlot::vfunc_26, <see cref="InventoryController.CanDragOut"/>) of the item <paramref name="uid"/>.</summary>
     internal int BagCanDragOutScripted(long uid) =>
         inventory != null && Ms2Godot.Net.LiveSession.Instance?.Items.Get(uid) is { } e ? inventory.CanDragOut(InventoryController.ToItem(e, hudModel.Tables.Items)) : -1;

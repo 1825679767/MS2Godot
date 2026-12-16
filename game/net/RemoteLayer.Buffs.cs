@@ -265,6 +265,7 @@ public partial class RemoteLayer
 
         // the live session's GetObjectKind (the own PC 1); without one (a check) the field's: another player 3, an npc 5 or 6
         int KindOf(int casterId) => LiveSession.Instance is { } s ? s.ObjectKind(casterId) : layer.ObjectKind(casterId);
+        bool HostileOf(int casterId) => LiveSession.Instance is { } s ? s.IsHostileOwner(casterId) : layer.IsHostileOwner(casterId);
 
         public int Keep(string effect, int ownerId, int casterId) => Keep(effect, ownerId, casterId, false);
 
@@ -274,7 +275,7 @@ public partial class RemoteLayer
         {
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return 0;
-            int h = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), noCull: true, ownerHidden: ownerHidden);
+            int h = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), noCull: true, ownerHidden: ownerHidden, danger: HostileOf(casterId));
             if (h != 0) Trace(effect, ownerId, h);
             return h;
         }
@@ -285,7 +286,7 @@ public partial class RemoteLayer
         {
             var actor = layer.BuffActor(ownerId);
             if (actor == null) return;
-            int inserted = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), ownerHidden: ownerHidden);
+            int inserted = layer.SpawnKeptEffect(effect, actor, KindOf(casterId), ownerHidden: ownerHidden, danger: HostileOf(casterId));
             if (inserted != 0) Trace(effect, ownerId, -1);
             layer.ReleaseKeptEffect(inserted);
         }

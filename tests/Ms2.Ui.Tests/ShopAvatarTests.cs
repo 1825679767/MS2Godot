@@ -236,7 +236,7 @@ public class ShopAvatarTests
         string fn = item.Data.FunctionName;
         try
         {
-            item.Data.FunctionName = "ItemChangeBeauty";                                 // CreatePreviewItem's package branch: not ported, null
+            item.Data.FunctionName = "ItemChangeBeauty";                                 // CreatePreviewItem's coupon branch: no table here, null
             Assert.That(p.TryOnItem(item, out var shown), Is.True);
             Assert.That(shown, Is.SameAs(item), "the product's own icon");
             Assert.That(p.Items, Is.Empty);
@@ -322,6 +322,103 @@ public class ShopAvatarTests
         c.OnCallback("onClickShowMyEquip", Array.Empty<object>());
         Assert.That(c.PreviewAction, Is.Null, "Show My Equip: no action");
         Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
+
+    [Test]
+    [GameData]
+    public void EveryTombFishingOrSwimGemProductTakesInitWithItemAndPlaysItsGem()
+    {
+        // PreviewGachaItem (uishopdialog.cpp:3448-3478): a gem of subtype 5, 8 or 6 goes to InitWithItem (FUN_141b487f0 false);
+        // CreatePreviewItem (itempreview.cpp:226-241) makes its gem (CreateGem(subtype, Param1)) and ApplyItemToAvatar's gem branch
+        // (:613-620) puts it on the avatar (FUN_1418bc110 -> AvatarPC::EquipItem)
+        var packs = Packs();
+        var model = NewModel();
+        var p = new ShopAvatarPreview(model.Tables.ItemModels, model.Tables) { Gender = () => 1, Job = () => 10, Now = () => 100 };
+        var rods = FishingRods.Load(packs);
+        var tombs = TombGems.Load(packs);
+        var swims = SwimGems.Load(packs);
+        var gems = ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get)
+            .Where(d => d is { IsGemItem: true, GemSubtype: 5 or 8 or 6 }).ToList();
+        var counts = new SortedDictionary<int, int> { [5] = 0, [6] = 0, [8] = 0 };
+        int rodRows = 0, tombRows = 0, swimRows = 0;
+        var failed = new List<string>();
+        foreach (var d in gems)
+        {
+            if (ItemPreviewController.ShowsActionList(d)) { failed.Add($"{d.Id}: takes the TryOnItem path"); continue; }
+            p.InitWithItem(Item.Create(model.Tables.Items, d.Id, 1));
+            var shown = p.ActionItem;
+            var a = shown == null ? null : p.ActionOf(shown);
+            if (a == null) { failed.Add($"{d.Id}: no action"); continue; }
+            if (a.GemKind != d.GemSubtype || a.GemItemId != d.Id || a.GemDataId != d.GemParam) { failed.Add($"{d.Id}: gem {a.GemKind}/{a.GemItemId}/{a.GemDataId}"); continue; }
+            if (shown.Record is not { } rec || rec.GemType != d.GemSubtype || rec.GemId != d.GemParam) { failed.Add($"{d.Id}: CreateGem"); continue; }
+            if (p.Dress(new List<EquipItem>(), null).Count != 0) { failed.Add($"{d.Id}: a gem is dressed"); continue; }
+            counts[d.GemSubtype]++;
+            if (d.GemSubtype == FishingRods.GemType && rods.FindForGem(a.GemDataId) != null) rodRows++;
+            if (d.GemSubtype == TombGems.GemType && tombs.Find(a.GemDataId) != null) tombRows++;
+            if (d.GemSubtype == SwimGems.GemType && swims.Find(a.GemDataId) != null) swimRows++;
+        }
+        TestContext.Out.WriteLine($"gems {gems.Count}: tomb(5) {counts[5]} ({tombRows} with a tomb row), swim(6) {counts[6]} ({swimRows} with a swim row), "
+            + $"fishing(8) {counts[8]} ({rodRows} with a fishingrod row)");
+        // every fishing gem's data id names a rod (KMS: the rod's code; GMS2: an itemgemproperty_fishing row)
+        Assert.That(rodRows, Is.EqualTo(counts[8]), "fishing gems with a rod");
+        foreach (var f in failed.Take(20)) TestContext.Out.WriteLine("  " + f);
+        Assert.That(failed, Is.Empty);
+        Assert.That(gems, Is.Not.Empty, "the data has tomb, fishing or swim gems");
+
+        // through the dialog: one product of each kind, the preview button
+        var (h, c) = LoadGacha(model, false);
+        var picks = counts.Keys.Select(k => gems.FirstOrDefault(d => d.GemSubtype == k && d.DoNotPreview == 0)).Where(d => d != null).ToList();
+        c.ReadProducts(picks.Select((d, n) => new ShopProduct
+        {
+            Serial = 201 + n, ItemId = d.Id, Rarity = 1, Price = 1000, OriginalPrice = 1000, Count = 1, Categories = "CP",
+        }).ToArray());
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+        for (int n = 0; n < picks.Count; n++)
+        {
+            var row = h.Obj(("serialID", 201 + n), ("productType", 0), ("itemID", picks[n].Id));
+            Assert.That(c.OnCallback("OnUsePreview", new object[] { row }), Is.True);
+            Assert.That(c.Preview.Items.Select(i => i.ItemId), Is.EqualTo(new[] { picks[n].Id }), picks[n].Id + ": InitWithItem");
+            Assert.That(c.PreviewAction?.GemKind, Is.EqualTo(picks[n].GemSubtype), picks[n].Id + ": the gem branch");
+        }
+        c.OnCallback("onClickShowMyEquip", Array.Empty<object>());
+        Assert.That(c.PreviewAction, Is.Null, "Show My Equip: no gem");
+        Assert.That(h.RT.Errors, Is.Empty, string.Join("; ", h.RT.Errors));
+    }
+
+    [Test]
+    [GameData]
+    public void EveryPackageProductDressesItsItemsOrPlaysItsActionItem()
+    {
+        // TryOnItem (itempreview.cpp:685-720) resolves a package (ResolvePackage); ApplyItemToAvatar's package branch (:622-631)
+        // dresses its items (FUN_1418bb2a0 -> FUN_1418bb3f0) and plays its action item (ApplyToPCAvatar(m_spPackageData))
+        var packs = Packs();
+        var model = NewModel();
+        var p = new ShopAvatarPreview(model.Tables.ItemModels, model.Tables) { Gender = () => 1, Job = () => 10, Now = () => 100 };
+        var own = new List<EquipItem> { Own(111, 3), Own(112, 4) };
+        int packagesSeen = 0, empty = 0, dressedOnly = 0, actionOnly = 0, both = 0, nothingShown = 0;
+        var failed = new List<string>();
+        foreach (var d in ItemFunctionSweepTests.ItemIds(packs).Select(model.Tables.Items.Get))
+        {
+            if (d == null || !ItemPackagePreview.IsPackageItem(d)) continue;
+            packagesSeen++;
+            var resolved = ItemPackagePreview.Resolve(model.Tables, d, 1, 10);
+            p.ShowMyEquip();
+            if (!p.TryOnItem(Item.Create(model.Tables.Items, d.Id, 1), out var shown)) { failed.Add($"{d.Id}: refused"); continue; }
+            if (resolved == null) { empty++; continue; }
+            var want = resolved.Items.Where(p.IsDressed).GroupBy(i => p.SlotOf(i)).Select(g => g.Last().Id).OrderBy(i => i).ToList();
+            var worn = p.Dress(own, null).Select(e => e.Id).Where(i => i != 111 && i != 112).OrderBy(i => i).ToList();
+            if (!worn.SequenceEqual(want)) { failed.Add($"{d.Id}: dressed [{string.Join(",", worn)}] want [{string.Join(",", want)}]"); continue; }
+            var a = p.ActionItem == null ? null : p.ActionOf(p.ActionItem);
+            if (resolved.PackageData != null && (a == null || !Hud.ItemPreviewAction.IsAction(resolved.PackageData)))
+            { failed.Add($"{d.Id}: action item {resolved.PackageData.Id} not played"); continue; }
+            if (resolved.PackageData == null && a != null) { failed.Add($"{d.Id}: an action with no action item"); continue; }
+            bool dresses = want.Count > 0, acts = a != null;
+            if (dresses && acts) both++; else if (dresses) dressedOnly++; else if (acts) actionOnly++; else nothingShown++;
+        }
+        TestContext.Out.WriteLine($"packages {packagesSeen}: no drops {empty}, dressed {dressedOnly}, action {actionOnly}, dressed + action {both}, neither {nothingShown}");
+        foreach (var f in failed.Take(20)) TestContext.Out.WriteLine("  " + f);
+        Assert.That(failed, Is.Empty);
+        Assert.That(dressedOnly + both, Is.GreaterThan(0), "the data has packages of equipment");
     }
 
     static (UiHost, ShopController) LoadGacha(UiModel model, bool main)
