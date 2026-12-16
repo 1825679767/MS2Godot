@@ -56,10 +56,20 @@ public sealed class ToolCameraMode
     public const float TurnUnits = 512f;
     /// <summary>Minimum allowed Photo Mode camera radius (MS2 units / cm).</summary>
     public const float MinPhotoModeRadius = 100f;
-    /// <summary>Default maximum distance (MS2 units / cm) from the own character in Photo Mode.</summary>
-    public const float DefaultPhotoModeRadius = 2000f;
-    /// <summary>Hard upper cap (MS2 units / cm) on Photo Mode camera radius so config cannot make it unbounded.</summary>
+    /// <summary>Small margin (1 cube width, 150 cm) above the retail normal follow camera's max zoom distance.</summary>
+    public const float PhotoModeZoomMargin = 150f;
+    /// <summary>Default client-side Photo Mode maximum distance (MS2 units / cm): retail standard field
+    /// <see cref="FieldCamera.Distance"/> (1100) + <see cref="TargetCameraZoom.DefaultExtraDistance"/> (200) = 1300 cm
+    /// max normal zoom, plus <see cref="PhotoModeZoomMargin"/> (150 cm) = 1450 cm.</summary>
+    public const float DefaultPhotoModeRadius = 1100f + TargetCameraZoom.DefaultExtraDistance + PhotoModeZoomMargin;
+    /// <summary>Hard upper cap (MS2 units / cm) on client-side Photo Mode camera radius.</summary>
     public const float MaxPhotoModeRadius = DefaultPhotoModeRadius;
+    /// <summary>Player head height above feet (cm) used as the Photo Mode wall-collision sphere-cast origin
+    /// (matches <see cref="FieldCamera.ZoomInHeightOffset"/> = 95 cm inside the 105 cm character capsule).</summary>
+    public const float PhotoModeHeadHeight = 95f;
+    /// <summary>Sphere-cast radius (cm) for client-side Photo Mode wall/geometry collision so the camera never clips
+    /// through terrain, cubes, walls, closed doors, floors, or ceilings.</summary>
+    public const float PhotoModeCollisionRadius = 20f;
 
     /// <summary>The camera setting's position (m_c), MS2 axes.</summary>
     public Vector3 Position;
@@ -121,6 +131,31 @@ public sealed class ToolCameraMode
         float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && float.IsFinite(r)
             ? ClampPhotoModeRadius(r)
             : DefaultPhotoModeRadius;
+
+    /// <summary>Maximum allowed client-side Photo Mode radius for a field whose normal follow camera zooms to
+    /// <paramref name="fieldCameraDistance"/> + <paramref name="extraDistance"/>: tightens on indoor/close-camera
+    /// fields and never exceeds <see cref="MaxPhotoModeRadius"/> (1450 cm).</summary>
+    public static float PhotoModeMaxRadiusForField(float fieldCameraDistance, float extraDistance = TargetCameraZoom.DefaultExtraDistance)
+    {
+        float dist = float.IsFinite(fieldCameraDistance) && fieldCameraDistance > 0f ? fieldCameraDistance : 1100f;
+        float extra = float.IsFinite(extraDistance) && extraDistance >= 0f ? extraDistance : TargetCameraZoom.DefaultExtraDistance;
+        return ClampPhotoModeRadius(dist + extra + PhotoModeZoomMargin);
+    }
+
+    /// <summary>Effective client-side Photo Mode radius for a field: the configured radius clamped against both
+    /// [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>] and the field's normal zoom limit.</summary>
+    public static float EffectivePhotoModeRadius(float configuredRadius, float fieldCameraDistance, float extraDistance = TargetCameraZoom.DefaultExtraDistance) =>
+        MathF.Min(ClampPhotoModeRadius(configuredRadius), PhotoModeMaxRadiusForField(fieldCameraDistance, extraDistance));
+
+    /// <summary>Resolves a wall/geometry sphere-cast from <paramref name="headOrigin"/> to <paramref name="desiredPosition"/>
+    /// with safe travel fraction <paramref name="safeFraction"/> in [0, 1] (1 = unobstructed). Stops the camera at the
+    /// first hit so it cannot pass through terrain, cubes, walls, closed doors, floors, or ceilings. Zero allocation.</summary>
+    public static Vector3 ResolveCollision(Vector3 headOrigin, Vector3 desiredPosition, float safeFraction)
+    {
+        if (!float.IsFinite(safeFraction) || safeFraction >= 1f) return desiredPosition;
+        float f = Math.Clamp(safeFraction, 0f, 1f);
+        return headOrigin + (desiredPosition - headOrigin) * f;
+    }
 
     /// <summary>Clamps <paramref name="position"/> within a sphere of radius <paramref name="maxRadius"/> centered at
     /// <paramref name="origin"/> (no-op when <paramref name="maxRadius"/> &lt;= 0 or non-finite). Zero allocation.</summary>

@@ -251,6 +251,48 @@ public class ToolCameraModeTests
     }
 
     [Test]
+    public void PhotoModeRangeFollowsRetailNormalMaxZoomPlusSmallMargin()
+    {
+        // Retail standard field: FieldCamera.Distance (1100) + CameraExtraDistance (200) = 1300 cm max zoom,
+        // plus 150 cm margin = 1450 cm (strictly below 2000 cm).
+        Assert.That(ToolCameraMode.DefaultPhotoModeRadius, Is.EqualTo(1450f));
+        Assert.That(ToolCameraMode.MaxPhotoModeRadius, Is.EqualTo(1450f));
+        Assert.That(ToolCameraMode.PhotoModeMaxRadiusForField(1100f), Is.EqualTo(1450f));
+        Assert.That(ToolCameraMode.PhotoModeMaxRadiusForField(800f), Is.EqualTo(1150f), "tighter field tightens Photo Mode range");
+        Assert.That(ToolCameraMode.PhotoModeMaxRadiusForField(600f), Is.EqualTo(950f));
+        Assert.That(ToolCameraMode.PhotoModeMaxRadiusForField(2100f), Is.EqualTo(1450f), "capped at standard max zoom + margin");
+
+        Assert.That(ToolCameraMode.EffectivePhotoModeRadius(1450f, 800f), Is.EqualTo(1150f));
+        Assert.That(ToolCameraMode.EffectivePhotoModeRadius(500f, 1100f), Is.EqualTo(500f));
+        Assert.That(ToolCameraMode.EffectivePhotoModeRadius(2000f, 1100f), Is.EqualTo(1450f));
+    }
+
+    [Test]
+    public void ResolveCollisionStopsCameraAtFirstWallHitWithoutAllocating()
+    {
+        var head = new Vector3(100f, 200f, 395f);
+        var desired = new Vector3(1100f, 200f, 395f);
+
+        Assert.That(ToolCameraMode.ResolveCollision(head, desired, 1f), Is.EqualTo(desired));
+        var hit = ToolCameraMode.ResolveCollision(head, desired, 0.35f);
+        Near(hit, new Vector3(450f, 200f, 395f));
+        Assert.That(ToolCameraMode.ResolveCollision(head, desired, 0f), Is.EqualTo(head));
+        Assert.That(ToolCameraMode.ResolveCollision(head, desired, -0.5f), Is.EqualTo(head));
+        Assert.That(ToolCameraMode.ResolveCollision(head, desired, float.NaN), Is.EqualTo(desired));
+
+        long Run()
+        {
+            long b = GC.GetAllocatedBytesForCurrentThread();
+            Vector3 acc = default;
+            for (int i = 0; i < 1000; i++) acc += ToolCameraMode.ResolveCollision(head, desired, 0.4f);
+            if (acc.X < 0f) Assert.Fail();
+            return GC.GetAllocatedBytesForCurrentThread() - b;
+        }
+        Run();
+        Assert.That(Alloc.Least(Run), Is.EqualTo(0));
+    }
+
+    [Test]
     public void AnUpdateWithMaxRadiusAllocatesNothing()
     {
         var m = new ToolCameraMode { MaxRadius = ToolCameraMode.DefaultPhotoModeRadius };

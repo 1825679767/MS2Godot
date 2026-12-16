@@ -34,7 +34,16 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     // Every one of those casts passes the groups mask 0x209: groups 0, 3 and 9, so an npc capsule (group 4) or the PC
     // (group 2) never blocks the view
     const uint OcclusionGroups = 0x209;
+    /// <summary>Solid world geometry layers for client-side Photo Mode wall collision: terrain, cubes, walls, static props,
+    /// closed doors/breakables, and special world colliders (groups 0, 3, 7, 9; excludes PC/NPC capsules and water).</summary>
+    const uint PhotoModeCollisionMask = OcclusionGroups | (1u << 7);
     readonly NodeRay occRay = new(OcclusionGroups);
+    readonly SphereShape3D photoColSphere = new() { Radius = ToolCameraMode.PhotoModeCollisionRadius };
+    readonly Godot.Collections.Array<Rid> photoColExclude = new();
+    PhysicsShapeQueryParameters3D photoColQuery;
+#if GODOT4_8_OR_GREATER
+    readonly PhysicsCastMotionResult3D photoColResult = new();
+#endif
     protected PackSet packs;
     protected Player player;
     protected Camera3D camera;
@@ -1730,13 +1739,14 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public bool IsTriggerCameraRunning => TriggerCamera != null
         && (TriggerCamera.ModeType != World.TriggerCamera.Target || TriggerCamera.MoveOn || TriggerCamera.PendingMode != 0);
 
-    /// <summary>Enters or exits client-only Photo Mode bounded free camera (ToolCameraMode) without altering wire CameraModeId.</summary>
+    /// <summary>Enters or exits client-side Photo Mode bounded, wall-colliding free camera (ToolCameraMode) without
+    /// altering wire CameraModeId. Range is clamped to the field's normal camera max zoom + 150 cm margin (capped at 1450 cm).</summary>
     public void SetPhotoModeCamera(bool on, float maxRadius = ToolCameraMode.DefaultPhotoModeRadius)
     {
         if (on)
         {
             photoModePending = true;
-            photoModeRadius = ToolCameraMode.ClampPhotoModeRadius(maxRadius);
+            photoModeRadius = ToolCameraMode.EffectivePhotoModeRadius(maxRadius, cam.Distance, extraDistanceConst);
             freeMouseX = freeMouseY = 0;
             mouseMove?.ClearForPhotoMode();
             return;
@@ -1799,6 +1809,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         freeMouseX = freeMouseY = 0;
         zoomInput = 0;
         freeCamera.Update((float)dt, target, bound, input);
+        if (photoModeOn) ClampPhotoModeCameraAgainstWorld();
         var setting = new World.CameraSetting
         {
             Position = new Vector3(freeCamera.Position.X, freeCamera.Position.Y, freeCamera.Position.Z),
@@ -1817,6 +1828,44 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         // mode reads it back only when it moves the eye (:143, :172), which would keep the move as the lock mode would. Ours
         // shows the shake as this frame's offset (the tool mode is a developer view, not a retail one).
         Net.CameraShakes.Apply(camera, Net.CameraShakes.Now);
+    }
+
+    /// <summary>Client-side Photo Mode anti-cheat wall/geometry collision: sphere-casts from the player's head to the
+    /// desired free camera position and stops at the first solid hit (terrain, cubes, walls, closed doors, floors/ceilings)
+    /// so the camera can never clip through or peek into closed rooms. Zero per-frame allocation.</summary>
+    void ClampPhotoModeCameraAgainstWorld()
+    {
+        if (player == null || !IsInstanceValid(player)) return;
+        var headGodot = player.GlobalPosition + new Vector3(0f, ToolCameraMode.PhotoModeHeadHeight, 0f);
+        var desiredGodot = new Vector3(freeCamera.Position.X, freeCamera.Position.Z, -freeCamera.Position.Y);
+        var motion = desiredGodot - headGodot;
+        if (motion.LengthSquared() < 1e-4f) return;
+        var world = player.GetWorld3D();
+        if (world == null) return;
+        var space = world.DirectSpaceState;
+        photoColExclude.Clear();
+        photoColExclude.Add(player.GetRid());
+        photoColQuery ??= new PhysicsShapeQueryParameters3D
+        {
+            Shape = photoColSphere,
+            CollisionMask = PhotoModeCollisionMask,
+            CollideWithBodies = true,
+            CollideWithAreas = false,
+            Exclude = photoColExclude,
+        };
+        photoColQuery.Transform = new Transform3D(Basis.Identity, headGodot);
+        photoColQuery.Motion = motion;
+        float safe = 1f;
+#if GODOT4_8_OR_GREATER
+        if (space.CastMotionInto(photoColQuery, photoColResult))
+            safe = photoColResult.SafeFraction;
+#else
+        var r = space.CastMotion(photoColQuery);   // perf-ok: fallback when CastMotionInto is unavailable
+        if (r.Length >= 2) safe = r[0];
+#endif
+        if (safe >= 1f) return;
+        var headMs2 = ToMs2(headGodot);
+        freeCamera.Position = ToolCameraMode.ResolveCollision(headMs2, freeCamera.Position, safe);
     }
 
     /// <summary>CHomeCameraMode::vfunc_8: <see cref="HomeCameraMode.Update"/> with the field's shown camera, as the follow mode does.</summary>

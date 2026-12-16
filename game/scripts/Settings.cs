@@ -299,9 +299,10 @@ public static class Settings
     static bool? screenshotPng;
 
     /// <summary>
-    /// Maximum distance (MS2 units / cm) the Photo Mode free camera may travel from the own character:
-    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..2000, default 2000;
-    /// non-finite values fall back to 2000).
+    /// Maximum distance (MS2 units / cm) the client-side Photo Mode free camera may travel from the own character:
+    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..1450, default 1450 = retail
+    /// standard 1100 + 200 max zoom + 150 cm margin, further tightened on fields with closer normal camera distance;
+    /// non-finite values fall back to 1450).
     /// </summary>
     public static float PhotoModeRadius
     {
