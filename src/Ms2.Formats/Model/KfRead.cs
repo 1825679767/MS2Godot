@@ -37,7 +37,7 @@ public sealed partial class KfAnimation
     enum KfKind : byte
     {
         Other, Sequence, TextKeys, TransformEval, BSplineTransformEval, BSplineCompTransformEval, FloatEval, ConstFloatEval,
-        BSplineFloatEval, BSplineCompFloatEval, TransformData, BSplineData, BasisData, FloatData,
+        BSplineFloatEval, BSplineCompFloatEval, BoolEval, ConstBoolEval, TransformData, BSplineData, BasisData, FloatData, BoolData,
         /// <summary>A type the generic path reads as a channel but no kf evaluator is (interpolators): not taken.</summary>
         Refuse,
     }
@@ -53,11 +53,15 @@ public sealed partial class KfAnimation
         ("NiConstFloatEvaluator"u8.ToArray(), KfKind.ConstFloatEval),
         ("NiBSplineFloatEvaluator"u8.ToArray(), KfKind.BSplineFloatEval),
         ("NiBSplineCompFloatEvaluator"u8.ToArray(), KfKind.BSplineCompFloatEval),
+        ("NiBoolEvaluator"u8.ToArray(), KfKind.BoolEval),
+        ("NiBoolTimelineEvaluator"u8.ToArray(), KfKind.BoolEval),
+        ("NiConstBoolEvaluator"u8.ToArray(), KfKind.ConstBoolEval),
         ("NiTransformData"u8.ToArray(), KfKind.TransformData),
         ("NiKeyframeData"u8.ToArray(), KfKind.TransformData),
         ("NiBSplineData"u8.ToArray(), KfKind.BSplineData),
         ("NiBSplineBasisData"u8.ToArray(), KfKind.BasisData),
         ("NiFloatData"u8.ToArray(), KfKind.FloatData),
+        ("NiBoolData"u8.ToArray(), KfKind.BoolData),
         ("NiTransformInterpolator"u8.ToArray(), KfKind.Refuse),
         ("NiPathInterpolator"u8.ToArray(), KfKind.Refuse),
     };
@@ -234,7 +238,7 @@ public sealed partial class KfAnimation
                     uint pt = U32(at + 4), ct = U32(at + 8);
                     if (StrIs(pt, "NiMaterialProperty") && StrIs(ct, "NiAlphaController"))
                     {
-                        if (!Float(kind, p, false, out var f)) return false;
+                        if (!Float(kind, p, false, out var f, out _, out _, out _)) return false;
                         if (f == null) return true;
                         var node = Str(U32(at));
                         if (node == null) return false;
@@ -243,8 +247,72 @@ public sealed partial class KfAnimation
                     else if (StrIs(pt, "NiTexturingProperty") && StrIs(ct, "NiFlipController")
                              && int.TryParse(Str(U32(at + 12)), NumberStyles.None, CultureInfo.InvariantCulture, out int map))
                     {
-                        if (!Float(kind, p, true, out var f)) return false;
+                        if (!Float(kind, p, true, out var f, out _, out _, out _)) return false;
                         if (f != null) anim.TextureFlip[(Str(U32(at)), map)] = f;
+                    }
+                    else if (StrIs(pt, "NiTexturingProperty") && StrIs(ct, "NiTextureTransformController"))
+                    {
+                        var node = Str(U32(at));
+                        if (!string.IsNullOrEmpty(node) && ParseTextureTransformId(Str(U32(at + 12)), out bool sm, out int ttMap, out int op))
+                        {
+                            if (!Float(kind, p, false, out var f, out bool constant, out _, out _)) return false;
+                            if (f != null)
+                                anim.TextureTransforms.Add(new KfTextureTransform { Node = node, ShaderMap = sm, Map = ttMap, Operation = op, Curve = f, Constant = constant });
+                        }
+                    }
+                    else if (StrIs(ct, "NiPSEmitParticlesCtlr"))
+                    {
+                        var node = Str(U32(at));
+                        var cid = Str(U32(at + 12));
+                        var iid = Str(U32(at + 16));
+                        if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid) && string.Equals(iid, "BirthRate", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!Float(kind, p, false, out var f, out _, out double t0, out double t1)) return false;
+                            if (f != null)
+                            {
+                                var pe = EmitEntry(anim, node, cid);
+                                pe.Rate = f;
+                                pe.RatePosed = kind == KfKind.ConstFloatEval;
+                                pe.RateBegin = t0; pe.RateEnd = t1;
+                            }
+                        }
+                    }
+                    else if (Str(ct) is { Length: > 0 } ctStr && EffectScene.EmitterFloatCtlrs.TryGetValue(ctStr, out var field))
+                    {
+                        var node = Str(U32(at));
+                        var cid = Str(U32(at + 12));
+                        if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid))
+                        {
+                            if (!Float(kind, p, false, out var f, out _, out _, out _)) return false;
+                            if (f != null) anim.ParticleEmitterFloats.Add(new KfEmitterFloat { System = node, Emitter = cid, Field = field, Curve = f });
+                        }
+                    }
+                    return true;
+                }
+                case KfKind.BoolEval or KfKind.ConstBoolEval:
+                {
+                    if (size != 28) return false;
+                    uint ct = U32(at + 8);
+                    if (StrIs(ct, "NiPSEmitParticlesCtlr"))
+                    {
+                        var node = Str(U32(at));
+                        var cid = Str(U32(at + 12));
+                        var iid = Str(U32(at + 16));
+                        if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid) && string.Equals(iid, "EmitterActive", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!Bool(kind, p, out var bt)) return false;
+                            if (bt != null) EmitEntry(anim, node, cid).Active = bt;
+                        }
+                    }
+                    else if (StrIs(ct, "NiPSForceActiveCtlr"))
+                    {
+                        var node = Str(U32(at));
+                        var cid = Str(U32(at + 12));
+                        if (!string.IsNullOrEmpty(node) && !string.IsNullOrEmpty(cid))
+                        {
+                            if (!Bool(kind, p, out var bt)) return false;
+                            if (bt != null) anim.ParticleForceActives.Add(new KfForceActive { System = node, Force = cid, Active = bt });
+                        }
                     }
                     return true;
                 }
@@ -310,12 +378,12 @@ public sealed partial class KfAnimation
         }
 
         /// <summary>A float evaluator's curve (FloatOf); false when the generic path must decide.</summary>
-        bool Float(KfKind kind, int p, bool step, out Func<double, double> f)
+        bool Float(KfKind kind, int p, bool step, out Func<double, double> f, out bool constant, out double t0, out double t1)
         {
-            f = null;
+            f = null; constant = false; t0 = 0; t1 = 0;
             switch (kind)
             {
-                case KfKind.ConstFloatEval: f = ConstFloat(F(p)); return true;
+                case KfKind.ConstFloatEval: constant = true; f = ConstFloat(F(p)); return true;
                 case KfKind.FloatEval:
                 {
                     int di = I32(p);
@@ -324,13 +392,14 @@ public sealed partial class KfAnimation
                     if (a < 0) return false;
                     int c = a, end = a + Size(di);
                     if (!KeyGroup(ref c, end, 1, out var keys) || c != end) return false;
+                    if (keys != null) { t0 = keys.Time[0]; t1 = keys.Time[^1]; constant = IsConstant(keys); }
                     f = KeyedFloat(keys, step);
                     return true;
                 }
                 default:
                 {
                     // NiBSplineEvaluator: Start Time, End Time, Data, Basis Data; Handle; (comp) Offset, Half Range
-                    double t0 = F(p), t1 = F(p + 4);
+                    t0 = F(p); t1 = F(p + 4);
                     int di = I32(p + 8), bi = I32(p + 12);
                     uint h = U32(p + 16);
                     if (h == Invalid || di < 0 || bi < 0) return true;
@@ -342,6 +411,39 @@ public sealed partial class KfAnimation
                     return true;
                 }
             }
+        }
+
+        /// <summary>A bool evaluator's track (BoolOf); false when the generic path must decide.</summary>
+        bool Bool(KfKind kind, int p, out BoolTrack bt)
+        {
+            bt = null;
+            if (kind == KfKind.ConstBoolEval)
+            {
+                double v = F(p);
+                if (Math.Abs(v) < FltMax) bt = new BoolTrack { Pose = v >= 0.5 };
+                return true;
+            }
+            int di = I32(p);
+            if (di < 0) return true;
+            int a = At(di, KfKind.BoolData);
+            if (a < 0) return false;
+            int c = a, end = a + Size(di);
+            uint nk = U32(c); c += 4;
+            if (nk == 0) return c == end;
+            uint it = U32(c); c += 4;
+            if (it != 1 && it != 5) return false;
+            if (nk > (uint)Math.Max(0, end - c) / 5u) return false;
+            int n = (int)nk;
+            var times = new double[n];
+            var vals = new bool[n];
+            for (int i = 0; i < n; i++)
+            {
+                times[i] = F(c); c += 4;
+                vals[i] = b[c++] != 0;
+            }
+            if (c != end) return false;
+            bt = new BoolTrack { Times = times, Values = vals, KeyType = (int)it };
+            return true;
         }
 
         /// <summary>An NiTransformData (NiKeyframeData): Num Rotation Keys, Rotation Type, the quaternion keys (Time, Value

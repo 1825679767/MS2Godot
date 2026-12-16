@@ -480,6 +480,10 @@ public sealed class EmitterDef
     public double MeshNullShare;
     public Func<double, double> Rate; public TimeCtl RateCtl;           // births per second (NiPSEmitParticlesCtlr)
     public Func<double, double> On; public TimeCtl OnCtl;               // emitter active
+    /// <summary>True when the NIF's <c>NiPSEmitParticlesCtlr</c> carries <c>MANAGERCONTROLLED_MASK</c> (0x20):
+    /// <c>NiPSEmitParticlesCtlr::Update</c> (NiPSEmitParticlesCtlr.cpp:86) returns immediately so it only emits when an active
+    /// KF sequence feeds its evaluators through <c>UpdateValue</c> (:95-137).</summary>
+    public bool ManagerControlled;
     /// <summary>The emitter-active track's keys when it has any (null otherwise): the births are then counted over each
     /// step's span of scaled time by walking these keys (<see cref="Births"/>), so an emitter that is on only between two
     /// keys a step apart (a burst: on at 0, off at 1e-5, at a rate of 200000) still emits.</summary>
@@ -487,16 +491,17 @@ public sealed class EmitterDef
 
     /// <summary>The particles born between scaled times <paramref name="last"/> and <paramref name="cur"/> of the emitter
     /// controller (OnCtl, which RateCtl shares), as NiPSEmitParticlesCtlr::UpdateParticleSystem walks its emitter-active keys
-    /// (NiPSEmitParticlesCtlr.cpp:374-559, the keyed path, not manager controlled): for each on/off key pair in the span
-    /// it counts with EmitParticles (:1098-1143) at the birth rate at the pair's middle, or at <paramref name="cur"/> when
-    /// the pair goes past it. A step whose scaled time goes back (a looped controller) walks to the last key and on from
-    /// the first. The caller's first step spans 0 to 0, as the controller's first update only takes the time (:378-386).
-    /// STILL-OPEN: the births' starting ages (m_kParticleAges, fCurDelta minus i over the rate) are not given to the
-    /// particles; they start at age 0. Allocates nothing.</summary>
-    public int Births(double last, double cur)
+    /// (NiPSEmitParticlesCtlr.cpp:374-559, the keyed path, not manager controlled; also UpdateParticleSystemEval :830-1095
+    /// for sequence evaluators): for each on/off key pair in the span it counts with EmitParticles (:1098-1143) at the birth
+    /// rate at the pair's middle, or at <paramref name="cur"/> when the pair goes past it. A step whose scaled time goes back
+    /// (a looped controller) walks to the last key and on from the first. Allocates nothing.</summary>
+    public int Births(double last, double cur) => Births(OnKeys, Rate, last, cur);
+
+    /// <summary>Keyed <c>EmitterActive</c> birth count over [<paramref name="last"/>, <paramref name="cur"/>]
+    /// (<c>NiPSEmitParticlesCtlr::UpdateParticleSystem</c> :374-625, <c>UpdateParticleSystemEval</c> :830-1095). Allocates nothing.</summary>
+    public static int Births(BoolTrack k, Func<double, double> rate, double last, double cur)
     {
-        var k = OnKeys;
-        if (k == null || Rate == null) return 0;
+        if (k == null || rate == null) return 0;
         var times = k.Times; var vals = k.Values; int n = times.Length;
         if (n == 0) return 0;
         float fScaled = (float)cur, fLast = (float)last;
@@ -535,10 +540,34 @@ public sealed class EmitterDef
             }
             else if (stop < fScaled) { curT = stop; lastT = fLast; emitStop = stop; rateAt = start + (stop - start) * 0.5f; }
             else { curT = fScaled; lastT = fLast; emitStop = stop; rateAt = fScaled; }
-            total += EmitCount((float)Rate(rateAt), curT, lastT, start, emitStop);
+            total += EmitCount((float)rate(rateAt), curT, lastT, start, emitStop);
             if (stop < fScaled) { fLast = curT; lastActive = k.At(fLast); }
             else return total;
         }
+        return total;
+    }
+
+    /// <summary>Posed-active <c>EmitterActive</c> birth count over [<paramref name="last"/>, <paramref name="cur"/>]
+    /// (<c>NiPSEmitParticlesCtlr::UpdateParticleSystemEval</c>, NiPSEmitParticlesCtlr.cpp:705-813): when
+    /// <c>EmitterActive</c> is posed <c>true</c>, emits from a posed or keyed <c>BirthRate</c> (handling sequence loop when
+    /// <paramref name="last"/> &gt; <paramref name="cur"/>). Allocates nothing.</summary>
+    public static int PosedBirths(Func<double, double> rate, bool ratePosed, double rateBegin, double rateEnd, double last, double cur)
+    {
+        if (rate == null) return 0;
+        float fLast = (float)last, fScaled = (float)cur;
+        if (ratePosed)
+        {
+            if (fLast > fScaled) fLast = 0f;
+            return EmitCount((float)rate(0), fScaled, fLast, 0f, fScaled);
+        }
+        float begin = (float)rateBegin, end = (float)rateEnd;
+        int total = 0;
+        if (fLast > fScaled)
+        {
+            total += EmitCount((float)rate(fLast + (end - fLast) * 0.5f), end, fLast, begin, end);
+            fLast = begin;
+        }
+        total += EmitCount((float)rate(fLast + (fScaled - fLast) * 0.5f), fScaled, fLast, begin, fScaled);
         return total;
     }
 
@@ -746,6 +775,10 @@ public sealed class ForceDef
     /// <summary>NiPSDragForce range: full drag inside Range, fading linearly to none at RangeFalloff.</summary>
     public double Range = float.MaxValue, RangeFalloff = float.MaxValue;
     public Func<double, double> On; public TimeCtl OnCtl;
+    /// <summary>True when the NIF's <c>NiPSForceActiveCtlr</c> carries <c>MANAGERCONTROLLED_MASK</c> (0x20):
+    /// <c>NiPSForceBoolCtlr::Update</c> (NiPSForceBoolCtlr.cpp:90) returns immediately so it only changes when a KF sequence
+    /// drives <c>UpdateValue</c> (:112-120).</summary>
+    public bool ManagerControlled;
     /// <summary>A gravity force's NiPSGravityStrengthCtlr, or null: it stores its value as the strength (SetTargetFloatValue,
     /// NiPSGravityStrengthCtlr.cpp:72, NiPSGravityForce::SetStrength).</summary>
     public EmitterAnim StrengthAnim;
@@ -1068,6 +1101,31 @@ public sealed class EffectScene
     /// <summary>Node i's world in the file's pose (its parents' file locals), relative to the effect's point.</summary>
     static Xform FileWorld(EffectScene sc, int i) => i < 0 ? Xform.Identity : FileWorld(sc, sc.Nodes[i].Parent).Compose(sc.Nodes[i].Local);
 
+    /// <summary>
+    /// A model NIF's particle systems as an effect scene with no meshes but the mesh-particle masters (the model's own draw
+    /// draws the rest; the masters only as each particle's clone, <see cref="ModelData.MasterParticleBlocks"/>). Every node of
+    /// the model's graph stays in <see cref="Nodes"/> so particle systems, emitters and forces resolve their transforms (and
+    /// KFM actors can bind mapped nodes to their animated skeleton). A system with no emitter, or under a node culled in the
+    /// file, is left out. Null when no emitting particle system remains.
+    /// </summary>
+    public static EffectScene LoadParticlesOnly(NifFile nif)
+    {
+        if (!nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem")) return null;
+        var sc = Load(nif);
+        // the master meshes stay, renumbered in each system's MasterMeshes
+        var at = new int[sc.Meshes.Count];
+        int kept = 0;
+        for (int i = 0; i < sc.Meshes.Count; i++) { at[i] = sc.Meshes[i].Master ? kept : -1; if (sc.Meshes[i].Master) sc.Meshes[kept++] = sc.Meshes[i]; }
+        sc.Meshes.RemoveRange(kept, sc.Meshes.Count - kept);
+        sc.Lines.Clear();
+        foreach (var d in sc.Systems)
+            for (int g = 0; g < d.MasterMeshes.Length; g++)
+                for (int j = 0; j < d.MasterMeshes[g].Length; j++) d.MasterMeshes[g][j] = at[d.MasterMeshes[g][j]];
+        bool Culled(int i) => i >= 0 && (sc.Nodes[i].Culled || Culled(sc.Nodes[i].Parent));
+        sc.Systems.RemoveAll(d => d.Emitters.Count == 0 || Culled(d.Node));
+        return sc.Systems.Count > 0 ? sc : null;
+    }
+
     public static EffectScene Load(NifFile n)
     {
         var B = n.Blocks;
@@ -1292,9 +1350,15 @@ public sealed class EffectScene
                     string en = n.Str(c.IntOr("Emitter Name", -1));
                     if (ps.Emitters.Find(x => x.Name == en) is { } emitted)
                     {
-                        emitted.Rate = Curve(n, interp); emitted.RateCtl = ctl;
-                        emitted.On = Curve(n, c.IntOr("Emitter Active Interpolator", -1)); emitted.OnCtl = ctl;
-                        if (BoolTrack.Of(n, c.IntOr("Emitter Active Interpolator", -1)) is { Times.Length: > 0 } onKeys) emitted.OnKeys = onKeys;
+                        bool mgr = (c.IntOr("Flags", 0) & ManagerControlled) != 0;
+                        emitted.ManagerControlled = mgr;
+                        // NiPSEmitParticlesCtlr::Update (NiPSEmitParticlesCtlr.cpp:86): returns immediately when manager-controlled
+                        if (!mgr)
+                        {
+                            emitted.Rate = Curve(n, interp); emitted.RateCtl = ctl;
+                            emitted.On = Curve(n, c.IntOr("Emitter Active Interpolator", -1)); emitted.OnCtl = ctl;
+                            if (BoolTrack.Of(n, c.IntOr("Emitter Active Interpolator", -1)) is { Times.Length: > 0 } onKeys) emitted.OnKeys = onKeys;
+                        }
                     }
                 }
                 break;
@@ -1304,7 +1368,12 @@ public sealed class EffectScene
                     // the first force with the name (NiPSForceCtlr::GetForcePointerFromName, NiPSForceCtlr.cpp:100-118;
                     // GetForceByName, NiPSSimulatorForcesStep.inl:29-43)
                     string fn = n.Str(c.IntOr("Force Name", -1));
-                    if (ps2.Forces.Find(x => x.Name == fn) is { } toggled) { toggled.On = Curve(n, interp); toggled.OnCtl = ctl; }
+                    if (ps2.Forces.Find(x => x.Name == fn) is { } toggled)
+                    {
+                        bool mgr = (c.IntOr("Flags", 0) & ManagerControlled) != 0;
+                        toggled.ManagerControlled = mgr;
+                        if (!mgr) { toggled.On = Curve(n, interp); toggled.OnCtl = ctl; }
+                    }
                 }
                 break;
             case "NiPSGravityStrengthCtlr":
