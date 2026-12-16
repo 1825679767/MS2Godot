@@ -1128,9 +1128,9 @@
       "worst": 429
     },
     "idle_live.install.jit_methods": {
-      "min": 48,
-      "max": 49,
-      "limit": 58
+      "min": 35,
+      "max": 37,
+      "limit": 47
     },
     "idle_live.install.jit_ms": {
       "median": 4.31,
@@ -1218,9 +1218,9 @@
       "worst": 531
     },
     "idle_live.session.jit_methods": {
-      "min": 47,
-      "max": 48,
-      "limit": 57
+      "min": 36,
+      "max": 37,
+      "limit": 46
     },
     "idle_live.session.jit_ms": {
       "median": 4.352,
