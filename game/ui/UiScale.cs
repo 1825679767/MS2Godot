@@ -15,6 +15,7 @@ public static class UiScale
 
     static float optionScale = 1f;
     static int extraScalePercent = Ms2.Formats.Options.GameOption.Interface.DefaultExperimentalScale;
+    static int hudMaxAspect;
 
     /// <summary>Active UI scale option from GameOption.Interface.UIScale (0.5..1.2 here, the client's 0.8..1.2 on every window up to 2400 wide; default 1.0; gameoptionstruct.cpp:398, uiservice.cpp:1191).</summary>
     public static float OptionScale => optionScale;
@@ -22,7 +23,10 @@ public static class UiScale
     /// <summary>Active Experimental UI scale multiplier in percent (100..200; default 100 = today's behaviour).</summary>
     public static int ExtraScalePercent => extraScalePercent;
 
-    /// <summary>Fired when <see cref="SetExtraScale"/> changes the Experimental UI scale so open HUD/lobby scenes relayout live.</summary>
+    /// <summary>Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).</summary>
+    public static int HudMaxAspect => hudMaxAspect;
+
+    /// <summary>Fired when <see cref="SetExtraScale"/> or <see cref="SetHudMaxAspect"/> changes so open HUD/lobby scenes relayout live.</summary>
     public static event Action Changed;
 
     /// <summary>Updates <see cref="ExtraScalePercent"/> (clamped 100..200); fires <see cref="Changed"/> when it changed.</summary>
@@ -33,6 +37,23 @@ public static class UiScale
         extraScalePercent = next;
         Changed?.Invoke();
         return true;
+    }
+
+    /// <summary>Updates <see cref="HudMaxAspect"/> (0, 21, or 16); fires <see cref="Changed"/> when it changed.</summary>
+    public static bool SetHudMaxAspect(int aspect)
+    {
+        int next = aspect is 16 or 21 ? aspect : 0;
+        if (next == hudMaxAspect) return false;
+        hudMaxAspect = next;
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Safe horizontal layout window and X offset for HUD movies on ultrawide monitors.</summary>
+    public static (Vector2 Window, float OffsetX) SafeHudWindow(Vector2 window)
+    {
+        var (ox, w) = Ms2.Formats.Options.CameraOptions.HudSafeRect(window.X, window.Y, hudMaxAspect);
+        return (new Vector2(w, window.Y), ox);
     }
 
     /// <summary>

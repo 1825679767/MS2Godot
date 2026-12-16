@@ -66,7 +66,11 @@ public sealed class TargetCameraZoom
     float coastDist, coastPhase;   // the coast's distance at its last 1/60 s grid step, and the frames since it
     float? lastYaw, enterPitch;    // the last pass's yaw and the angle at the entry: a change measures m_50 again
 
-    float Farthest => MaxZoom + ExtraDistance;
+    /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
+    public float ZoomOutScale = 1f;
+
+    float ScaledMaxZoom => ZoomOutScale > 1f ? MaxZoom * ZoomOutScale : MaxZoom;
+    float Farthest => ScaledMaxZoom + ExtraDistance;
 
     /// <summary>WorldService::GetPlayerHeight (@0x141bd4120, worldservice_1.cpp:7258-7267): the constants' CameraExtraDistance, plus
     /// the field's &lt;ui cameraExtraDistance&gt; only while the own pc is in cube mode (PC::IsInCubeMode, m_nCubeModeFFC != 0).
@@ -163,8 +167,10 @@ public sealed class TargetCameraZoom
         float range = MaxZoom - Nearest;
         float pitch = Pitch ?? PitchOf(dist);
         PlacedPitch = pitch;
-        // vfunc_27: the height follows m_50 past the farthest zoom too (only the angle is capped)
+        // vfunc_27: the height follows m_50 past the farthest zoom too (only the angle is capped);
+        // when experimental wider zoom-out is active (> 1x), clamp th at 1 so the look height stays on the character.
         float th = range > 0 ? ((HeightDistance ?? dist) - Nearest) / range : 1f;
+        if (ZoomOutScale > 1f && th > 1f) th = 1f;
         float height = Setting.ZoomInHeightOffset + (Setting.ZoomOutHeightOffset - Setting.ZoomInHeightOffset) * th;
         // MS2 (d sin yaw, d cos yaw, d cos pitch) in Godot axes (x, z, -y)
         offset = new Vector3((float)(dist * Math.Sin(yaw)), (float)(dist * Math.Cos(pitch)), (float)-(dist * Math.Cos(yaw)));
@@ -277,10 +283,10 @@ public sealed class TargetCameraZoom
         v *= 0.9f;
         Place(target, d, yaw, out var eye, out var look, out _);
         var pos = eye + Unit(look - eye) * v;
-        float maxDist = Farthest, nd = Planar(look, pos);
+        float maxDist = Farthest, stop = ScaledMaxZoom, nd = Planar(look, pos);
         bool outside = d < Nearest || d > maxDist;
         if (!(outside && ((v > 0 && d > maxDist) || (v < 0 && d < Nearest)))) nd = Math.Clamp(nd, Nearest, maxDist);
-        if ((v < 0 && nd > MaxZoom && d < MaxZoom) || (v > 0 && d > MaxZoom && nd < MaxZoom)) { nd = MaxZoom; v = 0; }
+        if ((v < 0 && nd > stop && d < stop) || (v > 0 && d > stop && nd < stop)) { nd = stop; v = 0; }
         return nd;
     }
 
@@ -294,9 +300,10 @@ public sealed class TargetCameraZoom
         float prev = Distance;
         Distance = Planar(look, pos);
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
-        if ((Velocity < 0 && Distance > MaxZoom && prev < MaxZoom) || (Velocity > 0 && prev > MaxZoom && Distance < MaxZoom))
+        float stop = ScaledMaxZoom;
+        if ((Velocity < 0 && Distance > stop && prev < stop) || (Velocity > 0 && prev > stop && Distance < stop))
         {
-            Distance = MaxZoom;
+            Distance = stop;
             Velocity = 0;
         }
         Pitch = null;

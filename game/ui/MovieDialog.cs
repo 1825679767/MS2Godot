@@ -147,13 +147,19 @@ public partial class MovieDialog : Node2D
 
     readonly UiController stageController;
 
+    /// <summary>Effective layout size and horizontal offset for this movie (centered safe-zone on ultrawide when enabled;
+    /// full viewport for loading screens, screen masks, cutscenes and own movies).</summary>
+    (Vector2 Window, float OffsetX) LayoutWindow(Vector2 w) =>
+        OwnMovie || stageController.FullViewportOverlay ? (w, 0f) : UiScale.SafeHudWindow(w);
+
     /// <summary>The UI scale option this movie is drawn with (<see cref="UiController.StageOption"/>): the player's
     /// <see cref="UiScale.OptionScale"/> for most movies.</summary>
     float Option(Vector2 window) => stageController.StageOption(window.X, UiScale.ViewportFactor(window.X), UiScale.EffectiveOption(window));
 
     void Resize(Vector2 window)
     {
-        var stage = UiScale.MovieStage(window, Option(window));
+        var (lw, _) = LayoutWindow(window);
+        var stage = UiScale.MovieStage(lw, Option(lw));
         Player.StageW = stage.X;
         Player.StageH = stage.Y;
     }
@@ -161,14 +167,15 @@ public partial class MovieDialog : Node2D
     Vector2 window;
 
     /// <summary>
-    /// The stage origin goes at <see cref="UiScale.MovieOrigin"/> in the viewport, through whatever canvas layer the dialog
-    /// is added to (a host layer may already be offset by it), so every hosted movie is placed once.
+    /// The stage origin goes at <see cref="UiScale.MovieOrigin"/> (plus any ultrawide HUD safe-zone offset) in the viewport,
+    /// through whatever canvas layer the dialog is added to, so every hosted movie is placed once.
     /// </summary>
     void Place(Vector2 window)
     {
         this.window = window;
-        view.StageScale = UiScale.For(window, Option(window));
-        if (IsInsideTree()) view.GlobalPosition = GetCanvasTransform().AffineInverse() * UiScale.MovieOrigin;
+        var (lw, ox) = LayoutWindow(window);
+        view.StageScale = UiScale.For(lw, Option(lw));
+        if (IsInsideTree()) view.GlobalPosition = GetCanvasTransform().AffineInverse() * (UiScale.MovieOrigin + new Vector2(ox, 0f));
     }
 
     public override void _EnterTree()
@@ -263,7 +270,8 @@ public partial class MovieDialog : Node2D
     /// <summary>The client size times the UI scale (DAT_143af62d4 times FUN_141276490), a dialog's saved rates' base.</summary>
     void SetClientStage(Vector2 window)
     {
-        var s = UiScale.Stage(window, Option(window));
+        var (lw, _) = LayoutWindow(window);
+        var s = UiScale.Stage(lw, Option(lw));
         Host.ClientStageW = s.X;
         Host.ClientStageH = s.Y;
     }

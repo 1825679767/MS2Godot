@@ -407,6 +407,54 @@ public static class Settings
     }
     static int? uiScale;
 
+    /// <summary>
+    /// Experimental field camera FOV offset in degrees (-15..+45; default 0 = original field FOV).
+    /// [game] camera_fov in res://local.cfg or user://settings.cfg, MS2_CAMERA_FOV overrides.
+    /// </summary>
+    public static int CameraFovOffset
+    {
+        get => cameraFovOffset ??= ParseCameraFovOffset(Text("MS2_CAMERA_FOV", "game", "camera_fov"));
+        set => cameraFovOffset = Ms2.Formats.Options.CameraOptions.ClampExtraFovDeg(value);
+    }
+    static int ParseCameraFovOffset(string v)
+    {
+        int deg = Ms2.Formats.Options.CameraOptions.ParseExtraFovDeg(v, out bool known);
+        return known ? deg : Unknown("camera_fov", v, "-15..45", Ms2.Formats.Options.CameraOptions.DefaultExtraFovDeg, deg);
+    }
+    static int? cameraFovOffset;
+
+    /// <summary>
+    /// Experimental follow/home camera max zoom-out multiplier in percent (100..250; default 100 = original range).
+    /// [game] camera_zoom_max in res://local.cfg or user://settings.cfg, MS2_CAMERA_ZOOM_MAX overrides.
+    /// </summary>
+    public static int CameraZoomMax
+    {
+        get => cameraZoomMax ??= ParseCameraZoomMax(Text("MS2_CAMERA_ZOOM_MAX", "game", "camera_zoom_max"));
+        set => cameraZoomMax = Ms2.Formats.Options.CameraOptions.ClampZoomMaxPercent(value);
+    }
+    static int ParseCameraZoomMax(string v)
+    {
+        int pct = Ms2.Formats.Options.CameraOptions.ParseZoomMaxPercent(v, out bool known);
+        return known ? pct : Unknown("camera_zoom_max", v, "100..250", Ms2.Formats.Options.CameraOptions.DefaultZoomMaxPercent, pct);
+    }
+    static int? cameraZoomMax;
+
+    /// <summary>
+    /// Ultrawide HUD horizontal safe-zone aspect cap (0 = full width default, 21 = 21:9, 16 = 16:9).
+    /// [game] hud_max_aspect in res://local.cfg or user://settings.cfg, MS2_HUD_MAX_ASPECT overrides.
+    /// </summary>
+    public static int HudMaxAspect
+    {
+        get => hudMaxAspect ??= ParseHudMaxAspect(Text("MS2_HUD_MAX_ASPECT", "game", "hud_max_aspect"));
+        set => hudMaxAspect = value is 16 or 21 ? value : 0;
+    }
+    static int ParseHudMaxAspect(string v)
+    {
+        int asp = Ms2.Formats.Options.CameraOptions.ParseHudMaxAspect(v, out bool known);
+        return known ? asp : Unknown("hud_max_aspect", v, "0 (full), 21 (21:9) or 16 (16:9)", 0, asp);
+    }
+    static int? hudMaxAspect;
+
     /// <summary>The environment variable that overrides the [render]/[game] option <paramref name="key"/>; null when unknown.</summary>
     public static string RenderFlagEnv(string key) => key switch
     {
@@ -424,11 +472,18 @@ public static class Settings
         "bg_frame_limit" => "MS2_BG_FRAME_LIMIT",
         "bg_mute" => "MS2_BG_MUTE",
         "ui_scale" => "MS2_UI_SCALE",
+        "camera_fov" => "MS2_CAMERA_FOV",
+        "camera_zoom_max" => "MS2_CAMERA_ZOOM_MAX",
+        "hud_max_aspect" => "MS2_HUD_MAX_ASPECT",
         _ => null,
     };
 
     /// <summary>The settings file section ([render] or [game]) that stores <paramref name="key"/>.</summary>
-    public static string SectionOfKey(string key) => "render";
+    public static string SectionOfKey(string key) => key switch
+    {
+        "camera_fov" or "camera_zoom_max" or "hud_max_aspect" => "game",
+        _ => "render",
+    };
 
     /// <summary>Where a [render] flag's value in force comes from: the environment variable, then res://local.cfg, then
     /// the player's own (user://settings.cfg or the default), in the order <see cref="Flag"/> reads them.</summary>

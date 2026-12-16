@@ -23,6 +23,7 @@ public sealed class ScreenMaskController : UiController
     /// <summary>The constructor clears m_58 (uiscreenmask.cpp:31); vfunc_43 (<see cref="Layout"/>) shows it again.</summary>
     public override bool VisibleOnLoad => false;
     public override string TypeName => "ScreenMask";       // GetTypeName @0x141ad06f0
+    public override bool FullViewportOverlay => true;
 
     /// <summary>
     /// OnLoadInit @0x141ad0790, before the load's layout: UIObject::OnLoadInit, then load(bgMask) on the entity when the

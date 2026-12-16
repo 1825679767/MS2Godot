@@ -537,11 +537,13 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         if (fd != null) BlobShadow.Strength = fd.SimpleShadow;
         if (player != null && fd != null) player.CheckClimb = fd.CheckClimb;
         zoom.Setting = cam;
+        zoom.ZoomOutScale = Settings.CameraZoomMax / 100f;
+        homeCamera.ZoomOutScale = Settings.CameraZoomMax / 100f;
         zoom.Reset();
         var camOption = GameOptions.Current.CameraOption;
         // CameraMgr::FUN_140aeb070 (camera.cpp:911-912): the fov step's fov through the follow mode's vfunc_11, so m_ac while
         // the changeCameraAngle toggle is on (CameraAngleToggle)
-        modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode));
+        modeFov = Ms2.Ui.CameraAngleToggle.ModeFov(cameraAngleOn, Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, camOption, MouseMode, Settings.CameraFovOffset));
         Fade.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(camOption));   // MyPC::vfunc_10 (mypc.cpp:1001)
         try
         {
@@ -1313,7 +1315,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             mouseMove.QueueFree();
             mouseMove = null;
         }
-        float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode);
+        float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode, Settings.CameraFovOffset);
         if (CurrentModeFov != fov) SetCurrentModeFov(fov);
     }
 
@@ -1371,7 +1373,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         if (!Ms2.Ui.CameraAngleToggle.Flips(camera != null && player != null, true, CameraModeType)) return;
         cameraAngleOn = !cameraAngleOn;
-        SetFollowFov(Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode));
+        SetFollowFov(Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, GameOptions.Current.CameraOption, MouseMode, Settings.CameraFovOffset));
         ((World.ILocalCameraFollow)this).Retarget(null);
     }
 
@@ -1387,7 +1389,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     {
         if (fieldData?.ApplyCameraOption ?? true)
         {
-            float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, option, MouseMode);
+            float fov = Ms2.Formats.Options.CameraOptions.FieldFov(fieldData, option, MouseMode, Settings.CameraFovOffset);
             float scale = Ms2.Formats.Options.CameraOptions.LooseScale(option);
             SetLoose(scale);
             if (TriggerCamera?.Local is { } local)
@@ -1398,6 +1400,18 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             SetFollowFov(fov);
         }
         Fade?.SetUserFlags(Ms2.Formats.Options.CameraOptions.TransparencyUserFlags(option));
+    }
+
+    /// <summary>Applies Experimental camera FOV offset and max zoom-out range live on the active field.</summary>
+    public void ApplyExperimentalCamera()
+    {
+        float zoomScale = Settings.CameraZoomMax / 100f;
+        zoom.ZoomOutScale = zoomScale;
+        homeCamera.ZoomOutScale = zoomScale;
+        float maxAllowed = (zoomScale > 1f ? zoom.MaxZoom * zoomScale : zoom.MaxZoom) + zoom.ExtraDistance;
+        if (zoom.Distance > maxAllowed) zoom.SetView(maxAllowed, zoom.Pitch);
+        ApplyCameraOption(GameOptions.Current.CameraOption);
+        RasterOrigin();
     }
 
     /// <summary>The follow camera's loose for the camera option's speed scale (m_n04 / 100): CameraFinalLoose,
@@ -2343,7 +2357,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
     public Vector2 BlockedCheckHalfExtents()
     {
         float near = camera.Near, tan = Mathf.Tan(Mathf.DegToRad(modeFov));
-        float asp = GetViewport().GetVisibleRect().Size.Aspect();
+        float asp = Ms2.Formats.Options.CameraOptions.BlockedCheckAspect(GetViewport().GetVisibleRect().Size.Aspect());
         return new Vector2(near * tan * asp, near * tan);
     }
 

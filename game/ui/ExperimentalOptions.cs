@@ -51,6 +51,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "frame_limit" => Settings.FrameLimit,
         "bg_frame_limit" => Settings.BgFrameLimit,
         "ui_scale" => Settings.UiScale,
+        "hud_max_aspect" => Settings.HudMaxAspect,
+        "camera_fov" => Settings.CameraFovOffset,
+        "camera_zoom_max" => Settings.CameraZoomMax,
         _ => throw new ArgumentException("no experimental int option " + key),
     };
 
@@ -95,6 +98,18 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "ui_scale":
                 Settings.UiScale = value;
                 UiScale.SetExtraScale(value);
+                break;
+            case "hud_max_aspect":
+                Settings.HudMaxAspect = value;
+                UiScale.SetHudMaxAspect(value);
+                break;
+            case "camera_fov":
+                Settings.CameraFovOffset = value;
+                Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "camera_zoom_max":
+                Settings.CameraZoomMax = value;
+                Field.Active?.ApplyExperimentalCamera();
                 break;
         }
     }

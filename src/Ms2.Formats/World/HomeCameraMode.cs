@@ -61,7 +61,11 @@ public sealed class HomeCameraMode
     bool upIsMs2Y, upIsMs2Z;   // m_10c against efd::Point3::UNIT_Y / UNIT_Z
     float frameAcc;        // 60 fps client frames not yet run
 
-    float Farthest => MaxZoom + ExtraDistance;
+    /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
+    public float ZoomOutScale = 1f;
+
+    float ScaledMaxZoom => ZoomOutScale > 1f ? MaxZoom * ZoomOutScale : MaxZoom;
+    float Farthest => ScaledMaxZoom + ExtraDistance;
 
     /// <summary>
     /// CHomeCameraMode::vfunc_6 (@0x140b64ea0, :138-177) and vfunc_24 (@0x140b661e0, :374-400) as ApplyCamera's SetMode(0x11, 1) and
@@ -207,10 +211,11 @@ public sealed class HomeCameraMode
         float prev = Distance;
         Distance = (Look - pos).Length();
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
-        if (Velocity < 0 && Distance > MaxZoom && prev < MaxZoom
-            || Velocity > 0 && prev > MaxZoom && Distance < MaxZoom)
+        float stop = ScaledMaxZoom;
+        if (Velocity < 0 && Distance > stop && prev < stop
+            || Velocity > 0 && prev > stop && Distance < stop)
         {
-            Distance = MaxZoom;
+            Distance = stop;
             Velocity = 0;
         }
         PlacedEye = Look + dir * Distance;

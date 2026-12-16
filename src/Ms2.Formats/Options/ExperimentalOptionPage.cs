@@ -91,6 +91,18 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Scales crisp vector UI (100-200%). Applies at once.",
                 GameOption.Interface.DefaultExperimentalScale,
                 GameOption.Interface.MinExperimentalScale, GameOption.Interface.MaxExperimentalScale, 10, "%"),
+            Drop("hud_max_aspect", "m_hudMaxAspect", "HUD aspect limit",
+                "Centers HUD on 21:9/32:9 ultrawide. Applies at once.",
+                0, CameraOptions.HudAspectLabels, CameraOptions.HudAspectValues),
+        }),
+        ("Camera", new[]
+        {
+            Slide("camera_fov", "m_cameraFov", "Field of view",
+                "Adjusts field camera FOV (0 = default). Applies at once.",
+                CameraOptions.DefaultExtraFovDeg, CameraOptions.MinExtraFovDeg, CameraOptions.MaxExtraFovDeg, 5, "deg"),
+            Slide("camera_zoom_max", "m_cameraZoomMax", "Max zoom-out",
+                "Extends follow camera zoom-out range. Applies at once.",
+                CameraOptions.DefaultZoomMaxPercent, CameraOptions.MinZoomMaxPercent, CameraOptions.MaxZoomMaxPercent, 25, "%"),
         }),
         ("Lighting", new[]
         {
