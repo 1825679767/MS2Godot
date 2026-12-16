@@ -79,10 +79,20 @@ public class WiringGuardTests
     [Test]
     public void HudFeedsFieldNameBannerOnFieldEntry()
     {
-        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360): field entry feeds UISystemText::ShowMessage(name, 7, 0)
+        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360), WorldService::LoadMap (worldservice_1.cpp:3301, 3317):
+        // field entry resolves FieldData and map name by map ID (not shared xblock), waits for FieldEntryAnswered on a
+        // live session so LoadUgcMap populates the house name, and feeds UISystemText::ShowMessage(name, 7, 0).
         var hud = Source("game/ui/HudScene.cs");
         var fc = Source("game/scripts/world/FieldContents.cs");
-        Assert.That(hud, Does.Contain("SystemText.ShowFieldNameOnEntry("));
+        int show = hud.IndexOf("internal void ShowFieldNameOnEntry()", StringComparison.Ordinal);
+        int mapName = hud.IndexOf("string MapName()", show, StringComparison.Ordinal);
+        Assert.That(show, Is.GreaterThan(-1));
+        Assert.That(mapName, Is.GreaterThan(show));
+        string body = hud.Substring(show, mapName - show);
+        Assert.That(body, Does.Contain("if (live != null && !live.FieldEntryAnswered) return;"), "live field entry waits for ResponseFieldEnter / LoadUgcMap so house names arrive");
+        Assert.That(body, Does.Contain("FieldData.FindById(assets.Packs, fid)"), "resolves FieldData by live.FieldId before falling back to xblock");
+        Assert.That(body, Does.Contain(".MapName(fd.Id)"), "resolves map name directly from fd.Id without a second xblock lookup");
+        Assert.That(body, Does.Contain("SystemText.ShowFieldNameOnEntry("));
         Assert.That(hud, Does.Contain("fieldNamePending = true;"));
         Assert.That(fc, Does.Contain("ShowFieldNameOnEntry();"));
     }

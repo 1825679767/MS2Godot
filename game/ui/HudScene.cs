@@ -2403,17 +2403,24 @@ public partial class HudScene : Node, IUiStageHost
     internal void ShowFieldNameOnEntry()
     {
         if (!fieldNamePending) return;
+        var live = Ms2Godot.Net.LiveSession.Instance;
+        if (live != null && !live.FieldEntryAnswered) return;
         fieldNamePending = false;
         if (SystemText == null || assets == null) return;
         FieldData fd = null;
-        try { fd = FieldData.FindByXBlock(assets.Packs, xblock); }
+        try
+        {
+            fd = live?.FieldId is int fid && fid != 0
+                ? FieldData.FindById(assets.Packs, fid)
+                : FieldData.FindByXBlock(assets.Packs, xblock);
+        }
         catch (Exception e) { GD.PushWarning("field name data: " + e.Message); }
         int fieldNameId = fd?.FieldNameId ?? 0;   // CUIService::GetFieldNameId returns 0 when !spField (uiservice.cpp:1489)
-        var live = Ms2Godot.Net.LiveSession.Instance;
+        string mapName = fd != null ? (GameTables.Shared(assets.Packs, assets.Language).MapName(fd.Id) ?? "") : "";
         int subScene = MovieLayerHost.Layers.CurrentSubScene;
         if (live?.Guide?.World.SubSceneId is int gs && Ms2.Ui.Hud.SystemTextController.SuppressesFieldNameSubScene(gs))
             subScene = gs;
-        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, MapName());
+        SystemText.ShowFieldNameOnEntry(fieldNameId, subScene, live?.CubeMap.Name, mapName);
     }
 
     /// <summary>
