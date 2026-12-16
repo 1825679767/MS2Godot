@@ -1,9 +1,10 @@
 namespace Ms2.Formats.Options;
 
 /// <summary>One line of a page of our own (<see cref="IOwnOptionTab"/>), top to bottom: a section header, a section line, a
-/// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label) or a note under the
-/// control before it (a text field named <see cref="Name"/>).</summary>
-public enum OwnRowKind { Header, Line, Check, Note }
+/// check box (its <see cref="Name"/> is the control's instance name, its <see cref="Text"/> the label), an action button
+/// (its <see cref="Name"/> is the button's instance name, its <see cref="Text"/> the label) or a note under the control
+/// before it (a text field named <see cref="Name"/>).</summary>
+public enum OwnRowKind { Header, Line, Check, Note, Button }
 
 public readonly record struct OwnRow(OwnRowKind Kind, string Name, string Text);
 
@@ -31,6 +32,8 @@ public interface IExperimentalStore
     /// <summary>Whether the page has a row for <paramref name="key"/> at all (a choice that needs something the player adds,
     /// such as the denoiser plugin, has none without it). Asked once, as the page is made.</summary>
     bool Shown(string key) => true;
+    /// <summary>Runs a button action on the page (for example <c>export_settings</c> or <c>import_settings</c>).</summary>
+    void InvokeAction(string key) { }
 }
 
 /// <summary>
@@ -46,6 +49,18 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
 
     /// <summary>A choice of the page: its settings key, check box, label, the note under it, and its Reset default.</summary>
     public readonly record struct Option(string Key, string Control, string Label, string Note, bool Default = false);
+
+    /// <summary>An action button on the page (invokes <see cref="IExperimentalStore.InvokeAction"/> when clicked).</summary>
+    public readonly record struct ActionItem(string Key, string Control, string Label, string Note);
+
+    /// <summary>Action buttons shown under the Settings backup section.</summary>
+    public static readonly ActionItem[] Actions =
+    {
+        new("export_settings", "m_exportSettings", "Export settings...",
+            "Save keybinds, UI layout, options and settings.cfg."),
+        new("import_settings", "m_importSettings", "Import settings...",
+            "Restore backup after saving a copy of current files."),
+    };
 
     /// <summary>The page's sections and choices, in order.</summary>
     public static readonly (string Header, Option[] Options)[] Sections =
@@ -123,13 +138,15 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     }
 
     /// <summary>Per section: a line before every section but the first, its header, then a check box and its note per choice
-    /// (per shown choice when <paramref name="shown"/> is given, indexed as <see cref="All"/>).</summary>
+    /// (per shown choice when <paramref name="shown"/> is given, indexed as <see cref="All"/>), followed by the Settings
+    /// backup action buttons.</summary>
     static OwnRow[] BuildLayout(bool[] shown = null)
     {
         int count = 0;
         for (int i = 0; i < All.Length; i++)
             if (shown == null || shown[i]) count++;
-        var rows = new OwnRow[2 * Sections.Length - 1 + 2 * count];
+        int actionRows = Actions.Length > 0 ? 2 + 2 * Actions.Length : 0;
+        var rows = new OwnRow[2 * Sections.Length - 1 + 2 * count + actionRows];
         int n = 0, k = 0;
         for (int i = 0; i < Sections.Length; i++)
         {
@@ -140,6 +157,17 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 if (shown != null && !shown[k++]) continue;
                 rows[n++] = new OwnRow(OwnRowKind.Check, o.Control, o.Label);
                 rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(o.Control), o.Note);
+            }
+        }
+        if (Actions.Length > 0)
+        {
+            rows[n++] = new OwnRow(OwnRowKind.Line, null, null);
+            rows[n++] = new OwnRow(OwnRowKind.Header, null, "Settings backup");
+            for (int i = 0; i < Actions.Length; i++)
+            {
+                var a = Actions[i];
+                rows[n++] = new OwnRow(OwnRowKind.Button, a.Control, a.Label);
+                rows[n++] = new OwnRow(OwnRowKind.Note, NoteName(a.Control), a.Note);
             }
         }
         return rows;
@@ -245,6 +273,25 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         for (int i = 0; i < All.Length; i++)
             if (locks[i] == null) values[i] = All[i].Default;
         if (Active) FillControls();
+    }
+
+    /// <summary>Handles clicks on our own tab's action buttons (<c>OnOwnAction</c>).</summary>
+    public override int OnMovieCall(string method, object[] args)
+    {
+        if (string.Equals(method, "OnOwnAction", StringComparison.OrdinalIgnoreCase) && args != null && args.Length > 0)
+        {
+            string name = args[0]?.ToString() ?? "";
+            for (int i = 0; i < Actions.Length; i++)
+            {
+                if (string.Equals(Actions[i].Control, name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Actions[i].Key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    store.InvokeAction(Actions[i].Key);
+                    return 1;
+                }
+            }
+        }
+        return 0;
     }
 
     /// <summary>OK / Apply: the changed rows are stored; unchanged ones are not written.</summary>

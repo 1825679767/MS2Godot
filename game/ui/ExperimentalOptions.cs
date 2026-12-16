@@ -120,6 +120,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => true,
     };
 
+    public void InvokeAction(string key)
+    {
+        switch (key)
+        {
+            case "export_settings": SettingsBackupDialog.OpenExport(); break;
+            case "import_settings": SettingsBackupDialog.OpenImport(); break;
+        }
+    }
+
     public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
     {
         var cfg = new ConfigFile();

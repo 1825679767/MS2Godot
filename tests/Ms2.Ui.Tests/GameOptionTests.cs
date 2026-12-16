@@ -231,6 +231,7 @@ public class GameOptionTests
         public readonly Dictionary<string, bool> Values = new();
         public readonly Dictionary<string, string> Locks = new();
         public readonly List<string> Saves = new();
+        public readonly List<string> Actions = new();
         public int Reads;
         public bool Get(string key) { Reads++; return Values.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key); }
         public string Lock(string key) => Locks.GetValueOrDefault(key);
@@ -238,6 +239,7 @@ public class GameOptionTests
         {
             foreach (var (k, v) in values) { Values[k] = v; Saves.Add($"{k}={v}"); }
         }
+        public void InvokeAction(string key) => Actions.Add(key);
     }
 
     /// <summary>Our Experimental page is one more page list entry after the client's five (the account group keeps its
@@ -289,6 +291,18 @@ public class GameOptionTests
             Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), o.Key + " note fits");
             Assert.That(Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", o.Control, -1), "label")), Is.EqualTo(o.Label));
         }
+        // settings backup buttons exist, notes fit, and clicks dispatch to IExperimentalStore.InvokeAction
+        var evCls = h.RT.GetClass("flash.events.Event");
+        foreach (var act in ExperimentalOptionPage.Actions)
+        {
+            var btn = h.Invoke(h.Entity, "getTabChild", act.Control, -1);
+            Assert.That(Rt.IsNullish(btn), Is.False, act.Control + " created");
+            Assert.That(Rt.ToString(h.Get(btn, "label")), Is.EqualTo(act.Label));
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(act.Control), -1);
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), act.Key + " note fits");
+            h.Invoke(btn, "dispatchEvent", h.RT.Construct(evCls, new object[] { "buttonClick", false, false }));
+        }
+        Assert.That(store.Actions, Is.EqualTo(new[] { "export_settings", "import_settings" }));
 
         // Cancel: the change is dropped, nothing stored
         c.SetSelected("m_dayNight", true);

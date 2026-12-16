@@ -473,6 +473,42 @@ public static class Settings
         GuildInvite: AlertGuildInvite,
         OwnDeath: AlertOwnDeath);
 
+    /// <summary>
+    /// Clears cached <c>user://settings.cfg</c> values after an import so subsequent reads reflect the restored file,
+    /// notifies listeners if live flags (such as Streamer Mode) changed, and reapplies live renderer settings.
+    /// </summary>
+    public static void ReloadFromDisk()
+    {
+        bool prevStreamer = StreamerMode;
+        bakedNpc = null;
+        bakedRemote = null;
+        rtShadows = null;
+        rtAo = null;
+        pathTracingNext = null;
+        ptRayReconstruction = null;
+        ptRrUpscale = null;
+        ptEffectGlow = null;
+        fsr = null;
+        fsrSharpness = null;
+        dayNight = null;
+        lampShadows = null;
+        nightBrightness = null;
+        alertFlash = null;
+        alertDesktop = null;
+        alertWhisper = null;
+        alertPartyInvite = null;
+        alertTradeRequest = null;
+        alertReadyCheck = null;
+        alertGuildInvite = null;
+        alertOwnDeath = null;
+        streamerMode = null;
+        updateCheck = null;
+
+        bool nextStreamer = StreamerMode;
+        if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
+        RendererSettings.ApplyFsr();
+    }
+
     static bool CfgFlag(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })

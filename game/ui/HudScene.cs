@@ -126,6 +126,8 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.StreamerMode = static () => Settings.StreamerMode;
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
         Settings.StreamerModeChanged += OnStreamerModeChanged;
+        SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
+        SettingsBackupHost.LayoutImported += ReloadLayoutAfterImport;
         StreamerModeBadge.Ensure(this);
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
@@ -297,6 +299,7 @@ public partial class HudScene : Node, IUiStageHost
     public override void _ExitTree()
     {
         Settings.StreamerModeChanged -= OnStreamerModeChanged;
+        SettingsBackupHost.LayoutImported -= ReloadLayoutAfterImport;
         GameOptions.GamepadEnabledChanged -= OnGamepadEnabled;
         GameOptions.GamepadSearchNotice -= OnGamepadSearchNotice;
         if (joyConnectionHooked) { Input.JoyConnectionChanged -= OnJoyConnection; joyConnectionHooked = false; }
@@ -626,6 +629,46 @@ public partial class HudScene : Node, IUiStageHost
         playerBar?.Resize(window);
         epGauge?.Resize(window);
         damageText?.Resize(window);
+    }
+
+    /// <summary>Reloads dialog positions, chat windows/tabs, and key captions after a settings import.</summary>
+    public void ReloadLayoutAfterImport()
+    {
+        if (!IsInsideTree() || assets == null || hudModel == null) return;
+        resizing.Clear();
+        CollectMovies(this, resizing);
+        for (int i = 0; i < resizing.Count; i++)
+        {
+            var c = resizing[i].Host?.Controller;
+            if (c != null && c is not Ms2.Ui.Hud.MessengerController)
+                c.LoadTransform();
+        }
+        resizing.Clear();
+
+        if (messengers.Count > 0)
+        {
+            var parent = messengers[0].Movie.GetParent();
+            var window = ScreenMode.PixelSize(GetWindow());
+            foreach (var (m, c) in messengers)
+            {
+                ChatLog.Windows.Remove(c);
+                m.Host?.Unload();
+                m.QueueFree();
+            }
+            messengers.Clear();
+            var saved = Ms2.Ui.Hud.MessengerBrowser.SavedWindows(CharacterFolder.ForChosen());
+            var docs = saved.Count > 0 ? saved : DefaultMessengerFiles(hudModel.Tables.DefaultMessengers);
+            foreach (var (doc, file) in docs)
+            {
+                var c = new MessengerController(doc, file, true, ChatLog);
+                WireMessengerItemPreview(c);
+                var m = new MovieDialog(assets, c, hudModel, window);
+                messengers.Add((m, c));
+                parent?.AddChild(m);
+            }
+        }
+
+        playerInfo?.OnKeyTable();
     }
 
     /// <summary>The scene's loaded movies (GFxManager's m_mapMovies), in tree order. The field's own movies follow its
@@ -4352,6 +4395,7 @@ public partial class HudScene : Node, IUiStageHost
             hudModel.Keys.KeysSentToServer += keysSentHandler = keySender.SendKeyTableSaveAll;
         }
         hudModel.Keys.ApplyInScene(hudModel.ServerKeys, PadDefaultsKind(), ScenePadKind());
+        SettingsBackupHost.ConsumePendingKeybinds(hudModel.Keys);
         // the own skill system's skill sets live with the session's own pc (a mount's set outlasts a HUD rebuild)
         if (Ms2Godot.Net.LiveSession.Instance is { } setOwner) hudModel.SkillSets = setOwner.OwnSkillSets;
         var p = hudModel.Player;
