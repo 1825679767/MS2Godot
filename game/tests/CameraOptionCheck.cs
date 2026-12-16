@@ -178,6 +178,17 @@ public partial class CameraOptionCheck : Node
         host.SaveGameSettings();   // UIGameOptionDialog::FUN_141943ec0: the pages save, then the option file is written
         Check(GameOptions.Current.CameraOption.CameraFovStep == SetFov && Settings.CameraShakeStrength == SetVibrateStrength,
               $"stored fov step {GameOptions.Current.CameraOption.CameraFovStep}, vibrateStrength {Settings.CameraShakeStrength}");
+
+        // Settings.ReloadFromDisk() (used by Settings Import) must clear the cached cameraShakeStrength and re-sync live shakes
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        cfg.SetValue("camera", "shake_strength", 40);
+        cfg.Save(Settings.UserConfig);
+        Settings.ReloadFromDisk();
+        Check(Settings.CameraShakeStrength == 40 && Near(Net.CameraShakes.Effects.Strength, 0.4f),
+              $"ReloadFromDisk: cfg={Settings.CameraShakeStrength} (want 40), live={Net.CameraShakes.Effects.Strength} (want 0.4)");
+        Settings.SaveCameraShakeStrength(SetVibrateStrength);
+        Net.CameraShakes.SyncOption();
     }
 
     /// <summary>A running lock mode (CameraMgr::ChangeMode(4), camera.cpp:928-944) with its own fov takes the mouse-mode fov

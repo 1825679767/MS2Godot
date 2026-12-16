@@ -1247,6 +1247,7 @@ public static class Settings
         streamerMode = null;
         updateCheck = null;
         ReloadChatOptions();
+        ReloadCameraShakeStrength();
 
         bool nextStreamer = StreamerMode;
         if (prevStreamer != nextStreamer) StreamerModeChanged?.Invoke(nextStreamer);
@@ -1262,6 +1263,7 @@ public static class Settings
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
         Field.Active?.ApplyExperimentalCamera();
+        Net.CameraShakes.SyncOption();
         Field.Active?.ApplyViewDistance();
         int nextMonitor = Monitor;
         if (prevMonitor != nextMonitor) ScreenMode.SetMonitor(nextMonitor);
