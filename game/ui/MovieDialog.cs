@@ -20,6 +20,7 @@ public partial class MovieDialog : Node2D
     public UiHost Host { get; }
     public FlashPlayer Player { get; }
     public bool Loaded { get; }
+    readonly Control clip;
     readonly As3View view;
     public As3View View => view;
 
@@ -66,8 +67,10 @@ public partial class MovieDialog : Node2D
         Player = p;
         stageController = controller;
         Resize(window);
+        clip = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        AddChild(clip);
         view = new As3View(p, assets);
-        AddChild(view);
+        clip.AddChild(view);
         Place(window);
         perf?.Step("view");
         depthLayer = controller.LoadLayer;
@@ -168,14 +171,33 @@ public partial class MovieDialog : Node2D
 
     /// <summary>
     /// The stage origin goes at <see cref="UiScale.MovieOrigin"/> (plus any ultrawide HUD safe-zone offset) in the viewport,
-    /// through whatever canvas layer the dialog is added to, so every hosted movie is placed once.
+    /// through whatever canvas layer the dialog is added to, so every hosted movie is placed once. When an ultrawide HUD
+    /// safe-zone is active (<c>ox &gt; 0</c>), <see cref="clip"/> clips the movie to the centered safe band so off-stage
+    /// parked panels (e.g. collapsed side drawers at <c>x &lt; 0</c>) do not spill into the 3D side wings.
     /// </summary>
     void Place(Vector2 window)
     {
         this.window = window;
         var (lw, ox) = LayoutWindow(window);
         view.StageScale = UiScale.For(lw, Option(lw));
-        if (IsInsideTree()) view.GlobalPosition = GetCanvasTransform().AffineInverse() * (UiScale.MovieOrigin + new Vector2(ox, 0f));
+        if (ox > 0f)
+        {
+            clip.ClipContents = true;
+            clip.Size = lw;
+            view.ClipRect = new Rect2(ox, 0f, lw.X, lw.Y);
+        }
+        else
+        {
+            clip.ClipContents = false;
+            view.ClipRect = null;
+        }
+        if (IsInsideTree())
+        {
+            var inv = GetCanvasTransform().AffineInverse();
+            if (ox > 0f) clip.GlobalPosition = inv * new Vector2(ox, 0f);
+            else clip.Position = Vector2.Zero;
+            view.GlobalPosition = inv * (UiScale.MovieOrigin + new Vector2(ox, 0f));
+        }
     }
 
     public override void _EnterTree()

@@ -1121,12 +1121,17 @@ public partial class As3View : Node2D
             }
     }
 
+    /// <summary>Optional viewport-pixel clip rect when the movie is confined to an ultrawide HUD safe-zone; null means full viewport.</summary>
+    public Rect2? ClipRect;
+
+    bool InClip(Vector2 viewport) => ClipRect is not { } r || r.HasPoint(viewport);
+
     /// <summary>A viewport point in stage units (through the canvas layer the view is drawn in).</summary>
     /// <summary>Whether a viewport point is over this movie's shapes (MovieImpl::HitTest, HitTest_ShapesNoInvisible), tested at the
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree()) return false;
+        if (!IsInsideTree() || !IsVisibleInTree() || !InClip(viewport)) return false;
         var p = StagePoint(viewport);
         return Player.HitTestShapes(p.X, p.Y);
     }
@@ -1213,6 +1218,12 @@ public partial class As3View : Node2D
             {
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
+                if (!InClip(mm.Position))
+                {
+                    Player.MouseMove(p.X, p.Y, covered: true);
+                    MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
+                    return;
+                }
                 Player.MouseMove(p.X, p.Y);
                 if (MouseOverUi) CoverBelow(mm);
                 MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
@@ -1221,6 +1232,7 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
+                if (!InClip(mb.Position)) return;
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);

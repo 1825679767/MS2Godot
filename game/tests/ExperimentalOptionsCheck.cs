@@ -47,7 +47,17 @@ public partial class ExperimentalOptionsCheck : Node
 /// <summary>The check's driver, at the tree root.</summary>
 public partial class ExperimentalOptionsDriver : Node
 {
-    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr" };
+    static readonly string[] Keys = { "day_night", "path_tracing", "rt_shadows", "rt_ao", "fsr", "bg_frame_limit_on", "bg_mute" };
+    static readonly (string Key, int Changed, int Default)[] IntKeys =
+    {
+        ("frame_limit", 60, 0),
+        ("bg_frame_limit", 60, FrameLimiter.DefaultBgFps),
+        ("ui_scale", 150, GameOption.Interface.DefaultExperimentalScale),
+        ("hud_max_aspect", 16, 0),
+        ("camera_fov", 20, CameraOptions.DefaultExtraFovDeg),
+        ("camera_zoom_max", 175, CameraOptions.DefaultZoomMaxPercent),
+        ("view_distance", 0, ViewDistanceOptions.DefaultPercent),
+    };
     string shotDir;
     int failures;
     UiAssets assets;
@@ -79,9 +89,22 @@ public partial class ExperimentalOptionsDriver : Node
     {
         var cfg = new ConfigFile();
         on = false;
-        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey("render", key)) return false;
-        var v = cfg.GetValue("render", key);
+        string section = Settings.SectionOfKey(key);
+        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey(section, key)) return false;
+        var v = cfg.GetValue(section, key);
         on = key == "fsr" ? FsrScaling.IsOn(FsrScaling.Parse(v.AsString(), out _)) : v.AsBool();   // fsr is stored as a mode name
+        return true;
+    }
+
+    static bool StoredInt(string key, out int value)
+    {
+        var cfg = new ConfigFile();
+        value = 0;
+        string section = Settings.SectionOfKey(key);
+        if (cfg.Load(Settings.UserConfig) != Error.Ok || !cfg.HasSectionKey(section, key)) return false;
+        var v = cfg.GetValue(section, key);
+        if (key == "frame_limit") { value = FrameLimiter.ParseForeground(v.AsString(), out _); return true; }
+        value = v.AsInt32();
         return true;
     }
 
@@ -91,7 +114,21 @@ public partial class ExperimentalOptionsDriver : Node
         "path_tracing" => Settings.PathTracingNextStart,   // the run keeps its own (PathTracingStays)
         "rt_shadows" => Settings.RtShadows,
         "fsr" => FsrScaling.IsOn(Settings.Fsr),
+        "bg_frame_limit_on" => Settings.BgFrameLimitOn,
+        "bg_mute" => Settings.BgMute,
         _ => Settings.RtAo,
+    };
+
+    static int InForceInt(string key) => key switch
+    {
+        "frame_limit" => Settings.FrameLimit,
+        "bg_frame_limit" => Settings.BgFrameLimit,
+        "ui_scale" => Settings.UiScale,
+        "hud_max_aspect" => Settings.HudMaxAspect,
+        "camera_fov" => Settings.CameraFovOffset,
+        "camera_zoom_max" => Settings.CameraZoomMax,
+        "view_distance" => Settings.ViewDistance,
+        _ => 0,
     };
 
     /// <summary>The option puts FSR 1 on the world's viewport at once (quality: 2/3 of the window), and off puts the engine's
@@ -105,7 +142,9 @@ public partial class ExperimentalOptionsDriver : Node
         if (!ok) Fail($"{where}: the viewport is {vp.Scaling3DMode} at {vp.Scaling3DScale}, want {(on ? "Fsr at 2/3" : "Bilinear at 1")}");
     }
 
-    static string Control(string key) => ExperimentalOptionPage.Options.First(o => o.Key == key).Control;
+    static string Control(string key) =>
+        ExperimentalOptionPage.Options.Where(o => o.Key == key).Select(o => o.Control).FirstOrDefault()
+        ?? ExperimentalOptionPage.IntOptions.First(o => o.Key == key).Control;
 
     static byte[] OptionFile() => System.IO.File.Exists(GameOptions.FilePath) ? System.IO.File.ReadAllBytes(GameOptions.FilePath) : System.Array.Empty<byte>();
 
@@ -157,6 +196,42 @@ public partial class ExperimentalOptionsDriver : Node
             if (key == "fsr") FsrApplied(where, on);
             if (!Stored(key, out bool s) || s != on) Fail($"{where}: settings.cfg [render] {key} is {(Stored(key, out _) ? s.ToString() : "missing")}, not {on}");
         }
+    }
+
+    void CheckStoredInts(string where, bool changed)
+    {
+        foreach (var (key, ch, def) in IntKeys)
+        {
+            int want = changed ? ch : def;
+            if (InForceInt(key) != want) Fail($"{where}: {key} in force is {InForceInt(key)}, not {want}");
+            if (!StoredInt(key, out int s) || s != want) Fail($"{where}: settings.cfg [{Settings.SectionOfKey(key)}] {key} is {(StoredInt(key, out _) ? s.ToString() : "missing")}, not {want}");
+        }
+        int wantFps = changed ? 60 : 0;
+        if (Engine.MaxFps != wantFps) Fail($"{where}: Engine.MaxFps is {Engine.MaxFps}, not {wantFps}");
+    }
+
+    static void SetInts(Ms2.Ui.Hud.GameOptionController c)
+    {
+        c.SetSelectedIndex(Control("frame_limit"), FrameLimiter.PresetIndexOf(60));
+        c.SetSelectedIndex(Control("bg_frame_limit"), FrameLimiter.BgPresetIndexOf(60));
+        c.SetValue(Control("ui_scale"), 150f);
+        c.SetSelectedIndex(Control("hud_max_aspect"), 2);
+        c.SetValue(Control("camera_fov"), 20f);
+        c.SetValue(Control("camera_zoom_max"), 175f);
+        c.SetSelectedIndex(Control("view_distance"), 4);
+    }
+
+    void CheckShownInts(string where, FrontEndOptions o, bool changed)
+    {
+        var c = o.Host.Movie;
+        void Eq(string key, int? got, int want) { if (got != want) Fail($"{where}: {key} shows {got}, not {want}"); }
+        Eq("frame_limit", c.GetSelectedIndex(Control("frame_limit")), changed ? FrameLimiter.PresetIndexOf(60) : 0);
+        Eq("bg_frame_limit", c.GetSelectedIndex(Control("bg_frame_limit")), changed ? FrameLimiter.BgPresetIndexOf(60) : FrameLimiter.BgPresetIndexOf(FrameLimiter.DefaultBgFps));
+        Eq("ui_scale", (int?)System.MathF.Round(c.GetValue(Control("ui_scale")) ?? -1f), changed ? 150 : 100);
+        Eq("hud_max_aspect", c.GetSelectedIndex(Control("hud_max_aspect")), changed ? 2 : 0);
+        Eq("camera_fov", (int?)System.MathF.Round(c.GetValue(Control("camera_fov")) ?? -999f), changed ? 20 : 0);
+        Eq("camera_zoom_max", (int?)System.MathF.Round(c.GetValue(Control("camera_zoom_max")) ?? -1f), changed ? 175 : 100);
+        Eq("view_distance", c.GetSelectedIndex(Control("view_distance")), changed ? 4 : 0);
     }
 
     void CheckShown(string where, FrontEndOptions o, IReadOnlyDictionary<string, bool> want)
@@ -219,11 +294,13 @@ public partial class ExperimentalOptionsDriver : Node
             if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 
-        // every choice on, OK
+        // every choice on + int settings changed, OK
         var allOn = Keys.ToDictionary(k => k, _ => true);
         foreach (var k in Keys) c.SetSelected(Control(k), true);
+        SetInts(c);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("OK", allOn);
+        CheckStoredInts("OK", true);
         PathTracingStays("OK", true);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("OK with only our page changed rewrote the option file with other bytes");
         await Close("OK", o);
@@ -234,21 +311,27 @@ public partial class ExperimentalOptionsDriver : Node
         c = o.Host.Movie;
         await Select(o, 5);
         CheckShown("reopen", o, allOn);
+        CheckShownInts("reopen", o, true);
         c.SetSelected(Control("rt_shadows"), false);
+        c.SetValue(Control("camera_fov"), 5f);
         await Close("cancel", o);
         CheckStored("cancel", allOn);
+        CheckStoredInts("cancel", true);
 
-        // Reset (this page), OK: all off
+        // Reset (this page), OK: all off / default
         o = await OpenDialog("reset");
         if (o == null) { Done(null); return; }
         c = o.Host.Movie;
         await Select(o, 5);
         CheckShown("after cancel", o, allOn);
+        CheckShownInts("after cancel", o, true);
         o.Dialog.ResetPages(1);
         var allOff = Keys.ToDictionary(k => k, _ => false);
         CheckShown("reset", o, allOff);
+        CheckShownInts("reset", o, false);
         c.OnCallback("OnSave", System.Array.Empty<object>());
         CheckStored("reset", allOff);
+        CheckStoredInts("reset", false);
         PathTracingStays("reset", false);
         if (!OptionFile().SequenceEqual(optionFile)) Fail("the reset's OK rewrote the option file with other bytes");
         await Close("reset", o);
