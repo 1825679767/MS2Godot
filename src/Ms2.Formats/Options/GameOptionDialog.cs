@@ -333,6 +333,9 @@ public interface IGameOptionDialogHost
     /// <summary>Port extension: stored camera shake strength (0..150, default 100) in user://settings.cfg ([camera] shake_strength).
     /// When GameOption.xml's vibrateEffect is false, this holds the last non-zero strength to restore on re-enable.</summary>
     int CameraShakeStrength => CameraOptions.DefaultVibrateStrength;
+    /// <summary>Port extension: null when the player may change camera shake strength; else the short reason it is locked
+    /// (overridden by MS2_CAMERA_SHAKE_STRENGTH or res://local.cfg).</summary>
+    string CameraShakeStrengthLock => null;
     /// <summary>Port extension: stores <paramref name="lastNonZeroPercent"/> (1..150) to user://settings.cfg when
     /// <paramref name="effectivePercent"/> &gt; 0 (leaving the remembered strength untouched when 0% turns vibrateEffect off)
     /// and updates the live camera shake strength to <paramref name="effectivePercent"/>.</summary>
@@ -839,6 +842,8 @@ public sealed class CameraOptionPage : OptionPage
     public int ShakeStrength = CameraOptions.DefaultVibrateStrength;
     /// <summary>Remembered non-zero strength percent (1..150, default 100) restored when camera shake goes back above 0.</summary>
     public int LastNonZeroStrength = CameraOptions.DefaultVibrateStrength;
+    /// <summary>Reason the camera shake slider is greyed/locked (env or local.cfg override), null when editable.</summary>
+    public string ShakeStrengthLock;
     int savedShakeStrength = CameraOptions.DefaultVibrateStrength;
 
     public CameraOptionPage(int id, int type) : base(id, type) { }
@@ -850,6 +855,7 @@ public sealed class CameraOptionPage : OptionPage
         {
             State = Host.Options.CameraOption.Clone();
             int stored = Host.CameraShakeStrength;
+            ShakeStrengthLock = Host.CameraShakeStrengthLock;
             LastNonZeroStrength = CameraOptions.RememberedNonZeroStrength(stored);
             ShakeStrength = CameraOptions.EffectiveVibrateStrength(State.VibrateEffect, stored);
             savedShakeStrength = ShakeStrength;
@@ -875,26 +881,30 @@ public sealed class CameraOptionPage : OptionPage
         Tab.SetSelected("m_enableBgTransparency", State.BgTransparency);
         Tab.SetSelected("m_enableVibrateEffect", State.VibrateEffect);
         Tab.SetValue(VibrateStrengthControl, ShakeStrength);
-        Tab.SetText(VibrateStrengthValueControl, ShakeStrength + "%");
+        Tab.SetEnabled(VibrateStrengthControl, ShakeStrengthLock == null);
+        Tab.SetText(VibrateStrengthValueControl, ShakeStrengthLock == null ? ShakeStrength + "%" : ShakeStrength + "% (locked)");
         Tab.SetValue("m_cameraLooseStep", State.CameraLooseStep);
         Tab.SetValue("m_cameraFovStep", FovStep);
     }
 
     /// <summary>@0x141248c40; the fov step goes back by SetCameraFovStep @0x14125b720. Port extension: reads m_vibrateStrength
-    /// (0% -> vibrateEffect off, &gt;0% -> on and remembered) when present, else falls back to m_enableVibrateEffect.</summary>
+    /// (0% -> vibrateEffect off, &gt;0% -> on and remembered) when present and unlocked, else falls back to m_enableVibrateEffect.</summary>
     public override void ReadControls()
     {
         if (Tab.IsSelected("m_enableBgTransparency") is bool t) State.BgTransparency = t;
-        if (Tab.GetValue(VibrateStrengthControl) is float s)
+        if (ShakeStrengthLock == null)
         {
-            int pct = CameraOptions.ClampVibrateStrength((int)MathF.Round(s));
-            ShakeStrength = pct;
-            State.VibrateEffect = pct > 0;
-            if (pct > 0) LastNonZeroStrength = pct;
-        }
-        else if (Tab.IsSelected("m_enableVibrateEffect") is bool v)
-        {
-            SetVibrateEnabled(v);
+            if (Tab.GetValue(VibrateStrengthControl) is float s)
+            {
+                int pct = CameraOptions.ClampVibrateStrength((int)MathF.Round(s));
+                ShakeStrength = pct;
+                State.VibrateEffect = pct > 0;
+                if (pct > 0) LastNonZeroStrength = pct;
+            }
+            else if (Tab.IsSelected("m_enableVibrateEffect") is bool v)
+            {
+                SetVibrateEnabled(v);
+            }
         }
         if (Tab.GetValue("m_cameraLooseStep") is float l) State.CameraLooseStep = (int)l;
         if (Tab.GetValue("m_cameraFovStep") is float f)
@@ -905,18 +915,26 @@ public sealed class CameraOptionPage : OptionPage
     }
 
     /// <summary>@0x141248f10: stored, then the camera follows. Writes vibrateEffect=ShakeStrength&gt;0 to GameOption.Camera and
-    /// persists non-zero strength to user://settings.cfg when changed.</summary>
+    /// persists non-zero strength to user://settings.cfg when changed and unlocked.</summary>
     public override void Save()
     {
         base.Save();
-        State.VibrateEffect = ShakeStrength > 0;
-        if (ShakeStrength > 0) LastNonZeroStrength = ShakeStrength;
-        bool strengthChanged = ShakeStrength != savedShakeStrength || State.VibrateEffect != Host.Options.CameraOption.VibrateEffect;
-        Host.Options.CameraOption = State.Clone();
-        if (strengthChanged)
+        if (ShakeStrengthLock == null)
         {
-            Host.SaveCameraShakeStrength(ShakeStrength, LastNonZeroStrength);
-            savedShakeStrength = ShakeStrength;
+            State.VibrateEffect = ShakeStrength > 0;
+            if (ShakeStrength > 0) LastNonZeroStrength = ShakeStrength;
+            bool strengthChanged = ShakeStrength != savedShakeStrength || State.VibrateEffect != Host.Options.CameraOption.VibrateEffect;
+            Host.Options.CameraOption = State.Clone();
+            if (strengthChanged)
+            {
+                Host.SaveCameraShakeStrength(ShakeStrength, LastNonZeroStrength);
+                savedShakeStrength = ShakeStrength;
+            }
+        }
+        else
+        {
+            State.VibrateEffect = Host.Options.CameraOption.VibrateEffect;
+            Host.Options.CameraOption = State.Clone();
         }
         Host.ApplyCamera(State);
     }
@@ -925,10 +943,18 @@ public sealed class CameraOptionPage : OptionPage
     public override void ResetToDefaults()
     {
         base.ResetToDefaults();
+        bool keptVibrate = State.VibrateEffect;
         State = new GameOption.Camera();
         State.Load(Host.DefaultGameDocument ?? new System.Xml.Linq.XDocument());
-        LastNonZeroStrength = CameraOptions.DefaultVibrateStrength;
-        ShakeStrength = State.VibrateEffect ? CameraOptions.DefaultVibrateStrength : 0;
+        if (ShakeStrengthLock == null)
+        {
+            LastNonZeroStrength = CameraOptions.DefaultVibrateStrength;
+            ShakeStrength = State.VibrateEffect ? CameraOptions.DefaultVibrateStrength : 0;
+        }
+        else
+        {
+            State.VibrateEffect = keptVibrate;
+        }
         FillControls();
     }
 

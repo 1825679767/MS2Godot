@@ -227,10 +227,13 @@ public sealed class GameOptionController : UiController, IOptionTab
 
         var camOpt = Dialog?.Host?.Options?.CameraOption;
         int stored = Dialog?.Host?.CameraShakeStrength ?? CameraOptions.DefaultVibrateStrength;
+        string shakeLock = Dialog?.Host?.CameraShakeStrengthLock;
         int initialStrength = CameraOptions.EffectiveVibrateStrength(camOpt?.VibrateEffect ?? true, stored);
 
         AddText("m_vibrateStrengthLabel", "Camera Shake Strength", Rt.ToNumber(Host.Get(labelTemplate, "x")), CameraStrengthLabelY);
-        var valField = AddText(CameraOptionPage.VibrateStrengthValueControl, initialStrength + "%", CameraStrengthValueX, CameraStrengthLabelY);
+        var valField = AddText(CameraOptionPage.VibrateStrengthValueControl,
+            shakeLock == null ? initialStrength + "%" : initialStrength + "% (locked)",
+            CameraStrengthValueX, CameraStrengthLabelY);
 
         if (New(sliderTemplate.Class.Name) is not { } sl) return;
         Host.Set(sl, "name", CameraOptionPage.VibrateStrengthControl);
@@ -244,9 +247,11 @@ public sealed class GameOptionController : UiController, IOptionTab
         Host.Set(sl, "minimum", (double)CameraOptions.MinVibrateStrength);
         Host.Set(sl, "snapInterval", 10.0);
         Host.Set(sl, "value", (double)initialStrength);
+        Host.Set(sl, "enabled", shakeLock == null);
         Host.Set(sl, "tooltiplabelFunction", (Func<object[], object>)(a => $"{(int)Math.Round(Rt.ToNumber(a.ElementAtOrDefault(0)))}%"));
         Host.Invoke(sl, "addEventListener", "valueChange", (Func<object[], object>)(_ =>
         {
+            if (Dialog?.Host?.CameraShakeStrengthLock != null) return null;
             int v = (int)Math.Round(Rt.ToNumber(Host.Get(sl, "value")));
             if (valField != null) Host.Set(valField, "text", v + "%");
             Host.Set(vibrateCheck, "selected", v > 0);

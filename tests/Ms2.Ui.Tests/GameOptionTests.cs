@@ -103,7 +103,9 @@ public class GameOptionTests
         public void PageMessageBox(int id, string tag, OptionPage listener) => Log.Add($"pagebox {id:x} {tag}");
         public void ApplyCamera(GameOption.Camera c) => Log.Add("camera");
         public int ShakeStrength = CameraOptions.DefaultVibrateStrength;
+        public string ShakeStrengthLock;
         public int CameraShakeStrength => ShakeStrength;
+        public string CameraShakeStrengthLock => ShakeStrengthLock;
         public void SaveCameraShakeStrength(int effectivePercent, int lastNonZeroPercent)
         {
             if (effectivePercent > 0) ShakeStrength = lastNonZeroPercent;
@@ -967,6 +969,35 @@ public class GameOptionTests
         host.Dialog.ResetPages(1);
         Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(100f));
         Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("100%"));
+    }
+
+    /// <summary>When MS2_CAMERA_SHAKE_STRENGTH or local.cfg overrides camera shake strength, the Camera tab slider is
+    /// disabled (greyed), and OnSave / ResetPages do not overwrite the stored setting.</summary>
+    [Test]
+    [GameData]
+    public void CameraShakeSliderIsLockedWhenEnvOrLocalCfgOverridesIt()
+    {
+        var (h, host) = Load(1, setup: x =>
+        {
+            x.ShakeStrength = 80;
+            x.ShakeStrengthLock = "Set by the environment (MS2_CAMERA_SHAKE_STRENGTH).";
+        });
+        var c = host.Movie;
+        var sl = h.Invoke(h.Entity, "getTabChild", CameraOptionPage.VibrateStrengthControl, -1);
+        Assert.That(Rt.ToBoolean(h.Get(sl, "enabled")), Is.False, "overridden slider is greyed");
+        Assert.That(c.GetValue(CameraOptionPage.VibrateStrengthControl), Is.EqualTo(80f));
+        Assert.That(c.GetText(CameraOptionPage.VibrateStrengthValueControl), Is.EqualTo("80% (locked)"));
+
+        // Attempting to change and save or reset must not persist or alter the locked strength
+        c.SetValue(CameraOptionPage.VibrateStrengthControl, 20f);
+        host.Log.Clear();
+        Assert.That(host.Dialog.IsNoPageChanged(), Is.True, "locked slider does not mark page dirty");
+        c.OnCallback("OnSave", Array.Empty<object>());
+        Assert.That(host.ShakeStrength, Is.EqualTo(80), "locked strength not overwritten by OnSave");
+        Assert.That(host.Log.Any(l => l.StartsWith("shake ")), Is.False, "SaveCameraShakeStrength not called while locked");
+
+        host.Dialog.ResetPages(1);
+        Assert.That(((CameraOptionPage)host.Dialog.Page(1)).ShakeStrength, Is.EqualTo(80), "Reset leaves locked strength untouched");
     }
 
     [Test]

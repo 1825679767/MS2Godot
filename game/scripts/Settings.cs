@@ -1457,6 +1457,15 @@ public static class Settings
     /// <summary>Clears cached camera shake strength so the next read reloads from user://settings.cfg (used by checks).</summary>
     internal static void ReloadCameraShakeStrength() => cameraShakeStrength = -1;
 
+    /// <summary>Where <see cref="CameraShakeStrength"/> comes from: Environment when MS2_CAMERA_SHAKE_STRENGTH is set,
+    /// LocalCfg when res://local.cfg sets [camera] shake_strength, else Player.</summary>
+    public static Source SourceOfCameraShakeStrength()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("camera", "shake_strength") ? Source.LocalCfg : Source.Player;
+    }
+
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })

@@ -189,6 +189,24 @@ public partial class CameraOptionCheck : Node
               $"ReloadFromDisk: cfg={Settings.CameraShakeStrength} (want 40), live={Net.CameraShakes.Effects.Strength} (want 0.4)");
         Settings.SaveCameraShakeStrength(SetVibrateStrength);
         Net.CameraShakes.SyncOption();
+
+        // MS2_CAMERA_SHAKE_STRENGTH env override locks the Camera tab slider and refuses writes to user://settings.cfg
+        string prevEnv = System.Environment.GetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH");
+        try
+        {
+            System.Environment.SetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH", "80");
+            Settings.ReloadCameraShakeStrength();
+            Check(host.CameraShakeStrengthLock != null && Settings.CameraShakeStrength == 80,
+                  $"env lock: reason='{host.CameraShakeStrengthLock}', value={Settings.CameraShakeStrength}");
+            host.SaveCameraShakeStrength(20, 20);
+            Check(Settings.CameraShakeStrength == 80, $"env lock refused overwrite: cfg={Settings.CameraShakeStrength}");
+        }
+        finally
+        {
+            System.Environment.SetEnvironmentVariable("MS2_CAMERA_SHAKE_STRENGTH", prevEnv);
+            Settings.ReloadCameraShakeStrength();
+            Net.CameraShakes.SyncOption();
+        }
     }
 
     /// <summary>A running lock mode (CameraMgr::ChangeMode(4), camera.cpp:928-944) with its own fov takes the mouse-mode fov

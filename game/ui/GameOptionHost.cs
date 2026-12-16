@@ -354,8 +354,16 @@ public sealed class GameOptionHost : IGameOptionDialogHost
 
     public int CameraShakeStrength => Settings.CameraShakeStrength;
 
+    public string CameraShakeStrengthLock => Settings.SourceOfCameraShakeStrength() switch
+    {
+        Settings.Source.Environment => "Set by the environment (MS2_CAMERA_SHAKE_STRENGTH).",
+        Settings.Source.LocalCfg => "Set in local.cfg.",
+        _ => null,
+    };
+
     public void SaveCameraShakeStrength(int effectivePercent, int lastNonZeroPercent)
     {
+        if (Settings.SourceOfCameraShakeStrength() != Settings.Source.Player) return;
         if (effectivePercent > 0)
         {
             var err = Settings.SaveCameraShakeStrength(lastNonZeroPercent);
