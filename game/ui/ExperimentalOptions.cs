@@ -73,11 +73,14 @@ public sealed class ExperimentalOptions : IExperimentalStore
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
+    static bool IsCombatKey(string key) => key is "boss_hp_format";
 
     public string Lock(string key)
     {
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
+        if (IsCombatKey(key))
+            return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
             return Settings.SourceOfReadability(key) switch
@@ -103,6 +106,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
 
     public int GetChoice(string key) => key switch
     {
+        "boss_hp_format" => (int)Settings.BossHpFormat,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -112,9 +116,18 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
+        bool combatChanged = false;
         foreach (var (key, index) in values)
         {
-            if (key == "damage_text_scale")
+            if (key == "boss_hp_format")
+            {
+                var fmt = CombatNumberOptions.BossHpFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.BossHpFormatName(fmt));
+                Settings.BossHpFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.BossHpFormatName(fmt)}");
+            }
+            else if (key == "damage_text_scale")
             {
                 int step = ReadabilityOptions.DamageTextScaleFromIndex(index);
                 cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
@@ -132,6 +145,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without

@@ -1,0 +1,124 @@
+using System.Collections.Generic;
+using System.Linq;
+using Ms2.Formats.Options;
+using NUnit.Framework;
+
+namespace Ms2.Formats.Tests;
+
+/// <summary>
+/// Unit tests for <see cref="CombatNumberOptions"/> and its Experimental Combat option wiring:
+/// boss HP formatting across 3/7/10/13-digit magnitudes, 0% / 0.1% / 99.9% / 100% percentage boundary clamping,
+/// compact unit promotion, locale separators, and config parse/save round-tripping.
+/// </summary>
+public class CombatNumberOptionsTests
+{
+    [Test]
+    public void UpperHpCompactFormatCoversAllMagnitudesAndPromotions()
+    {
+        // 3-digit & 4-6 digit: exact with thousands separators
+        Assert.That(CombatNumberOptions.FormatUpperHp(800, 1000, BossHpFormat.CompactPercent), Is.EqualTo("800 (80.0%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(4500, 9000, BossHpFormat.CompactPercent), Is.EqualTo("4,500 (50.0%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(999_999, 1_000_000, BossHpFormat.CompactPercent), Is.EqualTo("999,999 (99.9%)"));
+
+        // 7-9 digit (M): 2 decimals under 10M, 1 decimal at 10M+
+        Assert.That(CombatNumberOptions.FormatUpperHp(1_250_000, 2_000_000, BossHpFormat.CompactPercent), Is.EqualTo("1.25M (62.5%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(142_800_000, 236_400_000, BossHpFormat.CompactPercent), Is.EqualTo("142.8M (60.4%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(9_996_000, 10_000_000, BossHpFormat.CompactPercent), Is.EqualTo("10.0M (99.9%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(999_960_000, 1_000_000_000, BossHpFormat.CompactPercent), Is.EqualTo("1.00B (99.9%)"));
+
+        // 10-12 digit (B): Black Bean 12-digit HP
+        Assert.That(CombatNumberOptions.FormatUpperHp(5_160_000_000, 10_000_000_000, BossHpFormat.CompactPercent), Is.EqualTo("5.16B (51.6%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(510_053_875_647, 510_564_440_087, BossHpFormat.CompactPercent), Is.EqualTo("510.1B (99.9%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(999_960_000_000, 1_000_000_000_000, BossHpFormat.CompactPercent), Is.EqualTo("1.00T (99.9%)"));
+
+        // 13-digit (T): Blue Rook 13-digit HP
+        Assert.That(CombatNumberOptions.FormatUpperHp(5_161_260_047_113, 5_161_260_047_113, BossHpFormat.CompactPercent), Is.EqualTo("5.16T (100%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(12_340_000_000_000, 20_000_000_000_000, BossHpFormat.CompactPercent), Is.EqualTo("12.3T (61.7%)"));
+    }
+
+    [Test]
+    public void UpperHpCommasAndRawFormatsMatchSpec()
+    {
+        Assert.That(CombatNumberOptions.FormatUpperHp(510_053_875_647, 510_564_440_087, BossHpFormat.CommasPercent),
+            Is.EqualTo("510,053,875,647 (99.9%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(5_161_260_047_113, 5_161_260_047_113, BossHpFormat.CommasPercent),
+            Is.EqualTo("5,161,260,047,113 (100%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(510_053_875_647, 510_564_440_087, BossHpFormat.Raw),
+            Is.EqualTo("510053875647"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(5_161_260_047_113, 5_161_260_047_113, BossHpFormat.Raw),
+            Is.EqualTo("5161260047113"));
+    }
+
+    [Test]
+    public void PercentageRoundingClampsLivingAndDamagedBoundaries()
+    {
+        // Dead / zero -> 0%
+        Assert.That(CombatNumberOptions.FormatHpPercent(0, 1000), Is.EqualTo("0%"));
+        Assert.That(CombatNumberOptions.FormatHpPercent(-5, 1000), Is.EqualTo("0%"));
+        // Living boss with 1 HP left out of 510B must never round down to 0%
+        Assert.That(CombatNumberOptions.FormatHpPercent(1, 510_053_875_647), Is.EqualTo("0.1%"));
+        Assert.That(CombatNumberOptions.FormatHpPercent(1, 10_000), Is.EqualTo("0.1%"));
+        // Damaged boss missing 1 HP out of 510B must never round up to 100%
+        Assert.That(CombatNumberOptions.FormatHpPercent(510_053_875_646, 510_053_875_647), Is.EqualTo("99.9%"));
+        Assert.That(CombatNumberOptions.FormatHpPercent(9_999, 10_000), Is.EqualTo("99.9%"));
+        // Full / overfull -> 100%
+        Assert.That(CombatNumberOptions.FormatHpPercent(510_053_875_647, 510_053_875_647), Is.EqualTo("100%"));
+        Assert.That(CombatNumberOptions.FormatHpPercent(1200, 1000), Is.EqualTo("100%"));
+        // Zero max or showPercent false omits percentage cleanly
+        Assert.That(CombatNumberOptions.FormatUpperHp(142_800_000, 0, BossHpFormat.CompactPercent), Is.EqualTo("142.8M"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(142_800_000, 500_000_000, BossHpFormat.CompactPercent, showPercent: false), Is.EqualTo("142.8M"));
+    }
+
+    [Test]
+    public void LocaleSeparatorsAreAppliedWhenProvided()
+    {
+        // German/Portuguese style: '.' thousands, ',' decimal
+        Assert.That(CombatNumberOptions.FormatUpperHp(510_053_875_647, 510_564_440_087, BossHpFormat.CompactPercent, true, ".", ","),
+            Is.EqualTo("510,1B (99,9%)"));
+        Assert.That(CombatNumberOptions.FormatUpperHp(510_053_875_647, 510_564_440_087, BossHpFormat.CommasPercent, true, ".", ","),
+            Is.EqualTo("510.053.875.647 (99,9%)"));
+    }
+
+    [Test]
+    public void ParseAndIndexRoundTripsAllBossHpFormats()
+    {
+        foreach (BossHpFormat fmt in new[] { BossHpFormat.CompactPercent, BossHpFormat.CommasPercent, BossHpFormat.Raw })
+        {
+            string name = CombatNumberOptions.BossHpFormatName(fmt);
+            Assert.That(CombatNumberOptions.ParseBossHpFormat(name, out bool known), Is.EqualTo(fmt));
+            Assert.That(known, Is.True);
+            Assert.That(CombatNumberOptions.BossHpFormatFromIndex((int)fmt), Is.EqualTo(fmt));
+        }
+        Assert.That(CombatNumberOptions.ParseBossHpFormat("", out bool emptyKnown), Is.EqualTo(BossHpFormat.CompactPercent));
+        Assert.That(emptyKnown, Is.True);
+        Assert.That(CombatNumberOptions.ParseBossHpFormat("bogus", out bool badKnown), Is.EqualTo(BossHpFormat.CompactPercent));
+        Assert.That(badKnown, Is.False);
+        Assert.That(CombatNumberOptions.BossHpFormatFromIndex(-1), Is.EqualTo(BossHpFormat.CompactPercent));
+        Assert.That(CombatNumberOptions.BossHpFormatFromIndex(99), Is.EqualTo(BossHpFormat.CompactPercent));
+    }
+
+    sealed class FakeStore : IExperimentalStore
+    {
+        public readonly Dictionary<string, int> Choices = new();
+        public readonly List<string> Saved = new();
+        public bool Get(string key) => false;
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values) { }
+        public int GetChoice(string key) => Choices.GetValueOrDefault(key);
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var (k, v) in values) { Choices[k] = v; Saved.Add($"{k}={v}"); }
+        }
+    }
+
+    [Test]
+    public void ExperimentalOptionPageHasCombatSectionWithBossHpFormat()
+    {
+        var store = new FakeStore();
+        var page = new ExperimentalOptionPage(store);
+        Assert.That(ExperimentalOptionPage.Choices.Any(c => c.Key == "boss_hp_format"), Is.True);
+        Assert.That(page.Rows.Any(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.True);
+        Assert.That(page.Rows.Count(r => r.Kind == OwnRowKind.Header && r.Text == "Combat"), Is.EqualTo(1), "single unified Combat group");
+        Assert.That(page.ChoiceValue("boss_hp_format"), Is.EqualTo(0), "index 0 = Compact + % default-on");
+    }
+}

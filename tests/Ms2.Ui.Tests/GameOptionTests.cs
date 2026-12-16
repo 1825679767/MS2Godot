@@ -372,6 +372,12 @@ public class GameOptionTests
         host.Movie.SetSelectedIndex("m_colourBlind", 2);
         host.Movie.OnCallback("OnSave", Array.Empty<object>());
         Assert.That(page.ChoiceValue("colour_blind"), Is.EqualTo(2));
+        // Combat section dropdowns fit their note on one line and default to index 0
+        var bossFmt = h.Invoke(h.Entity, "getTabChild", "m_bossHpFormat", -1);
+        Assert.That(Rt.IsNullish(bossFmt), Is.False, "m_bossHpFormat dropdown present");
+        var bossFmtNote = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName("m_bossHpFormat"), -1);
+        Assert.That(Rt.ToNumber(h.Get(bossFmtNote, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(bossFmtNote, "width")) - 4), "m_bossHpFormat note fits");
+        Assert.That(host.Movie.GetSelectedIndex("m_bossHpFormat"), Is.EqualTo(0), "m_bossHpFormat defaults to index 0 (Compact + %)");
         Assert.That(h.RT.Errors, Is.Empty);
     }
 

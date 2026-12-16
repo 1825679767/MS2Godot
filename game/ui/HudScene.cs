@@ -436,6 +436,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.FileLogger?.Dispose();
         ChatLog.FileLogger = null;
         Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -1193,12 +1194,17 @@ public partial class HudScene : Node, IUiStageHost
         {
             DisplayHpValue = GameOptions.Current?.StatusOption?.DisplayMonsterGaugeValue ?? true,
             BuffFilter = GameOptions.Current?.StatusOption?.DisplayOnlyMyEffectToMonster ?? false,
+            HpFormat = Settings.BossHpFormat,
             TickMs = () => (uint)Time.GetTicksMsec(),
         };
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
+        Settings.CombatOptionsChanged += ApplyCombatOptions;
         if (Ms2Godot.Net.LiveSession.Instance is { } live) live.TargetBar = TargetBar;   // the field's npcs and players feed it
         targetBar = new MovieDialog(assets, TargetBar, NewModel(), ScreenMode.PixelSize(GetWindow()));
         ui.AddChild(targetBar);
     }
+
+    void ApplyCombatOptions() => TargetBar?.SetHpFormat(Settings.BossHpFormat);
 
     /// <summary>
     /// The kill counter (UIKillCount 0x4e51, uikillcount.cpp), run by its movie; the own PC's hit records feed it through the
@@ -2499,6 +2505,7 @@ public partial class HudScene : Node, IUiStageHost
         EnsureChatFileLogger();
         ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
         Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.CombatOptionsChanged -= ApplyCombatOptions;
         Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)
         {

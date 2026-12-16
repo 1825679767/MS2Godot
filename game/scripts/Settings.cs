@@ -594,4 +594,47 @@ public static class Settings
         }
         return otherwise;
     }
+
+    static string CfgSectionText(string section, string key)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).AsString();
+        }
+        return null;
+    }
+
+    // ---- [combat] feel & readability options (stored in user://settings.cfg under [combat]) -------------------------
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD/combat components apply it immediately.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    /// <summary>Upper target HP bar format ([combat] boss_hp_format: "compact_percent" default, "commas_percent", or "raw").</summary>
+    public static Ms2.Formats.Options.BossHpFormat BossHpFormat
+    {
+        get => bossHpFormat ??= ParseBossHpFormat(CfgSectionText("combat", "boss_hp_format"));
+        set => bossHpFormat = value;
+    }
+    static Ms2.Formats.Options.BossHpFormat? bossHpFormat;
+    internal static Ms2.Formats.Options.BossHpFormat ParseBossHpFormat(string v)
+    {
+        var f = Ms2.Formats.Options.CombatNumberOptions.ParseBossHpFormat(v, out var known);
+        return known ? f : Unknown("boss_hp_format", v, "compact_percent, commas_percent or raw", "compact_percent", f);
+    }
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>Clears cached [combat] values so the next read reloads from user://settings.cfg (used by reload checks).</summary>
+    internal static void ReloadCombatOptions()
+    {
+        bossHpFormat = null;
+    }
 }

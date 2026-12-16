@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Options;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+/// <summary>
+/// P2 boss HP bar readability on the real <c>uiupperhpbar</c> movie across both KMS and GMS2 data:
+/// default-on compact + % formatting for 12- and 13-digit raid bosses (Black Bean, Blue Rook), live switching to
+/// Commas + % and back to Raw (Original), non-clipping <c>m_hp</c> width adjustment, Experimental option note width,
+/// and zero allocation while idle.
+/// </summary>
+[DataFixture]
+public class UpperHpBarFormatTests
+{
+    static string HpTextOf(UiHost h, object clip) =>
+        Rt.ToString(h.Get(h.Get(clip, "m_gauge"), "m_hp") is { } f ? h.Get(f, "text") : null);
+
+    static (double TextW, double FieldW) HpWidthsOf(UiHost h, object clip)
+    {
+        var f = h.Get(h.Get(clip, "m_gauge"), "m_hp");
+        return (Rt.ToNumber(h.Get(f, "textWidth")), Rt.ToNumber(h.Get(f, "width")));
+    }
+
+    [Test, GameData]
+    public void BossHpBarDefaultsToCompactPercent()
+    {
+        const int self = 1, bossId = 100;
+        var c = new UpperHpBarController { LocalTargetId = self };
+        var h = HudTests.Load(c, HudTests.Model());
+        var boss = c.Track(bossId);
+        boss.IsNpc = true; boss.NpcId = 23000101; boss.NpcClass = 4; boss.IsBoss = true;
+        boss.Name = "Black Bean"; boss.Level = 70;
+        boss.MaxHp = 510_564_440_087; boss.PrevHp = boss.MaxHp; boss.Hp = 510_053_875_647;
+
+        c.Damaged(bossId, self, self);
+        Assert.That(h.RT.Errors, Is.Empty);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("510.1B (99.9%)"), "default-on Compact + %");
+        var (twCompact, fwCompact) = HpWidthsOf(h, c.ShownClip);
+        TestContext.Progress.WriteLine($"{DataSets.Name} Black Bean compact: textWidth={twCompact:0.#} width={fwCompact:0.#}");
+        Assert.That(twCompact, Is.LessThanOrEqualTo(fwCompact), "compact text must not clip m_hp");
+    }
+
+    [Test, GameData]
+    public void BossHpBarSwitchesLiveBetweenFormatsWithoutClippingAndZeroIdleAlloc()
+    {
+        const int self = 1, bossId = 100;
+        var c = new UpperHpBarController { LocalTargetId = self };
+        var h = HudTests.Load(c, HudTests.Model());
+        var boss = c.Track(bossId);
+        boss.IsNpc = true; boss.NpcId = 23000400; boss.NpcClass = 4; boss.IsBoss = true;
+        boss.Name = "Blue Rook"; boss.Level = 70;
+        boss.MaxHp = 5_161_260_047_113; boss.PrevHp = boss.MaxHp; boss.Hp = 5_161_260_047_113;
+
+        c.Damaged(bossId, self, self);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("5.16T (100%)"));
+        var (_, fwBase) = HpWidthsOf(h, c.ShownClip);
+
+        // Switch live to Commas + % on a 13-digit boss (Blue Rook)
+        c.SetHpFormat(BossHpFormat.CommasPercent);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("5,161,260,047,113 (100%)"));
+        var (twCommas, fwCommas) = HpWidthsOf(h, c.ShownClip);
+        TestContext.Progress.WriteLine($"{DataSets.Name} Blue Rook commas: textWidth={twCommas:0.#} width={fwCommas:0.#}");
+        Assert.That(twCommas, Is.LessThanOrEqualTo(fwCommas), "widened m_hp must fit 13-digit Commas + % without clipping");
+
+        // Switch live back to Raw (Original): matches GetHpBarValues (@0x141b4a150)
+        c.SetHpFormat(BossHpFormat.Raw);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("5161260047113"));
+        var (twRaw, fwRaw) = HpWidthsOf(h, c.ShownClip);
+        Assert.That(fwRaw, Is.EqualTo(fwBase).Within(0.5), "switching back restores base m_hp width");
+        Assert.That(twRaw, Is.LessThanOrEqualTo(fwRaw));
+
+        // Zero per-frame allocation while HP holds under CompactPercent
+        c.SetHpFormat(BossHpFormat.CompactPercent);
+        c.Process();
+        long used = Alloc.Least(() => { for (int i = 0; i < 400; i++) c.Process(); });
+        Assert.That(used, Is.EqualTo(0), "formatted boss bar allocates 0 bytes while idle");
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
+    [Test, GameData]
+    public void Tag5AccumOverPhaseOmitsPercentageAndShieldPhaseShowsIt()
+    {
+        const int self = 1, bossId = 101;
+        var c = new UpperHpBarController { LocalTargetId = self };
+        var h = HudTests.Load(c, HudTests.Model());
+        var boss = c.Track(bossId);
+        boss.IsNpc = true; boss.NpcId = 21000001; boss.NpcClass = 4; boss.IsBoss = true; boss.Tag5 = true;
+        boss.Name = "AccumBoss"; boss.Level = 50;
+        boss.Hp = 10_000_000; boss.MaxHp = 10_000_000; boss.PrevHp = 10_000_000;
+        boss.AccumDamage = 2_500_000;   // shield left: 7.5M of 10M (75.0%)
+
+        c.Damaged(bossId, self, self);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("7.50M (75.0%)"));
+
+        // Past first bar: unbounded cumulative damage over unit -> formatted compact without %
+        boss.AccumDamage = 152_800_000; // over = 142.8M
+        c.Process();
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("142.8M"));
+
+        c.SetHpFormat(BossHpFormat.Raw);
+        Assert.That(HpTextOf(h, c.ShownClip), Is.EqualTo("142800000"));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+}
