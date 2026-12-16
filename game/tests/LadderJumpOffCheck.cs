@@ -44,7 +44,7 @@ public partial class LadderJumpOffCheck : Node3D
     MethodInfo step, take, takeRope;
     string[] fields;   // xblocks
     bool all;
-    int fieldIndex, wait, total, offTotal, built;
+    int fieldIndex, wait, total, offTotal, built, missing;
     Node3D world;
     FieldMap map;
     FlatLibrary flats;
@@ -95,6 +95,8 @@ public partial class LadderJumpOffCheck : Node3D
             if (--wait > 0) return;
             Jumps(fields[fieldIndex]);
         }
+        // "all": a field the index lists whose xblock the data does not have (some GMS2 ones) is counted, not failed
+        catch (System.IO.FileNotFoundException e) when (all && world == null && e.Message.Contains(".xblock not in")) { missing++; }
         catch (Exception e) { fails.Add($"{fields[Math.Min(fieldIndex, fields.Length - 1)]}: {e.InnerException ?? e}"); }
         if (world != null) { RemoveChild(world); world.QueueFree(); world = null; }
         fieldIndex++;
@@ -104,7 +106,7 @@ public partial class LadderJumpOffCheck : Node3D
     {
         SetProcess(false);
         foreach (var (m, c) in models) GD.Print($"ladder jump off: model {m}: {c} segments");
-        GD.Print($"ladder jump off: {built} fields, {total} segments, {offTotal} jumps back / aside");
+        GD.Print($"ladder jump off: {built} fields, {total} segments, {offTotal} jumps back / aside{(missing > 0 ? $"; {missing} listed fields with no xblock in the data" : "")}");
         GD.Print($"ladder jump off: {(fails.Count == 0 ? "ok" : "FAIL\n  " + string.Join("\n  ", fails))}");
         GetTree().Quit(fails.Count == 0 ? 0 : 1);
     }
@@ -197,8 +199,9 @@ public partial class LadderJumpOffCheck : Node3D
         return into;
     }
 
-    /// <summary>True when the segment <paramref name="from"/>-<paramref name="to"/> meets a face of one of <paramref name="bodies"/>,
-    /// whatever else lies on it (the other bodies it meets first are excluded and the ray cast again).</summary>
+    /// <summary>True when the segment <paramref name="from"/>-<paramref name="to"/> meets an upright face (a side of the ladder, not
+    /// a segment's bottom or top, which the up pass rises through) of one of <paramref name="bodies"/>, whatever else lies on it
+    /// (the other bodies and faces it meets first are excluded or passed and the ray cast again).</summary>
     static bool Meets(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to, Rid[] bodies)
     {
         if (from.IsEqualApprox(to)) return false;
@@ -210,9 +213,13 @@ public partial class LadderJumpOffCheck : Node3D
             var hit = space.IntersectRay(q);
             if (hit.Count == 0) return false;
             var rid = (Rid)hit["rid"];
-            if (Array.IndexOf(bodies, rid) >= 0) return true;
-            skip.Add(rid);
-            q.Exclude = skip;
+            var at = (Vector3)hit["position"];
+            if (Array.IndexOf(bodies, rid) < 0) { skip.Add(rid); q.Exclude = skip; continue; }
+            if (Mathf.Abs(((Vector3)hit["normal"]).Y) < 0.5f) return true;
+            // a flat face of the stack: on past it
+            var dir = (to - from).Normalized();
+            if ((to - at).Dot(dir) <= 0.01f) return false;
+            q.From = at + dir * 0.01f;
         }
         return false;
     }
