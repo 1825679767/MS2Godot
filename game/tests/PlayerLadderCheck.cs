@@ -419,6 +419,23 @@ public partial class PlayerLadderCheck : Node3D
         pc.Input2 = Vector2.Zero;
         Steps(5);
         CastRefused("climb wall", Player.MoveState.Climb);
+        // the jump off the wall with the up key held goes straight up (StateClimb, state.cpp:1097-1099, as the ladder's
+        // StateLadder::vfunc_8, stateladder.cpp:254-260) and rises along the stacked cubes: the feet hang 28 off the face, the
+        // capsule clear of it, so the stall on a ladder's low rung (GitHub issue #158) has no cube wall form
+        float wallY = pc.GlobalPosition.Y, wallPeak = wallY;
+        pc.Input2 = new Vector2(0, 1);
+        pc.JumpHeld = true;
+        Steps(1);
+        pc.JumpHeld = false;
+        Expect(pc.State == Player.MoveState.Jump, $"climb wall: no jump off with the up key held ({pc.State})");
+        for (int i = 0; i < 400 && pc.State == Player.MoveState.Jump; i++)
+        {
+            Steps(1);
+            wallPeak = Mathf.Max(wallPeak, pc.GlobalPosition.Y);
+        }
+        pc.Input2 = Vector2.Zero;
+        Expect(wallPeak - wallY >= MoveConfig.JumpParam, $"climb wall: the jump off it with the up key held rose {wallPeak - wallY:0.##}, want at least {MoveConfig.JumpParam}");
+        GD.Print($"player ladder: the jump off the climb wall with up held rose {wallPeak - wallY:0.#}");
     }
 
     // the edge cases (MS2 cells of 150): a cube with nothing under it, its top 450 up, and a cube one up at x+1, y-1
