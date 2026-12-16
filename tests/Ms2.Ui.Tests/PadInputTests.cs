@@ -149,6 +149,81 @@ public class PadInputTests
         Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Dx, Is.EqualTo(0), "out of the cursor mode");
     }
 
+    [Test]
+    public void RightStickYScrollsInCursorModeAndKeepsCameraOutsideCursorMode()
+    {
+        var p = Pad();
+        // Outside cursor mode: right stick Y emits no wheel and keeps its gated key read for camera zoom
+        p.Update(true, 0, 0, 0, 0, -127);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(0));
+        Assert.That(p.IsKeyDownGated(PadInput.RightStickUp), Is.True, "camera zoom in stays active outside cursor mode");
+
+        // Enter cursor mode
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Toggled, Is.True);
+
+        // First deflection up: immediate wheel up notch; gated right-stick Y suppressed so 3D camera does not zoom
+        p.Update(true, 0, 0, 0, 0, -127);
+        Assert.That(p.IsKeyDownGated(PadInput.RightStickUp), Is.False, "right stick Y suppressed from camera zoom in cursor mode");
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(1));
+
+        // During initial delay, no extra notch; after delay, repeats at fast cadence
+        int fastTotal = 0;
+        for (int i = 0; i < 60; i++)   // 1 second at 60 fps
+        {
+            p.Update(true, 0, 0, 0, 0, -127);
+            fastTotal += p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel;
+        }
+        Assert.That(fastTotal, Is.InRange(10, 16), "full deflection repeat rate over 1 s after initial delay");
+
+        // Flip direction to down: immediate wheel down notch, then slower repeat at slight deflection
+        p.Update(true, 0, 0, 0, 0, 32);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(-1));
+        int slowTotal = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            p.Update(true, 0, 0, 0, 0, 32);
+            slowTotal += p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel;
+        }
+        Assert.That(-slowTotal, Is.InRange(2, 6), "slight deflection repeats slower than full deflection");
+        Assert.That(-slowTotal, Is.LessThan(fastTotal));
+
+        // Centre resets so re-push emits immediately
+        p.Update(true, 0, 0, 0, 0, 0);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(0));
+        p.Update(true, 0, 0, 0, 0, 127);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(-1));
+
+        // Exit cursor mode: wheel stops and gated right stick Y returns for camera zoom
+        p.Update(true, Bits(Select), 0, 0, 0, 127);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        Assert.That(p.CursorMode, Is.False);
+        p.Update(true, 0, 0, 0, 0, 127);
+        Assert.That(p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select).Wheel, Is.EqualTo(0));
+        Assert.That(p.IsKeyDownGated(PadInput.RightStickDown), Is.True, "camera zoom out restored outside cursor mode");
+    }
+
+    [Test]
+    public void TickCursorWithWheelAllocatesNothing()
+    {
+        var p = Pad();
+        p.Update(true, Bits(Select), 0, 0, 0, 0);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        p.Update(true, 0, 80, -40, 0, -100);
+        p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+        long before = System.GC.GetAllocatedBytesForCurrentThread();
+        int sum = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            p.Update(true, 0, 80, -40, 0, -100);
+            var s = p.TickCursor(0.25f, 0.25f, 1f, LeftStick, RightStick, Select);
+            sum += s.Dx + s.Dy + s.Wheel;
+        }
+        long bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(sum, Is.Not.EqualTo(0));
+        Assert.That(bytes, Is.EqualTo(0), "TickCursor + right-stick wheel must allocate 0 B/frame");
+    }
+
     // cursor mode on, then the left click row's button held: the click's down was posted
     static PadInput PadInCursorModeWithLeftClickHeld()
     {

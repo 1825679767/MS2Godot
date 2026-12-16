@@ -137,7 +137,7 @@ public partial class HudScene
             keys.FindKeyByActionAndPriority(PadInput.LeftClickSetting, 2),
             keys.FindKeyByActionAndPriority(PadInput.RightClickSetting, 2),
             keys.FindKeyByActionAndPriority(PadInput.CursorModeSetting, 2));
-        if (s.Dx == 0 && s.Dy == 0 && !s.LeftDown && !s.LeftUp && !s.RightDown && !s.RightUp) return;
+        if (s.Dx == 0 && s.Dy == 0 && !s.LeftDown && !s.LeftUp && !s.RightDown && !s.RightUp && s.Wheel == 0) return;
         var size = DisplayServer.WindowGetSize();
         var at = MouseInWindow();
         if (s.Dx != 0 || s.Dy != 0)
@@ -147,12 +147,25 @@ public partial class HudScene
         }
         if (s.LeftDown || s.LeftUp) SendPadClick(MouseButton.Left, s.LeftDown, at);     // WM_LBUTTONDOWN / UP
         if (s.RightDown || s.RightUp) SendPadClick(MouseButton.Right, s.RightDown, at); // WM_RBUTTONDOWN / UP
+        if (s.Wheel != 0) SendPadWheel(s.Wheel, at);
     }
 
     static void SendPadClick(MouseButton b, bool down, Vector2 at)
     {
         var mask = !down ? 0 : b == MouseButton.Left ? MouseButtonMask.Left : MouseButtonMask.Right;
         Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = down, Position = at, GlobalPosition = at, ButtonMask = mask });
+    }
+
+    /// <summary>Mouse wheel notches from the right stick Y in cursor mode (improvement over MS2InputService::OnTick @0x140d8a880).</summary>
+    static void SendPadWheel(int wheel, Vector2 at)
+    {
+        var b = wheel > 0 ? MouseButton.WheelUp : MouseButton.WheelDown;
+        int count = System.Math.Abs(wheel);
+        for (int i = 0; i < count; i++)
+        {
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1f, Position = at, GlobalPosition = at });
+            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1f, Position = at, GlobalPosition = at });
+        }
     }
 
     /// <summary>ToggleCursorMode's cursor (ms2inputservice.cpp:635-660): on, the pad's cursor type, locked; off, unlocked, the hand.</summary>

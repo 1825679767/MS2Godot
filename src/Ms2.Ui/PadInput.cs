@@ -27,12 +27,22 @@ public sealed class PadInput
     /// (not in the client's code); this keeps a resting stick from reading as a direction.</summary>
     public const float DeadZone = 0.2f;
 
+    /// <summary>
+    /// Right-stick Y scroll cadence in cursor mode (intentional improvement over MS2InputService::OnTick @0x140d8a880,
+    /// ms2inputservice.cpp:158-200, which emits no mouse wheel): one notch immediately on deflection, then repeats after
+    /// <see cref="ScrollInitialDelay"/> at an interval scaled by stick deflection from <see cref="ScrollSlowInterval"/>
+    /// (just past <see cref="DeadZone"/>) down to <see cref="ScrollFastInterval"/> (full deflection).
+    /// </summary>
+    public const float ScrollInitialDelay = 0.22f, ScrollSlowInterval = 0.22f, ScrollFastInterval = 0.06f;
+
     uint buttons, lastButtons;                       // bit (key - 0x92)
     int lh, lv, rh, rv, lastLh, lastLv, lastRh, lastRv;
     float flipX, flipY;                              // FUN_140d8c550's DAT_143ac30a8 / DAT_143ac30ac
     bool leftDown, rightDown;                        // m_nLeftDown / m_nRightDown
     bool releaseLeft, releaseRight;                  // a held click a Clear let go, its up not given yet
     float cursorRestX, cursorRestY;
+    int scrollDir;                                   // -1 down, +1 up, 0 centred
+    float scrollWait;                                // seconds until next repeat wheel notch
 
     /// <summary>A pad is there (m_spGamePad): with none every key reads up.</summary>
     public bool Present { get; private set; }
@@ -79,6 +89,7 @@ public sealed class PadInput
         LetGoClicks();
         if (!keepCursorMode) CursorMode = false;
         cursorRestX = cursorRestY = 0;
+        scrollDir = 0; scrollWait = 0;
         if (HeldModifier != -1) { int k = HeldModifier; HeldModifier = -1; ModifiedKeySelect?.Invoke(k, false); }
     }
 
@@ -199,6 +210,7 @@ public sealed class PadInput
     public bool IsKeyDownGated(int key, bool allowGroup = false)
     {
         if (!AppActive) return false;
+        if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
         if (IsComboKeyDown(key) == 1) return true;
         if (!allowGroup && IsButton(key))
         {
@@ -220,6 +232,7 @@ public sealed class PadInput
     public bool WasKeyPressedGated(int key)
     {
         if (!AppActive) return false;
+        if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
         if (WasComboKeyPressed(key) == 1) return true;
         if (IsButton(key))
         {
@@ -245,6 +258,7 @@ public sealed class PadInput
     public bool WasKeyReleasedGated(int key)
     {
         if (!AppActive) return false;
+        if (CursorMode && (key == RightStickUp || key == RightStickDown)) return false;
         if (WasComboKeyReleased(key) == 1) return true;
         if (IsButton(key))
             for (int m = GamePadKeys.L1; m <= GamePadKeys.R2; m++)
@@ -308,22 +322,25 @@ public sealed class PadInput
         return true;
     }
 
-    /// <summary>One <see cref="TickCursor"/> step: the cursor's move in pixels and the mouse messages it posts.</summary>
+    /// <summary>One <see cref="TickCursor"/> step: the cursor's move in pixels, mouse clicks, wheel notches and mode toggle.</summary>
     public struct CursorStep
     {
         public int Dx, Dy;
         public bool LeftDown, LeftUp, RightDown, RightUp;   // WM_LBUTTONDOWN 0x201 / UP 0x202, WM_RBUTTONDOWN 0x204 / UP 0x205
+        public int Wheel;                                    // positive = WheelUp notches, negative = WheelDown notches (right stick Y in cursor mode)
         public bool Toggled;                                 // ToggleCursorMode ran: CursorMode is the new mode
     }
 
     /// <summary>
     /// MS2InputService::OnTick's pad part (@0x140d8a880, :153-210). In cursor mode the left stick moves the cursor by
-    /// (int)(H * sensitivityH), (int)(V * sensitivityV) (CWindowService::MoveCursor, relative) and the buttons of the click rows
-    /// post the left / right button down on their press and up on their release at the cursor (PostMouseMove). Then the cursor
-    /// row's button press toggles the mode (ToggleCursorMode @0x140d8bd00). The client steps once per its frame; here a step is
-    /// scaled by <paramref name="frames60"/> (elapsed time in 1/60 s), its fraction carried to the next frame, so the speed does
-    /// not grow with the frame rate. The keys are the rows' pad buttons (<see cref="KeyTable.FindKeyByActionAndPriority"/> with
-    /// priority 2); 0 is none.
+    /// (int)(H * sensitivityH), (int)(V * sensitivityV) (CWindowService::MoveCursor, relative), the buttons of the click rows
+    /// post the left / right button down on their press and up on their release at the cursor (PostMouseMove), and (extending
+    /// the original client) the right stick Y emits mouse wheel notches (<see cref="CursorStep.Wheel"/>) so scrollable UI lists,
+    /// bags, shops, option panes, chat scrollback and world map zoom work without a mouse; outside cursor mode the right stick
+    /// keeps its camera zoom bindings unchanged. Then the cursor row's button press toggles the mode (ToggleCursorMode
+    /// @0x140d8bd00). The client steps once per its frame; here a step is scaled by <paramref name="frames60"/> (elapsed time in
+    /// 1/60 s), its fraction carried to the next frame, so the speed does not grow with the frame rate. The keys are the rows'
+    /// pad buttons (<see cref="KeyTable.FindKeyByActionAndPriority"/> with priority 2); 0 is none.
     /// </summary>
     public CursorStep TickCursor(float sensitivityH, float sensitivityV, float frames60, int leftKey, int rightKey, int modeKey)
     {
@@ -339,13 +356,41 @@ public sealed class PadInput
             else if (IsButton(leftKey) && WasKeyPressed(leftKey)) { s.LeftDown = true; leftDown = true; }
             if (rightDown) { if (WasKeyReleased(rightKey) && IsButton(rightKey)) { s.RightUp = true; rightDown = false; } }
             else if (IsButton(rightKey) && WasKeyPressed(rightKey)) { s.RightDown = true; rightDown = true; }
+            s.Wheel = TickCursorWheel(frames60 / 60f);
         }
         if (IsButton(modeKey) && WasKeyPressed(modeKey))
         {
             CursorMode = !CursorMode;
             cursorRestX = cursorRestY = 0;
+            scrollDir = 0; scrollWait = 0;
             s.Toggled = true;
         }
         return s;
+    }
+
+    int TickCursorWheel(float dt)
+    {
+        if (rv == 0) { scrollDir = 0; scrollWait = 0; return 0; }
+        int dir = rv < 0 ? 1 : -1;
+        if (dir != scrollDir)
+        {
+            scrollDir = dir;
+            scrollWait = ScrollInitialDelay;
+            return dir;
+        }
+        if (dt <= 0f) return 0;
+        scrollWait -= dt;
+        if (scrollWait > 0f) return 0;
+        float mag = Math.Abs(rv) / 127f;
+        float t = Math.Clamp((mag - DeadZone) / (1f - DeadZone), 0f, 1f);
+        float interval = ScrollSlowInterval + (ScrollFastInterval - ScrollSlowInterval) * t;
+        int notches = 0;
+        while (scrollWait <= 0f && notches < 4)
+        {
+            notches++;
+            scrollWait += interval;
+        }
+        if (scrollWait < 0f) scrollWait = 0f;
+        return dir * notches;
     }
 }
