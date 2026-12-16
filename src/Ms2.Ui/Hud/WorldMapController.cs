@@ -41,6 +41,11 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public ICollection<uint> FoundTaxis = Array.Empty<uint>();
     /// <summary>CQuestManager IsQuestRewarded (a tile with a quest shows once it is rewarded, MapTile::FUN_141b94b90).</summary>
     public Func<uint, bool> QuestRewarded = _ => false;
+    /// <summary>The <see cref="QuestRewarded"/> hook over a quest book read at each call (the session's may change): CQuestManager
+    /// IsQuestRewarded, a quest whose state is <see cref="QuestStateValue.Completed"/> (2, set by the quest packet's Complete mode
+    /// that rewards it); a missing book or quest is not rewarded.</summary>
+    public static Func<uint, bool> QuestRewardedIn(Func<QuestBook> book) =>
+        id => book()?.Get((int)id)?.State == (int)QuestStateValue.Completed;
     /// <summary>DungeonRoomTable: false when the tile's dungeon room is closed today (MapTile::FUN_141b94b90).</summary>
     public Func<uint, bool> DungeonOpenToday = _ => true;
     /// <summary>CFieldMetaTable FUN_1406fc620: a boss's guaranteed spawn time (the LegionBattle rows,
