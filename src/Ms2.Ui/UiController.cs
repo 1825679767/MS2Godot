@@ -13,7 +13,11 @@ public abstract class UiController
     /// <summary>The guide's wrapper of this dialog (<see cref="Guide.GuideControllerDialog.Of"/>), made once.</summary>
     internal Guide.GuideControllerDialog GuideDialog;
     public UiModel Model => Host.Model;
+    protected bool IsStreamerMode => Host?.Model?.IsStreamerMode == true;
     protected PlayerState Pc => Host.Model.Player;
+
+    /// <summary>Called when Streamer Mode toggles so any open controller can re-render redacted text live.</summary>
+    public virtual void OnStreamerModeChanged() { }
 
     /// <summary>The movie file name without extension ("UI" + GetTypeName(), lower case).</summary>
     public abstract string Movie { get; }
@@ -151,6 +155,10 @@ public abstract class UiController
     /// so do the field Esc's open-dialog test and CloseAllDialogs (FUN_141274df0, CUIService::IsDialogClosable,
     /// uiservice.cpp:1001). The ctors that set it override this.</summary>
     public virtual bool NotClosable => false;
+
+    /// <summary>True for full-screen movies (loading screen, screen masks, cut-scene overlays) that must always span the
+    /// entire viewport even when an ultrawide HUD horizontal safe-zone is active.</summary>
+    public virtual bool FullViewportOverlay => false;
 
     /// <summary>UIDialog IsFlagSet(2): <c>CloseClosableDialogs</c> skips the dialog (uiservice.cpp:1503). Only UIDPSDialog's ctor sets it
     /// (uidpsdialog.cpp:66), so every other dialog is closed by the leave of the game scene.</summary>

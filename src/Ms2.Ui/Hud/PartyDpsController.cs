@@ -43,6 +43,11 @@ public class PartyDpsController : UiController
     /// <summary>The close has started (the close tween may still run): the frame update asks for it once.</summary>
     public bool Closing { get; private set; }
 
+    /// <summary>Opt-in QoL flag: persist open/closed state and display mode in PartyDPSDialog.xml / ChaosDPSDialog.xml across
+    /// relog (default false keeps original behaviour, uipartydialog.cpp / uichaosdpsdialog.cpp).</summary>
+    public bool RememberState;
+    bool savedOpen = true;
+
     /// <summary>m_nMode: the meter shown, 0..6 (the record manager's value text types).</summary>
     public int Mode { get; private set; }
     /// <summary>The last ranking, for checks.</summary>
@@ -97,6 +102,18 @@ public class PartyDpsController : UiController
         };
     }
 
+    protected override void LoadSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        Mode = UtilityPanelState.ReadMode(s, 7, Mode);
+    }
+
+    protected override void SaveSettings(DialogSettings s)
+    {
+        if (!RememberState) return;
+        UtilityPanelState.WritePanel(s, savedOpen, Mode);
+    }
+
     /// <summary>
     /// OnLoadComplete (@0x141a7bc10): UIDialog's, the 100 ms timer armed, the party group started unless it runs, then the
     /// title (<see cref="OnTextToggle"/>) and the ranking.
@@ -106,6 +123,8 @@ public class PartyDpsController : UiController
         base.OnLoadComplete();
         lastTick = null;
         Closing = false;
+        savedOpen = true;
+        if (RememberState) SaveTransform();
         records.StartGroupIfInactive(GroupId);
         OnTextToggle();
         RebuildRanking();
@@ -130,6 +149,7 @@ public class PartyDpsController : UiController
     public override bool OnCallbackBeforeDialog(string name, object[] args)
     {
         if (!string.Equals(name, "OnCloseDialog", StringComparison.OrdinalIgnoreCase)) return false;
+        savedOpen = false;
         OnCloseDialogOption();
         records.StopGroup(GroupId);
         Closing = true;
@@ -146,6 +166,7 @@ public class PartyDpsController : UiController
     public void CloseKeepingTheGroup()
     {
         if (IsClosed || Closing) return;
+        savedOpen = false;
         Closing = true;
         Close();
     }
@@ -161,6 +182,7 @@ public class PartyDpsController : UiController
             Mode++;
             if (Mode >= 7) Mode = 0;
             OnTextToggle();
+            if (RememberState) SaveTransform();
             return true;
         }
         return false;
@@ -213,8 +235,11 @@ public class PartyDpsController : UiController
 
     /// <summary>FillMeterRow (@0x141a7b1a0): the row object, rank, level, job, name, meter value and text.</summary>
     AsObject Row(PartyMember m, int rank) => Host.Obj(
-        ("rank", (uint)rank), ("level", (int)m.User.Level), ("job", m.User.Job), ("name", m.User.Name ?? ""),
+        ("rank", (uint)rank), ("level", (int)m.User.Level), ("job", m.User.Job),
+        ("name", Ms2.Formats.Options.StreamerMode.PlayerName(m.User.Name, m.CharacterId == SelfCharacterId(), IsStreamerMode)),
         ("meterValue", MeterValue(m.CharacterId, Mode)), ("meterText", MeterText(records, GroupId, m.CharacterId, Mode)));
+
+    public override void OnStreamerModeChanged() => RebuildRanking();
 
     /// <summary>
     /// RebuildRanking (@0x141a7b540, client/ms2/uipartydialog.cpp:1287): setTime of the elapsed time; with members, the

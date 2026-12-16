@@ -106,7 +106,7 @@ public partial class MessageBoxLayer : CanvasLayer
         // UIMessageBox::vfunc_13 @0x1419f7560 (uimessagebox.cpp:435) returns 0 with no box shown (FUN_1419f8270: m_count == 0),
         // and the typed characters (WM_CHAR, gfxmovieeventhandler.cpp:257) go to the focused field of the scene's dialog: the
         // idle layer, the root's last child, lets every key by
-        view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+        view = movie.View;
         if (view != null) view.TakesKeys = () => Shown;
         MessageBoxQueue.Layer = controller;
     }
@@ -190,7 +190,7 @@ public partial class MessageBoxLayer : CanvasLayer
         if (root == null) return;
         bannerAdvertisingMovie = new MovieDialog(layerAssets, bannerAdvertising, layerModel, ScreenMode.PixelSize(root));
         AddChild(bannerAdvertisingMovie);
-        bannerAdvertisingView = FindAs3View(bannerAdvertisingMovie);
+        bannerAdvertisingView = bannerAdvertisingMovie.View;
     }
 
     void CloseBannerAdvertisingMovie()
@@ -200,14 +200,6 @@ public partial class MessageBoxLayer : CanvasLayer
         bannerAdvertisingMovie.Host.Unload();
         bannerAdvertisingMovie.QueueFree();
         bannerAdvertisingMovie = null;
-    }
-
-    static As3View FindAs3View(Node parent)
-    {
-        int count = parent.GetChildCount();
-        for (int i = 0; i < count; i++)
-            if (parent.GetChild(i) is As3View v) return v;
-        return null;
     }
 
     /// <summary>The layer's movie (CUIService's one message box movie), while it is made.</summary>

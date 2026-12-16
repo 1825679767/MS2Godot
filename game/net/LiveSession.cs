@@ -1426,7 +1426,7 @@ public partial class LiveSession : Node
         Send = packet => { if (game != null) Send(packet); },
         Common = key => Ms2.Ui.Hud.MessageBoxData.CommonByKey(key) ?? "",
         ServerTime = () => ServerTime,
-        FindPlayer = id => id == selfObject || (remote?.HasUser(id) ?? false),
+        FindPlayer = id => id == selfObject || (remote?.HasUserOrHeld(id) ?? false),
         SelfObject = () => selfObject,
     };
     Ms2.Ui.MentoringBook mentoring;
@@ -2997,7 +2997,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
-            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOf(id),
+            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOfTaken(id),
             SpawnKeptEffect, StopKeptEffect);
         RandomTargetEffects.Host = randomTargetHost;
         expOrbs = BuildExpOrbs(field);
@@ -4054,8 +4054,10 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
-                if (m is PartyInvite invite)        // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
-                    Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite);
+                remote?.RefreshPartyOpacity();
+                if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
+                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Settings.StreamerMode) != null)
+                    TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
                 if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
             }
             else if (game.Is(p, Inbound.PartySearch))

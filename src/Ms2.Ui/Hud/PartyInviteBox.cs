@@ -20,7 +20,7 @@ public static class PartyInviteBox
     /// <summary>The invite's answer or its box; <paramref name="refuseParty"/> is the community option's 4th flag
     /// (Unk_PartyOptionPrefix::refuseParty, disablePartyRequest), <paramref name="pvpPoint"/> the local player's
     /// GetPvPInfo()->HasPoint(), <paramref name="answer"/> SendPartyMode2. Null when the invite was answered at once.</summary>
-    public static MessageBoxData OnInvite(PartyInvite invite, bool refuseParty, bool pvpPoint, Action<int> answer)
+    public static MessageBoxData OnInvite(PartyInvite invite, bool refuseParty, bool pvpPoint, Action<int> answer, bool streamerMode = false)
     {
         if (refuseParty)
         {
@@ -33,7 +33,8 @@ public static class PartyInviteBox
             return null;
         }
         string key = $"{Tag}_{unchecked((uint)invite.Kind)}";
-        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x2b7), PlayerText.Escape(invite.PartyName)), null, key);
+        string shown = Ms2.Formats.Options.StreamerMode.PlayerName(invite.PartyName, false, streamerMode);
+        var box = MessageBoxQueue.Create(1, ClientFormat.Format(Common(0x2b7), PlayerText.Escape(shown)), null, key);
         box.SetTimer(0x14, 1, MessageBoxData.Common(0x2b8));    // 20 s, the countdown line s_msg_popup_time
         box.NoInputBlock = true;
         box.Modaless = true;

@@ -272,13 +272,24 @@ public sealed class ModelBuilder
     /// joint has its NiPhysX chain read from the same parse (<see cref="ChainOf"/>).</summary>
     ModelData ReadModel(string archive, string entry)
     {
+        var warnings = new List<string>();
+        var md = ReadModelOff(archive, entry, warnings);
+        foreach (var w in warnings) GD.PushWarning(w);
+        return md;
+    }
+
+    /// <summary><see cref="ReadModel"/>'s read with no engine call, for a worker: its load warnings go to
+    /// <paramref name="warnings"/> for the main thread to push (<see cref="Adopt"/> makes the model the builder's).</summary>
+    internal ModelData ReadModelOff(string archive, string entry, List<string> warnings)
+    {
         var nif = NifFile.Load(spec, packs.Read(archive, entry));
-        var md = Read(nif, archive + "/" + entry);
+        var md = ModelData.Load(nif);
+        foreach (var w in md.Warnings) warnings.Add($"model {archive}/{entry}: {w}");
         for (int i = 0; i < nif.Blocks.Count; i++)
         {
             if (nif.Blocks[i].Type != "NiPhysXD6JointDesc") continue;
             try { if (PhysXChain.Read(nif, md) is { } chain) chains.AddOrUpdate(md, chain); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} physx: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} physx: {ex.Message}"); }
             break;
         }
         // the nif's own transform controllers (a worn item's spinning propeller, turning ring: EquipApplier), read from the same parse
@@ -286,10 +297,35 @@ public sealed class ModelBuilder
         {
             if (nif.Blocks[i].Type != "NiTransformController") continue;
             try { if (KfAnimation.FromControllers(nif, loopWhenAnyLoops: true) is { } c) controllers.AddOrUpdate(md, c); }
-            catch (System.Exception ex) { GD.PushWarning($"model {archive}/{entry} controllers: {ex.Message}"); }
+            catch (System.Exception ex) { warnings.Add($"model {archive}/{entry} controllers: {ex.Message}"); }
             break;
         }
         return md;
+    }
+
+    /// <summary>A model a worker read (<see cref="ReadModelOff"/>) taken as <see cref="LoadModel(string, string)"/>'s answer
+    /// for the entry (main thread): a kept builder keeps it, or the one it has already.</summary>
+    internal ModelData Adopt(string archive, string entry, ModelData md) =>
+        keep == null ? md : keep.Get(keep.Models, (archive + "/" + entry).ToLowerInvariant(), () => md);
+
+    /// <summary>The texture names a model's meshes draw with: their maps, environment map and flip frames, and the sources a
+    /// sequence's flip evaluator can put on the base or the glow map (<see cref="SeqFlipFrames"/>). A worker's lookup list
+    /// for the textures it decodes ahead (no engine call).</summary>
+    internal static void TextureNames(ModelData md, HashSet<string> names)
+    {
+        void Name(string n) { if (!string.IsNullOrEmpty(n)) names.Add(n); }
+        foreach (var m in md.Meshes)
+        {
+            foreach (var t in m.Textures.Values) Name(t);
+            foreach (var t in m.Maps.Values) Name(t.File);
+            Name(m.EnvMap);
+            if (m.FlipFrames != null) foreach (var t in m.FlipFrames) Name(t);
+            if (m.FlipMaps != null)
+            {
+                if (SeqFlipFrames(m, 0) is { } baseFlip) foreach (var t in baseFlip) Name(t);
+                if (SeqFlipFrames(m, 4) is { } glowFlip) foreach (var t in glowFlip) Name(t);
+            }
+        }
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ModelData, PhysXChain> chains = new();
@@ -2305,7 +2341,7 @@ public sealed class ModelBuilder
         {
             // the decoded pixels let go once the texture has them (the texture keeps no reference to its image); pixels a
             // worker decoded for it (Stage) are taken in place of a read and decode here
-            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; }
+            if (!staged.Remove(key, out var img)) { img = Decode(archive, entry); Decodes++; DecodedKeys?.Add(key); }
             using (img) return img == null ? null : ImageTexture.CreateFromImage(img);
         });
     }
@@ -2315,6 +2351,8 @@ public sealed class ModelBuilder
 
     /// <summary>The texture files this builder read and decoded on the main thread (a texture or flipbook frame with no staged pixels).</summary>
     internal int Decodes;
+    /// <summary>When set (tests), the keys of those main-thread decodes.</summary>
+    internal List<string> DecodedKeys;
 
     /// <summary>Texture pixels a worker decoded (<see cref="DecodeOffThread"/>) by their <see cref="TextureKey"/>, waiting for
     /// the main thread's first <see cref="Texture"/> of them: that makes only the texture from them.</summary>
@@ -2328,6 +2366,9 @@ public sealed class ModelBuilder
         if (staged.Remove(key, out var old)) old.Dispose();
         staged[key] = img;
     }
+
+    /// <summary>Takes back the staged pixels of <paramref name="key"/> no load took (null when one took them).</summary>
+    internal Image Unstage(string key) => staged.Remove(key, out var img) ? img : null;
 
     /// <summary>Lets go of the staged pixels no load took (their texture was in the cache already).</summary>
     internal void DropStaged()

@@ -103,7 +103,18 @@ PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cac
        ".godot/exported/*/export-*.scn", ".godot/exported/*/export-*.res",
        ".godot/imported/icon.svg-*.ctex",
        "*.tscn.remap", "*.tres.remap", "*.cs", "*.uid", "*.gdshader", "*.gdshaderinc", "*.gdshader.remap",
-       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres"]
+       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres",
+       "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"]
+
+# Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
+SHIPPED_FONTS = {"fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
+# SIL OFL 1.1 Condition 2: a release package shipping Fira Sans Regular carries its copyright notice and full OFL 1.1 text
+# in THIRD-PARTY-NOTICES.txt; compared with whitespace folded
+OFL_NOTICE = ["Digitized data copyright 2012-2018: The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.",
+              "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+              "1) Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.",
+              "5) The Font Software, modified or unmodified, in part or in whole, must be distributed entirely under this license",
+              "THE FONT SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND"]
 
 # test and probe scenes: the export presets leave them out (exclude_filter), and a pack holding one fails here
 DEV_SCENES = ["tests/*", "audio_probe.tscn*", "net/Replay.tscn*", "ui/as3view.tscn*", "ui/viewer.tscn*", "ui/loadingshot.tscn*",
@@ -295,6 +306,7 @@ def check(path, platform, package, tracked):
     binary = PE if platform == "windows" else ELF
     seen = set()
     dotnet, deps, notices = [], None, None
+    has_ofl_font = False
     for e in es:
         if getattr(e, "unsafe", False):
             bad.append(f"{e.path}: an absolute or ../ path")
@@ -344,7 +356,9 @@ def check(path, platform, package, tracked):
             except ValueError:
                 bad.append(f"{e.path}: not JSON")
         if name == "MS2Godot.pck":
-            bad += check_pck(e, tracked)
+            pck_bad, pck_has_font = check_pck(e, tracked)
+            bad += pck_bad
+            has_ofl_font |= pck_has_font
     exe = "MS2Godot.exe" if platform == "windows" else "MS2Godot.x86_64"
     compiler = f"{data_dir}/crossgen2/" + ("crossgen2.exe" if platform == "windows" else "crossgen2")
     if deps is not None:
@@ -365,6 +379,10 @@ def check(path, platform, package, tracked):
             text = " ".join(notices.data().decode("utf-8", "replace").split())
             if not all(" ".join(n.split()) in text for n in CEF_NOTICE):
                 bad.append("THIRD-PARTY-NOTICES.txt: no CEF wrapper licence text (webview/ms2-webhost links it)")
+    if package and has_ofl_font and notices is not None:
+        text = " ".join(notices.data().decode("utf-8", "replace").split())
+        if not all(" ".join(n.split()) in text for n in OFL_NOTICE):
+            bad.append("THIRD-PARTY-NOTICES.txt: no SIL OFL 1.1 licence text (MS2Godot.pck ships Fira Sans Regular)")
     bad += [f"{n}: missing" for n in need if n not in seen]
     # the compiler must run where the package runs: a Windows export made on Linux ships the Linux compiler
     other = f"{data_dir}/crossgen2/" + ("crossgen2" if platform == "windows" else "crossgen2.exe")
@@ -394,12 +412,15 @@ def check_pck(e, tracked):
     try:
         files = pck_entries(data)
     except (ValueError, struct.error) as x:
-        return [f"{e.path}: {x}"]
+        return [f"{e.path}: {x}"], False
     bad = []
+    has_font = False
     for name, off, size in files:
         head = data[off:off + min(size, 64)]
         where = f"{e.path}:{name}"
-        why = game_like(name, head)
+        if name == "fonts/FiraSans-Regular.ttf":
+            has_font = True
+        why = None if name in SHIPPED_FONTS else game_like(name, head)
         if why:
             bad.append(f"{where}: {why}")
         elif match(name, DEV_SCENES):
@@ -413,7 +434,7 @@ def check_pck(e, tracked):
             if src not in tracked:
                 bad.append(f"{where}: not a file tracked in game/")
     print(f"  {e.path}: {len(files)} entries")
-    return bad
+    return bad, has_font
 
 
 def main():

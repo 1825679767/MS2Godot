@@ -50,6 +50,8 @@ public sealed class DialogSettings
 
     public void Set(string child, string name, int value) => Child(child).SetAttributeValue(name, value.ToString(CultureInfo.InvariantCulture));
     public void Set(string child, string name, float value) => Child(child).SetAttributeValue(name, FormatG(value));
+    /// <summary>XmlSetChildAttr (bool): writes "true" or "false" on a child element (uiminimapentity.cpp:1486-1487).</summary>
+    public void Set(string child, string name, bool value) => Child(child).SetAttributeValue(name, value ? "true" : "false");
 
     /// <summary>XmlGetChildAttr: the value when the child and the attribute are there and parse, else <paramref name="value"/> is kept.</summary>
     public void Get(string child, string name, ref int value)
@@ -60,6 +62,12 @@ public sealed class DialogSettings
     public void Get(string child, string name, ref float value)
     {
         if ((string)Root.Element(child)?.Attribute(name) is string s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) value = (float)v;
+    }
+
+    /// <summary>XmlGetChildAttr (bool&amp;): reads a boolean attribute from a child element using TinyXML's prefix rules.</summary>
+    public void Get(string child, string name, ref bool value)
+    {
+        if ((string)Root.Element(child)?.Attribute(name) is { Length: > 0 } s) ParseBool(s, ref value);
     }
 
     /// <summary>XmlSetAttr (bool): an attribute on the root element itself, "true" or "false".</summary>
@@ -76,7 +84,11 @@ public sealed class DialogSettings
     /// </summary>
     public void GetAttr(string name, ref bool value)
     {
-        if ((string)Root.Attribute(name) is not { Length: > 0 } s) return;
+        if ((string)Root.Attribute(name) is { Length: > 0 } s) ParseBool(s, ref value);
+    }
+
+    static void ParseBool(string s, ref bool value)
+    {
         if (Prefix(s, "true") || Prefix(s, "yes") || Prefix(s, "1")) value = true;
         else if (Prefix(s, "false") || Prefix(s, "no") || Prefix(s, "0")) value = false;
     }

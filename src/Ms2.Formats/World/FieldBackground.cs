@@ -22,7 +22,9 @@ public static class FieldBackground
 
     /// <summary>
     /// Background.onResizeScroll: the picture is 2320:2400 and twice the stage high (its width from that ratio), or as wide
-    /// as the stage once the stage is wider than 2320. The position is left to setCameraDistance / updatePos.
+    /// as the stage once the stage is wider than 2320. Ultrawide improvement (21:9 / 32:9 with width &lt;= 2320, where
+    /// aspect &gt; 2 * 2320 / 2400 leaves l5 &lt; stageWidth in retail): cover the full stage width while preserving aspect so
+    /// no empty bar shows on the right edge. The position is left to setCameraDistance / updatePos.
     /// </summary>
     public static (double Width, double Height) ResizeScroll(uint stageWidth, uint stageHeight)
     {
@@ -30,6 +32,7 @@ public static class FieldBackground
         uint l4 = stageHeight * 2;
         uint l5 = (uint)((double)(stageHeight * 2) / l3 * l2);    // uint / uint is a Number division in AS3
         if (stageWidth > l2) return (stageWidth, stageWidth * ((double)l2 / l3));
+        if (l5 < stageWidth) return (stageWidth, stageWidth * ((double)l3 / l2));
         return (l5, l4);
     }
 

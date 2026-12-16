@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2Godot.Net;
@@ -16,7 +17,7 @@ static class FxParam
         HoEmi = "ho_emi", HoSpec = "ho_spec", HoPower = "ho_power", AlphaTest = "alpha_test", AlphaRef = "alpha_ref",
         HasDark = "has_dark", DarkTex = "dark_tex", DarkR0 = "dark_r0", DarkR1 = "dark_r1", DarkUv2 = "dark_uv2", DarkClamp = "dark_clamp", DarkFilter = "dark_filter",
         HasDecal = "has_decal", DecalTex = "decal_tex", DecalR0 = "decal_r0", DecalR1 = "decal_r1", DecalUv2 = "decal_uv2", DecalClamp = "decal_clamp", DecalFilter = "decal_filter",
-        CbDanger = "cb_danger";
+        CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group";
 }
 
 /// <summary>
@@ -139,6 +140,50 @@ public sealed partial class EffectInstance : Node3D
     readonly bool danger;                // enemy danger marker (RegionSkills / enemy cast effect, OwnerKind 5/6): colour-blind remapped when ms2_cb_mode != 0
     /// <summary>Whether this effect is marked as an enemy danger marker (OwnerKind 5/6) for colour-blind remapping.</summary>
     public bool IsDanger => danger;
+    EffectOpacityGroup opacityGroup;   // party / other-player opacity group (ms2_fx_opacity); Full for own, bosses, NPCs, scenery
+    /// <summary>The opacity group driving this effect's shader parameter <c>fx_opacity_group</c>.</summary>
+    public EffectOpacityGroup OpacityGroup => opacityGroup;
+    /// <summary>Updates <c>fx_opacity_group</c> in place on every existing shader material (meshes, glow twins, particles,
+    /// and mesh-particle clones) with zero material duplication and zero allocations (e.g. on mid-fight party join/leave).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        int v = (int)group;
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            ms.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            ms.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+        }
+        for (int i = 0; i < systems.Count; i++)
+        {
+            var ps = systems[i];
+            ps.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+            if (ps.SharedMat != null)
+                for (int g = 0; g < ps.SharedMat.Length; g++)
+                {
+                    var sm = ps.SharedMat[g];
+                    if (sm != null)
+                        for (int j = 0; j < sm.Length; j++) sm[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    var sg = ps.SharedGlow?[g];
+                    if (sg != null)
+                        for (int j = 0; j < sg.Length; j++) sg[j]?.SetShaderParameter(FxParam.OpacityGroup, v);
+                }
+            if (ps.Clones != null)
+                for (int c = 0; c < ps.Clones.Length; c++)
+                {
+                    var cl = ps.Clones[c];
+                    if (cl?.Meshes == null) continue;
+                    for (int j = 0; j < cl.Meshes.Length; j++)
+                    {
+                        var cm = cl.Meshes[j];
+                        cm.Mat?.SetShaderParameter(FxParam.OpacityGroup, v);
+                        cm.Glow?.SetShaderParameter(FxParam.OpacityGroup, v);
+                    }
+                }
+        }
+    }
     /// <summary>Distinct ShaderMaterials currently owned by this effect's meshes and particle systems (for material-count verification).</summary>
     public int MaterialCount
     {
@@ -606,13 +651,21 @@ void fragment() {
 #endif
     if (!alpha_pass(a)) discard;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
     // the depth fog, then the target's saturation (SceneTargetOut)
     FOG = vec4(0.0);
     ALBEDO = clamp(mix(col, ms2_fog_color, fog_share), 0.0, 1.0);
 #if defined(ONE)
+    ALBEDO *= fx_oa;
     ALPHA = 0.0;
-#elif defined(WRITE_ALPHA)
+#elif defined(ADD)
+    ALBEDO *= fx_oa;
     ALPHA = a;
+#elif defined(WRITE_ALPHA)
+    ALPHA = a * fx_oa;
+#else
+    if (fx_oa < 0.999) ALPHA = fx_oa;
 #endif
 }";
     static readonly Dictionary<string, Shader> hoShaders = new();
@@ -632,7 +685,7 @@ void fragment() {
         var defs = new System.Text.StringBuilder();
         void Def(bool on, string name) { if (on) defs.Append("#define ").Append(name).Append('\n'); }
         Def(h.Dissolve, "DISSOLVE"); Def(h.Glow, "GLOW"); Def(h.Wrap, "WRAP"); Def(h.VertexColor, "VC"); Def(h.GlowVertexColor, "GLOWVC");
-        Def(particle, "PARTICLE"); Def(blendOn, "WRITE_ALPHA"); Def(unweighted, "ONE");
+        Def(particle, "PARTICLE"); Def(blendOn, "WRITE_ALPHA"); Def(unweighted, "ONE"); Def(blendOn && add && !unweighted, "ADD");
         string code = WithFog(HoCode).Replace("DEFINES", defs.ToString()).Replace("MESHSTATE", state).Replace("BLEND", unweighted ? "blend_premul_alpha" : add ? "blend_add" : "blend_mix");
         return WithMorph(code, morphTargets);
     }
@@ -664,6 +717,15 @@ global uniform vec3 ms2_hfog_color;
 global uniform vec3 ms2_hfog;
 global uniform int ms2_cb_mode;
 uniform bool cb_danger = false;
+global uniform vec4 ms2_fx_opacity;
+uniform int fx_opacity_group = 0;
+float ms2_fx_owner_alpha() {
+    if (fx_opacity_group == 1) return ms2_fx_opacity.x;
+    if (fx_opacity_group == 2) return ms2_fx_opacity.y;
+    if (fx_opacity_group == 3) return ms2_fx_opacity.z;
+    if (fx_opacity_group == 4) return ms2_fx_opacity.w;
+    return 1.0;
+}
 vec3 ms2_cb_remap(vec3 c, int mode) {
     if (mode == 1) return vec3(c.r + 0.05 * c.g + 0.10 * c.b, 0.80 * c.r + 0.70 * c.g + 0.16 * c.b, 0.04 * c.r + 0.95 * c.g + c.b);
     if (mode == 2) return vec3(c.r + 0.08 * c.g + 0.34 * c.b, 0.62 * c.r + 0.76 * c.g + 0.20 * c.b, 0.04 * c.r + 0.98 * c.g + c.b);
@@ -882,8 +944,10 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
                 ? "#include \"res://shaders/ms2_shimmer.gdshaderinc\"\ninstance uniform float shimmer_outside;\nvoid vertex() { shimmer_far = ms2_shimmer.x == 1.0 ? shimmer_outside : 0.0;"
                 : "#include \"res://shaders/ms2_shimmer.gdshaderinc\"\nvoid vertex() { shimmer_far = ms2_shimmer_far(MODEL_MATRIX[3].xyz);")
             .Replace(SceneTail, @"    if (shimmer_far > 0.5 || ms2_shimmer_hidden(VERTEX, INV_VIEW_MATRIX)) discard;
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
     ALBEDO = clamp(col, 0.0, 1.0);
-    ALPHA = clamp(a, 0.0, 1.0);
+    ALPHA = clamp(a, 0.0, 1.0) * fx_oa;
 }");
     }
 
@@ -915,9 +979,12 @@ vec4 map_tex(sampler2D s, vec2 o, int cl, int fl) {
     }
     static string WithBlend(string code, bool add, bool unweighted)
     {
-        if (!unweighted) return code.Replace("BLEND", add ? "blend_add" : "blend_mix");
         if (!code.Contains(AlphaOut)) throw new InvalidOperationException("the effect shader lost its alpha out");
-        return code.Replace("BLEND", "blend_premul_alpha").Replace(AlphaOut, "    ALPHA = 0.0;\n}");
+        if (unweighted)
+            return code.Replace("BLEND", "blend_premul_alpha").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALBEDO *= fx_oa;\n    ALPHA = 0.0;\n}");
+        if (add)
+            return code.Replace("BLEND", "blend_add").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALBEDO *= fx_oa;\n    ALPHA = clamp(a, 0.0, 1.0);\n}");
+        return code.Replace("BLEND", "blend_mix").Replace(AlphaOut, "    float fx_oa = ms2_fx_owner_alpha();\n    if (fx_oa <= 0.001) discard;\n    ALPHA = clamp(a, 0.0, 1.0) * fx_oa;\n}");
     }
 
     // The glow mask an effect mesh draws into the glow target (GlowPass), the client's MS2GlowMaterial over the same mesh:
@@ -952,6 +1019,15 @@ uniform int glow_filter = 1;
 uniform int detail_filter = 1;
 uniform float alpha = 1.0;
 uniform bool vc_opacity = false;
+global uniform vec4 ms2_fx_opacity;
+uniform int fx_opacity_group = 0;
+float ms2_fx_owner_alpha() {
+    if (fx_opacity_group == 1) return ms2_fx_opacity.x;
+    if (fx_opacity_group == 2) return ms2_fx_opacity.y;
+    if (fx_opacity_group == 3) return ms2_fx_opacity.z;
+    if (fx_opacity_group == 4) return ms2_fx_opacity.w;
+    return 1.0;
+}
 global uniform vec3 ms2_hfog_color;
 global uniform vec3 ms2_hfog;
 varying vec3 fog_world;
@@ -959,7 +1035,9 @@ MORPHDECL
 void vertex() { MORPHVERT fog_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 MAPDECL
 void fragment() {
-    float g = map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).a;
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
+    float g = map_tex(glow_tex, map_uv(glow_uv2 ? UV2 : UV, glow_r0, glow_r1), glow_clamp, glow_filter).a * fx_oa;
     if (has_detail) g *= map_tex(detail_tex, map_uv(detail_uv2 ? UV2 : UV, detail_r0, detail_r1), detail_clamp, detail_filter).a;
     float hf = ms2_hfog.z;
     if (fog_world.y > ms2_hfog.x) {
@@ -986,7 +1064,7 @@ void fragment() {
     static string MaskFormCode(string state, bool blend, int morphTargets) =>
         WithMorph(MaskCode.Replace("MAPDECL", MapDecl), morphTargets).Replace("MESHSTATE", state)
             .Replace(", MASKBLEND", blend ? ", blend_mix" : "")
-            .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0);" : "");
+            .Replace("MASKALPHA", blend ? "ALPHA = clamp((has_tex ? map_tex(tex, map_uv(base_uv2 ? UV2 : UV, base_r0, base_r1), base_clamp, base_filter).a : 1.0) * (vc_opacity ? COLOR.a : alpha), 0.0, 1.0) * fx_oa;" : "");
 
     /// <summary>
     /// Every shader form the effect meshes and particle systems can be drawn in, by the code the builders above make (the
@@ -1084,9 +1162,11 @@ void fragment() {
     /// weather); otherwise the effect keeps the field's own light colours while the cycle runs (LightDecl).</param>
     /// <param name="danger">Enemy danger marker (RegionSkills telegraph or enemy-owned cast effect, OwnerKind 5/6): sets
     /// the shader's <c>cb_danger</c> parameter once so colour-blind presets remap it live via <c>ms2_cb_mode</c>.</param>
-    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false)
+    /// <param name="opacityGroup">Party / other-player opacity group (<see cref="EffectOpacityOptions"/>): sets the shader's
+    /// <c>fx_opacity_group</c> parameter once so <c>ms2_fx_opacity</c> dims it live without extra materials.</param>
+    public EffectInstance(EffectScene scene, ModelBuilder mb, float duration, int seed, bool useLighting = true, bool effectLod = false, bool partDuration0 = false, bool cycleLit = false, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
-        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; rng = new Random(seed);
+        this.scene = scene; this.mb = mb; this.useLighting = useLighting; this.cycleLit = cycleLit; this.danger = danger; this.opacityGroup = opacityGroup; rng = new Random(seed);
         // The client removes an effect once the game time passes start + duration (CEffect::vfunc_9, OnTick), with no tail
         // and no fade: a fade-out runs only when the effect is faded on request. A zero duration takes the longest
         // controller end time of the loaded nif (CNifEffect::vfunc_3).
@@ -1159,6 +1239,7 @@ void fragment() {
             var ho = d.Material.Ho;
             var mat = Own(new ShaderMaterial { Shader = PartShader(d, mirrored) });
             if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
+            if (opacityGroup != EffectOpacityGroup.Full) mat.SetShaderParameter(FxParam.OpacityGroup, (int)opacityGroup);
             if (d.Material.Mesh.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
             // a SORTING_OFF system (an NiSortAdjustNode above it, ReadDrawState) goes to the no-sort list with the meshes
             // (BuildMeshState); the others are keyed in the alpha list (AlphaKeys, QuadBound)
@@ -1327,6 +1408,7 @@ void fragment() {
         ms.Ho = em.Ho;
         var mat = Own(new ShaderMaterial { Shader = ShaderOf(em, add, mirrored, ms.MorphTargets) });
         if (danger) mat.SetShaderParameter(FxParam.CbDanger, true);
+        if (opacityGroup != EffectOpacityGroup.Full) mat.SetShaderParameter(FxParam.OpacityGroup, (int)opacityGroup);
         if (m.NoFog) mat.SetShaderParameter(FxParam.NoFog, true);
         // SORTING_OFF meshes are drawn unsorted after the opaque buckets and before the depth-sorted alpha list
         // (NoSortPriority): ahead of the field's other transparent objects, the fluid's depth and colour passes included.

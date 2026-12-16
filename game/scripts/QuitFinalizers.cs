@@ -28,6 +28,8 @@ public partial class QuitFinalizers : Node
 
     public override void _ExitTree()
     {
+        GameTts.Stop();
+        DiscordPresence.Shutdown();
         EngineCalls.Close();
         // the UI views' shared gamma conversion (Ms2Bloom.GammaOut) frees its device ids on the render thread; wait for it
         // here, while the C# side the queued call runs in is still up

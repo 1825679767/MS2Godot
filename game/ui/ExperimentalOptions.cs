@@ -4,14 +4,17 @@ using Ms2.Formats.Options;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render] keys of the game's own
-/// settings (<see cref="Settings"/>), never the client's option file. A value the environment or res://local.cfg sets
-/// wins over user://settings.cfg (Settings reads them in that order), so its row is greyed with the reason; so is a
-/// ray tracing row on a GPU that cannot run it. OK writes only the changed keys to user://settings.cfg and puts them in
-/// force through Settings' setters: the fields read them as they load. Path tracing is for the next start only: the
-/// value goes into the startup file when the options save (StartupDisplay) and the running game keeps the state it
-/// started with (Settings.PathTracingNextStart). The Ray Reconstruction rows exist only when the engine reports the
-/// player's denoiser plugin ready (and, for upscaling, its upscale mode).
+/// The Experimental options page's store (<see cref="ExperimentalOptionPage"/>): the [render], [chat], [readability], and
+/// [discord] keys of the game's own settings (<see cref="Settings"/>), never the client's option file. A value the
+/// environment or res://local.cfg sets wins over user://settings.cfg (Settings reads them in that order), so its row is
+/// greyed with the reason; so is a ray tracing row on a GPU that cannot run it, or Discord Rich Presence when no
+/// [discord] app_id is configured. OK writes only the changed keys to user://settings.cfg and puts them in force through
+/// Settings' setters: the fields read render flags as they load, while FSR, chat, readability, and Discord apply at once
+/// (Discord once after all changed [discord] keys are written so enabling Rich Presence together with Hide-map never
+/// leaks a map name). Path tracing is for the next start only: the value goes into the startup file when the options save
+/// (StartupDisplay) and the running game keeps the state it started with (Settings.PathTracingNextStart). The Ray
+/// Reconstruction rows exist only when the engine reports the player's denoiser plugin ready (and, for upscaling, its
+/// upscale mode).
 /// </summary>
 public sealed class ExperimentalOptions : IExperimentalStore
 {
@@ -23,16 +26,33 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>The engine's denoiser plugin as it reported at start (PathTracer.Denoiser). Asked only with the engine's
     /// path tracing switch on (<see cref="Shown"/>).</summary>
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
+    /// <summary>Invoked when the player toggles <c>remember_utility_panels</c> so open HUD panels update immediately.</summary>
+    public Action<bool> RememberUtilityPanelsChanged;
+    /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
+    public Func<bool> TtsAvailable = TtsAvailableNow;
+    /// <summary>The configured Discord application ID (<see cref="Settings.DiscordAppId"/>). Empty disables Rich Presence.</summary>
+    public Func<string> DiscordAppId = CurrentDiscordAppId;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
+    static bool TtsAvailableNow() => GameTts.Available;
+    static string CurrentDiscordAppId() => Settings.DiscordAppId;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
     // dialog first opened and made this store, before the probe is ever asked
     static bool PathTracingDeviceOk() =>
         PtGate.Refusal(true, () => PathTracer.DeviceOk, RenderingServer.GetVideoAdapterVendor) == null;
 
+    static string SectionOf(string key) => key switch
+    {
+        "streamer_mode" => "privacy",
+        "update_check" => "updates",
+        var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
+        _ => "render",
+    };
+
     public bool Get(string key) => key switch
     {
+        "bg_frame_limit_on" => Settings.BgFrameLimitOn,
         "day_night" => Settings.DayNight,
         "hdr_output" => Settings.HdrOutput,
         "path_tracing" => Settings.PathTracingNextStart,   // the stored value; the run keeps the one it started with
@@ -42,13 +62,35 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
+        "alert_flash" => Settings.AlertFlash,
+        "alert_desktop" => Settings.AlertDesktop,
+        "alert_whisper" => Settings.AlertWhisper,
+        "alert_party_invite" => Settings.AlertPartyInvite,
+        "alert_trade_request" => Settings.AlertTradeRequest,
+        "alert_ready_check" => Settings.AlertReadyCheck,
+        "alert_guild_invite" => Settings.AlertGuildInvite,
+        "alert_own_death" => Settings.AlertOwnDeath,
+        "streamer_mode" => Settings.StreamerMode,
+        "update_check" => Settings.UpdateCheck,
+        "remember_utility_panels" => Settings.RememberUtilityPanels,
+        "tts" => Settings.Tts,
+        "tts_notices" => Settings.TtsNotices,
+        "tts_chat" => Settings.TtsChat,
+        "readable_font" => Settings.ReadableFont,
+        "reduce_flashing" => Settings.ReduceFlashing,
         "chat_timestamps" => Settings.ChatTimestampsEnabled,
         "chat_timestamp_seconds" => Settings.ChatTimestampSeconds,
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "original_hit_shake" => Settings.OriginalHitShake,
         "instant_hit_feedback" => Settings.InstantHitFeedback,
+        "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
+        "damage_number_spread" => Settings.DamageNumberSpread,
+        CombatOptions.QuickslotUnusableCuesKey => Settings.QuickslotUnusableCues,
+        CombatOptions.InactiveBarCooldownsKey => Settings.InactiveBarCooldowns,
+        "discord_presence" => Settings.DiscordPresence,
+        "discord_hide_map" => Settings.DiscordHideMap,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -59,10 +101,30 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => throw new ArgumentException("no experimental slider " + key),
     };
 
+    public int GetInt(string key) => key switch
+    {
+        "frame_limit" => Settings.FrameLimit,
+        "bg_frame_limit" => Settings.BgFrameLimit,
+        "bg_volume" => Settings.BgVolume,
+        "ui_scale" => Settings.UiScale,
+        "hud_max_aspect" => Settings.HudMaxAspect,
+        "camera_fov" => Settings.CameraFovOffset,
+        "camera_zoom_max" => Settings.CameraZoomMax,
+        "fsr_sharpness" => RenderFilterOptions.FsrSharpnessToSteps(Settings.FsrSharpness),
+        "anisotropic" => Settings.AnisotropicLevel,
+        "screen_aa" => Settings.ScreenAaMode,
+        "view_distance" => Settings.ViewDistance,
+        _ => throw new ArgumentException("no experimental int option " + key),
+    };
+
     void Set(string key, bool on)
     {
         switch (key)
         {
+            case "bg_frame_limit_on":
+                Settings.BgFrameLimitOn = on;
+                RendererSettings.ApplyFrameLimit();
+                break;
             case "day_night": Settings.DayNight = on; break;
             case "hdr_output":
                 Settings.HdrOutput = on;
@@ -78,13 +140,38 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+            case "alert_flash": Settings.AlertFlash = on; break;
+            case "alert_desktop": Settings.AlertDesktop = on; break;
+            case "alert_whisper": Settings.AlertWhisper = on; break;
+            case "alert_party_invite": Settings.AlertPartyInvite = on; break;
+            case "alert_trade_request": Settings.AlertTradeRequest = on; break;
+            case "alert_ready_check": Settings.AlertReadyCheck = on; break;
+            case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
+            case "alert_own_death": Settings.AlertOwnDeath = on; break;
+            case "streamer_mode": Settings.StreamerMode = on; break;
+            case "update_check": Settings.UpdateCheck = on; break;
+            case "remember_utility_panels":
+                Settings.RememberUtilityPanels = on;
+                RememberUtilityPanelsChanged?.Invoke(on);
+                break;
+            case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
+            case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
+            case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
+            case "readable_font": Settings.ReadableFont = on; break;
+            case "reduce_flashing": Settings.ReduceFlashing = on; break;
             case "chat_timestamps": Settings.ChatTimestampsEnabled = on; break;
             case "chat_timestamp_seconds": Settings.ChatTimestampSeconds = on; break;
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
             case "instant_hit_feedback": Settings.InstantHitFeedback = on; break;
+            case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
+            case "damage_number_spread": Settings.DamageNumberSpread = on; break;
+            case CombatOptions.QuickslotUnusableCuesKey: Settings.QuickslotUnusableCues = on; break;
+            case CombatOptions.InactiveBarCooldownsKey: Settings.InactiveBarCooldowns = on; break;
+            case "discord_presence": Settings.DiscordPresence = on; break;
+            case "discord_hide_map": Settings.DiscordHideMap = on; break;
         }
     }
 
@@ -103,14 +190,94 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
     }
 
+    void SetInt(string key, int value)
+    {
+        switch (key)
+        {
+            case "frame_limit":
+                Settings.FrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_frame_limit":
+                Settings.BgFrameLimit = value;
+                RendererSettings.ApplyFrameLimit();
+                break;
+            case "bg_volume":
+                Settings.BgVolume = value;
+                SoundBuses.ApplyBackgroundAudio();
+                break;
+            case "ui_scale":
+                Settings.UiScale = value;
+                UiScale.SetExtraScale(value);
+                break;
+            case "hud_max_aspect":
+                Settings.HudMaxAspect = value;
+                UiScale.SetHudMaxAspect(value);
+                break;
+            case "camera_fov":
+                Settings.CameraFovOffset = value;
+                Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "camera_zoom_max":
+                Settings.CameraZoomMax = value;
+                Field.Active?.ApplyExperimentalCamera();
+                break;
+            case "fsr_sharpness":
+                Settings.FsrSharpness = RenderFilterOptions.StepsToFsrSharpness(value);
+                RendererSettings.ApplyFsr();
+                break;
+            case "anisotropic":
+                Settings.AnisotropicLevel = value;
+                RendererSettings.ApplyAnisotropic();
+                break;
+            case "screen_aa":
+                Settings.ScreenAaMode = value;
+                RendererSettings.ApplyScreenAa();
+                break;
+            case "view_distance":
+                Settings.ViewDistance = value;
+                Field.Active?.ApplyViewDistance();
+                break;
+        }
+    }
+
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
-    static bool IsCombatKey(string key) => key is "original_hit_shake" or "instant_hit_feedback";
+    static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
     public string Lock(string key)
     {
+        if (IsAccessibilityKey(key))
+        {
+            switch (Settings.SourceOfAccessibility(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({Settings.AccessibilityEnv(key)}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key is "tts" or "tts_notices" or "tts_chat" or "tts_voice" or "tts_rate" && !TtsAvailable())
+                return GameTts.UnavailableReason;
+            return null;
+        }
+        if (key == "monitor")
+        {
+            return Settings.SourceOfMonitor() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_MONITOR).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "remember_utility_panels")
+        {
+            return Settings.SourceOfRememberUtilityPanels() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_REMEMBER_UTILITY_PANELS).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
-        if (IsCombatKey(key))
+        if (Settings.IsCombatOption(key))
             return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
@@ -121,6 +288,29 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 _ => null,
             };
         }
+        if (Settings.CombatEnv(key) != null)
+        {
+            return Settings.SourceOfCombat(key) switch
+            {
+                Settings.Source.Environment => $"Set by the environment ({Settings.CombatEnv(key)}).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (Settings.DiscordFlagEnv(key) is { } discordEnv)
+        {
+            switch (Settings.SourceOfDiscordFlag(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({discordEnv}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key == "discord_presence" && !Ms2.Net.Discord.DiscordIpcCodec.IsValidAppId(DiscordAppId()))
+                return "Needs [discord] app_id in settings.cfg.";
+            return null;
+        }
+        string section = SectionOf(key);
+        if (section != "render")
+            return Settings.SourceOfCfgFlag(section, key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -130,15 +320,27 @@ public sealed class ExperimentalOptions : IExperimentalStore
         {
             "path_tracing" when !PathTracingDevice() => "Needs an NVIDIA GPU with ray tracing.",
             "rt_shadows" or "rt_ao" when !RayQueryDevice() => "Needs a GPU with ray queries.",
-            "fsr" when PathTracer.Active => "Off while path tracing runs.",
+            "fsr" or "fsr_sharpness" when PathTracer.Active => "Off while path tracing runs.",
             _ => null,
         };
     }
 
+    public IReadOnlyList<(string Label, int Index)> Choices(string key) =>
+        key == "monitor" ? MonitorChoice.BuildRows(ScreenMode.AvailableMonitors()) : null;
+
     public int GetChoice(string key) => key switch
     {
+        "monitor" => Settings.Monitor,
+        "low_hp_urgency" => (int)Settings.LowHpUrgency,
+        "boss_debuff_filter" => (int)Settings.BossDebuffFilter,
+        "boss_hp_format" => (int)Settings.BossHpFormat,
+        "damage_number_format" => (int)Settings.DamageNumberFormat,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
+        CombatOptions.CooldownReadyAlertKey => CombatOptions.CooldownReadyToIndex(Settings.CooldownReadyAlertSeconds),
+        "party_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.PartyEffectOpacity),
+        "other_effect_opacity" => EffectOpacityOptions.OpacityToIndex(Settings.OtherEffectOpacity),
+        "party_support_zones" => EffectOpacityOptions.KeepSupportZonesToIndex(Settings.KeepPartySupportZones),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -146,9 +348,49 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
+        bool combatChanged = false, opacityChanged = false;
         foreach (var (key, index) in values)
         {
-            if (key == "damage_text_scale")
+            if (key == "monitor")
+            {
+                Settings.Monitor = index;
+                cfg.SetValue("display", "monitor", MonitorChoice.Format(Settings.Monitor));
+                ScreenMode.SetMonitor(Settings.Monitor);
+                GD.Print($"options: display monitor {MonitorChoice.Format(Settings.Monitor)}");
+            }
+            else if (key == "low_hp_urgency")
+            {
+                var mode = CombatOptions.LowHpUrgencyFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.LowHpUrgencyName(mode));
+                Settings.LowHpUrgency = mode;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.LowHpUrgencyName(mode)}");
+            }
+            else if (key == "boss_debuff_filter")
+            {
+                var mode = CombatOptions.BossDebuffFilterFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.BossDebuffFilterName(mode));
+                Settings.BossDebuffFilter = mode;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.BossDebuffFilterName(mode)}");
+            }
+            else if (key == "boss_hp_format")
+            {
+                var fmt = CombatNumberOptions.BossHpFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.BossHpFormatName(fmt));
+                Settings.BossHpFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.BossHpFormatName(fmt)}");
+            }
+            else if (key == "damage_number_format")
+            {
+                var fmt = CombatNumberOptions.DamageNumberFormatFromIndex(index);
+                cfg.SetValue("combat", key, CombatNumberOptions.DamageNumberFormatName(fmt));
+                Settings.DamageNumberFormat = fmt;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatNumberOptions.DamageNumberFormatName(fmt)}");
+            }
+            else if (key == "damage_text_scale")
             {
                 int step = ReadabilityOptions.DamageTextScaleFromIndex(index);
                 cfg.SetValue("readability", key, ReadabilityOptions.DamageTextScaleName(step));
@@ -163,9 +405,43 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 RendererSettings.ApplyColourBlind();
                 GD.Print($"options: experimental {key} {ReadabilityOptions.ColourBlindName(mode)}");
             }
+            else if (key == CombatOptions.CooldownReadyAlertKey)
+            {
+                int seconds = CombatOptions.CooldownReadyFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.CooldownReadyName(seconds));
+                Settings.CooldownReadyAlertSeconds = seconds;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.CooldownReadyName(seconds)}");
+            }
+            else if (key == "party_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.PartyEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "other_effect_opacity")
+            {
+                int pct = EffectOpacityOptions.OpacityFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.OpacityName(pct));
+                Settings.OtherEffectOpacity = pct;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.OpacityName(pct)}");
+            }
+            else if (key == "party_support_zones")
+            {
+                bool keep = EffectOpacityOptions.KeepSupportZonesFromIndex(index);
+                cfg.SetValue("combat", key, EffectOpacityOptions.KeepSupportZonesName(keep));
+                Settings.KeepPartySupportZones = keep;
+                opacityChanged = true;
+                GD.Print($"options: experimental {key} {EffectOpacityOptions.KeepSupportZonesName(keep)}");
+            }
         }
+        if (opacityChanged) RendererSettings.ApplyEffectOpacity();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without
@@ -179,11 +455,20 @@ public sealed class ExperimentalOptions : IExperimentalStore
         _ => true,
     };
 
+    public void InvokeAction(string key)
+    {
+        switch (key)
+        {
+            case "export_settings": SettingsBackupDialog.OpenExport(); break;
+            case "import_settings": SettingsBackupDialog.OpenImport(); break;
+        }
+    }
+
     public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false;
+        bool chatChanged = false, combatChanged = false, discordChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -198,22 +483,36 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
-            else if (IsCombatKey(key))
+            else if (Settings.IsCombatOption(key))
             {
+                combatChanged = true;
                 cfg.SetValue("combat", key, on);
+            }
+            else if (IsAccessibilityKey(key))
+            {
+                cfg.SetValue("accessibility", key, on);
+            }
+            else if (Settings.DiscordCfgKey(key) is { } discordKey)
+            {
+                cfg.SetValue("discord", discordKey, on);
+                discordChanged = true;
             }
             else if (key == "fsr")
             {
                 // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-                cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+                cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else cfg.SetValue("render", key, on);
+            else if (key == "remember_utility_panels") cfg.SetValue("ui", key, on);
+            else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
+            else cfg.SetValue(Settings.SectionOfKey(key), key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
         }
+        if (discordChanged) DiscordPresence.ApplySettings();
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)
@@ -225,6 +524,61 @@ public sealed class ExperimentalOptions : IExperimentalStore
             cfg.SetValue("render", key, value);
             SetNumber(key, value);
             GD.Print($"options: experimental {key} {value:F0}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public string GetChoiceValue(string key) => key switch
+    {
+        "tts_voice" => Settings.TtsVoice,
+        "tts_rate" => Settings.TtsRate,
+        "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => throw new ArgumentException("no experimental choice " + key),
+    };
+
+    public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
+    {
+        "tts_voice" => GameTts.VoiceChoices(),
+        "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
+        "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
+        _ => Array.Empty<(string, string)>(),
+    };
+
+    public void SaveChoiceValues(IReadOnlyList<KeyValuePair<string, string>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, val) in values)
+        {
+            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
+            cfg.SetValue(section, key, val ?? "");
+            switch (key)
+            {
+                case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
+                case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+                case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
+            }
+            GD.Print($"options: experimental {key} '{val}'");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public void SaveInts(IReadOnlyList<KeyValuePair<string, int>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, value) in values)
+        {
+            string section = Settings.SectionOfKey(key);
+            if (key == "frame_limit") cfg.SetValue(section, key, value <= 0 ? "off" : value.ToString());
+            else if (key == "anisotropic") cfg.SetValue(section, key, RenderFilterOptions.AnisotropicConfigText(value));
+            else if (key == "screen_aa") cfg.SetValue(section, key, RenderFilterOptions.ScreenAaConfigName(value));
+            else if (key == "fsr_sharpness") cfg.SetValue(section, key, RenderFilterOptions.FsrSharpnessConfigText(value));
+            else cfg.SetValue(section, key, value);
+            SetInt(key, value);
+            GD.Print($"options: experimental {key} {value}");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

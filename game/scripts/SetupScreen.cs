@@ -51,6 +51,12 @@ public partial class SetupScreen : Control
 #endif
         StartupDisplay.ApplyInEditorRun();   // the saved window from the start, under the editor binary too (no startup file there)
         SetAnchorsPreset(LayoutPreset.FullRect);
+        if (Settings.ReadableFont || Settings.TextSize > Ms2.Ui.Accessibility.TextSizePolicy.DefaultPercent)
+        {
+            var theme = new Theme { DefaultFontSize = Ui.UiAssets.ScaledControlSize(16) };
+            if (Ui.UiAssets.ControlReadableFont() is { } rf) theme.DefaultFont = rf;
+            Theme = theme;
+        }
         if (Settings.Ready)
         {
             StartupBackdrop.ResetCubeClock();

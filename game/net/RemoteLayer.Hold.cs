@@ -56,6 +56,7 @@ public sealed partial class RemoteLayer
                 rideeSpeed = ridee.AnimSpeed;
             }
         }
+        else if (HeldAdd(id) != null) { t.Kind = HoldKind.Pc; return t; }   // here, its body comes with its gear prep: no node yet
         else if (SelfPc?.Invoke(id) is { } self && IsInstanceValid(self))
         {
             t.Kind = HoldKind.Pc; visual = self.Visual;
@@ -282,5 +283,5 @@ public sealed partial class RemoteLayer
 
     /// <summary>The field is freed: its skeletons' hold points are dropped (the next field's are found again), and the pcs
     /// still shown go with it (<see cref="PcsDestroyedWithField"/>).</summary>
-    public override void _ExitTree() { damageCarry?.Clear(); predictedHits.Clear(); holdPoints.Clear(); grabBones.Clear(); ClearAllRemoteFurniture(); PcsDestroyedWithField(); npcs?.DropBakes(); npcs?.DropModelPrep(); DropCastPrefetch(); npcs?.DropPushBodies(); }
+    public override void _ExitTree() { damageCarry?.Clear(); predictedHits.Clear(); holdPoints.Clear(); grabBones.Clear(); ClearAllRemoteFurniture(); PcsDestroyedWithField(); npcs?.DropBakes(); npcs?.DropModelPrep(); DropGearPreps(); DropCastPrefetch(); npcs?.DropPushBodies(); }
 }

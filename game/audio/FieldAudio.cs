@@ -54,7 +54,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     EventSoundTable eventSounds;
     PitchSoundTable pitchSounds;
     TriggerVoiceTable triggerVoices;
-    Ms2.Formats.World.EffectSkipTable effectSkip;
+    Ms2.Formats.World.EffectSkipTable effectSkip => dataPacks != null ? EffectSkip(dataPacks) : null;
     Ms2.Formats.World.CooltimeTable cooltimes;
     float volumeOtherPc = Ms2.Formats.World.EffectSkipTable.VolumeOtherPcDefine;
     public SoundLibrary Library => library;
@@ -323,7 +323,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             eventSounds = EventSounds(packs);
             pitchSounds = PitchSounds(packs);
             triggerVoices = TriggerVoices(packs);
-            effectSkip = EffectSkip(packs);
+            _ = EffectSkip(packs);
             cooltimes = Cooltimes(packs);
             try { volumeOtherPc = World.FieldContents.Constants(packs).Float("VolumeOtherPc", Ms2.Formats.World.EffectSkipTable.VolumeOtherPcDefine); }
             catch (Exception ex) { GD.PushWarning("audio: constants: " + ex.Message); }
@@ -924,7 +924,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         return t;
     }
 
-    static readonly PackCache<Ms2.Formats.World.EffectSkipTable> effectSkipTables = new();
+    // Per-packSet cache of EffectSkipTables indexed by graphic quality (0..7) so live quality changes reload immediately.
+    static readonly PackCache<Ms2.Formats.World.EffectSkipTable[]> effectSkipTables = new();
+    static readonly PackCache<string> effectOptionXmls = new();
 
     /// <summary>Table/effectOption.xml for the graphic quality (EffectSkipMgr::LoadOption, effectskipmgr.cpp:181), read once per
     /// pack set as the client reads it once. Null when the table cannot be read (warned once): nothing is skipped by view.</summary>
@@ -946,10 +948,30 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
 
     public static Ms2.Formats.World.EffectSkipTable EffectSkip(PackSet packs)
     {
-        if (effectSkipTables.TryGetValue(packs, out var t)) return t;
-        try { t = Ms2.Formats.World.EffectSkipTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/effectoption.xml")), GameOptions.Current.GraphicOption.Quality); }
-        catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
-        effectSkipTables.AddOrUpdate(packs, t);
+        if (packs == null) return null;
+        int q = System.Math.Clamp(GameOptions.Current.GraphicOption.Quality, 0, 7);
+        if (!effectSkipTables.TryGetValue(packs, out var byQuality) || byQuality == null)
+        {
+            byQuality = new Ms2.Formats.World.EffectSkipTable[8];
+            effectSkipTables.AddOrUpdate(packs, byQuality);
+        }
+        var t = byQuality[q];
+        if (t == null)
+        {
+            if (!effectOptionXmls.TryGetValue(packs, out var xml))
+            {
+                try { xml = System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/effectoption.xml")); }
+                catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
+                effectOptionXmls.AddOrUpdate(packs, xml);
+            }
+            if (xml != null)
+            {
+                try { t = Ms2.Formats.World.EffectSkipTable.Parse(xml, q); }
+                catch (Exception ex) { GD.PushWarning("audio: effectOption.xml: " + ex.Message); }
+            }
+            byQuality[q] = t;
+        }
+        if (t != null) t.DistanceScale = Ms2.Formats.Options.ViewDistanceOptions.EffectDistanceScale(Settings.ViewDistance);
         return t;
     }
 

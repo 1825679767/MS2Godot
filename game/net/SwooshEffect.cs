@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Options;
 using Ms2.Formats.World;
 
 namespace Ms2Godot.Net;
@@ -26,7 +27,21 @@ public sealed partial class SwooshEffect : MeshInstance3D
     readonly Node3D actor;
     readonly IReadOnlyList<Node3D> within;
     readonly ImmediateMesh mesh = new();
-    readonly Material material;
+    Material material;
+    readonly Texture2D matTex;
+    readonly int matAlphaMode;
+    readonly float matAlpha;
+    readonly bool matDanger;
+    EffectOpacityGroup opacityGroup;
+    /// <summary>The opacity group currently bound to this swoosh's shared material.</summary>
+    public EffectOpacityGroup Group => opacityGroup;
+    /// <summary>Rebinds this swoosh to the shared cached material for <paramref name="group"/> (0 material duplication).</summary>
+    public void SetOpacityGroup(EffectOpacityGroup group)
+    {
+        if (opacityGroup == group) return;
+        opacityGroup = group;
+        material = MaterialFor(matTex, matAlphaMode, matAlpha, matDanger, group);
+    }
     float delay, life;
     bool started, tracking;
     // a trail node: a bone (skeleton, index), a named node, or an effect instance's node (instance, index)
@@ -43,9 +58,12 @@ public sealed partial class SwooshEffect : MeshInstance3D
     public bool Tracking => tracking;
     static readonly bool FxTrace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
 
-    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material, float delay, float life)
+    SwooshEffect(EffectStripParam param, SwooshTrail trail, Node3D actor, IReadOnlyList<Node3D> within, Material material,
+        Texture2D matTex, int matAlphaMode, float matAlpha, bool matDanger, EffectOpacityGroup opacityGroup, float delay, float life)
     {
-        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material; this.delay = delay; this.life = life;
+        this.param = param; this.trail = trail; this.actor = actor; this.within = within; this.material = material;
+        this.matTex = matTex; this.matAlphaMode = matAlphaMode; this.matAlpha = matAlpha; this.matDanger = matDanger; this.opacityGroup = opacityGroup;
+        this.delay = delay; this.life = life;
         Name = NodeName;
         TopLevel = true;
         Mesh = mesh;
@@ -59,13 +77,16 @@ public sealed partial class SwooshEffect : MeshInstance3D
     /// the target's node when it is not the actor's whole graph (an item's slot 0 idle effect binds the item's attach node,
     /// FUN_141203570, equipmodel.cpp:1241), searched in order in place of the actor.</summary>
     public static SwooshEffect Make(IReadOnlyList<EffectPart> parts, EffectPart part, Node3D actor, int ownerKind, ModelBuilder mb, System.Func<string, EffectScene> scene,
-        IReadOnlyList<Node3D> within = null, bool danger = false)
+        IReadOnlyList<Node3D> within = null, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         var p = part.Strip;
         // CreateEffectParam: no loop and no duration makes no param (CEffectParam::vfunc_2, effectservice.cpp:667-685)
         if (p == null || actor == null || !GodotObject.IsInstanceValid(actor) || !EffectRandom.ParamMade(parts, part)) return null;
         if (!p.SwooshShape(EffectStep, TrailMode, ownerKind, (float)Engine.GetFramesPerSecond(), out int segments, out int curve, out float interval)) return null;
         Material mat;
+        Texture2D matTex;
+        int matAlphaMode;
+        float matAlpha;
         if (p.NifPath.Length > 0)
         {
             // the first NiMesh the client's node walk meets (Unk_SceneWalker, swoosheffectparam.cpp:353-366, EffectScene.WalkedMesh);
@@ -73,18 +94,28 @@ public sealed partial class SwooshEffect : MeshInstance3D
             var sc = scene(p.NifPath);
             if (sc?.WalkedMesh is not { } m) return null;
             string tex = m.Textures.TryGetValue("base", out var b) ? b : null;
-            mat = MaterialFor(tex != null ? mb.Texture(tex) : null, m.Blend switch
+            matTex = tex != null ? mb.Texture(tex) : null;
+            matAlphaMode = m.Blend switch
             {
                 BlendForm.Mix => EffectStripParam.AlphaStandard,
                 BlendForm.AddUnweighted => EffectStripParam.AlphaAdd,
                 BlendForm.Opaque => -1,
                 _ => EffectStripParam.AlphaSwoosh,
-            }, m.MaterialAlpha, danger);
+            };
+            matAlpha = m.MaterialAlpha;
+            mat = MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
         }
-        else mat = MaterialFor(mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath)), p.AlphaMode, 1f, danger);
+        else
+        {
+            matTex = mb.TextureEntry(CombatLayer.EffectArchive, EffectStripParam.TextureEntry(p.TexturePath));
+            matAlphaMode = p.AlphaMode;
+            matAlpha = 1f;
+            mat = MaterialFor(matTex, matAlphaMode, matAlpha, danger, opacityGroup);
+        }
         float life = part.Loop ? float.MaxValue : part.Duration;
         Made++;
-        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat, part.StartDelay, life));
+        return ScriptKeep.Hold(new SwooshEffect(p, new SwooshTrail(segments, curve, interval), actor, within, mat,
+            matTex, matAlphaMode, matAlpha, danger, opacityGroup, part.StartDelay, life));
     }
 
     /// <summary>The graphic option's effect step (CEffectService m_unk_188, FUN_1411a8880 clamps it to 1..3; 3 from the service's
@@ -95,17 +126,18 @@ public sealed partial class SwooshEffect : MeshInstance3D
 
     // the materials of a texture, held as long as the texture is: the model builder's texture cache can drop a texture (a
     // strong key here would keep every swoosh texture ever drawn)
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool), Material>> byTexture = new();
-    static readonly Dictionary<(int, float, bool), Material> untextured = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Texture2D, Dictionary<(int, float, bool, int), Material>> byTexture = new();
+    static readonly Dictionary<(int, float, bool, int), Material> untextured = new();
     static Shader add, mix;
 
     /// <summary>The strip material of a texture (null: untextured) blended by <paramref name="alphaMode"/>, shared per texture,
-    /// mode, alpha and enemy-danger flag; the lightning and beam parts take the same ones (<see cref="LightningEffect"/>,
-    /// <see cref="BeamEffect"/>).</summary>
-    internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha, bool danger = false)
+    /// mode, alpha, enemy-danger flag and opacity group (at most 1 shared material per group, never per player or slider step);
+    /// the lightning and beam parts take the same ones (<see cref="LightningEffect"/>, <see cref="BeamEffect"/>).</summary>
+    internal static Material MaterialFor(Texture2D tex, int alphaMode, float alpha, bool danger = false, EffectOpacityGroup opacityGroup = EffectOpacityGroup.Full)
     {
         var set = tex == null ? untextured : byTexture.GetValue(tex, static _ => new());
-        if (set.TryGetValue((alphaMode, alpha, danger), out var m)) return m;
+        int og = (int)opacityGroup;
+        if (set.TryGetValue((alphaMode, alpha, danger, og), out var m)) return m;
         // alphaMode 0: src alpha / one; 1: src alpha / inverse src alpha; 2: one / one (src alpha with an alpha of 1);
         // -1 (a nif mesh with no blending): drawn as 1
         bool isMix = alphaMode == EffectStripParam.AlphaStandard || alphaMode == -1;
@@ -115,10 +147,11 @@ public sealed partial class SwooshEffect : MeshInstance3D
         sm.SetShaderParameter(Opacity, alpha);
         sm.SetShaderParameter(Unweighted, alphaMode == EffectStripParam.AlphaAdd);
         if (danger) sm.SetShaderParameter(CbDanger, true);
-        return set[(alphaMode, alpha, danger)] = sm;
+        if (og != 0) sm.SetShaderParameter(OpacityGroup, og);
+        return set[(alphaMode, alpha, danger, og)] = sm;
     }
 
-    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted", CbDanger = "cb_danger";
+    static readonly StringName Tex = "tex", HasTex = "has_tex", Opacity = "opacity", Unweighted = "unweighted", CbDanger = "cb_danger", OpacityGroup = "fx_opacity_group";
 
     // Textures are taken raw (no source_color): the colour buffer holds gamma values (field_lit.gdshader). The texturing
     // property's filter mode 0 (nearest) and clamp mode 0 (clamp both), :427-429.
@@ -135,6 +168,15 @@ public sealed partial class SwooshEffect : MeshInstance3D
         "shader_type spatial;\nrender_mode unshaded, cull_disabled, depth_draw_never, fog_disabled, " + (additive ? "blend_add" : "blend_mix") + @";
 global uniform int ms2_cb_mode;
 uniform bool cb_danger = false;
+global uniform vec4 ms2_fx_opacity;
+uniform int fx_opacity_group = 0;
+float ms2_fx_owner_alpha() {
+    if (fx_opacity_group == 1) return ms2_fx_opacity.x;
+    if (fx_opacity_group == 2) return ms2_fx_opacity.y;
+    if (fx_opacity_group == 3) return ms2_fx_opacity.z;
+    if (fx_opacity_group == 4) return ms2_fx_opacity.w;
+    return 1.0;
+}
 uniform sampler2D tex : repeat_disable, filter_nearest;
 uniform bool has_tex = true;
 uniform float opacity = 1.0;
@@ -147,12 +189,14 @@ vec3 ms2_cb_remap(vec3 c, int mode) {
     return max(mix(vec3(lum), c, 1.65), vec3(0.0)) * 1.35;
 }
 void fragment() {
+    float fx_oa = ms2_fx_owner_alpha();
+    if (fx_oa <= 0.001) discard;
     vec4 c = has_tex ? texture(tex, UV) : vec4(1.0);
     vec3 col = c.rgb;
     if (cb_danger && ms2_cb_mode != 0) col = ms2_cb_remap(col, ms2_cb_mode);
-    ALBEDO = col;
-    ALPHA = unweighted ? 1.0 : c.a * opacity;
-}";
+" + (additive
+        ? "    ALBEDO = col * fx_oa;\n    ALPHA = unweighted ? 1.0 : c.a * opacity;\n}"
+        : "    ALBEDO = col;\n    ALPHA = (unweighted ? 1.0 : c.a * opacity) * fx_oa;\n}");
 
     public override void _Process(double delta)
     {

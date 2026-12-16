@@ -251,6 +251,7 @@ public sealed class MessengerBrowser
     }
 
     readonly LinkedList<TalkLog> logs = new();                // m_logs
+    readonly LinkedList<Func<bool, string>> lineRenderers = new();
     readonly List<TalkLog> pending = new();                   // m_pendingLogs
     int shown;                                                // m_194, lines the windows show
     /// <summary>m_windows.</summary>
@@ -305,12 +306,35 @@ public sealed class MessengerBrowser
     public ScreenSetting ScreenOf(PanelSetting panel) => Global ? GlobalScreen : panel.Screen;
 
     /// <summary>FUN_141a26e00 (:3732): the line joins the log and the pending lines; the oldest goes past 500.</summary>
-    public void AddLog(string html, int kind)
+    public void AddLog(string html, int kind) => AddLog(html, kind, null);
+
+    void AddLog(string html, int kind, Func<bool, string> renderer)
     {
         var log = new TalkLog(html, kind, LocalNow());
         logs.AddLast(log);
+        lineRenderers.AddLast(renderer);
         pending.Add(log);
-        if (logs.Count > MaxLogs) logs.RemoveFirst();
+        if (logs.Count > MaxLogs)
+        {
+            logs.RemoveFirst();
+            lineRenderers.RemoveFirst();
+        }
+    }
+
+    /// <summary>Re-renders stored user chat lines for the current <see cref="StreamerMode"/> state and redraws open chat windows.</summary>
+    public void RefreshStreamerMode()
+    {
+        bool sm = IsStreamerMode;
+        var logNode = logs.First;
+        var renderNode = lineRenderers.First;
+        while (logNode != null && renderNode != null)
+        {
+            if (renderNode.Value is { } render)
+                logNode.Value = logNode.Value with { Msg = render(sm) };
+            logNode = logNode.Next;
+            renderNode = renderNode.Next;
+        }
+        RedrawAll();
     }
 
     GameTables Tables => Model?.Tables ?? GameTables.Empty;
@@ -992,12 +1016,18 @@ public sealed class MessengerBrowser
     public Action<string> UserCommand;
     /// <summary>ShowChatBalloon(name, text, type), the speech balloon over the speaker (<see cref="ChatSpeakerBalloon.Show"/>).</summary>
     public Action<string, string, int> ChatBalloon;
+    /// <summary>Deliberate addition for accessibility text-to-speech: raised after a non-blocked user chat line is added
+    /// to the log in <see cref="OnUserChat"/> (uimessenger.cpp:2829), with (chat type, sender name, filtered text).</summary>
+    public event Action<int, string, string> UserChatReceived;
     /// <summary>CFeatureManager::IsFeatureEnabled; the model's when null.</summary>
     public Func<int, bool> FeatureEnabled;
     /// <summary>CClubClientManager::GetClubName for type 0x14 lines (see <see cref="ChatHtml.Context.ClubName"/>).</summary>
     public Func<long, string> ClubName = _ => "";
     /// <summary>FUN_14083bdc0(CMsTime(t), true, "/", ":") for a type 0x19 line's wedding time (see <see cref="ChatHtml.Context.DateText"/>).</summary>
     public Func<long, string> DateText = unix => MailTexts.DateString(unix, 0);
+    /// <summary>Streamer mode: masks sender names and hides whisper / guild / club chat text.</summary>
+    public Func<bool> StreamerMode;
+    public bool IsStreamerMode => StreamerMode?.Invoke() ?? Model?.IsStreamerMode ?? false;
 
     /// <summary>The wedding feature vfunc_84 tests before a type 0x19 line.</summary>
     public const int WeddingFeature = 0x104;
@@ -1048,13 +1078,17 @@ public sealed class MessengerBrowser
                 if (text.Length > 0) ShowSystemNotice?.Invoke(text, 1, false);        // FUN_141275260(0x4d, 1, 0)
                 break;
             case 6:
-                text = ClientFormat.Format(t.Common(0x8cd), PlayerText.Escape(name));
+            {
+                string target = Ms2.Formats.Options.StreamerMode.PlayerName(name, false, IsStreamerMode);
+                text = ClientFormat.Format(t.Common(0x8cd), PlayerText.Escape(target));
                 ShowSystemNotice?.Invoke(text, 1, false);
                 break;
+            }
             case 3:
                 if (RefuseWhispers()) { SendUserChat(new UserChatRequest(6, "", name, 0)); return; }
-                foreach (var w in Windows) w?.WhisperFrom(text, m.WhisperWindow ?? "");
-                WhisperNotify?.Invoke(charId, text, m.WhisperWindow ?? "");
+                string whisperText = Ms2.Formats.Options.StreamerMode.WhisperNotifyText(text, IsStreamerMode);
+                foreach (var w in Windows) w?.WhisperFrom(whisperText, m.WhisperWindow ?? "");
+                WhisperNotify?.Invoke(charId, whisperText, m.WhisperWindow ?? "");
                 SystemSound?.Invoke(WhisperSound);
                 break;
             case 0x11 or 0x1a:
@@ -1077,27 +1111,41 @@ public sealed class MessengerBrowser
         if (type != 4 && IsBlockedBuddy(name, charId)) return;
         text = ColorItemLinks(text);
         ChatBalloon?.Invoke(name, text, type);
+        bool sm = IsStreamerMode;
         if (type == 0x12)
         {
-            ShowSystemNotice?.Invoke(ClientFormat.Format(t.Common("s_guild_chat_mega_phone"), PlayerText.Escape(name), text), SystemTextController.GuildMegaphone, false);
+            string megaName = PlayerText.Escape(Ms2.Formats.Options.StreamerMode.ChatSender(name, Model?.HasLocalPlayer == true && Model.Player.Name == name, sm));
+            string megaText = Ms2.Formats.Options.StreamerMode.ChatText(type, text, sm);
+            ShowSystemNotice?.Invoke(ClientFormat.Format(t.Common("s_guild_chat_mega_phone"), megaName, megaText), SystemTextController.GuildMegaphone, false);
             SystemSound?.Invoke(GuildMegaphoneSound);
         }
-        string html;
-        var c = new ChatHtml.Context
-        {
-            Tables = t, LocalName = Model?.HasLocalPlayer == true ? Model.Player.Name : null, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText,
-        };
+        uint fontSize = (uint)GlobalScreen.FontSize;
+        string localName = Model?.HasLocalPlayer == true ? Model.Player.Name : null;
+        WeddingChatHall wed = null;
         if (type == 0x19)
         {
             if (!Feature(WeddingFeature)) return;
             // FUN_1407a5960 reads the hall block, FUN_141841180 makes the line (uimessenger.cpp:2950-2953)
             // (no reader: no block to read, an empty line as before)
-            html = readWedding?.Invoke() is { } wed ? ChatHtml.WeddingLine(c, m, wed, text, (uint)GlobalScreen.FontSize) : "";
+            wed = readWedding?.Invoke();
         }
-        else html = ChatHtml.Line(c, m, text, (uint)GlobalScreen.FontSize);
+        string RenderLine(bool streamer)
+        {
+            var c = new ChatHtml.Context
+            {
+                Tables = t, LocalName = localName, FeatureEnabled = Feature, ClubName = ClubName, DateText = DateText, StreamerMode = streamer,
+            };
+            if (type == 0x19) return wed != null ? ChatHtml.WeddingLine(c, m, wed, text, fontSize) : "";
+            return ChatHtml.Line(c, m, text, fontSize);
+        }
+        string html = RenderLine(sm);
         int kind = ChatHtml.Kind(type);
-        AddLog(html, kind);
+        AddLog(html, kind, RenderLine);
         ReportLine(name, html, kind);
+        // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
+        bool isOwn = (charId != 0 && LocalCharacterId() == charId)
+            || (!string.IsNullOrEmpty(localName) && string.Equals(name, localName, StringComparison.Ordinal));
+        if (!isOwn) UserChatReceived?.Invoke(type, name, text);
     }
 
     /// <summary>FUN_140d2c650 (unit_140d2a7e0_chatlinkhelpers.cpp:468): the P, BR, TEXTFORMAT and FONT tags removed.</summary>

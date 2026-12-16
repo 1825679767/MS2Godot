@@ -43,7 +43,7 @@ public partial class HudScene
             LowerCutGlobalY = () => World.NpcTalk.Current?.LowerCutGlobalY ?? -1,
             ClientWidth = size.X,
             ClientHeight = size.Y,
-            MovieScale = UiScale.MovieScale(size.X),
+            MovieScale = UiScale.MovieScale(size),
         };
         c.Unloaded += CloseJobChangeMovie;
         jobChange = c;

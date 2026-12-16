@@ -188,8 +188,7 @@ public partial class HudScene
     {
         string avatar = "img://" + m.Host.Id + ":avatar/";
         PetAvatarView view = null;
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.PreviewAvatar is not { } a) return null;
                 if (view != null && view.Avatar != a) { view.QueueFree(); view = null; }

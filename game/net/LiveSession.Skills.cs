@@ -71,7 +71,7 @@ public partial class LiveSession
     public bool LeaveSkillHeldItem(int skillId, int heldSkill) => HeldItem.LeaveSkill(skillId, heldSkill, Send);
 
     /// <summary>A target id for the packet log, with what it is here: the own pc, another pc or an npc.</summary>
-    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUser(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
+    string TargetTag(int id) => id == selfObject ? $"{id}(own)" : remote?.HasUserOrHeld(id) == true ? $"{id}(pc)" : remote?.HasNpc(id) == true ? $"{id}(npc)" : $"{id}";
 
     /// <summary>The mode 1 sub-mode 0 send of an own attack's targets (StateSkill::FUN_1417ecce0, stateskill.cpp:1370). False offline.</summary>
     public bool SendDamage(Ms2.Net.Packets.SkillDamageRequest req)
@@ -170,6 +170,13 @@ public partial class LiveSession
     /// optimizer.</summary>
     public bool OptimalHidden(int objectId) => remote?.OptimalHidden(objectId) == true;
 
+    /// <summary>Party / other-player opacity group for an effect owned by <paramref name="ownerId"/> (<see cref="Ms2.Formats.Options.EffectOpacityOptions"/>).</summary>
+    public Ms2.Formats.Options.EffectOpacityGroup EffectOpacityGroup(int ownerId, bool support)
+    {
+        int kind = ObjectKind(ownerId);
+        return remote != null ? remote.OpacityGroupOf(ownerId, kind, support) : Ms2.Formats.Options.EffectOpacityOptions.Classify(kind, false, support);
+    }
+
     /// <summary>A kept effect on <paramref name="actor"/> (FUN_1411a49c0, SetActor) in the field's region skill node: its id,
     /// 0 when it did not spawn.</summary>
     public int SpawnKeptEffect(string effect, Node3D actor, int casterKind) => remote?.SpawnKeptEffect(effect, actor, casterKind) ?? 0;
@@ -190,8 +197,10 @@ public partial class LiveSession
         public FieldBuffEffects(LiveSession s) => this.s = s;
         public int Keep(string effect, int ownerId, int casterId) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId) ?? 0;
         public int Keep(string effect, int ownerId, int casterId, bool ownerHidden) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId, ownerHidden) ?? 0;
+        public int Keep(string effect, int ownerId, int casterId, bool ownerHidden, bool support) => s.remote?.BuffEffects.Keep(effect, ownerId, casterId, ownerHidden, support) ?? 0;
         public void Insert(string effect, int ownerId, int casterId) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId);
         public void Insert(string effect, int ownerId, int casterId, bool ownerHidden) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId, ownerHidden);
+        public void Insert(string effect, int ownerId, int casterId, bool ownerHidden, bool support) => s.remote?.BuffEffects.Insert(effect, ownerId, casterId, ownerHidden, support);
         public void Stop(int id) => s.remote?.BuffEffects.Stop(id);
         public bool OwnerShown(int ownerId) => s.remote?.BuffEffects.OwnerShown(ownerId) == true;
         public bool OptimalHidden(int objectId) => s.remote?.OptimalHidden(objectId) == true;
@@ -346,7 +355,7 @@ public partial class LiveSession
             {
                 if (LogPackets) GD.Print($"live: state skill 6, skill {st.SkillId} level {st.Level}");
             }
-            else remote?.PcOf(st.ActorId)?.States.SetTakesRecords(true);
+            else remote?.TakeRecordsAgain(st.ActorId);
             return false;
         }
         else return false;

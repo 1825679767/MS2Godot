@@ -15,14 +15,14 @@ public static class StartupDisplay
     /// <summary>The override file named by project.godot.</summary>
     public const string File = "user://startup_display.cfg";
 
-    /// <summary>The file's text for the saved graphic option of the options in use; the screen is the primary one's.</summary>
-    public static string Text(GameOption.Graphic g, int screenWidth, int screenHeight)
+    /// <summary>The file's text for the saved graphic option of the options in use on the target monitor.</summary>
+    public static string Text(GameOption.Graphic g, int screenWidth, int screenHeight, int initialScreen = MonitorChoice.Primary)
     {
         // a scene started on its own shows its window in the option but the file keeps the one the option was read with
         var (mode, _, storedWidth, storedHeight) = ScreenMode.StoredWindow ?? (g.ScreenMode, g.ResolutionIndex, g.Width, g.Height);
         var (width, height) = ScreenMode.Modes.Available(storedWidth, storedHeight);   // the size the start uses (ScreenModes.Startup)
         return StartupDisplayFile.Render(mode, width, height, g.MultisamplingIndex, g.Vsync, screenWidth, screenHeight, OperatingSystem.IsWindows(),
-            Settings.PathTracingNextStart);
+            Settings.PathTracingNextStart, initialScreen);
     }
 
     /// <summary>Writes the file for <paramref name="g"/> unless the run is not the user's own (a test run with its own options
@@ -32,8 +32,10 @@ public static class StartupDisplay
         if (!Applies) return false;
         try
         {
-            var screen = DisplayServer.ScreenGetSize(DisplayServer.GetPrimaryScreen());
-            var text = Text(g, screen.X, screen.Y);
+            int target = ScreenMode.Screen;
+            var screen = DisplayServer.ScreenGetSize(target);
+            int initialScreen = Settings.Monitor >= 0 ? target : MonitorChoice.Primary;
+            var text = Text(g, screen.X, screen.Y, initialScreen);
             var path = ProjectSettings.GlobalizePath(File);
             if (System.IO.File.Exists(path) && System.IO.File.ReadAllText(path) == text) return false;
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
