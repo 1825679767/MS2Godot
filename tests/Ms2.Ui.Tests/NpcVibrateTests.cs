@@ -191,6 +191,23 @@ public class NpcVibrateTests
     }
 
     [Test]
+    public void RearmingMidShakeRestartsAtFullAmpWithFreshDuration()
+    {
+        var v = new NpcVibrate();
+        var rnd = new System.Random(11);
+        v.Arm(10f, 10.25f, 4f);
+        var p = Vector3.Zero;
+        Assert.That(v.Update(10.20f, ref p, rnd), Is.True);
+        Assert.That(p.Length(), Is.LessThan(0.25f), "decayed near end of first shake");
+        v.Arm(10.20f, 10.45f, 6f);
+        var p2 = Vector3.Zero;
+        Assert.That(v.Update(10.20f, ref p2, rnd), Is.True);
+        Assert.That(p2.Length(), Is.EqualTo(6f).Within(1e-4f), "restarted at new full Amp");
+        Assert.That(v.Update(10.45f, ref p2, rnd), Is.False);
+        Assert.That(v.Active, Is.False);
+    }
+
+    [Test]
     public void AFrameAllocatesNothing()
     {
         var v = new NpcVibrate();

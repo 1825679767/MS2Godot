@@ -943,6 +943,36 @@ public class OwnArrowMagicTests
     }
 
     [Test]
+    public void OwnAndOwnPetArrowBounceOffAreNotStarvedByOtherCastersHit()
+    {
+        // Other caster triggers the shared Other bucket on target 9 at T + 60; bounce-off lands at T + 100 (40 ms later,
+        // inside the 150 ms object gap and 300 ms key gap). Local player and own pet use the isolated Own bucket.
+        var throttle = new HitEffectThrottle();
+        Assert.That(throttle.TryPlay(9, "Hit.xml", (uint)(T + 60), own: false), Is.True);
+
+        var remoteEffects = new List<MagicEndEffect>();
+        var remoteMagic = new OwnTagMagics { HitEffects = throttle };
+        Assert.That(OtherBounce(remoteMagic, Remote, T, 7, remoteEffects), Is.Zero,
+            "another player's bounce-off stays throttled by the Other bucket");
+
+        var ownEffects = new List<MagicEndEffect>();
+        var ownMagic = new OwnTagMagics { HitEffects = throttle };
+        Assert.That(OtherBounce(ownMagic, Owner, T, 8, ownEffects), Is.EqualTo(1),
+            "local player's bounce-off is not starved by another caster's hit");
+        Assert.That(ownEffects[0].File, Is.EqualTo("Hit.xml"));
+
+        // Own pet (kind 2: LocalPlayer = false, OwnPet = true) also uses the Own bucket
+        var petThrottle = new HitEffectThrottle();
+        Assert.That(petThrottle.TryPlay(9, "Hit.xml", (uint)(T + 60), own: false), Is.True);
+        var petEffects = new List<MagicEndEffect>();
+        var petMagic = new OwnTagMagics { HitEffects = petThrottle };
+        var ownPet = Remote with { LocalPlayer = false, Pc = false, OwnPet = true };
+        Assert.That(OtherBounce(petMagic, ownPet, T, 9, petEffects), Is.EqualTo(1),
+            "own pet's bounce-off is not starved by another caster's hit");
+        Assert.That(petEffects[0].File, Is.EqualTo("Hit.xml"));
+    }
+
+    [Test]
     public void WithUpdatesOffAnotherOwnersBounceOffPlaysOnlyOnTheLocalPlayer()
     {
         // FUN_14146c990 :3016-3018 and the 0x73 branch :2020-2029: IsUpdateEnabled 0 lets another owner's effect through only

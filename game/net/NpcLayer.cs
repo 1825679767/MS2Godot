@@ -814,6 +814,11 @@ public sealed partial class NpcLayer
     {
         if (dead) { Die(id, true); return; }
         if (!inst.Remove(id, out var i)) return;
+        if (i.Vibrate.Active)
+        {
+            i.Vibrate.Active = false;
+            if (i.Visual != null && GodotObject.IsInstanceValid(i.Visual)) i.Visual.Position = i.VisualBase;
+        }
         // the client keeps the push box until the timed release (vfunc_14, :616) but the removed body is no longer moved here:
         // it stays where it is
         ReleasePushBody(i);
