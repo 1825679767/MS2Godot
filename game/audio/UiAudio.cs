@@ -41,6 +41,9 @@ public partial class UiAudio : Node
     readonly System.Collections.Concurrent.ConcurrentQueue<Action> predecoded = new();
     /// <summary>The <see cref="streams"/> keys <see cref="PredecodeHud"/> has on the pool thread.</summary>
     readonly HashSet<(string, int, bool)> predecoding = new();
+    /// <summary>The keys of <see cref="PredecodeSounds"/>' waves on their way: a play of one takes the pool's decode
+    /// (<see cref="TakePredecoded"/>) instead of decoding the wave a second time.</summary>
+    readonly HashSet<(string, int, bool)> awaited = new();
     /// <summary><see cref="PredecodeHud"/>'s batches: a bank change or the leave makes the ones on their way stale, so their
     /// late results are dropped and do not turn <see cref="_Process"/> off while the current batch is on its way.</summary>
     readonly PredecodeBatches batches = new();
@@ -90,6 +93,7 @@ public partial class UiAudio : Node
         batches.Renew();
         predecoded.Clear();
         predecoding.Clear();
+        awaited.Clear();
         if (Instance == this) Instance = null;
     }
 
@@ -102,7 +106,7 @@ public partial class UiAudio : Node
     /// <summary>The field audio's bank and tables (FieldAudio.Open): a new bank drops the kept clips and streams.</summary>
     internal void Bind(SoundLibrary bank, SystemSoundTable table, Ms2.Formats.World.CooltimeTable cool)
     {
-        if (bank != library) { clips.Clear(); streams.Clear(); predecoding.Clear(); batches.Renew(); }
+        if (bank != library) { clips.Clear(); streams.Clear(); predecoding.Clear(); awaited.Clear(); batches.Renew(); }
         library = bank;
         if (table != null) systemSounds = table;
         if (cool != null) cooltimes = cool;
@@ -118,12 +122,24 @@ public partial class UiAudio : Node
     /// its way is not decoded twice. When the sounds start is unchanged: a play that comes first decodes the wave itself, as
     /// before. The cool time is not used (<see cref="SoundPath"/> uses it at the play).
     /// </summary>
-    void PredecodeHud()
+    void PredecodeHud() => Predecode(Ms2.Ui.UiSound.HudKeys, wait: false);
+
+    /// <summary>
+    /// The short waves of a field's own system sounds (<paramref name="keys"/>: the sale sign popup's on a field with a sale
+    /// post), decoded on the pool thread as <see cref="PredecodeHud"/>'s are. A play that comes before the decode has landed
+    /// takes it (<see cref="TakePredecoded"/>: it waits for the pool's result), so the wave is decoded once, off the main
+    /// thread, and the same sound plays when it did.
+    /// </summary>
+    public void PredecodeSounds(IReadOnlyList<string> keys) => Predecode(keys, wait: true);
+
+    /// <summary><see cref="PredecodeHud"/> and <see cref="PredecodeSounds"/>: the kept waves of <paramref name="keys"/> not
+    /// kept or on their way yet, in one batch; with <paramref name="wait"/> their plays take the batch's results.</summary>
+    void Predecode(IReadOnlyList<string> keys, bool wait)
     {
         if (library == null || systemSounds == null) return;
         var (gender, job, off) = CurrentOwner();
         List<(SoundClip Clip, (string, int, bool) Key)> todo = null;
-        foreach (var name in Ms2.Ui.UiSound.HudKeys)
+        foreach (var name in keys)
         {
             var path = systemSounds.Resolve(name, gender, job, off);
             if (path == null) continue;
@@ -133,7 +149,9 @@ public partial class UiAudio : Node
             {
                 if (clip == null || !KeepsStream(clip)) continue;
                 var key = (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
-                if (!streams.ContainsKey(key) && predecoding.Add(key)) (todo ??= new()).Add((clip, key));
+                if (streams.ContainsKey(key)) continue;
+                if (wait) awaited.Add(key);
+                if (predecoding.Add(key)) (todo ??= new()).Add((clip, key));
             }
         }
         if (todo == null) return;
@@ -146,14 +164,23 @@ public partial class UiAudio : Node
             {
                 if (batches.Stale(batch)) break;
                 made++;
-                var pcm = SafeDecode.Decode(clip, out var failure);
-                if (failure != null) EngineCalls.Warn(failure);
                 byte[] data = null;
                 int begin = 0, end = 0, rate = 0, channels = 0;
-                if (pcm != null)
+                try
                 {
-                    data = EventFadeIn.Bytes(pcm, clip.Event?.FadeIn ?? 0, clip.Loops, out begin, out end);
-                    (rate, channels) = (pcm.Rate, pcm.Channels);
+                    var pcm = SafeDecode.Decode(clip, out var failure);
+                    if (failure != null) EngineCalls.Warn(failure);
+                    if (pcm != null)
+                    {
+                        data = EventFadeIn.Bytes(pcm, clip.Event?.FadeIn ?? 0, clip.Loops, out begin, out end);
+                        (rate, channels) = (pcm.Rate, pcm.Channels);
+                    }
+                }
+                catch (Exception e)
+                {
+                    // the result still lands (as no wave), so a play waiting for it goes on
+                    EngineCalls.Warn($"ui predecode {clip.Name}: {e.Message}");
+                    data = null;
                 }
                 // the step keeps the baked bytes only, not the decoded samples too
                 predecoded.Enqueue(() => KeepPredecoded(batch, clip, key, rate, channels, data, begin, end));
@@ -169,11 +196,31 @@ public partial class UiAudio : Node
     {
         if (!batches.Land(batch)) return;
         predecoding.Remove(key);
+        awaited.Remove(key);
         if (streams.ContainsKey(key)) return;
         streams[key] = data == null ? null : FieldAudio.EventStream(rate, channels, data, clip.Loops, begin, end);
         StreamsPredecoded++;
         if (Ms2Godot.Net.LiveSession.LiveCheck) GD.Print($"audio: ui predecoded {clip.Name}");
     }
+
+    /// <summary>A play of <paramref name="key"/>, a <see cref="PredecodeSounds"/> wave on its way: the main thread's steps
+    /// (<see cref="_Process"/>'s) are taken until its result has landed, then its stream; false when none was kept (its
+    /// batch went stale), and the play decodes it. Every result lands (a failed decode as no wave), so the wait ends.</summary>
+    bool TakePredecoded((string, int, bool) key, out AudioStreamWav wav)
+    {
+        while (awaited.Contains(key))
+        {
+            if (predecoded.TryDequeue(out var built)) built();
+            else System.Threading.Thread.Sleep(1);
+        }
+        StreamsTaken++;
+        return streams.TryGetValue(key, out wav);
+    }
+
+    /// <summary>The plays that took a <see cref="PredecodeSounds"/> decode still on its way, for the checks.</summary>
+    internal int StreamsTaken;
+    /// <summary>The kept waves a play decoded in its own frame, for the checks.</summary>
+    internal int StreamsDecodedAtPlay;
 
     /// <summary>The local player's gender and job group for the system sound rows (gender 0 and job 1 without one), and
     /// whether the job sounds are off (the KR region's disableJobSound, IsJobSoundDisabled @0x141260470).</summary>
@@ -231,8 +278,9 @@ public partial class UiAudio : Node
         if (keep)
         {
             var key = (clip.Name, clip.Event?.FadeIn ?? 0, clip.Loops);
-            if (!streams.TryGetValue(key, out wav))
+            if (!streams.TryGetValue(key, out wav) && !(awaited.Contains(key) && TakePredecoded(key, out wav)))
             {
+                StreamsDecodedAtPlay++;
                 var pcm = PlayDecodes.Decode(clip, "ui");
                 streams[key] = wav = pcm == null ? null : FieldAudio.EventStream(pcm, clip);
             }
