@@ -118,6 +118,8 @@ public partial class PadUiFlowDriver : Node
         {
             case 0: // Wait for LauncherScene
                 if (scene is not LauncherScene) return;
+                if (!PadPoll.Enabled && !PadPoll.HasConnectedPad)
+                    Check(FrontEndPadLayer.Instance == null, "front-end pad layer created eagerly before any joypad event");
                 Check(!FrontEndPadLayer.PadSeenInFrontEnd, "front-end pad activated before any joypad event");
                 Log("at LauncherScene; pressing South (A) to start Single player");
                 Button(JoyButton.A, true);

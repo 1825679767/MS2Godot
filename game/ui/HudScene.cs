@@ -269,6 +269,7 @@ public partial class HudScene : Node, IUiStageHost
 
     void OnJoyConnection(long device, bool connected)
     {
+        if (connected) FrontEndPadLayer.Ensure(this);
         if (Ms2Godot.Movement.PadPoll.Enabled) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
     }
 
@@ -276,7 +277,11 @@ public partial class HudScene : Node, IUiStageHost
     void OnGamepadEnabled(bool use)
     {
         // MS2InputService::SetGamePadEnabled runs first (@0x140d8b900): with the pad on and no pad key set, the pad file loads
-        if (use) hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        if (use)
+        {
+            FrontEndPadLayer.Ensure(this);
+            hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
+        }
         playerInfo?.SetGamePadMode(use);
         upperHudSide?.SetGamePadMode(use);
     }
@@ -1183,7 +1188,8 @@ public partial class HudScene : Node, IUiStageHost
         // a Godot signal, not a C# event: dropping a handler that was never connected logs an error, so the flag guards both ways
         if (!joyConnectionHooked) { Input.JoyConnectionChanged += OnJoyConnection; joyConnectionHooked = true; }
         Ms2Godot.Movement.PadPoll.Watch();   // the pads' mapping and connect lines, also with the pad option off
-        FrontEndPadLayer.Ensure(this);       // virtual keyboard sync on text field focus while pad is in use
+        if (Ms2Godot.Movement.PadPoll.Enabled || Ms2Godot.Movement.PadPoll.HasConnectedPad)
+            FrontEndPadLayer.Ensure(this);   // virtual keyboard sync on text field focus while pad is in use
         upperHudSide.ToggleDictionary += ToggleGameDictionary;
         upperHudSide.ToggleFishingBook += ToggleFishingBook;
         upperHudSide.ToggleTokenPocket += ToggleTokenPocket;
@@ -2807,9 +2813,15 @@ public partial class HudScene : Node, IUiStageHost
     public override void _Input(InputEvent e)
     {
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
-        if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.MoveInput.IsAppActive && (e is InputEventJoypadButton { Pressed: true } || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone)))
+        bool padActive = e is InputEventJoypadButton { Pressed: true }
+            || (e is InputEventJoypadMotion jm && (jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+                ? Ms2.Ui.GamePadKeys.AnalogDown(jm.AxisValue)
+                : Mathf.Abs(jm.AxisValue) >= Ms2.Ui.PadInput.DeadZone));
+        if (padActive && Ms2Godot.Movement.MoveInput.IsAppActive)
         {
-            if (Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
+            if (!FrontEndPadLayer.InTree && FrontEndPadLayer.Instance == null)
+                FrontEndPadLayer.Ensure(this);
+            if (Ms2Godot.Movement.PadPoll.Enabled && Ms2Godot.Movement.PadPoll.NoteActivity(e.Device))
                 hudModel?.Keys?.LoadDefaultPadKeysIfUnset(GameOptionHost.DetectPadKind(PadFeature()));
         }
         if (MouseKeyInput(e)) return;   // a mouse key button (the middle and side buttons) reads as a key first (HudScene.MouseKeys)
