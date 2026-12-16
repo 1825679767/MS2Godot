@@ -375,6 +375,29 @@ public class GameOptionTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    [Test]
+    [GameData]
+    public void ExperimentalCombatOptionNotesFitOnOneLine()
+    {
+        var store = new Store();
+        ExperimentalOptionPage page = null;
+        var (h, host) = Load(0, setup: x => x.Dialog.AddOwnPage(page = new ExperimentalOptionPage(store)));
+        var option = h.Get(h.Entity, "m_option");
+        h.Set(option, "selectedIndex", 5);
+        h.Invoke(h.Entity, "onOption", (object)null);
+        for (int i = 0; i < 5; i++) h.Player.Tick();
+
+        foreach (var ctrl in new[] { "m_quickslotUnusableCues", "m_inactiveBarCooldowns", "m_cooldownReadyAlert" })
+        {
+            var note = h.Invoke(h.Entity, "getTabChild", ExperimentalOptionPage.NoteName(ctrl), -1);
+            Assert.That(Rt.IsNullish(note), Is.False, ctrl + " note exists");
+            Assert.That(Rt.ToNumber(h.Get(note, "textWidth")), Is.LessThan(Rt.ToNumber(h.Get(note, "width")) - 4), ctrl + " note fits");
+        }
+        Assert.That(page.Has(CombatOptions.QuickslotUnusableCuesKey), Is.True);
+        Assert.That(page.Has(CombatOptions.InactiveBarCooldownsKey), Is.True);
+        Assert.That(page.Has(CombatOptions.CooldownReadyAlertKey), Is.True);
+    }
+
     /// <summary>At login and character select (simple mode) the movie's setLobbyTab keeps only the client's buttons 1, 2
     /// and 4 usable; our page holds graphics settings like Graphics, so its button stays usable and opens its tab.</summary>
     [TestCase(0x6200009)]

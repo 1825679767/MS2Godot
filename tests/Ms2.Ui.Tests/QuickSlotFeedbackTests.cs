@@ -33,10 +33,10 @@ public class QuickSlotFeedbackTests
         + "<condition useCoolDownShowUI=\"1\"/></basic>"
         + "<level value=\"1\" ep=\"40\" cooldown=\"6000\"/></skill>";
     const string BuffSkill = "<skill id=\"103\"><basic mainType=\"1\"><ui icon=\"./icon/103.png\"/>"
-        + "<condition useCoolDownShowUI=\"1\" requireEffect=\"9001\"/></basic>"
+        + "<condition useCoolDownShowUI=\"1\"><requireEffect code=\"9001\"/></condition></basic>"
         + "<level value=\"1\" sp=\"10\" cooldown=\"10000\"/></skill>";
     const string BlockedBuffSkill = "<skill id=\"104\"><basic mainType=\"1\"><ui icon=\"./icon/104.png\"/>"
-        + "<condition useCoolDownShowUI=\"1\" hasNotAdditionalEffectGroup=\"77\"/></basic>"
+        + "<condition useCoolDownShowUI=\"1\"><hasNotAdditionalEffectGroup id=\"77\"/></condition></basic>"
         + "<level value=\"1\"/></skill>";
     const string BookSkill = "<skill id=\"105\"><basic mainType=\"0\"><ui icon=\"./icon/105.png\"/>"
         + "<condition useCoolDownShowUI=\"1\"/></basic>"
@@ -182,15 +182,16 @@ public class QuickSlotFeedbackTests
         var model = new UiModel(GameTables.Shared(packs, "en"))
         {
             Keys = new KeyTable(packs, "en"),
-            ServerKeys = serverKeys,
             HasLocalPlayer = true,
         };
         UiFixture.Apply(model);
+        model.ServerKeys = serverKeys;
         var c = new MainPlayerInfoController { SlotWorld = () => w };
         var (rt, p) = src.Open(c.Movie, x => x.Budget = 20_000_000);
         p.StageW = 1280; p.StageH = 720;
         var host = new UiHost(p, c, model);
         Assert.That(host.Load(), Is.True, string.Join("; ", rt.Errors));
+        for (int i = 0; i < 6; i++) p.Tick();
 
         // Initial binding classified each slot and left empty slot 5 as None
         Assert.That(c.SlotReason(0), Is.EqualTo(SlotDisableReason.None));

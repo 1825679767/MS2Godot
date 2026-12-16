@@ -99,9 +99,9 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         ("Combat", new[]
         {
             new Option(CombatOptions.QuickslotUnusableCuesKey, "m_quickslotUnusableCues", "Distinct unusable quickslot cues",
-                "Tints unusable slots by SP, EP or lock. Applies at once."),
+                "Tints unusable slots by reason. Applies at once."),
             new Option(CombatOptions.InactiveBarCooldownsKey, "m_inactiveBarCooldowns", "Off-bar cooldown tracker",
-                "Shows ticking cooldowns from other pages. Applies at once."),
+                "Shows cooldowns from other pages. Applies at once."),
         }),
     };
 
@@ -115,7 +115,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         ("Combat", new[]
         {
             new ChoiceOption(CombatOptions.CooldownReadyAlertKey, "m_cooldownReadyAlert", "Cooldown-ready alert",
-                "Chime and icon pop for ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
+                "Chime and icon on ready skills. Applies at once.", CombatOptions.CooldownReadyLabels),
         }),
         ("Combat readability", new[]
         {
