@@ -1211,23 +1211,7 @@ public sealed partial class FieldBuilder
     /// STILL-OPEN: a visibility controller that unculls such a node over time; a static entity's systems (updated once, at
     /// add time, so nothing is emitted: FieldBuilder.IsStatic) are not run at all.
     /// </summary>
-    static EffectScene ParticlesOf(NifFile nif)
-    {
-        if (!nif.Blocks.Any(b => b.Type is "NiPSParticleSystem" or "NiPSMeshParticleSystem")) return null;
-        var sc = EffectScene.Load(nif);
-        // the master meshes stay, renumbered in each system's MasterMeshes
-        var at = new int[sc.Meshes.Count];
-        int kept = 0;
-        for (int i = 0; i < sc.Meshes.Count; i++) { at[i] = sc.Meshes[i].Master ? kept : -1; if (sc.Meshes[i].Master) sc.Meshes[kept++] = sc.Meshes[i]; }
-        sc.Meshes.RemoveRange(kept, sc.Meshes.Count - kept);
-        sc.Lines.Clear();   // the entity's line list meshes draw with its other meshes (BuildLineMesh), not again here
-        foreach (var d in sc.Systems)
-            for (int g = 0; g < d.MasterMeshes.Length; g++)
-                for (int j = 0; j < d.MasterMeshes[g].Length; j++) d.MasterMeshes[g][j] = at[d.MasterMeshes[g][j]];
-        bool Culled(int i) => i >= 0 && (sc.Nodes[i].Culled || Culled(sc.Nodes[i].Parent));
-        sc.Systems.RemoveAll(d => d.Emitters.Count == 0 || Culled(d.Node));
-        return sc.Systems.Count > 0 ? sc : null;
-    }
+    static EffectScene ParticlesOf(NifFile nif) => EffectScene.LoadParticlesOnly(nif);
 
     /// <summary>A field model read with no engine call (<see cref="ReadAsset"/>, on a prep worker or the main thread): the
     /// <see cref="ModelAsset"/> but its collision shapes, whose faces are here, and the warnings the read made, which

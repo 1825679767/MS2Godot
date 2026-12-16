@@ -1,5 +1,6 @@
 using Godot;
 using Ms2.Formats.Model;
+using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 
@@ -16,7 +17,10 @@ namespace Ms2Godot.World;
 public sealed class FieldNpcs
 {
     public const string NpcArchive = "Resource/Model/Npc";
+    const string EffectArchive = "Resource/Model/Effect";
     static readonly NodePath ModelPath = "Model";
+    static readonly StringName IdleName = "idle";
+    static readonly NodePath SeqEffectsPath = "ActorSeqEffects";
 
     /// <summary>
     /// The client raises a server npc's packet z by 4 before placing it: CSceneStateGame::OnFieldAddNpc (@0x141718cf0,
@@ -31,16 +35,31 @@ public sealed class FieldNpcs
     /// under the ground the official server puts an npc.</summary>
     public const float GroundProbeUp = 75f, GroundProbeDown = 1500f, GroundBelow = 1f;
 
+    internal sealed class ActorModel
+    {
+        public ModelData Md;
+        public KfmFile Kfm;
+        public string Folder;
+        public string Archive;
+        public EffectScene Particles;
+        public bool HasSeqUv;
+        public Dictionary<ModelMesh, ArrayMesh> Meshes;
+        public Dictionary<ModelMesh, Material> GlowMaterials;
+    }
+
     readonly PackSet packs;
     readonly AssetIndex assets;
     readonly ModelBuilder builder;
     readonly Dictionary<string, string> kfmByName = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, (ModelData md, KfmFile kfm, string folder, string archive)> models = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, ActorModel> models = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<(string, string), Godot.Animation> anims = new();
     // per model, the reach under each animation it plays (OffscreenAnimation.Reach), worked out as the animation is first
-    // made or taken for it: the kf itself (all its channels' keys) is not kept once the animation is built from it
+    // made or taken for it: the kf itself (all its channels' keys) is not kept once the animation is built from it, except
+    // for sequences that carry particle or texture-transform evaluators (seqKfs)
     readonly Dictionary<ModelData, Dictionary<Godot.Animation, float>> reachOf = new();
     readonly Dictionary<Godot.Animation, (string Entry, string SeqName)> kfEntryOf = new();
+    readonly Dictionary<Godot.Animation, KfAnimation> seqKfs = new();
+    int actorSeed;
 
     /// <summary>Stops the placed bodies' players while they cannot be seen (null: they always run).</summary>
     public OffscreenAnimation Gate;
@@ -104,66 +123,89 @@ public sealed class FieldNpcs
         if (!builder.TextureArchives.Contains(NpcArchive)) builder.TextureArchives = builder.TextureArchives.Append(NpcArchive).ToArray();
     }
 
-    (ModelData md, KfmFile kfm, string folder, string archive)? Model(string archive, string kfmEntry)
+    ActorModel Model(string archive, string kfmEntry)
     {
         if (kfmEntry == null) return null;
         string key = archive + "/" + kfmEntry;
-        if (models.TryGetValue(key, out var m)) return m.md == null ? null : m;
-        m = default;
+        if (models.TryGetValue(key, out var m)) return m;
+        m = null;
         try
         {
             string folder = kfmEntry[..kfmEntry.LastIndexOf('/')];
             var kfm = KfmFile.Load(packs, archive, kfmEntry);
             string nif = KfmFile.Resolve(kfmEntry, kfm.Nif);
-            if (packs.Exists(archive, nif)) m = (builder.LoadModel(archive, nif), kfm, folder, archive);
+            if (packs.Exists(archive, nif))
+            {
+                if (Array.IndexOf(builder.TextureArchives, archive) < 0)
+                    builder.TextureArchives = [.. builder.TextureArchives, archive];
+                var md = builder.LoadModel(archive, nif);
+                EffectScene ps = null;
+                var raw = packs.Read(archive, nif);
+                if (raw.AsSpan().IndexOf("NiPS"u8) >= 0)
+                {
+                    ps = EffectScene.LoadParticlesOnly(NifFile.Load(builder.Spec, raw));
+                    if (ps != null && Array.IndexOf(builder.TextureArchives, EffectArchive) < 0)
+                        builder.TextureArchives = [.. builder.TextureArchives, EffectArchive];
+                }
+                bool hasSeqUv = false;
+                for (int i = 0; i < md.Meshes.Count; i++)
+                    if (md.Meshes[i].HasSeqUv) { hasSeqUv = true; break; }
+                m = new ActorModel { Md = md, Kfm = kfm, Folder = folder, Archive = archive, Particles = ps, HasSeqUv = hasSeqUv, Meshes = new(), GlowMaterials = new() };
+            }
         }
         catch (Exception ex) { GD.PushWarning($"actor model {kfmEntry}: {ex.Message}"); }
         models[key] = m;
-        return m.md == null ? null : m;
+        return m;
     }
+
+    static bool HasSeqEffects(KfAnimation kf) =>
+        kf.ParticleEmits.Count > 0 || kf.ParticleForceActives.Count > 0 || kf.ParticleEmitterFloats.Count > 0 || kf.TextureTransforms.Count > 0;
+
+    internal KfAnimation SeqKfOf(Godot.Animation a) => a != null && seqKfs.TryGetValue(a, out var kf) ? kf : null;
 
     /// <summary>The kfm's sequence of that name as an animation, or null; it runs by its kf's cycle type (<see cref="ClipCache"/>).
     /// <paramref name="byCycle"/> (a trigger actor's): the name is matched exactly, as ReactorLayer finds a reactor's.</summary>
-    Godot.Animation Anim((ModelData md, KfmFile kfm, string folder, string archive) m, string seqName, bool byCycle = false)
+    Godot.Animation Anim(ActorModel m, string seqName, bool byCycle = false)
     {
-        var seq = byCycle ? m.kfm.Sequences.FirstOrDefault(s => s.Name == seqName) : m.kfm.ByName(seqName);
+        var seq = byCycle ? m.Kfm.Sequences.FirstOrDefault(s => s.Name == seqName) : m.Kfm.ByName(seqName);
         if (seq == null) return null;
-        var slot = (m.archive + "/" + m.folder, seq.Name);
+        var slot = (m.Archive + "/" + m.Folder, seq.Name);
         bool had = anims.TryGetValue(slot, out var a);
         // a kfm of the same folder (another model) plays it too: its reach is its own, under the kf the animation was made
         // from, read again (once per model). Measured on every field's actors, KMS2 and GMS2 data, each trigger actor
         // playing each of its sequences: no field has a reread in play (TriggerActor.PlayAnimation), 4 per data set at the
         // spawn, under the loading cover. A reread is a first build's kf parse without its animation build (a first build
         // in play: median about 1 ms, at most about 30 ms)
-        if (had && (a == null || Gate == null || (reachOf.TryGetValue(m.md, out var bySeq) && bySeq.ContainsKey(a)))) return a;
+        if (had && (a == null || Gate == null || (reachOf.TryGetValue(m.Md, out var bySeq) && bySeq.ContainsKey(a)))) return a;
         if (had)
         {
             float reach;
             var (kfe, kfn) = kfEntryOf[a];
-            try { reach = OffscreenAnimation.Reach(m.md, KfAnimation.Read(builder.Spec, packs.Read(m.archive, kfe), kfn)); }
-            catch (Exception ex) { GD.PushWarning($"kf {kfe}: {ex.Message}"); reach = Gate.ReachOf(m.md, null); }
-            KeepReach(m.md, a, reach);
+            try { reach = OffscreenAnimation.Reach(m.Md, KfAnimation.Read(builder.Spec, packs.Read(m.Archive, kfe), kfn)); }
+            catch (Exception ex) { GD.PushWarning($"kf {kfe}: {ex.Message}"); reach = Gate.ReachOf(m.Md, null); }
+            KeepReach(m.Md, a, reach);
             KfRereads++;
             return a;
         }
-        string entry = $"{m.folder}/{Path.GetFileName(seq.KfPath.Replace('\\', '/')).ToLowerInvariant()}";
+        string entry = $"{m.Folder}/{Path.GetFileName(seq.KfPath.Replace('\\', '/')).ToLowerInvariant()}";
         try
         {
-            if (packs.Exists(m.archive, entry))
+            if (packs.Exists(m.Archive, entry))
             {
-                var kf = KfAnimation.Read(builder.Spec, packs.Read(m.archive, entry), seq.Name);
-                a = ClipCache.Build(kf, m.md);
+                var kf = KfAnimation.Read(builder.Spec, packs.Read(m.Archive, entry), seq.Name);
+                a = ClipCache.Build(kf, m.Md);
                 kfEntryOf[a] = (entry, seq.Name);
-                if (Gate != null) KeepReach(m.md, a, OffscreenAnimation.Reach(m.md, kf));
+                if (HasSeqEffects(kf)) seqKfs[a] = kf;
+                if (Gate != null) KeepReach(m.Md, a, OffscreenAnimation.Reach(m.Md, kf));
             }
         }
         catch (Exception ex) { GD.PushWarning($"kf {entry}: {ex.Message}"); }
         return anims[slot] = a;
     }
 
-    Node3D Place(Node3D parent, (ModelData md, KfmFile kfm, string folder, string archive) m, string name, FieldEntity e, float scale, IEnumerable<string> sequences, float? yawDeg = null, float shadowRadius = 0, float lift = 0, string shadowKind = null)
+    Node3D Place(Node3D parent, ActorModel m, string name, FieldEntity e, float scale, IEnumerable<string> sequences, float? yawDeg = null, float shadowRadius = 0, float lift = 0, string shadowKind = null)
     {
-        var body = builder.Build(m.md, name.ValidateNodeName());
+        var body = builder.Build(m.Md, name.ValidateNodeName(), m.Meshes, m.GlowMaterials);
         var root = new Node3D { Name = body.Name };
         body.Name = "Body";
         root.AddChild(body);
@@ -179,17 +221,26 @@ public sealed class FieldNpcs
         // read by the ground-effect and magic code, not a visibility test. The Gate stops the player while nothing it moves can
         // be seen and advances it by the missed time when it can, so every drawn frame shows the pose continuous playback gives.
         var player = body.GetNode<AnimationPlayer>("Model/AnimationPlayer");
+        ActorSeqEffects seqFx = null;
+        if (m.Particles != null || m.HasSeqUv)
+        {
+            seqFx = new ActorSeqEffects();
+            body.AddChild(seqFx);
+            seqFx.Init(root, body, m.Md, player, m.Particles, builder, actorSeed++);
+        }
         Godot.Animation playing = null;
         foreach (var s in sequences)
         {
             var a = Anim(m, s);
             if (a == null) continue;
-            player.GetAnimationLibrary("").AddAnimation("idle", a);
-            player.Play("idle");
+            player.GetAnimationLibrary("").AddAnimation(IdleName, a);
+            seqFx?.Register(IdleName, SeqKfOf(a));
+            player.Play(IdleName);
+            seqFx?.NotifyPlay(IdleName, forceRestart: false);
             playing = a;
             break;
         }
-        Gate?.Add(player, body.GetNode<Node3D>(ModelPath), ReachOf(m.md, playing));
+        Gate?.Add(player, body.GetNode<Node3D>(ModelPath), ReachOf(m.Md, playing));
         return root;
     }
 
@@ -202,12 +253,15 @@ public sealed class FieldNpcs
     public sealed class TriggerActor : FieldTriggers.IActor
     {
         readonly FieldNpcs owner;
-        readonly (ModelData md, KfmFile kfm, string folder, string archive) model;
+        readonly ActorModel model;
         readonly AnimationPlayer player;
+        readonly ActorSeqEffects seqFx;
         public FieldEntity Entity { get; }
         public readonly Node3D Root;
         /// <summary>The model it draws (its scene root's name and transform, its bones).</summary>
-        public ModelData Model => model.md;
+        public ModelData Model => model.Md;
+        /// <summary>The actor's sequence-driven particle and UV-transform driver, or null when the model has neither.</summary>
+        public ActorSeqEffects SeqEffects => seqFx;
 
         /// <summary>The sequence it plays (m_currentSequenceID's name), null before the first.</summary>
         public string Sequence { get; private set; }
@@ -228,11 +282,12 @@ public sealed class FieldNpcs
         readonly Node3D body;   // Place's "Body": the entity's z rotation turns it
         float yaw = float.NaN;  // the turn Pose last gave the body (radians)
 
-        internal TriggerActor(FieldNpcs owner, (ModelData, KfmFile, string, string) model, FieldEntity e, Node3D root)
+        internal TriggerActor(FieldNpcs owner, ActorModel model, FieldEntity e, Node3D root)
         {
             this.owner = owner; this.model = model; Entity = e; Root = root;
             player = root.GetNodeOrNull<AnimationPlayer>("Body/Model/AnimationPlayer");
             body = root.GetNodeOrNull<Node3D>("Body");
+            seqFx = body?.GetNodeOrNull<ActorSeqEffects>(SeqEffectsPath);
         }
 
         public bool Visible { get => Root.Visible; set => Root.Visible = value; }
@@ -289,29 +344,34 @@ public sealed class FieldNpcs
             if (a == null) return false;
             // a stopped (unseen) player first takes the time it missed, then changes sequence from there
             owner.Gate?.Settle(player);
-            owner.Gate?.Widen(player, owner.ReachOf(model.md, a), a);
+            owner.Gate?.Widen(player, owner.ReachOf(model.Md, a), a);
             var lib = player.GetAnimationLibrary("");
             var chain = force ? null : ChainTo(sequence);
             var name = Add(lib, sequence, a);
-            if (chain == null) player.Play(name);
+            seqFx?.Register(name, owner.SeqKfOf(a));
+            StringName played;
+            int chainPending = 0;
+            if (chain == null) { player.Play(name); played = name; }
             else
             {
                 StringName head = null;
                 foreach (var (id, _) in chain)
                 {
-                    var seq = model.kfm.ById(id);
+                    var seq = model.Kfm.ById(id);
                     var c = seq == null ? null : owner.Anim(model, seq.Name, byCycle: true);
                     if (c == null) continue;
-                    owner.Gate?.Widen(player, owner.ReachOf(model.md, c), c);
+                    owner.Gate?.Widen(player, owner.ReachOf(model.Md, c), c);
                     var cn = Add(lib, seq.Name, c);
+                    seqFx?.Register(cn, owner.SeqKfOf(c));
                     if (head == null) { head = cn; player.Play(cn); }
-                    else player.Queue(cn);
+                    else { player.Queue(cn); chainPending++; }
                 }
-                if (head == null) player.Play(name);
-                else player.Queue(name);
+                if (head == null) { player.Play(name); played = name; }
+                else { player.Queue(name); chainPending++; played = head; }
             }
             if (force) player.Seek(0, true);
             else owner.Gate?.Played(player);
+            seqFx?.NotifyPlay(played, forceRestart: force, chainPending: chainPending);
             Sequence = sequence;
             SequenceLength = a.Length;
             return true;
@@ -332,13 +392,13 @@ public sealed class FieldNpcs
             if (string.IsNullOrEmpty(cur) || !player.HasAnimation(cur)
                 || !owner.kfEntryOf.TryGetValue(player.GetAnimation(cur), out var from)) return null;
             int src = -1, dest = -1;
-            foreach (var s in model.kfm.Sequences)
+            foreach (var s in model.Kfm.Sequences)
             {
                 if (s.Name == from.SeqName) src = s.Id;
                 if (s.Name == target) dest = s.Id;
             }
             if (src < 0 || dest < 0 || src == dest) return null;
-            var t = model.kfm.GetTransition(src, dest);
+            var t = model.Kfm.GetTransition(src, dest);
             return t.Type == KfmFile.TransitionType.Chain && t.Chain.Count > 0 ? t.Chain : null;
         }
     }
@@ -389,15 +449,15 @@ public sealed class FieldNpcs
             var seq = e.Get("InitialSequence");
             if (trigger || interact || breakable || reaction)
             {
-                var root = Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
-                var t = new TriggerActor(this, m.Value, e, root) { Visible = visible };
+                var root = Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
+                var t = new TriggerActor(this, m, e, root) { Visible = visible };
                 t.PlayAnimation(seq);
                 if (reaction) ReactionActors[e] = t;
                 if (trigger) TriggerActors.Add(t);
                 else if (interact) InteractActors[e] = t;
                 else if (breakable) BreakableActors[e] = t;
             }
-            else Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, new[] { seq, "Idle_A" }.Where(s => !string.IsNullOrEmpty(s)));
+            else Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, new[] { seq, "Idle_A" }.Where(s => !string.IsNullOrEmpty(s)));
             Actors++;
             yield return Actors;
         }
@@ -424,8 +484,8 @@ public sealed class FieldNpcs
         if (archive != null && Array.IndexOf(builder.TextureArchives, archive) < 0) builder.TextureArchives = [.. builder.TextureArchives, archive];
         var m = archive == null ? null : Model(archive, entry);
         if (m == null) { Missing++; return null; }
-        var root = Place(parent, m.Value, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
-        var t = new TriggerActor(this, m.Value, e, root);
+        var root = Place(parent, m, e.Name ?? "Actor", e, (float)e.Scale, Array.Empty<string>());
+        var t = new TriggerActor(this, m, e, root);
         t.PlayAnimation(e.Get("InitialSequence"));
         return t;
     }
@@ -470,7 +530,7 @@ public sealed class FieldNpcs
                 var m = row?.Kfm != null && kfmByName.TryGetValue(row.Kfm, out var ke) ? Model(NpcArchive, ke) : null;
                 if (m == null) { Missing++; continue; }
                 var idles = row.IdleActions.Where(a => a.StartsWith("Idle", StringComparison.OrdinalIgnoreCase)).Append("Idle_A");
-                var root = Place(parent, m.Value, $"Npc_{id}", e, row.Scale, idles, null, row.ShadowScale, GroundOffset(world, e) + PacketLift, FieldShadows.NpcKind(row));
+                var root = Place(parent, m, $"Npc_{id}", e, row.Scale, idles, null, row.ShadowScale, GroundOffset(world, e) + PacketLift, FieldShadows.NpcKind(row));
                 var body = root.GetNode<Node3D>("Body");
                 Spawned.Add(new Placed { Row = row, Root = root, Body = body, Height = ModelTop(body) });
                 Npcs++;
@@ -525,7 +585,7 @@ public sealed class FieldNpcs
             if (m == null) { Missing++; GD.Print($"mob {id} ({row.Kfm}): no model"); continue; }
             var idles = row.IdleActions.Where(a => a.StartsWith("Idle", StringComparison.OrdinalIgnoreCase)).Append("Idle_A");
             float yaw = e.Bool("UseRotAsSpawnDir") ? (float)e.RotationDeg.Z : 0;
-            var root = Place(parent, m.Value, $"Mob_{id}_{spawnId}", e, row.Scale, idles, yaw, row.ShadowScale, PacketLift, FieldShadows.NpcKind(row));
+            var root = Place(parent, m, $"Mob_{id}_{spawnId}", e, row.Scale, idles, yaw, row.ShadowScale, PacketLift, FieldShadows.NpcKind(row));
             var body = root.GetNode<Node3D>("Body");
             Spawned.Add(new Placed { Row = row, Root = root, Body = body, Height = ModelTop(body), Mob = true });
             Mobs++;
