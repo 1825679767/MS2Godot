@@ -67,7 +67,7 @@ public partial class Ms2Bloom : CompositorEffect
     /// A new effect per view compiled the 7 passes again on each open and kept their device ids to the quit: the C# side of
     /// a compositor effect the GC frees never sees its predelete, so nothing freed them (22 views: 154 shaders, 154
     /// pipelines, 44 samplers and 22 textures reported at the quit). Main thread only.</summary>
-    public static Compositor GammaOut() => gammaOut ??= new() { CompositorEffects = new Array<CompositorEffect> { new Ms2Bloom { ConvertOnly = true } } };
+    public static Compositor GammaOut() => gammaOut ??= new() { CompositorEffects = new Array<CompositorEffect> { new Ms2Bloom { ConvertOnly = true, HdrMaxLinearOverride = 1f } } };
 
     static Compositor gammaOut;
 

@@ -372,6 +372,36 @@ public class GameOptionDialogTests
         Assert.That(store.NumberSaves, Is.EqualTo(new[] { "hdr_peak_nits=1000" }));
     }
 
+    /// <summary>The client's Graphics page HDR option (GameOption displayHdr: bloom/glow + light dimmer) and the
+    /// Experimental page's HDR monitor output toggle are completely independent across all four combinations.</summary>
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public void GraphicHdrAndExperimentalHdrMonitorOutputAreIndependent(bool graphicHdr, bool monitorHdr)
+    {
+        var store = new Store { Values = { ["hdr_output"] = !monitorHdr } };
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        h.Opt.GraphicOption.DisplayHdr = !graphicHdr;
+        d.OnLoadComplete();
+
+        // Set Graphics -> m_hdr
+        d.Call("OnOpenTab", 6);
+        d.Call("OnTabInit", 6);
+        h.T.Selected["m_hdr"] = graphicHdr;
+        d.Call("OnCloseTab");
+
+        // Set Experimental -> m_hdrOutput
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        h.T.Selected["m_hdrOutput"] = monitorHdr;
+        d.Call("OnSave");
+
+        Assert.That(h.Opt.GraphicOption.DisplayHdr, Is.EqualTo(graphicHdr), "GameOption displayHdr reflects Graphics m_hdr only");
+        Assert.That(store.Values["hdr_output"], Is.EqualTo(monitorHdr), "settings.cfg hdr_output reflects Experimental toggle only");
+        Assert.That(page.Value("hdr_output"), Is.EqualTo(monitorHdr));
+    }
+
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)
     {
         h ??= new FakeHost();

@@ -41,8 +41,8 @@ public partial class HdrOutputCheck : Node3D
         }
     }
 
-    SubViewport vpSdr, vpSdrRef, vpHdr;
-    TimedBloom bloomSdr, bloomSdrRef, bloomHdr;
+    SubViewport vpSdr, vpSdrRef, vpHdr, vpHdrNoBloom, vpSdrNoBloom, vpSdrNoBloomRef;
+    TimedBloom bloomSdr, bloomSdrRef, bloomHdr, bloomHdrNoBloom, bloomSdrNoBloom, bloomSdrNoBloomRef;
     SubViewport vpPerfSdr, vpPerfHdr;
     TimedBloom perfBloomSdr, perfBloomHdr;
     int stage, stageFrames, failures;
@@ -82,19 +82,23 @@ public partial class HdrOutputCheck : Node3D
         if (HdrOutput.Active || HdrOutput.MaxLinear != 1f)
             Fail($"off: Active={HdrOutput.Active}, MaxLinear={HdrOutput.MaxLinear}");
 
-        // 2. Build SDR + HDR luminance verification SubViewports (320x240)
-        (vpSdr, bloomSdr) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 0f);
-        (vpSdrRef, bloomSdrRef) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 1f);
-        (vpHdr, bloomHdr) = BuildScene(new Vector2I(320, 240), useHdr2D: true, hdrOverride: 5f);
+        // 2. Build SDR + HDR luminance verification SubViewports (320x240) covering all combinations of
+        //    original client displayHdr bloom (ConvertOnly false/true) x HDR monitor output (off/on):
+        (vpSdr, bloomSdr) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 0f, convertOnly: false);
+        (vpSdrRef, bloomSdrRef) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 1f, convertOnly: false);
+        (vpSdrNoBloom, bloomSdrNoBloom) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 0f, convertOnly: true);
+        (vpSdrNoBloomRef, bloomSdrNoBloomRef) = BuildScene(new Vector2I(320, 240), useHdr2D: false, hdrOverride: 1f, convertOnly: true);
+        (vpHdr, bloomHdr) = BuildScene(new Vector2I(320, 240), useHdr2D: true, hdrOverride: 5f, convertOnly: false);
+        (vpHdrNoBloom, bloomHdrNoBloom) = BuildScene(new Vector2I(320, 240), useHdr2D: true, hdrOverride: 5f, convertOnly: true);
 
         // 3. Build 1280x720 SDR vs HDR component timing SubViewports (exact GPU + CPU component ms, independent of Xvnc)
-        (vpPerfSdr, perfBloomSdr) = BuildScene(new Vector2I(1280, 720), useHdr2D: false, hdrOverride: 1f);
-        (vpPerfHdr, perfBloomHdr) = BuildScene(new Vector2I(1280, 720), useHdr2D: true, hdrOverride: 5f);
+        (vpPerfSdr, perfBloomSdr) = BuildScene(new Vector2I(1280, 720), useHdr2D: false, hdrOverride: 1f, convertOnly: false);
+        (vpPerfHdr, perfBloomHdr) = BuildScene(new Vector2I(1280, 720), useHdr2D: true, hdrOverride: 5f, convertOnly: false);
         RenderingServer.ViewportSetMeasureRenderTime(vpPerfSdr.GetViewportRid(), true);
         RenderingServer.ViewportSetMeasureRenderTime(vpPerfHdr.GetViewportRid(), true);
     }
 
-    (SubViewport, TimedBloom) BuildScene(Vector2I size, bool useHdr2D, float hdrOverride)
+    (SubViewport, TimedBloom) BuildScene(Vector2I size, bool useHdr2D, float hdrOverride, bool convertOnly)
     {
         var vp = new SubViewport
         {
@@ -110,6 +114,7 @@ public partial class HdrOutputCheck : Node3D
             Offset = 30f,
             BloomScale = 2f,
             GlowScale = 0.1f,
+            ConvertOnly = convertOnly,
             HdrMaxLinearOverride = hdrOverride,
         };
         var env = new Godot.Environment
@@ -182,9 +187,10 @@ public partial class HdrOutputCheck : Node3D
         }
         if (stage == 1)
         {
-            // Stage 1: HDR 5x headroom (1000 nits / 200 nits paper white)
+            // Stage 1: HDR 5x headroom (1000 nits / 200 nits paper white), both displayHdr ON and displayHdr OFF (ConvertOnly)
             if (stageFrames < 8) return;
             CheckHdr(5f, out hdrPeak5Mid, out hdrPeak5Hi);
+            CheckHdrNoBloom(5f);
             // Lower peak ceiling to 2x (400 nits / 200 nits) and verify highlight scales down while midtone/UI stay fixed
             bloomHdr.HdrMaxLinearOverride = 2f;
             stage = 2;
@@ -236,7 +242,7 @@ public partial class HdrOutputCheck : Node3D
                 if (sdrBytes >= AllocCap || hdrBytes >= AllocCap)
                     Fail($"alloc cap exceeded: sdr={sdrBytes:F0} hdr={hdrBytes:F0} cap={AllocCap}");
             }
-            foreach (var b in new[] { bloomSdr, bloomSdrRef, bloomHdr, perfBloomSdr, perfBloomHdr }) b?.Release();
+            foreach (var b in new[] { bloomSdr, bloomSdrRef, bloomSdrNoBloom, bloomSdrNoBloomRef, bloomHdr, bloomHdrNoBloom, perfBloomSdr, perfBloomHdr }) b?.Release();
             GD.Print(failures == 0 ? "hdr check: PASS" : $"hdr check: FAIL ({failures})");
             GetTree().Quit(failures == 0 ? 0 : 1);
             SetProcess(false);
@@ -252,8 +258,12 @@ public partial class HdrOutputCheck : Node3D
         int diff = MaxChannelDiff(a, b);
         var sdrMidPx = a.GetPixel(a.GetWidth() / 6, a.GetHeight() / 4);
         sdrMidLin = HdrDisplay.GammaToLinear(sdrMidPx.R);
-        GD.Print($"hdr check: SDR default vs explicit-SDR max pixel diff = {diff}, SDR 3D mid sRGB={sdrMidPx.R:F3} (lin={sdrMidLin:F3})");
-        if (diff != 0) Fail($"SDR pixel diff = {diff}, expected 0");
+        using var aNb = vpSdrNoBloom.GetTexture().GetImage();
+        using var bNb = vpSdrNoBloomRef.GetTexture().GetImage();
+        int diffNb = MaxChannelDiff(aNb, bNb);
+        GD.Print($"hdr check: SDR (bloom on) max diff={diff}, SDR (bloom off) max diff={diffNb}, SDR 3D mid sRGB={sdrMidPx.R:F3} (lin={sdrMidLin:F3})");
+        if (diff != 0) Fail($"SDR (bloom on) pixel diff = {diff}, expected 0");
+        if (diffNb != 0) Fail($"SDR (bloom off) pixel diff = {diffNb}, expected 0");
         if (!string.IsNullOrEmpty(saveSdrPath))
         {
             a.SavePng(saveSdrPath);
@@ -309,6 +319,28 @@ public partial class HdrOutputCheck : Node3D
         float minHi = peakMul > 3f ? 2.5f : 1.3f;
         if (!(pHi.R > minHi && pHi.R <= peakMul + 0.01f))
             Fail($"3D bright highlight R={pHi.R:F3} not in ({minHi:F1}, {peakMul:F1}]");
+    }
+
+    /// <summary>Combination check: original client displayHdr OFF (ConvertOnly=true, no bloom) + HDR monitor output ON.</summary>
+    void CheckHdrNoBloom(float peakMul)
+    {
+        using var img = vpHdrNoBloom.GetTexture().GetImage();
+        int w = img.GetWidth(), h = img.GetHeight();
+        var pMid = img.GetPixel(w / 6, h / 4);
+        var pWhite = img.GetPixel(w / 2, h / 4);
+        var pHi = img.GetPixel(w * 5 / 6, h / 4);
+        var uiWhite = img.GetPixel(w / 6, h * 3 / 4);
+        var uiCm = img.GetPixel(w * 5 / 6, h * 3 / 4);
+        GD.Print($"hdr readout no-bloom ({peakMul:F1}x, fmt={img.GetFormat()}): " +
+                 $"3D mid=({pMid.R:F3},{pMid.G:F3},{pMid.B:F3}) white=({pWhite.R:F3},{pWhite.G:F3},{pWhite.B:F3}) hi=({pHi.R:F3},{pHi.G:F3},{pHi.B:F3}) | " +
+                 $"UI white=({uiWhite.R:F3},{uiWhite.G:F3},{uiWhite.B:F3}) colorMap=({uiCm.R:F3},{uiCm.G:F3},{uiCm.B:F3})");
+        float expectMid = HdrDisplay.GammaToLinear(0.5f);
+        if (MathF.Abs(pMid.R - expectMid) > 0.015f) Fail($"no-bloom HDR 3D mid={pMid.R:F3}, expected {expectMid:F3}");
+        if (MathF.Abs(pWhite.R - 1f) > 0.015f) Fail($"no-bloom HDR 3D white={pWhite.R:F3}, expected 1.000");
+        if (!(pHi.R > 2.5f && pHi.R <= peakMul + 0.01f)) Fail($"no-bloom HDR 3D hi R={pHi.R:F3} not in (2.5, {peakMul:F1}]");
+        if (MathF.Abs(uiWhite.R - 1f) > 0.01f) Fail($"no-bloom HDR UI white={uiWhite.R:F3}, expected 1.000");
+        float expectCm = HdrDisplay.GammaToLinear(0.3f);
+        if (MathF.Abs(uiCm.R - expectCm) > 0.015f) Fail($"no-bloom HDR UI ColorMap={uiCm.R:F3}, expected {expectCm:F3}");
     }
 
     static int MaxChannelDiff(Image a, Image b)

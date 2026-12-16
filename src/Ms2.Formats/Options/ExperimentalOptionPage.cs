@@ -64,10 +64,10 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("day_night", "m_dayNight", "Day and night cycle",
                 "Time of day on towns and fields. Applies on the next map."),
         }),
-        ("HDR display", new[]
+        ("HDR monitor", new[]
         {
-            new Option("hdr_output", "m_hdrOutput", "HDR display output",
-                "Extended highlights on an HDR display. Applies at once."),
+            new Option("hdr_output", "m_hdrOutput", "HDR monitor output",
+                "Needs HDR display (Windows/Wayland). Applies at once."),
         }),
         ("Performance", new[]
         {
@@ -94,7 +94,7 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// <summary>Slider choices attached to their owning section header.</summary>
     public static readonly (string Header, SliderOption[] Sliders)[] SectionSliders =
     {
-        ("HDR display", new[]
+        ("HDR monitor", new[]
         {
             new SliderOption("hdr_peak_nits", "m_hdrPeakNits", "HDR peak brightness",
                 "Highlight ceiling. Applies at once.",
