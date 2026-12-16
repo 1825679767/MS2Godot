@@ -95,6 +95,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Reads whispers and party chat aloud. Applies at once."),
             new Option("readable_font", "m_readableFont", "Readable UI font",
                 "Uses Fira Sans for UI text. Applies at once."),
+            new Option("reduce_flashing", "m_reduceFlashing", "Reduce flashing",
+                "Caps bright full-screen flashes. Applies at once."),
         }),
     };
 

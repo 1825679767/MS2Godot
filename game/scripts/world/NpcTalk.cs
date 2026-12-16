@@ -698,6 +698,7 @@ public sealed partial class NpcTalk : Node
             ClientWidth = (int)size.X,
             ClientHeight = (int)size.Y,
             MovieScale = UiScale.MovieScale(size.X),
+            ReduceFlashing = () => Settings.ReduceFlashing,
         };
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a
         // DELIBERATE DEPARTURE from uitalkcinematic.cpp, which never stops a page's voice (TalkVoice)

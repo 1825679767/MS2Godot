@@ -249,7 +249,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "tts" or "tts_notices" or "tts_chat" or "readable_font" => "Applies at once.",
+                "fsr" or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 

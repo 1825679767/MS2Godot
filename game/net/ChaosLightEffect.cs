@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Godot;
 using Ms2.Formats.Model;
 using Ms2.Formats.World;
+using Ms2.Ui.Accessibility;
 
 namespace Ms2Godot.Net;
 
@@ -23,6 +24,9 @@ public sealed partial class ChaosLightEffect : Node3D
     static readonly StringName NodeName = "ChaosLight";
     readonly ChaosLightRun run = new();
     readonly List<ChaosLayers.Layer> layers = new();
+    FlashLimiter.ChaosLightLimiter limiter;
+    ChaosLightValues applied;
+    double elapsed;
     Node3D owner;
     bool stopped;
 
@@ -45,14 +49,21 @@ public sealed partial class ChaosLightEffect : Node3D
     /// <summary>The layers the part holds (for the checks).</summary>
     public int LayerCount => layers.Count;
     public ChaosLightRun Run => run;
+    /// <summary>The values last pushed to the mesh layers (after <see cref="FlashLimiter"/> when ReduceFlashing is on).</summary>
+    public ChaosLightValues Applied => applied;
 
-    public override void _Process(double delta)
+    public override void _Process(double delta) => StepAt(CameraShakes.Now, (float)delta);
+
+    /// <summary>Advances the effect to <paramref name="now"/> with frame step <paramref name="dt"/> (also called directly by tests).</summary>
+    internal void StepAt(double now, float dt)
     {
         if (stopped) return;
-        bool alive = run.Tick(CameraShakes.Now, out bool startedNow);
+        elapsed += dt;
+        bool alive = run.Tick(now, out bool startedNow);
         if (startedNow) AddLayers();
         if (!alive) { Stop(); QueueFree(); return; }
-        for (int i = 0; i < layers.Count; i++) ChaosLayers.Set(layers[i], run.Layer);
+        applied = limiter.Step(run.Layer, run.Current, run.Param.Blink, elapsed, dt, Settings.ReduceFlashing);
+        for (int i = 0; i < layers.Count; i++) ChaosLayers.Set(layers[i], applied);
     }
 
     public override void _ExitTree() => Stop();
@@ -64,7 +75,14 @@ public sealed partial class ChaosLightEffect : Node3D
 
     void Walk(Node n)
     {
-        if (n is MeshInstance3D mi && mi.HasMeta(ChaosLayers.Meta)) layers.Add(ChaosLayers.Add(mi, run.Param.Layer, run.Layer));
+        if (n is MeshInstance3D mi && mi.HasMeta(ChaosLayers.Meta))
+        {
+            var initial = Settings.ReduceFlashing
+                ? limiter.Step(run.Layer, run.Current, run.Param.Blink, elapsed, 0f, true)
+                : run.Layer;
+            applied = initial;
+            layers.Add(ChaosLayers.Add(mi, run.Param.Layer, initial));
+        }
         int count = n.GetChildCount();
         for (int i = 0; i < count; i++) Walk(n.GetChild(i));
     }

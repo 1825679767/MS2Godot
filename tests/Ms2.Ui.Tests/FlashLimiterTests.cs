@@ -1,0 +1,270 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Formats.Pack;
+using Ms2.Formats.World;
+using Ms2.Ui;
+using Ms2.Ui.Accessibility;
+using Ms2.Ui.Hud;
+using NUnit.Framework;
+
+namespace Ms2.Ui.Tests;
+
+[TestFixture]
+public sealed class FlashLimiterTests
+{
+    static EffectScreenMaskParam WhiteFlashParam() => new()
+    {
+        Texture = "fade_white.tga",
+        BlendingMin = 0f,
+        BlendingMax = 1f,
+        UseFade = true,
+        FadeStart = 0.05f,
+        Hold = 0.10f,
+        FadeEnd = 0.10f,
+        FadeStartInterpolator = 0,
+        FadeEndInterpolator = 0,
+    };
+
+    static EffectChaosLightParam BlinkChaosParam() => new()
+    {
+        Blink = true,
+        BlinkBoostStart = 1,
+        Layer = 1,
+        Values = new ChaosLightValues { Boost = 26.09f, Exponent = 5.36f, Dimmer = 0f, R = 0.95f, G = 0.57f, B = 0.22f },
+    };
+
+    [Test]
+    public void DefaultOffPassesThroughUnchanged()
+    {
+        var sm = new FlashLimiter.ScreenMaskLimiter();
+        Assert.That(sm.Step(1f, 1f, 1f / 60f, reduceFlashing: false), Is.EqualTo(1f));
+        Assert.That(sm.Step(0f, 1f, 1f / 60f, reduceFlashing: false), Is.EqualTo(0f));
+
+        var cl = new FlashLimiter.ChaosLightLimiter();
+        var raw = new ChaosLightValues { Boost = 26.09f, Exponent = 5.36f, Dimmer = 0f, R = 1f, G = 1f, B = 1f };
+        Assert.That(cl.Step(raw, raw, blinking: true, 0.5, 1f / 60f, reduceFlashing: false), Is.EqualTo(raw));
+
+        Assert.That(FlashLimiter.ClampCinematicScreenEffect("mask_white", "fadeout", 10, reduceFlashing: false, out var mv, out var act, out var val), Is.True);
+        Assert.That((mv, act, val), Is.EqualTo(("mask_white", "fadeout", 10)));
+
+        Assert.That(FlashLimiter.EffectLightDimmer(0f, 4f, 1f / 60f, reduceFlashing: false), Is.EqualTo(4f));
+    }
+
+    [Test]
+    public void BrightWhiteFlashLuminanceCurveIsCappedAndRateLimited()
+    {
+        const float dt = 1f / 60f;
+        const float bgLum = 0.15f;
+        const float maskLum = 1.0f;
+
+        static (float PeakLum, float MaxStep, List<float> Curve) Run(bool reduce)
+        {
+            var fx = new ScreenMaskEffect(WhiteFlashParam());
+            fx.Start(0.0);
+            var lim = new FlashLimiter.ScreenMaskLimiter();
+            var curve = new List<float>();
+            float prev = bgLum, peak = bgLum, maxStep = 0f;
+            for (int frame = 1; frame <= 90; frame++)
+            {
+                bool alive = fx.Tick(frame * dt);
+                float raw = alive ? fx.Blend : 0f;
+                float b = lim.Step(raw, maskLum, dt, reduce);
+                float lum = FlashLimiter.CompositeLuminance(bgLum, maskLum, b);
+                curve.Add(lum);
+                peak = MathF.Max(peak, lum);
+                maxStep = MathF.Max(maxStep, MathF.Abs(lum - prev));
+                prev = lum;
+                if (!alive && (!reduce || !lim.Active)) break;
+            }
+            return (peak, maxStep, curve);
+        }
+
+        var before = Run(reduce: false);
+        var after = Run(reduce: true);
+
+        Assert.That(before.PeakLum, Is.GreaterThanOrEqualTo(0.99f), "unclamped flash reaches full whiteout");
+        Assert.That(before.MaxStep, Is.GreaterThan(0.20f), "unclamped flash jumps sharply per frame");
+
+        Assert.That(after.PeakLum, Is.LessThanOrEqualTo(0.46f), "clamped flash caps full-screen peak luminance");
+        Assert.That(after.MaxStep, Is.LessThanOrEqualTo(0.011f), "clamped flash caps luminance delta per 60fps frame");
+        Assert.That(after.Curve[^1], Is.EqualTo(bgLum).Within(0.002f), "clamped flash decays smoothly back to scene luminance");
+    }
+
+    [Test]
+    public void DarkFadeMaskIsPreservedWhenReduceFlashingIsOn()
+    {
+        var lim = new FlashLimiter.ScreenMaskLimiter();
+        Assert.That(FlashLimiter.IsBrightMask(0.05f), Is.False);
+        Assert.That(lim.Step(1f, 0.05f, 1f / 60f, reduceFlashing: true), Is.EqualTo(1f));
+        Assert.That(FlashLimiter.ClampCinematicScreenEffect("mask_black", "fadeout", 1000, reduceFlashing: true, out var mv, out _, out var val), Is.True);
+        Assert.That((mv, val), Is.EqualTo(("mask_black", 1000)));
+    }
+
+    [Test]
+    public void ChaosLightBlinkStrobeBecomesGentleSmoothPulseKeepingTelegraphVisible()
+    {
+        const float dt = 1f / 60f;
+        var p = BlinkChaosParam();
+
+        static (float MinLumAfterWarmup, float MaxStep, float MaxBoost) Run(EffectChaosLightParam param, bool reduce)
+        {
+            var run = new ChaosLightRun();
+            run.Begin(param, 0f, 3f, false, 0.0);
+            var lim = new FlashLimiter.ChaosLightLimiter();
+            float prevLum = 0f, minLum = float.MaxValue, maxStep = 0f, maxBoost = 0f;
+            for (int f = 1; f <= 180; f++)
+            {
+                double t = f * dt;
+                run.Tick(t, out _);
+                var v = lim.Step(run.Layer, run.Current, param.Blink, t, dt, reduce);
+                float lum = FlashLimiter.Luminance(v.R, v.G, v.B);
+                if (f > 1) maxStep = MathF.Max(maxStep, MathF.Abs(lum - prevLum));
+                if (f >= 60) minLum = MathF.Min(minLum, lum);
+                maxBoost = MathF.Max(maxBoost, v.Boost);
+                prevLum = lum;
+            }
+            return (minLum, maxStep, maxBoost);
+        }
+
+        var before = Run(p, reduce: false);
+        var after = Run(p, reduce: true);
+
+        Assert.That(before.MinLumAfterWarmup, Is.EqualTo(0f), "original ChaosLight blink drops to 0 RGB");
+        Assert.That(before.MaxStep, Is.GreaterThan(0.5f), "original ChaosLight blink strobes abruptly");
+        Assert.That(before.MaxBoost, Is.EqualTo(26.09f).Within(0.01f));
+
+        Assert.That(after.MinLumAfterWarmup, Is.GreaterThan(0.25f), "telegraph rim light remains visible throughout");
+        Assert.That(after.MaxStep, Is.LessThanOrEqualTo(0.012f), "luminance change per 60fps frame stays gentle");
+        Assert.That(after.MaxBoost, Is.LessThanOrEqualTo(FlashLimiter.MaxChaosBoost));
+    }
+
+    [Test]
+    public void EffectLightDimmerRampsGentlyWhenEnabled()
+    {
+        const float dt = 1f / 60f;
+        float cur = 0f;
+        for (int f = 0; f < 10; f++)
+        {
+            float next = FlashLimiter.EffectLightDimmer(cur, 5f, dt, reduceFlashing: true);
+            Assert.That(next - cur, Is.LessThanOrEqualTo(FlashLimiter.EffectLightRampPerSec * dt + 1e-5f));
+            cur = next;
+        }
+        Assert.That(cur, Is.GreaterThan(0.2f).And.LessThanOrEqualTo(FlashLimiter.MaxEffectLightDimmer));
+        for (int f = 0; f < 120; f++)
+            cur = FlashLimiter.EffectLightDimmer(cur, 5f, dt, reduceFlashing: true);
+        Assert.That(cur, Is.EqualTo(FlashLimiter.MaxEffectLightDimmer).Within(0.001f));
+    }
+
+    [Test]
+    public void MeanMaskLuminanceDistinguishesWhiteFromBlackMasks()
+    {
+        byte[] white = { 255, 255, 255, 255, 250, 250, 250, 255 };
+        byte[] black = { 0, 0, 0, 255, 10, 10, 10, 255 };
+        Assert.That(FlashLimiter.IsBrightMask(FlashLimiter.MeanMaskLuminance(white)), Is.True);
+        Assert.That(FlashLimiter.IsBrightMask(FlashLimiter.MeanMaskLuminance(black)), Is.False);
+    }
+
+    [Test]
+    public void ZeroPerFrameAllocationInHotLoop()
+    {
+        var sm = new FlashLimiter.ScreenMaskLimiter();
+        var cl = new FlashLimiter.ChaosLightLimiter();
+        var v = new ChaosLightValues { Boost = 26.09f, Exponent = 5.36f, Dimmer = 0f, R = 0.95f, G = 0.57f, B = 0.22f };
+        float acc = 0f;
+        long bytes = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 600; i++)
+            {
+                acc += sm.Step(i < 300 ? 1f : 0f, 1f, 1f / 60f, true);
+                var cv = cl.Step(v, v, true, i / 60.0, 1f / 60f, true);
+                acc += cv.R + FlashLimiter.EffectLightDimmer(0.5f, 3f, 1f / 60f, true);
+            }
+        });
+        Assert.That(acc, Is.GreaterThan(0f));
+        Assert.That(bytes, Is.EqualTo(0L), "flash limiters must allocate 0 bytes per frame");
+    }
+}
+
+[DataFixture]
+public sealed class FlashLimiterDataTests
+{
+    static PackSet Packs() => TestData.Packs(DataSets.Dir());
+
+    [Test]
+    [GameData]
+    public void TalkCinematicSuppressesMaskWhiteFlashWhenReduceFlashingIsEnabled()
+    {
+        var pk = Packs();
+        var src = TestData.Movies(pk);
+        var tables = GameTables.Shared(pk, pk.Exists("Xml", "string/en/korflash.xml") ? "en" : "kr");
+
+        (int Children, bool ButtonsVisible) Run(bool reduce)
+        {
+            var ctrl = new TalkCinematicController
+            {
+                Talking = true,
+                TalkNpcId = 11000001,
+                Content = new TalkCinematicController.TalkContent
+                {
+                    Script = "Flash test page.",
+                    ScreenEffectMovie = "mask_white",
+                    ScreenEffectAction = "fadeout",
+                    ScreenEffectValue = 10,
+                },
+                ButtonSet = 4,
+                NpcName = _ => "Test NPC",
+                NpcIllust = _ => "",
+                FileExists = _ => false,
+                ReduceFlashing = () => reduce,
+                ClientWidth = 1280,
+                ClientHeight = 720,
+                MovieScale = 1.43,
+            };
+            var (rt, p) = src.Open(ctrl.Movie, r => r.Budget = 20_000_000);
+            p.StageW = 1837; p.StageH = 1034;
+            var h = new UiHost(p, ctrl, new UiModel(tables));
+            Assert.That(h.Load(), Is.True, string.Join("; ", rt.Errors));
+            for (int i = 0; i < 60 && !ctrl.IsLoaded; i++) p.Tick();
+            var layer = h.Get(h.Get(h.Entity, "m_container"), "m_screenEffect");
+            var script = h.Invoke(h.Get(h.Entity, "m_container"), "getChildByName", "m_script");
+            var buttons = h.Get(script, "m_buttons");
+            Assert.That(rt.Errors, Is.Empty);
+            return ((int)Rt.ToNumber(h.Get(layer, "numChildren")), Rt.ToBoolean(h.Get(buttons, "visible")));
+        }
+
+        var before = Run(reduce: false);
+        var after = Run(reduce: true);
+        Assert.That(before.Children, Is.EqualTo(1), "default off keeps mask_white screen effect");
+        Assert.That(after.Children, Is.EqualTo(0), "ReduceFlashing suppresses blinding mask_white flash");
+        Assert.That(after.ButtonsVisible, Is.True, "dialogue buttons stay interactive when white flash is suppressed");
+    }
+
+    [Test]
+    [GameData]
+    public void GameDataScreenMaskAndScriptFlashCensus()
+    {
+        var pk = Packs();
+        var masks = pk.List("Resource/Image")
+            .Where(e => e.StartsWith("screenmask/", StringComparison.OrdinalIgnoreCase) && e.EndsWith(".tga", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(e => e, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var scriptFx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in pk.List("Xml").Where(e => e.StartsWith("script/", StringComparison.OrdinalIgnoreCase) && e.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            foreach (var x in GameStrings.Parse(pk.Read("Xml", f)).Descendants("content"))
+            {
+                var ct = NpcScriptTable.Content.Parse(x);
+                if (string.IsNullOrEmpty(ct.ScreenEffectMovie)) continue;
+                string k = $"{ct.ScreenEffectMovie} {ct.ScreenEffectAction} {ct.ScreenEffectValue}";
+                scriptFx[k] = scriptFx.TryGetValue(k, out int n) ? n + 1 : 1;
+            }
+        }
+        TestContext.WriteLine($"Dataset {DataSets.Dir()}: {masks.Count} screenmask TGAs, {scriptFx.Count} distinct script screenEffect combos");
+        foreach (var kv in scriptFx.OrderBy(k => k.Key)) TestContext.WriteLine($"  script fx: {kv.Key} x{kv.Value}");
+        Assert.That(masks.Count, Is.GreaterThan(0), "dataset contains ScreenMask TGA textures");
+        Assert.That(scriptFx.Keys.Any(k => k.StartsWith("mask_white", StringComparison.OrdinalIgnoreCase)), Is.True, "dataset contains mask_white cutscene flashes");
+    }
+}

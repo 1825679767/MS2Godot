@@ -406,6 +406,16 @@ public static class Settings
     /// rebuild with the new font or size at once.</summary>
     public static int UiFontRevision { get; private set; }
 
+    /// <summary>Caps bright full-screen flashes (ScreenMaskingEffect, TalkCinematic white flashes, ChaosLightEffect
+    /// strobes, sudden effect light bursts) to a gentle luminance change per frame without hiding telegraphs or damage.
+    /// Off by default; MS2_REDUCE_FLASHING=1 or [accessibility] reduce_flashing=true turns it on.</summary>
+    public static bool ReduceFlashing
+    {
+        get => reduceFlashing ??= AccessibilityFlag("reduce_flashing", false);
+        set => reduceFlashing = value;
+    }
+    static bool? reduceFlashing;
+
     /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
     public static string AccessibilityEnv(string key) => key switch
     {
@@ -416,6 +426,7 @@ public static class Settings
         "tts_rate" => "MS2_TTS_RATE",
         "readable_font" => "MS2_READABLE_FONT",
         "text_size" => "MS2_TEXT_SIZE",
+        "reduce_flashing" => "MS2_REDUCE_FLASHING",
         _ => null,
     };
 

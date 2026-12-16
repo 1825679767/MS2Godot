@@ -48,6 +48,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
         "readable_font" => Settings.ReadableFont,
+        "reduce_flashing" => Settings.ReduceFlashing,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -70,6 +71,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
             case "readable_font": Settings.ReadableFont = on; break;
+            case "reduce_flashing": Settings.ReduceFlashing = on; break;
         }
     }
 

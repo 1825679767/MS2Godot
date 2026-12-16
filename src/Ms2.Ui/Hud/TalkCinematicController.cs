@@ -151,6 +151,9 @@ public sealed class TalkCinematicController : UiController
     public Func<int, int> QuestStateString = _ => 0;
     /// <summary>CQuestManagerCommon IsQuestActive / IsQuestRewarded.</summary>
     public Func<int, bool> IsQuestActive = _ => false, IsQuestRewarded = _ => false;
+    /// <summary>Optional accessibility callback: when true, bright white screen-effect flashes (e.g. mask_white) are
+    /// suppressed while dark/black fades are preserved (deliberate improvement over the original client; off by default).</summary>
+    public Func<bool> ReduceFlashing;
 
     /// <summary>
     /// The complete talk's reward (CQuestCompleteCinematicComponent::vfunc_5, cinematiccomponent.cpp:664): exp
@@ -1073,8 +1076,10 @@ public sealed class TalkCinematicController : UiController
             h.Set(page, "npc", npc);
             h.Set(page, "script", c.Script);
             h.Set(page, "movie", c.MovieFile);
-            if (!string.IsNullOrEmpty(c.ScreenEffectMovie))
-                h.Set(page, "screenEffect", h.Obj(("movie", c.ScreenEffectMovie), ("action", c.ScreenEffectAction ?? ""), ("value", (uint)c.ScreenEffectValue)));
+            if (Ms2.Ui.Accessibility.FlashLimiter.ClampCinematicScreenEffect(
+                    c.ScreenEffectMovie, c.ScreenEffectAction, c.ScreenEffectValue,
+                    owner.ReduceFlashing?.Invoke() == true, out var fxMovie, out var fxAction, out var fxValue))
+                h.Set(page, "screenEffect", h.Obj(("movie", fxMovie), ("action", fxAction), ("value", (uint)fxValue)));
             owner.ShownChoices = Array.Empty<string>();
             switch (kind)
             {
