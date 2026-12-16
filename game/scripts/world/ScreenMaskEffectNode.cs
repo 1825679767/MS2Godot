@@ -24,7 +24,7 @@ public sealed partial class ScreenMaskEffectNode : Node3D
     public const int Layer = 2;
     const string Archive = "Resource/Image";
     static readonly bool Trace = TestHooks.Env(Hook.LIVE_FX_TRACE) == "1";
-    sealed class CachedMask { public Texture2D Tex; public float Lum = -1f; }
+    sealed class CachedMask { public Texture2D Tex; public PackSet Packs; public string Entry; public float Lum = -1f; }
     static readonly Dictionary<string, CachedMask> textures = new();
 
     static readonly StringName NodeName = "ScreenMask", LayerName = "ScreenMaskLayer";
@@ -84,10 +84,14 @@ public sealed partial class ScreenMaskEffectNode : Node3D
         if (cachedMask == null) return 0f;
         if (cachedMask.Lum >= 0f) return cachedMask.Lum;
         float lum = 0f;
-        if (cachedMask.Tex?.GetImage() is { } img)
+        if (cachedMask.Packs != null && !string.IsNullOrEmpty(cachedMask.Entry) && cachedMask.Packs.Exists(Archive, cachedMask.Entry))
         {
-            if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
-            lum = FlashLimiter.MeanMaskLuminance(img.GetData());
+            using var img = new Image();
+            if (img.LoadTgaFromBuffer(cachedMask.Packs.Read(Archive, cachedMask.Entry)) == Error.Ok)
+            {
+                if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
+                lum = FlashLimiter.MeanMaskLuminance(img.GetData());
+            }
         }
         return cachedMask.Lum = lum;
     }
@@ -160,6 +164,6 @@ public sealed partial class ScreenMaskEffectNode : Node3D
             if (img.GetFormat() != Image.Format.Rgba8) img.Convert(Image.Format.Rgba8);
             lum = FlashLimiter.MeanMaskLuminance(img.GetData());
         }
-        return textures[entry] = new CachedMask { Tex = ImageTexture.CreateFromImage(img), Lum = lum };
+        return textures[entry] = new CachedMask { Tex = ImageTexture.CreateFromImage(img), Packs = packs, Entry = entry, Lum = lum };
     }
 }
