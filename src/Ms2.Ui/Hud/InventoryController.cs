@@ -327,13 +327,13 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     public void AddFlags() => View?.MarkAllPending();
 
     /// <summary>RefreshItemSlot @0x14199a3f0: not while closed; the shown tab's slot holding the item is pushed again
-    /// (InventorySlotBag::RefreshSlotForItem).</summary>
+    /// (InventorySlotBag::RefreshSlotForItem); the slot that draws it (<see cref="ShownItemAt"/>, ours with a waiting move).</summary>
     public void RefreshItemSlot(long uid)
     {
         if (IsClosed || View == null || View.FindByUid(uid) == null) return;
-        var cells = View.Cells(View.Tab);
-        for (int i = 0; i < cells.Count; i++)
-            if (!cells[i].Empty && cells[i].Uid == uid) { Host.Push(SlotName(i)); return; }
+        int n = View.Cells(View.Tab).Count;
+        for (int i = 0; i < n; i++)
+            if (ShownItemAt(i) is { } e && e.Uid == uid) { Host.Push(SlotName(i)); return; }
     }
 
     /// <summary>GetItemBreakTooltip @0x14199d9c0: with m_itemBreak enabled or level &gt;= 20 the break tooltip (+ the skin line

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using NUnit.Framework;
@@ -134,5 +136,38 @@ public partial class InventoryTests
         Assert.That(b.Sent, Has.Count.EqualTo(2), "still sent");
         Assert.That(b.C.PredictedMoves, Is.Zero, "not shown early");
         Assert.That((b[3], b[6]), Is.EqualTo((1L, 8L)));
+    }
+
+    [Test, GameData]
+    public void TheSearchAndAnItemRefreshFindTheSlotAWaitingMoveShows()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 2);
+        if (ids.Length < 2) Assert.Ignore("too few named items in this data");
+        var (h, c) = DragBag(model, Bag(ids[0], 64, 0, 1), Bag(ids[1], 66, 5, 1));
+        var sent = new List<(long, short)>();
+        c.View.RequestMove = (u, s) => sent.Add((u, s));
+        long now = 1000;
+        c.NowMs = () => now;
+        var pushed = new List<int>();
+        var create = (AsFunction)h.RT.GetProperty(h.RT.GetClass("scaleform.clik.data.DataBinding"), Ms2.Avm2.Name.Public("createBindingImpl"));
+        for (int i = 0; i < 8; i++)
+        {
+            int slot = i;
+            create.Call(null, new object[] { InventoryController.SlotName(i), new AsPlainFunction(h.RT, new NativeMethod("seen", (_, _) => { pushed.Add(slot); return null; })), null });
+        }
+        string name = Name(model, c, 64);
+
+        NotifyDragSlot.SlotDragEnd(h.DragSlots, new object[] { "InventoryDialog.0", "InventoryDialog.3" });
+        Assert.That((sent.Count, c.PredictedMoves), Is.EqualTo((1, 1)), "the move waits for its answer");
+        Assert.That((c.InvenSlotUid("InventoryDialog.0"), c.InvenSlotUid("InventoryDialog.3")), Is.EqualTo(((long?)0, (long?)64)));
+
+        Assert.That(c.FindSlotBySearch(Ms2.Formats.Text.JamoSearchText.Of(name)), Is.EqualTo(3), "the slot that shows the item");
+        pushed.Clear();
+        c.RefreshItemSlot(64);
+        Assert.That(pushed, Is.EqualTo(new[] { 3 }), "the item is pushed again where it shows");
+        Assert.That(c.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(name)), Does.Contain(name));
     }
 }
