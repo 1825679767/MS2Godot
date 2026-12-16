@@ -539,6 +539,54 @@ public class BuffBarGuardTests
 
     [Test]
     [GameData]
+    public void OverflowBadgeUsesRenderedPillGraphicsAndClearHidesItImmediately()
+    {
+        var l = Ring();
+        var b = new Bar();
+        for (int i = 0; i < 23; i++) b.Add(100 + i, l, 1000, 61000);
+        b.Run(5);
+        Assert.That(b.C.Effects.BuffOverflow, Is.EqualTo(2));
+        Assert.That(b.C.Effects.BuffOverflowBadge, Is.Not.Null);
+        Assert.That(b.C.Effects.BuffOverflowBadge.visible, Is.True);
+
+        // Badge sits inside a sprite pill whose Flash graphics (rendered by As3View's GraphicsNode) draw the pill fill + border.
+        var pill = b.C.Effects.BuffOverflowBadge.Parent as AsSprite;
+        Assert.That(pill, Is.Not.Null, "overflow badge parent is a pill AsSprite");
+        Assert.That(pill.GraphicsOrNull?.HasDrawing, Is.True, "overflow pill draws its background and border via Graphics");
+        var mesh = pill.GraphicsOrNull.Drawing.Mesh();
+        Assert.That(mesh.Parts.Any(p => !p.Stroke && p.Drawn), Is.True, "pill has a filled background");
+        Assert.That(mesh.Parts.Any(p => p.Stroke && p.Drawn), Is.True, "pill has a stroked border");
+        Assert.That(pill.visible, Is.True);
+
+        // Clear() must hide the pill/badge and reset overflow counts immediately without needing another Update().
+        b.C.Effects.Clear();
+        Assert.That(b.C.Effects.BuffOverflow, Is.EqualTo(0), "Clear resets BuffOverflow synchronously");
+        Assert.That(b.C.Effects.BuffOverflowBadge.visible, Is.False, "Clear hides badge synchronously");
+        Assert.That(pill.visible, Is.False, "Clear hides pill synchronously");
+        Assert.That(b.Rt0.Errors, Is.Empty);
+    }
+
+    [Test]
+    public void FormatRemainTextAllocatesNothingUnderTwentyFourHours()
+    {
+        // Warm up caches
+        _ = BuffEffect.FormatRemainText(119f);
+        _ = BuffEffect.FormatRemainText(599f);
+        _ = BuffEffect.FormatRemainText(4.9f);
+        _ = BuffEffect.FormatRemainText(59f);
+        _ = BuffEffect.FormatRemainText(3600f);
+
+        long bytes = Alloc.Least(() =>
+        {
+            for (int s = 1; s < 600; s++) _ = BuffEffect.FormatRemainText(s);
+            for (int t = 1; t < 50; t++) _ = BuffEffect.FormatRemainText(t * 0.1f);
+            for (int h = 1; h < 24; h++) _ = BuffEffect.FormatRemainText(h * 3600f);
+        });
+        Assert.That(bytes, Is.EqualTo(0), "formatting all durations under 24h allocates 0 bytes");
+    }
+
+    [Test]
+    [GameData]
     public void ReAddingSameKeyDetachesOldClipWithoutLeakingOrphans()
     {
         // Default-on fix for ASEffectManager::AddEffect (aseffect.cpp:424) key-overwrite orphan leak.
@@ -596,23 +644,57 @@ public class BuffBarGuardTests
         var t = Tables();
         var list = new AdditionalBuffList(t.Additional.GetLevel);
         int nextKey = 1;
-        AdditionalBuff Make(uint id, int caster, int owner)
+        AdditionalBuff Make(uint id, int caster, int owner, ushort level = 1)
         {
-            var lv = t.Additional.GetLevel(id, 1);
-            Assert.That(lv, Is.Not.Null, $"{DataSets.Name}: effect {id} missing");
+            var lv = t.Additional.GetLevel(id, level);
+            Assert.That(lv, Is.Not.Null, $"{DataSets.Name}: effect {id} lv {level} missing");
             int key = nextKey++;
-            list.Apply(new BuffPacket(BuffPacket.Add, owner, key, caster, 0, new BuffState(0, 60000, id, 1, 1, 1), 0));
+            list.Apply(new BuffPacket(BuffPacket.Add, owner, key, caster, 0, new BuffState(0, 60000, id, level, 1, 1), 0));
             return list.Buffs.First(x => x.Key == key);
         }
         // Other player (caster 2) on boss (owner 100)
-        // Shield Toss (10100071), Smiting Aura (10400122), Static Flash (11100131): raid/shared defense/damage-taken debuffs
-        foreach (uint raidId in new uint[] { 10100071, 10400122, 11100131 })
+        // Shield Toss (10100071), Smiting Aura (10400122), Decay (10800283, SA 171 defensive_damageV), Static Flash (11100131)
+        foreach (uint raidId in new uint[] { 10100071, 10400122, 10800283, 11100131 })
             Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(raidId, caster: 2, owner: 100), id => id == 2), Is.True, $"raid debuff {raidId}");
+        // CC debuffs (ConfusionMove, SkillUseDisable) on real data are also kept
+        var confuse = Levels().First(l => l.ShowIcon(true) && !l.IsBuff && l.ConfusionMove != 0 && l.Parent != null);
+        Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(confuse.Parent.Id, caster: 2, owner: 100, confuse.Level), id => id == 2), Is.True, $"ConfusionMove debuff {confuse.Parent.Id}");
+        var silence = Levels().First(l => l.ShowIcon(true) && !l.IsBuff && l.SkillUseDisable != 0 && l.Parent != null);
+        Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(silence.Parent.Id, caster: 2, owner: 100, silence.Level), id => id == 2), Is.True, $"SkillUseDisable debuff {silence.Parent.Id}");
         // Redoubled Pain (10800171), Toxic Powder (40005011): other player's personal DoTs (filtered out)
         foreach (uint dotId in new uint[] { 10800171, 40005011 })
             Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(dotId, caster: 2, owner: 100), id => id == 2), Is.False, $"personal DoT {dotId}");
         // Same personal DoT cast by the boss itself (caster == owner) counts as a boss mechanic -> kept
         Assert.That(BuffEffect.IsRaidOrSharedDebuff(Make(40005011, caster: 100, owner: 100), id => id == 2), Is.True, "boss self-cast mechanic kept");
+
+        // Whole-table census of visible debuffs on this dataset (first visible level of each unique additional effect)
+        int totalVisibleDebuffs = 0, raidKept = 0, personalFiltered = 0, sa171Kept = 0, confuseKept = 0, silenceKept = 0;
+        var seen = new HashSet<uint>();
+        foreach (var lv in Levels())
+        {
+            if (lv.Parent == null || !lv.ShowIcon(true) || lv.IsBuff || !seen.Add(lv.Parent.Id)) continue;
+            totalVisibleDebuffs++;
+            var b = Make(lv.Parent.Id, caster: 2, owner: 100, lv.Level);
+            bool kept = BuffEffect.IsRaidOrSharedDebuff(b, id => id == 2);
+            if (kept) raidKept++; else personalFiltered++;
+            if (lv.SpecialAbilities?.ContainsKey(171) == true)
+            {
+                Assert.That(kept, Is.True, $"defensive_damageV (171) debuff {lv.Parent.Id} must be kept");
+                sa171Kept++;
+            }
+            if (lv.ConfusionMove != 0)
+            {
+                Assert.That(kept, Is.True, $"ConfusionMove debuff {lv.Parent.Id} must be kept");
+                confuseKept++;
+            }
+            if (lv.SkillUseDisable != 0)
+            {
+                Assert.That(kept, Is.True, $"SkillUseDisable debuff {lv.Parent.Id} must be kept");
+                silenceKept++;
+            }
+        }
+        Assert.That(sa171Kept, Is.GreaterThan(0), "dataset contains defensive_damageV (171) debuffs");
+        TestContext.WriteLine($"{DataSets.Name} debuff census: total={totalVisibleDebuffs}, raidKept={raidKept}, personalFiltered={personalFiltered}, sa171={sa171Kept}, confuse={confuseKept}, silence={silenceKept}");
     }
 
     [Test]

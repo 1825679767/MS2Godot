@@ -60,8 +60,9 @@ public sealed class DamageEffectState
     public float PulseSpeed { get; private set; } = 1f;
     /// <summary>True while the warning is active (not hiding) and HP is in the critical (&lt;= 15%) band.</summary>
     public bool IsCritical => Visible && tween != TweenKind.Hide && lastPercent > 0f && lastPercent <= CriticalHpPercent;
-    /// <summary>Whether the host node needs per-frame <see cref="Advance"/> ticks (tweening, or critical audio repeat timer).</summary>
-    public bool NeedsProcess => Tweening || (Urgency == CombatOptions.LowHpUrgencyMode.PulseAudio && IsCritical);
+    /// <summary>Whether the host node needs per-frame <see cref="Advance"/> ticks (tweening, critical audio repeat, or audio cooldown drain).</summary>
+    public bool NeedsProcess => Tweening
+        || (Urgency == CombatOptions.LowHpUrgencyMode.PulseAudio && (IsCritical || audioCooldownMs > 0));
 
     /// <summary>
     /// The movie's "init" (OnLoadComplete @0x141910980): the threshold (m_fLowHpPercent, the client constant
@@ -229,7 +230,7 @@ public sealed class DamageEffectState
         if (Urgency == CombatOptions.LowHpUrgencyMode.Off || percent > CriticalHpPercent) return 1f;
         if (percent <= ExtremeHpPercent) return 2.0f;
         float t = (CriticalHpPercent - percent) / (CriticalHpPercent - ExtremeHpPercent);
-        return 1.35f + 0.50f * t;
+        return 1.35f + 0.65f * t;
     }
 
     /// <summary>The AS3 onShow: stop the hide tween; start the show tween to <paramref name="target"/> unless one runs.</summary>

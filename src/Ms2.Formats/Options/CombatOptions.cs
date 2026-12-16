@@ -22,7 +22,7 @@ public static class CombatOptions
     /// <summary>Dropdown labels for <see cref="LowHpUrgencyMode"/> on the Experimental options page.</summary>
     public static readonly string[] LowHpUrgencyLabels = { "Off", "Pulse", "Pulse + audio" };
 
-    /// <summary>Parses a [combat] low_hp_urgency / MS2_LOW_HP_URGENCY value; unknown text returns Off and sets <paramref name="known"/> false.</summary>
+    /// <summary>Parses a [combat] low_hp_urgency value; unknown text returns Off and sets <paramref name="known"/> false.</summary>
     public static LowHpUrgencyMode ParseLowHpUrgency(string raw, out bool known)
     {
         if (string.IsNullOrWhiteSpace(raw)) { known = true; return LowHpUrgencyMode.Off; }

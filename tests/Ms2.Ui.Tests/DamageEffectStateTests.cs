@@ -184,6 +184,53 @@ public class DamageEffectStateTests
     }
 
     [Test]
+    public void AudioCooldownDrainsAfterHealingSoNextCriticalHitAlertsImmediately()
+    {
+        // Regression test: healing out of critical HP (to >30% or 16-30%) must keep NeedsProcess true until
+        // audioCooldownMs drains to 0, then drop to false, so a later drop to <=15% alerts immediately.
+        var s = new DamageEffectState();
+        s.Init(30, 100);
+        s.SetUrgency(CombatOptions.LowHpUrgencyMode.PulseAudio);
+
+        // Case 1: critical -> heal to 50% (runs 100 ms hide tween, leaving 700 ms on AudioMinGapMs = 800)
+        s.Hp(10, 100);
+        Assert.That(s.ConsumeAudioCue(), Is.True, "initial critical crossing alerts");
+        s.Hp(50, 100);
+        int ticks = 0;
+        while (s.NeedsProcess && ticks < 200) { s.Advance(16); ticks++; }
+        Assert.That(s.NeedsProcess, Is.False, "NeedsProcess drops to false once cooldown drains");
+        Assert.That(ticks, Is.GreaterThanOrEqualTo(50), "waited past the 800 ms minimum gap, not just the 100 ms hide tween");
+
+        // Later drop back to <=15% alerts immediately without waiting another 700 ms
+        s.Hp(10, 100);
+        Assert.That(s.ConsumeAudioCue(), Is.True, "subsequent critical crossing alerts immediately after full heal");
+
+        // Case 2: critical -> heal to 25% (stays in 16-30% low band, no hide tween)
+        s.Hp(25, 100);
+        Assert.That(s.NeedsProcess, Is.True, "NeedsProcess stays true while draining audio cooldown in 16-30% band");
+        ticks = 0;
+        while (s.NeedsProcess && ticks < 200) { s.Advance(16); ticks++; }
+        Assert.That(s.NeedsProcess, Is.False, "NeedsProcess drops to false once drained in 16-30% band");
+
+        s.Hp(10, 100);
+        Assert.That(s.ConsumeAudioCue(), Is.True, "subsequent critical crossing alerts immediately after partial heal");
+    }
+
+    [Test]
+    public void PulseSpeedRampsContinuouslyIntoTwoXAtEightPercent()
+    {
+        var s = new DamageEffectState();
+        s.Init(30, 100);
+        s.SetUrgency(CombatOptions.LowHpUrgencyMode.Pulse);
+        s.Hp(801, 10000);   // 8.01% HP (just above ExtremeHpPercent = 8%)
+        float justAbove = s.PulseSpeed;
+        s.Hp(800, 10000);   // 8.00% HP
+        float atExtreme = s.PulseSpeed;
+        Assert.That(atExtreme, Is.EqualTo(2.0f).Within(1e-6));
+        Assert.That(Math.Abs(atExtreme - justAbove), Is.LessThan(0.01f), "pulse speed ramp is continuous at 8%");
+    }
+
+    [Test]
     public void NothingAllocatesPerFrame()
     {
         var s = Shown(100);

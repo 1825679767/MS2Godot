@@ -26,16 +26,30 @@ public sealed class BuffEffect
     /// <summary>Remaining seconds threshold under which the optional expiring pulse activates.</summary>
     public const float ExpiringPulseThresholdSec = 3.0f;
 
-    // Pre-cached short timer labels so common combat countdowns allocate 0 bytes.
+    // Pre-cached short timer labels so all combat countdowns under 24h allocate 0 bytes.
     static readonly string[] TenthsCache = BuildTenths();
     static readonly string[] SecsCache = BuildRange(60, "s");
+    static readonly string[] MinsSecsCache = BuildMinsSecs();
     static readonly string[] MinsCache = BuildRange(60, "m");
     static readonly string[] HoursCache = BuildRange(24, "h");
 
     static string[] BuildTenths()
     {
         var a = new string[50];
-        for (int i = 1; i < a.Length; i++) a[i] = $"{i / 10}.{i % 10}s";
+        for (int i = 1; i < a.Length; i++)
+            a[i] = string.Create(CultureInfo.InvariantCulture, $"{i / 10}.{i % 10}s");
+        return a;
+    }
+
+    static string[] BuildMinsSecs()
+    {
+        var a = new string[540]; // 1:00..9:59 (seconds 60..599)
+        for (int i = 0; i < a.Length; i++)
+        {
+            int n = i + 60;
+            int m = n / 60, s = n % 60;
+            a[i] = string.Create(CultureInfo.InvariantCulture, $"{m}:{s:00}");
+        }
         return a;
     }
 
@@ -271,11 +285,7 @@ public sealed class BuffEffect
             return (uint)h < (uint)HoursCache.Length ? HoursCache[h] : h.ToString(CultureInfo.InvariantCulture) + "h";
         }
         if (n >= 600) return MinsCache[n / 60];
-        if (n >= 60)
-        {
-            int m = n / 60, s = n % 60;
-            return s < 10 ? $"{m}:0{s}" : $"{m}:{s}";
-        }
+        if (n >= 60) return MinsSecsCache[n - 60];
         return SecsCache[n];
     }
 
@@ -291,7 +301,8 @@ public sealed class BuffEffect
         if (buff.CasterId == buff.OwnerId || buff.CasterId == 0) return true;
         if (isPcCaster != null && !isPcCaster(buff.CasterId)) return true;
         if (lv.Parent?.Category == 9 || lv.Priority != 0) return true;
-        if (lv.Stun != 0 || lv.HasShieldGauge || lv.SuperArmor != 0 || lv.Invincible != 0) return true;
+        if (lv.Stun != 0 || lv.ConfusionMove != 0 || lv.SkillUseDisable != 0
+            || lv.HasShieldGauge || lv.SuperArmor != 0 || lv.Invincible != 0) return true;
         if (lv.SpecialAbilities is { Count: > 0 } sa)
         {
             foreach (var kv in sa)
@@ -312,7 +323,7 @@ public sealed class BuffEffect
         123 or 193 or                       // nddRate, ndd (defense shred: Shield Toss, Static Flash, ...)
         125 or 126 or 195 or 196 or         // papRate, mapRate, pap, map (boss physical/magical attack)
         127 or 128 or 197 or 198 or         // parRate, marRate, par, mar (physical/magical resistance)
-        172 or 175 or 176 or                // defensive_damageV, defensive_physicaldamage, defensive_magicaldamage (Smiting Aura, ...)
+        171 or 175 or 176 or                // defensive_damageV, defensive_physicaldamage, defensive_magicaldamage (Decay, Smiting Aura, ...)
         177 or 178;                         // offensive_physicaldamage, offensive_magicaldamage
 
     /// <summary>GetTooltip @0x1409b3950: ASTooltip(2).FUN_1409e2750(level, m_e0, GetRemainTicks).</summary>
@@ -344,6 +355,7 @@ public sealed class BuffEffectManager
     public readonly UiHost Host;
     public readonly UiModel Model;
     readonly object overflowA, overflowB, a, b;
+    AsSprite pillA, pillB;
     AsTextField badgeA, badgeB;
     int shownOverflowA, shownOverflowB;
     /// <summary>m_a0 the effects' tooltip align, m_a4 the most shown, m_ac the columns, m_b0 rows go up, m_b1 hide effects
@@ -502,6 +514,11 @@ public sealed class BuffEffectManager
     public void Clear()
     {
         foreach (var key in effects.Keys.ToList()) RemoveEffect(key);
+        if (badgeA != null) badgeA.SetVisible(false);
+        if (pillA != null) pillA.SetVisible(false);
+        if (badgeB != null) badgeB.SetVisible(false);
+        if (pillB != null) pillB.SetVisible(false);
+        shownOverflowA = shownOverflowB = 0;
     }
 
     /// <summary>InsertSorted @0x1409b5d10: after the last effect whose sort order is not below the new one's.</summary>
@@ -553,6 +570,7 @@ public sealed class BuffEffectManager
 
     void UpdateOverflowBadge(bool isDebuff, List<BuffEffect> list, int shown, int overflow)
     {
+        ref var pill = ref (isDebuff ? ref pillB : ref pillA);
         ref var badge = ref (isDebuff ? ref badgeB : ref badgeA);
         ref int last = ref (isDebuff ? ref shownOverflowB : ref shownOverflowA);
         if (overflow <= 0)
@@ -561,14 +579,25 @@ public sealed class BuffEffectManager
             {
                 last = 0;
                 if (badge != null) badge.SetVisible(false);
+                if (pill != null) pill.SetVisible(false);
             }
             return;
         }
-        if (badge == null) badge = CreateOverflowBadge(isDebuff ? overflowB : overflowA, list);
+        if (badge == null) (pill, badge) = CreateOverflowBadge(isDebuff ? overflowB : overflowA, list);
         if (badge == null) { last = overflow; return; }
         int col = shown % Columns, row = shown / Columns;
-        badge.x = col * 0x2a + 2;
-        badge.y = (Up ? row * -0x2a : row * 0x2a) + 9;
+        double px = col * 0x2a + 2, py = (Up ? row * -0x2a : row * 0x2a) + 9;
+        if (pill != null)
+        {
+            pill.x = px;
+            pill.y = py;
+            pill.SetVisible(true);
+        }
+        else
+        {
+            badge.x = px;
+            badge.y = py;
+        }
         badge.SetVisible(true);
         if (last != overflow)
         {
@@ -580,12 +609,30 @@ public sealed class BuffEffectManager
         }
     }
 
-    AsTextField CreateOverflowBadge(object container, List<BuffEffect> list)
+    (AsSprite Pill, AsTextField Badge) CreateOverflowBadge(object container, List<BuffEffect> list)
     {
-        if (container == null || Host.RT.GetClass("flash.text.TextField") is not { } cls) return null;
+        if (container == null || Host.RT.GetClass("flash.text.TextField") is not { } cls) return (null, null);
+        AsSprite pill = null;
+        if (Host.RT.GetClass("flash.display.Sprite") is { } spCls)
+        {
+            object spObj = null;
+            Host.RT.Guard("create overflow pill", () => spObj = Host.RT.Construct(spCls, Array.Empty<object>()));
+            if (spObj is AsSprite sp)
+            {
+                pill = sp;
+                var g = pill.graphics;
+                g.beginFill(0x181818u, 0.85);
+                g.lineStyle(Rt.Num(1), Rt.Uint(0xD4AF37u), Rt.Num(1));
+                g.drawRoundRect(0, 0, 36, 20, 4, 4);
+                g.endFill();
+                Host.Set(pill, "mouseEnabled", false);
+                Host.Set(pill, "mouseChildren", false);
+                Host.Invoke(container, "addChild", pill);
+            }
+        }
         object obj = null;
         Host.RT.Guard("create overflow badge", () => obj = Host.RT.Construct(cls, Array.Empty<object>()));
-        if (obj is not AsTextField tf) return null;
+        if (obj is not AsTextField tf) return (pill, null);
         AsTextField sample = null;
         for (int i = 0; i < list.Count; i++)
             if (list[i].TextFieldObj is { } s) { sample = s; break; }
@@ -596,19 +643,14 @@ public sealed class BuffEffectManager
             if (sample?.Format != null) fmt.MergeFrom(sample.Format);
             fmt.size = Rt.Num(12);
             fmt.color = Rt.Uint(0xFFE066u);
-            fmt.bold = Rt.True;
             fmt.align = "center";
             tf.Format = fmt;
         }
         tf.Box = new RectD(0, 0, 36, 20);
-        Host.Set(tf, "background", true);
-        Host.Set(tf, "backgroundColor", 0x181818u);
-        Host.Set(tf, "border", true);
-        Host.Set(tf, "borderColor", 0xD4AF37u);
         Host.Set(tf, "selectable", false);
         Host.Set(tf, "mouseEnabled", false);
-        Host.Invoke(container, "addChild", tf);
-        return tf;
+        Host.Invoke(pill ?? container, "addChild", tf);
+        return (pill, tf);
     }
 
     /// <summary>Attach @0x1409b6170: BindChildren, then into container A and the buff list, or B and the debuff list.</summary>
