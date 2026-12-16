@@ -825,6 +825,9 @@ public static class Settings
         textSize = null;
         reduceFlashing = null;
         UiFontRevision++;
+        lowHpUrgency = null;
+        buffExpiringPulse = null;
+        bossDebuffFilter = null;
         screenshotPng = null;
         photoModeRadius = null;
         damageTextScale = null;
@@ -847,6 +850,7 @@ public static class Settings
         RendererSettings.ApplyFsr();
         RendererSettings.ApplyColourBlind();
         NotifyChatOptionsChanged();
+        NotifyCombatOptionsChanged();
     }
 
     static bool CfgFlag(string section, string key, bool otherwise)
@@ -985,18 +989,6 @@ public static class Settings
     }
     static bool? originalHitShake;
 
-    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
-    public static Source SourceOfCombatOption(string key)
-    {
-        var local = new ConfigFile();
-        if (local.Load("res://local.cfg") != Error.Ok) return Source.Player;
-        return key switch
-        {
-            "original_hit_shake" => local.HasSectionKey("combat", "original_hit_shake") ? Source.LocalCfg : Source.Player,
-            _ => throw new System.ArgumentException("no [combat] option " + key),
-        };
-    }
-
     static bool CfgBool(string section, string key, bool otherwise)
     {
         foreach (var path in new[] { "res://local.cfg", UserConfig })
@@ -1006,5 +998,57 @@ public static class Settings
             return cfg.GetValue(section, key).AsBool();
         }
         return otherwise;
+    }
+
+    // ---- [combat] feel & readability options (Experimental -> Combat, off / original look by default) ---------------
+
+    /// <summary>Raised when a [combat] option is saved in Experimental options so live HUD nodes apply it at once.</summary>
+    public static event System.Action CombatOptionsChanged;
+    internal static void NotifyCombatOptionsChanged() => CombatOptionsChanged?.Invoke();
+
+    /// <summary>Progressive low-HP vignette urgency mode: Off (default, original flat alpha), Pulse, or PulseAudio.
+    /// [combat] low_hp_urgency in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode LowHpUrgency
+    {
+        get => lowHpUrgency ??= ParseLowHpUrgency(CfgText("combat", "low_hp_urgency"));
+        set => lowHpUrgency = value;
+    }
+    static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode? lowHpUrgency;
+    internal static Ms2.Formats.Options.CombatOptions.LowHpUrgencyMode ParseLowHpUrgency(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseLowHpUrgency(v, out var known);
+        return known ? m : Unknown("low_hp_urgency", v, "off, pulse or pulse_audio", "off", m);
+    }
+
+    /// <summary>Whether buff and debuff icons gently pulse under 3s left ([combat] buff_expiring_pulse; off by default).</summary>
+    public static bool BuffExpiringPulse
+    {
+        get => buffExpiringPulse ??= CfgBool("combat", "buff_expiring_pulse", false);
+        set => buffExpiringPulse = value;
+    }
+    static bool? buffExpiringPulse;
+
+    /// <summary>Optional 3-way boss debuff filter override: Default (Status tab), All, MineOnly, or MineAndRaid.
+    /// [combat] boss_debuff_filter in res://local.cfg or user://settings.cfg. Applies at once.</summary>
+    public static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode BossDebuffFilter
+    {
+        get => bossDebuffFilter ??= ParseBossDebuffFilter(CfgText("combat", "boss_debuff_filter"));
+        set => bossDebuffFilter = value;
+    }
+    static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode? bossDebuffFilter;
+    internal static Ms2.Formats.Options.CombatOptions.BossDebuffFilterMode ParseBossDebuffFilter(string v)
+    {
+        var m = Ms2.Formats.Options.CombatOptions.ParseBossDebuffFilter(v, out var known);
+        return known ? m : Unknown("boss_debuff_filter", v, "default, all, mine or raid", "default", m);
+    }
+
+    /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
+    public static bool IsCombatOption(string key) => key is "original_hit_shake" or "low_hp_urgency" or "buff_expiring_pulse" or "boss_debuff_filter";
+
+    /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
+    public static Source SourceOfCombatOption(string key)
+    {
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("combat", key) ? Source.LocalCfg : Source.Player;
     }
 }

@@ -84,7 +84,8 @@ public partial class HudScene
     void ObserveDamageEffect(bool shown)
     {
         if (!shown) damageEffect?.HideForObserving();
-        else damageEffect?.ShowAfterObserving(player != null && hudModel != null ? (hudModel.Player.HpCur, hudModel.Player.HpMax) : null);
+        else damageEffect?.ShowAfterObserving(player != null && hudModel != null ? (hudModel.Player.HpCur, hudModel.Player.HpMax) : null,
+            Ms2Godot.Net.LiveSession.Instance?.Me.Dead == true);
     }
 
     /// <summary>MyPC's per-frame check (mypc.cpp:2982-2988): the watched pc's buff hide takes the camera target away and gives

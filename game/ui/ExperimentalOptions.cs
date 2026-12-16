@@ -76,6 +76,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "chat_copy" => Settings.ChatCopy,
         "chat_log_file" => Settings.ChatLogFile,
         "original_hit_shake" => Settings.OriginalHitShake,
+        "buff_expiring_pulse" => Settings.BuffExpiringPulse,
         "screenshot_png" => Settings.ScreenshotPng,
         _ => throw new ArgumentException("no experimental option " + key),
     };
@@ -130,6 +131,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "chat_copy": Settings.ChatCopy = on; break;
             case "chat_log_file": Settings.ChatLogFile = on; break;
             case "original_hit_shake": Settings.OriginalHitShake = on; break;
+            case "buff_expiring_pulse": Settings.BuffExpiringPulse = on; break;
             case "screenshot_png": Settings.ScreenshotPng = on; break;
         }
     }
@@ -150,7 +152,6 @@ public sealed class ExperimentalOptions : IExperimentalStore
     }
 
     static bool IsChatKey(string key) => key is "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file";
-    static bool IsCombatKey(string key) => key is "original_hit_shake";
     static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
 
     public string Lock(string key)
@@ -186,7 +187,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         if (IsChatKey(key))
             return Settings.SourceOfChatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
-        if (IsCombatKey(key))
+        if (Settings.IsCombatOption(key))
             return Settings.SourceOfCombatOption(key) == Settings.Source.LocalCfg ? "Set in local.cfg." : null;
         if (Settings.ReadabilityEnv(key) != null)
         {
@@ -220,6 +221,8 @@ public sealed class ExperimentalOptions : IExperimentalStore
     public int GetChoice(string key) => key switch
     {
         "monitor" => Settings.Monitor,
+        "low_hp_urgency" => (int)Settings.LowHpUrgency,
+        "boss_debuff_filter" => (int)Settings.BossDebuffFilter,
         "damage_text_scale" => ReadabilityOptions.DamageTextScaleToIndex(Settings.DamageTextScale),
         "colour_blind" => (int)Settings.ColourBlind,
         _ => throw new ArgumentException("no experimental choice " + key),
@@ -229,6 +232,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);
+        bool combatChanged = false;
         foreach (var (key, index) in values)
         {
             if (key == "monitor")
@@ -237,6 +241,22 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue("display", "monitor", MonitorChoice.Format(Settings.Monitor));
                 ScreenMode.SetMonitor(Settings.Monitor);
                 GD.Print($"options: display monitor {MonitorChoice.Format(Settings.Monitor)}");
+            }
+            else if (key == "low_hp_urgency")
+            {
+                var mode = CombatOptions.LowHpUrgencyFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.LowHpUrgencyName(mode));
+                Settings.LowHpUrgency = mode;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.LowHpUrgencyName(mode)}");
+            }
+            else if (key == "boss_debuff_filter")
+            {
+                var mode = CombatOptions.BossDebuffFilterFromIndex(index);
+                cfg.SetValue("combat", key, CombatOptions.BossDebuffFilterName(mode));
+                Settings.BossDebuffFilter = mode;
+                combatChanged = true;
+                GD.Print($"options: experimental {key} {CombatOptions.BossDebuffFilterName(mode)}");
             }
             else if (key == "damage_text_scale")
             {
@@ -256,6 +276,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     // The engine loads the plugin only with its path tracing switch on, so with the switch off the answer is known without
@@ -282,7 +303,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         var cfg = new ConfigFile();
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
-        bool chatChanged = false;
+        bool chatChanged = false, combatChanged = false;
         foreach (var (key, on) in values)
         {
             Set(key, on);
@@ -297,8 +318,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 else if (key == "chat_copy") cfg.SetValue("chat", "copy", on);
                 else if (key == "chat_log_file") cfg.SetValue("chat", "log_to_file", on);
             }
-            else if (IsCombatKey(key))
+            else if (Settings.IsCombatOption(key))
             {
+                combatChanged = true;
                 cfg.SetValue("combat", key, on);
             }
             else if (IsAccessibilityKey(key))
@@ -318,6 +340,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
         if (chatChanged) Settings.NotifyChatOptionsChanged();
+        if (combatChanged) Settings.NotifyCombatOptionsChanged();
     }
 
     public void SaveNumbers(IReadOnlyList<KeyValuePair<string, float>> values)

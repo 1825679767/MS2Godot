@@ -266,7 +266,7 @@ public class GameOptionDialogTests
                 "fsr" or "hdr_output" or "remember_utility_panels" or "streamer_mode"
                     or "tts" or "tts_notices" or "tts_chat" or "readable_font" or "reduce_flashing"
                     or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file"
-                    or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                    or "screenshot_png" or "original_hit_shake" or "buff_expiring_pulse" => "Applies at once.",
                 var k when k.StartsWith("alert_", StringComparison.Ordinal) => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);

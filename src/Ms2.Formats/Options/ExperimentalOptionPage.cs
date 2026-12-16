@@ -159,6 +159,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             new Option("original_hit_shake", "m_originalHitShake", "Original enemy hit-shake",
                 "Original per-frame enemy jitter. Applies at once."),
+            new Option("buff_expiring_pulse", "m_buffExpiringPulse", "Expiring buff/debuff pulse",
+                "Gently pulses icons under 3s left. Applies at once."),
         }),
         ("Tab-out alerts", new[]
         {
@@ -208,6 +210,13 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
     /// appear right after that section's check boxes; the rest appear in their own sections after <see cref="Sections"/>.</summary>
     public static readonly (string Header, ChoiceOption[] Options)[] ChoiceSections =
     {
+        ("Combat", new[]
+        {
+            new ChoiceOption("low_hp_urgency", "m_lowHpUrgency", "Low-HP urgency",
+                "Ramps red pulse below 15% HP. Applies at once.", CombatOptions.LowHpUrgencyLabels),
+            new ChoiceOption("boss_debuff_filter", "m_bossDebuffFilter", "Boss debuff filter",
+                "Choose which debuffs show on bosses. Applies at once.", CombatOptions.BossDebuffFilterLabels),
+        }),
         ("Accessibility", new[]
         {
             new ChoiceOption("tts_voice", "m_ttsVoice", "Speech voice",

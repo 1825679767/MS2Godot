@@ -203,6 +203,17 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     public Func<uint> TickMs = () => (uint)Environment.TickCount64;
     /// <summary>IsUpperTargetId (the buff list's).</summary>
     public Func<int, bool> IsUpperTargetId = _ => false;
+    /// <summary>Optional expiring icon pulse under 3s remaining (Experimental -> Combat, off by default).</summary>
+    public bool ExpiringPulse { get; private set; }
+    /// <summary>The own buff strip manager (for checks), null before load.</summary>
+    public BuffEffectManager Effects => effects;
+
+    /// <summary>Enables or disables the optional expiring icon pulse live.</summary>
+    public void SetExpiringPulse(bool on)
+    {
+        ExpiringPulse = on;
+        effects?.SetExpiringPulse(on);
+    }
 
     /// <summary>The effect part of OnLoadInit (uimainplayerinfo.cpp:485, with a local player): the manager over m_effectManager
     /// with tooltip align 5, 0x15 shown, 7 columns, rows going up; its positions; then the pending buffs.</summary>
@@ -210,6 +221,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     {
         if (!Model.HasLocalPlayer || Host.Child("m_effectManager") is not { } clip) return;
         effects = new BuffEffectManager(Host, Model, clip) { TooltipAlign = 5, Max = 0x15, Columns = 7, Up = true, TickMs = () => TickMs(), IsUpperTargetId = id => IsUpperTargetId(id) };
+        effects.SetExpiringPulse(ExpiringPulse);
         UpdateEffectPositions();
         foreach (var b in pendingBuffs.Values.ToList()) AddBuffEffect(b);
         pendingBuffs.Clear();
