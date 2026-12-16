@@ -71,6 +71,7 @@ public partial class LauncherScene : Control
         Build();
         RebuildRows();
         StreamerModeBadge.Ensure(this);
+        AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
         Settings.StreamerModeChanged += OnStreamerModeChanged;
         single.GrabFocus();
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }

@@ -99,6 +99,11 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
             new Option("streamer_mode", "m_streamerMode", "Streamer mode",
                 "Hides names, whispers, guild and server. Applies at once.", Default: false),
         }),
+        ("Updates", new[]
+        {
+            new Option("update_check", "m_updateCheck", "Check for client updates",
+                "Checks GitHub once a day at startup. Applies at once.", Default: true),
+        }),
     };
 
     // Built with plain loops, no LINQ: the page is made when the options dialog first opens, and LINQ over these value-type

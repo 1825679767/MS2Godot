@@ -34,6 +34,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     static string SectionOf(string key) => key switch
     {
         "streamer_mode" => "privacy",
+        "update_check" => "updates",
         var k when k.StartsWith("alert_", StringComparison.Ordinal) => "alerts",
         _ => "render",
     };
@@ -57,6 +58,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "alert_guild_invite" => Settings.AlertGuildInvite,
         "alert_own_death" => Settings.AlertOwnDeath,
         "streamer_mode" => Settings.StreamerMode,
+        "update_check" => Settings.UpdateCheck,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -84,6 +86,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "alert_guild_invite": Settings.AlertGuildInvite = on; break;
             case "alert_own_death": Settings.AlertOwnDeath = on; break;
             case "streamer_mode": Settings.StreamerMode = on; break;
+            case "update_check": Settings.UpdateCheck = on; break;
         }
     }
 

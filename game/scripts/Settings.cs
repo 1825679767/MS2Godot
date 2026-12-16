@@ -452,6 +452,16 @@ public static class Settings
     }
     static bool? streamerMode;
 
+    // ---- [updates]: daily GitHub release check (Experimental options page) -----------------------------------------
+
+    /// <summary>Check GitHub releases at launcher/login start, at most once per day (default on).</summary>
+    public static bool UpdateCheck
+    {
+        get => updateCheck ??= CfgFlag("updates", "update_check", true);
+        set => updateCheck = value;
+    }
+    static bool? updateCheck;
+
     /// <summary>Snapshot of the current tab-out alert switches.</summary>
     public static Ms2.Formats.Options.TabOutAlertConfig TabOutAlertConfig() => new(
         Flash: AlertFlash,
