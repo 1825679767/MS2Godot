@@ -248,7 +248,7 @@ public class GameOptionDialogTests
             Assert.That(o.Note, Does.EndWith(o.Key switch
             {
                 "path_tracing" => "Applies after a restart.",
-                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" => "Applies at once.",
+                "fsr" or "hdr_output" or "chat_timestamps" or "chat_timestamp_seconds" or "chat_copy" or "chat_log_file" or "screenshot_png" or "original_hit_shake" or "instant_hit_feedback" => "Applies at once.",
                 _ => "Applies on the next map.",
             }), o.Key);
 
@@ -450,6 +450,27 @@ public class GameOptionDialogTests
         d.ResetPages(1);
         d.Call("OnSave");
         Assert.That(store.Saves, Is.EqualTo(new[] { "original_hit_shake=False" }));
+    }
+
+    [Test]
+    public void ExperimentalPageIncludesInstantHitFeedbackInCombatGroupDefaultOff()
+    {
+        var store = new Store();
+        var (d, h, page, _) = OpenWithOwn(13, store);
+        d.Call("OnOpenTab", 13);
+        d.Call("OnTabInit", 13);
+        Assert.That(ExperimentalOptionPage.Sections.Any(s => s.Header == "Combat" && s.Options.Any(o => o.Key == "instant_hit_feedback")), Is.True);
+        Assert.That(page.Has("instant_hit_feedback"), Is.True);
+        Assert.That(page.Value("instant_hit_feedback"), Is.False, "default off = the hit feedback waits for the server's reply, as in the original");
+        Assert.That(h.T.Selected["m_instantHitFeedback"], Is.False);
+        h.T.Selected["m_instantHitFeedback"] = true;
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=True" }));
+        Assert.That(page.Value("instant_hit_feedback"), Is.True);
+        store.Saves.Clear();
+        d.ResetPages(1);
+        d.Call("OnSave");
+        Assert.That(store.Saves, Is.EqualTo(new[] { "instant_hit_feedback=False" }));
     }
 
     static (GameOptionDialog, FakeHost) Open(FakeHost h = null)

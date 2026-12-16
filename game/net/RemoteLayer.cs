@@ -1139,14 +1139,15 @@ public sealed partial class RemoteLayer : Node3D
 
     /// <summary>A record's hit effects, then its numbers (they show at its tag 0x11 npcs' aimed points); <paramref name="late"/>
     /// frames after it came (<see cref="PickCarry{T}"/>): the objects then are filled again.</summary>
-    void RunDamageHits((SkillDamage D, bool Filled) r, int late)
+    void RunDamageHits((SkillDamage D, bool Filled, ulong Played) r, int late)
     {
-        OnDamageHitEffects(r.D, r.Filled && late == 0);
+        if (HitLatencyTrace.On && r.D.OwnerId == Tracker.SelfObjectId) HitLatencyTrace.Row($"spark late{late}", r.D.CastUid, r.D.AttackPoint, r.D.Targets.Count);
+        OnDamageHitEffects(r.D, r.Filled && late == 0, r.Played);
         if (Numbered != null) ShowNumbers(r.D);
     }
 
-    PickCarry<(SkillDamage D, bool Filled)> damageCarry;
-    Action<(SkillDamage D, bool Filled), int> runDamageHits;
+    PickCarry<(SkillDamage D, bool Filled, ulong Played)> damageCarry;
+    Action<(SkillDamage D, bool Filled, ulong Played), int> runDamageHits;
 
     /// <summary>The aimed hit points of the last mode 1 packet's tag 0x11 npcs, client space (<see cref="OnDamageHitEffects"/>).</summary>
     readonly Dictionary<int, System.Numerics.Vector3> damageHitPoints = new();
@@ -1920,6 +1921,7 @@ public sealed partial class RemoteLayer : Node3D
                     // (FUN_141671c20 pcbase.cpp:3922, OnDotDamageRecord :3958, OnSplashDamageRecord :3970: vfunc_112, the
                     // kill count) needs the attack's HasDamage and a hit; the gates are Ms2.Ui.Skills.HitRecordGate's.
                     bool byLocal = dmg.Damage.OwnerId == Tracker.SelfObjectId;
+                    if (HitLatencyTrace.On && byLocal) HitLatencyTrace.Row($"dmg{dmg.Damage.Mode}", dmg.Damage.CastUid, dmg.Damage.AttackPoint, dmg.Damage.Targets.Count > 0 ? dmg.Damage.Targets[0].TargetId : 0);
                     bool objectsFilled = false;   // magicObjects filled for this packet (HitPushOf, OnDamageHitEffects)
                     // what the owner id finds (WorldService::FUN_141bd1200, FindObjectById + DynamicCast<PCBase>): the hit
                     // sound's attack material and relation (CDamageRecord::GetAttackMaterial, skillrecord.cpp:580-602; the
@@ -1938,6 +1940,8 @@ public sealed partial class RemoteLayer : Node3D
                     if (dmg.Damage.Mode == 7) { ReleaseGrabbed(dmg.Damage.TargetId, dmg.Damage.Released); break; }   // no records, numbers or magics
                     if (dmg.Damage.Mode == 8) { OnLinkMagic(dmg.Damage); break; }   // FUN_14171e9a0: the link magics only
                     int mode = dmg.Damage.Mode;
+                    // the own hits whose sound, spark, flash and shake played at the hit check ("Instant hit feedback")
+                    ulong played = byLocal && mode == 1 ? PredictedOf(dmg.Damage) : 0;
                     if (mode is 1 or 3 or 5 or 6 && Ms2.Ui.Skills.HitRecordGate.Built(dmg.Damage, RegionSkillOf, hasLevel ??= HasSkillLevel))
                     {
                         attackOf ??= (s, l, m, a) => SkillDamage?.Get(s, l, m, a);
@@ -1972,7 +1976,7 @@ public sealed partial class RemoteLayer : Node3D
                             var push = kind != NpcHitKind.Dot && npcs.Contains(t.TargetId)
                                 ? HitPushOf(dmg.Damage, t.TargetId, ref objectsFilled) : default;
                             npcs.Hit(t.TargetId, kind, Ms2.Ui.Skills.NpcVibrate.TotalDamage(t.Hits), byLocal, owner,
-                                recordAttack, push, ownerBoss, ownerWeapon);
+                                recordAttack, push, ownerBoss, ownerWeapon, ti < 64 && (played & (1UL << ti)) != 0);
                             // PC::vfunc_33 / 34 / 35 end with vfunc_113 (pc.cpp:963, :1006, :1086): the bush fade delay
                             if (users.TryGetValue(t.TargetId, out var hit)) hit.HitTick = Math.Max(1u, (uint)Time.GetTicksMsec());
                             else if (t.TargetId == Tracker.SelfObjectId) OwnHit((uint)Time.GetTicksMsec());   // MyPC::vfunc_113
@@ -1983,8 +1987,8 @@ public sealed partial class RemoteLayer : Node3D
                     Ms2.Ui.Hud.DamageNumbers.InvokeBuff(dmg.Damage, isObject ??= Tracker.HasObject, buffsOf ??= BuffsOf);
                     // the hit effects aim first: a tag 0x11 npc's aimed point is its record's number point (FUN_14171cdf0)
                     // a mode 1 record's picks may wait for a later frame's pick budget, its numbers with it (PickCarry)
-                    if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled));
-                    else RunDamageHits((dmg.Damage, false), 0);
+                    if (dmg.Damage.Mode == 1) (damageCarry ??= new(runDamageHits ??= RunDamageHits)).Add((dmg.Damage, objectsFilled, played));
+                    else RunDamageHits((dmg.Damage, false, 0), 0);
                     PlayTamingMisses(dmg.Damage);
                     OnRemoteMagics(dmg.Damage);
                     break;

@@ -646,6 +646,16 @@ public static class Settings
     }
     static bool? originalHitShake;
 
+    /// <summary>When true, an own hit's sound, spark, flash and shake play at the local hit check on a living enemy instead
+    /// of when the server's SkillDamage comes back (not in the original client); the reply then shows only the numbers, HP and
+    /// kill. False (default) is the original timing. [combat] instant_hit_feedback in local.cfg or user://settings.cfg.</summary>
+    public static bool InstantHitFeedback
+    {
+        get => instantHitFeedback ??= CfgBool("combat", "instant_hit_feedback", false);
+        set => instantHitFeedback = value;
+    }
+    static bool? instantHitFeedback;
+
     /// <summary>Where a [combat] option comes from: LocalCfg when res://local.cfg sets it, else Player.</summary>
     public static Source SourceOfCombatOption(string key)
     {
@@ -654,6 +664,7 @@ public static class Settings
         return key switch
         {
             "original_hit_shake" => local.HasSectionKey("combat", "original_hit_shake") ? Source.LocalCfg : Source.Player,
+            "instant_hit_feedback" => local.HasSectionKey("combat", "instant_hit_feedback") ? Source.LocalCfg : Source.Player,
             _ => throw new System.ArgumentException("no [combat] option " + key),
         };
     }

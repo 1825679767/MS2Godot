@@ -84,48 +84,82 @@ public static class DamageHitEffects
     /// nothing plays); <paramref name="direction"/> the attack's "direction" (m_n38) and <paramref name="moveDistance"/> its
     /// motion's "movedistance" (m_fB8), the aim's inputs. <paramref name="rand"/> is the CRT rand (0..32767) the aim's
     /// FUN_14109ace0 reads. <paramref name="trace"/> is the hit object's model pick (vfunc_38); null: no model, every pick
-    /// keeps its point. Returns the number added.
+    /// keeps its point. <paramref name="played"/> marks the targets (bit = index in the packet, the first 64) whose feedback
+    /// already played at the local hit check (<see cref="Predicted"/>): they are aimed for their number's point and play
+    /// nothing; 0 (the default, and always with the option off) is the original path. Returns the number added.
     /// </summary>
     public static int Records(SkillDamage d, SkillAttackDamage damage, bool arrowRecord, int direction, float moveDistance, DamageHitFind find,
         HitEffectThrottle throttle, uint nowMs, Func<int> rand, List<DamageHitEffect> into, FieldSight sight = default,
-        Dictionary<int, Vector3> hitPoints = null, HitEffectSwitches switches = default, DamageHitTrace trace = null)
+        Dictionary<int, Vector3> hitPoints = null, HitEffectSwitches switches = default, DamageHitTrace trace = null, ulong played = 0)
     {
         if (d.Mode != 1 || damage == null || d.Targets == null) return 0;
         int n = into.Count;
         var packetPos = d.Position.ToVector3();
         var packetDir = d.DirectionShort.ToVector3();
-        foreach (var t in d.Targets)
+        for (int ti = 0; ti < d.Targets.Count; ti++)
         {
-            if (!find(t.TargetId, out var target)) continue;
-            var pos = packetPos;
-            var dir = packetDir;
-            bool hasOwner = find(d.OwnerId, out var owner);
-            if (!arrowRecord)
-                Aim(t.TargetId, target, hasOwner, owner, direction, moveDistance, rand, trace, ref pos, ref dir);
-            // scenestategame.cpp:5645: a hit npc with tag 0x11 keeps the aimed point as the record's m_kPos (its damage number's point)
-            if (target.FixedBig && hitPoints != null) hitPoints[t.TargetId] = pos;
-            // FUN_14146b440: the record keeps every hit (AddDamage); none, nothing
-            if (t.Hits == null || t.Hits.Length == 0) continue;
-            // FUN_14146c990 null-tests only the hit object; the kind is FUN_141bd19d0(owner), 0 without one
-            int kind = hasOwner ? owner.Kind : 0;
-            // FUN_14161ce60 (magicdata.cpp:2998, :2791): an owner the optimizer hides, neither effect
-            if (switches.OwnerHidden?.Invoke(d.OwnerId) == true) continue;
-            if (kind != 1 && sight.IsOutside(pos)) continue;   // the point is kXform.m_Translate, the aimed hit point
-            // IsUpdateEnabled 0 (:3009-3014, :2806-2814): the effectHit only for an owner or a hit object of kind 1
-            bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
-            // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022),
-            // with own/pet hits isolated from other casters so party hits do not starve local hit effects
-            if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0
-                : hitShown && throttle.TryPlay(t.TargetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind)))
-            {
-                OwnTagMagics.AlongAxes(dir, out var ax, out var ay, out var az);
-                into.Add(new DamageHitEffect(damage.EffectHit, 0, pos, ax, ay, az, kind));
-            }
-            if (damage.EffectRemain.Length != 0)
-                into.Add(new DamageHitEffect(damage.EffectRemain, t.TargetId, target.Position, Vector3.UnitX, Vector3.UnitY,
-                    Vector3.UnitZ, kind));
+            var t = d.Targets[ti];
+            bool already = ti < 64 && (played & (1UL << ti)) != 0;
+            Target(d.OwnerId, t.TargetId, t.Hits != null && t.Hits.Length != 0, packetPos, packetDir, damage, arrowRecord, direction,
+                moveDistance, find, throttle, nowMs, rand, into, sight, hitPoints, switches, trace, !already);
         }
         return into.Count - n;
+    }
+
+    /// <summary>
+    /// One own hit's effects at its local hit check ("Instant hit feedback", not in the original client): the record
+    /// <see cref="Records"/> runs for <paramref name="targetId"/> when the server's mode 1 SkillDamage comes back, run now from
+    /// the hit send's start point and rotation (what the server echoes as the packet's position and direction, whole units), as
+    /// a record with a hit. No hit point is kept (the numbers take the reply's). Returns the number added.
+    /// </summary>
+    public static int Predicted(int ownerId, int targetId, Vector3 start, Vector3 rotation, SkillAttackDamage damage, bool arrowRecord,
+        int direction, float moveDistance, DamageHitFind find, HitEffectThrottle throttle, uint nowMs, Func<int> rand,
+        List<DamageHitEffect> into, FieldSight sight = default, HitEffectSwitches switches = default, DamageHitTrace trace = null)
+    {
+        if (damage == null) return 0;
+        int n = into.Count;
+        Target(ownerId, targetId, true, Whole(start), Whole(rotation), damage, arrowRecord, direction, moveDistance, find, throttle,
+            nowMs, rand, into, sight, null, switches, trace, true);
+        return into.Count - n;
+        static Vector3 Whole(Vector3 v) => new((short)v.X, (short)v.Y, (short)v.Z);
+    }
+
+    /// <summary>One record of <see cref="Records"/>: the aim and the kept hit point, then (with <paramref name="effects"/>) the
+    /// effectHit through the throttle and the effectRemain. A record whose feedback already played at its hit check
+    /// (<see cref="Predicted"/>) is aimed for its number's point and plays nothing.</summary>
+    static void Target(int ownerId, int targetId, bool hasHits, Vector3 packetPos, Vector3 packetDir, SkillAttackDamage damage,
+        bool arrowRecord, int direction, float moveDistance, DamageHitFind find, HitEffectThrottle throttle, uint nowMs, Func<int> rand,
+        List<DamageHitEffect> into, FieldSight sight, Dictionary<int, Vector3> hitPoints, HitEffectSwitches switches, DamageHitTrace trace,
+        bool effects)
+    {
+        if (!find(targetId, out var target)) return;
+        var pos = packetPos;
+        var dir = packetDir;
+        bool hasOwner = find(ownerId, out var owner);
+        if (!arrowRecord)
+            Aim(targetId, target, hasOwner, owner, direction, moveDistance, rand, trace, ref pos, ref dir);
+        // scenestategame.cpp:5645: a hit npc with tag 0x11 keeps the aimed point as the record's m_kPos (its damage number's point)
+        if (target.FixedBig && hitPoints != null) hitPoints[targetId] = pos;
+        // FUN_14146b440: the record keeps every hit (AddDamage); none, nothing
+        if (!hasHits || !effects) return;
+        // FUN_14146c990 null-tests only the hit object; the kind is FUN_141bd19d0(owner), 0 without one
+        int kind = hasOwner ? owner.Kind : 0;
+        // FUN_14161ce60 (magicdata.cpp:2998, :2791): an owner the optimizer hides, neither effect
+        if (switches.OwnerHidden?.Invoke(ownerId) == true) return;
+        if (kind != 1 && sight.IsOutside(pos)) return;   // the point is kXform.m_Translate, the aimed hit point
+        // IsUpdateEnabled 0 (:3009-3014, :2806-2814): the effectHit only for an owner or a hit object of kind 1
+        bool hitShown = !switches.UpdateOff || kind == 1 || target.Kind == 1;
+        // 0x73 on (:2790): no throttle (an empty name inserts nothing); off: c990's number and throttle (:3006, :3016-3022),
+        // with own/pet hits isolated from other casters so party hits do not starve local hit effects
+        if (switches.Shutdown ? hitShown && damage.EffectHit.Length != 0
+            : hitShown && throttle.TryPlay(targetId, damage.EffectHit, nowMs, HitEffectThrottle.IsOwn(kind)))
+        {
+            OwnTagMagics.AlongAxes(dir, out var ax, out var ay, out var az);
+            into.Add(new DamageHitEffect(damage.EffectHit, 0, pos, ax, ay, az, kind));
+        }
+        if (damage.EffectRemain.Length != 0)
+            into.Add(new DamageHitEffect(damage.EffectRemain, targetId, target.Position, Vector3.UnitX, Vector3.UnitY,
+                Vector3.UnitZ, kind));
     }
 
     /// <summary>
