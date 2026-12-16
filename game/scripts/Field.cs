@@ -483,7 +483,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         Movement.MoveProof.Effects = (packs, builder);   // the scripted run's fx step
         if (SpawnsLocalPlayer) SpawnPlayer(builder, map);
         // the placed cubes and the house area (CubeMapInformationService f98 / f2b8): own nodes and bodies, beside the static build
-        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf));
+        if (player?.Cubes != null) AddChild(PlacedCubes = new World.FieldCubes(fb, player.Cubes.Cells, flats, Net.LiveSession.ItemDataOf) { Props = contents.Props, Fade = Fade });
+        if (Interacts != null)
+        {
+            Interacts.PlacedNode = key => PlacedCubes?.NodeAt(key);   // the polled function cube's outline
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = Interacts.RefreshPlaced;
+        }
         BindRainColumns();
         var commonFx = Ms2.Ui.GameTables.Shared(packs, GameOptions.StringLanguage);
         PlacedCubes?.Bind(regionSkills, commonFx.CommonResource(Ms2.Ui.CubeCellMap.RegenerateEffectKey),   // a ground cube's return effect
@@ -838,6 +843,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         SearchProps?.RestoreAll();
         if (Interacts != null)
         {
+            if (PlacedCubes != null) PlacedCubes.NodeChanged = null;
             if (Net.LiveSession.Instance is { } ls) UnbindInteracts(ls, Interacts);
             Interacts.Detach();
         }
@@ -889,6 +895,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.WeaponHighlight = d.HighlightCube;
         ls.RegistUgcAction.Highlight = d.HighlightBanner;   // RegistUgcAction::HighlightUgcEntity (actionkeyobject.cpp:1801-1806)
         ls.Liftables.HighlightSet = d.HighlightLift;   // CLiftableObject::SetHighlight (liftableobject.cpp:348-353)
+        ls.FunctionCubeHighlight = d.HighlightPlaced;   // FunctionCubeAction::vfunc_1 / vfunc_3 (actionkeyobject.cpp:2054-2059, :2112-2116)
     }
 
     /// <summary>The hooks <see cref="BindInteracts"/> set, when they are still this field's: a packet between fields (a pull
@@ -900,6 +907,9 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
         ls.InteractReactionEffect = null; ls.InteractReactObjectAni = null; ls.InteractHighlight = null; ls.WeaponHighlight = null;
         ls.RegistUgcAction.Highlight = null;
         ls.Liftables.HighlightSet = null;
+        // the poll's highlighted cube was this field's: forgotten with no draw left to switch off
+        ls.FunctionCubeHighlight = null;
+        ls.ClearFunctionCubePoll();
     }
 
     FieldLightSet lightSet;         // this field's lights (FieldLights.Add), dropped when it leaves

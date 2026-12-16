@@ -71,6 +71,9 @@ public sealed class FieldProps
         var root = new Node3D { Name = "AnimatedProps", Transform = FieldBuilder.ZupToYup };
         builtRoot = root;
         builtAt = Clock();
+        foreach (var (player, node, md, anim) in gateWaiting)
+            if (Gate != null && GodotObject.IsInstanceValid(node)) Gate.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(md, anim));
+        gateWaiting.Clear();
         var rng = new Random(1);
         freezeAt = ModelBuilder.FreezeTimeNow();
         foreach (var e in Entities)
@@ -139,6 +142,66 @@ public sealed class FieldProps
             Gate?.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim));
         }
         return node;
+    }
+
+    /// <summary>
+    /// A placed cube (world/FieldCubes) whose model <see cref="TakesModel"/> took (<paramref name="key"/>, the key
+    /// FieldBuilder.PlacedModel resolved it under): CreateCube makes the cube's entity as any scene entity
+    /// (EntityWorldManager::FUN_1411ce7c0, entityworldmanager.cpp:253), so its NIF's controllers run as a placed prop's do
+    /// (the Garden Party fence's swaying parts, GitHub issue #174). Built as <see cref="BuildSpawned"/> builds a spawned entity,
+    /// under <paramref name="parent"/> (the cubes' Z-up root), its controllers from the time since the props' build, and kept as
+    /// a placed prop's node and meshes (<see cref="NodeOf"/>, <see cref="MeshesOf"/>: world/FieldFade picks them) until
+    /// <see cref="Forget"/>. A static entity (FieldBuilder.IsStatic) holds the pose <see cref="Build"/> gives one. Null without
+    /// the model.
+    /// </summary>
+    public Node3D BuildPlaced(string key, FieldEntity e, Node3D parent, bool traced)
+    {
+        if (e == null || key == null || parent == null || !byLlid.TryGetValue(key, out var m)) return null;
+        var list = new List<PropMesh>();
+        bool frozen = FieldBuilder.IsStatic(e);
+        var node = BuildOne(m.md, m.anim, FieldBuilder.ColorOf(e), e.Name ?? e.ModelName, e.CastsShadow && FieldShadows.MapObjects, true, frozen, 0, traced, list);
+        node.Transform = ModelBuilder.ToGodot(e.Transform);
+        parent.AddChild(node);
+        nodes[e] = node;
+        meshesOf[e] = list;
+        var player = node.GetNode<AnimationPlayer>(PlayerPath);
+        if (player.HasAnimation(Ctrl))
+        {
+            player.Play(Ctrl);
+            if (frozen)
+            {
+                double at = player.GetAnimation(Ctrl).LoopMode == Godot.Animation.LoopModeEnum.None && !m.anim.AppInit ? player.CurrentAnimationLength
+                                                                                                     : player.CurrentAnimationPosition;
+                player.Seek(at, true); player.Pause();
+            }
+            else
+            {
+                double len = player.CurrentAnimationLength;
+                if (len > 0) player.Seek(Math.Max(0, Clock() - builtAt) % len, true);
+                players[e] = player;
+                // the field's own cubes are placed before the props' build, which sets the gate: they join it there
+                if (Gate != null) Gate.Add(player, node.GetNode<Node3D>(ModelPath), Gate.ReachOf(m.md, m.anim));
+                else gateWaiting.Add((player, node, m.md, m.anim));
+            }
+        }
+        return node;
+    }
+
+    // the placed cubes' players built before the gate was set (BuildPlaced), added to it by Build
+    readonly List<(AnimationPlayer player, Node3D node, ModelData md, KfAnimation anim)> gateWaiting = new();
+
+    /// <summary>A placed cube's entity leaves (world/FieldCubes removes it and frees its node): its node, meshes, player,
+    /// gate registration and shown state are dropped immediately.</summary>
+    public void Forget(FieldEntity e)
+    {
+        if (e == null) return;
+        if (nodes.Remove(e, out var node) && gateWaiting.Count > 0)
+            for (int i = gateWaiting.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(gateWaiting[i].node, node)) gateWaiting.RemoveAt(i);
+        meshesOf.Remove(e);
+        if (players.Remove(e, out var player)) Gate?.Remove(player);
+        shown.Remove(e);
+        hiddenAt.Remove(e);
     }
 
     /// <summary>
@@ -289,6 +352,7 @@ public sealed class FieldProps
         mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays, null, null, (Godot.Mesh.ArrayFormat)format);
         mesh.SurfaceSetMaterial(0, src.SurfaceGetMaterial(0));
         mesh.CustomAabb = src.CustomAabb;   // a billboard's or morph's swept bounds (ModelBuilder.BuildMesh)
+        ModelBuilder.TagMaterialType(mesh, m);   // preserve MaterialTypeMeta and NoOutlineMeta (FieldProps builds a fresh ArrayMesh)
         if (frozen) ModelBuilder.Freeze(mesh, freezeAt);
         if (part != 0)
             for (var sm = mesh.SurfaceGetMaterial(0) as ShaderMaterial; sm != null; sm = sm.NextPass as ShaderMaterial)

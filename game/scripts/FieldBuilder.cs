@@ -518,6 +518,7 @@ public sealed partial class FieldBuilder
 
     internal sealed class ModelEntry
     {
+        public string Key;               // the models cache key (an llid, PlacedKey + the pack path, "sg:" + a stem), as DrawsInstance took it
         public ModelData Data;
         public List<(ModelMesh mesh, Transform3D local)> Meshes;
         public List<(ModelMesh mesh, Transform3D local)> Lines;    // the line list meshes (ModelData.Lines), placed as Meshes
@@ -1110,7 +1111,7 @@ public sealed partial class FieldBuilder
             if (asset != null)
             {
                 if (asset.ControllersError != null) GD.PushWarning($"controllers {llid}: {asset.ControllersError}");
-                me = new ModelEntry { Data = asset.Data, Meshes = asset.Meshes, Lines = asset.Lines, Bounds = asset.Bounds, Collision = asset.Collision,
+                me = new ModelEntry { Key = llid, Data = asset.Data, Meshes = asset.Meshes, Lines = asset.Lines, Bounds = asset.Bounds, Collision = asset.Collision,
                                       Overlap = asset.Overlap, Elsewhere = DrawsInstance?.Invoke(llid, asset.Data, asset.Controllers) == true,
                                       AnimatesMaterial = asset.Data.Meshes.Any(m => m.AnimatesMaterial), Particles = asset.Particles };
                 (me.SphereCenter, me.SphereRadius) = ModelSphere(asset.Meshes);

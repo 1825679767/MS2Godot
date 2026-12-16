@@ -42,8 +42,13 @@ namespace Ms2Godot.World;
 /// spaces (their Rids are freed on the exit; RemoveBody ignores a Rid it no longer holds) and are not made again on a re-entry.
 /// A function cube's entity (its preset, or MS2FunctionCubeNIF of the install asset) is drawn as a preset cube's
 /// (<see cref="FunctionCubeDrawn"/>), still: its state sequences and effects are CFunctionCubeObject's.
-/// MS2FunctionCubeKFM and actor-preset function cubes are actors with their state sequences (FieldCubes.Animated.cs). A
-/// placed cube is not in the camera fade, as in the client (the MS2CubeProp entity's Transparency is false).
+/// MS2FunctionCubeKFM and actor-preset function cubes are actors with their state sequences (FieldCubes.Animated.cs).
+/// CreateCube makes the cube's entity as any scene entity (EntityWorldManager::FUN_1411ce7c0, entityworldmanager.cpp:253):
+/// a model that animates itself (FieldProps.TakesModel: NiTransformController on its nodes) is built by world/FieldProps
+/// (<see cref="Props"/>, FieldProps.BuildPlaced) and runs its controllers, and an entity whose preset sets Transparency is
+/// in the camera fade (<see cref="Fade"/>, FieldFade.AddPlaced; the MS2CubeProp entity of an install asset sets it false).
+/// GitHub issue #174: the Garden Party fence stood still and solid. A cube with a UGC look keeps the still copies (its
+/// look draws on one of them).
 /// A placed cube's shimmer meshes draw on the shimmer layer as a field entity's (<see cref="Build"/>). A fitting doll cube's
 /// install entity is not drawn: the doll is the FittingDollPC the FittingDoll spawn builds (FittingDollLayer;
 /// FUN_1410cb4c0, cubemapinformationservice_3.cpp:3600-3630, swaps the cube's entity to it).
@@ -80,6 +85,15 @@ public sealed partial class FieldCubes : Node
     readonly HashSet<int> ownOff = new();
     FieldBody walls;
     bool attached;
+    /// <summary>The field's animated props (FieldContents.Props): a placed model that animates itself is built there; null: drawn
+    /// still. Set before the layer enters the tree.</summary>
+    public FieldProps Props { get; init; }
+    /// <summary>The field's camera fade (BGTransparencyMgr): a placed target entity joins it; null: none fades. Set before the
+    /// layer enters the tree.</summary>
+    public FieldFade Fade { get; init; }
+    /// <summary>Called when a placed cube's drawn node is added, replaced or removed (cell key): lets
+    /// <see cref="FieldInteractDraws.RefreshPlaced"/> keep a highlighted cube's outline in sync on rotate or late actor spawn.</summary>
+    public Action<int> NodeChanged { get; set; }
     // the field's effect service and the common resource's regenerate_Cube and remove_Cube effects (Bind)
     IRegionSkillEffects effects;
     string regenerateEffect, removeEffect;
@@ -108,6 +122,8 @@ public sealed partial class FieldCubes : Node
         // the UGC look (CubeLooks.KeyOf) and the copy of its cubeTextureName mesh (CUgcManager::FUN_1418873c0)
         public string LookKey;
         public MultiMeshInstance3D LookTarget;
+        // built by FieldProps (Props), not as the still copies
+        public bool ByProps;
     }
 
     // CCubeMotionManager's rotate map (CubeTurns), advanced in _Process; applyTurn is TurnAt, made once
@@ -181,8 +197,8 @@ public sealed partial class FieldCubes : Node
     {
         switch (c.Kind)
         {
-            case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); break;
-            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); break;
+            case CubeChangeKind.Placed: Add(c.Key, c.Item, c.Rotation); NodeChanged?.Invoke(c.Key); break;
+            case CubeChangeKind.Removed: PlayRemove(c.Key); Remove(c.Key); NodeChanged?.Invoke(c.Key); break;
             case CubeChangeKind.Rotated:
                 // the same entity turns (FUN_1410c2840): an out-of-area cube stays hidden and out of collision. The draw
                 // turns from its z rotation now to the new one in 200 ms (AddRotate, CubeTurns); the collision takes the
@@ -219,6 +235,7 @@ public sealed partial class FieldCubes : Node
                         else turns.Remove(c.Key);
                         UpdateAnimatedProcess();
                     }
+                    if (kept == null || !placed.ContainsKey(c.Key)) NodeChanged?.Invoke(c.Key);
                 }
                 break;
             case CubeChangeKind.MapRemoved: SetMapCube(c.Key, taken: true); break;
@@ -324,7 +341,18 @@ public sealed partial class FieldCubes : Node
         {
             string look = CubeLooks.KeyOf(item);
             var target = look != null ? CubeLooks.MeshOf(me.Data, d.UccMesh) : null;
-            p.Node = Draw(e, me, xf, target, out p.LookTarget);
+            if (target == null && me.Elsewhere && Props?.BuildPlaced(me.Key, e, parent, fb.TracedEntities.Contains(e)) is { } built)
+            {
+                p.Node = built;
+                p.ByProps = true;
+                Fade?.AddPlaced(e, null, byProps: true);
+            }
+            else
+            {
+                var fadeDraws = Fade != null && FieldBuilder.IsFadeTarget(e) ? new List<FieldBuilder.FadeDraw>() : null;
+                p.Node = Draw(e, me, xf, target, out p.LookTarget, fadeDraws);
+                if (p.Node != null && fadeDraws != null) Fade.AddPlaced(e, fadeDraws, byProps: false);
+            }
             p.Model = me.Data;
             if (p.LookTarget != null)
             {
@@ -403,9 +431,10 @@ public sealed partial class FieldCubes : Node
     // FieldBuilder's group bodies: group 0 on the StaticBody3D default layer 1, group n on bit n
     static uint GroupLayer(int group) => group == 0 ? 1u : 1u << group;
 
-    Node3D Draw(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget)
+    Node3D Draw(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget,
+                List<FieldBuilder.FadeDraw> fadeDraws = null)
     {
-        var node = Build(e, me, xf, lookMesh, out lookTarget);
+        var node = Build(e, me, xf, lookMesh, out lookTarget, fadeDraws);
         if (node != null) parent.AddChild(node);
         return node;
     }
@@ -457,8 +486,10 @@ public sealed partial class FieldCubes : Node
     }
 
     /// <summary>A placed cube's meshes, one MultiMesh copy each, under a new node at <paramref name="xf"/>; null when none draws.
-    /// <paramref name="lookTarget"/>: the colour copy of <paramref name="lookMesh"/> (a UGC look's mesh), null without one.</summary>
-    Node3D Build(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget)
+    /// <paramref name="lookTarget"/>: the colour copy of <paramref name="lookMesh"/> (a UGC look's mesh), null without one.
+    /// <paramref name="fadeDraws"/>, when given, gets each colour copy as the camera fade's draw (FieldFade.AddPlaced).</summary>
+    Node3D Build(FieldEntity e, FieldBuilder.ModelEntry me, Transform3D xf, ModelMesh lookMesh, out MultiMeshInstance3D lookTarget,
+                 List<FieldBuilder.FadeDraw> fadeDraws = null)
     {
         lookTarget = null;
         var node = new Node3D { Transform = xf };
@@ -491,6 +522,7 @@ public sealed partial class FieldCubes : Node
             bool casts = shadows && !mesh.AlphaBlendOn && !mesh.NoShadow;
             var colour = new MultiMeshInstance3D { Multimesh = mm, CastShadow = casts ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
             node.AddChild(colour);
+            fadeDraws?.Add(new FieldBuilder.FadeDraw { Mm = mm, Index = 0, Mesh = mesh, Parent = node });
             // a skinned mesh is drawn as its posed copy (FieldBuilder's model asset): the same name under the same node
             if (lookTarget == null && lookMesh != null && (ReferenceEquals(mesh, lookMesh) || (mesh.Name == lookMesh.Name && mesh.ParentBone == lookMesh.ParentBone)))
                 lookTarget = colour;
@@ -540,6 +572,8 @@ public sealed partial class FieldCubes : Node
         turns.Remove(key);
         if (!keepActor) RemoveAnimatedCube(key);
         if (!placed.Remove(key, out var p)) return;
+        Fade?.RemovePlaced(p.Entity);
+        if (p.ByProps) Props?.Forget(p.Entity);
         if (p.Node != null && !keepActor) { p.Node.GetParent()?.RemoveChild(p.Node); p.Node.QueueFree(); }   // a KFM actor sits under the actor parent
         if (p.Body != null) fb.Bodies.Remove(p.Body);
         if (p.Ground.IsValid) fb.NpcGround.RemoveBody(p.Ground);
@@ -705,6 +739,10 @@ public sealed partial class FieldCubes : Node
     public Node3D NodeAt(int key) => placed.TryGetValue(key, out var p) ? p.Node : null;
     /// <summary>The placed cube's body at the key (tests), null without one.</summary>
     public FieldBody BodyAt(int key) => placed.TryGetValue(key, out var p) ? p.Body : null;
+    /// <summary>The placed cube's entity at the key (its preset's or NIF's), null for none.</summary>
+    public FieldEntity EntityAt(int key) => placed.TryGetValue(key, out var p) ? p.Entity : null;
+    /// <summary>The placed cube at the key is drawn by world/FieldProps (a self-animating model).</summary>
+    public bool ByPropsAt(int key) => placed.TryGetValue(key, out var p) && p.ByProps;
     /// <summary>The area walls' body (tests), null before the rule.</summary>
     public FieldBody Walls => walls;
 }
