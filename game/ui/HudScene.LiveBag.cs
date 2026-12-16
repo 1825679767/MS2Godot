@@ -119,6 +119,10 @@ public partial class HudScene
         return null;
     }
 
+    /// <summary>The item uid the open bag's slot draws (a move waiting for its answer, else the bag's; 0 for an empty cell);
+    /// null when the bag is shut or the name is no bag slot.</summary>
+    public long? BagShownUidScripted(string slot) => slot != null && inventory is { IsClosed: false } c ? c.InvenSlotUid(slot) : null;
+
     /// <summary>A drag from the slot <paramref name="src"/> ended on the slot <paramref name="dst"/> (the movie's
     /// notifySlotDragEnd with a target, NotifyDragSlot::SlotDragEnd): the destination's vfunc_18 with the source.</summary>
     public bool DragEndOnScripted(string src, string dst)
