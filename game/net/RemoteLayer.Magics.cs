@@ -448,7 +448,7 @@ public sealed partial class RemoteLayer
     /// <summary>A swim gem put on another PC of the field: its current state's vfunc_29 (OnBadgeEquip mode 0).</summary>
     public void SwimGemEquipped(int objectId)
     {
-        if (users.TryGetValue(objectId, out var r) && r.Pc != null) r.Pc.States.SwimGemEquipped();
+        if (TakeUser(objectId, out var r) && r.Pc != null) r.Pc.States.SwimGemEquipped();
     }
 
     /// <summary>A kept effect on an actor (FUN_1411a49c0, SetActor): its id, 0 when it did not spawn. <paramref name="noCull"/>
@@ -511,6 +511,7 @@ public sealed partial class RemoteLayer
         System.Numerics.Vector3 dir, MagicPathTable paths)
     {
         int ownerId = 0;
+        TakeHeldByCharacter(characterId);
         foreach (var (id, r) in users)
             if (r.CharacterId == characterId) { ownerId = id; break; }
         if (ownerId == 0) return false;
@@ -520,12 +521,12 @@ public sealed partial class RemoteLayer
         return true;
     }
 
-    /// <summary>Whether a player of that character id other than the local one is on the field.</summary>
+    /// <summary>Whether a player of that character id other than the local one is on the field (shown, or its add held).</summary>
     public bool HasCharacter(long characterId)
     {
         foreach (var r in users.Values)
             if (r.CharacterId == characterId) return true;
-        return false;
+        return HeldOfCharacter(characterId) != null;
     }
 
     /// <summary>The skill guide remove's RemoveCasterModels(tag, 1, 1) on the other players' magics.</summary>

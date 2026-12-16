@@ -32,7 +32,7 @@ public sealed partial class RemoteLayer
     /// the owner's passenger map of modes 3-5 (<see cref="Ms2.Ui.RidePassengers"/>) and mode 6's PC::FUN_1416642c0 (m_b1224).</summary>
     public bool OnRide(ResponseRide r)
     {
-        if (r == null || !users.TryGetValue(r.ObjectId, out var u)) return false;
+        if (r == null || !TakeUser(r.ObjectId, out var u)) return false;
         if (Ms2.Ui.RidePassengers.Apply(r, u.Passengers)) return true;
         if (r.Mode == 6) { u.NoBoarding = r.Flag; return true; }   // and GetRideOnAction()->m_b28 (:12119-12122)
         switch (Ms2.Ui.OwnRide.ForActor(r, u.Ridee != null))
@@ -187,7 +187,7 @@ public sealed partial class RemoteLayer
     /// <summary>OnLevelUp for another PC: vfunc_131(level). Returns its old level (vfunc_78), null when it is not here.</summary>
     public int? LevelUp(int objectId, int level)
     {
-        if (!users.TryGetValue(objectId, out var r)) return null;
+        if (!TakeUser(objectId, out var r)) return null;
         int old = r.Level;
         r.Level = (short)level;
         r.WornAbilities = null; r.WornWeapon = null;
@@ -199,7 +199,7 @@ public sealed partial class RemoteLayer
     /// new (vfunc_140); null when no PC of the id is here (FindPCById).</summary>
     public int? AdventureLevelUp(int objectId, int level)
     {
-        if (!users.TryGetValue(objectId, out var r)) return null;
+        if (!TakeUser(objectId, out var r)) return null;
         int old = r.AdventureLevel;
         r.AdventureLevel = level;
         tags.SetLevels(r.Root, r.Level, r.AdventureLevel);     // vfunc_140 refreshes the name tag (FUN_141a60f00)
@@ -214,7 +214,7 @@ public sealed partial class RemoteLayer
     /// </summary>
     public bool PlayActorEffect(int objectId, string path, bool onRidee = true)
     {
-        if (string.IsNullOrEmpty(path) || !users.TryGetValue(objectId, out var r) || r.Pc == null) return false;
+        if (string.IsNullOrEmpty(path) || !TakeUser(objectId, out var r) || r.Pc == null) return false;
         var actor = (onRidee ? r.Ridee ?? r.Pc : r.Pc).Visual;
         if (actor == null) return false;
         ActorEffectsPlayed?.Invoke(objectId, path);
@@ -255,12 +255,13 @@ public sealed partial class RemoteLayer
     /// <summary>
     /// PC::FUN_141660120's test of the own pc's holder (pc.cpp:2967-2988): FUN_141bd1200's actor of the id is a PC (class
     /// 0x6200003 / 0x6200004, another player here), it rides (GetRidee) and its buffs have an enabled effect of event buff
-    /// type <paramref name="eventBuffType"/> (HasEnabledWithEventBuffType). All false for an id that is no player here.
+    /// type <paramref name="eventBuffType"/> (HasEnabledWithEventBuffType). All false for an id that is no player here; a
+    /// player held for its gear prep is here and rides as its add says, with no buff list yet.
     /// </summary>
     public (bool IsPc, bool Rides, bool EventBuff) HolderOf(int objectId, int eventBuffType) =>
         users.TryGetValue(objectId, out var u)
             ? (true, u.Ridee != null, u.Buffs?.HasEnabledWithEventBuffType(eventBuffType) == true)
-            : (false, false, false);
+            : HeldAdd(objectId) is { } held ? (true, held.Ride != null, false) : (false, false, false);
 
     /// <summary>WorldService::FindNpcById's npc row: the field npc of the object id, null when none is here.</summary>
     public Ms2.Formats.World.NpcRow NpcRowOf(int objectId) => npcs.Placed(objectId)?.Row;
