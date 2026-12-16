@@ -82,10 +82,15 @@ public static class DungeonRoomErrorNotice
         _ => RoomErrorKind.None,
     };
 
+    /// <summary>Fallback plain-English notice shown for unlisted room dungeon error codes (or missing cooldown rows) instead of failing silently.</summary>
+    public static string FallbackText(int code) =>
+        $"Cannot enter dungeon (error {code.ToString(System.Globalization.CultureInfo.InvariantCulture)}).";
+
     /// <summary>
     /// The notice of an error. <paramref name="commonByKey"/> is GetStringCommonByKey (the ids of the client's compiled
     /// table are keys here: the two data sets number their common strings differently); <paramref name="expireOf"/> gives the expire date of the record of a room (DungeonRecordCli::GetExpire), null when the room
-    /// table has no room of that id (code 4 shows nothing then, :331-334).
+    /// table has no room of that id. Unlisted codes (dungeonrecordcli.cpp:438) and missing cooldown rooms return a fallback
+    /// <see cref="RoomErrorKind.SystemNotice"/> (<see cref="FallbackText"/>) instead of failing silently.
     /// </summary>
     public static RoomErrorNotice Of(int code, int arg, Func<string, string> commonByKey, Func<uint, long?> expireOf)
     {
@@ -94,10 +99,11 @@ public static class DungeonRoomErrorNotice
         switch (kind)
         {
             case RoomErrorKind.None:
-                return new RoomErrorNotice(kind, null, null);
+                return new RoomErrorNotice(RoomErrorKind.SystemNotice, null, FallbackText(code));
             case RoomErrorKind.DateBox:
             {
-                if (expireOf((uint)arg) is not { } expire) return new RoomErrorNotice(RoomErrorKind.None, null, null);
+                if (expireOf((uint)arg) is not { } expire)
+                    return new RoomErrorNotice(RoomErrorKind.SystemNotice, null, FallbackText(code));
                 // FormatStringId(0x9a2 = s_room_party_err_cooldown, FormatMonthDayWeekday(expire)).
                 return new RoomErrorNotice(kind, CooldownKey, ClientFormat.Format(commonByKey(CooldownKey) ?? "", MonthDayWeekday(expire, commonByKey)));
             }

@@ -65,6 +65,14 @@ public static class FrontEndConnection
     /// <summary>The 0x467 box text: s_login_err_connect with the code (BlockFormat&lt;int&gt;(0x20e, code)).</summary>
     public static string ConnectFailed(int code, Func<int, string> common) => ClientFormat.Format(common(ConnectFailedId) ?? "", code);
 
+    /// <summary>Disconnect box text with an actionable plain-English hint (<see cref="ErrorHints.AppendSocketHint"/>).</summary>
+    public static string DisconnectedWithHint(int code, Func<int, string> common) =>
+        ErrorHints.AppendSocketHint(Disconnected(code, common), code);
+
+    /// <summary>Connect-failed box text with an actionable plain-English hint (<see cref="ErrorHints.AppendSocketHint"/>).</summary>
+    public static string ConnectFailedWithHint(int code, Func<int, string> common) =>
+        ErrorHints.AppendSocketHint(ConnectFailed(code, common), code);
+
     /// <summary>
     /// The socket error code the client's socket would report for <paramref name="e"/>, the error that ended a connection:
     /// the Winsock code of the first <see cref="System.Net.Sockets.SocketException"/> in the chain (.NET reports the Winsock

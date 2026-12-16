@@ -52,4 +52,8 @@ public static class FieldMoveError
         string text = key == null ? "" : commonByKey(key) ?? "";
         return key == DefaultKey ? ClientFormat.Format(text, error) : text;
     }
+
+    /// <summary>Like <see cref="Text"/>, appending a plain-English hint for unlisted default codes (<see cref="ErrorHints.AppendFieldMoveHint"/>).</summary>
+    public static string TextWithHint(int error, System.Func<string, string> commonByKey) =>
+        ErrorHints.AppendFieldMoveHint(Text(error, commonByKey), error);
 }

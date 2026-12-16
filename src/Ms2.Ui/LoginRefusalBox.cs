@@ -98,4 +98,11 @@ public static class LoginRefusalBox
             }
         }
     }
+
+    /// <summary>Appends a plain-English hint for generic/numeric login refusal codes (<see cref="ErrorHints.AppendLoginRefusalHint"/>).</summary>
+    public static MessageBoxData EnrichHint(MessageBoxData box, int result, int error)
+    {
+        if (box != null) box.Msg = ErrorHints.AppendLoginRefusalHint(box.Msg, result, error);
+        return box;
+    }
 }

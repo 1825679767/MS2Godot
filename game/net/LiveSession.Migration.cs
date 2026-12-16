@@ -49,7 +49,7 @@ public partial class LiveSession
         {
             GD.Print($"live: GameToGame error {m.Error}");
             GameToGameFailed?.Invoke(m.Error);
-            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.Text(m.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(m.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
             return;
         }
         NoteServer(m.Address?.ToString());
@@ -131,7 +131,7 @@ public partial class LiveSession
                 if (Stale()) return;
                 GD.Print($"live: GameToGame key refused, move error {e.Error}");
                 ReturnToLoginScene();
-                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.Text(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+                Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
                 return;
             }
             catch (System.Net.Sockets.SocketException e) when (attempt < ReconnectRetries)

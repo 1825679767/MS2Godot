@@ -1,4 +1,6 @@
+using System;
 using Ms2.Quest;
+using Ms2.Ui.Hud;
 
 namespace Ms2.Ui;
 
@@ -11,6 +13,8 @@ public static class DisconnectNotice
 {
     public const int DisconnectFormatId = 0x20f;
     public const int BypassDisconnectFormatId = 0xc69;
+    public const string ReturnToLoginLabel = "Return to Login";
+    public const string ExitGameLabel = "Exit Game";
 
     /// <summary>The client's socket error to common-string-id switch (windowservice.cpp:486-531); 0 when unmapped.</summary>
     public static int ReasonStringId(int code) => code switch
@@ -55,7 +59,7 @@ public static class DisconnectNotice
     /// <summary>
     /// Formats the uMsg 0x465 disconnect message (windowservice.cpp:532-542): <c>GetStringCommon(reasonId)</c> + <c>" : "</c>
     /// (when non-empty) + <paramref name="code"/>, formatted into string <c>0x20f</c> (or <c>0xc69</c> when <paramref name="hasBypassKey"/>
-    /// is true, <c>DAT_143ab2858 != 0</c>).
+    /// is true, <c>DAT_143ab2858 != 0</c>), followed by a plain-English hint (<see cref="ErrorHints.AppendSocketHint"/>).
     /// </summary>
     public static string FormatDisconnect(int code, Func<int, string> commonById, bool hasBypassKey = false)
     {
@@ -65,10 +69,34 @@ public static class DisconnectNotice
             ? reason + " : " + code.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : code.ToString(System.Globalization.CultureInfo.InvariantCulture);
         int formatId = hasBypassKey ? BypassDisconnectFormatId : DisconnectFormatId;
-        return ClientFormat.Format(commonById(formatId) ?? "", detail);
+        string raw = ClientFormat.Format(commonById(formatId) ?? "", detail);
+        return ErrorHints.AppendSocketHint(raw, code);
     }
 
-    /// <summary>CReconnectionManagerCli::OnReconnectPacket kind 3 in game (reconnectionmanagercli.cpp:324): FormatStringId(0x20f, 0).</summary>
+    /// <summary>CReconnectionManagerCli::OnReconnectPacket kind 3 in game (reconnectionmanagercli.cpp:324): FormatStringId(0x20f, 0) + hint.</summary>
     public static string FormatSessionEnded(Func<int, string> commonById) =>
-        ClientFormat.Format(commonById(DisconnectFormatId) ?? "", 0);
+        ErrorHints.AppendSocketHint(ClientFormat.Format(commonById(DisconnectFormatId) ?? "", 0), 0);
+
+    /// <summary>CSceneStateGame::OnUpdate give-up after reconnect retries (scenestategame.cpp:1348): FormatStringId(0x20f, 7) + hint.</summary>
+    public static string FormatGiveUp(Func<int, string> commonById) =>
+        ErrorHints.AppendSocketHint(ClientFormat.Format(commonById(DisconnectFormatId) ?? "", 7), 7);
+
+    /// <summary>
+    /// Builds a two-button disconnect box offering "Return to Login" (button 0, default on Enter) beside
+    /// "Exit Game" (button 1) instead of forcing an immediate application exit. Escape is disabled so pressing Esc
+    /// does not accidentally exit the game.
+    /// </summary>
+    public static MessageBoxData BuildDisconnectBox(string text, Action onReturnToLogin, Action onExitGame)
+    {
+        var box = MessageBoxQueue.CreateWithCallback(text ?? "", 1, (button, _) =>
+        {
+            if (button == 1) onExitGame?.Invoke();
+            else onReturnToLogin?.Invoke();
+            return true;
+        });
+        box.SetButtonLabels(ReturnToLoginLabel, ExitGameLabel, "");
+        box.EnterAllowed = true;
+        box.NoEscape = true;
+        return box;
+    }
 }

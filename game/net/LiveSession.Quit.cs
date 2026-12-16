@@ -38,7 +38,7 @@ public partial class LiveSession
         if (!m.Ok)
         {
             GD.Print($"live: GameToLogin error {m.Error}");
-            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.Text(m.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(m.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
             return;
         }
         NoteServer(m.Address?.ToString());
@@ -97,7 +97,7 @@ public partial class LiveSession
             if (Stale()) return;
             // the client's box over a login loading screen with no connection is a soft-lock (as MigrateAsync): the login scene
             ReturnToLoginScene();
-            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.Text(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
+            Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(Ms2.Ui.FieldMoveError.TextWithHint(e.Error, Ms2.Ui.Hud.MessageBoxData.CommonByKey), 0, null, "");
         }
         catch (ReconnectGaveUpException)
         {

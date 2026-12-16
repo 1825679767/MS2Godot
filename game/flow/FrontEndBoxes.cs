@@ -32,8 +32,9 @@ public static class FrontEndBoxes
     {
         long start = 0, end = 0;
         if (r.State == 7 && r.Tail is { Length: >= 28 } t) { start = System.BitConverter.ToInt64(t, 12); end = System.BitConverter.ToInt64(t, 20); }
-        MessageBoxQueue.Show(LoginRefusalBox.Build(r.State, r.Const1, r.Message, start, end, r.TimeBase,
-            (button, _) => { if (button == 0) Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl); return true; }));
+        var box = LoginRefusalBox.Build(r.State, r.Const1, r.Message, start, end, r.TimeBase,
+            (button, _) => { if (button == 0) Godot.OS.ShellOpen(LoginRefusalBox.FoundersUrl); return true; });
+        MessageBoxQueue.Show(LoginRefusalBox.EnrichHint(box, r.State, r.Const1));
     }
 
     /// <summary>FUN_141b708a0 @0x141b708a0 (util.cpp:999): a time span as text.</summary>
