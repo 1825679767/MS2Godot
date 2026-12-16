@@ -24,6 +24,7 @@ public partial class MeratMarketDialogTests
         var c = new MeratMarketDialogController
         {
             OpenTab = 4, Send = _ => { }, CloseRegisterDialog = () => { }, IsBlindProduct = IsBlind,
+            PlayerName = () => "Hero",
             Report = (key, id, item, seller) => reported = (key, id, item, seller),
         };
         var (host, errs, tick) = Load(c, model);
@@ -193,12 +194,25 @@ public partial class MeratMarketDialogTests
         };
         var (_, bperrs, _) = Load(bp, model);
 
+        var expectedKey = Ms2.Formats.Text.CommonStringIds.Key(UserReportData.SelfProductNotice);
+        Assert.That(expectedKey, Is.Not.Null.And.Not.Empty);
+        Assert.That(model.Tables.Common(expectedKey), Is.EqualTo(expected));
         Assert.That(bp.OnCallback("onClickReport", new object[] { "U_60", "60", "Villa", "HERO" }), Is.True);
         Assert.That(bpReports, Is.Empty, "own-seller blueprint report does not open report dialog");
-        Assert.That(bpNotices, Is.EqualTo(new[] { expected }), "blueprint market shows notice 0x8ae on self-report");
+        Assert.That(bpNotices, Is.EqualTo(new[] { expectedKey }), "blueprint market emits common key for notice 0x8ae on self-report");
 
         Assert.That(bp.OnCallback("onClickReport", new object[] { "U_61", "61", "Villa", "Architect" }), Is.True);
         Assert.That(bpReports, Has.Count.EqualTo(1));
+        Assert.That(bpNotices, Has.Count.EqualTo(1));
+
+        // No local player (empty PlayerName): ReportProduct (uimeratmarketcommon.cpp:1225) returns early with neither report nor notice.
+        merat.PlayerName = () => "";
+        bp.PlayerName = () => "";
+        Assert.That(merat.OnCallback("onClickReport", new object[] { "U_52", "52", "Coat", "Other" }), Is.True);
+        Assert.That(bp.OnCallback("onClickReport", new object[] { "U_62", "62", "Villa", "Other" }), Is.True);
+        Assert.That(meratReports, Has.Count.EqualTo(1), "merat market skips report without local player");
+        Assert.That(meratNotices, Has.Count.EqualTo(1));
+        Assert.That(bpReports, Has.Count.EqualTo(1), "blueprint market skips report without local player");
         Assert.That(bpNotices, Has.Count.EqualTo(1));
 
         Assert.That(merrs, Is.Empty);
@@ -299,6 +313,43 @@ public partial class MeratMarketDialogTests
         c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8004 } });
         Assert.That(removedIndices, Is.EqualTo(new[] { 0 }), "single-item basket buy drops index 0");
         Assert.That(c.Held.Basket, Is.Empty);
+
+        // 5) Duplicate product keys in basket: buying index 1 drops only index 1 and keeps copy at index 0.
+        removedIndices.Clear();
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p0, Currency = 1 });
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p0, Currency = 1 });
+        Assert.That(c.Held.Basket, Has.Count.EqualTo(2));
+        Assert.That(c.OnCallback("onClickBuyBasketItem", new object[] { host.Obj(("index", 1)) }), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8001 } });
+        Assert.That(removedIndices, Is.EqualTo(new[] { 1 }), "duplicate-key buy drops exact index 1");
+        Assert.That(c.Held.Basket.Select(b => b.Product.Key.PremiumId).ToArray(), Is.EqualTo(new[] { 8001 }), "first duplicate copy remains");
+
+        // 6) Post-manual-remove index shift: removing index 0 shifts p1 to index 0; buying shifted index 0 drops it cleanly.
+        removedIndices.Clear();
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p1, Currency = 1 });
+        Assert.That(c.Held.RemoveBasketLine(0), Is.True);
+        Assert.That(removedIndices, Is.EqualTo(new[] { 0 }));
+        removedIndices.Clear();
+        Assert.That(c.OnCallback("onClickBuyBasketItem", new object[] { host.Obj(("index", 0)) }), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8002 } });
+        Assert.That(removedIndices, Is.EqualTo(new[] { 0 }), "shifted basket item dropped cleanly");
+        Assert.That(c.Held.Basket, Is.Empty);
+
+        // 7) Closing market mid-buy (MarketClosed) clears answered basket line while keeping unanswered line.
+        removedIndices.Clear();
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p0, Currency = 1 });
+        c.Held.AddBasketLine(new MeratBasketEntry { Product = p1, Currency = 1 });
+        var arr3 = host.RT.Construct(host.RT.GetClass("Array"), Array.Empty<object>());
+        host.Invoke(arr3, "push", host.Obj(("index", 0)));
+        host.Invoke(arr3, "push", host.Obj(("index", 1)));
+        Assert.That(c.OnCallback("onClickBuyBasketItemAll", new object[] { arr3 }), Is.True);
+        lastBill.Buy(lastBill, new Dictionary<int, long>());
+        c.Purchases.OnAnswer(new MeretMarketPacket { Mode = 0x1e, Buy = new MeretMarketBuy { Index = 0, PremiumId = 8001 } });
+        c.Purchases.MarketClosed();
+        Assert.That(removedIndices, Is.EqualTo(new[] { 0 }), "MarketClosed drops answered line 0 and keeps unanswered line 1");
+        Assert.That(c.Held.Basket.Select(b => b.Product.Key.PremiumId).ToArray(), Is.EqualTo(new[] { 8002 }));
         Assert.That(errs, Is.Empty);
     }
 }
