@@ -54,6 +54,7 @@ public partial class As3View : Node2D
         }
         else if (what == NotificationEnterTree) { inTree.Add(this); imeOwner ??= this; }
         else if (what == NotificationExitTree) LeaveTree();
+        else if (what == NotificationVisibilityChanged && !IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
         else if (what == (int)NotificationApplicationFocusIn || what == (int)NotificationApplicationFocusOut) ime.WindowFocusChanged();
     }
     /// <summary>Advance the movie's frames in _Process (off for scripted captures that tick by hand).</summary>
@@ -944,24 +945,10 @@ public partial class As3View : Node2D
         if (now - lastMouseTest <= 50) return;
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
-        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitMarks = -1; return; }
+        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitResult = false; hitMarks = -1; return; }
         var p = StagePoint(MousePosition(vp));
-        if (!IsVisibleInTree()) { MouseOverUi = false; hitMarks = -1; }
-        else
-        {
-            // the answer is the display list's at the point: with the point, the marks (and the point-test changes that are
-            // not marks) and the view's place all as at the last test, it is the last test's answer
-            var rt = Player.RT;
-            long marks = rt.DisplayMarks, other = rt.HitMarks;
-            if (p != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
-            {
-                hitPoint = p; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
-                HitTests++;
-                long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                MouseOverUi = Player.HitTestShapes(p.X, p.Y);
-                HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
-            }
-        }
+        if (!IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else MouseOverUi = CachedHitShapes(p);
         // Flag_NeedMouseUpdate (set after each advanced frame, sfr_gfx_01i.cpp:4107): the mouse's top-most entity is found
         // again at its last position (a drag keeps its own). The answer can only differ when this movie's display objects
         // were marked (its runtime's DisplayMarks; the script-mask re-marks after other movies' marks are not counted), an
@@ -1054,6 +1041,9 @@ public partial class As3View : Node2D
     void LeaveTree()
     {
         inTree.Remove(this);
+        MouseOverUi = false;
+        hitResult = false;
+        hitMarks = -1;
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
@@ -1064,6 +1054,7 @@ public partial class As3View : Node2D
     long retestMarks = -1, retestOther, retestMoves;        // DisplayMarks, HitMarks and moves at the last retest
     Vector2 hitPoint;                                       // the stage point, DisplayMarks, HitMarks and moves at the last
     long hitMarks = -1, hitOther, hitMoves;                 // mouse-over shape test (hitMarks -1: none to reuse), and the
+    bool hitResult;                                         // cached shape hit answer at hitPoint (immediate occlusion & 50 ms sample)
     Ms2.Avm2.Runtime hitRuntime;                            // runtime they were read from
     /// <summary>The mouse retests all movie views made since the start, and the milliseconds they took (frame-time runs).</summary>
     public static long Retests;
@@ -1084,14 +1075,32 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its last 50 ms sample
-    /// (<see cref="MouseOverUi"/>, CUIService's hit test): no hit test of its own, so a view that covers nothing costs a
-    /// flag read.</summary>
+    /// <summary>Whether another view drawn over this one has its shapes under the mouse at its latest cached shape test
+    /// (refreshed at the frame's mouse position via <see cref="CachedHitShapes"/> so a previously covered intermediate view
+    /// cannot report a 50 ms-stale hitResult; O(1) cache hit when unchanged, 0 B alloc).</summary>
     bool Covered(Viewport vp)
     {
+        var mp = MousePosition(vp);
         foreach (var v in inTree)
-            if (v != this && v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
+            if (v != this && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this) && v.CachedHitShapes(v.StagePoint(mp))) return true;
         return false;
+    }
+
+    /// <summary>Cached shape hit test at a stage point (MovieImpl::HitTest, HitTest_ShapesNoInvisible): reuses the last
+    /// answer while the stage point, DisplayMarks, HitMarks, view moves and runtime are unchanged (0 B/call).</summary>
+    bool CachedHitShapes(Vector2 stagePoint)
+    {
+        var rt = Player.RT;
+        long marks = rt.DisplayMarks, other = rt.HitMarks;
+        if (stagePoint != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
+        {
+            hitPoint = stagePoint; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
+            HitTests++;
+            long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            hitResult = Player.HitTestShapes(stagePoint.X, stagePoint.Y);
+            HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
+        }
+        return hitResult;
     }
 
     /// <summary>A mouse move this view takes (its shapes are under the mouse): the views it is drawn over do not see the
@@ -1114,9 +1123,8 @@ public partial class As3View : Node2D
     /// point itself, not at the last 50 ms sample of <see cref="MouseOverUi"/>.</summary>
     public bool HitsShapesAt(Vector2 viewport)
     {
-        if (!IsInsideTree() || !IsVisibleInTree()) return false;
-        var p = StagePoint(viewport);
-        return Player.HitTestShapes(p.X, p.Y);
+        if (!IsInsideTree() || !IsVisibleInTree()) { hitResult = false; hitMarks = -1; return false; }
+        return CachedHitShapes(StagePoint(viewport));
     }
 
     Vector2 StagePoint(Vector2 viewport) => GetGlobalTransformWithCanvas().AffineInverse() * viewport;
@@ -1203,25 +1211,48 @@ public partial class As3View : Node2D
         {
             case InputEventMouseMotion mm:
             {
+                if (!IsVisibleInTree()) { hitResult = false; hitMarks = -1; return; }
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
+                // Inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE; the 50 ms MouseOverUi cadence
+                // (CUIService::FUN_141aec760, uiservice.cpp:2896-2910) only gates 3D world input (AnyMouseOverUi).
+                bool over = CachedHitShapes(p);
                 Player.MouseMove(p.X, p.Y);
-                if (MouseOverUi) CoverBelow(mm);
+                if (over) CoverBelow(mm);
                 MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
-                if (!MouseOverUi) return;
+                if (!over) return;
                 break;
             }
             case InputEventMouseButton mb:
             {
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
+                if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+                {
+                    if (!over)
+                    {
+                        // Stage-level wheel-to-close listeners (PopupMenu, ServerListDialog) expect wheel events outside
+                        // their shapes to reach stage without consuming the wheel for views or the 3D camera below.
+                        if (mb.Pressed && IsVisibleInTree() && Player.Stage.hasEventListener("mouseWheel"))
+                        {
+                            var wp = StagePoint(mb.Position);
+                            Player.MouseMove(wp.X, wp.Y, covered: true);
+                            Player.WheelStage(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                        }
+                        return;
+                    }
+                    if (!mb.Pressed) break;
+                    var wp2 = StagePoint(mb.Position);
+                    Player.MouseMove(wp2.X, wp2.Y);
+                    // GFxMovieEventHandler (gfxmovieeventhandler.cpp:190-199, 447-452), GFxMovieMain::vfunc_30
+                    // (gfxmoviemain.cpp:240-245), InputEventsQueue::AddMouseWheel (sfr_gfx_06f.cpp:104): ±1 per notch.
+                    Player.Wheel(mb.ButtonIndex == MouseButton.WheelUp ? 1 : -1);
+                    break;
+                }
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);
                 if (mb.ButtonIndex == MouseButton.Left) Player.MouseButton(mb.Pressed);
                 else if (mb.ButtonIndex == MouseButton.Right) Player.MouseButton(mb.Pressed, FlashPlayer.RightButton);    // WM_RBUTTONDOWN/UP
                 else if (mb.ButtonIndex == MouseButton.Middle) Player.MouseButton(mb.Pressed, FlashPlayer.MiddleButton);
-                // INFERRED: 3 lines per notch (the Windows default); the client's background movie sends 1 per notch (gfxmoviebackground.cpp:614), no source gives the UI movies' step
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp) Player.Wheel(3);
-                else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown) Player.Wheel(-3);
                 // `over`: whether the press is on this movie's shapes is asked at the press, not read from the 50 ms sample: the client's
                 // dialogs are clips of one movie, whose hit test finds the entity under the press, so a press next to a dialog the cursor
                 // left a moment ago reaches the dialog under it. Only the dialogs among themselves are decided here; what the game takes

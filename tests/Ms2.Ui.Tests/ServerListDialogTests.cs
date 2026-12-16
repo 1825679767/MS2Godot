@@ -288,4 +288,43 @@ public sealed class ServerListDialogTests
         Assert.That(LobbyFeatures.ServerTypeId, Is.EqualTo(id));
         Assert.That(LobbyFeatures.IsTestServerType, Is.EqualTo(test));
     }
+
+    /// <summary>
+    /// ServerListDialog registers stage MOUSE_WHEEL (hangeStageWheel) while the channel dropdown is open so scrolling
+    /// outside the dialog dismisses the dropdown. Player.WheelStage(1) delivers that stage wheel event without needing
+    /// the pointer over the movie's shapes.
+    /// </summary>
+    [Test, GameData]
+    public void OutsideStageWheelClosesOpenChannelDropdown()
+    {
+        var model = HudTests.Model();
+        var c = new ServerListDialogController
+        {
+            ServerName = "Alpha",
+            SavedChannel = 1,
+            ShowServerList = true,
+            ChannelLimit = () => 3,
+        };
+        c.ReceiveServerList(SampleList());
+        var host = HudTests.Load(c, model);
+        for (int i = 0; i < 15; i++) host.Player.Tick();
+
+        var chBtn = host.Child("m_ch");
+        var chList = host.Child("m_channel");
+        Assert.That(host.Player.Stage.hasEventListener("mouseWheel"), Is.False, "no stage wheel listener while dropdown is closed");
+
+        // Open channel dropdown via toggle button select + click callback
+        host.Set(chBtn, "selected", true);
+        host.Invoke(host.Entity, "onClickChannelButton", new object[] { null });
+        host.Player.Tick();
+        Assert.That(Rt.ToBoolean(host.Get(chList, "visible")), Is.True, "channel dropdown opened");
+        Assert.That(host.Player.Stage.hasEventListener("mouseWheel"), Is.True, "open channel dropdown registers stage mouseWheel");
+
+        // Outside wheel via WheelStage dismisses the dropdown and unregisters the stage listener
+        host.Player.MouseMove(-100, -100, covered: true);
+        host.Player.WheelStage(1);
+        host.Player.Tick();
+        Assert.That(Rt.ToBoolean(host.Get(chBtn, "selected")), Is.False, "stage wheel unselected channel toggle");
+        Assert.That(host.RT.Errors, Is.Empty);
+    }
 }

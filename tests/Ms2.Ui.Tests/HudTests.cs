@@ -4630,6 +4630,37 @@ public partial class HudTests
         Assert.That(h.RT.Errors, Is.Empty);
     }
 
+    [Test]
+    [GameData]
+    public void FieldEntryFeedsTheFieldNameBannerWhenEnabled()
+    {
+        // CUIService::FUN_141adba40 (uiservice.cpp:1346-1360) + GetFieldNameId (:1484-1492) + CubeMapInformationService::FUN_1410c3330
+        var m = Model();
+        string tria = m.Tables.MapName(2000001);
+        Assert.That(tria, Is.Not.Null.And.Not.Empty);
+
+        var c = new SystemTextController();
+        var h = Load(c, m);
+        var fm = (AsDisplayObject)h.Child("m_fieldMessage");
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.EqualTo(1), "idle before field entry");
+
+        // fieldName == 0 or cinematic sub-scenes (0x6200041, 0x620007f) suppress the banner
+        Assert.That(c.ShowFieldNameOnEntry(0, SubSceneId.Field, "", tria), Is.False);
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.CutScene, "", tria), Is.False);
+        Assert.That(c.ShowFieldNameOnEntry(1, 0x620007f, "", tria), Is.False);
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.EqualTo(1), "suppressed entry leaves banner idle");
+
+        // non-zero fieldName in the field sub-scene plays m_fieldMessage with the map name
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "", tria), Is.True);
+        Assert.That(Rt.ToNumber(h.Get(fm, "currentFrame")), Is.GreaterThan(1), "banner starts playing");
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo(tria));
+
+        // house name wins over map name when non-empty (CubeMapInformationService::FUN_1410c3330)
+        Assert.That(c.ShowFieldNameOnEntry(1, SubSceneId.Field, "Test House", tria), Is.True);
+        Assert.That(Text(h, "fieldName", fm), Is.EqualTo("Test House"));
+        Assert.That(h.RT.Errors, Is.Empty);
+    }
+
     static List<string> AllTexts(AsDisplayObject o)
     {
         var l = new List<string>();

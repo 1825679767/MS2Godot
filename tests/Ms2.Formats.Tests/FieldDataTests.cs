@@ -308,4 +308,29 @@ public class FieldDataTests
         foreach (int id in new[] { 2000176, 2000235, 2000236, 2000259, 2000260, 2000261, 2000262, 2000263, 2000264 })
             Assert.That(FieldData.XBlockOf(packs, id), Is.EqualTo($"0{id}_BF_02"), "frontier field " + id);
     }
+
+    /// <summary>&lt;ui fieldName&gt; (CFieldDataCli m_nFieldName, fielddatacli.cpp:70,224) defaults to 1 when absent and
+    /// follows the attribute on every field of the data.</summary>
+    [Test]
+    [GameData]
+    public void FieldNameIdFollowsTheUiAttribute()
+    {
+        var packs = new PackSet(DataSets.Dir());
+        int shown = 0, hidden = 0;
+        foreach (var fd in FieldData.Document(packs).Root.Elements("fieldData"))
+        {
+            var env = FieldData.SelectedEnvironment(packs, fd);
+            if (env?.Element("xblock")?.Attribute("name") == null) continue;
+            var f = FieldData.FindById(packs, (int)fd.Attribute("id"));
+            if (f == null || f.Id != (int)fd.Attribute("id")) continue;
+            int want = int.TryParse((string)env.Element("ui")?.Attribute("fieldName"), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : 1;
+            Assert.That(f.FieldNameId, Is.EqualTo(want), "field " + f.Id);
+            if (want != 0) shown++; else hidden++;
+        }
+        TestContext.WriteLine($"{DataSets.Var}: fieldName shown {shown}, hidden {hidden}");
+        Assert.That(shown, Is.GreaterThan(0));
+        Assert.That(hidden, Is.GreaterThan(0));
+        Assert.That(FieldData.FindByXBlock(packs, "02000001_tw_tria")?.FieldNameId, Is.Not.EqualTo(0));
+    }
 }
