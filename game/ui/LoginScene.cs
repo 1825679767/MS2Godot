@@ -66,16 +66,32 @@ public partial class LoginScene : Control
         Controller.Connect += () => GameOptions.RememberLoginByLocaleName(Controller.LocaleName);
         model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         AddScene();
-        FrontEndPadLayer.Ensure(this);
+        FrontEndPadWatch.Attach(this);
+        StreamerModeBadge.Ensure(this);
+        if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)
         GetViewport().SizeChanged += QueueRelayout;
+        UiScale.Changed += QueueRelayout;
     }
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         CloseServerList();
         GetViewport().SizeChanged -= QueueRelayout;
+        UiScale.Changed -= QueueRelayout;
+    }
+
+    void OnStreamerModeChanged(bool on)
+    {
+        if (on && dialog != null && Controller.Host?.Entity != null)
+        {
+            var idField = Controller.Host.Child("m_inputID");
+            if (idField != null) Controller.Host.Set(idField, "text", "");
+        }
+        if (ServerList != null && !ServerList.IsClosed) ServerList.BuildServerList();
     }
 
     bool relayoutQueued;
@@ -201,7 +217,7 @@ public partial class LoginScene : Control
     void OpenLoginDialog()
     {
         if (dialog != null) return;
-        Controller.SavedId = GameOptions.Current.ConnectOption.UserName ?? "";   // OnLoadComplete: no id given at start-up, so GameOption's saved id
+        Controller.SavedId = Ms2.Formats.Options.StreamerMode.LoginSavedId(GameOptions.Current.ConnectOption.UserName ?? "", Settings.StreamerMode);   // OnLoadComplete: no id given at start-up, so GameOption's saved id
         dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(dialog);
     }
@@ -239,6 +255,7 @@ public partial class LoginScene : Control
             ConnectRequested = onConnect,
             EndPopdownToCharacters = onEnterCharacters,
             EndPopdownToLogin = onBackToLogin,
+            StreamerMode = static () => Settings.StreamerMode,
         };
         c.ReceiveServerList(list);
         if (Ms2Godot.Net.LiveSession.LiveCheck)
@@ -291,6 +308,7 @@ public partial class LoginScene : Control
     /// </summary>
     public override void _Input(InputEvent e)
     {
+        FrontEndPadWatch.OnInput(this, e);
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && Scene.EscapePressed())
         {

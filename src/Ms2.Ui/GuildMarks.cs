@@ -79,8 +79,8 @@ public sealed class GuildMarks
     public void Downloaded(string key, bool ok)
     {
         if (key == null || !pending.Remove(key, out var ids)) return;
-        Version++;      // a failed one too: matches ProfileImages.Version
-        if (!ok) return;
+        if (!ok) return;    // a failed one leaves Version, as ProfileImages.Downloaded does
+        Version++;
         foreach (var id in ids) Ready?.Invoke(id, key);
     }
 

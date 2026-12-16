@@ -89,10 +89,10 @@ public partial class HudScene
         if (WeddingGuestOpen) weddingGuest.OnStrangerFound(m.FoundAccountId, m.FoundCharacterId, m.Name);
     }
 
-    /// <summary>WeddingManager::OnInvitationOk (mode 0x1D): the notice s_wedding_invitation_ok, and the card closes.</summary>
+    /// <summary>WeddingManager::OnInvitationOk (@0x141b84bc0, weddingmanager.cpp:298): ShowSystemNotice(s_wedding_invitation_ok, 8, 1), and the card closes.</summary>
     void WeddingInvitationOk()
     {
-        SystemNotice("s_wedding_invitation_ok");
+        SystemNoticeText(hudModel.Tables.Common("s_wedding_invitation_ok") ?? "", SystemTextController.Letter);
         if (WeddingInvitationOpen) weddingInvitation.Close();
     }
 

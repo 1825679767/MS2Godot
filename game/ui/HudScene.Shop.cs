@@ -58,7 +58,8 @@ public partial class HudScene
             SystemNotice = SystemNoticeText,
             IsPreviewHudOn = () => itemPreviewHudOn,
             PreviewItem = item => OpenItemPreview(item, 1),    // ItemPreviewMgr::OpenPreview(item, 1) (uishopdialog.cpp:2603)
-            NoticeWithType = (text, _) => SystemNoticeText(text),
+            // UIShopDialog::ReadPurchaseResult (@0x141afa2f0, uishopdialog.cpp:1850): FUN_1412751b0(text, 0x14) chat line only
+            NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),
             Sound = key => FieldAudio.Instance?.PlayUi(key),
         };
         if (live != null)
@@ -211,8 +212,7 @@ public partial class HudScene
         string avatar = "img://" + m.Host.Id + ":avatar/";
         AvatarView view = null;
         c.RotateLimit = avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs);
-        foreach (var n in m.GetChildren())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.Preview == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size

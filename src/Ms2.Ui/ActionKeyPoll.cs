@@ -161,4 +161,68 @@ public struct ActionKeyPoll
     /// <summary>ActivateCurrentAction: the action the key runs, none while an item is held (:620,
     /// MyPC::GetHeldItem).</summary>
     public readonly ActionKeyTarget OnPress(bool heldItem) => heldItem ? ActionKeyTarget.None : Current;
+
+    /// <summary>
+    /// ActionKeyObject::vfunc_11 (@0x140954140, actionkeyobject.cpp:756, false) and its sole override
+    /// InteractNpcAction::vfunc_11 (@0x140967a50, :1709, true; registered at key 0x11 in Unk_ActionKeyManager::m_actions, :513):
+    /// whether holding the action key (0x493e2) runs the action via TryActivateCurrentAction (@0x140953410, :628-645).
+    /// Every other registered action returns false and runs only on the rising edge via ActivateCurrentAction.
+    /// </summary>
+    public static bool HoldEnabled(int actionCode) => actionCode == 0x11;
+
+    /// <summary>
+    /// UISceneGame::vfunc_13 (@0x141aca870, uiscenegame.cpp:1429-1436) with TryActivateCurrentAction (@0x140953410,
+    /// actionkeyobject.cpp:628-645) and ActivateCurrentAction (@0x140953310, :608-624): while the action key is down,
+    /// a hold-enabled action (<see cref="HoldEnabled"/>, InteractNpcAction 0x11) in the active map activates on every
+    /// tick (without the held-item gate, as StateInteractionNpc::vfunc_4 drops a held item); every other action activates
+    /// only on a fresh press (<paramref name="pressed"/>) when no item is held.
+    /// </summary>
+    public readonly ActionKeyTarget OnKey(bool down, bool pressed, int actionCode, bool heldItem, bool cubeMode, bool fishingMap = false)
+    {
+        if (!down || Current == ActionKeyTarget.None || !InActiveMap(cubeMode, fishingMap))
+            return ActionKeyTarget.None;
+        if (HoldEnabled(actionCode))
+            return Current;
+        return pressed ? OnPress(heldItem) : ActionKeyTarget.None;
+    }
+}
+
+/// <summary>
+/// Per-tick edge and latch gate for the field interact action key (0x493e2). Tracks physical key/pad down state
+/// independently from <see cref="InputBlock.ActionKeys"/> and <see cref="FieldMoveCover.Up"/> so:
+/// 1) confirming or hitting a message box with Interact (Space / pad button) never leaks into field actions or an open
+///    NPC talk until the key is released (matching UISwfEntityManager::FUN_1422d1c20 layer-0 consumption);
+/// 2) holding the key across a loading screen or field transition never synthesizes a false rising edge when the cover
+///    drops or the new field initializes.
+/// </summary>
+public struct ActionKeyGate
+{
+    bool held;
+    bool consumedByBox;
+
+    /// <summary>Seeds held state when a field starts so an already-held key does not synthesize a press.</summary>
+    public void Reset(bool rawDown)
+    {
+        held = rawDown;
+        consumedByBox = false;
+    }
+
+    /// <summary>
+    /// Advances one tick and returns whether the interact key may act (<c>Active</c>) and whether this tick is a
+    /// fresh rising edge (<c>Pressed</c>). <paramref name="boxConsumed"/> is latched until <paramref name="rawDown"/>
+    /// goes false, at which point it is cleared.
+    /// </summary>
+    public (bool Active, bool Pressed) Step(bool rawDown, bool actionKeysAllowed, bool boxShown, ref bool boxConsumed)
+    {
+        if (!rawDown)
+        {
+            consumedByBox = false;
+            boxConsumed = false;
+        }
+        if (boxConsumed) consumedByBox = true;
+        bool pressed = rawDown && !held;
+        held = rawDown;
+        bool active = actionKeysAllowed && rawDown && !consumedByBox && !boxShown;
+        return (active, active && pressed);
+    }
 }

@@ -70,9 +70,20 @@ public partial class LauncherScene : Control
         Theme = MakeTheme();
         Build();
         RebuildRows();
+        StreamerModeBadge.Ensure(this);
+        if (Settings.UpdateCheck) AddChild(new UpdateNoticeBanner { Name = "UpdateNoticeBanner" });
+        Settings.StreamerModeChanged += OnStreamerModeChanged;
         single.GrabFocus();
-        FrontEndPadLayer.Ensure(this);
+        FrontEndPadWatch.Attach(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
+    }
+
+    public override void _Input(InputEvent e) => FrontEndPadWatch.OnInput(this, e);
+
+    void OnStreamerModeChanged(bool on)
+    {
+        if (on && overlay != null && overlay.Visible && editingIndex >= 0) CloseDialog();
+        RebuildRows();
     }
 
     // ---- layout ------------------------------------------------------------------------------------------------------
@@ -85,12 +96,12 @@ public partial class LauncherScene : Control
     {
         var theme = new Theme
         {
-            DefaultFont = new SystemFont
+            DefaultFont = UiAssets.ControlFont(new SystemFont
             {
                 FontNames = FontNames,
                 Antialiasing = TextServer.FontAntialiasing.Gray,
-            },
-            DefaultFontSize = 17,
+            }),
+            DefaultFontSize = UiAssets.ScaledControlSize(17),
         };
         var panel = new StyleBoxFlat { BgColor = PanelColor, CornerRadiusTopLeft = 8, CornerRadiusTopRight = 8, CornerRadiusBottomLeft = 8, CornerRadiusBottomRight = 8 };
         panel.SetContentMarginAll(28);
@@ -116,7 +127,7 @@ public partial class LauncherScene : Control
         panel.AddChild(box);
 
         var title = new Label { Text = "MS2Godot" };
-        title.AddThemeFontSizeOverride("font_size", 30);
+        title.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(30));
         box.AddChild(title);
 
         var subtitle = Muted("Choose a login server, or play offline. The server list is kept in your user data folder.");
@@ -132,7 +143,7 @@ public partial class LauncherScene : Control
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 8);
         var headerLabel = new Label { Text = "Servers", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        headerLabel.AddThemeFontSizeOverride("font_size", 20);
+        headerLabel.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(20));
         header.AddChild(headerLabel);
         add = new Button { Text = "Add server" };
         add.Pressed += OpenAddDialog;
@@ -156,7 +167,7 @@ public partial class LauncherScene : Control
         box.AddChild(summary);
 
         var hint = Muted("Tab: move between controls  ·  Enter: connect or start  ·  Esc: quit");
-        hint.AddThemeFontSizeOverride("font_size", 14);
+        hint.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(14));
         box.AddChild(hint);
 
         BuildDialog();
@@ -184,7 +195,7 @@ public partial class LauncherScene : Control
         panel.AddChild(box);
 
         dialogTitle = new Label { Text = "Add server" };
-        dialogTitle.AddThemeFontSizeOverride("font_size", 22);
+        dialogTitle.AddThemeFontSizeOverride("font_size", UiAssets.ScaledControlSize(22));
         box.AddChild(dialogTitle);
         box.AddChild(Muted("The address is the login server, as host:port."));
 
@@ -244,10 +255,13 @@ public partial class LauncherScene : Control
         box.AddThemeConstantOverride("separation", 8);
         rowsBox.AddChild(box);
 
-        var name = new Label { Text = entry.Name, ClipText = true, CustomMinimumSize = new Vector2(200, 0), TooltipText = entry.Name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        bool sm = Settings.StreamerMode;
+        string shownName = Ms2.Formats.Options.StreamerMode.WorldName(entry.Name, sm);
+        string shownAddress = Ms2.Formats.Options.StreamerMode.ServerAddress(entry.Address, sm);
+        var name = new Label { Text = shownName, ClipText = true, CustomMinimumSize = new Vector2(200, 0), TooltipText = shownName, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         box.AddChild(name);
 
-        var address = new Label { Text = entry.Address, ClipText = true, CustomMinimumSize = new Vector2(170, 0) };
+        var address = new Label { Text = shownAddress, ClipText = true, CustomMinimumSize = new Vector2(170, 0) };
         address.AddThemeColorOverride("font_color", MutedColor);
         box.AddChild(address);
 
@@ -308,6 +322,7 @@ public partial class LauncherScene : Control
 
     public override void _ExitTree()
     {
+        Settings.StreamerModeChanged -= OnStreamerModeChanged;
         generation++;
         life.Cancel();
     }
@@ -356,6 +371,11 @@ public partial class LauncherScene : Control
     void OpenEditDialog(int index)
     {
         if (index < 0 || index >= store.Count) return;
+        if (Settings.StreamerMode)
+        {
+            summary.Text = "Disable Streamer Mode in Options to view or edit saved server addresses.";
+            return;
+        }
         var entry = store.Entries[index];
         editingIndex = index;
         dialogTitle.Text = "Edit server";

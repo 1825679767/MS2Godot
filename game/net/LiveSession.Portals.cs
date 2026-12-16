@@ -23,6 +23,14 @@ public partial class LiveSession
     public PortalAction PortalAction => portalAction ??= new PortalAction(new PortalHost(this));
     /// <summary>ShowSystemNotice(text, 1, 1); the HUD sets it.</summary>
     public Action<string> SystemNoticeSink;
+    /// <summary>ShowSystemNotice(text, type, 1) (@0x1412751f0); the HUD sets it for non-Warning styles (e.g. Info 3, Interact 10).</summary>
+    public Action<string, int> SystemNoticeTypedSink;
+
+    internal void EmitSystemNotice(string text, int type)
+    {
+        if (type == Ms2.Ui.Hud.SystemTextController.Warning || SystemNoticeTypedSink == null) SystemNoticeSink?.Invoke(text);
+        else SystemNoticeTypedSink(text, type);
+    }
     /// <summary>CUIService::ShowLackMeratAsk (FUN_141add1f0), build notice 0x22's box (ShowBuildNotice,
     /// cubemapinformationservice_head.cpp:308-311); the HUD sets it.</summary>
     public Action LackMeratAskSink;

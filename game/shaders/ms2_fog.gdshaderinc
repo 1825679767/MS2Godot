@@ -42,3 +42,20 @@ float ms2_fog_share(mat4 view, vec3 world, uint layers) {
 	}
 	return 1.0 - clamp(left / range, 0.0, 1.0);
 }
+
+// The client's height fog share (1 - HeightFogOut), matching CalculateHeightFog (NiStandardMaterialNodeLibrary,
+// MS2 v2525; verified on D3D9 capture VS 0x3c8d0960):
+//   if (z > UpperZ) HeightFogOut = 1;
+//   else if (z > LowerZ) HeightFogOut = Weight * (z - LowerZ) / (UpperZ - LowerZ) + 1 - Weight;
+//   else HeightFogOut = 1 - Weight;
+// When UpperZ <= LowerZ the second branch is unreachable (y <= UpperZ <= LowerZ), so the share is a step at
+// UpperZ (0 above, Weight at and below) with no division by zero and no inverted gradient.
+float ms2_hfog_share(float y, vec3 hfog) {
+	if (y > hfog.x) {
+		return 0.0;
+	}
+	if (y > hfog.y) {
+		return hfog.z * (1.0 - (y - hfog.y) / (hfog.x - hfog.y));
+	}
+	return hfog.z;
+}

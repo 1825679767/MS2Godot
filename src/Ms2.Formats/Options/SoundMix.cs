@@ -31,19 +31,36 @@ public sealed class SoundMix
     public float MovieVolume { get; private set; } = 1f;
     /// <summary>The app has the focus (g_bAppActive, windowservice.cpp:801-831).</summary>
     public bool AppActive { get; private set; } = true;
+    /// <summary>Optional background volume percentage (0..100; 100 = unchanged when unfocused with PlayAll on).</summary>
+    public int BackgroundVolumePercent { get; private set; } = FrameLimiter.DefaultBgVolume;
+    /// <summary>Linear gain scale applied when unfocused while PlayAll is on (1 when focused, when muted in background,
+    /// or when <see cref="BackgroundVolumePercent"/> is 100).</summary>
+    public float BackgroundScale => (!AppActive && !mutedByBackground) ? BackgroundVolumePercent / 100f : 1f;
+    bool mutedByBackground;
+
+    /// <summary>Sets the optional background volume percentage (0..100) and bumps <see cref="Version"/> on change.</summary>
+    public void SetBackgroundVolume(int percent)
+    {
+        int clamped = FrameLimiter.ClampBackgroundVolume(percent);
+        if (BackgroundVolumePercent == clamped) return;
+        BackgroundVolumePercent = clamped;
+        Version++;
+    }
 
     public float Volume(int category) => (uint)category < CategoryCount ? volume[category] : 1f;
     public bool Muted(int category) => (uint)category < CategoryCount && mute[category];
-    /// <summary>What a sound of <paramref name="category"/> plays at on top of its own volume: 0 while muted. A sound in no
-    /// category (-1) is under no option: 1.</summary>
-    public float Gain(int category) => (uint)category >= CategoryCount ? 1f : mute[category] ? 0f : volume[category];
+    /// <summary>What a sound of <paramref name="category"/> plays at on top of its own volume: 0 while muted, scaled by
+    /// <see cref="BackgroundScale"/> when unfocused. A sound in no category (-1) is under no category option: BackgroundScale.</summary>
+    public float Gain(int category) => (uint)category >= CategoryCount ? BackgroundScale : mute[category] ? 0f : volume[category] * BackgroundScale;
 
     /// <summary>FUN_14125fe20 (gameoptionstruct.cpp:2727-2752) after <see cref="SoundVolumes.From"/>: each slot's volume,
-    /// then SetAllMute (the inactive-window mute is in <paramref name="v"/>.AllMute already).</summary>
+    /// then SetAllMute (the inactive-window mute is in <paramref name="v"/>.AllMute already). Preserves
+    /// <see cref="BackgroundVolumePercent"/> while unfocused when PlayAll is on (v.AllMute == false).</summary>
     public void Apply(SoundVolumes v)
     {
         for (int i = 0; i < CategoryCount; i++) volume[i] = v.Category[i];
         MovieVolume = v.MovieVolume;
+        mutedByBackground = !AppActive && v.AllMute;
         SetAllMute(v.AllMute);
     }
 
@@ -75,20 +92,37 @@ public sealed class SoundMix
     }
 
     /// <summary>The window got the focus (WM_ACTIVATEAPP, windowservice.cpp:801-811): unless "play in the background" is
-    /// on, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets every category's mute to the mute-all option.</summary>
+    /// on, CSoundService::FUN_1417ae840(0) (soundservice.cpp:370-391) sets every category's mute to the mute-all option and
+    /// restores movie mute (which SetAllMute muted on deactivate). When PlayAll is on, restores full volume if background
+    /// attenuation was active.</summary>
     public void AppActivated(GameOption.Sound options)
     {
         AppActive = true;
-        if (options == null || options.PlayAll) return;
-        foreach (int c in RestoreOrder) SetCategoryMute(c, options.MuteAll);
+        bool wasBgMuted = mutedByBackground;
+        mutedByBackground = false;
+        if (!wasBgMuted && (options == null || options.PlayAll))
+        {
+            if (BackgroundVolumePercent < FrameLimiter.MaxBgVolume) Version++;
+            return;
+        }
+        bool muteAll = options?.MuteAll ?? false;
+        foreach (int c in RestoreOrder) SetCategoryMute(c, muteAll);
+        MovieMuted = muteAll;
     }
 
     /// <summary>The window lost the focus (windowservice.cpp:819-831): unless "play in the background" is on,
-    /// CSoundService::FUN_1417ae840(1) mutes all.</summary>
+    /// CSoundService::FUN_1417ae840(1) mutes all. When PlayAll is on, bumps <see cref="Version"/> if
+    /// <see cref="BackgroundVolumePercent"/> &lt; 100 so buses apply background attenuation.</summary>
     public void AppDeactivated(GameOption.Sound options)
     {
         AppActive = false;
-        if (options == null || options.PlayAll) return;
+        if (options == null || options.PlayAll)
+        {
+            mutedByBackground = false;
+            if (BackgroundVolumePercent < FrameLimiter.MaxBgVolume) Version++;
+            return;
+        }
+        mutedByBackground = true;
         SetAllMute(true);
     }
 

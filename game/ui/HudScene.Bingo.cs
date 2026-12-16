@@ -35,7 +35,8 @@ public partial class HudScene
         if (bingoMovie != null) { bingoMovie.Host.Unload(); bingoMovie.QueueFree(); bingoMovie = null; }
         var c = new BingoEventDialogController(live.BingoBoard);
         c.PlaySound = name => FieldAudio.Instance?.PlayUi(name);
-        c.SystemNotice = SystemNoticeText;
+        // UIBingoEventDialog (@0x140bb4150, uibingoeventdialog.cpp:1169, :1180): ShowSystemNotice(..., 3, 1)
+        c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);
         Action<BingoStateMessage> state = c.OnState;
         Action<EventRewardGrant> granted = g =>
         {

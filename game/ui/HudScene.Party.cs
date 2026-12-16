@@ -119,12 +119,12 @@ public partial class HudScene
         if (partyBook == null) return;
         if (live != null) live.PartyWindowOpen = () => PartyWindowOpen;
         if (live != null) WatchClubs(live);
-        Action opened = OpenParty;
-        Action closed = () => { if (PartyWindowOpen) party.Close(); };
-        Action<PartyMember> added = m => { if (PartyWindowOpen) party.AddMember(m); };
-        Action<PartyMember> removed = m => { if (PartyWindowOpen) party.RemoveMember(m); };
+        Action opened = () => { OpenParty(); PartyDpsOnEntry(); UpdateDiscordPresence(); };
+        Action closed = () => { if (PartyWindowOpen) party.Close(); UpdateDiscordPresence(); };
+        Action<PartyMember> added = m => { if (PartyWindowOpen) party.AddMember(m); UpdateDiscordPresence(); };
+        Action<PartyMember> removed = m => { if (PartyWindowOpen) party.RemoveMember(m); UpdateDiscordPresence(); };
         Action<PartyMember, int> updated = (m, f) => { if (PartyWindowOpen) party.UpdateMember(m, f); };
-        Action refreshed = () => { if (PartyWindowOpen) party.RefreshAllMembers(); };
+        Action refreshed = () => { if (PartyWindowOpen) party.RefreshAllMembers(); UpdateDiscordPresence(); };
         Action<PartyMember, PartyMember> chief = (o, n) => { if (PartyWindowOpen) party.ChangeChief(o, n); };
         // CPartyManager's chat lines, notices, boxes and sounds (partymanager.cpp): the handlers' lines after the book's state
         var tables = (menuModel ??= NewModel()).Tables;
@@ -143,6 +143,7 @@ public partial class HudScene
             DungeonName = id => tables.FieldEnteranceName(id),
             OpenMeratMarket = () => OpenMeratMarket(),                                          // CUIService::FUN_141add880 (uiservice.cpp:1437)
             SearchMeratMarket = search => OpenMeratMarketSearch(search),                        // UIMeratMarketDialog::SearchByText (uimeratmarketdialog.cpp:6551)
+            DungeonReadyCheckShown = dungeon => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.ReadyCheck, dungeon),
         };
         if (live != null) live.DungeonRoomName = id => tables.FieldEnteranceName(id);          // CStringTable::FUN_141811980(0x14, id): reward notice kind 4
         Action<Ms2.Net.Packets.DungeonMatchError> matchError = notices.OnDungeonMatchError;
@@ -198,6 +199,7 @@ public partial class HudScene
             Notice = SystemNoticeText,                          // ShowSystemNotice(text, 1, 1)
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
             Send = PartySend,
+            ReadyCheckShown = () => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.ReadyCheck),
         };
         Action<PartyNote> noted = notices.OnNoted;
         Action<PartyVote> voteStarted = v => votes.OnStarted(book, v);

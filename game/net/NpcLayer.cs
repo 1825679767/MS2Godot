@@ -1666,6 +1666,9 @@ public sealed partial class NpcLayer
 
     static readonly NodePath HoldSkeletonPath = "Model/" + ModelBuilder.SkeletonName;
 
+    /// <summary>The npcs <see cref="NearestHold"/> settled and posed, since the start (each has a hold node).</summary>
+    public static int HoldSettles;
+
     /// <summary>
     /// WorldService::FindNearestActor (@0x141bc9830, worldservice_1.cpp:5143) over the field's npcs: m_0e8 holds every
     /// object OnObjectCreated registers (worldservice_1.cpp:3149), and CNpc keeps PCBase::vfunc_119, so its body's
@@ -1679,8 +1682,13 @@ public sealed partial class NpcLayer
         foreach (var (objectId, i) in inst)
         {
             if (i.Dead || i.Placeholder || i.Visual == null || !GodotObject.IsInstanceValid(i.Visual)) continue;
+            // a body without a hold node has no distance (float.MaxValue): it is passed before its owed time is paid
+            // (Settle advances a player the off-screen gate stopped) and before its bake is posed
+            var sk = i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath);
+            if (!RemoteLayer.HasHoldPoints(sk)) continue;
+            HoldSettles++;
             Settle(i);
-            float d = RemoteLayer.NearestHoldNode(i.Visual.GetNodeOrNull<Skeleton3D>(HoldSkeletonPath), null, from, out string n);
+            float d = RemoteLayer.NearestHoldNode(sk, null, from, out string n);
             if (d > maxDist || !RemoteLayer.Nearer(d, objectId, best, id)) continue;
             best = d;
             id = objectId;
@@ -1899,7 +1907,8 @@ public sealed partial class NpcLayer
     ///   GfxDebug.m2d, not in the retail KMS2 or GMS2 data; the GMS2 x64 client has neither class.
     /// </summary>
     public bool Hit(int id, NpcHitKind kind, long totalDamage, bool byLocalPlayer, Ms2.Ui.Skills.HitOwner owner,
-        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1)
+        Ms2.Ui.Skills.SkillAttackDamage attack, in Ms2.Ui.Skills.NpcHitPush push = default, bool ownerBoss = false, int ownerWeapon = -1,
+        bool predicted = false)
     {
         FlushMoves(id);   // the blocks sent before this play first
         if (!inst.TryGetValue(id, out var i)) return false;
@@ -1908,12 +1917,21 @@ public sealed partial class NpcLayer
         // nOwnerRel 1 (FUN_141bd19d0, :1846): the own PC's hit or the own ridee's (Ridee::vfunc_58 takes its rider's kind)
         bool ownRel = Ms2.Ui.Skills.CombatVoice.ObjectKind(owner, byLocalPlayer, ownerBoss) == 1;
         if (row != null && row.IsBoss && ownRel) BossTargeted?.Invoke(id);   // vfunc_33/34/35 (:1851, :1919, :1971)
-        if (kind != NpcHitKind.Dot && totalDamage < 0) { PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
-        if (cast && row != null && totalDamage < 0 && ownRel) i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        // predicted: the own hit's effect, flash and shake played at its hit check (PredictHit); the reply keeps the rest
+        if (kind != NpcHitKind.Dot && totalDamage < 0) { if (!predicted) PlayNpcEffect(i, row, row?.DamageEffect); CorpseHitSequence(i, row); }
+        if (cast && row != null && totalDamage < 0 && ownRel && !predicted)
+        {
+            i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+            if (byLocalPlayer) HitLatencyTrace.Row("flash", 0, 0, id);
+        }
         if (cast && row != null && totalDamage < 0 && ownRel && row.IsBoss) bossHits.Add(id);   // MyPC::FUN_14152e240 (:1871)
-        bool armed = cast && row != null
+        bool armed = cast && row != null && !predicted
             && i.Vibrate.OnHit(Now, totalDamage, ownRel, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
-        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer))) PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
+        if (row != null && totalDamage < 0 && (kind == NpcHitKind.Splash || (cast && !byLocalPlayer)))
+        {
+            PlayHitSound(i, row, byLocalPlayer, owner, attack, ownerBoss, ownerWeapon);
+            if (byLocalPlayer) HitLatencyTrace.Row("rsound", 0, 0, id);
+        }
         if (kind != NpcHitKind.Dot && totalDamage < 0)
         {
             i.PushSkill = push.Skill;
@@ -1927,6 +1945,23 @@ public sealed partial class NpcLayer
         }
         if (i.HpCur == 0) PlayBossDeathVoice(id, i, row, owner, byLocalPlayer);
         return armed;
+    }
+
+    /// <summary>
+    /// The own cast's hit feedback on a living npc at the local hit check ("Instant hit feedback", not in the original client):
+    /// the part of <see cref="Hit"/> a cast record of the own PC below 0 plays on its target (the damageEffect, the damaged
+    /// colour flash, the shake from the row and <paramref name="attack"/>), before the server's SkillDamage; that record then
+    /// comes with <c>predicted</c> and plays the rest (boss set, push, death, sounds). False when the npc is not here or dead.
+    /// </summary>
+    public bool PredictHit(int id, Ms2.Ui.Skills.SkillAttackDamage attack)
+    {
+        if (!inst.TryGetValue(id, out var i) || i.Dead || i.HpCur == 0) return false;
+        var row = table.Find(i.NpcId);
+        if (row == null) return false;
+        PlayNpcEffect(i, row, row.DamageEffect);
+        i.Boost.Add(Now, row.DamagedColorScale, DamagedBoostDuration, DamagedBoostAccumRatio);
+        i.Vibrate.OnHit(Now, -1, true, row.DamagedVibrateDuration, row.DamagedVibrateAmp, attack);
+        return true;
     }
 
     /// <summary>

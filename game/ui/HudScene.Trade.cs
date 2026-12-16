@@ -55,16 +55,18 @@ public partial class HudScene
         }
         void Item(Ms2.Ui.Items.Item item, bool added) =>
             GD.Print($"trade: item event {(added ? "added" : "removed")} {item?.Uid} (the dispatcher's listeners are not ported)");
+        void TradeReq(string requester) => TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.TradeRequest, requester);
         book.Notice += Notice;
         book.ChatLine += Chat;
         book.Sound += Sound;
         book.OpenDialog += Open;
         book.CloseDialog += Close;
         book.ItemEvent += Item;
+        book.TradeRequested += TradeReq;
         unwatchTrades = () =>
         {
             book.Notice -= Notice; book.ChatLine -= Chat; book.Sound -= Sound; book.OpenDialog -= Open;
-            book.CloseDialog -= Close; book.ItemEvent -= Item;
+            book.CloseDialog -= Close; book.ItemEvent -= Item; book.TradeRequested -= TradeReq;
             book.Dialog = () => null;
             tradesWatched = false;
         };

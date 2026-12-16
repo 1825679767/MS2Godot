@@ -26,6 +26,7 @@ public sealed class LapenshardShieldBarController : UiController, ILapenshardShi
     public const int UiId = 0x4f73;
 
     public override string Movie => "uilapenshardshieldbar";
+    public override bool FullViewportOverlay => true;
     /// <summary>A method of LapenshardShieldBar in both data sets' movies (the GMS2 movie has no alignmentWithHpBarOffsetY).</summary>
     protected override string EntityMethod => "impending";
     protected override bool IsDialog => false;                  // a UIHeadUpDisplay

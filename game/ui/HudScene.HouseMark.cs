@@ -17,6 +17,8 @@ namespace Ms2Godot.Ui;
 public partial class HudScene
 {
     HouseMarkController houseMark;
+    /// <summary>The system sounds a field with a sale post predecodes (<see cref="UiAudio.PredecodeSounds"/>).</summary>
+    static readonly string[] SalePostSounds = { HouseMarkController.PopupSound };
     readonly HouseMarkEntry houseMarkEntry = new();
     MovieDialog houseMarkMovie;
 
@@ -29,9 +31,13 @@ public partial class HudScene
         if (live?.FieldId is not int field) return;
         if (GetTree().GetFirstNodeInGroup(World.FieldContents.Group) is not World.FieldContents { Map: { } map }) return;
         var maps = live.UgcMaps();
+        bool salePost = false;
         foreach (var e in map.Entities)
         {
             if (!e.HasMixin("MS2SalePost")) continue;
+            // the popup's sound decoded on the pool now, not in the frame the walk first comes near a sign (a cold read
+            // of the system bank and the decode); its play takes this decode
+            if (!salePost) { salePost = true; UiAudio.Instance?.PredecodeSounds(SalePostSounds); }
             int group = int.TryParse(e.Get("CubeSalableGroup"), out int g) ? g : 0;
             var row = maps?.GroupOf(field, group);       // FUN_1408a0d30; a missing row leaves hideEmoticon 0
             HouseMark().Add(group, e.Position, row is null || !row.HideEmoticon);

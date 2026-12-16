@@ -505,7 +505,7 @@ public partial class FieldFade : Node
         var inv = xf.AffineInverse();
         var o = inv * from;
         var v = inv.Basis * dir;
-        if (!faces.TryGetValue(mesh, out var f)) { faces[mesh] = f = mesh.GetFaces(); FacesBuilt++; }
+        if (!faces.TryGetValue(mesh, out var f)) { faces[mesh] = f = ModelBuilder.Faces(mesh); FacesBuilt++; }
         for (int i = 0; i + 2 < f.Length; i += 3)
             if (Triangle(o, v, f[i], f[i + 1], f[i + 2])) return true;
         return false;

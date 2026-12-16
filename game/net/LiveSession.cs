@@ -833,6 +833,9 @@ public partial class LiveSession : Node
     /// <summary>The own PC picked an EP ball (scenestategame.cpp:2438-2446): its EP plus the ball's, and its max, for the own
     /// EP gauge's SetEp.</summary>
     public event Action<long, long> OwnEpBallPicked;
+    /// <summary>CSceneStateGame::OnStat (@0x1417176b0, scenestategame.cpp:9440-9442) on every own Stat (0x2E) packet:
+    /// calls MyPC::vfunc_74(hp, maxHp) unconditionally, even when HP itself did not change.</summary>
+    public event Action<long, long> OwnStatReceived;
     /// <summary>The skill point state of OnSkillPoint (0x44, scenestategame.cpp:4241).</summary>
     public readonly Ms2.Ui.Skills.SkillPoints SkillPoints = new();
     /// <summary>A SkillBookTree (0x10C) packet, for the skill window's vfunc_79.</summary>
@@ -1423,7 +1426,7 @@ public partial class LiveSession : Node
         Send = packet => { if (game != null) Send(packet); },
         Common = key => Ms2.Ui.Hud.MessageBoxData.CommonByKey(key) ?? "",
         ServerTime = () => ServerTime,
-        FindPlayer = id => id == selfObject || (remote?.HasUser(id) ?? false),
+        FindPlayer = id => id == selfObject || (remote?.HasUserOrHeld(id) ?? false),
         SelfObject = () => selfObject,
     };
     Ms2.Ui.MentoringBook mentoring;
@@ -2994,7 +2997,7 @@ public partial class LiveSession : Node
         RandomTargetEffects.Stop(0);   // WorldService::LoadMap (worldservice_1.cpp:3324): new CRandomTargetEffectController on every map load
         randomTargetHost?.Clear();
         randomTargetHost = new RandomTargetEffectHost(
-            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOf(id),
+            id => id == selfObject && player != null && IsInstanceValid(player) ? player : remote?.NodeOfTaken(id),
             SpawnKeptEffect, StopKeptEffect);
         RandomTargetEffects.Host = randomTargetHost;
         expOrbs = BuildExpOrbs(field);
@@ -3156,6 +3159,7 @@ public partial class LiveSession : Node
         ownTails = null;
         ownTailsAgain = false;
         bindPending = false;
+        selfAddAt = null;
     }
 
     /// <summary>
@@ -3234,6 +3238,7 @@ public partial class LiveSession : Node
         // StateUseFurniture::vfunc_5 runs before the old field's effects are cleared (its end effect, its kept start effect)
         if (player != null && IsInstanceValid(player)) player.LeaveUseFurniture();
         regionSkills.Clear(); RegionSkillLog.Clear(); ClearFieldEffects(); pendingTriggers.Clear(); triggerField = null; ClearGuideCamera();
+        homeUgcMap = 0; homeUgcGroup = 0; cubeLocksTriedThisField = false;
         ResetOwnGems();            // the old MyPC's gem effects go with it
         EffectNifs.Clear();        // the field's load empties m_848 (WorldService::FUN_141bcda90, worldservice_1.cpp:6950)
         FieldProperties.Clear();   // ClearFieldProperties on field leave (worldservice_1.cpp:5368)
@@ -3336,7 +3341,7 @@ public partial class LiveSession : Node
         // MyPC::FUN_1415302e0's tables, loaded with the field rather than at the first placement, after the answer so the
         // field entry does not wait on them; a failed load stays null (ConfirmPlacement stops at InventoryCheckOpen) and is
         // tried again at the next field
-        CubeCraft.Locks ??= CubeLocks();
+        EnsureCubeLocks();
         long ms = moveClock.IsRunning ? moveClock.ElapsedMilliseconds : 0;
         moveClock.Reset();
         GD.Print($"live: ResponseFieldEnter sent, portal {answer.Portal}, map {fieldEntry.Current.MapId}{(ms > 0 ? $", {ms} ms after the move's RequestFieldEnter" : "")}");
@@ -3597,7 +3602,7 @@ public partial class LiveSession : Node
         try
         {
             bool own = game.Is(p, Inbound.Stat) && p.Body.Length >= 4 && BitConverter.ToInt32(p.Body, 0) == selfObject;
-            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); }
+            if (own) { var st = PlayerStat.Read(p.Reader()); ApplyStat(st); Me.Apply(st); OwnMoveSpeed.Apply(Me.Stats2); OwnStatReceived?.Invoke(Me.Stats2[PlayerStat.Health], Me.Stats0[PlayerStat.Health]); }
             else remote?.Tracker.Inbound(p);     // others' users and npcs (FieldTracker keeps the rest)
             if (own) { }
             else if (game.Is(p, Inbound.FieldAddUser))
@@ -3612,12 +3617,15 @@ public partial class LiveSession : Node
                     SeedHomeCooldowns(u.User.StorageCooldown, u.User.DoctorCooldown);   // PC m_n1184 / m_n1188 (scenestategame.cpp:11152-11153)
                     selfObject = u.ObjectId; SelfInBattle = u.InBattle; selfEmotion = u.InBattle ? 1 : 0; Me.Apply(u); OwnMoveSpeed.Apply(Me.Stats2); player?.SetBattleStance(u.InBattle);
                     NewOwnSetName();   // the new MyPC's CEquipment, then its worn models load
-                    // a new MyPC, then its cube mode (PC::vfunc_135, scenestategame.cpp:11189-11192) before its model is in (vfunc_12)
+                    // Record selfAddAt before CubeCraft.Set so pre-bind OnSetCraftMode and spawn-in-cube-mode reads see the
+                    // unsnapped spawn position (client sets position at scenestategame.cpp:11146-11181 before vfunc_135 at
+                    // :11192, though SetMyPC is in OnObjectCreated at :11214).
+                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     CubeCraft.ConstructionUnlockOnEnter ??= ConstructionUnlockOnEnter;
                     CubeCraft.CraftChanged ??= SyncCarriedModel;
+                    if (u.CubeMode != 0) EnsureCubeLocks();
                     CubeCraft.NewPc(); if (CubeCraft.Set(u.CubeMode, u.CraftMode, u.CubeItem, Me.Dead) is { } modeSound) FieldAudio.Instance?.PlayUi(modeSound);
                     BuildGuidesAfterMode(u.CubeMode, u.CraftMode);
-                    selfAddAt = (u.Position, u.Rotation.Z, u.StandCell);
                     bindPending = true; TryBindPlayer();   // OnAddUser builds the MyPC
                     // NotifyCompleteMyPC: CQuestManager FUN_1416ca7a0 (questmanager_2.cpp:749) once the own PC is in (MyPC::vfunc_10,
                     // mypc.cpp:1004); the field answer comes before it, when the level every start check reads is not known yet
@@ -4046,8 +4054,10 @@ public partial class LiveSession : Node
             {
                 var m = PartyMessage.Read(p.Reader(), game.Profile);   // CPartyManager::OnParty (partymanager.cpp:447); the decoded modes end with ExpectEnd
                 Party.Apply(m, CharacterId, PartyWindowOpen());
-                if (m is PartyInvite invite)        // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
-                    Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite);
+                remote?.RefreshPartyOpacity();
+                if (m is PartyInvite invite         // OnPartyInvite (partymanager.cpp:968); no PvP state yet, so no PvP point
+                    && Ms2.Ui.Hud.PartyInviteBox.OnInvite(invite, GameOptions.AccountCommunity.DisablePartyRequest, false, AnswerPartyInvite, Settings.StreamerMode) != null)
+                    TabOutAlertHost.Notify(Ms2.Formats.Options.TabOutAlertEvent.PartyInvite, invite.PartyName);
                 if (LiveCheck) GD.Print($"live: party {m.GetType().Name} ({Party.Members.Count} members)");
             }
             else if (game.Is(p, Inbound.PartySearch))

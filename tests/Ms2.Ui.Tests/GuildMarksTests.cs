@@ -52,8 +52,10 @@ public class GuildMarksTests
 
         files.Clear(); ready.Clear(); asked.Clear();
         m.Path(5, Key, "");
+        int v = m.Version;
         m.Downloaded(Key, false);
         Assert.That(ready, Is.Empty, "failed: no Ready");
+        Assert.That(m.Version, Is.EqualTo(v), "failed: the answer stays, so Version does");
         m.Path(5, Key, "");
         Assert.That(asked.Count, Is.EqualTo(2), "asked again after the failure");
         m.Path(5, "bad", "");

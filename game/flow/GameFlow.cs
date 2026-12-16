@@ -83,7 +83,7 @@ public partial class GameFlow : Node
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
-        Ui.FrontEndPadLayer.Ensure(this);  // gamepad navigation & virtual cursor across front-end scenes
+        Ui.StreamerModeBadge.Ensure(this); // corner badge when Streamer mode is on (Experimental options)
         UiAudio.Ensure(this);              // the UI sounds' players, which outlive every field (PlaySystemSound's FMOD channels)
         Session.Reset();
         Session.GameScene = GameScene;
@@ -205,6 +205,7 @@ public partial class GameFlow : Node
     /// <summary>WM_DESTROY (windowservice.cpp:786-791): restore the display mode and post the quit message; no packet.</summary>
     void QuitWithoutSend()
     {
+        GameTts.Stop();
         DisplayNative.RestoreDisplayMode();
         GetTree().Quit(0);
     }
@@ -226,8 +227,15 @@ public partial class GameFlow : Node
         {
             DisplayNative.RestoreDisplayMode();
         }
-        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut)
-            SoundBuses.AppFocus(what == NotificationApplicationFocusIn);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        else if (what == NotificationApplicationFocusIn || what == NotificationApplicationFocusOut
+            || what == NotificationWMWindowFocusIn || what == NotificationWMWindowFocusOut)
+        {
+            bool focused = what == NotificationApplicationFocusIn || what == NotificationWMWindowFocusIn;
+            bool minimized = DisplayServer.GetName() != "headless" && DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Minimized;
+            TabOutAlertHost.SetFocused(focused && !minimized);
+            RendererSettings.SetWindowActivity(focused, minimized);
+            SoundBuses.AppFocus(focused && !minimized);   // WM_ACTIVATEAPP's sound side (windowservice.cpp:801-831)
+        }
     }
 
     public override void _ExitTree()
@@ -276,8 +284,12 @@ public partial class GameFlow : Node
         Current = next;
         switch (next)
         {
-            case State.Launcher: Change(LauncherScene); break;
+            case State.Launcher:
+                DiscordPresence.SetMenus();
+                Change(LauncherScene);
+                break;
             case State.Login:
+                DiscordPresence.SetMenus();
                 // the music the scene's audio holds (the select map's, a field's) goes on into the login audio, which opens
                 // before the old scene leaves: PlayMusic then crossfades to the login cue or goes on with the same cue
                 if (FieldAudio.Instance is { } held && IsInstanceValid(held) && held != loginAudio) held.HandOverMusic();
@@ -285,6 +297,7 @@ public partial class GameFlow : Node
                 Change(LoginScene);
                 break;
             case State.Lobby:
+                DiscordPresence.SetMenus();
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
                 if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
                 else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
@@ -292,6 +305,7 @@ public partial class GameFlow : Node
                 break;
             case State.Create:
             {
+                DiscordPresence.SetMenus();
                 int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
                 if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
                 else CharacterCreateScene.Enter(GetTree(), scriptedJob);
@@ -396,6 +410,7 @@ public partial class GameFlow : Node
 
     void Change(string path)
     {
+        GameTts.Stop();
         GetTree().ChangeSceneToFile(path);
     }
 

@@ -2031,7 +2031,7 @@ public sealed partial class InventoryController : UiController, IInventoryBindin
     {
         moves?.Reconcile(View);
         if (SlotList() is not { } list) return;
-        searchText = "";
+        if (!keepSearchOnRebuild) searchText = "";
         slotCount = cells.Count;
         if (Host.Child("m_itemBagEx") == null)
         {

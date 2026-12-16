@@ -150,7 +150,7 @@ public partial class MaskGroup : Control
         }
     }
 
-    // The mask's transform and visibility change only in MovieClipNode.GotoFrame (timeline moves, Override, SetChildX,
+    // The mask's transform and visibility change only in MovieClipNode.GotoFrame (timeline moves, Override, SetChildX, SetChildY,
     // HideNamed all end there), which calls Update for its groups; nothing has to run per frame.
     bool applied, lastVisible; Transform2D lastXf;
 }
@@ -470,6 +470,14 @@ public partial class MovieClipNode : Node2D
         GotoFrame(Frame);
     }
 
+    /// <summary>Moves a direct child's registration point to <paramref name="y"/> (AS3 child.y = y).</summary>
+    public void SetChildY(Child c, float y)
+    {
+        if (c == null) return;
+        var b = c.Base; c.Base = new Transform2D(b.X, b.Y, new Vector2(b.Origin.X, y));
+        GotoFrame(Frame);
+    }
+
     /// <summary>AS3 child.width = <paramref name="width"/> on a direct child clip: the Flash setter scales x so the child's box is that wide
     /// (scaleX = width / (box width / scaleX)). <paramref name="contentWidth"/> is the box at scale 1 when it holds content added by code,
     /// which <see cref="ChildWidth"/> does not see; zero takes the timeline's box. A child with no box is left.</summary>
@@ -575,6 +583,8 @@ public partial class MovieClipNode : Node2D
     bool playing; int rangeFrom, rangeTo; double rangeT;
 
     bool looping;
+    /// <summary>Playback speed multiplier for <see cref="Loop"/> (default 1.0).</summary>
+    public float Speed { get; set; } = 1f;
 
     public void PlayRange(int from, int to)
     {
@@ -597,8 +607,9 @@ public partial class MovieClipNode : Node2D
     public override void _Process(double delta)
     {
         if (!playing) { SetProcess(false); return; }
-        rangeT += Ms2Godot.GameClock.Real(delta);
-        if (looping) { GotoFrame((int)(rangeT * Movie.Fps) % FrameCount); return; }
+        double dt = Ms2Godot.GameClock.Real(delta);
+        if (looping) { rangeT += dt * Speed; GotoFrame((int)(rangeT * Movie.Fps) % FrameCount); return; }
+        rangeT += dt;
         int f = rangeFrom + (int)(rangeT * Movie.Fps);
         if (f >= rangeTo) { GotoFrame(rangeTo); playing = false; SetProcess(false); return; }
         GotoFrame(f);

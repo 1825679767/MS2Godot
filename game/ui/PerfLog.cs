@@ -39,7 +39,7 @@ public static class PerfLog
     {
         if (!On || !int.TryParse(TestHooks.Env(Hook.PERF_MAXFPS), out int fps)) return;
         DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
-        Engine.MaxFps = fps;
+        RendererSettings.SetPerfFpsOverride(fps);
         Print($"frame rate cap {fps}, vsync off");
     }
 

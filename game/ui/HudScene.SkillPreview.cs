@@ -50,8 +50,7 @@ public partial class HudScene
         };
         var m = skillPreviewMovie = new MovieDialog(assets, c, hudModel, ScreenMode.PixelSize(GetWindow()));
         string avatar = "img://" + m.Host.Id + ":avatar/";
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null) return null;
                 if (skillPreviewView == null && AvatarView.SizeOf(url) is { } size

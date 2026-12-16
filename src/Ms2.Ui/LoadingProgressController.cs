@@ -12,6 +12,7 @@ public sealed class LoadingProgressController : UiController
     protected override bool IsDialog => false;
     public override int LoadLayer => CommonDepth.ClearScreen;   // m_2c = 0x29 (uiloadingprogress.cpp:63)
     public override int MovieGroup => PostDisplayGroup;          // m_28 = 3 (uiloadingprogress.cpp:64)
+    public override bool FullViewportOverlay => true;
 
     /// <summary>Client constant key and compiled-in default (clientconstants.h:455 +0x6e28, unit_1402ab440_constantsblocks.cpp:1050).</summary>
     public const string KeyboardGuideShowLevelKey = "KeyboardGuideShowLevel";

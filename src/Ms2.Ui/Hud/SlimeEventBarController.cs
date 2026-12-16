@@ -20,6 +20,7 @@ public sealed class SlimeEventBarController : UiController
     public const int UiId = 0x4e65;
 
     public override string Movie => "uislimeeventbar";
+    public override bool FullViewportOverlay => true;
     protected override string EntityMethod => "createEntity";
     protected override bool IsDialog => false;              // a UIHpBar (UIHudEntity)
     public override string TypeName => "SlimeEventBar";      // GetTypeName (@0x141993650)

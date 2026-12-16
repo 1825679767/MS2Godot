@@ -263,7 +263,7 @@ public partial class HudScene
             IsPaletteColorLocked = (pal, sn) => ItemColoringPayload.IsPaletteColorLocked(
                 tables.ColorPalettes, (uint)pal, (uint)sn, achieveLock),
         };
-        c.NoticeText += SystemNoticeText;
+        c.ShowNotice += SystemNoticeText;
         return c;
     }
 
@@ -407,7 +407,7 @@ public partial class HudScene
             CloseBill = () => { if (BillOpen) billDialog.Close(); },
         };
         c.ApplyTables(hudModel.Tables);
-        c.NoticeText += SystemNoticeText;   // FUN_1412752d0(key, type): the type is the system text message type
+        c.ShowNotice += SystemNoticeText;   // ShowSystemNotice(text, type, bLog)
         return c;
     }
 

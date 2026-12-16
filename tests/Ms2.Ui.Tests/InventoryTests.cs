@@ -2549,6 +2549,62 @@ public partial class InventoryTests
         Assert.That(SearchOn(h, c, 0), Is.True);
     }
 
+    [Test]
+    [GameData]
+    public void SearchSwitchesToAnotherTabHoldingTheItemInsteadOfShowingNotFound()
+    {
+        Packs();
+        var model = NewModel();
+        model.HasLocalPlayer = true;
+        var ids = Named(model, 2);
+        if (ids.Length == 0) Assert.Ignore("too few named items in this data");
+        // Find a named equip item (tab 0, id 11000000+) so tab 0 and tab 2 hold distinct named items.
+        string tab2Name = model.Tables.ItemName(ids[0]);
+        int equipId = 0;
+        for (int i = 11000000; i < 12000000; i++)
+        {
+            if (model.Tables.Items.Get(i) is not { } d || d.IsPetItem || d.IsScoreItem) continue;
+            string n = model.Tables.ItemName(i);
+            if (!string.IsNullOrEmpty(n) && !n.Contains('?') && n != tab2Name)
+            {
+                equipId = i;
+                break;
+            }
+        }
+        if (equipId == 0) Assert.Ignore("no named equip item in this data");
+
+        var book = new ItemBook { TabOf = id => id < 20000000 ? 0 : 2, BaseSlots = _ => 96 };
+        book.Apply(new ItemMessage.LoadTab(0, new[] { Bag(equipId, 80, 0, 1) }));
+        book.Apply(new ItemMessage.LoadTab(2, new[] { Bag(ids[1], 81, 0, 1), Bag(ids[0], 82, 31, 1), Bag(ids[0], 83, 43, 1) }));
+        var (h, c, _) = Load(model, book);
+        var boxes = new List<MessageBoxData>(); c.ShowBox = boxes.Add;
+        string targetName = Name(model, c, 82);
+        string equipName = Name(model, c, 80);
+
+        // Autocomplete candidates while on tab 0 also include items on tab 2.
+        Assert.That(c.FindMatchingItemNames(Ms2.Formats.Text.JamoSearchText.Of(targetName)), Does.Contain(targetName));
+
+        // Searching for an item only on tab 2 switches to tab 2, scrolls to its row, and marks matches without box 0x937.
+        Assert.That(c.View.Tab, Is.EqualTo(0));
+        Assert.That(c.OnCallback("OnItemSearch", new object[] { AsciiUpper(targetName) }), Is.True);
+        Assert.That(boxes, Is.Empty, "cross-tab match must not show not-found box");
+        Assert.That(c.View.Tab, Is.EqualTo(2), "bag switches to the tab holding the item");
+        Assert.That(c.SearchText, Is.EqualTo(Ms2.Formats.Text.JamoSearchText.Of(AsciiUpper(targetName))));
+        Assert.That(Rt.ToNumber(h.Get(SlotList(h), "scrollPosition")), Is.EqualTo(5), "slot 31 is on row 31 / 6");
+        Assert.That((SearchOn(h, c, 31), SearchOn(h, c, 43), SearchOn(h, c, 0)), Is.EqualTo((true, true, false)));
+
+        // Searching from tab 2 for an item on tab 0 switches back to tab 0.
+        Assert.That(c.OnCallback("OnItemSearch", new object[] { equipName }), Is.True);
+        Assert.That(boxes, Is.Empty);
+        Assert.That(c.View.Tab, Is.EqualTo(0));
+        Assert.That(SearchOn(h, c, 0), Is.True);
+
+        // Manual tab switch still clears the search as in the client.
+        c.ShowTab(2);
+        for (int i = 0; i < 3; i++) { h.Player.Tick(); c.Process(); }
+        Assert.That(c.SearchText, Is.Empty);
+    }
+
     // ---- the item sounds (PlayItemSound: the material sound of GetUiMaterialSound; the destroy's default sound) ----
 
     [Test]
