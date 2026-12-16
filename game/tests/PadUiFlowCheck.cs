@@ -78,7 +78,7 @@ public partial class PadUiFlowDriver : Node
 
     static Vector2I MousePos() => DisplayServer.MouseGetPosition() - DisplayServer.WindowGetPosition();
 
-    static (MovieDialog Movie, object List, Rect2 ScreenRect)? InventoryBag(HudScene hud)
+    static (MovieDialog Movie, object List, Rect2 ScreenRect, Vector2 SlotPoint)? InventoryBag(HudScene hud)
     {
         var movie = (MovieDialog)typeof(HudScene).GetField("inventoryMovie", Private)?.GetValue(hud);
         if (movie?.Host?.Entity == null) return null;
@@ -89,7 +89,17 @@ public partial class PadUiFlowDriver : Node
         float s = UiScale.For(hud.GetViewport().GetVisibleRect().Size);
         var tl = UiScale.MovieOrigin + new Vector2((float)b.X, (float)b.Y) * s;
         var sz = new Vector2((float)b.W, (float)b.H) * s;
-        return (movie, list, new Rect2(tl, sz));
+        var rect = new Rect2(tl, sz);
+        // Target an interior slot tile (row 1, col 1) rather than rect.GetCenter() (4-way gap between columns 2 & 3)
+        // or the top edge (which can sit under top-right HUD chrome).
+        Vector2 slotPoint = rect.Position + new Vector2(sz.X * 0.25f, sz.Y * 0.25f);
+        if (h.Invoke(list, "getRendererAt", 7) is AsDisplayObject r)
+        {
+            var rb = r.GetBounds(null);
+            if (rb.W > 2 && rb.H > 2)
+                slotPoint = UiScale.MovieOrigin + new Vector2((float)(rb.X + rb.W * 0.5), (float)(rb.Y + rb.H * 0.5)) * s;
+        }
+        return (movie, list, rect, slotPoint);
     }
 
     static int BagScroll(HudScene hud)
@@ -318,31 +328,51 @@ public partial class PadUiFlowDriver : Node
                 Check(dxNormal > 10, $"normal cursor did not move ({dxNormal} px)");
                 Check(rateFast > rateNormal * 1.7, $"R1 fast cursor ({rateFast:F0} px/s) not significantly faster than normal ({rateNormal:F0} px/s)");
                 Check(dxSlow > 0 && rateSlow < rateNormal * 0.55, $"L1 precise cursor ({rateSlow:F0} px/s) not significantly slower than normal ({rateNormal:F0} px/s)");
+                // Verify Right Stick Y in cursor mode over open 3D field (not over any UI) never zooms the 3D camera
+                Input.WarpMouse(new Vector2(200, 360));
+                wait = 3;
+                phase = 240;
+                break;
+
+            case 240:
+                camBeforeScroll = Field.Active?.CameraDistance ?? 0f;
+                Axis(JoyAxis.RightY, 1f);
+                wait = 20;
+                phase = 241;
+                break;
+
+            case 241:
+                Axis(JoyAxis.RightY, 0f);
+                camAfterScroll = Field.Active?.CameraDistance ?? 0f;
+                Log($"cursor mode over open 3D field Right Stick Down: cam {camBeforeScroll:F1} -> {camAfterScroll:F1}");
+                Check(Mathf.Abs(camAfterScroll - camBeforeScroll) < 2f,
+                    $"right stick Y in cursor mode over 3D field zoomed camera ({camBeforeScroll:F1} -> {camAfterScroll:F1})");
                 phase = 25;
                 break;
 
-            case 25: // Steer cursor onto the open inventory bag list using Left Stick only
+            case 25: // Steer cursor onto an actual inventory slot tile using Left Stick only
                 if (scene is not HudScene hud3 || InventoryBag(hud3) is not { } bag)
                 {
                     Check(false, "inventory bag list not found");
                     Done();
                     return;
                 }
-                var target = bag.ScreenRect.GetCenter();
+                var target = bag.SlotPoint;
                 var cur = (Vector2)MousePos();
                 var diff = target - cur;
-                if (diff.Length() > 14f)
+                if (Mathf.Abs(diff.X) > 6f || Mathf.Abs(diff.Y) > 6f)
                 {
-                    var dir = diff.Normalized();
-                    Axis(JoyAxis.LeftX, dir.X);
-                    Axis(JoyAxis.LeftY, dir.Y);
+                    Button(JoyButton.LeftShoulder, diff.Length() < 40f);
+                    Axis(JoyAxis.LeftX, Mathf.Abs(diff.X) > 6f ? Mathf.Sign(diff.X) * Mathf.Clamp(Mathf.Abs(diff.X) / 80f, 0.28f, 1f) : 0f);
+                    Axis(JoyAxis.LeftY, Mathf.Abs(diff.Y) > 6f ? Mathf.Sign(diff.Y) * Mathf.Clamp(Mathf.Abs(diff.Y) / 80f, 0.28f, 1f) : 0f);
                     return;
                 }
+                Button(JoyButton.LeftShoulder, false);
                 Axis(JoyAxis.LeftX, 0f);
                 Axis(JoyAxis.LeftY, 0f);
                 scrollBefore = BagScroll(hud3);
                 camBeforeScroll = Field.Active?.CameraDistance ?? 0f;
-                Log($"cursor steered to bag center {cur} (bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
+                Log($"cursor steered to bag slot 7 {cur} (target {target}, bag rect {bag.ScreenRect}), scrollBefore={scrollBefore}, cam={camBeforeScroll:F1}; pushing Right Stick Down");
                 Axis(JoyAxis.RightY, 1f);
                 wait = 35;
                 phase = 26;

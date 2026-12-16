@@ -157,16 +157,26 @@ public partial class HudScene
         Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = down, Position = at, GlobalPosition = at, ButtonMask = mask });
     }
 
+    /// <summary>True while <see cref="SendPadWheel"/> is dispatching a cursor-mode right-stick wheel event so world input
+    /// (<see cref="Field"/>, housing cube lift) ignores it while UI views scroll; physical mouse wheel is unaffected.</summary>
+    internal static bool PadWheelSending { get; private set; }
+
     /// <summary>Mouse wheel notches from the right stick Y in cursor mode (improvement over MS2InputService::OnTick @0x140d8a880).</summary>
     static void SendPadWheel(int wheel, Vector2 at)
     {
         var b = wheel > 0 ? MouseButton.WheelUp : MouseButton.WheelDown;
         int count = System.Math.Abs(wheel);
-        for (int i = 0; i < count; i++)
+        PadWheelSending = true;
+        try
         {
-            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1f, Position = at, GlobalPosition = at });
-            Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1f, Position = at, GlobalPosition = at });
+            for (int i = 0; i < count; i++)
+            {
+                Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1f, Position = at, GlobalPosition = at });
+                Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1f, Position = at, GlobalPosition = at });
+            }
+            Input.FlushBufferedEvents();
         }
+        finally { PadWheelSending = false; }
     }
 
     /// <summary>ToggleCursorMode's cursor (ms2inputservice.cpp:635-660): on, the pad's cursor type, locked; off, unlocked, the hand.</summary>

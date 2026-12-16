@@ -339,17 +339,6 @@ public sealed class PadInput
     }
 
     /// <summary>
-    /// MS2InputService::OnTick's pad part (@0x140d8a880, :153-210). In cursor mode the left stick moves the cursor by
-    /// (int)(H * sensitivityH), (int)(V * sensitivityV) (CWindowService::MoveCursor, relative), the buttons of the click rows
-    /// post the left / right button down on their press and up on their release at the cursor (PostMouseMove), and (extending
-    /// the original client) the right stick Y emits mouse wheel notches (<see cref="CursorStep.Wheel"/>) so scrollable UI lists,
-    /// bags, shops, option panes, chat scrollback and world map zoom work without a mouse; outside cursor mode the right stick
-    /// keeps its camera zoom bindings unchanged. Then the cursor row's button press toggles the mode (ToggleCursorMode
-    /// @0x140d8bd00). The client steps once per its frame; here a step is scaled by <paramref name="frames60"/> (elapsed time in
-    /// 1/60 s), its fraction carried to the next frame, so the speed does not grow with the frame rate. The keys are the rows'
-    /// pad buttons (<see cref="KeyTable.FindKeyByActionAndPriority"/> with priority 2); 0 is none.
-    /// </summary>
-    /// <summary>
     /// Cursor speed multiplier while in cursor mode: R1 accelerates (<see cref="CursorFastScale"/>), L1 slows for fine
     /// aiming (<see cref="CursorPreciseScale"/>), and both or neither keep 1.0x. A shoulder assigned to left/right click or
     /// cursor-mode toggle is excluded so custom bindings do not double-act.
@@ -363,6 +352,17 @@ public sealed class PadInput
         return fast ? CursorFastScale : CursorPreciseScale;
     }
 
+    /// <summary>
+    /// MS2InputService::OnTick's pad part (@0x140d8a880, :153-210). In cursor mode the left stick moves the cursor by
+    /// (int)(H * sensitivityH), (int)(V * sensitivityV) (CWindowService::MoveCursor, relative), the buttons of the click rows
+    /// post the left / right button down on their press and up on their release at the cursor (PostMouseMove), and (extending
+    /// the original client) the right stick Y emits mouse wheel notches (<see cref="CursorStep.Wheel"/>) so scrollable UI lists,
+    /// bags, shops, option panes, chat scrollback and world map zoom work without a mouse; outside cursor mode the right stick
+    /// keeps its camera zoom bindings unchanged. Then the cursor row's button press toggles the mode (ToggleCursorMode
+    /// @0x140d8bd00). The client steps once per its frame; here a step is scaled by <paramref name="frames60"/> (elapsed time in
+    /// 1/60 s), its fraction carried to the next frame, so the speed does not grow with the frame rate. The keys are the rows'
+    /// pad buttons (<see cref="KeyTable.FindKeyByActionAndPriority"/> with priority 2); 0 is none.
+    /// </summary>
     public CursorStep TickCursor(float sensitivityH, float sensitivityV, float frames60, int leftKey, int rightKey, int modeKey)
     {
         var s = new CursorStep();

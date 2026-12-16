@@ -332,7 +332,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     public bool PadStepCategory(int delta)
     {
         if (page != Page.Create || create?.State != 1 || createDialog?.Host == null || delta == 0) return false;
-        int next = (padCategory + (delta > 0 ? 1 : -1) + 7) % 7;
+        int next = FrontEndPad.StepCategoryIndex(create.Category, padCategory, delta, 7);
         padCategory = next;
         ClickCategory(next);
         return true;

@@ -1,13 +1,11 @@
 using System;
-using System.Collections.Generic;
-using Ms2.Net.Packets;
 using Ms2.Ui;
 using NUnit.Framework;
 
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// Front-end gamepad state machine (<see cref="FrontEndPad"/>) and <see cref="ServerListDialogController"/> pad stepping:
+/// Front-end gamepad state machine (<see cref="FrontEndPad"/>):
 /// Xbox and PlayStation Confirm/Cancel/Tab mapping, D-pad &amp; left-stick navigation repeat, cursor mode with South/L3
 /// clicks, right-stick wheel, shoulder speed, held-click release on pad pull or mode exit, and 0 B/frame allocation.
 /// </summary>
@@ -114,40 +112,32 @@ public class FrontEndPadTests
     }
 
     [Test]
-    public void ServerListStepsServersChannelsAndBacksToLogin()
+    public void ShouldLeaveFrontEndTearsDownOnLoadingOrNonFrontEndButPreservesHudReload()
     {
-        var list = new ServerList("Live", new List<ServerListChannelEntry>
-        {
-            new(1, "WorldA", 0, new[] { ("192.0.2.1", (ushort)1000) }, 10, new ushort[] { 1, 2, 3 }),
-            new(2, "WorldB", 1, new[] { ("192.0.2.2", (ushort)1000) }, 20, new ushort[] { 1, 4 }),
-        });
-        int savedCh = 0;
-        var ctrl = new ServerListDialogController
-        {
-            ServerName = "WorldA",
-            SavedChannel = 1,
-            TableOverride = ServerListTable.Empty,
-            SaveChannel = ch => savedCh = ch,
-        };
-        ctrl.ReceiveServerList(list);
-        ctrl.OnLoadComplete();
-        ctrl.OnSelectServer("WorldA");
+        // Active on a front-end scene -> stay
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(true, isFrontEndScene: true, isNullScene: false, loadingCoverUp: false, loadingOrGameState: false), Is.False);
+        // Active on a front-end scene with Loading cover raised or Loading/Game state -> tear down immediately
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(true, isFrontEndScene: true, isNullScene: false, loadingCoverUp: true, loadingOrGameState: false), Is.True);
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(true, isFrontEndScene: false, isNullScene: true, loadingCoverUp: false, loadingOrGameState: true), Is.True);
+        // Active and entered a non-front-end scene (e.g. LoadingScene or custom scene) -> tear down
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(true, isFrontEndScene: false, isNullScene: false, loadingCoverUp: false, loadingOrGameState: false), Is.True);
+        // 1-frame null reload inside front-end (e.g. CharacterListScene map crossfade) -> stay
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(true, isFrontEndScene: false, isNullScene: true, loadingCoverUp: false, loadingOrGameState: false), Is.False);
+        // HudScene -> HudScene reload (activeInFrontEnd == false) -> never tear down HUD cursor mode
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(false, isFrontEndScene: false, isNullScene: true, loadingCoverUp: false, loadingOrGameState: true), Is.False);
+        Assert.That(FrontEndPad.ShouldLeaveFrontEnd(false, isFrontEndScene: false, isNullScene: false, loadingCoverUp: true, loadingOrGameState: true), Is.False);
+    }
 
-        Assert.That(ctrl.StepChannel(1), Is.True);
-        Assert.That((ctrl.Channel, savedCh), Is.EqualTo((2, 2)));
-        Assert.That(ctrl.StepChannel(1), Is.True);
-        Assert.That(ctrl.Channel, Is.EqualTo(3));
-        Assert.That(ctrl.StepChannel(1), Is.False, "clamped at last channel");
-
-        Assert.That(ctrl.StepServer(1), Is.True);
-        Assert.That((ctrl.ServerName, ctrl.Channel), Is.EqualTo(("WorldB", 1)));
-        Assert.That(ctrl.StepChannel(1), Is.True);
-        Assert.That(ctrl.Channel, Is.EqualTo(4));
-        Assert.That(ctrl.StepServer(-1), Is.True);
-        Assert.That((ctrl.ServerName, ctrl.Channel), Is.EqualTo(("WorldA", 1)));
-
-        Assert.That(ctrl.BackToLogin(), Is.True);
-        Assert.That(ctrl.SceneId, Is.EqualTo(ServerListDialogController.SceneLoginId));
+    [Test]
+    public void StepCategoryIndexFollowsMouseSelectedCategory()
+    {
+        // Mouse clicked category 4, pad fallback was still 0 -> D-pad Right goes to 5 (not 1)
+        Assert.That(FrontEndPad.StepCategoryIndex(controllerCategory: 4, fallbackCategory: 0, delta: 1, count: 7), Is.EqualTo(5));
+        // Wrap around from 6 -> 0 and 0 -> 6
+        Assert.That(FrontEndPad.StepCategoryIndex(controllerCategory: 6, fallbackCategory: 0, delta: 1, count: 7), Is.EqualTo(0));
+        Assert.That(FrontEndPad.StepCategoryIndex(controllerCategory: 0, fallbackCategory: 3, delta: -1, count: 7), Is.EqualTo(6));
+        // Before controller knows category (< 0), uses fallback
+        Assert.That(FrontEndPad.StepCategoryIndex(controllerCategory: -1, fallbackCategory: 2, delta: 1, count: 7), Is.EqualTo(3));
     }
 
     [Test]

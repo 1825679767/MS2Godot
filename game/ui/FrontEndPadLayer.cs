@@ -115,10 +115,20 @@ public partial class FrontEndPadLayer : Node
             SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
             return;
         }
+        bool isFrontEnd = scene is LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene;
+        bool loadingOrGame = Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.LoadingSceneId
+            || Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.GameSceneId;
+        if (FrontEndPad.ShouldLeaveFrontEnd(activeInFrontEnd, isFrontEnd, scene == null, Ms2.Ui.FieldMoveCover.Up, loadingOrGame))
+        {
+            LeaveFrontEnd();
+            if (osk.Shown) SyncVirtualKeyboard(false);
+            return;
+        }
         // Only run front-end pad polling on actual front-end scenes; never during scene-change null frames
         // (e.g. HudScene -> HudScene must preserve PadInput.Shared.CursorMode untouched).
-        if (scene is not (LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene))
+        if (!isFrontEnd)
         {
+            if (activeInFrontEnd) ReleaseHeldClicks();
             if (osk.Shown) SyncVirtualKeyboard(false);
             return;
         }

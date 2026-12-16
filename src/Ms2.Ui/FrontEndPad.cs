@@ -45,6 +45,31 @@ public sealed class FrontEndPad
     }
 
     /// <summary>
+    /// Whether the front-end pad host must tear down active front-end state (release held clicks, unlock pad cursor, clear
+    /// cursor mode) for the current frame. Returns true when entering a non-front-end scene (such as LoadingScene or HudScene)
+    /// or raising the field-move loading cover; returns false on HudScene -&gt; HudScene reloads (where
+    /// <paramref name="activeInFrontEnd"/> is false) and during a 1-frame null reload inside a front-end scene.
+    /// </summary>
+    public static bool ShouldLeaveFrontEnd(bool activeInFrontEnd, bool isFrontEndScene, bool isNullScene, bool loadingCoverUp, bool loadingOrGameState)
+    {
+        if (!activeInFrontEnd) return false;
+        if (loadingCoverUp || loadingOrGameState) return true;
+        return !isFrontEndScene && !isNullScene;
+    }
+
+    /// <summary>
+    /// Next appearance category index when stepping by <paramref name="delta"/>, starting from the controller's current
+    /// category when known (&gt;= 0) so mouse-selected categories stay in sync with pad stepping.
+    /// </summary>
+    public static int StepCategoryIndex(int controllerCategory, int fallbackCategory, int delta, int count = 7)
+    {
+        if (count <= 0) return 0;
+        int cur = controllerCategory >= 0 ? controllerCategory : fallbackCategory;
+        int dir = delta > 0 ? 1 : delta < 0 ? -1 : 0;
+        return ((cur + dir) % count + count) % count;
+    }
+
+    /// <summary>
     /// Advances one frame over <paramref name="pad"/> using the physical button layout for <paramref name="padKind"/>
     /// (Xbox A/B/X or PlayStation Cross/Circle/Square both map South=Confirm, East=Cancel, West=Tab).
     /// </summary>
