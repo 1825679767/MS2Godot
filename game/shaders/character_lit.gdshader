@@ -651,7 +651,7 @@ void fragment() {
 	// ms2standardmaterial.cpp:242, calls NiStandardMaterial's first, so HEIGHTFOG is off on a dest-ONE mesh: height_fog),
 	// then the depth fog (ms2_fog.gdshaderinc). Both only through a field camera (FOG_LAYER); the UI views draw neither.
 	if ((CAMERA_VISIBLE_LAYERS & FOG_LAYER) != 0u && height_fog) {
-		float hf = ms2_hfog.z * (1.0 - clamp((world_pos.y - ms2_hfog.y) / (ms2_hfog.x - ms2_hfog.y), 0.0, 1.0));
+		float hf = ms2_hfog_share(world_pos.y, ms2_hfog);
 		c = mix(c, ms2_hfog_color, hf);
 	}
 	// MS2AlphaBoostMaterial multiplies the fogged colour by an opacity above 1 (header), the depth fog's colour with it.

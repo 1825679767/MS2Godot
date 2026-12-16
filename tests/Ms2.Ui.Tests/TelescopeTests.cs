@@ -235,24 +235,65 @@ public class TelescopeTests
         Assert.That(FieldFog.ParseColor("1,2"), Is.Zero);
     }
 
-    /// <summary>Equal height fog heights (a step, CalculateHeightFog's divide) become a 0.001 range above lower; others stay.</summary>
-    [Test]
-    public void EqualHeightFogHeightsBlendAsAStep()
+    static float ClientHeightFogShare(float z, float upper, float lower, float density)
     {
-        Assert.That(FieldFog.BlendRange(0, 0), Is.EqualTo((0.001f, 0f)));
+        if (z > upper) return 0f;
+        if (z > lower) return density * (1f - (z - lower) / (upper - lower));
+        return density;
+    }
+
+    /// <summary>Height fog heights with upper &lt;= lower (CalculateHeightFog's if z &gt; UpperZ ... else if z &gt; LowerZ ... else
+    /// 1 - Weight, NiStandardMaterialNodeLibrary MS2 v2525): lower is unreachable so the fog steps at upper (0 above, density
+    /// at and below). Normal ranges (upper &gt; lower) stay as given.</summary>
+    [Test]
+    public void DegenerateHeightFogHeightsStepAtUpper()
+    {
+        Assert.That(FieldFog.BlendRange(0, 0), Is.EqualTo((0f, 0f)));
+        Assert.That(FieldFog.BlendRange(-4000, -798), Is.EqualTo((-4000f, -4000f)));
+        Assert.That(FieldFog.BlendRange(2761, 5600), Is.EqualTo((2761f, 2761f)));
         Assert.That(FieldFog.BlendRange(800, -200), Is.EqualTo((800f, -200f)));
+
+        // Inverted range (02000103_bf: upper -4000, lower -798, 100%) — seam around upper and heights above lower
+        var (u, l, d) = FieldFog.HeightFogGlobal(true, -4000, -798, 100);
+        Assert.That((u, l, d), Is.EqualTo((-4000f, -4000f, 1f)));
+        Assert.That(ClientHeightFogShare(-4000.5f, u, l, d), Is.EqualTo(1f));
+        Assert.That(ClientHeightFogShare(-4000f, u, l, d), Is.EqualTo(1f));
+        Assert.That(ClientHeightFogShare(-3999.5f, u, l, d), Is.Zero);
+        Assert.That(ClientHeightFogShare(-798f, u, l, d), Is.Zero);
+        Assert.That(ClientHeightFogShare(3289.4f, u, l, d), Is.Zero);
+
+        // Equal heights (0/0) and large upper (100000) — exact step at upper without a ramp offset
+        var (eu, el, ed) = FieldFog.HeightFogGlobal(true, 0, 0, 50);
+        Assert.That((eu, el, ed), Is.EqualTo((0f, 0f, 0.5f)));
+        Assert.That(ClientHeightFogShare(-0.5f, eu, el, ed), Is.EqualTo(0.5f));
+        Assert.That(ClientHeightFogShare(0f, eu, el, ed), Is.EqualTo(0.5f));
+        Assert.That(ClientHeightFogShare(0.5f, eu, el, ed), Is.Zero);
+        var (lu, ll, ld) = FieldFog.HeightFogGlobal(true, 100000f, 200000f, 100);
+        Assert.That((lu, ll, ld), Is.EqualTo((100000f, 100000f, 1f)));
+        Assert.That(ClientHeightFogShare(100000f, lu, ll, ld), Is.EqualTo(1f));
+        Assert.That(ClientHeightFogShare(100001f, lu, ll, ld), Is.Zero);
+
+        // Normal range (800/-200) — continuous across both ends
+        var (nu, nl, nd) = FieldFog.HeightFogGlobal(true, 800, -200, 80);
+        Assert.That((nu, nl, nd), Is.EqualTo((800f, -200f, 0.8f)));
+        Assert.That(ClientHeightFogShare(-201f, nu, nl, nd), Is.EqualTo(0.8f));
+        Assert.That(ClientHeightFogShare(-200f, nu, nl, nd), Is.EqualTo(0.8f));
+        Assert.That(ClientHeightFogShare(300f, nu, nl, nd), Is.EqualTo(0.4f).Within(1e-6f));
+        Assert.That(ClientHeightFogShare(800f, nu, nl, nd), Is.EqualTo(0f).Within(1e-6f));
+        Assert.That(ClientHeightFogShare(801f, nu, nl, nd), Is.Zero);
     }
 
     /// <summary>The ms2_hfog global: the load and SetFogEffect both take BlendRange's heights and the percentage as a density;
-    /// none is density 0 over a non-empty range (an all-zero global divided 0 by 0 at height 0).</summary>
+    /// off is density 0 over a non-empty range, and enabled never leaves upper below lower.</summary>
     [Test]
-    public void TheHeightFogGlobalNeverDividesZeroByZero()
+    public void TheHeightFogGlobalMatchesClientRange()
     {
-        Assert.That(FieldFog.HeightFogGlobal(true, 0, 0, 50), Is.EqualTo((0.001f, 0f, 0.5f)));
+        Assert.That(FieldFog.HeightFogGlobal(true, 0, 0, 50), Is.EqualTo((0f, 0f, 0.5f)));
+        Assert.That(FieldFog.HeightFogGlobal(true, -4000, -798, 100), Is.EqualTo((-4000f, -4000f, 1f)));
         Assert.That(FieldFog.HeightFogGlobal(true, 800, -200, 150), Is.EqualTo((800f, -200f, 1f)));
         var off = FieldFog.HeightFogGlobal(false, 0, 0, 100);
         Assert.That(off.Density, Is.Zero);
-        Assert.That(off.Upper - off.Lower, Is.Not.Zero);
+        Assert.That(off.Upper - off.Lower, Is.GreaterThan(0f));
     }
 
     /// <summary>A key set before the pane's movie loads is the one its replay shows: the client's pane is loaded before the
@@ -319,8 +360,13 @@ public class TelescopeDataTests
                 var o = live.ByName(t.Raw.Id.ToLowerInvariant());
                 TestContext.Out.WriteLine($"{name} {t.Raw.Id} row {(int)t.Number("interactID")} at {t.Position} cameras [{string.Join(",", ids)}] " +
                                           $"fog {t.Bool("EnableFog")} {t.Number("FogNear")}-{t.Number("FogFar")} hfog {t.Bool("EnableHeightFog")} object {(o == null ? "none" : $"kind {o.Kind}")}");
-                if (t.Bool("EnableHeightFog") && t.Number("HeightFogUpperZ") == t.Number("HeightFogLowerZ"))
+                if (t.Bool("EnableHeightFog") && t.Number("HeightFogUpperZ") <= t.Number("HeightFogLowerZ"))
                     flatHeightFog.Add($"{name} {t.Raw.Id} upper {t.Number("HeightFogUpperZ")} lower {t.Number("HeightFogLowerZ")}");
+                if (t.Bool("EnableHeightFog"))
+                {
+                    var hg = FieldFog.HeightFogGlobal(true, (float)t.Number("HeightFogUpperZ"), (float)t.Number("HeightFogLowerZ"), (float)t.Number("HeightFogPercentage"));
+                    Assert.That(hg.Upper, Is.GreaterThanOrEqualTo(hg.Lower), $"{name} {t.Raw.Id}: height fog upper >= lower");
+                }
                 if (ids.Count == 0) continue;
                 withCameras++;
                 Assert.That(o, Is.Not.Null, $"{name} {t.Raw.Id}: a telescope with cameras registers");
@@ -334,7 +380,7 @@ public class TelescopeDataTests
         }
         TestContext.Out.WriteLine($"{maps} maps with telescopes, {telescopes} telescopes, {withCameras} with cameras, {cameras} camera ids, {missing.Count} not a trigger camera of the map");
         foreach (var m in missing) TestContext.Out.WriteLine("  missing: " + m);
-        foreach (var m in flatHeightFog) TestContext.Out.WriteLine("  height fog with upper == lower: " + m);
+        foreach (var m in flatHeightFog) TestContext.Out.WriteLine("  height fog with upper <= lower: " + m);
         Assert.That(withCameras, Is.GreaterThan(0));
         Assert.That(missing.Count, Is.LessThan(cameras / 50), "only a few cameras are not the map's");
     }
@@ -417,5 +463,65 @@ public class FieldFogDataTests
         Assert.That(bad, Is.Empty);
         Assert.That(count.GetValueOrDefault("off (no fog element)"), Is.GreaterThan(100));
         Assert.That(count.GetValueOrDefault("on, far above near (shaders get the block's range)"), Is.GreaterThan(100));
+    }
+
+    /// <summary>Every mapxblock on both data sets, by the height fog the field load gives it (CFieldDataCli::LoadXBlock
+    /// fielddatacli.cpp:410-425, ApplyEffect::SetFogEffect applyeffect.cpp:625-665, CalculateHeightFog
+    /// NiStandardMaterialNodeLibrary MS2 v2525): off when the block has no heightfog element, linear between lower and upper
+    /// when upper &gt; lower, and a step at upper (0 above upper, density at and below) when upper &lt;= lower (14 mapxblocks
+    /// on KMS and GMS2, including 02000103_bf at -4000/-798, percentage 100). Verifies HeightFogGlobal never leaves
+    /// upper &lt; lower and HeightFogShare matches the client formula across all heights and seam boundaries.</summary>
+    [Test, GameData]
+    public void EveryMapxblockHeightFogForm()
+    {
+        var d = DataSets.Dir();
+        using var packs = new Ms2.Formats.Pack.PackSet(d);
+        var count = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var inverted = new List<string>();
+        var bad = new List<string>();
+        foreach (var entry in packs.List(MapXBlock.Archive).Where(n => n.StartsWith("mapxblock/") && n.EndsWith(".xml")).OrderBy(n => n, StringComparer.Ordinal))
+        {
+            var x = MapXBlock.Parse(packs.Read(MapXBlock.Archive, entry));
+            var ff = FieldFog.Parse(x);
+            var (u, l, dens) = FieldFog.HeightFogGlobal(ff.HeightFog, ff.HeightFogUpper, ff.HeightFogLower, ff.HeightFogPercentage);
+            string k = !ff.HeightFog ? "off (no heightfog element)"
+                : ff.HeightFogUpper > ff.HeightFogLower ? "on, upper above lower (linear band)"
+                : ff.HeightFogUpper == ff.HeightFogLower ? "on, upper equal to lower (step at upper)"
+                : "on, upper below lower (step at upper)";
+            count[k] = count.GetValueOrDefault(k) + 1;
+            if (ff.HeightFog && ff.HeightFogUpper < ff.HeightFogLower)
+                inverted.Add($"{entry} ({ff.HeightFogUpper}/{ff.HeightFogLower} {ff.HeightFogPercentage}%)");
+
+            if (u < l) bad.Add($"{entry}: HeightFogGlobal left upper {u} < lower {l}");
+            if (!float.IsFinite(dens) || dens < 0f || dens > 1f) bad.Add($"{entry}: density {dens}");
+
+            float weight = ff.HeightFog ? Math.Clamp(ff.HeightFogPercentage / 100f, 0f, 1f) : 0f;
+            float mid = 0.5f * (ff.HeightFogUpper + ff.HeightFogLower);
+            ReadOnlySpan<float> zs = stackalloc float[]
+            {
+                ff.HeightFogUpper - 1f, ff.HeightFogUpper, ff.HeightFogUpper + 1f,
+                ff.HeightFogLower - 1f, ff.HeightFogLower, ff.HeightFogLower + 1f,
+                mid, 0f, -10000f, 3289.4f, 10000f,
+            };
+            foreach (float z in zs)
+            {
+                // Client CalculateHeightFog (NiStandardMaterialNodeLibrary, MS2 v2525):
+                //   if (z > UpperZ) out = 1; else if (z > LowerZ) out = w*(z-LowerZ)/(UpperZ-LowerZ) + 1 - w; else out = 1 - w;
+                float clientOut = !ff.HeightFog ? 1f
+                    : z > ff.HeightFogUpper ? 1f
+                    : z > ff.HeightFogLower ? weight * (z - ff.HeightFogLower) / (ff.HeightFogUpper - ff.HeightFogLower) + 1f - weight
+                    : 1f - weight;
+                float expected = 1f - clientOut;
+                float actual = z > u ? 0f : z > l ? dens * (1f - (z - l) / (u - l)) : dens;
+                if (!float.IsFinite(actual) || MathF.Abs(actual - expected) > 1e-5f)
+                    bad.Add($"{entry} z={z}: share {actual} != client {expected} (raw {ff.HeightFogUpper}/{ff.HeightFogLower}, global {u}/{l}/{dens})");
+            }
+        }
+        TestContext.Out.WriteLine($"{DataSets.Var}:");
+        foreach (var (k, c) in count) TestContext.Out.WriteLine($"  {k}: {c}");
+        foreach (var inv in inverted) TestContext.Out.WriteLine($"  inverted: {inv}");
+        Assert.That(bad, Is.Empty);
+        Assert.That(inverted.Count, Is.EqualTo(14), "all 14 inverted mapxblocks swept");
+        Assert.That(inverted.Any(s => s.StartsWith("mapxblock/02000103_bf.xml")), Is.True, "Baum Tree included in sweep");
     }
 }
