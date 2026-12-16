@@ -20,7 +20,8 @@ public class PoolThreadEngineCallTests
     static readonly Site[] Reviewed =
     {
         new("audio/FieldAudio.cs", "SafeDecode.Try(clip, () => MpegStream.Open(clip.Mp3), out var failure)", "sink.Gate",
-            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): MpegStream, MpegFrameRun, " +
+            "DecodeSegmentInto, every music segment made ready (the cue's, the next one's, an outgoing voice's): the bank payload " +
+            "read (SoundClip.Mp3, Fsb5.ReadPayload, a file read), MpegStream, MpegFrameRun, " +
             "SafeDecode and ToBytes are Ms2.Audio (no engine); the warnings and the stream builds run under sink.Gate while " +
             "sink.Closed is unset (closed on uncarried _ExitTree, DropCarriedMusic, and MusicCarrier._ExitTree); the segment goes to the main thread"),
         new("audio/FieldAudio.cs", "if (!System.Threading.Volatile.Read(ref poolClosed)) result = work();", null,
@@ -48,6 +49,11 @@ public class PoolThreadEngineCallTests
         new("audio/AmbientSounds.cs", "started.Enqueue(() => Start(sound, key, pcm))", null,
             "bytes only (EventLoopPcm, Ms2.Audio: no engine); the stream is built and the buffer returned on the main thread, or " +
             "returned here (EventLoopPcm.Release, no engine) when the field left while it decoded"),
+        new("flow/GameFlow.cs", "SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue)", null,
+            "ReadAheadLoginBgm, the login music's first segment read ahead: the sound library (FevProject.Load, the table of " +
+            "libraries under its lock), the bank open and the payload read (SoundLibrary, Fsb5, under the library's gate and the " +
+            "clip's lock) are Ms2.Audio (no engine); the cue and voice are read on the main thread first; the log lines go " +
+            "through EngineCalls"),
         new("scripts/SetupScreen.cs", "UiCode.Build(data, progress)", null,
             "the setup build: UiGenerator, crossgen2, src tables; the folders are read on the main thread first (UiCode.RootPath, " +
             "Precompiled.AssemblyDirs) and its log lines go through EngineCalls (DataCache, UiCode, Precompiled.Compile too)"),

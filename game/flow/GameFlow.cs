@@ -83,6 +83,7 @@ public partial class GameFlow : Node
         Ms2.Formats.World.EffectLod.Set(GameOptions.Current.GraphicOption.EffectStep);   // CGameOption::FUN_141243860 sets the effect service's step (gameoption.cpp:1925)
         RendererSettings.ApplyAtStartup();   // and CreateRendererSized makes the renderer with its multisampling and vsync (:601-609)
         SoundBuses.ApplyAtStartup();   // the saved volumes (the same FUN_141243860), before the first screen's first sound
+        ReadAheadLoginBgm();   // every start reaches the login screen: its music's first read overlaps the UI layers' load below
         Ui.MessageBoxLayer.Ensure(this);   // CUIService::CreateAllDialogs registers the one message box layer (uiservice.cpp:2345)
         Ui.TooltipLayer.Ensure(this);      // GFxManager's init loads the one tooltip movie (LoadTooltipMovie, gfxmanager.cpp:135)
         Ui.MouseCursorLayer.Ensure(this);  // and then the cursor movie (LoadMouseCursorMovie, gfxmanager.cpp:137)
@@ -332,9 +333,12 @@ public partial class GameFlow : Node
         try
         {
             var packs = PackSet.Shared(data);
-            if (loginBgBgm == null && packs.Exists("Xml", "table/loginbgbgm.xml"))
-                loginBgBgm = LoginBgBgmTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/loginbgbgm.xml")));
-            Func<int, int> pick = shotDir != null ? _ => 0 : n => (int)(GD.Randi() % (uint)n);
+            LoadLoginBgBgm(packs);
+            // the draws of the read ahead first (the same row and cue), then new ones (a later login entry picks anew)
+            var drawn = loginDraws;
+            loginDraws = null;
+            int at = 0;
+            Func<int, int> pick = shotDir != null ? _ => 0 : n => (int)((drawn != null && at < drawn.Count ? drawn[at++] : GD.Randi()) % (uint)n);
             if (loginBgBgm != null)
             {
                 loginBgBgm.SelectCurrent(LoginMonth(), pick);
@@ -361,6 +365,57 @@ public partial class GameFlow : Node
             loginAudio.PlayLoginBgm(loginBgBgm, FieldAudio.FieldBgmById(packs, 1), pick);
         }
         catch (Exception ex) { GD.PushWarning("flow login bgm: " + ex.Message); }
+    }
+
+    void LoadLoginBgBgm(PackSet packs)
+    {
+        if (loginBgBgm == null && packs.Exists("Xml", "table/loginbgbgm.xml"))
+            loginBgBgm = LoginBgBgmTable.Parse(System.Text.Encoding.UTF8.GetString(packs.Read("Xml", "table/loginbgbgm.xml")));
+    }
+
+    /// <summary>The random draws <see cref="ReadAheadLoginBgm"/> picked the login row and cue with, for the next
+    /// <see cref="StartLoginBgBgm"/> to pick the same.</summary>
+    List<uint> loginDraws;
+    bool loginBgmReadAhead;
+
+    /// <summary>
+    /// Reads the login music's first segment ahead at the start (_Ready, once per process), while the message box, tooltip
+    /// and cursor movies and the launcher or login screen load: the row and cue are picked here as
+    /// <see cref="StartLoginBgBgm"/> picks them (its draws kept for it), and the sound library (MS2Sound.fev) is made and the
+    /// segment's payload read on a pool thread (<see cref="SoundLibrary.ReadAheadCueStart"/>). The login cue starts in the
+    /// frame that builds the login screen; a payload read in that cue start's pool work missed the frame's end and the music
+    /// waited out the next, long frame (the login screen's first draw).
+    /// </summary>
+    void ReadAheadLoginBgm()
+    {
+        if (loginBgmReadAhead) return;
+        loginBgmReadAhead = true;
+        var data = Settings.DataDir;
+        if (string.IsNullOrEmpty(data)) return;
+        try
+        {
+            LoadLoginBgBgm(PackSet.Shared(data));
+            if (loginBgBgm == null) return;   // no table (GMS2 data): the login field's own cue, started as before
+            var draws = new List<uint>();
+            Func<int, int> pick = shotDir != null ? _ => 0 : n => { uint r = GD.Randi(); draws.Add(r); return (int)(r % (uint)n); };
+            loginBgBgm.SelectCurrent(LoginMonth(), pick);
+            int cue = loginBgBgm.GetBgm(pick).CueId;
+            loginDraws = draws;
+            var dir = System.IO.Path.Combine(data, "Sound");
+            int voice = GameOptions.Voice;
+            if (cue == 0 || !System.IO.File.Exists(System.IO.Path.Combine(dir, "MS2Sound.fev"))) return;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    SoundLibrary.Shared(dir, voice).ReadAheadCueStart(cue);
+                    EngineCalls.Print($"audio: login music cue {cue} read ahead in {sw.ElapsedMilliseconds} ms");
+                }
+                catch (Exception ex) { EngineCalls.Warn("audio: login music read ahead: " + ex.Message); }   // the cue start reads it
+            });
+        }
+        catch (Exception ex) { GD.PushWarning("flow login bgm read ahead: " + ex.Message); }
     }
 
     /// <summary>Frees the login screen's audio. With <paramref name="handOver"/> its music goes on into the next scene's

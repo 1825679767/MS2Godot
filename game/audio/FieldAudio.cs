@@ -1331,7 +1331,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         var cue = MusicState?.CurrentCue;
         var startSeg = MusicState?.CurrentSegment;
         if (cue == null || startSeg == null) return false;
-        var startClip = library.ResolveSegment(startSeg);
+        ulong promptUsec = Time.GetTicksUsec();
+        // the cue's other banks open on a pool thread: its later segments' resolves (the predecode) read no sample table
+        var startClip = library.ResolveCueStart(cue, startSeg);
         if (startClip == null)
         {
             // MusicState has already moved to the new cue; stop any previous cue's playback so stale audio does not linger.
@@ -1354,7 +1356,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
         (outgoingSegments, cueSegments) = (cueSegments, outgoingSegments);
         cueSegments.Clear();
 
-        DecodeAndPlaySegment(gen, cue, startSeg, startClip, cue.CrossfadeMs, promptUsec: Time.GetTicksUsec());
+        DecodeAndPlaySegment(gen, cue, startSeg, startClip, cue.CrossfadeMs, promptUsec: promptUsec);
         return true;
     }
 
@@ -1385,7 +1387,9 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// Makes a music segment ready on a pool thread into <paramref name="sink"/>: a bank payload longer than
     /// <see cref="StreamOverSeconds"/> as its frames (<see cref="MpegStream.Open"/>: the frame offsets, no decode; the
     /// voice decodes as it plays), anything else decoded whole. Delivered on the main thread to whichever receiver
-    /// (<see cref="FieldAudio"/> or <see cref="MusicCarrier"/>) currently owns <paramref name="sink"/>.
+    /// (<see cref="FieldAudio"/> or <see cref="MusicCarrier"/>) currently owns <paramref name="sink"/>. The clip's payload is
+    /// read there too (<see cref="SoundClip.Mp3"/>, 0.7 to 4.5 MB; the login cue's start is read ahead,
+    /// <see cref="SoundLibrary.ReadAheadCueStart"/>).
     /// </summary>
     static void DecodeSegmentInto(MusicDecodeSink sink, SoundClip clip, bool selfLoop, Func<SegmentAudio, Action<IMusicReceiver>> onReady, Func<Action<IMusicReceiver>> onFail)
     {

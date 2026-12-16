@@ -14,21 +14,30 @@ public sealed class SoundClip
     {
         get
         {
-            // locals: a decode on a pool thread may read it while another reads it too (each read is a whole file read)
             var data = mp3;
             if (data != null) return data;
-            var bank = payloadBank;
-            var sample = payloadSample;
-            if (bank == null || sample == null) return null;
-            return mp3 = bank.ReadPayload(sample);
+            // one read: a second reader (the music's decode of a segment read ahead) waits for the read in progress
+            lock (payloadLock)
+            {
+                data = mp3;
+                if (data != null) return data;
+                var bank = payloadBank;
+                var sample = payloadSample;
+                if (bank == null || sample == null) return null;
+                return mp3 = bank.ReadPayload(sample);
+            }
         }
         set { mp3 = value; payloadBank = null; payloadSample = null; }
     }
+
+    readonly object payloadLock = new();
 
     /// <summary>The clip's <see cref="Mp3"/> is <paramref name="s"/>'s payload in <paramref name="bank"/>, read when first asked for.</summary>
     internal void PayloadFrom(Fsb5 bank, FsbSample s) { mp3 = null; payloadBank = bank; payloadSample = s; BankFile = bank.FileName; }
     /// <summary>The file name of the bank the clip's payload is in (null for a clip made from its mp3 alone).</summary>
     public string BankFile { get; private set; }
+    /// <summary>The clip's payload has been read (or it was given its mp3).</summary>
+    internal bool PayloadRead => mp3 != null;
     public int Frequency;
     public int Channels;
     public double Seconds;
@@ -157,21 +166,27 @@ public sealed class SoundLibrary
     static readonly Dictionary<string, FevProject> fevsByDir = new(StringComparer.Ordinal);
     static readonly Dictionary<(string Dir, int Voice), SoundLibrary> shared = new();
 
-    static FevProject LoadSharedFev(string soundDir) =>
-        fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(Path.Combine(soundDir, "MS2Sound.fev"));
+    static FevProject LoadSharedFev(string soundDir)
+    {
+        lock (shared)
+            return fevsByDir.TryGetValue(soundDir, out var f) ? f : fevsByDir[soundDir] = FevProject.Load(Path.Combine(soundDir, "MS2Sound.fev"));
+    }
 
     /// <summary>
     /// The one library of a (Data/Sound folder, voice language) pair for the process. The client loads MS2Sound.fev once,
     /// at CSoundService init (@0x1417aee20, soundservice.cpp:515-561) with EventSystem::setLanguage(szLanguage) (:550),
-    /// and keeps it for every field; banks opened through it stay with it. Main thread only (the table of libraries); a
-    /// library itself is read on the pool threads too (the field audio's predecode reader), its lazy caches under
-    /// <see cref="gate"/>.
+    /// and keeps it for every field; banks opened through it stay with it. The table of libraries is under its lock (the
+    /// login music's read ahead makes the library on a pool thread); a library itself is read on the pool threads too (the
+    /// field audio's predecode reader), its lazy caches under <see cref="gate"/>.
     /// </summary>
     public static SoundLibrary Shared(string soundDir, int voiceLanguage = 0)
     {
         var key = (soundDir, voiceLanguage);
-        if (shared.TryGetValue(key, out var l)) return l;
-        return shared[key] = new SoundLibrary(soundDir, LoadSharedFev(soundDir), voiceLanguage);
+        lock (shared)
+        {
+            if (shared.TryGetValue(key, out var l)) return l;
+            return shared[key] = new SoundLibrary(soundDir, LoadSharedFev(soundDir), voiceLanguage);
+        }
     }
 
     /// <summary>The lock of the lazy caches <see cref="banks"/> and <see cref="eventWaves"/> (<see cref="files"/> and
@@ -243,14 +258,107 @@ public sealed class SoundLibrary
         return clip;
     }
 
-    /// <summary>Resolves one FEV music segment to its bank sample clip, or null if the bank is missing or index is out of range.</summary>
+    /// <summary>
+    /// Resolves one FEV music segment to its bank sample clip, or null if the bank is missing or index is out of range. The
+    /// clip's payload (0.7 to 4.5 MB for a field's music) is read at its first <see cref="SoundClip.Mp3"/> read: the field
+    /// music resolves a segment on the main thread and reads it on the pool thread that makes it ready.
+    /// </summary>
     public SoundClip ResolveSegment(MusicSegment seg)
     {
         if (seg == null || string.IsNullOrEmpty(seg.Bank)) return null;
         Fsb5 bank;
         try { bank = Bank(seg.Bank); } catch (FileNotFoundException) { return null; }
         if (seg.Index < 0 || seg.Index >= bank.Samples.Count) return null;
-        return Clip(bank, bank.Samples[seg.Index], 1f);
+        return WaveClip(bank, bank.Samples[seg.Index]);
+    }
+
+    /// <summary>
+    /// <see cref="ResolveSegment"/> for a cue's first segment (the clip read ahead for it, <see cref="ReadAheadCueStart"/>,
+    /// at the first cue start), and the banks of every segment the cue can reach (its own
+    /// segments and their links' targets) opened on a pool thread (<see cref="CueBanksOpening"/>): the later segments'
+    /// resolves (the predecode of the next one, on the main thread) find their bank open. A bank's open reads its sample
+    /// table (under 3 KB for a music bank); a cue's second bank (BGM3's bridge after BGM2's Tria) was opened by the predecode
+    /// mid-play, a cold page wait of up to 50 ms in the frame.
+    /// </summary>
+    public SoundClip ResolveCueStart(MusicCue cue, MusicSegment start)
+    {
+        SoundClip clip = null;
+        lock (gate)
+        {
+            // the first cue start ends the read ahead: its segment's clip is taken (its payload read, or the read in
+            // progress waited for), another segment's is dropped
+            if (readAhead.Clip != null && start != null && readAhead.SegmentId == start.Id) clip = readAhead.Clip;
+            readAhead = default;
+            readAheadOver = true;
+        }
+        clip ??= ResolveSegment(start);
+        if (clip == null || cue == null) return clip;
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        lock (gate)
+            foreach (var seg in CueSegments(cue))
+                if (!string.IsNullOrEmpty(seg.Bank) && !banks.ContainsKey(seg.Bank)) names.Add(seg.Bank);
+        if (names.Count == 0) return clip;
+        CueBanksOpening = Task.Run(() =>
+        {
+            foreach (var name in names)
+            {
+                try { Bank(name); }
+                catch (FileNotFoundException) { }   // its segments resolve to null, as before
+            }
+        });
+        return clip;
+    }
+
+    /// <summary>
+    /// Reads the first segment of cue <paramref name="cueId"/> ahead, for the process's first cue start
+    /// (<see cref="ResolveCueStart"/>): the login screen's music, which starts in the frame that builds the login screen and
+    /// whose payload read (up to 4.3 MB) the pool thread making it ready did not finish before that frame's end; the next
+    /// frame (the login screen's first draw) is long, and the music waited for its end. Run on a pool thread while the
+    /// launcher shows: the cue's start segment resolved (its bank opened) and its payload read once, kept for that cue start
+    /// only. Does nothing after the first cue start; a read ahead of another cue is dropped there.
+    /// </summary>
+    public void ReadAheadCueStart(int cueId)
+    {
+        var cue = Fev.GetMusicCue(cueId);
+        if (cue == null || cue.Segments.Count == 0) return;
+        var start = Fev.GetMusicSegment(cue.StartSegmentId) ?? cue.Segments[0];
+        lock (gate)
+            if (readAheadOver) return;
+        var clip = ResolveSegment(start);
+        if (clip == null) return;
+        lock (gate)
+        {
+            if (readAheadOver) return;
+            readAhead = (start.Id, clip);
+        }
+        _ = clip.Mp3;
+    }
+
+    /// <summary>The segment read ahead (<see cref="ReadAheadCueStart"/>) and its clip, until the first cue start.</summary>
+    (int SegmentId, SoundClip Clip) readAhead;
+    bool readAheadOver;
+
+    /// <summary>The last <see cref="ResolveCueStart"/>'s bank opens (a completed task when there were none to open).</summary>
+    public Task CueBanksOpening { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Whether <paramref name="name"/>'s bank is open (its sample table read).</summary>
+    public bool BankOpen(string name)
+    {
+        lock (gate) return banks.ContainsKey(name);
+    }
+
+    /// <summary>The segments a cue can play: its own and the targets of their links.</summary>
+    public IEnumerable<MusicSegment> CueSegments(MusicCue cue)
+    {
+        var seen = new HashSet<int>();
+        var stack = new Stack<MusicSegment>(cue.Segments);
+        while (stack.Count > 0)
+        {
+            var seg = stack.Pop();
+            if (seg == null || !seen.Add(seg.Id)) continue;
+            yield return seg;
+            foreach (var link in seg.OutgoingLinks) stack.Push(Fev.GetMusicSegment(link.TargetSegmentId));
+        }
     }
 
     /// <summary>
