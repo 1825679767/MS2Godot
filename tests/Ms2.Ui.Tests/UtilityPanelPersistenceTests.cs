@@ -32,8 +32,14 @@ public sealed class UtilityPanelPersistenceTests
     sealed class MemoryFolder : ICharacterFolder
     {
         public readonly Dictionary<string, string> Files = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, int> WriteCounts = new(StringComparer.Ordinal);
         public string Read(string fileName) => Files.TryGetValue(fileName, out var s) ? s : null;
-        public void Write(string fileName, string content) => Files[fileName] = content;
+        public void Write(string fileName, string content)
+        {
+            Files[fileName] = content;
+            WriteCounts[fileName] = WriteCounts.GetValueOrDefault(fileName) + 1;
+        }
+        public int WritesOf(string fileName) => WriteCounts.GetValueOrDefault(fileName);
     }
 
     static UiHost Open(UiController c, ICharacterFolder folder)
@@ -381,6 +387,54 @@ public sealed class UtilityPanelPersistenceTests
         Assert.That(chaos, Does.Contain("UtilityPanelState.WriteOpen(CharacterFolder.ForChosen(), \"ChaosDPSDialog\", on)"));
         Assert.That(teardown, Does.Contain("minimapSide?.SaveTransform()"));
         Assert.That(teardown, Does.Contain("questGuideSide?.SaveTransform()"));
+        Assert.That(hud, Does.Contain("questGuideSide?.SavePageIndex(persist: false)"));
+    }
+
+    [Test, GameData]
+    public void QuestGuideCloseAndHudExitWriteSettingsOnce()
+    {
+        var folder = new MemoryFolder();
+        var (t, m, s) = QuestData();
+        var pages = new Dictionary<long, int>();
+
+        var q1 = new QuestGuideController
+        {
+            Table = t,
+            State = s,
+            Missions = m,
+            FieldId = 100,
+            CharacterId = () => 1001,
+            SavedPages = pages,
+            RememberState = true,
+        };
+        var h1 = Open(q1, folder);
+        h1.Set(h1.Entity, "m_pageIndex", 1);
+        int beforeClose = folder.WritesOf("QuestGuideDialog.xml");
+        q1.Close();
+        Assert.That(folder.WritesOf("QuestGuideDialog.xml") - beforeClose, Is.EqualTo(1), "Close() writes QuestGuideDialog.xml once");
+        Assert.That(pages[1001], Is.EqualTo(1), "Close() still records the per-character page");
+        Assert.That(folder.Read("QuestGuideDialog.xml"), Does.Contain("page=\"1\""));
+
+        // HUD teardown: SavePageIndex(persist: false) updates per-character store without writing; SaveTransform owns the one write.
+        var q2 = new QuestGuideController
+        {
+            Table = t,
+            State = s,
+            Missions = m,
+            FieldId = 100,
+            CharacterId = () => 1001,
+            SavedPages = pages,
+            RememberState = true,
+        };
+        var h2 = Open(q2, folder);
+        h2.Set(h2.Entity, "m_pageIndex", 2);
+        int beforeExit = folder.WritesOf("QuestGuideDialog.xml");
+        q2.SavePageIndex(persist: false);
+        Assert.That(folder.WritesOf("QuestGuideDialog.xml") - beforeExit, Is.EqualTo(0), "SavePageIndex(persist: false) does not write disk");
+        Assert.That(pages[1001], Is.EqualTo(2));
+        q2.SaveTransform();
+        Assert.That(folder.WritesOf("QuestGuideDialog.xml") - beforeExit, Is.EqualTo(1), "HUD exit writes QuestGuideDialog.xml once");
+        Assert.That(folder.Read("QuestGuideDialog.xml"), Does.Contain("page=\"2\""));
     }
 
     static string FindRepoRoot()

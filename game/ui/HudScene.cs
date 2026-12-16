@@ -332,7 +332,7 @@ public partial class HudScene : Node, IUiStageHost
         // the same for the mini game sub scene (0x6200022) Mapleopoly or card reverse holds while open
         blueMarble?.LeaveSceneAtHudExit();
         cardReverse?.LeaveSceneAtHudExit();
-        questGuideSide?.SavePageIndex();   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character across scene reloads
+        questGuideSide?.SavePageIndex(persist: false);   // UIQuestGuideDialog::vfunc_67 (@0x141aa9cb0): persist tracker page per character; UnwatchSessionLeftovers owns SaveTransform
         CleanupAdPush();
         UnhookCubePalette();             // the build palette's movie goes with the scene; the session's hooks into it go here
         // the same for the world map's tile reads: a map still open here has no close to drop the ones no frame took, and the

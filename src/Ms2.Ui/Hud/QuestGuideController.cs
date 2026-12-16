@@ -174,19 +174,19 @@ public sealed class QuestGuideController : UiController
     /// </summary>
     public override void Close()
     {
-        SavePageIndex();
+        SavePageIndex(persist: false);   // base.Close() runs SaveTransform()
         base.Close();
     }
 
     /// <summary>Saves the movie's current m_pageIndex for <see cref="CharacterId"/> (vfunc_67, uiquesteventlistener.cpp:369-372),
-    /// and persists it to disk when <see cref="RememberState"/> is enabled.</summary>
-    public void SavePageIndex()
+    /// and persists it to disk when <paramref name="persist"/> and <see cref="RememberState"/> are enabled.</summary>
+    public void SavePageIndex(bool persist = true)
     {
         if (!Loaded) return;
         int page = (int)Rt.ToInt32(Host.Get(Host.Entity, "m_pageIndex"));
         if (page < 0) page = 0;
         Pages[ResolveCharacterId()] = page;
-        if (RememberState) SaveTransform();
+        if (persist && RememberState) SaveTransform();
     }
 
     long ResolveCharacterId()
