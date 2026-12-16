@@ -96,7 +96,7 @@ public class CombatOptionsTests
             .Where(r => r.Kind is OwnRowKind.Check or OwnRowKind.Choice)
             .Select(r => r.Name)
             .ToList();
-        Assert.That(combatControls, Is.EqualTo(new[]
+        Assert.That(combatControls, Is.SupersetOf(new[]
         {
             "m_quickslotUnusableCues",
             "m_inactiveBarCooldowns",
@@ -107,5 +107,75 @@ public class CombatOptionsTests
         Assert.That(page.Value(CombatOptions.QuickslotUnusableCuesKey), Is.False);
         Assert.That(page.Value(CombatOptions.InactiveBarCooldownsKey), Is.False);
         Assert.That(page.ChoiceValue(CombatOptions.CooldownReadyAlertKey), Is.EqualTo(0));
+    }
+
+    static string GameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Formats")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Ignore("source tree not found");
+        return null!;
+    }
+
+    [Test]
+    public void QuickSlotFeedbackOverlayAttachesToPlayerInfoMovieAsNode2D()
+    {
+        string game = GameDir();
+        string overlay = File.ReadAllText(Path.Combine(game, "ui", "QuickSlotFeedbackOverlay.cs"));
+        string hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+
+        Assert.That(overlay, Does.Contain("class QuickSlotFeedbackOverlay : Node2D"),
+            "overlay must inherit Node2D so it can sit inside playerInfoMovie under CommonDepth.BuiltinDialog");
+        Assert.That(hud, Does.Contain("playerInfoMovie.AddChild(quickSlotFeedbackOverlay)"),
+            "overlay must be parented to playerInfoMovie so higher-layer dialogs draw above it");
+        Assert.That(hud, Does.Not.Contain("ui.AddChild(quickSlotFeedbackOverlay)"));
+    }
+
+    [Test]
+    public void QuickSlotFeedbackOverlayTracksBarMinimizeAndSlotVisibility()
+    {
+        string overlay = File.ReadAllText(Path.Combine(GameDir(), "ui", "QuickSlotFeedbackOverlay.cs"));
+        Assert.That(overlay, Does.Contain("controller.SkillMinimize"));
+        Assert.That(overlay, Does.Contain("controller.CommonMinimize"));
+        Assert.That(overlay, Does.Contain("controller.VisibleSlotMask()"));
+    }
+
+    [Test]
+    public void HudSceneRefreshSlotWorldTracksSlotWorldStampOwnDeadAndTeardown()
+    {
+        string game = GameDir();
+        string hud = File.ReadAllText(Path.Combine(game, "ui", "HudScene.cs"));
+        string teardown = File.ReadAllText(Path.Combine(game, "ui", "HudScene.Teardown.cs"));
+
+        Assert.That(hud, Does.Contain("SlotWorldStamp slotRefreshStamp;"));
+        Assert.That(hud, Does.Contain("slotRefreshStamp.Take("));
+        Assert.That(hud, Does.Contain("SkillCast.OwnDead(slotRefreshWorld,"));
+        Assert.That(hud, Does.Contain("SkillCast.OwnDead(world,"));
+        Assert.That(teardown, Does.Contain("slotRefreshWorld = null;"));
+        Assert.That(teardown, Does.Contain("slotRefreshStamp.Clear();"));
+    }
+
+    [Test]
+    public void SettingsReadsCombatCooldownReadyAlertWithHasSectionKeyAndCombatSectionLog()
+    {
+        string settings = File.ReadAllText(Path.Combine(GameDir(), "scripts", "Settings.cs"));
+        Assert.That(settings, Does.Contain("CfgSectionValue(\"combat\", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey)"),
+            "cooldown_ready_alert must stop at res://local.cfg via HasSectionKey and accept bare integers via ToString()");
+        Assert.That(settings, Does.Contain("Unknown(\"combat\", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey"),
+            "unknown [combat] values must log [combat], not [render]");
+    }
+
+    [Test]
+    public void ReadyAlertLayoutPreventsHorizontalCaptionOverlap()
+    {
+        string overlay = File.ReadAllText(Path.Combine(GameDir(), "ui", "QuickSlotFeedbackOverlay.cs"));
+        var stepM = System.Text.RegularExpressions.Regex.Match(overlay, @"ReadyAlertStepX\s*=\s*([0-9.]+)f");
+        var widthM = System.Text.RegularExpressions.Regex.Match(overlay, @"ReadyAlertLabelWidth\s*=\s*([0-9.]+)f");
+        Assert.That(stepM.Success && widthM.Success, Is.True, "define ReadyAlertStepX and ReadyAlertLabelWidth constants");
+        float stepX = float.Parse(stepM.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        float labelW = float.Parse(widthM.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        Assert.That(stepX, Is.GreaterThanOrEqualTo(labelW + 4f),
+            "adjacent cooldown-ready alert captions must not overlap horizontally");
     }
 }

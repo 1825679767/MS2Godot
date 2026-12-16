@@ -229,6 +229,36 @@ public class QuickSlotFeedbackTests
         c.FlushSlotRefresh();
         Assert.That(c.SlotReason(0), Is.EqualTo(SlotDisableReason.None));
 
+        // HP 0 <-> >0 flip queues RefreshGray even without SpConsumeChangeHpRate so death/revive flips immediately
+        w.Hp = 0;
+        model.Player.HpCur = 0;
+        model.Notify(StatusEvent.Hp);
+        Assert.That(c.HasPendingSlotRefresh, Is.True, "HP drop to 0 must queue slot refresh");
+        c.FlushSlotRefresh();
+        Assert.That(c.SlotReason(0), Is.EqualTo(SlotDisableReason.Locked));
+        w.Hp = 2000;
+        model.Player.HpCur = 2000;
+        model.Notify(StatusEvent.Hp);
+        Assert.That(c.HasPendingSlotRefresh, Is.True, "HP revive from 0 must queue slot refresh");
+        c.FlushSlotRefresh();
+        Assert.That(c.SlotReason(0), Is.EqualTo(SlotDisableReason.None));
+
+        // Collapsing skill/common quickslot rows updates VisibleSlotMask with 0 B allocated
+        uint maskExpanded = c.VisibleSlotMask();
+        Assert.That(maskExpanded, Is.Not.Zero);
+        c.Host.Invoke("expansionSlotActive", true, true);
+        for (int i = 0; i < 3; i++) p.Tick();
+        uint maskCollapsed = c.VisibleSlotMask();
+        Assert.That(maskCollapsed, Is.Not.EqualTo(maskExpanded), "collapsing quickslot rows must change VisibleSlotMask");
+        long visBytes = Alloc.Least(() =>
+        {
+            for (int k = 0; k < 200; k++) _ = c.VisibleSlotMask();
+        });
+        Assert.That(visBytes, Is.EqualTo(0), "VisibleSlotMask must allocate 0 B");
+        c.Host.Invoke("expansionSlotActive", false, false);
+        for (int i = 0; i < 3; i++) p.Tick();
+        Assert.That(c.VisibleSlotMask(), Is.EqualTo(maskExpanded), "re-expanding quickslot rows restores VisibleSlotMask");
+
         // Allocation guard: 0 B when idle (pendingRefresh == 0)
         long idleBytes = Alloc.Least(() =>
         {

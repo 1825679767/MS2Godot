@@ -109,6 +109,19 @@ public static class Settings
     public static string ServerType =>
         Ms2.Ui.LobbyFeatures.EnvArg(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs())) ?? CfgText("game", "env");
 
+    /// <summary>The first [section] key value in res://local.cfg, then user://settings.cfg (converted via ToString so
+    /// bare numbers and empty strings in local.cfg still stop fallback to user://settings.cfg); else null.</summary>
+    static string CfgSectionValue(string section, string key)
+    {
+        foreach (var path in new[] { "res://local.cfg", UserConfig })
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(path) != Error.Ok || !cfg.HasSectionKey(section, key)) continue;
+            return cfg.GetValue(section, key).ToString();
+        }
+        return null;
+    }
+
     /// <summary>The first non-empty [section] key text in res://local.cfg, then user://settings.cfg; else null.</summary>
     static string CfgText(string section, string key)
     {
@@ -271,9 +284,12 @@ public static class Settings
     /// <summary>A [render] value none of the choices name: says so once (the property is read once) and uses the default.</summary>
     static T Unknown<T>(string key, string value, string allowed, T otherwise) => Unknown(key, value, allowed, otherwise, otherwise);
 
-    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise)
+    static T Unknown<T, S>(string key, string value, string allowed, S shown, T otherwise) =>
+        Unknown("render", key, value, allowed, shown, otherwise);
+
+    static T Unknown<T, S>(string section, string key, string value, string allowed, S shown, T otherwise)
     {
-        LastUnknownLine = $"settings: [render] {key} '{value}' is not {allowed}; using {shown}";
+        LastUnknownLine = $"settings: [{section}] {key} '{value}' is not {allowed}; using {shown}";
         GD.Print(LastUnknownLine);
         return otherwise;
     }
@@ -616,14 +632,14 @@ public static class Settings
     /// [combat] cooldown_ready_alert in local.cfg or user://settings.cfg).</summary>
     public static int CooldownReadyAlertSeconds
     {
-        get => cooldownReadyAlertSeconds ??= ParseCooldownReadyAlert(CfgText("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey));
+        get => cooldownReadyAlertSeconds ??= ParseCooldownReadyAlert(CfgSectionValue("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey));
         set => cooldownReadyAlertSeconds = value <= 0 ? 0 : System.Math.Clamp(value, Ms2.Formats.Options.CombatOptions.MinCooldownReadySeconds, Ms2.Formats.Options.CombatOptions.MaxCooldownReadySeconds);
     }
 
     internal static int ParseCooldownReadyAlert(string v)
     {
         int s = Ms2.Formats.Options.CombatOptions.ParseCooldownReadySeconds(v, out var known);
-        return known ? s : Unknown(Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey, v, "off or 5..30", "off", s);
+        return known ? s : Unknown("combat", Ms2.Formats.Options.CombatOptions.CooldownReadyAlertKey, v, "off or 5..30", "off", s);
     }
 
     /// <summary>Whether a compact strip displays ticking cooldowns for skills bound on inactive quickslot pages

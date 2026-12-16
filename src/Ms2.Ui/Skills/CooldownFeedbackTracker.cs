@@ -131,7 +131,9 @@ public sealed class CooldownFeedbackTracker
         var c = ct?.Get(key);
         if (c != null && !c.IsCombo)
         {
-            float total = c.Total;
+            // SkillCooltimes.SetEnd (server SkillCooldown packet) sets Start == 0 so c.Total == End * 0.001f (raw uptime).
+            // Only trust c.Total when Start != 0; otherwise fall back to the skill's base cooldown.
+            float total = c.Start != 0 ? c.Total : (ResolveSkillForKey(key) is { } s ? levelCooldown(s.Id) ?? 0f : 0f);
             if (total > 0f) startedTotals[key] = total;
         }
         if (InactiveBarEnabled) RebuildOffBar();
@@ -167,7 +169,8 @@ public sealed class CooldownFeedbackTracker
         if (skill == null || !skill.Condition.UseCoolDownShowUI) return;
 
         float baseCool = levelCooldown(skill.Id) ?? 0f;
-        float effectiveCool = MathF.Max(baseCool, MathF.Max(startedTotal, c?.Total ?? 0f));
+        float trackedTotal = startedTotal > 0f ? startedTotal : (c != null && c.Start != 0 ? c.Total : 0f);
+        float effectiveCool = MathF.Max(baseCool, trackedTotal);
         if (effectiveCool + 1e-4f < ReadyThresholdSeconds) return;
 
         uint nowUi = uiTickMs();
@@ -267,7 +270,8 @@ public sealed class CooldownFeedbackTracker
                         changed = true;
                         continue;
                     }
-                    if (total > 0f && total != e.TotalSeconds) e.TotalSeconds = total;
+                    if (total > 0f && total != e.TotalSeconds && ct.Get(e.CooldownKey) is { Start: not 0 })
+                        e.TotalSeconds = total;
                     e.RemainSeconds = remain;
                     int dKey = DisplayKeyOf(remain);
                     if (dKey != e.DisplayKey)
@@ -333,7 +337,10 @@ public sealed class CooldownFeedbackTracker
                 if (activePageKeys.Contains(key) || !seenOffBarKeys.Add(key)) continue;
                 if (!ct.Remain(sid, ignoreCombo: true, nowServer, out float remain, out float total, out _) || remain <= 0f)
                     continue;
-                if (total <= 0f) total = levelCooldown(sid) ?? remain;
+                // Match SkillSlotState.CooldownDuration(): prefer skill's base cooldown; only use ct.Total when Start != 0
+                float baseTotal = levelCooldown(sid) ?? 0f;
+                float duration = baseTotal > 0f ? baseTotal
+                    : (ct.Get(key) is { Start: not 0 } && total > 0f ? total : remain);
                 int dKey = DisplayKeyOf(remain);
                 offBar.Add(new OffBarCooldownEntry
                 {
@@ -341,7 +348,7 @@ public sealed class CooldownFeedbackTracker
                     CooldownKey = key,
                     PageNumber = p + 1,
                     IconPath = sd.Icon ?? "",
-                    TotalSeconds = total > 0f ? total : remain,
+                    TotalSeconds = duration > 0f ? duration : remain,
                     RemainSeconds = remain,
                     DisplayKey = dKey,
                     DisplayText = FormatCooldown(remain, dKey),

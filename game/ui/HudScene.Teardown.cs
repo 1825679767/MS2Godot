@@ -84,5 +84,7 @@ public partial class HudScene
         cooldownFeedbackTracker?.Clear();
         cooltimesWired = null;
         bagCooldownWorld = null;
+        slotRefreshWorld = null;
+        slotRefreshStamp.Clear();
     }
 }

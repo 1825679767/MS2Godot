@@ -30,6 +30,8 @@ public class CooldownFeedbackTrackerTests
         + "<level value=\"1\" cooldown=\"20000\"/></skill>"
         + "<skill id=\"105\"><basic mainType=\"1\"><condition useCoolDownShowUI=\"0\"/><ui icon=\"./icon/105.png\"/></basic>"
         + "<level value=\"1\" cooldown=\"15000\"/></skill>"
+        + "<skill id=\"106\"><basic mainType=\"1\"><condition useCoolDownShowUI=\"1\"/><ui icon=\"./icon/106.png\"/></basic>"
+        + "<level value=\"1\" cooldown=\"2000\"/></skill>"
         + "</ms2>") }, (e, n, _) => e.Elements(n).ToList());
 
     static ServerKeyTable Pages(int currentPage, params (int Slot, int SkillId)[][] pageDefs)
@@ -113,6 +115,64 @@ public class CooldownFeedbackTrackerTests
         uiNow += CooldownFeedbackTracker.AlertDurationMs + 10;
         Assert.That(tracker.Tick(), Is.False);
         Assert.That(tracker.Alerts, Is.Empty);
+    }
+
+    [Test]
+    public void ServerSyncedCooldownWithZeroStartUsesSkillBaseDurationAndRespectsThreshold()
+    {
+        var table = SyntheticTable();
+        var cool = new SkillCooltimes(table.GetSkillData);
+        // Page 1 (active): skill 100; Page 2 (inactive): 2s skill 106 and 10s skill 103
+        var keys = Pages(0, new[] { (0, 100) }, new[] { (0, 106), (1, 103) });
+        uint serverNow = 500_000u, uiNow = 10_000u;
+        var sounds = new List<string>();
+        var tracker = new CooldownFeedbackTracker(
+            table.GetSkillData,
+            id => table.GetSkillData(id)?.GetLevelData(1)?.Cooldown,
+            id => "Skill" + id,
+            () => cool,
+            () => keys,
+            () => serverNow,
+            () => uiNow,
+            sounds.Add)
+        {
+            ReadyThresholdSeconds = 8,
+            InactiveBarEnabled = true,
+        };
+        cool.Started += tracker.OnCooldownStarted;
+        cool.Ended += tracker.OnCooldownEnded;
+
+        // Server SkillCooldown packet uses SetEnd(key, end, now) with Start == 0 -> c.Total == End * 0.001f (~502s)
+        ulong key106 = table.GetSkillData(106).CooldownKey;
+        ulong key103 = table.GetSkillData(103).CooldownKey;
+        cool.SetEnd(key106, serverNow + 2000u, serverNow);
+        cool.SetEnd(key103, serverNow + 10000u, serverNow);
+
+        // Off-bar entries must use the skill's base cooldown (2s / 10s), NOT raw End * 0.001f (~502s / 510s)
+        Assert.That(tracker.OffBarCount, Is.EqualTo(2));
+        Assert.That(tracker.OffBarAt(0).SkillId, Is.EqualTo(106u));
+        Assert.That(tracker.OffBarAt(0).TotalSeconds, Is.EqualTo(2f).Within(0.01f), "RebuildOffBar must not use Start==0 End*0.001f");
+        Assert.That(tracker.OffBarAt(1).SkillId, Is.EqualTo(103u));
+        Assert.That(tracker.OffBarAt(1).TotalSeconds, Is.EqualTo(10f).Within(0.01f));
+
+        // Tick must not overwrite TotalSeconds with Start==0 End*0.001f either
+        serverNow += 500u; uiNow += 500u;
+        tracker.Tick();
+        Assert.That(tracker.OffBarAt(0).TotalSeconds, Is.EqualTo(2f).Within(0.01f), "Tick must keep skill base duration");
+        Assert.That(tracker.OffBarAt(1).TotalSeconds, Is.EqualTo(10f).Within(0.01f));
+
+        // 2s skill ending must NOT bypass the 8s+ threshold even though c.Total == 502f
+        serverNow += 1600u; uiNow += 1600u;
+        cool.Update(serverNow);
+        Assert.That(tracker.Alerts, Is.Empty, "2s server-synced cooldown must not fire at 8s+ threshold");
+        Assert.That(sounds, Is.Empty);
+
+        // 10s server-synced skill ending SHOULD still fire at 8s+ threshold
+        serverNow += 8500u; uiNow += 8500u;
+        cool.Update(serverNow);
+        Assert.That(tracker.Alerts.Count, Is.EqualTo(1));
+        Assert.That(tracker.Alerts[0].SkillId, Is.EqualTo(103u));
+        Assert.That(sounds.Count, Is.EqualTo(1));
     }
 
     [Test]

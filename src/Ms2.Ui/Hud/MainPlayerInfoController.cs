@@ -39,6 +39,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
     /// there is no separate load-init hook to move it to. Also unlike the client, which writes m_nEP only while m_playerInfo
     /// exists and skips a setEP when both values are unchanged, this is updated on every EP event (the model notifies only on a change).</summary>
     long prevEp;
+    bool prevHpZero;
 
     /// <summary>DAT_1439f8cd0: the adventure level bar's height, the second bottom bar (feature 0xbd).</summary>
     public int AdventureBarHeight = 21;
@@ -78,6 +79,7 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
         if (Model.ServerKeys is { Loaded: true } t) ShortkeyPage = t.CurrentPage + 1;   // SetShortkeyPageNumber(m_nQuickSlotPage + 1)
         Host.Invoke("setShortkeyPageNumber", ShortkeyPage);
         prevEp = Pc.EpCur;
+        prevHpZero = Pc.HpCur <= 0;
     }
 
     /// <summary>SetGamepadEnabled's call (gameoptionstruct.cpp:2594-2595): the slot mode follows the pad switch; nothing before the load (m_30 is null).</summary>
@@ -443,9 +445,18 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
             case StatusEvent.Level: Host.Invoke(pi, "setLevel", (uint)Pc.Level); break;
             case StatusEvent.Riding: OnRiding(Pc.Riding); break;
         }
-        // :717-763; an HP change refreshes only while the own buffs' spConsumeChangeHpRate is not nearly 0 (vfunc_oa0_3, :733)
+        bool hpZeroFlip = false;
+        if (e is StatusEvent.Hp)
+        {
+            bool zero = Pc.HpCur <= 0;
+            hpZeroFlip = zero != prevHpZero;
+            prevHpZero = zero;
+        }
+        // :717-763; an HP change refreshes only while the own buffs' spConsumeChangeHpRate is not nearly 0 (vfunc_oa0_3, :733);
+        // deliberate improvement: also refresh on an HP 0 <-> >0 flip so death/revive updates slots on the next frame
+        // even when no SP/buff/revival-penalty packet accompanies it.
         if (e is StatusEvent.Sp or StatusEvent.Ep or StatusEvent.Level
-            || (e is StatusEvent.Hp && Model.HasLocalPlayer && MathF.Abs(OwnBuffs?.SpConsumeChangeHpRate ?? 0f) > 1e-6f))
+            || (e is StatusEvent.Hp && (hpZeroFlip || (Model.HasLocalPlayer && MathF.Abs(OwnBuffs?.SpConsumeChangeHpRate ?? 0f) > 1e-6f))))
             QueueSlotRefresh(RefreshGray);
     }
 
@@ -493,6 +504,16 @@ public sealed class MainPlayerInfoController : UiController, Skills.IBuffStrip, 
 
     /// <summary>The AS object quick slot <paramref name="i"/> was bound with; null = not bound.</summary>
     public object SlotObject(int i) => i >= 0 && i < SlotCount ? slotObjects[i] : null;
+
+    /// <summary>25-bit mask of quick slots whose Flash display object is currently effectively visible (0 B).</summary>
+    public uint VisibleSlotMask()
+    {
+        uint mask = 0;
+        for (int i = 0; i < SlotCount; i++)
+            if (slotObjects[i] is Ms2.Avm2.Flash.AsDisplayObject d && d.EffectivelyVisible)
+                mask |= 1u << i;
+        return mask;
+    }
 
     /// <summary>CInputKeyHandler::FUN_14116d7a0(0xf), <see cref="InputBlock"/>.</summary>
     public Func<bool> InputBlocked = () => InputBlock.Active;

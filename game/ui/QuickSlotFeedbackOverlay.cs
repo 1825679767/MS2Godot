@@ -7,13 +7,17 @@ using Ms2.Ui.Skills;
 namespace Ms2Godot.Ui;
 
 /// <summary>
-/// Lightweight, non-interactive HUD overlay drawn right over <c>uimainplayerinfo</c> for opt-in Combat quickslot
-/// feedback options (P8 distinct unusable-slot cues, P15 cooldown-ready icon pulse and inactive hotbar page cooldown
-/// strip). Completely dormant (<c>Visible = false</c>, <c>SetProcess(false)</c>, 0 B/frame) while every option it
-/// renders is off (the default, matching the original client).
+/// Lightweight, non-interactive HUD overlay attached directly to <c>uimainplayerinfo</c>'s <see cref="MovieDialog"/>
+/// (inheriting <c>CommonDepth.BuiltinDialog</c> z-order so higher-layer dialogs always draw above it) for opt-in Combat
+/// quickslot feedback options (P8 distinct unusable-slot cues, P15 cooldown-ready icon pulse and inactive hotbar page
+/// cooldown strip). Completely dormant (<c>Visible = false</c>, <c>SetProcess(false)</c>, 0 B/frame) while every option
+/// it renders is off (the default, matching the original client).
 /// </summary>
-public sealed partial class QuickSlotFeedbackOverlay : Control
+public sealed partial class QuickSlotFeedbackOverlay : Node2D
 {
+    /// <summary>Horizontal spacing and caption width (stage px at 1x) for simultaneous ready alerts so captions never overlap.</summary>
+    public const float ReadyAlertStepX = 104f;
+    public const float ReadyAlertLabelWidth = 96f;
     static readonly Color SpFill = new(0.14f, 0.48f, 1.00f, 0.34f);
     static readonly Color SpBorder = new(0.38f, 0.74f, 1.00f, 0.90f);
     static readonly Color SpTagText = new(0.68f, 0.90f, 1.00f, 1.00f);
@@ -60,6 +64,8 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     float lastScale = -1f;
     Vector2 lastOrigin = new(float.NaN, float.NaN);
     bool lastExpand;
+    bool lastSkillMinimize, lastCommonMinimize;
+    uint lastSlotVisMask;
     int lastSlotMode = -1;
     bool lastMovieShown;
     bool anyCueVisible;
@@ -93,8 +99,6 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         this.tracker = tracker;
         this.assets = assets;
         Name = "QuickSlotFeedbackOverlay";
-        MouseFilter = MouseFilterEnum.Ignore;
-        SetAnchorsPreset(LayoutPreset.FullRect);
     }
 
     public override void _EnterTree()
@@ -162,7 +166,7 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
 
         var view = movie.View;
         float scale = view.StageScale;
-        Vector2 origin = view.GlobalPosition;
+        Vector2 origin = view.Position;
         var entity = movie.Host?.Entity as AsDisplayObject;
         double ex = entity?.x ?? 0, ey = entity?.y ?? 0;
         var slotClip = cachedSlotClip ??= movie.Host?.Child("m_slot") as AsDisplayObject;
@@ -172,10 +176,15 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         int ver = controller.SlotReasonsVersion;
         int tVer = tracker?.VisualVersion ?? 0;
         bool expand = controller.SlotExpand;
+        bool skillMin = controller.SkillMinimize;
+        bool commonMin = controller.CommonMinimize;
+        uint visMask = cuesOn ? controller.VisibleSlotMask() : 0u;
         int mode = controller.SlotMode;
 
         bool layoutDirty = shown != lastMovieShown || scale != lastScale || origin != lastOrigin
             || expand != lastExpand || mode != lastSlotMode
+            || skillMin != lastSkillMinimize || commonMin != lastCommonMinimize
+            || (cuesOn && visMask != lastSlotVisMask)
             || ex != lastEntityX || ey != lastEntityY
             || sx != lastSlotX || sy != lastSlotY
             || sw != lastStageW || sh != lastStageH;
@@ -189,6 +198,9 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
         lastScale = scale;
         lastOrigin = origin;
         lastExpand = expand;
+        lastSkillMinimize = skillMin;
+        lastCommonMinimize = commonMin;
+        lastSlotVisMask = visMask;
         lastSlotMode = mode;
         lastEntityX = ex;
         lastEntityY = ey;
@@ -369,7 +381,8 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
     {
         uint nowUi = (uint)Time.GetTicksMsec();
         float baseSize = 42f * scale;
-        float stepX = 56f * scale;
+        float stepX = ReadyAlertStepX * scale;
+        float labelW = ReadyAlertLabelWidth * scale;
         float startX = centerX - (count - 1) * stepX * 0.5f;
         int nameFont = Mathf.Max(9, Mathf.RoundToInt(10.5f * scale));
 
@@ -403,8 +416,7 @@ public sealed partial class QuickSlotFeedbackOverlay : Control
 
             if (uiFont != null && !string.IsNullOrEmpty(a.SkillName))
             {
-                var labelPos = new Vector2(cx - 56f * scale, r.Position.Y + r.Size.Y + 13f * scale);
-                float labelW = 112f * scale;
+                var labelPos = new Vector2(cx - labelW * 0.5f, r.Position.Y + r.Size.Y + 13f * scale);
                 var shadowCol = new Color(0f, 0f, 0f, 0.90f * alpha);
                 var fgCol = new Color(ReadyText.R, ReadyText.G, ReadyText.B, alpha);
                 DrawString(uiFont, labelPos + new Vector2(1f, 1f), a.SkillName, HorizontalAlignment.Center, labelW, nameFont, shadowCol);

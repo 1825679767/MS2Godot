@@ -2267,7 +2267,7 @@ public partial class HudScene : Node, IUiStageHost
         minimapOpened = false;
         unwatchMinimapTriggers?.Invoke();           // the trigger marks go with the minimap
         unwatchMinimapTriggers = null;
-        slotField = null; slotFieldId = null; slotRefreshWorld = null;       // the quick slots' field facts (FieldData of the field)
+        slotField = null; slotFieldId = null; slotRefreshWorld = null; slotRefreshStamp.Clear();       // the quick slots' field facts (FieldData of the field)
         communityFieldId = null;
         if (questGuideSide != null)
         {
@@ -4606,7 +4606,7 @@ public partial class HudScene : Node, IUiStageHost
             InactiveBarEnabled = Settings.InactiveBarCooldowns,
         };
         quickSlotFeedbackOverlay = new QuickSlotFeedbackOverlay(playerInfo, playerInfoMovie, cooldownFeedbackTracker, assets);
-        ui.AddChild(quickSlotFeedbackOverlay);
+        playerInfoMovie.AddChild(quickSlotFeedbackOverlay);
         WatchQuickSlotState();
         var expBarCtrl = new Ms2.Ui.Hud.ExpBarController { ShowPoint = GameOptions.Current.StatusOption.DisplayExpValue };
         ui.AddChild(expBarMovie = new MovieDialog(assets, expBarCtrl, hudModel, window));
@@ -5976,22 +5976,23 @@ public partial class HudScene : Node, IUiStageHost
     object slotJobsBook;
     Ms2.Ui.Hud.MainPlayerInfoController playerInfo;
     Ms2.Ui.Skills.SlotWorld slotRefreshWorld;
-    int? slotRefreshWorldFieldId;
+    Ms2.Ui.Skills.SlotWorldStamp slotRefreshStamp;
     long quickSlotRefreshCount;
     double quickSlotRefreshUsTotal, quickSlotRefreshMaxUs;
 
-    /// <summary>Cached <see cref="Ms2.Ui.Skills.SlotWorld"/> for quickslot refreshes: built once per field/hands/book
-    /// change and updated in-place for mutable stats so flushing on every dirty frame allocates 0 B.</summary>
+    /// <summary>Cached <see cref="Ms2.Ui.Skills.SlotWorld"/> for quickslot refreshes: built once per field/book/job/worn
+    /// change (<see cref="Ms2.Ui.Skills.SlotWorldStamp"/>) and updated in-place for mutable stats so flushing on every
+    /// dirty frame allocates 0 B.</summary>
     Ms2.Ui.Skills.SlotWorld RefreshSlotWorld()
     {
         var live = Ms2Godot.Net.LiveSession.Instance;
         var jobs = EnsureSlotJobs();
         int? fieldId = live?.FieldId;
-        if (slotRefreshWorld == null || !ReferenceEquals(slotRefreshWorld.Jobs, jobs)
-            || slotRefreshWorldFieldId != fieldId || slotField == null)
+        var worn = (live != null ? live.Me : OfflineMe())?.Equips;
+        if (slotRefreshStamp.Take(live?.SkillBook, hudModel.Player.SubJob, fieldId, worn)
+            | slotRefreshWorld == null | !ReferenceEquals(slotRefreshWorld.Jobs, jobs) | slotField == null)
         {
             slotRefreshWorld = QuickSlotWorld();
-            slotRefreshWorldFieldId = fieldId;
             return slotRefreshWorld;
         }
         var p = hudModel.Player;
@@ -6008,6 +6009,7 @@ public partial class HudScene : Node, IUiStageHost
         slotRefreshWorld.SkillSetActive = hudModel.SkillSets.Current != null;
         slotRefreshWorld.GmLevel = ChatLog?.GmLevel() ?? 0;
         slotRefreshWorld.BuffSkillMask = ownBuffs?.SkillUseDisableMask ?? 0;
+        Ms2.Ui.Skills.SkillCast.OwnDead(slotRefreshWorld, live?.Me);
         SetSlotWorldRide(slotRefreshWorld);
         SlotWorldLive(slotRefreshWorld, live);
         return slotRefreshWorld;
@@ -6362,6 +6364,7 @@ public partial class HudScene : Node, IUiStageHost
             CanUseItem = live?.CanUseOwnItem,
         };
         SetSlotWorldRide(world);
+        Ms2.Ui.Skills.SkillCast.OwnDead(world, live?.Me);
         slotConstants ??= Ms2.Ui.FeatureElements.Constants(assets.Packs);
         world.SummonRideSkill = slotConstants.Int("SummonRideSkillID", world.SummonRideSkill);
         world.GlideItemSkill = slotConstants.Int("GlideItemSkillID", world.GlideItemSkill);
