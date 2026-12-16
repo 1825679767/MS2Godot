@@ -257,8 +257,11 @@ public partial class GameFlow : Node
 
     // ---- transitions -------------------------------------------------------------------------------------------
 
+    int transitionGen;
+
     public void Go(State next)
     {
+        int gen = ++transitionGen;
         GD.Print($"flow: {Current} -> {next}");
         if (next != State.Loading) AbandonLoading();
         if (Current == State.Game && next != State.Game)
@@ -282,14 +285,14 @@ public partial class GameFlow : Node
                 break;
             case State.Lobby:
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
-                if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login);
-                else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene);
+                if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login, gen);
+                else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene, gen);
                 else Change(LobbyScene);
                 break;
             case State.Create:
             {
                 int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
-                if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob);
+                if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob, gen);
                 else CharacterCreateScene.Enter(GetTree(), scriptedJob);
                 break;
             }
@@ -356,15 +359,15 @@ public partial class GameFlow : Node
     }
 
     /// <summary>From the login screen: its background is kept for the select scene to crossfade from (CharacterListScene.EnterFrom).</summary>
-    async void EnterLobbyFrom(Ui.LoginScene login)
+    async void EnterLobbyFrom(Ui.LoginScene login, int gen)
     {
         var backdrop = await login.CaptureBackdrop();
-        if (Current != State.Lobby) return;
+        if (gen != transitionGen || Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
         Ui.CharacterListScene.EnterFrom = backdrop;
         Change(LobbyScene);
     }
 
-    async void EnterLobbyFromScene(Node fromScene)
+    async void EnterLobbyFromScene(Node fromScene, int gen)
     {
         ImageTexture tex = null;
         if (World.FieldContents.CoverUp && DisplayServer.WindowCanDraw())
@@ -377,15 +380,15 @@ public partial class GameFlow : Node
             var img = await Ui.CharacterListScene.CaptureField(this);
             if (img != null) tex = ImageTexture.CreateFromImage(img);
         }
-        if (Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
+        if (gen != transitionGen || Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
         Ui.CharacterListScene.EnterFrom = tex;
         Change(LobbyScene);
     }
 
-    async void EnterCreateFromScene(Node fromScene, int startJob)
+    async void EnterCreateFromScene(Node fromScene, int startJob, int gen)
     {
         var img = await Ui.CharacterListScene.CaptureField(this);
-        if (Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
+        if (gen != transitionGen || Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
         CharacterCreateScene.EnterFrom = img != null ? ImageTexture.CreateFromImage(img) : null;
         CharacterCreateScene.Enter(GetTree(), startJob);
     }

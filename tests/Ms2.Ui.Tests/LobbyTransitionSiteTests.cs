@@ -56,13 +56,16 @@ public class LobbyTransitionSiteTests
     {
         var flow = File.ReadAllText(Path.Combine(GameDir(), "flow", "GameFlow.cs"));
         var go = Block(flow, "public void Go(State next)");
+        Assert.That(go, Does.Contain("int gen = ++transitionGen;"), "GameFlow.Go must bump transitionGen to guard async scene captures");
         Assert.That(go, Does.Contain("EnterLobbyFromScene("), "Game -> Lobby and Create -> Lobby must capture a crossfade frame");
         Assert.That(go, Does.Contain("EnterCreateFromScene("), "Lobby -> Create must capture a crossfade frame");
 
+        var enterFromLogin = Block(flow, "async void EnterLobbyFrom(");
+        Assert.That(enterFromLogin, Does.Contain("gen != transitionGen"), "EnterLobbyFrom must check transitionGen after await");
         var enterLobby = Block(flow, "async void EnterLobbyFromScene(");
-        Assert.That(enterLobby, Does.Contain("Ui.CharacterListScene.EnterFrom = tex;").And.Contain("CaptureField(this)"));
+        Assert.That(enterLobby, Does.Contain("Ui.CharacterListScene.EnterFrom = tex;").And.Contain("CaptureField(this)").And.Contain("gen != transitionGen"));
         var enterCreate = Block(flow, "async void EnterCreateFromScene(");
-        Assert.That(enterCreate, Does.Contain("CharacterCreateScene.EnterFrom =").And.Contain("CaptureField(this)"));
+        Assert.That(enterCreate, Does.Contain("CharacterCreateScene.EnterFrom =").And.Contain("CaptureField(this)").And.Contain("gen != transitionGen"));
 
         var create = File.ReadAllText(Path.Combine(GameDir(), "ui", "create", "CharacterCreateScene.cs"));
         Assert.That(create, Does.Contain("public static ImageTexture EnterFrom;"));
