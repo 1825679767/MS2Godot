@@ -97,17 +97,28 @@ CROSSGEN2 = {
     "linux": ["crossgen2", "libjitinterface_x64.so", "libclrjit_*_x64.so"],
     "windows": ["crossgen2.exe", "jitinterface_x64.dll", "clrjit_*_x64.dll", "Microsoft.DiaSymReader.Native.amd64.dll"],
 }
+# Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
+SHIPPED_FONTS = {"fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
+# Original project startup branding images (rendered from game/branding/src/*.svg, matching game/icon.svg; no game
+# assets); allowed inside MS2Godot.pck for these exact paths even though .png is in GAME_EXT
+SHIPPED_BRANDING = {
+    "branding/ms2-cover.png",
+    "branding/ms2-cover-nocube.png",
+    "branding/ms2-cube-left-m.png",
+    "branding/ms2-cube-right-s.png",
+    "branding/ms2-cube-top-2.png",
+}
 # the Godot pack: the project's scenes, scripts (their paths only: dotnet/include_scripts_content=false), shaders and
 # settings, and the files Godot writes for them
 PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin",
        ".godot/exported/*/export-*.scn", ".godot/exported/*/export-*.res",
        ".godot/imported/icon.svg-*.ctex",
+       *[f".godot/imported/{os.path.basename(p)}-*.ctex" for p in sorted(SHIPPED_BRANDING)],
        "*.tscn.remap", "*.tres.remap", "*.cs", "*.uid", "*.gdshader", "*.gdshaderinc", "*.gdshader.remap",
        "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "icon.svg.import", "default_bus_layout.tres",
-       "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"]
-
-# Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
-SHIPPED_FONTS = {"fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
+       "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt",
+       *sorted(SHIPPED_BRANDING),
+       *[f"{p}.import" for p in sorted(SHIPPED_BRANDING)]]
 # SIL OFL 1.1 Condition 2: a release package shipping Fira Sans Regular carries its copyright notice and full OFL 1.1 text
 # in THIRD-PARTY-NOTICES.txt; compared with whitespace folded
 OFL_NOTICE = ["Digitized data copyright 2012-2018: The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.",
@@ -265,7 +276,7 @@ def match(name, pats):
     return any(fnmatch.fnmatchcase(name, p) for p in pats)
 
 
-def game_like(path, head):
+def game_like(path, head, allow_ext=()):
     """Why a file looks like a game file or generated UI code, else None."""
     low = path.lower()
     base = low.rsplit("/", 1)[-1]
@@ -277,7 +288,7 @@ def game_like(path, head):
     if "generated" in parts[:-1]:
         return "in a generated/ folder (generated UI code)"
     for ext in GAME_EXT:
-        if low.endswith(ext):
+        if ext not in allow_ext and low.endswith(ext):
             return f"a {ext} file (game data or derived from it)"
     if match(path.rsplit("/", 1)[-1], GAME_NAMES) or match(base, [n.lower() for n in GAME_NAMES]):
         return "named like a game pack or the compiled UI code"
@@ -420,7 +431,12 @@ def check_pck(e, tracked):
         where = f"{e.path}:{name}"
         if name == "fonts/FiraSans-Regular.ttf":
             has_font = True
-        why = None if name in SHIPPED_FONTS else game_like(name, head)
+        if name in SHIPPED_FONTS:
+            why = None
+        elif name in SHIPPED_BRANDING:
+            why = game_like(name, head, allow_ext=(".png",))
+        else:
+            why = game_like(name, head)
         if why:
             bad.append(f"{where}: {why}")
         elif match(name, DEV_SCENES):

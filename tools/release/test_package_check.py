@@ -351,6 +351,57 @@ class PackageCheckTest(unittest.TestCase):
         bad_fd = self.run_check(export(os.path.join(self.root, "fd"), pck_files={**font_pck, ".godot/imported/FiraSans-Regular.ttf-deadbeef.fontdata": b"RSRC"}))
         self.assert_fails(bad_fd, ".godot/imported/FiraSans-Regular.ttf-deadbeef.fontdata: not on the pack allow-list")
 
+    def test_shipped_branding_images_in_pack(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\0" * 56
+        names = (
+            "ms2-cover.png",
+            "ms2-cover-nocube.png",
+            "ms2-cube-left-m.png",
+            "ms2-cube-right-s.png",
+            "ms2-cube-top-2.png",
+        )
+        branding_pck = {**GOOD_PCK}
+        tracked = {"scripts/Main.cs", "scenes/main.tscn"}
+        for n in names:
+            branding_pck[f"branding/{n}"] = png
+            branding_pck[f"branding/{n}.import"] = b"[remap]\nimporter=\"texture\"\n"
+            branding_pck[f".godot/imported/{n}-0123456789abcdef.ctex"] = b"GST2\0\0\0\0"
+            tracked.add(f"branding/{n}")
+        for platform in ("linux", "windows"):
+            self.assertEqual([], self.run_check(export(os.path.join(self.root, f"ok_{platform}"), platform,
+                                                       pck_files=branding_pck), platform, tracked=tracked))
+        # --repo still enforces that every branding entry comes from a tracked game/ file
+        bad_untracked = self.run_check(export(os.path.join(self.root, "untracked"), pck_files=branding_pck),
+                                       tracked=tracked - {"branding/ms2-cover.png"})
+        self.assert_fails(bad_untracked, "branding/ms2-cover.png: not a file tracked in game/")
+        self.assert_fails(bad_untracked, "branding/ms2-cover.png.import: not a file tracked in game/")
+        # a sixth png under branding/ (and its .import / .ctex) must still fail
+        bad_sixth = self.run_check(export(os.path.join(self.root, "sixth"), pck_files={
+            **branding_pck,
+            "branding/other.png": png,
+            "branding/other.png.import": b"[remap]\n",
+            ".godot/imported/other.png-0123456789abcdef.ctex": b"GST2\0\0\0\0",
+        }))
+        self.assert_fails(bad_sixth, "branding/other.png: a .png file")
+        self.assert_fails(bad_sixth, "branding/other.png.import: not on the pack allow-list")
+        self.assert_fails(bad_sixth, ".godot/imported/other.png-0123456789abcdef.ctex: not on the pack allow-list")
+        # a game-shaped png elsewhere still fails
+        bad_elsewhere = self.run_check(export(os.path.join(self.root, "elsewhere"),
+                                              pck_files={**GOOD_PCK, "ui/portrait.png": png}))
+        self.assert_fails(bad_elsewhere, "ui/portrait.png: a .png file")
+        # game magic hidden behind an allow-listed branding path still fails
+        bad_magic = self.run_check(export(os.path.join(self.root, "magic"),
+                                          pck_files={**GOOD_PCK, "branding/ms2-cover.png": b"DDS " + b"\0" * 60}))
+        self.assert_fails(bad_magic, "branding/ms2-cover.png: starts like a game file")
+        # source SVGs under branding/src/ must not enter the pack
+        bad_src = self.run_check(export(os.path.join(self.root, "src"),
+                                        pck_files={**GOOD_PCK, "branding/src/ms2-cover.svg": b"<svg/>"}))
+        self.assert_fails(bad_src, "branding/src/ms2-cover.svg: not on the pack allow-list")
+        # loose branding png outside the pack still fails
+        bad_loose = self.run_check(export(os.path.join(self.root, "loose"),
+                                          extra={"branding/ms2-cover.png": png}))
+        self.assert_fails(bad_loose, "branding/ms2-cover.png: a .png file")
+
     def test_archives(self):
         src = export(os.path.join(self.root, "src"), "linux", package=True)
         tar = os.path.join(self.root, "p.tar.xz")
