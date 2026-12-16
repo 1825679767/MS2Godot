@@ -82,7 +82,7 @@ public partial class HudScene : Node, IUiStageHost
     long partyMenuShot;                     // --uigen-party-menu ID: the party slot menu of that member
     string hoverShot;                       // --uigen-hover MOVIE:a.b.c (or MOVIE:@x,y): the pointer on that child of a hosted movie, or at that point (its tooltip shows)
     int msgboxShot = -1;                    // --uigen-msgbox KIND: 1 the exit box (Esc, Exit Game); with --uigen-options, 2 the reset box, 3 the unsaved changes box
-    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles; 5 zooms it out by the wheel
+    int worldMapShot = -1;                  // --worldmap STEP: the shot opens the world map (M); 1 searches "Henesys", 2 clicks the result; 3 and 4 close it (3 by the key, 4 by its close button) after hovering a tile and the air taxi icon, three open/hover/close cycles; 5 zooms it out by the wheel to its smallest scale, 6 halfway, 7 to the smallest then presses the locate button
     int sysmenuShot = -1;                   // --uigen-sysmenu STATE: the shot opens the system menu with Esc; 1 shows the channel combo, 2 opens its list
     string openShot;                        // --uigen-open inventory|myinfo|levelupguide|gamedictionary[:tab:text]|achieve|chatscroll|meratmarket|famepoint|chapterbook:ID[:prologue]|changejob|randomcoupon: the shot opens that window, as I, P or Y does
     string guideShot;                       // --uigen-guide summary:TEXTID|tip:TEXTID|tutorial:TEXTID: the guide pane shows that text
@@ -3677,6 +3677,8 @@ public partial class HudScene : Node, IUiStageHost
             WireWorldMapDungeons(worldMapSide);
             // CFieldMetaTable's guaranteed spawns (LegionBattle) and GetServerTime for a boss's next spawn time
             worldMapSide.SpawnGuarantee = npc => Ms2Godot.Net.LiveSession.Instance?.SpawnGuarantees.Find(npc);
+            // CQuestManager IsQuestRewarded for the quest tiles (the sky fortress shows once its quest is rewarded); offline none is
+            worldMapSide.QuestRewarded = Ms2.Ui.Hud.WorldMapController.QuestRewardedIn(() => Ms2Godot.Net.LiveSession.Instance?.Quests);
             worldMapSide.ServerUnixTime = () => Ms2Godot.Net.LiveSession.Instance?.ServerTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             // CGameOption etc displayEpicQuest / displayWorldQuestV2 / displayRepeatQuest: the quest log's settings
             worldMapSide.QuestDisplayOptions = () => questLogSide is { } q ? (q.DisplayEpic, q.DisplayWorld, q.DisplayRepeat) : (true, true, true);
@@ -7361,7 +7363,7 @@ public partial class HudScene : Node, IUiStageHost
         if (worldMapShot is 1 or 2 && frames == 240) worldMapSide?.SetPendingSearch("Henesys");
         if (worldMapShot == 2 && frames == 260) worldMapSide?.OnCallback("onClickSearchInfo", new object[] { 2000076u });
         if (worldMapShot is 3 or 4 && frames >= 200) MapTipCycles(frames - 200, worldMapShot == 4);
-        if (worldMapShot == 5 && frames is 240 or 250) WorldMapZoomOut(frames == 240);
+        if (worldMapShot is >= 5 and <= 7 && frames >= 240 && frames <= 280) WorldMapZoomOut(frames - 240);
         if (windowShot != null)
             foreach (var w in windowShot)
                 if (frames == w[3]) global::Ms2Godot.ScreenMode.ApplyRequest(new Ms2.Formats.Options.WindowRequest(w[0] == 1, false, w[1], w[2]));
@@ -7471,16 +7473,24 @@ public partial class HudScene : Node, IUiStageHost
         if (!TryHover(parts[0], parts[1])) GD.PushWarning("hover: no hit on " + spec);
     }
 
-    /// <summary>The --worldmap 5 shot's zoomed-out map: the pointer onto the map, then the wheel down (handleScroll's
-    /// zoomout).</summary>
-    void WorldMapZoomOut(bool pointer)
+    /// <summary>The --worldmap 5/6/7 shots' zoomed-out map, frame <paramref name="f"/> from 240: the pointer onto the map,
+    /// then one wheel notch down (a zoom step) every other frame, all the steps (5, 7) or half (6); 7 then presses the
+    /// locate button.</summary>
+    void WorldMapZoomOut(int f)
     {
         MovieDialog movie = null;
         foreach (var m in FindMovies(GetTree().Root))
             if (m.Host.Id == "uiworldmapdialog") { movie = m; break; }
-        if (movie == null) GD.PushWarning("worldmap: not open for the zoom-out");
-        else if (pointer) movie.Player.MouseMove(640, 380);
-        else movie.Player.Wheel(-3);
+        if (movie == null) { if (f == 0) GD.PushWarning("worldmap: not open for the zoom-out"); return; }
+        int notches = worldMapShot == 6 ? WorldMapZoom.Steps / 2 : WorldMapZoom.Steps;
+        if (f == 0) movie.Player.MouseMove(640, 380);
+        else if (f % 2 == 0 && f / 2 <= notches) movie.Player.Wheel(-3);
+        else if (worldMapShot == 7 && f == 40 && worldMapSide?.LocateButton is { } b)
+        {
+            var r = b.GetBounds(null);
+            movie.Player.Click(r.X + r.W / 2, r.Y + r.H / 2);
+        }
+        if (f == 40) GD.Print($"worldmap: zoom step {worldMapSide?.Zoom?.Step} scale {worldMapSide?.Zoom?.Scale:0.####} at {worldMapSide?.Zoom?.X:0.#},{worldMapSide?.Zoom?.Y:0.#}");
     }
 
     /// <summary>The named descendant of the hosted movie with that id, the pointer at the first point of its art the movie's

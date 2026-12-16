@@ -1,0 +1,331 @@
+using System.Reflection;
+using Godot;
+using Ms2.Avm2;
+using Ms2.Avm2.Flash;
+using Ms2.Ui.Hud;
+using Ms2Godot.Ui;
+
+namespace Ms2Godot.Tests;
+
+/// <summary>
+/// Check scene (res://tests/world_map_zoom.tscn): the world map's smooth zoom in the running HUD (offline). Opens the
+/// map, steps from the open scale (the movie's zoom) to the smallest (its zoomout) and back one step at a time, each
+/// step on that scale's layers with the view inside its bounds; the locate button brings the view of the field back
+/// from a scale between; a click on the field's hit area selects it at the smallest, a middle and the open scale; the
+/// close and a repeat open start on the open scale again with the zoom on the new movie (a step moves its layers); on the
+/// sky fortress's world with tracing on, at the smallest, a middle and the open scale, every drawn frame (checked at the
+/// renderer's pre-draw) has the layers on this scale's offset inside its bounds, every mask on the view rectangle and the
+/// fortress on its traced point inside the view. Quits with 0 when all hold, else 1.
+/// </summary>
+public partial class WorldMapZoomCheck : Node
+{
+    public override void _Ready()
+    {
+        GetTree().Root.Size = new Vector2I(1280, 720);   // a headless window is 64x64
+        GetTree().Root.CallDeferred(Node.MethodName.AddChild, new WorldMapZoomDriver());
+        GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://ui/hud.tscn");
+    }
+}
+
+/// <summary>The check's driver, at the tree root so it outlives the scene change to the HUD.</summary>
+public partial class WorldMapZoomDriver : Node
+{
+    const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    HudScene hud;
+    WorldMapController map;
+    int stage, wait, step, clicks;
+    double openX, openY;
+    Rect2 openHit;
+    uint field;
+    readonly System.Collections.Generic.List<string> bad = new();
+    static readonly int[] TraceSteps = { 0, WorldMapZoom.Steps / 2, WorldMapZoom.Steps };
+    int traceAt, drawn, badMask, badPoint, fortressMoves, clamped;
+    // the fortress's on-screen centre over a trace step: all frames, and the frames whose traced point is inside the pan bound
+    double minCx, maxCx, minCy, maxCy, minFreeCx, maxFreeCx, minFreeCy, maxFreeCy;
+    double lastFortressX, lastFortressY;
+    // after each step's trace the fortress is put on the 3x3 corners and middles of the box it flies in (MoveableTile.needTurn
+    // turns it back inside [w/4, 3w/4] x [h/4, 3h/4]), so the trace reaches moveCanvas's pan bound wherever the random start was
+    int sweepAt = -1, pointsAtBound, clampedAtPlace;
+    ulong placedMs;
+    AsDisplayObject fortress;
+    readonly ulong startMs = Time.GetTicksMsec();
+    ulong traceStartMs;
+
+    /// <summary>A run on a display draws every frame, so FramePreDraw checks what each drawn frame shows; a headless run draws
+    /// nothing and the driver calls the check itself once per frame, after the HUD and the movie (its process priority).</summary>
+    static readonly bool Drawn = DisplayServer.GetName() != "headless";
+
+    public WorldMapZoomDriver() { ProcessPriority = int.MaxValue; }   // after HudScene._Process and As3View._Process
+
+    static object Get(object o, string name) => o?.GetType().GetField(name, Private)?.GetValue(o);
+    void Toggle() => hud.GetType().GetMethod("ToggleWorldMap", Private)!.Invoke(hud, null);
+
+    void Finish(bool ok, string what)
+    {
+        if (fortress != null) { if (Drawn) RenderingServer.FramePreDraw -= PreDraw; fortress = null; }
+        if (bad.Count > 0) { ok = false; what += "; " + string.Join("; ", bad); }
+        GD.Print("world map zoom: " + (ok ? "ok " : "FAIL ") + what);
+        GetTree().Quit(ok ? 0 : 1);
+        SetProcess(false);
+    }
+
+    WorldMapZoomView Zoom => map.Zoom;
+    Ms2.Ui.UiHost Host => map.Host;
+
+    // the layers on the zoom's scale and offset, the offset inside the scale's bounds
+    void CheckView(string when)
+    {
+        var z = Zoom;
+        double s = z.Scale, x = z.X, y = z.Y;
+        if (System.Math.Abs(s - WorldMapZoom.ScaleAt(z.Step)) > 1e-9) bad.Add($"{when}: scale {s} off step {z.Step}");
+        foreach (var name in new[] { "m_worldmap", "m_shadow", "m_iconmap", "m_cloud" })
+            if (Host.Get(Host.Entity, name) is AsDisplayObject l && (l.scaleX != s || l.x != x || l.y != y))
+                bad.Add($"{when}: {name} at {l.scaleX},{l.x},{l.y}");
+        double w = Rt.ToNumber(Host.Get(Host.Entity, "m_mapWidth")), h = Rt.ToNumber(Host.Get(Host.Entity, "m_mapHeight"));
+        if (WorldMapZoom.Pans(w, h) && (x > 1e-9 || y > 1e-9 || x < WorldMapZoom.Clamp(-1e9, w, WorldMapZoom.StartX, s) - 1e-9
+                                         || y < WorldMapZoom.Clamp(-1e9, h, WorldMapZoom.StartY, s) - 1e-9))
+            bad.Add($"{when}: offset {x},{y} out of bounds at {s}");
+    }
+
+    // the field's hit area on the icon layer
+    AsDisplayObject FieldHit()
+    {
+        if (Host.Get(Host.Entity, "m_iconmap") is not AsContainer icons) return null;
+        for (int i = 1; i < icons.numChildren; i++)
+        {
+            var t = icons.getChildAt(i);
+            if (Rt.ToNumber(Host.Get(t, "m_fieldSN")) == field && Host.Get(t, "m_hitarea") is AsDisplayObject hit) return hit;
+        }
+        return null;
+    }
+
+    Rect2 Bounds(AsDisplayObject o)
+    {
+        var b = o.GetBounds(null);
+        return new Rect2((float)b.X, (float)b.Y, (float)b.W, (float)b.H);
+    }
+
+    // a point on the field's hit area the movie's hit test reaches, else null
+    (double X, double Y)? HitPoint()
+    {
+        if (FieldHit() is not { } hit) return null;
+        var b = hit.GetBounds(null);
+        for (double y = System.Math.Max(b.Y, 0) + 1; y < System.Math.Min(b.Y + b.H, 720); y += 2)
+            for (double x = System.Math.Max(b.X, 0) + 1; x < System.Math.Min(b.X + b.W, 1280); x += 2)
+                for (var o = Host.Player.MouseTarget(x, y) as AsDisplayObject; o != null; o = o.Parent)
+                    if (o == hit) return (x, y);
+        return null;
+    }
+
+    void StartTrace()
+    {
+        Zoom.StepTo(TraceSteps[traceAt], WorldMapZoom.MaskX + WorldMapZoom.MaskWidth / 2, WorldMapZoom.MaskY + WorldMapZoom.MaskHeight / 2);
+        ResetCounts();
+        traceStartMs = Time.GetTicksMsec();
+    }
+
+    void ResetCounts()
+    {
+        drawn = badMask = badPoint = fortressMoves = clamped = 0;
+        minCx = minCy = minFreeCx = minFreeCy = double.MaxValue;
+        maxCx = maxCy = maxFreeCx = maxFreeCy = double.MinValue;
+        lastFortressX = fortress.x; lastFortressY = fortress.y;
+    }
+
+    // the fortress on sweep point sweepAt; the checks start once the movie's timer moved it on from there
+    void Place()
+    {
+        var e = (AsDisplayObject)Host.Entity;
+        double w = Rt.ToNumber(Host.Get(e, "m_mapWidth")), h = Rt.ToNumber(Host.Get(e, "m_mapHeight"));
+        fortress.x = w * (1 + sweepAt % 3) / 4;
+        fortress.y = h * (1 + sweepAt / 3) / 4;
+        lastFortressX = fortress.x; lastFortressY = fortress.y;
+        fortressMoves = 0;
+        clampedAtPlace = clamped;
+        placedMs = Time.GetTicksMsec();
+    }
+
+    string Counts() => $"bad mask {badMask}, off its point {badPoint}, at the pan bound {clamped} of {drawn} frames, on-screen travel "
+                       + $"{Travel(minCx, maxCx)}x{Travel(minCy, maxCy)}, inside the bound {Travel(minFreeCx, maxFreeCx)}x{Travel(minFreeCy, maxFreeCy)}";
+
+    void CheckCounts(string what)
+    {
+        if (badMask > 0) bad.Add($"{what} at step {Zoom.Step}: {badMask} frames with a mask or layer off");
+        if (badPoint > 0) bad.Add($"{what} at step {Zoom.Step}: {badPoint} frames with the fortress off its point or out of the view");
+    }
+
+    static string Travel(double min, double max) => max < min ? "-" : (max - min).ToString("0.#");
+
+    string FortressAt()
+    {
+        var b = fortress.GetBounds((AsDisplayObject)Host.Entity);
+        return $"{b.X + b.W / 2:0.#},{b.Y + b.H / 2:0.#} (view {WorldMapZoom.MaskX},{WorldMapZoom.MaskY} {WorldMapZoom.MaskWidth}x{WorldMapZoom.MaskHeight})";
+    }
+
+    // what the frame about to be drawn shows (after the HUD's pass and the movie's timers and sync): the layers on the
+    // zoom's scale and one offset, every mask on the view rectangle, the fortress on its traced point once it moved
+    void PreDraw()
+    {
+        if (fortress == null || stage != 8 || map?.Zoom == null) return;
+        drawn++;
+        if (fortress.x != lastFortressX || fortress.y != lastFortressY) { fortressMoves++; lastFortressX = fortress.x; lastFortressY = fortress.y; }
+        var e = (AsDisplayObject)Host.Entity;
+        double s = Zoom.Scale, x = Zoom.X, y = Zoom.Y;
+        foreach (var name in new[] { "m_worldmap", "m_shadow", "m_iconmap", "m_cloud" })
+        {
+            if (Host.Get(e, name) is not AsDisplayObject l) continue;
+            var m = l.mask?.GetBounds(e);
+            if (l.scaleX != s || l.x != x || l.y != y || m == null || System.Math.Abs(m.Value.X - WorldMapZoom.MaskX) > 1e-6
+                || System.Math.Abs(m.Value.Y - WorldMapZoom.MaskY) > 1e-6 || System.Math.Abs(m.Value.W - WorldMapZoom.MaskWidth) > 1e-6
+                || System.Math.Abs(m.Value.H - WorldMapZoom.MaskHeight) > 1e-6) { badMask++; break; }
+        }
+        if (fortressMoves == 0) return;
+        double w = Rt.ToNumber(Host.Get(e, "m_mapWidth")), h = Rt.ToNumber(Host.Get(e, "m_mapHeight"));
+        double tx = WorldMapZoom.Clamp(WorldMapZoom.Trace(fortress.x, WorldMapZoom.MaskWidth, s), w, WorldMapZoom.StartX, s);
+        double ty = WorldMapZoom.Clamp(WorldMapZoom.Trace(fortress.y, WorldMapZoom.MaskHeight, s), h, WorldMapZoom.StartY, s);
+        var b = fortress.GetBounds(e);
+        double cx = b.X + b.W / 2, cy = b.Y + b.H / 2;
+        minCx = System.Math.Min(minCx, cx); maxCx = System.Math.Max(maxCx, cx); minCy = System.Math.Min(minCy, cy); maxCy = System.Math.Max(maxCy, cy);
+        // moveCanvas's pan bound (k = s * s) holds the layers at the map edge: the fortress then moves on screen as it flies
+        if (System.Math.Abs(tx - WorldMapZoom.Trace(fortress.x, WorldMapZoom.MaskWidth, s)) > 1e-6
+            || System.Math.Abs(ty - WorldMapZoom.Trace(fortress.y, WorldMapZoom.MaskHeight, s)) > 1e-6) clamped++;
+        else
+        {
+            minFreeCx = System.Math.Min(minFreeCx, cx); maxFreeCx = System.Math.Max(maxFreeCx, cx);
+            minFreeCy = System.Math.Min(minFreeCy, cy); maxFreeCy = System.Math.Max(maxFreeCy, cy);
+        }
+        if (System.Math.Abs(x - tx) > 1e-6 || System.Math.Abs(y - ty) > 1e-6 || cx < WorldMapZoom.MaskX || cx > WorldMapZoom.MaskX + WorldMapZoom.MaskWidth
+            || cy < WorldMapZoom.MaskY || cy > WorldMapZoom.MaskY + WorldMapZoom.MaskHeight) badPoint++;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (Time.GetTicksMsec() - startMs > 300_000) { Finish(false, $"timed out at stage {stage}"); return; }
+        switch (stage)
+        {
+            case 0:
+                if (GetTree().CurrentScene is not HudScene h || !Field.LoadComplete) return;
+                if (++wait < 30) return;
+                hud = h; wait = 0;
+                Toggle();
+                stage = 1;
+                return;
+            case 1:
+                if (!hud.WorldMapOpenScripted() || ++wait < 60) { if (wait > 600) Finish(false, "the world map did not open"); return; }
+                map = (WorldMapController)Get(hud, "worldMapSide");
+                if (map?.Zoom?.Attached != true) { Finish(false, "the zoom is not attached"); return; }
+                field = map.LocateTile()?.FieldId ?? 0;
+                if (Zoom.Scale != WorldMapZoom.MaxScale) bad.Add($"open at scale {Zoom.Scale}");
+                openX = Zoom.X; openY = Zoom.Y;
+                if (FieldHit() is not { } openFieldHit) { Finish(false, $"no hit area for field {field}"); return; }
+                openHit = Bounds(openFieldHit);
+                CheckView("open");
+                GD.Print($"world map zoom: open on field {field} at {openX},{openY}");
+                step = 0; wait = 0; stage = 2;
+                return;
+            case 2:
+                // one step a frame, out to the smallest and back in
+                if (step < WorldMapZoom.Steps) Zoom.StepBy(-1); else Zoom.StepBy(1);
+                CheckView($"step {step + 1}");
+                if (++step == WorldMapZoom.Steps && Zoom.Step != 0) bad.Add($"out to step {Zoom.Step}, not 0");
+                if (step < 2 * WorldMapZoom.Steps) return;
+                if (Zoom.Step != WorldMapZoom.Steps) bad.Add($"back in to step {Zoom.Step}");
+                Zoom.StepTo(WorldMapZoom.Steps / 2, 900, 600);
+                if (map.LocateButton is not { } button) { Finish(false, "no locate button"); return; }
+                var r = button.GetBounds(null);
+                Host.Player.Click(r.X + r.W / 2, r.Y + r.H / 2);
+                stage = 3;
+                return;
+            case 3:
+                // the field comes back where the open state shows it (its centre; the hit area itself is smaller)
+                CheckView("located");
+                if (Zoom.Step != WorldMapZoom.Steps / 2) bad.Add($"locate changed the step to {Zoom.Step}");
+                var located = Bounds(FieldHit());
+                GD.Print($"world map zoom: located at step {Zoom.Step}: hit area {located}, open {openHit}");
+                if (located.GetCenter().DistanceTo(openHit.GetCenter()) > openHit.Size.X / 2)
+                    bad.Add($"located hit area {located} away from the open one {openHit}");
+                map.LocateMe();
+                Zoom.StepTo(WorldMapZoom.Steps, 640, 400);
+                map.LocateMe();
+                if (System.Math.Abs(Zoom.X - openX) > 1e-6 || System.Math.Abs(Zoom.Y - openY) > 1e-6)
+                    bad.Add($"locate at the open scale gives {Zoom.X},{Zoom.Y}, not the open {openX},{openY}");
+                clicks = 0; wait = 0; stage = 4;
+                return;
+            case 4:
+                // a click a level: the smallest, the middle, the open scale; 40 frames apart (a double click is 300 ms)
+                if (++wait < 40) return;
+                wait = 0;
+                if (clicks > 0 && map.SelectedField != field) bad.Add($"click {clicks}: selected {map.SelectedField}, not {field}");
+                if (clicks == 3) { hud.CloseWorldMapScripted(); stage = 5; return; }
+                Zoom.StepTo(clicks * WorldMapZoom.Steps / 2, 640, 400);
+                map.LocateMe();
+                var at = HitPoint();
+                if (at == null) { bad.Add($"click {clicks + 1}: no point of the field's hit area at step {Zoom.Step}"); clicks++; return; }
+                Host.Player.Click(at.Value.X, at.Value.Y);
+                GD.Print($"world map zoom: click {clicks + 1} at step {Zoom.Step} ({at.Value.X},{at.Value.Y})");
+                clicks++;
+                return;
+            case 5:
+                if (hud.WorldMapOpenScripted()) { if (++wait > 600) Finish(false, "the world map did not close"); return; }
+                Toggle();
+                wait = 0; stage = 6;
+                return;
+            case 6:
+                if (!hud.WorldMapOpenScripted() || ++wait < 60) { if (wait > 600) Finish(false, "the world map did not open again"); return; }
+                if (Zoom.Scale != WorldMapZoom.MaxScale) bad.Add($"reopened at scale {Zoom.Scale}");
+                if (Zoom?.Attached != true) { Finish(false, "the reopened map's zoom is not attached"); return; }
+                Zoom.StepBy(-1);
+                if (Host.Get(Host.Entity, "m_worldmap") is not AsDisplayObject layer || layer.scaleX != WorldMapZoom.ScaleAt(WorldMapZoom.Steps - 1))
+                    bad.Add("a step on the reopened map does not move its layers");
+                Zoom.StepBy(1);
+                GD.Print($"world map zoom: reopened at {Zoom.Scale}, a step moves the new movie's layers");
+                // the sky fortress's world, its tile shown (its quest rewarded)
+                var sky = System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.SelectMany(map.Table.Worlds, w => w.Value), t => t.TileType == 1);
+                if (sky == null) { Finish(false, "no sky fortress tile"); return; }
+                map.QuestRewarded = _ => true;
+                map.OnCallback("onchangeworld", new object[] { sky.World });
+                wait = 0; stage = 7;
+                return;
+            case 7:
+                if (++wait > 900) { Finish(false, "the sky fortress's world did not draw"); return; }
+                if (map.QueuedTiles > 0 || !Zoom.Tracing || wait < 10) return;
+                fortress = Host.Invoke("getMoveableTile", 1) as AsDisplayObject;
+                if (fortress == null) { Finish(false, "no sky fortress tile made"); return; }
+                Host.Set(Host.Get(Host.Get(Host.Entity, "m_skyFortressMode"), "m_toggle"), "selected", true);
+                map.OnCallback("onclickskyfortressmode", new object[] { true });
+                if (Drawn) RenderingServer.FramePreDraw += PreDraw;
+                traceAt = 0; StartTrace();
+                stage = 8;
+                return;
+            case 8:
+                if (!Drawn) PreDraw();
+                // 90 frames and at least 10 of the movie's 50 ms fortress timer ticks (headless frames are not capped); a fortress that
+                // stops moving fails below after 10 s
+                if (sweepAt < 0)
+                {
+                    if (drawn < 90 || (fortressMoves < 10 && Time.GetTicksMsec() - traceStartMs < 10_000)) return;
+                    GD.Print($"world map zoom: tracing at step {Zoom.Step} (scale {Zoom.Scale:0.####}): fortress moved {fortressMoves}, at {FortressAt()}; {Counts()}");
+                    if (fortressMoves < 10) bad.Add($"tracing at step {Zoom.Step}: the fortress moved {fortressMoves} times");
+                    CheckCounts("tracing");
+                    ResetCounts();
+                    pointsAtBound = 0;
+                    sweepAt = 0; Place();
+                    return;
+                }
+                // 5 timer moves from each sweep point (or 10 s, then it fails)
+                if (fortressMoves < 5 && Time.GetTicksMsec() - placedMs < 10_000) return;
+                if (fortressMoves < 5) bad.Add($"sweep at step {Zoom.Step}: the fortress moved {fortressMoves} times from point {sweepAt}");
+                if (clamped != clampedAtPlace) pointsAtBound++;
+                if (++sweepAt < 9) { Place(); return; }
+                GD.Print($"world map zoom: sweep at step {Zoom.Step} (scale {Zoom.Scale:0.####}): {pointsAtBound} of 9 points at the pan bound; {Counts()}");
+                CheckCounts("sweep");
+                // zoomed out the pan range is a quarter (k = 0.25), so most of the flight box is past it: the sweep must reach the bound
+                if (Zoom.Step == 0 && pointsAtBound == 0) bad.Add("sweep at step 0: no point reached the pan bound");
+                sweepAt = -1;
+                if (++traceAt < TraceSteps.Length) { StartTrace(); return; }
+                Finish(true, $"field {field}: {2 * WorldMapZoom.Steps} steps on their layers, locate, 3 clicks, reopen at {Zoom.Scale}, "
+                             + $"sky fortress tracing at steps {string.Join(",", TraceSteps)}");
+                return;
+        }
+    }
+}

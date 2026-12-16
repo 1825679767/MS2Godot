@@ -111,11 +111,12 @@ public partial class WorldMapTests
         return new UiModel(hud.Tables, hud) { FeatureEnabledByName = hud.FeatureEnabledByName };
     }
 
-    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null)
+    static (UiHost, WorldMapController, Runtime) Load(UiModel model = null, uint fieldId = Tria, Action<WorldMapController> setup = null)
     {
         Packs();
-        var c = new WorldMapController { Table = table, Meta = meta, FieldId = (int)Tria, PlayerName = "Tester", PlayerLevel = 1, JobGroupId = 50,
+        var c = new WorldMapController { Table = table, Meta = meta, FieldId = (int)fieldId, PlayerName = "Tester", PlayerLevel = 1, JobGroupId = 50,
                                          VisitedFields = new[] { Tria }, Npcs = npcs, Rooms = rooms };
+        setup?.Invoke(c);
         var (rt, p) = src.Open(c.Movie, r => r.Budget = 200_000_000);
         p.StageW = 1280; p.StageH = 720;
         var h = new UiHost(p, c, model ?? NewModel());
@@ -1307,5 +1308,35 @@ public partial class WorldMapTests
         Assert.That(r.Boxes, Has.Count.EqualTo(1));
         Assert.That(r.Boxes[0].Msg, Is.EqualTo(Fill(r.C.Model.Tables.Common("s_cash_taxi_transfer_meso") ?? "", r.Name, TaxiManager.GetAirTaxiFare(24))),
             "no ticket, no discount: the meso box of CheckCashTaxi");
+    }
+
+    const uint SkyFortressField = 2000421, SkyFortressQuest = 91000013;
+
+    /// <summary>The sky fortress tiles (tileType 1, field 2000421) carry quest 91000013: MapTile::FUN_141b94b90 hides them until
+    /// CQuestManager IsQuestRewarded, which the HUD wires through <see cref="WorldMapController.QuestRewardedIn"/> over the live
+    /// quest book. Without the hook, with no book, or with the quest only started, every fortress tile is hidden; once the
+    /// quest packet's Complete mode rewards it (state 2), they are shown.</summary>
+    [Test]
+    [GameData]
+    public void SkyFortressTilesShowOnceTheirQuestIsRewarded()
+    {
+        var (_, c, rt) = Load();
+        var fortress = table.Worlds.Values.SelectMany(l => l).Where(t => t.FieldId == SkyFortressField && t.TileType == 1).ToList();
+        Assert.That(fortress, Is.Not.Empty, "the table has the sky fortress tile");
+        Assert.That(fortress.Select(t => t.Quest), Is.All.EqualTo(SkyFortressQuest), "the fortress tile's quest");
+        Assert.That(fortress.Select(c.TileObject), Is.All.Null, "no hook: the controller's default hides a quest tile");
+
+        QuestBook book = null;
+        c.QuestRewarded = WorldMapController.QuestRewardedIn(() => book);
+        Assert.That(fortress.Select(c.TileObject), Is.All.Null, "no quest book (offline): hidden");
+        book = new QuestBook();
+        Assert.That(fortress.Select(c.TileObject), Is.All.Null, "the quest is not in the book: hidden");
+        book.Apply(new QuestMessage.Start((int)SkyFortressQuest, 1, false, new long[] { 0 }));
+        Assert.That(book.Get((int)SkyFortressQuest)?.State, Is.EqualTo((int)QuestStateValue.Started));
+        Assert.That(fortress.Select(c.TileObject), Is.All.Null, "started, not rewarded: hidden");
+        book.Apply(new QuestMessage.Complete((int)SkyFortressQuest, 1, 2));
+        Assert.That(book.Get((int)SkyFortressQuest)?.State, Is.EqualTo((int)QuestStateValue.Completed), "the Complete mode rewards it");
+        Assert.That(fortress.Select(c.TileObject), Is.All.Not.Null, "rewarded: the fortress tiles are shown");
+        Assert.That(rt.Errors, Is.Empty);
     }
 }

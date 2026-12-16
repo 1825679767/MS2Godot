@@ -1,6 +1,7 @@
 using Ms2.Formats.World;
 using System.Globalization;
 using Ms2.Avm2;
+using Ms2.Avm2.Flash;
 using Ms2.Net.Packets;
 using Ms2.Quest;
 using Ms2.Ui.WorldMap;
@@ -40,6 +41,11 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public ICollection<uint> FoundTaxis = Array.Empty<uint>();
     /// <summary>CQuestManager IsQuestRewarded (a tile with a quest shows once it is rewarded, MapTile::FUN_141b94b90).</summary>
     public Func<uint, bool> QuestRewarded = _ => false;
+    /// <summary>The <see cref="QuestRewarded"/> hook over a quest book read at each call (the session's may change): CQuestManager
+    /// IsQuestRewarded, a quest whose state is <see cref="QuestStateValue.Completed"/> (2, set by the quest packet's Complete mode
+    /// that rewards it); a missing book or quest is not rewarded.</summary>
+    public static Func<uint, bool> QuestRewardedIn(Func<QuestBook> book) =>
+        id => book()?.Get((int)id)?.State == (int)QuestStateValue.Completed;
     /// <summary>DungeonRoomTable: false when the tile's dungeon room is closed today (MapTile::FUN_141b94b90).</summary>
     public Func<uint, bool> DungeonOpenToday = _ => true;
     /// <summary>CFieldMetaTable FUN_1406fc620: a boss's guaranteed spawn time (the LegionBattle rows,
@@ -165,7 +171,12 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         Host.Invoke("initializeIsland", (uint)JobGroupId, Host.Obj(("karkarIsland", Model.IsFeatureEnabled(3))));
         for (int i = 0; i < 2; i++) Host.Invoke("setCachedIslandIndexByWorld", (uint)i, (uint)islandIndex[i]);
         ReadQuestDisplayOptions();      // vfunc_54: the display setting block
+        // GitHub issue #177: the wheel steps through many scales and drags at each; a button shows the player's field.
+        // Each open is a new movie (host, runtime, entity): the view is made for it.
+        zoom = new WorldMapZoomView(Host);
+        zoom.Attach();
         field = GetFieldToShow();
+        AddLocateButton();
         if (Table.FindField((uint)field) is not { } f) return;
         world = Table.WorldOfField(f.Continent);
         // uiworldmapdialog.cpp:393-396: m_170 == "missionAttack" sets m_214 before initial tiles are built
@@ -181,6 +192,9 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     public override void Close()
     {
         for (int i = 0; i < 2; i++) islandIndex[i] = Rt.ToInt32(Host.Invoke("getCachedIslandIndex", (uint)i));
+        zoom?.Detach();
+        zoom = null;
+        locateButton = null;
         base.Close();
         queue.Clear();
         searching = false;
@@ -642,13 +656,15 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             TilesQueued(images);
         }
         Host.Invoke("precalculateSize", minX, maxX, minY, maxY);
-        Host.Invoke("setInitalPos", cur.X, cur.Y, cur.Z, cur.Size);
+        FocusTile(cur);
     }
 
     /// <summary>vfunc_72 (:320) every frame: FlushQueuedTiles (:1544), five tiles a frame, then the radio group and onTileComplete.</summary>
     public void Process()
     {
-        if (Host?.Entity == null || IsClosed || queue.Count == 0) return;
+        if (Host?.Entity == null || IsClosed) return;
+        zoom?.Process();
+        if (queue.Count == 0) return;
         for (int i = 0; queue.Count > 0 && i < 5; i++)
         {
             var t = queue.First.Value;
@@ -660,6 +676,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         {
             Host.Invoke("setVisibleRadioGroup", 1);
             Host.Invoke("onTileComplete");
+            zoom?.AdjustTiles();
         }
     }
 
@@ -1340,7 +1357,11 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
     }
 
     /// <summary>UpdateAdditionalInfo (:1029): the radio mode's part of a tile (updateAdditional).</summary>
-    void UpdateAdditionalInfo(WorldMapTable.Tile t) => Host.Invoke("updateAdditional", AdditionalObject(t));
+    void UpdateAdditionalInfo(WorldMapTable.Tile t)
+    {
+        Host.Invoke("updateAdditional", AdditionalObject(t));
+        zoom?.AdjustTile(t.Index);      // makeRank's offset is zoomout's below scale 1 (GitHub issue #177)
+    }
 
     /// <summary>The updateAdditional argument of a tile in the radio mode.</summary>
     public Dictionary<string, object> AdditionalObject(WorldMapTable.Tile t)
@@ -1687,7 +1708,7 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
             else
             {
                 UpdateAdditionalInfo(tile);
-                Host.Invoke("setInitalPos", tile.X, tile.Y, tile.Z, tile.Size);
+                FocusTile(tile);
             }
         }
         else if (Host.Child("m_skyFortressMode") is { } sky && Host.Child("m_toggle", sky) is { } toggle)
@@ -1704,8 +1725,93 @@ public sealed class WorldMapController : UiController, IMessageBoxListener
         searching = false;
         selected = 0;
         UpdateAdditionalInfo(tile);
-        Host.Invoke("setInitalPos", tile.X, tile.Y, tile.Z, tile.Size);
+        FocusTile(tile);
     }
+
+    /// <summary>setInitalPos (the movie centres the field at its open scale) at whatever scale the map is at now.</summary>
+    void FocusTile(WorldMapTable.Tile t)
+    {
+        if (zoom is { Attached: true }) zoom.Focus(t.X, t.Y, t.Z, t.Size);
+        else Host.Invoke("setInitalPos", t.X, t.Y, t.Z, t.Size);
+    }
+
+    WorldMapZoomView zoom;
+    AsDisplayObject locateButton;
+
+    /// <summary>The map's zoom and pan (null before the first open).</summary>
+    public WorldMapZoomView Zoom => zoom;
+
+    /// <summary>
+    /// The tile the locate button shows: the one the open state focuses (GetCurrentTile without a search), the field the
+    /// map was opened on (its parent for an instanced or child map, GetFieldToShow), else its world's default tile.
+    /// </summary>
+    public WorldMapTable.Tile LocateTile()
+    {
+        if (Table == null) return null;
+        var tile = Table.FindTile((uint)field);
+        if (tile == null && Table.FindField((uint)field) is { } f) tile = Table.DefaultTile(Table.WorldOfField(f.Continent));
+        return tile;
+    }
+
+    /// <summary>
+    /// The locate button (GitHub issue #177): the original zoom-in also brought the player's field into view; with many
+    /// scales the wheel keeps the view under the cursor and this button does that. Another world's field switches the
+    /// world first (as a search does); the field then comes up where the open state shows it, at the current scale.
+    /// </summary>
+    public void LocateMe()
+    {
+        if (IsClosed || Host?.Entity == null || LocateTile() is not { } tile) return;
+        searching = false;
+        selected = 0;
+        if (tile.World != world) { world = tile.World; SendRequestWorldmapMode0(); return; }
+        FocusTile(tile);
+    }
+
+    /// <summary>The locate button: the map's own-position icon (worldmapicon_mypc) at the map's top right, inside its view.</summary>
+    void AddLocateButton()
+    {
+        locateButton = null;
+        if (Host.Entity is not AsContainer e || Host.RT.GetClass("worldmapicon_mypc") is not { } c) return;
+        AsObject made = null;
+        if (!Host.RT.Guard("construct worldmapicon_mypc", () => made = c.Construct()) || made is not AsSprite b) return;
+        b.name = "m_locateButton";
+        // under the settings popup (m_setting), which opens over it
+        if (Host.Get(e, "m_setting") is AsDisplayObject popup && popup.Parent == e) e.addChildAt(b, e.getChildIndex(popup));
+        else e.addChild(b);
+        PlaceLocateButton(e, b);
+        if (Host.Has(b, "setTooltipBasic")) Host.Invoke(b, "setTooltipBasic", MapName((uint)field));
+        Func<object[], object> click = _ => { LocateMe(); return null; };
+        b.addEventListener("click", (AsFunction)Host.ToAs(click));
+        b.buttonMode = true;
+        locateButton = b;
+    }
+
+    /// <summary>
+    /// The locate button (the own-position icon's pin) at the settings button's size, under the settings bar (m_settingBg;
+    /// the bar row is full: the mode tabs end where it starts) and centred on the settings button's column, so it covers
+    /// neither the bar's text nor the tabs; without the bar, at the view's top right.
+    /// </summary>
+    void PlaceLocateButton(AsContainer e, AsSprite b)
+    {
+        // The icon's first child is its pulsing ring (it grows to about twice the pin): the button is the pin alone.
+        if (b.numChildren > 1 && b.getChildAt(0) is AsMovieClip ring) { ring.visible = false; ring.stop(); }
+        var to = Host.Get(e, "m_settingBtn") is AsDisplayObject s ? s.GetBounds(e) : new RectD(WorldMapZoom.MaskX + WorldMapZoom.MaskWidth - 36, WorldMapZoom.MaskY + 20, 28, 28);
+        var row = Host.Get(e, "m_settingBg") is AsDisplayObject bar ? bar.GetBounds(e) : to;
+        double top = row.Y + row.H + LocateGap;
+        var own = b.GetBounds(e);
+        if (!(own.W > 0) || !(own.H > 0)) return;
+        double k = Math.Min(to.W / own.W, to.H / own.H) * LocateSize;
+        b.scaleX = k; b.scaleY = k;
+        own = b.GetBounds(e);
+        b.x += to.X + to.W * 0.5 - (own.X + own.W * 0.5);
+        b.y += top - own.Y;
+    }
+
+    /// <summary>The locate button's size against the settings button's, and its gap under the settings bar.</summary>
+    const double LocateSize = 1.15, LocateGap = 6;
+
+    /// <summary>The locate button (tests).</summary>
+    public AsDisplayObject LocateButton => locateButton;
 
     /// <summary>
     /// The quest log's onOkSetting (uiquestdialog.cpp:443) with the world map open (FUN_141924630): OnDisplaySettingsChanged
