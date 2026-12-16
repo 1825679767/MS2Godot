@@ -306,6 +306,11 @@ public sealed class TalkCinematicController : UiController
     /// <summary>A page is about to show (ShowPage, before its voice): the page it replaces is done. The client has no event
     /// here; <see cref="TalkVoice"/> uses it.</summary>
     public event Action PageStarted;
+    /// <summary>ShowPage (:430) and ModifyScript (:326) finished showing a page's text and started any game voice line:
+    /// passes the resolved speaker name (CCinematicComponent::vfunc_5, cinematiccomponent.cpp:297) and the raw script text.
+    /// Deliberate addition for accessibility text-to-speech (<see cref="Accessibility.TalkTts"/>).</summary>
+    public event Action<string, string> PageTextShown;
+    string lastSpeaker = "";
     /// <summary>OnCloseComplete (vfunc_28 :285): FUN_1422dc080 unloads the movie.</summary>
     public event Action CloseComplete;
     /// <summary>
@@ -456,6 +461,7 @@ public sealed class TalkCinematicController : UiController
         component.Fill(page);
         Host.Invoke("setScript", page);
         if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+        PageTextShown?.Invoke(lastSpeaker, content.Script);
         return true;
     }
 
@@ -482,6 +488,7 @@ public sealed class TalkCinematicController : UiController
         Host.Set(page, "script", script ?? "");
         Host.Invoke("modifyScript", page);
         if (!string.IsNullOrEmpty(sound)) PlayVoice?.Invoke(sound);
+        PageTextShown?.Invoke(lastSpeaker, script ?? "");
         return true;
     }
 
@@ -1061,6 +1068,7 @@ public sealed class TalkCinematicController : UiController
                 : c.MyTalk != 0 ? owner.PlayerName()
                 : c.OtherNpcTalk != 0 ? owner.NpcName(c.OtherNpcTalk)
                 : owner.NpcName(owner.TalkNpcId);
+            owner.lastSpeaker = npc ?? "";
             var h = owner.Host;
             h.Set(page, "npc", npc);
             h.Set(page, "script", c.Script);

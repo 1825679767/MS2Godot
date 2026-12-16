@@ -336,6 +336,73 @@ public static class Settings
         return cfg.Save(UserConfig);
     }
 
+    /// <summary>Opt-in text-to-speech (<see cref="GameTts"/>): reads NPC talk pages aloud (speaker + page text). Off by
+    /// default; MS2_TTS=1, or [accessibility] tts=true in res://local.cfg or user://settings.cfg, turns it on.</summary>
+    public static bool Tts
+    {
+        get => tts ??= AccessibilityFlag("tts", false);
+        set => tts = value;
+    }
+    static bool? tts;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads system notices aloud. Off by default; MS2_TTS_NOTICES=1 or
+    /// [accessibility] tts_notices=true.</summary>
+    public static bool TtsNotices
+    {
+        get => ttsNotices ??= AccessibilityFlag("tts_notices", false);
+        set => ttsNotices = value;
+    }
+    static bool? ttsNotices;
+
+    /// <summary>When <see cref="Tts"/> is on, also reads incoming whispers and party chat aloud. Off by default;
+    /// MS2_TTS_CHAT=1 or [accessibility] tts_chat=true.</summary>
+    public static bool TtsChat
+    {
+        get => ttsChat ??= AccessibilityFlag("tts_chat", false);
+        set => ttsChat = value;
+    }
+    static bool? ttsChat;
+
+    /// <summary>Preferred voice id for text-to-speech, or "auto" (default) to match English/Korean text language.
+    /// MS2_TTS_VOICE or [accessibility] tts_voice.</summary>
+    public static string TtsVoice
+    {
+        get => ttsVoice ??= Text("MS2_TTS_VOICE", "accessibility", "tts_voice") is { Length: > 0 } v ? v : Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice;
+        set => ttsVoice = string.IsNullOrEmpty(value) ? Ms2.Ui.Accessibility.TtsSpeaker.AutoVoice : value;
+    }
+    static string ttsVoice;
+
+    /// <summary>Speaking rate preset for text-to-speech ("0.75".."2.0", default "1.0"). MS2_TTS_RATE or [accessibility] tts_rate.</summary>
+    public static string TtsRate
+    {
+        get => ttsRate ??= Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(Text("MS2_TTS_RATE", "accessibility", "tts_rate"));
+        set => ttsRate = Ms2.Ui.Accessibility.TtsSpeaker.NormalizeRateChoice(value);
+    }
+    static string ttsRate;
+
+    /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
+    public static string AccessibilityEnv(string key) => key switch
+    {
+        "tts" => "MS2_TTS",
+        "tts_notices" => "MS2_TTS_NOTICES",
+        "tts_chat" => "MS2_TTS_CHAT",
+        "tts_voice" => "MS2_TTS_VOICE",
+        "tts_rate" => "MS2_TTS_RATE",
+        _ => null,
+    };
+
+    /// <summary>The <see cref="Source"/> of the [accessibility] setting <paramref name="key"/>.</summary>
+    public static Source SourceOfAccessibility(string key)
+    {
+        var env = AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] setting " + key);
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(env))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("accessibility", key) ? Source.LocalCfg : Source.Player;
+    }
+
+    static bool AccessibilityFlag(string key, bool otherwise) =>
+        Flag(AccessibilityEnv(key) ?? throw new System.ArgumentException("no [accessibility] flag " + key), "accessibility", key, otherwise);
+
     /// <summary>The environment variable that overrides the [render] flag <paramref name="key"/> (the flags' getters read
     /// it through <see cref="RenderFlag"/>); null when <paramref name="key"/> is not one (fsr is a value, not a flag, but is locked the same way).</summary>
     public static string RenderFlagEnv(string key) => key switch

@@ -207,6 +207,8 @@ public sealed partial class NpcTalk : Node
     {
         if (Current == this) Current = null;
         talkVoice?.StopAll();                // a field change: the talk's voice goes with it
+        talkTts?.Stop();
+        talkTts = null;
         liveTalking = null;                  // a field left with the talk open: the talk state goes with it
         if (window != null) { window = null; MovieLayerHost.Layers.LeaveTalk(); }   // a field left with the talk open
         ClosePopupMovie();
@@ -700,6 +702,7 @@ public sealed partial class NpcTalk : Node
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a
         // DELIBERATE DEPARTURE from uitalkcinematic.cpp, which never stops a page's voice (TalkVoice)
         talkVoice = new TalkVoice(side, StartTalkVoice, StopTalkVoice);
+        talkTts = GameTts.BindTalk(side, () => talkVoice.Count > 0);
         side.QuestIds.AddRange(quests);
         if (live != null)
         {
@@ -1272,6 +1275,7 @@ public sealed partial class NpcTalk : Node
     }
 
     TalkVoice talkVoice;
+    Ms2.Ui.Accessibility.TalkTts talkTts;
 
     /// <summary>ShowPage's PlayVoiceAt (uitalkcinematic.cpp:455-469): at the talk npc's position, or the local player's for a talk
     /// without an npc (UITalkManager::FUN_141b213c0), where the client plays it at WorldService::GetLocalPlayer().</summary>
@@ -1321,6 +1325,8 @@ public sealed partial class NpcTalk : Node
     void Teardown()
     {
         talkVoice?.StopAll();
+        talkTts?.Stop();
+        talkTts = null;
         if (window == null) return;
         ReleaseTalkLoaded();
         interval.TalkEnded(NowMs);                     // ResetTalk: m_nLastTick = GetTickCountMs2() (uitalkcinematic.cpp:1536)

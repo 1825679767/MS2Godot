@@ -178,6 +178,7 @@ public static class Hook
     public const string STALL = "MS2_STALL";
     public const string STALL_MS = "MS2_STALL_MS";
     public const string STALL_SAMPLE_MS = "MS2_STALL_SAMPLE_MS";
+    public const string TTS_LOG = "MS2_TTS_LOG";
     public const string WEB_PAGES_LOG = "MS2_WEB_PAGES_LOG";
     public const string WEBVIEW_DIR = "MS2_WEBVIEW_DIR";
 #else
@@ -320,6 +321,7 @@ public static class Hook
     public const string STALL = null;
     public const string STALL_MS = null;
     public const string STALL_SAMPLE_MS = null;
+    public const string TTS_LOG = null;
     public const string WEB_PAGES_LOG = null;
     public const string WEBVIEW_DIR = null;
 #endif

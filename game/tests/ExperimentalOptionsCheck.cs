@@ -216,7 +216,12 @@ public partial class ExperimentalOptionsDriver : Node
             if (!page.Has(opt.Key)) continue;
             string lockReason = page.LockOf(opt.Key);
             GD.Print($"experimental options: {opt.Key} label '{ Ms2.Avm2.Rt.ToString(h.Get(h.Invoke(h.Entity, "getTabChild", opt.Control, -1), "label"))}' note '{c.GetText(ExperimentalOptionPage.NoteName(opt.Control))}' lock '{lockReason}'");
-            if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
+            bool expectTtsLock = opt.Key is "tts" or "tts_notices" or "tts_chat" && !GameTts.Available;
+            if (expectTtsLock)
+            {
+                if (lockReason != GameTts.UnavailableReason) Fail($"{opt.Key} lock '{lockReason}', want '{GameTts.UnavailableReason}'");
+            }
+            else if (lockReason != null) Fail($"{opt.Key} is greyed on this machine: {lockReason}");
         }
 
         // every choice on, OK

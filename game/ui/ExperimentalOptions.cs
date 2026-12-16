@@ -23,8 +23,11 @@ public sealed class ExperimentalOptions : IExperimentalStore
     /// <summary>The engine's denoiser plugin as it reported at start (PathTracer.Denoiser). Asked only with the engine's
     /// path tracing switch on (<see cref="Shown"/>).</summary>
     public Func<PathTracer.DenoiserPlugin> Plugin = PluginStatus;
+    /// <summary>Whether the host has at least one system text-to-speech voice (<see cref="GameTts.Available"/>).</summary>
+    public Func<bool> TtsAvailable = TtsAvailableNow;
 
     static PathTracer.DenoiserPlugin PluginStatus() => PathTracer.Denoiser;
+    static bool TtsAvailableNow() => GameTts.Available;
 
     // a method, not a lambda in the field's initializer: the lambda's compiler-made class was compiled when the
     // dialog first opened and made this store, before the probe is ever asked
@@ -41,6 +44,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "pt_ray_reconstruction" => Settings.PtRayReconstruction,
         "pt_rr_upscale" => Settings.PtRrUpscale,
         "pt_effect_glow" => Settings.PtEffectGlow,
+        "tts" => Settings.Tts,
+        "tts_notices" => Settings.TtsNotices,
+        "tts_chat" => Settings.TtsChat,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -59,11 +65,41 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "pt_ray_reconstruction": Settings.PtRayReconstruction = on; break;
             case "pt_rr_upscale": Settings.PtRrUpscale = on; break;
             case "pt_effect_glow": Settings.PtEffectGlow = on; break;
+            case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
+            case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
+            case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
         }
     }
 
+    public string GetChoice(string key) => key switch
+    {
+        "tts_voice" => Settings.TtsVoice,
+        "tts_rate" => Settings.TtsRate,
+        _ => throw new ArgumentException("no experimental choice " + key),
+    };
+
+    public IReadOnlyList<(string Value, string Label)> ChoicesOf(string key) => key switch
+    {
+        "tts_voice" => GameTts.VoiceChoices(),
+        "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
+        _ => Array.Empty<(string, string)>(),
+    };
+
+    static bool IsAccessibilityKey(string key) => Settings.AccessibilityEnv(key) != null;
+
     public string Lock(string key)
     {
+        if (IsAccessibilityKey(key))
+        {
+            switch (Settings.SourceOfAccessibility(key))
+            {
+                case Settings.Source.Environment: return $"Set by the environment ({Settings.AccessibilityEnv(key)}).";
+                case Settings.Source.LocalCfg: return "Set in local.cfg.";
+            }
+            if (key is "tts" or "tts_notices" or "tts_chat" or "tts_voice" or "tts_rate" && !TtsAvailable())
+                return GameTts.UnavailableReason;
+            return null;
+        }
         switch (Settings.SourceOfRenderFlag(key))
         {
             case Settings.Source.Environment: return $"Set by the environment ({Settings.RenderFlagEnv(key)}).";
@@ -95,12 +131,32 @@ public sealed class ExperimentalOptions : IExperimentalStore
         cfg.Load(Settings.UserConfig);   // a missing file starts empty
         foreach (var (key, on) in values)
         {
+            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
             // fsr stores a mode, not a flag. Only a switched row is saved: switched on writes quality, switched off writes off.
             // A row that stays checked is not written, so a mode the file names (performance...) is kept.
-            if (key == "fsr") cfg.SetValue("render", key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
-            else cfg.SetValue("render", key, on);
+            if (key == "fsr") cfg.SetValue(section, key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
+            else cfg.SetValue(section, key, on);
             Set(key, on);
             GD.Print($"options: experimental {key} {(on ? "on" : "off")}");
+        }
+        var err = cfg.Save(Settings.UserConfig);
+        if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");
+    }
+
+    public void SaveChoices(IReadOnlyList<KeyValuePair<string, string>> values)
+    {
+        var cfg = new ConfigFile();
+        cfg.Load(Settings.UserConfig);
+        foreach (var (key, val) in values)
+        {
+            string section = IsAccessibilityKey(key) ? "accessibility" : "render";
+            cfg.SetValue(section, key, val ?? "");
+            switch (key)
+            {
+                case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
+                case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+            }
+            GD.Print($"options: experimental {key} '{val}'");
         }
         var err = cfg.Save(Settings.UserConfig);
         if (err != Error.Ok) GD.PushWarning($"options: {Settings.UserConfig} not saved ({err})");

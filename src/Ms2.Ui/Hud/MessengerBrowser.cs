@@ -937,6 +937,9 @@ public sealed class MessengerBrowser
     public Action<string> UserCommand;
     /// <summary>ShowChatBalloon(name, text, type), the speech balloon over the speaker (<see cref="ChatSpeakerBalloon.Show"/>).</summary>
     public Action<string, string, int> ChatBalloon;
+    /// <summary>Deliberate addition for accessibility text-to-speech: raised after a non-blocked user chat line is added
+    /// to the log in <see cref="OnUserChat"/> (uimessenger.cpp:2829), with (chat type, sender name, filtered text).</summary>
+    public event Action<int, string, string> UserChatReceived;
     /// <summary>CFeatureManager::IsFeatureEnabled; the model's when null.</summary>
     public Func<int, bool> FeatureEnabled;
     /// <summary>CClubClientManager::GetClubName for type 0x14 lines (see <see cref="ChatHtml.Context.ClubName"/>).</summary>
@@ -1043,6 +1046,7 @@ public sealed class MessengerBrowser
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind);
         ReportLine(name, html, kind);
+        UserChatReceived?.Invoke(type, name, text);
     }
 
     /// <summary>FUN_140d2c650 (unit_140d2a7e0_chatlinkhelpers.cpp:468): the P, BR, TEXTFORMAT and FONT tags removed.</summary>

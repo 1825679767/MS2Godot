@@ -134,12 +134,12 @@ public sealed class GameOptionController : UiController, IOptionTab
     // Placement in the tab, from the Graphics tab: section headers at x 16 (its header texts), section lines at its line's
     // x and scale, check boxes at its check boxes' x and scale. The steps follow its spacing: line to header 9, header to
     // control 29 (header 93, check 143 less the slider row), control to control 32, last control to line 31.
-    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, NoteToCheck = 30,
+    const double FirstHeaderY = 14, LineToHeader = 9, HeaderToCheck = 29, CheckToNote = 27, ChoiceToNote = 32, NoteToCheck = 30,
         LastRowToLine = 31, NoteX = 46;
 
     /// <summary>Builds our own tab: a GameOptionTab (the class every page of the dialog has) with the Graphics tab's section
-    /// header text, section line and check box, placed as that tab places them, then shows it (updateTab), which runs the
-    /// tab's OnTabInit.</summary>
+    /// header text, section line, check box and dropdown menu, placed as that tab places them, then shows it (updateTab),
+    /// which runs the tab's OnTabInit.</summary>
     void BuildOwnTab()
     {
         var e = Host.Entity;
@@ -148,7 +148,7 @@ public sealed class GameOptionController : UiController, IOptionTab
             return;
         // the Graphics group's tab: its parts are the templates
         var graphic = (tabs.Items.ElementAtOrDefault(1) as AsArray)?.Items.ElementAtOrDefault(0) as AsDisplayObject;
-        AsTextField header = null; AsDisplayObject line = null, check = null;
+        AsTextField header = null; AsDisplayObject line = null, check = null, dropdown = null;
         if (graphic != null)
             for (int i = 0, n = Rt.ToInt32(Host.Get(graphic, "numChildren")); i < n; i++)
             {
@@ -156,6 +156,7 @@ public sealed class GameOptionController : UiController, IOptionTab
                 if (c is AsTextField t && (string)(t.Symbol?["text"] as System.Text.Json.Nodes.JsonObject)?["initial"] == "$s_gameoption_effectStep") header = t;
                 else if (c?.Class.Name == "bg_inven_line" && line == null) line = c;
                 else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_vsync") check = c;
+                else if (c != null && Rt.ToString(Host.Get(c, "name")) == "m_shadow") dropdown = c;
             }
         if (header == null || line == null || check == null) { Host.RT.NoteMissing("options: graphics tab parts"); return; }
         AsObject New(string cls)
@@ -210,6 +211,19 @@ public sealed class GameOptionController : UiController, IOptionTab
                     }
                     y += CheckToNote;
                     break;
+                case OwnRowKind.Choice:
+                    if (Text(null, row.Text, y + 3) is { } choiceLabel) Host.Set(choiceLabel, "x", lastX);
+                    if (dropdown != null && New(dropdown.Class.Name) is { } dd)
+                    {
+                        Host.Set(dd, "name", row.Name);
+                        Host.Set(dd, "x", Rt.ToNumber(Host.Get(dropdown, "x")));
+                        Host.Set(dd, "y", y);
+                        Host.Set(dd, "scaleX", Rt.ToNumber(Host.Get(dropdown, "scaleX")));
+                        Host.Set(dd, "scaleY", Rt.ToNumber(Host.Get(dropdown, "scaleY")));
+                        Host.Invoke(tab, "addChild", dd);
+                    }
+                    y += ChoiceToNote;
+                    break;
                 case OwnRowKind.Note:
                     if (Text(row.Name, row.Text, y) is { } note) Host.Set(note, "x", NoteX);
                     y += NoteToCheck;
@@ -218,10 +232,11 @@ public sealed class GameOptionController : UiController, IOptionTab
         group.Items[0] = tab;
         ownTab = tab;
         // the movie's updateTab (not public) found no tab for the entry and left the container empty: the tab goes in
-        // as updateTab would put it
+        // as updateTab would put it, and its scrollbar refreshes for the taller content
         if (Rt.ToInt32(Host.Get(Host.Get(e, "m_option"), "selectedIndex")) == ownGroup
             && Host.Get(e, "m_container") is { } container && Rt.ToInt32(Host.Get(container, "numChildren")) == 0)
             Host.Invoke(container, "addChild", tab);
+        Host.Invoke(tab, "refreshScrollBar");
     }
 
     // ---- the root's calls ------------------------------------------------------------------------------------------
@@ -335,7 +350,10 @@ public sealed class GameOptionController : UiController, IOptionTab
         var dp = Host.Get(c, "dataProvider");
         if (Rt.IsNullish(dp)) return true;
         Host.Invoke(dp, "cleanUp");
+        if (rows.Count > 6) Host.Set(c, "scrollBar", "export_scroll");
         foreach (var r in rows) Host.Invoke(dp, "push", new Dictionary<string, object> { ["label"] = r.Label, ["index"] = r.Index });
+        Host.Invoke(c, "invalidate");
+        Host.Invoke(c, "validateNow");
         return true;
     }
 

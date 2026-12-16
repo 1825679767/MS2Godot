@@ -220,5 +220,6 @@ public partial class HudScene
         if (string.IsNullOrEmpty(text) || SystemText == null) return;
         SystemText.ShowMessage(text, type, 0);
         ChatLog.AddSystemLine(text, TalkKind.SystemNotice);
+        GameTts.SpeakNotice(text);
     }
 }

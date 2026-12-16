@@ -123,6 +123,7 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.ChatPenalty = ChatPenalty;
         ChatLog.IsBlockedBuddy = (name, id) => CommunityBook() is { } buddies && (buddies.IsBlockedName(name) || (id != 0 && buddies.IsBlocked(id)));
         ChatLog.RefuseWhispers = () => GameOptions.AccountCommunity.DisableWhisperNotify;
+        ChatLog.UserChatReceived += GameTts.SpeakChat;
         chatEmoticonFixture = args.Contains(Flag.CHATEMOTICON_FIXTURE);
         // FUN_14116d7a0's mask 2, CUIService::IsTextFieldFocused (@0x141adbb00, uiservice.cpp:1364): a field of the dialogs'
         // stage (main.gfx) takes typing, a Godot text control does, or a web page's editable node has the focus
@@ -508,6 +509,7 @@ public partial class HudScene : Node, IUiStageHost
         unwatchTaxiFound?.Invoke();
         unwatchTaxiFound = null;
         foreach (var (_, c) in messengers) ChatLog.Windows.Remove(c);
+        ChatLog.UserChatReceived -= GameTts.SpeakChat;
         ChatLog.WindowCreated -= OnMessengerCreated;
         ChatLog.WindowClosed -= OnMessengerClosed;
         if (ReferenceEquals(ChatLog.ToggleDynamicAction, toggleDynamicAction)) ChatLog.ToggleDynamicAction = null;
