@@ -1489,6 +1489,7 @@ public static class Settings
         colourBlind = -1;
         originalHitShake = null;
         responsiveRope = null;
+        voidFallFade = null;
         alertFlash = null;
         alertDesktop = null;
         alertWhisper = null;
@@ -1983,6 +1984,17 @@ public static class Settings
         set => responsiveRope = value;
     }
     static bool? responsiveRope;
+
+    /// <summary>Void fall fade ([movement] void_fall_fade in local.cfg or user://settings.cfg; off by default): a fall off
+    /// the map darkens the picture over the last 0.3 s before the fall return's line and clears it after the return warp
+    /// (World.VoidFallFadeLayer), where the client cuts to the return point. The fall, its timing and the warp stay the
+    /// client's.</summary>
+    public static bool VoidFallFade
+    {
+        get => voidFallFade ??= CfgBool("movement", "void_fall_fade", false);
+        set => voidFallFade = value;
+    }
+    static bool? voidFallFade;
 
     /// <summary>Whether <paramref name="key"/> is a [combat] option on the Experimental page.</summary>
     public static bool IsCombatOption(string key) =>
