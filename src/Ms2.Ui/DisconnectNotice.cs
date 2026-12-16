@@ -13,7 +13,7 @@ public static class DisconnectNotice
 {
     public const int DisconnectFormatId = 0x20f;
     public const int BypassDisconnectFormatId = 0xc69;
-    public const string ReturnToLoginLabel = "Return to Login";
+    public const string ReturnToLoginLabel = "To Login";
     public const string ExitGameLabel = "Exit Game";
 
     /// <summary>The client's socket error to common-string-id switch (windowservice.cpp:486-531); 0 when unmapped.</summary>

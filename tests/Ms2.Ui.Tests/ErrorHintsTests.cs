@@ -158,8 +158,8 @@ public class ErrorHintsTests
             onExitGame: () => exited++);
 
         Assert.That(box.Type, Is.EqualTo(1));
-        Assert.That(box.Btn0, Is.EqualTo("Return to Login"));
-        Assert.That(box.Btn1, Is.EqualTo("Exit Game"));
+        Assert.That(box.Btn0, Is.EqualTo(DisconnectNotice.ReturnToLoginLabel));
+        Assert.That(box.Btn1, Is.EqualTo(DisconnectNotice.ExitGameLabel));
         Assert.That(box.EnterAllowed, Is.True);
         Assert.That(box.NoEscape, Is.True);
 
@@ -170,8 +170,8 @@ public class ErrorHintsTests
         // Verify the real AS3 movie's button0 and button1 received the labels.
         var mbox = c.MovieBox() as AsDisplayObject;
         Assert.That(mbox, Is.Not.Null);
-        Assert.That(Rt.ToString(host.Get(host.Child("m_button0", mbox), "label")), Is.EqualTo("Return to Login"));
-        Assert.That(Rt.ToString(host.Get(host.Child("m_button1", mbox), "label")), Is.EqualTo("Exit Game"));
+        Assert.That(Rt.ToString(host.Get(host.Child("m_button0", mbox), "label")), Is.EqualTo(DisconnectNotice.ReturnToLoginLabel));
+        Assert.That(Rt.ToString(host.Get(host.Child("m_button1", mbox), "label")), Is.EqualTo(DisconnectNotice.ExitGameLabel));
 
         // Escape must NOT accidentally trigger Exit Game.
         c.ProcessKey("escape");
