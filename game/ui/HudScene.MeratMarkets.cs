@@ -285,8 +285,7 @@ public partial class HudScene
         Action<uint, uint> onSkin = null;
         Action<int> onPose = null;
         var avatar = c.Avatar ?? new Ms2.Ui.Hud.AvatarControl(avatarLimit ??= Ms2.Ui.Hud.AvatarRotateLimit.FromConstants(assets.Packs), 0, 0, Ms2.Ui.Hud.AvatarControl.PlayerStartZ);
-        for (int i = 0; i < m.GetChildCount(); i++)
-            if (m.GetChild(i) is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || c.AvatarPreview == null) return null;
                 if (view == null && AvatarView.SizeOf(url) is { } size

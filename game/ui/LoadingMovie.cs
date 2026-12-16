@@ -31,8 +31,7 @@ public partial class LoadingMovie : Node2D
         window = windowSize;
         Dialog = new MovieDialog(assets, Controller, model, window);
         AddChild(Dialog);
-        foreach (var n in Dialog.GetChildren())
-            if (n is As3View v) v.ImageLookup = Lookup;
+        if (Dialog.View is { } v) v.ImageLookup = Lookup;
         Controller.FadeInComplete += () => { Active = false; Stopping = false; };
     }
 

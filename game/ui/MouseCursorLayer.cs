@@ -57,7 +57,7 @@ public partial class MouseCursorLayer : CanvasLayer
         controller = new MouseCursorController();
         controller.CursorReady += ApplyMode;
         movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
-        view = movie.GetChildren().OfType<As3View>().FirstOrDefault();
+        view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys or clicks
         AddChild(movie);
         UiHost.MouseCursor = controller;

@@ -78,8 +78,7 @@ public partial class HudScene
         // m_rewardAvatar's loadRenderTarget asks for "img://<movie>:avatar/<w>/<h>": the copy of the player in the shared view, made at
         // the first ask (the camera of ApplyCharCamera with the 300 far zoom of vfunc_25 @0x140e21dc0 is the view's default)
         string avatar = "img://" + m.Host.Id + ":avatar/";
-        foreach (var n in m.Kids())
-            if (n is As3View v) v.ImageLookup = url =>
+        if (m.View is { } v) v.ImageLookup = url =>
             {
                 if (!url.StartsWith(avatar, StringComparison.OrdinalIgnoreCase) || c.Avatar == null || c.IsClosed) return null;
                 if (dungeonRewardView == null && AvatarView.SizeOf(url) is { } size

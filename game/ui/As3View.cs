@@ -109,17 +109,19 @@ public partial class As3View : Node2D
     }
 
     /// <summary>Scale from stage units to this node's units (set by the host to fit the viewport). Rescales built static text
-    /// rasters so static SWF text stays crisp when UI scale changes (e.g. 1440p/4K 150-200%).</summary>
+    /// rasters above 1x so static SWF text stays crisp when UI scale rises (e.g. 1440p/4K 150-200%) while keeping 1x parity
+    /// at or below 1.0 (e.g. 720p/1080p default).</summary>
     public float StageScale
     {
         get => Scale.X;
         set
         {
-            float prev = Scale.X;
+            float prev = MathF.Max(1f, MathF.Abs(Scale.X));
+            float next = MathF.Max(1f, MathF.Abs(value));
             Scale = new Vector2(value, value);
-            if (prev > 0f && value > 0f && MathF.Abs(prev - value) > 1e-4f)
+            if (MathF.Abs(prev - next) > 1e-4f)
             {
-                float factor = value / prev;
+                float factor = next / prev;
                 foreach (var e in entries)
                     if (e.Content is TextNode tn && IsInstanceValid(tn)) tn.RescaleBy(factor);
             }
@@ -817,7 +819,7 @@ public partial class As3View : Node2D
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
             case AsTextField tf: return new FieldNode(tf, assets);
             case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null:
-                float st = MathF.Max(0.001f, MathF.Abs(Scale.X));
+                float st = MathF.Max(1f, MathF.Abs(Scale.X));
                 return new TextNode(Scope(o.Scope), o.Symbol, st, st);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
@@ -957,8 +959,10 @@ public partial class As3View : Node2D
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
         if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitMarks = -1; return; }
-        var p = StagePoint(MousePosition(vp));
-        if (!IsVisibleInTree()) { MouseOverUi = false; hitMarks = -1; }
+        var mp = MousePosition(vp);
+        bool inClip = InClip(mp);
+        var p = StagePoint(mp);
+        if (!IsVisibleInTree() || !inClip) { MouseOverUi = false; hitMarks = -1; }
         else
         {
             // the answer is the display list's at the point: with the point, the marks (and the point-test changes that are
@@ -980,7 +984,7 @@ public partial class As3View : Node2D
         // object's hit-test disable or a bitmap's size changed (HitMarks: the top-most search reads both), the view moved on
         // screen, or another movie's object came over the mouse or left it, so only then is it searched again.
         if (Player.Dragging || !Player.MouseActivated) return;
-        bool covered = Covered(vp);
+        bool covered = !inClip || Covered(vp);
         long seen = Player.RT.DisplayMarks, seenOther = Player.RT.HitMarks;
         if (seen == retestMarks && seenOther == retestOther && moves == retestMoves && covered == retestCovered) return;
         retestMarks = seen; retestOther = seenOther; retestMoves = moves; retestCovered = covered;
@@ -1232,7 +1236,9 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
-                if (!InClip(mb.Position)) return;
+                // Gate presses and wheel notches to ClipRect; always deliver releases so controls dragged outside the
+                // safe-zone (e.g. CLIK Slider/ScrollBar thumbs) receive MOUSE_UP cleanly and never stick pressed.
+                if (mb.Pressed && !InClip(mb.Position)) return;
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
                 var p = StagePoint(mb.Position);
                 Player.MouseMove(p.X, p.Y);

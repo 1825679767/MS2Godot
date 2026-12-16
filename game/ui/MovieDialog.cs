@@ -20,7 +20,7 @@ public partial class MovieDialog : Node2D
     public UiHost Host { get; }
     public FlashPlayer Player { get; }
     public bool Loaded { get; }
-    readonly Control clip;
+    Control clip;
     readonly As3View view;
     public As3View View => view;
 
@@ -67,10 +67,8 @@ public partial class MovieDialog : Node2D
         Player = p;
         stageController = controller;
         Resize(window);
-        clip = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        AddChild(clip);
         view = new As3View(p, assets);
-        clip.AddChild(view);
+        AddChild(view);
         Place(window);
         perf?.Step("view");
         depthLayer = controller.LoadLayer;
@@ -172,8 +170,10 @@ public partial class MovieDialog : Node2D
     /// <summary>
     /// The stage origin goes at <see cref="UiScale.MovieOrigin"/> (plus any ultrawide HUD safe-zone offset) in the viewport,
     /// through whatever canvas layer the dialog is added to, so every hosted movie is placed once. When an ultrawide HUD
-    /// safe-zone is active (<c>ox &gt; 0</c>), <see cref="clip"/> clips the movie to the centered safe band so off-stage
-    /// parked panels (e.g. collapsed side drawers at <c>x &lt; 0</c>) do not spill into the 3D side wings.
+    /// safe-zone is active (<c>ox &gt; 0</c>), a mouse-transparent <see cref="clip"/> <see cref="Control"/> is created lazily
+    /// to clip off-stage parked panels (e.g. collapsed side drawers at <c>x &lt; 0</c>) to the centered safe band. When
+    /// <c>ox &lt;= 0</c> (16:9 / default / OwnMovie / FullViewportOverlay), <see cref="view"/> stays a direct child with no
+    /// extra Control node.
     /// </summary>
     void Place(Vector2 window)
     {
@@ -182,20 +182,39 @@ public partial class MovieDialog : Node2D
         view.StageScale = UiScale.For(lw, Option(lw));
         if (ox > 0f)
         {
+            if (clip == null)
+            {
+                clip = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+                AddChild(clip);
+            }
+            if (view.GetParent() != clip)
+            {
+                if (view.IsInsideTree()) view.Reparent(clip, keepGlobalTransform: false);
+                else { view.GetParent()?.RemoveChild(view); clip.AddChild(view); }
+            }
             clip.ClipContents = true;
             clip.Size = lw;
             view.ClipRect = new Rect2(ox, 0f, lw.X, lw.Y);
         }
         else
         {
-            clip.ClipContents = false;
+            if (clip != null)
+            {
+                if (view.GetParent() == clip)
+                {
+                    if (view.IsInsideTree()) view.Reparent(this, keepGlobalTransform: false);
+                    else { clip.RemoveChild(view); AddChild(view); }
+                }
+                if (clip.GetParent() == this) RemoveChild(clip);
+                clip.Free();
+                clip = null;
+            }
             view.ClipRect = null;
         }
         if (IsInsideTree())
         {
             var inv = GetCanvasTransform().AffineInverse();
-            if (ox > 0f) clip.GlobalPosition = inv * new Vector2(ox, 0f);
-            else clip.Position = Vector2.Zero;
+            if (clip != null) clip.GlobalPosition = inv * new Vector2(ox, 0f);
             view.GlobalPosition = inv * (UiScale.MovieOrigin + new Vector2(ox, 0f));
         }
     }
