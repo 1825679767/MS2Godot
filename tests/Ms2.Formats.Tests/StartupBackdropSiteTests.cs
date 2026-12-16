@@ -1,0 +1,47 @@
+using NUnit.Framework;
+
+namespace Ms2.Formats.Tests;
+
+/// <summary>
+/// Both startup loading screens (SetupScreen and PipelineWarmup) share StartupBackdrop for the cover image
+/// and bottom-anchored progress bar, instead of duplicating backdrop code or using a plain black cover.
+/// </summary>
+public class StartupBackdropSiteTests
+{
+    static string Read(string rel) => File.ReadAllText(Path.Combine(GameDir(), rel)).Replace("\r\n", "\n");
+
+    [Test]
+    public void SetupScreenAndPipelineWarmupShareStartupBackdrop()
+    {
+        string setup = Read("scripts/SetupScreen.cs");
+        string warmup = Read("scripts/PipelineWarmup.cs");
+
+        Assert.That(setup, Does.Contain("new StartupBackdrop("));
+        Assert.That(setup, Does.Contain("StartupBackdrop.MakeFormPanel()"));
+        Assert.That(setup, Does.Not.Contain("new ProgressBar"), "progress bar lives in StartupBackdrop");
+
+        Assert.That(warmup, Does.Contain("new StartupBackdrop("));
+        Assert.That(warmup, Does.Not.Contain("Colors.Black"), "warmup uses StartupBackdrop, not a black ColorRect");
+        Assert.That(warmup, Does.Not.Contain("new ColorRect"), "warmup uses StartupBackdrop, not its own backdrop");
+    }
+
+    [Test]
+    public void StartupBackdropFillsWithCoverAspectAndAnchorsProgressToBottom()
+    {
+        string code = Read("scripts/StartupBackdrop.cs");
+        Assert.That(code, Does.Contain("CoverPath = \"res://branding/ms2-cover.png\""));
+        Assert.That(code, Does.Contain("StretchModeEnum.KeepAspectCovered"));
+        Assert.That(code, Does.Contain("AnchorTop = 1f"));
+        Assert.That(code, Does.Contain("AnchorBottom = 1f"));
+        Assert.That(code, Does.Contain("GrowVertical = GrowDirection.Begin"));
+    }
+
+    static string GameDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "src", "Ms2.Formats")) && File.Exists(Path.Combine(d.FullName, "game", "project.godot")))
+                return Path.Combine(d.FullName, "game");
+        Assert.Fail("source tree not found");
+        return null!;
+    }
+}
