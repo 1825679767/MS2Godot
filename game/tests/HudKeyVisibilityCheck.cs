@@ -81,6 +81,18 @@ public partial class HudKeyVisibilityDriver : Node
         await Frames(2);
     }
 
+    static bool? TryMovieIsViewShown(MovieDialog m)
+    {
+        var mi = typeof(MovieDialog).GetMethod("IsViewShown", BindingFlags.Public | BindingFlags.Static);
+        return mi == null ? null : (bool)mi.Invoke(null, new object[] { m });
+    }
+
+    static bool? TryOptionsIsViewShown(FrontEndOptions opts)
+    {
+        var pi = typeof(FrontEndOptions).GetProperty("IsViewShown", BindingFlags.Public | BindingFlags.Instance);
+        return pi == null ? null : (bool)pi.GetValue(opts);
+    }
+
     async Task Run()
     {
         unhandledProbe = new UnhandledKeyProbe { Name = "UnhandledKeyProbe" };
@@ -88,7 +100,7 @@ public partial class HudKeyVisibilityDriver : Node
         GetTree().Root.MoveChild(unhandledProbe, 0);
 
         // 0. MovieDialog.IsViewShown handles null safely
-        if (MovieDialog.IsViewShown(null)) Fail("MovieDialog.IsViewShown(null) returned true");
+        if (TryMovieIsViewShown(null) is not false) Fail("MovieDialog.IsViewShown(null) missing or returned true");
 
         // 1. ChatKey + AnyChatInputActive + MoviePointScripted + As3View hidden mouse/key during EnterTalk
         var messengers = (List<(MovieDialog Movie, MessengerController Side)>)Get(hud, "messengers");
@@ -195,7 +207,7 @@ public partial class HudKeyVisibilityDriver : Node
         var closedTalkPanelMovie = Get(hud, "talkPanelSettingMovie") as MovieDialog;
         (Get(hud, "talkPanelSetting") as UiController)?.Close();
         await Frames(25);
-        if (MovieDialog.IsViewShown(closedTalkPanelMovie)) Fail("MovieDialog.IsViewShown returned true on closed/freed MovieDialog");
+        if (TryMovieIsViewShown(closedTalkPanelMovie) is not false) Fail("MovieDialog.IsViewShown missing or returned true on closed/freed MovieDialog");
         else Pass("MovieDialog.IsViewShown safely returns false on closed/freed MovieDialog");
 
         // 4. GamePadMenuInput + PadKeyPressed during EnterTalk
@@ -348,14 +360,14 @@ public partial class HudKeyVisibilityDriver : Node
             {
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, false);
                 await Frames(2);
-                if (opts.IsViewShown) Fail("FrontEndOptions.IsViewShown returned true while CommonDepth.Dialog was hidden");
+                if (TryOptionsIsViewShown(opts) is not false) Fail("FrontEndOptions.IsViewShown missing or returned true while CommonDepth.Dialog was hidden");
                 await Tap(Key.Escape);
                 await Frames(25);
                 if (!opts.IsOpen) Fail("FrontEndOptions._Input closed hidden options dialog on Escape");
                 else Pass("FrontEndOptions._Input ignores Escape while hidden");
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, true);
                 await Frames(2);
-                if (!opts.IsViewShown) Fail("FrontEndOptions.IsViewShown returned false after CommonDepth.Dialog restored");
+                if (TryOptionsIsViewShown(opts) is not true) Fail("FrontEndOptions.IsViewShown missing or returned false after CommonDepth.Dialog restored");
                 await Tap(Key.Escape);
                 for (int i = 0; i < 60 && opts.IsOpen; i++) await Frames(1);
                 if (opts.IsOpen) Fail("FrontEndOptions._Input did not close visible options dialog on Escape");
