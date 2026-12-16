@@ -172,6 +172,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// sounds at once; SetCategoryVolume(2) also sets the music system's volume, applied to the playing cue here.</summary>
     public static void ApplyVolumes(Ms2.Formats.Options.SoundVolumes v)
     {
+        Fades.Cancel(1);
         Fades.Cancel(2);
         Ms2.Formats.Options.SoundMix.Shared.Apply(v);
         SoundBuses.Sync();
@@ -190,6 +191,22 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
     /// <summary>CSoundEventMgr's volume fades (m_mapFades), advanced each frame by <see cref="_Process"/> (CSoundEventMgr::Update
     /// -> UpdateFades, soundeventmgr.cpp:1055-1057).</summary>
     public static readonly Ms2.Formats.Options.SoundFades Fades = new(Ms2.Formats.Options.SoundMix.Shared, Ms2.Formats.Options.SoundFades.SystemClockMs);
+
+    /// <summary>
+    /// CSoundEventMgr::FadeInEnvironmentSounds (@0x14177b900, soundeventmgr.cpp:1004-1009, called from WorldService
+    /// field load complete at worldservice_1.cpp:6929): ramps category 1 (environment) from 0 to the saved option
+    /// volume over 1000 ms so map ambient sounds enter smoothly with no full-volume pop.
+    /// </summary>
+    public static void FadeInEnvironmentSounds()
+    {
+        var mix = Ms2.Formats.Options.SoundMix.Shared;
+        var saved = Ms2.Formats.Options.SoundVolumes.From(GameOptions.Current.SoundOption, false, mix.AppActive);
+        float target = saved.Category[Ms2.Formats.Options.SoundFades.EnvironmentCategory];
+        Fades.FadeInEnvironment(target, Ms2.Formats.Options.SoundFades.EnvironmentFadeInMs);
+        SoundBuses.Sync();
+        if (Ms2Godot.Net.LiveSession.LiveCheck)
+            GD.Print($"audio: environment fade in started (target {target:F2}, 1000 ms): {SoundBuses.Describe()}");
+    }
 
     /// <summary>UICutSceneMovie::SetSoundFade's body (@0x14190f270, uicutscenemovie.cpp:197-213): the sound options are applied
     /// again (FUN_14125fe20 of the saved options), then categories 2 (bgm) and 1 (environment) fade out or in over 1000 ms.</summary>
@@ -1625,6 +1642,7 @@ public partial class FieldAudio : Node, World.ITriggerSounds, FieldAudio.IMusicR
             if (!a.Open(dataDir, packs)) return a;
             if (a.Footsteps != null) a.Footsteps.Library = a.library;
             a.PlayFieldBgm(FieldBgm(packs, fieldName));
+            FadeInEnvironmentSounds();
             a.Ambient = new AmbientSounds(a.library);
             a.AddChild(a.Ambient);
             a.Ambient.Build(map);

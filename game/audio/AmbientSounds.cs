@@ -191,8 +191,92 @@ public partial class AmbientSounds : Node3D
     /// no engine call, since one finishing during the quit reached the engine's teardown (see FieldAudio).</summary>
     readonly System.Collections.Concurrent.ConcurrentQueue<Action> started = new();
 
-    /// <summary>The players free with the field (the client's map leave removes the point sounds, CEffectService::vfunc_3
-    /// @0x1411a8210, FUN_1411a6490 effectservice.cpp:1595-1621).</summary>
+    /// <summary>Persistent root host that ramps outgoing field ambient players down smoothly on field leave instead of
+    /// hard-killing them mid-waveform (worldservice_1.cpp:10008, soundeventmgr.cpp:1014-1025). Zero per-frame allocations.</summary>
+    sealed partial class FadeOutHost : Node
+    {
+        struct DyingVoice
+        {
+            public AmbientVoice Voice;
+            public float StartLinear;
+            public float Elapsed;
+            public float Duration;
+        }
+
+        readonly List<DyingVoice> dying = new();
+
+        public FadeOutHost() { Name = "AmbientFadeOut"; }
+
+        public void Adopt(AmbientVoice voice, float startLinear, float duration)
+        {
+            voice.Bus = SoundBuses.Master;
+            voice.VolumeDb = startLinear <= 1e-6f ? -80f : Mathf.LinearToDb(startLinear);
+            AddChild(voice);
+            dying.Add(new DyingVoice { Voice = voice, StartLinear = startLinear, Elapsed = 0f, Duration = duration });
+        }
+
+        public void DropAll()
+        {
+            for (int i = 0; i < dying.Count; i++)
+            {
+                var v = dying[i].Voice;
+                if (v != null && IsInstanceValid(v)) { v.StopVoice(); v.QueueFree(); }
+            }
+            dying.Clear();
+        }
+
+        public override void _ExitTree() => DropAll();
+
+        public override void _Process(double delta)
+        {
+            if (dying.Count == 0) return;
+            float dt = (float)GameClock.Real(delta);
+            bool muted = Ms2.Formats.Options.SoundMix.Shared.Muted(Ms2.Formats.Options.SoundFades.EnvironmentCategory);
+            for (int i = dying.Count - 1; i >= 0; i--)
+            {
+                var d = dying[i];
+                if (d.Voice == null || !IsInstanceValid(d.Voice))
+                {
+                    dying.RemoveAt(i);
+                    continue;
+                }
+                d.Elapsed += dt;
+                if (Ms2.Formats.Options.SoundFades.StepExitRamp(d.StartLinear, d.Elapsed, d.Duration, muted, out float linear))
+                {
+                    d.Voice.VolumeDb = Mathf.LinearToDb(linear);
+                    dying[i] = d;
+                }
+                else
+                {
+                    d.Voice.StopVoice();
+                    d.Voice.QueueFree();
+                    dying.RemoveAt(i);
+                }
+            }
+        }
+    }
+
+    static FadeOutHost fadeHost;
+    static FadeOutHost ActiveFadeHost => fadeHost != null && IsInstanceValid(fadeHost) && fadeHost.IsInsideTree() ? fadeHost : null;
+
+    /// <summary>Stops and frees any dying ambient voices carried from a previous field (e.g. warmup cleanup or quit).</summary>
+    public static void DropFading()
+    {
+        if (fadeHost != null && IsInstanceValid(fadeHost)) fadeHost.DropAll();
+    }
+
+    public override void _EnterTree()
+    {
+        if ((fadeHost == null || !IsInstanceValid(fadeHost)) && IsInsideTree())
+        {
+            fadeHost = new FadeOutHost();
+            GetTree().Root.CallDeferred(Node.MethodName.AddChild, fadeHost);
+        }
+    }
+
+    /// <summary>On field leave, carry playing ambient voices onto <see cref="FadeOutHost"/> for a smooth fade-out
+    /// (CSoundEventMgr::FadeOutEnvironmentSounds @0x14177b940, worldservice_1.cpp:10008), instead of hard-cutting
+    /// mid-waveform. On quit (no root host in tree), voices free directly with the field.</summary>
     public override void _ExitTree()
     {
         Live -= Count;
@@ -200,6 +284,27 @@ public partial class AmbientSounds : Node3D
         // a loop no emitter started (its players left, or its start was still queued) gives its buffer back to the shelf
         // instead of to the GC; a decode still running gives it back when it ends (closed)
         closed = true;
+        if (ActiveFadeHost is { } host)
+        {
+            float busGain = Ms2.Formats.Options.SoundMix.Shared.Gain(Ms2.Formats.Options.SoundFades.EnvironmentCategory);
+            if (busGain > 1e-6f)
+            {
+                int carried = 0;
+                foreach (var s in sounds.Values)
+                {
+                    var p = s.Player;
+                    if (p == null || !IsInstanceValid(p) || p.Stream == null || !s.On || Past(s)) continue;
+                    if (!p.Playing && !p.StreamPaused) continue;
+                    float startLinear = Mathf.DbToLinear(p.VolumeDb) * busGain;
+                    if (startLinear <= 1e-6f) continue;
+                    RemoveChild(p);
+                    host.Adopt(p, startLinear, Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds);
+                    carried++;
+                }
+                if (carried > 0 && Ms2Godot.Net.LiveSession.LiveCheck)
+                    GD.Print($"audio: fading out {carried} ambient players over {Ms2.Formats.Options.SoundFades.EnvironmentFadeOutSeconds * 1000:F0} ms");
+            }
+        }
         foreach (var task in decoded.Values)
             if (task.IsCompletedSuccessfully) task.Result?.Release();
         decoded.Clear();

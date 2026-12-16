@@ -148,6 +148,7 @@ public sealed partial class PipelineWarmup : Node
             // the frame after the scene change: the field's audio left at it and carried its music to the next field's
             // audio (FieldAudio.CarryMusic); no field of play follows the warm-up's, so that music stops here, still muted
             FieldAudio.DropCarriedMusic();
+            AmbientSounds.DropFading();
             AudioServer.SetBusMute(0, masterMuted);
             GetTree().Root.GuiDisableInput = inputDisabled;
             QueueFree();   // the cover with it, now over the next scene
