@@ -510,6 +510,8 @@ public partial class HudScene : Node, IUiStageHost
         unwatchTaxiFound = null;
         foreach (var (_, c) in messengers) ChatLog.Windows.Remove(c);
         ChatLog.UserChatReceived -= GameTts.SpeakChat;
+        if (SystemText != null) SystemText.MessageShown -= GameTts.SpeakNotice;
+        GameTts.Stop();
         ChatLog.WindowCreated -= OnMessengerCreated;
         ChatLog.WindowClosed -= OnMessengerClosed;
         if (ReferenceEquals(ChatLog.ToggleDynamicAction, toggleDynamicAction)) ChatLog.ToggleDynamicAction = null;
@@ -1532,6 +1534,7 @@ public partial class HudScene : Node, IUiStageHost
         if (SystemText != null) return;     // unloaded by a field move: loaded again at the new field's load complete
         SystemText = new Ms2.Ui.Hud.SystemTextController { UpperHpBar = TargetBar, TickMs = () => (uint)Time.GetTicksMsec() };
         SystemText.SystemSound += Ms2.Ui.UiSound.PlayName;   // PlaySystemSound (the emergency line's "emergency_notice")
+        SystemText.MessageShown += GameTts.SpeakNotice;      // opt-in accessibility TTS across all system notice paths
         LoadSystemText();
         // OnBadgeEquip mode 4 (scenestategame.cpp:11075): the gem error's system notice, whatever window is open
         if (Ms2Godot.Net.LiveSession.Instance is { } live)

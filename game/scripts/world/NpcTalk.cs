@@ -207,6 +207,7 @@ public sealed partial class NpcTalk : Node
     {
         if (Current == this) Current = null;
         talkVoice?.StopAll();                // a field change: the talk's voice goes with it
+        GameTts.SetGameVoiceGate(null);
         talkTts?.Stop();
         talkTts = null;
         liveTalking = null;                  // a field left with the talk open: the talk state goes with it
@@ -703,7 +704,9 @@ public sealed partial class NpcTalk : Node
         // made before the sends below are wired, so a press stops the page's voice before the answer's page can start one; a
         // DELIBERATE DEPARTURE from uitalkcinematic.cpp, which never stops a page's voice (TalkVoice)
         talkVoice = new TalkVoice(side, StartTalkVoice, StopTalkVoice);
-        talkTts = GameTts.BindTalk(side, () => talkVoice.Count > 0);
+        Func<bool> voicePlaying = () => talkVoice is { Count: > 0 };
+        GameTts.SetGameVoiceGate(voicePlaying);
+        talkTts = GameTts.BindTalk(side, voicePlaying);
         side.QuestIds.AddRange(quests);
         if (live != null)
         {
@@ -1326,6 +1329,7 @@ public sealed partial class NpcTalk : Node
     void Teardown()
     {
         talkVoice?.StopAll();
+        GameTts.SetGameVoiceGate(null);
         talkTts?.Stop();
         talkTts = null;
         if (window == null) return;

@@ -1046,7 +1046,10 @@ public sealed class MessengerBrowser
         int kind = ChatHtml.Kind(type);
         AddLog(html, kind);
         ReportLine(name, html, kind);
-        UserChatReceived?.Invoke(type, name, text);
+        // Do not echo the local player's own chat lines (e.g. echoed party chat) back to accessibility TTS listeners
+        bool isOwn = (charId != 0 && LocalCharacterId() == charId)
+            || (!string.IsNullOrEmpty(c.LocalName) && string.Equals(name, c.LocalName, StringComparison.Ordinal));
+        if (!isOwn) UserChatReceived?.Invoke(type, name, text);
     }
 
     /// <summary>FUN_140d2c650 (unit_140d2a7e0_chatlinkhelpers.cpp:468): the P, BR, TEXTFORMAT and FONT tags removed.</summary>

@@ -24,8 +24,9 @@ public class TtsSpeakerTests
         public List<TtsVoice> VoiceList { get; } = new();
         public List<Spoken> Calls { get; } = new();
         public int Stops { get; private set; }
-        public bool Available => VoiceList.Count > 0;
-        public IReadOnlyList<TtsVoice> Voices => VoiceList;
+        public int VoicesReads { get; private set; }
+        public bool Available { get { VoicesReads++; return VoiceList.Count > 0; } }
+        public IReadOnlyList<TtsVoice> Voices { get { VoicesReads++; return VoiceList; } }
 
         public void Speak(string text, string voiceId, int volume, float pitch, float rate, long utteranceId, bool interrupt) =>
             Calls.Add(new Spoken(text, voiceId, volume, pitch, rate, utteranceId, interrupt));
@@ -172,6 +173,76 @@ public class TtsSpeakerTests
         Assert.That(TtsSpeaker.NormalizeRateChoice("1.24"), Is.EqualTo("1.25"));
         Assert.That(TtsSpeaker.NormalizeRateChoice(""), Is.EqualTo("1.0"));
     }
+
+    [Test]
+    public void DefaultOffNeverQueriesVoicesOrCallsBackendStop()
+    {
+        var b = BilingualBackend();
+        var tts = new TtsSpeaker(b);   // Enabled == false by default
+        Assert.That(tts.SpeakTalkPage("Elder", "Hello", false), Is.False);
+        Assert.That(tts.SpeakNotice("Server notice"), Is.False);
+        Assert.That(tts.SpeakChat(TtsSpeaker.ChatTypeWhisperIn, "Alice", "Hey"), Is.False);
+        tts.Stop();
+
+        // Lazy TalkTts binding never constructs speaker or touches backend while disabled
+        int speakerBuilt = 0;
+        var talk = new TalkCinematicController { Talking = true };
+        var lazy = new TalkTts(talk, () => false, () => { speakerBuilt++; return tts; }, () => false);
+        talk.EndTalk();
+        lazy.Stop();
+
+        Assert.That(speakerBuilt, Is.Zero, "lazy TalkTts must not instantiate speaker while TTS is off");
+        Assert.That(b.VoicesReads, Is.Zero, "default-off TTS must never query platform voices");
+        Assert.That(b.Stops, Is.Zero, "default-off TTS must never call backend Stop");
+        Assert.That(b.Calls, Is.Empty);
+    }
+
+    [Test]
+    public void GameVoiceStartingStopsPriorUnvoicedTtsAndSuppressesNoticesAndChat()
+    {
+        var b = BilingualBackend();
+        bool voicePlaying = false;
+        var tts = new TtsSpeaker(b) { Enabled = true, ReadNotices = true, ReadChat = true, IsGameVoicePlaying = () => voicePlaying };
+
+        // Start unvoiced page -> active speech
+        Assert.That(tts.SpeakTalkPage("Elder", "First page without voice.", false), Is.True);
+        Assert.That(b.Calls, Has.Count.EqualTo(1));
+        Assert.That(b.Stops, Is.Zero);
+
+        // ModifyScript / page update starts a game voice without PageStarted -> must stop prior TTS immediately
+        voicePlaying = true;
+        Assert.That(tts.SpeakTalkPage("Elder", "Second page with voice.", true), Is.False);
+        Assert.That(b.Stops, Is.EqualTo(1), "starting a game voice line must stop prior unvoiced TTS");
+        Assert.That(b.Calls, Has.Count.EqualTo(1));
+
+        // While a game voice is playing, notices and chat must not speak over it
+        Assert.That(tts.SpeakNotice("Important notice"), Is.False);
+        Assert.That(tts.SpeakChat(TtsSpeaker.ChatTypeWhisperIn, "Alice", "Hi"), Is.False);
+        Assert.That(b.Calls, Has.Count.EqualTo(1));
+
+        // Once game voice stops, notices and chat resume
+        voicePlaying = false;
+        Assert.That(tts.SpeakNotice("Important notice"), Is.True);
+        Assert.That(b.Calls, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void MessengerBrowserSkipsOwnEchoedPartyChatForTts()
+    {
+        var b = BilingualBackend();
+        var tts = new TtsSpeaker(b) { Enabled = true, ReadChat = true };
+        var model = new UiModel(GameTables.Empty) { HasLocalPlayer = true };
+        model.Player.Name = "Hero";
+        var browser = new MessengerBrowser(model) { LocalCharacterId = () => 100L };
+        browser.UserChatReceived += (type, sender, text) => tts.SpeakChat(type, sender, text);
+
+        // Own echoed party message (matching LocalCharacterId or LocalName) must NOT be read back
+        browser.OnUserChat(new ChatMessage(1, 100L, "Hero", false, 0, "My own party line", 7, false, 0, "", 0, 0, 0));
+        // Another party member's message IS read
+        browser.OnUserChat(new ChatMessage(2, 200L, "Bob", false, 0, "Ready!", 7, false, 0, "", 0, 0, 0));
+
+        Assert.That(b.Calls.Select(c => c.Text), Is.EqualTo(new[] { "Party Bob: Ready!" }));
+    }
 }
 
 /// <summary>Game-data integration test for <see cref="TalkTts"/> with <see cref="TalkCinematicController"/> and
@@ -189,8 +260,9 @@ public class TtsTalkDataTests
         };
         public List<(string Text, string VoiceId, float Rate, bool Interrupt)> Calls { get; } = new();
         public int Stops { get; private set; }
-        public bool Available => VoiceList.Count > 0;
-        public IReadOnlyList<TtsVoice> Voices => VoiceList;
+        public int VoicesReads { get; private set; }
+        public bool Available { get { VoicesReads++; return VoiceList.Count > 0; } }
+        public IReadOnlyList<TtsVoice> Voices { get { VoicesReads++; return VoiceList; } }
         public void Speak(string text, string voiceId, int volume, float pitch, float rate, long utteranceId, bool interrupt) =>
             Calls.Add((text, voiceId, rate, interrupt));
         public void Stop() => Stops++;
@@ -273,10 +345,39 @@ public class TtsTalkDataTests
         Assert.That(backend.Stops, Is.GreaterThan(stopsBeforeNext), "previous TTS stopped on next page");
         Assert.That(backend.Calls, Has.Count.EqualTo(1), "no TTS call while game NPC voice plays");
 
-        // Close stops speech cleanly
+        // Page 3 (unvoiced again), then Close while actively speaking stops speech cleanly
+        ctrl.OnCallback("OnTalkComplete", Array.Empty<object>());
+        ctrl.OnServerPage(TalkCinematicController.TalkContent.Of(unvoiced, s => scripts.Resolve(s, "Hero")), 4);
+        Assert.That(backend.Calls, Has.Count.EqualTo(2), "second unvoiced page is read aloud");
         int stopsBeforeClose = backend.Stops;
         ctrl.EndTalk();
         Assert.That(backend.Stops, Is.GreaterThan(stopsBeforeClose), "TTS stopped on talk close");
         talkTts.Stop();
+    }
+
+    [Test]
+    [GameData]
+    public void SystemTextControllerRaisesMessageShownForRegularAndTimedNotices()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var movies = TestData.Movies(packs);
+        string lang = packs.Exists("Xml", "string/en/korflash.xml") ? "en" : "kr";
+        var tables = GameTables.Shared(packs, lang);
+        var model = new UiModel(tables) { HasLocalPlayer = true };
+        model.Player.Name = "Hero";
+        uint now = 1000;
+        var ctrl = new SystemTextController { TickMs = () => now };
+        var heard = new List<string>();
+        ctrl.MessageShown += heard.Add;
+
+        var (_, player) = movies.Open(ctrl.Movie, r => r.Budget = 20_000_000);
+        var host = new UiHost(player, ctrl, model);
+        Assert.That(host.Load(), Is.True);
+        for (int i = 0; i < 10; i++) player.Tick();
+
+        ctrl.ShowMessage("Boss spawned!", SystemTextController.Warning, 0);
+        ctrl.ShowTimedMessage("AI warning test", SystemTextController.AiWarning, 3000);
+
+        Assert.That(heard, Is.EqualTo(new[] { "Boss spawned!", "AI warning test" }));
     }
 }

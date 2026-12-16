@@ -18,8 +18,16 @@ public static class GameTts
 
     static TtsSpeaker speaker;
     static ITtsBackend backend;
+    static Func<bool> gameVoiceGate;
 
     static ITtsBackend Backend => backend ??= CreateBackend();
+
+    /// <summary>Registers the active NPC talk voice-playing check so system notices and chat never speak over a playing game voice line.</summary>
+    public static void SetGameVoiceGate(Func<bool> isPlaying)
+    {
+        gameVoiceGate = isPlaying;
+        if (speaker != null) speaker.IsGameVoicePlaying = isPlaying;
+    }
 
     /// <summary>The shared <see cref="TtsSpeaker"/> synced with <see cref="Settings"/>.</summary>
     public static TtsSpeaker Speaker
@@ -28,7 +36,7 @@ public static class GameTts
         {
             if (speaker == null)
             {
-                speaker = new TtsSpeaker(Backend);
+                speaker = new TtsSpeaker(Backend) { IsGameVoicePlaying = gameVoiceGate };
                 ApplySettings();
             }
             return speaker;
@@ -51,21 +59,31 @@ public static class GameTts
         speaker.ReadChat = Settings.TtsChat;
         speaker.VoiceId = Settings.TtsVoice;
         speaker.Rate = TtsSpeaker.ParseRate(Settings.TtsRate);
+        speaker.IsGameVoicePlaying = gameVoiceGate;
         if (wasOn && !speaker.Enabled) speaker.Stop();
     }
 
-    /// <summary>Attaches <see cref="TalkTts"/> to a talk dialog controller, suppressing TTS while a game NPC voice line is
-    /// playing for that page (<paramref name="hasGameVoice"/>).</summary>
+    /// <summary>Attaches <see cref="TalkTts"/> lazily to a talk dialog controller: when <see cref="Settings.Tts"/> is off
+    /// (default), never constructs <see cref="Speaker"/> or queries the platform TTS backend; when on, suppresses TTS while a
+    /// game NPC voice line is playing for that page (<paramref name="hasGameVoice"/>).</summary>
     public static TalkTts BindTalk(TalkCinematicController talk, Func<bool> hasGameVoice) =>
-        new(talk, Speaker, hasGameVoice);
+        new(talk, () => Settings.Tts, () => Speaker, hasGameVoice);
 
-    /// <summary>Reads a system notice aloud when TTS and system-notice reading are enabled.</summary>
-    public static void SpeakNotice(string text) => Speaker.SpeakNotice(text);
+    /// <summary>Reads a system notice aloud when TTS and system-notice reading are enabled (zero cost when off).</summary>
+    public static void SpeakNotice(string text)
+    {
+        if (!Settings.Tts || !Settings.TtsNotices) return;
+        Speaker.SpeakNotice(text);
+    }
 
-    /// <summary>Reads an incoming whisper or party chat line when TTS and chat reading are enabled.</summary>
-    public static void SpeakChat(int chatType, string sender, string text) => Speaker.SpeakChat(chatType, sender, text);
+    /// <summary>Reads an incoming whisper or party chat line when TTS and chat reading are enabled (zero cost when off).</summary>
+    public static void SpeakChat(int chatType, string sender, string text)
+    {
+        if (!Settings.Tts || !Settings.TtsChat) return;
+        Speaker.SpeakChat(chatType, sender, text);
+    }
 
-    /// <summary>Stops any active speech.</summary>
+    /// <summary>Stops any active speech (no-op when TTS was never started).</summary>
     public static void Stop() => speaker?.Stop();
 
 #if MS2_TESTHOOKS

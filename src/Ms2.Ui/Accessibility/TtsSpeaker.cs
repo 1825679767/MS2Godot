@@ -54,6 +54,10 @@ public sealed class TtsSpeaker
 
     readonly ITtsBackend backend;
     long nextUtteranceId;
+    bool active;
+
+    /// <summary>Optional callback checked before speaking notices or chat so they never speak over a playing game NPC voice line.</summary>
+    public Func<bool> IsGameVoicePlaying;
 
     public TtsSpeaker(ITtsBackend backend)
     {
@@ -185,10 +189,12 @@ public sealed class TtsSpeaker
     }
 
     /// <summary>Reads an NPC dialogue page (speaker name + body text, markup stripped), interrupting any prior talk utterance.
-    /// Does nothing when disabled, unavailable, empty, or when an NPC voice line from the game is playing for that page.</summary>
+    /// Stops any active prior utterance and returns false when a game NPC voice line is playing for that page (no double voice).
+    /// Does nothing when disabled, unavailable, or empty.</summary>
     public bool SpeakTalkPage(string speaker, string rawScript, bool gameVoicePlaying)
     {
-        if (!Enabled || !Available || gameVoicePlaying) return false;
+        if (gameVoicePlaying) { Stop(); return false; }
+        if (!Enabled || !Available) return false;
         string body = PlainText(rawScript);
         if (body.Length == 0) return false;
         string who = PlainText(speaker);
@@ -196,21 +202,25 @@ public sealed class TtsSpeaker
         return SpeakInternal(utterance, interrupt: true);
     }
 
-    /// <summary>Reads a system notice when <see cref="Enabled"/> and <see cref="ReadNotices"/> are on.</summary>
+    /// <summary>Reads a system notice when <see cref="Enabled"/> and <see cref="ReadNotices"/> are on and no game NPC voice is playing.</summary>
     public bool SpeakNotice(string rawText)
     {
-        if (!Enabled || !ReadNotices || !Available) return false;
+        if (!Enabled || !ReadNotices) return false;
+        if (IsGameVoicePlaying?.Invoke() == true) return false;
+        if (!Available) return false;
         string body = PlainText(rawText);
         if (body.Length == 0) return false;
         return SpeakInternal(body, interrupt: false);
     }
 
     /// <summary>Reads an incoming whisper (<see cref="ChatTypeWhisperIn"/>) or party chat line (<see cref="ChatTypeParty"/>)
-    /// when <see cref="Enabled"/> and <see cref="ReadChat"/> are on.</summary>
+    /// when <see cref="Enabled"/> and <see cref="ReadChat"/> are on and no game NPC voice is playing.</summary>
     public bool SpeakChat(int chatType, string sender, string rawText)
     {
-        if (!Enabled || !ReadChat || !Available) return false;
+        if (!Enabled || !ReadChat) return false;
         if (chatType != ChatTypeWhisperIn && chatType != ChatTypeParty) return false;
+        if (IsGameVoicePlaying?.Invoke() == true) return false;
+        if (!Available) return false;
         string body = PlainText(rawText);
         if (body.Length == 0) return false;
         string who = PlainText(sender);
@@ -219,9 +229,12 @@ public sealed class TtsSpeaker
         return SpeakInternal(utterance, interrupt: false);
     }
 
-    /// <summary>Stops any active or queued speech.</summary>
+    /// <summary>Stops any active or queued speech started by this speaker; does nothing (and never queries the backend)
+    /// when idle or when TTS has not spoken.</summary>
     public void Stop()
     {
+        if (!active) return;
+        active = false;
         if (Available) backend.Stop();
     }
 
@@ -229,6 +242,7 @@ public sealed class TtsSpeaker
     {
         string voice = PickVoice(backend.Voices, VoiceId, utterance);
         if (string.IsNullOrEmpty(voice)) return false;
+        active = true;
         backend.Speak(utterance, voice, DefaultVolume, 1.0f, rate, ++nextUtteranceId, interrupt);
         return true;
     }
@@ -242,14 +256,26 @@ public sealed class TtsSpeaker
 public sealed class TalkTts
 {
     readonly TalkCinematicController talk;
-    readonly TtsSpeaker speaker;
+    readonly Func<bool> isEnabled;
+    readonly Func<TtsSpeaker> getSpeaker;
     readonly Func<bool> hasGameVoice;
+    TtsSpeaker speaker;
     bool disposed;
 
     public TalkTts(TalkCinematicController talk, TtsSpeaker speaker, Func<bool> hasGameVoice)
+        : this(talk, () => speaker.Enabled, () => speaker, hasGameVoice)
+    {
+        if (speaker == null) throw new ArgumentNullException(nameof(speaker));
+        this.speaker = speaker;
+    }
+
+    /// <summary>Lazy binding: when <paramref name="isEnabled"/> is false (default), never constructs the speaker or touches
+    /// the platform TTS backend while NPC talk dialogs open, advance, or close.</summary>
+    public TalkTts(TalkCinematicController talk, Func<bool> isEnabled, Func<TtsSpeaker> getSpeaker, Func<bool> hasGameVoice)
     {
         this.talk = talk ?? throw new ArgumentNullException(nameof(talk));
-        this.speaker = speaker ?? throw new ArgumentNullException(nameof(speaker));
+        this.isEnabled = isEnabled ?? throw new ArgumentNullException(nameof(isEnabled));
+        this.getSpeaker = getSpeaker ?? throw new ArgumentNullException(nameof(getSpeaker));
         this.hasGameVoice = hasGameVoice ?? (() => false);
         talk.SendNext += OnSendNext;
         talk.PageStarted += OnStop;
@@ -257,14 +283,22 @@ public sealed class TalkTts
         talk.PageTextShown += OnPageTextShown;
     }
 
-    void OnSendNext(int _) => speaker.Stop();
-    void OnStop() => speaker.Stop();
-    void OnPageTextShown(string who, string script) => speaker.SpeakTalkPage(who, script, hasGameVoice());
+    void OnSendNext(int _) => speaker?.Stop();
+    void OnStop() => speaker?.Stop();
+
+    void OnPageTextShown(string who, string script)
+    {
+        bool voicePlaying = hasGameVoice();
+        if (voicePlaying) { speaker?.Stop(); return; }
+        if (!isEnabled()) return;
+        speaker ??= getSpeaker();
+        speaker.SpeakTalkPage(who, script, gameVoicePlaying: false);
+    }
 
     /// <summary>Stops reading and detaches from the talk controller (e.g. on dialog teardown or field exit).</summary>
     public void Stop()
     {
-        speaker.Stop();
+        speaker?.Stop();
         if (disposed) return;
         disposed = true;
         talk.SendNext -= OnSendNext;

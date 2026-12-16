@@ -99,6 +99,8 @@ public partial class TtsTalkCheck : Node
 
         ctrl.OnCallback("OnTalkComplete", Array.Empty<object>());
         ctrl.OnServerPage(TalkCinematicController.TalkContent.Of(voiced, s => scripts.Resolve(s, "Hero")), 3);
+        ctrl.OnCallback("OnTalkComplete", Array.Empty<object>());
+        ctrl.OnServerPage(TalkCinematicController.TalkContent.Of(unvoiced, s => scripts.Resolve(s, "Hero")), 4);
         ctrl.EndTalk();
         talkTts.Stop();
 
@@ -111,8 +113,8 @@ public partial class TtsTalkCheck : Node
             if (l.StartsWith("SPEAK ")) speaks++;
             else if (l == "STOP") stops++;
         }
-        Check(speaks == 1, $"expected 1 SPEAK call (unvoiced page only), got {speaks}");
-        Check(stops >= 2, $"expected STOP on page advance and close, got {stops}");
+        Check(speaks == 2, $"expected 2 SPEAK calls (2 unvoiced pages, voiced page skipped), got {speaks}");
+        Check(stops == 2, $"expected 2 STOP calls (on advance to voiced page and on close while speaking), got {stops}");
         string expectedBody = TtsSpeaker.PlainText(TalkCinematicController.TalkContent.Of(unvoiced, s => scripts.Resolve(s, "Hero")).Script);
         Check(lines.Length > 0 && Array.Exists(lines, l => l.StartsWith("SPEAK ") && l.Contains(expectedBody)),
             "SPEAK log contains stripped talk page body");
