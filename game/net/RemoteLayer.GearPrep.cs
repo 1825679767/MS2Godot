@@ -223,9 +223,11 @@ public sealed partial class RemoteLayer
         finally { readyHeld.Clear(); }
     }
 
-    /// <summary>Ends a hold: the add's dress (waiting for its workers when they are still on it), then its player's events.</summary>
+    /// <summary>Ends a hold: the add's dress (waiting for its workers when they are still on it), then its player's events.
+    /// A hold another take ended already (a handler of an earlier dress in the same pass) is not dressed again.</summary>
     void TakeHeld(HeldUser h, bool ready = false)
     {
+        if (!heldUsers.TryGetValue(h.Add.User.ObjectId, out var cur) || cur != h) return;
         heldUsers.Remove(h.Add.User.ObjectId);
         if (!ready && !GearReady(h.Add)) GearForcedTakes++;
         Apply(h.Add);

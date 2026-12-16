@@ -2291,6 +2291,9 @@ public sealed class ModelBuilder
         staged[key] = img;
     }
 
+    /// <summary>Takes back the staged pixels of <paramref name="key"/> no load took (null when one took them).</summary>
+    internal Image Unstage(string key) => staged.Remove(key, out var img) ? img : null;
+
     /// <summary>Lets go of the staged pixels no load took (their texture was in the cache already).</summary>
     internal void DropStaged()
     {

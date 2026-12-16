@@ -60,8 +60,8 @@ public sealed partial class EquipApplier
         internal readonly List<GearTexture> Textures = new();
         internal readonly HashSet<string> Listed = new(StringComparer.OrdinalIgnoreCase);
         internal readonly List<string> Warnings = new();
-        /// <summary>The texture keys the take staged in the builder, let go once the dress has taken them.</summary>
-        internal readonly List<string> Staged = new();
+        /// <summary>The textures whose pixels the take staged in the builder, let go (or handed back) after the dress.</summary>
+        internal readonly List<GearTexture> Staged = new();
         /// <summary>The kfm files the take handed to the dress.</summary>
         internal readonly List<string> Kfms = new();
         internal bool Dropped;
@@ -320,18 +320,32 @@ public sealed partial class EquipApplier
             if (!t.Taken)
             {
                 t.Taken = true;
-                if (t.Warning != null) GD.PushWarning(t.Warning);
-                if (t.Img != null) { mb.Stage(t.Key, t.Img); t.Img = null; p.Staged.Add(t.Key); GearDecodedOff++; }
+                if (t.Warning != null) { GD.PushWarning(t.Warning); t.Warning = null; }
+                if (t.Img != null) { mb.Stage(t.Key, t.Img); t.Img = null; p.Staged.Add(t); GearDecodedOff++; }
             }
             Unref(t);
         }
         p.Textures.Clear();
     }
 
-    /// <summary>After the dress: the staged pixels no texture took and the kfm files no part read are let go.</summary>
+    /// <summary>After the dress: the staged pixels no texture took and the kfm files no part read are let go. Pixels this
+    /// dress did not take (it threw, or no longer wears the item) go back to their texture while another prep still needs
+    /// it and the texture cache does not hold it, so that prep's take stages them instead of its dress decoding them on the
+    /// main thread.</summary>
     public void Release(GearPrep p)
     {
-        if (p.Staged.Count > 0) { mb.DropStaged(p.Staged); p.Staged.Clear(); }
+        foreach (var t in p.Staged)
+        {
+            var img = mb.Unstage(t.Key);
+            if (img == null) continue;   // the dress took them
+            if (t.Refs > 0 && !NifCache.HasTexture(packs, t.Key))
+            {
+                t.Img = img; t.Taken = false;
+                GearDecodedOff--;   // the next take counts them
+            }
+            else img.Dispose();
+        }
+        p.Staged.Clear();
         foreach (var k in p.Kfms) preppedKfms.Remove(k);
         p.Kfms.Clear();
     }

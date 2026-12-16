@@ -31,7 +31,8 @@ namespace Ms2Godot.Tests;
 ///   nobody;
 /// - players entering together in the same gear share one read of each model and one decode of each texture; players in
 ///   different gear prepared right after each other get their own files' pixels; a player leaving before its dress
-///   leaves the shared reads to the others in the same gear;
+///   leaves the shared reads to the others in the same gear, and pixels a first sharer's dress did not take go to the next;
+/// - a hold ended by a handler of another dress in the same pass is dressed once;
 /// - a layer freed with a prep running lets it go.
 /// Quits with 0 when all hold, else 1.
 /// </summary>
@@ -373,6 +374,37 @@ public partial class RemoteGearPrepCheck : Node3D
         reads = EquipApplier.GearMainReads - reads0;
         Check(!layer.HasUser(95) && layer.HasUser(96) && reads == 0, $"a sharer left: 95 shown {layer.HasUser(95)}, 96 shown {layer.HasUser(96)}, {reads} gear reads on the main thread (0 expected)");
         Check(mb.StagedCount == 0, $"{mb.StagedCount} worker pixels left staged after a sharer left");
+
+        // a first sharer whose dress takes none of its staged pixels (it threw, or no longer wears the item) hands them back
+        // to the next prep in the same gear: that take stages them again, so its dress decodes nothing on the main thread
+        var u97 = User(97, 1, 100);
+        var q1 = applier.Prepare(u97.Equips, 1, null); var q2 = applier.Prepare(u97.Equips, 1, null);
+        applier.Advance(q1, true); applier.Advance(q2, true);
+        int staged0 = mb.StagedCount;
+        applier.Take(q1); int stagedFirst = mb.StagedCount - staged0;
+        applier.Release(q1); int stagedReleased = mb.StagedCount - staged0;
+        applier.Take(q2); int stagedSecond = mb.StagedCount - staged0;
+        applier.Release(q2);
+        GD.Print($"remote gear prep: first sharer's dress took nothing: {stagedFirst} staged, {stagedReleased} left after its release, {stagedSecond} staged by the second sharer");
+        Check(stagedFirst > 0 && stagedReleased == 0 && stagedSecond == stagedFirst && mb.StagedCount == staged0,
+            $"pixels a first sharer's dress did not take: {stagedFirst} staged, {stagedReleased} left, the second sharer staged {stagedSecond} (all expected), {mb.StagedCount - staged0} left at the end");
+
+        // a handler of one dress that ends another hold in the same pass (the shown event of 98 dressing held 99): 99 is
+        // dressed once, not again by the pass
+        RemoteLayer.GearPrepPaused = true;
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(98, 0, 90), false));
+        layer.Tracker.AddUser(new UserAddedEvent(0, User(99, 0, 90), false));
+        await Frame(); await Frame();
+        int held98 = layer.HeldUsers, spawned98 = layer.UsersSpawned, shown99 = 0, left99 = 0;
+        var takeHeldId = typeof(RemoteLayer).GetMethod("TakeHeldId", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        Action<RemoteLayer.ShownPc> onShown = s => { if (s.ObjectId == 98) takeHeldId.Invoke(layer, new object[] { 99 }); else if (s.ObjectId == 99) shown99++; };
+        Action<int> onLeft = id => { if (id == 99) left99++; };
+        layer.PcShown += onShown; layer.PcLeft += onLeft;
+        RemoteLayer.GearPrepPaused = false;
+        await Settle(layer);
+        layer.PcShown -= onShown; layer.PcLeft -= onLeft;
+        Check(held98 == 2 && layer.HasUser(98) && layer.HasUser(99) && shown99 == 1 && left99 == 0 && layer.UsersSpawned == spawned98 + 2,
+            $"a hold ended inside another dress: held {held98}, 99 shown {shown99} time(s), left {left99} time(s), spawned {layer.UsersSpawned - spawned98} (2 expected)");
 
         // a layer freed while its prep runs lets the prep go
         plain.Tracker.AddUser(new UserAddedEvent(0, User(70, 0, 40), false));
