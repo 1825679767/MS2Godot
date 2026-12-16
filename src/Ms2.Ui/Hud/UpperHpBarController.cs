@@ -168,6 +168,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     {
         public BuffEffectManager Manager;
         public object Clip;
+        public int LastIcons;
     }
 
     // the constructor (:203): FUN_141b4c4c0 per slot, by kind
@@ -195,6 +196,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         foreach (var e in entities)
             foreach (var (id, s) in e.Buffs)
                 if (FindActor(id) is { IsNpc: true }) s.Manager.SetFilter(filter);
+        BossLayoutVersion++;
     }
 
     /// <summary>vfunc_43 (:269): the root aligned top centre (vfunc_2(1, 0, 0)) and shown through vfunc_4, the display
@@ -296,8 +298,8 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             {
                 // SetClip (:92): the clip's visibility and its show / hide events
                 e.Visible = Host.Get(clip, "visible") is bool v && v;
-                Func<object[], object> onShow = _ => { e.Visible = true; return null; };
-                Func<object[], object> onHide = _ => { e.Visible = false; return null; };
+                Func<object[], object> onShow = _ => { e.Visible = true; BossLayoutVersion++; return null; };
+                Func<object[], object> onHide = _ => { e.Visible = false; BossLayoutVersion++; return null; };
                 Host.Invoke(clip, "addEventListener", "show", onShow, false, 0, false);
                 Host.Invoke(clip, "addEventListener", "hide", onHide, false, 0, false);
                 e.Gauge = Host.Get(clip, "m_gauge");
@@ -319,6 +321,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         }
         LapenshardOf(a.ObjectId);
         current = e;
+        BossLayoutVersion++;
     }
 
     /// <summary>
@@ -356,7 +359,11 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     void SetVisible(Entity e, bool show)
     {
         if (e.Clip == null) return;
-        if (e.Visible != show) Host.SetDisplayVisible(e.Clip, show);
+        if (e.Visible != show)
+        {
+            Host.SetDisplayVisible(e.Clip, show);
+            BossLayoutVersion++;
+        }
         e.Visible = show;
     }
 
@@ -370,6 +377,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     public void Unloaded()
     {
         current = null;
+        BossLayoutVersion++;
         if (Host?.Entity == null) return;
         foreach (var e in entities)
         {
@@ -389,6 +397,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         e.Id = 0; e.Hp = 0;
         if (e.Clip != null) Host.Invoke(e.Clip, "destroyEntity", IdText(a.ObjectId));
         current = null;
+        BossLayoutVersion++;
     }
 
     /// <summary>vfunc_15 (:219) every frame: UpdateHp (:153) per shown slot, update(cur, hpText, stage, tag) when the HP changed.</summary>
@@ -400,7 +409,16 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             if (e.Clip == null || e.Id == 0 || !e.Visible) continue;
             var a = FindActor(e.Id);
             if (a == null) { e.Id = 0; e.Hp = 0; continue; }
-            if (e.Buffs.TryGetValue(e.Id, out var strip)) strip.Manager.Update();
+            if (e.Buffs.TryGetValue(e.Id, out var strip))
+            {
+                strip.Manager.Update();
+                int icons = IconCount(strip.Manager);
+                if (icons != strip.LastIcons)
+                {
+                    strip.LastIcons = icons;
+                    BossLayoutVersion++;
+                }
+            }
             long now = CurOf(a, e.Kind == 0);
             if (e.Hp == now)
             {
@@ -441,7 +459,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
         {
             // UpperHpBarEntity::RemoveBuff (:155): before the clip the pending buff goes; else the owner's strip removes it
             if (e.Clip == null) { e.Pending.Remove(key); return; }
-            if (e.Buffs.TryGetValue(ownerId, out var s)) s.Manager.RemoveEffect(key);
+            if (e.Buffs.TryGetValue(ownerId, out var s)) { s.Manager.RemoveEffect(key); BossLayoutVersion++; }
         }
         else if (Lapenshard?.Buff?.OwnerId != ownerId)
         {
@@ -502,6 +520,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
             e.Buffs[ownerId] = s = new Strip { Manager = m, Clip = clip };
         }
         s.Manager.AddEffect(buff);
+        BossLayoutVersion++;
     }
 
     /// <summary>UpperHpBarEntity::FUN_141b4b860 (:203), after setHP: only the shown actor's strip is visible (vfunc_4, the
@@ -516,6 +535,7 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     {
         if (e.Gauge == null) return;
         foreach (var s in e.Buffs.Values) Host.Invoke(e.Gauge, "removeChild", s.Clip);
+        BossLayoutVersion++;
     }
 
     /// <summary>FUN_141b4d0a0 (:367), the field move (CUIService FUN_141adb900): each entity's RemoveBuffDisplays.</summary>
@@ -549,6 +569,17 @@ public sealed class UpperHpBarController : UiController, Skills.IUpperBuffPanel
     /// <summary>True while an upper HP bar for a boss (accumulated-damage slot, or boss/elite NPC slot) is visible.</summary>
     public bool BossBarShown => current is { Visible: true, Id: not 0 } c
         && (c.Kind == 0 || (c.Kind is 1 or 2 && FindActor(c.Id) is { IsNpc: true, IsBoss: true }));
+
+    /// <summary>Monotonic managed counter bumped whenever the shown slot or its buff/debuff strip changes (0 B/frame).</summary>
+    public int BossLayoutVersion { get; private set; }
+
+    static int IconCount(BuffEffectManager m)
+    {
+        int n = 0;
+        if (m.ContainerA is AsContainer ca) n += ca.Children.Count;
+        if (m.ContainerB is AsContainer cb) n += cb.Children.Count;
+        return n;
+    }
 
     /// <summary>Stage-space bottom Y of the visible boss upper HP bar, or 0 when no boss bar is shown.</summary>
     public double BossBarBottom

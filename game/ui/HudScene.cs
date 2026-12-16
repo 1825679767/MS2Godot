@@ -371,6 +371,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } liveChannel) { liveChannel.ChannelsChanged -= ChannelsChanged; liveChannel.GameToGameFailed -= OnGameToGameFailed; if (liveChannel.ChannelNoticeSink == (Action<int, int>)ChannelNotice) liveChannel.ChannelNoticeSink = null; }
         UnwatchReconnect();
         RevivalUnwatch();
+        UnwatchDungeonReviveCounter();
         unwatchQuickSlotState?.Invoke();
         unwatchBuffs?.Invoke();
         unwatchQuickSlotState = null;

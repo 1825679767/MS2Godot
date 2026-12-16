@@ -98,6 +98,7 @@ public partial class HudScene
             id => hudModel.Tables.MapName(id), PaidInputs(live), RoomInputs(live));
         e.BossBarShown = () => TargetBar?.BossBarShown == true;
         e.BossBarBottom = () => TargetBar?.BossBarBottom ?? 0;
+        e.BossBarVersion = () => TargetBar?.BossLayoutVersion ?? 0;
         c.Unloaded += () => { revivalMovie?.Host.Unload(); revivalMovie?.QueueFree(); revivalMovie = null; };
         revival = c;
         revivalMovie = new MovieDialog(assets, revival, hudModel, ScreenMode.PixelSize(GetWindow()));

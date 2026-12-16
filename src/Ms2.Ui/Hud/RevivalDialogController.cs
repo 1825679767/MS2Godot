@@ -98,6 +98,8 @@ public sealed class RevivalEnvironment
     public Func<bool> BossBarShown = () => false;
     /// <summary>Stage-space bottom Y of the visible boss UIUpperHpBar (0 to use <see cref="RevivalDialogController.DefaultBossBarBottom"/>).</summary>
     public Func<double> BossBarBottom = () => 0;
+    /// <summary>Managed layout version counter bumped when the visible boss bar grows (debuff rows) or swaps slot.</summary>
+    public Func<int> BossBarVersion = () => 0;
 }
 
 /// <summary>
@@ -139,6 +141,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
     public const double MainPlayerInfoReserve = 256.0;
 
     bool lastBossBarShown;
+    int lastBossBarVersion;
     double lastStageH;
 
     /// <summary>
@@ -167,12 +170,13 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         ApplyBossBarPlacement(stageH);
     }
 
-    /// <summary>Re-runs layout only when the boss UpperHpBar's visibility flips while the dialog is open (0 work when steady).</summary>
+    /// <summary>Re-runs layout only when the boss UpperHpBar's visibility or layout version changes while the dialog is open (0 work when steady).</summary>
     public void SyncBossBarPlacement()
     {
         if (Host?.Entity == null || IsClosed) return;
         bool shown = Env.BossBarShown();
-        if (shown == lastBossBarShown) return;
+        int ver = shown ? Env.BossBarVersion() : 0;
+        if (shown == lastBossBarShown && (!shown || ver == lastBossBarVersion)) return;
         Layout(Host.Player.StageW, Host.Player.StageH);
     }
 
@@ -181,6 +185,7 @@ public sealed class RevivalDialogController : UiController, IMessageBoxListener,
         if (Host?.Entity == null) return;
         bool shown = Env.BossBarShown();
         lastBossBarShown = shown;
+        lastBossBarVersion = shown ? Env.BossBarVersion() : 0;
         if (!shown) return;
         double baseY = Rt.ToNumber(Host.Get(Host.Entity, "y"));
         double height = DialogHeight();

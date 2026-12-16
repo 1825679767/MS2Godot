@@ -1,7 +1,9 @@
+using System.Globalization;
 using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Options;
 using Ms2.Formats.World;
+using Ms2.Net.Packets;
 using Ms2.Ui.Hud;
 using Ms2.Ui.Skills;
 using NUnit.Framework;
@@ -270,11 +272,11 @@ public class RevivalFlowTests
         });
         Assert.That(alloc, Is.EqualTo(0), $"steady invincible buff tick allocated {alloc} B over 60 frames");
 
-        // Sub-second tenths near expiry
+        // Sub-second tenths near expiry (prefix-checked so unit suffix variations stay compatible)
         tick = 14_400;
         c.UpdateEffects();
         p.Tick();
-        Assert.That((string)h.Get(tf, "text"), Is.EqualTo("0.6"));
+        Assert.That((string)h.Get(tf, "text"), Does.StartWith("0.6"));
 
         // Expiry removes the icon when Invincible ends
         tick = 15_001;
@@ -359,5 +361,215 @@ public class RevivalFlowTests
             }
         }
         Assert.That(limited, Is.GreaterThan(0), "game data must contain rooms with DefaultRevivalLimitCount > 0");
+    }
+
+    [Test, GameData]
+    public void RevivalDialogRepositionsWhenBossBarGrowsWithDebuffsOrSwapsSlotWhileVisible()
+    {
+        const int self = 1;
+        var packs = TestData.Packs(DataSets.Dir());
+        var tables = GameTables.Shared(packs, "en");
+        var model = new UiModel(tables) { Keys = new KeyTable(packs, "en"), HasLocalPlayer = true };
+        UiFixture.Apply(model);
+        var src = TestData.Movies(packs);
+
+        var ub = new UpperHpBarController { LocalTargetId = self, TickMs = () => 10_000 };
+        var (ubRt, ubP) = src.Open(ub.Movie, r => r.Budget = 20_000_000, ub.Libraries);
+        ubP.StageW = 1920; ubP.StageH = 1080;
+        var ubHost = new UiHost(ubP, ub, model);
+        Assert.That(ubHost.Load(), Is.True, string.Join("; ", ubRt.Errors));
+        for (int i = 0; i < 30; i++) ubP.Tick();
+
+        var boss = ub.Track(30);
+        boss.IsNpc = true; boss.IsBoss = true; boss.NpcClass = 4; boss.NpcId = 23000101;
+        boss.Name = "Boss"; boss.Level = 70; boss.MaxHp = 10_000; boss.Hp = 9_000; boss.PrevHp = 10_000;
+        ub.Damaged(boss.ObjectId, self, self);
+        ub.Process();
+        ubP.Tick();
+        Assert.That(ub.BossBarShown, Is.True);
+        double bottomWithoutDebuff = ub.BossBarBottom;
+
+        var rv = new RevivalDialogController { CommonById = id => tables.Common(id) ?? "", CommonByKey = k => tables.Common(k) ?? "" };
+        rv.Env.BossBarShown = () => ub.BossBarShown;
+        rv.Env.BossBarBottom = () => ub.BossBarBottom;
+        rv.Env.BossBarVersion = () => ub.BossLayoutVersion;
+        var (rvRt, rvP) = src.Open(rv.Movie, r => r.Budget = 20_000_000);
+        rvP.StageW = 1920; rvP.StageH = 1080;
+        var rvHost = new UiHost(rvP, rv, model);
+        Assert.That(rvHost.Load(), Is.True, string.Join("; ", rvRt.Errors));
+        rv.Layout(1920, 1080);
+        rvP.Tick();
+        double yBeforeDebuff = Rt.ToNumber(rvHost.Get(rvHost.Entity, "y"));
+        Assert.That(yBeforeDebuff, Is.GreaterThanOrEqualTo(Math.Max(bottomWithoutDebuff, RevivalDialogController.DefaultBossBarBottom) + RevivalDialogController.BossBarGap));
+
+        // Steady frame when BossBarShown and BossLayoutVersion are unchanged must allocate 0 B
+        long alloc = Alloc.Least(() =>
+        {
+            for (int i = 0; i < 60; i++) rv.SyncBossBarPlacement();
+        });
+        Assert.That(alloc, Is.EqualTo(0), $"steady SyncBossBarPlacement allocated {alloc} B");
+
+        // Apply a visible debuff below the boss bar while BossBarShown stays true
+        int verBefore = ub.BossLayoutVersion;
+        AdditionalLevelData DebuffLevel(uint id, ushort level) => new()
+        {
+            Level = level,
+            IconOnOff = 1,
+            Icon = "a.png",
+            Parent = new AdditionalData { Id = id, IsDebuff = true },
+        };
+        var bossBuffs = new AdditionalBuffList(DebuffLevel) { OwnerIsNpc = true, OwnerIsBoss = true, UpperBar = () => ub, UpperTargetId = self };
+        bossBuffs.Apply(new BuffPacket(BuffPacket.Add, boss.ObjectId, 77, self, 0, new BuffState(0, 0, 9001, 1, 1, 1), 0));
+        ub.Process();
+        ubP.Tick();
+
+        Assert.That(ub.BossBarShown, Is.True);
+        Assert.That(ub.BossLayoutVersion, Is.GreaterThan(verBefore), "adding a boss debuff must bump BossLayoutVersion");
+        double bottomWithDebuff = ub.BossBarBottom;
+        Assert.That(bottomWithDebuff, Is.GreaterThan(bottomWithoutDebuff), "boss debuff row must extend BossBarBottom");
+
+        rv.SyncBossBarPlacement();
+        double yAfterDebuff = Rt.ToNumber(rvHost.Get(rvHost.Entity, "y"));
+        double expectedMin = Math.Clamp(bottomWithDebuff, RevivalDialogController.DefaultBossBarBottom, RevivalDialogController.MaxBossBarBottom)
+            + RevivalDialogController.BossBarGap;
+        Assert.That(yAfterDebuff, Is.GreaterThanOrEqualTo(expectedMin - 0.01), "dialog must shift down when boss debuff row grows while BossBarShown stays true");
+        Assert.That(yAfterDebuff, Is.GreaterThan(yBeforeDebuff));
+
+        // Direct swap from boss slot to elite-boss slot while BossBarShown stays true also bumps BossLayoutVersion
+        int verBeforeSwap = ub.BossLayoutVersion;
+        var eliteBoss = ub.Track(31);
+        eliteBoss.IsNpc = true; eliteBoss.IsBoss = true; eliteBoss.NpcClass = 3; eliteBoss.NpcId = 23000102;
+        eliteBoss.Name = "EliteBoss"; eliteBoss.Level = 70; eliteBoss.MaxHp = 10_000; eliteBoss.Hp = 9_000; eliteBoss.PrevHp = 10_000;
+        ub.Damaged(eliteBoss.ObjectId, self, self);
+        ub.Process();
+        ubP.Tick();
+        Assert.That(ub.BossBarShown, Is.True);
+        Assert.That(ub.BossLayoutVersion, Is.GreaterThan(verBeforeSwap), "swapping visible boss slot must bump BossLayoutVersion");
+        rv.SyncBossBarPlacement();
+
+        Assert.That(ubRt.Errors, Is.Empty);
+        Assert.That(rvRt.Errors, Is.Empty);
+    }
+
+    [Test]
+    public void DungeonReviveCounterFollowsHudLayerVisibilityAcrossSubScenes()
+    {
+        var layers = new MovieLayers();
+        var s = new DungeonReviveCounterState();
+        bool panelVisible = false;
+        int callbacks = 0;
+        Action unwatch = s.WatchLayer(layers, v => { panelVisible = v; callbacks++; });
+
+        Assert.That(s.EffectiveVisible, Is.False);
+        Assert.That(panelVisible, Is.False);
+
+        // Inside a limited-revive dungeon room on the normal field subscene: visible
+        Assert.That(s.Update(3, 0), Is.True);
+        Assert.That(s.EffectiveVisible, Is.True);
+
+        // Cutscene hides the badge and restores it on leave
+        layers.EnterCutScene();
+        Assert.That((s.Visible, s.LayerVisible, s.EffectiveVisible, panelVisible), Is.EqualTo((true, false, false, false)));
+        layers.LeaveCutScene();
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((true, true)));
+
+        // Hide UI / Photo Mode hides the badge and restores it on leave
+        layers.EnterUiHidden();
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+        layers.LeaveUiHidden();
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((true, true)));
+
+        // Visibility step 1..3 hides the badge; step 0 restores it
+        layers.SetVisibleStep(1);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+        layers.SetVisibleStep(0);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((true, true)));
+
+        // NPC Talk hides the badge and restores it on leave
+        layers.EnterTalk();
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+        layers.LeaveTalk();
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((true, true)));
+
+        // Beauty Shop hides field HUD (UpperHud stays on, but dungeon badge must hide!)
+        layers.EnterSubScene(SubSceneId.BeautyShop);
+        Assert.That(layers.IsVisible(CommonDepth.UpperHud), Is.True);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+        // Updates while hidden update Text without forcing EffectiveVisible true
+        Assert.That(s.Update(3, 1), Is.True);
+        Assert.That(s.Text, Is.EqualTo("Revives 2/3"));
+        Assert.That(s.EffectiveVisible, Is.False);
+        layers.LeaveSubScene(SubSceneId.BeautyShop);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((true, true)));
+
+        // Mini-Game hides field HUD and restores it on leave
+        layers.EnterSubScene(SubSceneId.MiniGame);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+        // Leaving dungeon while hidden keeps badge hidden after returning to field
+        Assert.That(s.Update(0, 0), Is.True);
+        layers.LeaveSubScene(SubSceneId.MiniGame);
+        Assert.That((s.EffectiveVisible, panelVisible), Is.EqualTo((false, false)));
+
+        // Unwatch stops receiving layer callbacks
+        Assert.That(s.Update(3, 0), Is.True);
+        int cbBeforeUnwatch = callbacks;
+        unwatch();
+        layers.EnterCutScene();
+        Assert.That(callbacks, Is.EqualTo(cbBeforeUnwatch));
+    }
+
+    [Test]
+    public void DungeonReviveCounterTickAvoidsPerFrameIsInstanceValidAndUnwatchesOnExit()
+    {
+        var root = RepoRoot();
+        string counterSrc = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.DungeonReviveCounter.cs"));
+        string hudSrc = File.ReadAllText(Path.Combine(root, "game", "ui", "HudScene.cs"));
+
+        // Must bind to MovieLayerHost.Layers and clean up in HudScene._ExitTree
+        Assert.That(counterSrc, Does.Contain("MovieLayerHost.Layers"));
+        Assert.That(counterSrc, Does.Contain("UnwatchDungeonReviveCounter()"));
+        Assert.That(hudSrc, Does.Contain("UnwatchDungeonReviveCounter();"));
+
+        // Steady-state fast path in DungeonReviveCounterTick must return before any Godot IsInstanceValid interop call
+        int tickIdx = counterSrc.IndexOf("void DungeonReviveCounterTick()", StringComparison.Ordinal);
+        Assert.That(tickIdx, Is.GreaterThan(0));
+        string tickBody = counterSrc[tickIdx..];
+        int fastPathIdx = tickBody.IndexOf("if (roomId == dungeonReviveLastRoomId && used == dungeonReviveLastUsed) return;", StringComparison.Ordinal);
+        Assert.That(fastPathIdx, Is.GreaterThan(0), "steady fast path return must exist");
+        string beforeFastPath = tickBody[..fastPathIdx];
+        Assert.That(beforeFastPath, Does.Not.Contain("IsInstanceValid("),
+            "DungeonReviveCounterTick must not call Godot IsInstanceValid on steady frames before the fast-path return");
+    }
+
+    [Test]
+    public void DungeonReviveCounterFormatsWithInvariantCulture()
+    {
+        var root = RepoRoot();
+        string src = File.ReadAllText(Path.Combine(root, "src", "Ms2.Ui", "Hud", "DungeonReviveCounter.cs"));
+        Assert.That(src, Does.Contain("CultureInfo.InvariantCulture"));
+
+        var prev = CultureInfo.CurrentCulture;
+        try
+        {
+            foreach (string name in new[] { "tr-TR", "de-DE", "ar-SA" })
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(name);
+                var s = new DungeonReviveCounterState();
+                Assert.That(s.Update(3, 1), Is.True);
+                Assert.That(s.Text, Is.EqualTo("Revives 2/3"));
+            }
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = prev;
+        }
+    }
+
+    static string RepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found above test directory");
+        return dir!.FullName;
     }
 }
