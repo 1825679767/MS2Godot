@@ -842,4 +842,46 @@ public class LivePortalTests
         Assert.That(action.SendMoveFieldHomeMode(2), Is.False);
         Assert.That(host.Sent, Is.Empty);
     }
+
+    /// <summary>
+    /// WorldService::RegisterPortal (@0x141bc1720, worldservice_1.cpp:9035-9101) + Unk_PortalBox::FUN_14169b080
+    /// (@0x14169b080, portal.cpp:117, 131-132): a spawned portal (quest type 6, MS2RoomEnterPortal) inherits its template's
+    /// PortalOffset (0, 0, 100), so its box centre sits 100 above Position and covers [Position.Z - 75, Position.Z + 275]
+    /// for a 200x50x350 quest portal.
+    /// </summary>
+    [Test]
+    public void ASpawnedQuestPortalUsesItsTemplatePortalOffset()
+    {
+        var (_, _, portals) = Field();
+        portals.Apply(new FieldPortalMessage
+        {
+            Mode = 0, Id = 100208689, Type = 6, TargetMap = 2000128, Visible = true, Enabled = true,
+            Position = new Vector3(-867, -4352, 4799), Rotation = new Vector3(0, 0, -45), Dimension = new Vector3(200, 50, 350),
+            Model = "Eff_Com_Portal_E_Quest", EndTick = 481051889, StartTick = 480752489,
+        });
+        var p = portals.ById(100208689);
+        Assert.That(p, Is.Not.Null);
+        Assert.That(p.Offset, Is.EqualTo(new Vec3(0, 0, 100)));
+        Assert.That(p.Center, Is.EqualTo(new Vec3(-867, -4352, 4899)));
+        Assert.That(p.Contains(new Vec3(-867, -4352, 4801)), Is.True, "standing on floor inside quest portal");
+        Assert.That(p.Contains(new Vec3(-867, -4352, 5050)), Is.True, "upper half shifted by PortalOffset +100 Z");
+        Assert.That(p.Contains(new Vec3(-867, -4352, 4700)), Is.False, "below box bottom (4899 - 175 = 4724)");
+    }
+
+    /// <summary>Both spawned portal templates (MS2RoomEnterPortal and Portal_Type_A) carry PortalOffset (0, 0, 100) in the game data.</summary>
+    [Test]
+    [GameData]
+    public void SpawnedPortalTemplatesDefinePortalOffset()
+    {
+        var packs = TestData.Packs(DataSets.Dir());
+        var flats = new FlatLibrary(packs);
+        foreach (string name in new[] { "MS2RoomEnterPortal", "Portal_Type_A" })
+        {
+            var flat = flats.Get(name);
+            Assert.That(flat, Is.Not.Null, name);
+            Assert.That(flat.Props.TryGetValue("PortalOffset", out var raw), Is.True, $"{name} PortalOffset");
+            var e = new FieldEntity { Raw = new XEntity { ModelName = name }, Flat = flat };
+            Assert.That(e.Vector("PortalOffset"), Is.EqualTo(new Vec3(0, 0, 100)), name);
+        }
+    }
 }

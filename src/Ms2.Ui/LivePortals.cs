@@ -197,6 +197,14 @@ public sealed class LivePortals
     public event Action<LivePortal> Removed;
     /// <summary>A registered portal's entity moved: OnFieldPortal mode 3 set its Position and Rotation (CPortal::FUN_14169cc70).</summary>
     public event Action<LivePortal> Moved;
+    /// <summary>CPortal::UpdateTooltip (@0x14169bd40, portal.cpp:258-264): raised once when a timed portal drops below
+    /// 500 ms remaining so its 3D root fades from alpha 1 to 0 over 500 ms (FUN_140ae1e80).</summary>
+    public event Action<LivePortal> FadeStarted;
+    /// <summary>Raises <see cref="FadeStarted"/> if <paramref name="portal"/> is currently registered.</summary>
+    public void NotifyFade(LivePortal portal)
+    {
+        if (portal != null && byId.ContainsKey(portal.Id)) FadeStarted?.Invoke(portal);
+    }
     public LivePortal ById(int id) => byId.GetValueOrDefault(id);
     /// <summary>The field's entities are attached (the portal messages before it are held, as the client's field is built
     /// before it reads the field's packets).</summary>
@@ -236,13 +244,21 @@ public sealed class LivePortals
     public static bool IsSpawned(byte type) => type is 3 or 4 or 5 or 6 or 7 or 10 or 0xb or 0x10;
 
     /// <summary>
+    /// The Portal mixin's flat-model PortalOffset (0x1e1de032) inherited by both spawned templates ("MS2RoomEnterPortal" and
+    /// "Portal_Type_A", worldservice_1.cpp:9035-9046), which Unk_PortalBox::FUN_14169b080 (@0x14169b080, portal.cpp:117, 131-132)
+    /// adds unrotated to the portal box centre.
+    /// </summary>
+    public static readonly Vec3 DefaultSpawnedOffset = new(0, 0, 100);
+
+    /// <summary>
     /// WorldService::RegisterPortal: an id already registered is dropped. A spawned type gets its pose, glow, shown,
-    /// dimension (and for types 4 / 0xb the action kind) from the packet; another type binds the xblock entity with the Portal
+    /// dimension (and for types 4 / 0xb the action kind) from the packet and its template's PortalOffset
+    /// (<see cref="DefaultSpawnedOffset"/>); another type binds the xblock entity with the Portal
     /// mixin (0x12cd8b5) and the same PortalID, and keeps that entity's pose. With an entity: minimap, then the target map prop
     /// (the packet's, also for a bound entity); the box; SetGlow(enabled), SetShown(visible); then the quest mask
     /// (FUN_14169d0e0). A portal no entity binds to is not registered (worldservice_1.cpp:9024). The client also aborts when
     /// the bound entity has no PortalID; a Portal-mixin entity always has one, so that cannot happen here.
-    /// STILL-OPEN: the spawned templates' own PortalOffset default (taken as 0) and the proxy (m_14c).
+    /// STILL-OPEN: the proxy (m_14c).
     /// </summary>
     void Register(FieldPortalMessage m)
     {
@@ -258,6 +274,7 @@ public sealed class LivePortals
         {
             p.HasEntity = true;
             p.Position = ToVec(m.Position); p.Rotation = ToVec(m.Rotation); p.Dimension = ToVec(m.Dimension);
+            p.Offset = DefaultSpawnedOffset;
             p.Glow = m.Enabled; p.Shown = m.Visible;
             if (m.Type is 4 or 0xb) p.Kind = m.ActionKind;
         }

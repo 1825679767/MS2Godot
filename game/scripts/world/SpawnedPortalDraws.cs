@@ -6,6 +6,7 @@ using Ms2.Formats.Nif;
 using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Ui;
+using Ms2.Ui.Hud;
 using Ms2Godot.Net;
 
 namespace Ms2Godot.World;
@@ -15,8 +16,9 @@ namespace Ms2Godot.World;
 /// each gets an entity made from its template, with the packet's model as its NifAsset (<see cref="SpawnedPortalModel"/>),
 /// at the packet's Position and Rotation. Both templates carry the EffectMesh mixin, so the model plays as a looping effect,
 /// like the xblock portals' (FieldEffects.Build). It is shown and hidden by the portal's shown flag (CPortal::SetShown,
-/// portal.cpp:420-464), moved on FieldPortal mode 3 (CPortal::FUN_14169cc70) and freed on mode 1 (RemoveFieldObject,
-/// worldservice_1.cpp:4054-4079). Nothing runs per frame.
+/// portal.cpp:420-464), faded over 500 ms when remaining time drops under 500 ms (CPortal::UpdateTooltip, portal.cpp:258-264),
+/// moved on FieldPortal mode 3 (CPortal::FUN_14169cc70) and freed on mode 1 (RemoveFieldObject,
+/// worldservice_1.cpp:4054-4079). Nothing runs per frame here.
 /// </summary>
 public sealed class SpawnedPortalDraws
 {
@@ -54,6 +56,7 @@ public sealed class SpawnedPortalDraws
         portals.Removed += Remove;
         portals.ShownChanged += Show;
         portals.Moved += Move;
+        portals.FadeStarted += Fade;
     }
 
     /// <summary>Stops following the portals and frees the draws (the field leaves).</summary>
@@ -65,6 +68,7 @@ public sealed class SpawnedPortalDraws
             bound.Removed -= Remove;
             bound.ShownChanged -= Show;
             bound.Moved -= Move;
+            bound.FadeStarted -= Fade;
         }
         bound = null;
         foreach (var fx in draws.Values)
@@ -110,6 +114,12 @@ public sealed class SpawnedPortalDraws
     void Move(LivePortal p)
     {
         if (draws.TryGetValue(p, out var fx) && GodotObject.IsInstanceValid(fx)) Place(fx, p);
+    }
+
+    void Fade(LivePortal p)
+    {
+        if (draws.TryGetValue(p, out var fx) && GodotObject.IsInstanceValid(fx))
+            fx.StartFadeOut(PortalTooltip.FadeDurationSeconds);
     }
 
     // the entity's transform from its Position, Rotation (degrees, X then Y then Z, as FieldEntity.Transform) and Scale
