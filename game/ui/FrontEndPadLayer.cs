@@ -21,6 +21,7 @@ public partial class FrontEndPadLayer : Node
 
     static FrontEndPadLayer instance;
     static readonly bool Headless = DisplayServer.GetName() == "headless";
+    static readonly bool HasVirtualKeyboard = DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard);
 
     readonly FrontEndPad frontEnd = new();
     readonly PadVirtualKeyboard osk;
@@ -75,7 +76,7 @@ public partial class FrontEndPadLayer : Node
         if (e is InputEventJoypadButton { Device: 0 } jb)
         {
             if (jb.Pressed) ActivateOnPadInput();
-            ConsumeOnLauncherInCursorMode();
+            ConsumeOnLauncher();
         }
         else if (e is InputEventJoypadMotion { Device: 0 } jm)
         {
@@ -83,7 +84,7 @@ public partial class FrontEndPadLayer : Node
                 ? GamePadKeys.AnalogDown(jm.AxisValue)
                 : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
             if (active) ActivateOnPadInput();
-            ConsumeOnLauncherInCursorMode();
+            ConsumeOnLauncher();
         }
     }
 
@@ -96,11 +97,12 @@ public partial class FrontEndPadLayer : Node
         }
     }
 
-    // On LauncherScene (native Godot Controls), Godot's built-in ui_* bindings react to joypad events directly.
-    // While virtual cursor mode is active, consume joypad events so native focus does not fight the cursor.
-    void ConsumeOnLauncherInCursorMode()
+    // On LauncherScene (native Godot Controls), Godot's default ui_up/down/left/right bindings react to joypad D-pad
+    // directly while ui_accept does not bind JoyButton.A; consume joypad events here so FrontEndPadLayer is the single
+    // driver of both native focus navigation and virtual cursor mode without double-stepping.
+    void ConsumeOnLauncher()
     {
-        if (PadInput.Shared.CursorMode && GetTree().CurrentScene is LauncherScene && GetViewport() is { } vp)
+        if (GetTree().CurrentScene is LauncherScene && GetViewport() is { } vp)
             vp.SetInputAsHandled();
     }
 
@@ -111,6 +113,13 @@ public partial class FrontEndPadLayer : Node
         {
             if (activeInFrontEnd) LeaveFrontEnd();
             SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
+            return;
+        }
+        // Only run front-end pad polling on actual front-end scenes; never during scene-change null frames
+        // (e.g. HudScene -> HudScene must preserve PadInput.Shared.CursorMode untouched).
+        if (scene is not (LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene))
+        {
+            if (osk.Shown) SyncVirtualKeyboard(false);
             return;
         }
 
@@ -171,6 +180,7 @@ public partial class FrontEndPadLayer : Node
     void ShowVirtualKeyboard(PadVirtualKeyboard.Target target)
     {
         VirtualKeyboardShowCount++;
+        if (!HasVirtualKeyboard) return;
         Rect2 rect = oskView != null && target.Owner is Ms2.Avm2.Flash.AsTextField tf
             ? oskView.FieldScreenRect(tf)
             : oskControl != null && IsInstanceValid(oskControl) ? oskControl.GetGlobalRect() : default;
@@ -183,6 +193,7 @@ public partial class FrontEndPadLayer : Node
     void HideVirtualKeyboard()
     {
         VirtualKeyboardHideCount++;
+        if (!HasVirtualKeyboard) return;
         DisplayServer.VirtualKeyboardHide();
     }
 
@@ -262,8 +273,12 @@ public partial class FrontEndPadLayer : Node
         switch (scene)
         {
             case LauncherScene:
-                // Native Godot Controls already handle D-pad/left-stick ui_up/down/left/right and South ui_accept.
-                if (s.Cancel) SendKey(Key.Escape);
+                if (s.NavX < 0) SendKey(Key.Left);
+                else if (s.NavX > 0) SendKey(Key.Right);
+                if (s.NavY < 0) SendKey(Key.Up);
+                else if (s.NavY > 0) SendKey(Key.Down);
+                if (s.Confirm) SendKey(Key.Enter);
+                else if (s.Cancel) SendKey(Key.Escape);
                 else if (s.TabNext) SendKey(Key.Tab);
                 break;
 
