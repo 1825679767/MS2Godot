@@ -13,4 +13,11 @@ public static class CameraZoomInput
     /// <summary>The axis from the wheel's notch this frame (+1 in, -1 out, 0 none) and the held actions.</summary>
     public static int Axis(int wheel, bool zoomInHeld, bool zoomOutHeld)
         => wheel > 0 || zoomInHeld ? 1 : wheel < 0 || zoomOutHeld ? -1 : 0;
+
+    /// <summary>The frame's wheel notches (+ in, - out) from the wheel's axis this frame (<paramref name="wheel"/>, as for
+    /// <see cref="Axis"/>) and the notches counted in and out: the in notches when the wheel reads as zoom in, else the
+    /// out notches; 0 when a held zoom in key wins over a wheel turned out (the axis then zooms in as the client's does).
+    /// Each notch pushes the zoom on its own (<see cref="HomeCameraMode.WheelImpulse"/>).</summary>
+    public static int Notches(int wheel, int notchesIn, int notchesOut, bool zoomInHeld = false)
+        => wheel > 0 ? Math.Max(notchesIn, 1) : wheel < 0 && !zoomInHeld ? -Math.Max(notchesOut, 1) : 0;
 }

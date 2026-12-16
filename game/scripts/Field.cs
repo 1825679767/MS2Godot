@@ -1770,7 +1770,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             }
         }
         followPass = true;
-        LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this);
+        LastFollowPasses = zoom.Update(new System.Numerics.Vector3(p.X, p.Y, p.Z), ms2yaw, (float)dt, ZoomAxis(), this, WheelNotches());
         LastCameraDt = (float)dt;
         followPass = false;
         zoomInput = 0;
@@ -2043,7 +2043,7 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             shownCam = null;   // the mode's m_c0 is 0: the first shown camera is the placed one (homecameramode.cpp:166, :379)
             camBlending = false;
         }
-        homeCamera.Update(target, (float)dt, ZoomAxis(), this);
+        homeCamera.Update(target, (float)dt, ZoomAxis(), this, WheelNotches());
         zoomInput = 0;
         SetFogBias(homeCamera.Distance);
         // the home mode takes CCameraMode::vfunc_3 (@0x140afd570, cameramode.cpp:97; CHomeCameraMode has none): the shake moves
@@ -2154,13 +2154,21 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
 
     bool eulerLogged;
     int zoomInput;
+    int wheelIn, wheelOut;   // the frame's wheel notches in and out, read while zoomInput holds the wheel
     bool zoomInHeld, zoomOutHeld;
     /// <summary>The zoom actions' held state (300008 / 300009, read through the key table by the HUD each frame): the target and home
     /// modes' vfunc_9 take them with the wheel as one axis (<see cref="Ms2.Formats.World.CameraZoomInput"/>).</summary>
     public void HoldZoom(bool zoomIn, bool zoomOut) { zoomInHeld = zoomIn; zoomOutHeld = zoomOut; }
     int ZoomAxis() => Ms2.Formats.World.CameraZoomInput.Axis(zoomInput, zoomInHeld, zoomOutHeld);
-    /// <summary>A wheel notch, as the mouse handler sets it (+1 in, -1 out), for scripted runs (MoveProof wheel).</summary>
-    public void Wheel(int notch) => zoomInput = notch;
+    /// <summary>The frame's wheel notches (+ in, - out; zoom in wins), 0 once the frame's wheel was taken (zoomInput 0).</summary>
+    int WheelNotches() => Ms2.Formats.World.CameraZoomInput.Notches(zoomInput, wheelIn, wheelOut, zoomInHeld);
+    /// <summary>Wheel notches, as the mouse handler counts them (+ in, - out), for scripted runs (MoveProof wheel).</summary>
+    public void Wheel(int notches)
+    {
+        zoomInput = Math.Sign(notches);
+        wheelIn = Math.Max(notches, 0);
+        wheelOut = Math.Max(-notches, 0);
+    }
     /// <summary>The zoom distance (m_50), for scripted runs (MoveProof cam).</summary>
     public float CameraDistance => zoom.Distance;
     /// <summary>CCameraMode::vfunc_17 (m_54): the follow camera's farthest zoom, for the popup menu's height offset.</summary>
@@ -2766,9 +2774,12 @@ public partial class Field : Node3D, World.ITargetCamera, World.ILocalCameraFoll
             // palette's mode 1 does that each frame, so there the wheel moves the construction cursor only
             if (Net.LiveSession.Instance?.CubeKeys.WheelHeld == true) return;
             // Unk_PCMove::IsActionKeyDown: wheel forward reads as zoom in (300008), back as zoom out (300009), for the one
-            // frame whose mouse delta holds it; zoom in wins when both come in one frame
-            if (mb.ButtonIndex == MouseButton.WheelUp) zoomInput = 1;
-            if (mb.ButtonIndex == MouseButton.WheelDown && zoomInput != 1) zoomInput = -1;
+            // frame whose mouse delta holds it; zoom in wins when both come in one frame. Each notch is counted, so a fast
+            // turn at a low frame rate zooms as far as at 60 fps (WheelNotches)
+            if (mb.ButtonIndex != MouseButton.WheelUp && mb.ButtonIndex != MouseButton.WheelDown) return;
+            if (zoomInput == 0) wheelIn = wheelOut = 0;   // a new frame's notches
+            if (mb.ButtonIndex == MouseButton.WheelUp) { zoomInput = 1; wheelIn++; }
+            else { wheelOut++; if (zoomInput != 1) zoomInput = -1; }
         }
         else if (e is InputEventMouseMotion mm && (freeCameraOn || freeCameraPending || photoModeOn || photoModePending))
         {

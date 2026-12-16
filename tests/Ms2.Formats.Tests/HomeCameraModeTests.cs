@@ -77,7 +77,7 @@ public class HomeCameraModeTests
     }
 
     [Test]
-    public void TheZoomNotchScalesWithTheFramesTimeUpTo1Over15()
+    public void TheHeldZoomKeysPushScalesWithTheFramesTimeUpTo1Over15()
     {
         // homecameramode.cpp:270-283: the push is the axis * |axis| * clamp(dt, 0, 1/15) * 2000, not a fixed 1/60 s
         var slow = Make(Iso, UpZ);
@@ -113,14 +113,48 @@ public class HomeCameraModeTests
     }
 
     [Test]
-    public void AStepAcrossTheFarthestZoomStopsOnIt()
+    public void APlayerZoomAcrossTheFarthestZoomGoesOn()
     {
+        // the client stops every coast that crosses the farthest zoom (FUN_140b66730); the player's own zoom passes it
         var m = Make(Iso, UpZ);
         var v = new View();
         for (int i = 0; i < 30; i++) m.Update(Player, 1f / 60, -1, v);       // out past the farthest zoom
+        for (int i = 0; i < 120; i++) m.Update(Player, 1f / 60, 0, v);        // the coast ends
         Assert.That(m.Distance, Is.GreaterThan(1100f));
-        for (int i = 0; i < 300 && m.Distance > 1100f; i++) m.Update(Player, 1f / 60, 1, v);   // notches back toward the target
+        for (int i = 0; i < 140; i++) m.Update(Player, 1f / 60, 0, v, i == 0 ? 3 : 0);   // three notches back in
+        Assert.That(m.Distance, Is.LessThan(1100f - 1f), "the coast went on past the farthest zoom");
+    }
+
+    [Test]
+    public void ABlockedPushAcrossTheFarthestZoomStopsOnIt()
+    {
+        // the blocked view's outward push is not the player's zoom: it stops on the farthest zoom as the client's
+        var m = Make(Iso, UpZ);
+        var v = new View();
+        m.Update(Player, 1f / 60, 0, v, 1);
+        for (int i = 0; i < 120; i++) m.Update(Player, 1f / 60, 0, v);
+        Assert.That(m.Distance, Is.LessThan(1100f - 30f));
+        for (int i = 0; i < 120 && m.Distance < 1100f; i++) { v.BlockedCalls = 1; m.Update(Player, 1f / 60, 0, v); }
         Assert.That(m.Distance, Is.EqualTo(1100f), "it stops on the farthest zoom, not past it");
+    }
+
+    [TestCase(30f)]
+    [TestCase(60f)]
+    [TestCase(144f)]
+    [TestCase(400f)]
+    public void AWheelNotchZoomsAsFarAtAnyFrameRate(float fps)
+    {
+        float After(float rate)
+        {
+            var m = Make(Iso, UpZ);
+            var v = new View();
+            int frames = (int)(2f * rate);
+            for (int i = 0; i < frames; i++) m.Update(Player, 1f / rate, 0, v, i == 0 ? 1 : 0);
+            return m.Distance;
+        }
+        float at60 = After(60f);
+        Assert.That(at60, Is.LessThan(1100f - 100f));
+        Assert.That(After(fps), Is.EqualTo(at60).Within(0.5f));
     }
 
     [Test]
@@ -237,7 +271,7 @@ public class HomeCameraModeTests
         long Run()
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 1000; i++) m.Update(Player, 1f / 60, i % 50 == 0 ? 1 : -(i % 7 == 0 ? 1 : 0), v);
+            for (int i = 0; i < 1000; i++) m.Update(Player, 1f / 60, i % 50 == 0 ? 1 : -(i % 7 == 0 ? 1 : 0), v, i % 33 == 0 ? 2 : 0);
             return GC.GetAllocatedBytesForCurrentThread() - before;
         }
         Run();    // the tier-up in Release allocates once (24 B), which is not a per-tick cost

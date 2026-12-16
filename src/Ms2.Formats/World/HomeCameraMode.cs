@@ -60,6 +60,7 @@ public sealed class HomeCameraMode
     float farAngle;        // m_4c: acos(offset.z), the angle from the up axis at the farthest zoom, radians
     bool upIsMs2Y, upIsMs2Z;   // m_10c against efd::Point3::UNIT_Y / UNIT_Z
     float frameAcc;        // 60 fps client frames not yet run
+    bool playerCoast;      // the coast is the player's own zoom: it passes the farthest zoom (see TargetCameraZoom's)
 
     /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
     public float ZoomOutScale = 1f;
@@ -85,6 +86,7 @@ public sealed class HomeCameraMode
         Coasting = false;
         Blocked = false;
         frameAcc = 0;
+        playerCoast = false;
         MaxZoom = farthest ?? Setting.Distance;                          // the ctor copies m_54 from the mode left (cameramode.cpp:84-88, :285)
         Retarget(target);
     }
@@ -146,9 +148,11 @@ public sealed class HomeCameraMode
     /// <summary>
     /// One frame of vfunc_8 (@0x140b65310, :205-314): the look point, the zoom coast (once for each whole 60 fps client frame since the
     /// last call), the zoom action and the shown camera; the body repeats, at most <see cref="MaxPasses"/> times, while the shown
-    /// camera is blocked. <paramref name="zoom"/> is the frame's zoom axis (+1 in, -1 out, 0 none: one wheel notch). Returns the passes.
+    /// camera is blocked. <paramref name="zoom"/> is the frame's zoom axis (+1 in, -1 out, 0 none) as a held zoom key gives it;
+    /// <paramref name="wheel"/> the frame's wheel notches (+ in, - out), which take the place of the axis when not 0
+    /// (<see cref="WheelImpulse"/>). Returns the passes.
     /// </summary>
-    public int Update(Vector3 target, float dt, int zoom, ITargetCameraView view)
+    public int Update(Vector3 target, float dt, int zoom, ITargetCameraView view, int wheel = 0)
     {
         frameAcc += dt > 0 ? dt * FrameRate : 1f;
         int passes = 0;
@@ -169,10 +173,13 @@ public sealed class HomeCameraMode
                 if (s > 0) Look = target + new Vector3(0, HeightAt(Distance), 0);
                 CoastFrame();
             }
-            if (i == 0 && zoom != 0)                           // :270-283
-                Velocity = Math.Clamp(Velocity + ZoomImpulse(zoom, dt), -150f, 150f);
+            if (i == 0 && (wheel != 0 || zoom != 0))           // :270-283
+            {
+                Velocity = Math.Clamp(Velocity + (wheel != 0 ? WheelImpulse(wheel) : ZoomImpulse(zoom, dt)), -150f, 150f);
+                playerCoast = true;
+            }
             Blocked = view.Show(PlacedEye, Look, PlacedEye - Look, dt);   // vfunc_37 (@0x140b66bc0): m_bc = vfunc_38 (:547-549)
-            if (Blocked) Velocity = -10f;
+            if (Blocked) { Velocity = -10f; playerCoast = false; }
             else break;
         }
         return passes;
@@ -186,6 +193,15 @@ public sealed class HomeCameraMode
         float step = Math.Clamp(dt, 0f, 1f / 15f);
         return zoom * MathF.Abs(zoom) * step * 2000f;
     }
+
+    /// <summary>The push of one wheel notch: the client's push for a 60 fps frame (2000 / 60 = 33.3).</summary>
+    public const float WheelNotchImpulse = 2000f / 60f;
+
+    /// <summary>The push of <paramref name="notches"/> wheel notches (+ in, - out), each <see cref="WheelNotchImpulse"/>.
+    /// Deviation: the client takes one notch a frame and scales it by the frame's time (<see cref="ZoomImpulse"/>), so a
+    /// notch zooms about half as far at 144 fps as at 60 and twice as far at 30, and notches in one frame count once. Here
+    /// every notch pushes as at 60 fps, the frame rate the client was tuned for; a held zoom key keeps the frame's time.</summary>
+    public static float WheelImpulse(int notches) => notches * WheelNotchImpulse;
 
     /// <summary>:236-265: one client frame of the zoom coast.</summary>
     void CoastFrame()
@@ -213,7 +229,7 @@ public sealed class HomeCameraMode
 
     /// <summary>FUN_140b66730 (@0x140b66730, :431-470): the distance becomes the eye's distance from the look point (in the ground plane
     /// for a Z up axis, with the up component of the offset 1 for a Y up axis), clamped when asked; a step that crosses the farthest
-    /// zoom (m_54) stops on it. The eye is then placed at that distance.</summary>
+    /// zoom (m_54) stops on it, except for the player's own zoom (<see cref="playerCoast"/>). The eye is then placed at that distance.</summary>
     void Place(Vector3 pos, bool clamp)
     {
         dir.Y = MathF.Cos(AngleAt(Distance));
@@ -223,8 +239,8 @@ public sealed class HomeCameraMode
         Distance = (Look - pos).Length();
         if (clamp) Distance = Math.Clamp(Distance, Nearest, Farthest);
         float stop = ScaledMaxZoom;
-        if (Velocity < 0 && Distance > stop && prev < stop
-            || Velocity > 0 && prev > stop && Distance < stop)
+        if (!playerCoast && (Velocity < 0 && Distance > stop && prev < stop
+            || Velocity > 0 && prev > stop && Distance < stop))
         {
             Distance = stop;
             Velocity = 0;

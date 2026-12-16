@@ -65,6 +65,11 @@ public sealed class TargetCameraZoom
     float coastLeft;
     float coastDist, coastPhase;   // the coast's distance at its last 1/60 s grid step, and the frames since it
     float? lastYaw, enterPitch;    // the last pass's yaw and the angle at the entry: a change measures m_50 again
+    // the coast is the player's own zoom (wheel or zoom keys): it glides through the farthest zoom (m_54) to the
+    // farthest + ExtraDistance instead of stopping on it. Deviation: the client stops every coast that crosses m_54
+    // (FUN_14183bfd0), so a wheel-out halts there and only a second notch reaches the last 200 units, an invisible
+    // step. The reach is the same; a guide camera's Push and the blocked view's push still stop on m_54.
+    bool playerCoast;
 
     /// <summary>Experimental wider zoom-out multiplier (1.0 = original default, up to 2.5).</summary>
     public float ZoomOutScale = 1f;
@@ -92,6 +97,7 @@ public sealed class TargetCameraZoom
         Velocity = 0;
         coastLeft = 0;
         coastPhase = 0;
+        playerCoast = false;
         HandedOver = false;
         HeightDistance = null;
     }
@@ -132,6 +138,7 @@ public sealed class TargetCameraZoom
         Velocity = 0;
         coastLeft = 0;
         coastPhase = 0;
+        playerCoast = false;
         Distance = coastDist = Math.Clamp(dist, Nearest, Farthest);
         Pitch = pitch is float p ? Math.Clamp(p, 0.15f, 1.57f) : null;
         HeightDistance = null;
@@ -153,6 +160,7 @@ public sealed class TargetCameraZoom
         coastLeft = CoastFrames(Velocity);
         coastDist = Distance;
         coastPhase = 0;
+        playerCoast = false;
     }
 
     /// <summary>The angle from the up axis in radians the distance gives (FUN_14183ce10 @0x14183ce10, with 90 at the nearest).</summary>
@@ -183,9 +191,11 @@ public sealed class TargetCameraZoom
     /// <summary>
     /// One frame of vfunc_8: one pass, plus another while the target outruns the eye's step or while the shown view is
     /// blocked, at most <see cref="MaxPasses"/>; every pass shows the camera again with the frame's time. <paramref name="zoom"/>
-    /// is the frame's wheel notch (+1 in, -1 out, 0 none). Returns the number of passes.
+    /// is the frame's zoom axis (+1 in, -1 out, 0 none) as a held zoom key gives it; <paramref name="wheel"/> the frame's wheel
+    /// notches (+ in, - out), which take the place of the axis when not 0 (<see cref="HomeCameraMode.WheelImpulse"/>).
+    /// Returns the number of passes.
     /// </summary>
-    public int Update(Vector3 target, float yaw, float dt, int zoom, ITargetCameraView view)
+    public int Update(Vector3 target, float yaw, float dt, int zoom, ITargetCameraView view, int wheel = 0)
     {
         Vector3? prevLook = Look, prevEye = PlacedEye;
         // rotating (targetcameramode.cpp:262-292) puts m_50 at the eye's distance again
@@ -260,17 +270,20 @@ public sealed class TargetCameraZoom
             }
             // the zoom action (targetcameramode.cpp:257-271): m_84 += x * |x| * clamp(fTime, 0, 1/15) * 2000, within +-150, the
             // same push as the home camera's (HomeCameraMode.ZoomImpulse): the frame's own time, so a held key zooms as far
-            // a second at any frame rate (the coast above counts 60 fps frames)
-            if (i == 0 && zoom != 0)
+            // a second at any frame rate (the coast above counts 60 fps frames). A wheel notch pushes as a 60 fps frame
+            // does (HomeCameraMode.WheelImpulse), so one notch zooms as far at any frame rate.
+            if (i == 0 && (wheel != 0 || zoom != 0))
             {
-                Velocity = Math.Clamp(Velocity + HomeCameraMode.ZoomImpulse(zoom, dt), -150f, 150f);
+                float push = wheel != 0 ? HomeCameraMode.WheelImpulse(wheel) : HomeCameraMode.ZoomImpulse(zoom, dt);
+                Velocity = Math.Clamp(Velocity + push, -150f, 150f);
                 coastLeft = CoastFrames(Velocity);
                 coastDist = Distance;
                 coastPhase = 0;
+                playerCoast = true;
             }
             // vfunc_39: the near plane of the SHOWN camera; while blocked the next pass pushes the eye out by 10
             Blocked = view.Show(PlacedEye.Value, look, offset, dt);
-            if (Blocked) { Velocity = -10f; coastLeft = CoastFrames(Velocity); coastDist = Distance; coastPhase = 0; passes++; }
+            if (Blocked) { Velocity = -10f; coastLeft = CoastFrames(Velocity); coastDist = Distance; coastPhase = 0; playerCoast = false; passes++; }
             Look = look;
         }
         return passes;
@@ -278,7 +291,8 @@ public sealed class TargetCameraZoom
 
     /// <summary>
     /// One client coast frame from distance d (targetcameramode.cpp:219-247): m_84 *= 0.9, the eye moves by m_84 toward
-    /// the target, and the distance is clamped and snapped as <see cref="SetDistance"/> does.
+    /// the target, and the distance is clamped and snapped as <see cref="SetDistance"/> does (the player's own zoom passes
+    /// the farthest zoom, see <see cref="playerCoast"/>).
     /// </summary>
     float CoastStep(Vector3 target, float d, float yaw, ref float v)
     {
@@ -288,7 +302,7 @@ public sealed class TargetCameraZoom
         float maxDist = Farthest, stop = ScaledMaxZoom, nd = Planar(look, pos);
         bool outside = d < Nearest || d > maxDist;
         if (!(outside && ((v > 0 && d > maxDist) || (v < 0 && d < Nearest)))) nd = Math.Clamp(nd, Nearest, maxDist);
-        if ((v < 0 && nd > stop && d < stop) || (v > 0 && d > stop && nd < stop)) { nd = stop; v = 0; }
+        if (!playerCoast && ((v < 0 && nd > stop && d < stop) || (v > 0 && d > stop && nd < stop))) { nd = stop; v = 0; }
         return nd;
     }
 
