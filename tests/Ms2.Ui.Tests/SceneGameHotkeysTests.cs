@@ -62,21 +62,15 @@ public sealed class SceneGameHotkeysTests
     }
 
     [Test]
-    public void CtrlU_CyclesVisibleStepAndGatesNaByGmLevel()
+    public void CtrlU_CyclesVisibleStepForAllRegionsAndGmLevels()
     {
         var layers = new MovieLayers();
 
-        // NA player (region 2, gm 0): key is consumed, step stays 0 (uiscenegame.cpp:259)
+        // Region 2 (NA) non-GM player (gm 0): steps to 1 (Damage, KillCount, UpperHpBar, ScreenMask)
+        // Intentionally drops retail's uiscenegame.cpp:259 region-2 GM gate so every player can cycle.
         Assert.That(SceneGameHotkeys.TryHandle(
             SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
             SceneGameHotkeys.NaRegion, 0, null, layers, null, null), Is.True);
-        Assert.That(layers.VisibleStep, Is.EqualTo(0));
-        Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.True);
-
-        // NA GM (gm 0x34): steps to 1 (Damage, KillCount, UpperHpBar, ScreenMask)
-        Assert.That(SceneGameHotkeys.TryHandle(
-            SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
-            SceneGameHotkeys.NaRegion, SceneGameHotkeys.NaCycleMinGmLevel, null, layers, null, null), Is.True);
         Assert.That(layers.VisibleStep, Is.EqualTo(1));
         Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.True);
@@ -84,21 +78,23 @@ public sealed class SceneGameHotkeysTests
         Assert.That(layers.IsVisible(CommonDepth.UpperHpBar), Is.True);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
-        // KR (region 0): step 2 (Damage, ScreenMask)
-        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
+        // Region 2 GM (gm 0x34): steps to 2 (Damage, ScreenMask)
+        Assert.That(SceneGameHotkeys.TryHandle(
+            SceneGameHotkeys.CycleVisibleStepKey, true, false, false,
+            SceneGameHotkeys.NaRegion, SceneGameHotkeys.NaCycleMinGmLevel, null, layers, null, null), Is.True);
         Assert.That(layers.VisibleStep, Is.EqualTo(2));
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.True);
         Assert.That(layers.IsVisible(CommonDepth.UpperHpBar), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
-        // step 3 (ScreenMask only)
+        // KR (region 0): step 3 (ScreenMask only)
         SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
         Assert.That(layers.VisibleStep, Is.EqualTo(3));
         Assert.That(layers.IsVisible(CommonDepth.Damage), Is.False);
         Assert.That(layers.IsVisible(CommonDepth.ScreenMask), Is.True);
 
         // wrap to step 0 (all visible)
-        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, 0, 0, null, layers, null, null);
+        SceneGameHotkeys.TryHandle(SceneGameHotkeys.CycleVisibleStepKey, true, false, false, SceneGameHotkeys.NaRegion, 0, null, layers, null, null);
         Assert.That(layers.VisibleStep, Is.EqualTo(0));
         Assert.That(layers.IsVisible(CommonDepth.Dialog), Is.True);
     }

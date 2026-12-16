@@ -10,7 +10,8 @@ namespace Ms2.Ui.Hud;
 /// <list type="bullet">
 /// <item>Left Ctrl+Alt+U: toggle mouse cursor visibility (FUN_141b91b20, windowservice.cpp:416-422).</item>
 /// <item>Left Ctrl+U: cycle UI visibility step 0..3 (CUIService::CycleCursor @0x141adbb40, uiservice.cpp:1798-1804;
-/// on region 2 / NA gated on GM level &gt;= 0x34).</item>
+/// the original client gated region 2 / NA on GM level &gt;= 0x34 at uiscenegame.cpp:259, which we intentionally drop
+/// so every player on every region can cycle).</item>
 /// <item>Left Ctrl+T: toggle between field sub scene 0x620001d and UI-hidden sub scene 0x6200020
 /// (UISceneGameScreenShot, uiscenegame.cpp:1689-1765).</item>
 /// <item>Action 0x493ef (screenShot) without Left Ctrl: take a JPEG screenshot (TakeScreenshotJpg @0x141850100,
@@ -61,8 +62,9 @@ public static class SceneGameHotkeys
                     toggleCursor?.Invoke();
                     return true;
                 }
-                bool allow = region != NaRegion || gmLevel >= NaCycleMinGmLevel;
-                if (allow) layers?.CycleVisibleStep();
+                // Intentional divergence from UISceneGame::vfunc_13 (uiscenegame.cpp:258-260): drop the region 2 (NA)
+                // GM-level >= 0x34 gate so every player on every region can cycle UI visibility steps 0..3.
+                layers?.CycleVisibleStep();
                 return true;
             }
             if (key == ToggleUiKey)
