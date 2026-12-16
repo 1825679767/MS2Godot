@@ -300,18 +300,15 @@ public static class Settings
 
     /// <summary>
     /// Maximum distance (MS2 units / cm) the Photo Mode free camera may travel from the own character:
-    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (default 2000, floor 100).
+    /// [photo_mode] radius in res://local.cfg or user://settings.cfg (clamped to 100..2000, default 2000;
+    /// non-finite values fall back to 2000).
     /// </summary>
     public static float PhotoModeRadius
     {
-        get => photoModeRadius ??= ParsePhotoModeRadius(CfgText("photo_mode", "radius"));
-        set => photoModeRadius = value >= 100f ? value : Ms2.Formats.World.ToolCameraMode.DefaultPhotoModeRadius;
+        get => photoModeRadius ??= Ms2.Formats.World.ToolCameraMode.ParsePhotoModeRadius(CfgText("photo_mode", "radius"));
+        set => photoModeRadius = Ms2.Formats.World.ToolCameraMode.ClampPhotoModeRadius(value);
     }
     static float? photoModeRadius;
-
-    static float ParsePhotoModeRadius(string v) =>
-        float.TryParse(v, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float r) && r >= 100f
-            ? r : Ms2.Formats.World.ToolCameraMode.DefaultPhotoModeRadius;
 
     /// <summary>Reads saved client-only Photo Mode key bindings from [photo_mode] in user://settings.cfg.
     /// Returns true when the section has saved bindings (including explicit 0 = unbound).</summary>

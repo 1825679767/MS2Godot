@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 
 namespace Ms2.Formats.World;
@@ -53,8 +54,12 @@ public sealed class ToolCameraMode
     public const float TurnDegrees = 90f;
     /// <summary>:154-155 the mouse units of that turn.</summary>
     public const float TurnUnits = 512f;
+    /// <summary>Minimum allowed Photo Mode camera radius (MS2 units / cm).</summary>
+    public const float MinPhotoModeRadius = 100f;
     /// <summary>Default maximum distance (MS2 units / cm) from the own character in Photo Mode.</summary>
     public const float DefaultPhotoModeRadius = 2000f;
+    /// <summary>Hard upper cap (MS2 units / cm) on Photo Mode camera radius so config cannot make it unbounded.</summary>
+    public const float MaxPhotoModeRadius = DefaultPhotoModeRadius;
 
     /// <summary>The camera setting's position (m_c), MS2 axes.</summary>
     public Vector3 Position;
@@ -105,11 +110,23 @@ public sealed class ToolCameraMode
         FramePending = false;
     }
 
+    /// <summary>Clamps a configured Photo Mode radius into [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>],
+    /// rejecting non-finite values (NaN, Infinity) back to <see cref="DefaultPhotoModeRadius"/>.</summary>
+    public static float ClampPhotoModeRadius(float radius) =>
+        float.IsFinite(radius) ? Math.Clamp(radius, MinPhotoModeRadius, MaxPhotoModeRadius) : DefaultPhotoModeRadius;
+
+    /// <summary>Parses a configured Photo Mode radius string into [<see cref="MinPhotoModeRadius"/>, <see cref="MaxPhotoModeRadius"/>],
+    /// falling back to <see cref="DefaultPhotoModeRadius"/> for invalid, NaN, or infinite values.</summary>
+    public static float ParsePhotoModeRadius(string value) =>
+        float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float r) && float.IsFinite(r)
+            ? ClampPhotoModeRadius(r)
+            : DefaultPhotoModeRadius;
+
     /// <summary>Clamps <paramref name="position"/> within a sphere of radius <paramref name="maxRadius"/> centered at
-    /// <paramref name="origin"/> (no-op when <paramref name="maxRadius"/> &lt;= 0). Zero allocation.</summary>
+    /// <paramref name="origin"/> (no-op when <paramref name="maxRadius"/> &lt;= 0 or non-finite). Zero allocation.</summary>
     public static Vector3 ClampToRadius(Vector3 position, Vector3 origin, float maxRadius)
     {
-        if (maxRadius <= 0f) return position;
+        if (!float.IsFinite(maxRadius) || maxRadius <= 0f) return position;
         var delta = position - origin;
         float distSq = delta.LengthSquared();
         float limitSq = maxRadius * maxRadius;

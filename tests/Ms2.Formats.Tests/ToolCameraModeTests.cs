@@ -224,6 +224,33 @@ public class ToolCameraModeTests
     }
 
     [Test]
+    public void PhotoModeRadiusIsClampedAndRejectsNonFiniteValues()
+    {
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(float.NaN), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(float.PositiveInfinity), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(float.NegativeInfinity), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(999999f), Is.EqualTo(ToolCameraMode.MaxPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(50f), Is.EqualTo(ToolCameraMode.MinPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(0f), Is.EqualTo(ToolCameraMode.MinPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(-500f), Is.EqualTo(ToolCameraMode.MinPhotoModeRadius));
+        Assert.That(ToolCameraMode.ClampPhotoModeRadius(750f), Is.EqualTo(750f));
+
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("NaN"), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("Infinity"), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("-Infinity"), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("1e9"), Is.EqualTo(ToolCameraMode.MaxPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("50"), Is.EqualTo(ToolCameraMode.MinPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("1200"), Is.EqualTo(1200f));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius("not-a-number"), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+        Assert.That(ToolCameraMode.ParsePhotoModeRadius(null), Is.EqualTo(ToolCameraMode.DefaultPhotoModeRadius));
+
+        // ClampToRadius itself treats non-finite maxRadius as no-op without turning position into NaN
+        var p = Target + new Vector3(500f, 0f, 0f);
+        Assert.That(ToolCameraMode.ClampToRadius(p, Target, float.NaN), Is.EqualTo(p));
+        Assert.That(ToolCameraMode.ClampToRadius(p, Target, float.PositiveInfinity), Is.EqualTo(p));
+    }
+
+    [Test]
     public void AnUpdateWithMaxRadiusAllocatesNothing()
     {
         var m = new ToolCameraMode { MaxRadius = ToolCameraMode.DefaultPhotoModeRadius };
