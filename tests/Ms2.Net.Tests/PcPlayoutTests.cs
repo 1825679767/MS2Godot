@@ -388,6 +388,41 @@ public class PcPlayoutTests
         Assert.That(bytes, Is.LessThan(256));
     }
 
+    [Test]
+    public void HeldBufferGrowsReleasesPartiallyAndFlushesWithoutStructList()
+    {
+        var (_, st) = Standing(Delayed(0.15));
+        // 0.02 s records: the client's queue keeps the newest 100 ms (5 records), so all 5 flushed stay queued
+        for (int i = 0; i < 6; i++)
+            st.Receive(RemotePcStatesTests.Rec(2, 0x18, P + new Vector3(i * 10, 0, 0), new Vector2(0, 1), 0.02f));
+        Assert.That((st.HeldCount, st.Queued), Is.EqualTo((6, 0)), "held buffer grew past initial capacity 4");
+
+        // Advance one frame: first record releases, remaining 5 stay held in order
+        st.Update(1f / 60);
+        Assert.That(st.HeldCount, Is.EqualTo(5), "partial release shifted remaining held records");
+
+        // Flush empties the rest into the state queue in order
+        st.FlushHeld();
+        Assert.That(st.HeldCount, Is.EqualTo(0), "FlushHeld cleared all remaining held records");
+        Assert.That(st.Queued, Is.EqualTo(5), "FlushHeld pushed all five remaining 20 ms records");
+
+        // Guard against CoreLib List<struct> generic instantiation and eager LivePathTrace JIT during remote spawn
+        var heldField = typeof(RemotePcStates).GetField("held", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.That(heldField, Is.Not.Null);
+        Assert.That(heldField!.FieldType.IsArray, Is.True, "RemotePcStates.held must be a plain array, not List<HeldRecord>");
+
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null);
+        string root = dir!.FullName;
+        foreach (string rel in new[] { System.IO.Path.Combine("game", "net", "RemoteLayer.cs"), System.IO.Path.Combine("game", "net", "NpcLayer.cs") })
+        {
+            string src = System.IO.File.ReadAllText(System.IO.Path.Combine(root, rel));
+            Assert.That(src, Does.Contain("Hook.LIVE_PATH_TRACE"), $"{rel} must gate LivePathTrace on Hook.LIVE_PATH_TRACE");
+            Assert.That(src, Does.Not.Contain("if (LivePathTrace.On)"), $"{rel} must not probe LivePathTrace.On without pathTraceOn guard");
+        }
+    }
+
     [Test, Explicit("prints the numbers")]
     public void Table()
     {

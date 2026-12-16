@@ -3794,9 +3794,10 @@ public sealed partial class NpcLayer
         }
         // the world update after the actors' (worldservice_1.cpp:9717-9731): the field's music again once no boss is in range
         BossTrackerTick();
-        if (LivePathTrace.On) TracePaths();
+        if (pathTraceOn && LivePathTrace.On) TracePaths();
     }
 
+    static readonly bool pathTraceOn = !string.IsNullOrEmpty(TestHooks.Env(Hook.LIVE_PATH_TRACE));
     /// <summary>MS2_LIVE_PATH_TRACE: every npc as drawn this frame (<see cref="LivePathTrace"/>).</summary>
     void TracePaths()
     {

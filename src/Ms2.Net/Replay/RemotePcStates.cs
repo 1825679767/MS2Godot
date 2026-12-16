@@ -1089,7 +1089,8 @@ public sealed class RemotePcStates
     public PlayoutClock Playout;
 
     struct HeldRecord { public SyncRecord R; public double S; }
-    readonly List<HeldRecord> held = new();
+    HeldRecord[] held;
+    int heldCount;
     double lastStamp = double.NegativeInfinity; float lastRecordTime, lastDt;
     bool lastTiles;                               // the last record is followed at once by the next one (Tiles)
     double lateMin, latePrevMin, lateBin;         // the chain's least lateness this half second and the last, the half second's start
@@ -1100,7 +1101,7 @@ public sealed class RemotePcStates
     public Vector3 DrawOffset => smooth.Offset;
 
     /// <summary>Records waiting for their play time.</summary>
-    public int HeldCount => held.Count;
+    public int HeldCount => heldCount;
 
     /// <summary>How many corrections were drawn over a few frames instead of snapped (<see cref="Correct"/> with a delay).</summary>
     public int Smoothed { get; private set; }
@@ -1160,26 +1161,40 @@ public sealed class RemotePcStates
         lastStamp = s;
         lastRecordTime = Math.Max(0f, r.Time);
         lastTiles = Tiles(r);
-        if (held.Count == 0 && s + Playout.Delay <= now) { Push(r); return; }
-        held.Add(new HeldRecord { R = r, S = s });
+        if (heldCount == 0 && s + Playout.Delay <= now) { Push(r); return; }
+        if (held == null) held = new HeldRecord[4];
+        else if (heldCount == held.Length)
+        {
+            var grown = new HeldRecord[held.Length * 2];
+            Array.Copy(held, grown, heldCount);
+            held = grown;
+        }
+        held[heldCount++] = new HeldRecord { R = r, S = s };
     }
 
     /// <summary>The held records whose play time has come go to the client's queue, in order.</summary>
     void Release()
     {
-        if (held.Count == 0) return;
+        if (heldCount == 0) return;
         double due = bodyTime - (Playout?.Delay ?? 0);
         int n = 0;
-        while (n < held.Count && held[n].S <= due) Push(held[n++].R);
-        if (n > 0) held.RemoveRange(0, n);
+        while (n < heldCount && held[n].S <= due) Push(held[n++].R);
+        if (n > 0)
+        {
+            int rem = heldCount - n;
+            if (rem > 0) Array.Copy(held, n, held, 0, rem);
+            Array.Clear(held, rem, n);
+            heldCount = rem;
+        }
     }
 
     /// <summary>Every held record goes to the client's queue now: another packet about this PC came after them.</summary>
     public void FlushHeld()
     {
-        if (held.Count == 0) return;
-        for (int i = 0; i < held.Count; i++) Push(held[i].R);
-        held.Clear();
+        if (heldCount == 0) return;
+        for (int i = 0; i < heldCount; i++) Push(held[i].R);
+        Array.Clear(held, 0, heldCount);
+        heldCount = 0;
     }
 
     /// <summary>The PC moved by other means (a warp, a seat): the drawn offset goes.</summary>
