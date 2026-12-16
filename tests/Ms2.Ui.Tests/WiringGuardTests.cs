@@ -104,6 +104,28 @@ public class WiringGuardTests
     }
 
     [Test]
+    public void As3ViewUsesImmediateCachedHitForMotionOcclusion()
+    {
+        // CUIService::FUN_141aec760 (uiservice.cpp:2896-2910) polls HitTest every 50 ms only for 3D world input gating
+        // (AnyMouseOverUi); inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE.
+        var s = Source("game/ui/As3View.cs");
+        int unhandled = s.IndexOf("public override void _UnhandledInput(InputEvent ev)", StringComparison.Ordinal);
+        int motion = s.IndexOf("case InputEventMouseMotion mm:", unhandled, StringComparison.Ordinal);
+        int button = s.IndexOf("case InputEventMouseButton mb:", motion, StringComparison.Ordinal);
+        Assert.That(unhandled, Is.GreaterThan(0));
+        Assert.That(motion, Is.GreaterThan(unhandled));
+        Assert.That(button, Is.GreaterThan(motion));
+        string block = s.Substring(motion, button - motion);
+        Assert.That(block, Does.Contain("bool over = CachedHitShapes(p);"), "motion occlusion uses immediate cached hit test");
+        Assert.That(block, Does.Contain("if (over) CoverBelow(mm);"), "CoverBelow uses immediate hit result");
+        Assert.That(block, Does.Contain("if (!over) return;"), "input-handled gate uses immediate hit result");
+        Assert.That(block, Does.Not.Contain("if (MouseOverUi)"), "motion occlusion must not depend on the 50 ms-stale MouseOverUi");
+        Assert.That(block, Does.Not.Contain("if (!MouseOverUi)"), "motion handled gate must not depend on the 50 ms-stale MouseOverUi");
+        Assert.That(s, Does.Contain("if (now - lastMouseTest <= 50) return;"), "50 ms cadence stays for MouseOverUi / AnyMouseOverUi");
+        Assert.That(s, Does.Contain("v.hitResult && v.TakesMouse"), "Covered reads the immediate cached hitResult");
+    }
+
+    [Test]
     public void DummyAnchorAsksTheMemoBeforeTheMatricesAndStoresTheAnswer()
     {
         var s = Source("game/scripts/world/DummyAnchor.cs");

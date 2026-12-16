@@ -944,24 +944,10 @@ public partial class As3View : Node2D
         if (now - lastMouseTest <= 50) return;
         lastMouseTest = now;
         // a view leaving the tree (a scene change) has no viewport: no sample
-        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitMarks = -1; return; }
+        if (!IsInsideTree() || GetViewport() is not { } vp) { MouseOverUi = false; hitResult = false; hitMarks = -1; return; }
         var p = StagePoint(MousePosition(vp));
-        if (!IsVisibleInTree()) { MouseOverUi = false; hitMarks = -1; }
-        else
-        {
-            // the answer is the display list's at the point: with the point, the marks (and the point-test changes that are
-            // not marks) and the view's place all as at the last test, it is the last test's answer
-            var rt = Player.RT;
-            long marks = rt.DisplayMarks, other = rt.HitMarks;
-            if (p != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
-            {
-                hitPoint = p; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
-                HitTests++;
-                long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
-                MouseOverUi = Player.HitTestShapes(p.X, p.Y);
-                HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
-            }
-        }
+        if (!IsVisibleInTree()) { MouseOverUi = false; hitResult = false; hitMarks = -1; }
+        else MouseOverUi = CachedHitShapes(p);
         // Flag_NeedMouseUpdate (set after each advanced frame, sfr_gfx_01i.cpp:4107): the mouse's top-most entity is found
         // again at its last position (a drag keeps its own). The answer can only differ when this movie's display objects
         // were marked (its runtime's DisplayMarks; the script-mask re-marks after other movies' marks are not counted), an
@@ -1054,6 +1040,9 @@ public partial class As3View : Node2D
     void LeaveTree()
     {
         inTree.Remove(this);
+        MouseOverUi = false;
+        hitResult = false;
+        hitMarks = -1;
         if (imeOwner != this) return;
         imeOwner = null;
         foreach (var v in inTree) { imeOwner = v; break; }
@@ -1064,6 +1053,7 @@ public partial class As3View : Node2D
     long retestMarks = -1, retestOther, retestMoves;        // DisplayMarks, HitMarks and moves at the last retest
     Vector2 hitPoint;                                       // the stage point, DisplayMarks, HitMarks and moves at the last
     long hitMarks = -1, hitOther, hitMoves;                 // mouse-over shape test (hitMarks -1: none to reuse), and the
+    bool hitResult;                                         // cached shape hit answer at hitPoint (immediate occlusion & 50 ms sample)
     Ms2.Avm2.Runtime hitRuntime;                            // runtime they were read from
     /// <summary>The mouse retests all movie views made since the start, and the milliseconds they took (frame-time runs).</summary>
     public static long Retests;
@@ -1084,14 +1074,31 @@ public partial class As3View : Node2D
         return a != b ? a > b : IsGreaterThan(other);
     }
 
-    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its last 50 ms sample
-    /// (<see cref="MouseOverUi"/>, CUIService's hit test): no hit test of its own, so a view that covers nothing costs a
-    /// flag read.</summary>
+    /// <summary>Whether another view drawn over this one had its shapes under the mouse at its latest cached shape test
+    /// (immediate on mouse move/click, and every 50 ms in <see cref="SampleMouseOver"/>): no hit test of its own, so a view
+    /// that covers nothing costs a flag read.</summary>
     bool Covered(Viewport vp)
     {
         foreach (var v in inTree)
-            if (v != this && v.MouseOverUi && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
+            if (v != this && v.hitResult && v.TakesMouse && v.GetViewport() == vp && v.DrawnOver(this)) return true;
         return false;
+    }
+
+    /// <summary>Cached shape hit test at a stage point (MovieImpl::HitTest, HitTest_ShapesNoInvisible): reuses the last
+    /// answer while the stage point, DisplayMarks, HitMarks, view moves and runtime are unchanged (0 B/call).</summary>
+    bool CachedHitShapes(Vector2 stagePoint)
+    {
+        var rt = Player.RT;
+        long marks = rt.DisplayMarks, other = rt.HitMarks;
+        if (stagePoint != hitPoint || marks != hitMarks || other != hitOther || moves != hitMoves || rt != hitRuntime)
+        {
+            hitPoint = stagePoint; hitMarks = marks; hitOther = other; hitMoves = moves; hitRuntime = rt;
+            HitTests++;
+            long h0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            hitResult = Player.HitTestShapes(stagePoint.X, stagePoint.Y);
+            HitMs += System.Diagnostics.Stopwatch.GetElapsedTime(h0).TotalMilliseconds;
+        }
+        return hitResult;
     }
 
     /// <summary>A mouse move this view takes (its shapes are under the mouse): the views it is drawn over do not see the
@@ -1115,8 +1122,7 @@ public partial class As3View : Node2D
     public bool HitsShapesAt(Vector2 viewport)
     {
         if (!IsInsideTree() || !IsVisibleInTree()) return false;
-        var p = StagePoint(viewport);
-        return Player.HitTestShapes(p.X, p.Y);
+        return CachedHitShapes(StagePoint(viewport));
     }
 
     Vector2 StagePoint(Vector2 viewport) => GetGlobalTransformWithCanvas().AffineInverse() * viewport;
@@ -1205,10 +1211,13 @@ public partial class As3View : Node2D
             {
                 long m0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 var p = StagePoint(mm.Position);
+                // Inter-dialog occlusion inside main.gfx is immediate on every WM_MOUSEMOVE; the 50 ms MouseOverUi cadence
+                // (CUIService::FUN_141aec760, uiservice.cpp:2896-2910) only gates 3D world input (AnyMouseOverUi).
+                bool over = CachedHitShapes(p);
                 Player.MouseMove(p.X, p.Y);
-                if (MouseOverUi) CoverBelow(mm);
+                if (over) CoverBelow(mm);
                 MouseMs += System.Diagnostics.Stopwatch.GetElapsedTime(m0).TotalMilliseconds;
-                if (!MouseOverUi) return;
+                if (!over) return;
                 break;
             }
             case InputEventMouseButton mb:
