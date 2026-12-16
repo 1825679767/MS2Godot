@@ -114,7 +114,9 @@ public sealed partial class PlayerHpBar : CanvasLayer
 
     public override void _Process(double delta)
     {
+        if (!state.Active) return;                                    // UIHudEntity::vfunc_15 (uihudentity.cpp:375): skip when m_4c == 0
         bool optionOn = OptionEnabled;
+        if (!optionOn) { state.ShouldDraw(delta, false); clip?.Hide(); return; }
         var ride = tag?.Ride;
         bool hasPoint = HasPvpPoint != null && HasPvpPoint();
         if (!state.ShouldDraw(delta, optionOn, ride is { NameTagHide: true }, hasPoint,

@@ -4503,8 +4503,7 @@ public partial class HudScene : Node, IUiStageHost
             }
             if (changed.Contains(Ms2.Ui.StatusEvent.Hp))
                 damageEffect?.Hp(model.Player.HpCur, model.Player.HpMax);
-            if (model == hudModel)
-                playerBar?.Died(live.Me.Dead);
+            playerBar?.Died(live.Me.Dead);
         }
         Sync();
         if (model == hudModel)
