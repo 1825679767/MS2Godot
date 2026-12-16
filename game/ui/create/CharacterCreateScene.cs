@@ -33,6 +33,11 @@ public partial class CharacterCreateScene : LobbyFieldScene
 
     // ---- entry and exit (the game flow's API; stable) ----
 
+    /// <summary>The outgoing field frame to crossfade out over the new create/select field (set by GameFlow or SwitchTo).</summary>
+    public static ImageTexture EnterFrom;
+    const double CrossfadeSeconds = 0.4;
+    bool switching;
+
     /// <summary>The scene file the flow changes to.</summary>
     public const string ScenePath = "res://ui/charcreate.tscn";
 
@@ -176,9 +181,36 @@ public partial class CharacterCreateScene : LobbyFieldScene
         AddChild(layer);
         if (page == Page.Select) BuildSelect();
         else BuildCreate();
+        var fade = AddCrossfade(EnterFrom);
+        EnterFrom = null;
+        if (fade != null) StartCrossfade(fade);
         // the client sizes every movie to the back buffer: on a window resize the open dialogs align again
         // (UIDialog::vfunc_43 -> alignment), as on the login screen and the character list
         GetViewport().SizeChanged += QueueRelayout;
+    }
+
+    TextureRect AddCrossfade(ImageTexture from)
+    {
+        if (from == null) return null;
+        var top = new CanvasLayer { Name = "Crossfade", Layer = layer.Layer - 1 };
+        var rect = new TextureRect
+        {
+            Texture = from, Size = GetViewport().GetVisibleRect().Size,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        top.AddChild(rect);
+        AddChild(top);
+        return rect;
+    }
+
+    async void StartCrossfade(TextureRect fade)
+    {
+        await DrawnFrame.Next(GetTree());
+        if (!IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(fade)) return;
+        var tween = CreateTween();
+        tween.TweenProperty(fade, "modulate:a", 0f, CrossfadeSeconds);
+        tween.TweenCallback(Callable.From(fade.GetParent().QueueFree));
     }
 
     bool relayoutQueued;
@@ -389,9 +421,14 @@ public partial class CharacterCreateScene : LobbyFieldScene
         return nameChecker.CheckCharacterName(name, out var message) == 0 ? null : message;
     }
 
-    /// <summary>A page on another field: reload the scene (static state keeps the page, job and gender).</summary>
-    void SwitchTo(Page next)
+    /// <summary>A page on another field: capture the outgoing 3D field for a smooth crossfade, then reload the scene.</summary>
+    async void SwitchTo(Page next)
     {
+        if (switching) return;
+        switching = true;
+        var image = await CharacterListScene.CaptureField(this);
+        if (!IsInstanceValid(this) || !IsInsideTree()) return;
+        EnterFrom = image != null ? ImageTexture.CreateFromImage(image) : null;
         page = next;
         CallDeferred(MethodName.Reload);
     }

@@ -283,9 +283,16 @@ public partial class GameFlow : Node
             case State.Lobby:
                 Ui.HudScene.ChatLog.Clear();                 // CSceneStateMulti::OnEnter -> FUN_141275500 (scenestatemulti.cpp:345)
                 if (GetTree().CurrentScene is Ui.LoginScene login) EnterLobbyFrom(login);
+                else if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterLobbyFromScene(fromScene);
                 else Change(LobbyScene);
                 break;
-            case State.Create: CharacterCreateScene.Enter(GetTree(), int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int scriptedJob) ? scriptedJob : 0); break;   // scripted runs: the job page opens on this job code
+            case State.Create:
+            {
+                int scriptedJob = int.TryParse(TestHooks.Env(Hook.LIVE_CREATE_JOB), out int j) ? j : 0;   // scripted runs: the job page opens on this job code
+                if (GetTree().CurrentScene is Node fromScene && fromScene.GetViewport()?.GetCamera3D() != null) EnterCreateFromScene(fromScene, scriptedJob);
+                else CharacterCreateScene.Enter(GetTree(), scriptedJob);
+                break;
+            }
             case State.Loading: BeginLoading(); break;
         }
     }
@@ -355,6 +362,32 @@ public partial class GameFlow : Node
         if (Current != State.Lobby) return;
         Ui.CharacterListScene.EnterFrom = backdrop;
         Change(LobbyScene);
+    }
+
+    async void EnterLobbyFromScene(Node fromScene)
+    {
+        ImageTexture tex = null;
+        if (World.FieldContents.CoverUp && DisplayServer.WindowCanDraw())
+        {
+            var img = fromScene.GetViewport()?.GetTexture()?.GetImage();
+            if (img != null) tex = ImageTexture.CreateFromImage(img);
+        }
+        else
+        {
+            var img = await Ui.CharacterListScene.CaptureField(this);
+            if (img != null) tex = ImageTexture.CreateFromImage(img);
+        }
+        if (Current != State.Lobby || !IsInstanceValid(this) || !IsInsideTree()) return;
+        Ui.CharacterListScene.EnterFrom = tex;
+        Change(LobbyScene);
+    }
+
+    async void EnterCreateFromScene(Node fromScene, int startJob)
+    {
+        var img = await Ui.CharacterListScene.CaptureField(this);
+        if (Current != State.Create || !IsInstanceValid(this) || !IsInsideTree()) return;
+        CharacterCreateScene.EnterFrom = img != null ? ImageTexture.CreateFromImage(img) : null;
+        CharacterCreateScene.Enter(GetTree(), startJob);
     }
 
     void Change(string path)
