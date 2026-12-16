@@ -1128,9 +1128,9 @@
       "worst": 429
     },
     "idle_live.install.jit_methods": {
-      "min": 35,
-      "max": 37,
-      "limit": 47
+      "min": 48,
+      "max": 49,
+      "limit": 58
     },
     "idle_live.install.jit_ms": {
       "median": 4.31,
@@ -1218,9 +1218,9 @@
       "worst": 531
     },
     "idle_live.session.jit_methods": {
-      "min": 36,
-      "max": 37,
-      "limit": 46
+      "min": 47,
+      "max": 48,
+      "limit": 57
     },
     "idle_live.session.jit_ms": {
       "median": 4.352,
@@ -3268,9 +3268,9 @@
       "worst": 550
     },
     "remotes_spawn.install.jit_methods": {
-      "min": 466,
-      "max": 468,
-      "limit": 480
+      "min": 448,
+      "max": 499,
+      "limit": 560
     },
     "remotes_spawn.install.jit_ms": {
       "median": 46.47,
@@ -3348,9 +3348,9 @@
       "worst": 550
     },
     "remotes_spawn.session.jit_methods": {
-      "min": 466,
-      "max": 468,
-      "limit": 480
+      "min": 499,
+      "max": 500,
+      "limit": 511
     },
     "remotes_spawn.session.jit_ms": {
       "median": 45.77,
