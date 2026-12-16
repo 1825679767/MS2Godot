@@ -1,0 +1,49 @@
+using System.Collections.Generic;
+using System.Linq;
+using Ms2.Formats.Options;
+using NUnit.Framework;
+
+namespace Ms2.Formats.Tests;
+
+/// <summary>Experimental option definitions for UI window drag snap, animation speed, and scroll speed.</summary>
+public class UiMotionScrollOptionsTests
+{
+    sealed class StubStore : IExperimentalStore
+    {
+        public readonly Dictionary<string, bool> Bools = new();
+        public readonly Dictionary<string, int> Choices = new();
+        public readonly List<(string Key, bool Value)> SavedBools = new();
+        public readonly List<(string Key, int Value)> SavedChoices = new();
+
+        public bool Get(string key) => Bools.TryGetValue(key, out var v) ? v : ExperimentalOptionPage.DefaultOf(key);
+        public string Lock(string key) => null;
+        public void Save(IReadOnlyList<KeyValuePair<string, bool>> values)
+        {
+            foreach (var kv in values) { Bools[kv.Key] = kv.Value; SavedBools.Add((kv.Key, kv.Value)); }
+        }
+        public int GetChoice(string key) => Choices.TryGetValue(key, out var v) ? v : 0;
+        public void SaveChoices(IReadOnlyList<KeyValuePair<string, int>> values)
+        {
+            foreach (var kv in values) { Choices[kv.Key] = kv.Value; SavedChoices.Add((kv.Key, kv.Value)); }
+        }
+    }
+
+    [Test]
+    public void InterfaceTabHasWindowEdgeSnapDefaultOff()
+    {
+        var iface = ExperimentalOptionPage.Sections.FirstOrDefault(s => s.Header == "Interface");
+        Assert.That(iface.Options, Is.Not.Null.And.Not.Empty);
+        var opt = iface.Options.FirstOrDefault(o => o.Key == "window_edge_snap");
+        Assert.That(opt.Key, Is.EqualTo("window_edge_snap"));
+        Assert.That(opt.Default, Is.False, "window edge snapping defaults to off (retail)");
+        Assert.That(opt.Note.Length, Is.LessThanOrEqualTo(60));
+        Assert.That(ExperimentalOptionPage.TabOf("window_edge_snap"), Is.EqualTo(OwnOptionTab.Interface));
+
+        var store = new StubStore();
+        var expPage = new ExperimentalOptionPage(store);
+        var ifaceSlice = new OwnOptionSlice(OwnOptionTab.Interface, store);
+        Assert.That(expPage.Has("window_edge_snap"), Is.False, "window_edge_snap belongs on the Interface tab, not Experimental");
+        Assert.That(ifaceSlice.Has("window_edge_snap"), Is.True);
+        Assert.That(ifaceSlice.Value("window_edge_snap"), Is.False);
+    }
+}

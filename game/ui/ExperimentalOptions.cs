@@ -77,6 +77,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "classic_system_banners" => Settings.ClassicSystemBanners,
         "minimap_tab_toggle" => Settings.MinimapTabToggle,
         "minimap_wheel_zoom" => Settings.MinimapWheelZoom,
+        "window_edge_snap" => Settings.WindowEdgeSnap,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -168,6 +169,9 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "minimap_tab_toggle": Settings.MinimapTabToggle = on; break;
             case "minimap_wheel_zoom": Settings.MinimapWheelZoom = on; break;
+            case "window_edge_snap":
+                Settings.WindowEdgeSnap = on;
+                break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -310,6 +314,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfMinimapWheelZoom() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_MINIMAP_WHEEL_ZOOM).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "window_edge_snap")
+        {
+            return Settings.SourceOfWindowEdgeSnap() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_WINDOW_EDGE_SNAP).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -549,7 +562,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 // A row that stays checked is not written, so a mode the file names (performance...) is kept.
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
-            else if (key is "remember_utility_panels" or "classic_system_banners") cfg.SetValue("ui", key, on);
+            else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);

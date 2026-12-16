@@ -765,6 +765,26 @@ public static class Settings
     }
 
     /// <summary>
+    /// Opt-in magnetic edge snapping for dragged UI windows (12 px threshold to stage edges, bottom HUD margin, and open
+    /// sibling dialogs; hold Alt while dragging to bypass). Off by default; <c>MS2_WINDOW_EDGE_SNAP=1</c>, or
+    /// <c>[ui] window_edge_snap=true</c> in <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool WindowEdgeSnap
+    {
+        get => windowEdgeSnap ??= Flag("MS2_WINDOW_EDGE_SNAP", "ui", "window_edge_snap", false);
+        set => windowEdgeSnap = value;
+    }
+    static bool? windowEdgeSnap;
+
+    /// <summary>Where <see cref="WindowEdgeSnap"/> comes from: MS2_WINDOW_EDGE_SNAP env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfWindowEdgeSnap()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_WINDOW_EDGE_SNAP"))) return Source.Environment;
+        var local = new ConfigFile();
+        return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", "window_edge_snap") ? Source.LocalCfg : Source.Player;
+    }
+
+    /// <summary>
     /// Opt-in Discord Rich Presence over the local Discord IPC socket (no proprietary SDK). Off by default;
     /// MS2_DISCORD_PRESENCE=1 or [discord] enabled=true in res://local.cfg or user://settings.cfg turns it on.
     /// Requires a non-empty <see cref="DiscordAppId"/>; without one the feature stays off.
@@ -1372,6 +1392,7 @@ public static class Settings
         classicSystemBanners = null;
         minimapTabToggle = null;
         minimapWheelZoom = null;
+        windowEdgeSnap = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;

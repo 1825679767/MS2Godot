@@ -39,6 +39,19 @@ public partial class MovieDialog : Node2D
     /// </summary>
     public static readonly System.Collections.Generic.List<UiController> Live = new();
 
+    static bool ReadWindowEdgeSnap() => Settings.WindowEdgeSnap;
+
+    static void CollectSiblingDialogs(UiController self, System.Collections.Generic.List<DialogRect> dst)
+    {
+        for (int i = 0; i < Live.Count; i++)
+        {
+            var c = Live[i];
+            if (ReferenceEquals(c, self) || c.IsClosed || c.AlwaysOn || !c.IsDraggable || !c.EntityShown) continue;
+            var r = c.DialogBounds();
+            if (r.Width > 0f && r.Height > 0f) dst.Add(r);
+        }
+    }
+
     /// <summary>
     /// The movie is a GFxMovie of its own, not a UISwfEntity in main.gfx (movie 2): the tooltip (CommonTooltip) and the mouse
     /// cursor movies (gfxmanager.cpp:1133, 1151). CUIService::IsTextFieldFocused asks movie 2 only (GFxManager::IsTextFieldFocused(2),
@@ -79,6 +92,8 @@ public partial class MovieDialog : Node2D
         Place(window);
         perf?.Step("view");
         depthLayer = controller.LoadLayer;
+        model.WindowEdgeSnap ??= ReadWindowEdgeSnap;
+        model.CollectSiblingDialogs ??= CollectSiblingDialogs;
         Host = new UiHost(p, controller, model) { Folder = folder ?? CharacterFolder.ForChosen(), Mark = perf == null ? null : perf.Step };
         SetClientStage(window);
         Loaded = Host.Load();

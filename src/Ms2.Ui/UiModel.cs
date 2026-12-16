@@ -209,6 +209,24 @@ public sealed class UiModel
     /// <summary>Shared streamer-mode switch inherited by child models so every HUD surface reads one source of truth.</summary>
     public Func<bool> StreamerMode;
     public bool IsStreamerMode => StreamerMode?.Invoke() ?? localPlayerOf?.IsStreamerMode ?? false;
+
+    /// <summary>Opt-in magnetic edge snapping for dragged dialogs (default off, bypassed while holding Alt).</summary>
+    public Func<bool> WindowEdgeSnap;
+    public bool IsWindowEdgeSnap => WindowEdgeSnap?.Invoke() ?? localPlayerOf?.IsWindowEdgeSnap ?? false;
+
+    /// <summary>Populates <paramref name="dst"/> with open draggable sibling dialog bounds (stage units) for edge snapping.</summary>
+    public Action<UiController, List<DialogRect>> CollectSiblingDialogs;
+
+    /// <summary>Optional bottom HUD height in stage units used as an additional magnetic snap edge when snapping is on.</summary>
+    public Func<float> BottomHudMargin;
+
+    internal void GatherSiblingDialogs(UiController self, List<DialogRect> dst)
+    {
+        dst.Clear();
+        (CollectSiblingDialogs ?? localPlayerOf?.CollectSiblingDialogs)?.Invoke(self, dst);
+    }
+
+    internal float EffectiveBottomHudMargin() => BottomHudMargin?.Invoke() ?? localPlayerOf?.EffectiveBottomHudMargin() ?? 0f;
     /// <summary>
     /// CFeatureManager::IsFeatureEnabled (featuremanager.cpp:845): 0 is off, 1 is on, any other id is its name's level
     /// within the server type's (<see cref="FeatureEnabledByName"/>, names by <see cref="FeatureTable"/>). A host without

@@ -869,6 +869,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Tab toggles large map (Esc closes). Applies at once."),
             B("minimap_wheel_zoom", "m_minimapWheelZoom", "Mouse wheel zooms minimap",
                 "Wheel zooms map (Shift+Wheel resizes). Applies at once."),
+            B("window_edge_snap", "m_windowEdgeSnap", "Window edge snapping",
+                "Snaps dragged windows to edges (Alt off). Applies at once."),
         }),
         (OwnOptionTab.Interface, "Screenshots", new[]
         {

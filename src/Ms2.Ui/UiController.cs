@@ -62,12 +62,12 @@ public abstract class UiController
     }
 
     /// <summary>The test of UIDialog::vfunc_43: placed from its settings file (m_78), not marked for re-alignment (m_60),
-    /// with a drag bar (vfunc_52), and its top left corner on the stage.</summary>
+    /// with a drag bar (vfunc_52), and its title bar / close button on the stage.</summary>
     protected bool KeepsPlace(double stageW, double stageH)
     {
         if (realign || !placedFromFile || !HasDragBar) return false;
         var (x, y) = Position();
-        return (float)stageW >= x && (float)stageH >= y && x >= 0f && y >= 0f;
+        return WindowDragPolicy.IsWithinBounds(x, y, stageW, stageH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
     }
 
     /// <summary>m_78: the dialog was placed from its settings file (LoadTransform), for a subclass's own vfunc_43.</summary>
@@ -342,6 +342,7 @@ public abstract class UiController
     {
         if (unloadRan) return;
         unloadRan = true;
+        DetachDragSnap();
         OnUnload();
     }
 
@@ -396,6 +397,84 @@ public abstract class UiController
             return (float)Math.Ceiling(Rt.ToNumber(Host.Get(panel, "width")));
         var v = Host.Invoke(Host.Entity, "getWindowWidth");
         return Rt.IsNullish(v) ? 0f : (float)Math.Ceiling(Rt.ToNumber(v));
+    }
+
+    /// <summary>Width used for on-screen clamping and snapping, covering the panel/window and any top-right close button.</summary>
+    internal float WindowClampWidth()
+    {
+        if (Host?.Entity == null) return 0f;
+        float w = WindowWidth();
+        if (w <= 0f) w = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "width")));
+        if (FindCloseButton() is AsObject close)
+        {
+            double cx = Rt.ToNumber(Host.Get(close, "x"));
+            double cw = Rt.ToNumber(Host.Get(close, "width"));
+            if (!double.IsNaN(cx) && !double.IsNaN(cw) && cw > 0 && cx + cw > w)
+                w = (float)Math.Ceiling(cx + cw);
+        }
+        return float.IsFinite(w) && w > 0f ? w : 0f;
+    }
+
+    /// <summary>Height used for on-screen clamping and snapping.</summary>
+    internal float WindowClampHeight()
+    {
+        if (Host?.Entity == null) return 0f;
+        float h = 0f;
+        if (Host.Get(Host.Entity, "m_panel") is AsObject panel)
+            h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(panel, "height")));
+        if (h <= 0f)
+        {
+            var v = Host.Invoke(Host.Entity, "getWindowHeight");
+            if (!Rt.IsNullish(v)) h = (float)Math.Ceiling(Rt.ToNumber(v));
+        }
+        if (h <= 0f) h = (float)Math.Ceiling(Rt.ToNumber(Host.Get(Host.Entity, "height")));
+        return float.IsFinite(h) && h > 0f ? h : 0f;
+    }
+
+    /// <summary>Height of the top title-bar / close-button band kept inside the stage.</summary>
+    internal float WindowTitleBarHeight()
+    {
+        if (Host?.Entity == null) return WindowDragPolicy.DefaultTitleBarHeight;
+        float bottom = 0f;
+        if (FindDragBar() is AsObject bar)
+        {
+            double by = Rt.ToNumber(Host.Get(bar, "y"));
+            double bh = Rt.ToNumber(Host.Get(bar, "height"));
+            if (!double.IsNaN(by) && !double.IsNaN(bh) && bh > 0) bottom = MathF.Max(bottom, (float)(by + bh));
+        }
+        if (FindCloseButton() is AsObject close)
+        {
+            double cy = Rt.ToNumber(Host.Get(close, "y"));
+            double ch = Rt.ToNumber(Host.Get(close, "height"));
+            if (!double.IsNaN(cy) && !double.IsNaN(ch) && ch > 0) bottom = MathF.Max(bottom, (float)(cy + ch));
+        }
+        return bottom > 0f ? bottom : WindowDragPolicy.DefaultTitleBarHeight;
+    }
+
+    AsObject FindDragBar()
+    {
+        if (Host.Get(Host.Entity, "m_setupDragBar") is AsObject setup) return setup;
+        return Host.Child("m_dragBar") as AsObject;
+    }
+
+    AsObject FindCloseButton() => (Host.Child("m_close") ?? Host.Child("m_btnClose") ?? Host.Child("m_closeBtn")) as AsObject;
+
+    /// <summary>Current dialog bounds in stage units for sibling edge snapping.</summary>
+    public DialogRect DialogBounds()
+    {
+        if (Host?.Entity == null) return default;
+        var (x, y) = Position();
+        return new DialogRect(x, y, WindowClampWidth(), WindowClampHeight());
+    }
+
+    /// <summary>Whether this dialog has a drag bar (public read for sibling snap collection).</summary>
+    public bool IsDraggable => Host?.Entity != null && HasDragBar;
+
+    (double W, double H) StageSize()
+    {
+        double w = Host.Player.StageW > 0 ? Host.Player.StageW : Host.ClientStageW;
+        double h = Host.Player.StageH > 0 ? Host.Player.StageH : Host.ClientStageH;
+        return (w, h);
     }
 
     /// <summary>
@@ -509,6 +588,11 @@ public abstract class UiController
                 y = rateY * (float)Host.ClientStageH;
             }
             if (rateX > 1f || rateY > 1f) realign = true;
+            else
+            {
+                var (sw, sh) = StageSize();
+                (x, y) = WindowDragPolicy.ClampPosition(x, y, sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+            }
             SetPosition(x, y);
         }
         LoadSettings(s);
@@ -551,6 +635,7 @@ public abstract class UiController
             var (x, y) = Position();
             float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
             float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+            (fx, fy) = WindowDragPolicy.ClampPosition(fx, fy, newW, newH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
             SetPosition(fx, fy);
             if (hasOpenPos) openPos = (fx, fy);
         }
@@ -570,6 +655,7 @@ public abstract class UiController
         var (x, y) = Position();
         float rateX = x / (float)(int)oldW, rateY = y / (float)(int)oldH;
         float fx = (float)(int)newW * rateX, fy = (float)(int)newH * rateY;
+        (fx, fy) = WindowDragPolicy.ClampPosition(fx, fy, newW, newH, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
         SetPosition(fx, fy);
         if (hasOpenPos) openPos = (fx, fy);
     }
@@ -580,7 +666,7 @@ public abstract class UiController
         switch (name.ToLowerInvariant())
         {
             case "onclosedialog": Close(); return true;           // vfunc_70 -> vfunc_67 (vfunc_71 is 0)
-            case "onstartdrag": dragging = true; return true;     // vfunc_76
+            case "onstartdrag": StartDrag(); return true;         // vfunc_76
             case "onstopdrag": StopDrag(); return true;           // vfunc_77
             case "ontopmostlayer": BringToFront(); return true;   // vfunc_78
             case "onendclose":      // m_c0 not 2: closed, the guide's dialog occurrence (3), Unload
@@ -590,12 +676,106 @@ public abstract class UiController
         return false;
     }
 
+    AsFunction dragSnapFn;
+    Ms2.Avm2.Flash.AsStage dragSnapStage;
+    List<DialogRect> dragSnapSiblings;
+
+    /// <summary>vfunc_76 (uidialog.cpp:787): begins a drag, clamping the AS3 drag rect to keep the title bar and close button
+    /// on screen and attaching optional magnetic edge snapping while dragged.</summary>
+    void StartDrag()
+    {
+        dragging = true;
+        if (Host?.Entity == null) return;
+        var (sw, sh) = StageSize();
+        if (sw > 0 && sh > 0)
+        {
+            var (minX, minY, maxX, maxY) = WindowDragPolicy.ClampBounds(sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+            if (Host.Player.DraggedSprite is Ms2.Avm2.Flash.AsSprite dragged)
+            {
+                double lx0 = minX, ly0 = minY, lx1 = maxX, ly1 = maxY;
+                if (dragged.Parent != null)
+                {
+                    (lx0, ly0) = dragged.Parent.GlobalToLocal(minX, minY);
+                    (lx1, ly1) = dragged.Parent.GlobalToLocal(maxX, maxY);
+                }
+                double bx = Math.Min(lx0, lx1), by = Math.Min(ly0, ly1);
+                double bw = Math.Abs(lx1 - lx0), bh = Math.Abs(ly1 - ly0);
+                var rect = Ms2.Avm2.Flash.AsRectangle.New(Host.RT, bx, by, bw, bh);
+                dragged.startDrag(false, rect);
+                if (Host.Get(Host.Entity, "m_dragRect") is Ms2.Avm2.Flash.AsRectangle mr)
+                {
+                    mr.x = bx; mr.y = by; mr.width = bw; mr.height = bh;
+                }
+            }
+        }
+        AttachDragSnap();
+    }
+
+    void AttachDragSnap()
+    {
+        if (Host?.Player?.Stage == null || !Model.IsWindowEdgeSnap) return;
+        if (dragSnapStage == Host.Player.Stage) return;
+        DetachDragSnap();
+        dragSnapFn ??= new AsPlainFunction(Host.RT,
+            new NativeMethod("window drag snap", (_, _) => { ApplyDragSnap(); return null; }, (_, _) => { ApplyDragSnap(); return null; }));
+        dragSnapStage = Host.Player.Stage;
+        dragSnapStage.addEventListener("mouseMove", dragSnapFn, false, 0, true);
+        dragSnapStage.addEventListener("enterFrame", dragSnapFn, false, 0, true);
+    }
+
+    void DetachDragSnap()
+    {
+        if (dragSnapStage != null && dragSnapFn != null)
+        {
+            dragSnapStage.removeEventListener("mouseMove", dragSnapFn);
+            dragSnapStage.removeEventListener("enterFrame", dragSnapFn);
+        }
+        dragSnapStage = null;
+        dragSnapFn = null;
+    }
+
+    void ApplyDragSnap()
+    {
+        if (!dragging || Host?.Entity == null || Host.Player == null || !Model.IsWindowEdgeSnap || Host.Player.AltKeyDown) return;
+        var target = Host.Player.DraggedSprite ?? Host.Entity as Ms2.Avm2.Flash.AsDisplayObject;
+        if (target == null) return;
+        var (sw, sh) = StageSize();
+        if (sw <= 0 || sh <= 0) return;
+        dragSnapSiblings ??= new List<DialogRect>(8);
+        Model.GatherSiblingDialogs(this, dragSnapSiblings);
+        float tx = (float)target.Matrix.Tx;
+        float ty = (float)target.Matrix.Ty;
+        var (sx, sy) = WindowDragPolicy.SnapAndClamp(
+            tx, ty, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight(),
+            sw, sh, Model.EffectiveBottomHudMargin(), dragSnapSiblings);
+        if (MathF.Abs(sx - tx) > 1e-3f || MathF.Abs(sy - ty) > 1e-3f)
+        {
+            var m = target.Matrix;
+            m.Tx = sx;
+            m.Ty = sy;
+            target.Matrix = m;
+            target.ScriptMoved();
+        }
+    }
+
     /// <summary>vfunc_77 (uidialog.cpp:794): a drag that ends marks the dialog moved (m_74) and saves the file.</summary>
     void StopDrag()
     {
         if (!dragging) return;
+        ApplyDragSnap();
+        DetachDragSnap();
         Host.Invoke("stopDrag");
         dragging = false;
+        if (Host?.Entity != null)
+        {
+            var (sw, sh) = StageSize();
+            if (sw > 0 && sh > 0)
+            {
+                var (x, y) = Position();
+                var (cx, cy) = WindowDragPolicy.ClampPosition(x, y, sw, sh, WindowClampWidth(), WindowClampHeight(), WindowTitleBarHeight());
+                if (MathF.Abs(cx - x) > 1e-3f || MathF.Abs(cy - y) > 1e-3f) SetPosition(cx, cy);
+            }
+        }
         EditAlign = 1;
         SaveTransform();
     }
