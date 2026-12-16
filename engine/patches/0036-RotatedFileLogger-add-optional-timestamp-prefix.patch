@@ -17,20 +17,24 @@ allocation under a mutex with a thread-local re-entrancy guard.
   banner) are written unprefixed so no blank timestamped lines appear.
 - ANSI escape stripping for print_rich is preserved (skipping regex and
   String allocation when no ESC byte is present), and errors always flush.
+- Includes <time.h> alongside <ctime> so localtime_r / localtime_s are in
+  global scope on every toolchain. Calling localtime_r / localtime_s from
+  handle_crash is accepted as-is because stock handle_crash already
+  allocates and calls fwrite/fflush.
 
 Co-Authored-By: Gemini 4 Neon <noreply@google.com>
 ---
- core/io/logger.cpp              | 210 ++++++++++++++++++++++++++++----
+ core/io/logger.cpp              | 211 ++++++++++++++++++++++++++++----
  core/io/logger.h                |  11 +-
  doc/classes/ProjectSettings.xml |   3 +
  main/main.cpp                   |   4 +-
- 4 files changed, 202 insertions(+), 26 deletions(-)
+ 4 files changed, 203 insertions(+), 26 deletions(-)
 
 diff --git a/core/io/logger.cpp b/core/io/logger.cpp
-index 19c820b..2f60dc6 100644
+index 19c820b..1610157 100644
 --- a/core/io/logger.cpp
 +++ b/core/io/logger.cpp
-@@ -38,12 +38,87 @@
+@@ -38,12 +38,88 @@
  #include "core/string/regex.h"
  #include "core/templates/rb_set.h"
  
@@ -38,6 +42,7 @@ index 19c820b..2f60dc6 100644
  #include <cstdio>
 +#include <cstring>
 +#include <ctime>
++#include <time.h>
  
  #if defined(MINGW_ENABLED) || defined(_MSC_VER)
  #define sprintf sprintf_s
@@ -118,7 +123,7 @@ index 19c820b..2f60dc6 100644
  bool Logger::should_log(bool p_err) {
  	return (!p_err || CoreGlobals::print_error_enabled) && (p_err || CoreGlobals::print_line_enabled);
  }
-@@ -165,9 +240,10 @@ void RotatedFileLogger::rotate_file() {
+@@ -165,9 +241,10 @@ void RotatedFileLogger::rotate_file() {
  	file->detach_from_objectdb(); // Note: This FileAccess instance will exist longer than ObjectDB, therefore can't be registered in ObjectDB.
  }
  
@@ -131,7 +136,7 @@ index 19c820b..2f60dc6 100644
  	rotate_file();
  
  	strip_ansi_regex.instantiate();
-@@ -175,39 +251,125 @@ RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files)
+@@ -175,39 +252,125 @@ RotatedFileLogger::RotatedFileLogger(const String &p_base_path, int p_max_files)
  	strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
  }
  
