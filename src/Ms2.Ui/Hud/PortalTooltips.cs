@@ -28,8 +28,22 @@ public sealed class PortalTooltip
     public const double Alpha = 1.0;
     /// <summary>CPortal::UpdateTooltip (@0x14169bd40, portal.cpp:258): fade-out threshold in ms.</summary>
     public const uint FadeThresholdMs = 500;
+    /// <summary>CPortal::UpdateTooltip (portal.cpp:263): FUN_14028d280(500) = 0.5 s linear fade from alpha 1 to 0.</summary>
+    public const float FadeDurationSeconds = FadeThresholdMs * 0.001f;
     /// <summary>CPortal::UpdateTooltip (portal.cpp:276): suffix key for open-massive portals with an owner name.</summary>
     public const string MassiveTooltipKey = "s_msg_item_open_massive_portal_tooltip";
+
+    /// <summary>
+    /// Linear alpha curve for <c>FUN_140ae1e80(pNode, 1.0f, 0.0f, 0.0f, 0.5f, id)</c>
+    /// (breakableobject.cpp:99-107, alphaanimation.cpp:249-310): ramps from 1 to 0 over <paramref name="durationSeconds"/>.
+    /// </summary>
+    public static float FadeAlpha(float elapsedSeconds, float durationSeconds = FadeDurationSeconds)
+    {
+        if (durationSeconds <= 0f) return 0f;
+        if (elapsedSeconds <= 0f) return 1f;
+        if (elapsedSeconds >= durationSeconds) return 0f;
+        return 1f - elapsedSeconds / durationSeconds;
+    }
 
     // Preformatted MM:SS strings for 0..600 s (covers all 5-minute quest portals and typical event portals with 0 allocs).
     static readonly string[] CachedTimes = BuildCachedTimes(600);
@@ -56,6 +70,7 @@ public sealed class PortalTooltip
         portal != null && portal.HasEntity && SupportsTooltip(portal.Type) && portal.EndTick != 0;
 
     readonly string massiveSuffix;
+    readonly Action<LivePortal> onFade;
     uint endTime;
     int lastSecond = int.MinValue;
 
@@ -78,10 +93,11 @@ public sealed class PortalTooltip
     public float ScreenX { get; private set; }
     public float ScreenY { get; private set; }
 
-    public PortalTooltip(LivePortal portal, string massiveFormat = null, string targetMapName = null)
+    public PortalTooltip(LivePortal portal, string massiveFormat = null, string targetMapName = null, Action<LivePortal> onFade = null)
     {
         Portal = portal ?? throw new ArgumentNullException(nameof(portal));
         WorldPosition = new Vector3((float)portal.Position.X, (float)portal.Position.Y, (float)portal.Position.Z);
+        this.onFade = onFade;
         endTime = unchecked((uint)portal.EndTick);
         if (!string.IsNullOrEmpty(portal.OwnerName) && !string.IsNullOrEmpty(massiveFormat))
             massiveSuffix = ClientFormat.Format(massiveFormat, portal.OwnerName, targetMapName ?? "");
@@ -120,7 +136,10 @@ public sealed class PortalTooltip
                 uint remain = endTime - serverTick;
                 int seconds = (int)(remain * 0.001f);
                 if (!Flashing && remain < FadeThresholdMs)
+                {
                     Flashing = true;
+                    onFade?.Invoke(Portal);
+                }
                 if (seconds != lastSecond)
                 {
                     lastSecond = seconds;
@@ -184,20 +203,24 @@ public sealed class PortalTooltipController : UiController
         cachedDisplay = Host?.Entity as AsDisplayObject;
     }
 
-    /// <summary>UIDebugTooltip::vfunc_52 (@0x14191ada0, uidebugtooltip.cpp:146-166).</summary>
+    /// <summary>UIDebugTooltip::vfunc_52 (@0x14191ada0, uidebugtooltip.cpp:146-166): alpha, setData, setAdditional, setFontSize, setFontColor.</summary>
     public void ApplyData()
     {
         if (Host?.Entity == null) return;
-        if (!initialized)
+        bool init = !initialized;
+        if (init)
         {
-            initialized = true;
             if (cachedDisplay != null) cachedDisplay.alpha = PortalTooltip.Alpha;
             else Host.Set(Host.Entity, "alpha", PortalTooltip.Alpha);
+        }
+        Host.Invoke(Host.Entity, "setData", Tooltip.Text, "");
+        if (init)
+        {
+            initialized = true;
             Host.Invoke(Host.Entity, "setAdditional", "", 0);
             Host.Invoke(Host.Entity, "setFontSize", (double)PortalTooltip.FontSize);
             Host.Invoke(Host.Entity, "setFontColor", (double)PortalTooltip.FontColor);
         }
-        Host.Invoke(Host.Entity, "setData", Tooltip.Text, "");
         Tooltip.MarkClean();
     }
 
@@ -247,6 +270,7 @@ public sealed class PortalTooltips : IDisposable
     readonly LivePortals portals;
     readonly Func<string> massiveFormat;
     readonly Func<int, string> mapName;
+    readonly Action<LivePortal> notifyFade;
     readonly Dictionary<int, PortalTooltip> byId = new();
     readonly List<PortalTooltip> list = new();
 
@@ -258,6 +282,7 @@ public sealed class PortalTooltips : IDisposable
         this.portals = portals ?? throw new ArgumentNullException(nameof(portals));
         this.massiveFormat = massiveFormat;
         this.mapName = mapName;
+        notifyFade = portals.NotifyFade;
         portals.Added += OnPortalAdded;
         portals.Removed += OnPortalRemoved;
         var existing = portals.All;
@@ -294,7 +319,7 @@ public sealed class PortalTooltips : IDisposable
         }
         string fmt = string.IsNullOrEmpty(p.OwnerName) ? null : massiveFormat?.Invoke();
         string map = string.IsNullOrEmpty(p.OwnerName) ? null : mapName?.Invoke(p.TargetMap);
-        var tip = new PortalTooltip(p, fmt, map);
+        var tip = new PortalTooltip(p, fmt, map, notifyFade);
         byId[p.Id] = tip;
         list.Add(tip);
         Added?.Invoke(tip);

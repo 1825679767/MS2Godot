@@ -154,6 +154,8 @@ public sealed partial class EffectInstance : Node3D
     readonly Random rng;
     readonly float emitUntil, life;
     float t;
+    float fadeScale = 1f, fadeElapsed, fadeDuration;
+    bool fading;
     public bool Finished { get; private set; }
     public int ParticlesEmitted;
     public float Delay;                  // seconds before it starts (the effect xml's startDelay)
@@ -1234,6 +1236,7 @@ void fragment() {
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
+        if (fading) { fading = false; fadeElapsed = 0f; fadeDuration = 0f; fadeScale = 1f; ApplyFade(); }
         bird?.Reset();
         worldX = new Vector3(1, 0, 0); worldZ = new Vector3(0, 0, 1);
         if (!shown) { z.Visible = true; shown = true; }
@@ -1536,14 +1539,62 @@ void fragment() {
 
     /// <summary>An _HO block's c0 (the emissive with the opacity: ho_emi) and c1 (the specular: ho_spec, under a glow
     /// technique) at effect time t (EffectMesh.HoColors, Opacity), each set only when it changed (always when force).</summary>
-    static void HoShade(MeshState ms, double t, bool started, bool force)
+    static void HoShade(MeshState ms, double t, bool started, bool force, float fade = 1f)
     {
         ms.Def.HoColors(t, started, ms.Lit, ms.Amb);
-        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], (float)ms.Def.Opacity(t, started));
+        float a = (float)ms.Def.Opacity(t, started);
+        if (ms.Def.Alpha == null) a *= fade;
+        var c = new Vector4((float)ms.Lit[0], (float)ms.Lit[1], (float)ms.Lit[2], a);
         if (force || c != ms.LastTint) ms.Mat.SetShaderParameter(FxParam.HoEmi, ms.LastTint = c);
         if (!ms.Ho.Glow) return;
         var s = new Vector3((float)ms.Amb[0], (float)ms.Amb[1], (float)ms.Amb[2]);
         if (force || s != ms.LastAmb) ms.Mat.SetShaderParameter(FxParam.HoSpec, ms.LastAmb = s);
+    }
+
+    /// <summary>
+    /// Linearly fades every static-alpha mesh and particle system from alpha 1 to 0 over <paramref name="durationSeconds"/>
+    /// (<c>FUN_140ae1e80</c> / <c>StartAlphaAnimation</c> / <c>SetNodeAlpha</c>, breakableobject.cpp:99-107,
+    /// alphaanimation.cpp:249-538; meshes with their own <c>NiAlphaController</c> are skipped as in SetNodeAlpha).
+    /// </summary>
+    public void StartFadeOut(float durationSeconds)
+    {
+        if (fading) return;
+        fading = true;
+        fadeElapsed = 0f;
+        fadeDuration = durationSeconds;
+        if (durationSeconds <= 0f) { fadeScale = 0f; ApplyFade(); }
+    }
+
+    void ApplyFade()
+    {
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            var ms = meshes[i];
+            if (ms.Def.Alpha != null) continue;
+            if (ms.Ho != null)
+            {
+                HoShade(ms, t, false, false, fadeScale);
+            }
+            else
+            {
+                float a = (float)ms.Def.Opacity(0, false) * fadeScale;
+                if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
+            }
+        }
+        for (int i = 0; i < systems.Count; i++)
+        {
+            var sm = systems[i].Shading;
+            if (sm == null || sm.Def.Alpha != null) continue;
+            if (sm.Ho != null)
+            {
+                HoShade(sm, t, false, false, fadeScale);
+            }
+            else
+            {
+                float a = (float)sm.Def.Opacity(0, false) * fadeScale;
+                if (a != sm.LastAlpha) sm.Mat.SetShaderParameter(FxParam.Alpha, sm.LastAlpha = a);
+            }
+        }
     }
 
     // MS2_PERF_FX=1: every effect's _Process timed (wall time and managed bytes allocated); from 600 frames after the first
@@ -2132,6 +2183,12 @@ void fragment() {
     {
         t += dt;
         if (t > life) { Finished = true; if (Release != null) Release(this); else QueueFree(); return; }
+        if (fading && fadeScale > 0f)
+        {
+            fadeElapsed += dt;
+            float next = fadeDuration > 0f ? Math.Clamp(1f - fadeElapsed / fadeDuration, 0f, 1f) : 0f;
+            if (next != fadeScale) { fadeScale = next; ApplyFade(); }
+        }
         long q0 = ProbeOn ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var cam = needCam ? FrameCamera() : null;
         // the effect's world transform, fetched once for the camera and the aligned quads below
@@ -2180,7 +2237,7 @@ void fragment() {
             if (sm == null) { }                                       // a mesh-particle system: its clones are shaded (DrawClones)
             else
             {
-                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null) HoShade(sm, t, false, false); }
+                if (sm.Ho != null) { if (sm.Def.Colors.Count > 0 || sm.Def.Alpha != null) HoShade(sm, t, false, false, fadeScale); }
                 else
                 {
                     if (sm.Def.Colors.Count > 0) Shade(sm, t, false, false);
@@ -2251,7 +2308,7 @@ void fragment() {
     void Animate(MeshState ms, float t, bool started)
     {
         var d = ms.Def;
-        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null) HoShade(ms, t, started, false); }
+        if (ms.Ho != null) { if (d.Colors.Count > 0 || d.Alpha != null) HoShade(ms, t, started, false, fadeScale); }
         else
         {
             if (d.Colors.Count > 0) Shade(ms, t, started, false);

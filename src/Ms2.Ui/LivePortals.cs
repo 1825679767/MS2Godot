@@ -197,6 +197,14 @@ public sealed class LivePortals
     public event Action<LivePortal> Removed;
     /// <summary>A registered portal's entity moved: OnFieldPortal mode 3 set its Position and Rotation (CPortal::FUN_14169cc70).</summary>
     public event Action<LivePortal> Moved;
+    /// <summary>CPortal::UpdateTooltip (@0x14169bd40, portal.cpp:258-264): raised once when a timed portal drops below
+    /// 500 ms remaining so its 3D root fades from alpha 1 to 0 over 500 ms (FUN_140ae1e80).</summary>
+    public event Action<LivePortal> FadeStarted;
+    /// <summary>Raises <see cref="FadeStarted"/> if <paramref name="portal"/> is currently registered.</summary>
+    public void NotifyFade(LivePortal portal)
+    {
+        if (portal != null && byId.ContainsKey(portal.Id)) FadeStarted?.Invoke(portal);
+    }
     public LivePortal ById(int id) => byId.GetValueOrDefault(id);
     /// <summary>The field's entities are attached (the portal messages before it are held, as the client's field is built
     /// before it reads the field's packets).</summary>

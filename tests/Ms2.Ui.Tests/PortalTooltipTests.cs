@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Text.Json.Nodes;
+using Ms2.Avm2;
 using Ms2.Avm2.Flash;
 using Ms2.Formats.Model;
 using Ms2.Formats.Pack;
@@ -179,6 +181,85 @@ public class PortalTooltipTests
             }
         });
         Assert.That(bytes, Is.EqualTo(0), "PortalTooltipController.SyncFrame must allocate 0 bytes per frame");
+    }
+
+    [Test]
+    public void ApplyDataInvokesSetDataBeforeFormattingInClientOrder()
+    {
+        var portals = MakePortals();
+        portals.Apply(Spawned(55, 6, endTick: 400_000, startTick: 0));
+        var tip = new PortalTooltip(portals.ById(55));
+        var ctrl = new PortalTooltipController(tip);
+
+        var rt = new Runtime();
+        var player = new Player(rt, new JsonObject { ["movie"] = "uicubeugchead" });
+        var host = new UiHost(player, ctrl, new UiModel(GameTables.Empty) { HasLocalPlayer = true });
+        var calls = new List<string>();
+        var entity = new AsObject(rt.ObjectClass);
+        rt.SetProperty(entity, Name.Public("setData"),
+            new AsPlainFunction(rt, new NativeMethod("setData", (_, a) => { calls.Add($"setData:{Rt.ToString(a[0])}"); return null; })));
+        rt.SetProperty(entity, Name.Public("setAdditional"),
+            new AsPlainFunction(rt, new NativeMethod("setAdditional", (_, a) => { calls.Add($"setAdditional:{Rt.ToString(a[0])}:{Rt.ToInt32(a[1])}"); return null; })));
+        rt.SetProperty(entity, Name.Public("setFontSize"),
+            new AsPlainFunction(rt, new NativeMethod("setFontSize", (_, a) => { calls.Add($"setFontSize:{Rt.ToInt32(a[0])}"); return null; })));
+        rt.SetProperty(entity, Name.Public("setFontColor"),
+            new AsPlainFunction(rt, new NativeMethod("setFontColor", (_, a) => { calls.Add($"setFontColor:{Rt.ToInt32(a[0])}"); return null; })));
+        host.Entity = entity;
+
+        CubeUgcHeadProject project = (Vector3 _, out float sx, out float sy) => { sx = 100f; sy = 200f; return true; };
+
+        // First flush matches UIDebugTooltip::vfunc_52 (uidebugtooltip.cpp:159-163): alpha, setData, setAdditional, setFontSize, setFontColor
+        ctrl.SyncFrame(100_000, project, 1f);
+        Assert.That(Rt.ToNumber(rt.GetProperty(entity, Name.Public("alpha"))), Is.EqualTo(PortalTooltip.Alpha));
+        Assert.That(calls, Is.EqualTo(new[]
+        {
+            "setData:05:00",
+            "setAdditional::0",
+            "setFontSize:18",
+            $"setFontColor:{PortalTooltip.FontColor}",
+        }));
+
+        // Subsequent second transitions only invoke setData
+        calls.Clear();
+        ctrl.SyncFrame(101_000, project, 1f);
+        Assert.That(calls, Is.EqualTo(new[] { "setData:04:59" }));
+    }
+
+    [Test]
+    public void PortalFadeEventFiresOnceBelow500MsAndFadeAlphaCurveMatchesClient()
+    {
+        var portals = MakePortals();
+        using var tips = new PortalTooltips(portals);
+        var faded = new List<LivePortal>();
+        portals.FadeStarted += p => faded.Add(p);
+
+        portals.Apply(Spawned(77, 6, endTick: 400_000, startTick: 0));
+        var portal = portals.ById(77);
+        CubeUgcHeadProject project = (Vector3 _, out float sx, out float sy) => { sx = 200f; sy = 100f; return true; };
+
+        // At exactly 500 ms remaining: not yet fading (portal.cpp:258: remain < 500)
+        tips.TickAll(399_500, project, 1f);
+        Assert.That(faded, Is.Empty);
+
+        // At 499 ms remaining: FadeStarted fires once for the portal
+        tips.TickAll(399_501, project, 1f);
+        Assert.That(faded, Is.EqualTo(new[] { portal }));
+
+        // Later ticks and expiry do not re-fire FadeStarted (m_bFlash == 0 guard)
+        tips.TickAll(399_800, project, 1f);
+        tips.TickAll(400_000, project, 1f);
+        Assert.That(faded.Count, Is.EqualTo(1));
+
+        // Linear 500 ms alpha ramp (FUN_140ae1e80 / StartAlphaAnimation, breakableobject.cpp:99-107)
+        Assert.That(PortalTooltip.FadeAlpha(0f), Is.EqualTo(1f));
+        Assert.That(PortalTooltip.FadeAlpha(0.25f), Is.EqualTo(0.5f).Within(1e-5f));
+        Assert.That(PortalTooltip.FadeAlpha(0.5f), Is.EqualTo(0f));
+        Assert.That(PortalTooltip.FadeAlpha(1.0f), Is.EqualTo(0f));
+
+        // Removed portal does not raise FadeStarted if notified late
+        portals.Apply(new FieldPortalMessage { Mode = 1, Id = 77 });
+        portals.NotifyFade(portal);
+        Assert.That(faded.Count, Is.EqualTo(1));
     }
 
     /// <summary>
