@@ -291,7 +291,6 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Show status, level and job in Discord. Applies at once."),
             B("discord_hide_map", "m_discordHideMap", "Hide map name in Discord",
                 "Hide map and dungeon names in Discord. Applies at once."),
->>>>>>> da00f2bae
         }),
     };
 

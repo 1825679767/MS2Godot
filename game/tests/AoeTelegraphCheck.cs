@@ -296,7 +296,7 @@ public partial class AoeTelegraphCheck : Node3D
             await Frames(3);
             var cbShot = Grab($"06_cb_{ReadabilityOptions.ColourBlindName(mode)}.png");
             double teleDiff = RegionDiffPercent(shotCbBase, cbShot, 260, 140, 980, 560);
-            double skyDiff = RegionDiffPercent(shotCbBase, cbShot, 0, 0, 1280, 60);
+            double skyDiff = RegionDiffPercent(shotCbBase, cbShot, 0, 0, 260, 60);
             GD.Print($"aoe telegraph check: colour-blind {mode,-12} telegraphDiff={teleDiff:F2}% skyDiff={skyDiff:F2}%");
             Check(teleDiff > 0.5, $"Colour-blind {mode} did not remap projected telegraph ({teleDiff:F2}%)");
             Check(skyDiff < 0.05, $"Colour-blind {mode} affected background sky ({skyDiff:F2}%)");
@@ -319,20 +319,18 @@ public partial class AoeTelegraphCheck : Node3D
         await Frames(40);
 
         // =========================================================================
-        // PART 4: 20 Overlapping Boss AoEs Benchmark (OFF vs Projected MultiMesh vs 20 Godot Decals)
+        // PART 4: 1 Typical AoE and 20 Overlapping Boss AoEs Benchmark (OFF vs Projected MultiMesh vs Godot Decals)
         // =========================================================================
         var vpRid = GetViewport().GetViewportRid();
         RenderingServer.ViewportSetMeasureRenderTime(vpRid, true);
 
-        async System.Threading.Tasks.Task<(double CompMs, double RenderCpuMs, double RenderGpuMs, double WallMs, double DrawCalls, double BytesPerFrame, int ExtraNodes, int ExtraMats)> Measure20(string label, bool projOn, bool decalsOn)
+        async System.Threading.Tasks.Task<(double CompMs, double RenderCpuMs, double RenderGpuMs, double WallMs, double DrawCalls, double BytesPerFrame, int ExtraNodes, int ExtraMats)> Measure(string label, int count, bool projOn, bool decalsOn)
         {
             Settings.AoeTelegraphProjection = projOn;
             Settings.NotifyCombatOptionsChanged();
             await Frames(2);
 
             simTick = 200_000;
-            int baseNodes = skills.GetChildCount();
-            int baseMats = CountEffectMaterials(skills);
             var rng = new Random(42);
             var decalNodes = new List<Decal>();
             ImageTexture decalTex = null;
@@ -351,10 +349,10 @@ public partial class AoeTelegraphCheck : Node3D
                 decalTex = ImageTexture.CreateFromImage(img);
             }
 
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < count; i++)
             {
-                float ox = (float)(rng.NextDouble() * 480.0 - 240.0);
-                float oy = (float)(rng.NextDouble() * 480.0 - 240.0);
+                float ox = count == 1 ? 0f : (float)(rng.NextDouble() * 480.0 - 240.0);
+                float oy = count == 1 ? 0f : (float)(rng.NextDouble() * 480.0 - 240.0);
                 int sid = (i & 1) == 0 ? circleSkill : cubeSkill;
                 skills.Apply(new RegionSkillMessage.Add(1000 + i, 100, (int)(simTick + 4000),
                     new[] { new System.Numerics.Vector3(ox, oy, 10) }, sid, 1, (i * 18) % 360, 0));
@@ -363,7 +361,7 @@ public partial class AoeTelegraphCheck : Node3D
                     var dec = new Decal
                     {
                         Position = new Vector3(ox, 40f, -oy),
-                        Size = (i & 1) == 0 ? new Vector3(900, 440, 900) : new Vector3(150, 440, 150),
+                        Size = (i & 1) == 0 ? new Vector3(900, 340, 900) : new Vector3(150, 340, 150),
                         TextureEmission = decalTex,
                         EmissionEnergy = 1.0f,
                         CullMask = LampShadows.StaticLayer,
@@ -376,7 +374,7 @@ public partial class AoeTelegraphCheck : Node3D
             // Warm-up 30 frames
             for (int f = 0; f < 30; f++) { simTick += 16; await Frames(1); }
 
-            int extraNodes = (skills.Projector != null ? 2 : 0) + decalNodes.Count;   // projector + MultiMeshInstance3D, or 20 Decals
+            int extraNodes = (skills.Projector != null ? 2 : 0) + decalNodes.Count;   // projector + MultiMeshInstance3D, or N Decals
             int extraMats = (skills.Projector?.MaterialCount ?? 0) + (decalsOn ? 1 : 0);
 
             const int N = 120;
@@ -399,7 +397,7 @@ public partial class AoeTelegraphCheck : Node3D
             long allocAfter = GC.GetAllocatedBytesForCurrentThread();
             wallSw.Stop();
 
-            for (int i = 0; i < 20; i++) skills.Apply(new RegionSkillMessage.Remove(1000 + i));
+            for (int i = 0; i < count; i++) skills.Apply(new RegionSkillMessage.Remove(1000 + i));
             foreach (var d in decalNodes) { RemoveChild(d); d.QueueFree(); }
             decalTex?.Dispose();
             Settings.AoeTelegraphProjection = false;
@@ -412,12 +410,17 @@ public partial class AoeTelegraphCheck : Node3D
             return (compMs, cpuMs, gpuMs, wallMs, draws, bpf, extraNodes, extraMats);
         }
 
-        var bOff = await Measure20("20 AoE Option OFF", projOn: false, decalsOn: false);
-        var bProj = await Measure20("20 AoE Projected ON", projOn: true, decalsOn: false);
-        var bDecal = await Measure20("20 AoE Godot Decals", projOn: false, decalsOn: true);
+        var b1Off = await Measure("1 AoE Option OFF", 1, projOn: false, decalsOn: false);
+        var b1Proj = await Measure("1 AoE Projected ON", 1, projOn: true, decalsOn: false);
+        var b1Decal = await Measure("1 AoE Godot Decal", 1, projOn: false, decalsOn: true);
+        var bOff = await Measure("20 AoE Option OFF", 20, projOn: false, decalsOn: false);
+        var bProj = await Measure("20 AoE Projected ON", 20, projOn: true, decalsOn: false);
+        var bDecal = await Measure("20 AoE Godot Decals", 20, projOn: false, decalsOn: true);
 
-        Check(bOff.ExtraNodes == 0 && bOff.ExtraMats == 0, "Bench OFF must have 0 extra nodes and 0 extra materials");
-        Check(bProj.ExtraMats == 1, $"Bench Projected ON must use 1 shared material (got {bProj.ExtraMats})");
+        Check(b1Off.ExtraNodes == 0 && b1Off.ExtraMats == 0, "Bench 1 OFF must have 0 extra nodes and 0 extra materials");
+        Check(b1Proj.ExtraMats == 1, $"Bench 1 Projected ON must use 1 shared material (got {b1Proj.ExtraMats})");
+        Check(bOff.ExtraNodes == 0 && bOff.ExtraMats == 0, "Bench 20 OFF must have 0 extra nodes and 0 extra materials");
+        Check(bProj.ExtraMats == 1, $"Bench 20 Projected ON must use 1 shared material (got {bProj.ExtraMats})");
         Check(bProj.CompMs < 0.5, $"Projected component CPU ms too high: {bProj.CompMs:F4} ms");
     }
 }

@@ -26,20 +26,22 @@ public sealed partial class AoeTelegraphProjector : Node3D
     static readonly StringName NodeNameValue = "AoeTelegraphProjector";
     static readonly StringName MultiMeshNameValue = "AoeTelegraphMultiMesh";
 
-    /// <summary>Vertical projection volume span (MS2 units; 1 cube = 150 units). Covers stepped ledges and staircases
-    /// +/- 1.5 blocks around the ground snap without reaching distant rooftops or tall boss heads.</summary>
-    const float DefaultProjectionHeight = 440f;
-    const float MinProjectionHeight = 360f;
-    const float MaxProjectionHeight = 520f;
+    /// <summary>Vertical projection volume span (MS2 units; 1 cube = 150 units). Tightened to +/- ~1.1 blocks around the
+    /// ground snap to cover stepped ledges and staircases while minimizing screen-space box overdraw.</summary>
+    const float DefaultProjectionHeight = 320f;
+    const float MinProjectionHeight = 280f;
+    const float MaxProjectionHeight = 380f;
 
     /// <summary>
-    /// Depth-tested screen-space projected box volume shader. Drawn with <c>cull_front</c> + <c>depth_test_disabled</c>
-    /// so the projection works even when the camera sits inside the box, and renders cleanly on opaque terrain cubes,
-    /// staircases, AND depth-writing fluid/water blocks (ModelBuilder.MakeFluidShell) where Godot Decals cannot render.
-    /// Uses the same gamma-space output and <c>ms2_cb_remap</c> colour-blind transform as <see cref="EffectInstance"/>.
+    /// Depth-tested screen-space projected box volume shader. Drawn with <c>cull_front</c> + <c>depth_test_inverted</c>
+    /// + <c>depth_draw_never</c>: hardware Early-Z rejects all sky pixels and any scene surface behind the box back face
+    /// before the fragment shader runs, while still projecting cleanly when the camera sits inside the box and rendering
+    /// on opaque terrain cubes, staircases, AND depth-writing fluid/water blocks (ModelBuilder.MakeFluidShell) where
+    /// Godot Decals cannot render. Uses the same gamma-space output and <c>ms2_cb_remap</c> colour-blind transform as
+    /// <see cref="EffectInstance"/>.
     /// </summary>
     public const string ShaderCode = @"shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_front, fog_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_inverted, cull_front, fog_disabled;
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 global uniform int ms2_cb_mode;
@@ -92,17 +94,10 @@ void fragment() {
     vec4 view_pos = INV_PROJECTION_MATRIX * ndc;
     view_pos.xyz /= view_pos.w;
 
-    // Reconstruct geometric normal in view space via screen-space derivatives before non-uniform discards.
-    vec3 cr = cross(dFdy(view_pos.xyz), dFdx(view_pos.xyz));
-    float cr_len = length(cr);
-    float up_dot = cr_len > 1e-5 ? abs(dot(cr, VIEW_MATRIX[1].xyz)) / cr_len : 1.0;
-
+    // Early local-box reject before derivative / SDF work (Vulkan demote-to-helper keeps derivatives valid inside).
     vec4 vp = vec4(view_pos.xyz, 1.0);
     vec3 lp = vec3(dot(inv_m0, vp), dot(inv_m1, vp), dot(inv_m2, vp));
     if (abs(lp.x) > 0.5 || abs(lp.y) > 0.5 || abs(lp.z) > 0.5) discard;
-
-    float top_mask = smoothstep(0.35, 0.65, up_dot);
-    float wall_mask = 1.0 - top_mask;
 
     int shape = int(v_custom.x + 0.5);
     float fill_p = v_custom.y;
@@ -143,6 +138,12 @@ void fragment() {
     float aa = max(fwidth(sdf), 1.5);
     float inside = 1.0 - smoothstep(-aa, aa, sdf);
     if (inside <= 0.001) discard;
+
+    vec3 cr = cross(dFdy(view_pos.xyz), dFdx(view_pos.xyz));
+    float cr_len = length(cr);
+    float up_dot = cr_len > 1e-5 ? abs(dot(cr, VIEW_MATRIX[1].xyz)) / cr_len : 1.0;
+    float top_mask = smoothstep(0.35, 0.65, up_dot);
+    float wall_mask = 1.0 - top_mask;
 
     float min_dim = min(v_size.x, v_size.y);
     float border_w = clamp(min_dim * 0.075, 7.0, 18.0);
@@ -293,7 +294,7 @@ void fragment() {
 
         float projHeight = DefaultProjectionHeight;
         if (region.Attr.AttackRange.Valid && region.Attr.AttackRange.Height > 0f)
-            projHeight = Math.Clamp(region.Attr.AttackRange.Height + region.Attr.AttackRange.AddZ + 220f, MinProjectionHeight, MaxProjectionHeight);
+            projHeight = Math.Clamp(region.Attr.AttackRange.Height + region.Attr.AttackRange.AddZ + 140f, MinProjectionHeight, MaxProjectionHeight);
 
         float yawRad = (region.RotY + footprint.YawOffsetDeg) * (MathF.PI / 180f);
         var rotBasis = new Basis(Vector3.Up, yawRad);
@@ -308,8 +309,8 @@ void fragment() {
             var pt = FieldBuilder.ToGodotPoint(region.Points[i]);
             if (groundHost != null && groundHost.IsInsideTree() && EffectGround.Snap(groundHost, pt, out var snapped))
                 pt = snapped;
-            // Shift center slightly upward (+20) so stepped ledges above and below stay well within [-0.5, +0.5]
-            var center = new Vector3(pt.X + worldOffset.X, pt.Y + 20f, pt.Z + worldOffset.Z);
+            // Shift center slightly upward (+10) so stepped ledges above and below stay well within [-0.5, +0.5]
+            var center = new Vector3(pt.X + worldOffset.X, pt.Y + 10f, pt.Z + worldOffset.Z);
             boxes[i] = new Transform3D(scaledBasis, center);
         }
 
