@@ -386,6 +386,8 @@ public partial class TalkCinematicTests
                         wrong.Add($"npc {n.Id} script {s.Id} p{pg}->p{pg + 1}: last page before a gotoConditionTalkID");
                     if (s.Contents[pg].HadDistractors)
                         wrong.Add($"npc {n.Id} script {s.Id} p{pg}: its dropped choices are the servers' choices");
+                    if (s.Contents[pg + 1].HadDistractors && s.Contents[pg + 1].Distractors.Count == 0)
+                        wrong.Add($"npc {n.Id} script {s.Id} p{pg + 1}: every choice dropped, the servers send set 9");
                     if (s.Kind != "script")
                         wrong.Add($"npc {n.Id} {s.Kind} {s.Id} p{pg}");
                 }
@@ -444,6 +446,34 @@ public partial class TalkCinematicTests
         Assert.That(r.Rt.Errors, Is.Empty);
     }
 
+    /// <summary>A page with the data's longest screen effect fade (the buttons hidden and canNext false while it runs).</summary>
+    static TalkCinematicController.TalkContent FadePage()
+    {
+        var pk = Packs();
+        var fx = pk.List("Xml").Where(e => e.StartsWith("script/", StringComparison.OrdinalIgnoreCase) && e.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(f => Ms2.Formats.World.GameStrings.Parse(pk.Read("Xml", f)).Descendants("content"))
+            .Select(NpcScriptTable.Content.Parse).Where(ct => !string.IsNullOrEmpty(ct.ScreenEffectMovie))
+            .MaxBy(ct => ct.ScreenEffectValue);
+        return new TalkCinematicController.TalkContent
+        {
+            Script = "Faded page.", ScreenEffectMovie = fx.ScreenEffectMovie, ScreenEffectAction = fx.ScreenEffectAction ?? "",
+            ScreenEffectValue = fx.ScreenEffectValue,
+        };
+    }
+
+    /// <summary>The voices playing after the log's events: started and not stopped.</summary>
+    static List<string> Playing(VoiceLog log)
+    {
+        var on = new List<(string Id, string Voice)>();
+        foreach (var e in log.Events)
+        {
+            var w = e.Split(' ');
+            if (w[0] == "start") on.Add((w[1], w[2]));
+            else on.RemoveAll(v => v.Id == w[1]);
+        }
+        return on.Select(v => v.Voice).ToList();
+    }
+
     /// <summary>
     /// A press while a screen effect fades a page in is dropped (canNext, TalkCinematic.canNext: the effect's tween runs), also
     /// while a request is out: it is not kept to move the page on once the fade is over and the answer comes.
@@ -452,16 +482,7 @@ public partial class TalkCinematicTests
     [GameData]
     public void APressDuringAScreenEffectFadeIsNotKept()
     {
-        var pk = Packs();
-        var fx = pk.List("Xml").Where(e => e.StartsWith("script/", StringComparison.OrdinalIgnoreCase) && e.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
-            .SelectMany(f => Ms2.Formats.World.GameStrings.Parse(pk.Read("Xml", f)).Descendants("content"))
-            .Select(NpcScriptTable.Content.Parse).Where(ct => !string.IsNullOrEmpty(ct.ScreenEffectMovie))
-            .MaxBy(ct => ct.ScreenEffectValue);
-        var fade = new TalkCinematicController.TalkContent
-        {
-            Script = "Faded page.", ScreenEffectMovie = fx.ScreenEffectMovie, ScreenEffectAction = fx.ScreenEffectAction ?? "",
-            ScreenEffectValue = fx.ScreenEffectValue,
-        };
+        var fade = FadePage();
         var r = new AheadRun();
         var (h, c, p, rt) = Load(Plain(0), 4, x =>
         {
@@ -472,7 +493,7 @@ public partial class TalkCinematicTests
         c.Key(TalkCinematicController.TalkKey.Next);
         Assert.That(c.Content, Is.SameAs(fade), "the faded page shows ahead");
         for (int i = 0; i < 60 && !c.IsTalkComplete; i++) p.Tick();
-        Assert.That(Rt.ToBoolean(h.Invoke(h.Entity, "canNext")), Is.False, $"{fx.ScreenEffectMovie}: the fade runs");
+        Assert.That(Rt.ToBoolean(h.Invoke(h.Entity, "canNext")), Is.False, $"{fade.ScreenEffectMovie}: the fade runs");
         c.Key(TalkCinematicController.TalkKey.Next);
         var buttons = h.Get(Script(h), "m_buttons");
         for (int i = 0; i < 2000 && !Rt.ToBoolean(h.Get(buttons, "visible")); i++) p.Tick();
@@ -481,6 +502,67 @@ public partial class TalkCinematicTests
         Settle(p, c);
         Assert.That(r.Sent, Has.Count.EqualTo(1), "the press made in the fade does not move the page on");
         Assert.That(c.Content, Is.SameAs(fade));
+        Assert.That(rt.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// A press kept while the server is deciding the next page is spent once the server's page is up: its typing reports itself done
+    /// from inside setScript, before the page's voice plays, and the press waits for that. The page's voice plays, stops at the next,
+    /// and the page shown ahead plays its own: one voice at a time, in page order.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AKeptPressOnAVoicedServerPagePlaysOneVoiceAtATime()
+    {
+        var r = LoadAhead(predict: true, choiceAt: 0);      // page 0's next is the server's to decide (nothing shown ahead)
+        r.C.Key(TalkCinematicController.TalkKey.Next);
+        r.C.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(r.Sent, Has.Count.EqualTo(1), "the second press is kept");
+        int from = r.Voices.Events.Count;
+        Assert.That(r.C.OnServerPage(Plain(1), 4, 7, 1), Is.True);
+        Settle(r.P, r.C);
+        var ev = r.Voices.Events.Skip(from).ToList();
+        TestContext.WriteLine(string.Join(", ", ev));
+        Assert.That(r.Sent, Has.Count.EqualTo(2), "the kept press goes on once the page is up");
+        Assert.That(r.C.Content.Script, Is.EqualTo("Page 2."));
+        Assert.That(Playing(r.Voices), Is.EqualTo(new[] { "voice_2" }), "one voice plays: the page shown");
+        var starts = ev.Where(e => e.StartsWith("start")).Select(e => e.Split(' ')[2]).ToList();
+        Assert.That(starts, Is.EqualTo(new[] { "voice_1", "voice_2" }), "page 1's voice, then page 2's");
+        Assert.That(ev.IndexOf("stop " + ev[0].Split(' ')[1]), Is.InRange(1, ev.Count - 2), "page 1's voice stops before page 2's starts");
+        Assert.That(r.Rt.Errors, Is.Empty);
+    }
+
+    /// <summary>
+    /// A press kept while the server is deciding the next page, and the server's page fades in (a screen effect): the press is not
+    /// sent through the fade (canNext is false once the page is up; from inside setScript the fade has not started yet). The page
+    /// stays until a press made after the fade.
+    /// </summary>
+    [Test]
+    [GameData]
+    public void AKeptPressIsNotSentThroughAServerPagesFade()
+    {
+        var fade = FadePage();
+        var sent = new List<int>();
+        var (h, c, p, rt) = Load(Plain(0), 4, x =>
+        {
+            x.Flags = 2; x.ScriptId = 7; x.Page = 0;
+            x.PredictNext = (sid, pg) => sid == 7 && pg == 1 ? new TalkCinematicController.PagePrediction(Plain(2), 4, 7, 2, 2) : null;
+        });
+        c.SendNext += sent.Add;
+        c.Key(TalkCinematicController.TalkKey.Next);
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(sent, Has.Count.EqualTo(1), "the second press is kept");
+        Assert.That(c.OnServerPage(fade, 4, 7, 1), Is.True);
+        Assert.That(sent, Has.Count.EqualTo(1), "no request through the fade");
+        Assert.That(c.Content, Is.SameAs(fade));
+        Assert.That(Rt.ToBoolean(h.Invoke(h.Entity, "canNext")), Is.False, $"{fade.ScreenEffectMovie}: the fade runs");
+        var buttons = h.Get(Script(h), "m_buttons");
+        for (int i = 0; i < 2000 && !Rt.ToBoolean(h.Get(buttons, "visible")); i++) p.Tick();
+        Assert.That(sent, Has.Count.EqualTo(1), "the kept press is not spent after the fade either");
+        Assert.That(c.Content, Is.SameAs(fade));
+        c.Key(TalkCinematicController.TalkKey.Next);
+        Assert.That(sent, Has.Count.EqualTo(2), "a press after the fade goes on");
+        Assert.That(c.Content.Script, Is.EqualTo("Page 2."));
         Assert.That(rt.Errors, Is.Empty);
     }
 }

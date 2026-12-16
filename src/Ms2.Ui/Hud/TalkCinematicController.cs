@@ -107,6 +107,10 @@ public sealed class TalkCinematicController : UiController
     /// <summary>DELIBERATE DEPARTURE: a next pressed while the answer is on its way and nothing can be shown ahead; the client drops it
     /// (m_nPending). Kept (one at most) and applied when the answer's page shows: it skips the typing, or goes on from a plain next page.</summary>
     bool bufferedNext;
+    /// <summary>ShowPage is in setScript or the page's voice: the page's typing reports itself done (onTalkComplete) from inside
+    /// setScript, before the page's screen effect starts and its voice plays, so a kept press waits for the caller (OnServerPage)
+    /// to spend it once the page is up.</summary>
+    bool showingPage;
     /// <summary>m_nFlags, the talk type of the server's mode 1 / 2 (:976): 1 dialog, 2 talk, 4 quest, 8 select, 0x10 component, 0x20 pick talk.</summary>
     public int Flags;
     /// <summary>
@@ -396,7 +400,7 @@ public sealed class TalkCinematicController : UiController
                 return true;
             case "ontalkcomplete":
                 talkComplete = true;
-                ApplyBufferedNext();
+                if (!showingPage) ApplyBufferedNext();      // from inside setScript the page is not up yet: OnServerPage spends it
                 return true;
             case "onend":
                 Message(1);
@@ -497,8 +501,13 @@ public sealed class TalkCinematicController : UiController
         Illust(page, content);
         Host.Set(page, "imagePlate", content.ImagePlate);          // SetImagePlate (:640)
         component.Fill(page);
-        Host.Invoke("setScript", page);
-        if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+        showingPage = true;
+        try
+        {
+            Host.Invoke("setScript", page);
+            if (!string.IsNullOrEmpty(content.Voice)) PlayVoice?.Invoke(content.Voice);
+        }
+        finally { showingPage = false; }
         return true;
     }
 

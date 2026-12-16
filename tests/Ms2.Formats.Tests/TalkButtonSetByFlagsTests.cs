@@ -99,6 +99,12 @@ public class TalkButtonSetByFlagsTests
         Assert.That(d.Contents[0].HadDistractors, Is.True);
         Assert.That(d.NextPageIsPlain(0, 2, 0), Is.False, "the servers keep the dropped choice: their set is 9, their next goes elsewhere");
 
+        var r = Script(10, 3);
+        r.Contents[1].Distractors.Add(("a", new[] { 11 }));
+        r.Contents[1].DropUnreachableChoices(_ => false);
+        Assert.That(r.Contents[1].Distractors, Is.Empty);
+        Assert.That(r.NextPageIsPlain(0, 2, 0), Is.False, "the page reached keeps its choice on the servers: they send set 9, not the client's");
+
         foreach (var kind in new[] { "select", "job", "monologue" })
         {
             var k = Script(1, 3);

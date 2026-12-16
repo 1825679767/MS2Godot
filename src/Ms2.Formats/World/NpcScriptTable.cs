@@ -135,7 +135,7 @@ public sealed class NpcScriptTable
         /// page (set 4) with no choices, function, reward or redirect; the page reached with no function (the server runs its
         /// ProcessScriptFunction by the function id), reward, redirect or movie. Both the Maple2 server and its fork answer such a
         /// next by moving its page index one on in the same script and sending it with that set. Not plain: a select or job script, the
-        /// page before a gotoConditionTalkID, a page whose choices the client dropped. A page reached may carry choices:
+        /// page before a gotoConditionTalkID, a page whose choices the client dropped, or a page reached whose every choice it dropped. A page reached may carry choices:
         /// a pick on it still waits for the server.
         /// </summary>
         public bool NextPageIsPlain(int page, int flags, int questId)
@@ -148,7 +148,7 @@ public sealed class NpcScriptTable
             var left = Contents[page];
             var next = Contents[page + 1];
             if (left.HadDistractors || left.Distractors.Count > 0 || left.FunctionId != 0 || left.OpenTalkReward || left.Redirect != 0) return false;
-            if (next.FunctionId != 0 || next.OpenTalkReward || next.Redirect != 0 || !string.IsNullOrEmpty(next.Movie)) return false;
+            if (next.HadDistractors && next.Distractors.Count == 0 || next.FunctionId != 0 || next.OpenTalkReward || next.Redirect != 0 || !string.IsNullOrEmpty(next.Movie)) return false;
             return ButtonSet(page, flags, questId) == 4;
         }
 
