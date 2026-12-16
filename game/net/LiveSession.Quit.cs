@@ -177,12 +177,14 @@ public partial class LiveSession
     /// and no move cover left up, then the scene switch. The next login starts from no entry, so the login and select scenes'
     /// fields build no game layers (<see cref="OnFieldBuilt"/>). Every return to the login screen goes through here.
     /// </summary>
-    public void ReturnToLoginScene()
+    /// <summary>
+    /// Drops all session sockets, caches, and global UI input locks so returning to the Login screen leaves zero
+    /// leftovers from the previous character or account (field, party, inventory, storage, quests, battle records,
+    /// sockets, tooltips, chat log, and stale message boxes).
+    /// </summary>
+    public void ResetSessionCaches()
     {
-        CancelPendingMove();   // a server move waiting on the next server's entry is abandoned, not loaded over the login scene
-        Migrating = false;
-        LeaveGame();
-        ProfileImageService.CancelUploads();   // LeaveGame skips its own when the game was already left
+        ProfileImageService.CancelUploads();
         ProfileImageService.CancelRankings();
         ProfileImageService.ReleaseProductIcons();
         ProfileImageService.ReleaseFieldBanners();
@@ -190,10 +192,66 @@ public partial class LiveSession
         AdBanners.Clear();
         gameRanking?.Clear();   // UIServerListDialog (uiserverlistdialog.cpp:368): CGameRankingCli::Clear
         ResetReconnect();
-        var old = game;
+
+        var oldGame = game;
         game = null;
         gameGeneration++;   // a late give-up or session end of the dropped transport does not run a second leave
-        old?.Dispose();
+        oldGame?.Dispose();
+
+        var oldLogin = login;
+        login = null;
+        oldLogin?.Dispose();
+
+        Party.ClearPartyAndRecruitment();
+        Guilds.LeaveGame();
+        GroupChats.Clear();
+        clubs?.Clear();
+        Items.Clear();
+        Storage.ResetAll();
+        LockBook.Clear();
+        EnchantBook.Clear();
+        ScrollBook.Clear();
+        Inventory = null;
+        Quests.Clear();
+        BattleRecords.ClearAll();
+        KeyTable.ClearPages();
+        SkillPoints.Clear();
+        SkillBook = null;
+        DungeonRecords.Clear();
+        mails?.Clear();
+        buddies?.Clear();
+        ContentShutdown.Clear();
+        LoginNotice.Clear();
+        Vip.Reset();
+        PcBang.ResetSession();
+        CashMarket.Reset();
+        pendingTriggers.Clear();
+        OneTimeEffectLog.Clear();
+        OwnPassengers.Clear();
+        OwnBuffList = null;
+        dungeonRoomId = 0;
+        gameStartPending = false;
+        selfObject = -1;
+        SelfInBattle = false;
+        PickupKeyHeld = false;
+        accountId = 0;
+        CharacterLimit = 0;
+        CharacterRows = 0;
+        CheckNames = false;
+
+        Session.Reset();
+        Ui.HudScene.ChatLog.Clear();
+        Ui.TooltipLayer.Instance?.Controller?.DestroyTooltips();
+        Ms2.Ui.KeyInput.ReleaseAll();
+        Ms2.Ui.Hud.MessageBoxQueue.Clear(1);
+    }
+
+    public void ReturnToLoginScene()
+    {
+        CancelPendingMove();   // a server move waiting on the next server's entry is abandoned, not loaded over the login scene
+        Migrating = false;
+        LeaveGame();
+        ResetSessionCaches();
         Ms2.Ui.FieldMoveCover.Lower();
         GameFlow.ReturnToLogin();
         World.FieldContents.DropCarriedCover();   // after the flow's own abandoned load released the cover it started
@@ -246,22 +304,15 @@ public partial class LiveSession
         Ms2.Quest.ClientFormat.Format(Ms2.Ui.Hud.MessageBoxData.CommonByKey("s_reconnect_to_server") ?? "", retry);
 
     /// <summary>
-    /// The client's give-up after the last reconnect timer (CSceneStateGame::OnUpdate, scenestategame.cpp:1348-1357): BlockFormat(0x20f, 7)
-    /// in a box titled MS2, then TerminateProcess(GetCurrentProcess(), 2). The box here is the in-game one; its button ends the process with code 2.
+    /// Reconnect retry exhaustion (CSceneStateGame::OnUpdate, scenestategame.cpp:1348-1357 and CSceneStateMove):
+    /// instead of forcing TerminateProcess, cleanly tears down the session to the Login screen and shows a two-button
+    /// disconnect box ("Return to Login" / "Exit Game") with a readable hint.
     /// </summary>
     void GiveUp()
     {
-        GD.PushWarning("live: no connection after the last attempt: the client ends here");
-        string text = Ms2.Quest.ClientFormat.Format(Ms2.Ui.Hud.MessageBoxData.Common(0x20f), 7);
-        Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, new GiveUpListener(this), "");
-    }
-
-    sealed class GiveUpListener(LiveSession s) : Ms2.Ui.Hud.IMessageBoxListener
-    {
-        public bool OnMessageBox(Ms2.Ui.Hud.MessageBoxController sender, int button, string tag)
-        {
-            s.GetTree().Quit(2);
-            return true;
-        }
+        GD.PushWarning("live: no connection after the last attempt: returning to login");
+        ReturnToLoginScene();
+        string text = Ms2.Ui.DisconnectNotice.FormatGiveUp(Ms2.Ui.Hud.MessageBoxData.Common);
+        Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }
 }

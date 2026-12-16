@@ -163,6 +163,15 @@ public sealed class EnchantScrollBook
         CloseRequested?.Invoke();
     }
 
+    /// <summary>Clears cached scroll state and slot registration without raising CloseRequested (full session reset on return to login).</summary>
+    public void Clear()
+    {
+        Reset();
+        SlotRegistered = false;
+        SlotOwner = 0;
+        SlotItemUid = 0;
+    }
+
     /// <summary>FUN_140f3d210 (:342): the members to 0 (not m_nType), then the movie's clear.</summary>
     void Reset()
     {

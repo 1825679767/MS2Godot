@@ -60,6 +60,9 @@ public partial class GameFlow : Node
     /// <summary>Returns the flow to the login scene (e.g. forced-quit notice, scenestategame.cpp:9268).</summary>
     public static void ReturnToLogin() => instance?.Go(State.Login);
 
+    /// <summary>Cleanly sends RequestQuitAndDisconnect and exits the process (used by the disconnect box's "Exit Game" button).</summary>
+    public static void ExitGame() => instance?.QuitNow();
+
     /// <summary>GFxSceneService::GetSceneId of the scene shown now (<see cref="SceneIdFor"/>); 0 before the flow starts.</summary>
     public static int CurrentSceneId => instance is { } f ? SceneIdFor(f.Current) : 0;
 
@@ -170,11 +173,12 @@ public partial class GameFlow : Node
     void LoginConnectionLost(int code)
     {
         if (Current is not (State.Login or State.Lobby or State.Create)) return;
-        string text = Ms2.Ui.FrontEndConnection.Disconnected(code, Ms2.Ui.Hud.MessageBoxData.Common);
+        Net.LiveSession.Instance?.ResetSessionCaches();
+        string text = Ms2.Ui.FrontEndConnection.DisconnectedWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
         GD.Print($"flow: the login connection was lost (socket error {code}): to the login scene, box '{text}'");
         if (Current != State.Login) Go(State.Login);
         Ui.MessageBoxLayer.Ensure(this);
-        Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, "");
+        Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, QuitNow));
     }
 
     /// <summary>GFxSceneService::GetSceneId of the scene a state shows.</summary>

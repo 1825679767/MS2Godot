@@ -106,6 +106,14 @@ public sealed class ItemLockBook {
     public bool HasLockedItem { get { foreach (var u in locked) if (u != 0) return true; return false; } }
     public bool Contains(long uid) => uid != 0 && Array.IndexOf(locked, uid) >= 0;
 
+    /// <summary>Clears cached lock slots and dialog state without sending a packet (full session reset on return to login).</summary>
+    public void Clear() {
+        pending.Clear();
+        Array.Clear(locked);
+        Mode = 0;
+        DialogOpen = false;
+    }
+
     public void SendReset() {            // SendRequestItemLockMode0
         pending.Clear();
         Array.Clear(locked);
