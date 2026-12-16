@@ -81,14 +81,15 @@ public partial class LoadingMovie : Node2D
     /// load/settle frames never snap the reveal halfway faded on frame 1.</summary>
     public void Stop(bool fade)
     {
-        if (!Active || Stopping) return;
+        if (!Active || (Stopping && fade)) return;
         Stopping = true;
+        int gen = ++stopGen;
         if (!fade)
         {
+            if (view != null) view.MaxAdvanceDelta = 0;
             Controller.StopProgress(0);
             return;
         }
-        int gen = ++stopGen;
         if (view != null) view.MaxAdvanceDelta = LoadingProgressController.MaxRevealStepSeconds;
         StartFadeOutAfterFrame(gen);
     }

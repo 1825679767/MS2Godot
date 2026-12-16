@@ -55,9 +55,9 @@ public sealed class LoadingProgressController : UiController
     /// preventing a heavy final load/settle frame delta from snapping the cover halfway transparent on frame 1.</summary>
     public const double MaxRevealStepSeconds = 1.0 / 30.0;
 
-    /// <summary>Clamps a frame delta during the loading reveal fade-out to <see cref="MaxRevealStepSeconds"/>.</summary>
-    public static double ClampRevealDelta(double deltaSeconds) =>
-        deltaSeconds <= 0 ? 0 : deltaSeconds > MaxRevealStepSeconds ? MaxRevealStepSeconds : deltaSeconds;
+    /// <summary>Clamps a frame delta to <paramref name="maxDeltaSeconds"/> when positive (defaults to <see cref="MaxRevealStepSeconds"/>).</summary>
+    public static double ClampRevealDelta(double deltaSeconds, double maxDeltaSeconds = MaxRevealStepSeconds) =>
+        deltaSeconds <= 0 ? 0 : (maxDeltaSeconds > 0 && deltaSeconds > maxDeltaSeconds) ? maxDeltaSeconds : deltaSeconds;
 
     /// <summary>vfunc_28 "OnFadeInComplete" (uiloadingprogress.cpp:201-209): the scene service goes on (GFxSceneService::FUN_1422ba110).</summary>
     public event Action FadeInComplete;

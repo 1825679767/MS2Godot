@@ -134,7 +134,7 @@ public partial class As3View : Node2D
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (imeOwner == this) SyncIme();
         double step = Ms2Godot.GameClock.Real(delta);
-        if (MaxAdvanceDelta > 0 && step > MaxAdvanceDelta) step = MaxAdvanceDelta;
+        if (MaxAdvanceDelta > 0) step = Ms2.Ui.LoadingProgressController.ClampRevealDelta(step, MaxAdvanceDelta);
         Advance(step);   // the UI runs on the real clock
         double ms = System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         SpentMs += ms;
