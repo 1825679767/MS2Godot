@@ -1703,6 +1703,17 @@ public static class Settings
     }
     static bool? groundSnap;
 
+    /// <summary>When true, a jump that bumps a ceiling while rising starts its fall on the next frame instead of the body
+    /// pressing on the ceiling until the jump curve passes its apex (not in the original client). The apex and the clock the
+    /// ladder grab and landing read stay the client's. Default false = the original. [movement] ceiling_bump in local.cfg or
+    /// user://settings.cfg.</summary>
+    public static bool CeilingBump
+    {
+        get => ceilingBump ??= CfgBool("movement", "ceiling_bump", false);
+        set => ceilingBump = value;
+    }
+    static bool? ceilingBump;
+
     /// <summary>Whether enemy ground AoE telegraphs (OwnerKind 5/6, onGround) project onto stepped terrain with a
     /// detonation fill ring ([combat] aoe_telegraph_projection in local.cfg or user://settings.cfg;
     /// MS2_AOE_TELEGRAPH_PROJECTION overrides; off by default).</summary>

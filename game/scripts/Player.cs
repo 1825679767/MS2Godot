@@ -199,6 +199,13 @@ public partial class Player : CharacterBody3D
     // jump (GameObjectController + StateJump)
     bool jumping;
     float jumpTime, jumpV0, jumpApex, jumpH;
+    /// <summary>
+    /// Ours, not the client's: the time the jump curve skipped at a ceiling bump (<see cref="Settings.CeilingBump"/>). The curve
+    /// and the up/down animation read <see cref="JumpCurveTime"/>; jumpTime itself keeps the client's clock for the ladder grab,
+    /// the landing check and the held-zone stop, so the option gives no timing slack.
+    /// </summary>
+    float jumpSkip;
+    float JumpCurveTime => jumpTime + jumpSkip;
     Vector3 jumpDir;
     bool jumpHadInput, jumpFirstSteer;
     bool skillHeldLastFrame;   // the last step ran in the own cast's skill state (StateSkill, not the jump, was the current state)
@@ -1048,6 +1055,7 @@ public partial class Player : CharacterBody3D
         jumpApex = jumpV0 / -Gravity;
         jumpTime = 0;
         jumpH = 0;
+        jumpSkip = 0;
         jumping = true;
         kVel = frameVel;
         StateChangeOut?.Invoke(0, 6, new Vector3(GlobalPosition.X, -GlobalPosition.Z, GlobalPosition.Y));   // StateJump::vfunc_4 (statejump.cpp:134: SendStateChange(0, 6) with the position)
@@ -1104,7 +1112,8 @@ public partial class Player : CharacterBody3D
         else if (jumping)
         {
             jumpTime += dt;
-            float h = jumpV0 * jumpTime + 0.5f * Gravity * jumpTime * jumpTime;
+            float t = JumpCurveTime;
+            float h = jumpV0 * t + 0.5f * Gravity * t * t;
             v.Y = (h - jumpH) / dt;
             jumpH = h;
         }
@@ -1147,9 +1156,17 @@ public partial class Player : CharacterBody3D
 
         // m_unk_c68 is taken from the first move's flags, before the world box's slide (pcbase.cpp:1835-1840 vs 1844-1862)
         wallHit = (firstHit & NxController.Hit.Sides) != 0 && (firstHit & NxController.Hit.Down) == 0 && v.Y < 0;
-        if ((nxHit & NxController.Hit.Up) != 0 && jumping && jumpTime < jumpApex)
+        if ((nxHit & NxController.Hit.Up) != 0 && jumping && JumpCurveTime < jumpApex)
         {
-            // the controller stays under the ceiling until the jump curve comes back down
+            // the controller stays under the ceiling until the jump curve comes back down (the client's StateJump has no
+            // ceiling case). Ours, option, off by default: the curve skips to its apex, so the fall starts on the next frame
+            // instead of the body pressing on the ceiling for the rest of the rise; the apex is not raised and the clock
+            // the ladder grab and landing read runs on unchanged
+            if (Settings.CeilingBump)
+            {
+                jumpSkip = jumpApex - jumpTime;
+                jumpH = 0.5f * jumpV0 * jumpApex;                                    // h(apex) = v0^2 / (2|g|) = v0 * apex / 2
+            }
         }
     }
 
@@ -1661,8 +1678,8 @@ public partial class Player : CharacterBody3D
                 bool special = jumpSub is 0x22 or 0x24;
                 if (airTime >= MoveConfig.JumpFallAnimDelay + Mathf.Round(jumpApex * 1000f) / 1000f) PlayAct(Act.JumpFall);
                 // statejump.cpp:290-298: in cube mode with the carried model, CRAFT_JUMP_UP while rising, else CRAFT_JUMP_DOWN
-                else if (Craft.Carries) PlayAct(jumpTime < jumpApex ? Act.CraftJumpUp : Act.CraftJumpDown);
-                else if (jumpTime < jumpApex) PlayAct(special && Anims.Has(Act.SpecialJumpUp) ? Act.SpecialJumpUp : Act.JumpUp);
+                else if (Craft.Carries) PlayAct(JumpCurveTime < jumpApex ? Act.CraftJumpUp : Act.CraftJumpDown);
+                else if (JumpCurveTime < jumpApex) PlayAct(special && Anims.Has(Act.SpecialJumpUp) ? Act.SpecialJumpUp : Act.JumpUp);
                 else PlayAct(special && Anims.Has(Act.SpecialJumpDown) ? Act.SpecialJumpDown : Act.JumpDown);
                 break;
             }

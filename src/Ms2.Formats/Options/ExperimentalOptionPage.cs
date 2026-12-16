@@ -851,6 +851,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
         {
             B("ground_snap", "m_groundSnap", "Stick to stairs and slopes",
                 "Feet stay on steps running down. Applies at once.", true),
+            B("ceiling_bump", "m_ceilingBump", "Bounce off low ceilings",
+                "A jump under a ceiling falls at once. Applies at once.", false),
         }),
 
         // ---- Interface (InterfaceOptionPage) ----

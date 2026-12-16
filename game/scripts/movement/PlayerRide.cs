@@ -837,7 +837,7 @@ public partial class Player
             }
             case MoveState.Jump:
                 mountAnimSpeed = 1f;
-                bool up = jumpTime < jumpApex;
+                bool up = JumpCurveTime < jumpApex;
                 if (jumpSub == 0x27) m.Play(up ? "STUNT_JUMP_UP" : "STUNT_JUMP_DOWN");
                 else m.Play(up ? "JUMP_UP" : "JUMP_DOWN");
                 break;
