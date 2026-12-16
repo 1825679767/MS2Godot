@@ -27,6 +27,11 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     AsObject root;                  // m_90
     AsObject cursor;                // m_30, the ASMouseCursor
 
+    /// <summary>Counts the calls that can change the shown cursor (<see cref="Call"/>, <see cref="ChangeType"/>,
+    /// <see cref="Unlock"/>, <see cref="SetText"/>), so a reader of the type (the system cursor option,
+    /// <see cref="SystemCursorShapes"/>) asks the clip only after one came, not every frame.</summary>
+    public int Revision { get; private set; }
+
     /// <summary>The cursor clip is known (initializeClass came).</summary>
     public bool Ready => cursor != null;
 
@@ -54,6 +59,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     public void Call(string method, object[] args)
     {
         if (cursor == null || args.Length < 1) return;
+        Revision++;
         if (Is(method, "fireCursorEvent")) Host.Invoke(cursor, "fireCursorEvent", args[0]);
         else if (Is(method, "setText")) SetText(args[0] as string);
         else if (Is(method, "fireCursorMouseEvent") && args[0] is string label) Host.Invoke(cursor, "fireCursorMouseEvent", label);
@@ -95,7 +101,9 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// <summary>ASMouseCursor::ChangeType @0x1422cee50 (asmousecursor.cpp:100-106): the clip's changeType(type).</summary>
     public void ChangeType(int type)
     {
-        if (cursor != null) Host.Invoke(cursor, "changeType", (uint)type);
+        if (cursor == null) return;
+        Revision++;
+        Host.Invoke(cursor, "changeType", (uint)type);
     }
 
     /// <summary>ItemPreviewMgr::SetHudMode cursor type (Unk_MouseCursorType(4), itempreview.cpp:939).</summary>
@@ -110,7 +118,9 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     /// <summary>ASMouseCursor::Unlock (@0x1422cee00, asmousecursor.cpp:91-96): unlocks the cursor type.</summary>
     public void Unlock()
     {
-        if (cursor != null) Host.Invoke(cursor, "unlock");
+        if (cursor == null) return;
+        Revision++;
+        Host.Invoke(cursor, "unlock");
     }
 
     /// <summary>Whether the cursor clip's embedded hint label/background is currently visible.</summary>
@@ -121,6 +131,7 @@ public sealed class MouseCursorController : UiController, ITooltipMovie
     public void SetText(string text)
     {
         if (cursor == null) return;
+        Revision++;
         bool show = !string.IsNullOrEmpty(text);
         SetHintVisible(cursor, show);
         if (show) Host.Invoke(cursor, "setText", text);

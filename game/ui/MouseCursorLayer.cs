@@ -24,6 +24,17 @@ public partial class MouseCursorLayer : CanvasLayer
     MouseCursorController controller;
     MovieDialog movie;
     As3View view;
+    UiAssets assets;
+    /// <summary>The system cursor option's drawing while it runs (<see cref="SystemCursor"/>), then null.</summary>
+    SystemCursor drawing;
+    /// <summary>The drawn shapes by cursor type, their hotspots and the screen scale they were drawn at (null before).</summary>
+    Image[] shapes;
+    Vector2[] hotspots;
+    float shapesScale;
+    /// <summary>The OS cursor's shape now (-1: the OS arrow), the controller's revision last read, and whether the movie's
+    /// talk art is hidden.</summary>
+    int customType = -1, seenRevision = int.MinValue;
+    bool artHidden;
     Viewport sizeSource;
     bool active = true;
     /// <summary>The Godot windows in the tree (each one's visibility moves the cursor mode), with each one's TreeExiting
@@ -54,8 +65,9 @@ public partial class MouseCursorLayer : CanvasLayer
     void Build(UiAssets assets, Window root)
     {
         UiCode.Load(Settings.DataDir);
+        this.assets = assets;
         controller = new MouseCursorController();
-        controller.CursorReady += ApplyMode;
+        controller.CursorReady += ApplySystemCursor;
         movie = new MovieDialog(assets, controller, new UiModel(GameTables.Shared(assets.Packs, assets.Language)), root.Size) { OwnMovie = true };
         view = movie.View;
         view?.SetProcessUnhandledInput(false);      // no keys or clicks
@@ -64,7 +76,11 @@ public partial class MouseCursorLayer : CanvasLayer
     }
 
     // Godot re-enables _UnhandledInput on C# nodes when they finish _Ready; disable it here after view is ready.
-    public override void _Ready() => view?.SetProcessUnhandledInput(false);
+    public override void _Ready()
+    {
+        view?.SetProcessUnhandledInput(false);
+        SetProcess(false);
+    }
 
     public override void _EnterTree()
     {
@@ -111,6 +127,7 @@ public partial class MouseCursorLayer : CanvasLayer
         windows.Clear();
         if (UiHost.MouseCursor == controller) UiHost.MouseCursor = null;
         if (instance == this) instance = null;
+        SetCustom(-1);
         Input.MouseMode = Input.MouseModeEnum.Visible;
     }
 
@@ -119,6 +136,7 @@ public partial class MouseCursorLayer : CanvasLayer
     {
         if (movie == null || MovieDialog.SceneResizes) return;
         MovieDialog.Restore(new[] { movie }, GetViewport().GetVisibleRect().Size);
+        if (Settings.SystemCursor) ApplySystemCursor();
     }
 
     /// <summary>vfunc_19 / vfunc_20: the window became active (mode 1) or inactive (mode 2).</summary>
@@ -171,10 +189,118 @@ public partial class MouseCursorLayer : CanvasLayer
     /// known, and while a Godot window is shown (<see cref="PopupShown"/>), the system cursor stays.</summary>
     void ApplyMode()
     {
-        bool soft = active && controller is { Ready: true } && !PopupShown;
-        if (movie != null) movie.Visible = soft;
-        Input.MouseMode = soft ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+        bool ready = controller is { Ready: true };
+        bool system = Settings.SystemCursor && shapes != null && ready;
+        int type = system ? controller.GetCursorType() : -1;
+        if (system && (type < 0 || type >= shapes.Length || shapes[type] == null)) system = false;   // a type with no art: the movie
+        if (system) seenRevision = controller.Revision;
+        var m = SystemCursorShapes.Mode(active, ready, PopupShown, system, type);
+        if (movie != null) movie.Visible = m.Movie;
+        var mode = m.HideOs ? Input.MouseModeEnum.Hidden : Input.MouseModeEnum.Visible;
+        if (Input.MouseMode != mode) Input.MouseMode = mode;
+        HideTalkArt(system && m.Movie);
+        SetCustom(m.Custom ? type : -1);
+        SetProcess(Settings.SystemCursor && shapes != null);
     }
+
+    /// <summary>
+    /// The system cursor option (<see cref="Settings.SystemCursor"/>) switched, or the cursor clip became known: on, the
+    /// shapes are drawn (again when the screen scale changed since, <see cref="SystemCursor"/>) and the mode applies once they
+    /// are; off, the drawn cursor comes back.
+    /// </summary>
+    public void ApplySystemCursor()
+    {
+        if (!Settings.SystemCursor || controller is not { Ready: true } || view == null)
+        {
+            DropDrawing();
+            shapes = null;
+            ApplyMode();
+            return;
+        }
+        float scale = ScreenScale();
+        if (drawing == null && (shapes == null || !Mathf.IsEqualApprox(shapesScale, scale)) && IsInsideTree())
+        {
+            drawing = new SystemCursor(assets, GetViewport().GetVisibleRect().Size, scale);
+            drawing.Finished += ShapesDrawn;
+            AddChild(drawing);
+        }
+        ApplyMode();
+    }
+
+    /// <summary>The scale from stage units to screen pixels the shown cursor movie has (the window's stretch included).</summary>
+    /// The window's content stretch is in its final transform (GetScreenTransform leaves it out: a 1920x1080 window over the
+    /// 1280x720 base drew the shapes at two thirds of the shown cursor's size).
+    float ScreenScale() => view.IsInsideTree() ? (view.GetViewport().GetFinalTransform() * view.GetGlobalTransformWithCanvas()).Scale.X : view.StageScale;
+
+    void ShapesDrawn()
+    {
+        if (drawing is not { Done: true } d) return;
+        shapes = d.Shapes;
+        hotspots = d.Hotspots;
+        shapesScale = d.ScreenScale;
+        DropDrawing();
+        customType = -2;            // the images changed: set again
+        ApplyMode();
+        if (!Mathf.IsEqualApprox(shapesScale, ScreenScale())) ApplySystemCursor();   // resized while it drew
+    }
+
+    void DropDrawing()
+    {
+        if (drawing == null) return;
+        drawing.Finished -= ShapesDrawn;
+        drawing.QueueFree();
+        drawing = null;
+    }
+
+    /// <summary>The system cursor's shape follows the cursor type: the controller's revision tells when one of its calls came
+    /// (<see cref="MouseCursorController.Revision"/>), and only then is the clip asked (no call per frame otherwise).</summary>
+    public override void _Process(double delta)
+    {
+        if (controller == null || controller.Revision == seenRevision) return;
+        seenRevision = controller.Revision;
+        if (!Mathf.IsEqualApprox(shapesScale, ScreenScale())) ApplySystemCursor();
+        else ApplyMode();
+    }
+
+    /// <summary>The OS cursor shows the drawn shape of <paramref name="type"/> (-1: the OS arrow).</summary>
+    void SetCustom(int type)
+    {
+        if (type == customType) return;
+        customType = type;
+        if (type < 0 || shapes == null) Input.SetCustomMouseCursor(null);
+        else Input.SetCustomMouseCursor(shapes[type], Input.CursorShape.Arrow, hotspots[type]);
+    }
+
+    /// <summary>With the system cursor on, talk and interact keep the movie for the hint beside the cursor (m_talk's bg and
+    /// textField), and m_talk's art, which the OS cursor draws, is hidden; shown again otherwise.</summary>
+    void HideTalkArt(bool hide)
+    {
+        if (!hide && !artHidden) return;
+        artHidden = hide;
+        if (movie?.Player?.Stage is not { } stage || Find(stage, "m_talk") is not Ms2.Avm2.Flash.AsContainer talk) return;
+        for (int i = 0; i < talk.numChildren; i++)
+        {
+            var c = talk.getChildAt(i);
+            if (System.Array.IndexOf(SystemCursor.HintParts, c.name) < 0 && c.visible == hide) c.visible = !hide;
+        }
+    }
+
+    /// <summary>The first display object named <paramref name="name"/> under <paramref name="o"/>, depth first.</summary>
+    public static Ms2.Avm2.Flash.AsDisplayObject Find(Ms2.Avm2.Flash.AsDisplayObject o, string name)
+    {
+        if (o.name == name) return o;
+        if (o is Ms2.Avm2.Flash.AsContainer dc)
+            for (int i = 0; i < dc.numChildren; i++)
+                if (Find(dc.getChildAt(i), name) is { } f) return f;
+        return null;
+    }
+
+    /// <summary>The system cursor's shapes (for checks): null before they are drawn or with the option off.</summary>
+    public Image[] Shapes => shapes;
+    /// <summary>The cursor type the OS cursor shows now (-1: the OS arrow), for checks.</summary>
+    public int CustomType => customType;
+    /// <summary>The system cursor's drawing is running.</summary>
+    public bool Drawing => drawing != null;
 
     /// <summary>vfunc_14 WM_MOUSEMOVE: the mouse in stage units; the event goes on to the rest of the UI. A left press and release
     /// play the cursor's down and up (main.gfx's DelegateMouseCursor, <see cref="MouseCursorController.MouseDown"/>), on a dialog

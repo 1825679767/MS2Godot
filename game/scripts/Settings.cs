@@ -817,6 +817,26 @@ public static class Settings
         return local.Load("res://local.cfg") == Error.Ok && local.HasSectionKey("ui", key) ? Source.LocalCfg : Source.Player;
     }
 
+    /// <summary>
+    /// The system cursor option (off by default, matching the original client's software cursor): the cursor movie's art for
+    /// each cursor type is the OS cursor, which follows the mouse without the frame of lag the drawn cursor has
+    /// (<see cref="Ms2.Ui.SystemCursorShapes"/>). <c>MS2_SYSTEM_CURSOR=1</c>, or <c>[ui] system_cursor=true</c> in
+    /// <c>res://local.cfg</c> or <c>user://settings.cfg</c>, turns it on.
+    /// </summary>
+    public static bool SystemCursor
+    {
+        get => systemCursor ??= Flag("MS2_SYSTEM_CURSOR", "ui", "system_cursor", false);
+        set => systemCursor = value;
+    }
+    static bool? systemCursor;
+
+    /// <summary>Where <see cref="SystemCursor"/> comes from: MS2_SYSTEM_CURSOR env, res://local.cfg [ui], or player.</summary>
+    public static Source SourceOfSystemCursor()
+    {
+        if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("MS2_SYSTEM_CURSOR"))) return Source.Environment;
+        return SourceOfCfgFlag("ui", "system_cursor");
+    }
+
     /// <summary>Where <see cref="RememberUtilityPanels"/> comes from: MS2_REMEMBER_UTILITY_PANELS env, res://local.cfg [ui], or player.</summary>
     public static Source SourceOfRememberUtilityPanels()
     {
@@ -1619,6 +1639,7 @@ public static class Settings
         msgBoxKeyHints = null;
         talkFast = null;
         talkSingleClick = null;
+        systemCursor = null;
         tts = null;
         ttsNotices = null;
         ttsChat = null;
@@ -1666,6 +1687,7 @@ public static class Settings
         SoundBuses.ApplyBackgroundAudio();
         Ui.UiScale.SetExtraScale(UiScale);
         Ui.UiScale.SetHudMaxAspect(HudMaxAspect);
+        Ui.MouseCursorLayer.Instance?.ApplySystemCursor();
         Field.Active?.ApplyExperimentalCamera();
         Net.CameraShakes.SyncOption();
         World.VoidFallFadeLayer.Current?.ApplyOption();

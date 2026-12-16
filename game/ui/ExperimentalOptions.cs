@@ -97,6 +97,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "msgbox_key_hints" => Settings.MsgBoxKeyHints,
         "talk_fast" => Settings.TalkFast,
         "talk_single_click" => Settings.TalkSingleClick,
+        "system_cursor" => Settings.SystemCursor,
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
@@ -221,6 +222,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 break;
             case "talk_fast": Settings.TalkFast = on; break;
             case "talk_single_click": Settings.TalkSingleClick = on; break;
+            case "system_cursor": Settings.SystemCursor = on; MouseCursorLayer.Instance?.ApplySystemCursor(); break;
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
@@ -445,6 +447,15 @@ public sealed class ExperimentalOptions : IExperimentalStore
             return Settings.SourceOfUiScrollSpeed() switch
             {
                 Settings.Source.Environment => "Set by the environment (MS2_UI_SCROLL_SPEED).",
+                Settings.Source.LocalCfg => "Set in local.cfg.",
+                _ => null,
+            };
+        }
+        if (key == "system_cursor")
+        {
+            return Settings.SourceOfSystemCursor() switch
+            {
+                Settings.Source.Environment => "Set by the environment (MS2_SYSTEM_CURSOR).",
                 Settings.Source.LocalCfg => "Set in local.cfg.",
                 _ => null,
             };
@@ -703,7 +714,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
                 cfg.SetValue(Settings.SectionOfKey(key), key, on ? FsrScaling.Name(FsrScaling.Quality) : "off");
             }
             else if (key is "remember_utility_panels" or "classic_system_banners" or "window_edge_snap" or "original_reward_toasts" or "world_map_zoom_glide" or "msgbox_close_fade" or "msgbox_key_hints"
-                or "talk_single_click" or "talk_fast") cfg.SetValue("ui", key, on);
+                or "talk_single_click" or "talk_fast" or "system_cursor") cfg.SetValue("ui", key, on);
             else if (key is "minimap_tab_toggle" or "minimap_wheel_zoom") { cfg.SetValue("ui", key, on); minimapChanged = true; }
             else if (SectionOf(key) is var sec && sec != "render") cfg.SetValue(sec, key, on);
             else cfg.SetValue(Settings.SectionOfKey(key), key, on);
