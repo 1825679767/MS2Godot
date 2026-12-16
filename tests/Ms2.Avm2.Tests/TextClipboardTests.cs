@@ -204,4 +204,15 @@ public class TextClipboardTests
         Press(p, V, ctrl: true);
         Assert.That((tf.text, tf.caretIndex), Is.EqualTo(("", 0)));
     }
+
+    [Test]
+    public void SystemSetClipboardWritesToPlayerClipboard()
+    {
+        var (p, _, cb) = Field("ignored");
+        AsSystem.setClipboard("copied from AS3");
+        Assert.That(cb.Text, Is.EqualTo("copied from AS3"));
+        AsSystem.setClipboard(null);
+        Assert.That(cb.Text, Is.EqualTo(""));
+        Assert.That(cb.Stored, Is.EqualTo(new[] { "copied from AS3", "" }));
+    }
 }

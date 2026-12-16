@@ -432,6 +432,10 @@ public partial class HudScene : Node, IUiStageHost
         if (liveHome != null) { liveHome.HomeOptions = null; liveHome.HomeInfoApplied -= OnHomeInfoApplied; liveHome.SaveSlotsUpdated -= OnSaveSlotsUpdated; UnbindCubeBill(liveHome); UnbindHomeInfo(); UnbindRealEstate(); liveHome = null; }
         unwatchChat?.Invoke();
         unwatchChat = null;
+        ChatLog.OpenCopyMenu = null;
+        ChatLog.FileLogger?.Dispose();
+        ChatLog.FileLogger = null;
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
         unwatchCommunityPopup?.Invoke();
         unwatchCommunityPopup = null;
         unwatchNewItems?.Invoke();
@@ -1669,7 +1673,8 @@ public partial class HudScene : Node, IUiStageHost
         ChatLog.BindGuild(live.Guilds);
         ChatLog.UrlFilterShutdown = () => live.ContentShutdown.IsShutdown(0x3a);
         ChatLog.OpenUserMenu = (x, y, account, character, name, history) =>
-            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null);
+            EnsurePopupMenu().OpenForChatUser(x, y, account, character, name, history, hudModel.HasLocalPlayer ? hudModel.Player : null,
+                ChatLog.CopyEnabled ? ChatLog.LastMenuLineText : null);
         ChatLog.MoveToHome = RequestChatHomeVisit;
         ChatLog.Wedding = live.Wedding;
         ChatLog.WeddingFacts = BuildHomeVisitState;
@@ -2466,9 +2471,30 @@ public partial class HudScene : Node, IUiStageHost
     /// (scenestategame.cpp:2836) the item's name (FUN_140529500, only read for a score's title) and MyPC's cube gate
     /// (FUN_141527eb0: m_15e4, set by the cube responses 0x20 / 0x21, not ported) are left out.
     /// </summary>
+    void ApplyChatOptions()
+    {
+        ChatLog.SetTimestampMode(Settings.ChatTimestamps);
+        ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
+    }
+
+    void EnsureChatFileLogger()
+    {
+        if (ChatLog.FileLogger == null && Settings.ChatLogFile)
+            ChatLog.FileLogger = new Ms2.Ui.Hud.ChatFileLogger(ProjectSettings.GlobalizePath("user://chatlogs"));
+        if (ChatLog.FileLogger != null)
+            ChatLog.FileLogger.Enabled = Settings.ChatLogFile;
+    }
+
     void Chat(Control ui)
     {
         var window = ScreenMode.PixelSize(GetWindow());
+        ChatLog.TimestampMode = Settings.ChatTimestamps;
+        ChatLog.CopyEnabled = Settings.ChatCopy;
+        EnsureChatFileLogger();
+        ChatLog.OpenCopyMenu = (x, y, line) => EnsurePopupMenu().OpenForCopyLine(x, y, line);
+        Settings.ChatOptionsChanged -= ApplyChatOptions;
+        Settings.ChatOptionsChanged += ApplyChatOptions;
         if (messengers.Count == 0)
         {
             ChatLog.Model = hudModel;
