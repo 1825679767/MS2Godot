@@ -138,10 +138,33 @@ public class ProfileImagesTests
         Assert.That(im.Version, Is.EqualTo(v), "a file that is there");
         im.Changed(12345, Key);
         Assert.That(im.Version, Is.Not.EqualTo(v), "the field's picture packet"); v = im.Version;
-        // a download that fails at once moves it inside the ask, so the copy the asker takes after the ask stays
+        // a failed download leaves the answer (the no-profile picture) and so Version
         fail = true;
         Assert.That(im.Path(7, "data/profiles/avatar/7/x.png", true), Is.EqualTo(im.NoProfile));
-        Assert.That(im.Version, Is.Not.EqualTo(v), "a failed download (asked again on the next change)");
+        Assert.That(im.Version, Is.EqualTo(v), "a failed download");
+    }
+
+    /// <summary>
+    /// A key that fails to download (a 404 avatar) is not fetched again by a caller that asks on every Version move: the
+    /// balloons' per-frame sync once restarted it each round trip for the whole session. Another change still asks again.
+    /// </summary>
+    [Test]
+    public void FailedDownloadIsNotStartedAgainEveryFrame()
+    {
+        var im = new ProfileImages { Exists = _ => false, NoProfile = "./data/resource/image/noprofile.png", Host = "http://web.example" };
+        int requests = 0;
+        string inFlight = null;
+        im.DownloadRequested += (k, _, _) => { requests++; inFlight = k; };
+        int kept = int.MinValue;
+        for (int frame = 0; frame < 10; frame++)
+        {
+            if (kept != im.Version) { im.Path(7, Key, true); kept = im.Version; }
+            if (inFlight != null) { var k = inFlight; inFlight = null; im.Downloaded(k, false); }
+        }
+        Assert.That(requests, Is.EqualTo(1), "one fetch for ten frames");
+        im.Changed(8, "data/profiles/avatar/8/y.png");
+        if (kept != im.Version) im.Path(7, Key, true);
+        Assert.That(requests, Is.EqualTo(2), "a later change asks again");
     }
 
     [Test]
