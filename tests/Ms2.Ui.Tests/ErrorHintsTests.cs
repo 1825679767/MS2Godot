@@ -8,15 +8,19 @@ using NUnit.Framework;
 namespace Ms2.Ui.Tests;
 
 /// <summary>
-/// Fail-before contract tests for P14 error hints and non-silent dungeon errors using only pre-existing signatures
-/// so reverting DisconnectNotice.cs and DungeonRoomErrorNotice.cs to origin/main compiles and fails directly.
+/// Contract tests for P14 error hints and non-silent dungeon errors:
+/// client socket reason strings stay exact; English hints append only when the client has no specific string
+/// (unmapped socket codes, session ended, reconnect give-up, connect-failed fallback, and unlisted dungeon errors).
 /// </summary>
 public class DisconnectHintsFailBeforeTests
 {
     static string FakeCommon(int id) => id switch
     {
+        0x20e => "Cannot connect ({0})",
         0x20f => "Disconnected ({0})",
+        0xd37 => "Socket closed",
         0xd38 => "Connection reset",
+        0xd3d => "Connection refused",
         _ => "",
     };
 
@@ -29,28 +33,76 @@ public class DisconnectHintsFailBeforeTests
         return false;
     }
 
-    [TestCase(10054, "reset")]
-    [TestCase(10060, "timed out")]
-    [TestCase(10061, "refused")]
-    [TestCase(11001, "resolved")]
-    [TestCase(12345, "connection")]
-    public void FormatDisconnectAppendsReadableEnglishHintWhileKeepingCode(int code, string expectedWord)
+    [Test]
+    public void FormatDisconnectAndWithHintPreserveExactClientSocketStrings()
     {
-        string text = DisconnectNotice.FormatDisconnect(code, FakeCommon);
+        // Retail-exact FormatDisconnect and FormatSessionEnded never append extra lines.
+        Assert.That(DisconnectNotice.FormatDisconnect(10053, FakeCommon), Is.EqualTo("Disconnected (Socket closed : 10053)"));
+        Assert.That(DisconnectNotice.FormatDisconnect(10054, FakeCommon), Is.EqualTo("Disconnected (Connection reset : 10054)"));
+        Assert.That(DisconnectNotice.FormatSessionEnded(FakeCommon), Is.EqualTo("Disconnected (0)"));
+        Assert.That(DisconnectNotice.FormatGiveUp(FakeCommon), Is.EqualTo("Disconnected (7)"));
+
+        // WithHint preserves exact client strings when ReasonStringId(code) resolves to a non-empty client string.
+        Assert.That(DisconnectNotice.FormatDisconnectWithHint(10053, FakeCommon), Is.EqualTo("Disconnected (Socket closed : 10053)"));
+        Assert.That(DisconnectNotice.FormatDisconnectWithHint(10054, FakeCommon), Is.EqualTo("Disconnected (Connection reset : 10054)"));
+        Assert.That(FrontEndConnection.DisconnectedWithHint(10054, FakeCommon), Is.EqualTo("Disconnected (Connection reset : 10054)"));
+    }
+
+    [TestCase(12345, "connection")]
+    [TestCase(99999, "connection")]
+    public void UnmappedDisconnectCodeAppendsReadableEnglishHint(int code, string expectedWord)
+    {
+        string text = DisconnectNotice.FormatDisconnectWithHint(code, FakeCommon);
         Assert.That(text, Does.Contain(code.ToString()), "must preserve numeric code");
         Assert.That(text, Does.Contain("\n"), "must append a plain-English hint line");
         Assert.That(text.ToLowerInvariant(), Does.Contain(expectedWord));
         Assert.That(HasHangul(text), Is.False, "hints must be English only");
+
+        string front = FrontEndConnection.DisconnectedWithHint(code, FakeCommon);
+        Assert.That(front, Is.EqualTo(text));
     }
 
     [Test]
-    public void FormatSessionEndedAppendsReadableHint()
+    public void MappedCodeWithoutClientStringFallsBackToEnglishHint()
     {
-        string text = DisconnectNotice.FormatSessionEnded(FakeCommon);
-        Assert.That(text, Does.Contain("0"));
+        // 10060 maps to 0xd3c, which FakeCommon leaves empty -> fallback to English hint.
+        string text = DisconnectNotice.FormatDisconnectWithHint(10060, FakeCommon);
+        Assert.That(text, Does.Contain("10060"));
         Assert.That(text, Does.Contain("\n"));
-        Assert.That(text.ToLowerInvariant(), Does.Contain("login"));
+        Assert.That(text.ToLowerInvariant(), Does.Contain("timed out"));
         Assert.That(HasHangul(text), Is.False);
+    }
+
+    [Test]
+    public void SessionEndedAndGiveUpWithHintAppendReadableEnglishHints()
+    {
+        string ended = DisconnectNotice.FormatSessionEndedWithHint(FakeCommon);
+        Assert.That(ended, Does.Contain("0").And.Contain("\n"));
+        Assert.That(ended.ToLowerInvariant(), Does.Contain("login"));
+        Assert.That(HasHangul(ended), Is.False);
+
+        string giveUp = DisconnectNotice.FormatGiveUpWithHint(FakeCommon);
+        Assert.That(giveUp, Does.Contain("7").And.Contain("\n"));
+        Assert.That(giveUp.ToLowerInvariant(), Does.Contain("reconnect"));
+        Assert.That(HasHangul(giveUp), Is.False);
+    }
+
+    [Test]
+    public void ConnectFailedWithHintPrefersClientReasonAndFallsBackWhenUnmapped()
+    {
+        // Mapped code with client string -> prefers client's own reason string (no invented English duplicate).
+        string mapped = FrontEndConnection.ConnectFailedWithHint(10061, FakeCommon);
+        Assert.That(mapped, Is.EqualTo("Cannot connect (10061)\nConnection refused"));
+
+        // Mapped code missing from string table -> falls back to English hint.
+        string missing = FrontEndConnection.ConnectFailedWithHint(10060, FakeCommon);
+        Assert.That(missing, Does.Contain("10060").And.Contain("timed out"));
+        Assert.That(HasHangul(missing), Is.False);
+
+        // Unmapped code -> falls back to English hint while keeping numeric code visible.
+        string unmapped = FrontEndConnection.ConnectFailedWithHint(55555, FakeCommon);
+        Assert.That(unmapped, Does.Contain("55555").And.Contain("\n"));
+        Assert.That(HasHangul(unmapped), Is.False);
     }
 
     [TestCase(0)]
@@ -68,7 +120,7 @@ public class DisconnectHintsFailBeforeTests
 
 /// <summary>
 /// Full P14 coverage: ErrorHints (socket, connect, field-move, login refusal) and DisconnectNotice two-button
-/// "Return to Login" / "Exit Game" box on the real uimessagebox.gfx movie (KMS restore and GMS2 data).
+/// "To Login" / "Exit Game" box on the real uimessagebox.gfx movie (KMS restore and GMS2 data).
 /// </summary>
 [DataFixture]
 public class ErrorHintsTests
@@ -92,6 +144,7 @@ public class ErrorHintsTests
             Assert.That(hint, Is.Not.Null.And.Not.Empty, $"code {code}");
             Assert.That(HasHangul(hint), Is.False, $"code {code}");
 
+            // With no client reason strings, both ConnectFailedWithHint and DisconnectedWithHint fall back to ErrorHints.
             string conn = FrontEndConnection.ConnectFailedWithHint(code, id => id == 0x20e ? "Cannot connect ({0})" : "");
             Assert.That(conn, Does.Contain(code.ToString()).And.Contain(hint));
 
@@ -103,7 +156,7 @@ public class ErrorHintsTests
         string emptyBase = ErrorHints.AppendSocketHint("", 10060);
         Assert.That(emptyBase, Does.Contain("10060").And.Contain("timed out"));
 
-        string giveUp = DisconnectNotice.FormatGiveUp(id => id == 0x20f ? "Disconnected ({0})" : "");
+        string giveUp = DisconnectNotice.FormatGiveUpWithHint(id => id == 0x20f ? "Disconnected ({0})" : "");
         Assert.That(giveUp, Does.Contain("7").And.Contain("reconnect"));
     }
 
@@ -152,8 +205,19 @@ public class ErrorHintsTests
         Assert.That(host.Load(), Is.True, "load uimessagebox: " + string.Join("; ", rt.Errors));
 
         int returned = 0, exited = 0;
+        string exact10054 = DisconnectNotice.FormatDisconnect(10054, model.Tables.Common);
+        string withHint10054 = DisconnectNotice.FormatDisconnectWithHint(10054, model.Tables.Common);
+        Assert.That(withHint10054, Is.EqualTo(exact10054), "mapped socket 10054 keeps exact client string on real data");
+
+        string connect10061 = FrontEndConnection.ConnectFailedWithHint(10061, model.Tables.Common);
+        string reason10061 = model.Tables.Common(FrontEndConnection.ReasonId(10061));
+        Assert.That(connect10061, Does.Contain("10061").And.Contain(reason10061), "ConnectFailedWithHint uses client reason on real data");
+
+        string unmapped = DisconnectNotice.FormatDisconnectWithHint(99999, model.Tables.Common);
+        Assert.That(unmapped, Does.Contain("99999").And.Contain("\n"), "unmapped code appends English hint");
+
         var box = DisconnectNotice.BuildDisconnectBox(
-            DisconnectNotice.FormatDisconnect(10054, model.Tables.Common),
+            withHint10054,
             onReturnToLogin: () => returned++,
             onExitGame: () => exited++);
 

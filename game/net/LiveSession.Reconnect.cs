@@ -95,7 +95,7 @@ public partial class LiveSession
         GD.PushWarning("live: reconnect session ended (kind 3)");
         _ = SendRequestQuitAndDisconnect();   // the progress notice hides in ReturnToLoginScene's ResetReconnect
         ReturnToLoginScene();
-        string text = Ms2.Ui.DisconnectNotice.FormatSessionEnded(Ms2.Ui.Hud.MessageBoxData.Common);
+        string text = Ms2.Ui.DisconnectNotice.FormatSessionEndedWithHint(Ms2.Ui.Hud.MessageBoxData.Common);
         if (!string.IsNullOrEmpty(text))
             Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }
@@ -124,7 +124,7 @@ public partial class LiveSession
     internal void ShowDisconnect(int code)
     {
         ReturnToLoginScene();   // resets all session state, sockets, and progress notice
-        string text = Ms2.Ui.DisconnectNotice.FormatDisconnect(code, Ms2.Ui.Hud.MessageBoxData.Common);
+        string text = Ms2.Ui.DisconnectNotice.FormatDisconnectWithHint(code, Ms2.Ui.Hud.MessageBoxData.Common);
         if (!string.IsNullOrEmpty(text))
             Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }

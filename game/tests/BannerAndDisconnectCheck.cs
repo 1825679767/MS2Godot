@@ -158,9 +158,14 @@ public partial class BannerAndDisconnectCheck : Node
             mbCtrl.CloseBox();
             await Frames(4);
 
-            // After: P14 2-button Return to Login / Exit Game box with readable English hint
+            // After: P14 2-button To Login / Exit Game box (exact client socket reason for 10054; hint on unmapped/give-up)
             int returned = 0, exited = 0;
-            var newText = DisconnectNotice.FormatDisconnect(10054, tables.Common);
+            var newText = DisconnectNotice.FormatDisconnectWithHint(10054, tables.Common);
+            Check(newText == DisconnectNotice.FormatDisconnect(10054, tables.Common), "mapped socket 10054 preserves exact client reason");
+            var unmappedText = DisconnectNotice.FormatDisconnectWithHint(99999, tables.Common);
+            Check(unmappedText.Contains("99999", StringComparison.Ordinal) && unmappedText.Contains("\n", StringComparison.Ordinal), "unmapped socket appends hint");
+            var giveUpText = DisconnectNotice.FormatGiveUpWithHint(tables.Common);
+            Check(giveUpText.Contains("7", StringComparison.Ordinal) && giveUpText.Contains("\n", StringComparison.Ordinal), "give-up appends hint");
             var newBox = DisconnectNotice.BuildDisconnectBox(newText, () => returned++, () => exited++);
             Check(mbCtrl.ShowMessage(newBox) == 1, "enhanced disconnect box opens");
             await Frames(14);

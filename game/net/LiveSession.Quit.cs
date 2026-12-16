@@ -312,7 +312,7 @@ public partial class LiveSession
     {
         GD.PushWarning("live: no connection after the last attempt: returning to login");
         ReturnToLoginScene();
-        string text = Ms2.Ui.DisconnectNotice.FormatGiveUp(Ms2.Ui.Hud.MessageBoxData.Common);
+        string text = Ms2.Ui.DisconnectNotice.FormatGiveUpWithHint(Ms2.Ui.Hud.MessageBoxData.Common);
         Ms2.Ui.Hud.MessageBoxQueue.Show(Ms2.Ui.DisconnectNotice.BuildDisconnectBox(text, null, GameFlow.ExitGame));
     }
 }
