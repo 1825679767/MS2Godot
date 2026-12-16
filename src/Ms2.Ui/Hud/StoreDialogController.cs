@@ -27,6 +27,7 @@ public class StoreDialogController : UiController, IStoreSlotOwner
     protected override string EntityMethod => "initData";
     /// <summary>GetTypeName.</summary>
     public override string TypeName => "StoreDialog";
+    public override bool KeysWhileTextFocused => true;   // m_5c = 1 in the ctor (uistatuseventlistener.cpp:473)
 
     public const int UiId = 0x4e47;
 

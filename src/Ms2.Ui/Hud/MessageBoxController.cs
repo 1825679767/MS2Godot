@@ -260,6 +260,7 @@ public sealed class MessageBoxController : UiController
     /// <summary><see cref="DrawLayer"/> changed: the host draws the box movie in the new layer.</summary>
     public event Action<int> DrawLayerChanged;
     public override string TypeName => "MessageBox";
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uimessagebox.cpp:376)
     /// <summary>The ctor clears m_58 (uimessagebox.cpp:373), so OnLoadComplete leaves the layer hidden until a box opens.</summary>
     public override bool VisibleOnLoad => false;
 

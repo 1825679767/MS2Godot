@@ -22,6 +22,7 @@ public sealed class GameRankingDialogController : UiController
 {
     public override string Movie => "uigamerankingdialog";
     public override string TypeName => Name;
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uigamerankingdialog.cpp:222)
     public const string Name = "GameRankingDialog";
     public const int UiId = 0x4f24;
     /// <summary>OnLoadComplete's feature (CFeatureManager 0x3f); without it the load fills nothing.</summary>

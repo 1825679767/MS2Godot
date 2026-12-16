@@ -352,14 +352,16 @@ public class DialogEscapeTests
     }
 
     /// <summary>The community window's m_5c follows ChangeTab: set on the blocked and home tabs only
-    /// (uibuddyeventlistener.cpp:1061); the pc info dialog has it, the own info dialog not (uipcinfodialog.cpp:238).</summary>
+    /// (uibuddyeventlistener.cpp:1061); the pc info dialog has it, the own info dialog not (uipcinfodialog.cpp:238);
+    /// the inventory dialog sets m_5c = 1 in its ctor (uiinventorydialog.cpp:489), while the learning quest dialog does not.</summary>
     [Test]
     public void TheFlagFollowsTheClientSetters()
     {
         Assert.That(new MyInfoController { PcInfoDialog = true }.KeysWhileTextFocused, Is.True);
         Assert.That(new MyInfoController().KeysWhileTextFocused, Is.False);
         Assert.That(new Ms2.Ui.Shop.ShopController().KeysWhileTextFocused, Is.True);
-        Assert.That(new InventoryController().KeysWhileTextFocused, Is.False);
+        Assert.That(new InventoryController().KeysWhileTextFocused, Is.True);
+        Assert.That(new LearningQuestController().KeysWhileTextFocused, Is.False);
     }
 
     [Test]
@@ -551,5 +553,118 @@ public class DialogEscapeTests
         DialogGates.CloseAll(registry);
         Settle(registry);
         Assert.That(concert.IsClosed, Is.False, "CloseAllDialogs passes the concert window");
+    }
+
+    /// <summary>Every client UI class whose ctor sets UISwfEntity::m_5c = 1 (via FUN_1422dc3b0(1) or inlined m_5c = 1)
+    /// so UISwfEntityManager::FUN_1422d1c20 (uiswfentitymanager.cpp:296-330) still dispatches keys to it while a text field
+    /// is focused. The client has 68 distinct classes setting m_5c = 1: 53 unconditional controllers here, 2 conditional
+    /// controllers tested in TheFlagFollowsTheClientSetters / CommunityTests (UICommunityDialog::ChangeTab and
+    /// UIPCInfoDialog via MyInfoController.PcInfoDialog), 1 outside this assembly (UICharacterCreateDialog ->
+    /// game/ui/create/CharacterCreateController), and 12 unported debug/dev dialogs (UIAdditionalControlDialog,
+    /// UIBeautyShopDevDialog, UIDebugGuideDialog, UIDebugPacketDialog, UIItemCreateDialog, UIMDEditDialog,
+    /// UIMoveFieldDialog, UINpcControlDialog, UINpcCreateDialog, UIObjectCreateDialog, UIQuestDebugDialog,
+    /// UIStatControlDialog).</summary>
+    static readonly (string Client, Type Ours)[] KeysWhileTextFocusedDialogs =
+    {
+        ("UIAchieveDialog", typeof(AchieveController)),                                       // uiachievedialog.cpp:188 (m_5c = 1)
+        ("UIAdPushLimitedDialog", typeof(AdPushLimitedDialogController)),                     // uiadpushlimiteddialog.cpp:103
+        ("UIBlackMarketDialog", typeof(BlackMarketDialogController)),                         // uiblackmarketdialog.cpp:104
+        ("UIBlueprintMarketDialog", typeof(Ms2.Ui.Shop.BlueprintMarketDialogController)),     // uiblueprintmarketdialog.cpp:183
+        ("UICameraEditDialog", typeof(CameraEditDialogController)),                           // uicameraeditdialog.cpp:225
+        ("UICommunityPopup", typeof(CommunityPopupController)),                               // uicommunitypopup.cpp:54
+        ("UICommunityQueryDialog", typeof(CommunityQueryController)),                         // uibuddyeventlistener.cpp:1604
+        ("UICoupleActionDialog", typeof(CoupleActionDialogController)),                       // uicoupleactiondialog.cpp:173 (m_5c = 1)
+        ("UIDynamicActionDialog", typeof(DynamicActionDialogController)),                     // uidynamicactiondialog.cpp:116 (m_5c = 1)
+        ("UIGameDictionaryDialog", typeof(GameDictionaryController)),                         // uigamedictionarydialog.cpp:158
+        ("UIGamePadMenuDialog", typeof(GamePadMenuController)),                               // uigamepadmenudialog.cpp:154 (m_5c = 1)
+        ("UIGameRankingDialog", typeof(GameRankingDialogController)),                         // uigamerankingdialog.cpp:222
+        ("UIGroupMessenger", typeof(GroupMessengerController)),                               // uigroupmessenger.cpp:289
+        ("UIHomeInfoDialog", typeof(HomeInfoDialogController)),                               // uihomeinfodialog.cpp:204
+        ("UIHomeMenuDialog", typeof(HomeMenuDialogController)),                               // uihomemenudialog.cpp:224
+        ("UIHomeOptionDialog", typeof(HomeOptionDialogController)),                           // uihomeoptiondialog.cpp:88
+        ("UIHomeSummonDialog", typeof(HomeSummonDialogController)),                           // unit_141299650_uihomesummondialog.cpp:45
+        ("UIInventoryDialog", typeof(InventoryController)),                                   // uiinventorydialog.cpp:489 (m_5c = 1)
+        ("UIInviteGroupDialog", typeof(InviteGroupDialogController)),                         // uiinventorydialog.cpp:1945
+        ("UIItemOptionCreateDialog", typeof(ItemOptionCreateDialogController)),               // uiitemoptioncreatedialog.cpp:104
+        ("UILoginDialog", typeof(Ms2.Ui.LoginDialogController)),                              // uilogindialog.cpp:170
+        ("UIMaidDialog", typeof(MaidDialogController)),                                       // uimaiddialog.cpp:112
+        ("UIMailSendDialog", typeof(MailSendDialogController)),                               // uimaillistdialog.cpp:1358
+        ("UIManufactureDialog", typeof(ManufactureDialogController)),                         // uimanufacturedialog.cpp:235
+        ("UIMarketBillDialog", typeof(Ms2.Ui.Shop.MarketBillDialogController)),               // uimarketbilldialog.cpp:284
+        ("UIMeratMarketDialog", typeof(Ms2.Ui.Shop.MeratMarketDialogController)),             // uimeratmarketdialog.cpp:231
+        ("UIMeratMarketRegisterDialog", typeof(Ms2.Ui.Shop.MeratMarketRegisterDialogController)), // uimeratmarketregisterdialog.cpp:219
+        ("UIMessageBox", typeof(MessageBoxController)),                                       // uimessagebox.cpp:376
+        ("UIMessenger", typeof(MessengerController)),                                         // uimessenger.cpp:594
+        ("UIMinimapDialog", typeof(MinimapController)),                                       // uiminimapentity.cpp:1080
+        ("UINoticeDialog", typeof(NoticeDialogController)),                                   // uinoticedialog.cpp:85
+        ("UIObserveDialog", typeof(ObserveDialogController)),                                 // uiobservedialog.cpp:38
+        ("UIPartySearchDialog", typeof(PartySearchDialogController)),                         // uipartysearchdialog.cpp:306
+        ("UIPartySearchRegisterDialog", typeof(PartySearchRegisterDialogController)),         // uipartysearchregisterdialog.cpp:107
+        ("UIPhotoStudioMenuDialog", typeof(PhotoStudioMenuDialogController)),                 // uiphotostudiomenudialog.cpp:44
+        ("UIShopDialog", typeof(Ms2.Ui.Shop.ShopController)),                                 // uishopdialog.cpp:594
+        ("UISkillBookAutoDistributeDialog", typeof(SkillBookAutoDistributeController)),       // uiskillbookautodistributedialog.cpp:164
+        ("UIStoreDialog", typeof(StoreDialogController)),                                     // uistatuseventlistener.cpp:473 (m_5c = 1)
+        ("UITalkPanelSettingDialog", typeof(TalkPanelSettingController)),                     // uitalkpanelsettingdialog.cpp:74
+        ("UIUGCCubePaletteDialog", typeof(UgcCubePaletteDialogController)),                   // uiugccubepalettedialog.cpp:727
+        ("UIUGCItemEditDialog", typeof(UgcItemEditDialogController)),                         // uiugcitemeditdialog.cpp:247
+        ("UIUnlimitedEnchantDialog", typeof(UnlimitedEnchantDialogController)),               // uiunlimitedenchantdialog.cpp:119
+        ("UIUpperHudDialog", typeof(UpperHudController)),                                     // uiupperhuddialog.cpp:227
+        ("UIVisitorsBookDialog", typeof(VisitorsBookDialogController)),                       // uiupperhuddialog.cpp:1226
+        ("UIWeddingAffinityDialog", typeof(WeddingAffinityDialogController)),                 // uiweddingaffinitydialog.cpp:43
+        ("UIWeddingBillboardDialog", typeof(WeddingBillboardDialogController)),               // uiweddingbillboarddialog.cpp:122
+        ("UIWeddingDialog", typeof(WeddingDialogController)),                                 // uiweddingdialog.cpp:91
+        ("UIWeddingGuestDialog", typeof(WeddingGuestDialogController)),                       // uiweddingguestdialog.cpp:109
+        ("UIWeddingHallListDialog", typeof(WeddingHallListDialogController)),                 // uiweddinghalllistdialog.cpp:49
+        ("UIWeddingHallReservationDialog", typeof(WeddingHallReservationDialogController)),   // uiweddinghallreservationdialog.cpp:100
+        ("UIWeddingInvitationDialog", typeof(WeddingInvitationDialogController)),             // uiweddinginvitationdialog.cpp:103
+        ("UIWorldMapDialog", typeof(WorldMapController)),                                     // uiworldmapdialog.cpp:262 (m_5c = 1)
+        ("UIWriteMusicDialog", typeof(WriteMusicDialogController)),                           // uiwritemusicdialog.cpp:341
+    };
+
+    [Test]
+    public void EveryKeysWhileTextFocusedDialogMatchesClient()
+    {
+        var wrong = new List<string>();
+        var expected = new HashSet<Type>(KeysWhileTextFocusedDialogs.Select(x => x.Ours))
+        {
+            typeof(DesignLabEditorController),   // custom script editor reusing uimailsenddialog
+        };
+        foreach (var (client, ours) in KeysWhileTextFocusedDialogs)
+        {
+            var c = (UiController)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(ours);
+            if (!c.KeysWhileTextFocused) wrong.Add("missing: " + client + " -> " + ours.Name);
+        }
+        // Also ensure no controller outside the client list (plus DesignLabEditorController) sets KeysWhileTextFocused => true unconditionally
+        foreach (var t in typeof(UiController).Assembly.GetTypes())
+        {
+            if (t.IsAbstract || !typeof(UiController).IsAssignableFrom(t) || expected.Contains(t)) continue;
+            var c = (UiController)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(t);
+            if (c.KeysWhileTextFocused) wrong.Add("unexpected: " + t.Name);
+        }
+        Assert.That(wrong, Is.Empty, "KeysWhileTextFocused mismatch against client m_5c = 1 list");
+    }
+
+    [Test]
+    [GameData]
+    public void InventoryAndWorldMapTakeEscWhileTextFocused()
+    {
+        var book = new Ms2.Net.Packets.ItemBook { TabOf = _ => 0, BaseSlots = _ => 24 };
+        var inv = new InventoryController { View = new Ms2.Net.Packets.InventoryView(book) };
+        Load(inv);
+        Settle(inv);
+        Assert.That(inv.EntityShown, Is.True);
+        UiController[] registry = { inv };
+        Assert.That(DialogGates.EscapeKey(registry, textFocused: true), Is.True, "UIInventoryDialog sets m_5c = 1 (uiinventorydialog.cpp:489)");
+        Settle(inv);
+        Assert.That(inv.IsClosed, Is.True);
+
+        var map = new WorldMapController();
+        Load(map);
+        Settle(map);
+        Assert.That(map.EntityShown, Is.True);
+        UiController[] mapRegistry = { map };
+        Assert.That(DialogGates.EscapeKey(mapRegistry, textFocused: true), Is.True, "UIWorldMapDialog sets m_5c = 1 (uiworldmapdialog.cpp:262)");
+        Settle(map);
+        Assert.That(map.IsClosed, Is.True);
     }
 }

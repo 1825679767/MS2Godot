@@ -19,6 +19,7 @@ public sealed class CommunityPopupController : UiController
     protected override bool IsDialog => false;              // a UIHeadUpDisplay
     public override int LoadLayer => CommonDepth.Damage;    // m_2c = 8 in the UIHeadUpDisplay ctor (uiheadupdisplay.cpp:33)
     public override string TypeName => "CommunityPopup";    // GetTypeName (@0x140be9b90)
+    public override bool KeysWhileTextFocused => true;   // FUN_1422dc3b0(1) in the ctor (uicommunitypopup.cpp:54)
     public const int UiId = 0x4f5c;
 
     /// <summary>The lane the text scrolls over and the gap the line starts past (FUN_140bea730's 275 and the 20 of width).</summary>
