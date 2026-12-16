@@ -33,7 +33,8 @@ public partial class HudScene
             Send = request => live.SendShop(request),
             Mesos = () => hudModel.HasLocalPlayer ? hudModel.Player.Mesos : 0,
             PlaySound = key => FieldAudio.Instance?.PlayUi(key),
-            CommonNotice = id => ShowSystemText(MessageBoxData.Common(id)),
+            // UIItemTreasureMapDialog (uiitemtreasuremapdialog.cpp:323): FUN_141275260(0x34, 1, 1)
+            CommonNotice = id => SystemNoticeText(MessageBoxData.Common(id)),
         };
         c.SetFree(argument);
         c.Unloaded += CloseTreasureMapMovie;

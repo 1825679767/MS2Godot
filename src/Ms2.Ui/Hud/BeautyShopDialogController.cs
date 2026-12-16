@@ -109,8 +109,17 @@ public sealed class BeautyShopDialogController : UiController
         get => itemName ?? (id => Model?.Tables?.ItemName(id) ?? "");
         set => itemName = value;
     }
-    /// <summary>ShowSystemNotice(text, type, 1) (uibeautyshopdialog.cpp:1570 type 3 Info for mode 0xc; :1575, :1582 type 1 Warning for the rest).</summary>
+    /// <summary>ShowSystemNotice(text, type, bLog) (@0x1412751f0): uibeautyshopdialog.cpp:1570 type 3 Info (log 1) for mode 0xc;
+    /// :1543/:1575/:1582 type 1 Warning (log 1) for modes 9, 0x10, 0x11; :824 type 1 Warning (log 0) for cap preview 0x270.</summary>
+    public event Action<string, int, bool> ShowNotice;
+    /// <summary>Same notice without the chat-log flag (kept for listeners that only inspect text and type).</summary>
     public event Action<string, int> NoticeText;
+
+    void EmitNotice(string text, int type, bool log = true)
+    {
+        ShowNotice?.Invoke(text, type, log);
+        NoticeText?.Invoke(text, type);
+    }
     /// <summary>FUN_14134a2e0-like exit: the page was left (FUN_1418c9cd0: the field camera and the sub scene 0x620001d).</summary>
     public event Action Left;
     public event Action Closed;
@@ -336,7 +345,7 @@ public sealed class BeautyShopDialogController : UiController
         else if (p.Mode == 9 && p.ShowsItemNotice)
         {
             var text = ItemNoticeText?.Invoke(p.ItemId);
-            if (text != null) NoticeText?.Invoke(text, SystemTextController.Warning);
+            if (text != null) EmitNotice(text, SystemTextController.Warning, true);
         }
         // the gated modes read the string tables and show boxes: they act only once the movie is attached
         if (Closing || Host == null) return;
@@ -350,16 +359,16 @@ public sealed class BeautyShopDialogController : UiController
                 break;
             case 0xc:
                 // uibeautyshopdialog.cpp:1570: ShowSystemNotice(strMsg, 3, 1)
-                NoticeText?.Invoke(CouponNotice(p.CouponId, p.Mailed), SystemTextController.Info);
+                EmitNotice(CouponNotice(p.CouponId, p.Mailed), SystemTextController.Info, true);
                 break;
             case 0x10:
                 StyleCount++;
-                NoticeText?.Invoke(Model?.Tables.Common("s_beauty_msg_complete_save_hair_style"), SystemTextController.Warning);
+                EmitNotice(Model?.Tables.Common("s_beauty_msg_complete_save_hair_style"), SystemTextController.Warning, true);
                 break;
             case 0x11:
                 StyleCount++;
                 SavedStyles = Math.Min(MaxSlotCount, SavedStyles + ExtendBy);
-                NoticeText?.Invoke(Model?.Tables.Common("s_beauty_msg_complete_save_hair_style"), SystemTextController.Warning);
+                EmitNotice(Model?.Tables.Common("s_beauty_msg_complete_save_hair_style"), SystemTextController.Warning, true);
                 break;
             case 8:
                 OnBuyResult(p.Result);
@@ -962,7 +971,8 @@ public sealed class BeautyShopDialogController : UiController
         bool preview = Ms2.Avm2.Rt.ToBoolean(args[0]);
         if (PreviewWithCap != preview) ApplyCapPreview?.Invoke(preview);
         PreviewWithCap = preview;
-        if (preview && capHidden) NoticeText?.Invoke(Model?.Tables.Common(0x270), SystemTextController.Warning);
+        // uibeautyshopdialog.cpp:824: FUN_141275260(0x270, 1, 0) -> bLog = 0
+        if (preview && capHidden) EmitNotice(Model?.Tables.Common(0x270), SystemTextController.Warning, false);
     }
 
     public override bool OnCallback(string name, object[] args)

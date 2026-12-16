@@ -115,7 +115,8 @@ public sealed class SystemTextController : UiController
     /// <summary>
     /// ShowMessage (@0x141b15ec0): with the movie loaded, the AS method of the type gets the text after
     /// ReplaceValueWords; the emergency line (9) also gets the option and plays "emergency_notice". A type with no method
-    /// invokes the empty name, which the movie does not have. Without the movie the type and text are parked.
+    /// (e.g. 0) returns silently without invoking AS, matching Scaleform Invoke("", ...). Without the movie the type and
+    /// text are parked.
     /// </summary>
     public void ShowMessage(string text, int type, int option)
     {

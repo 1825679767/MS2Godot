@@ -181,6 +181,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             livePortals.SystemNoticeSink = SystemNoticeText;
+            livePortals.SystemNoticeTypedSink = SystemNoticeText;
             livePortals.LackMeratAskSink = LackMeratAsk;
             livePortals.ChannelNoticeSink = ChannelNotice;
             livePortals.ChannelsChanged += ChannelsChanged;
@@ -310,6 +311,7 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2Godot.Net.LiveSession.Instance is { } livePortals)
         {
             if (livePortals.SystemNoticeSink == (Action<string>)SystemNoticeText) livePortals.SystemNoticeSink = null;
+            if (livePortals.SystemNoticeTypedSink == (Action<string, int>)SystemNoticeText) livePortals.SystemNoticeTypedSink = null;
             if (livePortals.LackMeratAskSink == (Action)LackMeratAsk) livePortals.LackMeratAskSink = null;
             if (livePortals.CastingBar == CastingBar) livePortals.CastingBar = null;
             if (livePortals.TaxiKey == (Action)TaxiKey) livePortals.TaxiKey = null;
@@ -5003,8 +5005,9 @@ public partial class HudScene : Node, IUiStageHost
         {
             Mode = () => Ms2Godot.Net.ProfileImageService.Images.Mode,
             BannerBlinded = uid => GameOptions.Blind.IsBlockedId(2, uid),               // ugcmanager_4.cpp:2319
-            CommonNotice = id => ShowSystemText(Ms2.Ui.Hud.MessageBoxData.Common(id)),     // FUN_141275260(id, 1, 1)
-            Notice = ShowSystemText,                                                         // ShowSystemNotice(text, 1, 1)
+            // ugcmanager_4.cpp:697 passes FUN_141275260(0x2e6, 1, 0); all other UGC CommonNotice/Notice calls pass (1, 1)
+            CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),
+            Notice = SystemNoticeText,                                                         // ShowSystemNotice(text, 1, 1)
             LackMeratAsk = () => SmartPushNotices.ShowLackMeratAsk(),                         // CUIService::FUN_141add1f0
             Box = (id, listener, tag) => Ms2.Ui.Hud.MessageBoxQueue.ShowCommon(id, 0, listener, tag),   // FUN_140d73bc0(id, 0, ..)
             TextBox = text => Ms2.Ui.Hud.MessageBoxQueue.ShowMessageBox(text, 0, null, ""),
@@ -5282,9 +5285,9 @@ public partial class HudScene : Node, IUiStageHost
     {
         switch (currency)
         {
-            case 1: ShowSystemText(MessageBoxData.Common(0x34)); break;   // FUN_141275260(0x34, 1, 1)
+            case 1: SystemNoticeText(MessageBoxData.Common(0x34)); break;   // uicommon.cpp:1074: FUN_141275260(0x34, 1, 1)
             case 3: case 10: SmartPushNotices.ShowLackMeratAsk(); break;   // CUIService::ShowLackMeratAsk
-            case 9: ShowSystemText(hudModel.Tables.Common("s_err_lack_redmerat")); break;
+            case 9: SystemNotice("s_err_lack_redmerat"); break;             // uicommon.cpp:1106: ShowSystemNotice(..., 1, 1)
         }
     }
     /// <summary>The item design dialog's 5-model preview, for the live check: the drawn view, null before one is made.</summary>

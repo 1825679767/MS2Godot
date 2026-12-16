@@ -636,13 +636,15 @@ public partial class LiveSession
                 HomeContracted?.Invoke();
                 FieldAudio.Instance?.PlayUi(ResponseCubeContract.LandSound);
                 FieldAudio.Instance?.PlayUi(ResponseCubeContract.HouseSound);
-                SystemNoticeSink?.Invoke(MessageBoxData.Common(ResponseCubeContract.Notice));
+                // scenestategame.cpp:9942: FUN_141275260(0x6f1, 3, 1)
+                EmitSystemNotice(MessageBoxData.Common(ResponseCubeContract.Notice), Ms2.Ui.Hud.SystemTextController.Info);
                 if (LiveCheck) GD.Print("live: ResponseCube 4 contract made");
                 return;
             case ResponseCubeForfeit.Mode:
             {
                 var given = ResponseCubeForfeit.Read(r);
-                SystemNoticeSink?.Invoke(MessageBoxData.Common(given.Notice));
+                // scenestategame.cpp:9966, :9968: FUN_141275260(0x6c1 / 0x6f2, 3, 1)
+                EmitSystemNotice(MessageBoxData.Common(given.Notice), Ms2.Ui.Hud.SystemTextController.Info);
                 // scenestategame.cpp:9968-9975: the ugc event and the sound only with a local player
                 if (player != null && IsInstanceValid(player))
                 {
@@ -2068,7 +2070,8 @@ public partial class LiveSession
         {
             if (string.IsNullOrEmpty(text)) return;
             GD.Print($"live: interact notice (style {style}) '{text}'");
-            s.SystemNoticeSink?.Invoke(text);
+            // scenestategame.cpp:6260 (telescope 0x897 -> type 3 Info), :6477 (SSG_INTERACT_NOTICE -> type 10 Interact)
+            s.EmitSystemNotice(text, style);
         }
 
         public void ChatNotice(string text)

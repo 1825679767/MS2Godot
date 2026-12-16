@@ -317,46 +317,73 @@ public class SystemTextStyleTests
     }
 
     /// <summary>
-    /// Source census over game/ui/HudScene*.cs: verifies that no HUD wiring discards a notice type into the 1-arg
-    /// Warning SystemNoticeText(text) overload, and that every client non-Warning / typed notice site forwards its
-    /// exact UISystemText type (and bLog flag).
+    /// Source census over game/ui/, game/net/, and game/scripts/: verifies that no notice wiring discards a notice
+    /// style/type/kind parameter into 1-arg Warning SystemNoticeText(text) or SystemNoticeSink, and that every audited
+    /// non-Warning / typed / bLog notice site matches its client ShowSystemNotice call.
     /// </summary>
     [Test]
     public void HudSceneNoticeWiringMatchesClientTypes()
     {
         var gameDir = GameDir();
         var uiDir = Path.Combine(gameDir, "ui");
+        var netDir = Path.Combine(gameDir, "net");
         var problems = new List<string>();
 
-        // 1. No lambda in HudScene*.cs may take (text, type/kind) and discard the second parameter into 1-arg SystemNoticeText(text).
-        var dropRx = new Regex(@"\(\s*(\w+)\s*,\s*\w+\s*\)\s*=>\s*\{?[^{};]*\bSystemNoticeText\s*\(\s*\1\s*\)", RegexOptions.Singleline);
-        foreach (var file in Directory.GetFiles(uiDir, "HudScene*.cs").OrderBy(f => f))
+        // 1. No lambda in game/ui, game/net, or game/scripts may take (text, type/kind) and discard the second parameter into 1-arg SystemNoticeText(text) or SystemNoticeSink.
+        var dropLambdaRx = new Regex(@"\(\s*(\w+)\s*,\s*\w+\s*\)\s*=>\s*\{?[^{};]*\b(?:SystemNoticeText|SystemNoticeSink\??\.Invoke)\s*\(\s*\1\s*\)", RegexOptions.Singleline);
+        // Nor a SystemNotice(string text, int style...) method body that ignores style and calls 1-arg SystemNoticeSink?.Invoke(text) without forwarding to SystemNoticeTypedSink.
+        var dropMethodRx = new Regex(@"void\s+\w*Notice\w*\s*\(\s*string\s+(\w+)\s*,\s*int\s+(\w+)[^)]*\)\s*\{[^}]*\bSystemNoticeSink\??\.Invoke\s*\(\s*\1\s*\)[^}]*\}", RegexOptions.Singleline);
+        foreach (var dir in new[] { uiDir, netDir, Path.Combine(gameDir, "scripts") })
         {
-            var src = File.ReadAllText(file);
-            foreach (Match m in dropRx.Matches(src))
-                problems.Add($"{Path.GetFileName(file)}: drops notice type into 1-arg SystemNoticeText: {m.Value}");
+            if (!Directory.Exists(dir)) continue;
+            foreach (var file in Directory.GetFiles(dir, "*.cs", SearchOption.AllDirectories).OrderBy(f => f))
+            {
+                var rel = Path.GetRelativePath(gameDir, file).Replace('\\', '/');
+                var src = File.ReadAllText(file);
+                foreach (Match m in dropLambdaRx.Matches(src))
+                    problems.Add($"{rel}: drops notice type into 1-arg sink: {m.Value}");
+                foreach (Match m in dropMethodRx.Matches(src))
+                    if (!m.Value.Contains("SystemNoticeTypedSink", StringComparison.Ordinal))
+                        problems.Add($"{rel}: method drops notice style into 1-arg SystemNoticeSink: {m.Value}");
+            }
         }
 
-        // 2. Every audited non-Warning / typed HudScene site matches its client ShowSystemNotice type.
-        var required = new (string File, string Snippet, string Why)[]
+        // 2. Every audited non-Warning / typed / bLog site in game/ui and game/net matches its client ShowSystemNotice call.
+        var required = new (string RelPath, string Snippet, int MinCount, string Why)[]
         {
-            ("HudScene.QuestNotices.cs", "ShowNotice = (text, kind, log) =>", "CStoryQuest::DecodeStart / Complete (stringtable.cpp:194, :238) pass (3, 0)"),
-            ("HudScene.QuestNotices.cs", "SystemNoticeText(text, kind, log);", "QuestNotices must forward kind and log"),
-            ("HudScene.ItemMergeRevert.cs", "DoneNotice = text => SystemNoticeText(text, SystemTextController.Info)", "UIItemMergeRevertDialog (uiitemmergerevertdialog.cpp:216) passes type 3"),
-            ("HudScene.Bingo.cs", "c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);", "UIBingoEventDialog (uibingoeventdialog.cpp:1169, :1180) passes type 3"),
-            ("HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
-            ("HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
-            ("HudScene.Storage.cs", "SystemNoticeText(text);", "CStore::OnError (store.cpp:905-920) passes (1, 1), not type 0"),
-            ("HudScene.Shop.cs", "NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),", "UIShopDialog::ReadPurchaseResult (uishopdialog.cpp:1850) calls FUN_1412751b0 chat only"),
-            ("HudScene.HomeAccess.cs", "void SystemNoticeTyped(string text, int type) => SystemNoticeText(text, type);", "SystemNoticeTyped must forward any UISystemText type"),
-            ("HudScene.cs", "text => SystemNoticeText(text, 0, true)", "CSceneStateGame::FUN_141736240 (scenestategame.cpp:9340) passes type 0"),
-            ("HudScene.cs", "MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),", "CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101) passes type 3"),
+            ("ui/HudScene.QuestNotices.cs", "ShowNotice = (text, kind, log) =>", 1, "CStoryQuest::DecodeStart / Complete (stringtable.cpp:194, :238) pass (3, 0)"),
+            ("ui/HudScene.QuestNotices.cs", "SystemNoticeText(text, kind, log);", 1, "QuestNotices must forward kind and log"),
+            ("ui/HudScene.ItemMergeRevert.cs", "DoneNotice = text => SystemNoticeText(text, SystemTextController.Info)", 1, "UIItemMergeRevertDialog (uiitemmergerevertdialog.cpp:216) passes type 3"),
+            ("ui/HudScene.Bingo.cs", "c.SystemNotice = text => SystemNoticeText(text, SystemTextController.Info);", 1, "UIBingoEventDialog (uibingoeventdialog.cpp:1169, :1180) passes type 3"),
+            ("ui/HudScene.Quiz.cs", "SystemNoticeText(UgcOxTexts.Created(QuizCommon(UgcOxTexts.CreateCompleteKey), c.Fee), SystemTextController.Info);", 1, "UgcOxEvent (unit_140dfef30_ugcoxevent.cpp:484) passes type 3"),
+            ("ui/HudScene.WeddingInvitation.cs", "SystemNoticeText(hudModel.Tables.Common(\"s_wedding_invitation_ok\") ?? \"\", SystemTextController.Letter);", 1, "WeddingManager::OnInvitationOk (weddingmanager.cpp:298) passes type 8"),
+            ("ui/HudScene.Storage.cs", "SystemNoticeText(text, SystemTextController.Warning, t.StringId != 0xf1);", 1, "CStore::OnError (store.cpp:885) passes bLog 0 for 0xf1 and (1, 1) for the rest"),
+            ("ui/HudScene.Shop.cs", "NoticeWithType = (text, kind) => ChatLog.AddSystemLine(text, kind),", 1, "UIShopDialog::ReadPurchaseResult (uishopdialog.cpp:1850) calls FUN_1412751b0 chat only"),
+            ("ui/HudScene.HomeAccess.cs", "void SystemNoticeTyped(string text, int type) => SystemNoticeText(text, type);", 1, "SystemNoticeTyped must forward any UISystemText type"),
+            ("ui/HudScene.Beauty.cs", "c.ShowNotice += SystemNoticeText;", 2, "BeautyShop & BeautyStyle forward (text, type, bLog) so 0x270 cap preview passes bLog 0"),
+            ("ui/HudScene.Achieve.cs", "c.SystemNotice += id => SystemNoticeText(achieveTexts.Common(id));", 1, "UIAchieveDialog (uiachievedialog.cpp:251) passes (1, 1)"),
+            ("ui/HudScene.MeratMarkets.cs", "Notice = SystemNotice,", 1, "UIBlueprintMarketDialog (uiblueprintmarketdialog.cpp:565, :571) calls FUN_1412752d0(key, 1)"),
+            ("ui/HudScene.TreasureMap.cs", "CommonNotice = id => SystemNoticeText(MessageBoxData.Common(id)),", 1, "UIItemTreasureMapDialog (uiitemtreasuremapdialog.cpp:323) passes (1, 1)"),
+            ("ui/HudScene.cs", "livePortals.SystemNoticeTypedSink = SystemNoticeText;", 1, "HudScene wires typed sink for LiveSession interact/cube notices"),
+            ("ui/HudScene.cs", "if (livePortals.SystemNoticeTypedSink == (Action<string, int>)SystemNoticeText) livePortals.SystemNoticeTypedSink = null;", 1, "HudScene clears typed sink on exit"),
+            ("ui/HudScene.cs", "text => SystemNoticeText(text, 0, true)", 1, "CSceneStateGame::FUN_141736240 (scenestategame.cpp:9340) passes type 0"),
+            ("ui/HudScene.cs", "MasteryNotice = text => SystemNoticeText(text, Ms2.Ui.Hud.SystemTextController.Info),", 1, "CSmartPushAutoInteraction::vfunc_4 (smartpush.cpp:1101) passes type 3"),
+            ("ui/HudScene.cs", "CommonNotice = id => SystemNoticeText(Ms2.Ui.Hud.MessageBoxData.Common(id), Ms2.Ui.Hud.SystemTextController.Warning, id != 0x2e6),", 1, "ugcmanager_4.cpp:697 passes (1, 0) for 0x2e6 and (1, 1) for the rest"),
+            ("ui/HudScene.cs", "Notice = SystemNoticeText,", 1, "UgcManager.Notice passes (1, 1)"),
+            ("ui/HudScene.cs", "case 1: SystemNoticeText(MessageBoxData.Common(0x34)); break;", 1, "ShowLackCurrencyMessage (uicommon.cpp:1074) passes (1, 1)"),
+            ("ui/HudScene.cs", "case 9: SystemNotice(\"s_err_lack_redmerat\"); break;", 1, "ShowLackCurrencyMessage (uicommon.cpp:1106) passes (1, 1)"),
+            ("net/LiveSession.Portals.cs", "public Action<string, int> SystemNoticeTypedSink;", 1, "LiveSession exposes typed notice sink"),
+            ("net/LiveSession.Interact.cs", "s.EmitSystemNotice(text, style);", 1, "InteractHost.SystemNotice forwards telescope (3) and SSG_INTERACT_NOTICE (10) styles"),
+            ("net/LiveSession.Interact.cs", "EmitSystemNotice(MessageBoxData.Common(ResponseCubeContract.Notice), Ms2.Ui.Hud.SystemTextController.Info);", 1, "ResponseCube mode 4 contract (scenestategame.cpp:9942) passes type 3 Info"),
+            ("net/LiveSession.Interact.cs", "EmitSystemNotice(MessageBoxData.Common(given.Notice), Ms2.Ui.Hud.SystemTextController.Info);", 1, "ResponseCube mode 7 forfeit (scenestategame.cpp:9966, :9968) passes type 3 Info"),
         };
-        foreach (var (file, snippet, why) in required)
+        foreach (var (relPath, snippet, minCount, why) in required)
         {
-            var src = File.ReadAllText(Path.Combine(uiDir, file));
-            if (!src.Contains(snippet, StringComparison.Ordinal))
-                problems.Add($"{file}: missing `{snippet}` ({why})");
+            var src = File.ReadAllText(Path.Combine(gameDir, relPath));
+            int count = 0, pos = 0;
+            while ((pos = src.IndexOf(snippet, pos, StringComparison.Ordinal)) >= 0) { count++; pos += snippet.Length; }
+            if (count < minCount)
+                problems.Add($"{relPath}: expected >= {minCount} occurrences of `{snippet}`, found {count} ({why})");
         }
 
         Assert.That(problems, Is.Empty, string.Join("\n", problems));

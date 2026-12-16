@@ -66,9 +66,17 @@ public sealed class BeautyStyleDialogController : UiController
     public Func<long, EquipItem> CloneWorn = _ => null;
     /// <summary>The name of an item id (the string table's item name, FUN_141811980(1, id)).</summary>
     public Func<int, string> ItemName = _ => "";
-    /// <summary>FUN_1412752d0(key, type) (@0x1412752d0 = ShowSystemNotice(text, type, 1): UISystemText::ShowMessage(text, type, 0) and the chat
-    /// log line): a notice line and its message type (1 = <see cref="SystemTextController.Warning"/>, or 3 = Info for the apply, :1327).</summary>
+    /// <summary>ShowSystemNotice(text, type, bLog) (@0x1412751f0): uibeautyshopstyledialog.cpp:1236/:1327 type 3 Info (log 1);
+    /// :1298/:1322/:1345/:1348 type 1 Warning (log 1); :971 cap preview 0x270 type 1 Warning (log 0).</summary>
+    public event Action<string, int, bool> ShowNotice;
+    /// <summary>Same notice without the chat-log flag (kept for listeners that only inspect text and type).</summary>
     public event Action<string, int> NoticeText;
+
+    void EmitNotice(string text, int type, bool log = true)
+    {
+        ShowNotice?.Invoke(text, type, log);
+        NoticeText?.Invoke(text, type);
+    }
     /// <summary>FUN_14134a2e0 (not recovered): the "not enough" box of the payment.</summary>
     public Action NotEnough;
     /// <summary>FUN_14134a120(4, 0, 0) of result 0x14 (:1342): ShowLackCurrency(shop kind 4, 0, 0), the lack notice of that currency.</summary>
@@ -244,7 +252,7 @@ public sealed class BeautyStyleDialogController : UiController
                 OnRemoved(p);
                 break;
             case 0x15:
-                NoticeText?.Invoke(Model.Tables.Common("s_beauty_msg_complete_apply_saved_style"), 3);
+                EmitNotice(Model.Tables.Common("s_beauty_msg_complete_apply_saved_style"), SystemTextController.Info, true);
                 PlayHairApplyEffect?.Invoke();
                 DropSelection();                          // FUN_140f092b0: m_2b0 = 0, FUN_140f08f70
                 break;
@@ -369,7 +377,7 @@ public sealed class BeautyStyleDialogController : UiController
         if (added > 0)
         {
             // UIBeautyShopStyleDialog (@0x140f05a80, uibeautyshopstyledialog.cpp:1236): ShowSystemNotice(strMsg, 3, 1)
-            NoticeText?.Invoke(ClientFormat.Format(Model.Tables.Common("s_beauty_msg_complete_extend_style_slot"), added), SystemTextController.Info);
+            EmitNotice(ClientFormat.Format(Model.Tables.Common("s_beauty_msg_complete_extend_style_slot"), added), SystemTextController.Info, true);
             if (Host.Entity != null)
             {
                 var rows = new List<object>(added);
@@ -392,7 +400,7 @@ public sealed class BeautyStyleDialogController : UiController
         int index = Saved.Count;
         Saved.Add(copy);
         if (Host?.Entity != null) Host.Invoke(Host.Entity, "updateItem", index, BuildSavedItemObj(copy, p.Slot, FeeAmount));   // :1297
-        NoticeText?.Invoke(Model.Tables.Common("s_beauty_msg_complete_save_hair_style"), 1);
+        EmitNotice(Model.Tables.Common("s_beauty_msg_complete_save_hair_style"), SystemTextController.Warning, true);
     }
 
     /// <summary>Mode 0x12 (:1301-1324): the item with the uid leaves the list (the first one), removeItemAndAdd(index, newSize,
@@ -403,7 +411,7 @@ public sealed class BeautyStyleDialogController : UiController
         if (at >= 0) Saved.RemoveAt(at);
         if (at >= 0 && Host?.Entity != null)
             Host.Invoke(Host.Entity, "removeItemAndAdd", at, Saved.Count, BuildEmptySlotObj(true));   // :1320
-        NoticeText?.Invoke(Model.Tables.Common("s_beauty_msg_complete_remove_saved_hair_style"), 1);
+        EmitNotice(Model.Tables.Common("s_beauty_msg_complete_remove_saved_hair_style"), SystemTextController.Warning, true);
         DropSelection();
     }
 
@@ -415,8 +423,8 @@ public sealed class BeautyStyleDialogController : UiController
         {
             case 2: NotEnough?.Invoke(); break;
             case 0x14: Unavailable?.Invoke(); break;
-            case 0x18: NoticeText?.Invoke(Model.Tables.Common("s_beauty_msg_error_style_apply_already"), 1); break;
-            case 0x19: NoticeText?.Invoke(Model.Tables.Common("s_beauty_msg_error_style_save_cant_not_beauty_day"), 1); break;
+            case 0x18: EmitNotice(Model.Tables.Common("s_beauty_msg_error_style_apply_already"), SystemTextController.Warning, true); break;
+            case 0x19: EmitNotice(Model.Tables.Common("s_beauty_msg_error_style_save_cant_not_beauty_day"), SystemTextController.Warning, true); break;
             case 0x13: Plain("s_beauty_msg_error_style_slot_extend_max"); break;
             case 0x17: Plain("s_beauty_msg_error_style_disable_gender"); break;
             case 7: ShowData(MessageBoxQueue.CreateWithCallback(Model.Tables.Common(0x273), 0, CloseOnOk)); break;
@@ -523,7 +531,8 @@ public sealed class BeautyStyleDialogController : UiController
         bool preview = Rt.ToBoolean(args[0]);
         if (PreviewWithCap != preview) ApplyCapPreview?.Invoke(preview);
         PreviewWithCap = preview;
-        if (preview && (CapSlotHidden?.Invoke() ?? false)) NoticeText?.Invoke(Model.Tables.Common(0x270), 1);
+        // uibeautyshopstyledialog.cpp:971: FUN_141275260(0x270, 1, 0) -> bLog = 0
+        if (preview && (CapSlotHidden?.Invoke() ?? false)) EmitNotice(Model.Tables.Common(0x270), SystemTextController.Warning, false);
     }
 
     /// <summary>onClickSaveCurStyle (:970-996): the cap preview off and the selection dropped; with no slot left a plain box at the maximum, else
