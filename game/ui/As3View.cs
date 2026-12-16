@@ -1360,8 +1360,9 @@ public partial class As3View : Node2D
             }
             case InputEventMouseButton mb:
             {
-                // Gate presses and wheel notches to ClipRect; always deliver releases so controls dragged outside the
-                // safe-zone (e.g. CLIK Slider/ScrollBar thumbs) receive MOUSE_UP cleanly and never stick pressed.
+                // Gate presses and wheel notches to view visibility and ClipRect; always deliver releases so controls
+                // dragged outside the safe-zone or hidden mid-click receive MOUSE_UP cleanly and never stick pressed.
+                if (mb.Pressed && !IsVisibleInTree()) return;
                 if (mb.Pressed && !InClip(mb.Position)) return;
                 bool over = HitsShapesAt(mb.Position);   // before the dispatch, which can take this view out of the tree
                 if (mb.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
@@ -1402,6 +1403,7 @@ public partial class As3View : Node2D
             }
             case InputEventKey k:
             {
+                if (!IsVisibleInTree()) return;
                 if (TakesKeys?.Invoke() == false) return;
                 // the client's dialogs are clips of one movie (GFxManager's movie 2, which CUIService::IsTextFieldFocused asks,
                 // uiservice.cpp:1368) with one focus, so a key goes to the focused text field wherever it is: a view

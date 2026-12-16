@@ -107,7 +107,7 @@ public partial class MessageBoxLayer : CanvasLayer
         // and the typed characters (WM_CHAR, gfxmovieeventhandler.cpp:257) go to the focused field of the scene's dialog: the
         // idle layer, the root's last child, lets every key by
         view = movie.View;
-        if (view != null) view.TakesKeys = () => Shown;
+        if (view != null) view.TakesKeys = () => Drawn;
         MessageBoxQueue.Layer = controller;
     }
 
@@ -224,8 +224,10 @@ public partial class MessageBoxLayer : CanvasLayer
     /// the display list); null while no box shows. The harness's uiclick path starts here for this movie.</summary>
     public Ms2.Avm2.Flash.AsDisplayObject BoxClip => Shown && movie?.Host != null && controller.MovieBox() as Ms2.Avm2.Flash.AsDisplayObject is { } d ? d : null;
 
+    bool ViewShown => view != null && IsInstanceValid(view) && view.IsVisibleInTree();
+
     /// <summary>A box is shown and its movie is drawn (its layer visible).</summary>
-    public bool Drawn => Shown && view != null && view.IsVisibleInTree();
+    public bool Drawn => Shown && ViewShown;
 
     /// <summary>Set when the layer consumes an InteractAction (0x493e2) press so FieldContents._PhysicsProcess does not
     /// fire field actions or NPC talk on the same physical key hold (UISwfEntityManager::FUN_1422d1c20 layer-0 order).</summary>
@@ -246,7 +248,7 @@ public partial class MessageBoxLayer : CanvasLayer
             ConsumedInteract = false;
         if (controller == null || controller.IsIdle) return;
         if (e is InputEventMouseButton or InputEventMouseMotion) { ForwardMouse(e); return; }
-        if (view == null || !view.IsVisibleInTree()) return;
+        if (!ViewShown) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return;
         bool textFocused = AnyTextFocused();
@@ -265,7 +267,7 @@ public partial class MessageBoxLayer : CanvasLayer
     public bool PadAction(long action)
     {
         if (controller == null || controller.IsIdle || action == 0) return false;
-        if (view == null || !view.IsVisibleInTree()) return false;
+        if (!ViewShown) return false;
         if (!Movement.MoveInput.IsAppActive || As3View.ImeComposing) return false;
         var box = controller.CurrentBox;
         string key = controller.ActionKeyName(action, AnyTextFocused());

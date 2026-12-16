@@ -26,12 +26,24 @@ public partial class HudKeyVisibilityCheck : Node
     }
 }
 
+/// <summary>Root-attached probe placed at index 0 so its _UnhandledInput runs after all scene/layer As3Views.</summary>
+public partial class UnhandledKeyProbe : Node
+{
+    public Key LastKey;
+    public int Count;
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventKey { Pressed: true, Echo: false } k) { LastKey = k.Keycode; Count++; }
+    }
+}
+
 /// <summary>Root-attached driver so it outlives the HUD -> Login scene switch.</summary>
 public partial class HudKeyVisibilityDriver : Node
 {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     readonly ulong startMs = Time.GetTicksMsec();
     HudScene hud;
+    UnhandledKeyProbe unhandledProbe;
     int wait, failures;
     bool started;
 
@@ -71,7 +83,14 @@ public partial class HudKeyVisibilityDriver : Node
 
     async Task Run()
     {
-        // 1. ChatKey + AnyChatInputActive + MoviePointScripted during EnterTalk
+        unhandledProbe = new UnhandledKeyProbe { Name = "UnhandledKeyProbe" };
+        GetTree().Root.AddChild(unhandledProbe);
+        GetTree().Root.MoveChild(unhandledProbe, 0);
+
+        // 0. MovieDialog.IsViewShown handles null safely
+        if (MovieDialog.IsViewShown(null)) Fail("MovieDialog.IsViewShown(null) returned true");
+
+        // 1. ChatKey + AnyChatInputActive + MoviePointScripted + As3View hidden mouse/key during EnterTalk
         var messengers = (List<(MovieDialog Movie, MessengerController Side)>)Get(hud, "messengers");
         if (messengers == null || messengers.Count == 0 || !messengers[0].Movie.Loaded)
         {
@@ -89,6 +108,25 @@ public partial class HudKeyVisibilityDriver : Node
         await Tap(Key.Enter);
         if (chatSide.InputActive) Fail("ChatKey focused hidden chat input on Enter during EnterTalk");
         else Pass("ChatKey ignores Enter while hidden under EnterTalk");
+
+        // Hidden As3View._UnhandledInput must not deliver mouse-button presses into hidden view's Player
+        bool chatDownBefore = chatMovie.Player.MouseDown;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = true, Position = new Vector2(100, 100), GlobalPosition = new Vector2(100, 100) });
+        await Frames(2);
+        bool chatDownAfter = chatMovie.Player.MouseDown;
+        Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = new Vector2(100, 100), GlobalPosition = new Vector2(100, 100) });
+        await Frames(2);
+        if (!chatDownBefore && chatDownAfter) Fail("As3View._UnhandledInput delivered mouse-button press to hidden chat view");
+        else Pass("As3View._UnhandledInput ignores mouse-button press on hidden chat view");
+
+        // Non-Enter key with hidden chat view must NOT be consumed by hidden As3View._UnhandledInput
+        int probeBeforeChat = unhandledProbe.Count;
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Unicode = 'a', Pressed = true });
+        await Frames(2);
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Pressed = false });
+        await Frames(2);
+        if (unhandledProbe.Count <= probeBeforeChat) Fail("As3View._UnhandledInput consumed Key.A on hidden chat view during EnterTalk");
+        else Pass("As3View._UnhandledInput leaves Key.A unhandled with hidden chat view");
 
         var (_, shownUnderTalk) = hud.MoviePointScripted("uimessenger", "m_textInput");
         if (shownUnderTalk.Contains("uimessenger")) Fail($"MoviePointScripted listed hidden chat movie during EnterTalk: {shownUnderTalk}");
@@ -147,8 +185,11 @@ public partial class HudKeyVisibilityDriver : Node
         if (Invoke(hud, "TalkPanelSettingKeys", KeyDown(Key.Enter)) is not true)
             Fail("TalkPanelSettingKeys did not take Enter after LeaveTalk");
         else Pass("TalkPanelSettingKeys takes Enter after LeaveTalk");
+        var closedTalkPanelMovie = Get(hud, "talkPanelSettingMovie") as MovieDialog;
         (Get(hud, "talkPanelSetting") as UiController)?.Close();
-        await Frames(10);
+        await Frames(25);
+        if (MovieDialog.IsViewShown(closedTalkPanelMovie)) Fail("MovieDialog.IsViewShown returned true on closed/freed MovieDialog");
+        else Pass("MovieDialog.IsViewShown safely returns false on closed/freed MovieDialog");
 
         // 4. GamePadMenuInput + PadKeyPressed during EnterTalk
         Invoke(hud, "ToggleGamePadMenu");
@@ -195,6 +236,15 @@ public partial class HudKeyVisibilityDriver : Node
         if (modalessAnswered != 0 || boxLayer?.Shown != true) Fail($"MessageBoxLayer._Input took Enter on modaless box hidden under EnterTalk (answered={modalessAnswered}, shown={boxLayer?.Shown})");
         else if (boxLayer.PadAction(KeyTable.ConfirmAction)) Fail("MessageBoxLayer.PadAction accepted Confirm on modaless box hidden under EnterTalk");
         else Pass("MessageBoxLayer._Input and PadAction ignore modaless box hidden under EnterTalk");
+
+        // Non-Enter key with a hidden modaless box must NOT be consumed by MessageBoxLayer's hidden As3View._UnhandledInput
+        int probeBeforeBox = unhandledProbe.Count;
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Unicode = 'a', Pressed = true });
+        await Frames(2);
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.A, PhysicalKeycode = Key.A, Pressed = false });
+        await Frames(2);
+        if (unhandledProbe.Count <= probeBeforeBox) Fail("MessageBoxLayer hidden As3View._UnhandledInput consumed Key.A with hidden modaless box during EnterTalk");
+        else Pass("MessageBoxLayer hidden As3View._UnhandledInput leaves Key.A unhandled with hidden modaless box");
         MovieLayerHost.Layers.LeaveTalk();
         await Frames(2);
         await Tap(Key.Enter);
@@ -255,7 +305,8 @@ public partial class HudKeyVisibilityDriver : Node
             var loginDialog = (MovieDialog)Get(login, "dialog");
             int connectCalls = 0;
             login.Controller.Connect += () => connectCalls++;
-            if (login.Controller.Host.Child("m_textInput") is { } loginInput) login.Controller.Host.Set(loginInput, "text", "testuser");
+            if (login.Controller.Host.Child("m_inputID") is { } idInput) login.Controller.Host.Set(idInput, "text", "testuser");
+            if (login.Controller.Host.Child("m_inputPW") is { } pwInput) login.Controller.Host.Set(pwInput, "text", "testpass");
 
             MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, false);
             await Frames(2);
@@ -270,21 +321,29 @@ public partial class HudKeyVisibilityDriver : Node
             }
             else Pass("LoginScene._Input ignores Enter while dialog.View is hidden");
 
-            // FrontEndOptions._Input while CommonDepth.Dialog is hidden
+            // Visible-after check: restoring CommonDepth.Dialog lets Enter trigger OnConnect
             MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, true);
             await Frames(2);
+            await Tap(Key.Enter);
+            await Frames(10);
+            if (connectCalls != 1) Fail($"LoginScene._Input did not trigger Connect on Enter after dialog.View became visible (connect={connectCalls})");
+            else Pass("LoginScene._Input triggers Connect on Enter when dialog.View is visible");
+
+            // FrontEndOptions._Input while CommonDepth.Dialog is hidden
             Invoke(login, "OpenGameOption");
             await Frames(15);
             if (login.Options is { IsOpen: true } opts)
             {
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, false);
                 await Frames(2);
+                if (opts.IsViewShown) Fail("FrontEndOptions.IsViewShown returned true while CommonDepth.Dialog was hidden");
                 await Tap(Key.Escape);
                 await Frames(25);
                 if (!opts.IsOpen) Fail("FrontEndOptions._Input closed hidden options dialog on Escape");
                 else Pass("FrontEndOptions._Input ignores Escape while hidden");
                 MovieLayerHost.Layers.SetVisible(CommonDepth.Dialog, true);
                 await Frames(2);
+                if (!opts.IsViewShown) Fail("FrontEndOptions.IsViewShown returned false after CommonDepth.Dialog restored");
                 await Tap(Key.Escape);
                 for (int i = 0; i < 60 && opts.IsOpen; i++) await Frames(1);
                 if (opts.IsOpen) Fail("FrontEndOptions._Input did not close visible options dialog on Escape");

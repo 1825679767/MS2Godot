@@ -150,7 +150,7 @@ public partial class LobbyFieldScene : Field
     /// message box stands for the block here (m_n124 is set only through CUIService::FUN_141adbdc0, whose callers are not
     /// traced; the create scene's _Input holds its keys while a box is shown the same way).
     /// </summary>
-    protected virtual bool TurnPressBlocked() => MessageBoxLayer.Instance?.Shown == true || As3View.AnyMouseOverUi(GetViewport());
+    protected virtual bool TurnPressBlocked() => MessageBoxLayer.Instance?.Drawn == true || As3View.AnyMouseOverUi(GetViewport());
 
     /// <summary>
     /// A right-button drag turns the preview about its vertical axis (<see cref="PreviewTurn"/>, UICameraEditDialog

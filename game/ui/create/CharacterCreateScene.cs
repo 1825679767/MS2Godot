@@ -486,7 +486,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
     {
         FrontEndPadWatch.OnInput(this, e);
         if (MessageBoxLayer.Instance?.Drawn == true) return;   // a shown box takes the keys (UIMessageBox::vfunc_13)
-        if (GuideMovieOpen && guideMovieDialog?.View?.IsVisibleInTree() == true)
+        if (GuideMovieShown)
         {
             // UIIGuideMovieDialog (modal) takes the keys: Esc (vfunc_69 -> onEscapeKey) and Enter (vfunc_13, key 0x1c)
             if (e is InputEventKey { Pressed: true, Echo: false } gk && (gk.Keycode == Key.Escape && guideMovie.EscapeKey() || gk.Keycode == Key.Enter && guideMovie.TakesKey(0x1c)))
@@ -497,7 +497,7 @@ public partial class CharacterCreateScene : LobbyFieldScene
         // does nothing (CharacterCreateSelectDialog.onEnterKey returns)
         var vp = GetViewport();   // taken before the dispatch, which can change the scene
         if (create != null) TurnPreviewInput(e);   // GitHub issue #54: UICharacterCreateDialog's m_pCamera (UICameraEditDialog) turns the preview; the job page has none
-        if (e is InputEventKey { Pressed: true, Echo: false } k && k.Keycode == Key.Enter && createDialog?.View?.IsVisibleInTree() == true && create?.OnEnterKey() == true)
+        if (e is InputEventKey { Pressed: true, Echo: false } k && k.Keycode == Key.Enter && MovieDialog.IsViewShown(createDialog) && create?.OnEnterKey() == true)
             if (IsInstanceValid(vp)) vp.SetInputAsHandled();
     }
 

@@ -1047,10 +1047,16 @@ public partial class HudScene : Node, IUiStageHost
         if (Ms2.Ui.Hud.FieldEsc.CutScenePanesKey(                                       // the movie pane's layer (2) is asked before the cinematic's (4)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.AskExitOnEsc() == true,  // UICutSceneMovie::vfunc_13: box 0x88c
                 () => CinematicEscape(Input.IsKeyPressed(Key.Shift)))) return;          // UICutSceneCinematic's key handler
-        // the option dialog's own key handler (a dialog's vfunc_13) runs under any sub scene; the field's Esc only under 0x620001d
-        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene)) { if (ViewShown(optionMovie)) optionDialog?.OnKey(true); return; }
+        // the option dialog's own key handler (UIGameOptionDialog::vfunc_13 @0x141942b10, walked by
+        // UISwfEntityManager::FUN_1422d1c20 on vfunc_9() / EntityShown) runs under any non-UiHidden sub scene;
+        // the field's Esc only under 0x620001d
+        if (!Ms2.Ui.Hud.FieldEsc.Runs(MovieLayerHost.Layers.CurrentSubScene))
+        {
+            if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden) optionDialog?.OnKey(true);
+            return;
+        }
         if (Ms2.Ui.Hud.FieldEsc.Run(
-                () => ViewShown(optionMovie) && optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
+                () => optionDialog != null && optionDialog.OnKey(true),            // UIGameOptionDialog::vfunc_13 @0x141942b10 takes Esc
                 () => TooltipLayer.Instance?.Controller?.DestroyTooltips() == true,  // CloseTooltips, the first step
                 () => GuideEvent?.SkipTextTip() == true,                            // the guide's text tip (FUN_1418fcb70, uichatballoon.cpp:531)
                 () => Ms2Godot.Net.LiveSession.Instance?.Movie.TakesEsc() == true))   // UICutSceneMovie plays: the field's Esc returns
@@ -3045,9 +3051,8 @@ public partial class HudScene : Node, IUiStageHost
         return false;
     }
 
-    /// <summary>True when the movie's As3View is visible in the scene tree (false when hidden by MovieDialog.LayerChanged,
-    /// MovieDialog.Visible = false, or an ancestor CanvasLayer).</summary>
-    static bool ViewShown(MovieDialog m) => m != null && m.View.IsVisibleInTree();
+    /// <summary>True when the movie is live, loaded, and its As3View is visible in the scene tree.</summary>
+    static bool ViewShown(MovieDialog m) => MovieDialog.IsViewShown(m);
 
     /// <summary>
     /// One chat window's turn at a key: null passes it to the next window. A Return the window does not take while its
@@ -3056,7 +3061,7 @@ public partial class HudScene : Node, IUiStageHost
     /// </summary>
     static bool? ChatKey(InputEventKey k, MovieDialog m, Func<int, bool, bool> onKey, Func<bool> inputActive, string name)
     {
-        if (!m.Loaded || !m.View.IsVisibleInTree()) return null;
+        if (!MovieDialog.IsViewShown(m)) return null;
         // Space with the input focused: the client types it first (the character comes through the window's WM_CHAR to the
         // movie), then vfunc_13's poll (uimessenger.cpp:834) runs FUN_141a14600 on the trimmed text, and SubjectChanged takes the
         // command word "and the space after it" off the line. Its return 1 only stops the other key handlers (the jump).
@@ -3117,8 +3122,9 @@ public partial class HudScene : Node, IUiStageHost
         // (UISwfEntity::vfunc_9), not their layer's, so their keys (Enter, Esc and the rest below) go on, as do the
         // CUIService-level Ctrl+P and the message box's.
         bool field = MovieLayerHost.Layers.InFieldScene;
-        // UIPopUpMenu::vfunc_13: the open popup menu sits in the key walk's layer 0, ahead of every dialog and the field's Esc
-        if (ViewShown(popupMovie) && k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
+        // UIPopUpMenu::vfunc_13 (uipartydialog.cpp:1874): layer 0 of UISwfEntityManager::FUN_1422d1c20 (walked on vfunc_9() / EntityShown,
+        // consistent with DialogGates.EscapeKey and optionDialog Esc; skipped only in SubSceneId.UiHidden)
+        if (MovieLayerHost.Layers.CurrentSubScene != SubSceneId.UiHidden && k.Keycode == Key.Escape && !Ms2.Ui.InputBlock.TextFieldFocused() && popupMenu?.EscapeKey() == true) return true;
         if (OptionKeys(k)) return true;
         if (SkillCompactKeys(k)) return true;
         if (ClosetOpen && ViewShown(closetMovie) && closet.WaitingForKey && IdOfKey(k) is var closetDik and not 0 && closet.OnKeyInput(closetDik)) return true;

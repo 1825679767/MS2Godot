@@ -17,6 +17,8 @@ public partial class CharacterCreateScene
     CanvasLayer guideMovieLayer;
 
     public bool GuideMovieOpen => guideMovie != null && !guideMovie.IsClosed;
+    /// <summary>True when the guide movie dialog is open and its view is live, loaded, and visible in the scene tree.</summary>
+    public bool GuideMovieShown => GuideMovieOpen && MovieDialog.IsViewShown(guideMovieDialog);
 
     /// <summary>The movie's initData argument: Client::Constants charCreateGuideMoviePath.</summary>
     string GuideMoviePath()
