@@ -2173,6 +2173,7 @@ public partial class FieldText : Node2D
                     else node.Text = tf.Text;
                 }
             }
+            if (rebuilt || textChanged) SyncLinkRegistration();
             ApplyTextScale();
         }
         else if (tf.FirstShownLine == shownLine && tf.AtScrollEnd == shownAtEnd) return rebuilt;
@@ -2226,9 +2227,64 @@ public partial class FieldText : Node2D
     /// @0x1422f1150 calls the movie's createTooltip once per roll over); each took a new label, its settings, font and line
     /// nodes. An input field's node, or one that showed a selection, is not kept.
     /// </summary>
+    static readonly Dictionary<AsTextField, FieldText> linkFields = new();
+    static TextNode hoveredLinkNode;
+    static bool linkHoverHooked;
+    bool registeredLinkField;
+
+    void SyncLinkRegistration()
+    {
+        bool has = tf.IsHtml;
+        if (has == registeredLinkField) return;
+        if (has)
+        {
+            if (!linkHoverHooked)
+            {
+                linkHoverHooked = true;
+                Ms2.Ui.CursorDelegate.LinkHoverChanged += OnLinkHoverChanged;
+            }
+            linkFields[tf] = this;
+            registeredLinkField = true;
+        }
+        else UnregisterLinkField();
+    }
+
+    void UnregisterLinkField()
+    {
+        if (!registeredLinkField) return;
+        registeredLinkField = false;
+        if (linkFields.TryGetValue(tf, out var cur) && ReferenceEquals(cur, this)) linkFields.Remove(tf);
+        if (node != null && ReferenceEquals(hoveredLinkNode, node))
+        {
+            hoveredLinkNode = null;
+            if (GodotObject.IsInstanceValid(node)) node.SetHoverUnderline(0, 0);
+        }
+    }
+
+    static void OnLinkHoverChanged(AsTextField tf, int begin, int end)
+    {
+        TextNode next = null;
+        if (tf != null && linkFields.TryGetValue(tf, out var ft) && ft.node != null && GodotObject.IsInstanceValid(ft.node))
+            next = ft.node;
+        if (hoveredLinkNode != null && !ReferenceEquals(hoveredLinkNode, next))
+        {
+            if (GodotObject.IsInstanceValid(hoveredLinkNode)) hoveredLinkNode.SetHoverUnderline(0, 0);
+            hoveredLinkNode = null;
+        }
+        if (next != null)
+        {
+            next.SetHoverUnderline(begin, end);
+            hoveredLinkNode = next;
+        }
+    }
+
+    public override void _ExitTree() => UnregisterLinkField();
+
     public void Release()
     {
+        UnregisterLinkField();
         if (node == null || !GodotObject.IsInstanceValid(node)) { node = null; return; }
+        node.SetHoverUnderline(0, 0);
         if (!Keep()) return;
         node = null;
         hasBuilt = false;

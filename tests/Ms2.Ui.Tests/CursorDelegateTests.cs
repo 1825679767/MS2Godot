@@ -68,9 +68,9 @@ public class CursorDelegateTests
         return Rt.ToString(rt.GetProperty(child, Name.Public("currentLabel")));
     }
 
-    static void Fire(Runtime rt, AsObject target, string type, bool buttonDown = false)
+    static void Fire(Runtime rt, AsObject target, string type, bool buttonDown = false, double localX = 0.0, double localY = 0.0)
     {
-        var e = rt.GetClass("flash.events.MouseEvent").Construct(type, Rt.True, Rt.False, 0.0, 0.0, null,
+        var e = rt.GetClass("flash.events.MouseEvent").Construct(type, Rt.True, Rt.False, localX, localY, null,
             Rt.False, Rt.False, Rt.False, Rt.Box(buttonDown), Rt.Box(0));
         rt.CallProperty(target, Name.Public("dispatchEvent"), new object[] { e });
     }
@@ -229,5 +229,94 @@ public class CursorDelegateTests
         Fire(rtB, plain, "mouseOver");
         Fire(rtA, field, "mouseOut");
         Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "the pointer is over B's plain area");
+    }
+
+    /// <summary>
+    /// Hovering a clickable &lt;a href="event:..."&gt; link inside a dynamic TextField (chat, quests, guides) switches the
+    /// cursor to Interact and reports the link's UTF-16 span via HoveredLink/LinkHoverChanged; plain text in the same
+    /// TextField, fields without a "link" listener, mouseOut, and stage removal all restore Hand and clear HoveredLink.
+    /// </summary>
+    [GameData]
+    [DataCase("MS2_DATA")]
+    [DataCase("MS2_GMS2_DATA")]
+    public void ClickableTextLinkShowsInteractCursorAndHoverSpanWhilePlainTextKeepsHand(string env)
+    {
+        var cursor = Cursor(env);
+        var (_, rt, p) = Load(env, new HomePasswordDialogController());
+        var tf = (AsTextField)rt.GetClass("flash.text.TextField").Construct();
+        tf.width = 300;
+        tf.height = 40;
+        rt.SetProperty(tf, Name.Public("htmlText"), "Plain <a href=\"event:itemTooltip,100\">[Sword]</a> tail");
+        p.Stage.addChild(tf);
+
+        // Without a "link" listener, no hover feedback fires
+        var linkBounds = tf.getCharBoundaries(7);   // inside "[Sword]"
+        var plainBounds = tf.getCharBoundaries(1);  // inside "Plain"
+        Assert.That(linkBounds, Is.Not.Null);
+        Assert.That(plainBounds, Is.Not.Null);
+        Fire(rt, tf, "mouseOver", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+        Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "no link listener -> stays Hand");
+        Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+        Fire(rt, tf, "mouseOut");
+
+        // Attach a "link" listener (as chat and quest dialogs do)
+        var events = new List<(AsTextField Field, int Begin, int End)>();
+        void OnHover(AsTextField f, int b, int e) => events.Add((f, b, e));
+        CursorDelegate.LinkHoverChanged += OnHover;
+        try
+        {
+            tf.addEventListener("link", new AsPlainFunction(rt, new NativeMethod("noop", (_, _) => Rt.Undef)));
+            Assert.That(CursorDelegate.HasEventLinks(tf), Is.True);
+
+            // Enter over plain text -> Hand, no hovered link
+            Fire(rt, tf, "mouseOver", localX: plainBounds.x + 1, localY: plainBounds.y + 1);
+            Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "plain text keeps Hand");
+            Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+
+            // Move onto the clickable link inside the same TextField -> Interact + span "[Sword]" (6..13)
+            Fire(rt, tf, "mouseMove", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+            Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact), "hovering link switches to Interact");
+            Assert.That(CursorDelegate.HoveredLink, Is.EqualTo((tf, 6, 13)));
+            Assert.That(tf.Text.Substring(6, 7), Is.EqualTo("[Sword]"));
+            Assert.That(events.Last(), Is.EqualTo((tf, 6, 13)));
+
+            // Move back to plain text inside the same TextField -> Hand + cleared span
+            Fire(rt, tf, "mouseMove", localX: plainBounds.x + 1, localY: plainBounds.y + 1);
+            Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "leaving link to plain text restores Hand");
+            Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+            Assert.That(events.Last(), Is.EqualTo(((AsTextField)null, 0, 0)));
+
+            // Move onto link and release a click -> Interact stays after mouseUp
+            p.MouseMove(linkBounds.x + 1, linkBounds.y + 1);
+            Fire(rt, tf, "mouseMove", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+            cursor.MouseUp();
+            Fire(rt, tf, "mouseUp", localX: linkBounds.x + 1, localY: linkBounds.y + 1);
+            Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Interact), "click release over link keeps Interact");
+            Assert.That(CursorDelegate.HoveredLink, Is.EqualTo((tf, 6, 13)));
+
+            // Leaving the stage while hovered restores Hand and clears span
+            p.Stage.removeChild(tf);
+            Assert.That(cursor.GetCursorType(), Is.EqualTo(CursorDelegate.Hand), "stage removal restores Hand");
+            Assert.That(CursorDelegate.HoveredLink.Field, Is.Null);
+
+            // Zero-allocation check on cached span LinkRunHit path
+            tf.LinkRunHit = (x, y, b, e) => x >= 40 && x <= 100 && y >= 0 && y <= 20;
+            Assert.That(CursorDelegate.TryEventLinkSpanAt(tf, 50, 10, out int sb, out int se), Is.True);
+            Assert.That((sb, se), Is.EqualTo((6, 13)));
+            var cachedSpans = new List<(int Begin, int End)> { (6, 13) };
+            long least = long.MaxValue;
+            for (int pass = 0; pass < 4; pass++)
+            {
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 200; i++)
+                    CursorDelegate.TryEventLinkSpanInList(tf, cachedSpans, 50, 10, out _, out _);
+                least = Math.Min(least, GC.GetAllocatedBytesForCurrentThread() - b0);
+            }
+            Assert.That(least, Is.EqualTo(0), "TryEventLinkSpanInList with LinkRunHit allocates 0 B");
+        }
+        finally
+        {
+            CursorDelegate.LinkHoverChanged -= OnHover;
+        }
     }
 }

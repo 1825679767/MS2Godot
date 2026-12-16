@@ -35,10 +35,21 @@ namespace Ms2.Ui;
 public sealed class CursorDelegate
 {
     /// <summary>DelegateMouseCursor's CURSOR_ constants used here.</summary>
-    public const uint Hand = 0, Move = 2, Text = 3, Drag = 5, Talk = 9;
+    public const uint Hand = 0, Move = 2, Text = 3, Drag = 5, Talk = 9, Interact = 11;
+
+    /// <summary>The text field and UTF-16 range [Begin, End) of the clickable html "event:" link currently under the mouse,
+    /// or (null, 0, 0) when none.</summary>
+    public static (AsTextField Field, int Begin, int End) HoveredLink { get; private set; }
+
+    /// <summary>Raised when <see cref="HoveredLink"/> changes so views can show or clear subtle hover underline feedback.</summary>
+    public static event System.Action<AsTextField, int, int> LinkHoverChanged;
 
     readonly Player player;
-    readonly AsPlainFunction removed;
+    readonly AsPlainFunction removed, linkMove;
+    AsTextField watchedLinkField;
+    int watchedTextVersion = -1;
+    readonly System.Collections.Generic.List<(int Begin, int End)> watchedLinkSpans = new();
+    bool overLink;
     bool rightDown;                 // m_rightDown
     static uint current = Hand;     // m_currentCursor, shared by the movies' delegates as the client's one delegate's
     static int owner;               // the delegate whose over or press came last (its number, so a closed movie's is not kept)
@@ -69,7 +80,12 @@ public sealed class CursorDelegate
     {
         this.player = player;
         var rt = player.RT;
-        removed = Fn("handlerRemovedFromStage", _ => { if (owner == id) Fire(Hand); });
+        removed = Fn("handlerRemovedFromStage", _ =>
+        {
+            StopLinkWatch();
+            if (owner == id) { ClearHoveredLink(); Fire(Hand); }
+        });
+        linkMove = Fn("handlerLinkMouseMove", LinkMove);
         var stage = player.Stage;
         stage.addEventListener("mouseUp", Fn("handlerMouseUp", e => Up(e.target)));
         stage.addEventListener("mouseDown", Fn("handlerMouseDown", e => Down(e.target)));
@@ -112,22 +128,203 @@ public sealed class CursorDelegate
         (dragManager != null && Rt.ToBoolean(player.RT.CallProperty(dragManager, Name.Public("inDrag"), System.Array.Empty<object>())))
         || (e as AsMouseEvent)?.buttonDown == true || rightDown;
 
+    /// <summary>True when <paramref name="tf"/> has a "link" listener and at least one "event:" html link span.</summary>
+    public static bool HasEventLinks(AsTextField tf)
+    {
+        if (tf == null || !tf.IsHtml || !tf.willTrigger("link")) return false;
+        var html = tf.Html ?? tf.RenderHtml;
+        return html != null && html.Contains("event:", System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    static void CollectEventLinkSpans(AsTextField tf, System.Collections.Generic.List<(int Begin, int End)> dst)
+    {
+        dst.Clear();
+        if (tf == null || !tf.IsHtml) return;
+        var html = tf.Html ?? tf.RenderHtml;
+        if (string.IsNullOrEmpty(html) || !html.Contains("event:", System.StringComparison.OrdinalIgnoreCase)) return;
+        var p = new HtmlText.Parser(tf.multiline, '\r', false, true, HtmlText.TextCapacity(html));
+        p.Feed(html);
+        var f = p.Formats;
+        int len = System.Math.Min(p.Count, System.Math.Min(f.Length, tf.Text?.Length ?? 0));
+        for (int i = 0; i < len;)
+        {
+            if (f[i].Url is not { } url || !url.StartsWith("event:", System.StringComparison.OrdinalIgnoreCase)) { i++; continue; }
+            int j = i + 1;
+            while (j < len && f[j].Url == url) j++;
+            dst.Add((i, j));
+            i = j;
+        }
+    }
+
+    /// <summary>
+    /// Finds the UTF-16 span [<paramref name="begin"/>, <paramref name="end"/>) of the clickable "event:" html link at
+    /// local point (<paramref name="lx"/>, <paramref name="ly"/>) inside <paramref name="tf"/>, using the view's
+    /// <see cref="AsTextField.LinkRunHit"/> when attached (0 B allocated when using cached spans) or
+    /// <see cref="AsTextField.getCharBoundaries"/> otherwise.
+    /// </summary>
+    public static bool TryEventLinkSpanAt(AsTextField tf, double lx, double ly, out int begin, out int end)
+    {
+        begin = end = 0;
+        if (!HasEventLinks(tf)) return false;
+        var spans = new System.Collections.Generic.List<(int Begin, int End)>();
+        CollectEventLinkSpans(tf, spans);
+        return TryEventLinkSpanInList(tf, spans, lx, ly, out begin, out end);
+    }
+
+    /// <summary>Zero-allocation span lookup over a pre-collected list of event link spans.</summary>
+    public static bool TryEventLinkSpanInList(AsTextField tf, System.Collections.Generic.List<(int Begin, int End)> spans,
+        double lx, double ly, out int begin, out int end)
+    {
+        begin = end = 0;
+        if (tf == null || spans == null || spans.Count == 0 || !tf.willTrigger("link")) return false;
+        if (tf.LinkRunHit != null)
+        {
+            for (int i = 0; i < spans.Count; i++)
+            {
+                var s = spans[i];
+                if (tf.LinkRunHit(lx, ly, s.Begin, s.End)) { begin = s.Begin; end = s.End; return true; }
+            }
+            return false;
+        }
+        if (tf.EventLinkAt(lx, ly) == null) return false;
+        double shift = 0;
+        int len = tf.Text?.Length ?? 0;
+        int first = tf.FirstShownLine;
+        if (first > 0 && len > 0)
+        {
+            int line = 0, firstChar = 0;
+            for (int k = 0; k < len && line < first; k++)
+                if (tf.Text[k] is '\n' or '\r') { line++; firstChar = k + 1; }
+            if (firstChar < len && tf.getCharBoundaries(0) is { } top0 && tf.getCharBoundaries(firstChar) is { } topN)
+                shift = topN.y - top0.y;
+        }
+        double sy = ly + shift;
+        for (int i = 0; i < spans.Count; i++)
+        {
+            var s = spans[i];
+            for (int k = s.Begin; k < s.End; k++)
+            {
+                var r = tf.getCharBoundaries(k);
+                if (r != null && lx >= r.x && lx < r.x + r.width && sy >= r.y && sy < r.y + r.height)
+                {
+                    begin = s.Begin; end = s.End;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool TryWatchedLinkSpan(AsTextField tf, double lx, double ly, out int begin, out int end)
+    {
+        if (!ReferenceEquals(watchedLinkField, tf) || watchedTextVersion != tf.TextVersion)
+        {
+            CollectEventLinkSpans(tf, watchedLinkSpans);
+            watchedTextVersion = tf.TextVersion;
+        }
+        return TryEventLinkSpanInList(tf, watchedLinkSpans, lx, ly, out begin, out end);
+    }
+
+    (double X, double Y) LocalPoint(AsTextField tf, AsMouseEvent me) =>
+        me != null && ReferenceEquals(me.target, tf) ? (me.localX, me.localY) : tf.GlobalToLocal(player.MouseX, player.MouseY);
+
+    void StartLinkWatch(AsTextField tf)
+    {
+        if (ReferenceEquals(watchedLinkField, tf)) return;
+        StopLinkWatch();
+        watchedLinkField = tf;
+        watchedTextVersion = -1;
+        tf.addEventListener("mouseMove", linkMove);
+    }
+
+    void StopLinkWatch()
+    {
+        if (watchedLinkField == null) return;
+        watchedLinkField.removeEventListener("mouseMove", linkMove);
+        watchedLinkField = null;
+        watchedTextVersion = -1;
+        watchedLinkSpans.Clear();
+        overLink = false;
+    }
+
+    static void SetHoveredLink(AsTextField tf, int begin, int end)
+    {
+        if (ReferenceEquals(HoveredLink.Field, tf) && HoveredLink.Begin == begin && HoveredLink.End == end) return;
+        HoveredLink = (tf, begin, end);
+        LinkHoverChanged?.Invoke(tf, begin, end);
+    }
+
+    static void ClearHoveredLink()
+    {
+        if (HoveredLink.Field == null && HoveredLink.Begin == 0 && HoveredLink.End == 0) return;
+        HoveredLink = default;
+        LinkHoverChanged?.Invoke(null, 0, 0);
+    }
+
+    void LinkMove(AsEvent e)
+    {
+        if (watchedLinkField == null || Held(e) || owner != id) return;
+        var (lx, ly) = LocalPoint(watchedLinkField, e as AsMouseEvent);
+        if (TryWatchedLinkSpan(watchedLinkField, lx, ly, out int b, out int end))
+        {
+            SetHoveredLink(watchedLinkField, b, end);
+            if (!overLink || current != Interact)
+            {
+                overLink = true;
+                Fire(Interact);
+                Label("over");
+            }
+        }
+        else
+        {
+            ClearHoveredLink();
+            if (overLink)
+            {
+                overLink = false;
+                Fire(Hand);
+                Label("over");
+            }
+        }
+    }
+
     void Over(AsEvent e)
     {
         Classes();
         if (Held(e)) return;
         owner = id;
         var t = e.target;
+        if (watchedLinkField != null && !ReferenceEquals(watchedLinkField, t)) StopLinkWatch();
         bool typed = true;
-        if (Is(t, dragButton)) Fire(Move);
-        else if (Is(t, textField)) { if (InputField(t)) Fire(Text); else typed = false; }
-        else if (Is(t, dragTarget)) typed = false;
-        else if (Is(t, resizeButton)) Fire(CursorOf(t));
-        else if (Is(t, talkMovie)) TalkCursor();
-        else typed = false;
+        if (Is(t, dragButton)) { ClearHoveredLink(); Fire(Move); }
+        else if (Is(t, textField))
+        {
+            if (InputField(t)) { ClearHoveredLink(); Fire(Text); }
+            else if (t is AsTextField tf && HasEventLinks(tf))
+            {
+                StartLinkWatch(tf);
+                var (lx, ly) = LocalPoint(tf, e as AsMouseEvent);
+                if (TryWatchedLinkSpan(tf, lx, ly, out int b, out int end))
+                {
+                    overLink = true;
+                    Fire(Interact);
+                    SetHoveredLink(tf, b, end);
+                }
+                else
+                {
+                    overLink = false;
+                    typed = false;
+                    ClearHoveredLink();
+                }
+            }
+            else { ClearHoveredLink(); typed = false; }
+        }
+        else if (Is(t, dragTarget)) { ClearHoveredLink(); typed = false; }
+        else if (Is(t, resizeButton)) { ClearHoveredLink(); Fire(CursorOf(t)); }
+        else if (Is(t, talkMovie)) { ClearHoveredLink(); TalkCursor(); }
+        else { ClearHoveredLink(); typed = false; }
         if (!typed && current != Hand) Fire(Hand);   // another movie's type whose out comes after this over
         Label("over");
-        if (t is AsEventDispatcher d && current != Hand) d.addEventListener("removedFromStage", removed);   // checkTargetRemoveFromStage(t, true)
+        if (t is AsEventDispatcher d && (current != Hand || ReferenceEquals(watchedLinkField, t))) d.addEventListener("removedFromStage", removed);   // checkTargetRemoveFromStage(t, true)
     }
 
     void Out(AsEvent e)
@@ -135,8 +332,10 @@ public sealed class CursorDelegate
         Classes();
         if (Held(e)) return;
         var t = e.target;
+        if (ReferenceEquals(watchedLinkField, t)) StopLinkWatch();
         if (owner == id)
         {
+            ClearHoveredLink();
             if (Is(t, dragButton) || Is(t, textField) || Is(t, dragTarget) || Is(t, resizeButton) || Is(t, talkMovie)) Fire(Hand);
             Label("default");
         }
@@ -147,19 +346,36 @@ public sealed class CursorDelegate
     {
         Classes();
         owner = id;
-        if (Is(t, dragTarget) && Is(player.RT.GetProperty(t, Name.Public("content")), icon)) { Fire(Drag); Label("down"); }
+        if (Is(t, dragTarget) && Is(player.RT.GetProperty(t, Name.Public("content")), icon)) { ClearHoveredLink(); Fire(Drag); Label("down"); }
     }
 
     void Up(AsObject t)
     {
         Classes();
         owner = id;
-        if (Is(t, dragButton)) Fire(Move);
-        else if (InputField(t)) Fire(Text);
-        else if (Is(t, textField) || Is(t, dragTarget)) { current = Hand; return; }
-        else if (Is(t, resizeButton)) Fire(CursorOf(t));
-        else if (Is(t, talkMovie)) TalkCursor();
-        else { current = Hand; return; }   // the last branch's hand: the cursor layer sent it, and its "up"
+        if (Is(t, dragButton)) { ClearHoveredLink(); Fire(Move); }
+        else if (InputField(t)) { ClearHoveredLink(); Fire(Text); }
+        else if (t is AsTextField tf && HasEventLinks(tf))
+        {
+            var (lx, ly) = tf.GlobalToLocal(player.MouseX, player.MouseY);
+            if (TryWatchedLinkSpan(tf, lx, ly, out int b, out int end))
+            {
+                overLink = true;
+                Fire(Interact);
+                SetHoveredLink(tf, b, end);
+            }
+            else
+            {
+                overLink = false;
+                ClearHoveredLink();
+                current = Hand;
+                return;
+            }
+        }
+        else if (Is(t, textField) || Is(t, dragTarget)) { ClearHoveredLink(); current = Hand; return; }
+        else if (Is(t, resizeButton)) { ClearHoveredLink(); Fire(CursorOf(t)); }
+        else if (Is(t, talkMovie)) { ClearHoveredLink(); TalkCursor(); }
+        else { ClearHoveredLink(); current = Hand; return; }   // the last branch's hand: the cursor layer sent it, and its "up"
         Label("up");
     }
 
