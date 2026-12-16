@@ -59,7 +59,7 @@ public partial class PortalThemeImageCheck : Node3D
                     Position = new System.Numerics.Vector3(0, 0, 0),
                     Dimension = new System.Numerics.Vector3(200, 200, 250),
                 });
-                var fxNode = GetNodeOrNull<Node3D>("SpawnedPortal_" + c.Id);
+                var fxNode = GetNodeOrNull<Ms2Godot.Net.EffectInstance>("SpawnedPortal_" + c.Id);
                 var plane = fxNode?.GetNodeOrNull<MeshInstance3D>("Z/Theme_Image_Plane");
                 if (plane?.MaterialOverride is not ShaderMaterial mat)
                 {
@@ -70,10 +70,25 @@ public partial class PortalThemeImageCheck : Node3D
                 using var v = mat.GetShaderParameter("tex");
                 var got = v.AsGodotObject() as Texture2D;
                 var want = c.ExpectSwap ? expectedMinimap : placeholderTex;
-                bool ok = ReferenceEquals(got, want) && (!c.ExpectSwap || !ReferenceEquals(got, placeholderTex));
-                GD.Print($"portal theme image: id={c.Id} type={c.Type} model={c.Model} owner='{c.Owner}' swap={c.ExpectSwap} got={got?.GetWidth()}x{got?.GetHeight()} ok={ok}");
+                bool texOk = ReferenceEquals(got, want) && (!c.ExpectSwap || !ReferenceEquals(got, placeholderTex));
+                float wantScale = c.Type == 0x10 ? 1.5f : 1f;
+                var gotScale = fxNode.GetNode<Node3D>("Z").Transform.Basis.Scale;
+                bool scaleOk = Mathf.Abs(gotScale.X - wantScale) < 1e-4f
+                    && Mathf.Abs(gotScale.Y - wantScale) < 1e-4f
+                    && Mathf.Abs(gotScale.Z - wantScale) < 1e-4f;
+                bool ok = texOk && scaleOk;
+                GD.Print($"portal theme image: id={c.Id} type={c.Type} model={c.Model} owner='{c.Owner}' swap={c.ExpectSwap} got={got?.GetWidth()}x{got?.GetHeight()} scale={gotScale.X:F2} wantScale={wantScale:F2} ok={ok}");
                 if (!ok) rc = 1;
             }
+            // moving a type 0x10 portal (mode 3) preserves its 1.5 scale
+            portals.Apply(new FieldPortalMessage { Mode = 3, Id = 105, Position = new System.Numerics.Vector3(10, 20, 30), Rotation = new System.Numerics.Vector3(0, 0, 45) });
+            var movedFx = GetNodeOrNull<Node3D>("SpawnedPortal_105/Z");
+            var movedScale = movedFx?.Transform.Basis.Scale ?? Vector3.Zero;
+            bool moveScaleOk = Mathf.Abs(movedScale.X - 1.5f) < 1e-4f
+                && Mathf.Abs(movedScale.Y - 1.5f) < 1e-4f
+                && Mathf.Abs(movedScale.Z - 1.5f) < 1e-4f;
+            GD.Print($"portal theme image: moved id=105 scale={movedScale.X:F2} ok={moveScaleOk}");
+            if (!moveScaleOk) rc = 1;
             draws.Detach();
         }
         catch (Exception e) { GD.Print("portal theme image: FAIL " + e); rc = 1; }

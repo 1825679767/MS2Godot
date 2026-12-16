@@ -96,6 +96,15 @@ public static class SpawnedPortalModel
         type == 6 || (type is 3 or 0x10 && !string.IsNullOrEmpty(ownerName));
 
     /// <summary>
+    /// The entity's Scale property (0x2d7cad2d): 1.5 for type 0x10 (home OX) portals, 1 for all other types
+    /// (CPortal::FUN_14169d3a0 @0x14169d3a0, portal.cpp:535-545; GMS2 @0x140bc61a6 in @0x140bc6140).
+    /// </summary>
+    public static float Scale(LivePortal p) => p != null ? Scale(p.Type) : 1f;
+
+    /// <summary>CPortal::FUN_14169d3a0 (@0x14169d3a0, portal.cpp:535-545; GMS2 @0x140bc61a6) portal scale rule.</summary>
+    public static float Scale(byte type) => type == 0x10 ? 1.5f : 1f;
+
+    /// <summary>
     /// The <see cref="ImageArchive"/> entry for <paramref name="p"/>'s target field minimap texture, or null when the portal
     /// does not apply one (<see cref="AppliesMinimapTexture(LivePortal)"/>), has no target field, or the target field has no
     /// minimap image in the packs (CPortal::ApplyMinimapTexture @0x14169ba90, portal.cpp:198-240; GMS2 @0x140bc5b60).

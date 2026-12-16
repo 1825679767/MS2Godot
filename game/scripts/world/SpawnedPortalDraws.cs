@@ -112,13 +112,14 @@ public sealed class SpawnedPortalDraws
         if (draws.TryGetValue(p, out var fx) && GodotObject.IsInstanceValid(fx)) Place(fx, p);
     }
 
-    // the entity's transform from its Position and Rotation (degrees, X then Y then Z, as FieldEntity.Transform)
+    // the entity's transform from its Position, Rotation (degrees, X then Y then Z, as FieldEntity.Transform) and Scale
+    // (CPortal::FUN_14169d3a0 @0x14169d3a0, portal.cpp:535-545; GMS2 @0x140bc61a6 in @0x140bc6140: type 0x10 scales by 1.5)
     static void Place(EffectInstance fx, LivePortal p)
     {
         const double d2r = Math.PI / 180;
         var r = p.Rotation;
         var q = Quat.FromAxis(0, r.X * d2r) * Quat.FromAxis(1, r.Y * d2r) * Quat.FromAxis(2, r.Z * d2r);
         fx.Position = FieldBuilder.ToGodotPoint(p.Position);
-        fx.FileSpace = ModelBuilder.ToGodot(new Xform(new Vec3(0, 0, 0), q.ToMatrix(), 1));
+        fx.FileSpace = ModelBuilder.ToGodot(new Xform(new Vec3(0, 0, 0), q.ToMatrix(), SpawnedPortalModel.Scale(p)));
     }
 }

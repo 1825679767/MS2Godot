@@ -93,6 +93,18 @@ public class SpawnedPortalModelTests
         }
     }
 
+    [Test]
+    public void ScaleMatchesClientTypeRule()
+    {
+        Assert.That(SpawnedPortalModel.Scale((LivePortal)null), Is.EqualTo(1f));
+        for (byte type = 0; type <= 20; type++)
+            Assert.That(SpawnedPortalModel.Scale(type), Is.EqualTo(type == 0x10 ? 1.5f : 1f), $"type {type}");
+        var portals = Registry();
+        Assert.That(SpawnedPortalModel.Scale(Spawned(portals, 30, 0x10, "Eff_Com_Portal_E", out _)), Is.EqualTo(1.5f));
+        Assert.That(SpawnedPortalModel.Scale(Spawned(portals, 31, 6, "Eff_Com_Portal_E_Quest", out _)), Is.EqualTo(1f));
+        Assert.That(SpawnedPortalModel.Scale(Spawned(portals, 32, 3, "Eff_Com_Portal_E", out _)), Is.EqualTo(1f));
+    }
+
     [Test, GameData]
     public void QuestAndNamedEventPortalsResolveTargetMinimapImage()
     {
