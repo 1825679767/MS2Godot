@@ -192,8 +192,10 @@ public sealed class BossTargetCamera
     /// vfunc_39 (@0x140a37dd0, :204-301): the shown camera follows the placed one. The first pass takes it. Else, with the
     /// gap d between the two: within 10 units a 3 s blend starts (FUN_141b6fdb0 kind 3, <see cref="LocalTargetCamera.Ease"/>)
     /// that ends when the gap reaches 10 again or the time runs out (then the blend is 1). The speed is lerpSpeedMax below
-    /// lerpDelayDistanceMin, lerpSpeedMin from lerpDelayDistanceMax, a linear mix between; the fraction dt * d * speed plus the
-    /// blend moves the position and the rotation (FUN_140afdec0, <see cref="CameraMath.RotationLerp"/>), over 1 it lands.
+    /// lerpDelayDistanceMin, lerpSpeedMin from lerpDelayDistanceMax, a linear mix between; the per-frame share at the
+    /// client's 60 fps, t60 = d * speed / 60 + blend, lands when over 1 and is taken as the same share per second at any
+    /// frame rate (1 - (1 - t60)^(dt * 60), matching Field.EaseCamera and <see cref="LocalTargetCamera"/>), moving position
+    /// and rotation (FUN_140afdec0, <see cref="CameraMath.RotationLerp"/>).
     /// </summary>
     void Ease(float dt)
     {
@@ -228,10 +230,11 @@ public sealed class BossTargetCamera
                     else if (looseNow > looseFinal) looseNow -= speed;
                     else looseNow += speed;
                 }
-                float t = dt * dist * LerpSpeed(dist) + blend;
-                if (t > 1f) shown = placed;
+                float t60 = dist * LerpSpeed(dist) / 60f + blend;
+                if (t60 > 1f) shown = placed;
                 else
                 {
+                    float t = dt <= 0f ? 0f : 1f - MathF.Pow(1f - Math.Clamp(t60, 0f, 1f), dt * 60f);
                     var pos = shown.Position + t * (placed.Position - shown.Position);
                     var rot = shown.Rotation;
                     if (rot != placed.Rotation)

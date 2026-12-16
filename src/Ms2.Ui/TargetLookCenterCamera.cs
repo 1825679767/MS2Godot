@@ -220,15 +220,19 @@ public sealed class TargetLookCenterCamera
                     if (MathF.Abs(looseNow - looseFinal) < speed) looseNow = looseFinal;
                     else looseNow += looseNow > looseFinal ? -speed : speed;
                 }
-                float t = dt * dist * looseNow + blend;
-                if (t > 0.5f && !IsYawTransitionActive(nowMs)) shown = placed;
+                // CTargetLookCenterCameraMode::vfunc_39 (@0x140a4da10, targetlookcentercameramode.cpp:343-353):
+                // per-frame share at 60 fps (t60 = dist * looseNow / 60 + blend), scaled as 1 - (1 - t60)^(dt * 60)
+                // so easing and the t60 > 0.5 snap threshold match the client's 60 fps behavior at any frame rate.
+                float t60 = dist * looseNow / 60f + blend;
+                if (t60 > 0.5f && !IsYawTransitionActive(nowMs)) shown = placed;
                 else
                 {
-                    var p = shown.Position + (placed.Position - shown.Position) * Math.Clamp(t, 0f, 1f);
+                    float t = dt <= 0f ? 0f : 1f - MathF.Pow(1f - Math.Clamp(t60, 0f, 1f), dt * 60f);
+                    var p = shown.Position + (placed.Position - shown.Position) * t;
                     var r = shown.Rotation;
                     if (shown.Rotation != placed.Rotation)
                     {
-                        var (rx, ry, rz) = CameraMath.RotationLerp(Math.Clamp(t, 0f, 1f),
+                        var (rx, ry, rz) = CameraMath.RotationLerp(t,
                             (shown.Rotation.X, shown.Rotation.Y, shown.Rotation.Z),
                             (placed.Rotation.X, placed.Rotation.Y, placed.Rotation.Z));
                         r = new Vector3(rx, ry, rz);
