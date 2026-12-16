@@ -141,6 +141,7 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
     readonly EffectObjectWorld world;
     float delay, life;
     NifEffectFade fade;
+    bool reparenting;
     EffectObject obj;
     Node3D actor;
     AnimationPlayer player;
@@ -169,9 +170,14 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
     public void MoveUnder(Node3D parent)
     {
         var worldPlace = GlobalTransform;
-        GetParent()?.RemoveChild(this);
-        Transform = parent.GlobalTransform.AffineInverse() * worldPlace;
-        parent.AddChild(this);
+        reparenting = true;
+        try
+        {
+            GetParent()?.RemoveChild(this);
+            Transform = parent.GlobalTransform.AffineInverse() * worldPlace;
+            parent.AddChild(this);
+        }
+        finally { reparenting = false; }
     }
 
     /// <summary>Placement of the root in file space (Z up), as <see cref="EffectInstance.FileSpace"/>.</summary>
@@ -241,7 +247,7 @@ public sealed partial class EffectObjectNode : Node3D, IEffectObjectClips
         world.Destroy(obj);
     }
 
-    public override void _ExitTree() => Leave();
+    public override void _ExitTree() { if (!reparenting) Leave(); }
 
     // ---- IEffectObjectClips -------------------------------------------------------------------------------------------
 

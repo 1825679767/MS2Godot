@@ -8,6 +8,7 @@ using Ms2.Formats.Pack;
 using Ms2.Formats.World;
 using Ms2.Net.Packets;
 using Ms2Godot.Net;
+using Ms2Godot.Ui;
 using Ms2Godot.World;
 
 namespace Ms2Godot.Tests;
@@ -306,5 +307,85 @@ public partial class RegionSkillPortBugsCheck : Node3D
         }
         await WaitFrames(3);
         Check(fx.GetChildCount() == baseB3, $"B3 100-cast leak: child count {fx.GetChildCount()} != {baseB3}");
+
+        // --- Review LOW 1: EffectObjectNode.MoveUnder must not destroy its EffectObject via _ExitTree ---
+        var eoModel = EffectObjectModel.Get(packs, builder, "11001560_M_Vision");
+        Check(eoModel != null, "LOW1: failed to load 11001560_M_Vision");
+        if (eoModel != null)
+        {
+            var eoWorld = new EffectObjectWorld();
+            var eoHost = new Node3D { Name = "EoHost", Position = new Vector3(5, 0, 7) };
+            AddChild(eoHost);
+            var eoPart = new EffectPart { Type = "nif", EffectObjectKfm = "11001560_M_Vision", Duration = 5f, NotForceStop = true, AttachToNode = true };
+            var eo = new EffectObjectNode(packs, builder, eoModel, eoPart, null, 5f, eoWorld);
+            eoHost.AddChild(eo);
+            eo.Step(0.016f);
+            var liveObj = eo.Object;
+            Check(liveObj != null && !liveObj.Freed && eoWorld.Find(liveObj.Id) == liveObj,
+                "LOW1: EffectObject was not created before MoveUnder");
+            if (liveObj != null)
+            {
+                eo.MoveUnder(fx);
+                Check(eo.GetParent() == fx, "LOW1: MoveUnder did not reparent EffectObjectNode under RegionSkills");
+                Check(!liveObj.Freed && eoWorld.Find(liveObj.Id) == liveObj,
+                    $"LOW1: MoveUnder destroyed EffectObject via _ExitTree (Freed={liveObj.Freed}, inWorld={eoWorld.Find(liveObj.Id) != null})");
+                eo.QueueFree();
+                await WaitFrames(2);
+                Check(liveObj.Freed && eoWorld.Find(liveObj.Id) == null,
+                    "LOW1: QueueFree after MoveUnder did not destroy EffectObject");
+            }
+            eoHost.QueueFree();
+            await WaitFrames(2);
+        }
+
+        // --- Review LOW 2: EffectInstance.Restart must restore static-alpha shader uniforms after a fade ---
+        int hPool = fx.Spawn(b1Attr.MotionEffect, new Xform(new Vec3(0, 0, 0), Xform.Identity.R, 1), true, 1, 1);
+        var poolList = FindEffects(fx);
+        Check(hPool != 0 && poolList.Count > 0, "LOW2: failed to spawn pooled test effect");
+        if (poolList.Count > 0)
+        {
+            var ei = poolList[0];
+            ei.Release = _ => { };   // pooled mode: stays alive instead of QueueFree on finish
+            ei._Process(0.016);
+            bool got0 = TryReadMaterialAlpha(ei, out float a0);
+            Check(got0 && a0 > 0f, $"LOW2: initial alpha missing ({a0})");
+            ei.StartFadeOut(fadeSec);
+            ei._Process(fadeSec * 0.5);
+            TryReadMaterialAlpha(ei, out float aMid);
+            Check(aMid > 0f && aMid < a0 * 0.75f, $"LOW2: mid fade alpha {aMid} did not drop from {a0}");
+            ei._Process(fadeSec * 0.6);
+            Check(ei.Finished, "LOW2: pooled EffectInstance did not finish fade");
+            ei.Restart(0f);
+            TryReadMaterialAlpha(ei, out float aAfter);
+            Check(Mathf.IsEqualApprox(aAfter, a0, 1e-3f),
+                $"LOW2: Restart did not restore static material alpha (got {aAfter}, expected {a0}, was {aMid})");
+            ei.Release = null;
+            ei.QueueFree();
+            await WaitFrames(2);
+        }
+
+        // --- Review LOW 3: WindowEffects.Play must propagate OffFadeOut onto spawned EffectInstance ---
+        if (effects.Get(offFadeXml) != null)
+        {
+            var we = new WindowEffects(packs, builder.Spec);
+            AddChild(we);
+            var weActor = new Node3D { Name = "WeActor" };
+            weActor.SetMeta(EffectAttach.PlainNodeMeta, true);
+            AddChild(weActor);
+            int hw = we.SpawnOn(offFadeXml, weActor, 1);
+            Check(hw != 0, "LOW3: WindowEffects.SpawnOn failed for offFadeOut xml");
+            var weFx = FindEffects(we).Concat(FindEffects(weActor)).FirstOrDefault();
+            Check(weFx != null, "LOW3: no EffectInstance found for WindowEffects offFadeOut spawn");
+            if (weFx != null)
+            {
+                Check(weFx.OffFadeOut, "LOW3: WindowEffects.Play did not propagate OffFadeOut=true");
+                we.FadeOut(hw, fadeSec);
+                Check(!weFx.IsFading && weFx.FadeScale == 1f,
+                    $"LOW3: WindowEffects.FadeOut started fade despite offFadeOut=1 (IsFading={weFx.IsFading}, FadeScale={weFx.FadeScale})");
+            }
+            we.QueueFree();
+            weActor.QueueFree();
+            await WaitFrames(2);
+        }
     }
 }

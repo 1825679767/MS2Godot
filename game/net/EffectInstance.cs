@@ -1260,6 +1260,7 @@ void fragment() {
     public void Restart(float delay)
     {
         if (lodCulled != null) { Array.Clear(lodCulled); lodLevel = 0; ApplyLod(); }   // a new CNifEffect: the walk runs afresh
+        bool wasFading = fade.Active;
         t = 0; Finished = false; Delay = delay; ParticlesEmitted = 0; haveZg = false;
         fade.Reset();
         bird?.Reset();
@@ -1270,7 +1271,25 @@ void fragment() {
         {
             ps.Count = 0; Array.Clear(ps.Accum); ps.HasBox = false; ps.HaveSys = false; ps.LastScaled = double.NegativeInfinity; ps.HasKey = false; ps.HasCopyKey = false;
         }
+        if (wasFading)
+        {
+            foreach (var ms in meshes) RestoreAlpha(ms);
+            foreach (var ps in systems)
+            {
+                if (ps.Shading != null) RestoreAlpha(ps.Shading);
+                if (ps.Clones != null)
+                    foreach (var cl in ps.Clones)
+                        if (cl != null) foreach (var ms in cl.Meshes) RestoreAlpha(ms);
+            }
+        }
         Advance(0);
+    }
+
+    static void RestoreAlpha(MeshState ms)
+    {
+        if (ms.Ho != null) { HoShade(ms, 0, false, true, 1f); return; }
+        float a = (float)ms.Def.Opacity(0, false);
+        if (a != ms.LastAlpha) { ms.Mat.SetShaderParameter(FxParam.Alpha, ms.LastAlpha = a); ms.Glow?.SetShaderParameter(FxParam.Alpha, a); }
     }
 
     /// <summary>A mesh's drawn state: its material with the shader parameters at time 0 and its MeshInstance3D (not yet in the
