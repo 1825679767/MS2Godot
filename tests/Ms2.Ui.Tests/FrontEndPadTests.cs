@@ -194,4 +194,84 @@ public class FrontEndPadTests
         Assert.That(sum, Is.Not.EqualTo(0));
         Assert.That(bytes, Is.EqualTo(0), "FrontEndPad.Tick must allocate 0 B/frame");
     }
+
+    [Test]
+    public void MergePressedButtonsPreservesLatchedRisingEdge()
+    {
+        var pad = new PadInput();
+        uint down = Bits(GamePadKeys.DpadDown);
+
+        // Button pressed and released before first poll frame: Update sees 0 held, MergePressedButtons supplies rising edge
+        pad.Update(true, 0, 0, 0, 0, 0);
+        pad.MergePressedButtons(down);
+        Assert.That(pad.Present, Is.True);
+        Assert.That(pad.IsKeyDown(GamePadKeys.DpadDown), Is.True);
+        Assert.That(pad.WasKeyPressed(GamePadKeys.DpadDown), Is.True, "latched press must produce rising edge on first tick");
+
+        // Next frame with button up releases cleanly
+        pad.Update(true, 0, 0, 0, 0, 0);
+        Assert.That(pad.IsKeyDown(GamePadKeys.DpadDown), Is.False);
+        Assert.That(pad.WasKeyPressed(GamePadKeys.DpadDown), Is.False);
+
+        // Button still held on first poll frame: merging is idempotent (single rising edge, no double-press)
+        var pad2 = new PadInput();
+        pad2.Update(true, down, 0, 0, 0, 0);
+        pad2.MergePressedButtons(down);
+        Assert.That(pad2.WasKeyPressed(GamePadKeys.DpadDown), Is.True);
+        pad2.Update(true, down, 0, 0, 0, 0);
+        Assert.That(pad2.WasKeyPressed(GamePadKeys.DpadDown), Is.False);
+    }
+
+    [Test]
+    public void FrontEndPadLayerIsAttachedLazilyAcrossFlowHudAndFrontEndScenes()
+    {
+        var dir = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir.FullName, "MS2Godot.sln"))) dir = dir.Parent;
+        Assert.That(dir, Is.Not.Null, "MS2Godot.sln not found");
+        string root = dir!.FullName;
+
+        string flow = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game", "flow", "GameFlow.cs"));
+        Assert.That(flow, Does.Not.Contain("FrontEndPadLayer.Ensure("),
+            "GameFlow must not eagerly create FrontEndPadLayer before a pad is connected or used");
+
+        string hud = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game", "ui", "HudScene.cs"));
+        Assert.That(hud, Does.Contain("if (Ms2Godot.Movement.PadPoll.Enabled || Ms2Godot.Movement.PadPoll.HasConnectedPad)"),
+            "HudScene must gate FrontEndPadLayer.Ensure on pad enabled or connected");
+        Assert.That(hud, Does.Contain("if (connected) FrontEndPadLayer.Ensure(this);"),
+            "HudScene.OnJoyConnection must lazily create FrontEndPadLayer on pad connect");
+        Assert.That(hud, Does.Contain("if (!FrontEndPadLayer.InTree && FrontEndPadLayer.Instance == null)"),
+            "HudScene._Input must guard Ensure with InTree/Instance check to avoid per-event IsInstanceValid interop");
+
+        string watch = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game", "ui", "FrontEndPadWatch.cs"));
+        Assert.That(watch, Does.Contain("Input.JoyConnectionChanged -= OnJoyConnection"),
+            "FrontEndPadWatch must unhook JoyConnectionChanged");
+        Assert.That(watch, Does.Contain("GameOptions.GamepadEnabledChanged += OnGamepadEnabled"),
+            "FrontEndPadWatch must hook GamepadEnabledChanged on front-end scenes");
+        Assert.That(watch, Does.Contain("GameOptions.GamepadEnabledChanged -= OnGamepadEnabled"),
+            "FrontEndPadWatch must unhook GamepadEnabledChanged");
+        Assert.That(watch, Does.Contain("scene.TreeExiting += OnWatchedSceneExiting"),
+            "FrontEndPadWatch must unhook on watched scene exit");
+        Assert.That(watch, Does.Contain("if (FrontEndPadLayer.InTree) return;"),
+            "FrontEndPadWatch.OnInput must guard on InTree so presses during pending CallDeferred are still latched");
+
+        string layer = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "game", "ui", "FrontEndPadLayer.cs"));
+        Assert.That(layer, Does.Contain("root.TreeExiting += OnRootExiting"),
+            "FrontEndPadLayer.Ensure must clean up on root.TreeExiting if quit occurs while CallDeferred is pending");
+        Assert.That(layer, Does.Contain("MergePressedButtons(pendingFirstButtons)"),
+            "FrontEndPadLayer._Process must merge latched first-frame button presses");
+
+        foreach (string rel in new[]
+        {
+            System.IO.Path.Combine("game", "ui", "LauncherScene.cs"),
+            System.IO.Path.Combine("game", "ui", "LoginScene.cs"),
+            System.IO.Path.Combine("game", "ui", "CharacterListScene.cs"),
+            System.IO.Path.Combine("game", "ui", "create", "CharacterCreateScene.cs"),
+        })
+        {
+            string src = System.IO.File.ReadAllText(System.IO.Path.Combine(root, rel));
+            Assert.That(src, Does.Not.Contain("FrontEndPadLayer.Ensure("), $"{rel} must use FrontEndPadWatch instead of eager Ensure");
+            Assert.That(src, Does.Contain("FrontEndPadWatch.Attach(this)"), $"{rel} must attach FrontEndPadWatch");
+            Assert.That(src, Does.Contain("FrontEndPadWatch.OnInput(this, e)"), $"{rel} must forward _Input to FrontEndPadWatch");
+        }
+    }
 }

@@ -20,6 +20,8 @@ public partial class FrontEndPadLayer : Node
     const int PadCursorKind = 10;   // ToggleCursorMode @0x140d8bd00
 
     static FrontEndPadLayer instance;
+    static bool queued;
+    static Window queuedRoot;
     static readonly bool Headless = DisplayServer.GetName() == "headless";
     static readonly bool HasVirtualKeyboard = DisplayServer.HasFeature(DisplayServer.Feature.VirtualKeyboard);
 
@@ -28,6 +30,7 @@ public partial class FrontEndPadLayer : Node
     bool padSeen;
     bool activeInFrontEnd;
     bool cursorShown;
+    uint pendingFirstButtons;
     As3View oskView;
     Control oskControl;
     Func<PadVirtualKeyboard.Target> readOskTarget;
@@ -51,18 +54,54 @@ public partial class FrontEndPadLayer : Node
     /// <summary>The live front-end pad host instance, or null before ensured.</summary>
     public static FrontEndPadLayer Instance => instance;
 
+    /// <summary>True while the front-end pad host is in the scene tree (0 interop fast-path check for input hooks).</summary>
+    internal static bool InTree { get; private set; }
+
+    static void DetachRootExit()
+    {
+        if (queuedRoot != null && IsInstanceValid(queuedRoot))
+            queuedRoot.TreeExiting -= OnRootExiting;
+        queuedRoot = null;
+    }
+
+    static void OnRootExiting()
+    {
+        DetachRootExit();
+        if (!queued || instance == null || !IsInstanceValid(instance) || instance.IsInsideTree()) return;
+        queued = false;
+        InTree = false;
+        var layer = instance;
+        instance = null;
+        layer.Free();
+    }
+
     /// <summary>Ensures the persistent front-end pad host exists under the scene tree root.</summary>
     public static FrontEndPadLayer Ensure(Node any)
     {
         if (instance != null && IsInstanceValid(instance)) return instance;
-        if (any?.GetTree()?.Root is not { } root) return null;
+        if (any?.GetTree()?.Root is not { } root || !root.IsInsideTree()) return null;
         instance = new FrontEndPadLayer { Name = "FrontEndPadLayer", ProcessMode = ProcessModeEnum.Always };
+        queued = true;
+        DetachRootExit();
+        queuedRoot = root;
+        root.TreeExiting += OnRootExiting;
         root.CallDeferred(Node.MethodName.AddChild, instance);
         return instance;
     }
 
+    public override void _EnterTree()
+    {
+        InTree = true;
+        queued = false;
+        DetachRootExit();
+    }
+
     public override void _ExitTree()
     {
+        InTree = false;
+        queued = false;
+        DetachRootExit();
+        pendingFirstButtons = 0;
         osk.Sync(false, null, readOskTarget);
         oskView = null;
         oskControl = null;
@@ -75,7 +114,15 @@ public partial class FrontEndPadLayer : Node
     {
         if (e is InputEventJoypadButton { Device: 0 } jb)
         {
-            if (jb.Pressed) ActivateOnPadInput();
+            if (jb.Pressed)
+            {
+                ActivateOnPadInput();
+                if (IsFrontEndScene(GetTree().CurrentScene))
+                {
+                    int key = GamePadKeys.KeyOfButton((int)jb.ButtonIndex, PadPoll.Kind);
+                    if (key > 0) pendingFirstButtons |= PadInput.ButtonBit(key);
+                }
+            }
             ConsumeOnLauncher();
         }
         else if (e is InputEventJoypadMotion { Device: 0 } jm)
@@ -83,8 +130,49 @@ public partial class FrontEndPadLayer : Node
             bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
                 ? GamePadKeys.AnalogDown(jm.AxisValue)
                 : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
-            if (active) ActivateOnPadInput();
+            if (active)
+            {
+                ActivateOnPadInput();
+                if (IsFrontEndScene(GetTree().CurrentScene))
+                {
+                    if (jm.Axis == JoyAxis.TriggerLeft) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.L2);
+                    else if (jm.Axis == JoyAxis.TriggerRight) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.R2);
+                }
+            }
             ConsumeOnLauncher();
+        }
+    }
+
+    static bool IsFrontEndScene(Node scene) =>
+        scene is LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene;
+
+    /// <summary>Handles an active joypad event arriving while this node's deferred add to the scene tree is still
+    /// pending: marks pad active, latches button bits for the first <see cref="_Process"/> tick so same-frame taps are
+    /// not dropped, and consumes the event on <see cref="LauncherScene"/>.</summary>
+    internal void HandleFirstInput(Node scene, InputEvent e)
+    {
+        if (e is InputEventJoypadButton { Device: 0 } jb)
+        {
+            if (jb.Pressed)
+            {
+                ActivateOnPadInput();
+                int key = GamePadKeys.KeyOfButton((int)jb.ButtonIndex, PadPoll.Kind);
+                if (key > 0) pendingFirstButtons |= PadInput.ButtonBit(key);
+            }
+            if (scene is LauncherScene && scene.GetViewport() is { } vp) vp.SetInputAsHandled();
+        }
+        else if (e is InputEventJoypadMotion { Device: 0 } jm)
+        {
+            bool active = jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight
+                ? GamePadKeys.AnalogDown(jm.AxisValue)
+                : MathF.Abs(jm.AxisValue) >= PadInput.DeadZone;
+            if (active)
+            {
+                ActivateOnPadInput();
+                if (jm.Axis == JoyAxis.TriggerLeft) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.L2);
+                else if (jm.Axis == JoyAxis.TriggerRight) pendingFirstButtons |= PadInput.ButtonBit(GamePadKeys.R2);
+            }
+            if (scene is LauncherScene && scene.GetViewport() is { } vp) vp.SetInputAsHandled();
         }
     }
 
@@ -111,16 +199,18 @@ public partial class FrontEndPadLayer : Node
         var scene = GetTree().CurrentScene;
         if (scene is HudScene)
         {
+            pendingFirstButtons = 0;
             if (activeInFrontEnd) LeaveFrontEnd();
             SyncVirtualKeyboard(PadPoll.Enabled && PadInput.Shared.Present);
             return;
         }
-        bool isFrontEnd = scene is LauncherScene or LoginScene or CharacterListScene or CharacterCreateScene;
+        bool isFrontEnd = IsFrontEndScene(scene);
         bool loadingCoverUp = Ms2.Ui.FieldMoveCover.Up;
         bool loadingOrGame = Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.LoadingSceneId
             || Flow.GameFlow.CurrentSceneId == Ms2.Ui.Hud.QuitFlow.GameSceneId;
         if (FrontEndPad.ShouldLeaveFrontEnd(activeInFrontEnd, isFrontEnd, scene == null, loadingCoverUp, loadingOrGame))
         {
+            pendingFirstButtons = 0;
             LeaveFrontEnd();
             if (osk.Shown) SyncVirtualKeyboard(false);
             return;
@@ -130,14 +220,24 @@ public partial class FrontEndPadLayer : Node
         // or the loading-cover frames while CharacterListScene is still current.
         if (!FrontEndPad.ShouldPollFrontEnd(isFrontEnd, loadingCoverUp, loadingOrGame))
         {
+            pendingFirstButtons = 0;
             if (activeInFrontEnd) ReleaseHeldClicks();
             if (osk.Shown) SyncVirtualKeyboard(false);
             return;
         }
 
-        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown) return;
+        if (!PadPoll.Enabled && !padSeen && !cursorShown && !frontEnd.HasHeldClick && !osk.Shown)
+        {
+            pendingFirstButtons = 0;
+            return;
+        }
 
         var pad = PadPoll.Poll(null, forcePoll: true);
+        if (pendingFirstButtons != 0)
+        {
+            pad.MergePressedButtons(pendingFirstButtons);
+            pendingFirstButtons = 0;
+        }
         activeInFrontEnd = true;
 
         var gp = GameOptions.GamePad;

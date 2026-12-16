@@ -66,7 +66,7 @@ public partial class LoginScene : Control
         Controller.Connect += () => GameOptions.RememberLoginByLocaleName(Controller.LocaleName);
         model = new UiModel(GameTables.Shared(assets.Packs, assets.Language));
         AddScene();
-        FrontEndPadLayer.Ensure(this);
+        FrontEndPadWatch.Attach(this);
         // the client sizes every movie to the back buffer: on a window resize the backdrop runs onResize
         // (GFxMovieBackground::vfunc_16) and the open dialogs align again (UIDialog::vfunc_43 -> alignment)
         GetViewport().SizeChanged += QueueRelayout;
@@ -291,6 +291,7 @@ public partial class LoginScene : Control
     /// </summary>
     public override void _Input(InputEvent e)
     {
+        FrontEndPadWatch.OnInput(this, e);
         var vp = GetViewport();   // taken before the dispatches, which can change the scene
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } && Scene.EscapePressed())
         {

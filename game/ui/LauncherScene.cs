@@ -71,9 +71,11 @@ public partial class LauncherScene : Control
         Build();
         RebuildRows();
         single.GrabFocus();
-        FrontEndPadLayer.Ensure(this);
+        FrontEndPadWatch.Attach(this);
         if (shotDir != null) { DirAccess.MakeDirRecursiveAbsolute(shotDir); _ = ShotScript(); }
     }
+
+    public override void _Input(InputEvent e) => FrontEndPadWatch.OnInput(this, e);
 
     // ---- layout ------------------------------------------------------------------------------------------------------
 

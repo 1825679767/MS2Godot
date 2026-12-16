@@ -81,6 +81,15 @@ public sealed class PadInput
         lh = leftH; lv = leftV; rh = rightH; rv = rightV;
     }
 
+    /// <summary>Merges button bits latched before the first poll frame into the current frame's button mask so a press
+    /// that arrived and released while the front-end pad host's deferred add was pending is not dropped.</summary>
+    public void MergePressedButtons(uint bits)
+    {
+        if (bits == 0) return;
+        Present = true;
+        buttons |= bits;
+    }
+
     /// <summary>
     /// No pad (SetGamePadEnabled(false) clears m_spGamePad): every key up, no edges, the cursor mode off. A click the cursor mode
     /// still holds is left for its up (<see cref="TakeClickRelease"/>), so the control that got the down gets its up. A pulled pad
