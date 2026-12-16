@@ -2469,4 +2469,114 @@ public class ShopTests
         Assert.That(shown[0].Msg, Does.Contain(expectedItemName));
         Assert.That(shown[0].Msg, Does.Contain("Hero"));
     }
+
+    [Test]
+    [GameData]
+    public void PreviewProductInitialisesPaletteColorsBeforeOpenPreview()
+    {
+        // UIShopDialog::PreviewNormalItem (@0x141afeb80, uishopdialog.cpp:2592) and PreviewMeratItem (@0x141afece0, :2610)
+        // call CItemExtraData::InitColorsFromPalette before ItemPreviewMgr::OpenPreview(item, 1).
+        var packs = Packs();
+        var model = NewModel();
+        var models = model.Tables.ItemModels;
+        var palettes = model.Tables.ColorPalettes;
+
+        ItemData fixedItem = null, randomItem = null, plainItem = null;
+        foreach (int id in ItemFunctionSweepTests.ItemIds(packs))
+        {
+            var d = model.Tables.Items.Get(id);
+            if (d == null || !d.IsEquip) continue;
+            var m = models.ForItem(d);
+            if (m != null && m.Palette != 0 && palettes.Rows(m.Palette).Count >= 3)
+            {
+                if (fixedItem == null && m.DefaultColor(0) is >= 0 and int idx && idx < palettes.Rows(m.Palette).Count)
+                    fixedItem = d;
+                else if (randomItem == null && m.DefaultColor(0) == -1)
+                    randomItem = d;
+            }
+            else if (plainItem == null && (m == null || m.Palette == 0))
+            {
+                plainItem = d;
+            }
+            if (fixedItem != null && randomItem != null && plainItem != null) break;
+        }
+        Assert.That(fixedItem, Is.Not.Null, "fixed-palette equip exists in game data");
+        Assert.That(randomItem, Is.Not.Null, "random-palette equip exists in game data");
+        Assert.That(plainItem, Is.Not.Null, "uncoloured equip exists in game data");
+
+        var previewed = new List<Item>();
+        bool hudOn = false;
+        var c = new ShopController
+        {
+            Categories = new ShopCategoryTable(packs),
+            Npcs = new Ms2.Formats.World.NpcTable(packs),
+            PreviewItem = previewed.Add,
+            IsPreviewHudOn = () => hudOn,
+        };
+        var (rt, p) = src.Open(c.Movie, r => r.Budget = 20_000_000);
+        p.Translate = k => k.TrimStart('$');
+        var h = new UiHost(p, c, model);
+        var hdr = Header();
+        hdr.ProductCount = 3;
+        c.ReadShopInfo(hdr);
+        Assert.That(h.Load(), Is.True, "load: " + string.Join("; ", rt.Errors));
+        c.ReadProducts(new[]
+        {
+            new ShopProduct { Serial = 10, ItemId = fixedItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+            new ShopProduct { Serial = 11, ItemId = randomItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+            new ShopProduct { Serial = 12, ItemId = plainItem.Id, Rarity = 1, Price = 100, OriginalPrice = 100, Count = 1, Categories = "CL" },
+        });
+
+        static Rgba Argb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+        static EquipColor ToEquip(ColorPaletteTable.Color c) => new(Argb(c.Ch0), Argb(c.Ch1), Argb(c.Ch2), c.ColorSN, c.PaletteId);
+
+        // 1) Fixed-palette normal item: InitColorsFromPalette sets exact default row before OpenPreview.
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 10), ("productType", 0)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(1));
+        var fm = models.ForItem(fixedItem);
+        var fc = palettes.Rows(fm.Palette)[fm.DefaultColor(0)];
+        Assert.That(previewed[0].Record, Is.Not.Null, "fixed-palette preview item gets a record with its colour");
+        Assert.That(previewed[0].Record.Color, Is.EqualTo(ToEquip(fc)));
+
+        // 2) Random-palette normal item (defaultColorIndex == -1): picks a palette row via GetPaletteColorOrRandom.
+        var rm = models.ForItem(randomItem);
+        var validRandom = palettes.Rows(rm.Palette).Select(ToEquip).ToHashSet();
+        var seen = new HashSet<EquipColor>();
+        for (int i = 0; i < 24; i++)
+        {
+            Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 11), ("productType", 0)) }), Is.True);
+            var got = previewed[^1];
+            Assert.That(got.Record, Is.Not.Null, "random-palette preview item gets a record with its picked colour");
+            Assert.That(validRandom, Does.Contain(got.Record.Color), "picked colour comes from the item's palette");
+            seen.Add(got.Record.Color);
+        }
+        Assert.That(seen.Count, Is.GreaterThan(1), "re-previewing a defaultColorIndex -1 item re-rolls from the palette");
+
+        // 3) No-palette normal item: Record stays null.
+        int beforePlain = previewed.Count;
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 12), ("productType", 0)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(beforePlain + 1));
+        Assert.That(previewed[^1].Record, Is.Null, "item without a palette stays uncoloured");
+
+        // 4) Star/merat product (PreviewMeratItem, uishopdialog.cpp:2610): previews only when IsPreviewHudOn and initialises palette colours.
+        c.ReadMeratStart(1);
+        c.ReadMeratItems(new[]
+        {
+            new ShopMeratItem
+            {
+                DisplayOrder = 0,
+                Product = new PremiumProduct { Id = 8801, Type = 1, ItemId = randomItem.Id, Grade = 2, Currency = 1, Price = 500, SalePrice = 500 },
+            },
+        });
+        hudOn = false;
+        previewed.Clear();
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 8801), ("productType", 1)) }), Is.True);
+        Assert.That(previewed, Is.Empty, "PreviewMeratItem requires IsPreviewHudOn()");
+
+        hudOn = true;
+        Assert.That(c.OnCallback("onUsePreview", new object[] { h.Obj(("serialID", 8801), ("productType", 1)) }), Is.True);
+        Assert.That(previewed, Has.Count.EqualTo(1));
+        Assert.That(previewed[0].Record, Is.Not.Null);
+        Assert.That(validRandom, Does.Contain(previewed[0].Record.Color));
+    }
 }

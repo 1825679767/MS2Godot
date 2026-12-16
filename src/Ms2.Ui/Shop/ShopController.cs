@@ -1785,18 +1785,52 @@ public sealed partial class ShopController : UiController, Hud.IMessageBoxListen
         else if (p.ProductKind == 2) LinkPlainItem?.Invoke(p.Item.ItemId, p.Item.Rarity);
     }
 
-    /// <summary>PreviewProduct (@0x141afee80, uishopdialog.cpp:2630) / PreviewNormalItem (:2592).</summary>
+    /// <summary>CItemExtraData::InitColorsFromPalette (@0x140599ab0, itemextradata.cpp:299-309) /
+    /// CItemDataTable::GetPaletteColorOrRandom (@0x140558b90, itemdatatable.cpp:830-843): initialises slot 0 of
+    /// <paramref name="item"/>'s equip colour from its model's colour palette (or a random row when defaultColorIndex is -1
+    /// or past the palette). Does nothing when the item has no palette or no palette rows.</summary>
+    public static bool InitColorsFromPalette(Item item, GameTables tables, Func<int, int> nextRandom = null)
+    {
+        if (item?.Data == null || tables == null) return false;
+        var head = tables.ItemModels.ForItem(item.Data);
+        if (head == null || head.Palette == 0 || head.DefaultColors.Count == 0) return false;
+        var rows = tables.ColorPalettes.Rows(head.Palette);
+        if (rows.Count == 0) return false;
+        int idx = head.DefaultColor(0);
+        int sel = idx >= 0 && idx < rows.Count
+            ? idx
+            : (nextRandom != null ? nextRandom(rows.Count) : Random.Shared.Next(rows.Count));
+        if ((uint)sel >= (uint)rows.Count) sel = 0;
+        var c = rows[sel];
+        item.Record ??= new EquipItem { Id = item.ItemId, Uid = item.Uid, Rarity = item.Rarity, Amount = (int)Math.Max(1u, item.Count) };
+        item.Record.Color = new EquipColor(FromArgb(c.Ch0), FromArgb(c.Ch1), FromArgb(c.Ch2), c.ColorSN, c.PaletteId);
+        return true;
+    }
+
+    static Rgba FromArgb(uint v) => new((byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24));
+
+    /// <summary>PreviewProduct (@0x141afee80, uishopdialog.cpp:2630) / PreviewNormalItem (@0x141afeb80, :2592) /
+    /// PreviewMeratItem (@0x141afece0, :2610): initialises palette colours before ItemPreviewMgr::OpenPreview(item, 1).</summary>
     void PreviewProduct(int serial, int productType, bool force)
     {
-        if (productType == 1) { Request?.Invoke("previewMerat", new object[] { serial }); return; }
+        if (productType == 1)
+        {
+            if (FindMeratItem(serial) is not { Product: { } prem } m) return;
+            var preview = m.Preview ??= Item.Create(Model.Tables.Items, prem.ItemId, prem.Grade);
+            if (preview != null && IsPreviewHudOn())
+            {
+                InitColorsFromPalette(preview, Model?.Tables);
+                PreviewItem?.Invoke(preview);
+            }
+            return;
+        }
         var p = FindCurrentProduct(serial);
         if (p?.Item == null) return;
-        // PreviewItem is set by the HUD (HudScene.Shop.cs: ItemPreviewMgr::OpenPreview); IsPreviewHudOn stays unset there, so
-        // only force opens the window and the HUD-preview redirects never fire.
-        // STILL-OPEN: PreviewNormalItem (uishopdialog.cpp:2592) first calls InitColorsFromPalette (CItemExtraData) on the item's
-        // proxy before OpenPreview; the item's palette colours are not initialised here (only the makeup decal takes the palette
-        // default for an item with no uid, EquipApplier.ApplySkinDecal).
-        if (IsPreviewHudOn() || force) PreviewItem?.Invoke(p.Item);
+        if (IsPreviewHudOn() || force)
+        {
+            InitColorsFromPalette(p.Item, Model?.Tables);
+            PreviewItem?.Invoke(p.Item);
+        }
     }
 
     /// <summary>CanPreviewItem (@0x141b03f70, uishopdialog.cpp:3434): a local player, the item's gender allowed, then
