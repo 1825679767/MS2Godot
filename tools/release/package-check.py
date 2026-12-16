@@ -102,7 +102,11 @@ CROSSGEN2 = {
 PCK = ["project.binary", ".godot/global_script_class_cache.cfg", ".godot/uid_cache.bin",
        ".godot/exported/*/export-*.scn", ".godot/exported/*/export-*.res",
        "*.tscn.remap", "*.tres.remap", "*.cs", "*.uid", "*.gdshader", "*.gdshaderinc", "*.gdshader.remap",
-       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "default_bus_layout.tres"]
+       "*.gdshaderinc.remap", "*.tres", "*.res", "*.scn", "icon.svg", "default_bus_layout.tres",
+       "fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"]
+
+# Open-source fonts shipped by us (OFL 1.1, licence next to the font); allowed inside MS2Godot.pck even though .ttf is in GAME_EXT
+SHIPPED_FONTS = {"fonts/FiraSans-Regular.ttf", "fonts/OFL.txt"}
 
 # test and probe scenes: the export presets leave them out (exclude_filter), and a pack holding one fails here
 DEV_SCENES = ["tests/*", "audio_probe.tscn*", "net/Replay.tscn*", "ui/as3view.tscn*", "ui/viewer.tscn*", "ui/loadingshot.tscn*",
@@ -398,7 +402,7 @@ def check_pck(e, tracked):
     for name, off, size in files:
         head = data[off:off + min(size, 64)]
         where = f"{e.path}:{name}"
-        why = game_like(name, head)
+        why = None if name in SHIPPED_FONTS else game_like(name, head)
         if why:
             bad.append(f"{where}: {why}")
         elif match(name, DEV_SCENES):

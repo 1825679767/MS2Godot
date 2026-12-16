@@ -28,6 +28,8 @@ public partial class As3View : Node2D
     HashSet<AsDisplayObject> masks = noMasks;                 // their mask objects (not drawn)
     Transform2D viewXf;
     bool full = true;
+    int fontRev = Settings.UiFontRevision;                    // Settings.UiFontRevision at the last sync
+    bool fontChangedPass;                                     // true during the single sync pass after UiFontRevision bumps
     long marksSeen = -1;                                      // Player.RT.DisplayMarks after the last sync
     int gen;
     double frameTime, caretTime;
@@ -170,7 +172,10 @@ public partial class As3View : Node2D
         gen++;
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var gx = IsInsideTree() ? GetGlobalTransform() : Transform;
-        bool deep = full || gx.X != viewXf.X || gx.Y != viewXf.Y;
+        int rev = Settings.UiFontRevision;
+        fontChangedPass = rev != fontRev;
+        if (fontChangedPass) fontRev = rev;
+        bool deep = full || fontChangedPass || gx.X != viewXf.X || gx.Y != viewXf.Y;
         full = false; viewXf = gx;
         if (deep) moves++;
         // a script mask's polygons are mapped through the mask's and the masked object's ancestors, which mark neither
@@ -197,6 +202,7 @@ public partial class As3View : Node2D
         // a parked holder whose object stopped waiting (removed under the hidden container, whose marks stop below the
         // stage) is freed on the first sync after any mark in this movie, not only on one that marks the stage
         else if (parked.Count > 0 && Player.RT.DisplayMarks != marksSeen) Sweep();
+        fontChangedPass = false;
         marksSeen = Player.RT.DisplayMarks;
         SyncMs += System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
         var focus = Player.Focus as AsTextField;
@@ -748,6 +754,8 @@ public partial class As3View : Node2D
         // the key and the node are picked by the same cases (ContentKey, MakeContent); the node is made only when the key
         // changed, so a frame with nothing new allocates nothing here
         object key = ContentKey(o, nine, e, out var sn);
+        // static timeline text nodes (AsStaticText) cache their font at build time: rebuild on the single sync after a font swap
+        if (fontChangedPass && o is AsStaticText && e.Content is TextNode) e.ContentKey = null;
         if (!Equals(key, e.ContentKey))
         {
             Checked(true, "content", e);
@@ -800,7 +808,7 @@ public partial class As3View : Node2D
             case AsShape sh when sh.GraphicsOrNull is { HasDrawing: true } g: return new GraphicsNode(g, BitmapFill);
             case AsShape or AsMorphShape when o.Symbol != null && o.Scope != null: return new ShapeNode(Scope(o.Scope), o.Symbol, sn);
             case AsTextField tf when (tf.Symbol?["text"] is JsonObject) && o.Scope != null: return new FieldText(tf, Scope(o.Scope), textPool);
-            case AsTextField tf: return new FieldNode(tf, assets);
+            case AsTextField tf: return new FieldNode(tf, assets, Player.Main.Key);
             case AsStaticText when (o.Symbol?["text"]) != null && o.Scope != null: return new TextNode(Scope(o.Scope), o.Symbol, 1, 1);
             case AsBitmap bm when bm.bitmapData?.Source is string url:
                 return ResolveImage(url) is { } t ? new Sprite2D { Texture = t, Centered = false, Scale = Fit(t, bm.bitmapData) } : null;
@@ -1724,12 +1732,13 @@ public partial class FieldNode : Node2D
 {
     readonly AsTextField tf;
     readonly UiAssets assets;
+    readonly string rootMovieKey;
     readonly TextClip clip = new();
     readonly Node2D face = new() { Name = "Face" };
 
-    public FieldNode(AsTextField tf, UiAssets assets)
+    public FieldNode(AsTextField tf, UiAssets assets, string rootMovieKey = null)
     {
-        this.tf = tf; this.assets = assets;
+        this.tf = tf; this.assets = assets; this.rootMovieKey = rootMovieKey;
         AddChild(clip);
         clip.Inner.AddChild(face);
         face.Draw += DrawFace;
@@ -1747,16 +1756,19 @@ public partial class FieldNode : Node2D
     {
         var font = assets.FontFor(tf.FontClass);
         var (lines, fit) = tf.Fitted();
+        var box = tf.Box;
         var gs = GetGlobalTransform().Scale;
         float screen = Math.Max(0.01f, Math.Abs(gs.Y));
-        float size = (float)(tf.FontSize * fit);
+        float textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(Settings.TextSize, (float)tf.FontSize,
+            (float)box.W, (float)box.H, assets.LineRatios(tf.FontClass).Height,
+            tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, rootMovieKey ?? tf.Scope?.Key, lines.Count);
+        float size = (float)(tf.FontSize * fit) * textScale;
         // Scaleform's glyph cache rasterizes at the ramp size of the screen size (SnapFontSizeToRamp) and draws that raster
         // scaled to the exact screen size, as TextNode does: px is the raster size, k the raster's scale to field units
         int px = (int)TextNode.RampSize(size * screen);
         float k = size / px;
         var col = tf.Format?.color is { } cv && !Rt.IsNullish(cv) ? Rt.ToUint32(cv) : 0u;
         var color = new Color(((col >> 16) & 255) / 255f, ((col >> 8) & 255) / 255f, (col & 255) / 255f);
-        var box = tf.Box;
         // lines advance by the line height plus the field's leading; the baseline is the font's ascent below the line top
         float lineH = (float)TextMeasure.LineHeight(tf.FontClass, size, tf.Leading);
         float ascent = assets.AscentRatio(tf.FontClass) * size;
@@ -1800,7 +1812,8 @@ public partial class FieldText : Node2D
 
     /// <summary>What the text node is built from, less its box.</summary>
     internal readonly record struct Look(object Font, object Size, object Color, object Align, object Leading, bool WordWrap, bool Multiline,
-        int Sx, int Sy, string Filters, string AntiAlias, string AutoSize, string Type, string AutoSizeMode, double MarginLeft, double MarginRight);
+        int Sx, int Sy, string Filters, string AntiAlias, string AutoSize, string Type, string AutoSizeMode, double MarginLeft, double MarginRight,
+        int FontRev, float TextScale);
 
     Look built;
     bool hasBuilt;
@@ -1808,6 +1821,10 @@ public partial class FieldText : Node2D
 
     /// <summary>The text node the field is drawn with, null until it is built.</summary>
     public TextNode Node => node;
+
+    /// <summary>Diagnostic summary of the field's box, flags and applied text scale (tests).</summary>
+    internal string DebugScaleInfo() =>
+        $"name='{tf.name}' box=({tf.Box.W:0.#}x{tf.Box.H:0.#}) ml={tf.multiline} ww={tf.wordWrap} auto={tf.autoSizeMode} type={tf.type} scale={built.TextScale:0.##} rev={built.FontRev}";
 
     /// <summary>The text node was built (a field made in a sync pass builds once it is in the tree).</summary>
     public bool Built => hasBuilt;
@@ -1826,14 +1843,20 @@ public partial class FieldText : Node2D
         if (!IsInsideTree()) return false;
         var gs = GetGlobalTransform().Scale;
         float sx = Math.Max(0.001f, Math.Abs(gs.X)), sy = Math.Max(0.001f, Math.Abs(gs.Y));
+        var box = tf.Box;
         var f = tf.Format;
         object N(object v) => v == null || Rt.IsNullish(v) ? null : v;
+        float baseSize = N(f?.size) is { } sv ? (float)Rt.ToNumber(sv) : UiBuilder.F(tf.Symbol?["text"]?["size"], 12);
+        string fontClass = N(f?.font) as string ?? (string)tf.Symbol?["text"]?["fontClass"];
+        int explicitLines = CountLines(tf.Text);
+        float textScale = Ms2.Ui.Accessibility.TextSizePolicy.ComputeScale(Settings.TextSize, baseSize,
+            (float)box.W, (float)box.H, scope.Assets.LineRatios(fontClass).Height,
+            tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", tf.name, scope.RootKey ?? tf.Scope?.Key, explicitLines);
         // what the node is built from; the box is not in it: a box that changed moves and resizes the node
         var key = new Look(N(f?.font), N(f?.size), N(f?.color), N(f?.align), N(f?.leading), tf.wordWrap, tf.multiline,
             (int)MathF.Round(sx * 1000), (int)MathF.Round(sy * 1000), FiltersKey(), tf.antiAliasType, tf.TextAutoSize,
-            tf.type, tf.autoSizeMode, tf.MarginLeft, tf.MarginRight);
+            tf.type, tf.autoSizeMode, tf.MarginLeft, tf.MarginRight, Settings.UiFontRevision, textScale);
         bool rebuilt = !hasBuilt || key != built;
-        var box = tf.Box;
         bool moved = false;
         // only the accumulated scale changed (a clip's timeline scales the field in or out): the node takes the new scale's
         // raster and keeps its text and layout (TextNode.Rescale)
@@ -1850,7 +1873,7 @@ public partial class FieldText : Node2D
             if (node != null && !Keep()) node.QueueFree();
             node = null;
             var def = Def(tf, key);
-            var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, (float)box.H);
+            var rect = new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, key.TextScale, fontClass));
             string drawHtml = Ms2.Ui.FieldTextSource.Html(tf);
             bool html = drawHtml != null;
             string source = html ? drawHtml : tf.Text;
@@ -1883,7 +1906,7 @@ public partial class FieldText : Node2D
         {
             // the script set the box: the client formats the text it holds in the new view rect, it does not parse it again
             builtBox = box;
-            node.Resize(new Rect2((float)box.X, (float)box.Y, (float)box.W, (float)box.H));
+            node.Resize(new Rect2((float)box.X, (float)box.Y, (float)box.W, ScaledRectHeight(box, baseSize, built.TextScale, fontClass)));
             moved = true;
         }
         // a scroll (TextField.scrollV, DocView::SetVScrollOffset) sets the first line the text is drawn from: it neither
@@ -1898,8 +1921,15 @@ public partial class FieldText : Node2D
                 else node.Text = tf.Text;
             }
             // TextFieldEx.setTextAutoSize(SHRINK / FIT): LineBuffer::Scale (sfr_render_04d.cpp:394) scales every line's offsets and
-            // sizes and every glyph from the text rect's origin, keeping the lines' breaks
-            float scale = tf.TextAutoSize is "shrink" or "fit" ? node.TextAutoSizeScale(tf.TextAutoSize) : 1;
+            // sizes and every glyph from the text rect's origin, keeping the lines' breaks. When global text size enlarges a
+            // single-line fixed-box field, shrink horizontally if needed (never below 1 / TextScale, i.e. never below 1.0x original
+            // size) so button and tab labels do not clip past their box.
+            bool nativeAuto = tf.TextAutoSize is "shrink" or "fit";
+            bool policyShrink = !nativeAuto && Ms2.Ui.Accessibility.TextSizePolicy.ShouldAutoShrink(
+                built.TextScale, tf.multiline, tf.wordWrap, tf.autoSizeMode != "none", tf.type == "input", node.NumLines);
+            string autoMode = nativeAuto ? tf.TextAutoSize : policyShrink ? "shrink" : null;
+            float scale = autoMode != null ? node.TextAutoSizeScale(autoMode) : 1;
+            if (policyShrink) scale = Math.Clamp(scale, 1f / built.TextScale, 1f);
             var origin = new Vector2((float)tf.Box.X + 2, (float)tf.Box.Y + 2);
             node.Scale = new Vector2(scale, scale);
             node.RecenterScaled(scale);
@@ -1916,6 +1946,32 @@ public partial class FieldText : Node2D
 
     /// <summary>How many fields took a new scale's raster without a new text node (tests).</summary>
     public static int Rescaled;
+
+    static int CountLines(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 1;
+        int n = 1;
+        for (int i = 0; i < text.Length; i++) if (text[i] == '\n' || text[i] == '\r') n++;
+        return n;
+    }
+
+    float ScaledRectHeight(RectD box, float baseSize, float textScale, string fontClass)
+    {
+        float rectH = (float)box.H;
+        // Wide wrapping multiline body fields (e.g. uitalkcinematic typingText at 980x35) are often sized by AS3 to their
+        // unscaled 1x textHeight; enlarging font size by S both scales line height by S and can wrap text onto ~S times as
+        // many lines (needing up to S*S height when the original box held only 1-2 lines).
+        if (textScale > 1.001f && tf.multiline && tf.wordWrap && tf.autoSizeMode == "none" && box.W > 200.0 && rectH > 0f)
+        {
+            float baseLine = MathF.Max(1f, baseSize * MathF.Max(1f, scope.Assets.LineRatios(fontClass).Height));
+            if (rectH < baseLine * 2.5f)
+            {
+                float scaledLine = baseLine * textScale;
+                rectH = MathF.Max(rectH * textScale * textScale, scaledLine * 2.4f + 4f);
+            }
+        }
+        return rectH;
+    }
 
     int shownLine;
     bool shownAtEnd;
@@ -1993,7 +2049,7 @@ public partial class FieldText : Node2D
 
     /// <summary>What a field's text definition is made from besides the layout's own definition.</summary>
     readonly record struct DefKey(object Font, object Size, object Color, object Align, object Leading, bool WordWrap, bool Multiline,
-        bool Readable, bool ReadOnly, bool AutoSize, double MarginLeft, double MarginRight);
+        bool Readable, bool ReadOnly, bool AutoSize, double MarginLeft, double MarginRight, float TextScale);
 
     // the text definitions made from each layout definition, by format. A hover builds a new tooltip and every field of it
     // again with the same formats; cloning and filling the definition per field was 24 MB of a 26 s hover sweep. The node
@@ -2011,13 +2067,19 @@ public partial class FieldText : Node2D
     {
         var src = tf.Symbol["text"];
         var key = new DefKey(look.Font, look.Size, look.Color, look.Align, look.Leading, look.WordWrap, look.Multiline,
-            tf.antiAliasType == "advanced", tf.type != "input", tf.autoSizeMode != "none", look.MarginLeft, look.MarginRight);
+            tf.antiAliasType == "advanced", tf.type != "input", tf.autoSizeMode != "none", look.MarginLeft, look.MarginRight, look.TextScale);
         var made = defs.GetOrCreateValue(src);
         if (made.TryGetValue(key, out var def)) return def;
         DefsMade++;
         def = (JsonObject)src.DeepClone();
         if (key.Font is string font) def["fontClass"] = font;
         if (key.Size is { } size) def["size"] = Rt.ToNumber(size);
+        if (key.TextScale > 1.001f)
+        {
+            double cur = def["size"] != null ? (double)def["size"] : 12.0;
+            def["size"] = cur * key.TextScale;
+            def["textScale"] = (double)key.TextScale;
+        }
         if (key.Color is { } c) def["color"] = $"#{Rt.ToUint32(c) & 0xffffff:x6}";
         if (key.Align is string align) def["align"] = align;
         if (key.Leading is { } l) def["leading"] = Rt.ToNumber(l);

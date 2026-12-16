@@ -323,6 +323,8 @@ public partial class TextNode : Node2D
     public JsonNode Def;
     /// <summary>The definition's FONT size (12 without one).</summary>
     readonly float defSize;
+    /// <summary>Global accessibility text scale applied to this field (1.0 when default).</summary>
+    readonly float textScale;
 
     public TextNode(UiScope scope, JsonObject sym, double sx, double sy, NineCtx nine = null)
         : this(scope, sym["text"], UiBuilder.Rc(sym["bounds"]), (string)sym["kind"], sx, sy, nine) { }
@@ -341,6 +343,7 @@ public partial class TextNode : Node2D
         AscentRatio = scope.Assets.AscentRatio((string)Def["fontClass"]);
         DescentRatio = lineRatios.Height - AscentRatio;
         float size = defSize = UiBuilder.F(Def["size"], 12);
+        textScale = UiBuilder.F(Def["textScale"], 1f);
         float asx = (float)sx, asy = (float)sy;
         // Scaleform's glyph cache rasterizes plain text (no readability AA) once at a ramp size and draws that raster scaled
         // to the screen size with linear filtering, unsnapped; the label does the same: font size = ramp, scale = screen / ramp
@@ -818,7 +821,7 @@ public partial class TextNode : Node2D
         string add = null;
         float fieldSize = FieldSize;
         bool continues = p != null && p.Continuable && multiline == htmlMultiline && html.Length >= htmlParsed.Length && html.StartsWith(htmlParsed, StringComparison.Ordinal);
-        if (!continues && Parsed.Find(html, multiline, fieldSize) is { } done)
+        if (!continues && Parsed.Find(html, multiline, fieldSize, textScale) is { } done)
         {
             // the same html was parsed before for a field of this size: its text and runs are taken as they were. Nothing
             // goes on from it (no parser kept): an html that goes on from this one is parsed whole.
@@ -845,7 +848,8 @@ public partial class TextNode : Node2D
         {
             var f = p.Formats[i];
             Color? color = f.Color is uint rgb ? Color.Color8((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : null;
-            var st = new GlyphStyle(color, f.Bold, f.Italic, f.Underline, f.Size) { Image = f.Image };
+            float? runSize = f.Size is int fsz ? fsz * textScale : null;
+            var st = new GlyphStyle(color, f.Bold, f.Italic, f.Underline, runSize) { Image = f.Image };
             if (st.IsPlain) continue;
             Ms2.Ui.SparseRuns.Set(ref runStyles, i, st, p.Formats.Length);   // a growth keeps this feed's earlier chars too
             if (st.Size is float z && z != fieldSize) HasSizedRuns = true;
@@ -855,7 +859,7 @@ public partial class TextNode : Node2D
         // the line break the last P's end makes is not a line of its own (AsTextField.SetHtml: not in the field's text, so not in numLines)
         labelText = p.Text(EndBreak(p, html));
         // a whole parse without images is kept for the next field given the same html (an image's box is the node's own)
-        if (!continues && images == null) { HtmlParses++; Parsed.Keep(html, multiline, fieldSize, new(labelText, runStyles, runCount, HasSizedRuns)); }
+        if (!continues && images == null) { HtmlParses++; Parsed.Keep(html, multiline, fieldSize, textScale, new(labelText, runStyles, runCount, HasSizedRuns)); }
         SyncWindow();
         Label.QueueRedraw();
     }
@@ -876,15 +880,15 @@ public partial class TextNode : Node2D
     public static class Parsed
     {
         const int Budget = 1 << 18;
-        static readonly Dictionary<(string Html, bool Multiline, float Size), ParsedHtml> kept = new();
+        static readonly Dictionary<(string Html, bool Multiline, float Size, float Scale), ParsedHtml> kept = new();
         static int chars;
 
-        public static ParsedHtml Find(string html, bool multiline, float size)
+        public static ParsedHtml Find(string html, bool multiline, float size, float scale = 1f)
         {
-            lock (kept) return kept.TryGetValue((html, multiline, size), out var p) ? p : null;
+            lock (kept) return kept.TryGetValue((html, multiline, size, scale), out var p) ? p : null;
         }
 
-        public static void Keep(string html, bool multiline, float size, ParsedHtml parsed)
+        public static void Keep(string html, bool multiline, float size, float scale, ParsedHtml parsed)
         {
             // a style run (about 32 bytes) counts as 16 chars, and the whole run array kept, not only the runs used
             int n = html.Length + parsed.Text.Length + (parsed.Runs?.Length ?? 0) * 16;
@@ -892,7 +896,7 @@ public partial class TextNode : Node2D
             lock (kept)
             {
                 if (chars + n > Budget) { kept.Clear(); chars = 0; }
-                if (kept.TryAdd((html, multiline, size), parsed)) chars += n;
+                if (kept.TryAdd((html, multiline, size, scale), parsed)) chars += n;
             }
         }
 
@@ -912,7 +916,8 @@ public partial class TextNode : Node2D
         {
             var f = whole.Formats[i];
             Color? color = f.Color is uint rgb ? Color.Color8((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb) : null;
-            var st = new GlyphStyle(color, f.Bold, f.Italic, f.Underline, f.Size) { Image = f.Image };
+            float? runSize = f.Size is int fsz ? fsz * textScale : null;
+            var st = new GlyphStyle(color, f.Bold, f.Italic, f.Underline, runSize) { Image = f.Image };
             var kept = runStyles != null && i < runStyles.Length ? runStyles[i] : default;
             if (st.IsPlain ? !kept.IsPlain : !kept.Equals(st)) return false;
         }

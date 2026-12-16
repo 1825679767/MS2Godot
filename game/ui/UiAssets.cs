@@ -43,12 +43,17 @@ public sealed class UiAssets
     // The fonts of a pack set, shared by all its UiAssets: each made one FontFile per class and readable size before, and
     // each FontFile held its own copy of the class's TTF. Now a class's TTF is copied into the engine once (Bases), and
     // every font of that class is a duplicate of it, which shares that copy. Main thread (the prefetch only builds bytes).
+    /// <summary>Path to the shipped OFL readable sans font (Fira Sans Regular, licence beside it in res://fonts/OFL.txt).</summary>
+    public const string ReadableFontPath = "res://fonts/FiraSans-Regular.ttf";
+
     sealed class FontSet
     {
         public readonly Dictionary<string, Font> Fonts = new();
         /// <summary>Per class: the FontFile that holds the TTF, never drawn with (null: not in gfxfontlib).</summary>
         public readonly Dictionary<string, FontFile> Bases = new();
         public SystemFont Fallback;
+        public FontFile ReadableBase;
+        public bool ReadableLoaded;
     }
     static readonly PackCache<FontSet> fontSets = new();
     FontSet fontSet;
@@ -68,8 +73,46 @@ public sealed class UiAssets
     /// </summary>
     /// <paramref name="oversampling"/> &gt; 0 rasterizes the glyphs at the font size times it and draws them back at the
     /// font size: a readable label of whole font size N draws from a raster of the exact quarter-pixel size.
+    /// <summary>The shipped OFL readable sans font (Fira Sans Regular) with the system CJK/Unicode fallback chain; null if
+    /// unavailable (falls back to <see cref="Fallback"/>).</summary>
+    FontFile ReadableBaseFont()
+    {
+        var set = Fonts;
+        if (set.ReadableLoaded) return set.ReadableBase;
+        set.ReadableLoaded = true;
+        try
+        {
+            if (Godot.FileAccess.FileExists(ReadableFontPath))
+            {
+                var bytes = Godot.FileAccess.GetFileAsBytes(ReadableFontPath);
+                if (bytes != null && bytes.Length > 0)
+                {
+                    var ff = new FontFile { Data = bytes, Antialiasing = TextServer.FontAntialiasing.Gray, Hinting = TextServer.Hinting.None, GenerateMipmaps = false };
+                    ff.Fallbacks = new Godot.Collections.Array<Font> { Fallback };   // perf-ok: loaded once per pack set
+                    set.ReadableBase = ff;
+                }
+            }
+        }
+        catch (Exception e) { GD.PushWarning($"readable font {ReadableFontPath}: {e.Message}"); }
+        return set.ReadableBase;
+    }
+
     public Font FontFor(string fontClass, bool readable, float oversampling = 0)
     {
+        if (Settings.ReadableFont)
+        {
+            var setR = Fonts;
+            string keyR = readable ? "#readableFont#h" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : "#readableFont";
+            if (setR.Fonts.TryGetValue(keyR, out var fr)) return fr;
+            Font resR = Fallback;
+            if (ReadableBaseFont() is { } rb)
+            {
+                var ff = (FontFile)rb.Duplicate();
+                if (readable) { ff.Hinting = TextServer.Hinting.Light; ff.Oversampling = oversampling; }
+                resR = ff;
+            }
+            return setR.Fonts[keyR] = resR;
+        }
         if (string.IsNullOrEmpty(fontClass)) return Fallback;
         var set = Fonts;
         string key = readable ? fontClass + "#readable" + oversampling.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : fontClass;

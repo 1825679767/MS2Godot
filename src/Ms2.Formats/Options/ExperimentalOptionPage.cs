@@ -93,6 +93,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Reads system notices aloud. Applies at once."),
             new Option("tts_chat", "m_ttsChat", "Read whispers and party chat",
                 "Reads whispers and party chat aloud. Applies at once."),
+            new Option("readable_font", "m_readableFont", "Readable UI font",
+                "Uses Fira Sans for UI text. Applies at once."),
         }),
     };
 
@@ -105,6 +107,8 @@ public sealed class ExperimentalOptionPage : OptionPage, IOwnOptionTab
                 "Voice for text-to-speech. Applies at once.", "auto"),
             new ChoiceOption("tts_rate", "m_ttsRate", "Speech rate",
                 "Speaking speed for text-to-speech. Applies at once.", "1.0"),
+            new ChoiceOption("text_size", "m_textSize", "UI text size",
+                "Scales UI text (100% to 150%). Applies at once.", "100"),
         }),
     };
 

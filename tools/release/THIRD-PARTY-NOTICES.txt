@@ -63,4 +63,8 @@ the third-party licences it lists; the installed folder holds both texts (LICENS
 Windows only: the Direct3D 12 Agility SDK runtime (D3D12Core.dll, d3d12SDKLayers.dll), redistributed under the
 Microsoft DirectX Agility SDK licence: https://www.nuget.org/packages/Microsoft.Direct3D.D3D12
 
+Fira Sans Regular (game/fonts/FiraSans-Regular.ttf), SIL Open Font License 1.1 (game/fonts/OFL.txt):
+  Copyright 2012-2018 The Mozilla Foundation, Telefonica S.A., Carrois Corporate GbR and bBox Type GmbH.
+  https://github.com/mozilla/Fira
+
 The build holds no MapleStory 2 game files. The game reads them from your own client install.

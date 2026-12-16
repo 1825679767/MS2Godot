@@ -380,6 +380,32 @@ public static class Settings
     }
     static string ttsRate;
 
+    /// <summary>Swaps UI text fonts for the shipped OFL Fira Sans font (<see cref="Ui.UiAssets"/>). Off by default
+    /// (original client font); MS2_READABLE_FONT=1 or [accessibility] readable_font=true turns it on.</summary>
+    public static bool ReadableFont
+    {
+        get => readableFont ??= AccessibilityFlag("readable_font", false);
+        set { if (readableFont != value) { readableFont = value; UiFontRevision++; } }
+    }
+    static bool? readableFont;
+
+    /// <summary>Global UI text size percentage (100..150, default 100) for AS3 text fields
+    /// (<see cref="Ms2.Ui.Accessibility.TextSizePolicy"/>). MS2_TEXT_SIZE or [accessibility] text_size.</summary>
+    public static int TextSize
+    {
+        get => textSize ??= Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(Text("MS2_TEXT_SIZE", "accessibility", "text_size"));
+        set
+        {
+            int next = Ms2.Ui.Accessibility.TextSizePolicy.NormalizePercent(value);
+            if (textSize != next) { textSize = next; UiFontRevision++; }
+        }
+    }
+    static int? textSize;
+
+    /// <summary>Incremented whenever <see cref="ReadableFont"/> or <see cref="TextSize"/> changes so open UI text fields
+    /// rebuild with the new font or size at once.</summary>
+    public static int UiFontRevision { get; private set; }
+
     /// <summary>The environment variable that overrides the [accessibility] key <paramref name="key"/>, or null.</summary>
     public static string AccessibilityEnv(string key) => key switch
     {
@@ -388,6 +414,8 @@ public static class Settings
         "tts_chat" => "MS2_TTS_CHAT",
         "tts_voice" => "MS2_TTS_VOICE",
         "tts_rate" => "MS2_TTS_RATE",
+        "readable_font" => "MS2_READABLE_FONT",
+        "text_size" => "MS2_TEXT_SIZE",
         _ => null,
     };
 

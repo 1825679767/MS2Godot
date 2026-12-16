@@ -47,6 +47,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
         "tts" => Settings.Tts,
         "tts_notices" => Settings.TtsNotices,
         "tts_chat" => Settings.TtsChat,
+        "readable_font" => Settings.ReadableFont,
         _ => throw new ArgumentException("no experimental option " + key),
     };
 
@@ -68,6 +69,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             case "tts": Settings.Tts = on; GameTts.ApplySettings(); break;
             case "tts_notices": Settings.TtsNotices = on; GameTts.ApplySettings(); break;
             case "tts_chat": Settings.TtsChat = on; GameTts.ApplySettings(); break;
+            case "readable_font": Settings.ReadableFont = on; break;
         }
     }
 
@@ -75,6 +77,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "tts_voice" => Settings.TtsVoice,
         "tts_rate" => Settings.TtsRate,
+        "text_size" => Settings.TextSize.ToString(System.Globalization.CultureInfo.InvariantCulture),
         _ => throw new ArgumentException("no experimental choice " + key),
     };
 
@@ -82,6 +85,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
     {
         "tts_voice" => GameTts.VoiceChoices(),
         "tts_rate" => Ms2.Ui.Accessibility.TtsSpeaker.RateChoices,
+        "text_size" => Ms2.Ui.Accessibility.TextSizePolicy.Choices,
         _ => Array.Empty<(string, string)>(),
     };
 
@@ -155,6 +159,7 @@ public sealed class ExperimentalOptions : IExperimentalStore
             {
                 case "tts_voice": Settings.TtsVoice = val; GameTts.ApplySettings(); break;
                 case "tts_rate": Settings.TtsRate = val; GameTts.ApplySettings(); break;
+                case "text_size": Settings.TextSize = Ms2.Ui.Accessibility.TextSizePolicy.ParsePercent(val); break;
             }
             GD.Print($"options: experimental {key} '{val}'");
         }
