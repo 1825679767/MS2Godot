@@ -503,20 +503,8 @@ public sealed partial class ProfileImageService : Node
         return new Ms2.Ui.Hud.UgcPrepareOutcome(UploadCancelled(job.Gen) ? 0xd : 0, job.DstClientPath, chained);
     }
 
-    static bool ReadUploadSourceImage(string srcGlobal, out byte[] bytes, out Ms2.Ui.Hud.UgcImageInfo.Kind kind)
-    {
-        bytes = null; kind = Ms2.Ui.Hud.UgcImageInfo.Kind.None;
-        try
-        {
-            if (srcGlobal.Length == 0 || !System.IO.File.Exists(srcGlobal)) return false;
-            bytes = System.IO.File.ReadAllBytes(srcGlobal);
-            kind = Ms2.Ui.Hud.UgcImageInfo.Decodable(bytes, UgcFileService.MaxImageSide);
-            if (kind == Ms2.Ui.Hud.UgcImageInfo.Kind.None) return false;
-            if (kind == Ms2.Ui.Hud.UgcImageInfo.Kind.Dds) bytes = Ms2.Formats.Pixels.DdsPixels.ForGodotReader(bytes);
-            return true;
-        }
-        catch (Exception) { return false; }
-    }
+    static bool ReadUploadSourceImage(string srcGlobal, out byte[] bytes, out Ms2.Ui.Hud.UgcImageInfo.Kind kind) =>
+        Ms2.Ui.Hud.UgcUploadFormat.ReadValidatedImage(srcGlobal, UgcFileService.MaxImageSide, out bytes, out kind);
 
     static Error LoadUploadImage(Image img, byte[] bytes, Ms2.Ui.Hud.UgcImageInfo.Kind kind) => kind switch
     {

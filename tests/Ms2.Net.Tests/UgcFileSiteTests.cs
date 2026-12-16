@@ -89,6 +89,7 @@ public class UgcFileSiteTests
             .And.Contain("uploadPrepares.Count == 0")
             .And.Contain("Interlocked.Increment(ref uploadGen)"));
         Assert.That(svc, Does.Contain("UgcUploadFormat.WriteStagedBytes(uploadWriteGate, () => UploadCancelled(gen)"));
+        Assert.That(svc, Does.Contain("UgcUploadFormat.ReadValidatedImage(srcGlobal, UgcFileService.MaxImageSide, out bytes, out kind);"));
     }
 
     [Test]

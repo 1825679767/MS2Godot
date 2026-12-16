@@ -935,4 +935,51 @@ public class UgcUploadTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Test]
+    public void ReadValidatedImageRejectsBadOrOversizedHeadersWithoutReadingWholeFile()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "ms2_ugc_hdr_" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            // 4 MiB non-image file: header check rejects without reading the 4 MiB body
+            string junk = Path.Combine(dir, "junk.png");
+            using (var fs = File.Create(junk)) fs.SetLength(4 << 20);
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.That(UgcUploadFormat.ReadValidatedImage(junk, 4096, out var junkBytes, out var junkKind), Is.False);
+            long junkAlloc = GC.GetAllocatedBytesForCurrentThread() - alloc0;
+            Assert.That(junkBytes, Is.Null);
+            Assert.That(junkKind, Is.EqualTo(UgcImageInfo.Kind.None));
+            Assert.That(junkAlloc, Is.LessThan(64 * 1024), "non-image file rejected on header without reading 4 MiB");
+
+            // 4 MiB file with PNG signature claiming 8192x8192 (> 4096 cap)
+            string huge = Path.Combine(dir, "huge.png");
+            using (var fs = File.Create(huge))
+            {
+                fs.SetLength(4 << 20);
+                fs.Position = 0;
+                byte[] hdr = { 0x89, (byte)'P', (byte)'N', (byte)'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0x20, 0, 0, 0, 0x20, 0 };
+                fs.Write(hdr);
+            }
+            long alloc1 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.That(UgcUploadFormat.ReadValidatedImage(huge, 4096, out var hugeBytes, out var hugeKind), Is.False);
+            long hugeAlloc = GC.GetAllocatedBytesForCurrentThread() - alloc1;
+            Assert.That(hugeBytes, Is.Null);
+            Assert.That(hugeKind, Is.EqualTo(UgcImageInfo.Kind.None));
+            Assert.That(hugeAlloc, Is.LessThan(64 * 1024), "oversized PNG rejected on header without reading 4 MiB");
+
+            // Valid 64x64 PNG header + payload reads cleanly
+            string good = Path.Combine(dir, "good.png");
+            byte[] png = { 0x89, (byte)'P', (byte)'N', (byte)'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 64, 0, 0, 0, 64, 8, 6, 0, 0, 0 };
+            File.WriteAllBytes(good, png);
+            Assert.That(UgcUploadFormat.ReadValidatedImage(good, 4096, out var goodBytes, out var goodKind), Is.True);
+            Assert.That(goodKind, Is.EqualTo(UgcImageInfo.Kind.Png));
+            Assert.That(goodBytes, Is.EqualTo(png));
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
 }

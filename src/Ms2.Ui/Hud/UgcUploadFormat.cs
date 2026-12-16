@@ -19,6 +19,8 @@ public static class UgcUploadFormat
     public const int BannerMaxWidth = 384;
     public const int BannerMaxHeight = 240;
     public const int MaxUploadBytes = 0x100000;
+    /// <summary>Maximum source image file length accepted for upload conversion (128 MiB: covers a 4096x4096 RGBA8 DDS with mipmaps).</summary>
+    public const long MaxSourceImageBytes = 128L << 20;
 
     /// <summary>CUgcImageConverter::ConvertBanner (@0x14186ac50, ugcmanager_1.cpp:588-600): scales proportionally to fit inside
     /// <paramref name="maxW"/> x <paramref name="maxH"/> when either side exceeds the limit, clamping to the max.</summary>
@@ -115,6 +117,30 @@ public static class UgcUploadFormat
             }
             catch (Exception) { return failCode; }
         }
+    }
+
+    /// <summary>
+    /// Validates a source image's header via a stream (<see cref="UgcImageInfo.Decodable(Stream, int)"/>) before
+    /// reading the full file bytes, so non-image or oversized-dimension files are rejected without allocating the
+    /// entire file in memory.
+    /// </summary>
+    public static bool ReadValidatedImage(string path, int maxSide, out byte[] bytes, out UgcImageInfo.Kind kind)
+    {
+        bytes = null; kind = UgcImageInfo.Kind.None;
+        try
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+            using var s = File.OpenRead(path);
+            kind = UgcImageInfo.Decodable(s, maxSide);
+            if (kind == UgcImageInfo.Kind.None) return false;
+            if (s.Length <= 0 || s.Length > MaxSourceImageBytes) return false;
+            s.Position = 0;
+            bytes = new byte[s.Length];
+            s.ReadExactly(bytes);
+            if (kind == UgcImageInfo.Kind.Dds) bytes = Ms2.Formats.Pixels.DdsPixels.ForGodotReader(bytes);
+            return true;
+        }
+        catch (Exception) { bytes = null; kind = UgcImageInfo.Kind.None; return false; }
     }
 
     /// <summary>CUgcCompress::DoCompress (@0x141869e90, ugcmanager_1.cpp:284-330): standard RFC 1950 zlib deflate stream.</summary>
